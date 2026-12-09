@@ -1,14 +1,14 @@
 # Research Done During Discovery
 
-**Purpose:** the evidence behind three decisions made in Phase 1. Each topic was researched by five agents (Sonnet 5.5), and each agent's findings were then attacked by a separate fact-checker (Opus) that re-fetched the cited sources. All sources were checked on 2026-12-06. This file is a summary. The full machine-readable findings, including every correction the fact-checkers made, are in [raw/](raw/).
+**Purpose:** the evidence behind three early design decisions. Each topic's findings were attacked by an independent fact-checker that re-fetched the cited sources. All sources were checked on 2026-12-06. This file is a summary.
+
+**Note (2026-12-09):** the product is named Kexat (PD-56); "the vault" in this record means the product unless it names the vault file or database. Later decisions superseded parts of what these findings supported: the browser extension, website fill and passkeys are out of the first release (PD-48, ADR 0046), and Kexat is the agent vault only, with the owner keeping their existing password manager (PD-49).
 
 **How to read it:** "Confirmed" means a primary source was fetched and supports the claim. "Unverified" means no primary source could be fetched; do not rely on it. "Inference" means a conclusion drawn by the researchers, not a statement in any source.
 
-**Related:** decisions that rest on this research are in [../discovery/DISCOVERY.md](../discovery/DISCOVERY.md).
-
 ## 1. How an approval request reaches the owner
 
-Raw findings: [raw/approval-delivery.json](raw/approval-delivery.json). Supports decisions D-05, P-02, P-03, P-09.
+Supports decisions D-05, P-02, P-03, P-09.
 
 **Question:** when an agent requests a secret set to Ask, how does the request reach the owner at the computer, in another room and away from home, what must it show, and which proven patterns work with no vendor-run server?
 
@@ -20,7 +20,7 @@ Raw findings: [raw/approval-delivery.json](raw/approval-delivery.json). Supports
 - **Requester identity is coarse in proven tools.** The 1Password SSH agent approves an application including all its subprocesses; Secretive attributes a request to the nearest GUI ancestor app. Two agent sessions inside one terminal look identical. 1Password for Claude handles this with per-session enrollment.
 - **Native phone push requires a vendor relay.** Bitwarden self-hosted defaults to Bitwarden's push relay and mobile push stops without it. ntfy's documentation states that instant iOS push is impossible without a central server. Home Assistant's local push works only on the home network.
 - **Web Push is the exception.** A web page added to the iPhone Home Screen (iOS 16.4 and later) can receive push sent directly from a self-hosted server using a key that server generates, with no Apple developer account and no relay run by the software vendor (WebKit blog, RFC 8292). Apple's push service still carries the message and sees metadata. Self-hosted ntfy already sends Web Push this way.
-- **Web Push constraints:** it requires a secure context, so a plain `http://192.168.x.x` address does not work and the Mac needs a publicly trusted HTTPS name. Safari does not support action buttons in notifications, so a tap must open the approval page. The phone's answer must still reach the vault, which away from home needs a private network or tunnel. Apple may deliver a push after its expiry time, so the vault must enforce expiry itself.
+- **Web Push constraints:** it requires a secure context, so a plain `http://192.168.x.x` address does not work and the Mac needs a publicly trusted HTTPS name. Safari does not support action buttons in notifications, so a tap must open the approval page. The phone's answer must still reach the vault, which away from home needs a private network or tunnel. Apple may deliver a push after its expiry time, so Kexat must enforce expiry itself.
 - **Plain Approve/Deny push is a documented attack target.** MITRE ATT&CK T1621 lists groups that flood users with prompts until one is accepted. Uber's 2022 breach used this. NIST SP 800-63B-4 rejects approve-only push and says the number of pushes should be limited.
 - **Number matching does not transfer to an unattended agent.** It relies on the human seeing the screen that started the request. When an agent starts the request and the owner is elsewhere, there is no such screen.
 - **The prompt must show the real operation and be bound to it.** EU payment rules (PSD2 dynamic linking) require showing amount and payee and invalidate the approval if either changes. 1Password for Claude shows the agent's stated reason as untrusted text.
@@ -28,7 +28,7 @@ Raw findings: [raw/approval-delivery.json](raw/approval-delivery.json). Supports
 
 ### Recommendation taken
 
-One approval request, shown on every paired screen, first answer wins. First release: a native prompt at the Mac confirmed with Touch ID. Later: the same request as a vault-served web page on the phone, with Web Push as a doorbell and a private network for reachability. No native phone app and no vendor relay.
+One approval request, shown on every paired screen, first answer wins. First release: a native prompt at the Mac confirmed with Touch ID. Later: the same request as a Kexat-served web page on the phone, with Web Push as a doorbell and a private network for reachability. No native phone app and no vendor relay.
 
 ### Unverified
 
@@ -52,7 +52,7 @@ One approval request, shown on every paired screen, first answer wins. First rel
 
 ## 2. Backup and recovery after the Mac is lost
 
-Raw findings: [raw/vault-recovery.json](raw/vault-recovery.json). Supports decisions D-11, P-07, P-08.
+Supports decisions D-11, P-07, P-08.
 
 **Question:** the Mac is stolen or dies and every secret was only in the vault. How do proven systems let the owner recover on a new machine with no vendor server, and what must the owner do at setup?
 
@@ -76,7 +76,7 @@ Raw findings: [raw/vault-recovery.json](raw/vault-recovery.json). Supports decis
 
 ### Recommendation taken
 
-Touch ID for daily unlock. At setup the vault generates a recovery key, shows it once and the owner prints it. The vault automatically writes an encrypted backup to a location the owner chooses, protected by a key that does not depend on the Mac. Setup is not complete until a restore check passes. On a new Mac: install, point at the backup, enter the recovery key. After a theft the vault generates fresh keys. No backdoor.
+Touch ID for daily unlock. At setup Kexat generates a recovery key, shows it once and the owner prints it. Kexat automatically writes an encrypted backup to a location the owner chooses, protected by a key that does not depend on the Mac. Setup is not complete until a restore check passes. On a new Mac: install, point at the backup, enter the recovery key. After a theft Kexat generates fresh keys. No backdoor.
 
 ### Unverified
 
@@ -100,7 +100,7 @@ Touch ID for daily unlock. At setup the vault generates a recovery key, shows it
 
 ## 3. Using API keys, tokens and SSH keys in a terminal without reading them
 
-Raw findings: [raw/terminal-secret-blind.json](raw/terminal-secret-blind.json). Supports decisions D-17, D-18.
+Supports decisions D-17, D-18.
 
 **Question:** a coding agent chooses the command. How do proven systems let a process use a credential without the process being able to read or exfiltrate it, including when the agent is tricked and actively tries?
 
@@ -113,15 +113,15 @@ Raw findings: [raw/terminal-secret-blind.json](raw/terminal-secret-blind.json). 
 - **Binding each credential to its real destination is the control that stops exfiltration.** Without it a tricked client can ask the proxy to send the secret to a service that echoes it back. Fly's Tokenizer has allowed-host settings for this reason. It also matters which part of the request the secret may be placed in; substitution limited to an auth header is safer than substitution anywhere in the request.
 - **The proxy must not trust client-supplied settings.** A destination or account chosen by the project or the agent defeats the binding (CVE-2026-21852, and the "Claude Pirate" research where an allowlisted host was used with the attacker's own key). Vault policy must live where the agent cannot write.
 - **Inspecting HTTPS requires the client to trust a local certificate authority.** Claude Code's documentation calls its TLS-terminating mode experimental. Clients that ignore proxy settings or pin certificates do not work through such a proxy.
-- **What works for SSH: the agent pattern.** The vault holds the private key and returns only signatures (RFC 9987, the SSH Agent Protocol, May 2026). Git commit signing works through the same socket. The stock OpenSSH agent accepts any process of the same user, so it cannot tell the agent from the owner; the vault needs its own per-request identification and approval. Any plaintext key file left in `~/.ssh` defeats this.
+- **What works for SSH: the agent pattern.** Kexat holds the private key and returns only signatures (RFC 9987, the SSH Agent Protocol, May 2026). Git commit signing works through the same socket. The stock OpenSSH agent accepts any process of the same user, so it cannot tell the agent from the owner; Kexat needs its own per-request identification and approval. Any plaintext key file left in `~/.ssh` defeats this.
 - **Databases:** password authentication cannot be made blind at the client, but a protocol-aware broker can log in on the client's behalf (CyberArk Secretless Broker, Infisical Agent Vault). PostgreSQL also supports client-certificate authentication, which can use a non-exportable key.
-- **Short-lived and narrowly scoped credentials reduce harm but are readable.** GitHub App installation tokens last one hour and can be limited to specific repositories and permissions; the vault can hold the parent key and mint them. Many services a solo developer uses only offer long-lived static keys.
+- **Short-lived and narrowly scoped credentials reduce harm but are readable.** GitHub App installation tokens last one hour and can be limited to specific repositories and permissions; Kexat can hold the parent key and mint them. Many services a solo developer uses only offer long-lived static keys.
 - **Residual risk in every pattern:** a client that is allowed to use a credential can use it for anything the service permits while access lasts. This is the confused-deputy risk and matches non-goal D-02.
 - **Model-level defenses are not a control.** Research on the GitHub MCP server showed a frontier model being manipulated. Vendors of agent sandboxes state that sandboxing reduces risk and is not a complete isolation boundary.
 
 ### Recommendation taken
 
-The vault acts as a middleman. For web APIs and GitHub it attaches the credential to the outgoing request, only for that credential's real destination. For SSH it signs. Tools that cannot work this way receive the credential directly and that secret is visibly labelled as readable by the agent.
+Kexat acts as a middleman. For web APIs and GitHub it attaches the credential to the outgoing request, only for that credential's real destination. For SSH it signs. Tools that cannot work this way receive the credential directly and that secret is visibly labelled as readable by the agent.
 
 ### Unverified
 

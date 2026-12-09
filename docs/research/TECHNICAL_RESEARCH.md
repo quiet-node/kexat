@@ -2,15 +2,17 @@
 
 **Status:** consolidated 2026-12-07 from research checked on 2026-12-06. Design phase only: nothing was built, installed or run. This file summarises and links; it does not replace the sources.
 
-**Inputs:** [discovery-research.md](discovery-research.md) (raw findings in [raw/](raw/)); [OPEN-QUESTIONS-RECOMMENDATIONS.md](../product/OPEN-QUESTIONS-RECOMMENDATIONS.md) (OQ-01 to OQ-28, each attacked by a reviewer); R1 to R6 in [tech/](tech/): [R1 isolation and IPC](tech/R1-macos-isolation-ipc.md), [R2 Secure Enclave and approvals](tech/R2-secure-enclave-approvals-keys.md), [R3 agent interface and proxy](tech/R3-agent-interface-api-proxy.md), [R4 SSH and browser fill](tech/R4-ssh-browser-fill.md), [R5 storage, backup, import](tech/R5-storage-crypto-backup-import.md), [R6 stack, supply chain, prior art](tech/R6-stack-supplychain-priorart.md). Placement context: [PRD](../product/PRD.md), [CTO_WORKLOG](../CTO_WORKLOG.md), [THREAT_MODEL v1](../security/THREAT_MODEL.md), decision panels [F1](../architecture/decisions/F1-key-custody-unlock-approval.md) to [F5](../architecture/decisions/F5-storage-log-backup.md).
+**Note (2026-12-09):** later decisions changed some conclusions below. The core is Rust with a small Swift app over a local socket (PD-50, ADR 0044), and the Rust cryptography set replaces CryptoKit in the core (PD-51, ADR 0045). The browser extension, website fill and passkeys are out of the first release (PD-48, ADR 0046). The product is named Kexat (PD-56); "the vault" in this record means the product unless it names the vault file or database.
+
+**Inputs:** [discovery-research.md](discovery-research.md); R1 to R6 in [tech/](tech/): [R1 isolation and IPC](tech/R1-macos-isolation-ipc.md), [R2 Secure Enclave and approvals](tech/R2-secure-enclave-approvals-keys.md), [R3 agent interface and proxy](tech/R3-agent-interface-api-proxy.md), [R4 SSH and browser fill](tech/R4-ssh-browser-fill.md), [R5 storage, backup, import](tech/R5-storage-crypto-backup-import.md), [R6 stack, supply chain, prior art](tech/R6-stack-supplychain-priorart.md). Placement context: [PRD](../product/PRD.md), [THREAT_MODEL](../security/THREAT_MODEL.md), the spike list in [IMPLEMENTATION_PLAN](../architecture/IMPLEMENTATION_PLAN.md) section 2.
 
 ## 1. How to read this file
 
 **Labels.** VERIFIED: a reviewer re-read the primary source (Apple documentation, XNU source, SDK headers, local man pages, RFCs, project source, vendor docs) on 2026-12-06. UNVERIFIED: no primary source was fetched (unopened forum threads, secondary blogs, memory, behaviour only a real Mac shows); a lead, never a fact. Inference: a conclusion by researchers, not a source statement. CORRECTED: the first pass was wrong and a verifier fixed it (section 3).
 
-**Priority.** Inside each R file, section 8 (Independent verification) overrides sections 2 to 7; some uncorrected sentences remain in the earlier sections. In the open-question file, "What the review changed" overrides the first-pass wording. Across files: worklog rulings and the PRD, then the F1 to F5 panels, then R1 to R6 section 8, then the rest of R1 to R6, then the open-question file, then discovery (oldest, written before the daemon and keychain findings).
+**Priority.** Inside each R file, section 8 (Independent verification) overrides sections 2 to 7; some uncorrected sentences remain in the earlier sections. Across files: the ADRs and the PRD, then R1 to R6 section 8, then the rest of R1 to R6, then discovery (oldest, written before the daemon and keychain findings).
 
-**Identifiers.** R-file test labels (T-01, T1, T-1, "item 1") collide, so they are cited as "R1 T-01". **SP-01 to SP-25** are THREAT_MODEL v1 section 16 spike IDs, used unchanged. **SP-26 to SP-37** are added here for research tests v1 left unmapped. THREAT_MODEL v2 did not adopt them and assigned SP-26 to SP-29 to different tests (anchor tampering, `vault run` exposure, helper cross-job isolation, age child reach). The IDs are not renumbered. Inside this file SP-26 to SP-37 mean the tests in section 6. Outside it, this catalogue's tests are cited as `TR/SP-26` to `TR/SP-37`, and a bare SP-26 to SP-29 means the threat model's test (THREAT_MODEL section 16). Spike IDs inside the F1 to F5 panels (SP-6, S-1 and so on) are panel-local and not reused.
+**Identifiers.** R-file test labels (T-01, T1, T-1, "item 1") collide, so they are cited as "R1 T-01". **SP-01 to SP-25** are THREAT_MODEL v1 section 16 spike IDs, used unchanged. **SP-26 to SP-37** are added here for research tests v1 left unmapped. THREAT_MODEL v2 did not adopt them and assigned SP-26 to SP-29 to different tests (anchor tampering, `kexat run` exposure, helper cross-job isolation, age child reach). The IDs are not renumbered. Inside this file SP-26 to SP-37 mean the tests in section 6. Outside it, this catalogue's tests are cited as `TR/SP-26` to `TR/SP-37`, and a bare SP-26 to SP-29 means the threat model's test (THREAT_MODEL section 16). Spike IDs inside the F1 to F5 panels (SP-6, S-1 and so on) are panel-local and not reused.
 
 ## 2. Validated conclusions by topic
 
@@ -28,8 +30,8 @@
 - Vault master key (VMK): 256 random bits from the core. Device slot wrapped to the app's Secure Enclave key; recovery slot wrapped under HKDF of the recovery key (26 Crockford base32 characters, 130 bits; HKDF cannot add entropy, RFC 5869). Per-record subkeys by HKDF with record id as `info`. (Superseded in the design: there is no local recovery slot; the recovery key opens backups only, FND-04, ADR 0010, ADR 0016.)
 - Nested wrap (R2 C1, adopted in F1): the VMK stays out of the owner's session, sealed to a core-account CryptoKit Secure Enclave key, with an outer layer needing the finger. Apple DTS says CryptoKit Secure Enclave keys work from a daemon since CryptoKit's introduction but gives no support statement (VERIFIED as text); on the role account UNVERIFIED (SP-15).
 - A CryptoKit key blob is a bearer token: a DTS engineer reproduced cross-app use in May 2026. The keychain access group is the only barrier (TN3125). Developer ID profiles do support Keychain sharing. Different-team and ad hoc use: UNVERIFIED (SP-03).
-- PD-04 and PD-05 conflict: no working Touch ID means the vault never unlocks, so Free stops (R2 C7). Ruling: a device-local unlock code printed at setup restores Free only (F1, E-2, E-7).
-- `biometryCurrentSet` makes every finger change a recovery, which trains typing the recovery key; slot R is in every backup, so a leaked key is total loss (R2 C3). F1 answers with the separate unlock code and recovery started only from the vault's own window.
+- PD-04 and PD-05 conflict: no working Touch ID means Kexat never unlocks, so Free stops (R2 C7). Ruling: a device-local unlock code printed at setup restores Free only (F1, E-2, E-7).
+- `biometryCurrentSet` makes every finger change a recovery, which trains typing the recovery key; slot R is in every backup, so a leaked key is total loss (R2 C3). F1 answers with the separate unlock code and recovery started only from Kexat's own window.
 - Secure Enclave `SecKey` is P-256 only; CryptoKit adds ML-KEM and ML-DSA from macOS 26.0 with no matching HPKE suite; no Ed25519. `DCAppAttestService.isSupported` is false on a Mac. VERIFIED.
 
 ### 2.3 Isolation, install, client identity
@@ -54,15 +56,15 @@
 
 - What works: a component outside the agent attaches the credential only for its real destination (Claude Code `mask`, Docker Sandboxes, Fly Tokenizer, Infisical Agent Vault, Secretless Broker). Handing a secret to a child is never blind (`op run`, `aws-vault`, `git credential fill`, `gh auth token`); real attacks (Nx, Shai-Hulud, CVE-2026-21852) took secrets that way. VERIFIED.
 - Egress rules: exact host, HTTPS only, replace the header, no cross-origin redirect, dial-time IP pinning, echo redaction, identical answer for nothing, Never and unapproved places (PD-10 oracle). Go keeps `Authorization` when only the scheme changes on the same host, so same scheme, host and port is required. Reject host-parsing tricks (userinfo, percent-encoding, trailing dot, IDN, IPv6) before lookup.
-- Day one: `http_request` through the shim first, plus exact-host base-URL clients. No loopback gateway (ruling F4): port squatting, rebinding, no TCP peer identity; Chrome 142 prompts for loopback. A CA-in-trust proxy is excluded (PD-25); Go before 1.27 ignores `SSL_CERT_FILE` on macOS and 1.27 depends on `go.mod`.
+- Day one: `http_request` through the shim first, plus exact-host base-URL clients. No loopback gateway (ADR 0021): port squatting, rebinding, no TCP peer identity; Chrome 142 prompts for loopback. A CA-in-trust proxy is excluded (PD-25); Go before 1.27 ignores `SSL_CERT_FILE` on macOS and 1.27 depends on `go.mod`.
 - Signed-request keys (SigV4) are hand-over (C-5). Short-lived derived tokens (GitHub App one hour, STS) are the better later answer. Residual confused-deputy risk is non-goal D-02. "Site" means one exact API host (C-4).
 
 ### 2.6 SSH
 
 - RFC 9987 (May 2026) is the agent protocol; `session-bind@openssh.com` and destination constraints are OpenSSH extensions. VERIFIED.
-- Build the vault's own agent with OpenSSH's checks: no bind, no signature; bound host key in the owner's recorded list; data must parse as user-auth with matching session ID; refuse forwarding binds and sshsig (no commit signing); one bind per connection and any failed bind poisons it; same bind handling when locked; no SHA-1 RSA; 256 KiB cap; fuzz. OpenSSH's own enforcement failed open in 9.3, 9.6 and 10.5, hence these rules (VERIFIED release notes).
+- Build Kexat's own agent with OpenSSH's checks: no bind, no signature; bound host key in the owner's recorded list; data must parse as user-auth with matching session ID; refuse forwarding binds and sshsig (no commit signing); one bind per connection and any failed bind poisons it; same bind handling when locked; no SHA-1 RSA; 256 KiB cap; fuzz. OpenSSH's own enforcement failed open in 9.3, 9.6 and 10.5, hence these rules (VERIFIED release notes).
 - Unsolved: a bind reveals a host key not a name; first-seen recording trusts whatever answered, so use published fingerprints or owner-entered values (R4 C-3).
-- No Enclave Ed25519, so SSH keys are vault-held software keys. Secretive disables session-bind, so this will be the first macOS enforcement; budget external review. Stock `ssh-agent` under the core was rejected (exit-code confirm, no destination in prompt, no attribution).
+- No Enclave Ed25519, so SSH keys are Kexat-held software keys. Secretive disables session-bind, so this will be the first macOS enforcement; budget external review. Stock `ssh-agent` under the core was rejected (exit-code confirm, no destination in prompt, no attribution).
 
 ### 2.7 Browser fill, TOTP, passkeys
 
@@ -89,13 +91,13 @@
 
 - Swift everywhere, Apple frameworks first (F2). Weak spots: no `zeroize` analogue, copy-on-write `Data`, hand-written parsers (R6 C-4), so the parser helper is binding.
 - Developer ID, Hardened Runtime on every executable, no `get-task-allow`, notarize and staple. `curl` downloads skip quarantine (DTS 2020; SP-36). A cask is an agent-runnable install, which PD-24 excludes.
-- Sparkle only announces; updates are signed `.pkg` through Apple Installer (F3). Floor Sparkle 2.10.1 (2.11 when stable) with signed feed settings and the core's own minimum version; versions below 2.9.6 had High local privilege escalations and a `.pkg` replay advisory dates to 2026-11-17 (VERIFIED). **Note (2026-12-07):** the CTO ruled Sparkle out entirely (CTO ruling DP-3). Updates are announced by an Ed25519-signed manifest that the core fetches from one fixed URL, verifies over the raw bytes and has the parser helper parse ([ADR 0041](../adr/0041-update-notice-signed-manifest.md)). The Sparkle findings here are kept as the research record.
+- Sparkle only announces; updates are signed `.pkg` through Apple Installer (F3). Floor Sparkle 2.10.1 (2.11 when stable) with signed feed settings and the core's own minimum version; versions below 2.9.6 had High local privilege escalations and a `.pkg` replay advisory dates to 2026-11-17 (VERIFIED). **Note (2026-12-07):** Sparkle was ruled out entirely (ADR 0041). Updates are announced by an Ed25519-signed manifest that the core fetches from one fixed URL, verifies over the raw bytes and has the parser helper parse ([ADR 0041](../adr/0041-update-notice-signed-manifest.md)). The Sparkle findings here are kept as the research record.
 - Controls: dependency allowlist, lock files, adoption cooldown, no `pull_request_target` with secrets, SHA-pinned actions, protected release job, hardware-key 2FA, attestations (SLSA Build L2, L3 by isolated workflows), SBOM, reproducible unsigned builds. Developer machines run agents, so hold no release secrets.
-- Licence AGPL-3.0 plus CLA (PD-28); GPLv3 s13 and MPL-2.0 permit AGPL combination (VERIFIED); lawyer review (OQ-30); forks need their own Team ID (E-6). Build, do not adopt (copyleft or poor fit).
+- Licence AGPL-3.0 plus CLA (PD-28; contributions use the DCO sign-off for now, PD-55); GPLv3 s13 and MPL-2.0 permit AGPL combination (VERIFIED); no lawyer review (PD-55); forks need their own Team ID (E-6). Build, do not adopt (copyleft or poor fit).
 
 ### 2.11 Owner policy (open questions)
 
-Approvals last to session end or one hour of clock time through sleep, new `LAContext` each time, three refusals vault-wide including timeouts, fixed 5-minute wait, one popup (OQ-02, 09, 15). Owner actions that widen agent power, remove undo or change recovery need Touch ID (OQ-21). A session is a label; the reviewer rejected "one connection" because each `ssh` call opens one (OQ-01). Agents see only name and guard level for a place, Never looks like empty (OQ-18). Hand-over is an owner switch (OQ-20). Versions kept until the owner clears them (OQ-27). Setup ends when a typed-back recovery key restores a backup (OQ-24, 25).
+Approvals last to session end or one hour of clock time through sleep, new `LAContext` each time, three refusals Kexat-wide including timeouts, fixed 5-minute wait, one popup (OQ-02, 09, 15). Owner actions that widen agent power, remove undo or change recovery need Touch ID (OQ-21). A session is a label; the reviewer rejected "one connection" because each `ssh` call opens one (OQ-01). Agents see only name and guard level for a place, Never looks like empty (OQ-18). Hand-over is an owner switch (OQ-20). Versions kept until the owner clears them (OQ-27). Setup ends when a typed-back recovery key restores a backup (OQ-24, 25).
 
 ## 3. Corrections made during verification
 
@@ -111,22 +113,22 @@ Approvals last to session end or one hour of clock time through sleep, new `LACo
 | 8 | Passkey conditional create may have UP false | Client MUST set UP and UV false unless explicit; never create silently | R4 #27 |
 | 9 | RFC 9987 s10 says "must" | SHOULD, in the Introduction | R4 #2 |
 | 10 | Agent refuses duplicate session ID | Per connection only; bind after auth bind refused | R4 #4 |
-| 11 | "Three OpenSSH extensions" | Two plus the vault's own recorded-host list; add fail-closed rules 7 to 11 | R4 rec 1 |
+| 11 | "Three OpenSSH extensions" | Two plus Kexat's own recorded-host list; add fail-closed rules 7 to 11 | R4 rec 1 |
 | 12 | Bitwarden Argon2id uses the stored salt | SHA-256 of the salt string; MiB to KiB | R5 #1 |
 | 13 | `temp_store=MEMORY` is safe | Compile with `SQLITE_TEMP_STORE=3` | R5 #10 |
 | 14 | Secure Enclave is P-256 only | True for `SecKey`; CryptoKit adds ML-KEM and ML-DSA (macOS 26.0) | R2 V1; R6 V-1 |
 | 15 | Developer ID cannot use access groups | It can with a profile | R2 V21; R6 V-5 |
 | 16 | SE ECIES variant `...VariableIV...` | Test `eciesEncryptionCofactorX963SHA256AESGCM` first | R2 V17 |
 | 17 | SE key blob not bound to app (anecdote) | Cross-app use reproduced by DTS; the access group is the barrier | R2 V11 |
-| 18 | Pin Sparkle 2.9.2 or later | 2.10.1 or later (2.11 when stable) plus feed settings. Moot: the CTO ruled Sparkle out (DP-3) | R6 V-12 |
+| 18 | Pin Sparkle 2.9.2 or later | 2.10.1 or later (2.11 when stable) plus feed settings. Moot: Sparkle is ruled out (ADR 0041) | R6 V-12 |
 | 19 | Nx incident about two hours | About four hours; two packages until 06:20 EDT 2025-08-27 | R6 V-16 |
 | 20 | Project settings cannot widen Claude Code sandbox | They can unless admin-required | R3 V10 |
 | 21 | Go ignores `SSL_CERT_FILE` on macOS | Go 1.27 honours it depending on `go.mod` | R3 V13 |
 | 22 | Codex blocks Unix sockets by default | Network off confirmed; socket allowlist is in opt-in `network_proxy` | R1 #35 |
 | 23 | Enclave-signed audit checkpoints | Dropped for v1 (Enclave only in owner session) | R5 C8 |
-| 24 | OQ-16 allow password fallback; OQ-26 terminal check of setup | Reversed: fingerprint-only is stronger; the owner downloads the app himself | OQ reviews |
-| 25 | OQ-10 protects against silent sync stop | Removed: local reads cannot show upload | OQ-10 review |
-| 26 | OQ-12 Apache-2.0 with DCO cannot be closed later | False; superseded by PD-28 (AGPL-3.0 plus CLA) | OQ-12 review |
+| 24 | OQ-16 allow password fallback; OQ-26 terminal check of setup | Reversed: fingerprint-only is stronger; the owner downloads the app themselves | Earlier open-question review |
+| 25 | OQ-10 protects against silent sync stop | Removed: local reads cannot show upload | Earlier review of OQ-10 |
+| 26 | OQ-12 Apache-2.0 with DCO cannot be closed later | False; superseded by PD-28 (AGPL-3.0 plus CLA) | Earlier review of OQ-12 |
 
 ## 4. Prior art and competitive landscape
 
@@ -194,7 +196,7 @@ All spikes are describe-only now and become pre-implementation spikes in the blu
 | SP-13 | R5 item 1 | Can a non-admin system-account daemon write iCloud Drive, Dropbox, external drive; TCC prompts [T-063] | Decides |
 | SP-14 | R5 items 3, 4 | iCloud and Dropbox upload status, eviction, conflicts, remote delete propagation [T-062, T-063] | Claim |
 | SP-15 | R2 T1, R5 item 2, R6 T-2 | Enclave keys from a daemon (own account, root; before login; CryptoKit and `SecKey`; wrap and unwrap) [T-022, T-024, T-027, T-086] | Gate |
-| SP-16 | R6 T-5, R1 T-03 | Sparkle 2.10.1 or later with registered daemon; update via app and installer; `unregister` then `register`; reboot; replay [T-074, T-075]. Note: Sparkle ruled out (CTO ruling DP-3); the installer, re-registration, reboot and replay parts are carried by `F3/S7` (IMPLEMENTATION_PLAN 2.3) | Gate |
+| SP-16 | R6 T-5, R1 T-03 | Sparkle 2.10.1 or later with registered daemon; update via app and installer; `unregister` then `register`; reboot; replay [T-074, T-075]. Note: Sparkle ruled out (ADR 0041); the installer, re-registration, reboot and replay parts are carried by `F3/S7` (IMPLEMENTATION_PLAN 2.3) | Gate |
 | SP-17 | R5 items 5, 6 | SQLCipher crash points, `fullfsync` cost, plaintext scan with `SQLITE_TEMP_STORE=3`, page-HMAC binding [T-024, T-026] | Gate |
 | SP-18 | R5 item 8 | age PQ recipient from recovery key, 50 MB round trip, tamper, interop with reference age and X-Wing; external review [T-031, T-059, T-064, T-066] | Gate |
 | SP-19 | R1 T-11, R6 T-9 | Hostile attach and injection against hardened app; memory search for dropped secrets [T-013, T-026, T-027] | Claim |
@@ -214,8 +216,8 @@ All spikes are describe-only now and become pre-implementation spikes in the blu
 | SP-33 | R4 T9 | 20 real signup and change pages: `passwordrules`, quirks, `.well-known/change-password`, success detection | Decides |
 | SP-34 | R4 T10, R5 item 7 | Real Bitwarden export (PBKDF2, Argon2id, TOTP, Steam, SSH, passkey): derivation, MAC, `keyValue`, passkey signs | Gate (import) |
 | SP-35 | R5 item 9 | Time Machine exclusion of the data directory, loss after atomic save | Decides |
-| SP-36 | R6 T-6, T-10 | Notarize, staple, browser download, `spctl`; unstapled offline; `curl` has no quarantine; cask behaviour (no Homebrew cask, CTO ruling 2026-12-07) | Claim |
-| SP-37 | R6 T-7, ruling F2 | Swift spikes: ssh-agent protocol, HTTPS with injected `Authorization` (else Network.framework), peer-credential socket, dependency count | Gate |
+| SP-36 | R6 T-6, T-10 | Notarize, staple, browser download, `spctl`; unstapled offline; `curl` has no quarantine; cask behaviour (no Homebrew cask, decided 2026-12-07) | Claim |
+| SP-37 | R6 T-7, ADR 0003 (superseded by ADR 0044) | Swift spikes: ssh-agent protocol, HTTPS with injected `Authorization` (else Network.framework), peer-credential socket, dependency count | Gate |
 
 **Order.** Run SP-01, SP-02, SP-20, SP-26 before installer work and decide install shape jointly with keys. SP-03, SP-04, SP-15, SP-30 decide F1 keys; SP-18 plus external review gate the backup format. SP-10 gates the fill build; SP-09 gates any gateway. Record macOS version, hardware and keyboard for every run.
 
@@ -228,4 +230,3 @@ Full lists with the claim each URL supports are in section 7 of each R file. V: 
 - **Vendors and projects (V):** 1Password pages ([CLI](https://www.1password.dev/cli/app-integration-security/), [SSH agent](https://www.1password.dev/ssh/agent/security/), [Claude](https://support.1password.com/1password-claude-security/)); Claude Code sandboxing, MCP, settings docs; Codex MCP and approvals docs; Docker Sandboxes; Bitwarden export, passkey and `sdk-internal` source; Fly Tokenizer, Infisical Agent Vault, Secretless Broker, OneCLI, Secretive, KeePassXC, Sparkle docs and advisories; Go, Node, `requests`, curl docs and source; Chrome native messaging, service worker, LNA, `webAuthenticationProxy` docs; Chromium launch-context source; DevTools protocol JSON.
 - **Incidents (V):** MITRE T1621; Uber 2022; LastPass 2022; Nx GHSA-cxm3-wv7p-598c; GitGuardian s1ngularity; Wiz Shai-Hulud 2.0; Check Point CVE-2026-21852; xz oss-security post; arrayref write-up; Sparkle GHSAs. CISA alerts returned 403 (UNVERIFIED).
 - **Licence and practice (V):** GPLv3 and MPL-2.0 text; Apache-2.0; developercertificate.org; Redis licence blog; Canadian Centre for Cyber Security ITSAP.40.002.
-- **Raw:** [approval-delivery](raw/approval-delivery.json), [vault-recovery](raw/vault-recovery.json), [terminal-secret-blind](raw/terminal-secret-blind.json), [open-questions](raw/open-questions.json).
