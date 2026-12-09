@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (F1 ruling). Amended 2026-12-07; the earlier status "Pending founder (TM 17 item 3, biometry flag)" is corrected by the Amendment (IND-10, OPE-03). The re-enrolment consequence recorded for the founder: founder accepted 2026-12-07 (PD-31), see Amendment (2026-12-07, founder answers). Pending spikes F1/SP-1, F1/SP-2, F1/SP-4. Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): no Team ID access group; confinement pending F1/SP-14.
+Accepted 2026-12-07 (decision panel F1). Amended 2026-12-07; the earlier status "Pending (TM 17 item 3, biometry flag)" is corrected by the Amendment (IND-10, OPE-03). The re-enrolment consequence: accepted 2026-12-07 (PD-31), see Amendment (2026-12-07, PD-31). Pending spikes F1/SP-1, F1/SP-2, F1/SP-4. Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): no Team ID access group; confinement pending F1/SP-14. Amended 2026-12-09 (PD-48, PD-50, PD-51, see Amendment): Rust core verifies; keys stay in the Swift app.
 
 ## Date
 
@@ -10,7 +10,7 @@ Accepted (F1 ruling). Amended 2026-12-07; the earlier status "Pending founder (T
 
 ## Context and problem
 
-The approval key and the unlock key must be fingerprint-gated Secure Enclave keys usable only by the genuine vault app. Because the core cannot use the data protection keychain (ADR 0008), the keys live in the owner's keychain behind a Team ID access group. F1's first draft chose `biometryAny` with a change alert; F1 RT-2 showed that fails against a thief who knows the Mac password.
+The approval key and the unlock key must be fingerprint-gated Secure Enclave keys usable only by the genuine Kexat app. Because the core cannot use the data protection keychain (ADR 0008), the keys live in the owner's keychain behind a Team ID access group. The first F1 draft chose `biometryAny` with a change alert; finding F1 RT-2 showed that fails against a thief who knows the Mac password.
 
 ## Requirements and constraints
 
@@ -39,10 +39,10 @@ The approval key and the unlock key must be fingerprint-gated Secure Enclave key
 
 ## Evidence
 
-- [F1 6.2, 6.3, 6.5, 10 RT-1, RT-2, RT-5](../architecture/decisions/F1-key-custody-unlock-approval.md); [R2 F2 to F5, F11 to F13](../research/tech/R2-secure-enclave-approvals-keys.md); [SYSTEM_ARCHITECTURE 5.2, 6.3 step 9](../architecture/SYSTEM_ARCHITECTURE.md); [THREAT_MODEL 17 item 3](../security/THREAT_MODEL.md)
-- Flags: https://developer.apple.com/documentation/security/secaccesscontrolcreateflags ; `biometryAny`: https://developer.apple.com/documentation/security/secaccesscontrolcreateflags/biometryany (checked 2026-12-07 per F1 RT-2).
+- Decision panel F1 (findings RT-1, RT-2, RT-5), as summarised in this ADR; [R2 F2 to F5, F11 to F13](../research/tech/R2-secure-enclave-approvals-keys.md); [SYSTEM_ARCHITECTURE 5.2, 6.3 step 9](../architecture/SYSTEM_ARCHITECTURE.md); [THREAT_MODEL 17 item 3](../security/THREAT_MODEL.md)
+- Flags: https://developer.apple.com/documentation/security/secaccesscontrolcreateflags ; `biometryAny`: https://developer.apple.com/documentation/security/secaccesscontrolcreateflags/biometryany (checked 2026-12-07).
 - Keychain access groups and profiles: https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles ; DTS on `TEAMID.*` allowlists: https://developer.apple.com/forums/thread/692904 .
-- `LADomainStateBiometry`: https://developer.apple.com/documentation/localauthentication/ladomainstatebiometry (checked 2026-12-06 per F1).
+- `LADomainStateBiometry`: https://developer.apple.com/documentation/localauthentication/ladomainstatebiometry (checked 2026-12-06).
 - Touch ID settings and password: https://support.apple.com/en-us/102356 .
 
 ## Decision
@@ -54,26 +54,26 @@ Create the approval key and the unlock key as separate Secure Enclave P-256 keys
 - Any fingerprint change (or keychain deletion) forces a re-enrolment with the device code.
 - A thief with root or the admin password who waits for the owner's next touch still wins (stated).
 - A screen-controlling or Accessibility agent can drive the genuine app; the Touch ID sheet is the only yes (ADR 0011).
-- "Genuine app" means any build signed by the vault team that carries the group at or above the floor (F1 7.3 item 4).
-- Founder must confirm the biometry flag choice (TM 17 item 3).
+- "Genuine app" means any build signed by the Kexat team that carries the group at or above the floor.
+- The biometry flag choice needed confirmation (TM 17 item 3); settled by the Amendments below.
 
 ## Revisit conditions
 
-- F1/SP-2 fails for both flags: PD-05 cannot be met as written; escalate.
-- Evidence that `biometryCurrentSet` admits a password or Watch path on any release: re-evaluate the flag with the founder.
+- F1/SP-2 fails for both flags: PD-05 cannot be met as written; raise it in PRD section 21.
+- Evidence that `biometryCurrentSet` admits a password or Watch path on any release: re-evaluate the flag through PRD section 21.
 - F1/SP-7 fails (same-user code can read or inject into the hardened app): reopen the app process design, for example a minimal separate signer process.
 - Apple documents daemon access to the data protection keychain: move keys into the core.
 
 ## Amendment (2026-12-07)
 
-CTO rulings on design review, IND-10 and OPE-03.
+Design-review concerns IND-10 and OPE-03.
 
-- **Status.** The F1 ruling fixed `biometryCurrentSet` and is final, so this ADR is Accepted. Its consequence (every fingerprint added or removed invalidates the keys and requires re-enrolment with the device code, after the waiting period in the ADR 0010 amendment) is information for the founder in PRD OQ-32, not a pending decision. The earlier citation "TM 17 item 3" was wrong; that item is now theft with a known login password.
+- **Status.** Decision panel F1 fixed `biometryCurrentSet` and is final, so this ADR is Accepted. Its consequence (every fingerprint added or removed invalidates the keys and requires re-enrolment with the device code, after the waiting period in the ADR 0010 amendment) is information recorded in PRD OQ-32, not a pending decision. The earlier citation "TM 17 item 3" was wrong; that item is now theft with a known login password.
 - **Skipped releases.** The app carries entitlements for every keychain access group still inside the 12-month support window (ADR 0035), not only the current and previous group, and rotates through the chain (for example k1 to k2 to k3) in one unlock. An owner who skipped a security release therefore does not fall into re-enrolment. The skip-version case is added to spikes F3/S7 and F1/SP-6.
 
-## Amendment (2026-12-07, founder answers)
+## Amendment (2026-12-07, PD-31)
 
-On 2026-12-07 the founder accepted the CTO recommendation on PRD OQ-32 with no change; the decision is PRD PD-31. The re-enrolment consequence of `biometryCurrentSet` above (a fingerprint change invalidates the keys; new keys are enrolled only after the 24-hour wait, with a banner and a log entry) is part of that decision. The reference to "information for the founder in PRD OQ-32" above now reads as PD-31. Nothing in this ADR about builds from source, forks or development builds is decided by this amendment; that remains open as PRD OQ-36.
+On 2026-12-07 PRD OQ-32 was decided as recommended, with no change; the decision is PRD PD-31. The re-enrolment consequence of `biometryCurrentSet` above (a fingerprint change invalidates the keys; new keys are enrolled only after the 24-hour wait, with a banner and a log entry) is part of that decision. The reference to PRD OQ-32 above now reads as PD-31. Nothing in this ADR about builds from source, forks or development builds is decided by this amendment; that remains open as PRD OQ-36.
 
 ## Amendment (2026-12-08, PD-45 cut list)
 
@@ -81,6 +81,10 @@ PRD PD-45 (2026-12-08) removes the device code and the 24-hour wait from the fir
 
 ## Amendment (2026-12-08, PD-47 no paid Apple account)
 
-Read with ADR 0043. Without a paid Apple account there is no Team ID and therefore no `<TEAMID>.<id>.k<N>` access group. Spike F1/SP-14 (key confinement without a Team ID) decides whether Touch ID bound Secure Enclave keys created by the ad hoc signed vault app stay unusable by a second ad hoc app, an unsigned binary and the vault CLI, including from copied key blobs and under `DYLD_INSERT_LIBRARIES`. Pass: 0 uses in 20 attempts each, the genuine app succeeds, and the keys survive an app update. F1/SP-1 keeps its attacks; its "Developer ID app with profile succeeds" criterion is replaced by F1/SP-14 until a paid account exists.
+Read with ADR 0043. Without a paid Apple account there is no Team ID and therefore no `<TEAMID>.<id>.k<N>` access group. Spike F1/SP-14 (key confinement without a Team ID) decides whether Touch ID bound Secure Enclave keys created by the ad hoc signed Kexat app stay unusable by a second ad hoc app, an unsigned binary and the `kexat` CLI, including from copied key blobs and under `DYLD_INSERT_LIBRARIES`. Pass: 0 uses in 20 attempts each, the genuine app succeeds, and the keys survive an app update. F1/SP-1 keeps its attacks; its "Developer ID app with profile succeeds" criterion is replaced by F1/SP-14 until a paid account exists.
 
-Until F1/SP-14 passes, the Team ID statements above (the access group, group versioning on each app security fix, and "genuine app means any build signed by the vault team") are not a design to build on, and the PD-23 claim is conditioned on F1/SP-14 (SEC 11). If F1/SP-14 passes, a further amendment records the confinement mechanism and how an old build's keys are retired. If it fails, dependent work stops and the founder chooses between paying and a stated weaker guard (SEC 11.2); there is no silent fallback. The statement that community builds need their own Team ID is void: a fork or build from source is a different app and is covered by the same spike.
+Until F1/SP-14 passes, the Team ID statements above (the access group, group versioning on each app security fix, and "genuine app means any build signed by the Kexat team") are not a design to build on, and the PD-23 claim is conditioned on F1/SP-14 (SEC 11). If F1/SP-14 passes, a further amendment records the confinement mechanism and how an old build's keys are retired. If it fails, dependent work stops and the maintainers choose between paying and a stated weaker guard (SEC 11.2); there is no silent fallback. The statement that community builds need their own Team ID is void: a fork or build from source is a different app and is covered by the same spike.
+
+## Amendment (2026-12-09, PD-48, PD-50, PD-51)
+
+Read with ADR 0044 and ADR 0045. The app stays Swift and keeps both Secure Enclave keys, `biometryCurrentSet`, LocalAuthentication and the popup; nothing about key creation, flags or confinement changes. The Rust core verifies approval signatures with `p256` (verify only, ADR 0045) against the pinned approval public key, and the app exchanges statements and signatures with the core over the owner socket (ADR 0044). How the core seals slot D to the unlock public key is open (ADR 0008 amendment of 2026-12-09). In spike F1/SP-14, "the vault CLI" is the Rust `kexat` binary. PRD OQ-36, cited in the PD-31 amendment above for builds from source, is closed as moot (PD-48); builds from source are covered by F1/SP-14 as the PD-47 amendment says.

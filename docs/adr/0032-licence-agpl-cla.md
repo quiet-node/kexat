@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted pending lawyer check (OQ-30). Founder decision PD-28; lawyer confirmation is required before the code is public. Amended 2026-12-07 (DP-3, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): fork caveat reworded.
+Accepted (PD-28). The lawyer check is dropped and no CLA text is adopted now (PD-55, 2026-12-09, see Amendment): contributions carry the DCO sign-off, and the CLA question is PRD OQ-46. Amended 2026-12-07 (DP-3, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): fork caveat reworded. Amended 2026-12-09 (PD-50, PD-55, see Amendment).
 
 ## Date
 
@@ -15,11 +15,11 @@ The project is open source and self-hosted, with a stated plan to sell the code 
 ## Requirements and constraints
 
 - PD-28, NFR-09, DEP-08, AC-58, OQ-30; NFR-04 (open source trust).
-- The CTO is not a lawyer (OQ-30).
+- The maintainers are not lawyers (OQ-30).
 
 ## Options considered
 
-1. **AGPL-3.0 from day one, plus a contributor licence agreement (CLA) so the company can also sell the code under a paid licence (chosen, PD-28).**
+1. **AGPL-3.0 from day one, plus a contributor licence agreement (CLA) so the project can also sell the code under a paid licence (chosen, PD-28).**
 2. **Permissive licence (MIT or Apache-2.0):** nothing stops a cloud provider selling a closed hosted copy.
 3. **Source-available licence:** not open source; undermines the open-source trust story.
 4. **AGPL without a CLA:** no right to relicense contributed code for a paid licence.
@@ -34,18 +34,18 @@ AGPL-3.0 stops a cloud provider selling a closed hosted copy, as with Bitwarden'
 - Not a technical control, but a release gate: before the code is public or takes an outside contribution the repository carries the AGPL-3.0 licence and a CLA (AC-58). No outside contribution is accepted without a signed CLA.
 - A licence allowlist is enforced in CI (SEC 8; R6 R-9). Allowed dependency licences per R6 R-9: MIT, BSD, ISC, Apache-2.0, MPL-2.0 (file-level obligations), CC0, Unicode, zlib; GPL and AGPL code we cannot relicense is disallowed without review. In use: SQLCipher (BSD-style), Argon2 reference (CC0 or Apache-2.0), age (BSD-3-Clause), Sparkle (MIT, VERIFIED per R6 V-22, bundling zlib-style code).
 - No paid folder until a paid feature exists.
-- Open-source security caveat: builds from source or forks need their own Apple Developer team, profile and access group to get the same security (E-6); documentation says so.
+- Open-source security caveat: builds from source or forks need their own Apple Developer team, profile and access group to get the same security (PRD OQ-36); documentation says so.
 
 ## Evidence
 
-- [PRD PD-28, NFR-09, DEP-08, AC-58, OQ-30](../product/PRD.md); [SECURITY_ARCHITECTURE 8 (Licence)](../security/SECURITY_ARCHITECTURE.md); [F2 3.1 (Licences row), 6](../architecture/decisions/F2-language-runtime.md); [R6 F-23, R-9](../research/tech/R6-stack-supplychain-priorart.md); [CTO_WORKLOG OQ-30, E-6](../CTO_WORKLOG.md)
-- age licence: https://github.com/FiloSottile/age/blob/main/LICENSE (BSD-3-Clause, VERIFIED per F5).
-- The HashiCorp and OpenBao precedent and Bitwarden's licence structure are cited by the founder in PD-28 and by the discovery research; not re-fetched in this task (UNVERIFIED here).
+- [PRD PD-28, NFR-09, DEP-08, AC-58, OQ-30](../product/PRD.md); [SECURITY_ARCHITECTURE 8 (Licence)](../security/SECURITY_ARCHITECTURE.md); F2 panel licences row; [R6 F-23, R-9](../research/tech/R6-stack-supplychain-priorart.md)
+- age licence: https://github.com/FiloSottile/age/blob/main/LICENSE (BSD-3-Clause, VERIFIED for the F5 panel).
+- The HashiCorp and OpenBao precedent and Bitwarden's licence structure are cited in PD-28 and by the discovery research; not re-fetched for this ADR (UNVERIFIED here).
 - Not legal advice.
 
 ## Decision
 
-License the project under AGPL-3.0 from the first public commit, with a CLA covering all outside contributions that allows the company to also offer the code under a paid licence. A lawyer confirms the licence, the CLA wording and the right to sell paid licences before the code goes public (OQ-30); this ADR stays "accepted pending lawyer check" until then.
+License the project under AGPL-3.0 from the first public commit, with a CLA covering all outside contributions that allows the project to also offer the code under a paid licence. A lawyer confirms the licence, the CLA wording and the right to sell paid licences before the code goes public (OQ-30); this ADR stays "accepted pending lawyer check" until then.
 
 ## Consequences and accepted compromises
 
@@ -60,8 +60,15 @@ License the project under AGPL-3.0 from the first public commit, with a CLA cove
 
 ## Amendment (2026-12-07): Sparkle removed (DP-3)
 
-CTO ruling DP-3 removes Sparkle from the product, so it leaves the list of licences in use. swift-crypto (Apache-2.0) is allowed as a test-only dependency (DP-12) and is never shipped.
+DP-3 (ADR 0041) removes Sparkle from the product, so it leaves the list of licences in use. swift-crypto (Apache-2.0) is allowed as a test-only dependency (DP-12) and is never shipped.
 
 ## Amendment (2026-12-08, PD-47 no paid Apple account)
 
 Read with ADR 0043. The caveat that builds from source or forks need their own Apple Developer team, profile and access group is replaced. A fork or build from source is a different app with its own signature. The documentation says that such a build is not the genuine app and that whether it can reach the genuine app's keys is the subject of spike F1/SP-14; it makes no stronger claim.
+
+## Amendment (2026-12-09, PD-55, PD-50)
+
+- **No lawyer check (PD-55).** There is no lawyer review; PRD OQ-30 is dropped. The "pending lawyer check" status, the lawyer step in the Decision, the lawyer consequence and the OQ-30 revisit condition above no longer apply. Nothing here is legal advice.
+- **No CLA adopted now (PD-55).** No CLA text is adopted now: the Apache Individual CLA names the Apache Software Foundation and cannot be used unmodified. Contributions use the Developer Certificate of Origin (DCO) sign-off (`git commit -s`) on every commit for now. Which standard, reusable CLA text to adopt, if any, before accepting outside contributions is PRD OQ-46 (CLA text). The release gate above reads as AC-58 now states it: the AGPL-3.0 licence is in place and no outside contribution is accepted without a DCO sign-off on every commit; if a CLA is adopted under OQ-46, no outside contribution is accepted without a signed CLA.
+- **Paid licence.** A DCO sign-off certifies the contributor's right to submit the code under the project licence; it grants the project no right to relicense that code. The plan in PD-28 to also sell the code under a paid licence therefore rests on the answer to OQ-46 and waits for it (PD-55).
+- **Licences in use (PD-50).** The core is Rust and the app is a small Swift macOS app (ADR 0044). The runtime crates on the ADR 0044 allowlist are checked against the licence allowlist above by cargo-deny in CI; every allowlist entry carries a licence check (ADR 0044); crate licences are not listed here. The swift-crypto test-only allowance (DP-12) no longer applies, because the cryptography in the core and its tests uses the Rust set of ADR 0045. The pinned Go age binary stays a test-only cross-check (ADR 0045) and its BSD-3-Clause licence is unchanged.

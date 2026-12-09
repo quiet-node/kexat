@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (CTO ruling on design review, 2026-12-07; SEC-02, IND-02). Touch ID on the owner's own value replacement (`owner_set_value`): founder accepted 2026-12-07 (PD-33). Amended 2026-12-07 (founder answers, see Amendment). Pending spike F1/SP-12 (window-driving cases). Amended 2026-12-08 (PD-45, see Amendment).
+Accepted 2026-12-07 (design review SEC-02, IND-02). Touch ID on the owner's own value replacement (`owner_set_value`): accepted 2026-12-07 (PD-33). Amended 2026-12-07 (PD-33, see Amendment). Pending spike F1/SP-12 (window-driving cases). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-09 (PD-48, PD-49, PD-50, see Amendment).
 
 ## Date
 
@@ -10,7 +10,7 @@ Accepted (CTO ruling on design review, 2026-12-07; SEC-02, IND-02). Touch ID on 
 
 ## Context and problem
 
-The design had no owner flows for adding, editing, deleting or restoring secrets (IND-02), although D-10 makes the vault the owner's only desktop password manager. Owner edits in the vault window were not Touch ID actions (SEC-02), so an agent with Accessibility could drive the genuine window to move a Free key's recorded API host to a host it controls (the next blind request would inject the key there), replace a value without the popup PD-08 requires for agent-typed values, or delete an item and all its versions.
+The design had no owner flows for adding, editing, deleting or restoring secrets (IND-02), although D-10 makes the vault the owner's only desktop password manager. Owner edits in the Kexat window were not Touch ID actions (SEC-02), so an agent with Accessibility could drive the genuine window to move a Free key's recorded API host to a host it controls (the next blind request would inject the key there), replace a value without the popup PD-08 requires for agent-typed values, or delete an item and all its versions.
 
 ## Requirements and constraints
 
@@ -39,26 +39,32 @@ Binding the change itself (old and new place or header, or a digest of the new v
 
 ## Evidence
 
-- [Security review SEC-02](../architecture/review/security.md); [Independent review IND-02](../architecture/review/independent.md); [SECURITY_ARCHITECTURE 4.4](../security/SECURITY_ARCHITECTURE.md); [SYSTEM_ARCHITECTURE SA-D16](../architecture/SYSTEM_ARCHITECTURE.md); [PRD PD-06, PD-08, A-02, A-03, OQ-34](../product/PRD.md).
+- Design review concerns SEC-02 and IND-02 (plain ids; open concerns in [RISK_REGISTER](../architecture/RISK_REGISTER.md)); [SECURITY_ARCHITECTURE 4.4](../security/SECURITY_ARCHITECTURE.md); [SYSTEM_ARCHITECTURE SA-D16](../architecture/SYSTEM_ARCHITECTURE.md); [PRD PD-06, PD-08, A-02, A-03, OQ-34](../product/PRD.md).
 
 ## Decision
 
-Add owner-action kinds for add, edit, place change, injection change, owner value change, version restore and delete. Every kind that widens agent power, removes undo or replaces a value needs one Touch ID over a statement that binds the exact change. Proceed with Touch ID on `owner_set_value` pending founder confirmation (OQ-34).
+Add owner-action kinds for add, edit, place change, injection change, owner value change, version restore and delete. Every kind that widens agent power, removes undo or replaces a value needs one Touch ID over a statement that binds the exact change. Proceed with Touch ID on `owner_set_value` pending confirmation (OQ-34).
 
 ## Consequences and accepted compromises
 
-- The owner touches the sensor for every value replacement, including his own routine edits.
+- The owner touches the sensor for every value replacement, including their own routine edits.
 - A window-driving agent can still stage an action; it cannot complete one without the owner's finger on the exact change (T-011 remains).
 
 ## Revisit conditions
 
-- The founder rejects Touch ID on owner value replacement (OQ-34): drop it for `owner_set_value` and `restore_version` and record the credential-swap residual.
+- PD-33 is reversed on Touch ID for owner value replacement: drop it for `owner_set_value` and `restore_version` and record the credential-swap residual.
 - F1/SP-12 shows the digest code can be swapped between display and touch.
 
-## Amendment (2026-12-07, founder answers)
+## Amendment (2026-12-07, PD-33)
 
-On 2026-12-07 the founder accepted the CTO recommendation on PRD OQ-34 with no change; the decision is PRD PD-33. It confirms A-02 (only the owner deletes a secret) and A-03 (the owner adds and edits secrets by hand in the vault): the owner's own replacement of a value needs one Touch ID that approves exactly the new value; adding an item needs none, because new items start at Ask; deletion leaves a tombstone, not an erasure. This extends PD-06. "Pending founder confirmation (OQ-34)" in the Decision now reads as decided by PD-33, and the revisit condition "The founder rejects Touch ID on owner value replacement (OQ-34)" no longer applies. Spike F1/SP-12 is still pending.
+On 2026-12-07 PRD OQ-34 was decided as PRD PD-33. It confirms A-02 (only the owner deletes a secret) and A-03 (the owner adds and edits secrets by hand in the vault): the owner's own replacement of a value needs one Touch ID that approves exactly the new value; adding an item needs none, because new items start at Ask; deletion leaves a tombstone, not an erasure. This extends PD-06. "Pending confirmation (OQ-34)" in the Decision now reads as decided by PD-33, and the revisit condition on reversing PD-33 applies only if that decision changes. Spike F1/SP-12 is still pending.
 
 ## Amendment (2026-12-08, PD-45 cut list)
 
 PRD PD-45 (2026-12-08) removes the device code from the first release (ADR 0010 amendment). The sentence about showing "the recovery key and the device code" now covers the recovery key only, in views marked not accessible to assistive technology and excluded from window sharing where macOS honours it. Nothing else in this ADR changes.
+
+## Amendment (2026-12-09, PD-48, PD-49, PD-50)
+
+- **Agent vault only (PD-49).** Kexat is the agent vault only; the owner keeps their existing password manager for daily use, and FR-02 (replacing the password manager on the desktop) is dropped until autofill returns. The context sentence that D-10 makes the vault the owner's only desktop password manager no longer holds. The owner flows above are still needed, because A-02 and A-03 make the owner the only one who adds, edits and deletes secrets, and every owner-action kind and its Touch ID rule is unchanged.
+- **No website hosts (PD-48).** There is no website fill in the first release (ADR 0046), so `set_place` covers owner-set API hosts and SSH hosts; the website host list returns with browser fill.
+- **Transport (PD-50).** The owner actions reach the Rust core over the owner socket of ADR 0044, which alone accepts approval signatures and owner actions (INV-03). The statement binding, the digest code and the kind names are unchanged.

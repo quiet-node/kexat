@@ -1,8 +1,8 @@
-# ADR 0018: Agent surface: one vault binary as MCP shim and CLI, hand-written MCP for both eras
+# ADR 0018: Agent surface: one Kexat binary as MCP shim and CLI, hand-written MCP for both eras
 
 ## Status
 
-Accepted (F4 ruling, F2 6.1). Pending spikes F4/S1, F2/S-4.
+Accepted 2026-12-07 (decision panels F4 and F2). Pending spikes F4/S1, F2/S-4. Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): Rust `kexat` binary over the agent socket; no `fill` tool.
 
 ## Date
 
@@ -10,7 +10,7 @@ Accepted (F4 ruling, F2 6.1). Pending spikes F4/S1, F2/S-4.
 
 ## Context and problem
 
-AI agents are the primary users (NFR-02, AG-01). They reach the vault through MCP servers and shell commands. MCP has two protocol eras: initialize-era revisions and 2026-07-28, which removes `initialize` and sessions and requires `server/discover`. Claude Code runs both; MCP stdio servers are children of the agent and run outside Claude Code's sandbox (R3 V10).
+AI agents are the primary users (NFR-02, AG-01). They reach Kexat through MCP servers and shell commands. MCP has two protocol eras: initialize-era revisions and 2026-07-28, which removes `initialize` and sessions and requires `server/discover`. Claude Code runs both; MCP stdio servers are children of the agent and run outside Claude Code's sandbox (R3 V10).
 
 ## Requirements and constraints
 
@@ -35,24 +35,24 @@ One signed binary with two faces keeps a single build and one XPC client path. X
 ## Security and operational implications
 
 - Tools: `find_secrets`, `session`, `request_access`, `http_request`, `fill`, `confirm_change`, `create_secret`, `set_value`, `reveal`. All return the envelope as `structuredContent` plus one `content` line; refusals set `isError`.
-- `session` returns no gateway token (F4 RT-14). Tokens come only from `vault env`, so they stay out of model context.
+- `session` returns no gateway token (finding F4 RT-14). Tokens come only from `kexat env`, so they stay out of model context.
 - `set_value` with a typed value starts its own Touch ID request bound to the value digest (ADR 0011); `request_access` with purpose `change_typed` is removed.
-- CLI contract: JSON envelope on stdout, fixed exit codes, values never in argv, no flag writes to a path; `vault mcp` starts the shim.
+- CLI contract: JSON envelope on stdout, fixed exit codes, values never in argv, no flag writes to a path; `kexat mcp` starts the shim.
 - The shim holds no secrets and is registered by absolute path (never `npx` or a script). The core does not trust it (R1 S6).
 - The check order (SA 4.4) is identical across faces and keeps PD-10: nothing before the visibility step depends on vault contents in a way the agent can observe.
-- Refusal and status vocabulary is fixed and vault-written; messages never contain values, usernames, notes or custom fields.
+- Refusal and status vocabulary is fixed and Kexat-written; messages never contain values, usernames, notes or custom fields.
 
 ## Evidence
 
-- [F4 sections 2, 5, 6.2 to 6.4, 6.9, 6.10, 6.12, 10](../architecture/decisions/F4-agent-surface-protocols.md); [F2 6.1, 8 S-4](../architecture/decisions/F2-language-runtime.md); [R3](../research/tech/R3-agent-interface-api-proxy.md); [SYSTEM_ARCHITECTURE 3.5, 4.4 to 4.6, 4.12](../architecture/SYSTEM_ARCHITECTURE.md)
-- Codex per-tool timeout 60 s: https://developers.openai.com/codex/config-reference.md (CONFIRMED 2026-12-07 per F4 10.1).
+- Decision panels F4 and F2 (spike F2/S-4), as summarised in this ADR; [R3](../research/tech/R3-agent-interface-api-proxy.md); [SYSTEM_ARCHITECTURE 3.5, 4.4 to 4.6, 4.12](../architecture/SYSTEM_ARCHITECTURE.md)
+- Codex per-tool timeout 60 s: https://developers.openai.com/codex/config-reference.md (CONFIRMED 2026-12-07).
 - MCP conformance suite: https://github.com/modelcontextprotocol/conformance ; SDKs: https://modelcontextprotocol.io/docs/sdk ; extensions: https://modelcontextprotocol.io/extensions/overview.md
-- Claude Code MCP docs: https://code.claude.com/docs/en/mcp (cited by F4 section 5).
-- MCP 2026-07-28 details (`server/discover`, `-32022`, tasks extension in Beta) are per F4 section 5 and R3 F8; re-verify before build because the Tasks extension is Beta.
+- Claude Code MCP docs: https://code.claude.com/docs/en/mcp (cited during decision panel F4).
+- MCP 2026-07-28 details (`server/discover`, `-32022`, tasks extension in Beta) are per decision panel F4 and R3 F8; re-verify before build because the Tasks extension is Beta.
 
 ## Decision
 
-Ship one signed `vault` binary: `vault mcp` is a hand-written, tools-only MCP stdio server supporting both protocol eras, and every other subcommand is the CLI. Both speak the common envelope to the core over `<id>.agent`. Blind HTTP on day one is `http_request` and `vault http` only (ADR 0020).
+Ship one signed `kexat` binary: `kexat mcp` is a hand-written, tools-only MCP stdio server supporting both protocol eras, and every other subcommand is the CLI. Both speak the common envelope to the core over `<id>.agent`. Blind HTTP on day one is `http_request` and `kexat http` only (ADR 0020).
 
 ## Consequences and accepted compromises
 
@@ -67,3 +67,11 @@ Ship one signed `vault` binary: `vault mcp` is a hand-written, tools-only MCP st
 - F4/S1 shows a major client runs MCP servers inside its sandbox or cannot reach the Mach service: reconsider shim transport.
 - F2/S-4 fails: adopt the Swift SDK if it reaches Tier 2 with 2026-07-28, else write the shim in Rust with `rmcp`.
 - Go 1.27 or later becomes the norm for `gh`, `terraform` and `gcloud`: evaluate Option C as opt-in.
+
+## Amendment (2026-12-09, PD-48, PD-50, PD-56)
+
+Read with ADR 0044 and ADR 0046.
+
+- **Binary and language.** `kexat` is a Rust binary; `kexat mcp` is the shim and every other subcommand is the CLI. The MCP layer stays hand-written and tools-only, now in Rust. Using an MCP SDK (for example `rmcp`) or a JSON library is a new runtime dependency and needs its own ADR at M0 (ADR 0044). The revisit condition "F2/S-4 fails: adopt the Swift SDK ... else write the shim in Rust with `rmcp`" is replaced by: F2/S-4 fails, then decide the MCP layer in that M0 ADR.
+- **Transport.** The shim and CLI speak the common envelope to the core over the agent socket (ADR 0044), not over the `<id>.agent` Mach service. Option D was rejected above because socket peer identity is racy (R1 F-14); ADR 0044 accepts sockets with peer checks pending spike F1/SP-16. The core still does not trust the shim (R1 S6), and the agent socket never accepts a signature or an owner action (INV-03). Spike F4/S1 now checks that major MCP clients and agent sandboxes can reach the agent socket; R1 notes a sandbox may block Unix sockets.
+- **Tools.** `fill` is not in the first release: website fill and the browser extension are out (PD-48, ADR 0046). The first-release tools are `find_secrets`, `session`, `request_access`, `http_request`, `confirm_change`, `create_secret`, `set_value` and `reveal`. Option A's "MV3 extension over native messaging" is on the roadmap only.

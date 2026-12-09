@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (CTO ruling on design review, 2026-12-07; SEC-03, T-090). The change to PD-14's order and steps: founder accepted 2026-12-07 (PD-32). Amended 2026-12-07 (founder answers, see Amendment). Amended 2026-12-08 (PD-45, see Amendment).
+Accepted 2026-12-07 (design review SEC-03, T-090). The change to PD-14's order and steps: accepted 2026-12-07 (PD-32). Amended 2026-12-07 (PD-32, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-09 (PD-48, PD-49, see Amendment).
 
 ## Date
 
@@ -10,7 +10,7 @@ Accepted (CTO ruling on design review, 2026-12-07; SEC-03, T-090). The change to
 
 ## Context and problem
 
-Setup is agent-assisted (D-16), so agent programs are usually running during the hand steps that show or take secrets: the recovery key, the device code and the Bitwarden export passphrase. An agent with Screen Recording reads the passphrase from the vault window; one with Input Monitoring captures it as typed, together with the Bitwarden master password if Bitwarden's export dialog asks for it (UNVERIFIED for the current release). Any owner process can copy the export file. The result is every secret in plain text before the vault protects anything (SEC-03, impact Critical).
+Setup is agent-assisted (D-16), so agent programs are usually running during the hand steps that show or take secrets: the recovery key, the device code and the Bitwarden export passphrase. An agent with Screen Recording reads the passphrase from the Kexat window; one with Input Monitoring captures it as typed, together with the Bitwarden master password if Bitwarden's export dialog asks for it (UNVERIFIED for the current release). Any owner process can copy the export file. The result is every secret in plain text before Kexat protects anything (SEC-03, impact Critical).
 
 ## Requirements and constraints
 
@@ -36,7 +36,7 @@ Moving the secret-bearing steps before the agent takes part costs nothing in sec
 
 ## Evidence
 
-- [Security review SEC-03](../architecture/review/security.md); [THREAT_MODEL T-061, T-067, T-090](../security/THREAT_MODEL.md); [SYSTEM_ARCHITECTURE 6.2](../architecture/SYSTEM_ARCHITECTURE.md); [CTO_WORKLOG, rulings on design review](../CTO_WORKLOG.md); [PRD PD-14, OQ-33](../product/PRD.md).
+- Design review concern SEC-03 (plain id; open concerns in [RISK_REGISTER](../architecture/RISK_REGISTER.md)); [THREAT_MODEL T-061, T-067, T-090](../security/THREAT_MODEL.md); [SYSTEM_ARCHITECTURE 6.2](../architecture/SYSTEM_ARCHITECTURE.md); [PRD PD-14, PD-32](../product/PRD.md).
 
 ## Decision
 
@@ -44,19 +44,24 @@ Make the secret-bearing hand steps a quiet setup phase that runs first, before t
 
 ## Consequences and accepted compromises
 
-- The hand-step order differs from PD-14 as written (founder item OQ-33).
+- The hand-step order differs from PD-14 as written (OQ-33, decided by PD-32).
 - Process detection is best effort; a renamed or unknown agent is not detected.
 - An owner who overrides accepts the capture risk, and the log says so.
 
 ## Revisit conditions
 
-- The founder rejects the reordering (OQ-33).
+- PD-32 (c) is reversed.
 - macOS offers a supported way to block screen capture of a window: add it and relax the quit request.
 
-## Amendment (2026-12-07, founder answers)
+## Amendment (2026-12-07, PD-32)
 
-On 2026-12-07 the founder accepted the CTO recommendation on PRD OQ-33 with no change; the decision is PRD PD-32, which amends PD-14 and PD-26. Item (c) is this ADR: the hand steps that show or take the recovery key, the device code and the Bitwarden export passphrase run first, before the agent's part of setup, and the app asks the owner to quit known agent programs first, with a logged override. Setup also warns, without blocking, about Touch ID for sudo and broad privacy grants to agent programs. Item (d) adds an extension-install hand step for owners who use browser fill only if spike F4/S5 shows an agent cannot install the extension without a person. "Founder item OQ-33" in the consequences now reads as decided by PD-32, and the revisit condition "The founder rejects the reordering (OQ-33)" no longer applies.
+On 2026-12-07 PRD OQ-33 was decided as PRD PD-32, which amends PD-14 and PD-26. Item (c) is this ADR: the hand steps that show or take the recovery key, the device code and the Bitwarden export passphrase run first, before the agent's part of setup, and the app asks the owner to quit known agent programs first, with a logged override. Setup also warns, without blocking, about Touch ID for sudo and broad privacy grants to agent programs. Item (d) adds an extension-install hand step for owners who use browser fill only if spike F4/S5 shows an agent cannot install the extension without a person. The consequence on OQ-33 now reads as decided by PD-32, and the revisit condition on reversing PD-32 (c) applies only if that decision changes.
 
 ## Amendment (2026-12-08, PD-45 cut list)
 
 PRD PD-45 (2026-12-08) removes the device code from the first release (ADR 0010 amendment). The secret-bearing hand steps are now the recovery key and the Bitwarden export passphrase; every mention of the device code in the context, the decision and the amendment above reads as removed. The ordering, the quit-agent-programs check and the logged override are unchanged.
+
+## Amendment (2026-12-09, PD-48, PD-49)
+
+- **No extension-install step (PD-48).** There is no browser extension in the first release (ADR 0046), so the conditional extension-install hand step of PD-32 (d) does not exist in it, and spike F4/S5 no longer gates setup.
+- **Import stays (PD-49).** Kexat is the agent vault only and the owner keeps their existing password manager for daily use, but import from Bitwarden stays. The Bitwarden export passphrase therefore stays a secret-bearing hand step, and the ordering, the quit-agent-programs check, the logged override, moving the export file to the Trash and the item-count comparison are unchanged.

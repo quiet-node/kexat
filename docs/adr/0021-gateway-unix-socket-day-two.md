@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (F3 ruling, F4 ruling).
+Accepted 2026-12-07 (decision panels F3 and F4).
 
 ## Date
 
@@ -14,7 +14,7 @@ Some SDKs and tools can only be pointed at a base URL, so the MCP tool and CLI d
 
 ## Requirements and constraints
 
-- FR-22, INT-04, INT-05; PD-25; PD-10 (no oracle on the gateway); F3 section 6, F4 RT-10, RT-14.
+- FR-22, INT-04, INT-05; PD-25; PD-10 (no oracle on the gateway); decision panel F3; F4 RT-10, RT-14.
 
 ## Options considered
 
@@ -30,14 +30,14 @@ A Unix socket in a directory the core owns gives `getpeereid` uid checks and a n
 ## Security and operational implications
 
 - Socket `run/gateway.sock`, mode 0600 owned by the core account plus an ACL granting connect to the enrolled owner uid; `getpeereid` must equal the owner uid at accept.
-- Per-session `vgw_` token minted by the core, returned only by `vault env`, sent in `Vault-Token` or in place of the key in the recorded header.
+- Per-session `vgw_` token minted by the core, returned only by `kexat env`, sent in `Vault-Token` or in place of the key in the recorded header.
 - Requests with `Origin` or `Sec-Fetch-Site` other than `none` are refused (defence in depth). Request heads parsed in a per-connection helper job; bodies and responses stream in the core.
 - The gateway shares the egress engine with `http_request`.
 
 ## Evidence
 
-- [F3 section 6, 10.2](../architecture/decisions/F3-process-topology-install-update.md); [F4 6.5, 10 RT-10, RT-14](../architecture/decisions/F4-agent-surface-protocols.md); [R3 F4, F21, C3](../research/tech/R3-agent-interface-api-proxy.md); [R1 F-14, A8](../research/tech/R1-macos-isolation-ipc.md); [SYSTEM_ARCHITECTURE 3.9, 4.10](../architecture/SYSTEM_ARCHITECTURE.md)
-- Chrome Local Network Access (partial cover only): https://developer.chrome.com/blog/local-network-access (per F4 section 5).
+- Decision panels F3 and F4 (findings RT-10, RT-14), as summarised in this ADR; [R3 F4, F21, C3](../research/tech/R3-agent-interface-api-proxy.md); [R1 F-14, A8](../research/tech/R1-macos-isolation-ipc.md); [SYSTEM_ARCHITECTURE 3.9, 4.10](../architecture/SYSTEM_ARCHITECTURE.md)
+- Chrome Local Network Access (partial cover only): https://developer.chrome.com/blog/local-network-access (cited during decision panel F4).
 
 ## Decision
 

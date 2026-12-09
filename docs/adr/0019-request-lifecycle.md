@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (F4 ruling, C-2, C-3, F4 RT-11). Amended 2026-12-07 (DP-2, DP-5; founder answers, PD-29, PD-40; see Amendments).
+Accepted 2026-12-07 (decision panel F4, finding F4 RT-11; decisions C-2, C-3 below). Amended 2026-12-07 (DP-2, DP-5; PD-29, PD-40; see Amendments).
 
 ## Date
 
@@ -14,14 +14,15 @@ Ask requests need a popup and a Touch ID, but agents poll, retry and run in loop
 
 ## Requirements and constraints
 
-- PD-07, PD-02, FR-10 to FR-15, FR-19, FR-43, AC-04 to AC-11, AC-41, AC-45; C-1, C-2, C-3.
-- Founder decisions stated as technical problems in F4 section 7 (PD-07 counts an unplugged Touch ID keyboard).
+- PD-07, PD-02, FR-10 to FR-15, FR-19, FR-43, AC-04 to AC-11, AC-41, AC-45.
+- Decisions recorded in this ADR. C-1: Touch ID prompts on Free paths (an agent-typed value; passkey sign-in, which is out of the first release under PD-48) are popups under PD-07, so during a cut-off they are refused. C-2: a queued Ask request's 5-minute clock starts when its popup is shown; a request never shown expires after 15 minutes as "no answer" and does not count toward the cut-off. C-3: re-calling with the same request id joins the open popup and is not a replay (PD-07).
+- PRD decisions stated as technical problems by decision panel F4 (PD-07 counts an unplugged Touch ID keyboard).
 
 ## Options considered
 
 1. **Joined requests keyed by (session, secret, purpose) and request id, per-session cap, queue with round-robin, 5-minute clock starting at display (chosen).**
 2. **Each call opens a new request:** allows self-inflicted cut-off (F4 RT-7).
-3. **Replay of a request when approved:** forbidden by PD-07 ("the vault never replays a request").
+3. **Replay of a request when approved:** forbidden by PD-07 ("Kexat never replays a request").
 4. **Per-session cut-off count:** replaced by PD-07's vault-wide count.
 
 ## Trade-off analysis
@@ -30,16 +31,16 @@ Auto-join removes the honest-agent failure mode without weakening PD-07 (C-3: re
 
 ## Security and operational implications
 
-- Popup queue: one slot vault-wide; owner actions started in the vault window take priority over queued agent requests; a popup on screen is never pre-empted. Caps: 3 open per session, 64 vault-wide, then `vault_busy` (not counted).
+- Popup queue: one slot vault-wide; owner actions started in the Kexat window take priority over queued agent requests; a popup on screen is never pre-empted. Caps: 3 open per session, 64 vault-wide, then `vault_busy` (not counted).
 - Counting: `denied`, `no_answer` and `touch_id_unavailable` after display count; `no_answer_unshown`, `vault_locked` and `approvals_paused` do not. Only a signed yes resets the count. A cut-off stops popups only; the owner resumes with Touch ID.
-- Grants live in memory only; they end at the earlier of session end and 3,600 seconds on `mach_continuous_time`, a guard-level change, or vault lock. Terminal results can be re-read for 5 minutes by `request_id`; a request id from another session gets `nothing_available`.
+- Grants live in memory only; they end at the earlier of session end and 3,600 seconds on `mach_continuous_time`, a guard-level change, or a Kexat lock. Terminal results can be re-read for 5 minutes by `request_id`; a request id from another session gets `nothing_available`.
 - Requester exit: the popup stays visible, marked, and still counts.
-- Touch ID absent entirely: the popup is shown and ends with `touch_id_unavailable` (counts); an immediate refusal without a popup would change PD-05's text, a founder item.
+- Touch ID absent entirely: the popup is shown and ends with `touch_id_unavailable` (counts); an immediate refusal without a popup would change PD-05's text, a PRD item.
 - MCP Tasks (2026-07-28 era) with a 50-second polling floor otherwise.
 
 ## Evidence
 
-- [F4 6.3, 6.4, 10 RT-7, RT-11](../architecture/decisions/F4-agent-surface-protocols.md); [CTO_WORKLOG C-1 to C-3](../CTO_WORKLOG.md); [SYSTEM_ARCHITECTURE 6.5, 7.2, 7.3](../architecture/SYSTEM_ARCHITECTURE.md); [PRD PD-02, PD-07](../product/PRD.md); [R3 F10, F11](../research/tech/R3-agent-interface-api-proxy.md)
+- Decision panel F4 (findings RT-7, RT-11), as summarised in this ADR; [SYSTEM_ARCHITECTURE 6.5, 7.2, 7.3](../architecture/SYSTEM_ARCHITECTURE.md); [PRD PD-02, PD-07](../product/PRD.md); [R3 F10, F11](../research/tech/R3-agent-interface-api-proxy.md)
 
 ## Decision
 
@@ -47,29 +48,29 @@ Implement the request lifecycle in SA 7.2 and the popup queue in SA 7.3: joined 
 
 ## Consequences and accepted compromises
 
-- An unplugged Touch ID keyboard produces counted `touch_id_unavailable` popups, and three pause approvals (F4 7 item 7).
+- An unplugged Touch ID keyboard produces counted `touch_id_unavailable` popups, and three pause approvals.
 - An abandoned open request still counts.
 - Per-session caps are labels, not boundaries (PD-03): an agent can start a fresh session.
 
 ## Revisit conditions
 
-- Founder changes PD-03 or PD-07, or answers the F4 section 7 conflicts.
+- PD-03 or PD-07 changes, or the conflicts raised by decision panel F4 are decided in PRD section 21.
 - Cut-off options in TM 10.3 are chosen (per-program block or not counting explicit denials).
 - Dogfooding shows the caps or the 15-minute expiry are wrong.
 
 ## Amendment (2026-12-07): owner pre-emption and cut-off counting (DP-2, DP-5)
 
-CTO rulings on the blueprint decision points.
+Decisions on the implementation plan decision points.
 
 - **DP-2 (IND-07).** There is no owner "withdraw" of an agent popup. An owner-started action pre-empts the queue: if an agent popup is on screen, it is taken down and re-queued at the front of its session's queue, not ended and not counted, and shown again when the owner action ends, with its 5-minute clock restarting at that display (C-2). This replaces "a popup on screen is never pre-empted" above. An explicit owner "No" counts toward the cut-off, as PD-07 says.
 - **DP-5.** An owner-started action that ends without a yes does not count toward the cut-off, because the cut-off guards against agent-driven fatigue (SA 6.20 step 3).
 
-## Amendment (2026-12-07, founder answers): screen lock and no Touch ID hardware (PD-29, PD-40)
+## Amendment (2026-12-07, PD-29, PD-40): screen lock and no Touch ID hardware
 
-On 2026-12-07 the founder accepted the CTO recommendations on PRD OQ-29 and OQ-42 with no change; the decisions are PRD PD-29 and PD-40. Both add an immediate, non-counted refusal for Ask requests. Normative text: SA 4.4 step 7, 4.12, 7.2, 7.3.
+On 2026-12-07 PRD OQ-29 and OQ-42 were decided as recommended, with no change; the decisions are PRD PD-29 and PD-40. Both add an immediate, non-counted refusal for Ask requests. Normative text: SA 4.4 step 7, 4.12, 7.2, 7.3.
 
 - **Screen lock (PD-29).** An approval survives a screen lock; it still ends at session end or after 3,600 seconds, as above. An Ask request made while the app reports the screen locked, from a session with no live grant for that secret, is refused at once with the new refusal code `owner_away`: no popup, and it does not count toward the cut-off. The agent may ask again after the owner unlocks. Requests for Never secrets and unknown secrets keep the PD-10 answer, `nothing_available`, unchanged. Stated limit: the immediate refusal tells an agent that the owner is away. This amends PD-07's counting for this case, EC-06 and AC-09.
-- **No Touch ID hardware (PD-40).** When the app reports no biometric hardware at all, an Ask request is refused at once with `touch_id_unavailable`: no popup, and it does not count toward the cut-off. When Touch ID exists but is temporarily unavailable, PD-05 applies as written: the popup is shown, waits, ends without a yes and counts. This supersedes the line "Touch ID absent entirely ... a founder item" in the security and operational implications above.
+- **No Touch ID hardware (PD-40).** When the app reports no biometric hardware at all, an Ask request is refused at once with `touch_id_unavailable`: no popup, and it does not count toward the cut-off. When Touch ID exists but is temporarily unavailable, PD-05 applies as written: the popup is shown, waits, ends without a yes and counts. This supersedes the line "Touch ID absent entirely ... a PRD item" in the security and operational implications above.
 - **Counting.** The counting rule above gains two non-counted outcomes: `owner_away` and the immediate `touch_id_unavailable` with no biometric hardware.
 - **Scope.** Both refusals apply only to a call that would open a new request. A call that joins an open request or re-reads a terminal result by `request_id` is answered as before, so a request made before the screen locked keeps its popup, outcome and counting.
 - **PD-10.** Both refusals are given at check step 7, after the visibility step, and only for Ask secrets, whose names and levels agents can already learn (PD-10). Never and unknown secrets are answered at the visibility step with identical bytes, so neither refusal lets an agent tell a Never secret from an empty place. Both refusals use the fixed-length log entry (ADR 0014).

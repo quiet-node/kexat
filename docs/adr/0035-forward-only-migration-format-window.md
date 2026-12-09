@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (CTO ruling on design review, 2026-12-07; REL-03, OPE-02, OPE-03). Pending a fault-injection spike on generation promotion and the format compatibility corpus in the release gate. Amended 2026-12-08 (PD-47, see Amendment): access group chain pending F1/SP-14.
+Accepted 2026-12-07 (design review REL-03, OPE-02, OPE-03). Pending a fault-injection spike on generation promotion and the format compatibility corpus in the release gate. Amended 2026-12-08 (PD-47, see Amendment): access group chain pending F1/SP-14. Amended 2026-12-09 (PD-50, see Amendment): Rust core, socket listener.
 
 ## Date
 
@@ -38,7 +38,7 @@ Staging the migration as a complete new generation reuses the mechanism every ke
 
 ## Evidence
 
-- [Reliability review REL-02, REL-03](../architecture/review/reliability.md); [Operability review OPE-02, OPE-03](../architecture/review/operability.md); [SYSTEM_ARCHITECTURE SA-D11, SA-D12](../architecture/SYSTEM_ARCHITECTURE.md); [CTO_WORKLOG, rulings on design review](../CTO_WORKLOG.md).
+- Design review concerns REL-02, REL-03, OPE-02, OPE-03 (plain ids; open concerns in [RISK_REGISTER](../architecture/RISK_REGISTER.md)); [SYSTEM_ARCHITECTURE SA-D11, SA-D12](../architecture/SYSTEM_ARCHITECTURE.md).
 - APFS support for `renamex_np` with `RENAME_SWAP` on directories is UNVERIFIED; the pointer-file rename does not depend on it.
 
 ## Decision
@@ -59,3 +59,7 @@ Migrations are forward-only and staged as a new generation after a snapshot, pro
 ## Amendment (2026-12-08, PD-47 no paid Apple account)
 
 Read with ADR 0043. The 12-month support window and the chain of keychain access groups (k1 to k2 to k3) assume a Team ID access group, which the first release does not have. What replaces the group chain for key rotation is decided after spike F1/SP-14 (ADR 0009 amendment). The format window and forward-only migration rules are unchanged.
+
+## Amendment (2026-12-09, PD-50)
+
+The core is the Rust daemon of ADR 0044, which supersedes ADR 0006 (XPC listeners). The `degraded` state named above (from the ADR 0006 amendment) is a state of the core, not of XPC: in it the core stays up, never opens the database for agents, stops asking for Touch ID and names the build to reinstall, and it answers over the local Unix socket of ADR 0044. The migration runs in the Rust core with `sqlcipher_export` through rusqlite with bundled-sqlcipher (ADR 0045). The generation directories, the atomic `CURRENT` rename, the floor rule, the 12-month format window and the compatibility corpus are unchanged.

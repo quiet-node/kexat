@@ -2,7 +2,7 @@
 
 ## Status
 
-Pending founder (E-8; register entry PRD OQ-36). Amended 2026-12-07 (DP-11 toolchain, see Amendment).
+Superseded by 0046 ([ADR 0046](0046-browser-extension-out-of-first-release.md), 2026-12-09, PD-48): there is no browser extension in the first release, so nothing is distributed through the Chrome Web Store; the Store path is on the roadmap. Previously: pending confirmation (register entry PRD OQ-36, now closed as moot by PD-48); amended 2026-12-07 (DP-11 toolchain, see Amendment).
 
 ## Date
 
@@ -14,7 +14,7 @@ The browser extension runs content scripts in all frames at `document_start` and
 
 ## Requirements and constraints
 
-- FR-20, FR-21, INT-02, PD-22, E-4, E-8, SEC-21 (supply chain); F4 RT-9 (high, founder-level), SEC 8.
+- FR-20, FR-21, INT-02, PD-22, PD-34 (e), OQ-36, SEC-21 (supply chain); F4 RT-9 (high), SEC 8.
 
 ## Options considered
 
@@ -24,7 +24,7 @@ The browser extension runs content scripts in all frames at `document_start` and
 
 ## Trade-off analysis
 
-The Store is the only practical Chrome update path, so the vault accepts a Google-held channel and reduces its blast radius with verified uploads, an offline upload key, a minimal host-permission list and reproducible builds. A hijacked publisher account remains a total compromise of the browser channel.
+The Store is the only practical Chrome update path, so Kexat accepts a Google-held channel and reduces its blast radius with verified uploads, an offline upload key, a minimal host-permission list and reproducible builds. A hijacked publisher account remains a total compromise of the browser channel.
 
 ## Security and operational implications
 
@@ -32,16 +32,16 @@ The Store is the only practical Chrome update path, so the vault accepts a Googl
 - Extension builds reproducibly in the same pipeline and hashes are published.
 - Installed only in the agent's browser or profile, with host permissions limited to what fill needs.
 - Publisher-account hijack incident reports were not re-checked (F4 RT-9, UNVERIFIED).
-- Ego Lite path per spike F4/S5 and E-4; the Store path is not a settled fact for Ego Lite.
+- Ego Lite path per spike F4/S5 and PD-34 (e); the Store path is not a settled fact for Ego Lite.
 
 ## Evidence
 
-- [F4 10 RT-9](../architecture/decisions/F4-agent-surface-protocols.md); [SECURITY_ARCHITECTURE 8](../security/SECURITY_ARCHITECTURE.md); [SYSTEM_ARCHITECTURE 3.7](../architecture/SYSTEM_ARCHITECTURE.md); [CTO_WORKLOG E-8](../CTO_WORKLOG.md); [R4 B1, B6](../research/tech/R4-ssh-browser-fill.md)
-- Chrome Web Store verified uploads and the update-URL requirement on macOS: Chrome developer documentation fetched 2026-12-07 by the F4 red team (exact URL not recorded in F4; UNVERIFIED here).
+- F4 red-team finding RT-9 (plain id); [SECURITY_ARCHITECTURE 8](../security/SECURITY_ARCHITECTURE.md); [SYSTEM_ARCHITECTURE 3.7](../architecture/SYSTEM_ARCHITECTURE.md); [PRD OQ-36](../product/PRD.md); [R4 B1, B6](../research/tech/R4-ssh-browser-fill.md)
+- Chrome Web Store verified uploads and the update-URL requirement on macOS: Chrome developer documentation fetched 2026-12-07 by the F4 red team (exact URL not recorded; UNVERIFIED here).
 
 ## Decision
 
-Distribute the extension through the Chrome Web Store with verified uploads, an offline upload key, reproducible builds and published hashes, installed only in the agent's browser profile. Proceed on this recommendation, pending founder confirmation of E-8.
+Distribute the extension through the Chrome Web Store with verified uploads, an offline upload key, reproducible builds and published hashes, installed only in the agent's browser profile. Proceed on this recommendation, pending confirmation in PRD OQ-36.
 
 ## Consequences and accepted compromises
 
@@ -50,9 +50,13 @@ Distribute the extension through the Chrome Web Store with verified uploads, an 
 
 ## Revisit conditions
 
-- Founder rejects E-8: owner installs a signed package manually on non-managed Macs and the update channel is reconsidered.
+- OQ-36 rejects the Store channel: owner installs a signed package manually on non-managed Macs and the update channel is reconsidered.
 - Chrome changes the extension install rules on macOS.
 
 ## Amendment (2026-12-07): extension toolchain (DP-11)
 
-CTO ruling DP-11. The extension is written in plain JavaScript with no npm, no bundler and no third-party build-time code. Packaging is deterministic, so the reproducible-build and published-hash controls above apply to a packaging step only. This also satisfies ADR 0003 (no third-party build-time code).
+DP-11. The extension is written in plain JavaScript with no npm, no bundler and no third-party build-time code. Packaging is deterministic, so the reproducible-build and published-hash controls above apply to a packaging step only. This also satisfies ADR 0003 (no third-party build-time code).
+
+## Amendment (2026-12-09, PD-48): superseded by ADR 0046
+
+PRD PD-48 and [ADR 0046](0046-browser-extension-out-of-first-release.md) put the browser extension out of the first release. No extension is built, packaged, uploaded or installed, there is no Chrome Web Store upload key to hold, and PRD OQ-36 closes as moot for the first release. Distribution through the Chrome Web Store, with the controls above and the DP-11 toolchain, is on the roadmap; a later release that brings the extension back confirms or replaces this design through a new ADR, under the dependency rules of ADR 0044 in place of ADR 0003.

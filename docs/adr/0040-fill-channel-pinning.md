@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (CTO ruling on design review, 2026-12-07; SEC-01). Public wording of the residual: founder accepted 2026-12-07 (PD-34 c); stays broad until TM/SP-10 passes and an independent review confirms it (roadmap, ADR 0042; DP-8). Pending spikes F3/S10 and F4/S5 (TM/SP-10). Amended 2026-12-07 (DP-8; founder answers; see Amendments). Amended 2026-12-08 (PD-46, see Amendment).
+Superseded by 0046 ([ADR 0046](0046-browser-extension-out-of-first-release.md), 2026-12-09, PD-48): there is no website fill in the first release; the pinning design below is kept for the roadmap. Previously: accepted 2026-12-07 (design review SEC-01); public wording of the residual accepted 2026-12-07 (PD-34 c), to stay broad until TM/SP-10 passes and an independent review confirms it (roadmap, ADR 0042; DP-8); pending spikes F3/S10 and F4/S5 (TM/SP-10); amended 2026-12-07 (DP-8; PD-34; see Amendments); amended 2026-12-08 (PD-46, see Amendment).
 
 ## Date
 
@@ -14,7 +14,7 @@ The core sent a fill to whichever native messaging channel answered `locate` wit
 
 ## Requirements and constraints
 
-- PD-22, PD-02, FR-20, D-14; SEC-01 (high); TM T-046, T-053, T-109; F4 RT-2, RT-3; E-5.
+- PD-22, PD-02, FR-20, D-14; SEC-01 (high); TM T-046, T-053, T-109; F4 RT-2, RT-3; PD-34 (c).
 
 ## Options considered
 
@@ -31,13 +31,13 @@ Pinning moves the attack from "any process, any time after any approval" to "a p
 - When the grant is created, the core records the set of qualifying channels connected at that moment: channels whose host's reported parent is a signed, supported browser binary (code identity checked against a fixed list of browser Team IDs and identifiers). The pin identifies the parent browser process (pid plus start time), not the native-messaging port, so an MV3 service-worker restart that reconnects the same browser process keeps the pin (SA 4.8.1, SEC 4.7).
 - `locate` and `fill` for that grant go only to channels in the pinned set. A channel whose parent is another process, an unsupported program or an unsigned binary never receives an Ask value, even when it is the only one connected; a channel that connects after the grant is not in the set. Otherwise the core refuses with `browser_not_connected` and logs the refused channel's reported parent. If no qualifying channel was connected when the grant was created, the grant cannot be used for fill.
 - The security review also proposed refusing whenever the set of connected channels changed at all since the grant. That is not adopted: pinning to the browser process gives the same protection against a later rogue channel without breaking fills on a reconnect (SEC 4.7).
-- The vault-window log entry shows the delivering channel's reported parent.
-- Free fills are unchanged: any owner-account process can obtain a Free website login (E-5).
+- The Kexat-window log entry shows the delivering channel's reported parent.
+- Free fills are unchanged: any owner-account process can obtain a Free website login (PD-34 (c)).
 - Test case for TM/SP-10: a rogue host plus a killed genuine host plus an honest Ask fill must fail.
 
 ## Evidence
 
-- [Security review SEC-01](../architecture/review/security.md); [SYSTEM_ARCHITECTURE SA-D18, 3.6, 4.8.1, 6.9](../architecture/SYSTEM_ARCHITECTURE.md); [THREAT_MODEL T-046, T-053, T-109](../security/THREAT_MODEL.md); [F4 RT-2, RT-3](../architecture/decisions/F4-agent-surface-protocols.md); [ADR 0023](0023-browser-fill-passkeys.md).
+- Design review concern SEC-01 and F4 red-team findings RT-2, RT-3 (plain ids; open concerns in [RISK_REGISTER](../architecture/RISK_REGISTER.md)); [SYSTEM_ARCHITECTURE SA-D18, 3.6, 4.8.1, 6.9](../architecture/SYSTEM_ARCHITECTURE.md); [THREAT_MODEL T-046, T-053, T-109](../security/THREAT_MODEL.md); [ADR 0023](0023-browser-fill-passkeys.md).
 
 ## Decision
 
@@ -56,12 +56,16 @@ Pin each Ask website-fill grant to the qualifying browser processes connected at
 
 ## Amendment (2026-12-07): public wording (DP-8)
 
-CTO ruling DP-8. The public wording for Ask website logins stays broad ("any program in your account can obtain it while an approval is live") until TM/SP-10 passes and the external security review confirms the pinning; only then may it narrow. SECURITY_ARCHITECTURE 11.1 and PRD OQ-35 (c) follow this rule.
+Ruling DP-8 on the blueprint decision points (2026-12-07). The public wording for Ask website logins stays broad ("any program in your account can obtain it while an approval is live") until TM/SP-10 passes and the external security review confirms the pinning; only then may it narrow. SECURITY_ARCHITECTURE 11.1 and PRD OQ-35 (c) follow this rule.
 
-## Amendment (2026-12-07, founder answers)
+## Amendment (2026-12-07, PD-34)
 
-On 2026-12-07 the founder accepted the CTO recommendation on PRD OQ-35 with no change; the decision is PRD PD-34. Item (c) is the public wording of this ADR's residual: "any program on the Mac can obtain a Free website login, and an Ask website login while any session's approval for it is live". It stays this broad until spike TM/SP-10 passes and the external security review confirms the fill pinning (DP-8). The references to OQ-35 above now read as decided by PD-34 (c). Spikes F3/S10 and F4/S5 (TM/SP-10) are still pending.
+On 2026-12-07 PRD OQ-35 was decided as PRD PD-34. Item (c) is the public wording of this ADR's residual: "any program on the Mac can obtain a Free website login, and an Ask website login while any session's approval for it is live". It stays this broad until spike TM/SP-10 passes and the external security review confirms the fill pinning (DP-8). The references to OQ-35 above now read as decided by PD-34 (c). Spikes F3/S10 and F4/S5 (TM/SP-10) are still pending.
 
 ## Amendment (2026-12-08, PD-46 zero budget)
 
 The condition in the public-wording amendment above (DP-8) changes from "until TM/SP-10 passes and the external security review confirms the pinning" to "until TM/SP-10 passes and an independent review confirms it (roadmap, ADR 0042)". No paid review happens in the first release, so the wording stays broad: "any program in your account can obtain it while an approval is live". No claim is added.
+
+## Amendment (2026-12-09, PD-48): superseded by ADR 0046
+
+PRD PD-48 and [ADR 0046](0046-browser-extension-out-of-first-release.md) put the browser extension and website fill out of the first release. No fill grant, channel pin or `browser_not_connected` refusal exists in it, spikes F3/S10, F4/S5 and TM/SP-10 no longer gate the first release, and the PD-34 (c) wording describes no first-release behaviour, so it is not claimed. The design above is kept for the roadmap; a later release that brings browser fill back revisits it through a new ADR, with the peer checks of ADR 0044 in place of the XPC-era assumptions.

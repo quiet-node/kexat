@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (CTO ruling on design review, 2026-12-07; OPE-04). Amended 2026-12-08 (PD-46, see Amendment): tier hosts changed by ADR 0042. Amended 2026-12-08 (PD-47, see Amendment): no Team ID in the first release.
+Accepted 2026-12-07 (design review OPE-04). Amended 2026-12-08 (PD-46, see Amendment): tier hosts changed by ADR 0042. Amended 2026-12-08 (PD-47, see Amendment): no Team ID in the first release. Amended 2026-12-09 (PD-50, PD-54, see Amendment): Rust core tests, tier hosts, coverage and test gates.
 
 ## Date
 
@@ -14,7 +14,7 @@ Most security gates need real hardware, a human fingerprint, a second Mac, sleep
 
 ## Requirements and constraints
 
-- PD-23 (approval is a signature from the genuine app), INV-03, F1 RT-5, ADR 0009, ADR 0033; OPE-04 (high); E-6 (forks without a paid team).
+- PD-23 (approval is a signature from the genuine app), INV-03, F1 RT-5, ADR 0009, ADR 0033; OPE-04 (high); PRD OQ-36 (forks without a paid team).
 
 ## Options considered
 
@@ -38,7 +38,7 @@ The core only verifies P-256 signatures against pinned public keys and an unlock
 
 ## Evidence
 
-- [Operability review OPE-04](../architecture/review/operability.md); [SYSTEM_ARCHITECTURE SA-D17](../architecture/SYSTEM_ARCHITECTURE.md); [F1 RT-5](../architecture/decisions/F1-key-custody-unlock-approval.md); [CTO_WORKLOG, rulings on design review](../CTO_WORKLOG.md).
+- Design review concern OPE-04 and F1 red-team finding RT-5 (plain ids; open concerns in [RISK_REGISTER](../architecture/RISK_REGISTER.md)); [SYSTEM_ARCHITECTURE SA-D17](../architecture/SYSTEM_ARCHITECTURE.md); [TESTING_STRATEGY](../architecture/TESTING_STRATEGY.md).
 - GitHub-hosted runner reference: https://docs.github.com/en/actions/reference/runners/github-hosted-runners (cited by OPE-04; nested virtualization unsupported).
 
 ## Decision
@@ -49,7 +49,7 @@ Put key operations behind a `DeviceKeys` protocol in the app, keep the software 
 
 - About a quarter of the acceptance criteria need T3 hardware and a human and cannot be proven by CI.
 - The project maintains a second signing identity and its install layout.
-- Contributors without a paid Apple team can run T1 fully and T2 with ad hoc signing, but not the production keychain path (E-6, OQ-36).
+- Contributors without a paid Apple team can run T1 fully and T2 with ad hoc signing, but not the production keychain path (OQ-36).
 
 ## Revisit conditions
 
@@ -58,8 +58,21 @@ Put key operations behind a `DeviceKeys` protocol in the app, keep the software 
 
 ## Amendment (2026-12-08, PD-46 zero budget)
 
-ADR 0042 changes where the tiers run, not what they are. T1 runs in free CI on Linux and macOS. T2 runs in a local macOS virtual machine while the repository is private, then on free GitHub-hosted macOS runners once it is public. T3 and the Phase 0 spikes that need Touch ID or the Secure Enclave run on the founder's own Mac, in a separate macOS user account used only for testing, with the test identity and ad hoc signing, after a full Time Machine backup; there are no dedicated T3 Macs. Touch ID inside a virtual machine is UNVERIFIED and not relied on. Once a real vault exists on that Mac, T3 runs only in the separate test account, and F1 RT-5 stands (no Apple Development signing on that Mac). Cases that need a second Mac or a second macOS version on hardware (Migration Assistant, second-Mac restore) are deferred to the roadmap or a later tester. The seam, the separate identity and the no-test-mode rule are unchanged.
+ADR 0042 changes where the tiers run, not what they are. T1 runs in free CI on Linux and macOS. T2 runs in a local macOS virtual machine while the repository is private, then on free GitHub-hosted macOS runners once it is public. T3 and the Phase 0 spikes that need Touch ID or the Secure Enclave run on the owner's own Mac (the project's one Mac, PD-46), in a separate macOS user account used only for testing, with the test identity and ad hoc signing, after a full Time Machine backup; there are no dedicated T3 Macs. Touch ID inside a virtual machine is UNVERIFIED and not relied on. Once a real vault exists on that Mac, T3 runs only in the separate test account, and F1 RT-5 stands (no Apple Development signing on that Mac). Cases that need a second Mac or a second macOS version on hardware (Migration Assistant, second-Mac restore) are deferred to the roadmap or a later tester. The seam, the separate identity and the no-test-mode rule are unchanged.
 
 ## Amendment (2026-12-08, PD-47 no paid Apple account)
 
-Read with ADR 0043. The test identity rules stand: separate identifier prefix, role accounts, install root, plists and Mach services, ad hoc signing. The mention that the design pins a Team ID is void for the first release. A contributor without a paid Apple team is now in the same position as the project itself: ad hoc signing throughout, with key confinement and peer admission judged by spikes F1/SP-14 and F1/SP-15.
+Read with ADR 0043. The test identity rules stand: separate identifier prefix, role accounts, install root, plists and Mach services, ad hoc signing. The mention that the design pins a Team ID is void for the first release. A contributor without a paid Apple team is now in the same position as the project itself: ad hoc signing throughout, with key confinement and peer admission judged by spikes F1/SP-14 and F1/SP-15 (F1/SP-15 replaced by F1/SP-16, see the 2026-12-09 amendment).
+
+## Amendment (2026-12-09, PD-50, PD-54)
+
+- **Where the seam lives (PD-50, ADR 0044).** The core, the parser helper and the CLI are Rust; the Secure Enclave keys and LocalAuthentication stay in the small Swift app. The `DeviceKeys` protocol therefore stays in the Swift app, with the operations listed above, and the software implementation stays only in a separately named test bundle under the test identity. The Rust core has no key seam: as above, it only verifies P-256 signatures against pinned public keys (with the p256 crate, verify only, ADR 0045) and works with an unlock layer sealed to a public key whose private half only the app can use; it stays byte-identical in test and production. Which crate in ADR 0045 the core uses for that seal is not settled by this ADR. Rust tests of the core that need approval signatures or a sealed unlock layer produce them with software keys in test-only Rust code (dev-dependencies or a separate test crate) that no release target links. The release-pipeline check covers both: no release artefact contains the Swift software implementation or the Rust test-only signing code. There is no "trust anything" path and no test-mode flag in any release binary (AGENTS.md section 3 rule 3).
+- **Tier T1 (PD-54).** Pure Rust crates (policy, check order, statement encoding, key hierarchy, backup format, log chain, helper protocol, parsers) run their tests in free CI on Linux and macOS; this replaces "pure Swift modules under `swift test`" above. The core clock stays injectable for time-based rules. The Swift app's logic that needs no Secure Enclave runs on macOS in CI. Exact commands are set at milestone M0 (AGENTS.md section 4).
+- **Tier T2 (PD-54).** A local macOS virtual machine while the repository is private, then free GitHub-hosted macOS runners once it is public (ADR 0042). The T2 cases above stay, with "XPC admission" read as socket peer admission over the local Unix socket of ADR 0044 (spike F1/SP-16).
+- **Tier T3 (PD-54).** The owner's own Mac, in a separate macOS user account used only for testing, with the test identity and ad hoc signing and a person present, per release candidate (ADR 0042). Touch ID inside a virtual machine is UNVERIFIED and not relied on.
+- **Coverage (PD-54).** Coverage of at least 95% for decision logic and at least 85% elsewhere. There are no silent exceptions: any excluded line or file is listed with a written reason that reviewers see.
+- **Test-first list (PD-54).** Keys and their wraps, approvals and Touch ID binding, every guard of AGENTS.md section 3 rule 3, backup and recovery, parsers of hostile input, cryptography, and install and update code are written test-first. The list has a catch-all: if it is unclear whether a change belongs on it, it does.
+- **Other gates (PD-54).** Fuzzing of every parser with cargo-fuzz, with a 24-hour zero-crash gate run overnight (F2/S-1); secret-leak and plaintext-spill scans; known-answer tests for every cryptographic composition against independent implementations (ADR 0033, ADR 0045); a reproducible-build check (TM/SP-23, ADR 0027).
+- **Lifecycle (PD-54).** While a change is being developed, the fast build check and targeted tests run; the owner of the change confirms with a smoke test that it works; then the full tests, coverage and gates run before merge. Delicate changes (security-sensitive, data-loss risk, hard to reverse) stay test-first throughout.
+- **Stated gaps (PD-54).** There is no real power-cut test and no restore test across different hardware. Crash and restore cases that can run on one Mac are in [TESTING_STRATEGY](../architecture/TESTING_STRATEGY.md). Neither is claimed.
+- **Peer admission spike.** F1/SP-15 is replaced by F1/SP-16 (ADR 0044, ADR 0043 amendment); the PD-47 amendment above reads with F1/SP-14 and F1/SP-16. The test identity rules stand, with the identity's own socket paths in place of Mach services.

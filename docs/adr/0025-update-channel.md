@@ -2,7 +2,7 @@
 
 ## Status
 
-Superseded by [ADR 0041](0041-update-notice-signed-manifest.md) (CTO ruling DP-3, 2026-12-07). Previously: accepted (F3 ruling, F3 RT-4, RT-5, RT-9), stripping and fallback proposed (SA-D8), pending spike F3/S6, which is now retired. Amended 2026-12-08 (PD-47, see Amendment): Team ID and notarization text void.
+Superseded by [ADR 0041](0041-update-notice-signed-manifest.md) (DP-3, 2026-12-07). Previously: accepted (F3 decision panel, F3 RT-4, RT-5, RT-9), stripping and fallback proposed (SA-D8), pending spike F3/S6, which is now retired. Amended 2026-12-08 (PD-47, see Amendment): Team ID and notarization text void. Amended 2026-12-09 (PD-50, see Amendment).
 
 ## Date
 
@@ -14,7 +14,7 @@ Updates must reach owners, but a root-owned core cannot be updated by an owner-a
 
 ## Requirements and constraints
 
-- PD-24, PD-26, DEP-10, DEP-11, AC-55, AC-56; PD-04; C-6; F3 RT-4 (high), RT-5, RT-9.
+- PD-24, PD-26, DEP-10, DEP-11, AC-55, AC-56; PD-04; F3 RT-4 (high), RT-5, RT-9.
 
 ## Options considered
 
@@ -37,9 +37,9 @@ Keeping Sparkle gives a vetted feed client and freshness UI without its installe
 
 ## Evidence
 
-- [F3 sections 0, 2, 5, 10.2 RT-4, RT-5, 10.3 RT-9](../architecture/decisions/F3-process-topology-install-update.md); [R6 F-12, V-10, V-12](../research/tech/R6-stack-supplychain-priorart.md); [SYSTEM_ARCHITECTURE 3.11, 6.17, SA-D8](../architecture/SYSTEM_ARCHITECTURE.md); [SECURITY_ARCHITECTURE 9](../security/SECURITY_ARCHITECTURE.md)
-- Sparkle: https://sparkle-project.org/documentation/publishing/ (informational updates; critical updates cannot be skipped), https://sparkle-project.org/documentation/package-updates/ (read 2026-12-06 per F3).
-- Advisories: GHSA-3x7w, GHSA-4v99 (fixed 2.9.6), GHSA-gcjm (2.11) per F3 section 5 (VERIFIED there; not re-fetched in this task).
+- F3 red-team findings RT-4, RT-5, RT-9 (plain ids; spike criteria in [IMPLEMENTATION_PLAN section 2](../architecture/IMPLEMENTATION_PLAN.md)); [R6 F-12, V-10, V-12](../research/tech/R6-stack-supplychain-priorart.md); [SYSTEM_ARCHITECTURE 3.11, 6.17, SA-D8](../architecture/SYSTEM_ARCHITECTURE.md); [SECURITY_ARCHITECTURE 9](../security/SECURITY_ARCHITECTURE.md)
+- Sparkle: https://sparkle-project.org/documentation/publishing/ (informational updates; critical updates cannot be skipped), https://sparkle-project.org/documentation/package-updates/ (read 2026-12-06 for the F3 panel).
+- Advisories: GHSA-3x7w, GHSA-4v99 (fixed 2.9.6), GHSA-gcjm (2.11), VERIFIED 2026-12-06 for the F3 panel; not re-fetched since.
 
 ## Decision
 
@@ -59,8 +59,12 @@ Use Sparkle only to announce updates from an EdDSA-signed feed, strip its instal
 
 ## Amendment (2026-12-07): superseded by ADR 0041
 
-CTO ruling DP-3 (IND-08, FND-08) drops Sparkle entirely. Option 4 above, the core-fetched signed manifest, becomes the only update-notice path, with the signature verified over the raw bytes in the core and the manifest parsed in the parser helper (DP-1). The anti-phishing notice text, the compiled-in download page, the 45-day freshness warning and the rule never to accept an older notice carry over unchanged into [ADR 0041](0041-update-notice-signed-manifest.md). The Sparkle settings, the stripping requirement and spike F3/S6 no longer apply. The text above is kept as the record of the earlier decision.
+DP-3 (IND-08, FND-08), held by ADR 0041, drops Sparkle entirely. Option 4 above, the core-fetched signed manifest, becomes the only update-notice path, with the signature verified over the raw bytes in the core and the manifest parsed in the parser helper (DP-1, ADR 0004 amendment). The anti-phishing notice text, the compiled-in download page, the 45-day freshness warning and the rule never to accept an older notice carry over unchanged into [ADR 0041](0041-update-notice-signed-manifest.md). The Sparkle settings, the stripping requirement and spike F3/S6 no longer apply. The text above is kept as the record of the earlier decision.
 
 ## Amendment (2026-12-08, PD-47 no paid Apple account)
 
 Read with ADR 0043 and the PD-47 amendment of ADR 0041. This ADR stays superseded. Its notice fields naming a signer Team ID, its `<TEAMID>` check in the Installer and its signed, notarized `.pkg` no longer apply to any release; ADR 0041 carries the current text.
+
+## Amendment (2026-12-09, PD-50)
+
+This ADR stays superseded. The CryptoKit signature check named in option 4 is now done in the Rust core with the cryptography set of ADR 0045 (ADR 0041 amendment), and the Sparkle XPC services named above never existed in the design that replaced this one. No text here is current design.

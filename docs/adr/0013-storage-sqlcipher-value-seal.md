@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (F5 ruling). Pending spikes F5/SP-1, F5/SP-2, F5/SP-3.
+Accepted 2026-12-07 (decision panel F5). Pending spikes F5/SP-1, F5/SP-2, F5/SP-3. Amended 2026-12-09 (PD-50, PD-51, see Amendment): SQLCipher through `rusqlite` `bundled-sqlcipher`; seal with the `chacha20poly1305` crate.
 
 ## Date
 
@@ -10,7 +10,7 @@ Accepted (F5 ruling). Pending spikes F5/SP-1, F5/SP-2, F5/SP-3.
 
 ## Context and problem
 
-The vault stores items, versions (all kept, PD-21), places, sessions, a hash-chained log and settings, must hide Never-secret names and places from files and Time Machine copies (PD-10 intent), and must survive crashes and power loss. The core cannot use the keychain (ADR 0008).
+Kexat stores items, versions (all kept, PD-21), places, sessions, a hash-chained log and settings, must hide Never-secret names and places from files and Time Machine copies (PD-10 intent), and must survive crashes and power loss. The core cannot use the keychain (ADR 0008).
 
 ## Requirements and constraints
 
@@ -35,15 +35,15 @@ Two layers cost one small, dependency-free record format and a second key (K_val
 ## Security and operational implications
 
 - Raw 256-bit key K_db = HKDF(VMK, vault id, `sqlcipher-key/v1`). WAL, `synchronous=FULL`, `fullfsync=ON`, `secure_delete=ON`, `foreign_keys=ON`, `cipher_memory_security=ON` unless F5/SP-3 shows unacceptable cost.
-- At every open the core asserts a non-empty `PRAGMA cipher_version` and the expected `cipher_provider`, else refuses to start (F5 RT-11, SQLCipher fail-open evidence).
+- At every open the core asserts a non-empty `PRAGMA cipher_version` and the expected `cipher_provider`, else refuses to start (finding F5 RT-11, SQLCipher fail-open evidence).
 - Value seal: ChaCha20-Poly1305 per version, random 12-byte nonce, AAD `item-payload/v1` || vault id || item id || version id, format byte `0x01`, under K_val.
 - Clearing keeps a tombstone; the UI says "cleared", never "erased" (F5 RT-16).
 - `data/` excluded from Time Machine as hygiene only; local APFS snapshots keep it for up to 24 hours (F5 RT-12). Moving to a new Mac always goes through restore.
-- Whether SQLCipher 4.21.x is the current release is UNVERIFIED in this task (the release history page could not be fetched on 2026-12-07); F5 holds the pinned-version claim.
+- Whether SQLCipher 4.21.x is the current release is UNVERIFIED in this task (the release history page could not be fetched on 2026-12-07); the pinned version is re-checked at M0.
 
 ## Evidence
 
-- [F5 2.1, 3.1, 6.2, 6.9, 7, 9, 10 RT-11, RT-12](../architecture/decisions/F5-storage-log-backup.md); [R5](../research/tech/R5-storage-crypto-backup-import.md); [SYSTEM_ARCHITECTURE 5.1 to 5.3](../architecture/SYSTEM_ARCHITECTURE.md); [SECURITY_ARCHITECTURE 5.1](../security/SECURITY_ARCHITECTURE.md)
+- Decision panel F5 (findings RT-11, RT-12, RT-16), as summarised in this ADR; [R5](../research/tech/R5-storage-crypto-backup-import.md); [SYSTEM_ARCHITECTURE 5.1 to 5.3](../architecture/SYSTEM_ARCHITECTURE.md); [SECURITY_ARCHITECTURE 5.1](../security/SECURITY_ARCHITECTURE.md)
 - SQLCipher design: https://www.zetetic.net/sqlcipher/design/ ; source: https://github.com/sqlcipher/sqlcipher/blob/master/src/sqlcipher.c
 - SQLite `temp_store`: https://sqlite.org/pragma.html#pragma_temp_store ; atomic commit: https://sqlite.org/atomiccommit.html ; serialize: https://sqlite.org/c3ref/serialize.html
 - TN3137 (file-based keychain on the deprecation road): https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains
@@ -64,3 +64,13 @@ Store all vault state in one SQLCipher 4.21.x database (`vault.db`, WAL) keyed b
 - SQLCipher 5.0 final, or F5/SP-2 finds a plaintext spill in 4.21: plan the move to 5.x.
 - Teams or multiple users (NFR-06): one database per vault id, shared nothing.
 - A public monotonic counter or sealed-storage API for daemons appears: anchor rollback detection in hardware.
+
+## Amendment (2026-12-09, PD-50, PD-51)
+
+Read with ADR 0044 and ADR 0045. The storage design is unchanged: one SQLCipher database keyed by K_db, WAL, the pragmas above, the `cipher_version` and `cipher_provider` checks at every open that refuse to start on mismatch, and a per-version ChaCha20-Poly1305 seal under K_val.
+
+- **Build.** SQLCipher is compiled from the source bundled with `libsqlite3-sys` through the `rusqlite` feature `bundled-sqlcipher`; this replaces "built from vendored source" with the vendored copy that crate ships, pinned and audited under ADR 0044. It is the only C compiled at build time (ADR 0045). Which SQLCipher version a given `libsqlite3-sys` release bundles, and whether it is 4.21.x, is UNVERIFIED until the pin is chosen at M0.
+- **Crypto provider.** The `libsqlite3-sys` build script selects CommonCrypto (`-DSQLCIPHER_CRYPTO_CC`, linking the Security and CoreFoundation frameworks) on Apple hosts and targets when no OpenSSL is configured or vendored (VERIFIED from the build script source, https://raw.githubusercontent.com/rusqlite/rusqlite/master/libsqlite3-sys/build.rs , read 2026-12-09). The build must not enable `bundled-sqlcipher-vendored-openssl` or an OpenSSL path for the macOS release. The `cipher_provider` check at open stays and names the expected provider.
+- **`SQLITE_TEMP_STORE=3`.** The same build script hard-codes `-DSQLITE_TEMP_STORE=2` for `bundled-sqlcipher` and appends defines from `LIBSQLITE3_FLAGS` without removing it (VERIFIED from the same source, 2026-12-09). Which value the compiler keeps when both are passed is UNVERIFIED. The build must prove the value is 3, for example from `PRAGMA compile_options` in a build check and an assertion at open that refuses to start otherwise; spike F5/SP-2 (plaintext spill scan) covers the result.
+- **Export.** The backup export (`ATTACH ':memory:'` and `sqlite3_serialize`) is reached through `rusqlite`; whether its serialize API is available with `bundled-sqlcipher` is UNVERIFIED until M0.
+- **Value seal.** The `chacha20poly1305` crate, with 12-byte random nonces from `getrandom`; format and AAD unchanged.

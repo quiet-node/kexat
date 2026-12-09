@@ -1,0 +1,76 @@
+# ADR 0044: Rust core and a small Swift app over a local Unix socket
+
+## Status
+
+Accepted 2026-12-09 (maintainers; PRD PD-50). Supersedes ADR 0003 (Swift everywhere) and ADR 0006 (XPC listeners). Peer admission over the socket is pending spike F1/SP-16, which replaces F1/SP-15. No admission claim is made until F1/SP-16 passes.
+
+## Date
+
+2026-12-09
+
+## Context and problem
+
+ADR 0003 chose Swift for every component and ADR 0006 chose XPC Mach services for every peer of the core. No code exists yet. Linux and Windows are planned after the first release, and the Swift and XPC choice ties the core, the parser helper, the CLI and the MCP shim to macOS. Several established password managers ship a Rust core under thin platform apps (UNVERIFIED in this ADR; no primary source fetched). The question is which language each component uses and how the core talks to the owner app and to agents, without weakening any guard (AGENTS.md section 3 rule 3).
+
+## Requirements and constraints
+
+- PD-04 (a trap in the core locks Kexat for every agent), PD-23 (Secure Enclave approval key, Touch ID, native popup), PD-26 (core under its own system account), INV-03 (the agent channel never accepts a signature or an owner action), SEC-01, SEC-20, AG-04.
+- Platform facts that do not change with the language: a system-domain daemon cannot use the data protection keychain, Touch ID or biometric keys (TN3137, ADR 0008), so the Secure Enclave keys and LocalAuthentication stay in an owner-session app.
+- No custom cryptography (AGENTS.md section 3 rule 1); no third-party build-time code fetched from outside the repository (section 3 rule 5).
+- Zero budget (PD-46); no paid Apple account (PD-47, ADR 0043), so no Team ID can be named in any code identity.
+
+## Options considered
+
+1. **Rust core, helper, CLI and shim; small Swift app; local Unix socket with peer checks between app and core (chosen).**
+2. **Swift everywhere over XPC (ADR 0003, ADR 0006):** native XPC and Security framework access, but every component is macOS-only and a second implementation is needed for Linux or Windows.
+3. **Rust core linked into the Swift app through FFI:** puts the vault master key in the owner session and overturns PD-26 and ADR 0008; rejected.
+4. **Rust core reached over XPC through FFI bindings:** keeps the XPC per-message requirement but adds unsafe FFI at the most security-critical boundary, which ADR 0003 counted against Rust; still macOS-only at the transport.
+5. **Go core:** no reliable secret wipe (ADR 0003 option D); rejected.
+
+## Trade-off analysis
+
+The Rust core gives memory safety without a garbage collector, portable logic for later platforms and one language for the core, the helper, the CLI and the MCP shim. The Swift app stays small: popup UI, Touch ID, Secure Enclave keys, and the backup courier role of ADR 0015. A Unix socket works on every planned platform and is already used for ssh-agent (ADR 0022) and the day-two gateway (ADR 0021).
+
+The cost is the peer-identity argument that made ADR 0006 choose XPC. Research R1 F-14 found that on macOS `getpeereid` and `LOCAL_PEERCRED` are fixed at connect and reliable for uid and gid only, while `LOCAL_PEERPID` and `LOCAL_PEERTOKEN` report the last process that used the peer socket, not the connector. XPC gave a system-checked per-message code-signing requirement; a socket gives that only if the core reads the peer audit token and checks the peer's code signature itself, and only if the race in F-14 cannot be used to pass a genuine peer's identity to another process (for example by descriptor passing or inheritance). This ADR does not claim that it can. Spike F1/SP-16 decides it, and the owner channel and agent channel stay separate sockets so INV-03 does not rest on admission alone.
+
+A Rust crate tree also runs build scripts and proc macros on the build machine (the reason ADR 0003 gave against Rust). The dependency rule below answers that with a short allowlist, audits of every build script and proc macro, and CI checks.
+
+## Security and operational implications
+
+- **Components.** Rust: the core `kexatd` (all policy, storage, cryptography, egress, ssh-agent), the parser helper `kexat-parse` (ADR 0004), and the CLI and MCP shim `kexat` (ADR 0018). Swift: `Kexat.app` with popup UI, Touch ID, the Secure Enclave approval and unlock keys (ADR 0009) and the backup courier (ADR 0015). The app holds no policy logic: it renders statements the core mints (ADR 0011) and returns signatures the core verifies.
+- **No FFI between app and core, no XPC.** The app and the core are separate processes that exchange length-prefixed messages over a local Unix socket. The core keeps one listener per peer class, each in a directory the core account owns, with a node ACL for the enrolled owner uid: `run/owner.sock` for the app, `run/agent.sock` for the CLI and shim, `run/ssh/agent.sock` for ssh-agent (ADR 0022) and, on day two, `run/gateway.sock` (ADR 0021); SA 4.1 is normative. Only the owner socket accepts approval signatures and owner actions (INV-03). Clients check with `getpeereid` that the socket's peer is the core account before they send any byte (SA 4.1).
+- **Peer admission (pending F1/SP-16).** At accept the core requires `getpeereid` uid equal to the enrolled owner uid, then reads the peer audit token (for example `LOCAL_PEERTOKEN`) and checks the peer's code signature against the code identity pinned without a Team ID (ADR 0043, ADR 0007 amendment), with the hardened runtime and no `get-task-allow`. F1/SP-16 must show that another process of the same user, a re-signed or modified copy, PID reuse, and descriptor passing or inheritance from a genuine peer are refused. Pass criteria are in [IMPLEMENTATION_PLAN section 2](../architecture/IMPLEMENTATION_PLAN.md). If F1/SP-16 fails, work that depends on the app-core channel stops and a new ADR is written; there is no silent fallback.
+- **Wire format.** Every socket face has one decoder with a size cap, a depth cap and a typed error (AGENTS.md section 7). The core decodes socket frames from agent-reachable peers; the frame format and whether its decoder runs in the core or the helper are decided at M0 under the parsing-rule scope of ADR 0004.
+- **Hung core.** The ADR 0006 amendment (REL-07) carries over to the socket: every call that is not a deliberate wait has a per-call deadline, the CLI emits `vault_unavailable` itself when the core does not answer, the app reconnects with capped backoff, and the core never kills itself.
+- **Unsafe and FFI sites.** Sandbox entry in the helper, `mlock`, the audit-token read, the code-signature check and any other OS call without a safe binding are confined to one small reviewed crate. Every other workspace crate uses `#![forbid(unsafe_code)]`; unsafe code inside third-party dependencies is covered by the `cargo-vet` audit instead. A second unsafe or FFI site needs an ADR.
+- **Dependency rule for Rust.** Runtime crates come only from the allowlist: the cryptography set of ADR 0045, `rusqlite` with `bundled-sqlcipher` (ADR 0013), and `libc`. Each entry has a pinned version and lockfile hash, a written reason, a second reviewer and a licence check against the AGPL-3.0 allowlist. CI runs `cargo-deny` (licences, advisories, duplicate and banned crates) and `cargo-vet` (every crate in the tree is audited or exempted with a reason). The `build.rs` and proc macros of every dependency, direct or transitive, are audited before the pin is accepted. Nothing fetches code at build time from outside the repository; builds are offline from vendored sources. Any other crate (for example an async runtime, the HTTP and TLS client of ADR 0020, a CBOR or JSON library, an MCP SDK, or Argon2 and PBKDF2 for Bitwarden import) needs its own ADR at M0 before use.
+- **Test-only tools.** The pinned age reference binary stays as an independent cross-check of the age crate in tests (ADR 0045, ADR 0015 amendment) and is never shipped; CI checks that no shipped binary contains it.
+- **Release builds.** The release profile and the panic strategy are set at M0; the non-trapping rules of ADR 0005 apply whichever is chosen.
+
+## Evidence
+
+- [R1 F-14 and the socket rows of the IPC comparison](../research/tech/R1-macos-isolation-ipc.md) (racy `LOCAL_PEERPID` and `LOCAL_PEERTOKEN`, read from XNU source per R1): the main counter-evidence to this decision.
+- [R6](../research/tech/R6-stack-supplychain-priorart.md) (supply chain); [SYSTEM_ARCHITECTURE 3, 4.1, 4.2, 4.3](../architecture/SYSTEM_ARCHITECTURE.md); [SECURITY_ARCHITECTURE 8](../security/SECURITY_ARCHITECTURE.md).
+- TN3137 (daemons and the keychain): https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains
+- `cargo-deny`: https://github.com/EmbarkStudios/cargo-deny ; `cargo-vet`: https://github.com/mozilla/cargo-vet (tools named; behaviour as used here UNVERIFIED until M0).
+- Rust cores in other password managers: UNVERIFIED (no primary source fetched for this ADR).
+- Whether `LOCAL_PEERTOKEN` plus a code-signature check admits only genuine peers: UNVERIFIED until F1/SP-16.
+
+## Decision
+
+Build the core, the parser helper, the CLI and the MCP shim in Rust, and the owner app in Swift. The app and the core talk only over a local Unix socket with peer checks: owner uid by `getpeereid`, then the peer audit token and a code-signature check against the pinned code identity, pending F1/SP-16. There is no FFI between app and core and no XPC. Runtime crates come only from the allowlist above, under `cargo-deny`, `cargo-vet` and audited build scripts and proc macros. Every other crate needs its own ADR at M0.
+
+## Consequences and accepted compromises
+
+- The per-message code-signing filter that XPC gave is replaced by a check the core performs itself, which must be proven (F1/SP-16) before the app-core channel is built.
+- Two languages and two toolchains. The Swift app stays small and holds no policy.
+- Every ADR that names Swift, CryptoKit, XPC, URLSession or Network.framework for the core is read through an amendment that points here or to ADR 0045.
+- The parsing-rule scope of ADR 0004 (Apple system code allowed in the core for TLS, HTTP framing and XPC decoding) no longer covers the core's transport and HTTP stack; both are open at M0 (ADR 0004 amendment, ADR 0020 amendment).
+- Open at M0, each needing its own ADR: async runtime, HTTP and TLS client, CBOR and JSON handling, socket frame format, MCP layer dependencies, Bitwarden import key derivation and decryption crates.
+
+## Revisit conditions
+
+- F1/SP-16 fails: stop dependent work and write a new ADR (options include XPC through a reviewed FFI layer for the owner channel only).
+- A needed platform binding cannot fit in the one reviewed unsafe crate.
+- `cargo-vet` or a build-script audit finds a crate in the allowlist that runs unreviewable code at build time.
+- Linux or Windows enters scope: write the platform seams for app, keys and peer identity as new ADRs.

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (F3, F4 RT-10). Amended 2026-12-07 (REL-07, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): requirement without a Team ID, pending F1/SP-15.
+Superseded by 0044 (2026-12-09, PRD PD-50). Previously accepted 2026-12-07 (decision panels F3 and F4, finding F4 RT-10); amended 2026-12-07 (REL-07) and 2026-12-08 (PD-47), see Amendments. The text below is kept as the record of the earlier decision. The core now has no XPC listeners: the app and agents reach it over local Unix sockets with peer checks (ADR 0044, spike F1/SP-16, which replaces F1/SP-15). The hung-core rules of the REL-07 amendment carry over to the socket (ADR 0044).
 
 ## Date
 
@@ -38,8 +38,8 @@ XPC gives a system-checked, per-message code-signing requirement and keeps the a
 
 ## Evidence
 
-- [R1 8.3, F-12 to F-14](../research/tech/R1-macos-isolation-ipc.md); [F3 sections 0, 5, 10.3](../architecture/decisions/F3-process-topology-install-update.md); [F4 10.2 RT-10, section 5](../architecture/decisions/F4-agent-surface-protocols.md); [SYSTEM_ARCHITECTURE 4.1, 4.2](../architecture/SYSTEM_ARCHITECTURE.md)
-- `NSXPCConnection.setCodeSigningRequirement`: https://developer.apple.com/documentation/foundation/nsxpcconnection/setcodesigningrequirement(_:) (VERIFIED per F1 section 5).
+- [R1 8.3, F-12 to F-14](../research/tech/R1-macos-isolation-ipc.md); decision panels F3 and F4 (finding RT-10), as summarised in this ADR; [SYSTEM_ARCHITECTURE 4.1, 4.2](../architecture/SYSTEM_ARCHITECTURE.md)
+- `NSXPCConnection.setCodeSigningRequirement`: https://developer.apple.com/documentation/foundation/nsxpcconnection/setcodesigningrequirement(_:) (VERIFIED from Apple documentation, checked before 2026-12-07).
 
 ## Decision
 
@@ -48,7 +48,7 @@ The core vends exactly three Mach services, `<id>.owner`, `<id>.agent` and `<id>
 ## Consequences and accepted compromises
 
 - XPC code-signing requirements for command-line tools (info-plist clauses) need a spike (F3/S4); fallback is an accept-time signing-information check.
-- The shim and CLI are "a vault binary", not "an honest agent"; any agent can drive them (R1 S6).
+- The shim and CLI are "a Kexat binary", not "an honest agent"; any agent can drive them (R1 S6).
 
 ## Revisit conditions
 
@@ -57,14 +57,14 @@ The core vends exactly three Mach services, `<id>.owner`, `<id>.agent` and `<id>
 
 ## Amendment (2026-12-07)
 
-CTO ruling on design review, REL-07 (SA-D14). A hung or unreachable core now has defined behaviour.
+Design-review concern REL-07 (SA-D14). A hung or unreachable core now has defined behaviour.
 
 - Every XPC call that is not a deliberate wait carries a per-call deadline (starting value 10 seconds).
-- When the core does not answer or the connection fails, the vault binary emits the refusal code `vault_unavailable` itself, with the message "The vault is not running or not responding; ask the owner" and a distinct exit code. The app shows "not responding".
+- When the core does not answer or the connection fails, the `kexat` binary emits the refusal code `vault_unavailable` itself, with the message "The vault is not running or not responding; ask the owner" and a distinct exit code. The app shows "not responding".
 - The app re-establishes its owner connection on invalidation with exponential backoff capped at 5 seconds and re-sends `hello`.
-- The core never kills itself. There is no automatic watchdog restart, because that would apply the PD-04 lock to a state that is not a crash. The owner restarts the core deliberately, by restarting the Mac or by running the `sudo launchctl kickstart` command the vault window shows (one admin prompt), followed by the normal PD-04 unlock (SA 7.1).
-- A condition that makes the vault unusable (SQLCipher runtime guard failure, crash loop, failed migration, missing data) puts the core in a `degraded` state that stays up, answers agents with `vault_locked` and a distinct reason, never opens the database for agents, and shows the reason in the vault window (ADR 0035).
+- The core never kills itself. There is no automatic watchdog restart, because that would apply the PD-04 lock to a state that is not a crash. The owner restarts the core deliberately, by restarting the Mac or by running the `sudo launchctl kickstart` command the Kexat window shows (one admin prompt), followed by the normal PD-04 unlock (SA 7.1).
+- A condition that makes the vault unusable (SQLCipher runtime guard failure, crash loop, failed migration, missing data) puts the core in a `degraded` state that stays up, answers agents with `vault_locked` and a distinct reason, never opens the database for agents, and shows the reason in the Kexat window (ADR 0035).
 
 ## Amendment (2026-12-08, PD-47 no paid Apple account)
 
-Read with ADR 0043. The listener requirement can no longer name a Developer ID or Team ID. It pins a requirement without a Team ID, for example the code directory hash of the genuine peer recorded at install and at each update from the single package (ADR 0002), plus `identifier`, plus the `CFBundleVersion` floor clause. Spike F1/SP-15 decides whether this admits only the genuine peers. If it fails, dependent work stops and the founder chooses between paying and a stated weaker guard; there is no silent fallback.
+Read with ADR 0043. The listener requirement can no longer name a Developer ID or Team ID. It pins a requirement without a Team ID, for example the code directory hash of the genuine peer recorded at install and at each update from the single package (ADR 0002), plus `identifier`, plus the `CFBundleVersion` floor clause. Spike F1/SP-15 decides whether this admits only the genuine peers. If it fails, dependent work stops and the maintainers choose between paying and a stated weaker guard; there is no silent fallback.

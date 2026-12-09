@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (F1 6.4, F1 RT-7, RT-11). Pending internal cryptography review (ADR 0042) and spikes F1/SP-7, F1/SP-12. Amended 2026-12-07 (T-020, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042.
+Accepted 2026-12-07 (decision panel F1, findings RT-7, RT-11). Pending internal cryptography review (ADR 0042) and spikes F1/SP-7, F1/SP-12. Amended 2026-12-07 (T-020, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-09 (PD-48, PD-50, PD-51, see Amendment): Rust core mints and verifies; channel is the owner socket.
 
 ## Date
 
@@ -10,7 +10,7 @@ Accepted (F1 6.4, F1 RT-7, RT-11). Pending internal cryptography review (ADR 004
 
 ## Context and problem
 
-PD-23 says an approval is a signature, not a flag: a signature from a fingerprint-only Secure Enclave key over the vault's own description of the request, checked by the core. The design must stop the owner signing a statement that differs from what the popup shows, stop replay, and survive agent-written text in the popup.
+PD-23 says an approval is a signature, not a flag: a signature from a fingerprint-only Secure Enclave key over Kexat's own description of the request, checked by the core. The design must stop the owner signing a statement that differs from what the popup shows, stop replay, and survive agent-written text in the popup.
 
 ## Requirements and constraints
 
@@ -39,10 +39,10 @@ Having the core mint and store the bytes means the signature is verified against
 
 ## Evidence
 
-- [F1 6.4, 10 RT-7, RT-11](../architecture/decisions/F1-key-custody-unlock-approval.md); [R2 4.5, 8.2 C4, C5](../research/tech/R2-secure-enclave-approvals-keys.md); [SECURITY_ARCHITECTURE 5.1, 5.4](../security/SECURITY_ARCHITECTURE.md); [SYSTEM_ARCHITECTURE 6.5, 7.2](../architecture/SYSTEM_ARCHITECTURE.md)
+- Decision panel F1 (findings RT-7, RT-11), as summarised in this ADR; [R2 4.5, 8.2 C4, C5](../research/tech/R2-secure-enclave-approvals-keys.md); [SECURITY_ARCHITECTURE 5.1, 5.4](../security/SECURITY_ARCHITECTURE.md); [SYSTEM_ARCHITECTURE 6.5, 7.2](../architecture/SYSTEM_ARCHITECTURE.md)
 - Deterministic CBOR: https://www.rfc-editor.org/rfc/rfc8949.html section 4.2.1 .
 - WebAuthn challenge length: https://w3c.github.io/webauthn/ section 13.5.3 .
-- XPC per-message requirement (see ADR 0006).
+- XPC per-message requirement (see ADR 0006, superseded by ADR 0044).
 
 ## Decision
 
@@ -62,7 +62,7 @@ The core mints the canonical CBOR statement at display time, stores it under `re
 
 ## Amendment (2026-12-07)
 
-CTO ruling on design review, T-020. A newly shown popup has a short non-activation delay before its approve control or the Touch ID request accepts input, so a click or key press aimed at something else cannot land on it. The popup shows how many requests are queued behind it. The delay value is set in the architecture and tested in spike F1/SP-12.
+Threat-model change T-020. A newly shown popup has a short non-activation delay before its approve control or the Touch ID request accepts input, so a click or key press aimed at something else cannot land on it. The popup shows how many requests are queued behind it. The delay value is set in the architecture and tested in spike F1/SP-12.
 
 ## Amendment (2026-12-08, PD-45 cut list)
 
@@ -70,4 +70,13 @@ PRD PD-45 (2026-12-08): passkeys are out of the first release (ADR 0023 amendmen
 
 ## Amendment (2026-12-08, PD-46 zero budget)
 
-PRD PD-46 and ADR 0042 replace the external cryptography review gate of ADR 0033 with test vectors checked against independent implementations plus an internal adversarial review recorded in the CTO worklog before build. A blocking internal finding blocks build and release. The revisit condition on a cryptography review finding now refers to the internal review: a blocking finding in the statement composition changes the format before build. The statement form is unchanged. The no-custom-cryptography rule stands, and no guard changes.
+PRD PD-46 and ADR 0042 replace the external cryptography review gate of ADR 0033 with test vectors checked against independent implementations plus an internal adversarial review recorded before build (ADR 0042). A blocking internal finding blocks build and release. The revisit condition on a cryptography review finding now refers to the internal review: a blocking finding in the statement composition changes the format before build. The statement form is unchanged. The no-custom-cryptography rule stands, and no guard changes.
+
+## Amendment (2026-12-09, PD-48, PD-50, PD-51)
+
+Read with ADR 0044 and ADR 0045. The statement format, the popup rules and single use by `request_id` are unchanged.
+
+- **Core side.** The Rust core mints the canonical statement, computes SHA-256 with `sha2` and `operation_digest` with HMAC-SHA256 (`hmac`, pending confirmation in ADR 0045), and verifies the returned ECDSA P-256 signature with `p256` (verify only) against the pinned approval key, in place of CryptoKit. How the deterministic CBOR encoding is produced (a small encoder in the core or a CBOR library) is decided at M0 with its own ADR (ADR 0044); the core still only encodes statements and never decodes them.
+- **Channel.** The core pushes statements to the app, and the app returns signatures, over the owner socket only (ADR 0044). The XPC per-message requirement cited above is replaced by socket peer admission, pending spike F1/SP-16. The app is still the only peer whose connection can submit a signature (INV-03).
+- **App side.** The Swift app decodes the statement bytes it renders and signs with the Secure Enclave key, as before.
+- **Scope.** Passkeys are out of the first release (PD-48, ADR 0046), so the WebAuthn challenge-length constraint above does not apply to it.

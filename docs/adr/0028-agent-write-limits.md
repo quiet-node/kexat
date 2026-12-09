@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted with provisional constants (CTO ruling DP-6, 2026-12-07; numbers from TM 11.1, final values after F5/SP-3); reading of PD-21: founder accepted 2026-12-07 (PD-38; numbers stay provisional until F5/SP-3). Amended 2026-12-07 (see Amendments).
+Accepted with provisional constants (DP-6, 2026-12-07; numbers from TM 11.1, final values after F5/SP-3); reading of PD-21: accepted 2026-12-07 (PD-38; numbers stay provisional until F5/SP-3). Amended 2026-12-07 (see Amendments). Amended 2026-12-09 (PD-48, PD-53, see Amendment).
 
 ## Date
 
@@ -25,7 +25,7 @@ PD-21 keeps every earlier version until the owner clears it with Touch ID and fo
 
 ## Trade-off analysis
 
-The numbers are first estimates with no product targets (A-17), so they are proposed, not accepted: an honest solo setup is expected to create tens of agent writes a day, and 200 a day lets an attacker reach L-3 in about 25 days. They bound worst-case agent-originated growth at 32 MiB of values plus overhead, well inside a consumer cloud quota. Reaching a limit is a vault-window notice, not an alert; whether to alert is a founder question (TM 17 item 7).
+The numbers are first estimates with no product targets (A-17), so they are proposed, not accepted: an honest solo setup is expected to create tens of agent writes a day, and 200 a day lets an attacker reach L-3 in about 25 days. They bound worst-case agent-originated growth at 32 MiB of values plus overhead, well inside a consumer cloud quota. Reaching a limit is a Kexat-window notice, not an alert; whether to alert was a PRD open question (TM 17 item 7, later OQ-40), decided by PD-38.
 
 ## Security and operational implications
 
@@ -35,11 +35,11 @@ The numbers are first estimates with no product targets (A-17), so they are prop
 
 ## Evidence
 
-- [THREAT_MODEL 11.1, 11.2, 17 item 7](../security/THREAT_MODEL.md); [SECURITY_ARCHITECTURE 4.6](../security/SECURITY_ARCHITECTURE.md); [SYSTEM_ARCHITECTURE 4.4, 5.1, 5.4, 9.3](../architecture/SYSTEM_ARCHITECTURE.md); [F5 10 RT-1, RT-14](../architecture/decisions/F5-storage-log-backup.md); [PRD PD-21](../product/PRD.md)
+- [THREAT_MODEL 11.1, 11.2, 17 item 7](../security/THREAT_MODEL.md); [SECURITY_ARCHITECTURE 4.6](../security/SECURITY_ARCHITECTURE.md); [SYSTEM_ARCHITECTURE 4.4, 5.1, 5.4, 9.3](../architecture/SYSTEM_ARCHITECTURE.md); F5 red-team findings RT-1, RT-14 (plain ids); [PRD PD-21](../product/PRD.md)
 
 ## Decision
 
-Adopt L-1, L-2 and L-3 as the starting vault-wide agent write limits, with refusal (never discard) on reaching them and owner-only raising, and revisit the numbers after dogfooding. Marked proposed because the numbers are an estimate awaiting CTO confirmation.
+Adopt L-1, L-2 and L-3 as the starting vault-wide agent write limits, with refusal (never discard) on reaching them and owner-only raising, and revisit the numbers after dogfooding. Marked proposed because the numbers are an estimate awaiting confirmation (accepted as provisional constants by DP-6, see Amendment).
 
 ## Consequences and accepted compromises
 
@@ -50,22 +50,27 @@ Adopt L-1, L-2 and L-3 as the starting vault-wide agent write limits, with refus
 
 - Dogfooding shows honest use reaches the limits.
 - F5/SP-3 hostile-load results change the growth analysis.
-- Founder decides on alerting at the limit.
+- PD-38 changes on alerting at the limit.
 
 ## Amendment (2026-12-07)
 
-Design review IND-03 and CTO rulings REL-05 and REL-06.
+Design review IND-03 and rulings REL-05 and REL-06 (2026-12-07).
 
-- PD-21 asks for one vault-wide growth limit; this ADR sets three (L-1 per value, L-2 per rolling 24 hours, L-3 retained). L-2 is a rate limit that PD-21 did not authorise. The founder reading, including a vault-window notice instead of an alert at the limit, is PRD OQ-40, which replaces the reference to TM 17 item 7 above.
+- PD-21 asks for one vault-wide growth limit; this ADR sets three (L-1 per value, L-2 per rolling 24 hours, L-3 retained). L-2 is a rate limit that PD-21 did not authorise. The reading of PD-21, including a Kexat-window notice instead of an alert at the limit, is PRD OQ-40, which replaces the reference to TM 17 item 7 above.
 - Use-rate limits, counted use entries and hourly log-delta backups are decided in ADR 0038, which also carries the proposed vault-wide refusal-row budget (REL-12). The refusal rate limit and refusal aggregation listed above stay as they are.
 
 ## Amendment (2026-12-07): provisional constants and agent-caused backup cadence (DP-6, DP-10)
 
-CTO rulings on the blueprint decision points.
+Rulings on the blueprint decision points (2026-12-07).
 
-- **DP-6.** The limits L-1 to L-3 are accepted as provisional constants. Their final values are set after F5/SP-3; the status above changes from Proposed to Accepted with provisional constants. The founder reading of PD-21 (three limits and a notice) stays open as PRD OQ-40.
+- **DP-6.** The limits L-1 to L-3 are accepted as provisional constants. Their final values are set after F5/SP-3; the status above changes from Proposed to Accepted with provisional constants. The reading of PD-21 (three limits and a notice) stays open as PRD OQ-40.
 - **DP-10.** The "agent-caused backup cadence capped (3 per hour at 60 seconds, then one per 10 minutes)" listed above is replaced: agent-caused changes are captured in encrypted change delta files within 60 seconds, with full snapshots at most daily and on owner changes (ADR 0015 amendment, SA 5.4). Final cadence after F5/SP-3.
 
-## Amendment (2026-12-07, founder answers)
+## Amendment (2026-12-07, PD-38)
 
-On 2026-12-07 the founder accepted the CTO recommendation on PRD OQ-40 with no change; the decision is PRD PD-38, a reading of PD-21: three limits instead of one (at most 64 KiB per value, at most 200 agent writes in any 24 hours, at most 5,000 agent records or 32 MiB of agent values kept); reaching a limit refuses further agent writes, discards nothing and shows a notice in the vault window, not an alert. The numbers stay starting values, final after spike F5/SP-3, and are revisited after dogfooding. "The founder reading ... is PRD OQ-40" and "stays open as PRD OQ-40" above now read as decided by PD-38.
+On 2026-12-07 PRD OQ-40 was decided as PRD PD-38, a reading of PD-21: three limits instead of one (at most 64 KiB per value, at most 200 agent writes in any 24 hours, at most 5,000 agent records or 32 MiB of agent values kept); reaching a limit refuses further agent writes, discards nothing and shows a notice in the Kexat window, not an alert. The numbers stay starting values, final after spike F5/SP-3, and are revisited after dogfooding. "The reading of PD-21 ... is PRD OQ-40" and "stays open as PRD OQ-40" above now read as decided by PD-38.
+
+## Amendment (2026-12-09, PD-48, PD-53)
+
+- **Backup cadence (PD-53).** ADR 0015 as amended by PD-53 sets the backup cadence: one snapshot after changes plus the last 30 daily copies, with no separate hourly log-delta files. PD-53 does not address the agent-caused change delta files of the DP-10 amendment above; per the ADR 0015 amendment they stay as designed until SA 5.4 settles them with the PD-53 cadence. Final cadence still follows F5/SP-3. The limits L-1 to L-3 and the refusal behaviour are unchanged.
+- **Fill limits (PD-48).** There is no website fill in the first release (ADR 0046), so the fill limits listed among the other growth controls (30 per session and 120 vault-wide per hour, ADR 0023) do not apply to it.

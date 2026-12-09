@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (CTO ruling DP-3, 2026-12-07; IND-08, FND-08). Supersedes ADR 0025. Amended 2026-12-08 (PD-47, see Amendment): checksum replaces Team ID in the notice; not notarized.
+Accepted 2026-12-07 (ruling DP-3 on the blueprint decision points; IND-08, FND-08). Supersedes ADR 0025. Amended 2026-12-08 (PD-47, see Amendment): checksum replaces Team ID in the notice; not notarized. Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust core, Rust signature check, F1/SP-16.
 
 ## Date
 
@@ -10,11 +10,11 @@ Accepted (CTO ruling DP-3, 2026-12-07; IND-08, FND-08). Supersedes ADR 0025. Ame
 
 ## Context and problem
 
-ADR 0025 kept Sparkle inside the owner app to announce updates, with its installer components stripped and a core-fetched signed manifest as the fallback (SA-D8). Two problems remained. Sparkle parsed its XML feed inside the app that can use the Secure Enclave approval keys, and whether it checks the feed signature before parsing was UNVERIFIED (FND-08, T-112). Proving that `Autoupdate`, `Updater.app` and Sparkle's XPC services were absent needed spike F3/S6, and Sparkle's root-installer advisories (versions below 2.9.6, and a 2026 `.pkg` replay advisory) made it a dependency to watch for a component the product never uses to install. The independent review asked for the manifest to become the primary path (IND-08). The CTO ruled at DP-3 to drop Sparkle entirely.
+ADR 0025 kept Sparkle inside the owner app to announce updates, with its installer components stripped and a core-fetched signed manifest as the fallback (SA-D8). Two problems remained. Sparkle parsed its XML feed inside the app that can use the Secure Enclave approval keys, and whether it checks the feed signature before parsing was UNVERIFIED (FND-08, T-112). Proving that `Autoupdate`, `Updater.app` and Sparkle's XPC services were absent needed spike F3/S6, and Sparkle's root-installer advisories (versions below 2.9.6, and a 2026 `.pkg` replay advisory) made it a dependency to watch for a component the product never uses to install. The independent review asked for the manifest to become the primary path (IND-08). DP-3 dropped Sparkle entirely.
 
 ## Requirements and constraints
 
-- PD-24, PD-26, DEP-10, DEP-11, AC-38, AC-55, AC-56; PD-04; C-6; F3 RT-4 (high), RT-5, RT-9.
+- PD-24, PD-26, DEP-10, DEP-11, AC-38, AC-55, AC-56; PD-04; F3 RT-4 (high), RT-5, RT-9.
 - F2 parsing rule as scoped by DP-1: every hand-written parser of agent- or upstream-supplied structured data, the update manifest included, runs in the parser helper.
 
 ## Options considered
@@ -34,15 +34,15 @@ Option 1 removes a dependency, the app's only network fetch, and the in-app feed
 - **Signature first.** The response is a fixed-length Ed25519 signature followed by the manifest bytes. The core splits it at the fixed offset and verifies the signature with CryptoKit against the public key compiled into the core, over the raw manifest bytes, before anything parses them. A failed check discards the bytes and logs an operational event; nothing reaches the helper or the app.
 - **Parse in the helper.** Only verified bytes go to the helper's `manifest` job, which returns fixed fields: format version, build number, issue time, security flag, expected file name and size. The core re-checks by comparison only: the build is newer than the running build and not older than the newest build accepted before; the issue time is not older than the newest one accepted before; the file name equals the name the core builds from the build number, byte for byte.
 - **Notice.** The core pushes `notice{kind: update_available}` with those fields to the app. The app renders it from a fixed template, never shows or opens a URL from the manifest, and opens the download page compiled into the app. Each notice names the expected file name, size and signer Team ID (compiled into the app) and tells the owner to type the administrator password only after opening the Installer's lock icon and seeing `<TEAMID>`. Security releases are marked as such. The product never raises any other admin prompt; non-security changes are batched so prompts stay rare (F3 RT-4, carried over from ADR 0025).
-- **Freshness.** The vault window warns when the newest valid manifest is older than 45 days, and the core never accepts a manifest older than the last one accepted (F3 RT-9, carried over from ADR 0025).
+- **Freshness.** The Kexat window warns when the newest valid manifest is older than 45 days, and the core never accepts a manifest older than the last one accepted (F3 RT-9, carried over from ADR 0025).
 - **Key.** The manifest signing key is an Ed25519 key held offline on the release Mac with the other release keys (ADR 0027). Changing it ships in a signed `.pkg`.
 - **Downgrade.** Unchanged: ADR 0007 floors; an older core relocks after unlock; the manifest high-water mark stops a replayed older notice.
 
 ## Evidence
 
-- [CTO_WORKLOG, CTO rulings on blueprint decision points, DP-1 and DP-3](../CTO_WORKLOG.md); [review/independent.md IND-08](../architecture/review/independent.md); [DESIGN_REVIEW 2.4, FND-08](../architecture/DESIGN_REVIEW.md).
-- [F3 sections 10.2 RT-4, RT-5, 10.3 RT-9](../architecture/decisions/F3-process-topology-install-update.md) (the RT-5 alternative is this design); [SYSTEM_ARCHITECTURE 3.11, 4.3, 6.17](../architecture/SYSTEM_ARCHITECTURE.md); [SECURITY_ARCHITECTURE 9](../security/SECURITY_ARCHITECTURE.md).
-- Sparkle advisories GHSA-3x7w, GHSA-4v99 (fixed 2.9.6), GHSA-gcjm (fixed 2.11) per F3 section 5 and TECHNICAL_RESEARCH section 2; not re-fetched in this task.
+- Rulings DP-1 (held by the ADR 0004 amendment) and DP-3 (held by this ADR); design review concerns IND-08 and FND-08 (plain ids; open concerns in [RISK_REGISTER](../architecture/RISK_REGISTER.md)).
+- F3 red-team findings RT-4, RT-5, RT-9 (plain ids; the RT-5 alternative is this design); [SYSTEM_ARCHITECTURE 3.11, 4.3, 6.17](../architecture/SYSTEM_ARCHITECTURE.md); [SECURITY_ARCHITECTURE 9](../security/SECURITY_ARCHITECTURE.md).
+- Sparkle advisories GHSA-3x7w, GHSA-4v99 (fixed 2.9.6), GHSA-gcjm (fixed 2.11) per [TECHNICAL_RESEARCH section 2](../research/TECHNICAL_RESEARCH.md); not re-fetched for this ADR.
 
 ## Decision
 
@@ -64,3 +64,11 @@ Do not ship Sparkle. The core fetches a small Ed25519-signed update manifest fro
 ## Amendment (2026-12-08, PD-47 no paid Apple account)
 
 Read with ADR 0043. Every update stays an Ed25519 signed manifest and a `.pkg` the owner downloads from the compiled-in download page and installs through the macOS Installer, but the `.pkg` is ad hoc signed and not notarized, with no Team ID. The notice no longer names a signer Team ID and no longer tells the owner to look for `<TEAMID>` in the Installer. The manifest gains one fixed field, `file_sha256` (32 bytes), parsed by the helper under the same caps and typed errors as the other fields; the notice names the expected file name, size and SHA-256 checksum, and the owner checks the downloaded file against it before opening it. This is an S2 change to a parser of external bytes: the hostile-input corpus and the TM rows are updated with it. After install, the installer-recorded code directory hash pinned for peer admission (spike F1/SP-15) replaces any Developer ID or Team ID check on the updated binaries. The owner opens the update once through Open Anyway if macOS blocks it, and is told never to turn Gatekeeper off.
+
+## Amendment (2026-12-09, PD-50, PD-51)
+
+- **Runtime (PD-50, ADR 0044).** The core that fetches and checks the manifest is the Rust daemon `kexatd`, the parser helper that runs the `manifest` job is the Rust `kexat-parse`, and the core pushes the notice to the Swift app over the owner socket of ADR 0044, not XPC. Every other step above is unchanged.
+- **Fetch.** URLSession is no longer the core's HTTPS client. The fetch keeps every rule above (one fixed compiled-in HTTPS URL, no cookies, no cache, no redirect to another host, a response cap of a few KiB, a per-request deadline, no vault data in the request); which HTTP and TLS client the Rust core uses is open and is decided at milestone M0 with the blind-egress client (ADR 0020 amendment, ADR 0044). The parsing-rule scope of DP-1 that allowed Apple system code for HTTP framing in the core is read with the ADR 0004 amendment.
+- **Signature check (PD-51, ADR 0045).** The Ed25519 signature over the raw manifest bytes is verified in the core with `ed25519-dalek` using `verify_strict`, in place of CryptoKit, against the public key compiled into the core, before anything parses the bytes. A failed check still discards the bytes and logs an operational event.
+- **Missing checksum (reading of PD-47, 2026-12-08).** The core never sees the file the owner downloads, so it cannot compare checksums itself. A missing or malformed `file_sha256` fails closed: no update is offered. Matching the downloaded file against the checksum is an owner check, helped by published checksums and reproducible builds (ADR 0027). A stolen manifest key could name an attacker's checksum; this is accepted for the first release, the key stays offline (ADR 0027), and T-107 and T-112 carry the raised scores.
+- **Peer admission after an update.** The PD-47 amendment above names spike F1/SP-15. F1/SP-15 is replaced by F1/SP-16 (ADR 0044): after an install or update, the core admits the updated app and helper over the local Unix socket by reading the peer audit token and checking the peer's code signature against the code identity pinned without a Team ID. No admission claim is made until F1/SP-16 passes.

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (F5 ruling, F5 RT-3, RT-5).
+Accepted 2026-12-07 (decision panel F5, findings RT-3, RT-5).
 
 ## Date
 
@@ -10,7 +10,7 @@ Accepted (F5 ruling, F5 RT-3, RT-5).
 
 ## Context and problem
 
-An attacker (or an agent) can replace the vault with an older copy, or plant a file in the backup folder that looks newer. The vault must detect a database older than a visible backup, but F5 RT-3 showed that an unauthenticated "a newer vault may exist" signal is an agent lever: it could block all agent requests or induce the owner to type the recovery key.
+An attacker (or an agent) can replace the vault database with an older copy, or plant a file in the backup folder that looks newer. Kexat must detect a database older than a visible backup, but F5 RT-3 showed that an unauthenticated "a newer vault may exist" signal is an agent lever: it could block all agent requests or induce the owner to type the recovery key.
 
 ## Requirements and constraints
 
@@ -37,11 +37,11 @@ Authenticating names with the K_name tag (verifiable without the recovery key) m
 
 ## Evidence
 
-- [F5 6.5, 10 RT-3, RT-5, RT-13](../architecture/decisions/F5-storage-log-backup.md); [R5 8.3 C5, C6](../research/tech/R5-storage-crypto-backup-import.md); [SYSTEM_ARCHITECTURE 5.4, 5.6, 7.1](../architecture/SYSTEM_ARCHITECTURE.md)
+- Decision panel F5 (findings RT-3, RT-5, RT-13), as summarised in this ADR; [R5 8.3 C5, C6](../research/tech/R5-storage-crypto-backup-import.md); [SYSTEM_ARCHITECTURE 5.4, 5.6, 7.1](../architecture/SYSTEM_ARCHITECTURE.md)
 
 ## Decision
 
-Adopt the rollback rules above: authenticated newer snapshots and supersession markers hold the vault in `held` until the owner decides with Touch ID; unauthenticated signals only warn and never block agents or prompt for the recovery key.
+Adopt the rollback rules above: authenticated newer snapshots and supersession markers hold Kexat in `held` until the owner decides with Touch ID; unauthenticated signals only warn and never block agents or prompt for the recovery key.
 
 ## Consequences and accepted compromises
 

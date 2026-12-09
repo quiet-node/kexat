@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (F2 ruling). Amended 2026-12-07 (DP-3, DP-11, DP-12, see Amendment).
+Superseded by 0044 (2026-12-09, PRD PD-50). Previously accepted 2026-12-07 (decision panel F2); amended 2026-12-07 (DP-3, DP-11, DP-12, see Amendment). The text below is kept as the record of the earlier decision. The current language, transport and dependency rules are in ADR 0044, and the cryptography set is in ADR 0045.
 
 ## Date
 
@@ -31,7 +31,7 @@ Not viable: Rust or Go everywhere (the approval app needs Secure Enclave and Loc
 
 ## Trade-off analysis
 
-Four facts decided it (F2 3.2): the most security-critical code is the XPC boundary, which is native in Swift and unsafe FFI in Rust; parsing risk is contained by the helper rather than by the language; Swift has zero third-party build-time code by policy while a Rust core pulls a large crate tree that runs code at build time; Rust's real advantages (MCP SDK, age, Argon2id, ssh-agent libraries) are narrow and fixable (hand-written MCP shim, reference age binary, vendored Argon2 C). The price is that we write and own roughly 2,000 to 3,000 lines of parser and format code (F2 estimate) and maintain the MCP layer across revisions.
+Four facts decided it: the most security-critical code is the XPC boundary, which is native in Swift and unsafe FFI in Rust; parsing risk is contained by the helper rather than by the language; Swift has zero third-party build-time code by policy while a Rust core pulls a large crate tree that runs code at build time; Rust's real advantages (MCP SDK, age, Argon2id, ssh-agent libraries) are narrow and fixable (hand-written MCP shim, reference age binary, vendored Argon2 C). The price is that we write and own roughly 2,000 to 3,000 lines of parser and format code (estimate) and maintain the MCP layer across revisions.
 
 ## Security and operational implications
 
@@ -39,16 +39,16 @@ Four facts decided it (F2 3.2): the most security-critical code is the XPC bound
 - No third-party SwiftPM plugins or macros. Third-party allowlist on day one: SQLCipher (vendored C), Argon2 reference (vendored C, helper only), age (pinned Go binary, see ADR 0015), Sparkle (app only, stripped, see ADR 0025). Each entry has a named owner, pinned revision, written reason, second reviewer and licence check.
 - Secret hygiene: `~Copyable` buffers with `mlock` and `memset_s`; Foundation sinks leave stray copies, documented by spike F2/S-2.
 - The Argon2 reference runs only in the helper. SQLCipher opens only the vault's own file or a payload whose HMAC already verified.
-- The F2 7.3 OS-floor question (CryptoKit ML-KEM needs macOS 26) is moot because the post-quantum backup recipient comes from the Go reference binary (SA Appendix B, ADR 0015, ADR 0031).
+- The OS-floor question (CryptoKit ML-KEM needs macOS 26) is moot because the post-quantum backup recipient comes from the Go reference binary (SA Appendix B, ADR 0015, ADR 0031).
 
 ## Evidence
 
-- [F2 sections 2, 3, 6.1, 6.4, 7, 8, 9, 10](../architecture/decisions/F2-language-runtime.md); [R6](../research/tech/R6-stack-supplychain-priorart.md); [SYSTEM_ARCHITECTURE 1.2 G6, 3, 4.3](../architecture/SYSTEM_ARCHITECTURE.md); [SECURITY_ARCHITECTURE 8](../security/SECURITY_ARCHITECTURE.md)
+- Decision panel F2 (language and runtime), as summarised in this ADR; [R6](../research/tech/R6-stack-supplychain-priorart.md); [SYSTEM_ARCHITECTURE 1.2 G6, 3, 4.3](../architecture/SYSTEM_ARCHITECTURE.md); [SECURITY_ARCHITECTURE 8](../security/SECURITY_ARCHITECTURE.md)
 - SE-0390 noncopyable types: https://github.com/swiftlang/swift-evolution/blob/main/proposals/0390-noncopyable-structs-and-enums.md
 - SE-0458 strict memory safety: https://github.com/swiftlang/swift-evolution/blob/main/proposals/0458-strict-memory-safety.md
 - MCP SDK tiers: https://modelcontextprotocol.io/community/sdk-tiers.md ; Swift SDK: https://github.com/modelcontextprotocol/swift-sdk
 - SQLCipher.swift ships a prebuilt xcframework with no way to set C defines: https://raw.githubusercontent.com/sqlcipher/SQLCipher.swift/master/Package.swift
-- Contributor-pool claims in F2 are UNVERIFIED (no survey fetched).
+- Contributor-pool claims behind this decision are UNVERIFIED (no survey fetched).
 
 ## Decision
 
@@ -72,7 +72,7 @@ Implement every component in Swift 6 with the Apple frameworks (XPC, Security, C
 
 ## Amendment (2026-12-07): allowlist and test-only dependency (DP-3, DP-11, DP-12)
 
-CTO rulings on the blueprint decision points.
+Decisions on the implementation plan decision points.
 
 - **DP-3.** Sparkle is removed from the third-party allowlist. The allowlist on day one is SQLCipher (vendored C), the Argon2 reference (vendored C, helper only) and age (pinned Go source, ADR 0015). Update notices use CryptoKit Ed25519 in the core (ADR 0041).
 - **DP-12.** swift-crypto may be added as a test-only dependency, so that modules touching cryptography also run tier 1 tests on Linux. It is never linked into a shipped binary, and CI checks that no product target depends on it. It carries an allowlist entry (owner, pinned revision, reason, second reviewer, licence check) like any other dependency.

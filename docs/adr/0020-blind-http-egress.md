@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (F2 ruling, F4 RT-1, RT-15, RT-16). Fallback shape proposed (SA-D3); pending spikes F2/S-6, SA/S-3. Amended 2026-12-07 (REL-09, review SEC-07, review SEC-11, see Amendment).
+Accepted 2026-12-07 (decision panel F2; findings F4 RT-1, RT-15, RT-16). Fallback shape proposed (SA-D3); pending spikes F2/S-6 (re-scoped) and SA/S-3. Amended 2026-12-07 (REL-09, SEC-07, SEC-11, see Amendment). Amendment of 2026-12-09 (PD-50) is Proposed: the HTTP and TLS client of the Rust core is unsettled and is decided at M0.
 
 ## Date
 
@@ -10,11 +10,12 @@ Accepted (F2 ruling, F4 RT-1, RT-15, RT-16). Fallback shape proposed (SA-D3); pe
 
 ## Context and problem
 
-PD-25: API keys are sent in one login header by the vault, only for the owner's recorded site, and nothing is called blind until tested on a real Mac and results are published. The core must hold the key for injection and scrubbing, build requests that cannot be steered by agent bytes, and keep upstream-shaped framing away from the process holding the VMK. Apple documents `Authorization` as a reserved header the URL Loading System may overwrite (F2 RT-3).
+PD-25: API keys are sent in one login header by Kexat, only for the owner's recorded site, and nothing is called blind until tested on a real Mac and results are published. The core must hold the key for injection and scrubbing, build requests that cannot be steered by agent bytes, and keep upstream-shaped framing away from the process holding the VMK. Apple documents `Authorization` as a reserved header the URL Loading System may overwrite (finding F2 RT-3).
 
 ## Requirements and constraints
 
-- PD-25, PD-10, FR-22, NFR-10, AC-02, AC-15, AC-57, C-4 (recorded site is one exact host), C-5 (signed-request API keys are hand-over).
+- PD-25, PD-10, FR-22, NFR-10, AC-02, AC-15, AC-57.
+- Decisions recorded in this ADR. C-4: the recorded site in PD-25 is one exact API host chosen by the owner, with no subdomains. C-5: signed-request API keys (AWS SigV4 and similar) are hand-over on day one.
 - F2 RT-4 (URL construction versus canonicaliser), F4 RT-1, RT-15, RT-16, RT-17.
 
 ## Options considered
@@ -39,8 +40,8 @@ URLSession is OS code every Mac app trusts, but its handling of `Authorization` 
 
 ## Evidence
 
-- [F2 10 RT-3, RT-4, section 8 S-6](../architecture/decisions/F2-language-runtime.md); [F4 10 RT-1, RT-15, RT-16, RT-17](../architecture/decisions/F4-agent-surface-protocols.md); [R3](../research/tech/R3-agent-interface-api-proxy.md); [SYSTEM_ARCHITECTURE 4.9, SA-D3, SA/S-3](../architecture/SYSTEM_ARCHITECTURE.md); [CTO_WORKLOG C-4, C-5](../CTO_WORKLOG.md)
-- NSURLRequest reserved HTTP headers (fetched 2026-12-07 per F2 RT-3): https://developer.apple.com/tutorials/data/documentation/foundation/nsurlrequest.json
+- Decision panels F2 (findings RT-3, RT-4, spike F2/S-6) and F4 (findings RT-1, RT-15, RT-16, RT-17), as summarised in this ADR; [R3](../research/tech/R3-agent-interface-api-proxy.md); [SYSTEM_ARCHITECTURE 4.9, SA-D3, SA/S-3](../architecture/SYSTEM_ARCHITECTURE.md)
+- NSURLRequest reserved HTTP headers (fetched 2026-12-07): https://developer.apple.com/tutorials/data/documentation/foundation/nsurlrequest.json
 - Redirect behaviour of Go keeping `Authorization` across a scheme change is VERIFIED (Go source) per R3 V24 and illustrates why redirects are refused.
 
 ## Decision
@@ -62,8 +63,17 @@ Build every outbound request in the core from parts and send it with URLSession 
 
 ## Amendment (2026-12-07)
 
-Design-review changes accepted by the CTO, recorded by the design-review closure check. Normative text in SA 4.9 and SEC 4.8 and 7.
+Design-review changes for concerns REL-09, SEC-07 and SEC-11. Normative text in SA 4.9 and SEC 4.8 and 7.
 
 - **Egress limits (REL-09).** At most 8 in-flight requests per session and 32 vault-wide, then `vault_busy`; request body at most 1 MiB; total deadline 55 seconds from send to last byte, below the 60-second default tool timeout of common MCP clients, and a 20-second idle timeout after the first byte. The egress path's memory is bounded by these caps (SA 4.9.1, 9.2).
 - **Injected header allowlist (review SEC-07).** The injected header name is `Authorization`, a name matching `^X-[A-Za-z0-9-]{1,48}$` other than `X-Forwarded-*`, `X-Real-IP` and `X-Original-*`, or a name on a reviewed per-release list of vendor API-key headers. Framing and hop-by-hop headers, `Host`, `Cookie`, `Referer`, `User-Agent`, `Origin`, `Forwarded` and `Via` are always refused. The prefix is printable ASCII, at most 32 bytes. Checked when the place is recorded and at every injection; owner changes use the `set_injection` owner action (SEC 4.4, 4.8).
 - **Identity encoding on the primary engine (review SEC-11).** URLSession parses upstream response framing inside the core. The core refuses any response whose `Content-Encoding` is not identity as `unscannable_response`, matching the fallback engine, and disables HTTP/3 where the API allows (UNVERIFIED that Alt-Svc upgrades can be fully disabled). A hostile-response corpus joins F2/S-6. The residual "Apple's HTTP stack parses upstream bytes inside the core" is stated in SEC 13.1.
+
+## Amendment (2026-12-09, PD-50): HTTP and TLS client in the Rust core (Proposed)
+
+Status of this amendment: **Proposed**, unsettled. It is decided at M0 by its own ADR (ADR 0044). Until then nothing in this amendment is a design to build on.
+
+- **What changes.** URLSession and Network.framework are Apple frameworks a Swift core could call directly. The Rust core (ADR 0044) cannot use them without FFI, and the cryptography set of ADR 0045 rejected `ring` and `aws-lc-rs`, so `rustls` would need another crypto provider.
+- **What stands.** Every rule above that does not name an Apple framework: requests built from parts by the core, `https` only, the method and header rules, the injected header allowlist, egress limits, `Accept-Encoding: identity` and refusal of other encodings as `unscannable_response`, no redirects, no connection shared across sessions or secrets, the pre-request private-address check, scrubbing, the 1 MiB caps and time limits, and nothing called blind until the re-scoped F2/S-6 passes and results are published (PD-25).
+- **Options for M0.** (a) `rustls` with a crypto provider built on RustCrypto crates; the maturity and audit status of such providers are UNVERIFIED, and how `rustls` would use the macOS system trust store that the primary path requires is UNVERIFIED. (b) Apple's TLS (Network.framework or the Security framework) through a small FFI layer inside the one reviewed unsafe crate (ADR 0044); macOS-only, so Linux and Windows would need their own choice. In either option the existing fallback shape needs only a TLS byte stream: the core serialises HTTP/1.1 request bytes and the helper's `http_resp` job decodes the response framing. Whether a third-party HTTP library may parse upstream framing inside the core instead falls under the reopened parsing-rule scope (ADR 0004 amendment, IND-06).
+- **Spikes.** F2/S-6 is re-scoped to the chosen client: byte-exact injection of the recorded header for `Authorization` Bearer and Basic and the allowlisted headers, over HTTP/1.1 (and HTTP/2 only if the client supports it), repeated requests, after a 401, redirects refused, identity encoding enforced, the egress limits and the hostile-response corpus, on macOS 15, 26 and 27. SA/S-3 is decided together with it. Criteria are in [IMPLEMENTATION_PLAN section 2](../architecture/IMPLEMENTATION_PLAN.md).
