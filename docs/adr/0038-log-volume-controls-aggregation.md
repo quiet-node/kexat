@@ -1,0 +1,66 @@
+# ADR 0038: Log volume controls: use-rate token buckets, counted entries and hourly log-delta files
+
+## Status
+
+Accepted (CTO ruling on design review, 2026-12-07; REL-05, REL-06). Aggregation of successful uses: founder accepted 2026-12-07 (PD-36). Log-delta reading of PD-18: founder accepted 2026-12-07 (PD-37). Numbers are provisional constants pending spike F5/SP-3 (DP-6). Amended 2026-12-07 (DP-6, DP-10; founder answers; see Amendments).
+
+## Date
+
+2026-12-07
+
+## Context and problem
+
+Successful uses were never limited or aggregated, so one agent in a retry loop issuing 20 Free requests a second writes about 1.7 million log entries a day, fills the disk and makes the vault refuse every use (REL-05). Separately, every hour with any log activity triggered a full encrypted snapshot of 15 to 45 MiB, which uploads 11 to 32 GiB a month in normal use and exhausts consumer cloud quotas within weeks (REL-06). ADR 0014 already aggregates identical refusals; ADR 0028 limits agent writes; neither bounds uses or backup volume.
+
+## Requirements and constraints
+
+- FR-31, PD-18, FR-35, INV-05 (log before a value or signature is released), INV-06 (no silent drop), FR-19 (alerts only at the cut-off), A-17; REL-05, REL-06 (high), REL-12 (medium).
+
+## Options considered
+
+1. **Use-rate token buckets derived from a daily log budget, counted entries for identical successful uses per minute, and hourly log-delta files with full snapshots only on state changes (chosen).**
+2. **Rate limits only:** bounds growth but logs every honest burst in full.
+3. **Keep hourly full snapshots and require a paid cloud tier:** pushes cost and upload volume onto every owner.
+
+## Trade-off analysis
+
+A budget-derived cap turns "the log can grow without limit" into a computed worst case (about 216 MB a day at 500 bytes an entry) while never throttling honest use of thousands of uses a day. Counted entries keep the truth as a count with first and last times; the first use in each window is still logged before it happens. Log-delta files carry only new entries, so upload volume follows log volume instead of database size.
+
+## Security and operational implications
+
+- Check-order step 2 (SA 4.4) applies token buckets to uses: starting values vault-wide refill 5 a second with a burst of 200, and per session refill 2 a second with a burst of 100, answered with `rate_limited`. Numbers are confirmed or changed by F5/SP-3.
+- Identical successful uses (same session, same secret, same place, same outcome class) within one minute are recorded as one entry with a count and first and last times; the first use of each window is logged before the act with full fsync (pending OQ-38).
+- Proposed by the architecture, not by a CTO ruling (SA-D13, REL-12, medium): a vault-wide budget for distinct refusal rows applies beyond the per-connection limit; past it, refusals still answer correctly and increment one counter per reported program and reason class per window, with no target in the key, so the budget adds no Never oracle (SA-D13, REL-12).
+- Past a configured local log size (starting 2 GiB) the vault shows a vault-window notice; no entry is deleted silently.
+- Backups: a full snapshot only after a change to items, versions, places or settings, coalesced; log-only entries go out hourly as an encrypted log-delta file to the same recipient. Restore applies the newest snapshot plus its deltas; retention counts deltas as part of the snapshot they extend (pending OQ-39). Up to about an hour of log entries can still be lost with the Mac (E-5).
+
+## Evidence
+
+- [Reliability review REL-05, REL-06, REL-12, REL-18](../architecture/review/reliability.md); [SYSTEM_ARCHITECTURE SA-D13, 4.4, 5.4, 5.5](../architecture/SYSTEM_ARCHITECTURE.md); [ADR 0014](0014-audit-log.md); [ADR 0015](0015-backup-age-courier.md); [ADR 0028](0028-agent-write-limits.md); [PRD OQ-38, OQ-39](../product/PRD.md).
+- iCloud free tier 5 GB: VERIFIED per F5 RT-1. Whether replaced or deleted cloud files keep counting toward quota is UNVERIFIED (F5/SP-5).
+
+## Decision
+
+Bound uses with budget-derived token buckets, record identical successful uses per minute as counted entries, cap distinct refusal rows vault-wide (proposed, REL-12), and back up log-only growth as hourly encrypted log-delta files with full snapshots only on state changes.
+
+## Consequences and accepted compromises
+
+- A runaway agent is throttled with `rate_limited` instead of filling the disk.
+- The log shows counts rather than one row per repeated use (founder reading, OQ-38).
+- Restore needs a snapshot plus its deltas, which adds restore steps and test cases.
+
+## Revisit conditions
+
+- The founder rejects counted use entries (OQ-38) or log-delta files (OQ-39).
+- F5/SP-3 measurements show the budget or entry size assumptions are wrong.
+
+## Amendment (2026-12-07): provisional numbers and change deltas (DP-6, DP-10)
+
+CTO rulings on the blueprint decision points.
+
+- **DP-6.** The use-rate bucket numbers and the refusal-row budget are provisional constants; final values after F5/SP-3.
+- **DP-10.** Besides the hourly log-delta files, agent-caused item changes are captured in encrypted change delta files within 60 seconds, and full snapshots are written at most daily and on owner changes (ADR 0015 amendment, SA 5.4, 9.3). Final cadence after F5/SP-3.
+
+## Amendment (2026-12-07, founder answers)
+
+On 2026-12-07 the founder accepted the CTO recommendations on PRD OQ-38 and OQ-39 with no change. Counted log entries are PRD PD-36 (reading of FR-31): identical refusals within 60 seconds, and identical successful uses by the same session, of the same secret, at the same place, within one minute, may each be one entry with a count; the first use is always logged before it happens; use-rate limits apply in any case. Log-delta files are PRD PD-37 (reading of PD-18 and FR-35), including that up to about an hour of log entries can be lost with the Mac. "Pending OQ-38" and "pending OQ-39" in the implications and "founder reading, OQ-38" in the consequences now read as decided by PD-36 and PD-37, and the revisit condition "The founder rejects counted use entries (OQ-38) or log-delta files (OQ-39)" no longer applies. The numbers stay provisional constants until spike F5/SP-3 (DP-6).

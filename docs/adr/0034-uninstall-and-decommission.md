@@ -1,0 +1,60 @@
+# ADR 0034: Uninstall and decommission: root-owned uninstall tool with keep-data and remove-everything modes
+
+## Status
+
+Accepted (CTO ruling on design review, 2026-12-07; OPE-01). PRD acceptance criterion: founder accepted 2026-12-07 (PD-41; FR-50, AC-60). Amended 2026-12-07 (founder answers, see Amendment). Pending a CI virtual-machine test of install, uninstall and re-install (SA/S-8).
+
+## Date
+
+2026-12-07
+
+## Context and problem
+
+The install leaves root-owned LaunchDaemons and a LaunchAgent, two hidden role accounts, a core-owned `data/` directory the owner cannot delete by design (PD-26, DEP-11, AC-56), Secure Enclave keys in the owner's keychain, per-browser native messaging manifests the app repairs at launch, MCP client registrations and a browser extension. A macOS `.pkg` has no native uninstall. Without a designed flow the owner cannot remove the product without root, deleting the app does nothing because the daemons are `KeepAlive`, leftover role accounts with stale `GeneratedUID` markers break the next install (F3 RT-7), and the owner has no way to dispose of a vault he no longer wants.
+
+## Requirements and constraints
+
+- PD-06 (removing data needs Touch ID), PD-15 and FR-47 (no secure-deletion promise), PD-24, PD-26, DEP-11, AC-56; OPE-01 (high).
+- No agent-reachable path may start an uninstall or name what it removes.
+
+## Options considered
+
+1. **Root-owned uninstall tool shipped in the `.pkg`, two owner-chosen modes, app clean-up first (chosen).**
+2. **Documented manual steps:** error-prone, needs many root commands, leaves accounts behind.
+3. **Separate signed uninstall `.pkg` only:** works, but needs a second download and still needs the app-side clean-up; kept as an equivalent way to run the same tool.
+
+## Trade-off analysis
+
+One root-owned tool with no path arguments keeps the root surface small and matches the install path (one administrator prompt). Two modes cover the two real needs: reinstall or move on while keeping the vault, and dispose of the vault. Removing the key material first means the remaining ciphertext cannot be opened on this Mac even if the SSD keeps deleted blocks, which is the honest substitute for secure deletion.
+
+## Security and operational implications
+
+- `bin/vault-uninstall` is root-owned and run by the owner with `sudo`, using the exact command the vault window shows: one administrator prompt, only the two flags `--keep-data` and `--remove-everything`, no flag that names a path, nothing an agent can parameterise. It refuses `--remove-everything` unless the core has completed the crypto-erase or `data/` no longer holds a `CURRENT` (SA 6.19).
+- **Keep data:** removes daemons, plists, the app and helper binaries; keeps `data/`, the `.accounts` marker and both role accounts so a re-install finds the vault, locked.
+- **Remove everything:** first confirmed in the vault window as the owner action `uninstall_remove_all` with Touch ID, whose statement names the vault id and this mode (SEC 4.4). The core deletes the key slots (`slot_d.bin`, `slot_l.bin`) and the app deletes the Secure Enclave keys before any file removal (crypto-erase), then the tool removes `data/`, `.accounts`, both role accounts, plists and package receipts (`pkgutil --forget`). The confirmation states plainly that cloud and drive backups remain and stay readable with the recovery key.
+- Before the root step the app (not root) removes its Secure Enclave keys (remove-everything only), native messaging manifests and MCP registrations, and shows a checklist of anything it could not remove (for example the extension in each browser).
+- A clean re-install after either mode must succeed; this is a release-gate test.
+
+## Evidence
+
+- [Operability review OPE-01, OPE-06](../architecture/review/operability.md); [SYSTEM_ARCHITECTURE SA-D15](../architecture/SYSTEM_ARCHITECTURE.md); [CTO_WORKLOG, rulings on design review](../CTO_WORKLOG.md); [F3 RT-7](../architecture/decisions/F3-process-topology-install-update.md).
+
+## Decision
+
+Ship a root-owned `vault-uninstall` tool in the package with keep-data and remove-everything modes. Remove-everything is confirmed with Touch ID and crypto-erases the key material first. The app removes its owner-account artefacts before the root step and lists what it could not remove.
+
+## Consequences and accepted compromises
+
+- Uninstall costs one administrator prompt, like install.
+- Backups outside the Mac are not touched; the owner deletes them himself.
+- The product still makes no secure-deletion claim (PD-15); crypto-erase is the stated substitute.
+- New acceptance criterion needed in the PRD (proposed AC-60): after uninstall no vault process, plist, role account or keychain key remains, and a clean re-install succeeds.
+
+## Revisit conditions
+
+- macOS gains a supported uninstall mechanism for packages.
+- The CI virtual-machine test shows role-account removal is unreliable.
+
+## Amendment (2026-12-07, founder answers)
+
+On 2026-12-07 the founder accepted the CTO recommendation on PRD OQ-43 with no change; the decision is PRD PD-41, which adds FR-50 and AC-60 for uninstall and FR-51 and AC-61 for the opt-in local diagnostics export. The proposed AC-60 in the consequences above is now in the PRD. The T2 install, uninstall and re-install test (SA/S-8) is still pending.

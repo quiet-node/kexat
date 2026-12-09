@@ -1,0 +1,90 @@
+# ADR 0008: VMK custody: nested wrap with per-unlock inner key rotation
+
+## Status
+
+Accepted (F1 ruling: C2 with every red-team change). Pending spikes F1/SP-1, F1/SP-3, SA/S-6; internal cryptography review (ADR 0042). Amended 2026-12-07 (REL-01, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment). External review gate superseded by ADR 0042 (2026-12-08, PD-46); the no-custom-cryptography rule stands. Amended 2026-12-08 (PD-47, see Amendment): access group barrier pending F1/SP-14.
+
+## Date
+
+2026-12-07
+
+## Context and problem
+
+PD-04 requires that after any start the vault master key (VMK) does not exist anywhere until a fresh Touch ID. The core is a system-domain daemon that cannot use the data protection keychain, Touch ID or biometric keys (TN3137); the Secure Enclave and LocalAuthentication live in the owner-session app. The decision is where the VMK is held and how it is released.
+
+## Requirements and constraints
+
+- PD-04, FR-40, AC-42 (restart lock as a cryptographic property), PD-05, PD-23, PD-26, PD-19.
+- G3 and G4 in SA 1.2: the VMK never exists in the owner session; nothing an agent does can crash the process that holds it.
+- No custom cryptography: only standard primitives already chosen (CryptoKit, Security framework).
+
+## Options considered
+
+| Option | Summary |
+|---|---|
+| A | App unwraps the VMK with Touch ID and sends it to the core. VMK passes through a long-running owner-session process at every start. |
+| B | Policy gate: the core keeps the VMK in a 0600 file and refuses service until a valid signature arrives. Restart lock is policy only; fails under Full Disk Access, Time Machine copies and one-shot root. |
+| C1 | Nested wrap, inner layer to a core-owned non-biometric Secure Enclave key. Relies on an unsupported daemon Secure Enclave path (DTS threads 804612, 799625, 786171). |
+| C2 (chosen) | Nested wrap: inner layer ChaCha20-Poly1305 under a random key `K_e` held by the core and rotated at every unlock; outer layer sealed to the app's Secure Enclave unlock key (public key only, so the core can produce it alone). |
+
+Rejected without full evaluation: core in the owner account (overturns PD-26), VMK as a biometric keychain item, passphrase-derived unlock (violates PD-05), hand-built ECDH plus HKDF plus AEAD (custom cryptography), any slot D without biometry.
+
+## Trade-off analysis
+
+C2 keeps the VMK out of the owner session entirely, makes the restart lock cryptographic, and avoids C1's reliability risk (an OS update that breaks daemon Secure Enclave use would leave every Mac unable to unlock). Its cost is one atomic slot rewrite per unlock and a correct epoch protocol. The red team (F1 RT-1) showed that a one-time copy of `slot_d.bin` plus one later finger-gated decrypt by any build with the access group yields the VMK permanently; the mitigations are keychain access-group versioning on security releases (ADR 0009), MAC-protected trust anchors (ADR 0016) and, if SA/S-6 passes, an unlock key rotated at every unlock. Ratings "strong" for offline and one-shot-root cases hold only while no build with the access group can be used as a decrypt oracle.
+
+## Security and operational implications
+
+- Slot D file `{epoch e, K_e, outer = Seal_unlockPub(ChaChaPoly_{K_e}(VMK, aad = vault id || e))}`. At unlock the app removes `outer` with one Touch ID (fresh `LAContext`, reuse 0, empty fallback title) and returns the inner ciphertext; the core opens it, derives subkeys, opens the database, verifies every trust anchor, writes `{e+1, K_{e+1}, new outer}` atomically, then forgets `K_e`.
+- If the slot write fails the core keeps serving, logs a security event and shows a vault-window notice until a rotation succeeds.
+- "Never usable again" holds only after a successful unlock; a suppressed delivery keeps the captured ciphertext valid (F1 RT-9). APFS snapshots and SSD blocks may retain old `K_e` (root only).
+- Persistent root or the owner's admin password defeats this design after the owner's next unlock (stated, E-5).
+- A compromised app can still obtain approvals one fingerprint at a time by showing one thing and signing another (ADR 0011).
+
+## Evidence
+
+- [F1 sections 2, 3, 5, 6.1, 7, 9, 10 RT-1, RT-4, RT-9](../architecture/decisions/F1-key-custody-unlock-approval.md); [R2 4.3, 8.2 C1, C2, F9, F10](../research/tech/R2-secure-enclave-approvals-keys.md); [SYSTEM_ARCHITECTURE 5.2, 5.3, 6.3, 7.1](../architecture/SYSTEM_ARCHITECTURE.md)
+- TN3137 (daemons and the keychain): https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains
+- DTS on daemon Secure Enclave use: https://developer.apple.com/forums/thread/804612 , /799625 , /786171 (statements exist; behaviour UNVERIFIED, F1 T1).
+- Secure Enclave ECIES algorithm name: https://developer.apple.com/documentation/security/protecting-keys-with-the-secure-enclave (SE execution with biometry UNVERIFIED, F1/SP-3).
+- Touch ID after restart, 48 hours, five failures: https://support.apple.com/en-gb/102356 .
+
+## Decision
+
+Adopt C2. The VMK is never stored in the clear, never sent to the app, and exists only in core memory (locked pages, no core dumps) after a successful unlock. Slot D is double-wrapped as above and its inner key is rotated at every unlock. Slot L (device code, ADR 0010) is the only other wrap. Trust anchors are protected as in ADR 0016. Spike SA/S-6 decides whether the unlock key itself is also rotated at each unlock.
+
+## Consequences and accepted compromises
+
+- The VMK is in core memory for the whole unlocked period; the core is the highest-value target on the Mac.
+- The approval and unlock keys live in the owner's keychain where agents run; the access group is the only barrier (F1 7.2). If F1/SP-1 fails, PD-23 cannot be claimed under any option.
+- Unlocking costs one extra file write with full fsync.
+
+## Revisit conditions
+
+- F1/SP-1 fails: stop and escalate to the founder.
+- Apple documents daemon access to biometric keys or the data protection keychain: move the keys into the core.
+- Apple documents daemon Secure Enclave use and F1 T1 passes on two consecutive major releases: reconsider C1.
+- PD-26 or C-6 changes (for example the core moves into the app bundle): redo the downgrade argument.
+- Multi-user or team features begin: keys are per owner and per Mac today.
+
+## Amendment (2026-12-07)
+
+CTO ruling on design review, REL-01 (SA-D10). The per-unlock rotation of slot D touches a file and a database anchor, so it is now two-phase.
+
+1. In one database transaction with full fsync, record `pending_epoch = e+1` in the anchors.
+2. Write and rename `slot_d.bin` at epoch e+1.
+3. Commit `slot_epoch = e+1` and clear `pending_epoch`.
+
+At unlock the core accepts a slot file whose epoch is `slot_epoch` or `pending_epoch`, rejects anything lower than `slot_epoch` (keeping rollback detection) or higher than `pending_epoch`, and completes or clears the pending state. When a release rotates the Secure Enclave keys to a new access group, the app deletes the old keys only after the core acknowledges that the new anchors and the re-wrapped slot D are durable. Fault injection at each of the three steps joins spike F1/SP-9.
+
+## Amendment (2026-12-08, PD-45 cut list)
+
+PRD PD-45 (2026-12-08) removes slot L from the first release (ADR 0010 amendment). The sentence "Slot L (device code, ADR 0010) is the only other wrap" no longer holds for the first release: slot D is the only wrap of the VMK, and a restore from backup with the recovery key is the only path to new keys. Nothing else in this ADR changes.
+
+## Amendment (2026-12-08, PD-46 zero budget)
+
+PRD PD-46 and ADR 0042 replace the external cryptography review gate of ADR 0033 with test vectors checked against independent implementations plus an internal adversarial review recorded in the CTO worklog before build. A blocking internal finding blocks build and release. Where the Status and the Revisit conditions say external cryptography review, read internal review (ADR 0042). The nested wrap is unchanged. The no-custom-cryptography rule stands, and no guard changes.
+
+## Amendment (2026-12-08, PD-47 no paid Apple account)
+
+Read with ADR 0043. Where this ADR relies on the keychain access group as the only barrier and on rotating Secure Enclave keys to a new access group, there is no Team ID access group in the first release. Spike F1/SP-14 decides whether key confinement holds without one (ADR 0009 amendment). If F1/SP-14 fails, PD-23 cannot be claimed and dependent work stops until the founder chooses between paying and a stated weaker guard.

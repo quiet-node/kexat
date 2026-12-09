@@ -1,0 +1,71 @@
+# ADR 0028: Agent write limits and log growth controls
+
+## Status
+
+Accepted with provisional constants (CTO ruling DP-6, 2026-12-07; numbers from TM 11.1, final values after F5/SP-3); reading of PD-21: founder accepted 2026-12-07 (PD-38; numbers stay provisional until F5/SP-3). Amended 2026-12-07 (see Amendments).
+
+## Date
+
+2026-12-07
+
+## Context and problem
+
+PD-21 keeps every earlier version until the owner clears it with Touch ID and forbids automatic dropping, because a tricked agent could push the good value out by changing a secret several times. FR-30 requires one vault-wide limit on growth from agent writes, set by the threat model. The limit must refuse further agent writes rather than discard history.
+
+## Requirements and constraints
+
+- PD-21, FR-30, FR-19 (alerts only at the cut-off), FR-31, FR-42 (raising a limit is an owner action), PD-06; TM 11.1 and 11.2; F5 RT-1 and RT-14; A-17 (no invented product targets).
+
+## Options considered
+
+1. **Three vault-wide limits with refusal on reaching them (chosen, TM 11.1).**
+2. **Automatic pruning of agent versions:** forbidden by PD-21.
+3. **Per-secret version ceiling:** forbidden by PD-21 ("no per-secret version ceiling").
+4. **No limit:** unbounded backup and database growth.
+
+## Trade-off analysis
+
+The numbers are first estimates with no product targets (A-17), so they are proposed, not accepted: an honest solo setup is expected to create tens of agent writes a day, and 200 a day lets an attacker reach L-3 in about 25 days. They bound worst-case agent-originated growth at 32 MiB of values plus overhead, well inside a consumer cloud quota. Reaching a limit is a vault-window notice, not an alert; whether to alert is a founder question (TM 17 item 7).
+
+## Security and operational implications
+
+- L-1: 64 KiB per stored value. L-2: 200 agent-originated writes per rolling 24 hours, vault-wide (new secrets and new versions, including vault-generated passwords an agent triggered). L-3: 5,000 agent-originated records or 32 MiB of agent-originated values, whichever first.
+- Reaching L-2 or L-3 refuses writes with `agent_write_limit` until the window rolls or the owner clears versions or raises the limit with a fresh Touch ID. Owner writes and imports never count; refusals are logged and do not count toward the cut-off.
+- Other growth controls: refusal rate limit 10 per second per connection (`rate_limited`), 60-second refusal aggregation, agent-caused backup cadence capped (3 per hour at 60 seconds, then one per 10 minutes), a notice at 256 MiB log size (ADR 0014); fill limits 30 per session and 120 vault-wide per hour (ADR 0023).
+
+## Evidence
+
+- [THREAT_MODEL 11.1, 11.2, 17 item 7](../security/THREAT_MODEL.md); [SECURITY_ARCHITECTURE 4.6](../security/SECURITY_ARCHITECTURE.md); [SYSTEM_ARCHITECTURE 4.4, 5.1, 5.4, 9.3](../architecture/SYSTEM_ARCHITECTURE.md); [F5 10 RT-1, RT-14](../architecture/decisions/F5-storage-log-backup.md); [PRD PD-21](../product/PRD.md)
+
+## Decision
+
+Adopt L-1, L-2 and L-3 as the starting vault-wide agent write limits, with refusal (never discard) on reaching them and owner-only raising, and revisit the numbers after dogfooding. Marked proposed because the numbers are an estimate awaiting CTO confirmation.
+
+## Consequences and accepted compromises
+
+- An agent legitimately rotating many secrets can hit L-2; the owner must lift it.
+- The limit counts per vault, not per agent.
+
+## Revisit conditions
+
+- Dogfooding shows honest use reaches the limits.
+- F5/SP-3 hostile-load results change the growth analysis.
+- Founder decides on alerting at the limit.
+
+## Amendment (2026-12-07)
+
+Design review IND-03 and CTO rulings REL-05 and REL-06.
+
+- PD-21 asks for one vault-wide growth limit; this ADR sets three (L-1 per value, L-2 per rolling 24 hours, L-3 retained). L-2 is a rate limit that PD-21 did not authorise. The founder reading, including a vault-window notice instead of an alert at the limit, is PRD OQ-40, which replaces the reference to TM 17 item 7 above.
+- Use-rate limits, counted use entries and hourly log-delta backups are decided in ADR 0038, which also carries the proposed vault-wide refusal-row budget (REL-12). The refusal rate limit and refusal aggregation listed above stay as they are.
+
+## Amendment (2026-12-07): provisional constants and agent-caused backup cadence (DP-6, DP-10)
+
+CTO rulings on the blueprint decision points.
+
+- **DP-6.** The limits L-1 to L-3 are accepted as provisional constants. Their final values are set after F5/SP-3; the status above changes from Proposed to Accepted with provisional constants. The founder reading of PD-21 (three limits and a notice) stays open as PRD OQ-40.
+- **DP-10.** The "agent-caused backup cadence capped (3 per hour at 60 seconds, then one per 10 minutes)" listed above is replaced: agent-caused changes are captured in encrypted change delta files within 60 seconds, with full snapshots at most daily and on owner changes (ADR 0015 amendment, SA 5.4). Final cadence after F5/SP-3.
+
+## Amendment (2026-12-07, founder answers)
+
+On 2026-12-07 the founder accepted the CTO recommendation on PRD OQ-40 with no change; the decision is PRD PD-38, a reading of PD-21: three limits instead of one (at most 64 KiB per value, at most 200 agent writes in any 24 hours, at most 5,000 agent records or 32 MiB of agent values kept); reaching a limit refuses further agent writes, discards nothing and shows a notice in the vault window, not an alert. The numbers stay starting values, final after spike F5/SP-3, and are revisited after dogfooding. "The founder reading ... is PRD OQ-40" and "stays open as PRD OQ-40" above now read as decided by PD-38.

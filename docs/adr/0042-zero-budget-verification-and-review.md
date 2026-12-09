@@ -1,0 +1,67 @@
+# ADR 0042: Zero-budget verification and review: one Mac, free CI, no paid external review in the first release
+
+## Status
+
+Accepted 2026-12-08 (founder decision, PRD PD-46; CTO recommendation). Supersedes the external review gate of ADR 0033 (the no-custom-cryptography rule of ADR 0033 stands). Amends PD-42 and PD-43.
+
+## Date
+
+2026-12-08
+
+## Context and problem
+
+The design assumed dedicated test Macs for spikes (PD-42) and two paid outside reviewers: an independent cryptographer before build (ADR 0033) and a security assessor before release (PD-43). On 2026-12-08 the founder stated the project has no budget: no spare Mac (cannot buy or borrow one) and no money for outside reviewers. The project is open source (AGPL-3.0) and self-hosted, and the founder wants it working first. Without a change, the M1 entry gate and the release gate can never be met.
+
+## Requirements and constraints
+
+- AGENTS.md section 3 rule 1 (no custom cryptography) and rule 3 (never weaken a guard) stand.
+- F1 RT-5: never sign a test build with an Apple Development identity on a Mac that holds a production vault.
+- ADR 0036: three test tiers (T1 pure logic, T2 installer and system, T3 Touch ID and Secure Enclave with a person present).
+- SEC 11 is the only claims list; no claim may rest on a review that does not happen.
+- Zero cost.
+
+## Options considered
+
+1. **One Mac plus free CI, no paid review, honest labels (chosen).**
+2. **Keep the paid gates:** cannot be met with no budget, so nothing ships.
+3. **Paid cloud Macs (for example Instabox paid macOS CI):** costs money, gives only throwaway CI jobs, and has no Touch ID, so it does not cover T3. Checked 2026-12-08 at https://instabox.sh/docs (free tier is Linux only).
+4. **Skip T3 and review entirely:** leaves the core approval path untested; rejected.
+
+## Trade-off analysis
+
+Touch ID needs a physical finger on a real sensor, so T3 can only run on the founder's Mac. Running it in a separate macOS user account with the test identity and ad hoc signing keeps it away from the founder's files, and a full backup first limits the damage of a mistake. T1 and T2 need no Touch ID, so free virtual machines and free CI cover them. An internal review is weaker than an independent cryptographer; this is the main accepted compromise. It is bounded by keeping the cryptographic compositions few (PD-45 removed slot L), by checking every composition against published test vectors from independent implementations, and by stating plainly that the project is not independently audited.
+
+## Security and operational implications
+
+- **T1 (pure logic):** `swift test` on Linux and macOS in free CI.
+- **T2 (installer, launchd, XPC, update):** a local macOS virtual machine on the founder's Mac (Apple's Virtualization framework through a free tool) while the repository is private; GitHub-hosted standard macOS runners once the code is public (free and unlimited for public repositories, VERIFIED 2026-12-08 at https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+- **T3 and Phase 0 spikes that need Touch ID or the Secure Enclave:** the founder's own Mac, in a separate macOS user account used only for testing, with the spike or test identity and ad hoc signing, after a full Time Machine backup. Touch ID inside a macOS virtual machine is UNVERIFIED and not relied on.
+- **Once a real vault exists on that Mac:** T3 runs only in the separate test account with the ad hoc test identity; F1 RT-5 stands (no Apple Development signing on that Mac).
+- **Real data order:** generated throwaway secrets until the tests pass, then a few low-value real secrets, then important ones.
+- **Cryptography review:** every composition in SEC 5.7 is documented with test vectors, checked against independent implementations, and given an internal adversarial review recorded in the CTO worklog before build. A blocking internal finding blocks build and release as before.
+- **Release:** no paid security assessment. The README and SEC 11.2 state that the project is not independently audited and comes with no warranty (AGPL-3.0 sections 15 and 16). Claims that were waiting on an external review stay at their broad wording (for example PD-34 (c)).
+- **Roadmap, after the first release works:** apply to free audit programs for open-source projects (for example OSTIF, Open Technology Fund Red Team Lab; eligibility UNVERIFIED) and publish the design for public review.
+
+## Evidence
+
+- Founder statement in session, 2026-12-08 (CTO_WORKLOG).
+- GitHub-hosted runners: https://docs.github.com/en/actions/reference/runners/github-hosted-runners (checked 2026-12-08).
+- Instabox: https://instabox.sh/docs and https://instabox.sh/llms-full.txt (checked 2026-12-08).
+- Apple Virtualization: https://developer.apple.com/documentation/virtualization/virtualize-macos-on-a-mac (Touch ID in a guest not documented; UNVERIFIED).
+
+## Decision
+
+The first release is verified with one Mac and free tooling, and ships without a paid external review. Spikes and T3 tests run on the founder's Mac in a separate test account with the test identity, after a full backup, with throwaway secrets first. ADR 0033's no-custom-cryptography rule stands; its external review gate is replaced by test vectors, an internal adversarial review and an honest "not independently audited" statement.
+
+## Consequences and accepted compromises
+
+- No independent cryptographer checks the compositions before build or release.
+- The founder's daily Mac carries spike risk; the separate account and the backup limit it.
+- T2 coverage on a private repository depends on a local virtual machine the founder runs.
+- Users are told plainly that the project is unaudited and carries no warranty.
+
+## Revisit conditions
+
+- Budget, a sponsor or a free audit program becomes available: restore an external review (new ADR).
+- A spike damages the founder's account or data: stop spikes on that Mac and escalate.
+- The project gains users who hold high-value secrets in it: raise an external review to a release gate again.

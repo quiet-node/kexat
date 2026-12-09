@@ -1,0 +1,64 @@
+# ADR 0037: Owner secret management: owner-action kinds and Touch ID bound to the change digest
+
+## Status
+
+Accepted (CTO ruling on design review, 2026-12-07; SEC-02, IND-02). Touch ID on the owner's own value replacement (`owner_set_value`): founder accepted 2026-12-07 (PD-33). Amended 2026-12-07 (founder answers, see Amendment). Pending spike F1/SP-12 (window-driving cases). Amended 2026-12-08 (PD-45, see Amendment).
+
+## Date
+
+2026-12-07
+
+## Context and problem
+
+The design had no owner flows for adding, editing, deleting or restoring secrets (IND-02), although D-10 makes the vault the owner's only desktop password manager. Owner edits in the vault window were not Touch ID actions (SEC-02), so an agent with Accessibility could drive the genuine window to move a Free key's recorded API host to a host it controls (the next blind request would inject the key there), replace a value without the popup PD-08 requires for agent-typed values, or delete an item and all its versions.
+
+## Requirements and constraints
+
+- PD-06 (anything that gives agents more, removes undo or the log, or changes recovery needs a fresh Touch ID for exactly that change), PD-08, PD-09 and FR-49 (the agent-exposed label), PD-21, PD-23, A-02, A-03; SEC-02 and IND-02 (high); F5 RT-16 ("cleared", never "erased").
+
+## Options considered
+
+1. **Named owner-action kinds, Touch ID where PD-06 applies plus the owner's value replacement, with the statement binding the change itself (chosen).**
+2. **Touch ID on every owner edit:** adds prompts for changes that widen nothing, such as renaming or raising a guard level.
+3. **No Touch ID on owner edits:** leaves the window-driving attacks in SEC-02 open.
+
+## Trade-off analysis
+
+Binding the change itself (old and new place or header, or a digest of the new value) into the signed statement means an agent that drives the window cannot swap the change between what the owner sees and what the finger approves. Only the owner's own value replacement goes beyond PD-06 as written, because it widens nothing and keeps undo; it is included because it is the exact credential-swap path PD-08 closes for agents.
+
+## Security and operational implications
+
+- `add_item`: no Touch ID; new items start at Ask.
+- `edit_item`: non-value fields. Touch ID only where PD-06 applies; raising security (setting Never, switching hand-over off) needs none.
+- `set_place` (any change to an owner-set API host, website host list or SSH host) and `set_injection` (injected header name or prefix): Touch ID; the statement carries the old and new values as trusted fields.
+- `owner_set_value` (typed or vault-generated): Touch ID; the statement carries `operation_digest` = HMAC(K_opd, value) as for `agent_typed_change`, and the app shows the same digest code it signs. A vault-generated value that no agent received clears the agent-exposed label (FR-49).
+- `restore_version`: treated as a value change under the `owner_set_value` rules; the restored version keeps its own agent-exposed flag, so the label stays correct.
+- `delete_item`: Touch ID; leaves a tombstone as `clear_versions` does, keeps log references, and the product says "cleared", never "erased".
+- Kind names must match SECURITY_ARCHITECTURE 4.4 and the flow in SA 6.20 (SA-D16).
+- Revealed values, the recovery key and the device code are shown in views marked not accessible to assistive technology and excluded from window sharing where macOS honours it (UNVERIFIED for ScreenCaptureKit on macOS 15 and later; no claim either way).
+
+## Evidence
+
+- [Security review SEC-02](../architecture/review/security.md); [Independent review IND-02](../architecture/review/independent.md); [SECURITY_ARCHITECTURE 4.4](../security/SECURITY_ARCHITECTURE.md); [SYSTEM_ARCHITECTURE SA-D16](../architecture/SYSTEM_ARCHITECTURE.md); [PRD PD-06, PD-08, A-02, A-03, OQ-34](../product/PRD.md).
+
+## Decision
+
+Add owner-action kinds for add, edit, place change, injection change, owner value change, version restore and delete. Every kind that widens agent power, removes undo or replaces a value needs one Touch ID over a statement that binds the exact change. Proceed with Touch ID on `owner_set_value` pending founder confirmation (OQ-34).
+
+## Consequences and accepted compromises
+
+- The owner touches the sensor for every value replacement, including his own routine edits.
+- A window-driving agent can still stage an action; it cannot complete one without the owner's finger on the exact change (T-011 remains).
+
+## Revisit conditions
+
+- The founder rejects Touch ID on owner value replacement (OQ-34): drop it for `owner_set_value` and `restore_version` and record the credential-swap residual.
+- F1/SP-12 shows the digest code can be swapped between display and touch.
+
+## Amendment (2026-12-07, founder answers)
+
+On 2026-12-07 the founder accepted the CTO recommendation on PRD OQ-34 with no change; the decision is PRD PD-33. It confirms A-02 (only the owner deletes a secret) and A-03 (the owner adds and edits secrets by hand in the vault): the owner's own replacement of a value needs one Touch ID that approves exactly the new value; adding an item needs none, because new items start at Ask; deletion leaves a tombstone, not an erasure. This extends PD-06. "Pending founder confirmation (OQ-34)" in the Decision now reads as decided by PD-33, and the revisit condition "The founder rejects Touch ID on owner value replacement (OQ-34)" no longer applies. Spike F1/SP-12 is still pending.
+
+## Amendment (2026-12-08, PD-45 cut list)
+
+PRD PD-45 (2026-12-08) removes the device code from the first release (ADR 0010 amendment). The sentence about showing "the recovery key and the device code" now covers the recovery key only, in views marked not accessible to assistive technology and excluded from window sharing where macOS honours it. Nothing else in this ADR changes.
