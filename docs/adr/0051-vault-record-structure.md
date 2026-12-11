@@ -44,7 +44,7 @@ Binding each secret to its place of use in the record, not in the request, is wh
 
 **Rule 4: the injection point is part of the record and owner-only.** For an API key the header name and prefix are recorded fields, checked against the injected header allowlist and prefix rule at recording and at every injection (SEC 4.8, ADR 0020 amendment of 2026-12-07). An agent may suggest them at creation; they appear in the `confirm_place` statement as agent-written fields (SEC 4.8). Every later change is the owner action `set_injection` with Touch ID (ADR 0037). The courier puts the value only there (PD-59 rule 2).
 
-**Rule 5: agent-readable and owner-only fields, as already decided.** An agent can learn only the name and guard level of matching Free and Ask secrets, by asking by place, plus an opaque handle (PD-10, FR-44); never a value, username, note or custom field. Never secrets are invisible. An agent can change only a value (PD-08). Everything else is owner-only. For SSH keys the ssh-agent identity list gives the public key of agent-usable keys to the SSH client (SA 4.7), as any ssh-agent does.
+**Rule 5: agent-readable and owner-only fields, as already decided.** An agent can learn only the name and guard level of matching Free and Ask secrets, by asking by place, plus an opaque handle (PD-10, FR-44); never a username, note or custom field, and a value only through a labelled hand-over the owner switched on (PD-11). Never secrets are invisible. An agent can change only a value (PD-08). Everything else is owner-only. For SSH keys the ssh-agent identity list gives the public key of agent-usable keys to the SSH client (SA 4.7), as any ssh-agent does.
 
 **Fields per type for the first release.** "Sealed" means inside the version payload of rule 2; "record" means a row field in the SQLCipher database. Fields marked *proposed* are new relative to SA 5.1; the rest restate SA 5.1, SA 4.5, SEC 4.8 and the PRD.
 
@@ -56,13 +56,13 @@ Binding each secret to its place of use in the record, not in the request, is wh
 | Every item | notes (*proposed* as an item field; today implied by import "with every field intact", FR-45) | sealed | Owner only |
 | Every item | custom fields: name, typed value (text, hidden, boolean), each inert data (*proposed* placement) | sealed | Owner only (FR-45) |
 | Every version | version id, number, created at, origin, state, creating session, agent-exposed flag and its log entry | record | Owner reads (SA 5.1) |
-| API key | value | sealed | Agent may set a new value (PD-08); never read by an agent |
+| API key | value | sealed | Agent may set a new value (PD-08); not returned to agents except by a labelled hand-over (PD-11) |
 | API key | place: exact host and port (C-4) | place of use | Owner only; agent may propose (rule 3) |
 | API key | injection header name and prefix | record (SA 5.1) | Owner only; agent may suggest at creation (rule 4) |
-| SSH key | private key | sealed | Never read by an agent |
+| SSH key | private key | sealed | Not returned to agents except by a labelled hand-over (PD-11) |
 | SSH key | key algorithm (*proposed*), public key and its SHA-256 fingerprint (*proposed*, derived from the private key at creation or import and checked against it) | record | Owner reads; the SSH client receives the public key through the identity list (SA 4.7) |
 | SSH key | places: SSH host plus recorded host key and trust source | place of use | Owner only (ADR 0022, `record_host_key`) |
-| Website login | password, authenticator seed (`totp_uri` parsed in the helper as data) | sealed | Never read by an agent except through a labelled hand-over (PD-11) |
+| Website login | password; authenticator seed (`totp_uri` parsed in the helper as data) | sealed | Password: not returned to agents except by a labelled hand-over (PD-11); whether a hand-over includes the seed is open (OQ-58) |
 | Website login | username (*proposed*: sealed, since PD-10 keeps usernames from agents) | sealed | Owner only |
 | Website login | place: website host or host list; fill match mode (exact host default, base domain opt-in, PD-34 (d)), used only when fill ships | place of use | Owner only; agent may propose (rule 3) |
 | Passkey | open (OQ-69): imported passkey items are kept owner-only and unused (PD-45 (c)) | sealed | Owner only |
@@ -98,7 +98,7 @@ Binding each secret to its place of use in the record, not in the request, is wh
 
 ## Decision
 
-This ADR is the one home of the vault record structure. A record is data only (rule 1); each item version is sealed on its own as ADR 0013 and ADR 0016 decide (rule 2); a secret is released only for the place the owner recorded and approved, and an agent-proposed place stays pending until approved (rule 3); the injection point is part of the record and owner-only (rule 4); agent-readable and owner-only fields stay as decided (rule 5). The first-release fields per type are the table above; fields marked proposed, and the candidate fields, wait for acceptance and OQ-70.
+This ADR is the one home of the vault record structure. A record is data only (rule 1); each item version is sealed on its own as ADR 0013 and ADR 0016 decide (rule 2); a secret is released only for the place the owner recorded and approved, and an agent-proposed place stays pending until approved (rule 3); the injection point is part of the record and owner-only (rule 4); agent-readable and owner-only fields stay as decided (rule 5). The first-release fields per type are the table above; fields marked proposed, and the candidate fields, wait for acceptance and OQ-70. Open, not decided here: path and method scope (OQ-50), the import mapping and the authenticator seed on hand-over (OQ-58), how owner-only items fit the guard levels (OQ-61), request-signing schemes (OQ-68), passkeys (OQ-69) and the candidate fields (OQ-70).
 
 ## Consequences and accepted compromises
 
