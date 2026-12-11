@@ -2,7 +2,7 @@
 
 **Purpose:** the evidence behind three early design decisions. Each topic's findings were attacked by an independent fact-checker that re-fetched the cited sources. All sources were checked on 2026-12-06. This file is a summary.
 
-**Note (2026-12-09):** the product is named Kexat (PD-56); "the vault" in this record means the product unless it names the vault file or database. Later decisions superseded parts of what these findings supported: the browser extension, website fill and passkeys are out of the first release (PD-48, ADR 0046), and Kexat is the agent vault only, with the owner keeping their existing password manager (PD-49).
+**Note (2026-12-09):** the product is named Kexat (PD-56); "the vault" in this record means the product unless it names the vault file or database. Later decisions superseded parts of what these findings supported: the browser extension, website fill and passkeys are out of the first release (PD-48, ADR 0046), and Kexat is the agent vault only, with the owner keeping their existing password manager (PD-49). **Note (2026-12-11):** the browser cut was reversed in part: website login, signup and passkeys return in the first release through a Chrome extension (PD-63, PD-66, ADR 0052, Proposed).
 
 **How to read it:** "Confirmed" means a primary source was fetched and supports the claim. "Unverified" means no primary source could be fetched; do not rely on it. "Inference" means a conclusion drawn by the researchers, not a statement in any source.
 
