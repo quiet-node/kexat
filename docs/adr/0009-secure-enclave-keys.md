@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F1). Amended 2026-12-07; the earlier status "Pending (TM 17 item 3, biometry flag)" is corrected by the Amendment (IND-10, OPE-03). The re-enrolment consequence: accepted 2026-12-07 (PD-31), see Amendment (2026-12-07, PD-31). Pending spikes F1/SP-1, F1/SP-2, F1/SP-4. Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): no Team ID access group; confinement pending F1/SP-14. Amended 2026-12-09 (PD-48, PD-50, PD-51, see Amendment): Rust core verifies; keys stay in the Swift app.
+Accepted 2026-12-07 (decision panel F1). Amended 2026-12-07; the earlier status "Pending (TM 17 item 3, biometry flag)" is corrected by the Amendment (IND-10, OPE-03). The re-enrolment consequence: accepted 2026-12-07 (PD-31), see Amendment (2026-12-07, PD-31). Pending spikes F1/SP-1, F1/SP-2, F1/SP-4. Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): no Team ID access group; confinement pending F1/SP-14. Amended 2026-12-09 (PD-48, PD-50, PD-51, see Amendment): Rust core verifies; keys stay in the Swift app. Amended 2026-12-11 (see Amendment): trade-off rationale after PD-45.
 
 ## Date
 
@@ -88,3 +88,7 @@ Until F1/SP-14 passes, the Team ID statements above (the access group, group ver
 ## Amendment (2026-12-09, PD-48, PD-50, PD-51)
 
 Read with ADR 0044 and ADR 0045. The app stays Swift and keeps both Secure Enclave keys, `biometryCurrentSet`, LocalAuthentication and the popup; nothing about key creation, flags or confinement changes. The Rust core verifies approval signatures with `p256` (verify only, ADR 0045) against the pinned approval public key, and the app exchanges statements and signatures with the core over the owner socket (ADR 0044). How the core seals slot D to the unlock public key is open (ADR 0008 amendment of 2026-12-09). In spike F1/SP-14, "the vault CLI" is the Rust `kexat` binary. PRD OQ-36, cited in the PD-31 amendment above for builds from source, is closed as moot (PD-48); builds from source are covered by F1/SP-14 as the PD-47 amendment says.
+
+## Amendment (2026-12-11): trade-off rationale after PD-45
+
+The Trade-off analysis above justifies `biometryCurrentSet` partly by finger-change re-enrolments "made cheap and non-phishable by the device-local code (ADR 0010)". PD-45 removed the device code from the first release, so that part of the rationale no longer holds. What still holds: `biometryCurrentSet` is the only flag where the Secure Enclave ACL stops a physical thief who knows the login password (THREAT_MODEL T-099). Its cost in the first release is the one PD-45 (b) states: any fingerprint change, or keys gone missing, means a restore from backup with the recovery key typed on this Mac (RISK_REGISTER R-52, R-65; ADR 0010). F1 RT-2 tied the flag to the device code and said the choice between the flags returns to the maintainers, with the theft case stated plainly, if the code were rejected. No document records that the alternative flag was weighed again when PD-45 was decided; PD-45 records the cost and keeps the flag. This amendment changes nothing: the flag stays `biometryCurrentSet`, and any change to it is a new decision raised through PRD section 21.

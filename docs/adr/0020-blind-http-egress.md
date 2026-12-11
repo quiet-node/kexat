@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F2; findings F4 RT-1, RT-15, RT-16). Fallback shape proposed (SA-D3); pending spikes F2/S-6 (re-scoped) and SA/S-3. Amended 2026-12-07 (REL-09, SEC-07, SEC-11, see Amendment). Amendment of 2026-12-09 (PD-50) is Proposed: the HTTP and TLS client of the Rust core is unsettled and is decided at M0. Amended 2026-12-11 (see Amendment): response-header removal list restored from decision panel F4.
+Accepted 2026-12-07 (decision panel F2; findings F4 RT-1, RT-15, RT-16). Fallback shape proposed (SA-D3); pending spikes F2/S-6 (re-scoped) and SA/S-3. Amended 2026-12-07 (REL-09, SEC-07, SEC-11, see Amendment). Amendment of 2026-12-09 (PD-50) is Proposed: the HTTP and TLS client of the Rust core is unsettled and is decided at M0. Amended 2026-12-11 (see Amendment): response-header removal list restored from decision panel F4. Amended 2026-12-11 (see Amendment; its content is Proposed): scrubbing at every base64 alignment and in hex.
 
 ## Date
 
@@ -85,3 +85,11 @@ This amendment makes no new decision. The rule below was accepted with decision 
 - **Response headers removed.** Before any response reaches the agent, on the primary engine and on the fallback engine, the core removes `Set-Cookie` (a credential the upstream minted from the injected key) and any `Vault-*` header sent by the upstream.
 - **Scrubbing covers headers.** The scrubbing above runs over the remaining response headers as well as the body, before any byte reaches the agent.
 - **Not restored for the first release.** The panel's rewriting of a same-host `Location` and of `Link` URLs into gateway form belongs to the gateway, which is day two (ADR 0021); `http_request` returns a 3xx with its `Location` as `redirect_location` and follows nothing.
+
+## Amendment (2026-12-11): scrubbing at every base64 alignment and in hex
+
+The content of this amendment is **Proposed** (2026-12-11) and waits for maintainers to accept it; the Decision above and the earlier amendments stand until then. It adds scrubbed forms and removes none; the stated limit (transformed echoes are not caught) is unchanged.
+
+- **The gap.** When an upstream base64-encodes a larger blob that contains the injected value (for example a debug endpoint that echoes the whole request), the value starts at a byte offset that need not be a multiple of three, and its base64 form inside that blob is then not the base64 of the value alone. The agent controls the bytes before the injected header (its own header names and values), so it can choose that offset. Hex, in lower and upper case, is a common echo form and is not in the list.
+- **Rule.** The scrubber searches for the base64 and base64url forms (padded and unpadded) of the value at all three alignments, that is, the encodings of the value preceded by zero, one or two bytes with the bytes that depend on those prefixes dropped, and for the lower-case and upper-case hex forms. It searches for these forms both of the value alone and of the full injected header line (name, prefix and value).
+- **Tests.** Spike F4/S2 adds these echo cases to its corpus: a padding header that moves the injected line to each offset modulo three, behind an endpoint that returns the base64 or base64url of the request headers, and an endpoint that returns the request in hex.
