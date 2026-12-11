@@ -91,6 +91,6 @@ This amendment changes no decision. It narrows how the trade-off analysis reads.
 
 ## Amendment (2026-12-11): the courier and the browser bridge without a Team ID
 
-- The courier (ADR 0050) and the native messaging host (ADR 0052) are ad hoc signed like every Kexat binary, with code identities pinned without a Team ID. The courier is checked by uid on its job channel (`getpeereid` on both sides); the host is admitted as the other peers are, pending F1/SP-16 (ADR 0044 amendment of 2026-12-11).
+- The courier (ADR 0050) and the native messaging host (ADR 0052) are ad hoc signed like every Kexat binary. The courier is checked by uid on its job channel (`getpeereid` on both sides, ADR 0050); the host is admitted as the other peers are, with its code identity pinned without a Team ID, pending F1/SP-16 (ADR 0044 amendment of 2026-12-11).
 - The Chrome extension needs no Apple account and is loaded unpacked (PD-65 (b)). How Chrome derives the id of an unpacked extension, and whether another extension can claim it, is UNVERIFIED until SA/S-11 (ADR 0052 (i)).
 - Passkeys go through the extension because the Apple credential provider route is UNVERIFIED without the paid programme (ADR 0052 option 6; PD-66, PD-47).
