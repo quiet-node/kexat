@@ -16,7 +16,7 @@ On 2026-12-11 the maintainers decided that Kexat is two parts: the vault (the co
 
 One conflict was not settled by that direction. ADR 0041 has the core fetch the signed update manifest from one fixed URL, an outbound connection from the core, while the direction limited the courier to bearer secrets. It was raised as PRD OQ-67, and the maintainers answered it in a third round the same day (PRD PD-71): the courier performs the update check as a job with no secret, one request to the one fixed address; the courier's role is restated as "the only part of Kexat that goes online"; the vault still never contacts an outside server; and no second network-facing program is added. The signature check over the raw manifest bytes and the parsing by the helper stay as ADR 0041 has them (ADR 0041 amendment of 2026-12-11).
 
-A naming note: ADR 0015 and SA 3.3 call the owner app the "backup courier" for files in the owner's home. That role is unchanged and unrelated. In this ADR "the courier" means only the new network component; both names stay, and the backup role is called the "backup courier" wherever both could be meant (SA conventions).
+A naming note: ADR 0015 and SA 3.3 call the owner app the "backup courier" for files in the owner's home. That role is unchanged and unrelated. In this ADR "the courier" means only the new network component.
 
 ## Requirements and constraints
 

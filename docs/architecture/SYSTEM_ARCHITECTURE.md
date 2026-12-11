@@ -12,7 +12,7 @@
 - Red-team items of the decision panels are cited as plain ids with their panel, for example `F3 RT-7`, and so are panel section numbers, for example F4 6.7. The accepted content of the panels is held by the ADRs in section 14, and spike criteria by IMPLEMENTATION_PLAN section 2. "Fn ruling" names the accepted decision on panel Fn, held by the ADRs that cite it. Appendix A maps every red-team item to the section that resolves it.
 - Spike IDs collide across documents (F1 SP-6, F5 SP-6 and threat model SP-06 are different tests). They are always cited qualified and never renumbered: `F1/SP-n`, `F2/S-n`, `F3/Sn`, `F4/Sn`, `F5/SP-n`, `TM/SP-nn`. New spikes added here are `SA/S-n`. F1/SP-15 is replaced by F1/SP-16 (ADR 0044) and its id is never reused.
 - Threat model components are written "component E-01" to "component E-20". E-1 to E-8 are former escalation items, decided as PD-29 to PD-43 except E-6 and E-8, whose question OQ-36 closed as moot (PD-48). As cited in these documents: E-1 the hardware and macOS floor; E-2 a Mac whose Touch ID fails cannot unlock (the break-glass trade, ADR 0010); E-3 passkeys need Touch ID at every sign-in; E-4 browser fill in Ego Lite is unproven; E-5 stated limits (an administrator defeats the account isolation, recent log entries can be lost with the Mac, a Free website login is readable by any owner program); E-6 builds from source or forks need their own Apple Developer team; E-7 setup secrets printed by the owner (ADR 0010); E-8 distribution of the browser extension. C-1 to C-6 are early design decisions, recorded in the ADRs that cite them.
-- "The courier" means only the network process of ADR 0050 (3.14). The app's role of copying backup files to the owner's folders (ADR 0015, 3.3) is called the "backup courier" wherever both could be meant; the two are unrelated, and both names stay (ADR 0050).
+- "The courier" means only the network process of ADR 0050 (3.14). The app's role of copying backup files to the owner's folders (ADR 0015, 3.3) is called the "backup courier" wherever both could be meant; the two are unrelated (ADR 0050).
 - UNVERIFIED marks any fact not confirmed against a primary source. VERIFIED (local) marks a fact read on a Mac on 2026-12-07 without running any experiment.
 - Design review findings keep their IDs as plain concern ids; open ones are tracked in [RISK_REGISTER.md](RISK_REGISTER.md). Because the security review's `SEC-01` to `SEC-11` collide with PRD security expectations `SEC-01` to `SEC-21`, security review findings are always written "review SEC-nn"; a bare `SEC-nn` is the PRD requirement. `REL-nn`, `OPE-nn`, `IND-nn` and `FND-nn` do not collide.
 
@@ -1116,7 +1116,7 @@ stateDiagram-v2
   unlocking --> degraded: SQLCipher guard fails, migration fails, or crash loop
   degraded --> locked: owner restores, or a fixed build starts
   unlocked --> uninitialized: remove everything confirmed (6.19)
-  locked --> unlocking: app connected, outer sent (sealed: only after the owner picks Unseal, 6.3 step 3)
+  locked --> unlocking: app connected, outer sent (when sealed, only after the owner picks Unseal, 6.3 step 3)
   unlocking --> locked: Touch ID failed or app gone
   unlocking --> held: anchors ok, rollback choice pending
   unlocking --> unlocked: anchors ok, no rollback
