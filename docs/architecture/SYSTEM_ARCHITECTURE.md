@@ -1390,7 +1390,7 @@ Every binary: ad hoc signature (no Developer ID, PD-47), hardened runtime, secur
 
 ## 13. Requirement traceability
 
-Component abbreviations: **Core** (3.1), **Helper** (3.2), **App** (3.3), **LA** (3.4 LaunchAgent), **CLI** (3.5 shim and CLI), **NMH** (3.6, roadmap), **Ext** (3.7, roadmap), **SSH** (3.8), **GW** (3.9), **Age** (3.10 age encryption in the core), **Pkg** (3.11 installer and update). Flows are section 6 numbers. "Docs" means the requirement is met by documentation or process, not by a component. "Roadmap" marks a row whose design is out of the first release (PD-48, ADR 0046).
+Component abbreviations: **Core** (3.1), **Helper** (3.2), **App** (3.3), **LA** (3.4 LaunchAgent), **CLI** (3.5 shim and CLI), **NMH** (3.6 native messaging host), **Ext** (3.7 Chrome extension), **SSH** (3.8), **GW** (3.9), **Age** (3.10 age encryption in the core), **Pkg** (3.11 installer and update), **Cour** (3.14 courier). Flows are section 6 numbers. "Docs" means the requirement is met by documentation or process, not by a component. "Later" marks a row whose item is later, on demand (PD-70). Website login, signup and passkeys are in the first release, built last (ADR 0052).
 
 ### 13.1 Product decisions (PD)
 
@@ -1403,7 +1403,7 @@ Component abbreviations: **Core** (3.1), **Helper** (3.2), **App** (3.3), **LA**
 | PD-05 | App, Core | 6.16, 7.3, 4.12 |
 | PD-06 | App, Core | 6.12, 6.15, 6.16, 6.19, 6.20, statement kinds (SECURITY_ARCHITECTURE 4) |
 | PD-07 | Core, App | 6.12, 7.2, 7.3 |
-| PD-08 | Core, Ext, App | 6.6, 6.7, 6.20 (`owner_set_value`), 4.5 |
+| PD-08 | Core, Ext, App | 6.6, 6.7, 6.20 (`owner_set_value`), 4.4 step 5 and 4.5 (as relaxed by PD-83) |
 | PD-09 | Core | 5.1 Item version, 6.6, 6.9, 6.11 |
 | PD-10 | Core, Helper | 4.4, 5.5 fixed-length refusals |
 | PD-11 | CLI, Core, App | 6.11 |
@@ -1412,12 +1412,12 @@ Component abbreviations: **Core** (3.1), **Helper** (3.2), **App** (3.3), **LA**
 | PD-14 | App, Pkg | 6.2 |
 | PD-15 | Docs, Core | 4.7, 6.2 steps 11 to 13 |
 | PD-16 | App, Helper | 6.2 step 10 |
-| PD-17 | Core | 6.9 step 7 (roadmap) |
+| PD-17 | Core | 6.9 step 6 |
 | PD-18 | Core, App, Age | 5.4 (snapshots, deltas, self-checks), 6.13, 9.3 |
 | PD-19 | Core, App, Age | 6.14 |
 | PD-20 | Core, App | 5.2, 6.15 |
 | PD-21 | Core | 5.1, 6.6, 6.7, 6.20 (`restore_version`, `delete_item` tombstone) |
-| PD-22 | Ext, NMH, Core | 4.8, 6.9, 6.10 (roadmap; superseded for the first release by PD-48) |
+| PD-22 | Ext, NMH, Core | 4.8, 6.9, 6.10 (read through PD-65 to PD-67 and PD-84) |
 | PD-23 | App, Core | 6.5, 4.1 |
 | PD-24 | Pkg | 6.1 |
 | PD-25 | Core, SSH | 4.9, 6.4, 6.8 |
@@ -1426,7 +1426,7 @@ Component abbreviations: **Core** (3.1), **Helper** (3.2), **App** (3.3), **LA**
 | PD-28 | Docs | SECURITY_ARCHITECTURE 8 (licence and CLA gates) |
 | PD-29 | Core, App | 4.4 step 7, 4.12 `owner_away`, 7.2, 7.3, 8 |
 | PD-40 | Core, App | 4.2 `hello`, 4.4 step 7, 4.12 `touch_id_unavailable`, 7.2, 7.3, 8 |
-| PD-48 | Docs | 1.1, 3.6, 3.7, 4.5, 4.8, 6.7, 6.9, 6.10, 12 (out of the first release, ADR 0046) |
+| PD-48 | Docs | 12 (website-fill part reversed by PD-63; ADR 0046 superseded in part by ADR 0052) |
 | PD-49 | App, Core | 1.1, 6.20 |
 | PD-50 | Core, Helper, CLI, App | 1.2, 3, 3.13, 4.1, 4.2 (ADR 0044) |
 | PD-51 | Core | 5.2 library coverage (ADR 0045) |
@@ -1435,6 +1435,24 @@ Component abbreviations: **Core** (3.1), **Helper** (3.2), **App** (3.3), **LA**
 | PD-54 | Docs | 3.13 (ADR 0036 amendment) |
 | PD-55 | Docs | 14 (ADR 0032 amendment) |
 | PD-56 | Docs | Conventions |
+| PD-59, PD-71 | Core, Cour | 1.1, 2, 3.1, 3.14, 4.3.1, 4.9, 6.4, 6.23 |
+| PD-60 | Core, Cour, SSH, Ext, NMH | 1.1, 3.14, 4.9, 6.4, 6.8, 6.9 |
+| PD-61 | Docs | SECURITY_ARCHITECTURE 11 (claim wording) |
+| PD-62, PD-81 | Core, Helper | 5.1 (ADR 0051) |
+| PD-63, PD-75 | Ext, NMH, Core | 1.1, 3.6, 3.7, 4.8, 6.9 |
+| PD-64 | App, Core | 3.3, 4.2, 4.4 step 4, 5.3.1 step 7, 6.21, 7.1, 7.5 |
+| PD-65 | Ext, NMH, App, Core | 3.3, 3.7, 4.8, 6.2 step 11, 6.9, 6.10 |
+| PD-66, PD-74, PD-79 | Ext, NMH, Core | 4.8.3, 6.10, 6.22 |
+| PD-67, PD-73, PD-77 | Core, Helper, Ext, App | 4.5, 4.8.2, 5.1, 6.7 |
+| PD-68, PD-72 | Core, App | 3.3, 4.5, 5.1, 6.20 |
+| PD-69, PD-85 | Cour, Core | 3.14, 4.4 step 9, 6.4, 7.5, 8 |
+| PD-70 | Docs | 4.8.2, 12 (later, on demand) |
+| PD-76 | Docs | 6.11, 12 (ADR 0053) |
+| PD-78 | Pkg, NMH, Core | 3.6, 4.1, 4.8.1, 6.1, 11 |
+| PD-80 | Core, NMH | 3.6, 4.8.3 |
+| PD-82 | Core, Cour | 4.3.1, 4.12, 5.3.1 step 7, 6.21, 7.5, 8 |
+| PD-83 | Core | 4.4 step 5, 4.5, 5.1, 6.7 |
+| PD-84 | Ext, Core | 4.5, 4.8.2, 6.9 |
 
 ### 13.2 Functional requirements
 
@@ -1450,13 +1468,13 @@ Component abbreviations: **Core** (3.1), **Helper** (3.2), **App** (3.3), **LA**
 | FR-41, FR-43 | App, Core | 6.5, 7.3, 6.16 |
 | FR-16, FR-17 | Core | 4.4, 4.12 |
 | FR-18, FR-19 | Core, App | 6.12 |
-| FR-20 | Ext, NMH, Helper, Core | 6.9 (roadmap) |
-| FR-21 | Ext, NMH, Helper, Core, App | 6.10 (roadmap) |
-| FR-22 | Core, Helper, CLI, GW | 4.9, 6.4 |
+| FR-20 | Ext, NMH, Core | 4.8, 6.9 |
+| FR-21 | Ext, NMH, Core, App | 4.8.3, 6.10, 6.22 |
+| FR-22 | Core, Helper, CLI, Cour, GW | 4.9, 6.4 |
 | FR-23 | SSH, Helper, Core | 4.7, 6.8 |
 | FR-24, FR-25 | CLI, Core, App | 6.11 |
-| FR-26 | Core, Ext | 6.7 (roadmap) |
-| FR-48 | Core | 6.9 step 7 (roadmap) |
+| FR-26 | Core, Helper, Ext | 4.5, 6.7 |
+| FR-48 | Core | 6.9 step 6 |
 | FR-27, FR-28, FR-29 | Core, CLI | 4.5, 6.6, 6.7 |
 | FR-30 | Core, App | 5.1, 6.6, 6.20 (`restore_version`) |
 | FR-31 | Core | 5.5 (aggregation and refusal budget; reading decided as PD-36) |
@@ -1471,6 +1489,12 @@ Component abbreviations: **Core** (3.1), **Helper** (3.2), **App** (3.3), **LA**
 | FR-40 | Core, App | 6.3, 6.18, 7.1 |
 | FR-42 | App, Core | 6.12, 6.15, 6.16 |
 | FR-46 | App, Core | 4.2 |
+| FR-52 | Core, Cour | 3.1, 3.14, 6.4, 6.23 |
+| FR-53 | Cour, Core | 3.14, 7.5 |
+| FR-54 | Core, Cour | 4.3.1, 4.12, 6.21 |
+| FR-55 | App, Core | 3.3, 4.2, 6.21, 7.1 |
+| FR-56, FR-57 | Core, App | 4.5, 5.1, 6.7, 6.20 |
+| FR-58, FR-59 | Core, Helper, Ext, NMH | 4.5, 4.8.2, 6.7 |
 
 ### 13.3 Non-functional, agent and human administration requirements
 
@@ -1483,7 +1507,7 @@ Component abbreviations: **Core** (3.1), **Helper** (3.2), **App** (3.3), **LA**
 | NFR-05 | Core | 4.5 envelope, 12 |
 | NFR-06 | Core | 5.2, 12 |
 | NFR-08 | Docs | SECURITY_ARCHITECTURE 11 |
-| NFR-10 | Core | 4.9.2 |
+| NFR-10 | Core, Cour | 4.9 (F2/S-6 and SA/S-10 against the courier) |
 | AG-01, AG-02 | CLI | 3.5, 4.5 |
 | AG-03, AG-04, AG-05 | Core | 3.1, 4.4 |
 | AG-06 | App, Core | 6.5 step 4 |
@@ -1511,21 +1535,21 @@ Component abbreviations: **Core** (3.1), **Helper** (3.2), **App** (3.3), **LA**
 | PRD IDs | Components | Sections and flows |
 |---|---|---|
 | SEC-01 | Core, Pkg | 3.1, 11 |
-| SEC-02 | Core, SSH | 4.9, 6.4, 6.8 |
+| SEC-02 | Core, Cour, SSH | 3.14, 4.9, 6.4, 6.8 |
 | SEC-03 | Core, Ext | 4.9.1, 4.8.2 |
 | SEC-04 | App, Core | 6.5 |
 | SEC-05 | Core | 4.4 |
 | SEC-06 | Core | 6.4 |
 | SEC-07 | Core, CLI | 6.11 |
-| SEC-08 | Ext, Core | 6.9 (roadmap) |
-| SEC-09 | Core, App | 6.10 (roadmap) |
+| SEC-08 | Ext, Core | 6.9 |
+| SEC-09 | Core, App | 4.8.3, 6.10 |
 | SEC-10 | Core | 5.1, 6.6 |
 | SEC-11 | Core | 5.5 |
 | SEC-12 | Core | 6.12 |
 | SEC-13, SEC-14 | Core, Age | 5.2, 6.14, 6.15 |
 | SEC-15 | All | 10 |
 | SEC-16 | App, Core | 6.2 step 7 |
-| SEC-17 | Core | 6.9 step 6 (roadmap) |
+| SEC-17 | Core | 6.9 step 6 (TOTP fill later, PD-70) |
 | SEC-18 | Docs | 6.2 steps 11 to 13 |
 | SEC-19 | CLI, App | 6.2 steps 3, 4 and 12 (environment checks, quiet phase, connected-program summary) |
 | SEC-20 | App, Core | 6.5 |
@@ -1541,9 +1565,9 @@ Component abbreviations: **Core** (3.1), **Helper** (3.2), **App** (3.3), **LA**
 | DEP-10 | Pkg | 6.1 |
 | DEP-11 | Pkg, Core | 3.1, 11 |
 | INT-01 | CLI | 4.5, 4.6 |
-| INT-02 | Ext, NMH | 4.8 (roadmap) |
+| INT-02 | Ext, NMH | 3.6, 3.7, 4.8 (Chrome first, PD-65) |
 | INT-03 | App, Helper | 6.2 step 10 |
-| INT-04, INT-05 | Core, GW | 4.9, 4.10 |
+| INT-04, INT-05 | Core, Cour, GW | 3.14, 4.9, 4.10 |
 | INT-06 | SSH | 4.7 |
 | INT-07 | CLI | 6.11 |
 | INT-08 | App | 6.5 |
@@ -1568,8 +1592,8 @@ Component abbreviations: **Core** (3.1), **Helper** (3.2), **App** (3.3), **LA**
 | EC-13 | Core | 6.6 |
 | EC-14 | Core | 6.6 |
 | EC-15 | Core | 5.1 |
-| EC-16 | Ext | 4.8 (roadmap) |
-| EC-17 | Core, App | 6.10 (roadmap) |
+| EC-16 | Ext | 4.8 |
+| EC-17 | Core, App | 6.10 |
 | EC-18, EC-19 | Helper, Core | 6.2 step 10 |
 | EC-20 | App, Core | 6.16, 8 |
 | EC-21 | Core | 6.3 |
@@ -1577,8 +1601,8 @@ Component abbreviations: **Core** (3.1), **Helper** (3.2), **App** (3.3), **LA**
 | EC-23 | Docs | 6.2 steps 11 to 13 |
 | EC-24 | App, Core | 6.12 |
 | EC-25 | Helper, Core | 6.2 step 10 |
-| EC-26 | Core | 6.9 step 7 (roadmap) |
-| EC-27 | Core, Ext | 6.7 step 5 (roadmap) |
+| EC-26 | Core | 6.9 step 6 |
+| EC-27 | Core, Ext | 6.7 |
 | EC-28 | Docs | 12 |
 | EC-29 | Core | 6.12 |
 | EC-30 | App, Core | 7.3 |
@@ -1617,13 +1641,13 @@ Component abbreviations: **Core** (3.1), **Helper** (3.2), **App** (3.3), **LA**
 | AC-43 | App, Core | 6.16 (real-outage gate, use limit) |
 | AC-44 | App | 4.2 |
 | AC-45 | Core | 7.3 |
-| AC-15, AC-16, AC-17 | Core | 6.4, 4.9 |
+| AC-15, AC-16, AC-17 | Core, Cour | 6.4, 4.9, 3.14 |
 | AC-18 | SSH | 6.8 |
 | AC-19 | CLI, Core | 6.11 |
-| AC-20, AC-21 | Ext, Core | 6.9 (roadmap) |
-| AC-22 | Core, Ext | 6.7 (roadmap) |
-| AC-46 | Core, App | 6.10 (roadmap) |
-| AC-47 | Core | 6.9 step 7 (roadmap) |
+| AC-20, AC-21 | Ext, NMH, Core | 6.9 |
+| AC-22 | Core, Ext | 6.7 |
+| AC-46 | Core, App, NMH | 4.8.3, 6.10 |
+| AC-47 | Core | 6.9 step 6 |
 | AC-48 | Core | 6.4 step 1 |
 | AC-23, AC-24, AC-25, AC-26 | Core, App | 5.1, 5.5, 6.20 (`restore_version` and its log entry) |
 | AC-49 | Helper, Core | 6.2 step 10 |
@@ -1638,11 +1662,19 @@ Component abbreviations: **Core** (3.1), **Helper** (3.2), **App** (3.3), **LA**
 | AC-54 | Core | 5.2 |
 | AC-55 | Pkg | 6.1 |
 | AC-56 | Pkg | 11 |
-| AC-57 | Docs | 4.9.2 |
+| AC-57 | Docs | 4.9 (tests run against the courier) |
 | AC-58 | Docs | SECURITY_ARCHITECTURE 8 |
 | AC-59 | Docs | 6.2 steps 11 to 13 |
 | AC-36, AC-37 | CLI, Core | 4.5 |
-| AC-38 | All | 10 |
+| AC-38 | All | 10, 3.1 (the core opens no outbound connection, the update check included), 3.14, 6.23 |
+| AC-62 | App, Core | 6.21 |
+| AC-63 | Core | 4.5, 6.7 |
+| AC-64, AC-65 | Core, Helper | 4.5, 6.7 |
+| AC-66 | Core, Ext, NMH | 4.8.2, 6.7 step 6 |
+| AC-67 | Core, Cour | 4.3.1, 6.21, 8 |
+| AC-68 | Cour, Core | 3.14, 6.4, 7.5 |
+| AC-69 | Pkg, NMH | 3.6, 6.1, 6.2 step 11, 11 |
+| AC-70 | CLI, Core | 6.11 (PD-76) |
 
 ---
 
@@ -1653,57 +1685,57 @@ ADRs are in `docs/adr/NNNN-slug.md` (index: [docs/adr/README.md](../adr/README.m
 | No. | Title (file slug) | Status | Source |
 |---|---|---|---|
 | 0001 | Core as a root-installed LaunchDaemon under a namespaced role account (`core-launchdaemon-role-account`) | accepted | F3 ruling, C-6, F3 RT-7 |
-| 0002 | Single release train: signed notarized .pkg, everything root-owned, app outside /Applications (`single-pkg-release-train`) | accepted (app location proposed, SA-D6); amended (DP-3, PD-47) | F3 ruling, C-6, F3 RT-8 |
+| 0002 | Single release train: signed notarized .pkg, everything root-owned, app outside /Applications (`single-pkg-release-train`) | accepted (app location proposed, SA-D6); amended (DP-3, PD-47); amended 2026-12-11 (the courier and the browser bridge in the package) | F3 ruling, C-6, F3 RT-8 |
 | 0003 | Swift everywhere, no third-party build-time code, dependency allowlist (`swift-everywhere`) | superseded by 0044 (PD-50); earlier amendments: DP-3 Sparkle removed, DP-11 extension toolchain, DP-12 swift-crypto test-only | F2 ruling |
-| 0004 | Sandboxed parser helper under its own role account, launchd socket-activated, one process per job (`parser-helper-role-account`) | accepted (launch shape proposed, SA-D2, SA-D9); amended (DP-1 parsing scope and `restore` job, DP-3 `manifest` job, DP-9 packet-filter fallback); amended 2026-12-11 (code-signature evaluation in the IND-06 scope); amended 2026-12-11, proposed (TLS and HTTP parsing leave the core for the courier, ADR 0050) | F2 ruling, F3 ruling |
+| 0004 | Sandboxed parser helper under its own role account, launchd socket-activated, one process per job (`parser-helper-role-account`) | accepted (launch shape proposed, SA-D2, SA-D9); amended (DP-1 parsing scope and `restore` job, DP-3 `manifest` job, DP-9 packet-filter fallback); amended 2026-12-11 (code-signature evaluation in the IND-06 scope); amended 2026-12-11 (TLS and HTTP parsing leave the core for the courier, ADR 0050, accepted pending SA/S-10); amended 2026-12-11 (the update check and website login inputs: no TLS client in the core, signup rules parsed in the helper, extension messages never parsed in the core) | F2 ruling, F3 ruling |
 | 0005 | Non-trapping input handling in the core (`core-non-trapping-input`) | accepted | F2 RT-2 |
 | 0006 | XPC transport: three Mach services, one requirement per listener, privileged client pinning (`xpc-listeners`) | superseded by 0044 (PD-50) | F3, F4 RT-10 |
-| 0007 | Peer admission by build floor plus wire-protocol version (`peer-floor-protocol-version`) | accepted (shape proposed, SA-D5); amended 2026-12-11, proposed (pinned hash set for N-1 peers, shim reconnect, one live owner connection, pre-admission bound; pending OQ-63) | F3 ruling, F4 ruling |
+| 0007 | Peer admission by build floor plus wire-protocol version (`peer-floor-protocol-version`) | accepted (shape proposed, SA-D5); amended 2026-12-11, proposed (pinned hash set for N-1 peers, shim reconnect, one live owner connection, pre-admission bound; pending OQ-63); amended 2026-12-11 (the fill listener returns: the native messaging host is an admitted peer on its own socket; the courier is never admitted on a core listener) | F3 ruling, F4 ruling |
 | 0008 | VMK custody: nested wrap with per-unlock inner key rotation (`vmk-nested-wrap-c2`) | accepted; amended (PD-46: internal review); amended 2026-12-11 (what the M0 outer-seal decision must record about verification by the core) | F1 ruling |
 | 0009 | Secure Enclave keys: `biometryCurrentSet`, data protection keychain access group, group versioning (`secure-enclave-keys`) | accepted (F1 ruling fixed `biometryCurrentSet`; every finger change needs a restore from backup (PD-45), recorded as information, IND-10; accepted 2026-12-07, PD-31); chain rotation proposed (OPE-03, 6.3 step 9); amended 2026-12-11 (trade-off rationale after PD-45) | F1 ruling, F1 RT-1, RT-2, OPE-03 |
 | 0010 | Device-local unlock code for break-glass and re-enrolment (later, PD-45); recovery key opens backups only (`device-code-and-recovery-key`) | accepted (2026-12-07, PD-31; E-2, E-7); slot R removal acknowledged (FND-04); amended (review SEC-09, IND-04, 2026-12-07 answers); amended 2026-12-08 (PD-45): option 3, no break-glass, no slot L, so no cryptography review item for slot L in the first release | F1 ruling, F5 ruling |
-| 0011 | Signed approval statement: canonical CBOR, core-minted, single use, popup text rules (`approval-statement`) | accepted; amended (PD-46: internal review); amended 2026-12-11 (field table of statement format 1 restored from panel F1; gap pending OQ-64) | F1 6.4, F1 RT-7, RT-11 |
+| 0011 | Signed approval statement: canonical CBOR, core-minted, single use, popup text rules (`approval-statement`) | accepted; amended (PD-46: internal review); amended 2026-12-11 (field table of statement format 1 restored from panel F1; gap pending OQ-64); amended 2026-12-11 (website names and passkeys in the popup: the claimed website name in the fixed template, the Ask popup names the session and everything it starts, first use of an agent-created record confirms its place) | F1 6.4, F1 RT-7, RT-11 |
 | 0012 | Logout lock by owner loginwindow presence; root session watcher as fallback (`logout-lock-signal`) | proposed; fallback accepted as fallback only (FND-01, PD-35 e); amended (review SEC-08, 2026-12-07 answers) | F3 ruling (RT-1), SA-D1 |
 | 0013 | Storage: SQLCipher 4.21.x plus per-value ChaCha20-Poly1305 seal (`storage-sqlcipher-value-seal`) | accepted; libraries per ADR 0045 (5.2) | F5 ruling |
 | 0014 | Audit log: hash chain, fixed-length refusals, aggregation, group commit, immutable segments (`audit-log`) | accepted (aggregation reading accepted, PD-36); amended (2026-12-07 answers) | F5 ruling, TM 11.2 |
 | 0015 | Backup: age v1 hybrid recipient via pinned reference binary, app as courier, names bound to manifests (`backup-age-courier`) | accepted; amended (design review; DP-10 change deltas, DP-1 restore parsing; 2026-12-07 answers, PD-37; PD-46 internal review); amended 2026-12-09 (PD-53: no hourly log-delta files, no upload check and F5/SP-5 retired, copy 2 advised, recovery key mandatory); encryption through the `age` crate per ADR 0045; amended 2026-12-11 (one statement of the cadence; where restore decryption runs raised as PRD OQ-53); amended 2026-12-11, proposed (F5/SP-6 re-scoped for the `age` crate stays a Gate) | F5 ruling, SA-D7 (superseded) |
-| 0016 | Key hierarchy and HKDF label registry; re-issue is a full rotation (`key-hierarchy`) | accepted; amended (2026-12-07 answers, PD-37 e; PD-46 internal review); amended 2026-12-11, proposed (write hold during a staged operation, durability order at the commit, pending OQ-65; canonical encoding of MAC, AAD and HKDF info inputs) | F5 ruling, F5 RT-2, RT-8 |
+| 0016 | Key hierarchy and HKDF label registry; re-issue is a full rotation (`key-hierarchy`) | accepted; amended (2026-12-07 answers, PD-37 e; PD-46 internal review); amended 2026-12-11, proposed (write hold during a staged operation, durability order at the commit, pending OQ-65; canonical encoding of MAC, AAD and HKDF info inputs); amended 2026-12-11 (the Seal in the write hold: the Seal is never delayed, PD-82) | F5 ruling, F5 RT-2, RT-8 |
 | 0017 | Rollback detection with authenticated supersession markers; unauthenticated signals never block (`rollback-detection`) | accepted; amended 2026-12-11, proposed (high-water mark for a restore on this Mac) | F5 ruling, F5 RT-3, RT-5 |
-| 0018 | Agent surface: one vault binary as MCP shim and CLI, hand-written MCP for both eras (`agent-surface-mcp-cli`) | accepted | F4 ruling, F2 6.1 |
-| 0019 | Request lifecycle: request ids, auto-join, per-session caps, tasks and polling, cut-off counting (`request-lifecycle`) | accepted; amended (DP-2 owner pre-emption re-queues, DP-5 owner actions not counted; 2026-12-07 answers: PD-29 `owner_away`, PD-40 immediate `touch_id_unavailable` with no Touch ID hardware); amended 2026-12-11 (grant-end list aligned with SEC 4.2; requests in flight raised as PRD OQ-60) | F4 ruling, C-2, C-3, F4 RT-11 |
-| 0020 | Blind HTTP egress: requests built from parts, URLSession primary, Network.framework fallback with helper-decoded framing (`blind-http-egress`) | accepted (fallback shape proposed, SA-D3); amendment 2026-12-09 Proposed: TLS and HTTP stack of the Rust core, F2/S-6 re-scoped, decided at M0; amended 2026-12-11 (response-header removal list restored from panel F4); amended 2026-12-11, proposed (scrubbing at every base64 alignment and in hex); amended 2026-12-11, proposed (egress moves to the courier of ADR 0050; guards unchanged) | F2 ruling, F4 RT-1, RT-15, RT-16 |
-| 0021 | Gateway on a Unix socket only, day two (`gateway-unix-socket-day-two`) | accepted | F3 ruling, F4 ruling |
+| 0018 | Agent surface: one vault binary as MCP shim and CLI, hand-written MCP for both eras (`agent-surface-mcp-cli`) | accepted; amended 2026-12-11 (website login tools and courier codes) | F4 ruling, F2 6.1 |
+| 0019 | Request lifecycle: request ids, auto-join, per-session caps, tasks and polling, cut-off counting (`request-lifecycle`) | accepted; amended (DP-2 owner pre-emption re-queues, DP-5 owner actions not counted; 2026-12-07 answers: PD-29 `owner_away`, PD-40 immediate `touch_id_unavailable` with no Touch ID hardware); amended 2026-12-11 (grant-end list aligned with SEC 4.2; requests in flight raised as PRD OQ-60); amended 2026-12-11 (passkey popups and requests in flight: Ask passkey signatures and agent passkey creation are C-1 popups; a courier reply in flight at a seal or a core restart is withheld, PD-82) | F4 ruling, C-2, C-3, F4 RT-11 |
+| 0020 | Blind HTTP egress: requests built from parts, URLSession primary, Network.framework fallback with helper-decoded framing (`blind-http-egress`) | accepted (fallback shape proposed, SA-D3); amendment 2026-12-09 Proposed: TLS and HTTP stack of the Rust core, F2/S-6 re-scoped, decided at M0; amended 2026-12-11 (response-header removal list restored from panel F4); amended 2026-12-11, proposed (scrubbing at every base64 alignment and in hex); amended 2026-12-11 (egress moves to the courier of ADR 0050, accepted pending SA/S-10 and the re-scoped F2/S-6 and SA/S-3; guards unchanged); amended 2026-12-11 (the courier after the third round: the courier also performs the update check, so the HTTP and TLS client is the courier's only; a reply in flight at a seal or a core restart is withheld) | F2 ruling, F4 RT-1, RT-15, RT-16 |
+| 0021 | Gateway on a Unix socket only, day two (`gateway-unix-socket-day-two`) | accepted; amended 2026-12-11 (egress through the courier) | F3 ruling, F4 ruling |
 | 0022 | SSH agent served by the core: one socket, bind-required signing, RSA owner-only (`ssh-agent`) | accepted (RSA narrowing accepted, PD-39); amended (2026-12-07 answers) | F4, F2 ruling |
-| 0023 | Browser fill and passkeys: MV3 extension over native messaging, exact-host default, WebAuthn client checks (`browser-fill-passkeys`) | superseded by 0046 (PD-48); design kept for the roadmap; earlier: accepted 2026-12-07 (PD-34), amended (review SEC-01, PD-46 wording condition) | F4 ruling, F4 RT-2, RT-4, RT-8 |
-| 0024 | Hand-over by child-process injection; model-context return is a labelled last resort (`handover-child-injection`) | accepted; amended (claim wording follows SECURITY_ARCHITECTURE 11.1; 2026-12-07 answers, PD-35 c) | F4 ruling, F4 RT-5 |
+| 0023 | Browser fill and passkeys: MV3 extension over native messaging, exact-host default, WebAuthn client checks (`browser-fill-passkeys`) | superseded by 0046 (PD-48); design kept for the roadmap; earlier: accepted 2026-12-07 (PD-34), amended (review SEC-01, PD-46 wording condition); amended 2026-12-11 (pointer to ADR 0052, accepted) | F4 ruling, F4 RT-2, RT-4, RT-8 |
+| 0024 | Hand-over by child-process injection; model-context return is a labelled last resort (`handover-child-injection`) | accepted; amended (claim wording follows SECURITY_ARCHITECTURE 11.1; 2026-12-07 answers, PD-35 c); amended 2026-12-11 (hand-over exceptions and databases: Free website logins and passkeys are an explicit exception to PD-11, PD-80; database passwords stay a labelled hand-over, PD-76) | F4 ruling, F4 RT-5 |
 | 0025 | Update channel: Sparkle informational only, stripped, compiled-in URL, admin-prompt anti-phishing (`update-channel`) | superseded by 0041 (DP-3) | F3 ruling, F3 RT-4, RT-5, RT-9 |
-| 0026 | Extension distribution through the Chrome Web Store with verified uploads and reproducible builds (`extension-distribution`) | superseded by 0046 (PD-48; OQ-36 closed as moot); earlier: pending (E-8), amended (DP-11 plain JavaScript, no npm, no bundler) | F4 ruling, F4 RT-9 |
+| 0026 | Extension distribution through the Chrome Web Store with verified uploads and reproducible builds (`extension-distribution`) | superseded by 0046 (PD-48; OQ-36 closed as moot); earlier: pending (E-8), amended (DP-11 plain JavaScript, no npm, no bundler); amended 2026-12-11 (pointer to ADR 0052: unpacked from the source tree, no store listing) | F4 ruling, F4 RT-9 |
 | 0027 | Release supply chain: offline signing keys, attestations, reproducible builds (`release-supply-chain`) | accepted; amended (DP-3 manifest key, no cask; PD-46 review element); amended 2026-12-11 (what the two CI builds show; custody wording) | F1 RT-6, RT-8, R6 R-8 |
-| 0028 | Agent write limits and log growth controls (`agent-write-limits`) | accepted with provisional constants (DP-6; numbers from TM 11.1, final after F5/SP-3); PD-21 reading accepted (PD-38, numbers provisional until F5/SP-3); amended (DP-10, 2026-12-07 answers) | TM 11, F5 RT-1 |
+| 0028 | Agent write limits and log growth controls (`agent-write-limits`) | accepted with provisional constants (DP-6; numbers from TM 11.1, final after F5/SP-3); PD-21 reading accepted (PD-38, numbers provisional until F5/SP-3); amended (DP-10, 2026-12-07 answers); amended 2026-12-11 (fill limits and signup) | TM 11, F5 RT-1 |
 | 0029 | Session identity: reported attribution, session root rule (`session-identity`) | accepted | F4 6.6, F4 RT-13 |
-| 0030 | Remote Login sessions: Free hand-over and fill off by default (`non-console-sessions`) | accepted (2026-12-07, PD-35 d); amended (2026-12-07 answers); amended 2026-12-11 (default rests on an unproven audit session id read) | F4 RT-18 |
+| 0030 | Remote Login sessions: Free hand-over and fill off by default (`non-console-sessions`) | accepted (2026-12-07, PD-35 d); amended (2026-12-07 answers); amended 2026-12-11 (default rests on an unproven audit session id read); amended 2026-12-11 (website fill returns) | F4 RT-18 |
 | 0031 | Platform floor: Apple silicon with Touch ID, macOS 15 or later; post-quantum backups without raising the floor (`platform-floor`) | accepted (2026-12-07, PD-30; E-1); amended (2026-12-07 answers) | E-1, F2 7.3, F5 ruling |
 | 0032 | Licence: AGPL-3.0 plus CLA, pending lawyer check (`licence-agpl-cla`) | accepted; amended (DP-3); amended 2026-12-09 (PD-55: no lawyer review, OQ-30 dropped; DCO sign-off for now; which CLA text to adopt, if any, is open as OQ-46) | PD-28, PD-55 |
 | 0033 | No custom cryptography and external cryptography review as a release gate (`no-custom-crypto-review-gate`) | accepted (no-custom-cryptography rule stands); external review gate superseded by ADR 0042 (PD-46); internal review pending (F5/SP-11) | Project rule, F1 RT-8, F1 ruling, F5 ruling |
-| 0034 | Uninstall and decommission: root-owned uninstall tool with keep-data and remove-everything modes (`uninstall-and-decommission`) | accepted; PRD acceptance criterion accepted (PD-41; FR-50, AC-60); amended (2026-12-07 answers); pending the T2 install, uninstall and reinstall test (SA/S-8) | OPE-01, SA-D15, 6.19 |
+| 0034 | Uninstall and decommission: root-owned uninstall tool with keep-data and remove-everything modes (`uninstall-and-decommission`) | accepted; PRD acceptance criterion accepted (PD-41; FR-50, AC-60); amended (2026-12-07 answers); pending the T2 install, uninstall and reinstall test (SA/S-8); amended 2026-12-11 (courier and browser bridge) | OPE-01, SA-D15, 6.19 |
 | 0035 | Forward-only staged migration and a 12-month format support window (`forward-only-migration-format-window`) | accepted; pending SA/S-7 and the compatibility corpus | REL-02, REL-03, OPE-02, OPE-03, SA-D11, SA-D12, 5.3.1, 5.7 |
-| 0036 | DeviceKeys test seam, separate test identity and three test tiers (`devicekeys-test-seam-test-tiers`) | accepted; amended (PD-46: tier hosts); amended 2026-12-09 (PD-54: tiers, coverage floors, test-first list, fuzzing and scans) | OPE-04, SA-D17, 3.13 |
-| 0037 | Owner secret management: owner-action kinds and Touch ID bound to the change digest (`owner-actions-touch-id-binding`) | accepted; `owner_set_value` Touch ID accepted (PD-33; extends PD-06; A-02, A-03); amended (2026-12-07 answers); pending F1/SP-12 window-driving cases | IND-02, review SEC-02, review SEC-10, SA-D16, 6.20 |
+| 0036 | DeviceKeys test seam, separate test identity and three test tiers (`devicekeys-test-seam-test-tiers`) | accepted; amended (PD-46: tier hosts); amended 2026-12-09 (PD-54: tiers, coverage floors, test-first list, fuzzing and scans); amended 2026-12-11 (courier and browser in the test tiers) | OPE-04, SA-D17, 3.13 |
+| 0037 | Owner secret management: owner-action kinds and Touch ID bound to the change digest (`owner-actions-touch-id-binding`) | accepted; `owner_set_value` Touch ID accepted (PD-33; extends PD-06; A-02, A-03); amended (2026-12-07 answers); pending F1/SP-12 window-driving cases; amended 2026-12-11 (the Seal, the starting-level setting and website places) | IND-02, review SEC-02, review SEC-10, SA-D16, 6.20 |
 | 0038 | Log volume controls: use-rate token buckets, counted entries and hourly log-delta files (`log-volume-controls-aggregation`) | accepted; success aggregation accepted (PD-36); delta reading of PD-18 accepted (PD-37), hourly log-delta files then removed by PD-53 (ADR 0015 amendment); numbers are provisional constants pending F5/SP-3 (DP-6); amended (DP-10, 2026-12-07 answers) | REL-05, REL-06, REL-08, REL-12, SA-D13 |
-| 0039 | Quiet setup: secret-bearing hand steps first, with known agent programs quit (`quiet-setup-ordering`) | accepted; PD-14 change accepted (PD-32); amended (2026-12-07 answers); amended 2026-12-11, proposed (quiet phase for every flow that shows or takes the recovery key) | review SEC-03, T-090, 6.2 |
-| 0040 | Ask website fills pinned to the browser channel present at approval time (`fill-channel-pinning`) | superseded by 0046 (PD-48); design kept for the roadmap; earlier: accepted, public wording PD-34 c and DP-8, amended (PD-46) | review SEC-01, SA-D18, 4.8.1 |
-| 0041 | Update notices from a core-fetched, Ed25519-signed manifest; no Sparkle (`update-notice-signed-manifest`) | accepted (DP-3); supersedes 0025; amended 2026-12-11 (core-verified update copy proposed in ADR 0049; manifest key custody and lifecycle wording) | DP-3, IND-08, FND-08, DP-1, F3 RT-4, RT-5, RT-9 |
+| 0039 | Quiet setup: secret-bearing hand steps first, with known agent programs quit (`quiet-setup-ordering`) | accepted; PD-14 change accepted (PD-32); amended (2026-12-07 answers); amended 2026-12-11, proposed (quiet phase for every flow that shows or takes the recovery key); amended 2026-12-11 (the extension-install hand step) | review SEC-03, T-090, 6.2 |
+| 0040 | Ask website fills pinned to the browser channel present at approval time (`fill-channel-pinning`) | superseded by 0046 (PD-48); design kept for the roadmap; earlier: accepted, public wording PD-34 c and DP-8, amended (PD-46); amended 2026-12-11 (pointer to ADR 0052: channel pinning re-decided there) | review SEC-01, SA-D18, 4.8.1 |
+| 0041 | Update notices from a core-fetched, Ed25519-signed manifest; no Sparkle (`update-notice-signed-manifest`) | accepted (DP-3); supersedes 0025; amended 2026-12-11 (core-verified update copy proposed in ADR 0049; manifest key custody and lifecycle wording); amended 2026-12-11 (the update check in the courier, PD-71: the core makes no outbound connection) | DP-3, IND-08, FND-08, DP-1, F3 RT-4, RT-5, RT-9 |
 | 0042 | Zero-budget verification and review: one Mac, free CI, no paid external review in the first release (`zero-budget-verification-and-review`) | accepted 2026-12-08 (PD-46); supersedes the external review gate of ADR 0033; amended 2026-12-11, proposed (blocking finding defined, reviewer independence, composition specs with a second implementation) | PD-46, PD-42, PD-43 |
-| 0043 | No paid Apple Developer account in the first release: unnotarized distribution and free-signing gate spikes (`no-paid-apple-account-first-release`) | accepted 2026-12-08 (PD-47); pending spikes F1/SP-14 and F1/SP-16 (F1/SP-15 replaced by F1/SP-16, ADR 0044); amends PD-24; amended 2026-12-11 (F1/SP-14 cases); amended 2026-12-11 (integrity at use, ADR 0049 proposed) | PD-47, PD-24, PD-23 |
-| 0044 | Rust core and Swift app over a local socket | accepted 2026-12-09 (PD-50); supersedes 0003 and 0006; holds the Rust dependency rule; pending gate spike F1/SP-16; amended 2026-12-11 (F1/SP-16 descriptor cases); amended 2026-12-11 (dependency inventory revisit condition); amended 2026-12-11, proposed (a fourth Rust process, the courier, and a new boundary, ADR 0050; dependency rule unchanged) | PD-50 |
-| 0045 | Rust cryptography library set | accepted 2026-12-09 (PD-51); replaces CryptoKit in the core; open checks and coverage gaps in 5.2 | PD-51 |
-| 0046 | Browser extension out of the first release | accepted 2026-12-09 (PD-48); supersedes 0023, 0026 and 0040, whose designs are kept for the roadmap; superseded in part by 0052 (2026-12-11, amendment proposed): website login fill, signup fill and passkeys return once 0052 is accepted | PD-48, PD-63, PD-65 to PD-67 |
-| 0048 | Owner containment actions: the Seal (formerly "lock now"), and end all grants and sessions (`owner-containment-actions`) | proposed 2026-12-11; amended 2026-12-11, proposed (OQ-49 answered by PD-64: the Seal, menu bar item only, no hotkey or command-line form, Touch ID to unseal, sealed across a restart); pending OQ-65; nothing built until accepted | Design review 2026-12-11 (agent-authz-3) |
-| 0049 | Core-verified update copy: the installed core checks the update package against the signed manifest before the Installer opens it (`core-verified-update-copy`) | proposed 2026-12-11; pending spike F3/S15 (and OQ-66 if only its Gatekeeper criterion fails); amends the reading of ADR 0041 and 3.11 for updates | Design review 2026-12-11 (platform-4, ops-plan-1) |
-| 0050 | Vault and courier split: the core never contacts outside servers (`vault-and-courier-split`) | proposed 2026-12-11 (PD-59, PD-60, PD-61, PD-69); one fresh courier process per request decided (PD-69); pending spike SA/S-10 and OQ-67 (update-manifest fetch); amends 0004, 0020 and 0044 (amendments proposed) | Maintainers' direction of 2026-12-11 |
-| 0051 | Vault record structure: records are data only and each secret is bound to its place of use (`vault-record-structure`) | proposed 2026-12-11 (PD-62, PD-67, PD-68); pending OQ-70 (candidate fields), OQ-79 (scope of the setting) and OQ-82 (Free website logins and PD-11); holds the owner setting for the starting level of agent-created records (PD-68); new fields relative to 5.1 marked proposed | Maintainers' direction of 2026-12-11 |
-| 0052 | Website login in the first release through a browser extension (`website-login-browser-extension`) | proposed 2026-12-11 (PD-63, PD-65 to PD-67); Chrome first, unpacked from the source tree; signup and passkeys included; supersedes 0046 in part once accepted; 0023, 0026 and 0040 stay superseded; pending spike SA/S-11, OQ-74 to OQ-78 and OQ-80 to OQ-83; built after 0022 and 0050 | Maintainers' direction of 2026-12-11 |
-| 0053 | Database and other non-web connections: design-only, after the first release (`database-connections-design-only`) | proposed 2026-12-11 (PD-60); design only; database passwords stay hand-over (PD-11) | Maintainers' direction of 2026-12-11 |
+| 0043 | No paid Apple Developer account in the first release: unnotarized distribution and free-signing gate spikes (`no-paid-apple-account-first-release`) | accepted 2026-12-08 (PD-47); pending spikes F1/SP-14 and F1/SP-16 (F1/SP-15 replaced by F1/SP-16, ADR 0044); amends PD-24; amended 2026-12-11 (F1/SP-14 cases); amended 2026-12-11 (integrity at use, ADR 0049 proposed); amended 2026-12-11 (the courier and the browser bridge without a Team ID) | PD-47, PD-24, PD-23 |
+| 0044 | Rust core and Swift app over a local socket | accepted 2026-12-09 (PD-50); supersedes 0003 and 0006; holds the Rust dependency rule; pending gate spike F1/SP-16; amended 2026-12-11 (F1/SP-16 descriptor cases); amended 2026-12-11 (dependency inventory revisit condition); amended 2026-12-11 (a fourth Rust process, the courier, and a new boundary, ADR 0050; dependency rule unchanged); amended 2026-12-11 (the core without network and the browser bridge host) | PD-50 |
+| 0045 | Rust cryptography library set | accepted 2026-12-09 (PD-51); replaces CryptoKit in the core; open checks and coverage gaps in 5.2; amended 2026-12-11 (passkey signing and the courier: the passkey signing algorithm needs its own allowlist ADR before use) | PD-51 |
+| 0046 | Browser extension out of the first release | accepted 2026-12-09 (PD-48); supersedes 0023, 0026 and 0040, whose designs are kept for the roadmap; superseded in part by 0052 (accepted 2026-12-11): website login fill, signup fill and passkeys return in the first release; amended 2026-12-11 (ADR 0052 accepted: imported passkeys, agent-created passkeys and the fill rules that return) | PD-48, PD-63, PD-65 to PD-67 |
+| 0048 | Owner containment actions: the Seal (formerly "lock now"), and end all grants and sessions (`owner-containment-actions`) | accepted 2026-12-11 (PD-64, PD-82); amended 2026-12-11 (the Seal: OQ-49 answered by PD-64, menu bar item only, no hotkey or command-line form, no Touch ID to seal, Touch ID to unseal, sealed across a restart and a reboot); amended 2026-12-11 (courier replies and staged operations: a reply in flight is withheld, the Seal is never delayed, PD-82); no spike gates it; the form of the persisted seal state and whether a restore clears it stay with OQ-65 | Design review 2026-12-11 (agent-authz-3) |
+| 0049 | Core-verified update copy: the installed core checks the update package against the signed manifest before the Installer opens it (`core-verified-update-copy`) | proposed 2026-12-11; pending spike F3/S15 (and OQ-66 if only its Gatekeeper criterion fails); amends the reading of ADR 0041 and 3.11 for updates; amended 2026-12-11 (which process fetches: the courier fetches the signed manifest) | Design review 2026-12-11 (platform-4, ops-plan-1) |
+| 0050 | Vault and courier split: the core never contacts outside servers (`vault-and-courier-split`) | accepted 2026-12-11 (PD-59 to PD-61, PD-69, PD-71, PD-82, PD-85); pending spikes SA/S-10, and F2/S-6 and SA/S-3 as re-scoped to the courier; the courier also performs the update check (PD-71, closing OQ-67); amends 0004, 0020, 0041 and 0044 | Maintainers' direction of 2026-12-11 |
+| 0051 | Vault record structure: records are data only and each secret is bound to its place of use (`vault-record-structure`) | accepted 2026-12-11 (PD-62, PD-67, PD-68, PD-72, PD-73, PD-74, PD-77, PD-79 to PD-81, PD-83); pending SA/S-11 for the website login and passkey rows only; the one home of the record structure (5.1); still open: OQ-58, OQ-61, OQ-84 (generated value on an existing record), OQ-86 (a second record for a covered place), the encoding of the injected value and the passkey signing algorithm | Maintainers' direction of 2026-12-11 |
+| 0052 | Website login in the first release through a browser extension (`website-login-browser-extension`) | accepted 2026-12-11 (PD-63, PD-65 to PD-67, PD-73 to PD-75, PD-77 to PD-80, PD-84); Chrome first, unpacked from the source tree; signup and passkeys included; supersedes 0046 in part; 0023, 0026 and 0040 stay superseded; pending spikes SA/S-11 and F1/SP-16, and F4/S5, F3/S10, TM/SP-10 and F4/S8 as re-scoped; base-domain opt-in and submit after fill open as OQ-85; no passkey signing before its algorithm ADR; built after 0022 and 0050 | Maintainers' direction of 2026-12-11 |
+| 0053 | Database and other non-web connections: design-only, after the first release (`database-connections-design-only`) | accepted 2026-12-11 (PD-60, PD-70, PD-76); design only; no spike gates it; a database password is a labelled hand-over until a database pathway exists (PD-76) | Maintainers' direction of 2026-12-11 |
 
 ADR 0047 (engineering process, PD-57) is reserved and is written with the project harness at M0.
 
@@ -1721,9 +1753,11 @@ Amendments dated 2026-12-07 record the answers accepted as PRD PD-29 to PD-43: A
 
 PD-48 to PD-56 (2026-12-09) are recorded in ADR 0044 (PD-50), ADR 0045 (PD-51) and ADR 0046 (PD-48), all new, and in dated amendments to ADR 0015 (PD-53), ADR 0032 (PD-55) and ADR 0036 (PD-54); the ADR 0020 amendment on the TLS and HTTP stack of the Rust core is Proposed. Where an earlier ADR names XPC, CryptoKit, Swift-only code or the browser extension, ADR 0044, ADR 0045 and ADR 0046 govern.
 
-PD-59 to PD-62 (2026-12-11) are recorded in ADR 0050 (PD-59, PD-60, PD-61, and PD-69 on the courier runtime) and ADR 0051 (PD-62, and PD-68 on the starting level of agent-created records), both new and Proposed, and in dated amendments to ADR 0004, ADR 0020 and ADR 0044, whose content is Proposed. Until those ADRs are accepted, sections 3.2, 4.3, 4.5, 4.9, 5.1 and 6.4 stand as written; once they are accepted, they are read through ADR 0050 (the courier sends every blind request; the core opens no outbound connection for agent requests) and ADR 0051 (the record structure: records are data only, fields per type), and are rewritten to match.
+PD-59 to PD-62 and PD-69 (2026-12-11) are recorded in ADR 0050 (PD-59, PD-60, PD-61, and PD-69 on the courier runtime) and ADR 0051 (PD-62, and PD-68 on the starting level of agent-created records), both accepted on 2026-12-11, and in dated amendments to ADR 0004, ADR 0020 and ADR 0044. This document is read through them and has been rewritten to match: the core runs every check and opens no outbound connection, and the courier sends every agent web request (3.1, 3.14, 4.3.1, 4.9, 6.4); the record structure has its one home in ADR 0051 (5.1).
 
-PD-63 and PD-65 to PD-67 (2026-12-11) are recorded in ADR 0052, new and Proposed, and in a dated amendment to ADR 0046 whose content is Proposed; PD-64 (the Seal) is recorded in a dated amendment to ADR 0048 whose content is Proposed, and until it is accepted sections 4.2 and 7.1 stand as written; PD-70 (later items, on demand) is recorded in the Consequences and Revisit conditions of ADR 0050, ADR 0051 and ADR 0052; ADR 0053 (Proposed) records the design-only reasoning for databases and other connection types under PD-60. Until ADR 0052 is accepted, sections 3.6, 3.7, 4.8 and 6.9 stay roadmap text as ADR 0046 left them; once it is accepted, they are read through ADR 0052 (website login fill, signup and passkeys in the first release, theft-possible, Chrome first, built after the courier; the host, its socket, its peer checks and channel pinning re-decided under ADR 0043 and ADR 0044) and are rewritten to match. ADR 0053 changes no section of this document.
+PD-63 to PD-68 and PD-70 (2026-12-11) are recorded in ADR 0052 (PD-63, PD-65 to PD-67; website login fill, signup and passkeys in the first release through a Chrome extension and a native messaging host, built last, theft-possible), ADR 0051 (PD-68) and ADR 0048 (PD-64, the Seal), all accepted on 2026-12-11, and in dated amendments to ADR 0002, ADR 0007, ADR 0011, ADR 0018, ADR 0019, ADR 0023, ADR 0026, ADR 0028, ADR 0030, ADR 0034, ADR 0036, ADR 0037, ADR 0039, ADR 0040, ADR 0043, ADR 0044, ADR 0045 and ADR 0046; PD-70 (later items, on demand) is recorded in the Consequences and Revisit conditions of ADR 0050, ADR 0051 and ADR 0052; ADR 0053 records the design-only reasoning for databases and other connection types under PD-60. Sections 3.6, 3.7, 4.8, 6.7, 6.9, 6.10, 6.21 and 6.22 are written to match; the host, its socket, its peer checks and channel pinning are re-decided under ADR 0043 and ADR 0044 (ADR 0052 (h) to (j)).
+
+PD-71 to PD-85 (2026-12-11, the third round: the maintainers' decisions PD-71 to PD-76 and the technical lead's rulings PD-77 to PD-85, which maintainers may revisit) are recorded in amendments to ADR 0048 (PD-82: the reply withheld and the Seal never delayed), ADR 0041 and ADR 0050 (PD-71: the update check in the courier; PD-85: courier fairness and launch), ADR 0051 (PD-72, PD-73, PD-74, PD-79 to PD-81, PD-83), ADR 0052 (PD-73 to PD-75, PD-77 to PD-80, PD-84) and ADR 0053 (PD-76), and in the bodies of ADRs 0050 to 0053. They close OQ-49 (PD-64), OQ-67 (PD-71), OQ-70, OQ-75 to OQ-83 and parts of OQ-60, OQ-62, OQ-65 and OQ-74; what remains is open in PRD section 21 as OQ-60 (policy and value changes while a request waits, and logout), OQ-65 (a guard raise and `end_grants_and_sessions` during a staged operation, the form of the seal state, whether a restore clears it), OQ-84 (a vault-generated value on an existing record and `confirm_change`), OQ-85 (base-domain opt-in and submit after fill) and OQ-86 (a second record an agent creates for a place already covered). ADR 0053 changes no section of this document beyond the pointers in 6.11 and 12.
 
 ---
 
@@ -1736,9 +1770,9 @@ The `F1` to `F5` `RT-n` ids cited across the documents name items in the decisio
 | Fork | Item and resolution |
 |---|---|
 | F1 | RT-1: 6.3 step 9 (access-group versioning), SEC 3 and 11 (conditional ratings), SA/S-6 (unlock-key rotation per unlock). RT-2: 5.2 (`biometryCurrentSet`). RT-3: 6.16, 5.2 (device code, removed for the first release by PD-45; the residual stands). RT-4: 5.1 trust anchors, 6.3 step 5, 7.1. RT-5: SEC 8 (no development certificates on vault Macs), SEC 12 (F1/SP-1 case added). RT-6: SEC 8, SEC 11. RT-7: 6.5 step 4. RT-8: SEC 5.7 (review gate). RT-9: SEC 11 wording. RT-10: 3.3, 8. RT-11: 3.3, 6.5 step 5. RT-12: SEC 12 (F1/SP-4 and SP-9 cases). |
-| F2 | RT-1: 3.2. RT-2: 4.3, 8, SEC 7. RT-3: 4.9.2, 4.9.3. RT-4: 4.9.1, 4.3. RT-5: 3.2, SA/S-2. RT-6: 4.7, 6.2 step 10. RT-7: 3.2 caps, 3.8. RT-8: 4.3 `import`. RT-9: 3.10, 4.11, SEC 12. RT-10: SEC 12 (fuzz where). RT-11: 10, SEC 6. RT-12: SEC 8. RT-13: 5.2, Appendix B. |
+| F2 | RT-1: 3.2. RT-2: 4.3, 4.3.1, 8, SEC 7. RT-3: 4.9.2, 4.9.3 (in the courier, ADR 0050). RT-4: 4.9.1, 4.3. RT-5: 3.2, 3.14, SA/S-2, SA/S-10. RT-6: 4.7, 6.2 step 10. RT-7: 3.2 caps, 3.8. RT-8: 4.3 `import`. RT-9: 3.10, 4.11, SEC 12. RT-10: SEC 12 (fuzz where). RT-11: 10, SEC 6. RT-12: SEC 8. RT-13: 5.2, Appendix B. |
 | F3 | RT-1: 3.1, 6.18. RT-2: 4.1. RT-3: 3.2. RT-4: 3.11, 6.17. RT-5: 3.11. RT-6: 3.8, 4.1. RT-7: 3.11, 6.1. RT-8: 3.3. RT-9: 3.11. RT-10: 3.3, 3.8, 6.2 step 5, SEC 12 (`SecCodeCreateWithXPCMessage` on macOS 15). |
-| F4 | RT-1: 4.9.2. RT-2: 4.8.1, 4.8.3, 3.6. RT-3: 4.5, 4.8.1. RT-4: 4.8.3. RT-5: 4.6, 6.11. RT-6: 4.5, 6.7. RT-7: 4.5, 7.2. RT-8: 4.8.2. RT-9: 3.7, SEC 8. RT-10: 3.9, 4.1. RT-11: 6.12, 7.2. RT-12: 3.2. RT-13: 5.1 Session. RT-14: 4.5, 4.6. RT-15: 4.9.1. RT-16: 4.3, 4.9.1. RT-17: 4.5. RT-18: 4.8.2. RT-19: 4.9.4, 7.3, 4.7. |
+| F4 | RT-1: 4.9.2. RT-2: 4.8.1, 4.8.3, 3.6 (re-decided in ADR 0052; PD-75, PD-78). RT-3: 4.5, 4.8.1. RT-4: 4.8.3. RT-5: 4.6, 6.11. RT-6: 4.5, 6.7. RT-7: 4.5, 7.2. RT-8: 4.8.2 (exact host only until OQ-85). RT-9: 3.7, SEC 8. RT-10: 3.9, 4.1. RT-11: 6.12, 7.2. RT-12: 3.2. RT-13: 5.1 Session. RT-14: 4.5, 4.6. RT-15: 4.9.1 (no connection reuse, PD-69). RT-16: 4.3, 4.9.1. RT-17: 4.5. RT-18: 4.8.2. RT-19: 4.9.4, 7.3, 4.7. |
 | F5 | RT-1: 5.4, 5.5, 9.3. RT-2: 5.2, 6.15. RT-3: 5.6. RT-4: 5.5, 5.4 padding. RT-5: 5.4, 5.6. RT-6: 5.4, 6.15. RT-7: 5.4, 5.5. RT-8: 5.2. RT-9: 3.10, 4.11. RT-10: 6.2 step 8. RT-11: 5.3. RT-12: 5.3, SEC 11. RT-13: 5.6. RT-14: 5.4. RT-15: 5.4. RT-16: 5.1, 5.4. |
 
 ## Appendix B. Cross-fork inconsistencies resolved
@@ -1770,13 +1804,15 @@ All are describe-only; their schedule and the criteria in force are kept in IMPL
 |---|---|---|
 | SA/S-1 | Logout predicate | On macOS 15, 26 and 27: a non-root daemon reads another user's `loginwindow` executable path; logout locks within 5 seconds; fast user switching, screen lock, app kill and `launchctl bootout` of the app do not; an owner process running a copy or the real `loginwindow` binary, including one created with `POSIX_SPAWN_START_SUSPENDED`, cannot keep the pinned-process predicate true after logout (review SEC-08); the pid and start time of another user's process are readable without root. If any fails, take the 3.1 fallback. |
 | SA/S-2 | Helper launch and isolation (extends F2/S-3) | `inetdCompatibility` with `Wait` false starts one process per connection under the helper account on all three macOS versions; the `Wait` true accept-and-spawn fallback works; only the core account can connect; `getpeereid` checks hold both ways; after sandbox entry the helper cannot open files, create sockets, reach the network (if the sandbox cannot deny network, the DP-9 packet-filter rule for the helper uid is installed and shown to block it), look up Mach services, signal the core or spawn; the Rust helper's parsers and the crates of its jobs work inside the sandbox; spawn to first answer under 20 ms at p95; sustained 20 spawns a second for 60 seconds and a 100-connection burst work in both launch shapes without launchd throttling (REL-10). |
-| SA/S-3 | Fallback egress engine (only if F2/S-6 fails) | Dial-time address pinning with hostname validation; the `http_resp` helper decodes chunked and length-delimited bodies; smuggling corpus refused; p95 overhead under 90 ms. |
+| SA/S-3 | Fallback egress engine (only if F2/S-6 fails), re-scoped to the courier (ADR 0050) | In the courier, not the core: dial-time address pinning with hostname validation; chunked and length-delimited bodies decoded outside the process that holds the VMK (by the courier, or by an `http_resp` helper job if that shape survives); smuggling corpus refused; the overhead is measured and the 9.1 row restated from it. IMPLEMENTATION_PLAN section 2 holds the re-scoped criteria. |
 | SA/S-4 | Slot L derivation | Removed from the first release (PD-45): slot L does not exist, so there is nothing to test and nothing for the internal cryptography review. Returns with a new ADR if break-glass is added later. |
 | SA/S-5 | App outside `/Applications` | From the root-owned install root: the LaunchAgent starts the app; the Secure Enclave keys work under the confinement that spike F1/SP-14 establishes (PD-47); iCloud Drive and Dropbox folders are writable through the app (TCC prompts recorded); notifications and the menu bar item work; the app shows an update notice pushed by the core (the Sparkle check is dropped by DP-3). |
 | SA/S-6 | Unlock-key rotation per unlock (F1 RT-1 c) | Whether one evaluated `LAContext` authorises both the decrypt of `outer` and an approval-key signature over a fresh unlock public key with one touch. If yes, rotate the unlock key at every unlock. |
-| SA/S-7 | Crash-safe commits (REL-01, REL-02, REL-03) | Fault injection kills the core at every step of setup, restore, recovery-key re-issue, migration and the three phases of per-unlock slot rotation, and hard-stops the macOS virtual machine at the slot rename (a real power cut on a Mac needs a switchable outlet and a spare Mac and is deferred to the roadmap or a later tester); after each, the vault opens with exactly the old or exactly the new key set, no WAL is shared across generations, and a crash-looping migration reaches `degraded` without a fourth Touch ID request. Writes attempted between the export and the `CURRENT` rename of a re-issue or rotation (5.3.1 step 7, ADR 0016 amendment of 2026-12-11, Proposed): no write acknowledged before the commit is missing after it, a guard-level raise made in the window is in force after a crash at any step, a lock or `end_grants_and_sessions` in the window cancels the operation and then applies, and an operation left past the hold deadline is cancelled with the hold released. |
+| SA/S-7 | Crash-safe commits (REL-01, REL-02, REL-03) | Fault injection kills the core at every step of setup, restore, recovery-key re-issue, migration and the three phases of per-unlock slot rotation, and hard-stops the macOS virtual machine at the slot rename (a real power cut on a Mac needs a switchable outlet and a spare Mac and is deferred to the roadmap or a later tester); after each, the vault opens with exactly the old or exactly the new key set, no WAL is shared across generations, and a crash-looping migration reaches `degraded` without a fourth Touch ID request. Writes attempted between the export and the `CURRENT` rename of a re-issue or rotation (5.3.1 step 7, ADR 0016 amendment of 2026-12-11, Proposed): no write acknowledged before the commit is missing after it, a guard-level raise made in the window is in force after a crash at any step, a seal, a logout lock or `end_grants_and_sessions` in the window cancels the operation and then applies (the Seal never delayed, PD-82), and an operation left past the hold deadline is cancelled with the hold released. |
 | SA/S-8 | Install, uninstall and reinstall (OPE-01, OPE-06) | On a T2 virtual machine: install, setup, uninstall in each mode, install again; postinstall killed after each step and re-run converges; every row of the role-account marker table behaves as stated; after remove everything no process, plist, account, keychain key or data remains. |
 | SA/S-9 | Access-group skip release (OPE-03) | An app carrying entitlements for k1 to k3 finds keys in k1, rotates to k3 with one Touch ID, and deletes k1 keys only after `keys_durable`; an app whose window no longer includes the owner's group routes to a restore from backup with a clear message. Whether a provisioning profile can list every group in the window is part of the test. Void for the first release while there is no Team ID access group (PD-47): its replacement follows F1/SP-14 (ADR 0009 amendment). |
+| SA/S-10 | Courier isolation, launch, fairness and the core without network (Gate, ADR 0050) | On a spike identity, with one fresh courier process per request: the courier reads no vault file and opens no file beyond its own; no core socket accepts a connection from it; no job is accepted from a non-core peer and the core sends no byte to a squatted socket; a connection to a host other than the job's host is refused, with the refusing layer recorded; a recorded host whose answer is private, or turns private between check and dial, gets no connection to an unchecked or private address; **the core makes zero outbound connections**, the update check included, which goes through the courier as a job with no secret (PD-71); after a seal mid-job no further job is handed out, the in-flight job ends by its deadline and its reply is withheld (PD-82); the courier wipes its value and exits when its job connection ends, including after a core crash, and the value is not found in its memory or process list afterwards (PD-82); a courier that ignores its closed connection is recorded with what ends it and when. It outputs, for maintainers to accept: the courier start latency and the added request latency at p50 and p95, whether launchd delays short-lived per-connection jobs, the sandbox allowances for name resolution and system trust, **the courier cap value, the per-session share and the waiting limit** (PRD FR-53, AC-68), and the waits and busy replies of other sessions in a starvation case where one session holds its whole share (PD-85). Launch: the helper pattern of 3.2 first; the resident starter of PD-85 is the only named fallback, tested the same way (the `Wait` true shape is not an option). No fallback is pre-approved for an isolation failure. IMPLEMENTATION_PLAN section 2 holds the criteria in force. |
+| SA/S-11 | Website login, bridge and passkey facts (Gate, ADR 0052) | Hard criterion: no value, in any form 4.9.4 lists, in Kexat's replies to the agent, its log entries or its errors. Recorded, not assumed, per Chrome build, macOS version and channel: what a controller of the agent browser can read after a fill (page scripts, a second extension, the DevTools protocol, screen capture, keyboard and accessibility observation, profile files) and in how many attempts; whether an owner process that starts the genuine host by hand, or writes its own user-level manifest, obtains a fill; whether another extension can claim Kexat's extension id; the "Load unpacked" path in branded Chrome, persistence across restarts and Chrome's warnings; **which manifest Chrome prefers when a user-level one exists beside the root-owned system-wide one** (PD-78 (a)); **whether the bridge's parent-process check can be read and checked reliably** (PD-78 (b)); **the WebAuthn user presence and user verification flag semantics**, so that user verification is asserted only when Touch ID happened (PD-79 (a)). Admission and input criteria: no connection admitted on the fill socket from a process that is not the genuine host binary; every hostile host frame refused with a typed error, no core crash, and no fill delivered without its single-use agent request id; the frames join the hostile-input corpus. IMPLEMENTATION_PLAN section 2 holds the criteria in force. |
 | F1/SP-15 | Peer admission and hardened runtime without a Team ID (XPC) | Replaced by F1/SP-16 (ADR 0044). The id is not reused. |
 | F1/SP-16 | Socket peer admission by audit token; gate for the app-core channel (ADR 0044) | On macOS 15, 26 and 27: the core reads the peer's audit token from each accepted connection on `run/owner.sock` and `run/agent.sock` (for example with `LOCAL_PEERTOKEN`) and validates the peer's code signature against the pinned code identity without a Team ID; it admits only the genuine Kexat app (and the helper where it connects) and the genuine `kexat` binary; it refuses another process of the same user, a re-signed or modified copy of a genuine binary, a connection whose process id was reused by another program, a descriptor passed or inherited from a genuine peer, and a connection opened by another process and then used by a genuine binary (R1 F-14); on the owner socket a message written by a non-genuine process on an admitted connection is refused, and the cost of the re-validation (4.1) is measured; a retained N-1 peer whose hash is in the pinned set is admitted after an update, and a build removed from the set, a copied build-N-2 binary and an N-1 app on the owner socket are refused (ADR 0007 amendment of 2026-12-11, Proposed); the pre-admission caps and deadline hold without blocking a genuine peer, also under a flood of 16 slow-signature or silent connectors, and the cost of one admission check is measured; the audit session id the core reads when a Remote Login process gets a console-session process to connect for it is recorded (ADR 0030 amendment of 2026-12-11). If it fails, the app-core channel work stops, a new ADR is written (ADR 0044) and the question goes to PRD section 21; there is no silent fallback. |
 
@@ -1790,7 +1826,7 @@ This appendix records where each design review finding is closed. Open concerns 
 
 | Finding | Status | Where |
 |---|---|---|
-| review SEC-01 (Ask fill channel pinning) | out of the first release (ADR 0046); roadmap design closed here, other document (claim wording in SECURITY_ARCHITECTURE 11 and E-5) | SA-D18, 4.8.1, 6.5 step 6, 7.2 |
+| review SEC-01 (Ask fill channel pinning) | back in the first release with ADR 0052, re-decided there (recommended pin; the parent-process check of PD-78 (b) as an added guard with no claim); closed here, other document (claim wording in SECURITY_ARCHITECTURE 11, PD-75) | SA-D18, 4.8.1, 6.5 step 6, 7.2 |
 | review SEC-02 (owner edits need Touch ID bound to the change digest) | closed here, other document (SECURITY_ARCHITECTURE 4.4 kind list, TM 12.1 row); `owner_set_value` decided as PD-33 | SA-D16, 6.20, 3.3 hardening |
 | review SEC-03 (quiet setup ordering, logged override) | closed here, other document (T-067 re-rating in TM); ordering decided as PD-32 | 6.2 steps 3, 4, 10 and 11 |
 | review SEC-09 (break-glass only in a real outage, at most 3 uses) | out of first release (PD-45: no break-glass) | 6.16 |
@@ -1817,9 +1853,9 @@ This appendix records where each design review finding is closed. Open concerns 
 | Finding | Where |
 |---|---|
 | REL-08 (group commit of release entries, writer queue, export ends its read transaction before age) | 4.4 step 8, 5.5, 6.13 step 2, 7.1, 9.1 |
-| REL-09 (egress concurrency, body cap, total and idle deadlines, connection reuse) | 4.5, 4.9.1, 9.2 |
+| REL-09 (egress concurrency, body cap, total and idle deadlines, connection reuse) | 4.5, 4.9.1, 9.2; connection reuse removed by PD-69 (one fresh courier per request), and the courier cap added (3.14) |
 | REL-10 (reserved helper quota, SSH helper idle release, connection caps, descriptor limit, spawn-rate test) | 3.2, SA/S-2 |
-| REL-11 (courier queue bound) | 5.4, 6.13 step 1, 8 |
+| REL-11 (backup courier queue bound) | 5.4, 6.13 step 1, 8 |
 | REL-12 (vault-wide refusal-row budget; the same FR-31 reading, decided as PD-36) | 5.5 |
 | REL-13 (low-water marks, reserve file, bounded unlocked refusal buffer) | 5.3, 5.5, 8 |
 | REL-14 part a (drop never-shown requests when their session ends) | 7.2 |
@@ -1832,15 +1868,15 @@ This appendix records where each design review finding is closed. Open concerns 
 | review SEC-07 (injected header allowlist and prefix rule) | 4.5, 4.9.1, 6.20 |
 | review SEC-08 (pinned `loginwindow`) | 3.1, 6.3 step 5, SA/S-1 |
 | review SEC-10 (any policy or value change ends grants) | 4.4 step 7, 7.2, 6.20 |
-| review SEC-11 (identity-only encoding on the primary engine) | 4.9.2, 4.12 |
+| review SEC-11 (identity-only encoding on the primary engine) | 4.9.2, 4.12 (now in the courier, ADR 0050) |
 | Helper uid checked before any byte is sent (security review, areas that hold up) | 3.2 |
 | OPE-06 (preinstall, idempotent postinstall, marker table, no console user) | 3.11, 6.1 step 4, SA/S-8 |
-| OPE-08 (extension protocol range, pinned extension ID; roadmap, ADR 0046) | 4.8.1 |
+| OPE-08 (extension protocol range, pinned extension ID; ADR 0052, extension id for an unpacked extension UNVERIFIED until SA/S-11) | 4.8.1 |
 | OPE-11 (current and previous protocol version per listener, mixed-version matrix) | 4.1 |
 | OPE-12, SA part (pure-logic crates buildable without an Apple team) | 3.13 item 5 |
 | OPE-13, SA part (ADRs 0032 and 0033 listed; ADRs for uninstall, migration, test seam) | 14 |
 | IND-05 items 1 to 4 (counts, delay, setup summary, sudo check) | 6.2 steps 3 and 12, 3.3, 10 |
-| IND-09 (setup finished after the agent's connection test; extension install out of the first release, ADR 0046) | 6.2 steps 11 and 12 |
+| IND-09 (setup finished after the agent's connection test; the unpacked extension loaded by hand for owners who use website login, ADR 0052) | 6.2 steps 11 and 12 |
 | IND-10, SA part (ADR 0009 status) | 14 |
 | IND-11 (alerts wording) | 8 |
 | IND-13, SA part (vault id in every derivation from MK) | 5.1 |
@@ -1856,7 +1892,7 @@ This appendix records where each design review finding is closed. Open concerns 
 | REL-19 (logout poll interval) | Waits for the SA/S-1 result; the 5-second pass criterion stays the arbiter. |
 | IND-06 (where agent bytes are parsed) | Closed by DP-1 (ADR 0004): scope restated in 3.2; `restore` and `manifest` helper jobs added (4.3). Reopened for the Rust core (ADR 0004 amendment of 2026-12-09); the code-signature evaluation of peer admission (4.1) joined the open scope on 2026-12-11. |
 | IND-07 (owner actions pre-empting agent popups) | Closed by DP-2 (ADR 0019): no owner withdraw; an owner action pre-empts the queue and an on-screen agent popup is re-queued, not ended (7.2, 7.3). |
-| IND-08 (replace Sparkle with the signed manifest) | Closed by DP-3 (ADR 0041): Sparkle dropped; core-fetched signed manifest (SA-D8 superseded, 3.11, ADR 0041). |
+| IND-08 (replace Sparkle with the signed manifest) | Closed by DP-3 (ADR 0041): Sparkle dropped; signed manifest fetched by the courier for the core as a job with no secret and verified by the core (PD-71; SA-D8 superseded, 3.11, 6.23, ADR 0041). |
 | IND-15 (Remote Login rule) | Decided as PD-35 d (ADR 0030). |
 | IND-01, IND-03, IND-12, IND-13 and review SEC-04, non-SA parts | SECURITY_ARCHITECTURE 11 and 2, PRD section 21, ADR 0010 and ADR 0024 text belong to their owners. |
 | OPE-05 (reproducible build mapping) | Release pipeline specification (SECURITY_ARCHITECTURE 8, ADR 0027, blueprint). |
