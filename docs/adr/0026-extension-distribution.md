@@ -2,7 +2,7 @@
 
 ## Status
 
-Superseded by 0046 ([ADR 0046](0046-browser-extension-out-of-first-release.md), 2026-12-09, PD-48): there is no browser extension in the first release, so nothing is distributed through the Chrome Web Store; the Store path is on the roadmap. Previously: pending confirmation (register entry PRD OQ-36, now closed as moot by PD-48); amended 2026-12-07 (DP-11 toolchain, see Amendment).
+Superseded by 0046 ([ADR 0046](0046-browser-extension-out-of-first-release.md), 2026-12-09, PD-48): there is no browser extension in the first release, so nothing is distributed through the Chrome Web Store; the Store path is on the roadmap. Previously: pending confirmation (register entry PRD OQ-36, now closed as moot by PD-48); amended 2026-12-07 (DP-11 toolchain, see Amendment). Amended 2026-12-11 (see Amendment, pointer to ADR 0052): the Chrome extension returns in the first release loaded unpacked from the source tree, with no store listing; this ADR stays superseded.
 
 ## Date
 
@@ -60,3 +60,7 @@ DP-11. The extension is written in plain JavaScript with no npm, no bundler and 
 ## Amendment (2026-12-09, PD-48): superseded by ADR 0046
 
 PRD PD-48 and [ADR 0046](0046-browser-extension-out-of-first-release.md) put the browser extension out of the first release. No extension is built, packaged, uploaded or installed, there is no Chrome Web Store upload key to hold, and PRD OQ-36 closes as moot for the first release. Distribution through the Chrome Web Store, with the controls above and the DP-11 toolchain, is on the roadmap; a later release that brings the extension back confirms or replaces this design through a new ADR, under the dependency rules of ADR 0044 in place of ADR 0003.
+
+## Amendment (2026-12-11): pointer to ADR 0052
+
+- ADR 0052 (accepted 2026-12-11, pending SA/S-11) puts a Kexat extension for Chrome in the first release, loaded unpacked from the source tree with no fee and no store listing (PD-65 (b)). This ADR stays superseded: the Chrome Web Store path is a later item, on demand (PD-70), and T-103 returns only with a store listing. The DP-11 toolchain rule (plain JavaScript, no npm, no bundler) carries over through ADR 0052. Stated limit, from ADR 0052: the unpacked extension's files sit where programs of the owner account can change them.

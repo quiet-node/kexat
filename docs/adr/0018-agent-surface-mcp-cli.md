@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panels F4 and F2). Pending spikes F4/S1, F2/S-4. Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): Rust `kexat` binary over the agent socket; no `fill` tool.
+Accepted 2026-12-07 (decision panels F4 and F2). Pending spikes F4/S1, F2/S-4. Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): Rust `kexat` binary over the agent socket; no `fill` tool. Amended 2026-12-11 (see Amendment, website login tools and courier codes): a fill tool and a signup tool return with ADR 0052; `http_request` is sent by the courier, with fixed codes for busy and for a withheld reply.
 
 ## Date
 
@@ -75,3 +75,9 @@ Read with ADR 0044 and ADR 0046.
 - **Binary and language.** `kexat` is a Rust binary; `kexat mcp` is the shim and every other subcommand is the CLI. The MCP layer stays hand-written and tools-only, now in Rust. Using an MCP SDK (for example `rmcp`) or a JSON library is a new runtime dependency and needs its own ADR at M0 (ADR 0044). The revisit condition "F2/S-4 fails: adopt the Swift SDK ... else write the shim in Rust with `rmcp`" is replaced by: F2/S-4 fails, then decide the MCP layer in that M0 ADR.
 - **Transport.** The shim and CLI speak the common envelope to the core over the agent socket (ADR 0044), not over the `<id>.agent` Mach service. Option D was rejected above because socket peer identity is racy (R1 F-14); ADR 0044 accepts sockets with peer checks pending spike F1/SP-16. The core still does not trust the shim (R1 S6), and the agent socket never accepts a signature or an owner action (INV-03). Spike F4/S1 now checks that major MCP clients and agent sandboxes can reach the agent socket; R1 notes a sandbox may block Unix sockets.
 - **Tools.** `fill` is not in the first release: website fill and the browser extension are out (PD-48, ADR 0046). The first-release tools are `find_secrets`, `session`, `request_access`, `http_request`, `confirm_change`, `create_secret`, `set_value` and `reveal`. Option A's "MV3 extension over native messaging" is on the roadmap only.
+
+## Amendment (2026-12-11): website login tools and courier codes
+
+- **Website login tools return (ADR 0052, accepted 2026-12-11, built last).** The amendment of 2026-12-09 removed `fill`. The website login fill tool and a signup tool (name open) return to the agent surface for Chrome; neither ever returns a secret. The signup tool takes the site, a username (required) and optionally the site's password rules, and the vault saves the record and its pending version before the fill. Passkey requests start in the page through the extension, not as a tool. Option A's "MV3 extension over native messaging" is in the first release again, through the host of ADR 0052 and not over XPC.
+- **`http_request` through the courier (ADR 0050, accepted 2026-12-11).** The core runs every check and the courier sends; the tool's shape is unchanged. Two fixed-text codes are added outside the PD-10 refusal set: a busy reply past the courier's waiting limit (recommended name `courier_busy`), and "sent, reply withheld, outcome unknown" for a job in flight at a seal or a core restart (ADR 0048, ADR 0050).
+- **No owner action on the agent surface.** The CLI and the MCP server carry no Seal and no other owner action (PD-64, INV-03).

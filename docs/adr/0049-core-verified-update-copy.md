@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-11. Amends the reading of ADR 0041 (update notices) and SA 3.11 for updates only; ADR 0041 and ADR 0043 carry dated amendments that point here. Pending spike F3/S15 (IMPLEMENTATION_PLAN section 2.3, Group E) and, if only its Gatekeeper criterion fails, PRD OQ-66. Nothing is built for it until this ADR is accepted, and no claim is made until F3/S15 passes. Until then the owner's hand check of the SHA-256 checksum stays the only check in force.
+Proposed 2026-12-11. Amends the reading of ADR 0041 (update notices) and SA 3.11 for updates only; ADR 0041 and ADR 0043 carry dated amendments that point here. Pending spike F3/S15 (IMPLEMENTATION_PLAN section 2.3, Group E) and, if only its Gatekeeper criterion fails, PRD OQ-66. Nothing is built for it until this ADR is accepted, and no claim is made until F3/S15 passes. Until then the owner's hand check of the SHA-256 checksum stays the only check in force. Amended 2026-12-11 (see Amendment, which process fetches): the signed manifest is fetched by the courier of ADR 0050 as a job with no secret; the package bytes still come from the owner's browser download through the app; the verification stays in the core.
 
 ## Date
 
@@ -65,3 +65,11 @@ Proposed: for updates, the installed core verifies the update package against th
 - F3/S15 fails, or a macOS update changes how the Installer or Gatekeeper treats such a copy.
 - A paid Apple account restores a Developer ID signature on the package (ADR 0043 revisit).
 - The manifest signing key's lifecycle is decided (PRD OQ-54): the core check rests on that key.
+
+## Amendment (2026-12-11): which process fetches
+
+This amendment changes no part of the proposal above except the reading of which process fetches. The proposal stays Proposed and pending F3/S15.
+
+- **The manifest.** The signed update manifest is fetched by the courier of ADR 0050 as a job with no secret (ADR 0041 amendment of 2026-12-11, answering PRD OQ-67). The core verifies its signature as before, so the `file_sha256` this ADR checks against is unchanged.
+- **The package.** No Kexat process fetches the package: the owner downloads it in a browser (PD-24), and the app sends its bytes to the core over the owner socket, as above. Option 4 (the core downloads the package) stays rejected, now also because the core has no outbound network reach (PD-59, ADR 0050). A download of the package by the courier is not proposed here and would need its own decision.
+- **The verification stays in the core.** The copy in the core-owned directory, the SHA-256 over that copy and the comparison with the signed `file_sha256` all stay in the core. The courier never receives the package and holds no part of the check.

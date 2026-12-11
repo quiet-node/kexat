@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panels F3 and F4).
+Accepted 2026-12-07 (decision panels F3 and F4). Amended 2026-12-11 (see Amendment, egress through the courier): the gateway, when designed, sends through the courier of ADR 0050; it stays day two and design only.
 
 ## Date
 
@@ -52,3 +52,7 @@ Do not ship a gateway on day one. When it ships (day two), it is served by the c
 
 - Agent surface spike F4/S2 or R3 T1 shows real need for TCP: reopen it only with the F3 RT conditions and an owner opt-in.
 - Per-session attribution is needed: add per-session SSH sockets and a launcher.
+
+## Amendment (2026-12-11): egress through the courier
+
+- Under ADR 0050 (accepted 2026-12-11) the core has no outbound network reach, and the courier is the only part of Kexat that goes online. "The gateway shares the egress engine with `http_request`" reads: the gateway, when it is designed, sends through the courier, with every guard of ADR 0020 and ADR 0050. It stays day two and design only (AGENTS.md section 3 rule 10).

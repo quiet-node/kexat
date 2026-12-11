@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panels F2 and F3). Launch shape proposed (SA-D2, SA-D9); pending spike SA/S-2. Amended 2026-12-07 (DP-1, DP-3, DP-9, see Amendment). Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): Rust helper `kexat-parse`; extension jobs removed; parsing-rule scope reopened for the Rust core. Amended 2026-12-11 (see Amendment): code-signature evaluation added to the IND-06 parsing scope. Amended 2026-12-11 (see Amendment; its content is Proposed): TLS and HTTP parsing leave the core for the courier (ADR 0050).
+Accepted 2026-12-07 (decision panels F2 and F3). Launch shape proposed (SA-D2, SA-D9); pending spike SA/S-2. Amended 2026-12-07 (DP-1, DP-3, DP-9, see Amendment). Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): Rust helper `kexat-parse`; extension jobs removed; parsing-rule scope reopened for the Rust core. Amended 2026-12-11 (see Amendment): code-signature evaluation added to the IND-06 parsing scope. Amended 2026-12-11 (see Amendment): TLS and HTTP parsing leave the core for the courier (ADR 0050, accepted 2026-12-11 pending SA/S-10). Amended 2026-12-11 (see Amendment, the update check and website login inputs): no TLS client stays in the core; signup password rules are parsed in the helper; extension messages are never parsed in the core.
 
 ## Date
 
@@ -95,3 +95,12 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 - **New core input.** The core reads the courier's reply (status, headers, body, `scrubbed` flag) through one decoder with a size cap, a depth cap and a typed error, like a helper reply, and treats it as hostile (ADR 0005).
 - **Helper jobs.** The `fields` job for agent request parts stays in the helper unchanged. Whether the `http_resp` job (fallback engine only) is still needed is open with the courier's client choice.
 - **Unchanged.** The helper's role account, launch shape, sandbox with no network, rlimits, caps and the rule that the core re-checks every helper result. The helper never receives a job from the courier, and the courier never receives one from the helper.
+
+## Amendment (2026-12-11): the update check and website login inputs
+
+The amendment "TLS and HTTP parsing leave the core" above is accepted with ADR 0050 on 2026-12-11, pending SA/S-10.
+
+- **No TLS client in the core.** The update check runs in the courier as a job with no secret (ADR 0041 amendment of 2026-12-11; PRD decision row of 2026-12-11 on the update check, answering OQ-67), so the exception in the amendment above for an update-manifest fetch kept in the core does not apply: the core runs no TLS stack and no HTTP framing. The `manifest` job is unchanged: the helper parses only bytes whose signature the core has verified.
+- **Signup password rules (ADR 0052, accepted 2026-12-11).** The site's password rules an agent passes with a signup (a length and an enumerated symbol flag) are agent-supplied structured data and are parsed in the helper, capped, as data (ADR 0051 rule 1), like the `fields` job. Recommended: a new job kind or an extension of `fields`, decided with the signup tool.
+- **Extension messages never reach a core parser.** The browser extension's messages are read by the native messaging host, a separate process, through one capped decoder with a typed error that joins the fuzz gate; the core reads only flat capped frames from the host and treats them as hostile, like helper replies (ADR 0052 (h)). Whether that decoder is hand-written in the host or a JSON crate admitted by its own ADR is open with the fill work; neither runs in the core.
+- **Unchanged.** Everything else in this ADR and its amendments.

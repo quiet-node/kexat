@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F4, finding F4 RT-11; decisions C-2, C-3 below). Amended 2026-12-07 (DP-2, DP-5; PD-29, PD-40; see Amendments). Amended 2026-12-11 (see Amendment): grant-end list aligned with SEC 4.2; requests in flight raised as PRD OQ-60.
+Accepted 2026-12-07 (decision panel F4, finding F4 RT-11; decisions C-2, C-3 below). Amended 2026-12-07 (DP-2, DP-5; PD-29, PD-40; see Amendments). Amended 2026-12-11 (see Amendment): grant-end list aligned with SEC 4.2; requests in flight raised as PRD OQ-60. Amended 2026-12-11 (see Amendment, passkey popups and requests in flight): passkey sign-in returns as a popup under C-1; a courier job in flight at a seal or a core restart has its reply withheld.
 
 ## Date
 
@@ -79,3 +79,9 @@ On 2026-12-07 PRD OQ-29 and OQ-42 were decided as recommended, with no change; t
 
 - **Grant end.** The Security and operational implications above end a grant at "a guard-level change, or a Kexat lock". SECURITY_ARCHITECTURE 4.2 (review SEC-10), SA 6.20 and PRD AC-39 end it on more events, and this ADR now carries that list: besides session end, the 3,600 seconds and any lock of Kexat (restart, logout, crash or update), a grant ends at any change to that secret's policy or value: guard level, hand-over switch, place, injected header or prefix, fill hosts or match mode, recorded host keys, an owner value change, a version restore or deletion, and at every owner item action except `add_item` (SA 6.20). This adds ends and removes none, and records a list already accepted with review SEC-10 and AC-39 (A-14, settled by design) rather than a new decision.
 - **Requests in flight.** No document says what happens to a request that is waiting for a popup, or has already passed the level and grant step of the check order (SA 4.4 step 7) and is waiting on its log commit or its upstream call, when the owner changes that secret's policy or value, raises it to Never, or Kexat locks: whether the request ends, is re-checked against the new policy before it acts, or keeps going, and whether its statement shows the old policy when the owner signs it. That is raised for maintainers as PRD OQ-60 (recommended: any policy or value change on a secret, and any lock, ends that secret's open requests without counting them toward the cut-off, and the execute step re-checks the policy after the log commit and refuses with the generic refusal if it changed). Nothing changes until it is answered.
+
+## Amendment (2026-12-11): passkey popups and requests in flight
+
+- **C-1 and passkeys.** Passkey sign-in returns to the first release with ADR 0052 (accepted 2026-12-11). An Ask passkey signature and the one Touch ID at an agent's passkey creation are popups under PD-07, so during a cut-off they are refused, like every popup. On Free a passkey signs with no popup (PD-65 (c)).
+- **Requests in flight (OQ-60, raised in the amendment above).** For a courier job in flight at a seal or a core restart: its reply is withheld, the agent gets a fixed code meaning "sent, reply withheld, outcome unknown", distinct from `vault_locked`, and a courier wipes its value and exits when its connection to the vault ends (technical lead's ruling, recorded as a PRD decision row of 2026-12-11, which maintainers may revisit; ADR 0048, ADR 0050). The rest of OQ-60 (policy and value changes while a request waits) stays as PRD section 21 has it.
+- **Grant ends.** The "fill hosts or match mode" item of the grant-end list applies again (website hosts and passkey relying parties, ADR 0051), and the Seal ends every grant (PD-64). Every fill and every re-fill of a pending signup value uses its own single-use request id (ADR 0052).
