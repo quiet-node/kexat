@@ -743,13 +743,16 @@ None of these is a requirement. This is the roadmap discovery kept (DISC §6), p
 
 Nothing in this section is decided. Numbers are kept from earlier drafts and are not reused once decided.
 
-This section is the single register of open questions. It holds every open product-level item from the security architecture (SECURITY_ARCHITECTURE section 13.2), the threat model (THREAT_MODEL section 17), the implementation plan (IMPLEMENTATION_PLAN section 2.2) and the testing strategy (TESTING_STRATEGY section 13.2). The design proceeds on each recommendation until the maintainers confirm or change it. CON-07 is satisfied: the foundational design was approved on 2026-12-07 (PD-44). The item still open here does not block building; it has its own deadline.
+This section is the single register of open questions. It holds every open product-level item from the security architecture (SECURITY_ARCHITECTURE section 13.2), the threat model (THREAT_MODEL section 17), the implementation plan (IMPLEMENTATION_PLAN section 2.2) and the testing strategy (TESTING_STRATEGY section 13.2). The design proceeds on each recommendation until the maintainers confirm or change it. CON-07 is satisfied: the foundational design was approved on 2026-12-07 (PD-44). The items still open here do not block building; each has its own deadline.
 
 | ID | Question | Who and when |
 |---|---|---|
 | OQ-46 | CLA: which standard, reusable CLA text (if any) to adopt before accepting outside contributions; recommendation pending | Maintainers, before the first outside contribution |
+| OQ-47 | If spike F1/SP-14 fails: pay for the Apple account, or ship with a stated weaker guard, decided for each key (the unlock key and the approval key); recommendation pending | Maintainers, before F1/SP-14 runs |
 
 **OQ-46 Contributor licence agreement.** PD-55 adopts the DCO sign-off (`git commit -s`) for now and no CLA text, because the Apache Individual CLA names the Apache Software Foundation and cannot be used unmodified. Selling the code under a paid licence (PD-28) waits for this answer. *Recommendation:* pending. *Design assumes meanwhile:* AGPL-3.0 with the DCO sign-off (ADR 0032).
+
+**OQ-47 Outcome of a failed F1/SP-14.** ADR 0043 gives one choice if key confinement without a Team ID fails: pay for the Apple account, or ship with the guard weaker and say so in SEC 11.2. PD-46 (zero budget) and PD-23 (only the genuine app can use the approval key) pull against each other here. The two keys do not carry the same weight: the unlock key opens only the outer layer of slot D (ADR 0008), while the approval key signs every approval (ADR 0011), and each use of either key still needs Touch ID. The question is which outcome applies to each key, and whether it is settled before the spike runs so that a failure does not stall the work. *Recommendation:* pending. *Design assumes meanwhile:* ADR 0043 unchanged: no payment, and a failed F1/SP-14 stops the dependent work and comes to this section.
 
 ### Closed on 2026-12-09
 

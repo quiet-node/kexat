@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-09 (maintainers; PRD PD-50). Supersedes ADR 0003 (Swift everywhere) and ADR 0006 (XPC listeners). Peer admission over the socket is pending spike F1/SP-16, which replaces F1/SP-15. No admission claim is made until F1/SP-16 passes.
+Accepted 2026-12-09 (maintainers; PRD PD-50). Supersedes ADR 0003 (Swift everywhere) and ADR 0006 (XPC listeners). Peer admission over the socket is pending spike F1/SP-16, which replaces F1/SP-15. No admission claim is made until F1/SP-16 passes. Amended 2026-12-11 (see Amendment): F1/SP-16 descriptor cases in both directions.
 
 ## Date
 
@@ -74,3 +74,13 @@ Build the core, the parser helper, the CLI and the MCP shim in Rust, and the own
 - A needed platform binding cannot fit in the one reviewed unsafe crate.
 - `cargo-vet` or a build-script audit finds a crate in the allowlist that runs unreviewable code at build time.
 - Linux or Windows enters scope: write the platform seams for app, keys and peer identity as new ADRs.
+
+## Amendment (2026-12-11): F1/SP-16 descriptor cases in both directions
+
+This amendment changes no decision. It makes the F1/SP-16 cases match the requirement this ADR already states, and it corrects two texts that said more than this ADR does.
+
+- **Cases the spike row lacked.** This ADR requires that descriptor passing or inheritance from a genuine peer are refused. The F1/SP-16 row in IMPLEMENTATION_PLAN section 2 listed no descriptor case. The row now carries a passed descriptor (`SCM_RIGHTS`) and an inherited descriptor.
+- **The reverse direction.** R1 F-14 found that `LOCAL_PEERTOKEN` reports the last process that used the peer socket. A descriptor can therefore also travel the other way: another process of the same user opens the connection and a genuine binary then uses it, for example when the genuine binary is started with the connection as an inherited descriptor, or when the connecting process replaces itself with the genuine binary by `exec`. Whether such a borrowed connection is admitted is UNVERIFIED. It is a case of the race this ADR names, and F1/SP-16 now tests it. The descriptor cases depend on timing, so each runs at least 1,000 attempts.
+- **Re-validation is not a per-message check.** SA 4.1 repeats the validation against the stored audit token before the core acts on each owner-socket message. That repeat stays. It shows that the admitted process is still genuine; it does not show which process wrote a message. SA 4.1 no longer says that it keeps the per-message strength of XPC, and F1/SP-16 now measures whether a message written by a non-genuine process on an admitted connection is refused.
+- **One reading until the spike passes.** SA, SEC TB-02, TM TB-02 and T-003, and R-58 now state the same three things: this ADR requires refusal; refusal is unproven; until F1/SP-16 passes, assume a handed-on descriptor keeps its admission and a borrowed connection may be admitted. No admission claim is made (SEC 11).
+- **Failure.** Unchanged: if F1/SP-16 fails, work that depends on the app-core channel stops and a new ADR is written (Revisit conditions). R-58, SEC 12 and SA Appendix C now name the new ADR next to the choice of ADR 0043.
