@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-11 (maintainers' direction of 2026-12-11; PRD PD-60). Design only: nothing in this ADR is built, tested or claimed in the first release. It is the one home of the reasoning that the design-only section of ADR 0050 summarises, and it reads with ADR 0050 (Proposed). Until it is accepted, and after, a database password is a labelled hand-over under PD-11 (ADR 0024). Maintainers must add this item to the design-only list of AGENTS.md section 3 rule 10.
+Proposed 2026-12-11 (maintainers' direction of 2026-12-11; PRD PD-60, and PD-70: databases are later, on demand). Design only: nothing in this ADR is built, tested or claimed in the first release. It is the one home of the reasoning that the design-only section of ADR 0050 summarises, and it reads with ADR 0050 (Proposed). Until it is accepted, and after, a database password is a labelled hand-over under PD-11 (ADR 0024). Maintainers must add this item to the design-only list of AGENTS.md section 3 rule 10.
 
 ## Date
 
@@ -41,7 +41,7 @@ The web pathway is cheap per service because the secret sits in a fixed, recorde
 ## Security and operational implications
 
 - **First release.** No database or other non-web connection pathway exists. A database password is stored as any other secret and reaches an agent only through a labelled hand-over the owner switched on (PD-11, ADR 0024), with the hand-over labels and logging unchanged.
-- **Which component computes a login, when a type is added, is open.** The candidates include the courier of ADR 0050 (it already holds one value and the network), a separate per-type component, and the core computing only the login proof while another component holds the connection, a signing shape like kind 1 (compare PRD OQ-68); the core itself never opens the connection (PD-59). Each per-type ADR decides it.
+- **Which component computes a login, when a type is added, is open.** The candidates include the courier of ADR 0050 (it already holds one value and the network), a separate per-type component, and the core computing only the login proof while another component holds the connection, a signing shape like kind 1 (compare the signing schemes beyond SSH that PRD PD-70 leaves for later, on demand); the core itself never opens the connection (PD-59). Each per-type ADR decides it.
 - **Guards.** Nothing here changes any guard. Every guard of ADR 0020 and ADR 0050 stays as written for web requests; ADR 0011, ADR 0019, ADR 0022 and peer admission are unchanged. A per-type ADR must carry the exact recorded host (C-4) and port, no redirection to another host, the private-address check, and refusal indistinguishability (PD-10), and say how each applies to its protocol.
 - **Courier scope.** Under PD-59 the courier serves bearer secrets for one approved request. A per-type ADR that puts database logins into the courier widens that scope and its compromise bound, and must say so.
 - **Claims.** SEC 11 carries no database claim, and none is added on acceptance of this ADR. The `kexat run` hand-over row of SEC 11.1 already covers a database password handed to a program the agent starts.
