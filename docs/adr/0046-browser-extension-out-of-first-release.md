@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-09 (maintainers; PRD PD-48). Supersedes ADR 0023 (browser fill and passkeys), ADR 0026 (extension distribution) and ADR 0040 (fill channel pinning); their designs are kept for the roadmap. Read with PD-49 (Kexat is the agent vault only). Superseded in part by 0052 (2026-12-11; see Amendment, whose content is Proposed): website login fill returns to the first release once ADR 0052 is accepted (PD-63); signup fill, passkeys and the rest of this ADR stand.
+Accepted 2026-12-09 (maintainers; PRD PD-48). Supersedes ADR 0023 (browser fill and passkeys), ADR 0026 (extension distribution) and ADR 0040 (fill channel pinning); their designs are kept for the roadmap. Read with PD-49 (Kexat is the agent vault only). Superseded in part by 0052 (2026-12-11; see Amendment, whose content is Proposed): website login fill, signup password fill and passkeys return to the first release once ADR 0052 is accepted (PD-63, PD-65 to PD-67); the rest of this ADR stands.
 
 ## Date
 
@@ -64,11 +64,11 @@ The first release ships no browser extension: no website login fill, no signup p
 - Browsers offer an authenticated native messaging caller identity, or a credential-provider API that reaches the agent browser.
 - Autofill for the owner returns to scope (FR-02, PD-49).
 
-## Amendment (2026-12-11): website login returns to the first release (ADR 0052)
+## Amendment (2026-12-11): website login, signup and passkeys return to the first release (ADR 0052)
 
 The content of this amendment is **Proposed** (2026-12-11) and waits for maintainers to accept [ADR 0052](0052-website-login-browser-extension.md); the Decision above stands in full until then.
 
-- **What is superseded.** On 2026-12-11 the maintainers put website password login back in the first release (PRD PD-63, which amends PD-48): a Kexat browser extension fills the login page, built after the signing and courier pathways, with a theft-possible promise (ADR 0052). Once ADR 0052 is accepted, the parts of this ADR that cut website login fill, the extension and its native messaging host are read through it: "no website login fill" no longer holds, and the "Surfaces removed" item no longer holds for website logins (T-046 and T-053 return, T-103 if the extension is distributed through the Chrome Web Store, T-109 only with passkeys).
-- **What still stands.** No signup password fill (PRD OQ-73); no passkey sign-in, with imported passkey items owner-only and unused (PD-45 (c), PRD OQ-69); no owner autofill (FR-02, PD-49); milestone M6 stays removed until a new milestone is planned for website fill; until PRD OQ-74 is answered, no TOTP fill and no base-domain opt-in; ADR 0023, ADR 0026 and ADR 0040 stay superseded. Their designs are not revived as written: ADR 0052 lists what is re-decided under ADR 0043 and ADR 0044 (the native messaging host and its peer checks, the extension's identity without a paid account, channel pinning) and leaves distribution open (PRD OQ-72).
-- **Until fill ships.** Agent use of a website login stays a labelled hand-over under PD-11, as the Decision above says.
-- **Claims.** No claim changes now. SEC 11 is revised for website login only after ADR 0052 is accepted and spike SA/S-11 is published.
+- **What is superseded.** On 2026-12-11 the maintainers put website password login back in the first release (PRD PD-63, which amends PD-48): a Kexat browser extension fills the login page, built after the signing and courier pathways, with a theft-possible promise (ADR 0052). In a second round the same day they also brought back signup with vault-generated passwords (PD-67) and passkeys through the extension, with the vault holding the key and signing (PD-66), chose Chrome first, and chose loading the extension unpacked from the source tree with no store listing (PD-65). Once ADR 0052 is accepted, the parts of this ADR that cut website login fill, signup password fill, passkeys, the extension and its native messaging host are read through it, and the "Surfaces removed" item no longer holds for them (T-046, T-053 and T-109 return; T-103 returns only with a store listing).
+- **What still stands.** No owner autofill (FR-02, PD-49); milestone M6 stays removed until a new milestone is planned for website fill; distribution through the Chrome Web Store stays a roadmap item (PD-65, PD-70); authenticator code (TOTP) fill is a roadmap item (PD-70), and until PRD OQ-74 is answered there is no base-domain opt-in; ADR 0023, ADR 0026 and ADR 0040 stay superseded. Their designs are not revived as written: ADR 0052 lists what is re-decided under ADR 0043 and ADR 0044 (the native messaging host and its peer checks, the extension's identity without a paid account, channel pinning, the passkey signing algorithm). Whether imported passkey items become usable is open in ADR 0052.
+- **Until fill ships.** Agent use of a website login stays a labelled hand-over under PD-11, as the Decision above says, and passkeys stay owner-only and unused (PD-45 (c)).
+- **Claims.** No claim changes now. SEC 11 is revised for website login and passkeys only after ADR 0052 is accepted and spike SA/S-11 is published.
