@@ -669,20 +669,20 @@ Each criterion is written so that someone outside the team can check it by using
 
 | ID | Criterion | Checks |
 |---|---|---|
-| AC-01 | A secret added by the owner, by an import or by an agent shows the guard level Ask without anyone choosing it. The only exception is an imported card, note or identity, which shows Never (AC-49). An agent request that names a guard level for a new secret does not set it. How owner-only imported items (RSA and, for now, ECDSA SSH keys, passkey items) appear under this rule is open (OQ-61). | FR-05, FR-45 |
+| AC-01 | A secret added by the owner, by an import or by an agent shows the guard level Ask without anyone choosing it. The exceptions are an imported card, note or identity, which shows Never (AC-49), and, with the "start as Free" setting on, a secret an agent adds, which shows Free (AC-63). An agent request that names a guard level for a new secret does not set it. How owner-only imported items (RSA and, for now, ECDSA SSH keys) appear under this rule is open (OQ-61). | FR-05, FR-45, FR-56 |
 | AC-02 | An agent that uses a Free secret completes its login or request with no popup, and the use appears in the log. | FR-08, FR-31 |
 | AC-03 | With Kexat unlocked since it last started and the Mac's screen then locked, an agent that uses a Free secret still succeeds. | FR-09 |
 | AC-04 | An agent that requests an Ask secret causes a popup at the Mac, and the secret is not used before the owner confirms with Touch ID. Nothing other than Touch ID approves the request: there is no click-only button and no password field. Two approvals in a row each need their own fingerprint. | FR-10, FR-11, FR-41 |
-| AC-05 | The popup names the requester as the agent program and the time it started, the secret, the place of use and the agent's reason, and the reason is visibly marked as untrusted. | FR-12 |
+| AC-05 | The popup names the requester as the agent program and the time it started, the secret, the place of use and the agent's reason, and the reason is visibly marked as untrusted. It states that the approval covers this agent session and the programs it starts. For a website login or a passkey, the website name carries a label meaning claimed, not verified. | FR-12 |
 | AC-06 | An agent that submits a reason containing fake popup wording, such as "Approved by owner", sees that text appear only inside the untrusted area. Kexat-written parts are unchanged. | FR-12, AG-06 |
 | AC-07 | Denying the popup, closing it, or leaving it unanswered for 5 minutes each gives the agent a refusal with a reason, and each refusal appears in the log. The refusal after 5 minutes says "no answer" and is distinct from the refusal after a denial. A popup left open for less than 5 minutes has not yet produced a refusal. | FR-13, FR-17, FR-43 |
-| AC-08 | After the owner approves an Ask secret for one agent session, a different session that requests the same secret gets its own popup. A restart of the same agent, and a second agent, each count as a different session. | FR-14; read with ADR 0029 (OQ-51) |
+| AC-08 | After the owner approves an Ask secret for one agent session, a different session that requests the same secret gets its own popup. A restart of the same agent, and a second agent started as its own process, each count as a different session. Two conversations of one host that runs them in one process are one session and share the approval (ADR 0029). | FR-14 |
 | AC-09 | With the screen locked and nobody at the Mac, an Ask request from a session with no current approval for that secret is never fulfilled: the agent receives the "owner away" refusal at once, no popup appears, and the cut-off count does not change. A request for a Never secret, and one for an unknown secret, made with the screen locked each receive the same answer as for a place with nothing available. An approval given before the lock still works after it, until the session ends or one hour has passed. | FR-14, FR-15, FR-44 |
 | AC-10 | An agent that requests a secret marked Never receives exactly the same answer it receives for a place with nothing available, no popup appears, no alert is sent, the request does not count toward the cut-off, and the log records that the request touched a Never secret. | FR-16, FR-17, FR-19, FR-44 |
 | AC-11 | A single refusal produces no alert. | FR-19 |
 | AC-12 | After 3 popups in a row end without a yes, whichever sessions asked (for example one denied, one closed and one unanswered, from three different sessions), the next Ask request from any session shows no popup and the agent receives a refusal. The owner receives exactly one alert, which names the sessions that asked. Free secrets still work. If a yes comes before the third, the count starts again. Refusals with no popup do not count. Popups return only after the owner gives Touch ID in Kexat's own window, and no earlier request is replayed. During the cut-off an agent-typed value for a Free secret, which needs its own Touch ID popup (FR-28), is refused too. | FR-18, FR-19 |
-| AC-13 | Kexat's settings contain no option that turns checks off, and an agent request to turn checks off is refused and logged. | FR-06 |
-| AC-14 | An agent request to change a guard level, a place of use, a label or a hand-over switch, to approve a pending request or to delete a secret is refused and appears in the log. Through the owner's own window, each of the owner actions in FR-42 succeeds only after a fresh Touch ID prompt that names exactly that change; one fingerprint never approves a second change. No claim is tested about resistance to an agent that drives the screen until it is tested on a real Mac (PD-23). | AG-10, FR-29, FR-42 |
+| AC-13 | Kexat's settings contain no option that turns checks off. The only setting that touches guard levels is "accounts created by agents start as Free", and with it on, a Never secret still gets the same answer as an empty place, an Ask secret still needs Touch ID, and an agent write over the limits is still refused. An agent request to turn checks off, or to turn that setting on, is refused and logged. | FR-06, FR-56 |
+| AC-14 | An agent request to change a guard level, a place of use, a label or a hand-over switch, to approve a pending request, to delete a secret, to unseal the vault or to turn the "start as Free" setting on is refused and appears in the log. Through the owner's own window, each of the owner actions in FR-42 succeeds only after a fresh Touch ID prompt that names exactly that change; one fingerprint never approves a second change. No claim is tested about resistance to an agent that drives the screen until it is tested on a real Mac (PD-23). | AG-10, FR-29, FR-42 |
 | AC-41 | An approval stops working one hour of clock time after it was given, including time the Mac spent asleep, and earlier if the session that asked ends: the next request for that secret shows a new popup. Quitting and restarting the agent ends its session. | FR-14 |
 | AC-39 | After the owner changes a secret's guard level, the next agent request for it follows the new level, and every approval given earlier for that secret has ended. The same holds for any other change to the secret's policy or value (A-14, settled by design: any policy change ends existing grants; SECURITY_ARCHITECTURE 4.2). | HA-02 |
 | AC-40 | An agent that states a false name for itself in a request appears in the popup and in the log under the agent program and start time Kexat established, not the one it claimed. | AG-07, FR-12 |
@@ -695,28 +695,28 @@ Each criterion is written so that someone outside the team can check it by using
 
 | ID | Criterion | Checks |
 |---|---|---|
-| AC-15 | An agent makes a web API request through Kexat to the secret's place of use. The request succeeds, and the key's value appears nowhere the agent can read: not in what Kexat returns, not in the agent's environment, not in its files and not in its command output. | FR-22, AG-09 |
+| AC-15 | An agent makes a web API request through Kexat to the secret's place of use. The request succeeds and is sent by a courier process, not by the Kexat core, and the key's value appears nowhere the agent can read: not in what Kexat returns, not in the agent's environment, not in its files and not in its command output. | FR-22, FR-52, AG-09 |
 | AC-16 | The same agent asks Kexat to use that key at a different address. Kexat refuses with the reason and logs it. | FR-07 |
 | AC-17 | An agent completes a GitHub operation through Kexat, and the GitHub credential appears nowhere the agent can read. This holds for each GitHub route the product lists as blind; on day one only routes that send the credential in one login header can be listed (PD-25). | FR-22 |
 | AC-18 | An agent connects to a server over SSH using a key held by Kexat. The connection works, and no private key exists in any file or output the agent can read. A connection to a server whose key does not match one the owner recorded is refused, and a request for any other SSH signing, such as git commit signing, is refused. | FR-23 |
-| AC-19 | When Kexat hands a secret to a tool, that secret shows the "agent can see this" label in the list and the hand-over appears in the log. No secret is handed to an agent or a tool without the label and a log entry. A secret whose hand-over switch is off is never handed over, at any guard level, and an agent request to switch it on is refused. For an Ask secret with the switch on, the popup says the agent will receive the value. Over Remote Login, Free hand-over is off by default, while Free blind uses still work and are logged. | FR-24, FR-25 |
-| AC-20 | Out of the first release (PD-48); applies when website fill ships. In each supported browser, an agent that reaches the login page of a site with a Free login asks Kexat to log in, and ends up logged in, including the authenticator code, without the owner. Kexat's reply to the agent contains no password or code, and the login shows the "agent can see this" label afterwards. Ego Lite is tested only once its spike shows it accepts the extension (PD-34 e). | FR-20, INT-02 |
-| AC-21 | Out of the first release (PD-48); applies when website fill ships. Kexat does not fill a login on a page whose site does not match the secret's place of use. | FR-20, FR-07 |
-| AC-22 | Out of the first release (PD-48); applies when signup fill ships. When a site requires a new password, Kexat generates and fills it, Kexat's reply to the agent does not contain it, the login carries the "agent can see this" label, and the old password remains available as the previous version. | FR-26, FR-30 |
-| AC-46 | Out of the first release (PD-45 c, PD-48): Kexat offers no passkey sign-in, and an imported passkey item cannot be used by any agent request. | FR-21 |
-| AC-47 | When website fill ships (PD-48): on a site that asks for a code by text message, Kexat's reply tells the agent what it filled and that it holds no second step for this site; Kexat reads no email or messages. | FR-48 |
+| AC-19 | When Kexat hands a secret to a tool, that secret shows the "agent can see this" label in the list and the hand-over appears in the log. No secret is handed to an agent or a tool without the label and a log entry. A secret whose hand-over switch is off is never handed over, at any guard level, and an agent request to switch it on is refused. For an Ask secret with the switch on, the popup says the agent will receive the value. Over Remote Login, Free hand-over and Free website fill are off by default, while Free blind uses still work and are logged. | FR-24, FR-25 |
+| AC-20 | In Chrome with the Kexat extension loaded, an agent that reaches the login page of a site with a Free login asks Kexat to fill it, and the username and the password are filled on the exact recorded host with no popup; Kexat does not submit the form. Kexat's reply to the agent, its log entries and its errors contain no password, and the login shows the "agent can see this" label afterwards. Setting a website login to Free first shows a plain warning that any program of the owner account can obtain it through the bridge. In an Ask popup for a website login, the website name carries a label meaning claimed, not verified. The 31st fill by one session within one hour is refused. | FR-20, FR-25, INT-02 |
+| AC-21 | Kexat does not fill a login on a page whose host is not exactly the secret's recorded host, a subdomain of it included. | FR-20, FR-07 |
+| AC-22 | At signup in Chrome, when the agent passes no rules, Kexat generates a password of 20 letters and digits, saves the record with a pending version before the fill (the log shows the save before the fill), and fills it into the page; Kexat's reply to the agent does not contain it, and the login carries the "agent can see this" label. The record appears in the owner's list of records agents created, not in the owner's own list, and its pending version becomes current only after the owner confirms it. | FR-26, FR-57, FR-58, FR-59 |
+| AC-46 | An imported passkey item cannot be used by any agent request until the owner confirms its site with Touch ID; before that the agent gets the same answer as for a place with nothing available. An agent that creates a passkey on a site causes one Touch ID prompt, and no passkey is created without it. A passkey signature made on Free, with no Touch ID, does not assert user verification. Setting a passkey to Free first shows the plain warning of AC-20. These are checked once passkey signing is built, after its signing-algorithm ADR (ADR 0052). | FR-21 |
+| AC-47 | On a site that asks for a code by text message at login, Kexat's reply tells the agent what it filled and that it holds no second step for this site; Kexat reads no email or messages. At signup Kexat opens no email confirmation link and answers no CAPTCHA or phone code. | FR-48 |
 | AC-48 | An agent's lookup by place of use returns only the name and guard level of matching Free and Ask secrets: no values, usernames, notes or custom fields. For a place that holds only a Never secret, the answer is identical to the answer for a place that holds nothing. | FR-44 |
 
 ### Changes and log
 
 | ID | Criterion | Checks |
 |---|---|---|
-| AC-23 | A secret added by an agent appears in the owner's list, and the log shows which agent added it, as the agent program and the time it started. | FR-27, FR-31 |
+| AC-23 | A secret added by an agent appears in the owner's list of records agents created, and not in the owner's own list until the owner confirms it, and the log shows which agent added it, as the agent program and the time it started. | FR-27, FR-31, FR-57 |
 | AC-24 | After an agent changes a secret, the owner can see the previous version and restore it, and the log shows both the change and the restore. | FR-28, FR-30, HA-05 |
 | AC-25 | The log holds an entry stating what, when and who for each of: a use, an approval, a refusal, an addition, a change, a hand-over, a cut-off, a resume after a cut-off, a guard-level change, a restore of an earlier version and an import. The agent is identified as the agent program and the time it started. A search of the log after a seeded run finds none of the planted secret values (A-08). | FR-31 |
-| AC-26 | The owner's list shows every secret in the vault in one place, each with its guard level and label. | FR-03, HA-01 |
+| AC-26 | The owner's two lists, their own records and the records agents created, together show every secret in the vault, each with its guard level and label, and no unconfirmed record an agent created appears in the owner's own list. | FR-03, FR-57, HA-01 |
 | AC-49 | Cards, notes and identities from the Bitwarden export appear in the owner's list with every field intact and the guard level Never. An agent gets no lookup, fill or hand-over for them, and no custom field on any item. Bitwarden SSH-key items appear at Ask as SSH keys, except RSA SSH keys, which are owner-only, with an offer of a fresh Ed25519 key for agent use. | FR-45 |
-| AC-50 | An agent request to change a place of use, guard level, label or hand-over switch, or to change a Never secret, is refused. A vault-generated value for a Free secret is stored with no popup. A value the agent typed itself, even for a Free secret, is stored only after the owner's Touch ID in its own popup, and an existing approval to use that secret does not cover it. A place of use the agent supplied is not used until the owner approves it once with Touch ID. | FR-27, FR-28 |
+| AC-50 | An agent request to change a place of use, guard level, label or hand-over switch, or to change a Never secret, is refused. A vault-generated value for a Free secret is stored with no popup. A value the agent typed itself, even for a Free secret, is stored only after the owner's Touch ID in its own popup, and an existing approval to use that secret does not cover it. A record an agent created with an agent-supplied place is used there at Ask only after the owner's Touch ID approval of its first use, which also confirms the place, and at Free, with the setting of FR-56 on, at once. An imported place is not used until the owner confirms it with Touch ID. | FR-27, FR-28, FR-57 |
 | AC-51 | When an agent types, receives or is handed a secret's current value, the secret shows the "agent can see this" label. The label clears only when Kexat replaces the value with one no agent received. Setting a labelled secret to Free shows a plain warning before the change. | FR-49 |
 | AC-52 | After an agent changes the same secret ten times, including changes to the same value, all ten earlier versions remain and each change is in the log. Earlier versions disappear only when the owner clears them with Touch ID. An agent write over 64 KiB, the 201st agent write in 24 hours, and an agent write past 5,000 agent records or 32 MiB of agent values are each refused, nothing already stored is discarded, and the Kexat window shows a notice (limits as final after F5/SP-3). | FR-30 |
 | AC-53 | The owner views and copies one of their own secrets; each view and each copy asks for Touch ID. A copied value is gone from the clipboard 90 seconds after the copy, is marked confidential, and does not reach their iPhone. | FR-46 |
@@ -737,11 +737,20 @@ Each criterion is written so that someone outside the team can check it by using
 | AC-54 | The recovery key is 26 Crockford base32 characters in dash-separated groups. Typing it back with O in place of 0, or I or L in place of 1, is accepted. A lost key re-issued on a working Mac with Touch ID opens the new backup, and the old key does not. | FR-33 |
 | AC-55 | The official install instructions offer no pipe-to-shell install, and the app the owner downloads is ad hoc signed, is not notarized, and has a published SHA-256 checksum, build-from-source steps and Open Anyway instructions that never tell the owner to turn Gatekeeper off. | DEP-10, PD-47 |
 | AC-56 | After setup the Kexat core runs under its own macOS system account, and a program running under the owner's account cannot read, change or delete Kexat's files. | DEP-11 |
-| AC-57 | Agent use of a key is not described as blind in the product or its documentation until test results for it on a real Mac are published. Kexat adds no certificate to the Mac's system trust. | NFR-10, SEC-21 |
+| AC-57 | Agent use of a key is not described as blind in the product or its documentation until test results for it on a real Mac are published. The word "trustless" is not used as a claim, and no claim of the form "the secret cannot be taken by the agent" is made for website logins or passkeys. Kexat adds no certificate to the Mac's system trust. | NFR-08, NFR-10, SEC-21 |
 | AC-58 | Before the code is public or takes an outside contribution, the repository carries the AGPL-3.0 licence, and no outside contribution is accepted without a DCO sign-off on every commit. If a CLA is adopted (OQ-46), no outside contribution is accepted without a signed CLA. | NFR-09 |
 | AC-59 | The documentation lists places where readable copies of secrets may remain, and nowhere promises secure deletion. | FR-47 |
 | AC-60 | After uninstall in remove-everything mode, no Kexat process, launch file, system account or keychain key remains on the Mac, and a clean install afterwards succeeds. Backups are untouched. Uninstall in keep-the-vault mode asks for no Touch ID, works while Kexat cannot be unlocked, and leaves the vault on this Mac. | FR-50 |
 | AC-61 | A search of the diagnostics export from a seeded run finds none of the planted secret strings. The export works with the Kexat core stopped. | FR-51 |
+| AC-62 | Clicking Seal on the Kexat menu bar item asks for no Touch ID. Afterwards every agent request, Free included, gets the "vault locked" refusal, an Ask secret approved before the seal shows a new popup after the unseal, and the log holds a seal entry. After a reboot the vault is still sealed until the owner unseals it with Touch ID, and the unlock screen says the owner sealed it and when. No CLI, MCP or other agent request can seal or unseal the vault. | FR-55, HA-14 |
+| AC-63 | With the "start as Free" setting off, which is the default, a secret an agent adds with `create_secret` and a website account it creates at signup each show Ask. Turning the setting on asks for Touch ID, and with it on both show Free. Turning it off asks for no Touch ID, and the next secret an agent adds shows Ask again. | FR-56, FR-05 |
+| AC-64 | A signup whose site and username match an existing Free or Ask record, a username that differs only in letter case or surrounding spaces included, is refused. A signup that matches an existing Never record gets the same reply as a signup with no matching record and saves a new pending record. | FR-58, FR-44 |
+| AC-65 | Password rules that allow 14 characters, or 15 digits only, are refused; rules of 15 letters and digits are accepted. With no rules, the generated password is 20 characters of letters and digits. | FR-59 |
+| AC-66 | After a signup fill, reloading the page and asking again fills the same pending value into the same recorded origin while the record is pending; after the owner confirms or removes the record, a re-fill of that pending value is refused. The signup fill is not made into a page that is not `https` or not on the exact host the agent named. | FR-58 |
+| AC-67 | During a courier request, sealing the vault, or restarting the Kexat core, gives the agent the "sent, reply withheld, outcome unknown" code, which differs from the "vault locked" refusal, and the log records the request as sent with its outcome unknown. After the core restarts, no courier process of that request is still running. | FR-54 |
+| AC-68 | Each courier request runs in a fresh courier process. With one agent session holding its whole share of the courier cap, a request from a second session is still served within that session's share, and a request that waits past the waiting limit gets the busy reply. The cap, the share and the limit are those set by spike SA/S-10. | FR-53 |
+| AC-69 | After install, the bridge host and its native messaging manifest are owned by root in the system-wide location, and the install instructions tell the owner to load the extension from the source tree with "Load unpacked", with no store listing and no fee. | DEP-12 |
+| AC-70 | A database password reaches an agent only through a labelled hand-over the owner switched on; no other agent request returns or uses it. | FR-22, FR-24 |
 
 ### Agent neutrality and deployment
 
@@ -749,7 +758,7 @@ Each criterion is written so that someone outside the team can check it by using
 |---|---|---|
 | AC-36 | Criteria AC-02, AC-04, AC-10 and AC-15 pass unchanged when run with Claude Code, with Codex, with a local-model agent and with a custom script that can call a tool. | AG-01, AG-02, AG-03 |
 | AC-37 | There is no screen or setting in which the owner gives one agent different rights from another. | AG-05 |
-| AC-38 | With the Mac's network traffic observed during setup, use, backup and restore, no vault data is sent to any server run by the project. | NFR-03, DEP-03 |
+| AC-38 | With the Mac's network traffic observed during setup, use, backup and restore, no vault data is sent to any server run by the project, and every outbound connection Kexat makes, the update check included, comes from a courier process; the Kexat core opens none. | NFR-03, DEP-03, FR-52 |
 
 ## 18. MVP scope
 
@@ -757,20 +766,21 @@ Each criterion is written so that someone outside the team can check it by using
 |---|---|---|---|
 | Platform | One Apple silicon Mac with Touch ID on macOS 15 or later, one owner (D-08, D-05, D-15, PD-27, PD-30) | | Other platforms, Intel Macs, phone, cloud agents, teams (PD-27, PD-30, D-10, D-09, D-15) |
 | Agents | Any agent that can call a tool; no per-agent setup (D-08, D-06); lookup by place of use only, Never invisible (PD-10) | Telling apart two sessions in one terminal (PD-03) | Per-agent rules; a list of secrets for agents (PD-10) |
-| Guard levels | Free, Ask, Never; default Ask; no bypass (D-03, D-04) | | Any fourth level or global switch |
+| Guard levels | Free, Ask, Never; default Ask; no bypass; one owner setting that starts records agents create at Free (D-03, D-04, PD-68, PD-72) | | Any fourth level or global switch; a "skip all approvals" switch (PD-68) |
 | Approval | Popup at the Mac with a fresh Touch ID, signed in the Secure Enclave; one popup at a time; 5-minute wait; refusal on anything but yes; an approval survives a screen lock (D-05, P-09, PD-02, PD-07, PD-23, PD-29) | Touch ID holding against a screen-controlling agent (PD-23) | Phone approval (D-05); click-only or typed-password approval (PD-05) |
-| Lock | Kexat locked at every start until the owner's Touch ID; when Touch ID cannot unlock, locked until it works again or the owner restores from backup; after a fingerprint change, new keys only from a restore with the recovery key (PD-04, PD-45) | | Device code and break-glass unlock; 24-hour re-enrolment wait (PD-45); automatic master-key drop after a long screen lock (PD-31); idle auto-lock (PD-52) |
+| Lock | Kexat locked at every start until the owner's Touch ID; when Touch ID cannot unlock, locked until it works again or the owner restores from backup; after a fingerprint change, new keys only from a restore with the recovery key; the owner's Seal on the menu bar, sealed across restarts until unsealed with Touch ID (PD-04, PD-45, PD-64, PD-82) | | Device code and break-glass unlock; 24-hour re-enrolment wait (PD-45); automatic master-key drop after a long screen lock (PD-31); idle auto-lock (PD-52); a hotkey or command-line form of Seal (PD-64) |
 | Refusals | Reasoned refusal; cut-off after 3 popups without a yes, counted vault-wide; alert on cut-off only; immediate, uncounted "owner away" refusal for Ask while the screen is locked and no-Touch-ID refusal on a Mac with no biometric hardware (P-02, P-03, PD-07, PD-29, PD-40) | | |
-| Website logins | Website logins and authenticator seeds imported and stored (FR-01) | | Browser extension and website fill, in any browser, including Ego Lite (PD-48); blind website login fill (PD-22); second steps Kexat does not hold (PD-17) |
-| Passkeys | Imported passkey items stored and backed up, owner-only and unused (D-10, PD-45 c) | | Passkey sign-in until passkey support ships (PD-45 c, PD-48); unattended passkey use (PD-22) |
-| API keys and GitHub | Middleman: Kexat adds the key in one login header for the owner's recorded site (D-17, PD-25) | Called blind only once tested on the real Mac with published results (PD-25) | Other ways of sending a key, which are labelled hand-over (PD-25) |
-| SSH | Kexat signs logins only for server keys the owner recorded; imported RSA keys owner-only, with a fresh Ed25519 key offered for agent use (D-17, PD-25, PD-39) | Called blind only once tested (PD-25) | Other SSH signing, including git commit signing (PD-25); agent use of RSA SSH keys (PD-39) |
+| Website logins | Website logins filled by the Chrome extension on the exact recorded host, built last; the owner chooses the level, with the Free warning and the claimed website name on Ask; the label, the Ask warning and the fill rate limits; authenticator seeds imported and stored (FR-01, FR-20, PD-63, PD-65, PD-84) | What a browser controller can read after a fill, "Load unpacked" in branded Chrome and the bridge's parent-process check (SA/S-11) | Other browsers and a store listing (PD-70); authenticator code fill (PD-70); base-domain fill and submit after fill until decided (OQ-85); blind website login fill (PD-75); owner autofill (PD-49); second steps Kexat does not hold (PD-17) |
+| Passkeys | Passkeys held in the vault and signed for through the Chrome extension; the owner chooses the level; agent creation with one Touch ID; imported passkeys usable after the owner confirms the site with Touch ID (PD-66, PD-74, PD-79) | Passkey signing, which waits for its signing-algorithm ADR (ADR 0052); flag semantics (SA/S-11) | The Apple credential provider route (PD-66); any protection stronger than a password for a passkey (PD-66) |
+| API keys and GitHub | Courier: the agent writes the request, and a fresh courier process adds the key in one login header for the owner's recorded host and sends it; the vault contacts no outside server (D-17, PD-25, PD-59, PD-69) | Called blind only once tested on the real Mac with published results (PD-25); the courier's isolation and compromise bound (SA/S-10) | Other ways of sending a key, which are labelled hand-over (PD-25); narrower address rules such as path or method (PD-70); databases and other non-web connections, which are hand-over meanwhile (PD-76) |
+| Network | The courier as the only part of Kexat that goes online: agent web requests and the update check (PD-59, PD-71) | Launch without a launchd delay, and the cap and waiting limit (SA/S-10) | Any outbound connection from the vault; a second network-facing program (PD-71) |
+| SSH | The vault signs logins only for server keys the owner recorded; imported RSA keys owner-only, with a fresh Ed25519 key offered for agent use (D-17, PD-25, PD-39) | Called blind only once tested (PD-25) | Other SSH signing, including git commit signing (PD-25); agent use of RSA SSH keys (PD-39); signing schemes beyond SSH and passkeys (PD-70) |
 | Other tools | Labelled hand-over, only when the owner switched it on for that secret (D-18, PD-11) | | |
-| Agent changes | Add, and change a value only, with every version kept until the owner clears it; agent-typed values need Touch ID; never delete; three agent write limits, provisional until spike F5/SP-3 (D-12, PD-08, PD-21, PD-38) | | Agent changes to place of use, level, label or hand-over (PD-08) |
-| New passwords | Vault-generated values follow the guard level (PD-08) | | Filling a generated password into a signup page (PD-48) |
+| Agent changes | Add, and change a value only, with every version kept until the owner clears it; agent-typed values need Touch ID; never delete; three agent write limits, provisional until spike F5/SP-3; records agents create listed apart until the owner reviews them (D-12, PD-08, PD-21, PD-38, PD-73) | | Agent changes to place of use, level, label or hand-over (PD-08) |
+| New passwords | Vault-generated values follow the guard level (PD-08); at signup a generated password, 20 letters and digits by default, site rules accepted at 15 characters and 80 bits or more, saved as a pending version before the fill (PD-67, PD-77) | | Agents changing an existing password on a website (PD-70); email links, CAPTCHAs and phone codes (PD-65 (d)) |
 | Log | Full log; identical refusals and identical uses may be counted in one entry (D-13, PD-36) | | |
-| Owner view | One list; view and copy with Touch ID each time; clipboard cleared after 90 seconds; owner adds, edits and deletes by hand (P-01, PD-13, PD-33) | | Filling the owner's own logins (PD-13); human-experience polish (DISC §7) |
-| Setup | Agent-run, five hand steps plus a conditional sixth; quiet setup order; owner downloads the app; separate system account approved through the macOS Installer's administrator prompt (D-16, PD-14, PD-24, PD-26, PD-32) | | Pipe-to-shell install and a Homebrew cask (PD-24) |
+| Owner view | The owner's own list and a separate list of records agents created; view and copy with Touch ID each time; clipboard cleared after 90 seconds; owner adds, edits and deletes by hand (P-01, PD-13, PD-33, PD-73) | | Filling the owner's own logins (PD-13); human-experience polish (DISC §7) |
+| Setup | Agent-run, five hand steps plus a conditional sixth; quiet setup order; owner downloads the app; separate system account approved through the macOS Installer's administrator prompt; for owners who use website login, loading the Chrome extension unpacked (D-16, PD-14, PD-24, PD-26, PD-32, PD-65) | | Pipe-to-shell install and a Homebrew cask (PD-24) |
 | Import | Bitwarden password-protected export; cards, notes and identities owner-only at Never (P-05, PD-12, PD-16) | | Other password managers; agent use of cards, notes and identities (PD-12); a "copies found" report (PD-15) |
 | Recovery | Mandatory printed or handwritten recovery key; automatic backup to a required cloud folder, with a warning to make sure it syncs, plus an advised external drive; snapshot after changes and the last 30 daily copies; verified at setup; fresh keys after every recovery; no backdoor (D-11, P-07, P-08, PD-18, PD-19, PD-20, PD-37, PD-53) | | A check that the backup file left the Mac (PD-53); splitting the key between trusted people; a project-run backup service (PD-18) |
 | Licence | AGPL-3.0 with a DCO sign-off on every contribution, in place before the code is public (PD-28, PD-55) | Which CLA text to adopt, if any (OQ-46) | A lawyer review (PD-55); a paid folder before a paid feature exists (PD-28) |
@@ -782,7 +792,7 @@ Each criterion is written so that someone outside the team can check it by using
 |---|---|---|
 | NG-01 | Controlling or monitoring what an agent does inside a service after login. | D-02, DISC §5 |
 | NG-02 | A promise of absolute safety. | DISC §5 |
-| NG-03 | A bypass mode or any global switch that turns checks off. | D-04 |
+| NG-03 | A bypass mode or any global switch that turns checks off; a "skip all approvals" switch is rejected for good. | D-04, PD-68 |
 | NG-04 | Per-agent configuration, roles or allowlists. | D-06 |
 | NG-05 | Phone app, phone approval and phone sync in the first release. Replacing the owner's password manager, on the desktop or the phone, is also outside the first release (PD-49). | D-05, D-10, DISC §5, PD-01, PD-49 |
 | NG-06 | Cloud-hosted agents in the first release. | D-09, DISC §5 |
@@ -790,11 +800,11 @@ Each criterion is written so that someone outside the team can check it by using
 | NG-08 | Any vendor-run server that holds, relays or can recover user secrets. | DISC §5 |
 | NG-09 | A recovery path that works without the recovery key. | D-11 |
 | NG-10 | Deletion by agents. | D-12 |
-| NG-11 | A browser extension or any website fill in the first release (PD-48); browsers outside the Chromium family when fill ships. | P-04, PD-48 |
+| NG-11 | Browsers other than Chrome, and a Chrome Web Store listing, in the first release. | P-04, PD-65, PD-70 |
 | NG-12 | Import from password managers other than Bitwarden in the first release. | P-05 |
 | NG-13 | Rules that work only for capable or obedient models. | D-14 |
 | NG-14 | Human-experience parity with commercial password managers on day one. | DISC §7 |
-| NG-15 | Detecting or completing second steps Kexat does not hold, reading email or messages, or solving CAPTCHAs. | PD-17 |
+| NG-15 | Detecting or completing second steps Kexat does not hold, reading email or messages, or solving CAPTCHAs, ever; at signup, email confirmation links, CAPTCHAs and phone codes are the agent's to handle or fail. | PD-17, PD-65 |
 | NG-16 | A promise of secure deletion. | PD-15 |
 | NG-17 | A backup service run by the project. | PD-18 |
 | NG-18 | Click-only approval or a typed-password fallback for Touch ID. | PD-05 |
@@ -804,6 +814,9 @@ Each criterion is written so that someone outside the team can check it by using
 | NG-22 | SSH signing other than login signing on day one, including git commit signing. | PD-25 |
 | NG-23 | Adding a vault certificate to the Mac's system trust. | PD-25 |
 | NG-24 | A list of secrets for agents. | PD-10 |
+| NG-25 | Any outbound connection from the vault, and a second network-facing program. | PD-59, PD-71 |
+| NG-26 | Database and other non-web connection pathways in the first release; they are design-only. | PD-60, PD-76, ADR 0053 |
+| NG-27 | In the first release: agents changing an existing password on a website, authenticator code fill, narrower address rules such as path or method, and signing schemes beyond SSH and passkeys. | PD-70 |
 
 ## 20. Future opportunities
 
@@ -820,7 +833,13 @@ None of these is a requirement. This is the roadmap discovery kept (DISC §6), p
 | FUT-07 | A "copies found" report. If built, it is read-only, redacted and offline. | PD-15 |
 | FUT-08 | Agent use of cards, notes and identities. Because they are imported at Never, adding it opens nothing by itself. | PD-12 |
 | FUT-09 | Phone support. | PD-01, PD-49 |
-| FUT-10 | The browser extension: website login fill, signup password fill and passkeys, distributed through the Chrome Web Store, with the designs of ADR 0023, ADR 0026 and ADR 0040. | PD-48, ADR 0046 |
+| FUT-10 | A Chrome Web Store listing for the extension, if the project gains users, and browsers other than Chrome, on demand. Website login, signup fill and passkeys through Chrome are in the first release (PD-63, PD-65 to PD-67). | PD-48, PD-65, PD-70, ADR 0052 |
+| FUT-11 | Agents changing an existing password on a website. | PD-70 |
+| FUT-12 | Authenticator code (TOTP) fill. | PD-70 |
+| FUT-13 | Narrower address rules for API keys, such as path or method. | PD-70 |
+| FUT-14 | Signing schemes beyond SSH and passkeys, each as its own pathway. | PD-70 |
+| FUT-15 | Database and other non-web connections, one type at a time, each through its own ADR with fresh research. | PD-60, PD-70, ADR 0053 |
+| FUT-16 | A stronger website login design that keeps the filled password and the session out of the agent's reach, for example a browser in a separate account or machine that the agent reaches only through a narrow channel. | PD-63, ADR 0052 |
 
 ## 21. Open questions
 
@@ -957,8 +976,8 @@ Every discovery decision, accepted proposal and decision made after discovery ma
 |---|---|
 | D-01 Agents first | NFR-02, AG-01, section 1, section 3 |
 | D-02 Responsibility ends at the login | NG-01, SEC-02, SEC-11, FS-16 |
-| D-03 Free, Ask, Never; default Ask | FR-04, FR-05, FR-08, FR-10, FR-16, HA-02, AC-01, AC-10, AC-39 |
-| D-04 No bypass mode | FR-06, NG-03, AG-10, AC-13 |
+| D-03 Free, Ask, Never; default Ask | FR-04, FR-05, FR-08, FR-10, FR-16, HA-02, AC-01, AC-10, AC-39, AC-63 |
+| D-04 No bypass mode | FR-06, NG-03, AG-10, AC-13, FR-56 |
 | D-05 Approval at the desk with Touch ID | FR-11, HA-03, DEP-05, INT-08, NG-05, AC-04 |
 | D-06 No per-agent configuration; approval covers the asking session | FR-08, FR-14, AG-05, NG-04, AC-08, AC-37 |
 | D-07 Free works with a locked screen; Ask waits, or is refused at once as "owner away" under PD-29 | FR-09, FR-15, AC-03, AC-09 |
@@ -976,9 +995,9 @@ Every discovery decision, accepted proposal and decision made after discovery ma
 | P-01 One list | FR-03, HA-01, AC-26 |
 | P-02 Reasoned refusals and cut-off; count settled by PD-07 | FR-17, FR-18, AG-08, AC-07, AC-12 |
 | P-03 Alert only on cut-off | FR-19, HA-06, AC-11, AC-12 |
-| P-04 Chromium-family browsers first (out of the first release under PD-48) | FR-20, INT-02, NG-11, AC-20 |
+| P-04 Chromium-family browsers first (Chrome first under PD-65) | FR-20, INT-02, NG-11, EC-16, AC-20 |
 | P-05 Bitwarden import first | FR-34, INT-03, NG-12, AC-30 |
-| P-06 Kexat generates new passwords; the filled field is readable and labelled under PD-22; signup fill deferred by PD-48 | FR-26, AC-22 |
+| P-06 Kexat generates new passwords; the filled field is readable and labelled under PD-22 and PD-84; signup fill in the first release under PD-67 | FR-26, FR-58, FR-59, AC-22, AC-65 |
 | P-07 Fresh keys after a stolen Mac; after every recovery under PD-19 | FR-38, SEC-14, AC-35 |
 | P-08 Setup unfinished until recovery is verified | FR-36, AC-31 |
 | P-09 Popup contents; anything but yes is a refusal | FR-07, FR-12, FR-13, AG-06, AG-07, AC-05, AC-06, AC-07 |
@@ -1003,7 +1022,7 @@ Every discovery decision, accepted proposal and decision made after discovery ma
 | PD-19 Recovery | FR-38, DEP-09, SEC-14, FS-02, AC-35 |
 | PD-20 Recovery key | FR-33, A-18, INT-10, SEC-13, SEC-16, EC-22, FS-04, AC-29, AC-54 |
 | PD-21 Earlier versions | FR-30, A-09, SEC-10, AC-52 |
-| PD-22 Website logins are not blind (superseded for the first release by PD-48) | FR-20, FR-21, FR-25, FR-26, A-12, A-19, INT-02, SEC-08, SEC-09, SEC-17, EC-04, EC-17, AC-20, AC-22, AC-46 |
+| PD-22 Website logins are not blind (superseded for the first release by PD-48; read with PD-63 and PD-84) | FR-20, FR-21, FR-25, FR-26, A-12, A-19, INT-02, SEC-08, SEC-09, SEC-17, EC-04, EC-17, AC-20, AC-22, AC-46 |
 | PD-23 Approval is a signature | SEC-20, INT-11, AG-10, SEC-04, AC-14 |
 | PD-24 Owner installs the app | DEP-10, SEC-19, NG-21, AC-55 |
 | PD-25 Blind on day one | FR-22, FR-23, NFR-10, SEC-02, SEC-21, INT-04, INT-05, INT-06, NG-22, NG-23, AC-17, AC-18, AC-57 |
@@ -1015,7 +1034,7 @@ Every discovery decision, accepted proposal and decision made after discovery ma
 | PD-31 Touch ID outage and fingerprint changes (formerly OQ-32) | FR-32, FR-33, FR-40, EC-20, AC-27 |
 | PD-32 Setup and install hand steps (formerly OQ-33) | FR-32, NFR-01, SEC-19, DEP-11, INT-12, AC-27, AC-28 |
 | PD-33 Owner's own add, edit and delete (formerly OQ-34) | FR-42, A-02, A-03 |
-| PD-34 Website logins, passkeys and Ego Lite (formerly OQ-35; superseded for the first release by PD-48) | FR-20, FR-21, FR-26, INT-02, AC-20 |
+| PD-34 Website logins, passkeys and Ego Lite (formerly OQ-35; superseded for the first release by PD-48; read with PD-75 and PD-84) | FR-20, FR-21, FR-26, INT-02, AC-20 |
 | PD-45 First-release cuts for Touch ID extras | FR-01, FR-21, FR-32, FR-40, SEC-09, EC-17, EC-20, EC-21, AC-27, AC-42, AC-46, J-01 steps 3, 5 and 6, scope row Lock, scope row Passkeys |
 | PD-35 Limits Kexat states publicly (formerly OQ-37) | FR-12, FR-24, AG-07, DEP-11 |
 | PD-36 Counted log entries (formerly OQ-38) | FR-31 |
@@ -1029,7 +1048,7 @@ Every discovery decision, accepted proposal and decision made after discovery ma
 | PD-44 Foundational design approved | CON-07 |
 | PD-46 Zero budget | CON-07, NFR-11, NFR-12 |
 | PD-47 No paid Apple account | FR-32, SEC-19, SEC-20, DEP-10, DEP-11, AC-27, AC-55, J-01 steps 1 and 2 |
-| PD-48 Browser extension out of the first release | FR-01, FR-07, FR-20, FR-21, FR-24, FR-25, FR-26, FR-48, AG-09, AG-13, INT-02, SEC-03, SEC-08, SEC-09, SEC-17, EC-04, EC-05, EC-16, EC-17, EC-26, EC-27, AC-20, AC-21, AC-22, AC-46, AC-47, NG-11, FUT-10, J-02, J-10, OQ-36 (closed) |
+| PD-48 Browser extension out of the first release (amended by PD-63 to PD-67) | FR-01, FR-07, FR-20, FR-21, FR-24, FR-25, FR-26, FR-48, AG-09, AG-13, INT-02, SEC-03, SEC-08, SEC-09, SEC-17, EC-04, EC-05, EC-16, EC-17, EC-26, EC-27, AC-20, AC-21, AC-22, AC-46, AC-47, NG-11, FUT-10, J-02, J-10, OQ-36 (closed) |
 | PD-49 Kexat is the agent vault only | FR-02, JTBD-12, J-13, A-03, DEP-04, SEC-18, EC-28, NG-05, FUT-06, FUT-09 |
 | PD-50 Rust core and a small Swift app | NFR-13 |
 | PD-51 Rust cryptography set | NFR-13 |
@@ -1040,24 +1059,39 @@ Every discovery decision, accepted proposal and decision made after discovery ma
 | PD-56 Product name Kexat | Title, product name line, OQ-13 (closed) |
 | PD-57 Engineering process | CON-07 |
 | PD-58 Repository content | CON-07, Terms used (Owner, Maintainers) |
-| PD-59 Vault and courier split | FR-07, FR-22, INT-04, SEC-02, AC-15, AC-17, AC-38 |
-| PD-60 Three pathways by kind of secret | FR-22, FR-23, FR-24, INT-04, INT-05, NFR-10, AC-57 |
+| PD-59 Vault and courier split (amended by PD-71) | FR-07, FR-22, FR-52, INT-04, INT-05, SEC-02, SEC-22, NG-25, FS-19, J-07, AC-15, AC-17, AC-38, Terms used (Vault, Courier) |
+| PD-60 Three pathways by kind of secret | FR-01, FR-22, FR-23, FR-24, INT-04, INT-05, INT-14, NFR-10, NG-26, FUT-15, AC-57, Terms used (Pathway), section 2 |
 | PD-61 Honest claim wording | NFR-08, NFR-10, SEC-02, AC-57 |
-| PD-62 Records are data only | FR-01, FR-07, FR-22, FR-45, OQ-58 |
-| PD-63 Website login in the first release | FR-01, FR-20, FR-25, FR-48, INT-02, SEC-03, AC-20, AC-21, AC-47, OQ-69 (closed), OQ-71 (closed), OQ-72 (closed), OQ-73 (closed), OQ-74 |
-| PD-64 Seal | FR-40, FR-42, scope row Lock, OQ-49 (closed), OQ-60, OQ-65 |
-| PD-65 Website login: browser, distribution, guard levels and scope | FR-20, FR-25, FR-48, INT-02, AC-20, AC-47, OQ-71 (closed), OQ-72 (closed), OQ-74, OQ-82 |
-| PD-66 Passkeys through the browser extension | FR-01, FR-21, SEC-09, OQ-69 (closed), OQ-80, OQ-81 |
-| PD-67 Signup and generated passwords | FR-26, FR-27, FR-28, AC-22, OQ-62, OQ-73 (closed), OQ-75, OQ-76, OQ-83 |
-| PD-68 Starting level of records an agent created | FR-05, FR-06, FR-27, OQ-79 |
-| PD-69 Courier runtime | FR-22, INT-04 |
-| PD-70 Later, roadmap, on demand | FR-22, INT-02, OQ-50 (closed), OQ-68 (closed) |
+| PD-62 Records are data only (amended by PD-81) | FR-01, FR-07, FR-22, FR-45, OQ-58, OQ-70 (closed) |
+| PD-63 Website login in the first release (amended by PD-75) | FR-01, FR-07, FR-20, FR-25, FR-48, INT-02, SEC-03, SEC-08, EC-04, EC-05, J-02, JTBD-01, AC-20, AC-21, AC-47, OQ-69 (closed), OQ-71 (closed), OQ-72 (closed), OQ-73 (closed), OQ-74 (closed) |
+| PD-64 Seal (amended by PD-82) | FR-40, FR-42, FR-54, FR-55, AG-10, AG-13, HA-14, A-11, FS-11, EC-35, J-15, JTBD-13, AC-62, scope row Lock, OQ-49 (closed), OQ-60, OQ-65 |
+| PD-65 Website login: browser, distribution, guard levels and scope (amended by PD-84) | FR-12, FR-20, FR-21, FR-25, FR-48, INT-02, DEP-12, NG-11, NG-15, EC-16, EC-39, J-01, J-02, AC-20, AC-47, AC-69, OQ-71 (closed), OQ-72 (closed), OQ-74 (closed), OQ-82 (closed) |
+| PD-66 Passkeys through the browser extension (amended by PD-74 and PD-79) | FR-01, FR-21, SEC-09, EC-17, FS-20, J-16, AC-46, scope row Passkeys, OQ-69 (closed), OQ-80 (closed), OQ-81 (closed) |
+| PD-67 Signup and generated passwords (amended by PD-73 and PD-77) | FR-26, FR-27, FR-28, FR-57, FR-58, FR-59, EC-27, J-10, JTBD-03, AC-22, scope row New passwords, OQ-62 (closed in part), OQ-73 (closed), OQ-75 (closed), OQ-76 (closed), OQ-83 (closed) |
+| PD-68 Starting level of records an agent created (amended by PD-72) | FR-05, FR-06, FR-27, FR-56, HA-15, NG-03, AC-13, AC-63, OQ-79 (closed) |
+| PD-69 Courier runtime (amended by PD-85) | FR-22, FR-53, INT-04, EC-36, FS-19, AC-68 |
+| PD-70 Later, roadmap, on demand | FR-01, FR-20, FR-22, FR-26, INT-02, NG-11, NG-27, FUT-10 to FUT-15, OQ-50 (closed), OQ-68 (closed) |
+| PD-71 Update check in the courier | FR-52, INT-13, SEC-15, SEC-22, NG-25, AC-38, OQ-67 (closed) |
+| PD-72 Scope of the "start as Free" setting | FR-05, FR-06, FR-27, FR-56, AG-10, SEC-06, EC-12, AC-63, OQ-79 (closed) |
+| PD-73 Signup when a matching record exists, and the list of records agents created | FR-03, FR-57, FR-58, HA-01, EC-12, EC-33, EC-34, J-10, J-11, JTBD-08, AC-22, AC-23, AC-26, AC-64, OQ-76 (closed) |
+| PD-74 Passkey creation by an agent | FR-21, SEC-09, J-16, AC-46, OQ-80 (closed) |
+| PD-75 Wide stated limit for website logins | FR-20, AG-09, SEC-03, SEC-06, SEC-08, NFR-10, FS-20, EC-43, J-02, section 1, section 2 |
+| PD-76 Database passwords until a database pathway exists | FR-01, FR-22, FR-24, INT-14, NG-26, EC-42, AC-70 |
+| PD-77 Password rules and signup matching | FR-58, FR-59, EC-27, EC-33, EC-37, EC-38, J-10, AC-64, AC-65, AC-66, OQ-75 (closed), OQ-83 (closed) |
+| PD-78 Extension bridge install and caller check | DEP-12, EC-43, J-01, AC-69, OQ-77 (closed), OQ-78 (closed) |
+| PD-79 Passkey signatures and imported passkeys | FR-21, SEC-09, EC-17, J-01, J-16, AC-46, OQ-61, OQ-80 (closed), OQ-81 (closed) |
+| PD-80 Free website logins and passkeys against PD-11 | FR-20, FR-21, FR-24, AG-09, SEC-06, SEC-07, FS-20, EC-43, OQ-82 (closed) |
+| PD-81 Record fields | FR-22, OQ-70 (closed) |
+| PD-82 Courier jobs in flight and the Seal | FR-54, FR-55, AG-13, EC-35, EC-41, J-07, J-15, AC-67, OQ-60 (closed in part), OQ-65 (closed in part) |
+| PD-83 What "pending" means for a record an agent created | FR-07, FR-27, FR-56, FR-57, SEC-03, EC-40, J-10, AC-50, OQ-62 (closed in part), OQ-84, OQ-86 |
+| PD-84 Earlier fill rules, popup wording and sessions | FR-07, FR-12, FR-14, FR-20, FR-25, FR-26, A-19, EC-01, EC-04, AC-05, AC-08, AC-20, AC-21, OQ-48 (closed), OQ-51 (closed), OQ-74 (closed), OQ-85 |
+| PD-85 Courier fairness and launch | FR-53, AG-13, EC-36, AC-68 |
 
 | Discovery open question (section 8) | Carried as |
 |---|---|
 | 1 Agent session | PD-03 |
 | 2 Session-scoped versus time-boxed | Decided as PD-02. The screen-lock remainder is decided as PD-29 (formerly OQ-29). |
-| 3 Secret-blind browser fill | PD-22 |
+| 3 Secret-blind browser fill | PD-22, then PD-63 and PD-75 |
 | 4 Touch ID against screen control | PD-23 |
 | 5 Owner's own daily use | PD-13 |
 | 6 Existing plaintext copies | PD-15 |
