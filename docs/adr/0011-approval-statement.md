@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F1, findings RT-7, RT-11). Pending internal cryptography review (ADR 0042) and spikes F1/SP-7, F1/SP-12. Amended 2026-12-07 (T-020, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-09 (PD-48, PD-50, PD-51, see Amendment): Rust core mints and verifies; channel is the owner socket. Amended 2026-12-11 (see Amendment): the field table of statement format 1 restored from decision panel F1.
+Accepted 2026-12-07 (decision panel F1, findings RT-7, RT-11). Pending internal cryptography review (ADR 0042) and spikes F1/SP-7, F1/SP-12. Amended 2026-12-07 (T-020, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-09 (PD-48, PD-50, PD-51, see Amendment): Rust core mints and verifies; channel is the owner socket. Amended 2026-12-11 (see Amendment): the field table of statement format 1 restored from decision panel F1; its open gap (readable new place or header) is PRD OQ-64.
 
 ## Date
 
