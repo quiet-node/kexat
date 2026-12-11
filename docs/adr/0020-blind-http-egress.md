@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F2; findings F4 RT-1, RT-15, RT-16). Fallback shape proposed (SA-D3); pending spikes F2/S-6 (re-scoped) and SA/S-3. Amended 2026-12-07 (REL-09, SEC-07, SEC-11, see Amendment). Amendment of 2026-12-09 (PD-50) is Proposed: the HTTP and TLS client of the Rust core is unsettled and is decided at M0.
+Accepted 2026-12-07 (decision panel F2; findings F4 RT-1, RT-15, RT-16). Fallback shape proposed (SA-D3); pending spikes F2/S-6 (re-scoped) and SA/S-3. Amended 2026-12-07 (REL-09, SEC-07, SEC-11, see Amendment). Amendment of 2026-12-09 (PD-50) is Proposed: the HTTP and TLS client of the Rust core is unsettled and is decided at M0. Amended 2026-12-11 (see Amendment): response-header removal list restored from decision panel F4.
 
 ## Date
 
@@ -77,3 +77,11 @@ Status of this amendment: **Proposed**, unsettled. It is decided at M0 by its ow
 - **What stands.** Every rule above that does not name an Apple framework: requests built from parts by the core, `https` only, the method and header rules, the injected header allowlist, egress limits, `Accept-Encoding: identity` and refusal of other encodings as `unscannable_response`, no redirects, no connection shared across sessions or secrets, the pre-request private-address check, scrubbing, the 1 MiB caps and time limits, and nothing called blind until the re-scoped F2/S-6 passes and results are published (PD-25).
 - **Options for M0.** (a) `rustls` with a crypto provider built on RustCrypto crates; the maturity and audit status of such providers are UNVERIFIED, and how `rustls` would use the macOS system trust store that the primary path requires is UNVERIFIED. (b) Apple's TLS (Network.framework or the Security framework) through a small FFI layer inside the one reviewed unsafe crate (ADR 0044); macOS-only, so Linux and Windows would need their own choice. In either option the existing fallback shape needs only a TLS byte stream: the core serialises HTTP/1.1 request bytes and the helper's `http_resp` job decodes the response framing. Whether a third-party HTTP library may parse upstream framing inside the core instead falls under the reopened parsing-rule scope (ADR 0004 amendment, IND-06).
 - **Spikes.** F2/S-6 is re-scoped to the chosen client: byte-exact injection of the recorded header for `Authorization` Bearer and Basic and the allowlisted headers, over HTTP/1.1 (and HTTP/2 only if the client supports it), repeated requests, after a 401, redirects refused, identity encoding enforced, the egress limits and the hostile-response corpus, on macOS 15, 26 and 27. SA/S-3 is decided together with it. Criteria are in [IMPLEMENTATION_PLAN section 2](../architecture/IMPLEMENTATION_PLAN.md).
+
+## Amendment (2026-12-11): response headers removed
+
+This amendment makes no new decision. The rule below was accepted with decision panel F4 (section 6.5.1) on 2026-12-07, and its only text was in the panel file removed from the tree on 2026-12-09 (commit 928a9b3), while SA 4.9 and 6.4 kept saying only that the core filters response headers. It is restored here in meaning and stands under the 2026-12-09 amendment whichever client M0 chooses.
+
+- **Response headers removed.** Before any response reaches the agent, on the primary engine and on the fallback engine, the core removes `Set-Cookie` (a credential the upstream minted from the injected key) and any `Vault-*` header sent by the upstream.
+- **Scrubbing covers headers.** The scrubbing above runs over the remaining response headers as well as the body, before any byte reaches the agent.
+- **Not restored for the first release.** The panel's rewriting of a same-host `Location` and of `Link` URLs into gateway form belongs to the gateway, which is day two (ADR 0021); `http_request` returns a 3xx with its `Location` as `redirect_location` and follows nothing.

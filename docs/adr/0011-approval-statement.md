@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F1, findings RT-7, RT-11). Pending internal cryptography review (ADR 0042) and spikes F1/SP-7, F1/SP-12. Amended 2026-12-07 (T-020, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-09 (PD-48, PD-50, PD-51, see Amendment): Rust core mints and verifies; channel is the owner socket.
+Accepted 2026-12-07 (decision panel F1, findings RT-7, RT-11). Pending internal cryptography review (ADR 0042) and spikes F1/SP-7, F1/SP-12. Amended 2026-12-07 (T-020, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-09 (PD-48, PD-50, PD-51, see Amendment): Rust core mints and verifies; channel is the owner socket. Amended 2026-12-11 (see Amendment): the field table of statement format 1 restored from decision panel F1.
 
 ## Date
 
@@ -80,3 +80,31 @@ Read with ADR 0044 and ADR 0045. The statement format, the popup rules and singl
 - **Channel.** The core pushes statements to the app, and the app returns signatures, over the owner socket only (ADR 0044). The XPC per-message requirement cited above is replaced by socket peer admission, pending spike F1/SP-16. The app is still the only peer whose connection can submit a signature (INV-03).
 - **App side.** The Swift app decodes the statement bytes it renders and signs with the Secure Enclave key, as before.
 - **Scope.** Passkeys are out of the first release (PD-48, ADR 0046), so the WebAuthn challenge-length constraint above does not apply to it.
+
+## Amendment (2026-12-11): field table of statement format 1
+
+This amendment makes no new decision. The field table below was accepted with decision panel F1 (section 6.4) on 2026-12-07, and its only text was in the panel file removed from the tree on 2026-12-09 (commit 928a9b3), while this ADR, SA, SEC 5.4, TM T-017 and TESTING_STRATEGY AS-04 kept citing "17 positions". It is restored here in meaning, read with the amendments above; where a later decision changed a field, the table says so.
+
+**Encoding.** The signed bytes are the ASCII domain prefix `VAULT-APPROVAL\x00` followed by one CBOR array in core deterministic encoding (RFC 8949 section 4.2.1: shortest forms, definite lengths). Fixed positions, fixed types, no maps, no optional reordering. Absent values are CBOR `null`.
+
+| Pos | Field | Type | Content and reason |
+|---|---|---|---|
+| 0 | `format` | uint | 1. Any change to fields, kinds or popup templates raises it. |
+| 1 | `vault_id` | bstr 16 | Random per vault. A statement from another vault fails. |
+| 2 | `key_id` | bstr 32 | SHA-256 of the approval public key (X9.63 encoding). Binds the statement to the key; a new approval key (a restore, which is how keys are replaced in the first release, PD-45, or a device-key rotation) changes it. |
+| 3 | `request_id` | bstr 16 | Core CSPRNG. The handle for this one approval. May appear in logs and in the agent's reply. |
+| 4 | `nonce` | bstr 32 | Core CSPRNG. Sent only to the app inside the statement; never to agents, never logged. An agent therefore cannot reconstruct the statement bytes for another signer. |
+| 5 | `kind` | uint | Closed enum: use (blind), hand-over, agent-typed value change, and each owner action kind of SEC 4.4 (PD-06). Stops an approval of one kind being used as another (PD-06, PD-11). The panel's passkey sign-in kind is not in the first release (PD-48, ADR 0046), and the device-code re-issue kind is unused while there is no device code (PD-45). |
+| 6 | `secret_id` | bstr 16 or null | Which secret. Null for vault-wide owner actions. |
+| 7 | `secret_version` | uint or null | Which version of that secret's record. |
+| 8 | `place_of_use` | tstr or null | Canonical place from the vault's own record (C-4: one exact host), never the agent's claim. |
+| 9 | `operation_digest` | bstr 32 or null | SHA-256 of the canonical operation (for a blind API use: method, host, header name; for an owner action: the new value of the changed setting). For an agent-typed value or an owner value change: HMAC-SHA256 under K_opd over the new value, so statements and logs cannot be used to guess it. |
+| 10 | `session_id` | bstr 16 or null | The core's id for the agent session (PD-03, ADR 0029). A label, not a boundary. |
+| 11 | `requester` | tstr | Agent program and start time as gathered by Kexat, shown as "reported", never as verified. |
+| 12 | `secret_name` | tstr | As stored. Marked in the popup as agent-written if an agent created the secret (FR-12). |
+| 13 | `agent_reason` | tstr | Untrusted, length-capped, shown as untrusted. |
+| 14 | `shown_at` | uint | Core wall clock, Unix seconds, at the moment the popup is shown. Display and log only. |
+| 15 | `expires_at` | uint | `shown_at + 300` (PD-07). Enforced on the continuous clock (`mach_continuous_time`), not on the wall clock. |
+| 16 | `grant_seconds` | uint or null | 3600 for use grants (PD-02); null for one-shot kinds. A duration, not a time: the core starts the grant when it verifies the signature and measures it on the continuous clock, and ends it earlier as the grant lifecycle says (SA 7.2). |
+
+There is no separate display digest. The app renders the popup only from the decoded statement, with a fixed template per `format` and `kind`, so the signed bytes are the displayed content. The app rejects any statement whose prefix, format or kind it does not know, and signs only bytes that arrived from the core on its admitted owner-socket connection (ADR 0044). The core procedure (mint at display, store under `request_id`, verify against the stored bytes and the pinned key, consume once by `request_id`, signatures accepted on the owner socket only) is SA 6.5 and 7.2 and the Decision above.

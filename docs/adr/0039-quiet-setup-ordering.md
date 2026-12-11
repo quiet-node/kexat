@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review SEC-03, T-090). The change to PD-14's order and steps: accepted 2026-12-07 (PD-32). Amended 2026-12-07 (PD-32, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-09 (PD-48, PD-49, see Amendment).
+Accepted 2026-12-07 (design review SEC-03, T-090). The change to PD-14's order and steps: accepted 2026-12-07 (PD-32). Amended 2026-12-07 (PD-32, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-09 (PD-48, PD-49, see Amendment). Amended 2026-12-11 (see Amendment; its content is Proposed): quiet phase for every flow that shows or takes the recovery key.
 
 ## Date
 
@@ -65,3 +65,13 @@ PRD PD-45 (2026-12-08) removes the device code from the first release (ADR 0010 
 
 - **No extension-install step (PD-48).** There is no browser extension in the first release (ADR 0046), so the conditional extension-install hand step of PD-32 (d) does not exist in it, and spike F4/S5 no longer gates setup.
 - **Import stays (PD-49).** Kexat is the agent vault only and the owner keeps their existing password manager for daily use, but import from Bitwarden stays. The Bitwarden export passphrase therefore stays a secret-bearing hand step, and the ordering, the quit-agent-programs check, the logged override, moving the export file to the Trash and the item-count comparison are unchanged.
+
+## Amendment (2026-12-11): quiet phase for every recovery-key flow
+
+The content of this amendment is **Proposed** (2026-12-11) and waits for maintainers to accept it; the Decision above and the earlier amendments stand until then. It adds a guard and removes none. It extends PD-32 (c), which names setup only, so the PRD wording is raised as PRD OQ-52.
+
+- **The gap.** The quiet phase above covers setup only. The recovery key is also shown or typed in four other flows, each normally run with agent programs going: re-issue shows a new key and takes it back (SA 6.15); restore on a new Mac takes the key and then shows and takes back a new one (SA 6.14 steps 4 and 5); restore on this Mac after a fingerprint change or missing Touch ID keys does the same (SA 6.16); and the owner restore drill `verify_backup` takes the key (SA 5.4). An agent with Screen Recording or Input Monitoring that captures the key once can decrypt every backup copy it can read, permanently (TM T-060, T-061, SW-4).
+- **Rule.** Every flow that displays a new recovery key or takes the recovery key runs the same quiet phase as setup: setup (unchanged), re-issue, restore on this Mac, restore on a new Mac, and `verify_backup`. Before the key is shown or its entry field accepts input, the app lists running processes that match the compiled-in list of known agent hosts, terminals and automation apps and asks the owner to quit them; it does not show or accept the key until the list is empty or the owner chooses "continue anyway". The quiet phase lasts until the last step of the flow that shows or takes the key has finished.
+- **Where the override is logged.** Re-issue and `verify_backup` run on an unlocked vault, so the override is logged at once with the names of the processes still running. A restore has no usable log until it commits, so, as at setup, the core holds the override in memory with the staged generation and writes it among the first log entries when the restore commits (SA 5.3.1); a restore that never commits leaves no entry, as a setup that never commits leaves none.
+- **Unchanged.** Detection is best effort and the screen says so; a renamed or unknown program is not found; an owner who overrides accepts the capture risk and the log says so. Kexat still never asks for the recovery key on its own (ADR 0010, ADR 0017).
+- **Residual.** The PD-45 accepted residual, the recovery key typed on this Mac in the rare restore after a fingerprint change or missing keys (F1 RT-3), stays recorded and accepted; the quiet phase reduces it and does not remove it. No claim changes: SEC 11.2 keeps the claim that setup is protected from screen-recording or keylogging agents as one we must not make, and it extends to these flows.
