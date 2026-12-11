@@ -71,6 +71,6 @@ PRD PD-45 (2026-12-08) removes the device code from the first release (ADR 0010 
 
 ## Amendment (2026-12-11): the Seal, the starting-level setting and website places
 
-- **Tightening kinds (ADR 0048, accepted 2026-12-11).** `seal` and `end_grants_and_sessions` are owner action kinds that need no Touch ID because they only tighten, on the owner socket only; unsealing is the Touch ID unlock.
-- **Starting-level setting (ADR 0051, PD-68).** Turning on "accounts created by agents start as Free", which covers everything an agent creates, gives agents more, so it is an owner action with Touch ID bound to the change digest; turning it off needs none.
-- **Website places return (ADR 0052).** `set_place` and the fill host actions cover website hosts and passkey relying parties again; confirming the site of an imported passkey is an owner action with Touch ID (PRD decision row of 2026-12-11).
+- **Tightening kinds (ADR 0048, proposed 2026-12-11).** `seal` (PD-64) is an owner action kind that needs no Touch ID because it only tightens, on the owner socket only; unsealing is the Touch ID unlock. `end_grants_and_sessions` would be one too, but it stays proposed: PD-64 does not name it (ADR 0048).
+- **Starting-level setting (ADR 0051, PD-68).** Turning on "accounts created by agents start as Free", which covers everything an agent creates, gives agents more, so it is an owner action with Touch ID bound to the change digest (kind `set_agent_start_level`, a recommended name; SEC 4.4); turning it off needs none.
+- **Website places return (ADR 0052).** `set_place` and the fill host actions cover website hosts and passkey relying parties again; confirming the site of an imported passkey is an owner action with Touch ID (PRD PD-79).

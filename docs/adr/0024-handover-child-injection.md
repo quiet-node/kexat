@@ -69,7 +69,7 @@ On 2026-12-07 PRD OQ-37 was decided as PRD PD-35. Item (c) applies here: a hand-
 
 ## Amendment (2026-12-11): hand-over exceptions and databases
 
-- **Free website logins and passkeys.** A Free website login or passkey is an explicit, recorded exception to PD-11 (technical lead's ruling, recorded as a PRD decision row of 2026-12-11, which maintainers may revisit, answering OQ-82; ADR 0051 rule 5): any program of the owner account can obtain a Free website login through the extension bridge with no hand-over switch and no label. The fill is not a hand-over under this ADR and carries none of its labels; its limit is stated in ADR 0052.
+- **Free website logins and passkeys.** A Free website login or passkey is an explicit, recorded exception to PD-11 (technical lead's ruling, recorded as PRD PD-80, which maintainers may revisit, answering OQ-82; ADR 0051 rule 5): any program of the owner account can obtain a Free website login through the extension bridge with no hand-over switch and no label. The fill is not a hand-over under this ADR and carries none of its labels; its limit is stated in ADR 0052.
 - **Until fill ships** agent use of a website login stays a labelled hand-over under this ADR (ADR 0046 amendments of 2026-12-11).
 - **Databases.** A database password stays a labelled hand-over under this ADR until a database pathway exists (ADR 0053).
 - Everything else in this ADR is unchanged.
