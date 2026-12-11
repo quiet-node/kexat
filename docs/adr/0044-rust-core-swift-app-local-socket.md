@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-09 (maintainers; PRD PD-50). Supersedes ADR 0003 (Swift everywhere) and ADR 0006 (XPC listeners). Peer admission over the socket is pending spike F1/SP-16, which replaces F1/SP-15. No admission claim is made until F1/SP-16 passes. Amended 2026-12-11 (see Amendment): F1/SP-16 descriptor cases in both directions.
+Accepted 2026-12-09 (maintainers; PRD PD-50). Supersedes ADR 0003 (Swift everywhere) and ADR 0006 (XPC listeners). Peer admission over the socket is pending spike F1/SP-16, which replaces F1/SP-15. No admission claim is made until F1/SP-16 passes. Amended 2026-12-11 (see Amendment): F1/SP-16 descriptor cases in both directions. Amended 2026-12-11 (see Amendment): dependency inventory revisit condition.
 
 ## Date
 
@@ -84,3 +84,9 @@ This amendment changes no decision. It makes the F1/SP-16 cases match the requir
 - **Re-validation is not a per-message check.** SA 4.1 repeats the validation against the stored audit token before the core acts on each owner-socket message. That repeat stays. It is meant to show that the admitted process is still genuine (UNVERIFIED, F1/SP-16); it does not show which process wrote a message. SA 4.1 no longer says that it keeps the per-message strength of XPC, and F1/SP-16 now measures whether a message written by a non-genuine process on an admitted connection is refused.
 - **One reading until the spike passes.** SA, SEC TB-02, TM TB-02 and T-003, and R-58 now state the same three things: this ADR requires refusal; refusal is unproven; until F1/SP-16 passes, assume a handed-on descriptor keeps its admission and a borrowed connection may be admitted. No admission claim is made (SEC 11).
 - **Failure.** Unchanged: if F1/SP-16 fails, work that depends on the app-core channel stops and a new ADR is written (Revisit conditions). R-58, SEC 12 and SA Appendix C now name the new ADR next to the choice of ADR 0043.
+
+## Amendment (2026-12-11): dependency inventory revisit condition
+
+This amendment changes no decision. It adds one revisit condition that the list above lacked.
+
+- **Revisit condition added.** The Rust dependency tree that M0 actually admits is larger than maintainers accept for the core: the transitive crate inventory recorded by F2/S-5, together with the crates admitted by the M0 ADRs (async runtime, HTTP and TLS client, CBOR) and by the ADR 0045 gaps (slot D P-256 key agreement and AES-GCM, ECDSA SSH signing, Bitwarden export). Then the Rust and Swift comparison is re-run with the measured numbers and recorded as a new ADR, as the F2/S-5 fallback already says. The size of that tree is UNVERIFIED until F2/S-5 runs.

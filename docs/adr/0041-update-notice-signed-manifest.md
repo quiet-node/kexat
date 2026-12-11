@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (ruling DP-3 on the blueprint decision points; IND-08, FND-08). Supersedes ADR 0025. Amended 2026-12-08 (PD-47, see Amendment): checksum replaces Team ID in the notice; not notarized. Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust core, Rust signature check, F1/SP-16.
+Accepted 2026-12-07 (ruling DP-3 on the blueprint decision points; IND-08, FND-08). Supersedes ADR 0025. Amended 2026-12-08 (PD-47, see Amendment): checksum replaces Team ID in the notice; not notarized. Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust core, Rust signature check, F1/SP-16. Amended 2026-12-11 (see Amendment): core-verified update copy proposed in ADR 0049; manifest key custody and lifecycle wording.
 
 ## Date
 
@@ -72,3 +72,11 @@ Read with ADR 0043. Every update stays an Ed25519 signed manifest and a `.pkg` t
 - **Signature check (PD-51, ADR 0045).** The Ed25519 signature over the raw manifest bytes is verified in the core with `ed25519-dalek` using `verify_strict`, in place of CryptoKit, against the public key compiled into the core, before anything parses the bytes. A failed check still discards the bytes and logs an operational event.
 - **Missing checksum (reading of PD-47, 2026-12-08).** The core never sees the file the owner downloads, so it cannot compare checksums itself. A missing or malformed `file_sha256` fails closed: no update is offered. Matching the downloaded file against the checksum is an owner check, helped by published checksums and reproducible builds (ADR 0027). A stolen manifest key could name an attacker's checksum; this is accepted for the first release, the key stays offline (ADR 0027), and T-107 and T-112 carry the raised scores.
 - **Peer admission after an update.** The PD-47 amendment above names spike F1/SP-15. F1/SP-15 is replaced by F1/SP-16 (ADR 0044): after an install or update, the core admits the updated app and helper over the local Unix socket by reading the peer audit token and checking the peer's code signature against the code identity pinned without a Team ID. No admission claim is made until F1/SP-16 passes.
+
+## Amendment (2026-12-11): core-verified update copy (ADR 0049, Proposed) and manifest key wording
+
+This amendment changes no accepted decision. It points to a proposal and corrects two statements that say more than the design holds.
+
+- **Update check (ADR 0049, Proposed).** The owner's hand check of `file_sha256` reads a file in a folder the owner's account can write, so a same-user process can swap the file after a correct check and before the Installer opens it. ADR 0049 proposes that the installed core hash its own copy of the package, in a directory the owner account cannot write, against the signed manifest, and that the Installer be opened only on that copy, with the hand check kept as a second check. Until ADR 0049 is accepted and spike F3/S15 passes, the "Missing checksum" reading of 2026-12-09 stands: the hand check is the only check, and the swap window is open (TM T-107).
+- **"Changing it ships in a signed `.pkg`."** Since PD-47 the `.pkg` is ad hoc signed, with no publisher identity, so a new manifest key would reach owners through the same owner-checked package path that the key exists to protect. No successor key, key expiry, revocation, escrow or bound on how far a manifest's issue time may run ahead of the last accepted one is designed; a manifest accepted with a far-future issue time or build number would make the core refuse every later genuine manifest. This is open as PRD OQ-54 and tracked as RISK_REGISTER R-66; no scheme is chosen here.
+- **"Held offline on the release Mac."** For the first release this means the separate macOS user account on the project's one Mac (ADR 0027 amendment of 2026-12-09), not separate hardware and not an air gap; a compromise of the owner account that reaches root reaches the key.
