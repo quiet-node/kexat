@@ -29,7 +29,7 @@ Kexat is a local, self-hosted secrets vault for one owner on one Apple silicon M
 |---|---|
 | G1. An agent running as the owner cannot read, change or delete vault files, cannot approve anything, and cannot change policy. | PD-26, PD-23, SEC-01, SEC-20, AG-10, DEP-11 |
 | G2. Every rule is enforced by the core, never by an agent, a client binary or the owner-session app. | AG-04, SEC-01, D-14 |
-| G3. The restart lock is cryptographic: after any start the vault key does not exist anywhere until a fresh Touch ID. | PD-04, FR-40, AC-42 |
+| G3. The restart lock is cryptographic: after any start the core holds no copy of the vault key until a fresh Touch ID (claim wording and its limit on allocator, operating system, swap and sleep-image copies: SEC 11.1). | PD-04, FR-40, AC-42 |
 | G4. Free keeps working unattended after unlock, and nothing an agent does can crash the process that holds the vault key. | D-07, FR-09, AC-03, PD-04 |
 | G5. Never state a protection stronger than evidence supports. | NFR-08, NFR-10, PD-25 |
 | G6. Smallest design that meets the requirements: one release train; a Rust core and a small Swift app (PD-50); runtime crates only from the allowlist, with SQLCipher the only C compiled at build time; no third-party build-time code fetched from outside. | ADR 0044, ADR 0045, R6 R-8 |
@@ -1588,6 +1588,8 @@ PD-48 to PD-56 (2026-12-09) are recorded in ADR 0044 (PD-50), ADR 0045 (PD-51) a
 ---
 
 ## Appendix A. Red-team items and where they are resolved
+
+The `F1` to `F5` `RT-n` ids cited across the documents name items in the decision panel records, which are no longer in the tree: they are kept in git history at commit `928a9b3^`, under `docs/architecture/decisions/` (one file per panel, F1 to F5). The table below maps each id to the section that resolves it; the accepted content is in the ADRs of section 14.
 
 `SEC` refers to [../security/SECURITY_ARCHITECTURE.md](../security/SECURITY_ARCHITECTURE.md).
 
