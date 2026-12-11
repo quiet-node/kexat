@@ -1,6 +1,6 @@
 # Product Requirements Document: Kexat
 
-**Status:** accepted 2026-12-07 (PD-44); updated 2026-12-09 with PD-48 to PD-58. **Owner and decision authority:** maintainers.
+**Status:** accepted 2026-12-07 (PD-44); updated 2026-12-09 with PD-48 to PD-58; updated 2026-12-11 with PD-59 to PD-62 (ADR 0050 and ADR 0051, Proposed). **Owner and decision authority:** maintainers.
 
 **Inputs:** discovery decisions (`D-xx`), proposals accepted in discovery (`P-xx`) and sections of the discovery record (`DISC §n`) are cited by ID; this document holds their binding wording, and the decisions made after discovery in section 0 (PD-xx) override them where they differ. [../research/discovery-research.md](../research/discovery-research.md) is the evidence behind three of those decisions.
 
