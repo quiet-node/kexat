@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-08 (PRD PD-47). Pending spikes F1/SP-14 and F1/SP-16 (F1/SP-15 replaced by F1/SP-16, ADR 0044; see Amendment). Amended 2026-12-09 (PD-50, see Amendment): socket peer admission. Amended 2026-12-11 (see Amendment): F1/SP-14 cases. Amended 2026-12-11 (see Amendment): integrity at use, ADR 0049 proposed. Amends PD-24 and every design text that assumes a Developer ID certificate, notarization or a Team ID.
+Accepted 2026-12-08 (PRD PD-47). Pending spikes F1/SP-14 and F1/SP-16 (F1/SP-15 replaced by F1/SP-16, ADR 0044; see Amendment). Amended 2026-12-09 (PD-50, see Amendment): socket peer admission. Amended 2026-12-11 (see Amendment): F1/SP-14 cases. Amended 2026-12-11 (see Amendment): integrity at use, ADR 0049 proposed. Amends PD-24 and every design text that assumes a Developer ID certificate, notarization or a Team ID. Amended 2026-12-11 (see Amendment, the courier and the browser bridge without a Team ID): the courier and the native messaging host are ad hoc signed; the Chrome extension needs no Apple account.
 
 ## Date
 
@@ -88,3 +88,9 @@ This amendment changes no decision. It narrows how the trade-off analysis reads.
 - "Notarization only changes the first launch" understates the loss. A Developer ID signature on the `.pkg` would be checked by the Installer when it opens the file, binding the publisher at the time of use (recalled Apple behaviour, UNVERIFIED in this ADR). The unsigned `.pkg` (its binaries are ad hoc signed) has no such binding: between the owner's hand check of the SHA-256 checksum and the Installer's open, a same-user process can swap the file in the owner's download folder, and the postinstall runs as root (TM T-107).
 - For updates, ADR 0049 (Proposed, pending spike F3/S15) proposes that the installed core verify its own copy of the package against the signed manifest before the Installer opens it. For the first install there is no installed core: the check stays manual and the swap window is a stated limit in SEC 11.2.
 - The decision and its revisit condition (a paid account restores a Developer ID signature and notarization) are unchanged.
+
+## Amendment (2026-12-11): the courier and the browser bridge without a Team ID
+
+- The courier (ADR 0050) and the native messaging host (ADR 0052) are ad hoc signed like every Kexat binary, with code identities pinned without a Team ID. The courier is checked by uid on its job channel (`getpeereid` on both sides); the host is admitted as the other peers are, pending F1/SP-16 (ADR 0044 amendment of 2026-12-11).
+- The Chrome extension needs no Apple account and is loaded unpacked (PD-65 (b)). How Chrome derives the id of an unpacked extension, and whether another extension can claim it, is UNVERIFIED until SA/S-11 (ADR 0052 (i)).
+- Passkeys go through the extension because the Apple credential provider route is UNVERIFIED without the paid programme (ADR 0052 option 6; PD-66, PD-47).

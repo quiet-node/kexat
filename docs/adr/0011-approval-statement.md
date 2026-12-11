@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F1, findings RT-7, RT-11). Pending internal cryptography review (ADR 0042) and spikes F1/SP-7, F1/SP-12. Amended 2026-12-07 (T-020, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-09 (PD-48, PD-50, PD-51, see Amendment): Rust core mints and verifies; channel is the owner socket. Amended 2026-12-11 (see Amendment): the field table of statement format 1 restored from decision panel F1; its open gap (readable new place or header) is PRD OQ-64.
+Accepted 2026-12-07 (decision panel F1, findings RT-7, RT-11). Pending internal cryptography review (ADR 0042) and spikes F1/SP-7, F1/SP-12. Amended 2026-12-07 (T-020, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-09 (PD-48, PD-50, PD-51, see Amendment): Rust core mints and verifies; channel is the owner socket. Amended 2026-12-11 (see Amendment): the field table of statement format 1 restored from decision panel F1; its open gap (readable new place or header) is PRD OQ-64. Amended 2026-12-11 (see Amendment, website names and passkeys in the popup): passkey popups return with ADR 0052; the claimed website name joins the fixed template; the Ask popup names the session and everything it starts.
 
 ## Date
 
@@ -110,3 +110,11 @@ This amendment makes no new decision. The field table below was accepted with de
 There is no separate display digest. The app renders the popup only from the decoded statement, with a fixed template per `format` and `kind`, so the signed bytes are the displayed content. The app rejects any statement whose prefix, format or kind it does not know, and signs only bytes that arrived from the core on its admitted owner-socket connection (ADR 0044). The core procedure (mint at display, store under `request_id`, verify against the stored bytes and the pinned key, consume once by `request_id`, signatures accepted on the owner socket only) is SA 6.5 and 7.2 and the Decision above.
 
 **Open gap.** SA 6.20 and SEC 4.4 say that the `set_place` and `set_injection` statements carry the old and new place or header as trusted fields, but in this table the new setting appears only as the digest at position 9, so the popup cannot show it. Which position carries it in readable form, and whether that raises `format`, is open as PRD OQ-64; the statement encoder is not built until it is answered.
+
+## Amendment (2026-12-11): website names and passkeys in the popup
+
+- **Passkeys return (ADR 0052, accepted 2026-12-11).** The amendments of 2026-12-08 and 2026-12-09 that set aside the "reported passkey origin" field, the WebAuthn challenge-length constraint and the panel's passkey sign-in kind are read through ADR 0052: Ask passkey signatures are approved through this statement again, and the WebAuthn constraint applies again. The one Touch ID at an agent's passkey creation (PRD decision row of 2026-12-11) is approved through this statement too; its kind and fields are set with the passkey work under the review gate of ADR 0042.
+- **Claimed website name.** For website logins and passkeys the website name is a required field of the fixed template, shown in the agent-written area with a fixed label meaning "claimed, not verified" (PD-65 (c)); its exact wording is set with the template, never as free text.
+- **Ask popup wording.** The popup names the session and everything it starts, because a grant covers the whole process tree (T-016) (technical lead's ruling adopting the recommendation of PRD OQ-48, recorded as a PRD decision row of 2026-12-11, which maintainers may revisit).
+- **First use of a record an agent created.** At Ask, that approval also confirms the record's place (ADR 0051 rule 3), so the statement carries the place as an agent-written field, as the `confirm_place` statement does (SEC 4.8).
+- No new cryptography; the signing and verification of the statement are unchanged.

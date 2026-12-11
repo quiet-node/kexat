@@ -2,7 +2,7 @@
 
 ## Status
 
-Superseded by 0046 ([ADR 0046](0046-browser-extension-out-of-first-release.md), 2026-12-09, PD-48): the browser extension, website fill, signup password fill and passkeys are out of the first release; the design below is kept for the roadmap. Previously: accepted 2026-12-07 (PD-34; exact-host default, passkey wording; formerly PRD OQ-35), pending spikes F4/S5, F4/S6; amended 2026-12-07 (SEC-01; PD-34; see Amendments); amended 2026-12-08 (PD-45, see Amendment); amended 2026-12-08 (PD-46, see Amendment): the public-wording condition no longer waits for a paid external review.
+Superseded by 0046 ([ADR 0046](0046-browser-extension-out-of-first-release.md), 2026-12-09, PD-48): the browser extension, website fill, signup password fill and passkeys are out of the first release; the design below is kept for the roadmap. Previously: accepted 2026-12-07 (PD-34; exact-host default, passkey wording; formerly PRD OQ-35), pending spikes F4/S5, F4/S6; amended 2026-12-07 (SEC-01; PD-34; see Amendments); amended 2026-12-08 (PD-45, see Amendment); amended 2026-12-08 (PD-46, see Amendment): the public-wording condition no longer waits for a paid external review. Amended 2026-12-11 (see Amendment, pointer to ADR 0052): ADR 0052 (accepted 2026-12-11) returns website login fill, signup fill and passkeys to the first release through a Chrome extension; this ADR stays superseded and is its starting point, not its decision.
 
 ## Date
 
@@ -82,3 +82,7 @@ The PD-34 amendment above says the public wording of item (c) stays broad until 
 ## Amendment (2026-12-09, PD-48): superseded by ADR 0046
 
 PRD PD-48 and [ADR 0046](0046-browser-extension-out-of-first-release.md) put the browser extension out of the first release: no website fill, no signup password fill and no passkeys (FR-20 and FR-26 deferred). Nothing in this ADR is built, tested or claimed in the first release, and the fill rate limits, the WebAuthn checks and the `vault-nmhost` relay do not exist in it. The text above is kept as the roadmap design; a later release that brings browser fill back revisits it through a new ADR, with the Rust core and Swift app split of ADR 0044 and the cryptography set of ADR 0045 in place of the Swift-only stack this ADR assumed.
+
+## Amendment (2026-12-11): pointer to ADR 0052
+
+- ADR 0052 (accepted 2026-12-11, pending SA/S-11) brings website login fill, signup with vault-generated passwords and passkeys back into the first release. This ADR stays superseded and is not revived as written; its design is the starting point. What differs: a host that talks to the core over its own socket under ADR 0044, not a Swift relay over XPC; Chrome only, with the extension loaded unpacked from the source tree and no store listing (PD-65); passkeys through the extension wrapping `navigator.credentials`, with the vault holding the key and signing, no stronger than a password here (PD-66); the owner may set a passkey to Free, which relaxes this ADR's Touch ID on every passkey sign-in (PD-65 (c)); exact host only, with no base-domain opt-in and no submit after fill; the label, the warnings, the fill rate limits and exact-host targeting return; and the stated limit uses the wide wording of ADR 0052.
