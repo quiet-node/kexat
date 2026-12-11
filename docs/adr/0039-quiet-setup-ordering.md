@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review SEC-03, T-090). The change to PD-14's order and steps: accepted 2026-12-07 (PD-32). Amended 2026-12-07 (PD-32, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-09 (PD-48, PD-49, see Amendment). Amended 2026-12-11 (see Amendment; its content is Proposed): quiet phase for every flow that shows or takes the recovery key.
+Accepted 2026-12-07 (design review SEC-03, T-090). The change to PD-14's order and steps: accepted 2026-12-07 (PD-32). Amended 2026-12-07 (PD-32, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-09 (PD-48, PD-49, see Amendment). Amended 2026-12-11 (see Amendment; its content is Proposed): quiet phase for every flow that shows or takes the recovery key. Amended 2026-12-11 (see Amendment, the extension-install hand step): with ADR 0052 owners who use website login load the extension unpacked by hand.
 
 ## Date
 
@@ -75,3 +75,8 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 - **Where the override is logged.** Re-issue and `verify_backup` run on an unlocked vault, so the override is logged at once with the names of the processes still running. A restore has no usable log until it commits, so, as at setup, the core holds the override in memory with the staged generation and writes it among the first log entries when the restore commits (SA 5.3.1); a restore that never commits leaves no entry, as a setup that never commits leaves none.
 - **Unchanged.** Detection is best effort and the screen says so; a renamed or unknown program is not found; an owner who overrides accepts the capture risk and the log says so. Kexat still never asks for the recovery key on its own (ADR 0010, ADR 0017).
 - **Residual.** The PD-45 accepted residual, the recovery key typed on this Mac in the rare restore after a fingerprint change or missing keys (F1 RT-3), stays recorded and accepted; the quiet phase reduces it and does not remove it. No claim changes: SEC 11.2 keeps the claim that setup is protected from screen-recording or keylogging agents as one we must not make, and it extends to these flows.
+
+## Amendment (2026-12-11): the extension-install hand step
+
+- With ADR 0052 (accepted 2026-12-11, built last) the extension returns for Chrome, loaded unpacked by the owner from the source tree with Developer mode on (PD-65 (b)). The conditional extension-install hand step of PD-32 (d) is read through this: it is a setup step for owners who use website login, placed after the secret-bearing hand steps. Whether an agent can load an unpacked extension without a person is UNVERIFIED and is recorded by the re-scoped F4/S5 and SA/S-11.
+- This pointer changes nothing else; the content of the amendment of 2026-12-11 on the quiet phase stays Proposed.

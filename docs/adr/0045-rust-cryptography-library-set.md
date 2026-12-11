@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-09 (maintainers; PRD PD-51). Replaces CryptoKit in the core (ADR 0003 superseded by ADR 0044). The no-custom-cryptography rule (AGENTS.md section 3 rule 1) and the review gate of ADR 0042 stand. Open checks listed under Evidence must close before M1.
+Accepted 2026-12-09 (maintainers; PRD PD-51). Replaces CryptoKit in the core (ADR 0003 superseded by ADR 0044). The no-custom-cryptography rule (AGENTS.md section 3 rule 1) and the review gate of ADR 0042 stand. Open checks listed under Evidence must close before M1. Amended 2026-12-11 (see Amendment, passkey signing and the courier): the passkey signing algorithm is an open gap that needs its own allowlist ADR before use; the courier's TLS crates come with the client-choice ADR.
 
 ## Date
 
@@ -77,3 +77,9 @@ The core, the helper and the CLI use only this set for cryptography: `chacha20po
 - The `age` crate and the Go reference binary disagree on any test vector.
 - One of the gaps above is closed: amend this ADR with the chosen crate.
 - A platform enters scope where `getrandom` or SQLCipher's crypto provider behaves differently.
+
+## Amendment (2026-12-11): passkey signing and the courier
+
+- **Passkey signing gap (open).** ADR 0052 (accepted 2026-12-11) puts passkeys in the first release with the vault holding the key and signing. This set carries `p256` for verification of public data only and no ECDSA signing library; `ed25519-dalek` signs Ed25519. Which algorithms relying parties accept is UNVERIFIED. The gap joins the list under Consequences: before any passkey signing is built, an ADR amends this allowlist for the signing algorithm the passkey work needs, with test vectors from independent implementations and the internal review of ADR 0042. No custom construction.
+- **Generated passwords.** Signup passwords (ADR 0052 (e)) are drawn from `getrandom`, already in the set; no new crate.
+- **The courier.** The TLS and HTTP client chosen at M0 brings its own cryptography under its own ADR and is linked into the courier only (ADR 0050); this set for the core is unchanged, and the core links no TLS stack.

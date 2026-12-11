@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review OPE-04). Amended 2026-12-08 (PD-46, see Amendment): tier hosts changed by ADR 0042. Amended 2026-12-08 (PD-47, see Amendment): no Team ID in the first release. Amended 2026-12-09 (PD-50, PD-54, see Amendment): Rust core tests, tier hosts, coverage and test gates.
+Accepted 2026-12-07 (design review OPE-04). Amended 2026-12-08 (PD-46, see Amendment): tier hosts changed by ADR 0042. Amended 2026-12-08 (PD-47, see Amendment): no Team ID in the first release. Amended 2026-12-09 (PD-50, PD-54, see Amendment): Rust core tests, tier hosts, coverage and test gates. Amended 2026-12-11 (see Amendment, courier and browser in the test tiers): the courier and the browser bridge join the test identity and the tiers after their spikes.
 
 ## Date
 
@@ -76,3 +76,9 @@ Read with ADR 0043. The test identity rules stand: separate identifier prefix, r
 - **Lifecycle (PD-54).** While a change is being developed, the fast build check and targeted tests run; the owner of the change confirms with a smoke test that it works; then the full tests, coverage and gates run before merge. Delicate changes (security-sensitive, data-loss risk, hard to reverse) stay test-first throughout.
 - **Stated gaps (PD-54).** There is no real power-cut test and no restore test across different hardware. Crash and restore cases that can run on one Mac are in [TESTING_STRATEGY](../architecture/TESTING_STRATEGY.md). Neither is claimed.
 - **Peer admission spike.** F1/SP-15 is replaced by F1/SP-16 (ADR 0044, ADR 0043 amendment); the PD-47 amendment above reads with F1/SP-14 and F1/SP-16. The test identity rules stand, with the identity's own socket paths in place of Mach services.
+
+## Amendment (2026-12-11): courier and browser in the test tiers
+
+- **Courier (ADR 0050).** The `http_request` case against a local TLS server runs through the courier, one fresh process per request; the courier cases that SA/S-10 records become T2 regressions when it passes.
+- **Browser (ADR 0052).** T3 gains Chrome with the unpacked extension and the bridge, and the cases that SA/S-11 records, when it passes.
+- **Test identity.** The courier and the native messaging host get test-identity counterparts (identifier prefix, role account, socket paths) like the other components. No test mode exists in any release binary (unchanged).

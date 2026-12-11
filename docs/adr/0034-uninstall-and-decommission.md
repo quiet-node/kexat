@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review OPE-01). PRD acceptance criterion: accepted 2026-12-07 (PD-41; FR-50, AC-60). Amended 2026-12-07 (PD-41, see Amendment). Amended 2026-12-09 (PD-48, PD-50, see Amendment): tool name `kexat-uninstall`; no extension or native messaging manifests in the first release. Pending a CI virtual-machine test of install, uninstall and re-install (SA/S-8).
+Accepted 2026-12-07 (design review OPE-01). PRD acceptance criterion: accepted 2026-12-07 (PD-41; FR-50, AC-60). Amended 2026-12-07 (PD-41, see Amendment). Amended 2026-12-09 (PD-48, PD-50, see Amendment): tool name `kexat-uninstall`; no extension or native messaging manifests in the first release. Pending a CI virtual-machine test of install, uninstall and re-install (SA/S-8). Amended 2026-12-11 (see Amendment, courier and browser bridge): the uninstall tool also removes the courier and the native messaging host and manifest; the app tells the owner to remove the unpacked extension.
 
 ## Date
 
@@ -64,3 +64,7 @@ On 2026-12-07 PRD OQ-43 was decided as PRD PD-41, which adds FR-50 and AC-60 for
 - **Names (PD-50, PD-56).** The tool is `kexat-uninstall` and the window is the Kexat window; the earlier `vault-uninstall` and vault-window names are replaced in place. The daemon is `kexatd` and the role accounts carry the `_kexat` prefix (ADR 0044). The two flags, the single administrator prompt and the refusal rule for `--remove-everything` are unchanged.
 - **No extension (PD-48, ADR 0046).** The first release installs no browser extension and no native messaging host, so there are no per-browser native messaging manifests to remove and no extension to list in the checklist. Before the root step the app removes its Secure Enclave keys (remove-everything only) and the MCP registrations, and lists anything it could not remove.
 - **Runtime (PD-50).** The crypto-erase is unchanged: the Rust core deletes the key slots and the Swift app deletes the Secure Enclave keys before any file is removed. The Touch ID confirmation of `uninstall_remove_all` reaches the core over the local Unix socket of ADR 0044 instead of XPC.
+
+## Amendment (2026-12-11): courier and browser bridge
+
+- The uninstall tool also removes the courier's LaunchDaemon, binary and role account (ADR 0050), and, once the website work ships, the native messaging host and its system-wide manifest, both root-owned and installed by the package (ADR 0052; technical lead's ruling, recorded as a PRD decision row of 2026-12-11, which maintainers may revisit). The app's checklist tells the owner to remove the unpacked Kexat extension from Chrome, which the tool cannot remove. The "No extension" item of the amendment of 2026-12-09 is read through this.

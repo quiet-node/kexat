@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (F4 decision panel, F4 RT-5). Amended 2026-12-07 (claims wording; PD-35 c; see Amendments). Amended 2026-12-09 (PD-49, PD-50, see Amendment): command names and the agent-vault scope.
+Accepted 2026-12-07 (F4 decision panel, F4 RT-5). Amended 2026-12-07 (claims wording; PD-35 c; see Amendments). Amended 2026-12-09 (PD-49, PD-50, see Amendment): command names and the agent-vault scope. Amended 2026-12-11 (see Amendment, hand-over exceptions and databases): Free website logins and passkeys are an explicit exception to PD-11; database passwords stay a labelled hand-over.
 
 ## Date
 
@@ -66,3 +66,10 @@ On 2026-12-07 PRD OQ-37 was decided as PRD PD-35. Item (c) applies here: a hand-
 - **Names.** The CLI is `kexat` (ADR 0044, PD-56), so the commands above are `kexat run` and `kexat reveal`; the earlier `vault run` and `vault reveal` names are replaced in place. The behaviour is unchanged.
 - **Scope (PD-49).** Kexat is the agent vault only; the owner keeps their existing password manager for daily use. The context sentence that the vault is "the secret's only home" (D-10) is read as "the home of the secrets the owner gives to agents". Hand-over still breaks that intent for the secret handed over, so the switch, the labels and the logging above are unchanged.
 - **Runtime (PD-50).** `kexat run` and the MCP `reveal` path run in the Rust CLI and core of ADR 0044. The child is started by the CLI with the value passed only in its environment or stdin, never in argv, exactly as above.
+
+## Amendment (2026-12-11): hand-over exceptions and databases
+
+- **Free website logins and passkeys.** A Free website login or passkey is an explicit, recorded exception to PD-11 (technical lead's ruling, recorded as a PRD decision row of 2026-12-11, which maintainers may revisit, answering OQ-82; ADR 0051 rule 5): any program of the owner account can obtain a Free website login through the extension bridge with no hand-over switch and no label. The fill is not a hand-over under this ADR and carries none of its labels; its limit is stated in ADR 0052.
+- **Until fill ships** agent use of a website login stays a labelled hand-over under this ADR (ADR 0046 amendments of 2026-12-11).
+- **Databases.** A database password stays a labelled hand-over under this ADR until a database pathway exists (ADR 0053).
+- Everything else in this ADR is unchanged.

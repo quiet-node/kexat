@@ -2,7 +2,7 @@
 
 ## Status
 
-Superseded by 0046 ([ADR 0046](0046-browser-extension-out-of-first-release.md), 2026-12-09, PD-48): there is no website fill in the first release; the pinning design below is kept for the roadmap. Previously: accepted 2026-12-07 (design review SEC-01); public wording of the residual accepted 2026-12-07 (PD-34 c), to stay broad until TM/SP-10 passes and an independent review confirms it (roadmap, ADR 0042; DP-8); pending spikes F3/S10 and F4/S5 (TM/SP-10); amended 2026-12-07 (DP-8; PD-34; see Amendments); amended 2026-12-08 (PD-46, see Amendment).
+Superseded by 0046 ([ADR 0046](0046-browser-extension-out-of-first-release.md), 2026-12-09, PD-48): there is no website fill in the first release; the pinning design below is kept for the roadmap. Previously: accepted 2026-12-07 (design review SEC-01); public wording of the residual accepted 2026-12-07 (PD-34 c), to stay broad until TM/SP-10 passes and an independent review confirms it (roadmap, ADR 0042; DP-8); pending spikes F3/S10 and F4/S5 (TM/SP-10); amended 2026-12-07 (DP-8; PD-34; see Amendments); amended 2026-12-08 (PD-46, see Amendment). Amended 2026-12-11 (see Amendment, pointer to ADR 0052): channel pinning is re-decided in ADR 0052 (accepted 2026-12-11); this ADR stays superseded.
 
 ## Date
 
@@ -69,3 +69,7 @@ The condition in the public-wording amendment above (DP-8) changes from "until T
 ## Amendment (2026-12-09, PD-48): superseded by ADR 0046
 
 PRD PD-48 and [ADR 0046](0046-browser-extension-out-of-first-release.md) put the browser extension and website fill out of the first release. No fill grant, channel pin or `browser_not_connected` refusal exists in it, spikes F3/S10, F4/S5 and TM/SP-10 no longer gate the first release, and the PD-34 (c) wording describes no first-release behaviour, so it is not claimed. The design above is kept for the roadmap; a later release that brings browser fill back revisits it through a new ADR, with the peer checks of ADR 0044 in place of the XPC-era assumptions.
+
+## Amendment (2026-12-11): pointer to ADR 0052
+
+- ADR 0052 (accepted 2026-12-11, pending SA/S-11) re-decides channel pinning: it recommends keeping this ADR's rule (an Ask fill or signature delivered only to channels whose host's parent is a supported browser binary, pinned at grant time to that browser process), and the technical lead ruled that the bridge admits only a caller whose parent process is the genuine Chrome, as an added guard for which no claim is made, UNVERIFIED until SA/S-11 (recorded as a PRD decision row of 2026-12-11, which maintainers may revisit). Until a pin is shown to hold, the public wording keeps the broad form of PD-34 (c), as widened on 2026-12-11. TM/SP-10, F3/S10 and F4/S5 are re-scoped for that work. This ADR stays superseded; its design is the starting point.

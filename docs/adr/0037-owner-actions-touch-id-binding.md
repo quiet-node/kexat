@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review SEC-02, IND-02). Touch ID on the owner's own value replacement (`owner_set_value`): accepted 2026-12-07 (PD-33). Amended 2026-12-07 (PD-33, see Amendment). Pending spike F1/SP-12 (window-driving cases). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-09 (PD-48, PD-49, PD-50, see Amendment).
+Accepted 2026-12-07 (design review SEC-02, IND-02). Touch ID on the owner's own value replacement (`owner_set_value`): accepted 2026-12-07 (PD-33). Amended 2026-12-07 (PD-33, see Amendment). Pending spike F1/SP-12 (window-driving cases). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-09 (PD-48, PD-49, PD-50, see Amendment). Amended 2026-12-11 (see Amendment, the Seal, the starting-level setting and website places): `seal` and `end_grants_and_sessions` join the owner kinds; turning on the PD-68 setting needs Touch ID; website places return.
 
 ## Date
 
@@ -68,3 +68,9 @@ PRD PD-45 (2026-12-08) removes the device code from the first release (ADR 0010 
 - **Agent vault only (PD-49).** Kexat is the agent vault only; the owner keeps their existing password manager for daily use, and FR-02 (replacing the password manager on the desktop) is dropped until autofill returns. The context sentence that D-10 makes the vault the owner's only desktop password manager no longer holds. The owner flows above are still needed, because A-02 and A-03 make the owner the only one who adds, edits and deletes secrets, and every owner-action kind and its Touch ID rule is unchanged.
 - **No website hosts (PD-48).** There is no website fill in the first release (ADR 0046), so `set_place` covers owner-set API hosts and SSH hosts; the website host list returns with browser fill.
 - **Transport (PD-50).** The owner actions reach the Rust core over the owner socket of ADR 0044, which alone accepts approval signatures and owner actions (INV-03). The statement binding, the digest code and the kind names are unchanged.
+
+## Amendment (2026-12-11): the Seal, the starting-level setting and website places
+
+- **Tightening kinds (ADR 0048, accepted 2026-12-11).** `seal` and `end_grants_and_sessions` are owner action kinds that need no Touch ID because they only tighten, on the owner socket only; unsealing is the Touch ID unlock.
+- **Starting-level setting (ADR 0051, PD-68).** Turning on "accounts created by agents start as Free", which covers everything an agent creates, gives agents more, so it is an owner action with Touch ID bound to the change digest; turning it off needs none.
+- **Website places return (ADR 0052).** `set_place` and the fill host actions cover website hosts and passkey relying parties again; confirming the site of an imported passkey is an owner action with Touch ID (PRD decision row of 2026-12-11).

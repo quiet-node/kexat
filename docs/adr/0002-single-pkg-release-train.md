@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F3, finding F3 RT-8, PD-24). Install location of the app proposed (SA-D6); pending spike SA/S-5. Amended 2026-12-07 (DP-3, ADR 0041: no Sparkle, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): ad hoc signed, not notarized. Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): binary set and names.
+Accepted 2026-12-07 (decision panel F3, finding F3 RT-8, PD-24). Install location of the app proposed (SA-D6); pending spike SA/S-5. Amended 2026-12-07 (DP-3, ADR 0041: no Sparkle, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): ad hoc signed, not notarized. Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): binary set and names. Amended 2026-12-11 (see Amendment, the courier and the browser bridge in the package): the courier's binary, LaunchDaemon and role account, and the native messaging host with its system-wide manifest, ship in the package; the extension does not.
 
 ## Date
 
@@ -73,3 +73,10 @@ The single package is also the source of the code directory hashes recorded at i
 ## Amendment (2026-12-09, PD-48, PD-50, PD-56)
 
 Read with ADR 0044, ADR 0045 and ADR 0046. The single package now installs `bin/kexatd`, `bin/kexat-parse` and `bin/kexat` (Rust, ad hoc signed command-line tools) and `Kexat.app` (Swift). `bin/vault-nmhost` is not shipped: the browser extension and its native messaging host are out of the first release (PD-48, ADR 0046) and stay on the roadmap. `bin/age` is not shipped: backups use the `age` crate inside the core, and the pinned Go reference binary is used only as a test cross-check (ADR 0045, ADR 0015 amendment). The one-train, root-owned, same-build packaging rule and the install location are unchanged. The code directory hashes recorded at install from the single package now feed peer admission over the local socket (ADR 0044, spike F1/SP-16, which replaces F1/SP-15). How a build number is bound to an ad hoc signed command-line tool, for the version rules of ADR 0007, is decided with F1/SP-16 at M0.
+
+## Amendment (2026-12-11): the courier and the browser bridge in the package
+
+- **The courier (ADR 0050, accepted 2026-12-11).** The package also installs the courier: a Rust binary, ad hoc signed and root-owned like the others, with its own LaunchDaemon and its own role account (name recommended in ADR 0050, for example `_kexat-courier`).
+- **The browser bridge (ADR 0052, accepted 2026-12-11, built last).** Once the website work ships, the package installs the native messaging host and its Chrome manifest, both root-owned, in the system-wide location (technical lead's ruling, recorded as a PRD decision row of 2026-12-11, which maintainers may revisit). The amendment of 2026-12-09 that leaves out `bin/vault-nmhost` is read through this: the Swift `vault-nmhost` of the XPC design is not shipped; the host of ADR 0052 (recommended there: a small Rust binary, name set with the fill work) is.
+- **The extension is not in the package.** Owners load it unpacked from the source tree (PD-65 (b)), with the stated limit of ADR 0052 that its files can be changed by programs of the owner account.
+- **Update notices.** Where the amendment of 2026-12-07 says the core fetches the signed manifest, read: the courier fetches it for the core as a job with no secret (ADR 0041 amendment of 2026-12-11).

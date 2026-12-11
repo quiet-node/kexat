@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted with provisional constants (DP-6, 2026-12-07; numbers from TM 11.1, final values after F5/SP-3); reading of PD-21: accepted 2026-12-07 (PD-38; numbers stay provisional until F5/SP-3). Amended 2026-12-07 (see Amendments). Amended 2026-12-09 (PD-48, PD-53, see Amendment).
+Accepted with provisional constants (DP-6, 2026-12-07; numbers from TM 11.1, final values after F5/SP-3); reading of PD-21: accepted 2026-12-07 (PD-38; numbers stay provisional until F5/SP-3). Amended 2026-12-07 (see Amendments). Amended 2026-12-09 (PD-48, PD-53, see Amendment). Amended 2026-12-11 (see Amendment, fill limits and signup): the fill limits apply again with ADR 0052; signup counts against the agent write limits.
 
 ## Date
 
@@ -74,3 +74,9 @@ On 2026-12-07 PRD OQ-40 was decided as PRD PD-38, a reading of PD-21: three limi
 
 - **Backup cadence (PD-53).** ADR 0015 as amended by PD-53 sets the backup cadence: one snapshot after changes plus the last 30 daily copies, with no separate hourly log-delta files. PD-53 does not address the agent-caused change delta files of the DP-10 amendment above; per the ADR 0015 amendment they stay as designed until SA 5.4 settles them with the PD-53 cadence. Final cadence still follows F5/SP-3. The limits L-1 to L-3 and the refusal behaviour are unchanged.
 - **Fill limits (PD-48).** There is no website fill in the first release (ADR 0046), so the fill limits listed among the other growth controls (30 per session and 120 vault-wide per hour, ADR 0023) do not apply to it.
+
+## Amendment (2026-12-11): fill limits and signup
+
+- **Fill limits return.** The amendment of 2026-12-09 says the fill limits do not apply because there is no website fill. With ADR 0052 (accepted 2026-12-11, built last) they apply again, unchanged: 30 per session and 120 vault-wide per hour (technical lead's ruling adopting the recommendation of ADR 0052 (n), recorded as a PRD decision row of 2026-12-11, which maintainers may revisit, answering OQ-74). They count every fill, the re-fills of a pending signup value included. Per-signature limits for passkeys stay a recommendation of ADR 0052.
+- **Signup.** A signup creates a record and a pending version without Touch ID, and the agent write limits of this ADR cap flooding (PD-67).
+- The constants stay provisional until F5/SP-3.

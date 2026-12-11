@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-09 (maintainers; PRD PD-48). Supersedes ADR 0023 (browser fill and passkeys), ADR 0026 (extension distribution) and ADR 0040 (fill channel pinning); their designs are kept for the roadmap. Read with PD-49 (Kexat is the agent vault only). Superseded in part by 0052 (2026-12-11; see Amendment, whose content is Proposed): website login fill, signup password fill and passkeys return to the first release once ADR 0052 is accepted (PD-63, PD-65 to PD-67); the rest of this ADR stands.
+Accepted 2026-12-09 (maintainers; PRD PD-48). Supersedes ADR 0023 (browser fill and passkeys), ADR 0026 (extension distribution) and ADR 0040 (fill channel pinning); their designs are kept for the roadmap. Read with PD-49 (Kexat is the agent vault only). Superseded in part by 0052 (accepted 2026-12-11; see Amendments): website login fill, signup password fill and passkeys return to the first release (PD-63, PD-65 to PD-67 and the decision rows of 2026-12-11), built last, pending SA/S-11; the rest of this ADR stands. Amended 2026-12-11 (see Amendment, ADR 0052 accepted): imported passkeys, agent-created passkeys and the fill rules that return.
 
 ## Date
 
@@ -72,3 +72,10 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 - **What still stands.** No owner autofill (FR-02, PD-49); milestone M6 stays removed until a new milestone is planned for website fill; distribution through the Chrome Web Store stays a roadmap item (PD-65, PD-70); authenticator code (TOTP) fill is a roadmap item (PD-70), and until PRD OQ-74 is answered there is no base-domain opt-in; ADR 0023, ADR 0026 and ADR 0040 stay superseded. Their designs are not revived as written: ADR 0052 lists what is re-decided under ADR 0043 and ADR 0044 (the native messaging host and its peer checks, the extension's identity without a paid account, channel pinning, the passkey signing algorithm). Whether imported passkey items become usable is open in ADR 0052.
 - **Until fill ships.** Agent use of a website login stays a labelled hand-over under PD-11, as the Decision above says, and passkeys stay owner-only and unused (PD-45 (c)).
 - **Claims.** No claim changes now. SEC 11 is revised for website login and passkeys only after ADR 0052 is accepted and spike SA/S-11 is published.
+
+## Amendment (2026-12-11): ADR 0052 accepted
+
+- ADR 0052 was accepted on 2026-12-11, pending SA/S-11, F1/SP-16 and the browser spikes re-scoped from roadmap rows. The amendment above ("website login, signup and passkeys return to the first release") is accepted with it; nothing in it that depends on those spikes is claimed until they pass.
+- **Settled since, by the PRD decision rows of 2026-12-11.** An imported passkey item becomes usable only after the owner confirms its site with Touch ID, and an agent may create a passkey with one Touch ID at creation. The earlier "agent can see this" label, the Ask screen warning, the fill rate limits and exact-host tab targeting return; there is no base-domain opt-in and no submit after fill in the first release (ADR 0052 (n)).
+- **Until fill ships** the rule of the amendment above stands: agent use of a website login is a labelled hand-over under PD-11, and passkeys stay owner-only and unused.
+- **Still standing from this ADR.** No owner autofill (FR-02, PD-49); milestone M6 removed until a new milestone is planned after the courier; the Chrome Web Store as a later item (PD-70); ADR 0023, ADR 0026 and ADR 0040 superseded, their designs the starting point and not the decision.
