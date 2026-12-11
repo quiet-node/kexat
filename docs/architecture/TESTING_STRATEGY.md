@@ -706,7 +706,7 @@ Pass: identical results across clients; no per-agent configuration needed; sessi
 1. Update from the previous release to the candidate: the notice names the expected file and SHA-256 checksum; check the downloaded file against it; install; Kexat starts locked; Touch ID unlocks; any migration runs.
 2. A running agent session from the previous build keeps working above the floor, with a new session and no approval from before the update, or gets `client_outdated` below it with the restart message.
 3. Install the older package over the newer one: the older core relocks with "install build N or later".
-4. Offer a wrong-file and wrong-Team-ID package: the notice's instruction lets a careful owner reject it.
+4. Offer a wrong-file package and a package whose SHA-256 checksum differs from the one the notice names (the first release has no Team ID to compare, ADR 0043): the notice's instruction lets a careful owner reject each.
 Pass: as written.
 
 **MS-16 Uninstall and decommission (SA/S-8, ADR 0034)**

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F4, finding F4 RT-11; decisions C-2, C-3 below). Amended 2026-12-07 (DP-2, DP-5; PD-29, PD-40; see Amendments).
+Accepted 2026-12-07 (decision panel F4, finding F4 RT-11; decisions C-2, C-3 below). Amended 2026-12-07 (DP-2, DP-5; PD-29, PD-40; see Amendments). Amended 2026-12-11 (see Amendment): grant-end list aligned with SEC 4.2; requests in flight raised as PRD OQ-60.
 
 ## Date
 
@@ -74,3 +74,8 @@ On 2026-12-07 PRD OQ-29 and OQ-42 were decided as recommended, with no change; t
 - **Counting.** The counting rule above gains two non-counted outcomes: `owner_away` and the immediate `touch_id_unavailable` with no biometric hardware.
 - **Scope.** Both refusals apply only to a call that would open a new request. A call that joins an open request or re-reads a terminal result by `request_id` is answered as before, so a request made before the screen locked keeps its popup, outcome and counting.
 - **PD-10.** Both refusals are given at check step 7, after the visibility step, and only for Ask secrets, whose names and levels agents can already learn (PD-10). Never and unknown secrets are answered at the visibility step with identical bytes, so neither refusal lets an agent tell a Never secret from an empty place. Both refusals use the fixed-length log entry (ADR 0014).
+
+## Amendment (2026-12-11): grant-end list aligned with SEC 4.2; requests in flight
+
+- **Grant end.** The Security and operational implications above end a grant at "a guard-level change, or a Kexat lock". SECURITY_ARCHITECTURE 4.2 (review SEC-10), SA 6.20 and PRD AC-39 end it on more events, and this ADR now carries that list: besides session end, the 3,600 seconds and any lock of Kexat (restart, logout, crash or update), a grant ends at any change to that secret's policy or value: guard level, hand-over switch, place, injected header or prefix, fill hosts or match mode, recorded host keys, an owner value change, a version restore or deletion, and at every owner item action except `add_item` (SA 6.20). This adds ends and removes none.
+- **Requests in flight.** No document says what happens to a request that is waiting for a popup, or has already passed the level and grant step of the check order (SA 4.4 step 7) and is waiting on its log commit or its upstream call, when the owner changes that secret's policy or value, raises it to Never, or Kexat locks: whether the request ends, is re-checked against the new policy before it acts, or keeps going, and whether its statement shows the old policy when the owner signs it. That is raised for maintainers as PRD OQ-60 (recommended: any policy or value change on a secret, and any lock, ends that secret's open requests without counting them toward the cut-off, and the execute step re-checks the policy after the log commit and refuses with the generic refusal if it changed). Nothing changes until it is answered.
