@@ -33,7 +33,7 @@ Option 1 gives the owner two stops of different weight: ending grants and sessio
 ## Security and operational implications
 
 - **Lock now (`lock_now`).** The core wipes the VMK and every subkey, ends every grant and session, withdraws every popup with reason `ended`, and enters `locked`, exactly as on owner logout (SA 3.1 item 2). Unlock is the normal Touch ID unlock (SA 6.3).
-- **End all grants and sessions (`end_grants_and_sessions`).** The core ends every grant and every session and withdraws every open request with reason `ended`; withdrawn requests do not count toward the cut-off. It closes every connection on the agent socket, so each running shim reconnects and registers a new session with no grant, as after a core restart (SA 3.5; ADR 0007 amendment of 2026-12-11). The vault stays unlocked and Free keeps working.
+- **End all grants and sessions (`end_grants_and_sessions`).** The core ends every grant and every session and withdraws every open request with reason `ended`; whether a withdrawn popup counts toward the cut-off follows PD-07 and ADR 0019 unchanged, and this ADR adds no exception to the count. It closes every connection on the agent socket, so each running shim reconnects and registers a new session with no grant, as after a core restart (SA 3.5; ADR 0007 amendment of 2026-12-11). The vault stays unlocked and Free keeps working.
 - **Owner socket only.** Both are `owner_action_begin` kinds on `run/owner.sock` (SA 4.2). Neither exists on the agent socket, the ssh-agent socket or any other agent face (INV-03, TM T-004). Each writes one fixed-length log entry (SA 5.5).
 - **No Touch ID.** Both only take power away from agents, so under PD-06 they need no Touch ID, the same rule as raising a guard level (SEC 4.4). A window-driving agent (T-055) or a same-user process holding the owner connection could therefore trigger them. The effect is denial of service only: the lock needs the owner's Touch ID to clear, and ended Ask grants need new approvals. This is the same class as the existing cut-off denial of service (T-079).
 - **Cut-off unchanged.** The cut-off still stops popups only (PD-07); live grants keep working through it. The cut-off alert points the owner to these two actions.
@@ -41,10 +41,9 @@ Option 1 gives the owner two stops of different weight: ending grants and sessio
 
 ## Evidence
 
-- [SYSTEM_ARCHITECTURE 3.1, 7.1, 7.4, 6.12](../architecture/SYSTEM_ARCHITECTURE.md): lock transitions, session table, cut-off flow.
-- [SECURITY_ARCHITECTURE 4.2, 4.4](../security/SECURITY_ARCHITECTURE.md): grant lifetime; owner action kinds; raising security needs no Touch ID.
-- [PRD](../product/PRD.md) PD-06, PD-07, PD-52; OQ-49.
-- Design review of 2026-12-11 (agent-authz-3), confirmed against the documents above: no lock-now, revoke or end-session action exists, and the cut-off leaves live grants running.
+- VERIFIED (design documents, read 2026-12-11): [SYSTEM_ARCHITECTURE 3.1, 7.1, 7.4, 6.12](../architecture/SYSTEM_ARCHITECTURE.md) give the lock transitions, the session table and the cut-off flow; [SECURITY_ARCHITECTURE 4.2, 4.4](../security/SECURITY_ARCHITECTURE.md) give the grant lifetime, the owner action kinds and the rule that raising security needs no Touch ID; [PRD](../product/PRD.md) PD-06, PD-07, PD-52.
+- VERIFIED (design review of 2026-12-11, agent-authz-3, checked against the documents above): no lock-now, revoke or end-session action exists, and the cut-off leaves live grants running.
+- UNVERIFIED: that owners need these stops in practice; dogfooding will show it (Revisit conditions).
 
 ## Decision
 
@@ -54,7 +53,7 @@ Add two owner actions in the Kexat window, `lock_now` and `end_grants_and_sessio
 
 - SEC 4.4 gains two kinds that tighten, SA 4.2 lists them under `owner_action_begin`, and SA 7.1 gains an owner-started transition to `locked`, all when this ADR is accepted.
 - A window-driving agent can lock the vault or end grants without Touch ID: denial of service only, accepted with T-079.
-- After `end_grants_and_sessions`, agents see `vault_unavailable` until their shims have reconnected.
+- After `end_grants_and_sessions`, agents see `vault_unavailable` until their shims have reconnected and registered new sessions.
 - Tests for both actions are added to TESTING_STRATEGY when this ADR is accepted.
 
 ## Revisit conditions
