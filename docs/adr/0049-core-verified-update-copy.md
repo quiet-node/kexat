@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-11. Amends the reading of ADR 0041 (update notices) and SA 3.11 for updates only; ADR 0041 and ADR 0043 carry dated amendments that point here. Pending spike F3/S15 (IMPLEMENTATION_PLAN section 2.3, Group E). Nothing is built for it until this ADR is accepted, and no claim is made until F3/S15 passes. Until then the owner's hand check of the SHA-256 checksum stays the only check in force.
+Proposed 2026-12-11. Amends the reading of ADR 0041 (update notices) and SA 3.11 for updates only; ADR 0041 and ADR 0043 carry dated amendments that point here. Pending spike F3/S15 (IMPLEMENTATION_PLAN section 2.3, Group E) and, if only its Gatekeeper criterion fails, PRD OQ-66. Nothing is built for it until this ADR is accepted, and no claim is made until F3/S15 passes. Until then the owner's hand check of the SHA-256 checksum stays the only check in force.
 
 ## Date
 

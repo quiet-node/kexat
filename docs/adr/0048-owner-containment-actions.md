@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-11. Pending PRD OQ-49 (whether PD-52 allows a lock that the owner starts). Nothing is built for it until OQ-49 is answered.
+Proposed 2026-12-11. Pending PRD OQ-49 (whether PD-52 allows a lock that the owner starts) and OQ-65 (owner actions that cancel a staged operation). Nothing is built for it until OQ-49 is answered.
 
 ## Date
 
