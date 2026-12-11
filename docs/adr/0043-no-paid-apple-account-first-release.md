@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-08 (PRD PD-47). Pending spikes F1/SP-14 and F1/SP-16 (F1/SP-15 replaced by F1/SP-16, ADR 0044; see Amendment). Amended 2026-12-09 (PD-50, see Amendment): socket peer admission. Amends PD-24 and every design text that assumes a Developer ID certificate, notarization or a Team ID.
+Accepted 2026-12-08 (PRD PD-47). Pending spikes F1/SP-14 and F1/SP-16 (F1/SP-15 replaced by F1/SP-16, ADR 0044; see Amendment). Amended 2026-12-09 (PD-50, see Amendment): socket peer admission. Amended 2026-12-11 (see Amendment): F1/SP-14 cases. Amends PD-24 and every design text that assumes a Developer ID certificate, notarization or a Team ID.
 
 ## Date
 
@@ -71,3 +71,12 @@ A `.pkg` installer has no true ad hoc signature (UNVERIFIED). The app and helper
 - **Failure.** If F1/SP-14 or F1/SP-16 fails, the rule above applies unchanged: stop the dependent work and decide between paying for the account and a stated, weaker guard (new PD and ADR); ADR 0044 adds that a failed F1/SP-16 needs a new ADR for the app-core channel. No silent fallback.
 - **Test identity.** The test identity keeps its separate prefix, accounts and install root, with its own socket paths in place of Mach services (ADR 0036).
 - **Claims.** No admission claim is made until F1/SP-16 passes (SEC 11).
+
+## Amendment (2026-12-11): F1/SP-14 cases
+
+This amendment changes no decision and removes no criterion. It adds one case and one recorded fact to F1/SP-14.
+
+- **Why.** The pass criteria ask that a second ad hoc app gets 0 uses of the keys and that the keys survive an app update. An ad hoc signed build has no Team ID, and its code directory hash changes with every build, so an updated genuine app is a different build. The criteria did not say what tells an updated genuine build from a second ad hoc app. What macOS uses to decide that is UNVERIFIED.
+- **Added case.** A second ad hoc app that reuses the genuine app's bundle identifier joins the programs that must get 0 uses.
+- **Added record.** The spike result names what lets the updated genuine build keep the keys while every other program gets 0 uses. The ADR 0009 amendment already asks for the confinement mechanism to be recorded when F1/SP-14 passes; the spike entry now carries it.
+- **Failure.** Unchanged: stop the dependent work and put the choice to maintainers through PRD section 21. OQ-47 holds the open question of how that choice is made for each key.
