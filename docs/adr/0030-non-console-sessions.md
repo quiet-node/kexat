@@ -69,4 +69,4 @@ This amendment changes no decision. It records what the default-off setting rest
 
 ## Amendment (2026-12-11): website fill returns
 
-- With ADR 0052 (accepted 2026-12-11, built last) website fill returns, so the website-fill half of this setting applies again: over Remote Login, Free website fill is off by default. Recommended, with the passkey work: the same default for Free passkey signatures. The caveat of the amendment of 2026-12-11 on the audit session id applies to fill as to hand-over.
+- With ADR 0052 (proposed 2026-12-11, built last) website fill returns, so the website-fill half of this setting applies again: over Remote Login, Free website fill is off by default. Recommended, with the passkey work: the same default for Free passkey signatures. The caveat of the amendment of 2026-12-11 on the audit session id applies to fill as to hand-over.

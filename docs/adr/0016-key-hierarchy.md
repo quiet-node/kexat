@@ -107,6 +107,6 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 
 ## Amendment (2026-12-11): the Seal in the write hold
 
-- `lock_now` in the amendment of 2026-12-11 on the write hold is read as `seal` (ADR 0048 as amended, accepted 2026-12-11). The Seal is never delayed (technical lead's ruling, recorded as a PRD decision row of 2026-12-11, which maintainers may revisit, answering OQ-65 for the Seal): a staged re-issue, rotation or restore interrupted by a seal is cancelled, its uncommitted generation deleted, and it is started again later. The denial of service by a window-driving agent that seals during each such operation is a stated, accepted limit (ADR 0048).
+- `lock_now` in the amendment of 2026-12-11 on the write hold is read as `seal` (ADR 0048 as amended, proposed 2026-12-11). The Seal is never delayed (technical lead's ruling, recorded as PRD PD-82, which maintainers may revisit, answering OQ-65 for the Seal): a staged re-issue, rotation or restore interrupted by a seal is cancelled, its uncommitted generation deleted, and it is started again later. The denial of service by a window-driving agent that seals during each such operation is a stated, accepted limit (ADR 0048).
 - The "courier acknowledgements" in the durability order of that amendment are those of the backup courier (the app, ADR 0015), not of the network courier of ADR 0050.
 - This pointer changes nothing else in that amendment, whose content stays Proposed.

@@ -77,6 +77,6 @@ On 2026-12-07 PRD OQ-40 was decided as PRD PD-38, a reading of PD-21: three limi
 
 ## Amendment (2026-12-11): fill limits and signup
 
-- **Fill limits return.** The amendment of 2026-12-09 says the fill limits do not apply because there is no website fill. With ADR 0052 (accepted 2026-12-11, built last) they apply again, unchanged: 30 per session and 120 vault-wide per hour (technical lead's ruling adopting the recommendation of ADR 0052 (n), recorded as a PRD decision row of 2026-12-11, which maintainers may revisit, answering OQ-74). They count every fill, the re-fills of a pending signup value included. Per-signature limits for passkeys stay a recommendation of ADR 0052.
+- **Fill limits return.** The amendment of 2026-12-09 says the fill limits do not apply because there is no website fill. With ADR 0052 (proposed 2026-12-11, built last) they apply again, unchanged: 30 per session and 120 vault-wide per hour (technical lead's ruling adopting the recommendation of ADR 0052 (n), recorded as PRD PD-84, which maintainers may revisit, answering OQ-74). They count every fill, the re-fills of a pending signup value included. Per-signature limits for passkeys stay a recommendation of ADR 0052.
 - **Signup.** A signup creates a record and a pending version without Touch ID, and the agent write limits of this ADR cap flooding (PD-67).
 - The constants stay provisional until F5/SP-3.
