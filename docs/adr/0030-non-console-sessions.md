@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (PD-35 d; F4 RT-18; formerly PRD OQ-37 item d). Amended 2026-12-07 (PD-35, see Amendment). Amended 2026-12-09 (PD-48, PD-50, see Amendment): fill out of the first release; audit session id read from the socket peer.
+Accepted 2026-12-07 (PD-35 d; F4 RT-18; formerly PRD OQ-37 item d). Amended 2026-12-07 (PD-35, see Amendment). Amended 2026-12-09 (PD-48, PD-50, see Amendment): fill out of the first release; audit session id read from the socket peer. Amended 2026-12-11 (see Amendment): the default rests on an audit session id read that is unproven and may be laundered.
 
 ## Date
 
@@ -58,3 +58,11 @@ On 2026-12-07 PRD OQ-37 was decided as PRD PD-35. Item (d) is this ADR: over Rem
 
 - **No website fill (PD-48).** There is no browser extension and no website fill in the first release (ADR 0046), so the setting covers Free hand-over only; its website-fill half is moot until browser fill returns.
 - **Audit session id over the socket (PD-50).** The core is the Rust daemon of ADR 0044 and agents and the app reach it over a local Unix socket, not XPC. The "XPC audit session id" above becomes the audit session id the core reads from the socket peer's audit token. Whether the core can read it that way is UNVERIFIED until F1/SP-16 passes. The default-off setting, the Touch ID owner action and the logging of the audit session id on every request are unchanged.
+
+## Amendment (2026-12-11): audit session id laundering
+
+This amendment changes no decision. It records what the default-off setting rests on.
+
+- **The read is not of the connector.** The setting tells console from non-console requests by the audit session id the core reads from the socket peer's audit token (Amendment of 2026-12-09). Research R1 F-14 found that `LOCAL_PEERTOKEN` reports the last process that used the peer socket, not the process that connected. The audit session id the core reads can therefore name a process other than the one that asked.
+- **Laundering.** A process of the owner started in a Remote Login session might get a process that runs in the console audit session to connect or to use a connection for it: for example by launching a program through LaunchServices while the owner is logged in at the console, by loading a user LaunchAgent, or by handing it a descriptor. Whether a launch started from an SSH session lands in the console audit session is UNVERIFIED. If it does, a same-user remote actor can make a non-console request look like a console one, and the default-off setting does not stop it.
+- **Status of the default.** The default-off setting, the Touch ID owner action and the logging of the audit session id on every request are unchanged. Until F1/SP-16 passes and records the audit session id read in these laundering cases (case added to its row in IMPLEMENTATION_PLAN section 2), the setting is unproven against a same-user remote actor and is not relied on as a control against one. Whether the Remote Login row of SEC 11.1 must be narrowed is a claims-list question for SEC 11 (TM T-111).
