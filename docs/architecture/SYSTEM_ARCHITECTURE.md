@@ -1122,20 +1122,20 @@ stateDiagram-v2
   unlocking --> unlocked: anchors ok, no rollback
   unlocking --> locked: anchor mismatch or core below core floor (fail closed)
   held --> unlocked: owner restores or accepts older vault (Touch ID)
-  unlocked --> locked: owner logout (SA-D1) or core exit
-  held --> locked: owner logout or core exit
+  unlocked --> locked: owner logout (SA-D1), seal (PD-64) or core exit
+  held --> locked: owner logout, seal or core exit
 ```
 
 | State | Agent requests | Owner channel | Notes |
 |---|---|---|---|
 | `uninitialized` | Refused (`vault_locked`) | Setup only | Entered only when there is no `CURRENT` and no committed generation (F1 RT-4, start-up rule in 5.3); uncommitted generation directories are deleted at start (5.3.1). |
 | `degraded` | `vault_locked` | Status, reason, restore, log view where the database can still be read | The core stays up instead of refusing to start, so launchd does not respawn it in a loop. Reasons: SQLCipher runtime guard failed, migration failed (names the build to reinstall), crash loop (5.7), data missing, database damaged. Never serves agents (SA-D14). |
-| `locked` | `vault_locked`, Free included | Unlock, restore | VMK absent. Refusals buffered (5.5). Owner admission uses `owner.hint` until unlock. |
+| `locked` | `vault_locked`, Free included | Unlock (which also unseals), restore | VMK absent. Refusals buffered (5.5). Owner admission uses `owner.hint` until unlock. After a seal the vault stays here across core restarts and reboots until the owner unseals with Touch ID (PD-64); whether "sealed" is a persisted state of its own or a marker read at start-up is open (PRD OQ-65; recommended: a marker, so no new state is drawn here), and the unlock screen names the seal. |
 | `unlocking` | `vault_locked` | Awaiting `unlock_inner` | At most 60 seconds, then back to `locked`. |
 | `held` | `vault_locked` | Rollback choice, log view | VMK present; nothing served to agents (5.6). |
-| `unlocked` | Served per check order; `vault_busy` during the write hold of a staged operation (5.3.1 step 7) | Everything; during that write hold the only owner changes accepted are a guard-level raise, a lock and `end_grants_and_sessions` (ADR 0048, Proposed), each of which cancels the operation (PRD OQ-65); a restart, crash or update ends the core and step 6 applies | Normal. |
+| `unlocked` | Served per check order; `vault_busy` during the write hold of a staged operation (5.3.1 step 7) | Everything; during that write hold the only owner changes accepted are a guard-level raise, the Seal, the lock on logout and `end_grants_and_sessions` (ADR 0048), each of which cancels the operation; the Seal is never delayed (PD-82 (b)), while what a guard raise and `end_grants_and_sessions` do stays with PRD OQ-65; a restart, crash or update ends the core and step 6 applies | Normal. |
 
-The core is a single process. Each socket connection is served by its own task; shared state (grants, queue, cut-off, statement store, session table) is owned by one actor (a single task that owns the state and receives messages), so every transition is serialised. Which async runtime runs these tasks needs its own ADR at M0 (ADR 0044). Database writes go through one writer connection on a dedicated writer thread with group commit (5.5); the actor never waits synchronously on an fsync, a helper reply or an upstream call, so one slow disk or one slow upstream cannot stall the cut-off, the logout poll or other requests (REL-07, REL-08). Reads use a pool of read connections under WAL. There is no idle auto-lock: the only ways to `locked` are a core start (after a restart, crash or update) and owner logout (PD-52). An owner-started "lock now" is proposed in ADR 0048, pending PRD OQ-49; it is not part of this design until then.
+The core is a single process. Each socket connection is served by its own task; shared state (grants, queue, cut-off, statement store, session table) is owned by one actor (a single task that owns the state and receives messages), so every transition is serialised. Which async runtime runs these tasks needs its own ADR at M0 (ADR 0044). Database writes go through one writer connection on a dedicated writer thread with group commit (5.5); the actor never waits synchronously on an fsync, a helper reply or an upstream call, so one slow disk or one slow upstream cannot stall the cut-off, the logout poll or other requests (REL-07, REL-08). Reads use a pool of read connections under WAL. There is no idle auto-lock: the only ways to `locked` are a core start (after a restart, crash or update), owner logout (PD-52) and the Seal, the owner's one-click stop on the menu bar item (PD-64, ADR 0048, 6.21; OQ-49 closed by PD-64). The actor never waits on a courier either: courier I/O runs on the job connection's own task with the job deadline (3.14).
 
 **Liveness without self-kill (REL-07, SA-D14).** The actor updates a heartbeat every second. A thread that holds no locks serves `status_request` on `run/owner.sock` (4.2) from that heartbeat; if it is older than 15 seconds the app shows "Kexat not responding" with the reason class. The core does not kill itself: PD-04's lock on a restart is accepted for crashes, and a hang is not turned into one automatically. The owner restarts the core deliberately, by restarting the Mac or by running the command the Kexat window shows, `sudo launchctl kickstart -k system/<id>.kexatd` (one admin prompt); the core then starts `locked` and the owner unlocks with Touch ID (PD-04). Agents meanwhile get `vault_unavailable` from their own shim after the per-call deadline (4.1).
 
@@ -1143,18 +1143,18 @@ The core is a single process. Each socket connection is served by its own task; 
 
 ```mermaid
 stateDiagram-v2
-  [*] --> queued: request_access / set_value(typed) / passkey (roadmap)
+  [*] --> queued: request_access / set_value(typed) / Ask passkey or passkey creation (ADR 0052)
   [*] --> owner_away: new Ask request, screen locked, no live grant (PD-29)
   [*] --> touch_id_unavailable: new Ask request, no biometric hardware (PD-40)
   queued --> awaiting_owner: popup shown, 5-minute clock starts (C-2)
   queued --> no_answer_unshown: 15 minutes never shown (not counted, C-2)
   queued --> approvals_paused: cut-off reached
-  queued --> vault_locked: vault locks
+  queued --> vault_locked: vault locks or is sealed
   awaiting_owner --> granted: signed yes verified
   awaiting_owner --> denied: owner said no
   awaiting_owner --> no_answer: 5 minutes, or app gone
   awaiting_owner --> touch_id_unavailable: LocalAuthentication unavailable
-  awaiting_owner --> vault_locked: vault locks
+  awaiting_owner --> vault_locked: vault locks or is sealed
   awaiting_owner --> queued: owner action pre-empts (not counted, DP-2)
   granted --> [*]
   denied --> [*]
@@ -1167,7 +1167,7 @@ stateDiagram-v2
 - **Counting:** `denied`, `no_answer` and `touch_id_unavailable` after display count toward the cut-off; `no_answer_unshown`, `vault_locked`, `approvals_paused`, `owner_away` (PD-29) and the immediate `touch_id_unavailable` with no biometric hardware (PD-40) do not. Only a signed yes resets the count (PD-07).
 - **Requester exit:** a popup already on screen stays visible, marked, and still counts (F4 RT-11). The grant, if given, is not created because the session is gone. A request still `queued` (never shown) when its session ends is dropped at once, logged and not counted: it was never a popup, and PD-07 counts only popups (REL-14 a).
 - **Terminal re-read:** a terminal result can be re-read with the same `request_id` for 5 minutes (a live grant for its lifetime) without a new popup; after that `nothing_available` (F4 6.4.3).
-- **Grant lifecycle:** created at signature verification; ends at the earliest of session end, 3,600 seconds on `mach_continuous_time`, vault lock, or any change to that secret's policy or value: guard level, hand-over switch, place, injected header or prefix, fill hosts or match mode, recorded host keys, an owner value change, a version restore or deletion; and every owner item action except `add_item` (6.20) (`grant_seconds`, ADR 0011 amendment of 2026-12-11; PD-02, AC-41, review SEC-10). A login grant whose pinned browser processes have all exited can no longer fill (roadmap, 4.8.1).
+- **Grant lifecycle:** created at signature verification; ends at the earliest of session end, 3,600 seconds on `mach_continuous_time`, vault lock, the Seal or `end_grants_and_sessions` (ADR 0048), or any change to that secret's policy or value: guard level, hand-over switch, place, injected header or prefix, fill hosts or match mode, recorded host keys, an owner value change, a version restore or deletion; and every owner item action except `add_item` (6.20) (`grant_seconds`, ADR 0011 amendment of 2026-12-11; PD-02, AC-41, review SEC-10). A login grant whose pinned browser processes have all exited can no longer fill (recommended channel pinning, 4.8.1).
 
 ### 7.3 Popup queue
 
@@ -1185,6 +1185,15 @@ stateDiagram-v2
 - Session table keyed by root (pid, start time); swept every 10 seconds and on each request; a session ends when its root exits.
 - Helper jobs are owned by their session or stream; ending either closes the helper's socket, which ends the process.
 - Caps per 3.2. The core never blocks its actor on a helper: helper I/O runs on the connection's queue with per-job timeouts.
+
+### 7.5 Courier jobs, the Seal and staged operations
+
+- **Ownership.** Each courier job belongs to one request and one session; the core opens one job connection per job (3.14), runs it on its own task with the job deadline, and never blocks the actor on it. The vault-wide courier cap and each session's share are held by the actor; within a session waiting requests are served in order, across sessions no session takes more than its share (PD-85). Stated limit: an agent that opens several sessions gets a share for each (PD-03). Recommended (ADR 0050): a request joins the wait only after its log entry is committed, and a waiting request counts toward the egress caps of 4.9.1.
+- **Session end.** A request still waiting for a courier slot when its session ends is dropped and logged; a job already handed out is not recalled, and its reply is discarded (recommended; the request was sent, so it is logged as sent with its outcome unknown).
+- **Seal (PD-64, PD-82).** The seal is a message to the actor like any other and is served at once, never queued behind a staged operation, a courier job or a write hold. After it, no waiting request is handed out, the jobs in flight run to their end or deadline with their replies discarded unread, and the agents get the reply-withheld code. A staged operation interrupted by a seal is cancelled and its uncommitted generation deleted (5.3.1 step 7); the owner starts it again later.
+- **Core restart.** The core holds no courier state across a restart: every job connection ends with the old process, each courier wipes its value and exits (PD-82 (a)), and the reply-withheld code reaches the agent in the way the shim design sets (ADR 0007 amendment of 2026-12-11).
+- **Policy and value changes while a request waits or a job is in flight** (a guard change, a raise to Never, a place change, a logout) are not settled: PRD OQ-60, with its recommendation to end that secret's open requests without counting them and to re-check the policy after the log commit.
+- **Fill channels.** Each host connection is served by its own task; a fill is delivered to one connection only, bound to one single-use request id (4.8.1). A host that disconnects mid-fill ends that fill with `browser_not_connected`; the request id is consumed.
 
 ---
 
@@ -1215,20 +1224,32 @@ stateDiagram-v2
 | Core hung (actor stalled) | Heartbeat older than 15 seconds, seen by the lock-free status thread | App shows "Kexat not responding"; agents get `vault_unavailable` from their shim after the per-call deadline; no automatic restart (REL-07) | Owner restarts the Mac or runs the `launchctl kickstart` command shown; then unlocks with Touch ID | REL-07 |
 | Core unreachable (socket failure) | Shim, CLI or app call fails or misses its deadline | Shim and CLI return `vault_unavailable`; the shim reconnects with backoff and registers a new session if the core restarted (3.5); app reconnects with backoff (3.3) and shows "not responding" | As above | REL-07 |
 | Backup pipeline regression (a later build writes snapshots that would not restore) | Pre-encryption check per snapshot; pipeline self-test at first start of each build and weekly (5.4) | No backup written; "backup failed" notice | Fix and ship; owner may run the optional restore drill | REL-04, FS-06 |
-| Courier blocked (app down, destination full) | No acknowledgement | `tmp/` holds at most the newest snapshot and its dependencies, capped at 256 MiB; production stops at the cap | App returns or the owner frees the destination | REL-11 |
+| Backup courier blocked (app down, destination full) | No acknowledgement | `tmp/` holds at most the newest snapshot and its dependencies, capped at 256 MiB; production stops at the cap | App returns or the owner frees the destination | REL-11 |
 | Cloud-evicted or hostile files in a destination at unlock | Name-only check bounded at 3 s; `fstat` and size checks on descriptors | Unlock is never held; background hashing skips evicted files; refused files count as missing backups | Warn and write a fresh snapshot | REL-15, review SEC-06 |
 | Wall clock jumps | Retention pass sees the clock behind the newest snapshot or far ahead of the continuous clock | Retention deletes nothing that day; at most 3 deletions per destination per day otherwise | None needed | REL-16 |
 | `owner.hint` disagrees with the anchor | Check after unlock | Relock (fail closed); Kexat window notice | Owner unlocks again after the hint is rewritten from the anchor | 4.1 |
 | Keychain keys deleted or invalidated | App reports missing keys or a changed domain-state hash | "Touch ID keys missing" or "fingerprints changed"; never asks for a paper secret by itself | Restore from backup with the recovery key (6.16); no wait, no device code (PD-45) | T-081, T-099, F1/SP-8 |
 | Touch ID unavailable | LocalAuthentication error in the app | After restart: locked, Free included, until Touch ID works or the owner restores (6.16). An unplugged or unpaired Touch ID keyboard is this same state (PD-45 d). While unlocked: Ask ends `touch_id_unavailable` after a popup, counted; when the app reports no biometric hardware at all, Ask ends `touch_id_unavailable` at once, without a popup and not counted (PD-40) | Re-pair or reconnect keyboard; restore from backup if Touch ID cannot return | PD-05, PD-40, PD-45, EC-20, E-2 |
 | Access-group skip on update | App finds keys in an older group of the chain | Chain rotation in one Touch ID (6.3 step 9) | None needed inside the 12-month window; a restore from backup outside it | OPE-03 |
-| Missing or stale backups | Courier acknowledgements, name and hash checks at unlock | Warnings per PD-18; immediate new snapshot when newer backups are missing or content-swapped | Owner checks destination; mounts copy 2 | FS-05, T-062 |
+| Missing or stale backups | Backup courier acknowledgements, name and hash checks at unlock | Warnings per PD-18; immediate new snapshot when newer backups are missing or content-swapped | Owner checks destination; mounts copy 2 | FS-05, T-062 |
 | Newer authenticated backup than the live database | Name tag and log count | `held`: agents get `vault_locked` until the owner chooses | Restore or accept (Touch ID) | T-025 |
-| Cloud folder full or signed out | Courier write error | Warning "copy 1 cannot be written" | Owner action outside Kexat | FS-05 |
+| Cloud folder full or signed out | Backup courier write error | Warning "copy 1 cannot be written" | Owner action outside Kexat | FS-05 |
 | Old peers after an update | Protocol range or floor | `client_outdated`; peers at or above the floor keep working | Restart the agent session | F3 RT-2 |
 | Core older than the core floor | Check after unlock | Relock with "install build N or later" | Install a current package | F3 6 item 8 |
 | Migration Assistant copies `data/` | Slot D bound to the old Secure Enclave | Cannot unlock; falls into restore | Restore from backup | F3/S2 |
 | Role-account clash on install | `GeneratedUID` marker mismatch | Install fails with a clear message | Owner resolves the clash | F3 RT-7 |
+| Courier crashes, hangs or sends a malformed reply | Job connection closed, job deadline, core decoder error | That job ends; the agent gets `upstream_error` with a reason; the log entry already committed states the upstream outcome is unknown; nothing else is affected and Kexat never locks | Automatic: the next request gets a fresh courier | PD-69, ADR 0050 |
+| Courier ignores its deadline or its closed connection | Core closes the job connection at the deadline | The core discards anything sent later; the courier is expected to wipe and exit by itself, backed by the launch mechanism's limit (UNVERIFIED until SA/S-10) | Recorded by SA/S-10 | PD-69, PD-82 |
+| Courier cap reached | No free slot in the session's share or the vault-wide cap | The request waits in order within its session; past the waiting limit it gets the busy reply, logged and not counted (4.12) | Agent retries | PD-69, PD-85, AC-68 |
+| launchd delays or refuses courier starts | Job connection not accepted in time | The request waits and then gets the busy reply; repeated cases are shown in the Kexat window | If SA/S-10 shows it, the resident starter of PD-85 is used | PD-85 |
+| Recorded host resolves to a private, loopback, link-local or metadata address, or changes to one between check and dial | Courier's private-address check | Refused unless the owner recorded the host as private; the courier never dials an unchecked address | None needed | 4.9.3 step 1, ADR 0050 |
+| Seal or core restart while a courier job is in flight | Seal message, or the job connection ends | The job is not recalled; the reply is withheld and the agent gets the reply-withheld code; the job is logged as sent with its outcome unknown; the courier wipes its value and exits when its job or connection ends | Agent checks the outcome before resending | PD-82, AC-67 |
+| Seal during a staged re-issue, rotation or restore | Seal message during the write hold | The Seal applies at once; the operation is cancelled and its uncommitted generation deleted (stated, accepted denial of service by a window-driving agent) | Owner unseals and starts the operation again | PD-82 (b), 5.3.1 step 7 |
+| Update manifest withheld or altered | Courier error, or signature check failure | No notice; an altered manifest is discarded; the stale-manifest warning shows after 45 days | Automatic retry about daily | PD-71, ADR 0041 |
+| Native messaging host absent, exited or Chrome closed | No admitted host connection, or port closed | Fill and passkey requests get `browser_not_connected`; nothing else is affected | The agent reopens Chrome | ADR 0052 |
+| Hostile or malformed frames from the host, or a fill result with no matching request id | Core decoder, request-id check | That message is refused with a typed error; no fill is delivered without its single-use request id; never a core trap | None needed; frames join the hostile-input corpus (SA/S-11) | ADR 0052 (h), ADR 0005 |
+| Host connection fails admission or the parent-process check | Peer admission (4.1), PD-78 (b) | Connection refused; the Kexat window shows a notice | None needed | PD-78 |
+| User-level native messaging manifest added beside the root-owned one | Not detected by Kexat (which manifest Chrome prefers is UNVERIFIED until SA/S-11) | Covered by the stated limit of PD-75 | Recorded by SA/S-11 | PD-78 (a), T-046 |
 
 ---
 
@@ -1240,8 +1261,9 @@ A-17 forbids invented product targets for vault and log size, so these are engin
 
 | Path | Budget (vault overhead, excluding upstream and Touch ID time) | Reasoning | Measured in |
 |---|---|---|---|
-| Free `http_request` | p50 under 25 ms, p95 under 60 ms | Unix socket round trip under 1 ms (UNVERIFIED); session `fields` helper already running (first call in a session adds one spawn, under 20 ms p95 per F2/S-3); lookup and policy under 2 ms; one `F_FULLFSYNC` log commit about 17 ms (UNVERIFIED forum figure, F5 10.1); scrubbing linear in body size | F5/SP-3, F2/S-3, F4/S2 |
-| Free `http_request` on the fallback engine | p95 under 90 ms | Adds one `http_resp` helper spawn per request | SA/S-3 |
+| Free `http_request`, core part | p50 under 25 ms, p95 under 60 ms | Unix socket round trip under 1 ms (UNVERIFIED); session `fields` helper already running (first call in a session adds one spawn, under 20 ms p95 per F2/S-3); lookup and policy under 2 ms; one `F_FULLFSYNC` log commit about 17 ms (UNVERIFIED forum figure, F5 10.1); scrubbing of the courier's reply linear in body size | F5/SP-3, F2/S-3, F4/S2 |
+| Free `http_request`, courier part | No budget set here | One fresh courier process and one fresh TLS handshake per request, with no connection reuse (PD-69): tens of milliseconds by the maintainers' estimate, UNVERIFIED; plus any wait for a courier slot (3.14) | SA/S-10 (start latency and added latency at p50 and p95) |
+| Free `http_request` on the fallback engine | Restated from SA/S-3 | Under ADR 0050 the fallback shape runs in the courier (4.9.3); the earlier 90 ms p95 figure assumed a helper spawn from the core | SA/S-3 (re-scoped to the courier) |
 | SSH sign | p95 under 60 ms per login | One helper per connection (spawn under 20 ms) plus bind verification and one sign under 2 ms plus log commit | F2/S-1, F4/S4 |
 | `find_secrets` | p95 under 30 ms, and timing indistinguishable across Never, empty and pending cases | No log fsync on refusals (group commit); identical code path | F4/S7 |
 | Unlock after Touch ID | under 1 s | One ECIES decrypt in the Secure Enclave, one AEAD open, database open, two-phase slot rewrite (three fsyncs, 5.3.2); name-only backup check bounded at 3 s; open-segment verification and backup hashing run in the background | F1/SP-6, F5/SP-3 |
@@ -1255,7 +1277,8 @@ These budgets are for an uncontended disk. Under contention (8 and 32 concurrent
 | Process | Budget | Reasoning |
 |---|---|---|
 | Core, steady state | under 80 MiB resident | SQLCipher page cache capped at 16 MiB; session table and grants are small |
-| Core, egress path at its caps | under 100 MiB on top of steady state | 32 in-flight requests (4.9.1) times 1 MiB response, scrubber window and 1 MiB request body; the caps make this a ceiling, not an estimate (REL-09) |
+| Core, egress path at its caps | under 100 MiB on top of steady state | 32 in-flight requests (4.9.1) times the courier's decoded 1 MiB response, scrubber window and 1 MiB request body; the caps make this a ceiling, not an estimate (REL-09) |
+| Courier, per process | No budget set here | One job's caps (1 MiB request body, 1 MiB response, scrubber window) plus the TLS and HTTP stack chosen at M0; measured by SA/S-10. The number of courier processes is bounded by the courier cap (3.14) |
 | Core, during a snapshot | under 80 MiB plus 3 times the database size | `ATTACH ':memory:'` export plus `sqlite3_serialize` plus the ustar stream (F5 RT-1 point 3); the open-segment design keeps the database small |
 | Helper, request or SSH job | under 32 MiB | Fixed frame caps |
 | Helper, import job | under the declared Argon2id memory plus 64 MiB, at most 1,088 MiB; refused if it cannot be reserved | F5 6.8 bounds |
@@ -1292,8 +1315,8 @@ Without log-delta files, a day of use with no change costs one daily snapshot in
 ## 10. Observability
 
 - **Audit log** (5.5) is the product's record of what happened. The owner reads it in the Kexat window (HA-04). Never contains values.
-- **Operational log:** Apple unified logging with private fields only. The Swift app uses `Logger` with private interpolation; the Rust core and helper log through the platform crate (3.13) and never format a secret-bearing value; `print`, `NSLog`, `println!`, `eprintln!` and `dbg!` are banned in the core, helper and app (F2 RT-11). Subsystem `<id>`, categories per component. Contains states, codes, durations, counts; never values, names of Never secrets, usernames, notes, tokens, statement nonces, the recovery key.
-- **Kexat window status page:** lock state (including `degraded` and its reason); Touch ID status and reason; app restarts; core heartbeat ("not responding"); helper failures by job type (counts); last backup per destination with acknowledgement; last pipeline self-test; rollback and log-check results; floors and protocol ranges; access-group version; agent write counters against TM 11.1 limits; use-rate bucket levels; log size; free disk space; Remote Login setting.
+- **Operational log:** Apple unified logging with private fields only. The Swift app uses `Logger` with private interpolation; the Rust core, helper, courier and native messaging host log through the platform crate (3.13) and never format a secret-bearing value; `print`, `NSLog`, `println!`, `eprintln!` and `dbg!` are banned in the core, helper, courier, host and app (F2 RT-11). Subsystem `<id>`, categories per component. Contains states, codes, durations, counts; never values, names of Never secrets, usernames, notes, tokens, statement nonces, the recovery key.
+- **Kexat window status page:** lock state (including `degraded` and its reason, and whether the vault was sealed and when); courier failures, deadline ends, busy replies and withheld replies (counts); last update check through the courier and its result; connected browser bridge hosts and their parent program as read; Touch ID status and reason; app restarts; core heartbeat ("not responding"); helper failures by job type (counts); last backup per destination with acknowledgement; last pipeline self-test; rollback and log-check results; floors and protocol ranges; access-group version; agent write counters against TM 11.1 limits; use-rate bucket levels; log size; free disk space; Remote Login setting.
 - **Approval habituation counts (T-021, ADR 0039):** per reported program, per day, the number of approvals given, denials, popups that ended without an answer, and requests refused while paused, for the last 30 days, with the day's totals in the menu bar menu. Counts come from the log; no new data is collected.
 - **Agent-visible diagnostics:** `session` tool and `kexat why` show the session's own recent refusals with codes (F4 6.4.2); they reveal nothing beyond what the agent already saw.
 - **Diagnostics export (OPE-07, PD-41: opt-in, local, sent by hand, no telemetry).** Started only by the owner from the Kexat window or as `kexat doctor` in a terminal; written by the app or the CLI to a folder the owner picks; the owner reviews it and sends it by hand if they want support. Nothing is ever sent by the product (NFR-03). It works without the core, because the cases that need support most are the ones where the core is down:
@@ -1303,13 +1326,13 @@ Without log-delta files, a day of use with no change costs one daily snapshot in
   4. **Never included:** the database, log entries' agent text, values, item names of Never secrets, usernames, notes, tokens, statement nonces, the recovery key. A release-gate test seeds known secret strings, produces an export, and fails if any appears.
 
   Builds keep their dSYMs archived by build UUID so a report the owner sends can be symbolicated. The PRD requirement for diagnostics is FR-51, decided as PD-41 (formerly OQ-43).
-- **Crash reports:** `RLIMIT_CORE` zero for core and helper; macOS crash reports contain stack traces only. Panics in the core are treated as security bugs (F2 9, ADR 0005).
+- **Crash reports:** `RLIMIT_CORE` zero for core, helper and courier; macOS crash reports contain stack traces only. Panics in the core are treated as security bugs (F2 9, ADR 0005).
 
 ---
 
 ## 11. Deployment topology and file layout
 
-Single Mac, two role accounts, owner session. Paths under `/Library/Application Support/Kexat/` are kept under 104 bytes for socket paths (F4 6.1).
+Single Mac, three role accounts (core, helper, courier), owner session. Paths under `/Library/Application Support/Kexat/` are kept under 104 bytes for socket paths (F4 6.1).
 
 | Path | Owner and mode | Content |
 |---|---|---|
@@ -1317,6 +1340,8 @@ Single Mac, two role accounts, owner session. Paths under `/Library/Application 
 | `…/bin/kexatd` | root:wheel 0755 | Core daemon |
 | `…/bin/kexat-parse` | root:wheel 0755 | Parser helper |
 | `…/bin/kexat` | root:wheel 0755 | MCP shim and CLI |
+| `…/bin/` courier binary (name set at M0) | root:wheel 0755 | Courier (3.14) |
+| `…/bin/` native messaging host binary (name set with the fill work) | root:wheel 0755 | Browser bridge host (3.6), once the website work ships |
 | `…/bin/kexat-uninstall` | root:wheel 0755 | Uninstall tool (6.19), run by the owner with `sudo` |
 | `…/Kexat.app` | root:wheel, not writable by admin | Owner app (SA-D6) |
 | `…/data/` | core account 0700 | `CURRENT`, the committed generation `g<n>/` (database, closed segments, slot files, `floor.hint`, `owner.hint`), `tmp/`, `state/`, `reserve` (5.3) |
@@ -1324,14 +1349,19 @@ Single Mac, two role accounts, owner session. Paths under `/Library/Application 
 | `…/run/owner.sock`, `…/run/agent.sock` | core account 0600 plus ACL for the owner uid | Owner and agent sockets (4.1) |
 | `…/run/ssh/agent.sock` | core account 0600 plus ACL for the owner uid | ssh-agent socket |
 | `…/run/gateway.sock` | same | Day two |
+| Fill socket (recommended `…/run/fill.sock`) | core account 0600 plus ACL for the owner uid | Native messaging host's socket (4.1), once the website work ships |
 | `…/helper/` | root:wheel 0755 | |
 | `…/helper/parse.sock` | core account 0600 (launchd `SockPathOwner`, `SockPathMode`) | Helper socket |
-| `…/.accounts` | root:wheel 0644 | `GeneratedUID` marker for both role accounts |
+| Courier socket (path set at M0, beside the helper's) | core account 0600 (launchd `SockPathOwner`, `SockPathMode`, or the resident starter of PD-85) | Courier job socket (3.14, 4.3.1) |
+| `…/.accounts` | root:wheel 0644 | `GeneratedUID` marker for the three role accounts |
 | `/Library/LaunchDaemons/<id>.kexatd.plist` | root:wheel 0644 | Core job |
 | `/Library/LaunchDaemons/<id>.parse.plist` | root:wheel 0644 | Helper socket job |
+| Courier LaunchDaemon plist under `/Library/LaunchDaemons/` (name set at M0) | root:wheel 0644 | Courier job (3.14) |
+| `/Library/Google/Chrome/NativeMessagingHosts/` Kexat manifest (name set with the fill work) | root, system-wide | Native messaging manifest naming the host and the extension id (PD-78 (a)), once the website work ships |
 | `/Library/LaunchAgents/<id>.app.plist` | root:wheel 0644 | App job |
 | `~/Library/Keychains/` (data protection keychain) | owner | Secure Enclave key references; confinement per F1/SP-14, no Team ID access group (PD-47) |
 | Copy 1 folder, copy 2 volume | owner | Ciphertext snapshots, segments, markers |
+| Kexat extension source tree, loaded unpacked into the agent's Chrome profile | owner | Not installed by the package; writable by programs of the owner account (PD-65 (b), stated limit) |
 
 Every binary: ad hoc signature (no Developer ID, PD-47), hardened runtime, secure timestamp where ad hoc signing allows it (UNVERIFIED), no `get-task-allow`, no DYLD or library-validation exceptions, same `CFBundleVersion` per release, arm64 only. The package is not notarized and carries a published SHA-256 checksum. Supported: Apple silicon with Touch ID (built in or Magic Keyboard with Touch ID), macOS 15 or later (E-1, decided as PD-30). Test matrix macOS 15, 26 and 27.
 
@@ -1344,10 +1374,14 @@ Every binary: ad hoc signature (no Developer ID, PD-47), hardened runtime, secur
 | Teams and multiple users (NFR-06, HA-09) | Vault id in every key derivation and AAD; owner uid is enrolled data, not a constant; envelope reserves `principal`; statement `format` versioned | One database per vault id, shared nothing; LaunchAgent's single-owner exit rule becomes a uid-to-vault mapping; statement gains a principal field in a new `format` (F1 9). Never assume one uid in the core's data model. |
 | Cloud agents (D-09, NFR-05) | Transport-agnostic envelope; check order independent of face | A remote face must authenticate its own principal and set `principal`; it must never be a TCP listener reachable by local pages; approvals still need the owner's Touch ID at the Mac. |
 | Phone (PD-01, DEP-04) | Backups readable with stock tools from the recovery key; published format document | Never tie the vault format to SQLCipher or Apple-only APIs inside the backup; keep the format document and test vectors current. |
-| Linux and Windows (PD-27, PD-50) | Policy, storage, SSH rules, TOTP and WebAuthn logic are pure Rust crates; the cryptography set runs on Linux (ADR 0045); formats specified with vectors (F2 7.2) | Keep platform code (socket peer checks, Secure Enclave, launchd, sandbox) in the platform crate and the Swift app; no platform types in the format or the helper protocol. |
-| Owner fill of their own logins (PD-13) | Fill path designed for agents (roadmap, ADR 0046) | When added, start it only from the Kexat window and reuse the agent fill path. |
-| Browser extension, website fill, signup fill, passkeys (PD-48, ADR 0046) | Designs kept in 3.6, 3.7, 4.8, 6.7, 6.9 and 6.10 | When they return, their channel to the core is a core socket under ADR 0044, the extension stays plain JavaScript (DP-11), and the superseded ADRs 0023, 0026 and 0040 are the starting point. Autofill returning reopens FR-02 (PD-49). |
-| Gateway (day two), TCP, CONNECT proxy | Unix-socket gateway contract written; egress engine shared | Keep the egress engine face-agnostic; TCP only with F3 RT conditions and an owner opt-in. |
+| Linux and Windows (PD-27, PD-50) | Policy, storage, SSH rules, TOTP and WebAuthn logic are pure Rust crates; the cryptography set runs on Linux (ADR 0045); formats specified with vectors (F2 7.2) | Keep platform code (socket peer checks, Secure Enclave, launchd, sandbox, the courier's launch and sandbox, the bridge's parent-process check) in the platform crate and the Swift app; no platform types in the format, the helper protocol or the courier job protocol. The courier's TLS and HTTP client sits behind one seam linked into the courier only. |
+| Owner fill of their own logins (PD-13) | Fill path built for agents (ADR 0052) | When added, start it only from the Kexat window and reuse the agent fill path. Autofill returning reopens FR-02 (PD-49). |
+| Other browsers, a Chrome Web Store listing, password change by agents, authenticator code (TOTP) fill (PD-70) | Chrome extension, host and fill rules in 3.6, 3.7 and 4.8 (ADR 0052) | Add each on demand by amendment or its own ADR; the extension stays plain JavaScript (DP-11), and the host's channel stays a core socket under ADR 0044. |
+| A stronger website login design (ADR 0052 option 5: a browser in a separate account, a virtual machine or a remote host) | Fill bound to single-use request ids; nothing in the core assumes the browser shares the agent's account | Write it as a new ADR when it becomes workable on one Mac. |
+| Databases and other non-web connections (PD-60, PD-70, PD-76, ADR 0053) | Design only; a database password is a labelled hand-over (6.11) | One type at a time, each through its own ADR with fresh research, which decides which component performs the login; never by widening the courier's job without that ADR. |
+| Signing schemes beyond SSH and passkeys (PD-70) | Kind 1 pathway pattern (the core signs, the agent carries the proof) | Each as its own ADR and record type (ADR 0051 amendment). |
+| Path or method scope for an API key place (PD-70) | Exact host and port only (C-4) | Add the field by amendment of ADR 0051. |
+| Gateway (day two), TCP, CONNECT proxy | Unix-socket gateway contract written; egress through the courier | Keep the egress path face-agnostic; the gateway sends through the courier (ADR 0021 amendment of 2026-12-11); TCP only with F3 RT conditions and an owner opt-in. |
 | Post-quantum and format changes | age recipient type replaceable; 30-day retention cycles old files out | Keep one recipient per file; never mix PQ and classical recipients in one file (F2 RT-9). |
 | Hardware-bound SSH keys | Not built | A separate key class that always needs Touch ID (R6 R-10). |
 | Apple allows daemon use of the data protection keychain | Not assumed | Moving keys into the core must be possible without changing the statement format (F1 9). |
