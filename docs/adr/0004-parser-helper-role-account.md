@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panels F2 and F3). Launch shape proposed (SA-D2, SA-D9); pending spike SA/S-2. Amended 2026-12-07 (DP-1, DP-3, DP-9, see Amendment). Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): Rust helper `kexat-parse`; extension jobs removed; parsing-rule scope reopened for the Rust core. Amended 2026-12-11 (see Amendment): code-signature evaluation added to the IND-06 parsing scope. Amended 2026-12-11 (see Amendment): TLS and HTTP parsing leave the core for the courier (ADR 0050, proposed 2026-12-11 pending SA/S-10). Amended 2026-12-11 (see Amendment, the update check and website login inputs): no TLS client stays in the core; signup password rules are parsed in the helper; extension messages are never parsed in the core.
+Accepted 2026-12-07 (decision panels F2 and F3). Launch shape proposed (SA-D2, SA-D9); pending spike SA/S-2. Amended 2026-12-07 (DP-1, DP-3, DP-9, see Amendment). Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): Rust helper `kexat-parse`; extension jobs removed; parsing-rule scope reopened for the Rust core. Amended 2026-12-11 (see Amendment): code-signature evaluation added to the IND-06 parsing scope. Amended 2026-12-11 (see Amendment; its content is Proposed): TLS and HTTP parsing leave the core for the courier (ADR 0050, proposed 2026-12-11 pending SA/S-10). Amended 2026-12-11 (see Amendment, the update check and website login inputs; its content is Proposed): no TLS client stays in the core; signup password rules are parsed in the helper; extension messages are never parsed in the core.
 
 ## Date
 
@@ -97,6 +97,8 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 - **Unchanged.** The helper's role account, launch shape, sandbox with no network, rlimits, caps and the rule that the core re-checks every helper result. The helper never receives a job from the courier, and the courier never receives one from the helper.
 
 ## Amendment (2026-12-11): the update check and website login inputs
+
+The content of this amendment is Proposed with ADR 0050 and ADR 0052 and is accepted only with them.
 
 The amendment "TLS and HTTP parsing leave the core" above stays Proposed with ADR 0050 (2026-12-11) and is accepted only with it, pending SA/S-10.
 

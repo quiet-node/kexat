@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F2; findings F4 RT-1, RT-15, RT-16). Fallback shape proposed (SA-D3); pending spikes F2/S-6 (re-scoped) and SA/S-3. Amended 2026-12-07 (REL-09, SEC-07, SEC-11, see Amendment). Amendment of 2026-12-09 (PD-50) is Proposed: the HTTP and TLS client of the Rust core is unsettled and is decided at M0. Amended 2026-12-11 (see Amendment): response-header removal list restored from decision panel F4. Amended 2026-12-11 (see Amendment; its content is Proposed): scrubbing at every base64 alignment and in hex. Amended 2026-12-11 (see Amendment): egress moves to the courier of ADR 0050, proposed with ADR 0050 on 2026-12-11 pending SA/S-10 and the re-scoped F2/S-6 and SA/S-3; guards unchanged. Amended 2026-12-11 (see Amendment, the courier after the third round): the courier also performs the update check, so the HTTP and TLS client is the courier's only; a reply in flight at a seal or a core restart is withheld with a fixed code; the courier cap has a per-session share.
+Accepted 2026-12-07 (decision panel F2; findings F4 RT-1, RT-15, RT-16). Fallback shape proposed (SA-D3); pending spikes F2/S-6 (re-scoped) and SA/S-3. Amended 2026-12-07 (REL-09, SEC-07, SEC-11, see Amendment). Amendment of 2026-12-09 (PD-50) is Proposed: the HTTP and TLS client of the Rust core is unsettled and is decided at M0. Amended 2026-12-11 (see Amendment): response-header removal list restored from decision panel F4. Amended 2026-12-11 (see Amendment; its content is Proposed): scrubbing at every base64 alignment and in hex. Amended 2026-12-11 (see Amendment; its content is Proposed): egress moves to the courier of ADR 0050, proposed with ADR 0050 on 2026-12-11 pending SA/S-10 and the re-scoped F2/S-6 and SA/S-3; guards unchanged. Amended 2026-12-11 (see Amendment, the courier after the third round; its content is Proposed): the courier also performs the update check, so the HTTP and TLS client is the courier's only; a reply in flight at a seal or a core restart is withheld with a fixed code; the courier cap has a per-session share.
 
 ## Date
 
@@ -104,6 +104,8 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 - **What is open.** What a lock, logout, crash or update does to a job already handed to the courier (with PRD OQ-60); and whether the fallback engine of SA 4.9.3 and the `http_resp` helper job survive, since the courier parses upstream framing outside the core. F2/S-6 and SA/S-3 are re-scoped to the courier when ADR 0050 is accepted; until then their rows stand as written.
 
 ## Amendment (2026-12-11): the courier after the third round
+
+The content of this amendment is Proposed with ADR 0050 and is accepted only with it.
 
 ADR 0050 was proposed on 2026-12-11, pending SA/S-10 and the re-scoped F2/S-6 and SA/S-3, so the amendment "egress moves to the courier" above stays Proposed with it and is accepted only with it; nothing in it that depends on those spikes is claimed until they pass. The points below were settled the same day and are recorded as PRD PD-71, PD-82 and PD-85.
 
