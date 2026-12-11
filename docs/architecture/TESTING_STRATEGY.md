@@ -379,7 +379,7 @@ These are integration cases (type IT), not scans.
 | IA-13 | After a fingerprint change or missing keys, the only path to new keys is a restore from backup with the recovery key; no wait and no device-code path exists (PD-45); a thief with the Mac and the login password cannot re-enrol | F1/SP-13 |
 | IA-14 | Logout lock: pinned `loginwindow` predicate; a suspended copy of `loginwindow` created with `POSIX_SPAWN_START_SUSPENDED` cannot keep Kexat unlocked after logout; fast user switching, screen lock, app kill and `launchctl bootout` of the app do not lock | SA/S-1 |
 | IA-15 | Agent write limits and growth: 64 KiB per value, 200 writes per 24 hours, 5,000 records or 32 MiB retained; use-rate token buckets; refusal rate limits; each tested at, below and above, and the numbers compared to the log budget in SA 9.3 | TM 11.1, 11.2, ADR 0028, ADR 0038 |
-| IA-16 | Owner socket and pre-admission bounds (ADR 0007 amendment of 2026-12-11, Proposed): a second admitted owner connection is refused while one is live; after the live connection closes or its app exits, the app's reconnect is admitted; every core-to-app message goes only to the live connection, and an `answer` on any other connection is refused; on the owner and agent sockets, connections beyond the cap waiting for admission, and an admission check past its deadline, are closed without a reply while a genuine peer that arrives next is still admitted and other connections keep being served | SA 4.1, F1/SP-16 |
+| IA-16 | Owner socket and pre-admission bounds (ADR 0007 amendment of 2026-12-11, Proposed): a second admitted owner connection is refused while one is live; after the live connection closes or its app exits, the app's reconnect is admitted; every core-to-app message goes only to the live connection, and an `answer` on any other connection is refused; on every core socket face (owner, agent, ssh-agent), connections beyond the cap waiting for admission, and an admission check past its deadline, are closed without a reply while a genuine peer that arrives next is still admitted and other connections keep being served | SA 4.1, F1/SP-16 |
 
 ### 6.10 Secret hygiene and other checks
 
@@ -700,7 +700,7 @@ Pass: identical results across clients; no per-agent configuration needed; sessi
 
 **MS-15 Update, downgrade, anti-phishing (F3/S7, F3 RT-4, RT-5, VF-03, VF-04, VF-11; ADR 0041)**
 1. Update from the previous release to the candidate: the notice names the expected file and SHA-256 checksum; check the downloaded file against it; install; Kexat starts locked; Touch ID unlocks; any migration runs.
-2. A running agent session from the previous build keeps working above the floor, or gets `client_outdated` below it with the restart message.
+2. A running agent session from the previous build keeps working above the floor, with a new session and no approval from before the update, or gets `client_outdated` below it with the restart message.
 3. Install the older package over the newer one: the older core relocks with "install build N or later".
 4. Offer a wrong-file and wrong-Team-ID package: the notice's instruction lets a careful owner reject it.
 Pass: as written.
