@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-09 (maintainers; PRD PD-50). Supersedes ADR 0003 (Swift everywhere) and ADR 0006 (XPC listeners). Peer admission over the socket is pending spike F1/SP-16, which replaces F1/SP-15. No admission claim is made until F1/SP-16 passes. Amended 2026-12-11 (see Amendment): F1/SP-16 descriptor cases in both directions. Amended 2026-12-11 (see Amendment): dependency inventory revisit condition. Amended 2026-12-11 (see Amendment): a fourth Rust process, the courier, and a new boundary (ADR 0050, proposed 2026-12-11 pending SA/S-10); dependency rule unchanged. Amended 2026-12-11 (see Amendment, the core without network and the browser bridge host): the courier is the only process that goes online, the update check included; a native messaging host for the Chrome extension joins, with peer checks on a socket of its own as recommended in ADR 0052 (pending SA/S-11 and F1/SP-16).
+Accepted 2026-12-09 (maintainers; PRD PD-50). Supersedes ADR 0003 (Swift everywhere) and ADR 0006 (XPC listeners). Peer admission over the socket is pending spike F1/SP-16, which replaces F1/SP-15. No admission claim is made until F1/SP-16 passes. Amended 2026-12-11 (see Amendment): F1/SP-16 descriptor cases in both directions. Amended 2026-12-11 (see Amendment): dependency inventory revisit condition. Amended 2026-12-11 (see Amendment; its content is Proposed): a fourth Rust process, the courier, and a new boundary (ADR 0050, proposed 2026-12-11 pending SA/S-10); dependency rule unchanged. Amended 2026-12-11 (see Amendment, the core without network and the browser bridge host; its content is Proposed): the courier is the only process that goes online, the update check included; a native messaging host for the Chrome extension joins, with peer checks on a socket of its own as recommended in ADR 0052 (pending SA/S-11 and F1/SP-16).
 
 ## Date
 
@@ -100,6 +100,8 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 - **Dependency rule unchanged.** The HTTP and TLS client still needs its own ADR at M0 and comes from the allowlist rule above; it is linked into the courier only, unless the answer to PRD OQ-67 keeps the update-manifest fetch in the core. The courier links the one reviewed unsafe crate for `mlock` and sandbox entry. Open: system trust evaluation and the system resolver that ADR 0050 recommends for the courier may need calls into Apple frameworks (for example Security.framework) through FFI, either inside the chosen TLS crate or in Kexat code (UNVERIFIED which). Recommended: any such call that Kexat code makes lives in the one reviewed unsafe crate, recorded with the client-choice ADR at M0; FFI inside a third-party crate is reviewed under that ADR. Until then this amendment adds no `unsafe` or FFI site of its own.
 
 ## Amendment (2026-12-11): the core without network and the browser bridge host
+
+The content of this amendment is Proposed with ADR 0050 and ADR 0052 and is accepted only with them.
 
 The amendment "the courier, a fourth Rust process" above stays Proposed with ADR 0050 (2026-12-11) and is accepted only with it, pending SA/S-10.
 

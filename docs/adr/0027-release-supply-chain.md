@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (F1 RT-6, RT-8, R6 R-8). The review element is owned by ADR 0033 (no custom cryptography) and ADR 0042 (internal review, no paid external review). Amended 2026-12-07 (DP-3, no cask, see Amendment). Amended 2026-12-08 (PD-46, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): no Developer ID or notarization; checksums published. Amended 2026-12-09 (PD-48, PD-50, PD-51, PD-54, see Amendment): Rust supply chain, release keys in a separate macOS account, no extension upload key. Amended 2026-12-11 (see Amendment): what the two CI builds show; custody wording.
+Accepted (F1 RT-6, RT-8, R6 R-8). The review element is owned by ADR 0033 (no custom cryptography) and ADR 0042 (internal review, no paid external review). Amended 2026-12-07 (DP-3, no cask, see Amendment). Amended 2026-12-08 (PD-46, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): no Developer ID or notarization; checksums published. Amended 2026-12-09 (PD-48, PD-50, PD-51, PD-54, see Amendment): Rust supply chain, release keys in a separate macOS account, no extension upload key. Amended 2026-12-11 (see Amendment): what the two CI builds show; custody wording. Amended 2026-12-11 (see Amendment, the extension and its bridge host return; its content is Proposed): no store upload key; the bridge host joins the reproducible-build and signing pipeline; the unpacked extension source follows DP-11.
 
 ## Date
 
@@ -89,3 +89,11 @@ This amendment changes no decision. It narrows two statements that say more than
 
 - **"Two independent CI builds."** The two builds of a release run from the same workflow definition, on the same pinned runner images, with the same toolchain downloads. Their unsigned comparison shows that the build is deterministic and catches a single tampered runner or a nondeterministic step. It does not catch a compromised workflow, runner image, toolchain download or account that can change the workflow: those produce two identical builds that compare equal. That case stays inside the "single point of total compromise" stated above (TM T-072). "Independent" in this ADR, SEC 8 and IMPLEMENTATION_PLAN 9.3 means separate runs, not independent builders.
 - **Custody.** "A dedicated release Mac that runs no agents" and "offline" read, for the first release, as the separate macOS user account on the project's one Mac set out in the amendment of 2026-12-09, on the Mac where the owner account runs agents and where root-level spikes run in the test account. The release keys themselves are not held in a hardware key (revisit condition of that amendment); hardware-key 2FA on the accounts that can publish or sign is unchanged. TM T-072 and T-112 are re-scored against this custody (TM revision 2.9).
+
+## Amendment (2026-12-11): the extension and its bridge host return
+
+The content of this amendment is Proposed with ADR 0052 and is accepted only with it. The bullet "No extension" of the amendment of 2026-12-09 stays as written and is read with this one.
+
+- **Chrome Web Store upload key.** Stays out of the offline-key list: there is no store listing in the first release (PRD PD-65 (b), PD-70).
+- **Bridge host.** The native messaging host binary of ADR 0052, installed root-owned by the `.pkg` (PRD PD-78), joins the reproducible-build comparison and the release signing pipeline like the other Rust binaries, the courier of ADR 0050 included.
+- **Extension source.** The extension is loaded unpacked from the source tree, so it is not a release artefact; its toolchain rule (plain JavaScript, no npm, no bundler) is IMPLEMENTATION_PLAN DP-11.

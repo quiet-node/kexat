@@ -374,7 +374,7 @@ A Never secret, an empty place, an imported place not yet confirmed and an unkno
 - Rate-limit and capacity effects: tokens are charged by operation kind, never by outcome (SA 4.4), tested by sending the same request kinds at Never and at empty places and comparing bucket levels.
 - Signup against a Never record (PD-73): a signup whose site and username match a Never record and a signup with no match give the same reply in bytes, timing and log shape, the same database growth, and each saves a new pending record.
 - Website login and passkey requests (ADR 0052): a fill or passkey request for a Never record and one for a host or relying party with nothing recorded give the same reply in bytes, timing and log shape.
-- Courier codes: the busy reply and the reply-withheld code are given only for a request that passed step 8 and reached the wait or the courier, so they never separate Never from empty (PD-82, PD-85).
+- Courier codes: the busy reply and the reply-withheld code are given only for a request that passed step 8 and reached the wait or the courier, so they never separate Never from empty (PD-82, PD-85). With the courier cap full, a request for a host recorded only for a Never item and one for a host never recorded each get the `nothing_available` reply, never `courier_busy`, in bytes, timing and log shape (ADR 0050 (b)).
 
 ### 6.8 Blind HTTP egress through the courier, and the scrubber
 
