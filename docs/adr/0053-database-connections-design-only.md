@@ -71,5 +71,5 @@ Databases and other non-web connection types are not in the first release. They 
 ## Revisit conditions
 
 - Owners or agents need a specific database or connection type: write its ADR, with fresh research on its login mechanism and a spike.
-- A database type offers a login that fits the web pathway (a bearer token in a header over HTTP): it is served by the courier with no new ADR beyond any OQ-50 scoping.
+- A database type offers a login that fits the web pathway (a bearer token in a header over HTTP): it is served by the courier with no new ADR; path or method scoping stays a roadmap item (PD-70).
 - A per-type ADR would put protocol parsing into the core: stop; that contradicts PD-59 and ADR 0004.
