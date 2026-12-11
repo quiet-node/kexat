@@ -262,10 +262,10 @@ In the first release, built last (PD-63). Chrome first; other browsers, a Chrome
 
 | Field | Content |
 |---|---|
-| Responsibility | Data-plane blind HTTP for SDKs that take a base URL, sharing the egress engine with `http_request` (F4 6.5). Not shipped on day one (F4 ruling). |
+| Responsibility | Data-plane blind HTTP for SDKs that take a base URL, sharing the checks and the courier path of `http_request` (F4 6.5; ADR 0021 amendment of 2026-12-11: when it is designed, it sends through the courier). Not shipped on day one (F4 ruling); day two and design only. |
 | Account | Served by the core. |
 | Launch | Bound by the core when the feature ships. |
-| Interfaces | Unix socket `run/gateway.sock` only, same node ACL and `getpeereid` rule as SSH, plus a per-session `vgw_` token. No loopback TCP listener on any day (F3 ruling, F4 RT-10); TCP is a revisit item only. Request heads parsed in a per-connection helper; bodies and responses stream in the core. |
+| Interfaces | Unix socket `run/gateway.sock` only, same node ACL and `getpeereid` rule as SSH, plus a per-session `vgw_` token. No loopback TCP listener on any day (F3 ruling, F4 RT-10); TCP is a revisit item only. Request heads parsed in a per-connection helper; bodies pass through the core to the courier, and responses come back through the core's decoder and scrubber (4.3.1). |
 | State owned | Per-session tokens in memory. |
 | Trusts | Nothing from the client. |
 | Failure behaviour | As `http_request`. |
