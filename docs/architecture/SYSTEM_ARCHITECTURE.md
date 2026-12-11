@@ -1570,6 +1570,7 @@ ADRs are in `docs/adr/NNNN-slug.md` (index: [docs/adr/README.md](../adr/README.m
 | 0048 | Owner containment actions: lock now, and end all grants and sessions (`owner-containment-actions`) | proposed 2026-12-11; pending OQ-49 and OQ-65 | Design review 2026-12-11 (agent-authz-3) |
 | 0049 | Core-verified update copy: the installed core checks the update package against the signed manifest before the Installer opens it (`core-verified-update-copy`) | proposed 2026-12-11; pending spike F3/S15 (and OQ-66 if only its Gatekeeper criterion fails); amends the reading of ADR 0041 and 3.11 for updates | Design review 2026-12-11 (platform-4, ops-plan-1) |
 | 0050 | Vault and courier split: the core never contacts outside servers (`vault-and-courier-split`) | proposed 2026-12-11 (PD-59, PD-60, PD-61); pending spike SA/S-10 and OQ-67 (update-manifest fetch); amends 0004, 0020 and 0044 (amendments proposed) | Maintainers' direction of 2026-12-11 |
+| 0051 | Vault record structure: records are data only and each secret is bound to its place of use (`vault-record-structure`) | proposed 2026-12-11 (PD-62); pending OQ-70 (candidate fields) and OQ-69 (passkey record); new fields relative to 5.1 marked proposed | Maintainers' direction of 2026-12-11 |
 
 ADR 0047 (engineering process, PD-57) is reserved and is written with the project harness at M0.
 
@@ -1587,7 +1588,7 @@ Amendments dated 2026-12-07 record the answers accepted as PRD PD-29 to PD-43: A
 
 PD-48 to PD-56 (2026-12-09) are recorded in ADR 0044 (PD-50), ADR 0045 (PD-51) and ADR 0046 (PD-48), all new, and in dated amendments to ADR 0015 (PD-53), ADR 0032 (PD-55) and ADR 0036 (PD-54); the ADR 0020 amendment on the TLS and HTTP stack of the Rust core is Proposed. Where an earlier ADR names XPC, CryptoKit, Swift-only code or the browser extension, ADR 0044, ADR 0045 and ADR 0046 govern.
 
-PD-59, PD-60 and PD-61 (2026-12-11) are recorded in ADR 0050 (new, Proposed) and in dated amendments to ADR 0004, ADR 0020 and ADR 0044, whose content is Proposed. Until ADR 0050 is accepted, sections 3.2, 4.3, 4.9 and 6.4 stand as written; once it is accepted, they are read through ADR 0050 (the courier sends every blind request; the core opens no outbound connection for agent requests) and are rewritten to match.
+PD-59 to PD-62 (2026-12-11) are recorded in ADR 0050 (PD-59, PD-60, PD-61) and ADR 0051 (PD-62), both new and Proposed, and in dated amendments to ADR 0004, ADR 0020 and ADR 0044, whose content is Proposed. Until those ADRs are accepted, sections 3.2, 4.3, 4.5, 4.9, 5.1 and 6.4 stand as written; once they are accepted, they are read through ADR 0050 (the courier sends every blind request; the core opens no outbound connection for agent requests) and ADR 0051 (the record structure: records are data only, fields per type), and are rewritten to match.
 
 ---
 
