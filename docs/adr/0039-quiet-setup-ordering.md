@@ -78,5 +78,5 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 
 ## Amendment (2026-12-11): the extension-install hand step
 
-- With ADR 0052 (accepted 2026-12-11, built last) the extension returns for Chrome, loaded unpacked by the owner from the source tree with Developer mode on (PD-65 (b)). The conditional extension-install hand step of PD-32 (d) is read through this: it is a setup step for owners who use website login (recommended: placed after the secret-bearing hand steps). Whether an agent can load an unpacked extension without a person is UNVERIFIED and is recorded by the re-scoped F4/S5 and SA/S-11.
+- With ADR 0052 (proposed 2026-12-11, built last) the extension returns for Chrome, loaded unpacked by the owner from the source tree with Developer mode on (PD-65 (b)). The conditional extension-install hand step of PD-32 (d) is read through this: it is a setup step for owners who use website login (recommended: placed after the secret-bearing hand steps). Whether an agent can load an unpacked extension without a person is UNVERIFIED and is recorded by the re-scoped F4/S5 and SA/S-11.
 - This pointer changes nothing else; the content of the amendment of 2026-12-11 on the quiet phase stays Proposed.
