@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-09 (maintainers; PRD PD-50). Supersedes ADR 0003 (Swift everywhere) and ADR 0006 (XPC listeners). Peer admission over the socket is pending spike F1/SP-16, which replaces F1/SP-15. No admission claim is made until F1/SP-16 passes. Amended 2026-12-11 (see Amendment): F1/SP-16 descriptor cases in both directions. Amended 2026-12-11 (see Amendment): dependency inventory revisit condition.
+Accepted 2026-12-09 (maintainers; PRD PD-50). Supersedes ADR 0003 (Swift everywhere) and ADR 0006 (XPC listeners). Peer admission over the socket is pending spike F1/SP-16, which replaces F1/SP-15. No admission claim is made until F1/SP-16 passes. Amended 2026-12-11 (see Amendment): F1/SP-16 descriptor cases in both directions. Amended 2026-12-11 (see Amendment): dependency inventory revisit condition. Amended 2026-12-11 (see Amendment; its content is Proposed): a fourth Rust process, the courier, and a new boundary (ADR 0050); dependency rule unchanged.
 
 ## Date
 
@@ -90,3 +90,11 @@ This amendment changes no decision. It makes the F1/SP-16 cases match the requir
 This amendment changes no decision. It adds one revisit condition that the list above lacked.
 
 - **Revisit condition added.** The Rust dependency tree that M0 actually admits is larger than maintainers accept for the core: the transitive crate inventory recorded by F2/S-5, together with the crates admitted by the M0 ADRs (async runtime, HTTP and TLS client, CBOR) and by the ADR 0045 gaps (slot D P-256 key agreement and AES-GCM, ECDSA SSH signing, Bitwarden export). Then the Rust and Swift comparison is re-run with the measured numbers and recorded as a new ADR, as the F2/S-5 fallback already says. The size of that tree is UNVERIFIED until F2/S-5 runs.
+
+## Amendment (2026-12-11): the courier, a fourth Rust process (ADR 0050)
+
+The content of this amendment is **Proposed** (2026-12-11) and waits for maintainers to accept ADR 0050; the Decision above and the earlier amendments stand until then.
+
+- **Components.** A fourth Rust process, the courier, joins the core, the parser helper and the CLI and MCP shim. It runs under its own role account and is the only Kexat process with outbound network reach for agent requests. The core list above loses "egress".
+- **New boundary.** The core-courier channel is a one-way job hand-off from the core over a Unix socket that only the core account can open, with `getpeereid` checks on both sides before any byte is sent, as for the helper (SA 3.2). It is not one of the core's listeners: the courier is never admitted on `run/owner.sock`, `run/agent.sock` or `run/ssh/agent.sock`, and the owner and agent peer admission above (pending F1/SP-16) is unchanged.
+- **Dependency rule unchanged.** The HTTP and TLS client still needs its own ADR at M0 and comes from the allowlist rule above; it is linked into the courier only. The courier links the one reviewed unsafe crate for `mlock` and sandbox entry; no new `unsafe` or FFI site is added by this amendment.

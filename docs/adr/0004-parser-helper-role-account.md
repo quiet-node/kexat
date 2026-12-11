@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panels F2 and F3). Launch shape proposed (SA-D2, SA-D9); pending spike SA/S-2. Amended 2026-12-07 (DP-1, DP-3, DP-9, see Amendment). Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): Rust helper `kexat-parse`; extension jobs removed; parsing-rule scope reopened for the Rust core. Amended 2026-12-11 (see Amendment): code-signature evaluation added to the IND-06 parsing scope.
+Accepted 2026-12-07 (decision panels F2 and F3). Launch shape proposed (SA-D2, SA-D9); pending spike SA/S-2. Amended 2026-12-07 (DP-1, DP-3, DP-9, see Amendment). Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): Rust helper `kexat-parse`; extension jobs removed; parsing-rule scope reopened for the Rust core. Amended 2026-12-11 (see Amendment): code-signature evaluation added to the IND-06 parsing scope. Amended 2026-12-11 (see Amendment; its content is Proposed): TLS and HTTP parsing leave the core for the courier (ADR 0050).
 
 ## Date
 
@@ -86,3 +86,12 @@ This amendment changes no decision. It adds one item to the open scope question 
 - **The item the list missed.** Peer admission over the local socket (ADR 0044, SA 4.1) has the core's platform crate evaluate the code signature of the connecting process through Apple's code-signing API: its requirement, its flags and its entitlements. Any same-user binary can connect, so that signature data is chosen by a possibly hostile peer, and, on recalled Apple behaviour, Apple system code parses it inside the core, which holds the VMK (UNVERIFIED; F1/SP-16 records where the evaluation runs). The 2026-12-09 amendment named the HTTP client, the socket frame decoder and the `age` crate as the parsers whose place in the core is open; it did not name this one.
 - **Scope.** The code-signature evaluation joins IND-06 in [RISK_REGISTER](../architecture/RISK_REGISTER.md) and is decided at M0 with the others. DP-1 accepted bugs in Apple's parsers as a residual for TLS, HTTP framing and XPC typed decoding; whether that acceptance carries over to this path is part of the IND-06 decision, not assumed here. Its cost and its parser risk are UNVERIFIED; F1/SP-16 measures the cost of one admission check.
 - **Bound meanwhile.** The check runs off the accept path, with a cap on connections waiting for admission and a deadline on each check (SA 4.1; ADR 0007 amendment of 2026-12-11, Proposed), so it cannot stall accepting or serving other connections.
+
+## Amendment (2026-12-11): TLS and HTTP parsing leave the core (ADR 0050)
+
+The content of this amendment is **Proposed** (2026-12-11) and waits for maintainers to accept ADR 0050; the Decision above and the earlier amendments stand until then.
+
+- **Scope change.** Under ADR 0050 the TLS stack and upstream HTTP response framing run in the courier, a separate process under its own role account that holds no vault key. They leave the core, so the HTTP client is no longer one of the parsers whose place in the core is open under IND-06. The socket frame decoder, the `age` crate on restore input and the code-signature evaluation stay in that open question.
+- **New core input.** The core reads the courier's reply (status, headers, body, `scrubbed` flag) through one decoder with a size cap, a depth cap and a typed error, like a helper reply, and treats it as hostile (ADR 0005).
+- **Helper jobs.** The `fields` job for agent request parts stays in the helper unchanged. Whether the `http_resp` job (fallback engine only) is still needed is open with the courier's client choice.
+- **Unchanged.** The helper's role account, launch shape, sandbox with no network, rlimits, caps and the rule that the core re-checks every helper result. The helper never receives a job from the courier, and the courier never receives one from the helper.
