@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (F1 RT-6, RT-8, R6 R-8). The review element is owned by ADR 0033 (no custom cryptography) and ADR 0042 (internal review, no paid external review). Amended 2026-12-07 (DP-3, no cask, see Amendment). Amended 2026-12-08 (PD-46, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): no Developer ID or notarization; checksums published. Amended 2026-12-09 (PD-48, PD-50, PD-51, PD-54, see Amendment): Rust supply chain, release keys in a separate macOS account, no extension upload key.
+Accepted (F1 RT-6, RT-8, R6 R-8). The review element is owned by ADR 0033 (no custom cryptography) and ADR 0042 (internal review, no paid external review). Amended 2026-12-07 (DP-3, no cask, see Amendment). Amended 2026-12-08 (PD-46, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): no Developer ID or notarization; checksums published. Amended 2026-12-09 (PD-48, PD-50, PD-51, PD-54, see Amendment): Rust supply chain, release keys in a separate macOS account, no extension upload key. Amended 2026-12-11 (see Amendment): what the two CI builds show; custody wording.
 
 ## Date
 
@@ -82,3 +82,10 @@ Read with ADR 0043. The first release has no Developer ID certificate and no not
 - **Reproducible builds.** Two independent CI builds of the same commit are still compared unsigned, now for the Rust binaries and the Swift app. Whether either builds reproducibly is UNVERIFIED until TM/SP-23 passes; the revisit condition about Swift binaries above applies to the Rust binaries and the Swift app alike.
 - **No extension (PD-48, ADR 0046).** There is no browser extension in the first release, so the Chrome Web Store upload key and the extension build drop out of the offline-key list and the reproducible-build pipeline.
 - **Gates (PD-54).** The secret-leak scans, the dependency and licence allowlist check and the reproducible-build check are CI gates as set out in the ADR 0036 amendment.
+
+## Amendment (2026-12-11): what the two CI builds show, and custody wording
+
+This amendment changes no decision. It narrows two statements that say more than the design holds.
+
+- **"Two independent CI builds."** The two builds of a release run from the same workflow definition, on the same pinned runner images, with the same toolchain downloads. Their unsigned comparison shows that the build is deterministic and catches a single tampered runner or a nondeterministic step. It does not catch a compromised workflow, runner image, toolchain download or account that can change the workflow: those produce two identical builds that compare equal. That case stays inside the "single point of total compromise" stated above (TM T-072). "Independent" in this ADR, SEC 8 and IMPLEMENTATION_PLAN 9.3 means separate runs, not independent builders.
+- **Custody.** "A dedicated release Mac that runs no agents" and "offline" read, for the first release, as the separate macOS user account on the project's one Mac set out in the amendment of 2026-12-09, on the Mac where the owner account runs agents and where root-level spikes run in the test account. No hardware key is available yet (revisit condition of that amendment), so "hardware keys" in the trade-off analysis is not a control in force. TM T-072 and T-112 are re-scored against this custody (TM revision 2.9).

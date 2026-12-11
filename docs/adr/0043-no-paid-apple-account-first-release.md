@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-08 (PRD PD-47). Pending spikes F1/SP-14 and F1/SP-16 (F1/SP-15 replaced by F1/SP-16, ADR 0044; see Amendment). Amended 2026-12-09 (PD-50, see Amendment): socket peer admission. Amended 2026-12-11 (see Amendment): F1/SP-14 cases. Amends PD-24 and every design text that assumes a Developer ID certificate, notarization or a Team ID.
+Accepted 2026-12-08 (PRD PD-47). Pending spikes F1/SP-14 and F1/SP-16 (F1/SP-15 replaced by F1/SP-16, ADR 0044; see Amendment). Amended 2026-12-09 (PD-50, see Amendment): socket peer admission. Amended 2026-12-11 (see Amendment): F1/SP-14 cases. Amended 2026-12-11 (see Amendment): integrity at use, ADR 0049 proposed. Amends PD-24 and every design text that assumes a Developer ID certificate, notarization or a Team ID.
 
 ## Date
 
@@ -80,3 +80,11 @@ This amendment changes no decision and removes no criterion. It adds one case an
 - **Added case.** A second ad hoc app that reuses the genuine app's bundle identifier joins the programs that must get 0 uses.
 - **Added record.** The spike result names what lets the updated genuine build keep the keys while every other program gets 0 uses. The ADR 0009 amendment already asks for the confinement mechanism to be recorded when F1/SP-14 passes; the spike entry now carries it. Where the ADR 0009 amendment of 2026-12-08 restates the F1/SP-14 cases, the row in IMPLEMENTATION_PLAN section 2 and this amendment govern.
 - **Failure.** Unchanged: stop the dependent work and put the choice to maintainers through PRD section 21. OQ-47 holds the open question of how that choice is made for each key.
+
+## Amendment (2026-12-11): integrity at use, not only the first launch
+
+This amendment changes no decision. It narrows how the trade-off analysis reads.
+
+- "Notarization only changes the first launch" understates the loss. A Developer ID signature on the `.pkg` would be checked by the Installer when it opens the file, binding the publisher at the time of use (recalled Apple behaviour, UNVERIFIED in this ADR). The ad hoc `.pkg` has no such binding: between the owner's hand check of the SHA-256 checksum and the Installer's open, a same-user process can swap the file in the owner's download folder, and the postinstall runs as root (TM T-107).
+- For updates, ADR 0049 (Proposed, pending spike F3/S15) proposes that the installed core verify its own copy of the package against the signed manifest before the Installer opens it. For the first install there is no installed core: the check stays manual and the swap window is a stated limit in SEC 11.2.
+- The decision and its revisit condition (a paid account restores a Developer ID signature and notarization) are unchanged.
