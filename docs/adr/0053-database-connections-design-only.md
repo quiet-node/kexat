@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-11 (maintainers' direction of 2026-12-11; PRD PD-60, and PD-70: databases are later, on demand). Design only: nothing in this ADR is built, tested or claimed in the first release. It is the one home of the reasoning that the design-only section of ADR 0050 summarises, and it reads with ADR 0050 (Proposed). Until it is accepted, and after, a database password is a labelled hand-over under PD-11 (ADR 0024). Maintainers must add this item to the design-only list of AGENTS.md section 3 rule 10.
+Accepted 2026-12-11 (maintainers; PRD PD-59 to PD-70 and the decision rows of 2026-12-11). Design only: no spike gates it, because nothing in this ADR is built, tested or claimed in the first release; each per-type ADR names its own spike. No claim that depends on a spike is made until it passes. Databases are later, on demand (PD-60, PD-70). It is the one home of the reasoning that the design-only section of ADR 0050 summarises, and it reads with ADR 0050. A database password is a labelled hand-over under PD-11 (ADR 0024) until a database pathway exists; the maintainers did not object when asked on 2026-12-11. AGENTS.md section 3 rule 10 lists this item as design-only (changed on 2026-12-11 at the maintainers' direction).
 
 ## Date
 
@@ -36,14 +36,14 @@ The web pathway is cheap per service because the secret sits in a fixed, recorde
 
 **After login the component holds the connection.** Once the login succeeds, a component could pass the rest of the session's bytes between the agent and the server without understanding them. But the encrypted connection is the one that component opened: it holds the TLS session, every query and result crosses it, and the agent drives the session through it. The agent cannot read the password, but the component becomes a long-lived relay for a whole session, not a one-request job, and the agent can still do with the session anything the account allows (T-038 applies as for web keys: blind is not safe).
 
-**Cost per type.** Each type adds: a protocol implementation and parser for the login and the session framing in the component that holds the value, possibly a new crate (an ADR under ADR 0044), a hostile-input corpus and fuzz targets (`F2/S-1`), a spike that sends the exchange byte for byte against a real server, a place-of-use record (host and port, and whatever else the type needs, as an amendment to ADR 0051), a change to the courier's compromise bound (it would hold a value and a session for longer than one request), and tests before anything is called blind (PD-25). Services that already offer a web request interface (for example a database vendor's HTTP data API) would be covered by the courier of ADR 0050 (Proposed) once it is built, with no new code, if a single injected header and prefix suffices for them (the HTTP Basic encoding is still pending, ADR 0051).
+**Cost per type.** Each type adds: a protocol implementation and parser for the login and the session framing in the component that holds the value, possibly a new crate (an ADR under ADR 0044), a hostile-input corpus and fuzz targets (`F2/S-1`), a spike that sends the exchange byte for byte against a real server, a place-of-use record (host and port, and whatever else the type needs, as an amendment to ADR 0051), a change to the courier's compromise bound (it would hold a value and a session for longer than one request), and tests before anything is called blind (PD-25). Services that already offer a web request interface (for example a database vendor's HTTP data API) would be covered by the courier of ADR 0050 once it is built, with no new code, if a single injected header and prefix suffices for them (the HTTP Basic encoding is still pending, ADR 0051).
 
 ## Security and operational implications
 
 - **First release.** No database or other non-web connection pathway exists. A database password is stored as any other secret and reaches an agent only through a labelled hand-over the owner switched on (PD-11, ADR 0024), with the hand-over labels and logging unchanged.
 - **Which component computes a login, when a type is added, is open.** The candidates include the courier of ADR 0050 (it already holds one value and the network), a separate per-type component, and the core computing only the login proof while another component holds the connection, a signing shape like kind 1 (compare the signing schemes beyond SSH that PRD PD-70 leaves for later, on demand). That last candidate has a known flaw: the agent relays the server's messages, so it can choose the salt and the iteration count, which the server sends in its first message (RFC 5802; the iteration count field UNVERIFIED in this change), down to an iteration count of 1, and with the client proof and the AuthMessage it can test password guesses offline, a cheap dictionary oracle that a per-type ADR choosing that shape must close; the core itself never opens the connection (PD-59). Each per-type ADR decides it.
 - **Guards.** Nothing here changes any guard. Every guard of ADR 0020 and ADR 0050 stays as written for web requests; ADR 0011, ADR 0019, ADR 0022 and peer admission are unchanged. A per-type ADR must carry the exact recorded host (C-4) and port, no redirection to another host, the private-address check, and refusal indistinguishability (PD-10), and say how each applies to its protocol.
-- **Courier scope.** Under PD-59 the courier serves bearer secrets for one approved request. A per-type ADR that puts database logins into the courier widens that scope and its compromise bound, and must say so.
+- **Courier scope.** Under PD-59 the courier serves bearer secrets for one approved request, and since 2026-12-11 also the update check, a job that carries no secret (ADR 0050). A per-type ADR that puts database logins into the courier widens that scope and its compromise bound, and must say so.
 - **Claims.** SEC 11 carries no database claim, and none is added on acceptance of this ADR. The `kexat run` hand-over row of SEC 11.1 already covers a database password handed to a program the agent starts.
 
 ## Evidence
@@ -58,14 +58,14 @@ The web pathway is cheap per service because the secret sits in a fixed, recorde
 
 ## Decision
 
-Databases and other non-web connection types are not in the first release. They are design-only. They are added after the first release on demand, one type at a time, each through its own ADR with fresh research at that time, which decides which component performs the login, what the record holds, which guards apply and how, and which spike proves it. Services that offer a web request interface would be covered by the courier of ADR 0050 (Proposed) once it is built, if a single injected header and prefix suffices for them. Until a per-type ADR is accepted, a database password is a labelled hand-over under PD-11.
+Databases and other non-web connection types are not in the first release. They are design-only. They are added after the first release on demand, one type at a time, each through its own ADR with fresh research at that time, which decides which component performs the login, what the record holds, which guards apply and how, and which spike proves it. Services that offer a web request interface would be covered by the courier of ADR 0050 once it is built, if a single injected header and prefix suffices for them. Until a per-type ADR is accepted, a database password is a labelled hand-over under PD-11.
 
 ## Consequences and accepted compromises
 
 - Agents that use databases receive the password through a labelled hand-over, which is a disclosure (PD-35 (c)); owners are told to give such agents least-privilege database accounts.
 - No protocol code, parser or crate for any database is in the first release, so no such surface exists in the courier or the core.
-- AGENTS.md section 3 rule 10 must list this item as design-only (maintainers only; not edited in this change).
-- PRD requirements that may need changing on acceptance, through PRD section 21: FR-22 and FR-24 (stating that database passwords are hand-over only in the first release) and the MVP scope and non-goals (sections 18 and 19). No FR, NFR or AC changes in this change.
+- AGENTS.md section 3 rule 10 lists this item as design-only (changed on 2026-12-11 at the maintainers' direction).
+- PRD requirements that change with this ADR, through PRD section 21: FR-22 and FR-24 (stating that database passwords are hand-over only in the first release) and the MVP scope and non-goals (sections 18 and 19).
 - RISK_REGISTER R-81 records the hand-over exposure and the pressure to add types quickly.
 
 ## Revisit conditions
