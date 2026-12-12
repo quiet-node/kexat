@@ -76,4 +76,4 @@ Databases and other non-web connection types are not in the first release. They 
 
 ## Amendment (2026-12-12): acceptance
 
-- The maintainers accepted this ADR as design only on 2026-12-12 (PRD PD-93). Nothing in it is built, tested or claimed in the first release; each per-type ADR names its own spike. Further changes go in dated amendments.
+- The maintainers accepted this ADR as design only on 2026-12-12 (PRD PD-93). Nothing in it is built, tested or claimed in the first release; each per-type ADR names its own spike. Where the text above said "Proposed" or "until it is accepted", read: accepted on 2026-12-12, design only. Further changes go in dated amendments.
