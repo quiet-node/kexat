@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5, findings RT-2, RT-8). Pending spike F5/SP-10 and internal cryptography review (ADR 0042). Amended 2026-12-07 (REL-02, SEC-05, IND-13; PD-37 e; see Amendments). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust implementations of the same constructions. Amended 2026-12-11 (see Amendment; its content is Proposed): write hold during a staged operation; durability order at the commit; pending PRD OQ-65 (owner actions without Touch ID during a staged operation). Amended 2026-12-11 (see Amendment; its content is Proposed): canonical encoding of MAC, AAD and HKDF info inputs. Amended 2026-12-11 (see Amendment, the Seal in the write hold): `lock_now` reads `seal`; the Seal is never delayed and cancels a staged operation, which starts again later.
+Accepted 2026-12-07 (decision panel F5, findings RT-2, RT-8). Pending spike F5/SP-10 and internal cryptography review (ADR 0042). Amended 2026-12-07 (REL-02, SEC-05, IND-13; PD-37 e; see Amendments). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust implementations of the same constructions. Amended 2026-12-11 (see Amendment; its content is Proposed): write hold during a staged operation; durability order at the commit; pending PRD OQ-65 (owner actions without Touch ID during a staged operation). Amended 2026-12-11 (see Amendment; its content is Proposed): canonical encoding of MAC, AAD and HKDF info inputs. Amended 2026-12-11 (see Amendment, the Seal in the write hold): `lock_now` reads `seal`; the Seal is never delayed and cancels a staged operation, which starts again later. Amended 2026-12-12 (see Amendment, ADR 0048 accepted): ADR 0048 was accepted (PRD PD-93), still pending its spikes; the amendments of 2026-12-11 tied to it are accepted with it.
 
 ## Date
 
@@ -110,3 +110,8 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 - `lock_now` in the amendment of 2026-12-11 on the write hold is read as `seal` (ADR 0048 as amended, proposed 2026-12-11). The Seal is never delayed (technical lead's ruling, recorded as PRD PD-82, which maintainers may revisit, answering OQ-65 for the Seal): a staged re-issue, rotation or restore interrupted by a seal is cancelled, its uncommitted generation deleted, and it is started again later. The denial of service by a window-driving agent that seals during each such operation is a stated, accepted limit (ADR 0048).
 - The "courier acknowledgements" in the durability order of that amendment are those of the backup courier (the app, ADR 0015), not of the network courier of ADR 0050.
 - This pointer changes nothing else in that amendment, whose content stays Proposed.
+
+## Amendment (2026-12-12): ADR 0048 accepted
+
+- On 2026-12-12 the maintainers accepted ADR 0048 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with it are accepted with it; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.
+- The `seal` reading of the amendment of 2026-12-11 above stands. `end_grants_and_sessions` stays as proposed in ADR 0048, and the rest of PRD OQ-65 stays open.

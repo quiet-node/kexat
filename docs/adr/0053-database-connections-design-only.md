@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-11; merged to main as Proposed with the maintainers' approval, and not accepted. It folds in the maintainers' decisions of 2026-12-11 (PRD PD-60, PD-70, PD-76). Nothing is built for it until it is accepted. Design only: no spike gates it, because nothing in this ADR is built, tested or claimed in the first release; each per-type ADR names its own spike. No claim that depends on a spike is made until it passes. Databases are later, on demand (PD-60, PD-70). It is the one home of the reasoning that the design-only section of ADR 0050 summarises, and it reads with ADR 0050. A database password is a labelled hand-over under PD-11 (ADR 0024) until a database pathway exists (PRD PD-76; the maintainers did not object when asked on 2026-12-11). AGENTS.md section 3 rule 10 lists this item as design-only (changed on 2026-12-11 at the maintainers' direction).
+Accepted 2026-12-12 as design only (maintainers; PRD PD-93); proposed 2026-12-11. It folds in the maintainers' decisions of 2026-12-11 (PRD PD-60, PD-70, PD-76). Nothing in it is built in the first release. Design only: no spike gates it, because nothing in this ADR is built, tested or claimed in the first release; each per-type ADR names its own spike. No claim that depends on a spike is made until it passes. Databases are later, on demand (PD-60, PD-70). It is the one home of the reasoning that the design-only section of ADR 0050 summarises, and it reads with ADR 0050. A database password is a labelled hand-over under PD-11 (ADR 0024) until a database pathway exists (PRD PD-76; the maintainers did not object when asked on 2026-12-11). AGENTS.md section 3 rule 10 lists this item as design-only (changed on 2026-12-11 at the maintainers' direction).
 
 ## Date
 

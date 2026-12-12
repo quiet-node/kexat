@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (ruling DP-3 on the blueprint decision points; IND-08, FND-08). Supersedes ADR 0025. Amended 2026-12-08 (PD-47, see Amendment): checksum replaces Team ID in the notice; not notarized. Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust core, Rust signature check, F1/SP-16. Amended 2026-12-11 (see Amendment): core-verified update copy proposed in ADR 0049; manifest key custody and lifecycle wording. Amended 2026-12-11 (see Amendment, the update check in the courier): the courier of ADR 0050 performs the fetch as a job with no secret, and the core makes no outbound connection; the signature check in the core and the parsing in the helper are unchanged.
+Accepted 2026-12-07 (ruling DP-3 on the blueprint decision points; IND-08, FND-08). Supersedes ADR 0025. Amended 2026-12-08 (PD-47, see Amendment): checksum replaces Team ID in the notice; not notarized. Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust core, Rust signature check, F1/SP-16. Amended 2026-12-11 (see Amendment): core-verified update copy proposed in ADR 0049; manifest key custody and lifecycle wording. Amended 2026-12-11 (see Amendment, the update check in the courier): the courier of ADR 0050 performs the fetch as a job with no secret, and the core makes no outbound connection; the signature check in the core and the parsing in the helper are unchanged. Amended 2026-12-12 (see Amendment, ADR 0050 accepted): ADR 0050 was accepted (PRD PD-93), still pending its spikes; the amendments of 2026-12-11 tied to it are accepted with it.
 
 ## Date
 
@@ -89,3 +89,7 @@ Decision of the maintainers of 2026-12-11 (PRD PD-71, answering OQ-67), with ADR
 - **Fetch rules unchanged.** One fixed HTTPS address compiled into the core (recommended: named in the job, so the courier holds no destination of its own), no cookies, no cache, no redirect followed (a 3xx is a failed fetch; the courier follows no redirect, ADR 0050), a response cap of a few KiB, a per-request deadline, and no vault id, count or other vault data in the request (AC-38). The courier applies its own dial rules to it (system trust with the host name validated, the private-address check and the dial-time pin; ADR 0050). URLSession is not used (amendment of 2026-12-09).
 - **Signature check and parsing unchanged.** The core splits the returned bytes at the fixed offset and verifies the Ed25519 signature with `ed25519-dalek` using `verify_strict` over the raw manifest bytes before anything parses them; only verified bytes go to the helper's `manifest` job; the courier never interprets them. A compromised courier can withhold or alter the bytes: an altered manifest fails the signature check and is discarded, and a withheld one meets the 45-day stale-manifest warning, as a blocked manifest host does.
 - **Consequence.** "The core makes one outbound request to a project-run host" now reads: the courier makes it for the core. The network allowlist test (RG-13) names it as a courier connection, and AC-38 shows that the core makes none.
+
+## Amendment (2026-12-12): ADR 0050 accepted
+
+- On 2026-12-12 the maintainers accepted ADR 0050 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with it are accepted with it; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.

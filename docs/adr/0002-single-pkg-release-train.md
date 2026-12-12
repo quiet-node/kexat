@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F3, finding F3 RT-8, PD-24). Install location of the app proposed (SA-D6); pending spike SA/S-5. Amended 2026-12-07 (DP-3, ADR 0041: no Sparkle, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): ad hoc signed, not notarized. Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): binary set and names. Amended 2026-12-11 (see Amendment, the courier and the browser bridge in the package): the courier's binary, LaunchDaemon and role account, and the native messaging host with its system-wide manifest, ship in the package; the extension does not.
+Accepted 2026-12-07 (decision panel F3, finding F3 RT-8, PD-24). Install location of the app proposed (SA-D6); pending spike SA/S-5. Amended 2026-12-07 (DP-3, ADR 0041: no Sparkle, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): ad hoc signed, not notarized. Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): binary set and names. Amended 2026-12-11 (see Amendment, the courier and the browser bridge in the package): the courier's binary, LaunchDaemon and role account, and the native messaging host with its system-wide manifest, ship in the package; the extension does not. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 were accepted (PRD PD-93), still pending their spikes; the amendments of 2026-12-11 tied to them are accepted with them.
 
 ## Date
 
@@ -80,3 +80,7 @@ Read with ADR 0044, ADR 0045 and ADR 0046. The single package now installs `bin/
 - **The browser bridge (ADR 0052, proposed 2026-12-11, built last).** Once the website work ships, the package installs the native messaging host and its Chrome manifest, both root-owned, in the system-wide location (technical lead's ruling, recorded as PRD PD-78, which maintainers may revisit). The amendment of 2026-12-09 that leaves out `bin/vault-nmhost` is read through this: the Swift `vault-nmhost` of the XPC design is not shipped; the host of ADR 0052 (recommended there: a small Rust binary, name set with the fill work) is.
 - **The extension is not in the package.** Owners load it unpacked from the source tree (PD-65 (b)), with the stated limit of ADR 0052 that its files can be changed by programs of the owner account.
 - **Update notices.** Where the amendment of 2026-12-07 says the core fetches the signed manifest, read: the courier fetches it for the core as a job with no secret (ADR 0041 amendment of 2026-12-11).
+
+## Amendment (2026-12-12): ADR 0050 and ADR 0052 accepted
+
+- On 2026-12-12 the maintainers accepted ADR 0050 and ADR 0052 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with them are accepted with them; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.

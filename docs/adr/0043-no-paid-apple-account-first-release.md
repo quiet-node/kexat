@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-08 (PRD PD-47). Pending spikes F1/SP-14 and F1/SP-16 (F1/SP-15 replaced by F1/SP-16, ADR 0044; see Amendment). Amended 2026-12-09 (PD-50, see Amendment): socket peer admission. Amended 2026-12-11 (see Amendment): F1/SP-14 cases. Amended 2026-12-11 (see Amendment): integrity at use, ADR 0049 proposed. Amends PD-24 and every design text that assumes a Developer ID certificate, notarization or a Team ID. Amended 2026-12-11 (see Amendment, the courier and the browser bridge without a Team ID): the courier and the native messaging host are ad hoc signed; the Chrome extension needs no Apple account.
+Accepted 2026-12-08 (PRD PD-47). Pending spikes F1/SP-14 and F1/SP-16 (F1/SP-15 replaced by F1/SP-16, ADR 0044; see Amendment). Amended 2026-12-09 (PD-50, see Amendment): socket peer admission. Amended 2026-12-11 (see Amendment): F1/SP-14 cases. Amended 2026-12-11 (see Amendment): integrity at use, ADR 0049 proposed. Amends PD-24 and every design text that assumes a Developer ID certificate, notarization or a Team ID. Amended 2026-12-11 (see Amendment, the courier and the browser bridge without a Team ID): the courier and the native messaging host are ad hoc signed; the Chrome extension needs no Apple account. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 were accepted (PRD PD-93), still pending their spikes; the amendments of 2026-12-11 tied to them are accepted with them.
 
 ## Date
 
@@ -94,3 +94,7 @@ This amendment changes no decision. It narrows how the trade-off analysis reads.
 - The courier (ADR 0050) and the native messaging host (ADR 0052) are ad hoc signed like every Kexat binary. The courier is checked by uid on its job channel (`getpeereid` on both sides, ADR 0050); the host is admitted as the other peers are, with its code identity pinned without a Team ID, pending F1/SP-16 (ADR 0044 amendment of 2026-12-11).
 - The Chrome extension needs no Apple account and is loaded unpacked (PD-65 (b)). How Chrome derives the id of an unpacked extension, and whether another extension can claim it, is UNVERIFIED until SA/S-11 (ADR 0052 (i)).
 - Passkeys go through the extension because the Apple credential provider route is UNVERIFIED without the paid programme (ADR 0052 option 6; PD-66, PD-47).
+
+## Amendment (2026-12-12): ADR 0050 and ADR 0052 accepted
+
+- On 2026-12-12 the maintainers accepted ADR 0050 and ADR 0052 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with them are accepted with them; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.

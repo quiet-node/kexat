@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panels F2 and F3). Launch shape proposed (SA-D2, SA-D9); pending spike SA/S-2. Amended 2026-12-07 (DP-1, DP-3, DP-9, see Amendment). Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): Rust helper `kexat-parse`; extension jobs removed; parsing-rule scope reopened for the Rust core. Amended 2026-12-11 (see Amendment): code-signature evaluation added to the IND-06 parsing scope. Amended 2026-12-11 (see Amendment; its content is Proposed): TLS and HTTP parsing leave the core for the courier (ADR 0050, proposed 2026-12-11 pending SA/S-10). Amended 2026-12-11 (see Amendment, the update check and website login inputs; its content is Proposed): no TLS client stays in the core; signup password rules are parsed in the helper; extension messages are never parsed in the core.
+Accepted 2026-12-07 (decision panels F2 and F3). Launch shape proposed (SA-D2, SA-D9); pending spike SA/S-2. Amended 2026-12-07 (DP-1, DP-3, DP-9, see Amendment). Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): Rust helper `kexat-parse`; extension jobs removed; parsing-rule scope reopened for the Rust core. Amended 2026-12-11 (see Amendment): code-signature evaluation added to the IND-06 parsing scope. Amended 2026-12-11 (see Amendment): TLS and HTTP parsing leave the core for the courier (ADR 0050, proposed 2026-12-11, accepted 2026-12-12 pending SA/S-10). Amended 2026-12-11 (see Amendment, the update check and website login inputs): no TLS client stays in the core; signup password rules are parsed in the helper; extension messages are never parsed in the core. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 were accepted (PRD PD-93), still pending their spikes; the amendments of 2026-12-11 tied to them are accepted with them.
 
 ## Date
 
@@ -106,3 +106,7 @@ The amendment "TLS and HTTP parsing leave the core" above stays Proposed with AD
 - **Signup password rules (ADR 0052, proposed 2026-12-11).** The site's password rules an agent passes with a signup (a length and an enumerated symbol flag) are agent-supplied structured data and are parsed in the helper, capped, as data (ADR 0051 rule 1), like the `fields` job. Recommended: a new job kind or an extension of `fields`, decided with the signup tool.
 - **Extension messages never reach a core parser.** The browser extension's messages are read by the native messaging host, a separate process, through one capped decoder with a typed error that joins the fuzz gate; the core reads only flat capped frames from the host and treats them as hostile, like helper replies (ADR 0052 (h)). Whether that decoder is hand-written in the host or a JSON crate admitted by its own ADR is open with the fill work; neither runs in the core.
 - **Unchanged.** Everything else in this ADR and its amendments.
+
+## Amendment (2026-12-12): ADR 0050 and ADR 0052 accepted
+
+- On 2026-12-12 the maintainers accepted ADR 0050 and ADR 0052 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with them are accepted with them; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.
