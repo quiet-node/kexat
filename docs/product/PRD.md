@@ -965,7 +965,7 @@ This section is the single register of open questions. It holds every open produ
 | OQ-77 | Installing the extension bridge | Decided: the installer package installs the host and its manifest root-owned in the system-wide location (PD-78) |
 | OQ-78 | Parent-process check on the bridge | Decided: added as a guard, with no claim; UNVERIFIED until SA/S-11 (PD-78) |
 | OQ-79 | Scope of the PD-68 setting | Decided: everything an agent creates (PD-72). The recommended scope of website logins only was not taken |
-| OQ-80 | Passkey registration and imported passkeys | Decided: an agent may create a passkey with one Touch ID at creation (PD-74); an imported passkey is usable only after the owner confirms its site with Touch ID (PD-79). The recommended owner-only registration was not taken |
+| OQ-80 | Passkey registration and imported passkeys | Decided: an agent may create a passkey with one Touch ID at creation (PD-74; amended 2026-12-12 by PD-89: with the PD-68 setting on, no Touch ID and the passkey starts at Free); an imported passkey is usable only after the owner confirms its site with Touch ID (PD-79). The recommended owner-only registration was not taken |
 | OQ-81 | Passkey signatures with no Touch ID | Decided: user verification is asserted only when Touch ID happened for that signature (PD-79) |
 | OQ-82 | Free website logins and PD-11 | Decided: an explicit, recorded exception to PD-11 (PD-80) |
 | OQ-83 | Signup duplicates and retry | Decided: usernames compared after trimming and case-folding; a pending value may be filled again into the same recorded origin until the owner confirms or removes the record, with no fixed count (PD-77) |
