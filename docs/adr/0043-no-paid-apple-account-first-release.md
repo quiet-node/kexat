@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-08 (PRD PD-47). Pending spikes F1/SP-14 and F1/SP-16 (F1/SP-15 replaced by F1/SP-16, ADR 0044; see Amendment). Amended 2026-12-09 (PD-50, see Amendment): socket peer admission. Amended 2026-12-11 (see Amendment): F1/SP-14 cases. Amended 2026-12-11 (see Amendment): integrity at use, ADR 0049 proposed. Amends PD-24 and every design text that assumes a Developer ID certificate, notarization or a Team ID. Amended 2026-12-11 (see Amendment, the courier and the browser bridge without a Team ID): the courier and the native messaging host are ad hoc signed; the Chrome extension needs no Apple account. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 were accepted (PRD PD-93), still pending their spikes; the amendments of 2026-12-11 tied to them are accepted with them.
+Accepted 2026-12-08 (PRD PD-47). Pending spikes F1/SP-14 and F1/SP-16 (F1/SP-15 replaced by F1/SP-16, ADR 0044; see Amendment). Amended 2026-12-09 (PD-50, see Amendment): socket peer admission. Amended 2026-12-11 (see Amendment): F1/SP-14 cases. Amended 2026-12-11 (see Amendment): integrity at use, ADR 0049 proposed. Amends PD-24 and every design text that assumes a Developer ID certificate, notarization or a Team ID. Amended 2026-12-11 (see Amendment, the courier and the browser bridge without a Team ID): the courier and the native messaging host are ad hoc signed; the Chrome extension needs no Apple account. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 accepted (PRD PD-93), keeping their pending conditions; accepted with them: the amendment of 2026-12-11 "the courier and the browser bridge without a Team ID"; ADR 0049, named in the amendment "integrity at use, not only the first launch", stays Proposed.
 
 ## Date
 
@@ -97,4 +97,4 @@ This amendment changes no decision. It narrows how the trade-off analysis reads.
 
 ## Amendment (2026-12-12): ADR 0050 and ADR 0052 accepted
 
-- On 2026-12-12 the maintainers accepted ADR 0050 and ADR 0052 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with them are accepted with them; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.
+- On 2026-12-12 the maintainers accepted ADR 0050 and ADR 0052 (PRD PD-93), each keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with them, as tied to them: the amendment of 2026-12-11 "the courier and the browser bridge without a Team ID" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status; ADR 0049, named in the amendment "integrity at use, not only the first launch", stays Proposed.

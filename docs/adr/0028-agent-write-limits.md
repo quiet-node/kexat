@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted with provisional constants (DP-6, 2026-12-07; numbers from TM 11.1, final values after F5/SP-3); reading of PD-21: accepted 2026-12-07 (PD-38; numbers stay provisional until F5/SP-3). Amended 2026-12-07 (see Amendments). Amended 2026-12-09 (PD-48, PD-53, see Amendment). Amended 2026-12-11 (see Amendment, fill limits and signup): the fill limits apply again with ADR 0052; signup counts against the agent write limits. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 was accepted (PRD PD-93), still pending its spikes; the amendments of 2026-12-11 tied to it are accepted with it.
+Accepted with provisional constants (DP-6, 2026-12-07; numbers from TM 11.1, final values after F5/SP-3); reading of PD-21: accepted 2026-12-07 (PD-38; numbers stay provisional until F5/SP-3). Amended 2026-12-07 (see Amendments). Amended 2026-12-09 (PD-48, PD-53, see Amendment). Amended 2026-12-11 (see Amendment, fill limits and signup): the fill limits apply again with ADR 0052; signup counts against the agent write limits. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 accepted (PRD PD-93), keeping its pending conditions; accepted with it: the amendment of 2026-12-11 "fill limits and signup".
 
 ## Date
 
@@ -83,4 +83,4 @@ On 2026-12-07 PRD OQ-40 was decided as PRD PD-38, a reading of PD-21: three limi
 
 ## Amendment (2026-12-12): ADR 0052 accepted
 
-- On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with it are accepted with it; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.
+- On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with it, as tied to it: the amendment of 2026-12-11 "fill limits and signup" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status.

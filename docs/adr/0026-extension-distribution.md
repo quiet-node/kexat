@@ -2,7 +2,7 @@
 
 ## Status
 
-Superseded by 0046 ([ADR 0046](0046-browser-extension-out-of-first-release.md), 2026-12-09, PD-48): there is no browser extension in the first release, so nothing is distributed through the Chrome Web Store; the Store path is on the roadmap. Previously: pending confirmation (register entry PRD OQ-36, now closed as moot by PD-48); amended 2026-12-07 (DP-11 toolchain, see Amendment). Amended 2026-12-11 (see Amendment, pointer to ADR 0052): the Chrome extension returns in the first release loaded unpacked from the source tree, with no store listing; this ADR stays superseded. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 was accepted (PRD PD-93), still pending its spikes; this ADR stays superseded.
+Superseded by 0046 ([ADR 0046](0046-browser-extension-out-of-first-release.md), 2026-12-09, PD-48): there is no browser extension in the first release, so nothing is distributed through the Chrome Web Store; the Store path is on the roadmap. Previously: pending confirmation (register entry PRD OQ-36, now closed as moot by PD-48); amended 2026-12-07 (DP-11 toolchain, see Amendment). Amended 2026-12-11 (see Amendment, pointer to ADR 0052): the Chrome extension returns in the first release loaded unpacked from the source tree, with no store listing; this ADR stays superseded. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 accepted (PRD PD-93), keeping its pending conditions; this ADR stays superseded.
 
 ## Date
 
@@ -67,4 +67,4 @@ PRD PD-48 and [ADR 0046](0046-browser-extension-out-of-first-release.md) put the
 
 ## Amendment (2026-12-12): ADR 0052 accepted
 
-- On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), still pending its spikes. This ADR stays superseded; its design is the starting point of ADR 0052, not its decision, and the pointer amendment of 2026-12-11 above is read with that acceptance.
+- On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), keeping its pending conditions. This ADR stays superseded; its design is the starting point of ADR 0052, not its decision, and the pointer amendment of 2026-12-11 above is read with that acceptance.

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (ruling DP-3 on the blueprint decision points; IND-08, FND-08). Supersedes ADR 0025. Amended 2026-12-08 (PD-47, see Amendment): checksum replaces Team ID in the notice; not notarized. Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust core, Rust signature check, F1/SP-16. Amended 2026-12-11 (see Amendment): core-verified update copy proposed in ADR 0049; manifest key custody and lifecycle wording. Amended 2026-12-11 (see Amendment, the update check in the courier): the courier of ADR 0050 performs the fetch as a job with no secret, and the core makes no outbound connection; the signature check in the core and the parsing in the helper are unchanged. Amended 2026-12-12 (see Amendment, ADR 0050 accepted): ADR 0050 was accepted (PRD PD-93), still pending its spikes; the amendments of 2026-12-11 tied to it are accepted with it.
+Accepted 2026-12-07 (ruling DP-3 on the blueprint decision points; IND-08, FND-08). Supersedes ADR 0025. Amended 2026-12-08 (PD-47, see Amendment): checksum replaces Team ID in the notice; not notarized. Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust core, Rust signature check, F1/SP-16. Amended 2026-12-11 (see Amendment): core-verified update copy proposed in ADR 0049; manifest key custody and lifecycle wording. Amended 2026-12-11 (see Amendment, the update check in the courier): the courier of ADR 0050 performs the fetch as a job with no secret, and the core makes no outbound connection; the signature check in the core and the parsing in the helper are unchanged. Amended 2026-12-12 (see Amendment, ADR 0050 accepted): ADR 0050 accepted (PRD PD-93), keeping its pending conditions; accepted with it: the amendment of 2026-12-11 "the update check in the courier"; ADR 0049 and the amendment that points to it stay Proposed.
 
 ## Date
 
@@ -92,4 +92,4 @@ Decision of the maintainers of 2026-12-11 (PRD PD-71, answering OQ-67), with ADR
 
 ## Amendment (2026-12-12): ADR 0050 accepted
 
-- On 2026-12-12 the maintainers accepted ADR 0050 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with it are accepted with it; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.
+- On 2026-12-12 the maintainers accepted ADR 0050 (PRD PD-93), keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with it, as tied to it: the amendment of 2026-12-11 "the update check in the courier" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status; ADR 0049 and the amendment that points to it stay Proposed.

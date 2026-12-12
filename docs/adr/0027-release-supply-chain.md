@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (F1 RT-6, RT-8, R6 R-8). The review element is owned by ADR 0033 (no custom cryptography) and ADR 0042 (internal review, no paid external review). Amended 2026-12-07 (DP-3, no cask, see Amendment). Amended 2026-12-08 (PD-46, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): no Developer ID or notarization; checksums published. Amended 2026-12-09 (PD-48, PD-50, PD-51, PD-54, see Amendment): Rust supply chain, release keys in a separate macOS account, no extension upload key. Amended 2026-12-11 (see Amendment): what the two CI builds show; custody wording. Amended 2026-12-11 (see Amendment, the extension and its bridge host return): no store upload key; the bridge host joins the reproducible-build and signing pipeline; the unpacked extension source follows DP-11. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 was accepted (PRD PD-93), still pending its spikes; the amendments of 2026-12-11 tied to it are accepted with it.
+Accepted (F1 RT-6, RT-8, R6 R-8). The review element is owned by ADR 0033 (no custom cryptography) and ADR 0042 (internal review, no paid external review). Amended 2026-12-07 (DP-3, no cask, see Amendment). Amended 2026-12-08 (PD-46, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): no Developer ID or notarization; checksums published. Amended 2026-12-09 (PD-48, PD-50, PD-51, PD-54, see Amendment): Rust supply chain, release keys in a separate macOS account, no extension upload key. Amended 2026-12-11 (see Amendment): what the two CI builds show; custody wording. Amended 2026-12-11 (see Amendment, the extension and its bridge host return): no store upload key; the bridge host joins the reproducible-build and signing pipeline; the unpacked extension source follows DP-11. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 accepted (PRD PD-93), keeping its pending conditions; accepted with it: the amendment of 2026-12-11 "the extension and its bridge host return".
 
 ## Date
 
@@ -100,4 +100,4 @@ The content of this amendment is Proposed with ADR 0052 and is accepted only wit
 
 ## Amendment (2026-12-12): ADR 0052 accepted
 
-- On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with it are accepted with it; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.
+- On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with it, as tied to it: the amendment of 2026-12-11 "the extension and its bridge host return" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status.

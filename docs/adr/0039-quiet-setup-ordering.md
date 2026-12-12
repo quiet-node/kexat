@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review SEC-03, T-090). The change to PD-14's order and steps: accepted 2026-12-07 (PD-32). Amended 2026-12-07 (PD-32, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-09 (PD-48, PD-49, see Amendment). Amended 2026-12-11 (see Amendment; its content is Proposed): quiet phase for every flow that shows or takes the recovery key. Amended 2026-12-11 (see Amendment, the extension-install hand step): with ADR 0052 owners who use website login load the extension unpacked by hand. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 was accepted (PRD PD-93), still pending its spikes; the amendments of 2026-12-11 tied to it are accepted with it.
+Accepted 2026-12-07 (design review SEC-03, T-090). The change to PD-14's order and steps: accepted 2026-12-07 (PD-32). Amended 2026-12-07 (PD-32, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-09 (PD-48, PD-49, see Amendment). Amended 2026-12-11 (see Amendment; its content is Proposed): quiet phase for every flow that shows or takes the recovery key. Amended 2026-12-11 (see Amendment, the extension-install hand step): with ADR 0052 owners who use website login load the extension unpacked by hand. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 accepted (PRD PD-93), keeping its pending conditions; accepted with it: the amendment of 2026-12-11 "the extension-install hand step"; the amendment "quiet phase for every recovery-key flow" stays Proposed, pending PRD OQ-52.
 
 ## Date
 
@@ -83,4 +83,4 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 
 ## Amendment (2026-12-12): ADR 0052 accepted
 
-- On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with it are accepted with it; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.
+- On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with it, as tied to it: the amendment of 2026-12-11 "the extension-install hand step" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status; the amendment "quiet phase for every recovery-key flow" stays Proposed, pending PRD OQ-52.
