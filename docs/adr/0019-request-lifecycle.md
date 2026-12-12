@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F4, finding F4 RT-11; decisions C-2, C-3 below). Amended 2026-12-07 (DP-2, DP-5; PD-29, PD-40; see Amendments). Amended 2026-12-11 (see Amendment): grant-end list aligned with SEC 4.2; requests in flight raised as PRD OQ-60. Amended 2026-12-11 (see Amendment, passkey popups and requests in flight): passkey sign-in returns as a popup under C-1; a courier job in flight at a seal or a core restart has its reply withheld.
+Accepted 2026-12-07 (decision panel F4, finding F4 RT-11; decisions C-2, C-3 below). Amended 2026-12-07 (DP-2, DP-5; PD-29, PD-40; see Amendments). Amended 2026-12-11 (see Amendment): grant-end list aligned with SEC 4.2; requests in flight raised as PRD OQ-60. Amended 2026-12-11 (see Amendment, passkey popups and requests in flight): passkey sign-in returns as a popup under C-1; a courier job in flight at a seal or a core restart has its reply withheld. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 were accepted (PRD PD-93), still pending their spikes; the amendments of 2026-12-11 tied to them are accepted with them; an Ask passkey needs Touch ID for every signature (PRD PD-91), and the Touch ID at an agent's passkey creation applies only with the starting-level setting off (PRD PD-89).
 
 ## Date
 
@@ -85,3 +85,8 @@ On 2026-12-07 PRD OQ-29 and OQ-42 were decided as recommended, with no change; t
 - **C-1 and passkeys.** Passkey sign-in returns to the first release with ADR 0052 (proposed 2026-12-11). An Ask passkey signature and the one Touch ID at an agent's passkey creation are popups under PD-07, so during a cut-off they are refused, like every popup. On Free a passkey signs with no popup (PD-65 (c)).
 - **Requests in flight (OQ-60, raised in the amendment above).** For a courier job in flight at a seal or a core restart: its reply is withheld, the agent gets a fixed code meaning "sent, reply withheld, outcome unknown", distinct from `vault_locked`, and a courier wipes its value and exits when its connection to the vault ends (technical lead's ruling, recorded as PRD PD-82, which maintainers may revisit; ADR 0048, ADR 0050). The rest of OQ-60 (policy and value changes while a request waits) stays as PRD section 21 has it.
 - **Grant ends.** The "fill hosts or match mode" item of the grant-end list applies again (website hosts and passkey relying parties, ADR 0051), and the Seal ends every grant (PD-64). Every fill and every re-fill of a pending signup value uses its own single-use request id (ADR 0052).
+
+## Amendment (2026-12-12): ADR 0050 and ADR 0052 accepted
+
+- On 2026-12-12 the maintainers accepted ADR 0050 and ADR 0052 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with them are accepted with them; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.
+- **C-1 and passkeys (PRD PD-89, PD-91).** Every Ask passkey signature is its own popup under PD-07; a grant never serves one. The Touch ID at an agent's passkey creation is a popup only while the owner's starting-level setting is off; with it on there is none. On Free a passkey signs with no popup, as before; every signature is still logged before it is returned.

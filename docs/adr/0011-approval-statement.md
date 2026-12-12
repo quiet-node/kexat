@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F1, findings RT-7, RT-11). Pending internal cryptography review (ADR 0042) and spikes F1/SP-7, F1/SP-12. Amended 2026-12-07 (T-020, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-09 (PD-48, PD-50, PD-51, see Amendment): Rust core mints and verifies; channel is the owner socket. Amended 2026-12-11 (see Amendment): the field table of statement format 1 restored from decision panel F1; its open gap (readable new place or header) is PRD OQ-64. Amended 2026-12-11 (see Amendment, website names and passkeys in the popup): passkey popups return with ADR 0052; the claimed website name joins the fixed template; the Ask popup names the session and everything it starts.
+Accepted 2026-12-07 (decision panel F1, findings RT-7, RT-11). Pending internal cryptography review (ADR 0042) and spikes F1/SP-7, F1/SP-12. Amended 2026-12-07 (T-020, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-09 (PD-48, PD-50, PD-51, see Amendment): Rust core mints and verifies; channel is the owner socket. Amended 2026-12-11 (see Amendment): the field table of statement format 1 restored from decision panel F1; its open gap (readable new place or header) is PRD OQ-64. Amended 2026-12-11 (see Amendment, website names and passkeys in the popup): passkey popups return with ADR 0052; the claimed website name joins the fixed template; the Ask popup names the session and everything it starts. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 was accepted (PRD PD-93), still pending its spikes; the amendments of 2026-12-11 tied to it are accepted with it; an Ask passkey needs Touch ID for every signature (PRD PD-91), and the Touch ID at an agent's passkey creation applies only with the starting-level setting off (PRD PD-89).
 
 ## Date
 
@@ -118,3 +118,8 @@ There is no separate display digest. The app renders the popup only from the dec
 - **Ask popup wording.** The popup names the session and everything it starts, because a grant covers the whole process tree (T-016) (technical lead's ruling adopting the recommendation of PRD OQ-48, recorded as PRD PD-84, which maintainers may revisit).
 - **First use of a record an agent created.** At Ask, that approval also confirms the record's place (ADR 0051 rule 3), so the statement carries the place as an agent-written field, as the `confirm_place` statement does (SEC 4.8).
 - No new cryptography; the signing and verification of the statement are unchanged.
+
+## Amendment (2026-12-12): ADR 0052 accepted
+
+- On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with it are accepted with it; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.
+- **Passkey statements (PRD PD-89, PD-91).** Every Ask passkey signature is approved through this statement, one Touch ID each; a grant never serves a passkey signature. The one Touch ID at an agent's passkey creation named in the amendment of 2026-12-11 applies only while the owner's starting-level setting is off; with it on, creation needs no Touch ID and no statement, and the passkey starts at Free (ADR 0052 amendment of 2026-12-12). No new cryptography; the statement encoding is unchanged.

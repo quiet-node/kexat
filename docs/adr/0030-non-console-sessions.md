@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (PD-35 d; F4 RT-18; formerly PRD OQ-37 item d). Amended 2026-12-07 (PD-35, see Amendment). Amended 2026-12-09 (PD-48, PD-50, see Amendment): fill out of the first release; audit session id read from the socket peer. Amended 2026-12-11 (see Amendment): the default rests on an audit session id read that is unproven and may be laundered. Amended 2026-12-11 (see Amendment, website fill returns): the website-fill half of the setting applies again with ADR 0052.
+Accepted 2026-12-07 (PD-35 d; F4 RT-18; formerly PRD OQ-37 item d). Amended 2026-12-07 (PD-35, see Amendment). Amended 2026-12-09 (PD-48, PD-50, see Amendment): fill out of the first release; audit session id read from the socket peer. Amended 2026-12-11 (see Amendment): the default rests on an audit session id read that is unproven and may be laundered. Amended 2026-12-11 (see Amendment, website fill returns): the website-fill half of the setting applies again with ADR 0052. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 was accepted (PRD PD-93), still pending its spikes; the amendments of 2026-12-11 tied to it are accepted with it.
 
 ## Date
 
@@ -70,3 +70,7 @@ This amendment changes no decision. It records what the default-off setting rest
 ## Amendment (2026-12-11): website fill returns
 
 - With ADR 0052 (proposed 2026-12-11, built last) website fill returns, so the website-fill half of this setting applies again: over Remote Login, Free website fill is off by default. Recommended, with the passkey work: the same default for Free passkey signatures. The caveat of the amendment of 2026-12-11 on the audit session id applies to fill as to hand-over.
+
+## Amendment (2026-12-12): ADR 0052 accepted
+
+- On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with it are accepted with it; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.

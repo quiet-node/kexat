@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review SEC-03, T-090). The change to PD-14's order and steps: accepted 2026-12-07 (PD-32). Amended 2026-12-07 (PD-32, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-09 (PD-48, PD-49, see Amendment). Amended 2026-12-11 (see Amendment; its content is Proposed): quiet phase for every flow that shows or takes the recovery key. Amended 2026-12-11 (see Amendment, the extension-install hand step): with ADR 0052 owners who use website login load the extension unpacked by hand.
+Accepted 2026-12-07 (design review SEC-03, T-090). The change to PD-14's order and steps: accepted 2026-12-07 (PD-32). Amended 2026-12-07 (PD-32, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-09 (PD-48, PD-49, see Amendment). Amended 2026-12-11 (see Amendment; its content is Proposed): quiet phase for every flow that shows or takes the recovery key. Amended 2026-12-11 (see Amendment, the extension-install hand step): with ADR 0052 owners who use website login load the extension unpacked by hand. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 was accepted (PRD PD-93), still pending its spikes; the amendments of 2026-12-11 tied to it are accepted with it.
 
 ## Date
 
@@ -80,3 +80,7 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 
 - With ADR 0052 (proposed 2026-12-11, built last) the extension returns for Chrome, loaded unpacked by the owner from the source tree with Developer mode on (PD-65 (b)). The conditional extension-install hand step of PD-32 (d) is read through this: it is a setup step for owners who use website login (recommended: placed after the secret-bearing hand steps). Whether an agent can load an unpacked extension without a person is UNVERIFIED and is recorded by the re-scoped F4/S5 and SA/S-11.
 - This pointer changes nothing else; the content of the amendment of 2026-12-11 on the quiet phase stays Proposed.
+
+## Amendment (2026-12-12): ADR 0052 accepted
+
+- On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with it are accepted with it; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.

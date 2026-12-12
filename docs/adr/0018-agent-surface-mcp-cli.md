@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panels F4 and F2). Pending spikes F4/S1, F2/S-4. Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): Rust `kexat` binary over the agent socket; no `fill` tool. Amended 2026-12-11 (see Amendment, website login tools and courier codes): a fill tool and a signup tool return with ADR 0052; `http_request` is sent by the courier, with fixed codes for busy and for a withheld reply.
+Accepted 2026-12-07 (decision panels F4 and F2). Pending spikes F4/S1, F2/S-4. Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): Rust `kexat` binary over the agent socket; no `fill` tool. Amended 2026-12-11 (see Amendment, website login tools and courier codes): a fill tool and a signup tool return with ADR 0052; `http_request` is sent by the courier, with fixed codes for busy and for a withheld reply. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 were accepted (PRD PD-93), still pending their spikes; the amendments of 2026-12-11 tied to them are accepted with them.
 
 ## Date
 
@@ -81,3 +81,7 @@ Read with ADR 0044 and ADR 0046.
 - **Website login tools return (ADR 0052, proposed 2026-12-11, built last).** The amendment of 2026-12-09 removed `fill`. The website login fill tool and a signup tool (name open) return to the agent surface for Chrome; neither ever returns a secret. The signup tool takes the site, a username (required) and optionally the site's password rules, and the vault saves the record and its pending version before the fill. Passkey requests start in the page through the extension, not as a tool. Option A's "MV3 extension over native messaging" is in the first release again, through the host of ADR 0052 and not over XPC.
 - **`http_request` through the courier (ADR 0050, proposed 2026-12-11).** The core runs every check and the courier sends; the tool's shape is unchanged. Two fixed-text codes are added, each kept out of the PD-10 refusal set: a busy reply past the courier's waiting limit (recommended in ADR 0050, with the name `courier_busy`), and "sent, reply withheld, outcome unknown" for a job in flight at a seal or a core restart (ADR 0048, ADR 0050).
 - **No owner action on the agent surface.** The CLI and the MCP server carry no Seal and no other owner action (PD-64, INV-03).
+
+## Amendment (2026-12-12): ADR 0050 and ADR 0052 accepted
+
+- On 2026-12-12 the maintainers accepted ADR 0050 and ADR 0052 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with them are accepted with them; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panels F3 and F4). Admission shape proposed (SA-D5); pending spikes F3/S7 and F1/SP-16 (F3/S4 applied to XPC only). Amended 2026-12-07 (REL-03, OPE-02, OPE-11, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): code identity pinned without a Team ID. Amended 2026-12-09 (PD-48, PD-50, see Amendment): admission over local sockets, pending F1/SP-16, which replaces F1/SP-15. Amended 2026-12-11 (see Amendment; its content is Proposed): pinned set of code directory hashes for N-1 peers, shim reconnect after a core restart, one live owner connection, pre-admission bound. Pending PRD OQ-63 (N-1 window of the pinned hash set). Amended 2026-12-11 (see Amendment, the fill listener returns): the native messaging host of ADR 0052 returns as an admitted peer on its own socket; the courier is never admitted on a core listener.
+Accepted 2026-12-07 (decision panels F3 and F4). Admission shape proposed (SA-D5); pending spikes F3/S7 and F1/SP-16 (F3/S4 applied to XPC only). Amended 2026-12-07 (REL-03, OPE-02, OPE-11, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): code identity pinned without a Team ID. Amended 2026-12-09 (PD-48, PD-50, see Amendment): admission over local sockets, pending F1/SP-16, which replaces F1/SP-15. Amended 2026-12-11 (see Amendment; its content is Proposed): pinned set of code directory hashes for N-1 peers, shim reconnect after a core restart, one live owner connection, pre-admission bound. Pending PRD OQ-63 (N-1 window of the pinned hash set). Amended 2026-12-11 (see Amendment, the fill listener returns): the native messaging host of ADR 0052 returns as an admitted peer on its own socket; the courier is never admitted on a core listener. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 was accepted (PRD PD-93), still pending its spikes; the amendments of 2026-12-11 tied to it are accepted with it.
 
 ## Date
 
@@ -86,3 +86,7 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 
 - The amendment of 2026-12-09 says there is no fill listener and no extension-to-host link in the first release. Under ADR 0052 (proposed 2026-12-11, built last, pending SA/S-11 and F1/SP-16) the native messaging host returns and talks to the core over a socket (recommended in ADR 0052: a dedicated socket of its own, for example `run/fill.sock`). The admission rule of this ADR (build floor, wire-protocol version and the pinned code identity, as amended) applies to it as to the other peers, together with the parent-process check that admits only a caller whose parent is the genuine Chrome (technical lead's ruling, recorded as PRD PD-78, which maintainers may revisit; an added guard for which no claim is made, UNVERIFIED until SA/S-11).
 - The courier of ADR 0050 is not a listener peer: the core opens its job channel to the courier, with `getpeereid` checks on both sides, and the courier is never admitted on `run/owner.sock`, `run/agent.sock` or `run/ssh/agent.sock`.
+
+## Amendment (2026-12-12): ADR 0052 accepted
+
+- On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with it are accepted with it; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.

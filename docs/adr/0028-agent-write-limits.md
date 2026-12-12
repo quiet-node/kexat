@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted with provisional constants (DP-6, 2026-12-07; numbers from TM 11.1, final values after F5/SP-3); reading of PD-21: accepted 2026-12-07 (PD-38; numbers stay provisional until F5/SP-3). Amended 2026-12-07 (see Amendments). Amended 2026-12-09 (PD-48, PD-53, see Amendment). Amended 2026-12-11 (see Amendment, fill limits and signup): the fill limits apply again with ADR 0052; signup counts against the agent write limits.
+Accepted with provisional constants (DP-6, 2026-12-07; numbers from TM 11.1, final values after F5/SP-3); reading of PD-21: accepted 2026-12-07 (PD-38; numbers stay provisional until F5/SP-3). Amended 2026-12-07 (see Amendments). Amended 2026-12-09 (PD-48, PD-53, see Amendment). Amended 2026-12-11 (see Amendment, fill limits and signup): the fill limits apply again with ADR 0052; signup counts against the agent write limits. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 was accepted (PRD PD-93), still pending its spikes; the amendments of 2026-12-11 tied to it are accepted with it.
 
 ## Date
 
@@ -80,3 +80,7 @@ On 2026-12-07 PRD OQ-40 was decided as PRD PD-38, a reading of PD-21: three limi
 - **Fill limits return.** The amendment of 2026-12-09 says the fill limits do not apply because there is no website fill. With ADR 0052 (proposed 2026-12-11, built last) they apply again, unchanged: 30 per session and 120 vault-wide per hour (technical lead's ruling adopting the recommendation of ADR 0052 (n), recorded as PRD PD-84, which maintainers may revisit, answering OQ-74). They count every fill, the re-fills of a pending signup value included. Per-signature limits for passkeys stay a recommendation of ADR 0052.
 - **Signup.** A signup creates a record and a pending version without Touch ID, and the agent write limits of this ADR cap flooding (PD-67).
 - The constants stay provisional until F5/SP-3.
+
+## Amendment (2026-12-12): ADR 0052 accepted
+
+- On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with it are accepted with it; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.
