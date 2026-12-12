@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review OPE-01). PRD acceptance criterion: accepted 2026-12-07 (PD-41; FR-50, AC-60). Amended 2026-12-07 (PD-41, see Amendment). Amended 2026-12-09 (PD-48, PD-50, see Amendment): tool name `kexat-uninstall`; no extension or native messaging manifests in the first release. Pending a CI virtual-machine test of install, uninstall and re-install (SA/S-8). Amended 2026-12-11 (see Amendment, courier and browser bridge): the uninstall tool also removes the courier and the native messaging host and manifest; the app tells the owner to remove the unpacked extension. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 were accepted (PRD PD-93), still pending their spikes; the amendments of 2026-12-11 tied to them are accepted with them.
+Accepted 2026-12-07 (design review OPE-01). PRD acceptance criterion: accepted 2026-12-07 (PD-41; FR-50, AC-60). Amended 2026-12-07 (PD-41, see Amendment). Amended 2026-12-09 (PD-48, PD-50, see Amendment): tool name `kexat-uninstall`; no extension or native messaging manifests in the first release. Pending a CI virtual-machine test of install, uninstall and re-install (SA/S-8). Amended 2026-12-11 (see Amendment, courier and browser bridge): the uninstall tool also removes the courier and the native messaging host and manifest; the app tells the owner to remove the unpacked extension. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 accepted (PRD PD-93), keeping their pending conditions; accepted with them: the amendment of 2026-12-11 "courier and browser bridge".
 
 ## Date
 
@@ -71,4 +71,4 @@ On 2026-12-07 PRD OQ-43 was decided as PRD PD-41, which adds FR-50 and AC-60 for
 
 ## Amendment (2026-12-12): ADR 0050 and ADR 0052 accepted
 
-- On 2026-12-12 the maintainers accepted ADR 0050 and ADR 0052 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with them are accepted with them; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.
+- On 2026-12-12 the maintainers accepted ADR 0050 and ADR 0052 (PRD PD-93), each keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with them, as tied to them: the amendment of 2026-12-11 "courier and browser bridge" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status.

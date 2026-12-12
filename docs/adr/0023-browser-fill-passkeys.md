@@ -2,7 +2,7 @@
 
 ## Status
 
-Superseded by 0046 ([ADR 0046](0046-browser-extension-out-of-first-release.md), 2026-12-09, PD-48): the browser extension, website fill, signup password fill and passkeys are out of the first release; the design below is kept for the roadmap. Previously: accepted 2026-12-07 (PD-34; exact-host default, passkey wording; formerly PRD OQ-35), pending spikes F4/S5, F4/S6; amended 2026-12-07 (SEC-01; PD-34; see Amendments); amended 2026-12-08 (PD-45, see Amendment); amended 2026-12-08 (PD-46, see Amendment): the public-wording condition no longer waits for a paid external review. Amended 2026-12-11 (see Amendment, pointer to ADR 0052): ADR 0052 (proposed 2026-12-11, accepted 2026-12-12) returns website login fill, signup fill and passkeys to the first release through a Chrome extension; this ADR stays superseded and is its starting point, not its decision. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 was accepted (PRD PD-93), still pending its spikes; this ADR stays superseded.
+Superseded by 0046 ([ADR 0046](0046-browser-extension-out-of-first-release.md), 2026-12-09, PD-48): the browser extension, website fill, signup password fill and passkeys are out of the first release; the design below is kept for the roadmap. Previously: accepted 2026-12-07 (PD-34; exact-host default, passkey wording; formerly PRD OQ-35), pending spikes F4/S5, F4/S6; amended 2026-12-07 (SEC-01; PD-34; see Amendments); amended 2026-12-08 (PD-45, see Amendment); amended 2026-12-08 (PD-46, see Amendment): the public-wording condition no longer waits for a paid external review. Amended 2026-12-11 (see Amendment, pointer to ADR 0052): ADR 0052 (proposed 2026-12-11, accepted 2026-12-12) returns website login fill, signup fill and passkeys to the first release through a Chrome extension; this ADR stays superseded and is its starting point, not its decision. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 accepted (PRD PD-93), keeping its pending conditions; this ADR stays superseded.
 
 ## Date
 
@@ -89,4 +89,4 @@ PRD PD-48 and [ADR 0046](0046-browser-extension-out-of-first-release.md) put the
 
 ## Amendment (2026-12-12): ADR 0052 accepted
 
-- On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), still pending its spikes. This ADR stays superseded; its design is the starting point of ADR 0052, not its decision, and the pointer amendment of 2026-12-11 above is read with that acceptance.
+- On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), keeping its pending conditions. This ADR stays superseded; its design is the starting point of ADR 0052, not its decision, and the pointer amendment of 2026-12-11 above is read with that acceptance.

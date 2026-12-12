@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F4, finding F4 RT-11; decisions C-2, C-3 below). Amended 2026-12-07 (DP-2, DP-5; PD-29, PD-40; see Amendments). Amended 2026-12-11 (see Amendment): grant-end list aligned with SEC 4.2; requests in flight raised as PRD OQ-60. Amended 2026-12-11 (see Amendment, passkey popups and requests in flight): passkey sign-in returns as a popup under C-1; a courier job in flight at a seal or a core restart has its reply withheld. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 were accepted (PRD PD-93), still pending their spikes; the amendments of 2026-12-11 tied to them are accepted with them; an Ask passkey needs Touch ID for every signature (PRD PD-91), and the Touch ID at an agent's passkey creation applies only with the starting-level setting off (PRD PD-89).
+Accepted 2026-12-07 (decision panel F4, finding F4 RT-11; decisions C-2, C-3 below). Amended 2026-12-07 (DP-2, DP-5; PD-29, PD-40; see Amendments). Amended 2026-12-11 (see Amendment): grant-end list aligned with SEC 4.2; requests in flight raised as PRD OQ-60. Amended 2026-12-11 (see Amendment, passkey popups and requests in flight): passkey sign-in returns as a popup under C-1; a courier job in flight at a seal or a core restart has its reply withheld. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 accepted (PRD PD-93), keeping their pending conditions; accepted with them: the amendment of 2026-12-11 "passkey popups and requests in flight"; an Ask passkey needs Touch ID for every signature (PRD PD-91), and the Touch ID at an agent's passkey creation applies only with the starting-level setting off (PRD PD-89).
 
 ## Date
 
@@ -88,5 +88,5 @@ On 2026-12-07 PRD OQ-29 and OQ-42 were decided as recommended, with no change; t
 
 ## Amendment (2026-12-12): ADR 0050 and ADR 0052 accepted
 
-- On 2026-12-12 the maintainers accepted ADR 0050 and ADR 0052 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with them are accepted with them; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.
+- On 2026-12-12 the maintainers accepted ADR 0050 and ADR 0052 (PRD PD-93), each keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with them, as tied to them: the amendment of 2026-12-11 "passkey popups and requests in flight" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status.
 - **C-1 and passkeys (PRD PD-89, PD-91).** Every Ask passkey signature is its own popup under PD-07; a grant never serves one. The Touch ID at an agent's passkey creation is a popup only while the owner's starting-level setting is off; with it on there is none. On Free a passkey signs with no popup, as before; every signature is still logged before it is returned.

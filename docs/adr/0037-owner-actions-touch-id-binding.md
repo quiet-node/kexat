@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review SEC-02, IND-02). Touch ID on the owner's own value replacement (`owner_set_value`): accepted 2026-12-07 (PD-33). Amended 2026-12-07 (PD-33, see Amendment). Pending spike F1/SP-12 (window-driving cases). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-09 (PD-48, PD-49, PD-50, see Amendment). Amended 2026-12-11 (see Amendment, the Seal, the starting-level setting and website places): `seal` and `end_grants_and_sessions` join the owner kinds; turning on the PD-68 setting needs Touch ID; website places return. Amended 2026-12-12 (see Amendment, ADR 0048, ADR 0051 and ADR 0052 accepted): ADR 0048, ADR 0051 and ADR 0052 were accepted (PRD PD-93), still pending their spikes; the amendments of 2026-12-11 tied to them are accepted with them; the interim exceptions to the starting-level setting no longer hold (PRD PD-88, PD-89).
+Accepted 2026-12-07 (design review SEC-02, IND-02). Touch ID on the owner's own value replacement (`owner_set_value`): accepted 2026-12-07 (PD-33). Amended 2026-12-07 (PD-33, see Amendment). Pending spike F1/SP-12 (window-driving cases). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-09 (PD-48, PD-49, PD-50, see Amendment). Amended 2026-12-11 (see Amendment, the Seal, the starting-level setting and website places): `seal` and `end_grants_and_sessions` join the owner kinds; turning on the PD-68 setting needs Touch ID; website places return. Amended 2026-12-12 (see Amendment, ADR 0048, ADR 0051 and ADR 0052 accepted): ADR 0048, ADR 0051 and ADR 0052 accepted (PRD PD-93), keeping their pending conditions; accepted with them: the amendment of 2026-12-11 "the Seal, the starting-level setting and website places"; the interim exceptions to the starting-level setting no longer hold (PRD PD-88, PD-89).
 
 ## Date
 
@@ -77,6 +77,6 @@ PRD PD-45 (2026-12-08) removes the device code from the first release (ADR 0010 
 
 ## Amendment (2026-12-12): ADR 0048, ADR 0051 and ADR 0052 accepted
 
-- On 2026-12-12 the maintainers accepted ADR 0048, ADR 0051 and ADR 0052 (PRD PD-93), each still pending its spikes. The amendments of 2026-12-11 above that were proposed with them are accepted with them; nothing in them that depends on a spike is claimed until it passes. Any other amendment above keeps its own status.
+- On 2026-12-12 the maintainers accepted ADR 0048, ADR 0051 and ADR 0052 (PRD PD-93), each keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with them, as tied to them: the amendment of 2026-12-11 "the Seal, the starting-level setting and website places" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status.
 - **Starting-level setting (PRD PD-87 to PD-89).** The interim exceptions named in the amendment of 2026-12-11 above no longer hold: with the setting on, an API key an agent created is used at once at the host the agent recorded, frozen at creation, and a passkey an agent creates needs no Touch ID and starts at Free. Turning the setting on stays an owner action with Touch ID bound to the change digest; turning it off needs none; an agent can never turn it on. A later change of the frozen host is an owner action (`set_place`).
 - `end_grants_and_sessions` stays as proposed in ADR 0048 (PRD PD-64).
