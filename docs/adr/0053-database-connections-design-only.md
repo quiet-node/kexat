@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-12 as design only (maintainers; PRD PD-93); proposed 2026-12-11. It folds in the maintainers' decisions of 2026-12-11 (PRD PD-60, PD-70, PD-76). Nothing in it is built in the first release. Design only: no spike gates it, because nothing in this ADR is built, tested or claimed in the first release; each per-type ADR names its own spike. No claim that depends on a spike is made until it passes. Databases are later, on demand (PD-60, PD-70). It is the one home of the reasoning that the design-only section of ADR 0050 summarises, and it reads with ADR 0050. A database password is a labelled hand-over under PD-11 (ADR 0024) until a database pathway exists (PRD PD-76; the maintainers did not object when asked on 2026-12-11). AGENTS.md section 3 rule 10 lists this item as design-only (changed on 2026-12-11 at the maintainers' direction).
+Accepted 2026-12-12 as design only (maintainers; PRD PD-93); proposed 2026-12-11. It folds in the maintainers' decisions of 2026-12-11 (PRD PD-60, PD-70, PD-76). Nothing in it is built in the first release. Design only: no spike gates it, because nothing in this ADR is built, tested or claimed in the first release; each per-type ADR names its own spike. No claim that depends on a spike is made until it passes. Databases are later, on demand (PD-60, PD-70). It is the one home of the reasoning that the design-only section of ADR 0050 summarises, and it reads with ADR 0050. A database password is a labelled hand-over under PD-11 (ADR 0024) until a database pathway exists (PRD PD-76; the maintainers did not object when asked on 2026-12-11). AGENTS.md section 3 rule 10 lists this item as design-only (changed on 2026-12-11 at the maintainers' direction). Amended 2026-12-12 (see Amendment, acceptance).
 
 ## Date
 
@@ -73,3 +73,7 @@ Databases and other non-web connection types are not in the first release. They 
 - Owners or agents need a specific database or connection type: write its ADR, with fresh research on its login mechanism and a spike.
 - A database type offers a login that fits the web pathway (a bearer token in a header over HTTP): it is served by the courier with no new ADR; path or method scoping stays a roadmap item (PD-70).
 - A per-type ADR would put protocol parsing into the core: stop; that contradicts PD-59 and ADR 0004.
+
+## Amendment (2026-12-12): acceptance
+
+- The maintainers accepted this ADR as design only on 2026-12-12 (PRD PD-93). Nothing in it is built, tested or claimed in the first release; each per-type ADR names its own spike. Further changes go in dated amendments.
