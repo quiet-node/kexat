@@ -1,0 +1,106 @@
+---
+name: spikes
+description: "Kexat Phase 0 spikes. Use before planning, running, recording or citing a spike (ids like F1/SP-14, F2/S-6, SA/S-1, TM/SP-01, QA/S-n): pass criteria, the spikes/ directory, the separate test account and Time Machine backup, spike identity and ad hoc signing, throwaway secrets, writing the result, what to do when a spike fails, and not writing a claim before its spike passes."
+---
+
+# Spikes
+
+## Overview
+
+A spike is a short, throwaway experiment with written pass criteria that settles a design question before the work that depends on it. The rules below are quoted or closely paraphrased from [AGENTS.md](../../../AGENTS.md) section 6 and section 4, and from [IMPLEMENTATION_PLAN](../../../docs/architecture/IMPLEMENTATION_PLAN.md) sections 2.1, 2.2 and 2.7. The record wins over this file; never restate a rule more loosely than its source.
+
+"[IMPLEMENTATION_PLAN section 2] is the single spike list: it holds each spike's pass criteria, fallback and schedule." "A **Gate** spike must pass before the work that depends on it starts." (AGENTS.md section 6) The state of each spike is in the spike table of IMPLEMENTATION_PLAN section 2, not in this file.
+
+## When to Use
+
+- Before running, planning or scripting any spike.
+- Before writing a spike result, a report in `docs/spikes/`, or changing the table that lists one.
+- Before writing any text (code comment, README, UI text, docs) that depends on what a spike would show.
+- When a spike fails or its result contradicts the design.
+- When you cite a spike id.
+
+## Process
+
+1. Find the spike's row in IMPLEMENTATION_PLAN section 2 and read its goal, method, pass criteria, gates and fallback. Use the criteria exactly as written.
+2. Check the preconditions below (test account, backup, identity). Stop if one is missing.
+3. Run it under the rules below, with code under `spikes/`.
+4. Record the result. Update the table that lists it.
+5. Pass, fail with the pre-approved fallback, or fail and stop: act only as the rules below allow.
+
+### Ids and order (AGENTS.md sections 2 and 6)
+
+- "Spike names are always qualified (`F1/SP-1`, `F2/S-6`, `SA/S-1`, `TM/SP-10`) because IDs collide across documents. `TR/SP-nn` means a test from TECHNICAL_RESEARCH. `QA/S-n` means a QA spike from TESTING_STRATEGY section 13.3." (section 2)
+- "Do not renumber spikes and never reuse a retired or replaced ID. New spikes get a new ID and a line in IMPLEMENTATION_PLAN section 2." (section 6)
+- Order: "design-changing gates run first" as AGENTS.md section 6 lists them (`F1/SP-1`, `F1/SP-14`, `F1/SP-16`, `TM/SP-01`, `SA/S-1`, `SA/S-2` and `F2/S-3`, `F2/S-6`, `SA/S-10`; `SA/S-9` is void for the first release; `SA/S-11` gates only the website login, signup and passkey work). Read that bullet for the full wording. "Check the risk register before picking a work package." (section 6)
+- "If `F1/SP-14` or `F1/SP-16` fails, stop and raise it with maintainers through PRD section 21." (section 6)
+
+### Pass criteria are never softened (section 6, IMPLEMENTATION_PLAN 2.1)
+
+- "A spike is a short, throwaway test with written pass criteria. Use the exact criteria in IMPLEMENTATION_PLAN section 2. Do not widen or soften them to get a pass." (section 6)
+- "Pass criteria are used exactly as written here; they are never widened or softened to get a pass." (2.1, Outcome)
+- Two kinds of gate (2.1): "A **P0 gate** is answered by a prototype before the dependent work package starts. A **production gate** can only be passed by the shipped code (for example 24-hour fuzzing, PD-10 timing, durability under load)." Rows marked "P0 then production" are restated as milestone exit criteria.
+- Re-scoped rows (2.1): "Each re-scoped row keeps its ID and keeps or tightens its original pass criteria; only the mechanism under test changes."
+
+### Where and how a spike runs (section 4, section 6, 2.1, 2.2)
+
+- "Spikes run only in the separate test macOS user account on the project's Mac with the spike identity and ad hoc signing, after a full Time Machine backup (PD-42, PD-46)." (section 4)
+- "Authorization to run spikes. Met by PD-42 (formerly OQ-44) as amended by PD-46 ... there is no dedicated test Mac. Spikes run on the owner's own Mac, in a separate macOS user account used only for testing, with the spike identity and ad hoc signing, after a full Time Machine backup. Spikes that need no Touch ID or Secure Enclave run in the local macOS virtual machine. Generated throwaway secrets come first, then a few low-value real secrets, then important ones; once a real vault exists on that Mac, spikes run only in the test account." (2.2 item 1)
+- Conflict to know about: AGENTS.md section 4 says spikes run "only" in the separate test account, while 2.2 item 1 lets spikes that need no Touch ID or Secure Enclave run in the local macOS virtual machine. By the order of AGENTS.md section 2 the ADRs and PRD rank above both; PD-42 as amended by PD-46 is the ruling that 2.2 item 1 cites. If it matters for your spike (for example, which environment a row may run in), stop and ask maintainers through PRD section 21 instead of choosing.
+- "No code, install or experiment on a real Mac outside an approved spike or milestone task." "Experiments outside an approved spike are not allowed (AGENTS.md section 4); Phase 0 allows only the rows below." (section 4; 2.2 item 1)
+- "Spike code lives under a clearly marked `spikes/` directory (created at M0), runs only in the separate test account with the test identity, never touches a production vault, and is never imported by product crates or targets. Delete or archive it when the result is recorded." (section 6)
+- "Spike code is a prototype. It lives under `spikes/` (section 3), never in `crates/` or `app/`, and is deleted or archived after the spike report is written. No production crate or module may depend on it." (2.1)
+- Identity (2.1): "a spike-only reverse-DNS prefix, spike role-account names (the courier's included, SA/S-10), a spike install root, spike socket paths and a spike-only keychain identifier that no production build ever uses." "Every spike is ad hoc signed under that spike identity" (no Developer ID exists in the first release, PD-47, ADR 0043).
+- "Apple Development certificates are used only on Macs that hold no production vault (SEC 8)" (2.1), and: "Once a real vault exists on that Mac, T3 runs only in the test account and no Apple Development signing is used on that Mac (F1 RT-5)." (section 4)
+- "No Apple account of any kind is needed (PD-47, ADR 0043)" (2.2 item 2).
+- Matrix (2.1): "macOS 15, 26 and 27 for every row that touches launchd, local sockets, keychain, Secure Enclave, sandbox, TCC or the Installer (SA 11)."
+- Touch ID in a VM is "UNVERIFIED and not relied on" (section 4, tier T3).
+
+### Recording the result (section 6, 2.1)
+
+- "Record the result (date, macOS versions, hardware, exact steps, raw outcome, pass or fail) in the spike's own entry, then update the table that lists it. UNVERIFIED facts that the spike resolves are re-labelled VERIFIED with the date." (section 6)
+- "Record per run. macOS version and build, hardware model, keyboard (built-in Touch ID or Magic Keyboard with Touch ID), toolchain versions (Rust, Xcode and Swift, Go where used), exact commands, raw results. One report per row in `docs/spikes/<row-id>.md`. Each passing gate becomes a permanent T2 or T3 regression case with an owner." (2.1)
+- A spike report under `docs/spikes/` is on the maintainer-approval list (AGENTS.md section 8, ADR 0047 item 6).
+- No secret in a report: "No secrets in logs, tests, fixtures, errors, crash reports, commits or chat" (section 3 rule 4).
+
+### When a spike fails (section 6, 2.1)
+
+- "If a spike fails, stop the dependent work and follow the named fallback only if the ADR or PD row pre-approved it (for example the FND-01 root session watcher, FND-02 fallback (a) in the ADR 0004 amendment, the `SA/S-3` fallback egress). Anything else is an ADR." (section 6)
+- Each row ends as "**pass**, **fail with the named fallback taken** (the ADR named in the row gets a dated amendment, accepted by maintainers through the ADR flow, before the dependent work package starts), or **fail, stop and escalate**." (2.1)
+- "A spike result contradicts the design" is a stop-and-ask trigger (section 9). Use the `adr-flow` skill.
+- "Every fallback taken is reflected in SA, SEC and the ADRs before the dependent work package starts. The Build agent never builds against a fallback that is not yet in the documents." (2.7)
+
+### Claims follow spikes (section 6)
+
+- "A claim that depends on a spike is not written in any text until the spike passes. Where a result narrows a claim, change SEC 11 first."
+- SEC section 11 is the only claims list (section 2). See the `kexat-security` skill.
+
+## Common Rationalizations
+
+| Thought | Answer |
+|---|---|
+| "It passed 18 of 20, close enough." | Section 6 and 2.1: pass criteria are used exactly as written, never widened or softened. |
+| "I will run it on my main account, it is quicker." | Section 4: spikes run only in the separate test account, after a full Time Machine backup. |
+| "I will reuse the spike code in the crate." | Section 6: spike code is never imported by product crates or targets; delete or archive it. |
+| "The spike will obviously pass, so I will write the claim now." | Section 6: claims follow spikes. |
+| "It failed, so I will pick the fallback that seems best." | Section 6: follow the named fallback only if the ADR or PD row pre-approved it. Anything else is an ADR. |
+| "I will sign it with my Apple Development identity." | 2.1 and section 4: spikes are ad hoc signed under the spike identity; no Apple Development signing on a Mac that holds a production vault. |
+| "The id is the same number, so it is the same spike." | Section 2: ids collide across documents; always qualify them, and never reuse a retired id. |
+
+## Red Flags
+
+- A spike run outside the separate test account, or with no Time Machine backup.
+- Spike code outside `spikes/`, or imported by a product crate or target.
+- A pass recorded against criteria that differ from the plan's row.
+- An unqualified spike id.
+- A real high-value secret used before throwaway generated ones, or a secret in a report.
+- A claim in text whose spike has not passed.
+- Work started that a Gate spike gates, before the spike resolved.
+- A fallback taken that no ADR or PD row pre-approved.
+
+## Verification
+
+- The result entry holds date, macOS versions, hardware, exact steps, raw outcome and pass or fail, and matches the criteria in the plan's row.
+- The table that lists the spike is updated, and UNVERIFIED facts the spike resolved are re-labelled VERIFIED with the date.
+- `spikes/` code is deleted or archived, and nothing imports it.
+- No claim in any text depends on a spike that has not passed; SEC 11 was changed first where a result narrowed a claim.
+- Run [checklist.md](checklist.md).
