@@ -2,8 +2,6 @@
 .DS_Store
 
 # Working notes that stay out of version control
-docs/CTO_WORKLOG.md
-docs/CTO_REPORT.md
 docs/product/V1_CUT_LIST.md
 docs/product/OPEN-QUESTIONS-RECOMMENDATIONS.md
 docs/discovery/DISCOVERY.md
