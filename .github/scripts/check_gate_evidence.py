@@ -7,11 +7,15 @@ The change is the diff from the merge base of BASE and HEAD to HEAD. It fails wh
 
 - a file under a `fuzz/`, `Fixtures/compat/`, `Vectors/` or `tests/` directory, at any
   depth and without regard to case, is deleted, shrinks, or changes type (for example to a
-  symbolic link). Renames are off, so moving such a file counts as deleting it;
+  symbolic link). A file whose identical content (the same blob) appears at a new path
+  under the same gate directory has moved, not been deleted; a move out of that directory,
+  or into another gate directory, still counts as a deletion;
 - something the base already has gains a marker that ignores or disables a test. In Rust,
-  an existing `fn` or `mod` (matched by name within its file) gains the ignore attribute,
-  `cfg(any())`, a `cfg_attr` that adds ignore, or should_panic, or an existing file gains an
-  inner `cfg(any())`. In other source files (FILE_MARKERS below), a file the base already
+  an existing `fn` or `mod` gains the ignore attribute, `cfg(any())` (outer, or inner on its
+  file), a `cfg_attr` that adds ignore, or should_panic. An item is matched by name within
+  its file, and an item that leaves one file and appears in another, as when a file moves,
+  is matched by name across the tree. Names are compared as multisets: an item counts as
+  new only as far as its name occurs more often than before. In other source files (FILE_MARKERS below), a file the base already
   has gains the XCTest skip error in Swift, a skip method call, pytest skip marks, the
   unittest skip-if and skip-test helpers, or the JavaScript xit, xdescribe and xtest forms.
   In a `Cargo.toml` at any depth, an existing package gains `autotests` or `autobenches`
@@ -34,8 +38,10 @@ Adding corpus files, fixtures, vectors or tests never fails this check.
 What this check cannot see, and leaves to the review panel's gate-weakening lens (ADR 0047
 item 4): junk that keeps a gate file the same size, a commented-out or weakened assertion,
 swapping which test is ignored (one added, one removed), a disabled test renamed in the same
-change, a skip added beside a new test in an existing non-Rust file (this check fails it,
-which is conservative), test functions in languages other than Rust and Swift, and any
+change, a test with a duplicate name gaining a marker while another of that name is added,
+a non-Rust file that moves and gains a skip (only files the base has at the same path are
+compared), a skip added beside a new test in an existing non-Rust file (this check fails
+it, which is conservative), test functions in languages other than Rust and Swift, and any
 marker spelled in a way the patterns below do not match.
 
 ADR 0047 says this check fails the pull request "unless a maintainer approved it". The
@@ -73,11 +79,12 @@ GATE_DIRS = (("fuzz",), ("fixtures", "compat"), ("vectors",), ("tests",))
 # The patterns are built from parts so this file does not match them itself.
 RUST_DISABLING = (
     ("Rust ignore attribute", re.compile(rb"#\s*\[\s*" + b"ign" + rb"ore\b")),
-    ("cfg(any()) attribute", re.compile(rb"#\s*\[\s*" + b"cfg" + rb"\s*\(\s*any\s*\(\s*\)\s*\)\s*\]")),
+    ("cfg(any()) attribute", re.compile(rb"#\s*!?\s*\[\s*" + b"cfg" + rb"\s*\(\s*any\s*\(\s*\)\s*\)\s*\]")),
     ("cfg_attr ignore", re.compile(b"cfg" + rb"_attr\s*\((?:[^()]|\([^()]*\))*\b" + b"ign" + rb"ore\b")),
     ("should_panic attribute", re.compile(rb"#\s*\[\s*" + b"should" + rb"_panic\b")),
 )
-RUST_INNER_CFG_OFF = re.compile(rb"#\s*!\s*\[\s*" + b"cfg" + rb"\s*\(\s*any\s*\(\s*\)\s*\)\s*\]")
+# Inner attributes (#!) apply to every item of their file, so they join each item's run.
+RUST_INNER_ATTRIBUTE = re.compile(rb"#\s*!\s*\[[^\]]{0,500}\]")
 # A fn or mod with the run of outer attributes before it, possibly empty. Inner attributes
 # (#!) are not part of a run.
 RUST_ITEM = re.compile(
@@ -163,6 +170,34 @@ def under_gate_dir(path):
     )
 
 
+def gate_root(path):
+    """Return the path's prefix through its first gate-evidence directory, or None."""
+    parts = path.split("/")
+    dirs = [part.casefold() for part in parts[:-1]]
+    for start in range(len(dirs)):
+        for gate in GATE_DIRS:
+            if tuple(dirs[start:start + len(gate)]) == gate:
+                return "/".join(parts[:start + len(gate)])
+    return None
+
+
+def moved_deletions(entries):
+    """Return the indexes of deleted gate files whose identical blob appears at a new path
+    under the same gate directory. Each added path pairs with at most one deletion."""
+    added = {}
+    for path, old_mode, new_mode, _, new_blob in entries:
+        root = gate_root(path)
+        if root and old_mode == ABSENT_MODE and new_mode in REGULAR_MODES:
+            added.setdefault((root, new_blob), []).append(path)
+    moved = set()
+    for index, (path, old_mode, new_mode, old_blob, _) in enumerate(entries):
+        root = gate_root(path)
+        if root and new_mode == ABSENT_MODE and old_mode in REGULAR_MODES and added.get((root, old_blob)):
+            added[(root, old_blob)].pop()
+            moved.add(index)
+    return moved
+
+
 def evidence_problem(path, old_mode, new_mode, old_blob, new_blob):
     """Return why a change to a gate-evidence file removes or weakens it, or None."""
     if old_mode == ABSENT_MODE or not under_gate_dir(path):
@@ -190,29 +225,64 @@ def read_side(mode, blob):
     return git("cat-file", "blob", blob) if mode in REGULAR_MODES else b""
 
 
-def rust_items(text):
-    """Return {(kind, name): attribute text} for each fn and mod, with its outer attributes."""
-    items = {}
+def rust_profiles(text):
+    """Return {(kind, name): [item count, marker counts]} for each fn and mod in a Rust file."""
+    inner = b"".join(RUST_INNER_ATTRIBUTE.findall(text))
+    profiles = {}
     for match in RUST_ITEM.finditer(text):
-        key = (match.group(2), match.group(3))
-        items[key] = items.get(key, b"") + match.group(1)
-    return items
+        entry = profiles.setdefault((match.group(2), match.group(3)), [0, [0] * len(RUST_DISABLING)])
+        entry[0] += 1
+        attributes = inner + match.group(1)
+        for index, (_, pattern) in enumerate(RUST_DISABLING):
+            entry[1][index] += len(pattern.findall(attributes))
+    return profiles
 
 
-def rust_problems(path, old, new):
-    """List disabling markers added to a fn, mod or file the base already has."""
+def gained_markers(old, new):
+    """Return the names of markers NEW holds beyond OLD, allowing one per item NEW adds."""
+    allowed = max(0, new[0] - old[0])
+    return [
+        name for (name, _), before, after in zip(RUST_DISABLING, old[1], new[1]) if after - before > allowed
+    ]
+
+
+def describe(key):
+    return f"{key[0].decode()} {json.dumps(key[1].decode())}"
+
+
+def rust_problems(path, old, new, pools):
+    """List markers an item of one Rust file gains, and pool items that leave or join the file.
+
+    Items whose name is only on one side of the file go to pools["removed"] or
+    pools["added"], so that rust_move_problems can match them by name across the tree.
+    """
     problems = []
-    old_items, new_items = rust_items(old), rust_items(new)
-    for key, attributes in new_items.items():
-        if key not in old_items:
-            continue
-        for name, pattern in RUST_DISABLING:
-            if len(pattern.findall(attributes)) > len(pattern.findall(old_items[key])):
-                problems.append(
-                    f"{json.dumps(path)}: the existing {key[0].decode()} {key[1].decode()} gains a {name}"
-                )
-    if len(RUST_INNER_CFG_OFF.findall(new)) > len(RUST_INNER_CFG_OFF.findall(old)):
-        problems.append(f"{json.dumps(path)}: the existing file gains an inner cfg(any()) attribute")
+    old_items, new_items = rust_profiles(old), rust_profiles(new)
+    for key, profile in new_items.items():
+        if key in old_items:
+            for name in gained_markers(old_items[key], profile):
+                problems.append(f"{json.dumps(path)}: the existing {describe(key)} gains a {name}")
+        else:
+            merge_profile(pools["added"], key, profile)
+    for key, profile in old_items.items():
+        if key not in new_items:
+            merge_profile(pools["removed"], key, profile)
+    return problems
+
+
+def merge_profile(pool, key, profile):
+    entry = pool.setdefault(key, [0, [0] * len(RUST_DISABLING)])
+    entry[0] += profile[0]
+    entry[1] = [total + count for total, count in zip(entry[1], profile[1])]
+
+
+def rust_move_problems(pools):
+    """List markers gained by items that left one file and joined another, matched by name."""
+    problems = []
+    for key, profile in pools["added"].items():
+        if key in pools["removed"]:
+            for name in gained_markers(pools["removed"][key], profile):
+                problems.append(f"the moved {describe(key)} gains a {name}")
     return problems
 
 
@@ -265,7 +335,7 @@ def cargo_problems(path, old, new):
     return problems
 
 
-def marker_problems(path, old_mode, new_mode, old_blob, new_blob, totals):
+def marker_problems(path, old_mode, new_mode, old_blob, new_blob, totals, pools):
     """Return the markers one file gains on existing items, and add its test counts to TOTALS."""
     folded = path.casefold()
     is_source = folded.endswith(SOURCE_EXTENSIONS)
@@ -281,12 +351,12 @@ def marker_problems(path, old_mode, new_mode, old_blob, new_blob, totals):
     old, new = read_side(old_mode, old_blob), read_side(new_mode, new_blob)
     for name, pattern in counts:
         totals[name] = totals.get(name, 0) + len(pattern.findall(new)) - len(pattern.findall(old))
+    if folded.endswith(".rs"):
+        return rust_problems(path, old, new, pools)
     if old_mode not in REGULAR_MODES or new_mode not in REGULAR_MODES:
         return []
     if is_manifest:
         return cargo_problems(path, old, new)
-    if folded.endswith(".rs"):
-        return rust_problems(path, old, new)
     if is_source:
         return file_marker_problems(path, old, new)
     return []
@@ -302,11 +372,15 @@ def main(argv):
         head = resolve_commit(argv[2])
         merge_base = git("merge-base", base, head).decode("ascii").strip()
         totals = {}
-        for entry in changed_entries(merge_base, head):
-            problem = evidence_problem(*entry)
+        pools = {"added": {}, "removed": {}}
+        entries = changed_entries(merge_base, head)
+        moved = moved_deletions(entries)
+        for index, entry in enumerate(entries):
+            problem = None if index in moved else evidence_problem(*entry)
             if problem:
                 problems.append(problem)
-            problems += marker_problems(*entry, totals)
+            problems += marker_problems(*entry, totals, pools)
+        problems += rust_move_problems(pools)
         for name, delta in totals.items():
             if delta < 0:
                 problems.append(f"the change removes {-delta} {name}(s) across the tree")
