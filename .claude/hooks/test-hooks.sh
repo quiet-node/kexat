@@ -50,29 +50,42 @@ age_pq_lower="$(printf '%s' "$age_pq_prefix" | tr 'A-Z' 'a-z')${b32_lower:0:58}"
 hex64=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 ghp="gh""p_$alnum"
 gho="gh""o_$alnum"
-gh_fine="github""_pat_$alnum${alnum}_$alnum"
+gh_fine="github""_pat_${alnum:0:22}_$alnum${alnum:0:23}"
 aws="AK""IAABCDEFGHIJ234567"
 slack="xo""xb-1234567890-abcdefghij"
 stripe="sk""_live_$alnum"
-anthropic="sk""-ant-api03-$alnum$alnum"
-openai="sk""-proj-$alnum"
+anthropic="sk""-ant-api03-$alnum$alnum${alnum:0:21}AA"
+openai="sk""-proj-$alnum$alnum$alnum$alnum"
+pem_generic="-----BEGIN ""PRIVATE KEY-----"
+putty="PuTTY-User-""Key-File-3:"
+b64_head="LS0tLS1""CRUdJTi"
+aws_secret="aws_secret_access_""key = ${alnum}AbCd"
+pypi="py""pi-AgEIcHlwaS5vcmc$alnum$alnum"
+hf="hf""_${alnum:0:34}"
+xapp="xa""pp-1-A0123456789-0123456789012-$alnum$alnum"
+dckr="dc""kr_pat_${alnum:0:27}"
+slack_hook="https://hooks.sl""ack.com/services/T0000000/B0000000/${alnum:0:24}"
+sendgrid="S""G.${alnum:0:22}.${alnum}AbCdEfG"
 google="AI""za${alnum:0:35}"
 gitlab="gl""pat-${alnum:0:20}"
 npm="np""m_$alnum"
 pem_head="-----BEGIN ""OPENSSH PRIVATE KEY-----"
 pem_rsa="-----BEGIN ""RSA PRIVATE KEY-----"
+cr=$(printf '\r')
 pem_pgp="-----BEGIN ""PGP PRIVATE KEY BLOCK-----"
 pem_pub="-----BEGIN ""PUBLIC KEY-----"
 pem_body="$alnum$alnum"
+pem_b64=$(printf '%s\n%s\n' "$pem_rsa" "$pem_body" | base64 | tr -d '\n')
 
-# Runs a hook with the given JSON on stdin and keeps its exit code, stdout, and stderr. TMPDIR points at an empty folder, so a temporary folder the hook leaves behind shows. With project_dir set, the hook gets it as CLAUDE_PROJECT_DIR.
+# Runs a hook with the given JSON on stdin and keeps its exit code, stdout, and stderr. TMPDIR points at an empty folder, so a temporary folder the hook leaves behind shows. With project_dir set, the hook gets it as CLAUDE_PROJECT_DIR; with hook_path set, it runs with that PATH; with hook_arg set, it gets that argument.
 project_dir=
+hook_path=
+hook_arg=
 run() {
-  if [ -n "$project_dir" ]; then
-    printf '%s' "$2" | TMPDIR="$hooktmp" CLAUDE_PROJECT_DIR="$project_dir" bash "$here/$1" >"$work/out" 2>"$work/err"
-  else
-    printf '%s' "$2" | TMPDIR="$hooktmp" bash "$here/$1" >"$work/out" 2>"$work/err"
-  fi
+  envs=(TMPDIR="$hooktmp")
+  [ -z "$project_dir" ] || envs+=(CLAUDE_PROJECT_DIR="$project_dir")
+  [ -z "$hook_path" ] || envs+=(PATH="$hook_path")
+  printf '%s' "$2" | env "${envs[@]}" "$BASH" "$here/$1" ${hook_arg:+"$hook_arg"} >"$work/out" 2>"$work/err"
   code=$?
   out=$(cat "$work/out")
   err=$(cat "$work/err")
@@ -188,7 +201,7 @@ make_crate() {
   base_commit
 }
 
-# make_ws <b-passes|b-fails>: a workspace with crates hook-a and hook-b. The test of hook-b fails with b-fails.
+# make_ws <b-passes|b-fails>: a workspace with crates hook-a and hook-b. hook-a depends on hook-b, and one of its tests reads crates/a/data.txt. The test of hook-b fails with b-fails.
 make_ws() {
   rm -rf "$ws"
   mkdir -p "$ws/crates/a/src" "$ws/crates/b/src"
@@ -196,12 +209,12 @@ make_ws() {
   git_init
   printf '[workspace]\nmembers = ["crates/a", "crates/b"]\nresolver = "2"\n' >Cargo.toml
   printf '/target\n' >.gitignore
-  for c in a b; do
-    printf '[package]\nname = "hook-%s"\nversion = "0.0.0"\nedition = "2021"\n' "$c" >"crates/$c/Cargo.toml"
-  done
+  printf '[package]\nname = "hook-a"\nversion = "0.0.0"\nedition = "2021"\n\n[dependencies]\nhook-b = { path = "../b" }\n' >crates/a/Cargo.toml
+  printf '[package]\nname = "hook-b"\nversion = "0.0.0"\nedition = "2021"\n' >crates/b/Cargo.toml
   if [ "$1" = "b-fails" ]; then expected=2; else expected=1; fi
-  printf 'pub fn one() -> u8 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one_is_one() {\n        assert_eq!(super::one(), 1);\n    }\n}\n' >crates/a/src/lib.rs
-  printf 'pub fn one() -> u8 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one_is_one() {\n        assert_eq!(super::one(), %s);\n    }\n}\n' "$expected" >crates/b/src/lib.rs
+  printf 'pub fn two() -> u8 {\n    hook_b::one() + 1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn two_is_two() {\n        assert_eq!(super::two(), 2);\n    }\n\n    #[test]\n    fn data_is_ok() {\n        assert_eq!(include_str!("../data.txt").trim(), "ok");\n    }\n}\n' >crates/a/src/lib.rs
+  printf 'ok\n' >crates/a/data.txt
+  printf 'pub fn one() -> u8 {\n    1\n}\n\npub fn flag() -> u8 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn flag_is_expected() {\n        assert_eq!(super::flag(), %s);\n    }\n}\n' "$expected" >crates/b/src/lib.rs
   cargo generate-lockfile --quiet --offline 2>/dev/null || cargo generate-lockfile --quiet
   base_commit
 }
@@ -222,11 +235,35 @@ expect_ok "SubagentStop runs stop-checks.sh with no matcher, so every agent type
 for f in $(jq -r '.hooks[][].hooks[].args[]' "$settings" | sed 's|^\${CLAUDE_PROJECT_DIR}/||'); do
   expect_ok "the hook script $f exists" test -f "$repo/$f"
 done
-for rule in 'Bash(git push *main)' 'Bash(git push *main *)' 'Bash(git -C * push *main)' 'Bash(git -C * push *main *)' 'Bash(git push *--all*)' 'Bash(git push *--mirror*)'; do
-  expect_ok "permissions.deny holds $rule" jq -e --arg r "$rule" '.permissions.deny | index($r) != null' "$settings"
+# Claude Code's own matching is not run here: each deny rule is tried as a shell pattern, where * also matches any text, to show which push commands the rules name. Whether Claude Code matches them the same way is checked only against its documentation.
+denied() {
+  set -f
+  for rule in $(jq -r '.permissions.deny[] | select(startswith("Bash(git ")) | sub("^Bash\\("; "") | sub("\\)$"; "") | gsub(" "; "\u0001")' "$settings"); do
+    pattern=$(printf '%s' "$rule" | tr '\001' ' ')
+    case "$1" in $pattern)
+      set +f
+      return 0
+      ;;
+    esac
+  done
+  set +f
+  return 1
+}
+for c in 'git push origin main' 'git push -u origin main' 'git push origin main --force' 'git push --force origin +main' 'git push origin HEAD:main' 'git push origin feature:refs/heads/main' 'git push origin refs/heads/main' 'git -C . push origin main' 'git -C . push origin HEAD:main' 'git push --all origin' 'git push --mirror origin'; do
+  expect_ok "the deny rules name $c" denied "$c"
+done
+for c in 'git push origin fix/domain' 'git push -u origin docs/main-notes' 'git push origin harness/hooks-and-settings' 'git push origin maintenance' 'git push origin domain:domain' 'git commit -s -m "Deny a push to main in settings"' 'git -C . push origin fix/domain'; do
+  out=
+  err=
+  denied "$c" && code=1 || code=0
+  check "the deny rules do not name $c" 0 stderr ""
 done
 for f in commit-checks.sh stop-checks.sh test-hooks.sh; do
   expect_ok "$f parses under bash -n" bash -n "$here/$f"
+done
+default_deadline=$(sed -n 's/^deadline=\${1:-\([0-9][0-9]*\)}$/\1/p' "$here/stop-checks.sh")
+for e in Stop SubagentStop; do
+  expect_ok "$e sets a timeout longer than the stop hook's own deadline of ${default_deadline:-none} seconds" jq -e --argjson d "${default_deadline:-999999}" --arg e "$e" '[.hooks[$e][].hooks[] | .timeout // 0] | all(. > $d)' "$settings"
 done
 
 echo
@@ -267,7 +304,7 @@ check "git \"com, backslash-newline, mit\" is blocked" 2 stderr "only inside a q
 run commit-checks.sh "$(pre "git com\"\\${nl}\"mit -s -m x")"
 check "git com\"backslash-newline\"mit is blocked" 2 stderr "only inside a quoted string"
 run commit-checks.sh "$(pre "sh -c 'git commit -s -m x'")"
-check "sh -c 'git commit' is blocked as a commit it cannot place" 2 stderr "only inside a quoted string"
+check "sh -c 'git commit' is blocked as indirection the hook cannot follow" 2 stderr "cannot follow"
 run commit-checks.sh "$(pre "bash <<'EOF'${nl}git commit -s -m x${nl}EOF")"
 check "a commit inside a here-document that bash runs is blocked" 2 stderr "only inside a quoted string"
 run commit-checks.sh "$(pre 'gh pr comment 54 --body "run git commit"' "$clean")"
@@ -519,7 +556,7 @@ for c in "git commit -s -F - <<'EOF' < body.txt${nl}Add it${nl}EOF" "git commit 
   label=${c//$nl/<newline>}
   check "-F - with another input beside the here-document is blocked: $label" 2 stderr "here-document and no other input"
 done
-run commit-checks.sh "$(pre "git commit -s -F - <<EOF${nl}\$(git add -A)${nl}EOF" "$s")"
+run commit-checks.sh "$(pre "git commit -s -F - <<EOF${nl}Add it${nl}EOF" "$s")"
 check "a here-document with an unquoted delimiter is blocked" 2 stderr "delimiter is not quoted"
 run commit-checks.sh "$(pre "git commit -s -F - <<'EOF'${nl}Fix the cd handling; git commit it with pushd's help${nl}EOF" "$s")"
 check "a here-document body that mentions cd, git commit, ;, and pushd is read only as the message" 0 stderr ""
@@ -571,7 +608,7 @@ scan_case() {
   git add docs/value.txt
   run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
 }
-for pair in "age identity, upper case|$age_upper" "age identity, lower case|$age_lower" "age post-quantum identity|$age_pq" "age post-quantum identity, lower case|$age_pq_lower" "GitHub classic token|$ghp" "GitHub OAuth token|$gho" "GitHub fine-grained token|$gh_fine" "AWS access key id|key = $aws" "Slack token|$slack" "Stripe live key|$stripe" "Anthropic API key|$anthropic" "OpenAI project key|$openai" "Google API key|$google" "GitLab token|$gitlab" "npm token|$npm" "OpenSSH private key|$pem_head$nl$pem_body" "RSA private key in a code string|let k = \"$pem_rsa\\n$pem_body\";" "encrypted RSA private key with headers|$pem_rsa${nl}Proc-Type: 4,ENCRYPTED${nl}DEK-Info: AES-128-CBC,00${nl}${nl}$pem_body" "PGP private key block|$pem_pgp${nl}${nl}$pem_body"; do
+for pair in "age identity, upper case|$age_upper" "age identity, lower case|$age_lower" "age post-quantum identity|$age_pq" "age post-quantum identity, lower case|$age_pq_lower" "GitHub classic token|$ghp" "GitHub OAuth token|$gho" "GitHub fine-grained token|$gh_fine" "AWS access key id|key = $aws" "Slack token|$slack" "Stripe live key|$stripe" "Anthropic API key|$anthropic" "OpenAI project key|$openai" "Google API key|$google" "GitLab token|$gitlab" "npm token|$npm" "OpenSSH private key|$pem_head$nl$pem_body" "RSA private key in a code string|let k = \"$pem_rsa\\n$pem_body\";" "encrypted RSA private key with headers|$pem_rsa${nl}Proc-Type: 4,ENCRYPTED${nl}DEK-Info: AES-128-CBC,00${nl}${nl}$pem_body" "PGP private key block|$pem_pgp${nl}${nl}$pem_body" "PKCS 8 private key|$pem_generic$nl$pem_body" "OpenSSH private key with CRLF line ends|$pem_head$cr$nl$pem_body$cr" "private key whose body is 7 lines below the header|$pem_rsa${nl}Proc-Type: 4,ENCRYPTED${nl}DEK-Info: x${nl}Comment: a${nl}Comment: b${nl}Comment: c${nl}${nl}$pem_body" "base64-wrapped private key|tls.key: $pem_b64" "PuTTY private key file|$putty ssh-ed25519${nl}Encryption: none${nl}Private-Lines: 1${nl}$pem_body" "AWS secret access key|$aws_secret" "PyPI token|$pypi" "Hugging Face token|$hf" "Slack app token|$xapp" "Docker access token|$dckr" "Slack webhook URL|$slack_hook" "SendGrid key|$sendgrid" "GitHub token after an underscore|TOKEN_$ghp"; do
   name=${pair%%|*}
   value=${pair#*|}
   scan_case "$name" "$value"
@@ -579,7 +616,7 @@ for pair in "age identity, upper case|$age_upper" "age identity, lower case|$age
   check "same state: the reason names the file" 2 stderr "docs/value.txt"
   absent "same state: the value is never printed" "${value##*$nl}"
 done
-for pair in "a prose mention of the age prefix|The \`$age_prefix\` prefix marks an age identity." "an age placeholder|identity: $age_prefix..." "an age identity one character short|$age_short" "a prose mention of the age post-quantum prefix|Post-quantum identities start with \`$age_pq_prefix\`." "a PEM header named in prose with a long URL path on the next line|The file starts with $pem_head as the reference shows:${nl}https://example.invalid/docs/en/repositories/configuring/managing/rulesets/about" "a PEM header named in prose with a hex digest nearby|Its header is $pem_head and the file digest is${nl}sha256:$hex64" "a prose mention of GitHub prefixes|GitHub classic tokens start with \`gh""p_\` and OAuth tokens with \`gh""o_\`." "a GitHub prefix with a short tail|gh""p_abc123" "a prose mention of AWS key ids|AWS access key ids start with AK""IA." "a word that ends in sk- material|task-$alnum" "a PEM header followed by prose|$pem_head${nl}The body is base64 and is never shown here." "a PEM header in a code fence with no body|\`\`\`${nl}$pem_head${nl}\`\`\`" "a PEM header at the end of the file|The header reads $pem_head" "a public key with a body|$pem_pub$nl$pem_body" "an sk-ant placeholder|key: sk""-ant-..."; do
+for pair in "a prose mention of the age prefix|The \`$age_prefix\` prefix marks an age identity." "an age placeholder|identity: $age_prefix..." "an age identity one character short|$age_short" "a prose mention of the age post-quantum prefix|Post-quantum identities start with \`$age_pq_prefix\`." "a PEM header named in prose with a long URL path on the next line|The file starts with $pem_head as the reference shows:${nl}https://example.invalid/docs/en/repositories/configuring/managing/rulesets/about" "a PEM header named in prose with a hex digest nearby|Its header is $pem_head and the file digest is${nl}sha256:$hex64" "a prose mention of GitHub prefixes|GitHub classic tokens start with \`gh""p_\` and OAuth tokens with \`gh""o_\`." "a GitHub prefix with a short tail|gh""p_abc123" "a prose mention of AWS key ids|AWS access key ids start with AK""IA." "a word that ends in sk- material|task-$alnum" "a PEM header followed by prose|$pem_head${nl}The body is base64 and is never shown here." "a PEM header in a code fence with no body|\`\`\`${nl}$pem_head${nl}\`\`\`" "a PEM header at the end of the file|The header reads $pem_head" "a public key with a body|$pem_pub$nl$pem_body" "an sk-ant placeholder|key: sk""-ant-..." "a prose mention of base64-wrapped PEM|A base64-wrapped PEM file starts with $b64_head." "a base64-wrapped certificate|tls.crt: $b64_head""BDRVJUSUZJQ0FURS0tLS0tCk1JSUI$alnum" "a prose mention of the PuTTY header|A .ppk file begins with $putty and the key type." "an AWS secret placeholder|aws_secret_access_""key = <your secret key>" "a PyPI prefix in prose|PyPI tokens start with py""pi-AgEIcHlwaS5vcmc." "a Hugging Face prefix in prose|Hugging Face tokens start with hf""_." "a Slack app prefix in prose|Slack app tokens start with xa""pp-1-." "a Docker prefix in prose|Docker tokens start with dc""kr_pat_." "a short fine-grained GitHub prefix|github""_pat_11ABC" "a Slack webhook placeholder|https://hooks.sl""ack.com/services/T000/B000/XXXX" "a SendGrid prefix in prose|SendGrid keys start with S""G. and two dot-separated parts."; do
   name=${pair%%|*}
   value=${pair#*|}
   scan_case "$name" "$value"
@@ -613,6 +650,124 @@ check "a private key in a here-document message is blocked" 2 stderr "$material"
 run commit-checks.sh "$(pre 'git commit -s -S -m "Check the scans"' "$repo")"
 check "this repository's own index passes the em dash and secret scans" 0 stderr ""
 
+
+echo "-- forms found in review: redirections, escapes, substitutions, delimiters"
+make_docs "$s"
+printf 'A dash %s here.\n' "$ed" >>docs/a.md
+for c in 'git commit -s -m x 2>&1 -a' 'git commit -s -m x >&2 -a' 'git commit -s -m x &>/dev/null -a' 'git commit -s -m x &>>log.txt -a' 'git commit -s -m x >| out.txt -a' 'git commit -s -m x 2>&- -a' 'git commit>/dev/null -s -am x' 'git commit</dev/null -s -am x' 'git commit 2>&1 -s -am x' "git c\\ommit -s -am x" "\\git commit -s -am x" "git comm\\it -s -am x"; do
+  run commit-checks.sh "$(pre "$c" "$s")"
+  check "em dash in a tracked file: $c is read with its -a and blocked" 2 stderr "em dash"
+done
+run commit-checks.sh "$(pre 'git commit -s -m x >&2 --no-gpg-sign' "$s")"
+check "an option after >&2 is still read: --no-gpg-sign is blocked" 2 stderr "signing"
+git checkout --quiet -- docs/a.md
+for c in 'git commit -s -m x `git add -A`' 'git commit -s -m x --date=`git add -A`now' 'git commit -s -m x --date=$(git add -A)now' 'git commit -s -m x >$(git${IFS}add${IFS}-A)/dev/null' 'git commit -s -m x <(true)' 'git commit -s -m x >(cat)' 'git commit -s -m x --date="$(git add -A)"' 'git commit -s -m x --date=$NOW' 'git${IFS}commit -s -am x' 'git$IFS"commit" -s -am x' 'git$x commit -s -m x' 'git -C $D commit -s -m x'; do
+  run commit-checks.sh "$(pre "$c" "$s")"
+  check "clean repo: $c is blocked" 2 stderr "$expansion"
+done
+for c in "git commit -s -F - <<'E'OF${nl}x${nl}EOF${nl}git add -A${nl}E" "git commit -s -F - <<E'OF'${nl}x${nl}EOF" "git commit -s -F - <<\"E\"OF${nl}x${nl}EOF" "git commit -s -F - <<E\\OF${nl}x${nl}EOF" "git commit -s -m x; cat <<'E'OF${nl}x${nl}EOF"; do
+  run commit-checks.sh "$(pre "$c" "$s")"
+  label=${c//$nl/<newline>}
+  check "a here-document delimiter that mixes quoted and plain text is blocked: $label" 2 stderr "here-document delimiter"
+done
+
+echo "-- indirection the hook cannot follow is blocked where it can be seen"
+for c in "eval 'git commit -s -m x'" 'echo commit -s -am x | xargs git' "bash -c 'git commit -s -am x'" 'sh -c "git commit -s -m x"' "zsh -c 'git c\\ommit -s -m x'" 'git commit-tree HEAD^{tree} -m x' 'git update-ref refs/heads/main HEAD' 'git -c alias.x=commit x -s -am x' 'git config alias.ci commit' 'git config --local alias.ci "commit -a"'; do
+  run commit-checks.sh "$(pre "$c" "$s")"
+  check "clean repo: $c is blocked" 2 stderr "cannot follow"
+done
+for c in 'git log --oneline -3' 'git config user.name test' 'git show HEAD --stat' 'echo update the docs'; do
+  run commit-checks.sh "$(pre "$c" "$s")"
+  check "clean repo: $c passes" 0 stderr ""
+done
+
+echo "-- git hooks of the repository can change the commit after this hook"
+make_docs "$s"
+for h in pre-commit prepare-commit-msg commit-msg post-commit; do
+  printf '#!/bin/sh\nexit 0\n' >".git/hooks/$h"
+  chmod +x ".git/hooks/$h"
+  run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+  check "an executable $h git hook blocks the commit" 2 stderr "git hook"
+  run commit-checks.sh "$(pre 'git commit -s -n -m x' "$s")"
+  check "same state with -n: still blocked" 2 stderr "git hook"
+  rm ".git/hooks/$h"
+done
+printf '#!/bin/sh\nexit 0\n' >.git/hooks/pre-commit
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "a pre-commit file that is not executable does not run, so the commit passes" 0 stderr ""
+rm .git/hooks/pre-commit
+mkdir -p hooksdir
+printf '#!/bin/sh\nexit 0\n' >hooksdir/prepare-commit-msg
+chmod +x hooksdir/prepare-commit-msg
+git config core.hooksPath hooksdir
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "an executable hook in core.hooksPath blocks the commit" 2 stderr "git hook"
+git config --unset core.hooksPath
+mkdir -p "$work/ownerhooks"
+printf '#!/bin/sh\nexit 0\n' >"$work/ownerhooks/commit-msg"
+chmod +x "$work/ownerhooks/commit-msg"
+printf '[core]\n\thooksPath = %s\n' "$work/ownerhooks" >"$work/ownerconfig"
+GIT_CONFIG_GLOBAL="$work/ownerconfig"
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "a core.hooksPath in the user's own git configuration is the owner's setup and is not checked" 0 stderr ""
+git config core.hooksPath "$work/ownerhooks"
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "the same folder set as core.hooksPath in the repository's configuration blocks" 2 stderr "git hook"
+git config --unset core.hooksPath
+GIT_CONFIG_GLOBAL=/dev/null
+
+echo "-- the scans do not trust repository attributes or file names"
+for a in '*.md binary' '*.md -diff' '*.md -text'; do
+  make_docs "$s"
+  printf '%s\n' "$a" >.gitattributes
+  printf 'A dash %s here.\n' "$ed" >docs/n.md
+  git add .gitattributes docs/n.md
+  run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+  check ".gitattributes \"$a\" does not hide an em dash" 2 stderr "docs/n.md"
+done
+make_docs "$s"
+printf '*.md binary\n' >.git/info/attributes
+printf 'A dash %s here.\n' "$ed" >docs/n.md
+git add docs/n.md
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check ".git/info/attributes does not hide an em dash" 2 stderr "docs/n.md"
+make_docs "$s"
+git config core.bigFileThreshold 1
+printf 'A dash %s here.\n' "$ed" >docs/n.md
+printf '%s\n' "$ghp" >docs/t.txt
+git add docs/n.md docs/t.txt
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "core.bigFileThreshold=1 does not hide an em dash" 2 stderr "docs/n.md"
+git rm --quiet --cached docs/n.md
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "core.bigFileThreshold=1 does not hide a token" 2 stderr "$material"
+for name in "$(printf 'k\303\251.pem')" "$(printf 'k\tx.pem')" 'k"x.pem' '-k.pem' "$(printf 'k\nx.pem')"; do
+  make_docs "$s"
+  printf '%s\n%s\n' "$pem_generic" "$pem_body" >"docs/$name"
+  git add -- "docs/$name"
+  run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+  label=$(printf '%s' "$name" | od -An -c | tr -s ' ')
+  check "a private key in a file whose name git quotes is blocked:$label" 2 stderr "$material"
+done
+
+echo "-- the real repository is left as it was"
+make_docs "$s"
+printf 'New line.\n' >>docs/a.md
+snapshot() { git count-objects -v; find . -path ./.git -prune -o -print | sort; cksum <"$(git rev-parse --git-path index)"; }
+before=$(snapshot)
+run commit-checks.sh "$(pre 'git commit -s -am x' "$s")"
+check "git commit -am with a new blob passes" 0 stderr ""
+out=
+err=
+[ "$(snapshot)" = "$before" ] && code=0 || code=1
+check "same state: no object, file, or index change in the repository after -a" 0 stderr ""
+
+echo "-- the author is checked for attribution"
+run commit-checks.sh "$(pre "git commit -s --author='Claude <noreply@anthropic.com>' -m x" "$s")"
+check "an author that is the tool's address is blocked as attribution" 2 stderr "attribution"
+run commit-checks.sh "$(pre 'git commit -s --author="$WHO" -m x' "$s")"
+check "an author that only the shell can expand is blocked" 2 stderr "$expansion"
+
 echo "-- cargo checks run only when the stored tree has a root Cargo.toml"
 make_docs "$s"
 printf 'fn broken( {\n' >broken.rs
@@ -629,7 +784,7 @@ printf 'pub fn  two()->u8{2}\n' >>src/a.rs
 git add src/a.rs
 cargo fmt
 run commit-checks.sh "$(pre 'git commit -s -m x' "$crate")"
-check "staged code unformatted, working tree formatted: blocked" 2 stderr "cargo fmt --check"
+check "staged code unformatted, working tree formatted: blocked" 2 stderr "cargo fmt --all --check"
 check "same state: the reason says to stage the formatted result" 2 stderr "stage the result with \`git add\`"
 check "same state: the output names the repository, not the temporary folder" 2 stderr "$crate/src/a.rs"
 check_tmp_empty "same state: the temporary folder is removed after a cargo block"
@@ -639,7 +794,7 @@ make_crate "$crate"
 printf 'pub fn two() -> u8 {\n    missing()\n}\n' >>src/a.rs
 git add src/a.rs
 run commit-checks.sh "$(pre 'git commit -s -m x' "$crate")"
-check "crate that does not compile: blocked" 2 stderr "cargo check --all-targets --locked"
+check "crate that does not compile: blocked" 2 stderr "cargo check --workspace --all-targets --locked"
 make_crate "$crate"
 printf 'pub mod a;\npub mod b;\npub mod c;\n' >src/lib.rs
 printf 'pub fn three() -> u8 {\n    3\n}\n' >src/c.rs
@@ -652,7 +807,28 @@ printf '[package]\nname = "x"\nversion = "0.0.0"\nedition = "2021"\n' >Cargo.tom
 printf 'pub fn  one()->u8{1}\n' >src/lib.rs
 git add Cargo.toml src/lib.rs
 run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
-check "a commit that adds Cargo.toml turns the cargo checks on" 2 stderr "cargo fmt --check"
+check "a commit that adds Cargo.toml turns the cargo checks on" 2 stderr "cargo fmt --all --check"
+
+make_docs "$s"
+mkdir -p src crates/m/src
+printf '[package]\nname = "root"\nversion = "0.0.0"\nedition = "2021"\n\n[workspace]\nmembers = ["crates/m"]\n' >Cargo.toml
+printf '/target\n' >.gitignore
+printf 'pub fn r() {}\n' >src/lib.rs
+printf '[package]\nname = "m"\nversion = "0.0.0"\nedition = "2021"\n' >crates/m/Cargo.toml
+printf 'pub fn m() -> u8 {\n    missing()\n}\n' >crates/m/src/lib.rs
+cargo generate-lockfile --quiet --offline 2>/dev/null || cargo generate-lockfile --quiet
+git add -A
+before=$(snapshot)
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "root package with a broken member crate: blocked by cargo check --workspace" 2 stderr "cargo check --workspace --all-targets --locked"
+out=
+err=
+[ "$(snapshot)" = "$before" ] && code=0 || code=1
+check "same state: the build leaves no target folder or other file in the repository" 0 stderr ""
+printf 'pub fn  m()->u8{1}\n' >crates/m/src/lib.rs
+git add -A
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "root package with an unformatted member crate: blocked by cargo fmt --all" 2 stderr "cargo fmt --all --check"
 
 echo "-- a hook that fails blocks"
 run commit-checks.sh 'not json'
@@ -665,16 +841,17 @@ run_nojq commit-checks.sh "$(pre 'ls' "$clean")"
 check "no jq and a command with no commit: passes" 0 stderr ""
 
 echo "-- cost"
-TIMEFORMAT=%R
-# fastest <command>: the shortest of three runs of the hook on the command, in seconds, in $fastest. The shortest run is the one least slowed by other work on a shared machine.
+# CPU seconds (user plus system, the hook's child processes included), not wall time, so other work on a loaded machine does not count toward the hook's cost.
+TIMEFORMAT='%U %S'
+# fastest <command>: the smallest CPU time of three runs of the hook on the command, in $fastest.
 fastest() {
   fastest=
   for _ in 1 2 3; do
     { time run commit-checks.sh "$(pre "$1" "$clean")"; } 2>"$work/time"
-    fastest=$(awk -v a="$fastest" -v b="$(cat "$work/time")" 'BEGIN { print (a == "" || b + 0 < a + 0) ? b : a }')
+    fastest=$(awk -v a="$fastest" '{ b = $1 + $2 } END { print (a == "" || b < a + 0) ? b : a }' "$work/time")
   done
 }
-# timed <name> <n> <make>: "<make> n" prints a command that is not a commit. Its cost is compared with its cost at a quarter of the length on the same machine. Linear cost gives at most 4 times; quadratic cost gives about 16 times, so the limit is 8 times plus 0.1 seconds of jitter. The hook must also end within 10 seconds.
+# timed <name> <n> <make>: "<make> n" prints a command that is not a commit. Its CPU cost is compared with its cost at a quarter of the length. Linear cost gives at most 4 times; quadratic cost gives about 16 times, so the limit is 8 times plus 0.1 seconds of clock granularity. The hook must also use under 10 CPU seconds.
 timed() {
   fastest "$($3 $(($2 / 4)))"
   small=$fastest
@@ -709,19 +886,36 @@ timed "echo commit with 6000 backslash-newlines" 6000 echo_continued
 
 echo
 echo "Stop hook (stop-checks.sh)"
+# A cargo that logs each call and then runs the real cargo, so a check that passes still shows that it ran.
+cargobin="$work/cargobin"
+mkdir -p "$cargobin"
+cat >"$cargobin/cargo" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >>"$work/cargo.log"
+exec "$(command -v cargo)" "\$@"
+EOF
+chmod +x "$cargobin/cargo"
+# A cargo that never finishes, for the deadline.
+slowbin="$work/slowbin"
+mkdir -p "$slowbin"
+printf '#!/bin/sh\nexec sleep 30\n' >"$slowbin/cargo"
+chmod +x "$slowbin/cargo"
+logged() {
+  out=
+  err=$(cat "$work/cargo.log" 2>/dev/null)
+  case "$nl$err$nl" in *"$nl$1$nl"*) code=0 ;; *) code=1 ;; esac
+}
+
 make_ws b-fails
 run stop-checks.sh "$(stop false)"
 check "no change against origin/main: nothing runs" 0 stdout ""
 printf 'notes\n' >README.md
 run stop-checks.sh "$(stop false)"
-check "change with no Rust file: nothing runs" 0 stdout ""
+check "change to a file outside every package: nothing runs" 0 stdout ""
 printf '// changed\n' >>crates/a/src/lib.rs
 run stop-checks.sh "$(stop false)"
-check "change to crate a: only a's tests run, b's failing test is not run" 0 stdout ""
-printf '// changed\n' >>crates/b/src/lib.rs
-run stop-checks.sh "$(stop false)"
-check "change to crates a and b: b's failing test blocks the stop" 0 stdout '"decision": "block"'
-check "same state: the tests are scoped to both crates with -p" 0 stdout "cargo test --locked -p hook-a -p hook-b"
+check "change to crate a: every crate's tests run, so b's failing test blocks" 0 stdout "cargo test --workspace --locked"
+check "same state: the stop is blocked" 0 stdout '"decision": "block"'
 check "same state: the reason says a reviewer reports instead of fixing" 0 stdout "A reviewer agent never changes the branch"
 run stop-checks.sh "$(subagent_stop)"
 check "same failure on SubagentStop with an empty agent type: blocked" 0 stdout '"decision": "block"'
@@ -735,18 +929,19 @@ check "cwd outside a repository: the project directory is checked" 0 stdout '"de
 project_dir=
 run stop-checks.sh "$(stop false "$plain")"
 check "cwd outside a repository and no project directory: blocked" 2 stderr "is in a git repository"
+check "same state: the block is also given as JSON on stdout" 2 stdout '"decision": "block"'
 
 make_ws b-fails
 printf 'pub fn two() -> u8 {\n    2\n}\n' >crates/b/src/extra.rs
 run stop-checks.sh "$(stop false)"
-check "an untracked file in crate b: b's tests run" 0 stdout "cargo test --locked -p hook-b"
+check "an untracked file in crate b: the tests run" 0 stdout "cargo test --workspace --locked"
 
 make_ws b-fails
 printf '// changed\n' >>crates/b/src/lib.rs
 git add -A
 git -c commit.gpgsign=false commit --quiet -m change
 run stop-checks.sh "$(stop false)"
-check "a committed change to crate b, clean working tree: found against the merge base" 0 stdout "cargo test --locked -p hook-b"
+check "a committed change to crate b, clean working tree: found against the merge base" 0 stdout "cargo test --workspace --locked"
 
 # Cargo.lock changes by mode only, since --locked refuses a lock file whose text differs from the one cargo writes.
 for f in Cargo.toml Cargo.lock .cargo/config.toml tools/x.rs clippy.toml rustfmt.toml; do
@@ -754,11 +949,28 @@ for f in Cargo.toml Cargo.lock .cargo/config.toml tools/x.rs clippy.toml rustfmt
   mkdir -p "$(dirname "$f")"
   if [ "$f" = Cargo.lock ]; then chmod +x "$f"; else printf '\n' >>"$f"; fi
   run stop-checks.sh "$(stop false)"
-  check "change to $f: every crate's tests run" 0 stdout "cargo test --workspace --locked"
+  check "change to $f: the tests run" 0 stdout "cargo test --workspace --locked"
 done
 
 make_ws b-passes
-printf 'pub fn two() -> u8 {\n    let unused = 3;\n    2\n}\n' >>crates/a/src/lib.rs
+printf 'bad\n' >crates/a/data.txt
+run stop-checks.sh "$(stop false)"
+check "a data file that a test of crate a reads: the tests run and the stop is blocked" 0 stdout "cargo test --workspace --locked"
+make_ws b-passes
+printf 'pub fn one() -> u8 {\n    5\n}\n\npub fn flag() -> u8 {\n    1\n}\n' >crates/b/src/lib.rs
+run stop-checks.sh "$(stop false)"
+check "a change to crate b that breaks the tests of crate a, which depends on it: blocked" 0 stdout "cargo test --workspace --locked"
+make_ws b-passes
+printf 'notes\n' >crates/b/NOTES.md
+rm -f "$work/cargo.log"
+hook_path="$cargobin:$PATH"
+run stop-checks.sh "$(stop false)"
+check "a text file inside crate b, everything passes: nothing to report" 0 stdout ""
+logged "test --workspace --locked"
+check "same state: the tests ran" 0 stderr "test --workspace --locked"
+
+make_ws b-passes
+printf 'pub fn three() -> u8 {\n    let unused = 3;\n    3\n}\n' >>crates/a/src/lib.rs
 run stop-checks.sh "$(stop false)"
 check "clippy warning in crate a: blocked" 0 stdout "cargo clippy --workspace --all-targets --locked -- -D warnings"
 
@@ -768,27 +980,63 @@ run stop-checks.sh "$(stop false "$crate")"
 check "single package at the root: clippy runs on it" 0 stdout "cargo clippy"
 make_crate "$crate"
 printf '// changed\n' >>src/b.rs
+rm -f "$work/cargo.log"
 run stop-checks.sh "$(stop false "$crate")"
 check "single package at the root, passing change: nothing to report" 0 stdout ""
+logged "clippy --workspace --all-targets --locked -- -D warnings"
+check "same state: clippy ran" 0 stderr "clippy"
+logged "test --workspace --locked"
+check "same state: the tests ran" 0 stderr "test --workspace --locked"
 
 make_docs "$s"
 printf 'fn broken( {\n' >broken.rs
+rm -f "$work/cargo.log"
 run stop-checks.sh "$(stop false "$s")"
 check "no Cargo.toml: a broken Rust file is not checked, the stop hook is inert" 0 stdout ""
+out=
+err=
+[ ! -f "$work/cargo.log" ] && code=0 || code=1
+check "same state: cargo never ran" 0 stderr ""
+hook_path=
 
 make_ws b-passes
 git update-ref -d refs/remotes/origin/main
 printf '// changed\n' >>crates/a/src/lib.rs
 run stop-checks.sh "$(stop false)"
 check "no origin/main to compare with: blocked" 2 stderr "origin/main"
+check "same state: the block is also given as JSON on stdout" 2 stdout '"decision": "block"'
 run stop-checks.sh "$(stop true)"
 check "same state with stop_hook_active true: stop is allowed with a message" 0 stdout '"systemMessage"'
+
+echo "-- the stop hook ends within its own deadline, below the timeout in the settings"
+make_ws b-passes
+printf '// changed\n' >>crates/a/src/lib.rs
+hook_path="$slowbin:$PATH"
+hook_arg=2
+SECONDS=0
+run stop-checks.sh "$(stop false)"
+took=$SECONDS
+check "a check that runs past the deadline blocks the stop" 0 stdout "did not finish within 2 seconds"
+check "same state: as a decision" 0 stdout '"decision": "block"'
+out=
+err="took $took seconds"
+[ "$took" -lt 20 ] && code=0 || code=1
+check "same state: the hook stopped the check instead of waiting for it" 0 stderr "took"
+run stop-checks.sh "$(stop true)"
+check "same state with stop_hook_active true: stop is allowed with a message" 0 stdout '"systemMessage"'
+hook_arg=abc
+run stop-checks.sh "$(stop false)"
+check "a deadline that is not a number blocks" 2 stderr "deadline"
+hook_path=
+hook_arg=
 
 echo "-- a stop hook that fails blocks by itself, since onFailure has no effect on Stop"
 run stop-checks.sh 'not json'
 check "input that is not JSON: blocked" 2 stderr "cannot read its input"
+check "same state: the block is also given as JSON on stdout" 2 stdout '"decision": "block"'
 run_nojq stop-checks.sh "$(stop false)"
 check "no jq: blocked" 2 stderr "needs jq"
+check "same state: the block is also given as JSON on stdout" 2 stdout '"decision": "block"'
 run_nojq stop-checks.sh "$(stop true)"
 check "no jq with stop_hook_active true: stop is allowed with a message" 0 stdout '"systemMessage"'
 

@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Stop and SubagentStop hook, layer 2 of ADR 0047 (local gates). When Rust paths changed against the merge base with origin/main, it runs `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --locked` scoped to the changed crates, and sends the agent back to work when either fails.
+# Stop and SubagentStop hook, layer 2 of ADR 0047 (local gates). When the branch changed a Rust path, or any file inside a package folder (a data file a test reads counts), against the merge base with origin/main, it runs `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked`, and sends the agent back to work when either fails. Every crate's tests run, so a crate that depends on a changed crate is tested too.
 # Inert until the Cargo workspace exists (M1): with no root Cargo.toml it does nothing.
-# Claude Code ignores "onFailure" on Stop and SubagentStop, so this script fails closed by itself: when it cannot read its input, the repository, or the changed paths, it exits 2, which keeps the agent working.
+# Claude Code ignores "onFailure" on Stop and SubagentStop, and a hook it kills at its timeout lets the agent stop. So this script fails closed by itself: when it cannot read its input, the repository, or the changed paths, it blocks the stop, with a `decision: "block"` result on stdout and exit 2; and it stops its own checks at a deadline below the timeout in .claude/settings.json and blocks the stop then too.
 # Loop guard: when the agent already continues because of a stop hook (`stop_hook_active`), a failure is reported as a message and the agent may stop, so the hook never blocks without end.
 
 input=$(cat)
 export LC_ALL=C
-nl=$'\n'
+
+# The deadline in seconds for all checks together. It stays below the hook timeout in .claude/settings.json; the argument lets the tests try a short one.
+deadline=${1:-1500}
 
 # Read without jq, so the loop guard holds even when jq is missing.
 active=false
@@ -14,7 +16,7 @@ case "$input" in
   *'"stop_hook_active":true'* | *'"stop_hook_active": true'*) active=true ;;
 esac
 
-# fail_closed <reason>: blocks the stop with exit 2, or, when the agent already continues because of a stop hook, lets it stop and shows the reason.
+# fail_closed <reason>: blocks the stop, or, when the agent already continues because of a stop hook, lets it stop and shows the reason.
 fail_closed() {
   if [ "$active" = true ]; then
     if command -v jq >/dev/null 2>&1; then
@@ -24,6 +26,11 @@ fail_closed() {
     fi
     exit 0
   fi
+  if command -v jq >/dev/null 2>&1; then
+    jq -n --arg r "Stop checks could not run: $1" '{decision: "block", reason: $r}'
+  else
+    printf '%s\n' '{"decision": "block", "reason": "Stop checks could not run: the stop hook needs jq. Install jq."}'
+  fi
   echo "Stop blocked: $1" >&2
   exit 2
 }
@@ -31,6 +38,9 @@ fail_closed() {
 command -v jq >/dev/null 2>&1 || fail_closed "the stop hook needs jq to read its input. Install jq."
 a=$(printf '%s' "$input" | jq -r 'if .stop_hook_active == true then "true" else "false" end' 2>/dev/null) || fail_closed "the stop hook cannot read its input as the JSON Claude Code sends."
 active=$a
+case "$deadline" in
+  '' | *[!0-9]*) fail_closed "the deadline \`$deadline\` is not a whole number of seconds." ;;
+esac
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty') || fail_closed "the stop hook cannot read its input as the JSON Claude Code sends."
 
 # The session's directory, or, when the agent left the repository, the project directory Claude Code started in.
@@ -49,8 +59,36 @@ base=$(git merge-base HEAD origin/main 2>/dev/null) || fail_closed "$root has no
 changed=$(git -c core.quotePath=false diff --name-only "$base" --) || fail_closed "\`git diff\` failed in $root."
 untracked=$(git -c core.quotePath=false ls-files --others --exclude-standard) || fail_closed "\`git ls-files\` failed in $root."
 
+tmp=$(mktemp -d) || fail_closed "the stop hook cannot create a temporary folder."
+trap 'rm -rf "$tmp"' EXIT
+start=$SECONDS
+
+# bounded <command...>: runs the command with its output in $tmp/out and $tmp/err, and stops it when the deadline passes. Sets rc, 124 when the deadline passed.
+bounded() {
+  left=$((deadline - (SECONDS - start)))
+  if [ "$left" -le 0 ]; then
+    rc=124
+    return
+  fi
+  "$@" >"$tmp/out" 2>"$tmp/err" &
+  pid=$!
+  (
+    trap 'kill "$sp" 2>/dev/null; exit 0' TERM
+    sleep "$left" &
+    sp=$!
+    wait "$sp"
+    kill -TERM "$pid" 2>/dev/null
+  ) &
+  wd=$!
+  wait "$pid"
+  rc=$?
+  kill -TERM "$wd" 2>/dev/null
+  wait "$wd" 2>/dev/null
+  if [ "$rc" -ne 0 ] && [ $((SECONDS - start)) -ge "$deadline" ]; then rc=124; fi
+}
+
 fail() {
-  tail_out=$(printf '%s\n' "$2" | tail -n 30)
+  tail_out=$(cat "$tmp/out" "$tmp/err" | tail -n 30)
   if [ "$active" = true ]; then
     jq -n --arg m "Stop checks still fail after one retry: \`$1\` failed in $root." '{systemMessage: $m}'
   else
@@ -61,94 +99,63 @@ A reviewer agent never changes the branch; it reports this failure as a finding 
   exit 0
 }
 
-# A Rust path inside one package scopes the tests to that package. A workspace-wide file, a path git had to quote, or a Rust file outside every package runs every crate's tests.
+late() {
+  if [ "$active" = true ]; then
+    jq -n --arg m "Stop checks did not finish within $deadline seconds: \`$1\` was stopped in $root." '{systemMessage: $m}'
+  else
+    jq -n --arg r "\`$1\` did not finish within $deadline seconds in $root, so the stop checks did not pass. Run it yourself until it passes, then stop." '{decision: "block", reason: $r}'
+  fi
+  exit 0
+}
+
+# run_check <command...>: runs one check within the deadline and blocks the stop when it fails or runs late.
+run_check() {
+  bounded "$@"
+  [ "$rc" -ne 124 ] || late "$*"
+  [ "$rc" -eq 0 ] || fail "$*"
+}
+
+# A Rust or cargo path counts at once. Any other changed file counts when it lies inside a package folder, since a test can read it (include_str!, a fixture); a path git had to quote counts, since it cannot be placed.
 rust=0
-full=0
-files=
+others=()
 while IFS= read -r f; do
   case "$f" in
-    '') continue ;;
-    \"*)
-      rust=1
-      full=1
-      continue
-      ;;
-    *.rs | Cargo.toml | */Cargo.toml | Cargo.lock | rust-toolchain | rust-toolchain.toml | *clippy.toml | *rustfmt.toml | .cargo/*) rust=1 ;;
-    *) continue ;;
-  esac
-  case "$f" in
-    Cargo.toml | Cargo.lock | rust-toolchain | rust-toolchain.toml | clippy.toml | .clippy.toml | rustfmt.toml | .rustfmt.toml | .cargo/*) full=1 ;;
-    *) files=$files$f$nl ;;
+    '') ;;
+    \"* | *.rs | Cargo.toml | */Cargo.toml | Cargo.lock | rust-toolchain | rust-toolchain.toml | *clippy.toml | *rustfmt.toml | .cargo/*) rust=1 ;;
+    *) others+=("$f") ;;
   esac
 done <<EOF
 $changed
 $untracked
 EOF
-[ "$rust" -eq 1 ] || exit 0
 
-if ! out=$(cargo clippy --workspace --all-targets --locked -- -D warnings 2>&1); then
-  fail "cargo clippy --workspace --all-targets --locked -- -D warnings" "$out"
-fi
-
-selected=
-if [ "$full" -eq 0 ]; then
-  meta=$(cargo metadata --no-deps --format-version 1 --locked 2>/dev/null) || fail "cargo metadata --no-deps --format-version 1 --locked" "$(cargo metadata --no-deps --format-version 1 --locked 2>&1 >/dev/null)"
-  pkgs=$(printf '%s' "$meta" | jq -r '.packages[] | "\(.name)\t\(.manifest_path)"') || fail_closed "the stop hook cannot read the output of \`cargo metadata\`."
-  names=()
-  rels=()
-  n=0
-  while IFS="$(printf '\t')" read -r name manifest; do
-    [ -n "$name" ] || continue
+if [ "$rust" -eq 0 ] && [ "${#others[@]}" -gt 0 ]; then
+  run_check cargo metadata --no-deps --format-version 1 --locked
+  dirs=$(jq -r '.packages[].manifest_path' "$tmp/out") || fail_closed "the stop hook cannot read the output of \`cargo metadata\`."
+  while IFS= read -r manifest; do
+    [ -n "$manifest" ] || continue
     d=$(cd "$(dirname "$manifest")" && pwd -P) || fail_closed "the stop hook cannot resolve the folder of $manifest."
     case "$d" in
-      "$rootp") rel= ;;
+      "$rootp")
+        rust=1
+        break
+        ;;
       "$rootp"/*) rel=${d#"$rootp"/} ;;
       *) continue ;;
     esac
-    names[n]=$name
-    rels[n]=$rel
-    n=$((n + 1))
-  done <<EOF
-$pkgs
-EOF
-  # Each file belongs to the package whose folder is the longest prefix of its path.
-  while IFS= read -r f; do
-    [ -n "$f" ] || continue
-    best=-1
-    pick=
-    i=0
-    while [ "$i" -lt "$n" ]; do
-      r=${rels[i]}
-      if [ -z "$r" ]; then
-        l=0
-      else
-        case "$f" in "$r"/*) l=${#r} ;; *) l=-1 ;; esac
-      fi
-      if [ "$l" -gt "$best" ]; then
-        best=$l
-        pick=${names[i]}
-      fi
-      i=$((i + 1))
+    for f in "${others[@]}"; do
+      case "$f" in "$rel"/*)
+        rust=1
+        break 2
+        ;;
+      esac
     done
-    if [ -z "$pick" ]; then
-      full=1
-      break
-    fi
-    selected=$selected$pick$nl
   done <<EOF
-$files
+$dirs
 EOF
 fi
+[ "$rust" -eq 1 ] || exit 0
 
-if [ "$full" -eq 1 ]; then
-  set -- --workspace --locked
-else
-  set -- --locked
-  for p in $(printf '%s' "$selected" | sort -u); do
-    set -- "$@" -p "$p"
-  done
-fi
-if ! out=$(cargo test "$@" 2>&1); then
-  fail "cargo test $*" "$out"
-fi
+run_check cargo clippy --workspace --all-targets --locked -- -D warnings
+run_check cargo test --workspace --locked
 exit 0

@@ -2,10 +2,22 @@
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
     "deny": [
-      "Bash(git push *main)",
-      "Bash(git push *main *)",
-      "Bash(git -C * push *main)",
-      "Bash(git -C * push *main *)",
+      "Bash(git push * main)",
+      "Bash(git push * main *)",
+      "Bash(git push * +main)",
+      "Bash(git push * +main *)",
+      "Bash(git push *:main)",
+      "Bash(git push *:main *)",
+      "Bash(git push *refs/heads/main)",
+      "Bash(git push *refs/heads/main *)",
+      "Bash(git -C * push * main)",
+      "Bash(git -C * push * main *)",
+      "Bash(git -C * push * +main)",
+      "Bash(git -C * push * +main *)",
+      "Bash(git -C * push *:main)",
+      "Bash(git -C * push *:main *)",
+      "Bash(git -C * push *refs/heads/main)",
+      "Bash(git -C * push *refs/heads/main *)",
       "Bash(git push *--all*)",
       "Bash(git push *--mirror*)"
     ]
@@ -30,7 +42,8 @@
           {
             "type": "command",
             "command": "bash",
-            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/stop-checks.sh"]
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/stop-checks.sh"],
+            "timeout": 1800
           }
         ]
       }
@@ -41,7 +54,8 @@
           {
             "type": "command",
             "command": "bash",
-            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/stop-checks.sh"]
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/stop-checks.sh"],
+            "timeout": 1800
           }
         ]
       }

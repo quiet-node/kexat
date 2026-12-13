@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # PreToolUse hook for Bash, layer 2 of ADR 0047 (local gates). Before a `git commit` runs, it checks what that commit will store and blocks it with exit 2 when a check fails:
 #   (a) the commit signs off with -s and keeps cryptographic signing on (AGENTS.md section 3 rule 6, PD-55, PD-97 (c));
-#   (b) the message is one title line, optionally followed by Signed-off-by trailers, with no attribution footer (rule 6);
+#   (b) the message is one title line, optionally followed by Signed-off-by trailers, with no attribution footer, and the author is no attribution either (rule 6);
 #   (c) no em dash in the message or in any text file of the stored tree (rule 7);
 #   (d) no private key or access token material in the message or the stored tree (rule 4);
-#   (e) when the stored tree has a root Cargo.toml, `cargo fmt --check` and `cargo check --all-targets --locked` pass on that tree.
-# The checks read a copy of the index, so the real index and the working tree are never touched.
-# It fails closed: a commit it cannot place, a message or tree it cannot read, and any failure of its own block with exit 2. The settings also set "onFailure": "block", so a hook that cannot start or times out blocks too.
+#   (e) when the stored tree has a root Cargo.toml, `cargo fmt --all --check` and `cargo check --workspace --all-targets --locked` pass on that tree.
+# It reads copies only: of the index, of the object store (a temporary store that reads the real one as an alternate), of the tree, and a temporary cargo target folder, so the repository is left as it was.
+# It fails closed: a commit it cannot place, a message or tree it cannot read, an installed git hook that could change the commit after this check, and any failure of its own block with exit 2. The settings also set "onFailure": "block", so a hook that cannot start or times out blocks too.
 # The matcher is only a hint, so the script reads the command itself and lets every other command through. It places a commit in three plain forms only: `git commit`, `git -C <dir> commit`, and `cd <dir> && git commit` (or `;`), with nothing else before the commit in the same command, since a command there would run after the checks.
-# Limits: other commands that create a commit (merge, cherry-pick, revert, pull, am, rebase, a git alias) and commands run by tools other than Bash are not checked. The hook guards against mistakes, not against a command written to evade it; the required CI check and the rulesets are the gate that binds (ADR 0047 item 1).
+# What it is not: this hook catches mistakes, not a determined bypass. A command can reach git in ways that no reading of its text follows: a command or option built at run time, a script written by another tool, a git alias, other commands that create commits (merge, cherry-pick, revert, rebase, am, pull, stash), and commands run by tools other than Bash. Where such a form shows in the text (eval, xargs, a shell's -c with git and commit, commit-tree, update-ref, a git alias), the hook blocks it; the rest it does not see. The push deny rules in .claude/settings.json also match command text only and are not a security boundary. The gates that bind are the required CI check on pull requests and the ruleset on main (ADR 0047 item 1, layer 3).
 
 input=$(cat)
 # Bash 5.2 replaces an & in the replacement of ${var//pattern/replacement} with the match unless this is off. Older versions lack the option.
@@ -38,11 +38,29 @@ robot=$(printf '\360\237\244\226')
 
 plain="Commit with one of the plain forms the hook can place: \`git commit\`, \`git -C <dir> commit\`, or \`cd <dir> && git commit\`, with one commit per command."
 
-# Every check below needs the word commit in the command, once line continuations, backslashes, and quotes are gone, so a command without it is let through before the costlier reading.
+# Every check below needs the word commit, or a name of the indirect forms below, once line continuations, backslashes, and quotes are gone, so any other command is let through before the costlier reading.
 case "$(printf '%s' "$cmd" | tr -d "\\\\\"'$nl")" in
-  *commit*) ;;
+  *commit* | *update-ref* | *alias*) ;;
   *) exit 0 ;;
 esac
+
+# Forms that reach a commit by a path this hook cannot read are blocked where they show in the text, with quotes and backslashes removed. The header says what stays out of reach.
+q=$(printf '%s' "$cmd" | tr "$nl" ' ' | tr -d "\\\\\"'")
+follow="Run \`git commit\` itself, in one of the plain forms. $plain"
+moves_re='(^|[^[:alnum:]_.-])git[[:space:]]([^;&|]*[[:space:]])?(commit-tree|update-ref)([[:space:]]|$)'
+alias_re='(^|[^[:alnum:]_.-])git[[:space:]][^;&|]*alias\.'
+runner_re='(^|[^[:alnum:]_./-])(eval|xargs)([[:space:]]|$)|(^|[^[:alnum:]_./-])(ba|z|da|k)?sh[[:space:]]+(-[[:alnum:]-]+[[:space:]]+)*-[[:alpha:]]*c'
+gitword_re='(^|[^[:alnum:]_.-])git([^[:alnum:]_.-]|$)'
+commitword_re='(^|[^[:alnum:]_.-])commit([^[:alnum:]_.-]|$)'
+if [[ "$q" =~ $moves_re ]]; then
+  block "the command creates or moves a commit without \`git commit\` (\`commit-tree\` or \`update-ref\`), which the hook cannot follow. $follow"
+fi
+if [[ "$q" =~ $alias_re ]]; then
+  block "the command sets or uses a git alias, which the hook cannot follow. $follow"
+fi
+if [[ "$q" =~ $runner_re ]] && [[ "$q" =~ $gitword_re ]] && [[ "$q" =~ $commitword_re ]]; then
+  block "the command runs git commit through eval, xargs, or a shell's -c, which the hook cannot follow. $follow"
+fi
 
 # Reads the command as the shell splits it, so a separator, a flag, or a directory change inside a message cannot mislead the reading below. Each quoted string, and each character escaped with a backslash, becomes a token QSTR<n>Q; the originals are kept for a quoted directory or message. A backslash before a newline is removed, joining the two lines, as the shell does outside single quotes. A comment is dropped. The body of a here-document whose delimiter is quoted is not expanded by the shell, so it runs nothing: it is skipped, its position is kept for a commit that reads its message from it, and its operator becomes <<QHDQ.
 # The reading moves a position through the command and matches each pattern against a short window from that position, widened only while a token may run past it, so its cost grows with the length of the command, not its square.
@@ -51,6 +69,9 @@ dq_re="^\"([^\"\\\\]|\\\\.)*\""
 sq_re="^${sq}[^${sq}]*${sq}"
 hd_re="^<<(-?)[[:blank:]]*($sq([[:alnum:]_.-]+)$sq|\"([[:alnum:]_.-]+)\"|\\\\([[:alnum:]_.-]+))"
 hd_open_re="^<<-?[[:blank:]]*([$sq\"\\\\]?[[:alnum:]_.-]*)$"
+# The whole delimiter word, and the forms in which it is quoted as one piece. A word that mixes quoted and plain text, such as 'E'OF, ends the body at a line the reading above would not find.
+hd_word_re='^<<-?[[:blank:]]*([^[:space:];&|<>()]+)'
+hd_full_re="^($sq[[:alnum:]_.-]+$sq|\"[[:alnum:]_.-]+\"|\\\\[[:alnum:]_.-]+)$"
 window=128
 len=${#cmd}
 pos=0
@@ -162,7 +183,12 @@ while [ "$pos" -lt "$len" ]; do
       e=$got
       pos=$((pos + 1))
       if [ "$e" != "$nl" ] && [ -n "$e" ]; then
-        if [ "$e" = "$sq" ]; then add_quoted "\"$e\""; else add_quoted "$sq$e$sq"; fi
+        # An escaped letter or digit is the same character to the shell, so it stays plain text and `git c\ommit` reads as a commit.
+        case "$e" in
+          [[:alnum:]_]) add "$e" ;;
+          "$sq") add_quoted "\"$e\"" ;;
+          *) add_quoted "$sq$e$sq" ;;
+        esac
       fi
       ;;
     '#')
@@ -181,6 +207,12 @@ while [ "$pos" -lt "$len" ]; do
         pos=$((pos + 2))
       else
         pos=$((pos - 1))
+        if match_at "$hd_word_re" "$hd_word_re"; then
+          hw=${BASH_REMATCH[1]}
+          case "$hw" in
+            *[\"$sq\\]*) [[ "$hw" =~ $hd_full_re ]] || block "the here-document delimiter $hw mixes quoted and plain text, so the hook cannot tell where its body ends. Quote the whole delimiter, as in <<'EOF'." ;;
+          esac
+        fi
         if match_at "$hd_re" "$hd_open_re"; then
           # A body entry is 1 or 0, for <<- or <<, then the delimiter.
           bodies+=("${#BASH_REMATCH[1]}${BASH_REMATCH[3]}${BASH_REMATCH[4]}${BASH_REMATCH[5]}")
@@ -228,16 +260,21 @@ s=
 ws='[[:space:]]'
 arg='[^[:space:];&|()`]+'
 opt="(-C$ws+$arg|-c$ws+$arg|--(git-dir|work-tree|namespace|exec-path|config-env)$ws+$arg|--[[:alnum:]-]+(=$arg)?|-[[:alpha:]])"
-commit_re="(^|[^[:alnum:]_.-])git($ws+$opt)*$ws+commit([[:space:];&|)\`]|$)"
+commit_re="(^|[^[:alnum:]_.-])git($ws+$opt)*$ws+commit([[:space:];&|)\`<>]|$)"
 # Options of any shape between git and commit, each with at most one value, so an option the pattern above does not know still reads as a commit.
-loose_re="(^|[^[:alnum:]_.-])git($ws+-$arg($ws+[^-[:space:];&|()\`]$arg)?)*$ws+commit([[:space:];&|)\`]|$)"
+loose_re="(^|[^[:alnum:]_.-])git($ws+-$arg($ws+[^-[:space:];&|()\`]$arg)?)*$ws+commit([[:space:];&|)\`<>]|$)"
+# A git command name or separator built with shell expansion, such as git$x or git${IFS}commit.
+gitvar_re='(^|[^[:alnum:]_.-])git\$|\$\{?IFS'
+if [[ "$s" =~ $gitvar_re ]]; then
+  block "the command builds a git command or its separators with shell expansion (\`git\$x\`, \`\$IFS\`), which only the shell can resolve. $plain"
+fi
 if ! [[ "$s" =~ $commit_re ]]; then
   if [[ "$s" =~ $loose_re ]]; then
     block "the command passes git an option before \`commit\` that the hook does not follow. $plain"
   fi
-  # Joins each backslash-newline and drops quotes in one external pass, since a bash pattern substitution over the whole command is slow on bash 3.2.
-  flat=$(printf '%s\n' "$cmd" | awk '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' | tr -d "\"'")
-  if [[ "$flat" =~ $commit_re ]]; then
+  # Joins each backslash-newline and drops quotes and backslashes in one external pass, since a bash pattern substitution over the whole command is slow on bash 3.2.
+  flat=$(printf '%s\n' "$cmd" | awk '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' | tr -d "\"'\\\\")
+  if [[ "$flat" =~ $commit_re ]] || [[ "$flat" =~ $loose_re ]]; then
     block "the command names a git commit only inside a quoted string, so the hook cannot tell where it runs. $plain Text that only mentions a commit goes in a file, for example with \`--body-file\`."
   fi
   exit 0
@@ -260,6 +297,18 @@ fi
 case "$before" in
   *[\(\`]*) block "the command opens a subshell before the commit, which can undo a directory change. $plain" ;;
 esac
+# A command or process substitution anywhere in the command, a double-quoted string included, runs before git does and can change what git gets.
+subst="the command holds a command or process substitution (\$(...), a backtick, <(...), or >(...)), a shell expansion that runs before git, so the hook cannot know what git gets. $plain"
+case "$s" in
+  *'$('* | *'`'* | *'<('* | *'>('*) block "$subst" ;;
+esac
+i=0
+while [ "$i" -lt "$nq" ]; do
+  case "${quoted[i]}" in
+    \"*'$('* | \"*'`'*) block "$subst" ;;
+  esac
+  i=$((i + 1))
+done
 
 # Decodes the inside of a double-quoted string into dq, or fails when the shell would expand it.
 decode_dq() {
@@ -368,7 +417,7 @@ gval=0
 set -f
 for w in $gopts; do
   if [ "$gval" -eq 1 ]; then
-    join_dir "$w" || block "the directory in \`git -C $w\` cannot be resolved without running the shell. Commit with a literal directory."
+    join_dir "$w" || block "the directory in \`git -C $w\` uses shell expansion and cannot be resolved without running the shell. Commit with a literal directory."
     gval=0
     continue
   fi
@@ -382,12 +431,42 @@ set +f
 root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || block "$dir does not exist or is not in a git repository, so the checks cannot run. Commit from inside the repository."
 cd "$root" || block "the hook cannot enter $root."
 
+# The repository's git hooks run inside `git commit`, after this check, and can change what the commit stores or its message (a pre-commit that stages more files, a prepare-commit-msg that adds a footer). -n does not skip prepare-commit-msg or post-commit, so the commit is blocked while any of them is installed in a folder the repository controls: its own hooks folder, or a core.hooksPath set in the repository's configuration. A core.hooksPath set in the user's or the system's git configuration is the machine owner's own setup, outside every repository, and is not checked; that is a stated limit.
+hooks_path=$(git config --get core.hooksPath 2>/dev/null)
+hooks_scope=$(git config --show-scope --get core.hooksPath 2>/dev/null)
+hooks_scope=${hooks_scope%%"$tab"*}
+if [ -z "$hooks_path" ]; then
+  hooks=$(git rev-parse --git-path hooks) || block "the hook cannot find the git hooks folder of $root."
+  case "$hooks" in /*) ;; *) hooks=$root/$hooks ;; esac
+else
+  case "$hooks_scope" in
+    global | system) hooks= ;;
+    *)
+      case "$hooks_path" in
+        '~/'*) hooks=$HOME/${hooks_path#\~/} ;;
+        /*) hooks=$hooks_path ;;
+        *) hooks=$root/$hooks_path ;;
+      esac
+      ;;
+  esac
+fi
+if [ -n "$hooks" ]; then
+  for h in pre-commit prepare-commit-msg commit-msg post-commit; do
+    if [ -f "$hooks/$h" ] && [ -x "$hooks/$h" ]; then
+      block "the repository has an executable git hook, $hooks/$h, which runs inside \`git commit\` after this check and can change what it stores. Remove it or make it not executable, then commit again."
+    fi
+  done
+fi
+
 # The words after `commit`, up to the end of that command. Any word that is not an option or an option's value blocks, since it names paths. A redirection and its target are not words of the commit.
-segment=$after
-case "$match" in
-  *[\;\&\|\)\`"$nl"]) segment= ;;
-esac
+# The match ends at the character after commit, which may already be a redirection (`commit>/dev/null`). A redirection that names a descriptor (2>&1, >&2, <&0, &>file, >|file) holds an & or a | that does not end the command, so it is rewritten first: N>&M becomes N>QFDQM, and &> and >| become >.
+segment=${match##*commit}$after
+segment=$(printf '%s' "$segment" | sed -E 's/&>>?/ > /g; s/([0-9]*)([<>])&([0-9]+-?|-)/ \1\2QFDQ\3 /g; s/>&/ > /g; s/>\|/ > /g') || block "the hook failed to read the commit's options."
 segment=${segment%%[;&|)\`"$nl"]*}
+# A variable in an option or a redirection only the shell can resolve, and an unquoted one can split into more words.
+case "$segment" in
+  *'$'*) block "an option or a redirection of the commit uses shell expansion, which only the shell can resolve, so the hook cannot know what git gets. $plain" ;;
+esac
 # The hook reads past a here-document body only when the commit itself reads it, so a body that another command runs is never skipped unread.
 # The removals run in sed: a bash pattern substitution with many matches is slow on bash 3.2. The segment holds no newline.
 others=$(printf '%s' "$segment" | sed 's/<<QHDQ//g')
@@ -411,6 +490,8 @@ nogpg=0
 msgs=0
 kind=
 msgword=
+author=
+has_author=0
 unreadable=
 value=
 # Input redirections of the commit: plain here-documents on standard input, and every other kind (a file, a here-string, a duplicated descriptor, or a here-document on another descriptor). `-F -` is read from the here-document only when it is the one input of standard input.
@@ -429,6 +510,10 @@ take_value() {
       msgs=$((msgs + 1))
       kind=F
       msgword=$2
+      ;;
+    --author)
+      has_author=1
+      author=$2
       ;;
   esac
 }
@@ -552,30 +637,44 @@ else
   msg=$(cat "$f") || block "the hook failed to read the message file $rw."
 fi
 
-# (d) Key and token patterns (AGENTS.md section 3 rule 4). Each prefix blocks only when the key material the format defines follows it: the full length in that format's alphabet. So a format name in the design documents (`AGE-SECRET-KEY-1`, `ghp_`, a PEM header) does not block, while a value of real length does. An age identity is Bech32 with the HRP AGE-SECRET-KEY- (X25519) or AGE-SECRET-KEY-PQ- (the ML-KEM-768 and X25519 hybrid) and 32 bytes of data, which is 58 characters after the separator 1 (C2SP age specification).
+# (d) Key and token patterns (AGENTS.md section 3 rule 4). A private key wrapped in base64 (as in a Kubernetes secret) is found by the base64 of "-----BEGIN" followed, at any of the three byte alignments, by the base64 of "PRIVATE KEY". Each prefix blocks only when the key material the format defines follows it: the full length in that format's alphabet. So a format name in the design documents (`AGE-SECRET-KEY-1`, `ghp_`, a PEM header) does not block, while a value of real length does. An age identity is Bech32 with the HRP AGE-SECRET-KEY- (X25519) or AGE-SECRET-KEY-PQ- (the ML-KEM-768 and X25519 hybrid) and 32 bytes of data, which is 58 characters after the separator 1 (C2SP age specification).
 secret_res=(
   'AGE-SECRET-KEY-(PQ-)?1[02-9AC-HJ-NP-Z]{58}'
   'age-secret-key-(pq-)?1[02-9ac-hj-np-z]{58}'
-  '(^|[^A-Za-z0-9_])gh[pousr]_[A-Za-z0-9]{36}'
-  'github_pat_[A-Za-z0-9_]{60}'
+  '(^|[^A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{36}'
+  'github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59}'
   '(^|[^A-Za-z0-9])(AKIA|ASIA)[A-Z0-9]{16}([^A-Za-z0-9]|$)'
+  "[Aa][Ww][Ss]_?[Ss][Ee][Cc][Rr][Ee][Tt]_?([Aa][Cc][Cc][Ee][Ss][Ss]_?)?[Kk][Ee][Yy][\"$sq]?[[:space:]]*[:=]>?[[:space:]]*[\"$sq]?[A-Za-z0-9/+]{40}([^A-Za-z0-9/+]|\$)"
   '(^|[^A-Za-z0-9])xox[abposr]-[A-Za-z0-9-]{10,}'
+  'xapp-[0-9]+-[A-Za-z0-9]+-[0-9]+-[A-Za-z0-9]{40,}'
+  'hooks\.slack\.com/services/T[A-Za-z0-9_]+/B[A-Za-z0-9_]+/[A-Za-z0-9_]{20,}'
   '(^|[^A-Za-z0-9])[rs]k_live_[A-Za-z0-9]{24,}'
   '(^|[^A-Za-z0-9_-])sk-(ant-|proj-)?[A-Za-z0-9_-]{32,}'
   'AIza[0-9A-Za-z_-]{35}'
   'glpat-[A-Za-z0-9_-]{20}'
   '(^|[^A-Za-z0-9_])npm_[A-Za-z0-9]{36}'
+  'pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}'
+  '(^|[^A-Za-z0-9_])hf_[A-Za-z0-9]{34}'
+  'dckr_pat_[A-Za-z0-9_-]{27}'
+  '(^|[^A-Za-z0-9])SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}'
+  'LS0tLS1CRUdJTi[A-Za-z0-9+/]{0,60}(UFJJVkFURSBL|SVZBVEUgS0VZ|UklWQVRFIEtF)[A-Za-z0-9+/]{40,}'
 )
 secret_args=()
 for r in "${secret_res[@]}"; do secret_args+=(-e "$r"); done
-pem_re='-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----'
-# A PEM private key header blocks only with a body: a run of 40 or more base64 characters that mixes upper case, lower case, and digits, after the header on its line (as in a code string with \n) or on one of the next 5 lines (encrypted keys carry header lines before the body). The mix keeps a URL path or a hex digest in nearby prose from reading as a body.
+key_head_re='-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----|PuTTY-User-Key-File-[0-9]+:'
+# A PEM private key header or a PuTTY key file header blocks only with a body: a run of 40 or more base64 characters that mixes upper case, lower case, and digits, after the header on its line (as in a code string with \n) or on a later line before an END line, within 30 lines. The mix keeps a URL path or a hex digest in nearby prose from reading as a body.
 pem_awk='
 function body(s,   r) { while (match(s, /[A-Za-z0-9+\/]+/)) { r = substr(s, RSTART, RLENGTH); if (RLENGTH >= 40 && r ~ /[A-Z]/ && r ~ /[a-z]/ && r ~ /[0-9]/) return 1; s = substr(s, RSTART + RLENGTH) } return 0 }
-left > 0 { if (body($0)) { found = 1; exit } left-- }
-/-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----/ { if (body(substr($0, index($0, "PRIVATE KEY")))) { found = 1; exit } left = 5 }
+left > 0 { if ($0 ~ /-----END /) left = 0; else { if (body($0)) { found = 1; exit } left-- } }
+match($0, /-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----|PuTTY-User-Key-File-[0-9]+:/) { if (body(substr($0, RSTART + RLENGTH))) { found = 1; exit } left = 30 }
 END { exit !found }'
 
+if [ "$has_author" -eq 1 ]; then
+  resolve_word "$author" || block "the author uses shell expansion, which only the shell can resolve, so the hook cannot check it."
+  case "$(printf '%s' "$rw" | tr 'A-Z' 'a-z')" in
+    *noreply@anthropic.com* | *"$robot"*) block "the author is an attribution to a tool. Commit as yourself, with no attribution (AGENTS.md section 3 rule 6)." ;;
+  esac
+fi
 lc=$(printf '%s' "$msg" | tr 'A-Z' 'a-z')
 case "$lc" in
   *co-authored-by* | *"generated with"* | *noreply@anthropic.com* | *"$robot"*)
@@ -600,53 +699,57 @@ done <<EOF
 $body
 EOF
 
-# The checks run on the tree the commit stores, read from a copy of the index, so the real index and the working tree are never touched. With -a, the tracked files are first added to the copy from the working tree, as `git commit -a` does.
+# The checks run on the tree the commit stores, read from a copy of the index. With -a, the tracked files are first added to the copy from the working tree, as `git commit -a` does; the objects that writes go to a temporary store that reads the real one as an alternate, so the repository is left as it was.
 index=$(git rev-parse --git-path index) || block "the hook cannot find the index of $root."
 case "$index" in /*) ;; *) index=$root/$index ;; esac
+objects=$(git rev-parse --git-path objects) || block "the hook cannot find the object store of $root."
+case "$objects" in /*) ;; *) objects=$root/$objects ;; esac
 tmp=$(mktemp -d) || block "the hook cannot create a temporary folder."
 trap 'rm -rf "$tmp"' EXIT
 trap 'block "the hook was interrupted."' HUP INT TERM
 tmp=$(cd "$tmp" && pwd -P) || block "the hook cannot enter its temporary folder."
+mkdir "$tmp/objects" || block "the hook cannot create a temporary object store."
+export GIT_INDEX_FILE=$tmp/index GIT_OBJECT_DIRECTORY=$tmp/objects GIT_ALTERNATE_OBJECT_DIRECTORIES=$objects
 if [ -f "$index" ]; then
   cp "$index" "$tmp/index" || block "the hook cannot copy the index."
 fi
 if [ "$all" -eq 1 ]; then
-  GIT_INDEX_FILE=$tmp/index git add -u || block "\`git add -u\` on a copy of the index failed, so the hook cannot build the tree the commit stores."
+  git add -u || block "\`git add -u\` on a copy of the index failed, so the hook cannot build the tree the commit stores."
 fi
+# The whole stored tree is exported and read with grep, not with git grep, so repository attributes, core.bigFileThreshold, and file names that git quotes do not change what is read. Every file is read, not only the changed ones, so a violation that reached the branch another way is caught at the next commit.
+tree=$tmp/tree
+git checkout-index -a --ignore-skip-worktree-bits --prefix="$tree/" || block "\`git checkout-index\` failed, so the hook cannot read the tree the commit stores."
+unset GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
-# (c) No em dash in a text file of the stored tree (AGENTS.md section 3 rule 7). The whole tree is read, not only the changed files, so an em dash that reached the branch another way is caught at the next commit.
-hits=$(GIT_INDEX_FILE=$tmp/index git grep --cached -I -l -F -e "$emdash")
-rc=$?
-[ "$rc" -le 1 ] || block "\`git grep\` failed, so the hook cannot read the tree the commit stores."
-[ -z "$hits" ] || block "the commit stores an em dash in these files; use a colon, comma, semicolon, or period instead (AGENTS.md section 3 rule 7):
-$(printf '%s\n' "$hits" | head -n 20)"
+# rel <file>: the path of an exported file inside the stored tree.
+names=
+add_name() { names=$names${1#"$tree"/}$nl; }
+
+# (c) No em dash in a text file of the stored tree (AGENTS.md section 3 rule 7). A file is binary only when it holds a NUL byte, judged by its bytes alone.
+grep -r -l -a --null -F -e "$emdash" "$tree" >"$tmp/dash"
+[ "$?" -le 1 ] || block "\`grep\` failed, so the hook cannot read the tree the commit stores."
+while IFS= read -r -d '' f; do
+  if tr -d '\000' <"$f" | cmp -s - "$f"; then add_name "$f"; fi
+done <"$tmp/dash"
+[ -z "$names" ] || block "the commit stores an em dash in these files; use a colon, comma, semicolon, or period instead (AGENTS.md section 3 rule 7):
+$(printf '%s' "$names" | head -n 20)"
 
 # (d) No key or token material in any file of the stored tree, binary files included. Only file names are reported, never the matching text.
-hits=$(GIT_INDEX_FILE=$tmp/index git grep --cached -l -E "${secret_args[@]}")
-rc=$?
-[ "$rc" -le 1 ] || block "\`git grep\` failed, so the hook cannot read the tree the commit stores."
-pem=$(GIT_INDEX_FILE=$tmp/index git grep --cached -l -E -e "$pem_re")
-rc=$?
-[ "$rc" -le 1 ] || block "\`git grep\` failed, so the hook cannot read the tree the commit stores."
-while IFS= read -r f; do
-  [ -n "$f" ] || continue
-  if GIT_INDEX_FILE=$tmp/index git cat-file blob ":$f" | awk "$pem_awk"; then
-    hits="$hits$nl$f"
-  fi
-done <<EOF
-$pem
-EOF
-hits=$(printf '%s\n' "$hits" | sed '/^$/d' | sort -u)
-[ -z "$hits" ] || block "the commit stores what looks like key or token material in these files. Remove it and use a generated throwaway value marked as such in tests (AGENTS.md section 3 rule 4):
-$(printf '%s\n' "$hits" | head -n 20)"
+grep -r -l -a --null -E "${secret_args[@]}" "$tree" >"$tmp/keys"
+[ "$?" -le 1 ] || block "\`grep\` failed, so the hook cannot read the tree the commit stores."
+grep -r -l -a --null -E -e "$key_head_re" "$tree" >"$tmp/heads"
+[ "$?" -le 1 ] || block "\`grep\` failed, so the hook cannot read the tree the commit stores."
+while IFS= read -r -d '' f; do add_name "$f"; done <"$tmp/keys"
+while IFS= read -r -d '' f; do
+  if awk "$pem_awk" "$f"; then add_name "$f"; fi
+done <"$tmp/heads"
+[ -z "$names" ] || block "the commit stores what looks like key or token material in these files. Remove it and use a generated throwaway value marked as such in tests (AGENTS.md section 3 rule 4):
+$(printf '%s' "$names" | sort -u | head -n 20)"
 
-# (e) The Rust checks, only once the stored tree has a root Cargo.toml (the workspace arrives at M1). The tree is exported from the index copy so the build sees exactly what the commit stores.
-GIT_INDEX_FILE=$tmp/index git cat-file -e :Cargo.toml 2>/dev/null || exit 0
-tree=$tmp/tree
-GIT_INDEX_FILE=$tmp/index git checkout-index -a --prefix="$tree/" || block "\`git checkout-index\` failed, so the hook cannot build the tree the commit stores."
+# (e) The Rust checks, only once the stored tree has a root Cargo.toml (the workspace arrives at M1). They build the exported tree, so the build sees exactly what the commit stores, in a temporary target folder that is removed with the rest; each commit check builds from scratch.
+[ -f "$tree/Cargo.toml" ] || exit 0
 cd "$tree" || block "the hook cannot enter the exported tree."
-# A target folder of its own, so the build of the exported tree never stands in for a build of the working tree.
-export CARGO_TARGET_DIR=$root/target/commit-checks
+export CARGO_TARGET_DIR=$tmp/target
 
 # Paths in the output name the repository, not the temporary folder.
 fail() {
@@ -656,10 +759,10 @@ Last lines of its output:
 ${last//"$tree"/$root}"
 }
 
-if ! out=$(cargo fmt --check 2>&1); then
-  fail "cargo fmt --check" "Run \`cargo fmt\` as its own command, stage the result with \`git add\`, then commit again. If the output says a file does not exist, the commit does not store it: stage it with \`git add\`." "$out"
+if ! out=$(cargo fmt --all --check 2>&1); then
+  fail "cargo fmt --all --check" "Run \`cargo fmt --all\` as its own command, stage the result with \`git add\`, then commit again. If the output says a file does not exist, the commit does not store it: stage it with \`git add\`." "$out"
 fi
-if ! out=$(cargo check --all-targets --locked 2>&1); then
-  fail "cargo check --all-targets --locked" "Fix the errors below, stage the fix with \`git add\`, then commit again." "$out"
+if ! out=$(cargo check --workspace --all-targets --locked 2>&1); then
+  fail "cargo check --workspace --all-targets --locked" "Fix the errors below, stage the fix with \`git add\`, then commit again." "$out"
 fi
 exit 0
