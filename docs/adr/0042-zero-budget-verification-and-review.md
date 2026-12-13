@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-08 (PRD PD-46). Amended 2026-12-09 (PD-50, PD-51, PD-54, see Amendment): Rust tiers and tests. Amended 2026-12-11 (see Amendment; its content is Proposed): blocking finding defined, reviewer independence, composition specs with a second implementation. Amended 2026-12-13 (PD-96, ADR 0047, see Amendment; its content is Proposed): commands set at M1; repository public before M1. Supersedes the external review gate of ADR 0033 (the no-custom-cryptography rule of ADR 0033 stands). Amends PD-42 and PD-43.
+Accepted 2026-12-08 (PRD PD-46). Amended 2026-12-09 (PD-50, PD-51, PD-54, see Amendment): Rust tiers and tests. Amended 2026-12-11 (see Amendment; its content is Proposed): blocking finding defined, reviewer independence, composition specs with a second implementation. Amended 2026-12-13 (PD-96, ADR 0047, see Amendment; accepted with ADR 0047): commands set at M1; repository public before M1. Supersedes the external review gate of ADR 0033 (the no-custom-cryptography rule of ADR 0033 stands). Amends PD-42 and PD-43.
 
 ## Date
 
@@ -83,7 +83,7 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 - **Composition specs and a second implementation.** Each of Kexat's own compositions has a written specification of its exact byte layout (inputs, order, lengths, labels, AAD, nonce rule): the slot D wrap with its epoch rotation, the K_val wrap, the anchor MAC input, the value record AAD and the approval statement, and also the manifest MAC, the name tags and the supersession markers. For each, test vectors are produced by a second implementation written only from that specification, independently of the product code, kept in the repository and used only in tests (no new runtime dependency; it uses the primitives of ADR 0045 or the published reference implementations already used in tests). The product code must match those vectors byte for byte (TESTING_STRATEGY DF-08). Until a composition has its second implementation, its vectors are described as self-consistency checks only.
 - **Wording.** "Checked against independent implementations" in this ADR, SEC 5.7, TESTING_STRATEGY RG-07 and RISK_REGISTER R-53 means the primitive and format vectors for primitives and formats, and the second implementation for Kexat's own compositions; no text may say more.
 
-## Amendment (2026-12-13, PD-96, ADR 0047; Proposed with ADR 0047)
+## Amendment (2026-12-13, PD-96, ADR 0047; accepted with ADR 0047)
 
 - **When commands are set.** "Exact commands are set at milestone M0" in the amendment of 2026-12-09 reads as set at milestone M1, which builds the Cargo workspace and production CI; M0 holds the Phase 0 spikes, ADR 0047 and the project harness (ADR 0047 item 10).
 - **Repository public before M1 (PD-96).** The repository, and with it the design, is public from M0, so the "while the repository is private" period for T2 ends before M1. Inviting public review of the design stays a roadmap item after the first release works, as above. The review rules of this ADR and its amendments are unchanged, and the project still states that it is not independently audited.

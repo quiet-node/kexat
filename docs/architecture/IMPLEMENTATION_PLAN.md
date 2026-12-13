@@ -900,7 +900,7 @@ Normative controls: SEC 8 and 9, ADR 0027, ADR 0033, ADR 0041, ADR 0044. This se
 
 - Builds for both identities; T1 passes; T2 passes where SA 3.13 places the behaviour; section 3.4 rules and 9.2 checks pass.
 - **Test-first** for security-sensitive code, which is all of WP-1, WP-2, WP-5, WP-7, WP-10, WP-11, WP-12 and WP-13, the fill, signup and passkey parts of WP-6, and the owner-action, Seal, popup, unlock and setup parts of WP-3, plus anything on the PD-54 test-first list; when it is unclear whether code is on the list, it is treated as test-first (PD-54). The failing test, vector or fuzz harness exists before the code. Other code follows smoke-confirm-then-harden: it may be implemented first, smoke-confirmed by the owner of the change, then tested to the coverage floors before merge (PD-54).
-- Reviewed under the review process of PD-57 (review panel by change kind, at most 3 rounds, findings with file and line plus a concrete failure; written down in ADR 0047, proposed 2026-12-13); WP-10 changes and any change to a contract in section 5 also by a security reviewer.
+- Reviewed under the review process of PD-57 (review panel by change kind, at most 3 rounds, findings with file and line plus a concrete failure; written down in ADR 0047, accepted 2026-12-13); WP-10 changes and any change to a contract in section 5 also by a security reviewer.
 - No new contract, field, code, message, label, format version or limit value that the sources do not define (section 11).
 - Documentation updated in the same change where behaviour is visible to the owner or an agent; no claim text outside SEC 11.
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-13. Records PRD PD-57 (maintainers, 2026-12-09), PD-96 and PD-97 (maintainers, 2026-12-13); PD-58 applies throughout. Where this ADR goes past the wording of those rows, that part is its own Proposed decision, which maintainers accept by accepting this ADR; the Decision section lists them. Those that touch PD-97 (b) only widen maintainer approval. The number was reserved for this subject on 2026-12-09. Carries dated amendments of 2026-12-13 to ADR 0036 and ADR 0042 (commands set at M1; repository public before M1).
+Accepted 2026-12-13 by the maintainers. Records PRD PD-57 (maintainers, 2026-12-09), PD-96 and PD-97 (maintainers, 2026-12-13); PD-58 applies throughout. Where this ADR goes past the wording of those rows, that part is a decision of this ADR itself, accepted with it; the Decision section lists them. Those that touch PD-97 (b) only widen maintainer approval. The number was reserved for this subject on 2026-12-09. Carries dated amendments of 2026-12-13 to ADR 0036 and ADR 0042 (commands set at M1; repository public before M1).
 
 ## Date
 
@@ -89,10 +89,10 @@ A pull request that touches a harness path (item 7) always also gets a gate-weak
 ### 6. Merge rules (PD-97)
 
 - **Automatic path (PD-97 (a)):** a pull request merges without maintainer action when the required aggregator check is green on its head commit and a clean review round is recorded on that same commit. The squash merge is pinned to that head commit, so a commit pushed after the review cannot merge with it.
-- **Off until the gates are live (Proposed decision of this ADR):** the automatic path is off until the rulesets and the review-record check are switched on. Until then maintainers merge every pull request.
+- **Off until the gates are live (decision of this ADR):** the automatic path is off until the rulesets and the review-record check are switched on. Until then maintainers merge every pull request.
 - **Maintainer approval (PD-97 (b)):** required for any harness path, `docs/adr/`, `docs/product/PRD.md`, the dependency allowlist (`deny.toml`, `supply-chain/`, `third_party/ALLOWLIST.md`) and every S3 change. Reason: an agent must not be able to change the gate it is judged by.
-- **Wider approval list (Proposed decision of this ADR, an addition to PD-97 (b) that only widens approval):** maintainers also approve every pull request that touches a file that defines or evidences a gate: any harness path (item 7), `docs/adr/`, `docs/product/`, `docs/architecture/`, `docs/security/`, `docs/spikes/` (spike results), `Vectors/`, `vendor/`, `third_party/` (the allowlist included) and `Packaging/`; and every S3 change, declared or derived. An approval counts only for the head commit it was given on.
-- **Gate evidence (Proposed decision of this ADR, an addition to PD-97 (b) that only widens approval):** removing or weakening gate evidence needs maintainer approval: deleting or shrinking a file under `fuzz/` (corpora), `Fixtures/compat/`, `Vectors/` or `tests/`, or disabling or ignoring a test. The harness check detects such deletions and newly ignored tests and fails the pull request unless a maintainer approved it. Adding corpus files, fixtures or tests needs no maintainer approval; any change under `Vectors/`, an added vector included, stays on the wider approval list.
+- **Wider approval list (decision of this ADR, an addition to PD-97 (b) that only widens approval):** maintainers also approve every pull request that touches a file that defines or evidences a gate: any harness path (item 7), `docs/adr/`, `docs/product/`, `docs/architecture/`, `docs/security/`, `docs/spikes/` (spike results), `Vectors/`, `vendor/`, `third_party/` (the allowlist included) and `Packaging/`; and every S3 change, declared or derived. An approval counts only for the head commit it was given on.
+- **Gate evidence (decision of this ADR, an addition to PD-97 (b) that only widens approval):** removing or weakening gate evidence needs maintainer approval: deleting or shrinking a file under `fuzz/` (corpora), `Fixtures/compat/`, `Vectors/` or `tests/`, or disabling or ignoring a test. The harness check detects such deletions and newly ignored tests and fails the pull request unless a maintainer approved it. Adding corpus files, fixtures or tests needs no maintainer approval; any change under `Vectors/`, an added vector included, stays on the wider approval list.
 - **CODEOWNERS:** code-owner review is required exactly on the maintainer-approval paths above (PD-97 (b) and the wider list), which include every path the path-to-class table marks S3. S2 paths outside that list are not code-owner gated and may merge on the automatic path once it is on.
 
 ### 7. Harness paths and the one-concern rule
@@ -134,7 +134,7 @@ The coverage tool, a secret scanner in CI, the toolchain and sanitizers the fuzz
 
 **Recorded from the PRD rows.** The review process and model routing of PD-57. The merge rules of PD-97: a pull request merges without maintainer action when the single required CI check is green and a clean review round is recorded on its head commit, with the squash merge pinned to that commit; maintainer approval for any harness path, `docs/adr/`, `docs/product/PRD.md`, the dependency allowlist and every S3 change; every commit with the DCO trailer and a cryptographic signature, signed commits on `main`, signed release tags. The going-public order of PD-96: the repository goes public during M0, before M1.
 
-**Proposed decisions of this ADR** (maintainers accept them by accepting this ADR; decisions 5, 6 and 7 below are additions to PD-97 (b) that only widen maintainer approval):
+**Decisions of this ADR** (accepted with it; decisions 5, 6 and 7 below are additions to PD-97 (b) that only widen maintainer approval):
 
 1. Three enforcement layers: guidance, local agent hooks with tests in CI, and server-side merge gates (one required aggregator check with the review-record check, and rulesets on `main` with an empty bypass list) (item 1).
 2. The class of a pull request is derived from its paths by the path-to-class table and re-derived by the panel; the higher class applies when unsure (item 2).
