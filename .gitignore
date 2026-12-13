@@ -12,3 +12,8 @@ docs/research/raw/
 # Local agent state
 .claude/worktrees/
 .claude/settings.local.json
+
+# Build output and local secrets
+/target/
+.env
+.env.*
