@@ -125,66 +125,96 @@ STRUCTURAL = {
 }
 
 # Every pattern of the local hook's secret_res array, spelled exactly as the shell gives it to grep, with
-# samples at the hook's minimum length and weakest boundary. The drift guard below fails when the hook gains,
-# loses or changes a pattern, so a change to the hook is always paired with a review of the CI scan.
+# blocking samples at the hook's minimum length and weakest boundary and passing samples just short of it.
+# The parity tests below fail when the hook gains, loses or changes a pattern, so a change to the hook is
+# always paired with a review of the CI scan.
 HOOK_PATTERNS = {
-    r"AGE-SECRET-KEY-(PQ-)?1[02-9AC-HJ-NP-Z]{58}": [
-        "xAGE-SECRET-" + "KEY-1" + bech32(58), "xAGE-SECRET-" + "KEY-PQ-1" + bech32(58),
-    ],
-    r"age-secret-key-(pq-)?1[02-9ac-hj-np-z]{58}": [
-        "xage-secret-" + "key-1" + bech32(58, False), "xage-secret-" + "key-pq-1" + bech32(58, False),
-    ],
-    r"(^|[^A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{36}": ["_gh" + kind + "_" + alnum(36) for kind in "pousr"],
-    r"github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59}": ["xgithub" + "_pat_" + alnum(22) + "_" + alnum(59)],
-    r"(^|[^A-Za-z0-9])(AKIA|ASIA)[A-Z0-9]{16}([^A-Za-z0-9]|$)": [
-        "_AK" + "IA" + UPPER[:16] + "_", "_AS" + "IA" + UPPER[:16],
-    ],
-    r"""[Aa][Ww][Ss]_?[Ss][Ee][Cc][Rr][Ee][Tt]_?([Aa][Cc][Cc][Ee][Ss][Ss]_?)?[Kk][Ee][Yy]["']?[[:space:]]*[:=]>?[[:space:]]*["']?[A-Za-z0-9/+]{40}([^A-Za-z0-9/+]|$)""": [
-        "AwS_SeCrEt_KeY'=> '" + alnum(40, "/+") + "'", "awssecretaccesskey:" + alnum(40),
-    ],
-    r"(^|[^A-Za-z0-9])xox[abposr]-[A-Za-z0-9-]{10,}": ["_xox" + kind + "-" + alnum(10, "-") for kind in "abposr"],
-    r"xapp-[0-9]+-[A-Za-z0-9]+-[0-9]+-[A-Za-z0-9]{40,}": ["xxa" + "pp-1-A-1-" + alnum(40)],
-    r"hooks\.slack\.com/services/T[A-Za-z0-9_]+/B[A-Za-z0-9_]+/[A-Za-z0-9_]{20,}": [
-        "xhooks.slack" + ".com/services/T_/B_/" + "_" * 20,
-    ],
-    r"(^|[^A-Za-z0-9])[rs]k_live_[A-Za-z0-9]{24,}": ["_" + kind + "k_live_" + alnum(24) for kind in "rs"],
-    r"(^|[^A-Za-z0-9_-])sk-(ant-|proj-)?[A-Za-z0-9_-]{32,}": [
-        ".s" + "k-" + "_-" * 16, ".s" + "k-ant-" + alnum(32), ".s" + "k-proj-" + alnum(32),
-    ],
-    r"AIza[0-9A-Za-z_-]{35}": ["xAI" + "za" + alnum(35, "_-")],
-    r"glpat-[A-Za-z0-9_-]{20}": ["xglp" + "at-" + alnum(20, "_-")],
-    r"(^|[^A-Za-z0-9_])npm_[A-Za-z0-9]{36}": ["-np" + "m_" + alnum(36)],
-    r"pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}": ["xpy" + "pi-AgEIcHlwaS5vcmc" + alnum(50, "_-")],
-    r"(^|[^A-Za-z0-9_])hf_[A-Za-z0-9]{34}": ["-h" + "f_" + alnum(34)],
-    r"dckr_pat_[A-Za-z0-9_-]{27}": ["xdck" + "r_pat_" + alnum(27, "_-")],
-    r"(^|[^A-Za-z0-9])SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}": [
-        "_S" + "G." + alnum(22, "_-") + "." + alnum(43, "_-"),
-    ],
-    r"LS0tLS1CRUdJTi[A-Za-z0-9+/]{0,60}(UFJJVkFURSBL|SVZBVEUgS0VZ|UklWQVRFIEtF)[A-Za-z0-9+/]{40,}": [
-        "xLS0tLS1CRUdJ" + "Ti" + marker + "A" * 40 for marker in B64_MARKERS
-    ],
+    r"AGE-SECRET-KEY-(PQ-)?1[02-9AC-HJ-NP-Z]{58}": (
+        ["xAGE-SECRET-" + "KEY-1" + bech32(58), "xAGE-SECRET-" + "KEY-PQ-1" + bech32(58)],
+        ["AGE-SECRET-" + "KEY-PQ-1" + bech32(57)],
+    ),
+    r"age-secret-key-(pq-)?1[02-9ac-hj-np-z]{58}": (
+        ["xage-secret-" + "key-1" + bech32(58, False), "xage-secret-" + "key-pq-1" + bech32(58, False)],
+        ["age-secret-" + "key-1" + bech32(57, False)],
+    ),
+    r"(^|[^A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{36}": (
+        ["_gh" + kind + "_" + alnum(36) for kind in "pousr"],
+        ["_gh" + "p_" + alnum(35)],
+    ),
+    r"github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59}": (
+        ["xgithub" + "_pat_" + alnum(22) + "_" + alnum(59)],
+        ["github" + "_pat_" + alnum(22) + "_" + alnum(20)],
+    ),
+    r"(^|[^A-Za-z0-9])(AKIA|ASIA)[A-Z0-9]{16}([^A-Za-z0-9]|$)": (
+        ["_AK" + "IA" + UPPER[:16] + "_", "_AS" + "IA" + UPPER[:16]],
+        ["_AK" + "IA" + UPPER[:15]],
+    ),
+    r"""[Aa][Ww][Ss]_?[Ss][Ee][Cc][Rr][Ee][Tt]_?([Aa][Cc][Cc][Ee][Ss][Ss]_?)?[Kk][Ee][Yy]["']?[[:space:]]*[:=]>?[[:space:]]*["']?[A-Za-z0-9/+]{40}([^A-Za-z0-9/+]|$)""": (
+        ["AwS_SeCrEt_KeY'=> '" + alnum(40, "/+") + "'", "awssecretaccesskey:" + alnum(40)],
+        ["aws_secret" + "_key = " + alnum(39)],
+    ),
+    r"(^|[^A-Za-z0-9])xox[abposr]-[A-Za-z0-9-]{10,}": (
+        ["_xox" + kind + "-" + alnum(10, "-") for kind in "abposr"],
+        ["xo" + "xb-" + alnum(9)],
+    ),
+    r"xapp-[0-9]+-[A-Za-z0-9]+-[0-9]+-[A-Za-z0-9]{40,}": (
+        ["xxa" + "pp-1-A-1-" + alnum(40)],
+        ["xa" + "pp-1-" + "AAA"],
+    ),
+    r"hooks\.slack\.com/services/T[A-Za-z0-9_]+/B[A-Za-z0-9_]+/[A-Za-z0-9_]{20,}": (
+        ["xhooks.slack" + ".com/services/T_/B_/" + "_" * 20],
+        ["hooks.slack" + ".com/services/T0/B0/" + alnum(19)],
+    ),
+    r"(^|[^A-Za-z0-9])[rs]k_live_[A-Za-z0-9]{24,}": (
+        ["_" + kind + "k_live_" + alnum(24) for kind in "rs"],
+        ["s" + "k_live_" + alnum(23)],
+    ),
+    r"(^|[^A-Za-z0-9_-])sk-(ant-|proj-)?[A-Za-z0-9_-]{32,}": (
+        [".s" + "k-" + "_-" * 16, ".s" + "k-ant-" + alnum(32), ".s" + "k-proj-" + alnum(32)],
+        ["s" + "k-" + alnum(31)],
+    ),
+    r"AIza[0-9A-Za-z_-]{35}": (["xAI" + "za" + alnum(35, "_-")], ["AI" + "za" + alnum(34)]),
+    r"glpat-[A-Za-z0-9_-]{20}": (["xglp" + "at-" + alnum(20, "_-")], ["glp" + "at-" + alnum(19)]),
+    r"(^|[^A-Za-z0-9_])npm_[A-Za-z0-9]{36}": (["-np" + "m_" + alnum(36)], ["np" + "m_" + alnum(35)]),
+    r"pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}": (
+        ["xpy" + "pi-AgEIcHlwaS5vcmc" + alnum(50, "_-")],
+        ["py" + "pi-" + alnum(39)],
+    ),
+    r"(^|[^A-Za-z0-9_])hf_[A-Za-z0-9]{34}": (["-h" + "f_" + alnum(34)], ["h" + "f_" + alnum(33)]),
+    r"dckr_pat_[A-Za-z0-9_-]{27}": (["xdck" + "r_pat_" + alnum(27, "_-")], ["dck" + "r_pat_" + alnum(26)]),
+    r"(^|[^A-Za-z0-9])SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}": (
+        ["_S" + "G." + alnum(22, "_-") + "." + alnum(43, "_-")],
+        ["S" + "G." + alnum(22) + "." + alnum(42)],
+    ),
+    r"LS0tLS1CRUdJTi[A-Za-z0-9+/]{0,60}(UFJJVkFURSBL|SVZBVEUgS0VZ|UklWQVRFIEtF)[A-Za-z0-9+/]{40,}": (
+        ["xLS0tLS1CRUdJ" + "Ti" + marker + "A" * 40 for marker in B64_MARKERS],
+        ["LS0tLS1CRUdJ" + "Ti" + "A" * 30],
+    ),
 }
 
-# The other detectors of the hook's secret section. The awk programs are pinned by digest because they are
-# rules, not patterns: when one changes, the CI rule in check_secrets.py that mirrors it is reviewed and the
-# digest updated. The samples are what each program must block, and the CI scan must block them too.
-HOOK_SCALARS = {
-    "key_head_re": "-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----|PuTTY-User-Key-File-[0-9]+:",
-    "b64_head": "LS0tLS1CRUdJTi",
-}
+# What each awk program of the hook must block; the CI scan must block it too.
 HOOK_AWK = {
-    "pem_awk": (
-        "a294f285ea2965bda6b94a935e1ac03d9959fcb0e27b30c435152acae95d010a",
-        [STRUCTURAL[name] for name in STRUCTURAL if "wrapped" not in name],
+    "pem_awk": [STRUCTURAL[name] for name in STRUCTURAL if "wrapped" not in name],
+    "b64_awk": [STRUCTURAL["base64-wrapped private key wrapped at 20 characters"]],
+}
+
+# The hook's secret-scan code, pinned by SHA-256 so that any edit to it fails the parity tests: the patterns
+# and rules, the commit-message scan, and the per-file scan of the staged blobs. Each region runs from a
+# start marker line to an end marker that the hook holds today; a missing marker fails, never skips.
+HOOK_REGIONS = {
+    "patterns and rules": (
+        "\n# (d) Key and token patterns", '\nif [ "$has_author"',
+        "a1e7039e9549ea4e8f958e826cf14b6df28260689ad3a87e67ccb5af3a804498",
     ),
-    "b64_awk": (
-        "ebb1538b7eeafa46fb786c41376d1dddc03690a4da1299d2b3914463af849dcb",
-        [STRUCTURAL["base64-wrapped private key wrapped at 20 characters"]],
+    "commit-message scan": (
+        "\nif printf '%s\\n' \"$msg\" | grep -E -q \"${secret_args[@]}\"", "\nfi\n",
+        "04bb9903c701f971060981b41bddfd02d0c40a8929b74671bb95c7d937b017f3",
+    ),
+    "staged blob scan": (
+        "\n# (d) No key or token material", "\n# (e) ",
+        "fa911d23dbaa5e68cf1b2820e156871f3a3922b8fde298cbd47505b55957522f",
     ),
 }
-HOOK_NAMES = {"secret_res", "secret_args", *HOOK_SCALARS, *HOOK_AWK}
-# The hook's per-file scan, which applies the detectors above to every staged blob, pinned the same way.
-HOOK_BLOB_SCAN_DIGEST = "90549e4f81f25bdd39f4aa6c36ad4d64bcd52571978ae7349317c8e22a56f579"
 
 
 def hermetic_env():
@@ -386,6 +416,51 @@ class CheckSecretsTest(unittest.TestCase):
         code, output = run_check(self.repo.root, first, second)
         self.assertEqual(code, 1, output)
 
+    def test_deleting_lines_that_assemble_a_key_fails(self):
+        head = '[\n  "' + PEM_HEAD + '",\n'
+        body = '  "' + BODY64 + '",\n]\n'
+        end_line = f"{DASHES}END RSA PRIVATE KEY{DASHES}\n"
+        wrapped = [WRAPPED[start:start + 20] + "\n" for start in range(0, len(WRAPPED), 20)]
+        cases = {
+            "END line between header and body": (head + end_line + body, head + body),
+            "filler longer than the window": (head + "x\n" * 30 + body, head + body),
+            "comment inside a wrapped base64 key": (
+                "".join(wrapped[:3]) + "# note\n" + "".join(wrapped[3:]), "".join(wrapped),
+            ),
+        }
+        for name, (split, joined) in cases.items():
+            with self.subTest(name):
+                first = self.repo.build(self.base, {"key.json": split})
+                code, output = run_check(self.repo.root, self.base, first)
+                self.assertEqual(code, 0, output)
+                second = self.repo.build(first, {"key.json": joined})
+                code, output = run_check(self.repo.root, first, second)
+                self.assertEqual(code, 1, output)
+                self.assert_not_leaked(BODY64, output)
+
+    def test_moving_an_existing_key_passes(self):
+        text = '[\n  "' + PEM_HEAD + '",\n  "' + BODY64 + '",\n]\n'
+        first = self.repo.build(self.base, {"key.json": text})
+        second = self.repo.build(first, {"key.json": "intro\n\n" + text})
+        code, output = run_check(self.repo.root, first, second)
+        self.assertEqual(code, 0, output)
+
+    def test_wrapped_base64_certificate_passes(self):
+        cert = f"{DASHES}BEGIN CERTIFICATE{DASHES}\n{BODY64}\n{BODY64}\n{DASHES}END CERTIFICATE{DASHES}\n"
+        encoded = base64.b64encode(cert.encode()).decode()
+        text = "\n".join(encoded[start:start + 20] for start in range(0, len(encoded), 20)) + "\n"
+        code, output = self.check({"ca.b64": text})
+        self.assertEqual(code, 0, output)
+
+    def test_header_in_prose_then_public_key_line_blocks(self):
+        # Current behaviour, shared with the local hook: a private key header named in prose and followed
+        # within 30 lines by a long mixed base64 run, such as an SSH public key, blocks. CI must block at least
+        # what the hook blocks, so narrowing this is owed to a change of the hook and this scan together.
+        text = (f"A key file starts with {DASHES}BEGIN OPENSSH PRIV" + f"ATE KEY{DASHES}.\n\n"
+                "Its public half looks like ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA" + alnum(44) + "\n")
+        code, output = self.check({"docs/keys.md": text})
+        self.assertEqual(code, 1, output)
+
     def test_key_body_beyond_the_window_or_after_end_passes(self):
         far = '"' + PEM_HEAD + '",\n' + "x\n" * 30 + '"' + BODY64 + '",\n'
         ended = '"' + PEM_HEAD + '",\n' + f"{DASHES}END RSA PRIVATE KEY{DASHES}\n" + '"' + BODY64 + '",\n'
@@ -455,21 +530,33 @@ def shell_word(word):
     return "".join(out)
 
 
-def hook_secret_section():
-    """Return the hook's key and token section: from its (d) comment to the author check that follows it."""
+def hook_text():
     if not HOOK.is_file():
         raise AssertionError(f"the local hook {HOOK} is missing, so the CI scan cannot be compared with it")
-    text = HOOK.read_text(encoding="utf-8")
-    if not re.search(r"""^sq="'"$""", text, re.M):
-        raise AssertionError("the hook no longer defines sq as a single quote, so its patterns cannot be read")
-    start = text.find("\n# (d) Key and token patterns")
-    end = text.find('\nif [ "$has_author"', start)
+    return HOOK.read_text(encoding="utf-8")
+
+
+def hook_region(text, name):
+    """Return one pinned region of the hook text, from its start marker through its end marker."""
+    start_marker, end_marker, _ = HOOK_REGIONS[name]
+    start = text.find(start_marker)
+    end = text.find(end_marker, start + 1) if start >= 0 else -1
     if start < 0 or end < 0:
-        raise AssertionError("the hook's key and token section was not found; update hook_secret_section")
-    return text[start + 1:end]
+        raise AssertionError(f"the hook's {name} markers were not found; update HOOK_REGIONS with the CI scan")
+    return text[start + 1:end + len(end_marker)]
+
+
+def changed_hook_regions(text):
+    """Return the names of the pinned regions whose digest differs from HOOK_REGIONS."""
+    return [
+        name for name, (_, _, digest) in HOOK_REGIONS.items()
+        if hashlib.sha256(hook_region(text, name).encode()).hexdigest() != digest
+    ]
 
 
 def hook_patterns(section):
+    if not re.search(r"""^sq="'"$""", hook_text(), re.M):
+        raise AssertionError("the hook no longer defines sq as a single quote, so its patterns cannot be read")
     match = re.search(r"^secret_res=\(\n(.*?)^\)$", section, re.S | re.M)
     if not match:
         raise AssertionError("the hook's secret_res array was not found")
@@ -477,13 +564,6 @@ def hook_patterns(section):
     if not entries:
         raise AssertionError("the hook's secret_res array is empty")
     return entries
-
-
-def hook_scalar(section, name):
-    match = re.search(rf"^{name}=(?:'([^']*)'|([A-Za-z0-9+/_-]+))$", section, re.M)
-    if not match:
-        raise AssertionError(f"the hook's {name} was not found as a single-quoted or plain assignment")
-    return match.group(1) if match.group(1) is not None else match.group(2)
 
 
 def hook_awk(section, name):
@@ -501,25 +581,62 @@ def blocks(command, sample):
     return result.returncode == 0
 
 
+# The POSIX awk features the hook's programs use: match with RSTART and RLENGTH, substr, index, sub, a
+# bracket expression with an escaped slash and a character class. BSD awk, mawk and gawk all have them; an
+# awk without them would make the parity test report the hook as blocking nothing, so it fails instead.
+AWK_PROBE = (
+    'BEGIN { s = "ab/c+d!"; if (!match(s, /[a-z+\\/]+/) || RSTART != 1 || RLENGTH != 6) exit 1;'
+    ' t = " x "; sub(/^[[:space:]]+/, "", t); if (t != "x ") exit 1;'
+    ' if (index("abc", "c") != 3 || substr("abc", 2, 1) != "b") exit 1; exit 0 }'
+)
+
+
 class HookParityTest(unittest.TestCase):
     """The binding CI scan must block everything the advisory local hook blocks (AGENTS.md section 3 rule 4).
 
-    The hook is read as text and never run: its patterns go to grep -E and its awk programs to awk, as the
-    hook itself passes them, so each sample is shown to be one the hook blocks before the CI scan is checked.
+    The hook is read as text and never run. Its secret-scan code is pinned by digest, so any edit to it fails
+    here until the CI scan is reviewed and the digest updated in the same pull request. Its patterns go to
+    grep -E and its pinned awk programs to awk, as the hook passes them, so each sample is shown to be one the
+    hook blocks (or passes) before the CI scan is checked against it.
     """
 
     @classmethod
     def setUpClass(cls):
-        cls.section = hook_secret_section()
+        cls.text = hook_text()
+        cls.section = hook_region(cls.text, "patterns and rules")
         cls.module = load_check_module()
 
     def ci_blocks(self, sample):
         lines = sample.encode().split(b"\n")
         return bool(self.module.findings_in(lines, range(1, len(lines) + 1)))
 
-    def test_hook_section_holds_only_known_detectors(self):
-        names = set(re.findall(r"^([A-Za-z_][A-Za-z0-9_]*)=", self.section, re.M))
-        self.assertEqual(names, HOOK_NAMES, "the hook's secret section gained or lost a detector; add it here and to check_secrets.py")
+    def test_hook_secret_code_is_pinned(self):
+        self.assertEqual(
+            changed_hook_regions(self.text), [],
+            "the hook's secret-scan code changed; make check_secrets.py block everything it blocks, then update "
+            "the digests in HOOK_REGIONS and the tables in this file in the same pull request",
+        )
+
+    def test_pins_catch_patterns_added_outside_the_array(self):
+        mutants = {
+            "secret_args appended": self.text.replace(
+                'secret_args+=(-e "$r"); done\n', 'secret_args+=(-e "$r"); done\nsecret_args+=(-e \'xkey_[a-z]{30}\')\n'),
+            "secret_res appended": self.text.replace("\n)\nsecret_args=()", "\n)\nsecret_res+=('xkey_[a-z]{30}')\nsecret_args=()"),
+            "message grep widened": self.text.replace(
+                '"$msg" | grep -E -q "${secret_args[@]}"', '"$msg" | grep -E -q "${secret_args[@]}" -e \'xkey\''),
+            "blob grep widened": self.text.replace(
+                'grep -r -l -a --null -E "${secret_args[@]}"', 'grep -r -l -a --null -E -e \'xkey\' "${secret_args[@]}"'),
+        }
+        for name, mutant in mutants.items():
+            with self.subTest(name):
+                self.assertNotEqual(mutant, self.text, "the mutation did not apply; update this test")
+                self.assertNotEqual(changed_hook_regions(mutant), [])
+
+    def test_missing_marker_fails(self):
+        for name, (start_marker, _, _) in HOOK_REGIONS.items():
+            with self.subTest(name):
+                with self.assertRaises(AssertionError):
+                    changed_hook_regions(self.text.replace(start_marker, "\n# moved"))
 
     def test_every_hook_pattern_is_known(self):
         entries = hook_patterns(self.section)
@@ -528,34 +645,32 @@ class HookParityTest(unittest.TestCase):
         self.assertEqual(unknown, [], "the hook has patterns this test does not know; cover each in check_secrets.py and add it to HOOK_PATTERNS")
         self.assertEqual(stale, [], "HOOK_PATTERNS lists patterns the hook no longer has; update it from the hook")
 
-    def test_ci_blocks_every_hook_pattern_sample(self):
+    def test_every_hook_pattern_has_blocking_and_passing_samples(self):
+        for regex, (blocking, passing) in HOOK_PATTERNS.items():
+            with self.subTest(pattern=regex[:40]):
+                self.assertTrue(blocking and passing, "every pattern needs at least one blocking and one passing sample")
+
+    def test_ci_matches_the_hook_on_every_pattern_sample(self):
         for regex in hook_patterns(self.section):
-            for sample in HOOK_PATTERNS.get(regex, []):
+            blocking, passing = HOOK_PATTERNS.get(regex, ([], []))
+            for sample in blocking:
                 with self.subTest(pattern=regex[:40], sample=sample[:6]):
                     self.assertTrue(blocks(["grep", "-E", "-q", "-e", regex], sample), "the sample does not match the hook pattern")
                     self.assertTrue(self.ci_blocks(sample), "the CI scan misses what the hook blocks")
+            for sample in passing:
+                with self.subTest(pattern=regex[:40], passing=sample[:6]):
+                    self.assertFalse(blocks(["grep", "-E", "-q", "-e", regex], sample), "the passing sample matches the hook pattern")
+                    self.assertFalse(self.ci_blocks(sample), "the CI scan blocks a value too short for its format")
 
-    def test_hook_scalars_are_known(self):
-        for name, value in HOOK_SCALARS.items():
-            with self.subTest(name):
-                self.assertEqual(hook_scalar(self.section, name), value)
-
-    def test_hook_blob_scan_is_known(self):
-        text = HOOK.read_text(encoding="utf-8")
-        start = text.find("\n# (d) No key or token material")
-        end = text.find("\n# (e) ", start)
-        self.assertTrue(start >= 0 and end >= 0, "the hook's blob scan was not found; update this test")
-        self.assertEqual(
-            hashlib.sha256(text[start + 1:end].encode()).hexdigest(), HOOK_BLOB_SCAN_DIGEST,
-            "the hook's blob scan changed; check that check_secrets.py still applies every detector it uses, then update HOOK_BLOB_SCAN_DIGEST",
-        )
+    def test_awk_has_the_features_the_hook_uses(self):
+        self.assertTrue(blocks(["awk", AWK_PROBE], ""), "this awk lacks a POSIX feature the hook's programs use")
 
     def test_ci_blocks_every_hook_awk_sample(self):
-        for name, (digest, samples) in HOOK_AWK.items():
+        # A changed program is never run: awk can start processes, and the test runs only hook text it has pinned.
+        if "patterns and rules" in changed_hook_regions(self.text):
+            self.fail("the hook's patterns and rules changed, so its awk programs are not run; see test_hook_secret_code_is_pinned")
+        for name, samples in HOOK_AWK.items():
             program = hook_awk(self.section, name)
-            # A changed program is never run: awk can start processes, and the test must not run hook code it has not pinned.
-            if hashlib.sha256(program.encode()).hexdigest() != digest:
-                self.fail(f"the hook's {name} changed; review the matching rule in check_secrets.py, then update its digest in HOOK_AWK")
             for sample in samples:
                 with self.subTest(name, sample=sample[:6]):
                     self.assertTrue(blocks(["awk", program], sample), "the sample does not trip the hook program")

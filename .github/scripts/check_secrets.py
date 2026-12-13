@@ -30,8 +30,14 @@ blocks, because this is the binding check. It also applies the hook's two rules 
 not single patterns: a PEM or PuTTY private key header followed, on its line or within the
 next 30 lines before an END line, by a base64 run of 40 or more characters that mixes upper
 case, lower case and digits (a key written as quoted string pieces); and lines that hold
-only base64, joined before the base64-wrapped key pattern is applied (a key wrapped narrowly).
-test_check_secrets.py fails when the hook's patterns or rules change without this file.
+only base64, joined and checked for a base64-wrapped private key (a key wrapped narrowly).
+test_check_secrets.py fails when the hook's secret-scan code changes without this file.
+
+The rules that span lines (the PEM header rules and the two hook rules) run on the whole
+of each changed file, and on the parents' versions of it: a hit counts when the commit's
+version holds it more often than every parent's version. So a commit that assembles a key
+only by deleting the lines between its pieces fails, while a key that only moves does not.
+Blobs are read through one `git cat-file --batch` process per commit.
 
 A finding prints the commit, the file and line (or the message line), the pattern name and
 at most the first 4 characters of the match: never the matched value.
@@ -44,6 +50,7 @@ import json
 import re
 import subprocess
 import sys
+import threading
 from collections import Counter
 
 GIT_TIMEOUT_SECONDS = 120
@@ -74,9 +81,17 @@ KEY_BODY_RUN = re.compile(rb"[A-Za-z0-9+/]{40,}")
 KEY_BODY_CLASSES = (re.compile(rb"[A-Z]"), re.compile(rb"[a-z]"), re.compile(rb"[0-9]"))
 KEY_BODY_WINDOW = 30
 PEM_END = b"-----END "
-# A line that holds only base64. The hook joins runs of such lines before it looks for a base64-wrapped key,
-# so a key wrapped narrower than one line of BASE64_PEM is still found.
+# A line that holds only base64. The hook joins runs of such lines and blocks when the joined text holds the
+# base64 of "-----BEGIN" with the base64 of "PRIVATE KEY" (at any of the three byte alignments) within the
+# next 140 characters, in a base64 run of at least 100 characters; so does this scan, which finds a key
+# wrapped narrower than one line of BASE64_PEM, while a wrapped base64 certificate, which is public, passes.
 BASE64_ONLY_LINE = re.compile(rb"\s*[A-Za-z0-9+/]+=*\s*")
+BASE64_BEGIN = b"LS0tLS1CRUdJTi"
+BASE64_PRIVATE_KEY_MARKERS = (b"UFJJVkFURSBL", b"SVZBVEUgS0VZ", b"UklWQVRFIEtF")
+BASE64_MARKER_WINDOW = 140
+BASE64_WRAPPED_MIN_RUN = 100
+BASE64_CHARS = re.compile(rb"[A-Za-z0-9+/]+")
+OBJECT_ID = re.compile(rb"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 # Each pattern is a known prefix followed by the full length of key material in that format's alphabet, so a
 # format named in prose passes and a value of real length fails. Every key type the local hook detects is
@@ -182,7 +197,7 @@ def commits_in_range(base, head):
 
 
 def changed_entries(old_tree, new_tree):
-    """Return (path, new mode, new blob) for each path that the new tree adds or changes."""
+    """Return (path, old blob or None, new blob) for each path whose new version in NEW_TREE is a blob."""
     out = git("diff-tree", "-r", "--no-renames", "--no-abbrev", "-z", old_tree, new_tree)
     fields = out.split(b"\0")
     if fields and fields[-1] == b"":
@@ -198,20 +213,75 @@ def changed_entries(old_tree, new_tree):
         if len(parts) != 5 or not parts[0].startswith(":"):
             raise CheckError("unexpected output from git diff-tree")
         if parts[1] in BLOB_MODES:
-            entries.append((raw_path, parts[3]))
+            entries.append((raw_path, parts[2] if parts[0][1:] in BLOB_MODES else None, parts[3]))
     return entries
 
 
-def blob_at(tree, raw_path):
-    """Return the blob at a path in a tree, or b"" when the tree has no blob there."""
-    out = git("ls-tree", "-z", "--full-tree", tree, "--", raw_path.decode("utf-8", "surrogateescape"))
-    meta, _, _ = out.partition(b"\t")
-    fields = meta.decode("ascii", "replace").split(" ")
-    if len(fields) != 3 or fields[0] not in BLOB_MODES:
-        return b""
-    if int(git("cat-file", "-s", fields[2]).strip()) > FILE_CAP_BYTES:
-        return b""
-    return git("cat-file", "blob", fields[2])
+class BlobReader:
+    """Read blobs through one `git cat-file --batch` process, fed one object id at a time.
+
+    Its standard input is a pipe this reader writes and closes, so it never inherits the caller's input. A
+    timer kills git when the reads take longer than the git timeout, so the scan cannot hang. A blob larger
+    than the cap is read past and returned as None, never kept in memory.
+    """
+
+    def __enter__(self):
+        try:
+            self.proc = subprocess.Popen(
+                ["git", "--literal-pathspecs", "cat-file", "--batch"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            )
+        except OSError as err:
+            raise CheckError(f"git could not run: {err}") from err
+        self.timer = threading.Timer(GIT_TIMEOUT_SECONDS, self.proc.kill)
+        self.timer.start()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.timer.cancel()
+        try:
+            self.proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            code = self.proc.wait(timeout=GIT_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            code = self.proc.wait()
+        self.proc.stdout.close()
+        if exc_type is None and code != 0:
+            raise CheckError("git cat-file --batch failed")
+
+    def read_exact(self, size):
+        data = self.proc.stdout.read(size)
+        if data is None or len(data) != size:
+            raise CheckError("git cat-file --batch ended early")
+        return data
+
+    def read(self, oid):
+        """Return the bytes of a blob, or None when it is larger than FILE_CAP_BYTES."""
+        name = oid.encode("ascii")
+        if not OBJECT_ID.fullmatch(name):
+            raise CheckError(f"not an object id: {json.dumps(oid)}")
+        try:
+            self.proc.stdin.write(name + b"\n")
+            self.proc.stdin.flush()
+        except OSError as err:
+            raise CheckError(f"git cat-file --batch could not be written: {err}") from err
+        fields = self.proc.stdout.readline(256).split()
+        if len(fields) != 3 or fields[0] != name or fields[1] != b"blob" or not fields[2].isdigit():
+            raise CheckError(f"git cat-file --batch did not return the blob {oid}")
+        size = int(fields[2])
+        if size > FILE_CAP_BYTES:
+            left = size
+            while left:
+                left -= len(self.read_exact(min(left, 1 << 20)))
+            data = None
+        else:
+            data = self.read_exact(size)
+        if self.read_exact(1) != b"\n":
+            raise CheckError("unexpected output from git cat-file --batch")
+        return data
 
 
 def added_line_numbers(old, new):
@@ -273,36 +343,63 @@ def base64_line_runs(lines):
         yield run
 
 
-def findings_in(lines, numbers):
-    """Return (line number, pattern name, shown prefix) for each secret on the given lines.
+def wrapped_private_key(joined):
+    """Return the base64 run of a private key in joined base64 lines, by the hook's rule, or None."""
+    start = joined.find(BASE64_BEGIN)
+    while start >= 0:
+        window = joined[start:start + BASE64_MARKER_WINDOW]
+        run = BASE64_CHARS.match(joined, start)
+        if any(marker in window for marker in BASE64_PRIVATE_KEY_MARKERS) and run.end() - start >= BASE64_WRAPPED_MIN_RUN:
+            return run.group(0)
+        start = joined.find(BASE64_BEGIN, start + 1)
+    return None
 
-    A key body found by the header rule counts when its header line or its body line is on the given
-    lines, and a wrapped base64 key counts when any of its lines is, so a key split across commits fails.
+
+def multiline_hits(lines):
+    """Return (identity, line number, rule name, shown text) for each match of a rule that spans lines.
+
+    The identity holds the lines the match is made of, not their numbers, so a hit that only moves is the
+    same hit, while a hit that a change assembles, for example by deleting the line that kept a header from
+    its body, is new.
     """
-    added = set(numbers)
-    if not added:
-        return []
-    found = []
+    hits = []
     for header_number, body_number in key_bodies(lines):
-        if header_number in added or body_number in added:
-            shown = KEY_HEADER.search(lines[header_number - 1]).group(0)
-            found.append((body_number, "private key header with key material", shown))
+        header_line = lines[header_number - 1]
+        hits.append(((b"key", header_line, lines[body_number - 1]), body_number,
+                     "private key header with key material", KEY_HEADER.search(header_line).group(0)))
     for run in base64_line_runs(lines):
-        if added.intersection(run):
-            match = BASE64_PEM.search(b"".join(lines[number - 1].strip() for number in run))
-            if match:
-                found.append((run[0], "base64-wrapped PEM block over several lines", match.group(0)))
+        material = wrapped_private_key(b"".join(lines[number - 1].strip() for number in run))
+        if material is not None:
+            hits.append(((b"b64", material), run[0], "base64-wrapped PEM block over several lines", material))
     header = first_private_key_header(lines)
-    for number in numbers:
-        line = lines[number - 1]
+    for number, line in enumerate(lines, 1):
         if header is not None and number > header and PEM_BODY_LINE.fullmatch(line):
-            found.append((number, "PEM private key body", line.strip()))
+            hits.append(((b"body", line), number, "PEM private key body", line.strip()))
+        following = lines[number] if number < len(lines) else b""
         for match in PEM_HEADER.finditer(line):
-            following = lines[number] if number < len(lines) else b""
             if PEM_SAME_LINE_MATERIAL.match(line, match.end()) or PEM_NEXT_LINE_MATERIAL.match(following):
-                found.append((number, "PEM private key", match.group(0)))
+                hits.append(((b"pem", line, following), number, "PEM private key", match.group(0)))
+    return hits
+
+
+def findings_in(lines, numbers, old_versions=()):
+    """Return (line number, pattern name, shown prefix) for each secret in LINES.
+
+    The single-line patterns run on the given line numbers (the added lines). The rules that span lines run
+    on the whole of LINES and count a hit only when LINES holds it more often than every old version (the
+    parents' versions of the file, as lists of lines), so a change that assembles a key by deleting lines
+    fails, as does a key split across commits, while a key that was already there and only moved does not.
+    """
+    old_counts = [Counter(identity for identity, *_ in multiline_hits(old)) for old in old_versions]
+    seen = Counter()
+    found = []
+    for identity, number, name, shown in multiline_hits(lines):
+        seen[identity] += 1
+        if seen[identity] > max((counts[identity] for counts in old_counts), default=0):
+            found.append((number, name, shown))
+    for number in numbers:
         for name, pattern in PATTERNS:
-            for match in pattern.finditer(line):
+            for match in pattern.finditer(lines[number - 1]):
                 found.append((number, name, match.group(0)))
     return [(number, name, value[:SHOWN_PREFIX_CHARS].decode("ascii", "replace")) for number, name, value in found]
 
@@ -320,7 +417,7 @@ def empty_tree():
 
 
 def scan_commit(sha, root_tree):
-    """Return the problems in one commit's message and added lines."""
+    """Return the problems in one commit's message and changed files."""
     problems = []
     if int(git("cat-file", "-s", sha).strip()) > COMMIT_CAP_BYTES:
         return [f"commit {sha}: the commit object is larger than {COMMIT_CAP_BYTES} bytes, so it cannot be scanned"]
@@ -329,20 +426,29 @@ def scan_commit(sha, root_tree):
     for number, name, shown in findings_in(lines, range(1, len(lines) + 1)):
         problems.append(f"commit {sha} message line {number}: {name} (starts {json.dumps(shown)})")
     first = parents[0] if parents else root_tree
-    for raw_path, blob in changed_entries(first, sha):
-        path = json.dumps(raw_path.decode("utf-8", "surrogateescape"))
-        if int(git("cat-file", "-s", blob).strip()) > FILE_CAP_BYTES:
-            problems.append(f"commit {sha} {path}: larger than {FILE_CAP_BYTES} bytes, so it cannot be scanned")
-            continue
-        new = git("cat-file", "blob", blob)
-        new_lines = new.split(b"\n")
-        numbers = added_line_numbers(blob_at(first, raw_path), new)
-        for other in parents[1:]:
-            if numbers:
-                kept = set(added_line_numbers(blob_at(other, raw_path), new))
+    # For a merge, a path that another parent already has as the commit does is not new, and a path that
+    # another parent has differently is compared with that parent's version too.
+    others = [{path: old for path, old, _ in changed_entries(other, sha)} for other in parents[1:]]
+    with BlobReader() as reader:
+        for raw_path, old_blob, new_blob in changed_entries(first, sha):
+            if any(raw_path not in other for other in others):
+                continue
+            path = json.dumps(raw_path.decode("utf-8", "surrogateescape"))
+            new = reader.read(new_blob)
+            if new is None:
+                problems.append(f"commit {sha} {path}: larger than {FILE_CAP_BYTES} bytes, so it cannot be scanned")
+                continue
+            # An old version over the cap, or a path the parent does not have as a blob, counts as empty, so
+            # every line of the new version is scanned (fail closed).
+            olds = [reader.read(blob) if blob else None for blob in [old_blob] + [other[raw_path] for other in others]]
+            olds = [old or b"" for old in olds]
+            numbers = added_line_numbers(olds[0], new)
+            for old in olds[1:]:
+                kept = set(added_line_numbers(old, new))
                 numbers = [number for number in numbers if number in kept]
-        for number, name, shown in findings_in(new_lines, numbers):
-            problems.append(f"commit {sha} {path}:{number}: {name} (starts {json.dumps(shown)})")
+            new_lines = new.split(b"\n")
+            for number, name, shown in findings_in(new_lines, numbers, [old.split(b"\n") for old in olds]):
+                problems.append(f"commit {sha} {path}:{number}: {name} (starts {json.dumps(shown)})")
     return problems
 
 
