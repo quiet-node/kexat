@@ -33,8 +33,8 @@ Walk this list before opening a pull request that touches `docs/adr/` or that ne
 
 - Roles are "the owner" and "maintainers" only; no personal names?
 - No working notes and no review-round records in any file?
-- No em dashes; one paragraph per line, not hard-wrapped?
-- Commit message is a title line plus the sign-off trailer, with no attribution footer?
+- No em dashes (section 3 rule 7)? One paragraph per line, not hard-wrapped (harness guidance, no record source)?
+- Does every commit use `git commit -s` and carry a cryptographic signature (PD-97 (c)), with a message of one title line plus the `Signed-off-by` trailer and no attribution footer?
 
 ## Pull request shape
 

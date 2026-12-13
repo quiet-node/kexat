@@ -7,7 +7,7 @@ Walk this list before a commit and in a review. It passes only when each questio
 - Is every secret byte held only in the secret buffer type (not `Clone`, not `Copy`, no `Debug` or `Display`, `mlock`ed, `zeroize`d on drop), and in no `String`, `Vec<u8>`, array, long-lived closure, `serde` model, error payload or formatted output?
 - Does each secret leave the buffer only at the last call and leave scope immediately, and is each unavoidable sink documented in the `F2/S-2` list?
 - Is `RLIMIT_CORE` zero in the core, the helper, the courier and the bridge host, with hardened runtime on and no `get-task-allow` in a release entitlement?
-- Is there no `println!`, `eprintln!`, `print!`, `dbg!` or `{:?}` on a secret-bearing value, and no secret formatted into a log field?
+- Is there no `println!`, `eprintln!`, `print!` or `dbg!` anywhere in the core, and no `{:?}` or other string formatting of a secret-bearing value, with no secret value formatted into a log field?
 - Does no secret reach a log row, audit entry, diagnostic export, error message, popup text, file name, notification, pasteboard (except an owner-requested copy with a timed clear) or crash annotation?
 - Are secrets and MACs compared with `subtle` (`ConstantTimeEq`), never `==`?
 - Are test values generated throwaways, marked as such, with no real credential in a test, fixture, commit or chat?
@@ -20,7 +20,7 @@ Walk this list before a commit and in a review. It passes only when each questio
 
 ## Guards (section 3 rule 3)
 
-- Does the change leave unweakened every guard on the list: peer admission and floors, Touch ID binding, passkey user verification (PD-79, PD-90), the approval statement, single-use request ids, the cut-off counter, write limits and token buckets, the header allowlist, egress limits, popup text rules, refusal indistinguishability (PD-10), channel pinning, the lock on restart, logout, crash and update, the Seal, the courier's rules, and every `fail closed` path?
+- Does the change leave unweakened every guard on the list: peer admission and floors, Touch ID binding, user verification asserted in a passkey signature only when Touch ID actually happened (PD-79, PD-90), the approval statement, single-use request ids, the cut-off counter, write limits and token buckets, the header allowlist, egress limits, popup text rules, refusal indistinguishability (PD-10), channel pinning, the lock on restart, logout, crash and update, the Seal (never delayed; only Touch ID unseals), the courier's rules, and every `fail closed` path?
 - Is there no test mode, trust-anything or skip-Touch-ID path in a release binary (ADR 0036)?
 - If unsure whether something is a guard, was it treated as one?
 - For the courier: destination only from the record, secret only in its one recorded header, no redirects, reply scrubbed, one fresh process per job, no reach into the vault?
@@ -39,18 +39,18 @@ Walk this list before a commit and in a review. It passes only when each questio
 
 ## Dependencies (section 3 rule 5)
 
-- Is every new runtime crate on the ADR 0044 allowlist (or does it have its own ADR), with no build-time code fetched from outside the repo and no third-party Swift package, plugin or macro?
+- Is every new runtime crate on the ADR 0044 allowlist (or does it have its own ADR), with a pinned version, written reason, second reviewer and licence check, and are the proc macros and `build.rs` of every dependency audited? Is there no build-time code fetched from outside the repo and no third-party Swift package, plugin or macro?
 
 ## Claims (section 2, section 6)
 
-- Is every security sentence written or changed found in SEC 11.1, and none in SEC 11.2?
+- Is every security sentence written or changed in the exact SEC 11.1 wording (SEC wording wins), written only after its condition passed and its results are published, with its stated limit next to it, and none in SEC 11.2?
 - Does no text depend on a spike that has not passed?
 - Is no Proposed or open-question ADR treated as confirmed in user-facing text?
 - Is every Apple, crate or audit fact checked against a fresh primary source or a spike result, or labelled UNVERIFIED?
 
 ## Class and pull request description (section 8)
 
-- Is the S-class stated, and does it equal the class derived from the changed paths (the higher class when unsure)?
+- Is the S-class stated, and does it equal the class derived from the changed paths (the higher class when unsure)? Derived S3 (maintainer approval) covers all of `Packaging/`, every entitlements file and code-signing setting in `app/` and `Packaging/`, peer admission code, the Chrome extension manifest and the S3 examples of section 8; a declared class lower than the derived one is a blocker (ADR 0047 item 2).
 - For S2 and S3, does the description answer all six questions: which TM threats (T-nn) and SEC controls are touched and whether any score or claim changes; what new input is read and where the cap, typed error and corpus test are; what secret is held, for how long, in what type, and whether any copy reaches a log, error, file or crash report; which guard was added and which left unchanged; which spike gates it and whether it has passed; which ADR authorises any behaviour that differs from the design?
 - For S3, is maintainer sign-off, the ADR, test vectors and (for crypto) the ADR 0042 review record present?
 - Does the change touch a harness path? Then it changes nothing else (section 12), except the two allowed co-travel cases.

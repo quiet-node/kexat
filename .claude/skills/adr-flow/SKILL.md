@@ -61,7 +61,7 @@ Accepted, Proposed, Pending, Amended, and "Superseded by NNNN" are defined in th
 
 - PD-58: "Working notes and review rounds stay out of the repository. Documents name two roles: 'the owner' (the person using Kexat) and 'maintainers' (the project)." (PRD, PD-58 row)
 - ADR 0047 restates PD-58 as "no working notes, review rounds or personal names in the repository". So: write "the owner" and "maintainers", never a person's name; no session notes; no review-round records in files ("Round records never go in the repository", AGENTS.md section 10).
-- No em dashes in code, comments, docs, commits or PR text (section 3 rule 7). No attribution footers in commits (section 3 rule 6).
+- No em dashes in code, comments, docs, commits or PR text (section 3 rule 7). Commits: "Every commit uses `git commit -s` and carries a cryptographic signature; `main` requires signed commits, and release tags are signed (PD-97 (c)). The commit message is a single title line plus the `Signed-off-by` trailer ... No attribution footers." (section 3 rule 6)
 
 ## Common Rationalizations
 

@@ -47,4 +47,4 @@ Any secret used was a generated throwaway, for example `THROWAWAY-GENERATED-0001
 
 ## Claim waits for the spike
 
-A draft README sentence says a key cannot be used by another program. That depends on a Gate spike that has not run. The sentence is not written. When the spike passes, check SEC 11.1 carries the claim (and change SEC 11 first if the result narrows it), then write the text.
+A draft README sentence says a key cannot be used by another program. That depends on a Gate spike that has not run. The sentence is not written. When the spike passes, use only the exact SEC 11.1 wording, with its stated limit next to it, and change SEC 11 first if the result narrows it; then write the text.

@@ -25,7 +25,7 @@ Walk this list before a commit and in a review. It passes only when each questio
 
 - Is each secret value held only while the screen the owner opened needs it, and cleared when that screen closes?
 - Is there no `print`, `NSLog`, `dump` or `debugPrint` of a secret-bearing value, and does every `Logger` call that may touch one use `.private`?
-- Does no secret reach a log, an error message, popup text, a file name, a notification, the pasteboard (except an owner-requested copy with a timed clear) or a crash annotation?
+- Does no secret reach a log row, audit entry, diagnostic export, error message, popup text, file name, notification, the pasteboard (except an owner-requested copy with a timed clear) or a crash annotation?
 - Is there no `get-task-allow` in any release entitlement, and hardened runtime on?
 - Is there no "test mode", "trust anything" or "skip Touch ID" path in a release binary?
 

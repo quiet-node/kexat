@@ -51,10 +51,17 @@ A duplicate key is refused, not resolved by "last one wins".
 // illustrative, not compiled
 pub enum FieldError {
     DuplicateKey,
+    TooManyFields,
     UnknownCriticalField,
 }
 
+const MAX_FIELDS: usize = 64;
+
+// Time O(n) per insert, bounded by the cap: at most MAX_FIELDS comparisons.
 fn insert_unique(seen: &mut Vec<Key>, key: Key) -> Result<(), FieldError> {
+    if seen.len() >= MAX_FIELDS {
+        return Err(FieldError::TooManyFields);
+    }
     if seen.contains(&key) {
         return Err(FieldError::DuplicateKey);
     }

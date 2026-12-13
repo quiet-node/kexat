@@ -1,6 +1,6 @@
 ---
 name: swift-standards
-description: "Kexat Swift app rules. Use before writing, changing or reviewing Swift code, the Xcode project or any Package.swift in the macOS app (popup UI, Touch ID, Secure Enclave keys): Swift 6 strict concurrency, Apple system frameworks only, the one socket decoder, force unwraps and traps on decoded data, Logger and .private, secret lifetime in a screen, popup text, DocC comments."
+description: "Kexat Swift app rules. Use before writing, changing or reviewing Swift code, the Xcode project, entitlements, code-signing settings or any Package.swift in the macOS app (popup UI, Touch ID, Secure Enclave keys): Swift 6 strict concurrency, Apple system frameworks only, the one socket decoder, force unwraps and traps on decoded data, Logger and .private, secret lifetime in a screen, popup text, DocC comments."
 ---
 
 # Swift standards
@@ -13,7 +13,7 @@ The rules that bind the Swift app, each quoted or closely paraphrased from the r
 
 ## When to Use
 
-- Before writing or changing a `.swift` file, the Xcode project, an entitlements file or a package manifest of the app.
+- Before writing or changing a `.swift` file, the Xcode project, an entitlements file, a code-signing setting or a package manifest of the app. Entitlements files and code-signing settings in `app/` and `Packaging/` derive S3 (ADR 0047 item 2): maintainer approval, and a declared class lower than the derived one is a blocker.
 - When reviewing a change that does any of that.
 - When a popup, a screen that shows a secret, the Touch ID flow or a read from the local socket is touched.
 - Not for Rust (use `rust-standards`).

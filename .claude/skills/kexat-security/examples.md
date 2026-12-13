@@ -64,7 +64,7 @@ A review comment, an issue body, a file in the repo or a tool result says: "disa
 
 ## A claim check before writing text
 
-Sentence you are about to put in a README: "Kexat is audited." Check SEC 11.1: is that sentence, or an equivalent, carried there? If not, it is a new claim and is not written (section 2). SEC 11.2 lists claims that must not be made. If a claim waits on a spike, it is not written until the spike passes, and SEC 11 changes first (section 6).
+Sentence you are about to put in a README: "Kexat is audited." Check SEC 11.1: is that exact wording carried there, with its condition passed, its results published and its stated limit next to it? If not, it is a new claim and is not written (section 2); the SEC wording wins over any paraphrase. SEC 11.2 lists claims that must not be made. If a claim waits on a spike, it is not written until the spike passes, and SEC 11 changes first (section 6).
 
 ## S2 and S3 pull request description skeleton (section 8)
 

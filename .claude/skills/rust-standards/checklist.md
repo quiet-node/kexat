@@ -6,7 +6,7 @@ Walk this list before a commit and in a review. It passes only when each questio
 
 - Is `unsafe` or FFI absent from every crate except the one small reviewed crate, and does every other crate forbid `unsafe` code?
 - Is pure logic free of platform-specific code, with platform code behind the SA section 12 seams?
-- Does every time read for expiry go through the one clock interface?
+- Does every time read go through the one clock interface (expiry logic is the main case), with no direct system clock read?
 - Does every external boundary the change touches have one decoder with a size cap, a depth cap and a defined error type?
 
 ## Hostile input (7.3)
@@ -26,11 +26,12 @@ Walk this list before a commit and in a review. It passes only when each questio
 - Is there no shared mutable state without a lock or a single owning task, no blocking call on the socket accept path, and a deadline plus a `vault_unavailable` path on every socket call?
 - Are errors from a closed set of typed codes, with no secret or path in a description and agent-facing text from a fixed table?
 - Does vault state get written only under the generation-directory and two-phase commit rules (SA 5.3), with forward-only staged migration?
+- Is there no `println!`, `eprintln!`, `print!` or `dbg!` anywhere in the core, and no `{:?}` or other string formatting of a secret-bearing value, with no secret value formatted into a log field?
 - Do comments explain why and cite the ADR or SA section for a non-obvious rule, with no commented-out code and no TODO without an issue reference?
 
 ## Crates and build code (section 3 rule 5)
 
-- Is every new runtime crate on the ADR 0044 allowlist, with a pinned version, written reason, second reviewer and licence check? If not, is there an ADR?
+- Is every new runtime crate on the ADR 0044 allowlist, with a pinned version, written reason, second reviewer and licence check, and are the proc macros and `build.rs` of every dependency audited? If not on the allowlist, is there an ADR?
 - Is there no build script, postinstall hook or generated code that fetches from outside this repo?
 - Is no code vendored or copied with an unknown licence?
 

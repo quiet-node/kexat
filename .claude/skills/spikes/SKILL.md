@@ -9,7 +9,7 @@ description: "Kexat Phase 0 spikes. Use before planning, running, recording or c
 
 A spike is a short, throwaway experiment with written pass criteria that settles a design question before the work that depends on it. The rules below are quoted or closely paraphrased from [AGENTS.md](../../../AGENTS.md) section 6 and section 4, and from [IMPLEMENTATION_PLAN](../../../docs/architecture/IMPLEMENTATION_PLAN.md) sections 2.1, 2.2 and 2.7. The record wins over this file; never restate a rule more loosely than its source.
 
-"[IMPLEMENTATION_PLAN section 2] is the single spike list: it holds each spike's pass criteria, fallback and schedule." "A **Gate** spike must pass before the work that depends on it starts." (AGENTS.md section 6) No spike has run yet (AGENTS.md section 1).
+"[IMPLEMENTATION_PLAN section 2] is the single spike list: it holds each spike's pass criteria, fallback and schedule." "A **Gate** spike must pass before the work that depends on it starts." (AGENTS.md section 6) The state of each spike is in the spike table of IMPLEMENTATION_PLAN section 2, not in this file.
 
 ## When to Use
 
@@ -45,6 +45,7 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 
 - "Spikes run only in the separate test macOS user account on the project's Mac with the spike identity and ad hoc signing, after a full Time Machine backup (PD-42, PD-46)." (section 4)
 - "Authorization to run spikes. Met by PD-42 (formerly OQ-44) as amended by PD-46 ... there is no dedicated test Mac. Spikes run on the owner's own Mac, in a separate macOS user account used only for testing, with the spike identity and ad hoc signing, after a full Time Machine backup. Spikes that need no Touch ID or Secure Enclave run in the local macOS virtual machine. Generated throwaway secrets come first, then a few low-value real secrets, then important ones; once a real vault exists on that Mac, spikes run only in the test account." (2.2 item 1)
+- Conflict to know about: AGENTS.md section 4 says spikes run "only" in the separate test account, while 2.2 item 1 lets spikes that need no Touch ID or Secure Enclave run in the local macOS virtual machine. By the order of AGENTS.md section 2 the ADRs and PRD rank above both; PD-42 as amended by PD-46 is the ruling that 2.2 item 1 cites. If it matters for your spike (for example, which environment a row may run in), stop and ask maintainers through PRD section 21 instead of choosing.
 - "No code, install or experiment on a real Mac outside an approved spike or milestone task." "Experiments outside an approved spike are not allowed (AGENTS.md section 4); Phase 0 allows only the rows below." (section 4; 2.2 item 1)
 - "Spike code lives under a clearly marked `spikes/` directory (created at M0), runs only in the separate test account with the test identity, never touches a production vault, and is never imported by product crates or targets. Delete or archive it when the result is recorded." (section 6)
 - "Spike code is a prototype. It lives under `spikes/` (section 3), never in `crates/` or `app/`, and is deleted or archived after the spike report is written. No production crate or module may depend on it." (2.1)

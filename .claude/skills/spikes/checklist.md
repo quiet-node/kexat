@@ -7,7 +7,7 @@ Walk this list before running a spike and before recording one. Rules are in [SK
 - Is the spike named with its qualified id, and does it have a row in IMPLEMENTATION_PLAN section 2?
 - Did I copy the pass criteria from that row exactly, with nothing widened or softened?
 - Is this the right order (design-changing gates first; the risk register checked)?
-- Am I in the separate macOS test user account on the project's Mac, with a full Time Machine backup taken first? (A spike that needs no Touch ID or Secure Enclave may run in the local macOS virtual machine.)
+- Am I in the separate macOS test user account on the project's Mac, with a full Time Machine backup taken first? (IMPLEMENTATION_PLAN 2.2 item 1 lets a spike that needs no Touch ID or Secure Enclave run in the local virtual machine, while AGENTS.md section 4 says the test account only. If the difference matters for your spike, stop and ask maintainers.)
 - Does the run use the spike identity: spike-only reverse-DNS prefix, role-account names, install root, socket paths and keychain identifier, all ad hoc signed, with no Apple Development signing on a Mac that holds a production vault?
 - Am I using generated throwaway secrets first, and nothing important until the earlier steps are done?
 - Does the code live under `spikes/`, with nothing in a product crate or target importing it?

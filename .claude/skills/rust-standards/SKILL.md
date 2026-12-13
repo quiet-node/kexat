@@ -63,7 +63,7 @@ Which code these rules bind: "Sections 7.1 to 7.4 bind the Rust core: `kexatd`, 
 
 ### Engineering standard (harness guidance, not a quoted AGENTS.md rule)
 
-These come with the harness of ADR 0047 as guidance for how Rust here is written. They never relax a rule above, and "no dead code" is also AGENTS.md 7.4.
+Harness guidance, no record source: no AGENTS.md or ADR text defines these rules. They never relax a rule above, and "no dead code" is also AGENTS.md 7.4.
 
 - Rustdoc on every public item, with an `# Errors` section on each fallible public function and a `# Safety` section on each `unsafe` function, where they apply.
 - Strong domain types instead of bare integers and strings (a length, an id and a count are not interchangeable); enums for states, so an impossible state cannot be built.
@@ -92,14 +92,17 @@ These come with the harness of ADR 0047 as guidance for how Rust here is written
 - `Vec::with_capacity(n)` or `vec![0; n]` with `n` from input before a cap check.
 - A parser that "fixes" input instead of refusing it, or that has no corpus.
 - `unsafe` or an `extern` block outside the one reviewed crate; a missing `#![forbid(unsafe_code)]` in another crate.
-- `std::time::SystemTime::now()` or `Instant::now()` in expiry logic.
+- `std::time::SystemTime::now()` or `Instant::now()` anywhere outside the one clock interface (expiry logic is the main case).
 - A new entry in a `[dependencies]` table, a `build.rs`, or a proc macro that is not in the ADR 0044 allowlist.
 - `println!`, `eprintln!`, `print!`, `dbg!` in the core, or `{:?}` on anything that may hold a secret.
+- A change to `[lints]` or a `[profile.*]` table in any `Cargo.toml`, `clippy.toml`, `rust-toolchain.toml`, `.cargo/`, `deny.toml` or `supply-chain/`: these are harness paths (AGENTS.md section 12). One concern per pull request, maintainer approval, never bundled with code.
+- A test newly ignored or disabled, or a file shrunk or deleted under `tests/`, `fuzz/`, `Fixtures/compat/` or `Vectors/`.
 - A public item with no rustdoc; a fallible public function with no `# Errors`.
 
 ## Verification
 
 - The build commands are TBD until M1 (AGENTS.md section 4): "Do not invent or guess commands". Until then there is no fast check to run; walk [checklist.md](checklist.md) by reading the code.
 - When M1 lands and section 4 names the commands: use the fast check and targeted tests while developing; full suites, coverage and release builds belong to the hardening phase after the owner of the change confirms it works (AGENTS.md section 4, standing rules).
-- Test-first list: "security-sensitive and data-loss code gets its failing tests, vectors or fuzz harness before the code. If you are unsure whether code is on the list, treat it as test-first." (AGENTS.md section 4, TESTING_STRATEGY section 1)
+- Test-first list: "security-sensitive and data-loss code gets its failing tests, vectors or fuzz harness before the code. If you are unsure whether code is on the list, treat it as test-first. No silent exceptions to coverage or test rules; any exception is written and justified in the pull request (PD-54)." (AGENTS.md section 4, TESTING_STRATEGY section 1)
+- Gate evidence (AGENTS.md section 8, ADR 0047 item 6): "Deleting or shrinking a file under `fuzz/`, `Fixtures/compat/`, `Vectors/` or `tests/`, or disabling or ignoring a test, also needs maintainer approval; adding corpus files, fixtures or tests does not." Any change under `Vectors/`, an added vector included, stays on the maintainer-approval list.
 - Every question in [checklist.md](checklist.md) is answered by reading the changed code. A search only points at code to read; an empty result proves nothing.
