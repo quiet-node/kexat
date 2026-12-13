@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-13. Answers the async runtime item that ADR 0044 left open at M0: no async runtime is admitted, and the core uses standard-library threads and blocking I/O. Admits no crate. The connection caps it relies on are those of SA 3.2 and SA 4.1; the measured thread and memory peak at those caps, and the macOS behaviour of the chosen wake mechanism, are UNVERIFIED until the implementing change tests them. Covers the courier only as far as concurrency goes; the courier's HTTP and TLS client stays with its own ADR (ADR 0020 amendment). Carries a dated amendment of 2026-12-13 to ADR 0044, Proposed with this ADR and accepted only with it. No new security claim (SEC 11 unchanged).
+Accepted 2026-12-13 (maintainers; PRD PD-101); proposed 2026-12-13. Answers the async runtime item that ADR 0044 left open at M0: no async runtime is admitted, and the core uses standard-library threads and blocking I/O. Admits no crate. The connection caps it relies on are those of SA 3.2 and SA 4.1; the measured thread and memory peak at those caps, and the macOS behaviour of the chosen wake mechanism, are UNVERIFIED until the implementing change tests them. Covers the courier only as far as concurrency goes; the courier's HTTP and TLS client stays with its own ADR (ADR 0020 amendment). Carries a dated amendment of 2026-12-13 to ADR 0044, proposed with this ADR and accepted with it on 2026-12-13. Amended 2026-12-13 (see Amendment, acceptance): Decision item 12, the reading of `AGENTS.md` section 7.4, is confirmed with the acceptance, and the section 7.4 wording is carried in the acceptance pull request, not a later one (PRD PD-101); the `rust-standards` skill update stays owed. No new security claim (SEC 11 unchanged).
 
 ## Date
 
@@ -121,3 +121,10 @@ All facts below were read from the cited primary source on 2026-12-13 unless mar
 - The day-two gateway (ADR 0021) or another feature needs many more concurrent connections than the caps above.
 - Linux or Windows enters scope and a platform behaves differently for blocking socket I/O or `shutdown`.
 - A soundness or security advisory affects the standard-library APIs this model relies on.
+
+## Amendment (2026-12-13): acceptance
+
+- The maintainers accepted this ADR on 2026-12-13 (PRD PD-101). Where the text above calls this ADR or its Decision item 12 proposed, read: accepted on 2026-12-13. Other records the text cites as Proposed (SA 4.1, for example) keep their own status. Further changes go in dated amendments.
+- **Decision item 12 confirmed (maintainers, PRD PD-101).** The reading of `AGENTS.md` section 7.4 is confirmed with the acceptance. The section 7.4 wording is carried in the acceptance pull request, not a later one, where the owed follow-up in Consequences says "its own harness pull request after acceptance". It reads: "Concurrency: no shared mutable state without a lock or a single owning thread (the actor; ADR 0055); the accept thread does nothing that can block on a peer: it blocks only in `accept()`, makes no other blocking call, and hands each connection off (ADR 0055); every socket call has a total deadline measured on the clock interface and a `vault_unavailable` path." The `rust-standards` skill update stays owed.
+- **Still pending.** The thread and memory peak at the caps and the macOS behaviour of the wake mechanism stay UNVERIFIED until the implementing change tests them; how a thread still inside the code-signature evaluation after the admission deadline is counted is decided with F1/SP-16; the panic setting is owed to the workspace change at M1; the SQLCipher key wipe at a Seal and the bounds on non-socket waits are owed to the storage work; the courier's HTTP and TLS client stays with its own ADR (ADR 0020 amendment).
+- **ADR 0044.** The amendment of 2026-12-13 to ADR 0044, async runtime, proposed with this ADR and accepted only with it, is accepted with it.
