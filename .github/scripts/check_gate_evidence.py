@@ -8,20 +8,35 @@ The change is the diff from the merge base of BASE and HEAD to HEAD. It fails wh
 - a file under a `fuzz/`, `Fixtures/compat/`, `Vectors/` or `tests/` directory, at any
   depth and without regard to case, is deleted, shrinks, or changes type (for example to a
   symbolic link). Renames are off, so moving such a file counts as deleting it;
-- a source file gains an ignored or disabled test marker (the patterns in MARKERS below):
-  the Rust ignore attribute (with or without a reason, spaces allowed), the XCTest skip
-  error in Swift, or a skip method call as JavaScript and Python test tools use. A marker
-  counts as added when the file holds more of it than before, so editing or moving an
-  existing marker does not fail. Only source files are scanned (the extensions below):
-  Markdown and other prose may name a marker without disabling anything.
+- a source file gains a marker that ignores or disables a test (ADDED_MARKERS below): the
+  Rust ignore attribute, `cfg(any())` on an item or module (inner or outer), a `cfg_attr`
+  that adds ignore, a new should_panic attribute, the XCTest skip error in Swift, a skip
+  method call, pytest skip marks, the unittest skip-if and skip-test helpers, and the
+  JavaScript xit, xdescribe and xtest forms;
+- a `Cargo.toml` at any depth gains `autotests`, `autobenches`, `test`, `harness` or
+  `doctest` set to false;
+- a source file loses a Rust test attribute or `cfg(test)` attribute, anywhere in the tree
+  and also when the file is deleted, or a file under a directory whose name ends with
+  `Tests` loses a `func test...` method.
+
+A marker counts as added or removed when the file holds more or fewer of it than before,
+so editing or moving an existing marker does not fail. Only source files (the extensions
+below) and `Cargo.toml` files are scanned: Markdown and other prose may name a marker
+without disabling anything.
 
 Adding corpus files, fixtures, vectors or tests never fails this check.
 
-ADR 0047 says this check fails the pull request "unless a maintainer approved it", but it
-defines no mechanism this check can read to learn of that approval. Inventing one here would
-create an unreviewed bypass of a guard (AGENTS.md section 3 rule 3), so the check fails
-unconditionally on any finding and says so. A maintainer settles such a pull request outside
-this check until an ADR defines the mechanism.
+What this check cannot see, and leaves to the review panel's gate-weakening lens (ADR 0047
+item 4): junk that keeps a gate file the same size, a commented-out or weakened assertion,
+swapping which test is ignored (one added, one removed), test attributes from other crates
+such as an async runtime's test macro, test functions in languages other than Rust and
+Swift, and any marker spelled in a way the patterns below do not match.
+
+ADR 0047 says this check fails the pull request "unless a maintainer approved it". The
+maintainer-approval mechanism is not defined yet: it is owed with the agent-identity ticket
+that switches the rulesets on. Inventing one here would create an unreviewed bypass of a
+guard (AGENTS.md section 3 rule 3), so the check fails unconditionally on any finding, and
+such a pull request cannot merge until that mechanism exists.
 
 File contents are read as blobs by hash, never through `git diff`, so `.gitattributes`
 cannot hide a change. A source file larger than the cap fails instead of being skipped.
@@ -44,11 +59,26 @@ REGULAR_MODES = ("100644", "100755")
 GATE_DIRS = (("fuzz",), ("fixtures", "compat"), ("vectors",), ("tests",))
 
 # The patterns are built from parts so this file does not match them itself.
-MARKERS = (
+ADDED_MARKERS = (
     ("Rust ignore attribute", re.compile(rb"#\s*\[\s*" + b"ign" + rb"ore\b")),
+    ("cfg(any()) attribute", re.compile(rb"#\s*!?\s*\[\s*" + b"cfg" + rb"\s*\(\s*any\s*\(\s*\)\s*\)\s*\]")),
+    ("cfg_attr ignore", re.compile(b"cfg" + rb"_attr\s*\((?:[^()]|\([^()]*\))*\b" + b"ign" + rb"ore\b")),
+    ("should_panic attribute", re.compile(rb"#\s*\[\s*" + b"should" + rb"_panic\b")),
     ("Swift XCTest skip", re.compile(rb"\b" + b"XCT" + b"Skip")),
     ("skip call", re.compile(rb"\." + b"skip" + rb"\s*\(")),
+    ("pytest skip mark", re.compile(b"pytest" + rb"\s*\.\s*mark\s*\.\s*" + b"skip")),
+    ("unittest skip helper", re.compile(rb"\b" + b"skip" + rb"(?:If|Unless|Test)\b")),
+    ("JavaScript disabled test", re.compile(rb"\bx" + rb"(?:it|describe|test)\s*\(")),
 )
+CARGO_MARKERS = (
+    ("Cargo test switch set to false",
+     re.compile(rb"\b(?:autotests|autobenches|test|harness|doctest)\s*=\s*" + b"false" + rb"\b")),
+)
+REMOVED_MARKERS = (
+    ("Rust test attribute", re.compile(rb"#\s*\[\s*" + b"test" + rb"\s*\]")),
+    ("Rust cfg(test) attribute", re.compile(rb"#\s*\[\s*" + b"cfg" + rb"\s*\(\s*test\s*\)\s*\]")),
+)
+TEST_METHOD = ("test method", re.compile(rb"\bfunc\s+" + b"test" + rb"\w*\s*\("))
 SOURCE_EXTENSIONS = (".rs", ".swift", ".m", ".mm", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".py", ".sh")
 
 
@@ -128,22 +158,42 @@ def evidence_problem(path, old_mode, new_mode, old_blob, new_blob):
     return None
 
 
+def in_tests_named_dir(folded_path):
+    """Say whether a case-folded path lies under a directory whose name ends with "tests"."""
+    return any(part.endswith("tests") for part in folded_path.split("/")[:-1])
+
+
+def read_side(mode, blob):
+    """Return a side's blob bytes, empty when it is absent or not a regular file."""
+    return git("cat-file", "blob", blob) if mode in REGULAR_MODES else b""
+
+
 def marker_problems(path, old_mode, new_mode, old_blob, new_blob):
-    """Return a problem for each ignored-test marker the change adds to a source file."""
-    if new_mode not in REGULAR_MODES or not path.casefold().endswith(SOURCE_EXTENSIONS):
+    """Return a problem for each disabling marker added, or test marker removed, in one file."""
+    folded = path.casefold()
+    added, removed = [], []
+    if folded.endswith(SOURCE_EXTENSIONS):
+        added += ADDED_MARKERS
+        removed += REMOVED_MARKERS
+    if in_tests_named_dir(folded):
+        removed.append(TEST_METHOD)
+    if folded.rsplit("/", 1)[-1] == "cargo.toml":
+        added += CARGO_MARKERS
+    if not added and not removed:
         return []
-    sizes = [blob_size(new_blob)]
-    if old_mode in REGULAR_MODES:
-        sizes.append(blob_size(old_blob))
-    if max(sizes) > FILE_CAP_BYTES:
-        return [f"{json.dumps(path)}: larger than {FILE_CAP_BYTES} bytes, so it cannot be checked"]
-    new = git("cat-file", "blob", new_blob)
-    old = git("cat-file", "blob", old_blob) if old_mode in REGULAR_MODES else b""
+    for mode, blob in ((old_mode, old_blob), (new_mode, new_blob)):
+        if mode in REGULAR_MODES and blob_size(blob) > FILE_CAP_BYTES:
+            return [f"{json.dumps(path)}: larger than {FILE_CAP_BYTES} bytes, so it cannot be checked"]
+    old, new = read_side(old_mode, old_blob), read_side(new_mode, new_blob)
     problems = []
-    for name, pattern in MARKERS:
-        added = len(pattern.findall(new)) - len(pattern.findall(old))
-        if added > 0:
-            problems.append(f"{json.dumps(path)}: adds {added} {name} marker(s), which ignore or disable a test")
+    for name, pattern in added:
+        count = len(pattern.findall(new)) - len(pattern.findall(old))
+        if count > 0:
+            problems.append(f"{json.dumps(path)}: adds {count} {name} marker(s), which ignore or disable a test")
+    for name, pattern in removed:
+        count = len(pattern.findall(old)) - len(pattern.findall(new))
+        if count > 0:
+            problems.append(f"{json.dumps(path)}: removes {count} {name}(s)")
     return problems
 
 
@@ -171,8 +221,8 @@ def main(argv):
         print(f"::error::{problem}")
     print(
         "::error::Removing or weakening gate evidence needs maintainer approval (ADR 0047 item 6). "
-        "ADR 0047 defines no mechanism this check can read for that approval, so it fails "
-        "unconditionally; a maintainer must settle this pull request."
+        "The maintainer-approval mechanism is not defined yet; it is owed with the agent-identity "
+        "ticket. Until it exists this check fails unconditionally, and this pull request cannot merge."
     )
     return 1
 

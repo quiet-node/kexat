@@ -15,6 +15,15 @@ IGNORE = "#[" + "ignore"
 SKIP_SWIFT = "XCT" + "Skip"
 SKIP_CALL = "." + "skip("
 CAP = 8 << 20
+TEST_ATTR = "#[" + "test]"
+CFG_TEST = "#[" + "cfg(test)]"
+CFG_OFF = "#[" + "cfg(any())]"
+CFG_OFF_INNER = "#![" + "cfg(any())]"
+CFG_ATTR_IGNORE = "#[" + "cfg_attr(not(feature = \"x\"), ign" + "ore)]"
+SHOULD_PANIC = "#[" + "should_panic]"
+PYTEST_SKIP = "@pytest.mark." + "skip"
+SWIFT_TESTS = "func testA() {}\nfunc testB() {}\n"
+CRATE = "[package]\nname = \"x\"\n\n[lib]\npath = \"src/lib.rs\"\n"
 
 
 def hermetic_env():
@@ -111,6 +120,10 @@ BASE_FILES = {
     "testsuite/a.rs": TEST_A,
     "src/lib.rs": LIB,
     "docs/notes.md": "x\n",
+    "app/KexatTests/ATests.swift": SWIFT_TESTS,
+    "app/Sources/Helper.swift": "func testHelper() {}\nfunc other() {}\n",
+    "src/unit.rs": f"{CFG_TEST}\nmod tests {{\n    {TEST_ATTR}\n    fn a() {{}}\n}}\n",
+    "crates/x/Cargo.toml": CRATE,
 }
 
 CASES = [
@@ -152,6 +165,29 @@ CASES = [
     ("Python skip added", {"tools/test_a.py": f"@unittest{SKIP_CALL}'x')\n"}, 1),
     ("skip in Markdown is prose", {"docs/notes.md": f"x\nUse it{SKIP_CALL}) sparingly.\n"}, 0),
     ("skip in a text file is prose", {"docs/notes.txt": f"it{SKIP_CALL})\n"}, 0),
+    ("inner cfg(any()) added", {"src/new.rs": CFG_OFF_INNER + "\nfn t() {}\n"}, 1),
+    ("cfg(any()) on a test added", {"src/new.rs": CFG_OFF + "\nfn t() {}\n"}, 1),
+    ("cfg_attr ignore added", {"src/new.rs": CFG_ATTR_IGNORE + "\nfn t() {}\n"}, 1),
+    ("should_panic added", {"src/new.rs": SHOULD_PANIC + "\nfn t() {}\n"}, 1),
+    ("autotests switched off", {"crates/x/Cargo.toml": CRATE + "autotests = false\n"}, 1),
+    ("lib tests switched off", {"crates/x/Cargo.toml": CRATE + "test = false\n"}, 1),
+    ("test harness switched off", {"crates/x/Cargo.toml": CRATE + "harness = false\n"}, 1),
+    ("doctests switched off", {"crates/x/Cargo.toml": CRATE + "doctest = false\n"}, 1),
+    ("root Cargo.toml test switch", {"Cargo.toml": "[package]\nname = \"y\"\nautotests = false\n"}, 1),
+    ("pytest skip added", {"tools/test_b.py": PYTEST_SKIP + "\ndef test_b(): pass\n"}, 1),
+    ("pytest skipif added", {"tools/test_b.py": PYTEST_SKIP + "if(True, reason='x')\n"}, 1),
+    ("unittest skip-if helper added", {"tools/test_b.py": "@unittest." + "skip" + "If(True, 'x')\n"}, 1),
+    ("unittest skip-test helper added", {"tools/test_b.py": "def test_b(self):\n    self." + "skip" + "Test('x')\n"}, 1),
+    ("JavaScript xit added", {"ext/b.test.js": "x" + "it('a', () => {});\n"}, 1),
+    ("JavaScript xdescribe added", {"ext/b.test.js": "x" + "describe('a', () => {});\n"}, 1),
+    ("Rust test attribute removed", {"src/lib.rs": LIB.replace("#[test]\n", "// moved\n")}, 1),
+    ("cfg(test) module removed", {"src/unit.rs": "mod tests {}\n" + "x" * 80 + "\n"}, 1),
+    ("file with tests deleted outside tests/", {"src/unit.rs": None}, 1),
+    ("Swift test method deleted, size kept", {"app/KexatTests/ATests.swift": SWIFT_TESTS.replace("testB", "helpB")}, 1),
+    ("Swift test file deleted in a Tests directory", {"app/KexatTests/ATests.swift": None}, 1),
+    ("Swift helper renamed outside a Tests directory", {"app/Sources/Helper.swift": "func helper() {}\nfunc other() {}\n"}, 0),
+    ("test function edited, attribute kept", {"src/unit.rs": f"{CFG_TEST}\nmod tests {{\n    {TEST_ATTR}\n    fn b() {{}}\n}}\n"}, 0),
+    ("Cargo.toml change without a test switch", {"crates/x/Cargo.toml": CRATE + "edition = \"2024\"\n"}, 0),
     ("oversized code file", {"src/big.rs": b"a\n" * (CAP // 2 + 1)}, 1),
 ]
 
@@ -178,7 +214,8 @@ class GateEvidenceTest(unittest.TestCase):
         head = self.repo.build(self.base, {"tests/a.rs": None})
         code, output = run_check(self.repo.root, self.base, head)
         self.assertEqual(code, 1, output)
-        self.assertIn("defines no mechanism", output)
+        self.assertIn("not defined yet", output)
+        self.assertIn("agent-identity", output)
 
     def test_hostile_name_is_escaped(self):
         head = self.repo.build(self.base, {"tests/new\nline.rs": None})

@@ -216,14 +216,16 @@ def classify(base, head):
     for path, old_mode, new_mode, old_blob, new_blob in changed_entries(base, head):
         if SYMLINK_MODE in (old_mode, new_mode):
             harness.append((path, SYMLINK))
+        elif is_harness(path):
+            # The directory rule comes first: a Cargo.toml inside a harness directory is a
+            # harness file as a whole, not split by table.
+            harness.append((path, PATH))
         elif basename(path) == MANIFEST:
             lints_or_profile, rest = manifest_parts(old_mode, new_mode, old_blob, new_blob)
             if lints_or_profile:
                 harness.append((path, MANIFEST_HARNESS))
             if rest:
                 other.append((path, MANIFEST_REST))
-        elif is_harness(path):
-            harness.append((path, PATH))
         else:
             other.append((path, PATH))
     return harness, other

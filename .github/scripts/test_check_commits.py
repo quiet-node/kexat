@@ -12,6 +12,8 @@ EM_DASH = chr(0x2014)
 AUTHOR = ("Test Author", "author@example.invalid")
 OTHER = ("Other Person", "other@example.invalid")
 SIGN_OFF = b"Signed-off-by: Test Author <author@example.invalid>"
+OTHER_SIGN_OFF = b"Signed-off-by: Other Person <other@example.invalid>"
+WEB_FLOW = ("GitHub", "noreply@github.com")
 
 
 def hermetic_env():
@@ -72,11 +74,18 @@ def message(title, *trailers):
 CASES = [
     ("title and sign-off", message("Add the harness workflow", SIGN_OFF), AUTHOR, None, 0),
     ("no final newline", b"Add a check\n\n" + SIGN_OFF, AUTHOR, None, 0),
-    ("sign-off matches the committer", message("Add a check", SIGN_OFF), OTHER, AUTHOR, 0),
+    ("committer-only sign-off", message("Add a check", SIGN_OFF), OTHER, AUTHOR, 1),
+    ("author signs off but another committer does not", message("Add a check", OTHER_SIGN_OFF), OTHER, AUTHOR, 1),
+    ("author and another committer both sign off", message("Add a check", OTHER_SIGN_OFF, SIGN_OFF), OTHER, AUTHOR, 0),
+    ("GitHub squash committer with the author's sign-off", message("Add a check (#12)", SIGN_OFF), AUTHOR, WEB_FLOW, 0),
+    ("GitHub squash committer without a sign-off", b"Add a check (#12)\n", AUTHOR, WEB_FLOW, 1),
+    ("look-alike GitHub committer", message("Add a check", SIGN_OFF), AUTHOR, ("GitHub", "noreply@github.com.example"), 1),
     ("e-mail compared without case", message("Add a check", b"Signed-off-by: Test Author <Author@Example.INVALID>"),
      AUTHOR, None, 0),
     ("another trailer beside the sign-off", message("Add a check", b"Reviewed-by: R <r@example.invalid>", SIGN_OFF),
-     AUTHOR, None, 0),
+     AUTHOR, None, 1),
+    ("body prose shaped like a trailer", message("Add a check", b"Note: this explains the change", SIGN_OFF),
+     AUTHOR, None, 1),
     ("generated with mid-title is not attribution", message("Use keys generated with getrandom", SIGN_OFF),
      AUTHOR, None, 0),
     ("no sign-off", b"Add a check\n", AUTHOR, None, 1),
@@ -148,6 +157,8 @@ class CheckCommitsTest(unittest.TestCase):
                 merge = self.repo.commit(body, [own, side])
                 code, output = run_check(self.repo.root, self.base, merge)
                 self.assertEqual(code, expected, output)
+                if expected:
+                    self.assertIn("Update branch", output)
 
     def test_non_utf8_encoding_header(self):
         head = self.repo.commit(message("Add a check", SIGN_OFF), [self.base],

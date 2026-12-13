@@ -186,6 +186,8 @@ CASES = [
      {"Cargo.toml": WS_LINT.replace('["crates/core"]', '["crates/core", "crates/x"]')}, 1),
     ("[profile.*] change and src", {"Cargo.toml": WS_PROFILE, **SRC}, 1),
     ("profile set by a dotted key, with src", {"Cargo.toml": DOTTED_PROFILE, **SRC}, 1),
+    ("Cargo.toml inside .github with src", {".github/fixture/Cargo.toml": CRATE_CARGO, **SRC}, 1),
+    ("Cargo.toml inside scripts alone", {"scripts/tool/Cargo.toml": CRATE_CARGO}, 0),
     ("Cargo.toml dependency change with .github", {"crates/core/Cargo.toml": CRATE_DEP, **GH}, 1),
     ("rename within .github", {".github/workflows/harness.yml": ("rename", ".github/workflows/ci.yml")}, 0),
     ("rename from src into .github", {"crates/core/src/lib.rs": ("rename", ".github/lib.rs")}, 1),

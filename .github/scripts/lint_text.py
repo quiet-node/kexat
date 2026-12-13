@@ -14,9 +14,11 @@ change. Rules:
 
 The file contents are read as blobs by hash and compared in Python, never through
 `git diff`, so `.gitattributes`, diff drivers and text conversion cannot hide a file. A file
-larger than the cap fails the lint instead of being skipped, so padding cannot bypass it. A
-file under the cap with a NUL byte in its first 8000 bytes is binary and is not linted.
-Symbolic links and submodules are not linted.
+larger than the cap fails the lint instead of being skipped, so padding cannot bypass it.
+Every changed file with a text extension is linted, and a NUL byte in one fails, so a NUL
+cannot turn a text file into a skipped binary. A file with any other name is linted when it
+decodes as UTF-8 and is otherwise treated as binary and skipped. Symbolic links and
+submodules are not linted.
 
 Exit codes: 0 when no added line breaks a rule, 1 when any does, 2 when the lint cannot
 decide (fail closed).
@@ -30,7 +32,6 @@ from collections import Counter
 
 GIT_TIMEOUT_SECONDS = 120
 FILE_CAP_BYTES = 8 << 20
-BINARY_SNIFF_BYTES = 8000
 MAX_REPORTED = 200
 REGULAR_MODES = ("100644", "100755")
 
@@ -39,6 +40,11 @@ EM_DASH = chr(0x2014).encode("utf-8")
 TASK_MARKER = re.compile(r"\b" + "TO" + "DO" + r"\b")
 ISSUE_REFERENCE = re.compile(r"#[0-9]+\b|/issues/[0-9]+\b")
 CODE_EXTENSIONS = (".rs", ".swift", ".js", ".py", ".sh")
+TEXT_EXTENSIONS = CODE_EXTENSIONS + (
+    ".md", ".txt", ".yml", ".yaml", ".toml", ".json", ".cfg", ".ini", ".csv", ".html", ".css", ".xml",
+    ".plist", ".entitlements", ".ts", ".tsx", ".jsx", ".mjs", ".cjs", ".m", ".mm", ".h", ".c",
+    ".gitignore", ".gitattributes",
+)
 
 
 class CheckError(Exception):
@@ -113,13 +119,20 @@ def lint_entry(path, old_mode, new_mode, old_blob, new_blob):
     if blob_size(new_blob) > FILE_CAP_BYTES:
         return [f"{json.dumps(path)}: larger than {FILE_CAP_BYTES} bytes, so it cannot be linted"], None
     new = git("cat-file", "blob", new_blob)
-    if b"\0" in new[:BINARY_SNIFF_BYTES]:
-        return [], f"skipped binary file {json.dumps(path)}"
+    folded = path.casefold()
+    problems = []
+    if folded.endswith(TEXT_EXTENSIONS):
+        if b"\0" in new:
+            problems.append(f"{json.dumps(path)}: NUL byte in a text file")
+    else:
+        try:
+            new.decode("utf-8")
+        except UnicodeDecodeError:
+            return [], f"skipped binary file {json.dumps(path)}"
     old = b""
     if old_mode in REGULAR_MODES and blob_size(old_blob) <= FILE_CAP_BYTES:
         old = git("cat-file", "blob", old_blob)
-    is_code = path.casefold().endswith(CODE_EXTENSIONS)
-    problems = []
+    is_code = folded.endswith(CODE_EXTENSIONS)
     for number, line in added_lines(old, new):
         where = f"{json.dumps(path)}:{number}"
         if EM_DASH in line:
