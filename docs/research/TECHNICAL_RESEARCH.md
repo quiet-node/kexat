@@ -70,7 +70,7 @@
 
 - Promise the fill, not blindness (PD-22, OQ-03). An agent driving the browser can read page values; Free website logins are agent-readable in practice.
 - The extension and native-messaging shim are not a boundary: Chromium reads the user-level manifest first; only managed `NativeMessagingUserLevelHosts=false` disables it; extension IDs can be cloned by manifest `key` (VERIFIED from Chromium source). Service workers die on a single request over 5 minutes, equal to the PD-07 wait, so use async port messages (R4 C-6).
-- Ego Lite is unproven: Chromium 158, no extensions, no `NativeMessagingHosts` in three profiles (local). Gates the fill build (E-4, SP-10). CDP scope unknown (SP-11).
+- Ego Lite is unproven: Chromium 158, no extensions, no `NativeMessagingHosts` in its data directory (local check). Gates the fill build (E-4, SP-10). CDP scope unknown (SP-11).
 - TOTP: vault computes, waits if under about 3 s remain, no HOTP day one. Passkeys: main-world override with native fallback, origin from the extension side, Touch ID per assertion showing rpId and origin; conditional create must never be silent (UP and UV false unless explicit); passkeys made while an agent drives are agent-supplied (PD-08, PD-09). Generated passwords stored as pending versions (F4). Unheld second steps are out of scope (OQ-28).
 
 ### 2.8 Storage and log
