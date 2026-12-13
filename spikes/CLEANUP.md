@@ -58,9 +58,9 @@ SPIKE_ROOT=''          # spike install root, absolute path, from the spike repor
 SPIKE_KEYCHAIN_ID=''   # spike-only keychain identifier, from the spike report
 ```
 
-Per-item variables, each set by hand to one value copied from the spike report and from the listing just before the command, never from a pattern: `LABEL` (a launchd label), `USER_UID` (the UID of a logged-in user), `PID` (a process number), `ACCOUNT` and `ACCOUNT_GUID` (a role account's name and the `GeneratedUID` that the report and the `.accounts` marker record for it), `GROUP` and `GROUP_GID` (a group's name and the group ID the report records), `PKG_ID` (a package receipt identifier), `TARGET` (one absolute file or directory path), `ANCHOR` (a packet-filter anchor), `TOKEN` (a packet-filter enable token), `CA_NAME`, `CERT_FILE` and `SHA1` (the test certificate authority's name, file and SHA-1 hash), and `BUNDLE_ID` (a spike app's bundle identifier).
+Per-item variables, each set by hand to one value copied from the spike report and from the listing just before the command, never from a pattern: `LABEL` (a launchd label), `USER_UID` (the UID of a logged-in user), `PID` (a process number), `ACCOUNT` and `ACCOUNT_GUID` (a role account's name and the `GeneratedUID` that the report and the `.accounts` marker record for it), `GROUP` and `GROUP_GID` (a group's name and the group ID the report records), `PKG_ID` (a package receipt identifier), `TARGET` (one absolute file or directory path), `ANCHOR` (a packet-filter anchor), `TOKEN` (a packet-filter enable token), `PF_REFS_BEFORE` and `PF_CONF_BEFORE` (the files that hold the packet-filter references and the copy of `/etc/pf.conf` saved before the spike, 4.12), `CA_NAME`, `CERT_FILE` and `SHA1` (the test certificate authority's common name, certificate file and SHA-1 hash), `CA_KEYCHAIN` (the keychain the report says holds the test certificate authority), `REMOTE_LOGIN_BEFORE` (the output of `sudo systemsetup -getremotelogin` recorded before the spike), and `BUNDLE_ID` (a spike app's bundle identifier).
 
-Output variables, set only by the functions below and only on success: `SPIKE_PREFIX_OK` and `SPIKE_RE` (by `spike_prefix_check`), `SPIKE_ID_OK`, `SPIKE_TARGET_OK`, `SPIKE_ROOT_REAL`, `SPIKE_ACCOUNT_OK` and `SPIKE_ACCOUNT_UID`, and `SPIKE_GROUP_OK`. Each function clears its outputs first, so a refusal never leaves an older value behind.
+Output variables, set only by the functions below and only on success: `SPIKE_PREFIX_OK` and `SPIKE_RE` (by `spike_prefix_check`), `SPIKE_ID_OK`, `SPIKE_TARGET_OK`, `SPIKE_ROOT_REAL`, `SPIKE_ACCOUNT_OK` and `SPIKE_ACCOUNT_UID`, `SPIKE_GROUP_OK`, `SPIKE_PID_OK`, `SPIKE_TOKEN_OK`, `SPIKE_CERT_OK` and `SPIKE_CERT_KEYCHAIN`, and `SPIKE_CERT_FILE_OK`. Each function clears its outputs first, so a refusal never leaves an older value behind.
 
 Functions, pasted once per session:
 
@@ -237,6 +237,90 @@ spike_group_check() {
     SPIKE_GROUP_OK="$GROUP"
     echo "group-ok: $SPIKE_GROUP_OK"
 }
+
+spike_pid_check() {
+    unset SPIKE_PID_OK
+    case "${PID:-}" in
+        '' | *[!0-9]*) echo "REFUSE: PID"; return 1 ;;
+    esac
+    _info="$(ps -o user=,comm= -p "$PID")" || { echo "ABSENT or CANNOT READ: process $PID"; return 2; }
+    _user="$(printf '%s\n' "$_info" | awk '{ print $1 }')"
+    _comm="$(printf '%s\n' "$_info" | sed 's/^[[:space:]]*[^[:space:]]*[[:space:]]*//')"
+    _ok=no
+    if [ -n "${SPIKE_ACCOUNT_OK:-}" ] && [ "$_user" = "$SPIKE_ACCOUNT_OK" ]; then _ok=yes; fi
+    if [ -n "${SPIKE_ROOT_REAL:-}" ]; then
+        case "$_comm" in
+            "$SPIKE_ROOT_REAL"/*) _ok=yes ;;
+        esac
+    fi
+    [ "$_ok" = yes ] || { echo "REFUSE: process $PID is $_user $_comm"; return 1; }
+    SPIKE_PID_OK="$PID"
+    echo "pid-ok: $SPIKE_PID_OK $_user $_comm"
+}
+
+spike_token_check() {
+    unset SPIKE_TOKEN_OK
+    case "${TOKEN:-}" in
+        '' | *[!0-9]*) echo "REFUSE: TOKEN"; return 1 ;;
+    esac
+    [ -n "${PF_REFS_BEFORE:-}" ] && [ -r "$PF_REFS_BEFORE" ] || { echo "REFUSE: set PF_REFS_BEFORE to the saved before-state"; return 1; }
+    _re="(^|[^0-9])$TOKEN([^0-9]|\$)"
+    grep -E -q -- "$_re" "$PF_REFS_BEFORE"
+    case "$?" in
+        0) echo "REFUSE: token $TOKEN existed before the spike"; return 1 ;;
+        1) ;;
+        *) echo "CANNOT READ: $PF_REFS_BEFORE"; return 2 ;;
+    esac
+    _now="$(sudo pfctl -s References)" || { echo "LISTING FAILED: pfctl -s References"; return 2; }
+    printf '%s\n' "$_now" | grep -E -q -- "$_re" || { echo "REFUSE: token $TOKEN is not a current reference"; return 1; }
+    SPIKE_TOKEN_OK="$TOKEN"
+    echo "token-ok: $SPIKE_TOKEN_OK"
+}
+
+spike_cert_check() {
+    unset SPIKE_CERT_OK SPIKE_CERT_KEYCHAIN
+    _spike_ready || return 1
+    [ -n "${1:-}" ] && [ -n "${CA_NAME:-}" ] && [ -n "${SHA1:-}" ] || { echo "REFUSE: set CA_NAME and SHA1, and name the keychain"; return 1; }
+    case "$CA_NAME" in
+        "$SPIKE_PREFIX_OK" | "$SPIKE_PREFIX_OK".* | "$SPIKE_PREFIX_OK "*) ;;
+        *) echo "REFUSE: $CA_NAME does not carry the spike prefix"; return 1 ;;
+    esac
+    _sha="$(printf '%s' "$SHA1" | tr '[:lower:]' '[:upper:]')"
+    case "$_sha" in
+        *[!0-9A-F]*) echo "REFUSE: SHA1"; return 1 ;;
+    esac
+    [ "${#_sha}" -eq 40 ] || { echo "REFUSE: SHA1"; return 1; }
+    _out="$(security find-certificate -a -Z "$1")" || { echo "LISTING FAILED: security find-certificate -a -Z $1"; return 2; }
+    _n="$(printf '%s\n' "$_out" | awk -v h="SHA-1 hash: $_sha" '$0 == h { n++ } END { print n + 0 }')"
+    [ "$_n" = 1 ] || { echo "REFUSE: $_n certificates in $1 have SHA-1 $_sha"; return 1; }
+    _name="$(printf '%s\n' "$_out" | awk -v h="SHA-1 hash: $_sha" '$0 == h { f = 1; next } /^SHA-256 hash:/ { f = 0 } f && /^[[:space:]]*"alis"<blob>="/ { sub(/^[[:space:]]*"alis"<blob>="/, ""); sub(/"$/, ""); print; exit }')"
+    [ "$_name" = "$CA_NAME" ] || { echo "REFUSE: the certificate with SHA-1 $_sha is named $_name"; return 1; }
+    _same="$(printf '%s\n' "$_out" | awk -v c="$CA_NAME" '/^[[:space:]]*"alis"<blob>="/ { v = $0; sub(/^[[:space:]]*"alis"<blob>="/, "", v); sub(/"$/, "", v); if (v == c) n++ } END { print n + 0 }')"
+    [ "$_same" = 1 ] || { echo "REFUSE: $_same certificates in $1 are named $CA_NAME"; return 1; }
+    SPIKE_CERT_OK="$_sha"
+    SPIKE_CERT_KEYCHAIN="$1"
+    echo "cert-ok: $_name $SPIKE_CERT_OK in $SPIKE_CERT_KEYCHAIN"
+}
+
+spike_cert_file_check() {
+    unset SPIKE_CERT_FILE_OK
+    [ -n "${SPIKE_CERT_OK:-}" ] || { echo "REFUSE: run spike_cert_check first"; return 1; }
+    case "${1:-}" in
+        /*) ;;
+        *) echo "REFUSE: the certificate file must be an absolute path"; return 1 ;;
+    esac
+    [ -f "$1" ] && [ -r "$1" ] || { echo "CANNOT READ: $1"; return 2; }
+    if grep -q -- '-----BEGIN CERTIFICATE-----' "$1"; then
+        [ "$(grep -c -- '-----BEGIN CERTIFICATE-----' "$1")" = 1 ] || { echo "REFUSE: $1 holds more than one certificate"; return 1; }
+        _fsha="$(sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/p' "$1" | sed '/-----/d' | /usr/bin/base64 -d | /usr/bin/shasum -a 1)" || { echo "CANNOT READ: $1"; return 2; }
+    else
+        _fsha="$(/usr/bin/shasum -a 1 "$1")" || { echo "CANNOT READ: $1"; return 2; }
+    fi
+    _fsha="$(printf '%s' "${_fsha%% *}" | tr '[:lower:]' '[:upper:]')"
+    [ "$_fsha" = "$SPIKE_CERT_OK" ] || { echo "REFUSE: $1 has SHA-1 $_fsha"; return 1; }
+    SPIKE_CERT_FILE_OK="$1"
+    echo "cert-file-ok: $SPIKE_CERT_FILE_OK"
+}
 ```
 
 What they do. Each prints one line that starts with `REFUSE`, `CANNOT READ`, `ABSENT`, `LISTING FAILED` or an `-ok` word, and returns 0 only on success.
@@ -248,10 +332,14 @@ What they do. Each prints one line that starts with `REFUSE`, `CANNOT READ`, `AB
 - `spike_owned_check PATH` is for the `sudo rm -R` of 4.6, where the records do not say where a role account writes. It needs a successful `spike_account_check` for the current `ACCOUNT`, resolves the path with `sudo realpath`, applies the refusals of `spike_target_check`, requires `stat -f %Su` (`man stat`) to name the verified role account, then shows the resolved path and accepts only if the owner types it back exactly. It sets `SPIKE_TARGET_OK`.
 - `spike_root_check` accepts `SPIKE_ROOT` only if its parent is on the procedure's allowlist, which holds one entry, `/Library/Application Support` (the parent of the product root in SA 11; no record places the spike root, PRD OQ-98), and its last component is the spike prefix or begins with the prefix and a dot, compared in lower case, both as written and after `realpath`; the path exists and is a directory; and its owner and group are `root:wheel`, which SA 11 gives the product install root and which the spike root follows where a row installs the product shape (SA 3.13 item 2). It prints `CANNOT READ` (return 2) when the parent cannot be searched and `ABSENT` (return 3) when the root does not exist. It sets `SPIKE_ROOT_REAL`; every listing and removal of the install root uses `SPIKE_ROOT_REAL`. If maintainers fix a spike root that these rules refuse, the rules change through review before the procedure is used.
 - `spike_account_check` accepts `ACCOUNT` only if its `GeneratedUID` equals `ACCOUNT_GUID` and its UID is from 450 to 499, and sets `SPIKE_ACCOUNT_OK` and `SPIKE_ACCOUNT_UID`. `spike_group_check` accepts `GROUP` only if its `PrimaryGroupID` equals `GROUP_GID` and it has no members, and sets `SPIKE_GROUP_OK`.
+- `spike_pid_check` accepts `PID` only if `ps -o user=,comm= -p` (`man ps`) shows it owned by the role account that `spike_account_check` verified, or shows its command under `SPIKE_ROOT_REAL`, and sets `SPIKE_PID_OK`. Whether `comm` always shows the full executable path is UNVERIFIED (a shell started as `sh` showed `sh` on 2026-12-13), so the account match is the main test.
+- `spike_token_check` accepts `TOKEN` only if it is a number that does not appear in the references saved before the spike (`PF_REFS_BEFORE`) and does appear in the current `sudo pfctl -s References` (`man pfctl`: "pid/name of enabler, token, timestamp"), so it never releases an enable reference that existed before the spike. It sets `SPIKE_TOKEN_OK`. The exact text of the references listing is UNVERIFIED until it is recorded.
+- `spike_cert_check KEYCHAIN` requires a `CA_NAME` that is the spike prefix or begins with the prefix and a dot or a space, and a 40-digit hexadecimal `SHA1`. It lists every certificate in the keychain with `security find-certificate -a -Z` (`man security`: `-a` finds all, `-Z` prints the SHA-256 and SHA-1 hashes; `find-certificate` has no option that searches by hash), requires that exactly one certificate has that SHA-1, that its `alis` attribute (the common name in the output observed on 2026-12-13) equals `CA_NAME`, and that no other certificate in the keychain has that name, prints what it found, and sets `SPIKE_CERT_OK` and `SPIKE_CERT_KEYCHAIN`.
+- `spike_cert_file_check FILE` needs a successful `spike_cert_check` and accepts the certificate file only if it holds one certificate whose SHA-1 (computed with `base64 -d` and `shasum -a 1`, `man base64`, `man shasum`, over the DER bytes) equals `SPIKE_CERT_OK`. It sets `SPIKE_CERT_FILE_OK`.
 
 **Run `spike_prefix_check` first in every session, and do not continue unless it prints `prefix-ok`.**
 
-**Never paste a removal without its guard.** Every destructive command in this file is written as one line, `CHECK && REMOVAL`, and the removal uses the output variable that the check set (for example `spike_target_check "${TARGET:?}" && sudo rm -- "${SPIKE_TARGET_OK:?}"`). If the check refuses, the removal on the same line does not run, and a removal pasted alone stops at `"${SPIKE_TARGET_OK:?}"` because the refused check cleared it. Never split such a line, and never replace the output variable with the input variable.
+**Never paste a removal without its guard.** Every destructive command in this file is written as one line, `CHECK && REMOVAL`, and the removal uses the output variable that the check set (for example `spike_target_check "${TARGET:?}" && sudo rm -- "${SPIKE_TARGET_OK:?}"`). If the check refuses, the removal on the same line does not run, and a removal pasted alone stops at `"${SPIKE_TARGET_OK:?}"` because the refused check cleared it. Never split such a line, and never replace the output variable with the input variable. Exceptions, each with its reason: the by-hand steps in System Settings and in Chrome, and the spike app's own key deletion (4.1), are not shell commands; `sysadminctl -deleteUser` (4.8) is named only to say it is not used; and the restore of `/etc/pf.conf` (4.12) copies the owner's own saved file to a fixed system path that `spike_target_check` refuses by design, so it is guarded by the saved file's variable and by the `cmp` check that must pass before the reload.
 
 **An empty result counts only when the listing command itself succeeded.** Every listing in this file goes through `spike_list`, or its success is checked as the step says. A `LISTING FAILED` or `CANNOT READ` line, or a command that reports an error, is never read as clean: fix the cause (often a missing `sudo` or the wrong account, section 3.3) or stop (rule 8).
 
@@ -308,7 +396,7 @@ Commands and flags are checked against the manual pages of macOS 27.0.1 (build 2
 ### 4.4 Processes (administrator)
 
 - List, after `spike_root_check` printed `root-ok`: `pgrep -lf -- "${SPIKE_ROOT_REAL:?}"` (`man pgrep`: `-f` matches full argument lists, and pgrep never matches itself) and `ps -u "${ACCOUNT:?}" -o pid,user,command` for each spike role account (`man ps`: `-u` takes user names). `pgrep` exits 1 when nothing matches; any other non-zero status is a failed listing.
-- Stop one listed process: `sudo kill -TERM "${PID:?}"`, by its listed number only.
+- Stop one listed process, by its listed number only: `spike_pid_check && sudo kill -TERM "${SPIKE_PID_OK:?}"`. For a process of a role account, run `spike_account_check` (4.5) first.
 - Verify: `pgrep` exits 1, and `ps -u` lists no process under the role account.
 
 ### 4.5 Role accounts and groups: record before removal (administrator)
@@ -363,15 +451,15 @@ Commands and flags are checked against the manual pages of macOS 27.0.1 (build 2
 ### 4.12 Packet-filter rule (administrator; only if SA/S-2 installed the DP-9 rule)
 
 - The records say the postinstall "adds a packet-filter rule that blocks all network traffic for the helper account's uid" (SA 3.2, ADR 0004 DP-9) and name no anchor or file (PRD OQ-100). Reading packet-filter state needs root: `pfctl -s Anchors` fails without it (checked 2026-12-13).
-- Before the spike, record: a copy of `/etc/pf.conf`; `sudo pfctl -v -s Anchors`, which shows every anchor recursively (`man pfctl`: with `-v`, "all anchors attached under the target anchor will be displayed recursively"); `sudo pfctl -s rules`, the rules of the main ruleset; `sudo pfctl -a "${ANCHOR:?}" -s rules` for every anchor that the recursive list shows, because a rule added inside an existing anchor changes neither the anchor list nor the main rules; and the `Status:` line of `sudo pfctl -s info`, compared only on its enabled or disabled word, because the rest of `-s info` holds counters. The exact text of the `Status:` line is not in `man pfctl` and is UNVERIFIED until it is recorded.
+- Before the spike, record: a copy of `/etc/pf.conf` in the file named by `PF_CONF_BEFORE`; `sudo pfctl -s References` in the file named by `PF_REFS_BEFORE`; the token that `pfctl -E` reports if the spike enables packet filtering, as `TOKEN` in the report (that `-E` prints a token is UNVERIFIED until it is recorded); `sudo pfctl -v -s Anchors`, which shows every anchor recursively (`man pfctl`: with `-v`, "all anchors attached under the target anchor will be displayed recursively"); `sudo pfctl -s rules`, the rules of the main ruleset; `sudo pfctl -a "${ANCHOR:?}" -s rules` for every anchor that the recursive list shows, because a rule added inside an existing anchor changes neither the anchor list nor the main rules; and the `Status:` line of `sudo pfctl -s info`, compared only on its enabled or disabled word, because the rest of `-s info` holds counters. The exact text of the `Status:` line is not in `man pfctl` and is UNVERIFIED until it is recorded.
 - List: the same three commands, `sudo pfctl -a "${ANCHOR:?}" -s rules`, `ls -l /etc/pf.anchors` and `grep -n -F -- "${SPIKE_PREFIX:?}" /etc/pf.conf`. Each command must exit 0; `grep` exits 1 when nothing matches.
-- Remove: `spike_id_check "${ANCHOR:?}" && sudo pfctl -a "${SPIKE_ID_OK:?}" -F rules` flushes the filter rules of that anchor only (`man pfctl`, `-a` applies `-F` to the named anchor); `spike_id_check` refuses Apple's own anchors, such as `com.apple`. Restore `/etc/pf.conf` from the saved copy, delete any anchor file the spike added with `spike_target_check "${TARGET:?}" && sudo rm -- "${SPIKE_TARGET_OK:?}"`, and reload with `sudo pfctl -f /etc/pf.conf`. If the spike enabled packet filtering with `-E`, release its token with `sudo pfctl -X "${TOKEN:?}"` (`man pfctl`).
+- Remove: `spike_id_check "${ANCHOR:?}" && sudo pfctl -a "${SPIKE_ID_OK:?}" -F rules` flushes the filter rules of that anchor only (`man pfctl`, `-a` applies `-F` to the named anchor); `spike_id_check` refuses Apple's own anchors, such as `com.apple`. Restore `/etc/pf.conf` from the saved copy with `cmp -s "${PF_CONF_BEFORE:?}" /etc/pf.conf || sudo cp -- "${PF_CONF_BEFORE:?}" /etc/pf.conf` (a named exception, section 3.1), delete any anchor file the spike added with `spike_target_check "${TARGET:?}" && sudo rm -- "${SPIKE_TARGET_OK:?}"`, and reload with `cmp -s "${PF_CONF_BEFORE:?}" /etc/pf.conf && sudo pfctl -f /etc/pf.conf`. If the spike enabled packet filtering with `-E`, release its token with `spike_token_check && sudo pfctl -X "${SPIKE_TOKEN_OK:?}"` (`man pfctl`).
 - Verify: `sudo pfctl -v -s Anchors`, `sudo pfctl -s rules` and `sudo pfctl -a "${ANCHOR:?}" -s rules` for every anchor of the before-state and of the current list equal their recorded before-state, and the `Status:` word equals the recorded one.
 
 ### 4.13 Test certificate authority and trust settings
 
 - The local TLS test CA is never in system trust on a production Mac (plan 2.2 item 5). After any spike that used it, in the administrator account: `security find-certificate -a -c "${CA_NAME:?}" /Library/Keychains/System.keychain` exits 44 with "could not be found", and `security dump-trust-settings -d` shows no entry for it (`man security`, `-d` shows admin trust settings). In the test account: `security dump-trust-settings`, which shows the current user's trust settings, shows no entry for it. Any other failure is a failed listing.
-- If it is found, stop first and record it (rule 8), because the plan forbids it there. Removal, once maintainers are told: `sudo security remove-trusted-cert -d "${CERT_FILE:?}"` for admin trust ("the process must be running as root, or admin authentication is required", `man security`), `security remove-trusted-cert "${CERT_FILE:?}"` in the test account for user trust, and `sudo security delete-certificate -Z "${SHA1:?}" /Library/Keychains/System.keychain` for the certificate.
+- If it is found, stop first and record it (rule 8), because the plan forbids it there. Removal, once maintainers are told, in this order, because trust removal reads the certificate the last step deletes: admin trust, in the administrator account, `spike_cert_check "${CA_KEYCHAIN:?}" && spike_cert_file_check "${CERT_FILE:?}" && sudo security remove-trusted-cert -d "${SPIKE_CERT_FILE_OK:?}"` ("the process must be running as root, or admin authentication is required", `man security`); user trust, in the test account, `spike_cert_check "${CA_KEYCHAIN:?}" && spike_cert_file_check "${CERT_FILE:?}" && security remove-trusted-cert "${SPIKE_CERT_FILE_OK:?}"`; then the certificate, in the administrator account, `spike_cert_check /Library/Keychains/System.keychain && sudo security delete-certificate -Z "${SPIKE_CERT_OK:?}" "${SPIKE_CERT_KEYCHAIN:?}"` (`man security`: `-Z` names the certificate by its SHA-256 or SHA-1 hash). The acceptance path of `spike_cert_check` was not tested, because no spike certificate exists to test it on.
 
 ### 4.14 Owner-account state in the test account
 
@@ -385,7 +473,7 @@ These changes carry no spike identifier, so no prefix match finds them. Before t
 
 | Setting | Spike rows | Read before and after | Restore |
 |---|---|---|---|
-| Remote Login (SSH) | F1/SP-16; F2/S-1 and F3/S9 if their `sshd` test server is the system service | `sudo systemsetup -getremotelogin` (`man systemsetup`) | `sudo systemsetup -setremotelogin off` only if it was off before; the manual page says it "Requires Full Disk Access privileges". Or System Settings, General, Sharing |
+| Remote Login (SSH) | F1/SP-16; F2/S-1 and F3/S9 if their `sshd` test server is the system service | `sudo systemsetup -getremotelogin` (`man systemsetup`) | Only if it was off before: `case "${REMOTE_LOGIN_BEFORE:?}" in *[Oo]ff) sudo systemsetup -setremotelogin off ;; *) echo "REFUSE: Remote Login was on before the spike" ;; esac`; the manual page says it "Requires Full Disk Access privileges", and the exact text of the `-getremotelogin` output is UNVERIFIED until it is recorded. Or System Settings, General, Sharing |
 | Full Disk Access and System and App Protection Override for a terminal | F3/S3 | System Settings, Privacy and Security | Switch off by hand |
 | TCC answers for spike apps (iCloud Drive, Dropbox, files and folders, Accessibility) | SA/S-5, F5/SP-4, F1/SP-13 | System Settings, Privacy and Security | `spike_id_check "${BUNDLE_ID:?}" && tccutil reset All "${SPIKE_ID_OK:?}"` for each spike bundle identifier (`man tccutil`); it resets every decision for that identifier, so see the rule below the table |
 | Developer Tools access | F1/SP-7 | `DevToolsSecurity -status` and `dscl . -read /Groups/_developer GroupMembership` (`man DevToolsSecurity`) | Set back by hand to the recorded value; whether `lldb` attach changes either is UNVERIFIED |
