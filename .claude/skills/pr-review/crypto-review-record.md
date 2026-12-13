@@ -1,6 +1,6 @@
 # Cryptography review record
 
-A change that touches cryptography needs the ADR 0042 review record (ADR 0047 item 4, AGENTS.md section 3 rule 1). The cryptography and vectors lens fills this template from what it read and ran, and returns it with its findings; the lead posts it on the pull request as its own comment, from `<d>/crypto.md`, after the round record. ADR 0042 does not say where the record is kept. **Skill's own rule:** it is posted on the pull request, as review records are (PD-58), until a maintainer ruling names another place.
+A change that touches cryptography needs the ADR 0042 review record (ADR 0047 item 4, AGENTS.md section 3 rule 1). The cryptography and vectors lens fills this template from what it read and ran, and returns it with its findings; the lead runs the form check of [round-comment.md](round-comment.md) on it (no line may look like a `## Review round`, `Head:` or `Result:` line, indented or not) and posts it on the pull request as its own comment, from `<d>/crypto.md`, after the round record. ADR 0042 does not say where the record is kept. **Skill's own rule:** it is posted on the pull request, as review records are (PD-58), until a maintainer ruling names another place.
 
 The template has two parts:
 
@@ -15,10 +15,10 @@ Every field is filled. A field with nothing to report says `None.` and why. What
 ## Cryptography review record
 
 Pull request: #<n>
-Head: `<head, all 40 characters>`
+Reviewed commit: `<head, all 40 characters>`
 Base: `<base, all 40 characters>`
 Date: <YYYY-MM-DD>
-Review round: <N> of 3
+Round: <N> of 3
 Reviewer: the cryptography and vectors lens of that round (Opus, high), a fresh agent that did not author the change.
 
 ### Accepted rules (ADR 0042 Decision and amendment of 2026-12-09; AGENTS.md section 3 rule 1)
