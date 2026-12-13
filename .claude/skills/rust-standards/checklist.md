@@ -23,7 +23,7 @@ Walk this list before a commit and in a review. It passes only when each questio
 
 ## Other rules (7.4)
 
-- Is there no shared mutable state without a lock or a single owning task, no blocking call on the socket accept path, and a deadline plus a `vault_unavailable` path on every socket call?
+- Is there no shared mutable state without a lock or a single owning thread (the actor; ADR 0055), does the accept thread block only in `accept()`, make no other blocking call and hand each connection off (ADR 0055), and does every socket call have a total deadline measured on the clock interface and a `vault_unavailable` path?
 - Are errors from a closed set of typed codes, with no secret or path in a description and agent-facing text from a fixed table?
 - Does vault state get written only under the generation-directory and two-phase commit rules (SA 5.3), with forward-only staged migration?
 - Is there no `println!`, `eprintln!`, `print!` or `dbg!` anywhere in the core, and no `{:?}` or other string formatting of a secret-bearing value, with no secret value formatted into a log field?

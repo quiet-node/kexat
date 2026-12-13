@@ -48,7 +48,7 @@ Which code these rules bind: "Sections 7.1 to 7.4 bind the Rust core: `kexatd`, 
 
 ### Other rules (AGENTS.md 7.4)
 
-- "Concurrency: no shared mutable state without a lock or a single task owned by one type; no blocking calls on the socket accept path; every socket call has a deadline and a `vault_unavailable` path." (7.4)
+- "Concurrency: no shared mutable state without a lock or a single owning thread (the actor; ADR 0055); the accept thread does nothing that can block on a peer: it blocks only in `accept()`, makes no other blocking call, and hands each connection off (ADR 0055); every socket call has a total deadline measured on the clock interface and a `vault_unavailable` path." (7.4)
 - "Errors: a closed set of typed error codes; no secret or path leaks in descriptions; the error text shown to agents comes from a fixed table." (7.4)
 - "Storage and crashes: follow the generation-directory and two-phase commit rules (SA 5.3); never write vault state outside them. Migration is forward-only and staged." (7.4)
 - "Comments explain why and cite the ADR or SA section for any non-obvious rule. No dead code, no commented-out code, no TODO without an issue reference." (7.4)
@@ -57,7 +57,7 @@ Which code these rules bind: "Sections 7.1 to 7.4 bind the Rust core: `kexatd`, 
 ### Crates and build-time code (AGENTS.md section 3 rule 5)
 
 - "No third-party build-time code. No build scripts that fetch code, package postinstall hooks or generated code from outside this repo. The proc macros and `build.rs` of every dependency are audited."
-- "Third-party runtime crates come only from the allowlist in ADR 0044 (the cryptography set of ADR 0045, rusqlite with bundled SQLCipher, libc), each with a pinned version, written reason, second reviewer and licence check; cargo-deny and cargo-vet run in CI. Any other crate (for example an async runtime, an HTTP or TLS client, a CBOR library) needs its own ADR. ... Adding to the allowlist is an ADR."
+- "Third-party runtime crates come only from the allowlist in ADR 0044 (the cryptography set of ADR 0045, rusqlite with bundled SQLCipher, libc), each with a pinned version, written reason, second reviewer and licence check; cargo-deny and cargo-vet run in CI. ... Any other crate (for example an async runtime, an HTTP or TLS client, a CBOR library) needs its own ADR. ADR 0055 decided that there is no async runtime, and ADR 0056 that there is no CBOR library. ... Adding to the allowlist is an ADR."
 - Cryptography is bound by section 3 rule 1 (no custom cryptography); see `kexat-security`.
 - "Test installs use the test identity ... The `DeviceKeys` software implementation exists only in the separate test bundle. A release build fails if its symbols appear." (AGENTS.md section 4, standing rules)
 
