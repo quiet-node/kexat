@@ -25,6 +25,14 @@ is only a base64 run of 40 or more characters also fails when the file, as that 
 it, holds a PEM or OpenSSH private key header above it. A certificate or public key header
 does not count.
 
+The scan blocks at least what the advisory local hook (.claude/hooks/commit-checks.sh)
+blocks, because this is the binding check. It also applies the hook's two rules that are
+not single patterns: a PEM or PuTTY private key header followed, on its line or within the
+next 30 lines before an END line, by a base64 run of 40 or more characters that mixes upper
+case, lower case and digits (a key written as quoted string pieces); and lines that hold
+only base64, joined before the base64-wrapped key pattern is applied (a key wrapped narrowly).
+test_check_secrets.py fails when the hook's patterns or rules change without this file.
+
 A finding prints the commit, the file and line (or the message line), the pattern name and
 at most the first 4 characters of the match: never the matched value.
 
@@ -53,25 +61,83 @@ PEM_HEADER = re.compile(rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----
 PEM_SAME_LINE_MATERIAL = re.compile(rb"(?:\\n|\\r|\s)+" + BASE64_RUN)
 PEM_NEXT_LINE_MATERIAL = re.compile(rb"\s*(?:" + BASE64_RUN + rb"|Proc-Type:)")
 PEM_BODY_LINE = re.compile(rb"\s*" + BASE64_RUN + rb"\s*")
+BASE64_PEM = re.compile(rb"LS0tLS1CRUdJTi" + BASE64_RUN)
 AGE_DATA = rb"[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}"
 
+# The local hook's rule for a private key header (PEM or PuTTY), mirrored so that this scan blocks whatever
+# the hook blocks: a run of 40 or more base64 characters that mixes upper case, lower case and digits, after
+# the header on its line or on one of the next 30 lines before an END line, finds key material that is not
+# a line of its own, such as a key written as quoted string pieces. The mix keeps a URL path or a hex digest
+# in nearby prose from reading as key material.
+KEY_HEADER = re.compile(rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|PuTTY-User-Key-File-[0-9]+:")
+KEY_BODY_RUN = re.compile(rb"[A-Za-z0-9+/]{40,}")
+KEY_BODY_CLASSES = (re.compile(rb"[A-Z]"), re.compile(rb"[a-z]"), re.compile(rb"[0-9]"))
+KEY_BODY_WINDOW = 30
+PEM_END = b"-----END "
+# A line that holds only base64. The hook joins runs of such lines before it looks for a base64-wrapped key,
+# so a key wrapped narrower than one line of BASE64_PEM is still found.
+BASE64_ONLY_LINE = re.compile(rb"\s*[A-Za-z0-9+/]+=*\s*")
+
+# Each pattern is a known prefix followed by the full length of key material in that format's alphabet, so a
+# format named in prose passes and a value of real length fails. Every key type the local hook detects is
+# here with the same prefix and the same or a shorter minimum length, and a boundary no narrower than the
+# hook's: the hook is advisory and this scan is the binding check (ADR 0047), so it must block at least as
+# much. A length marked UNVERIFIED is the hook's and is not confirmed by the vendor's documentation.
 PATTERNS = (
-    ("base64-wrapped PEM block", re.compile(rb"LS0tLS1CRUdJTi" + BASE64_RUN)),
+    # A private key in base64, as in a Kubernetes secret: the base64 of "-----BEGIN" and 40 or more base64
+    # characters. The hook also needs "PRIVATE KEY" in the header; this one does not, so it blocks more.
+    ("base64-wrapped PEM block", BASE64_PEM),
+    # A PuTTY key file header with its algorithm name.
     ("PuTTY private key", re.compile(rb"PuTTY-User-Key-File-[0-9]+: *[a-z0-9-]+")),
-    ("age secret key", re.compile(rb"AGE-SECRET-KEY-1" + AGE_DATA)),
-    ("GitHub token", re.compile(rb"\bgh[pousr]_[A-Za-z0-9]{36}")),
-    ("GitHub fine-grained token", re.compile(rb"\bgithub_pat_[A-Za-z0-9_]{60,}")),
-    ("AWS access key id", re.compile(rb"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")),
+    # An age identity: Bech32 with the HRP AGE-SECRET-KEY- (X25519) or AGE-SECRET-KEY-PQ- (ML-KEM-768 and
+    # X25519) and 32 bytes of data, 58 characters after the separator 1; Bech32 is all upper or all lower
+    # case. VERIFIED against the C2SP age specification on 2026-12-13.
+    ("age secret key",
+     re.compile(rb"AGE-SECRET-KEY-(?:PQ-)?1" + AGE_DATA + rb"|age-secret-key-(?:pq-)?1" + AGE_DATA.lower())),
+    # A GitHub personal, OAuth, user-to-server, server-to-server or refresh token: prefixes VERIFIED against
+    # the GitHub engineering blog post on the token formats on 2026-12-13. The 36 characters after the prefix
+    # are UNVERIFIED: they are derived from that post's statement that the length stayed at 40 characters.
+    ("GitHub token", re.compile(rb"(?<![A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{36}")),
+    # A GitHub fine-grained token: the hook's 22 characters, an underscore and 59 characters are 82, so 60
+    # or more from the same alphabet covers it. Length UNVERIFIED.
+    ("GitHub fine-grained token", re.compile(rb"github_pat_[A-Za-z0-9_]{60,}")),
+    # An AWS access key id: AKIA or ASIA and 16 upper-case letters or digits. Length UNVERIFIED.
+    ("AWS access key id", re.compile(rb"(?<![A-Za-z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])")),
+    # An AWS secret access key assigned to its usual name, with or without "access" and with = => or :,
+    # as 40 base64 characters. Length UNVERIFIED.
     ("AWS secret access key",
-     re.compile(rb"(?i)aws_?secret_?access_?key[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+])")),
-    ("Slack token", re.compile(rb"\bxox[abprs]-[A-Za-z0-9-]{10,}")),
-    ("Slack app token", re.compile(rb"\bxapp-[0-9]+-[A-Za-z0-9-]{10,}")),
-    ("Slack webhook", re.compile(rb"https://hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[A-Za-z0-9]{20,}")),
+     re.compile(rb"(?i)aws_?secret_?(?:access_?)?key[\"']?\s*[:=]>?\s*[\"']?[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+])")),
+    # A Slack token of the xoxa, xoxb, xoxo, xoxp, xoxr or xoxs kinds: 10 or more characters. Length UNVERIFIED.
+    ("Slack token", re.compile(rb"(?<![A-Za-z0-9])xox[abposr]-[A-Za-z0-9-]{10,}")),
+    # A Slack app-level token: the hook's four parts end in 40 or more characters, so 10 or more after the
+    # first number covers it. Length UNVERIFIED.
+    ("Slack app token", re.compile(rb"xapp-[0-9]+-[A-Za-z0-9-]{10,}")),
+    # A Slack incoming webhook, with or without the scheme: its last part is 20 or more characters.
+    # Length UNVERIFIED.
+    ("Slack webhook", re.compile(rb"hooks\.slack\.com/services/T[A-Za-z0-9_]+/B[A-Za-z0-9_]+/[A-Za-z0-9_]{20,}")),
+    # A Stripe live secret (sk_live_) or restricted (rk_live_) key: prefixes VERIFIED against the Stripe API
+    # keys documentation on 2026-12-13; the minimum of 24 characters is UNVERIFIED (the page states none).
+    ("Stripe live key", re.compile(rb"(?<![A-Za-z0-9])[rs]k_live_[A-Za-z0-9]{24,}")),
+    # An sk- API key, such as an OpenAI or Anthropic key: 32 or more characters, which covers the sk-ant-
+    # and sk-proj- forms. Length UNVERIFIED.
     ("sk- API key", re.compile(rb"(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{32,}")),
-    ("PyPI token", re.compile(rb"\bpypi-[A-Za-z0-9_-]{40,}")),
+    # A Google API key: AIza and 35 characters. Length UNVERIFIED: no Google page states it.
+    ("Google API key", re.compile(rb"AIza[0-9A-Za-z_-]{35}")),
+    # A GitLab personal access token: prefix VERIFIED against the GitLab token documentation on 2026-12-13;
+    # the minimum of 20 characters is UNVERIFIED (the page states none).
+    ("GitLab personal access token", re.compile(rb"glpat-[A-Za-z0-9_-]{20}")),
+    # An npm access token: prefix VERIFIED against the GitHub changelog of 2021-09-23 on 2026-12-13; the 36
+    # characters are UNVERIFIED (the changelog states only a 6-character checksum at the end).
+    ("npm token", re.compile(rb"(?<![A-Za-z0-9_])npm_[A-Za-z0-9]{36}")),
+    # A PyPI token: the hook needs the fixed macaroon header and 50 characters after it, so 40 or more
+    # characters after the prefix covers it. Length UNVERIFIED.
+    ("PyPI token", re.compile(rb"pypi-[A-Za-z0-9_-]{40,}")),
+    # A Hugging Face token: 34 or more characters. Length UNVERIFIED.
     ("Hugging Face token", re.compile(rb"\bhf_[A-Za-z0-9]{34,}")),
-    ("Docker Hub token", re.compile(rb"\bdckr_pat_[A-Za-z0-9_-]{27,}")),
-    ("SendGrid key", re.compile(rb"\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}")),
+    # A Docker Hub personal access token: 27 or more characters. Length UNVERIFIED.
+    ("Docker Hub token", re.compile(rb"dckr_pat_[A-Za-z0-9_-]{27,}")),
+    # A SendGrid key: SG., 22 characters, a dot and 43 characters. Length UNVERIFIED.
+    ("SendGrid key", re.compile(rb"(?<![A-Za-z0-9])SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}")),
 )
 
 
@@ -168,9 +234,64 @@ def first_private_key_header(lines):
     return None
 
 
+def is_key_body(text):
+    """Return whether TEXT holds a base64 run of key length that mixes upper case, lower case and digits."""
+    return any(all(cls.search(run) for cls in KEY_BODY_CLASSES) for run in KEY_BODY_RUN.findall(text))
+
+
+def key_bodies(lines):
+    """Return (header line, body line) for each key body the local hook's header rule finds (KEY_HEADER)."""
+    pairs = []
+    header, left = 0, 0
+    for number, line in enumerate(lines, 1):
+        if left > 0:
+            if PEM_END in line:
+                left = 0
+            else:
+                if is_key_body(line):
+                    pairs.append((header, number))
+                left -= 1
+        match = KEY_HEADER.search(line)
+        if match:
+            if is_key_body(line[match.end():]):
+                pairs.append((number, number))
+            header, left = number, KEY_BODY_WINDOW
+    return pairs
+
+
+def base64_line_runs(lines):
+    """Yield the line numbers of each run of two or more consecutive lines that hold only base64."""
+    run = []
+    for number, line in enumerate(lines, 1):
+        if BASE64_ONLY_LINE.fullmatch(line):
+            run.append(number)
+            continue
+        if len(run) > 1:
+            yield run
+        run = []
+    if len(run) > 1:
+        yield run
+
+
 def findings_in(lines, numbers):
-    """Return (line number, pattern name, shown prefix) for each secret on the given lines."""
+    """Return (line number, pattern name, shown prefix) for each secret on the given lines.
+
+    A key body found by the header rule counts when its header line or its body line is on the given
+    lines, and a wrapped base64 key counts when any of its lines is, so a key split across commits fails.
+    """
+    added = set(numbers)
+    if not added:
+        return []
     found = []
+    for header_number, body_number in key_bodies(lines):
+        if header_number in added or body_number in added:
+            shown = KEY_HEADER.search(lines[header_number - 1]).group(0)
+            found.append((body_number, "private key header with key material", shown))
+    for run in base64_line_runs(lines):
+        if added.intersection(run):
+            match = BASE64_PEM.search(b"".join(lines[number - 1].strip() for number in run))
+            if match:
+                found.append((run[0], "base64-wrapped PEM block over several lines", match.group(0)))
     header = first_private_key_header(lines)
     for number in numbers:
         line = lines[number - 1]
