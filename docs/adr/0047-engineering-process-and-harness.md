@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-13 by the maintainers. Records PRD PD-57 (maintainers, 2026-12-09), PD-96 and PD-97 (maintainers, 2026-12-13); PD-58 applies throughout. Where this ADR goes past the wording of those rows, that part is a decision of this ADR itself, accepted with it; the Decision section lists them. Those that touch PD-97 (b) only widen maintainer approval. The number was reserved for this subject on 2026-12-09. Carries dated amendments of 2026-12-13 to ADR 0036 and ADR 0042 (commands set at M1; repository public before M1).
+Accepted 2026-12-13 by the maintainers. Records PRD PD-57 (maintainers, 2026-12-09), PD-96 and PD-97 (maintainers, 2026-12-13); PD-58 applies throughout. Where this ADR goes past the wording of those rows, that part is a decision of this ADR itself, accepted with it; the Decision section lists them. Those that touch PD-97 (b) only widen maintainer approval. The number was reserved for this subject on 2026-12-09. Carries dated amendments of 2026-12-13 to ADR 0036 and ADR 0042 (commands set at M1; repository public before M1). Amended 2026-12-13 (see Amendment, CI tool set; Proposed with ADR 0054 and accepted only with it): item 9 points to ADR 0054.
 
 ## Date
 
@@ -161,3 +161,9 @@ The coverage tool, a secret scanner in CI, the toolchain and sanitizers the fuzz
 - Outside contributions open (OQ-46): review the panel, DCO enforcement and CI approval rules for outside authors.
 - The project moves to a paid plan: rulesets on a private repository and other approval mechanisms become available.
 - A defect merges that a rule of this ADR should have stopped: tighten the rule (never loosen it without a new ADR).
+
+## Amendment (2026-12-13): CI tool set
+
+The content of this amendment is Proposed with ADR 0054 and is accepted only with it. Item 9 stays as written and is read with this amendment.
+
+- **Item 9.** ADR 0054, once accepted, is the admitting ADR for the CI tools it lists, with a CI tool defined there as a program a workflow installs onto a runner beyond what the pinned runner image provides, every GitHub Action, and every third-party crate only the fuzz crate links: the pinned stable toolchain and a separately pinned nightly for branch coverage and fuzzing only, the coverage tool, the fuzzing tool and its bounded build-time exception inside `fuzz/`, `cargo-deny` and `cargo-vet`, the install method for every tool, and the first-party actions it admits. It also records the tools it does not admit, among them a third-party secret scanner. A CI tool outside its table still needs an amendment of ADR 0054 or its own ADR before use. Which sanitizers the fuzz runs use is left to spike QA/S-2. The history scan of the going-public checklist stays a manual pattern scan.
