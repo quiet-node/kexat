@@ -1,15 +1,33 @@
 #!/usr/bin/env python3
 """Validate the path-to-class table, CODEOWNERS and the reviewer allowlist.
 
-Usage: check_path_classes.py [--root DIR] [PATH ...]
+Usage:
+    check_path_classes.py [--root DIR]
+    check_path_classes.py [--root DIR] classify --paths-from FILE [-z]
 
-With no PATH, checks that the three files under .github/ parse, that every
-table pattern decides the class or approval of some path, that the table meets
-the floor set by ADR 0047 and AGENTS.md section 8, and that CODEOWNERS gates
-exactly the paths the table sends to maintainer approval (ADR 0047 item 6).
-Each PATH given is also classified, and the highest class is printed.
+Validate mode (no command) checks that the three files under .github/ parse,
+that every table pattern decides the class or approval of some path, that the
+table meets the floor set by ADR 0047 and AGENTS.md section 8, and that
+CODEOWNERS gates exactly the paths the table sends to maintainer approval
+(ADR 0047 item 6).
+
+Classify mode runs the same checks, then reads repository-relative paths from
+FILE, one per line, or NUL-separated with -z (for example from
+"git diff --name-only -z"). For each path it prints one line
+
+    CLASS<TAB>APPROVAL<TAB>PATH
+
+where CLASS is S0 to S3 and APPROVAL is "maintainer" or "-", then a final
+line "HIGHEST<TAB>CLASS". A path the table does not cover is S3 maintainer.
+FILE has the same size and line-length caps as the table; it must be UTF-8
+with no control characters in any path, and must name at least one path.
+On any error nothing is printed to standard output, the errors go to
+standard error, and the exit status is non-zero, so a caller fails closed.
 
 Exit status: 0 when every check passes, 1 on any error, 2 on a usage error.
+
+Tests, from the repository root:
+    python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 
 The files are hostile input: each read is capped in size and line length,
 must be printable ASCII, and is parsed by a fixed grammar. No file content is
@@ -49,8 +67,12 @@ LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
 # collides with a pattern segment.
 PROBE = "~probe"
 
-# Minimum class and required approval for paths named by ADR 0047 (items 2, 6
-# and 7) and AGENTS.md section 8. The table may be stricter, never weaker.
+# Minimum class and required approval per path. Rows come from ADR 0047
+# (items 2, 6 and 7), AGENTS.md section 8 and the classes the table already
+# sets. The table may be stricter, never weaker. This floor is what makes
+# "lowering a class needs an ADR" checkable: lowering a path below its row
+# fails here, so the row must change too, and this script is a harness path
+# run from the base commit.
 FLOOR = (
     # Harness paths (ADR 0047 item 7, AGENTS.md section 12).
     ("AGENTS.md", 0, True),
@@ -96,18 +118,21 @@ FLOOR = (
     ("crates/kexat-ipc-server/src/lib.rs", S3, True),
     ("crates/kexat-sys/src/lib.rs", S3, True),
     ("crates/kexat-core/src/lib.rs", S3, True),
-    # Derived at least S2 (AGENTS.md section 8: parsers, socket code, logging,
-    # storage layout; guard-carrying code).
-    ("crates/kexat-types/src/lib.rs", 2, False),
+    ("crates/kexat-store/src/lib.rs", S3, True),  # keys SQLCipher, holds the slot D wrap
+    # Raised to S3 where the plan leaves the contents open (PD-57).
+    ("crates/kexat-types/src/lib.rs", S3, True),
+    ("crates/kexat-parsers/src/lib.rs", S3, True),
+    ("crates/kexat-ssh-rules/src/lib.rs", S3, True),
+    ("crates/kexat-import/src/lib.rs", S3, True),
+    ("crates/kexat-bridge/src/lib.rs", S3, True),
+    ("crates/kexat-ipc-client/src/lib.rs", S3, True),
+    ("docs/format/labels.md", S3, True),
+    ("docs/runbooks/release.md", S3, True),
+    # Derived at least S2 (AGENTS.md section 8: parsers, socket code, logging;
+    # guard-carrying code).
     ("crates/kexat-wire/src/lib.rs", 2, False),
-    ("crates/kexat-parsers/src/lib.rs", 2, False),
-    ("crates/kexat-ssh-rules/src/lib.rs", 2, False),
-    ("crates/kexat-import/src/lib.rs", 2, False),
-    ("crates/kexat-store/src/lib.rs", 2, False),
     ("crates/kexat-log/src/lib.rs", 2, False),
-    ("crates/kexat-bridge/src/lib.rs", 2, False),
     ("crates/kexat-ipc/src/lib.rs", 2, False),
-    ("crates/kexat-ipc-client/src/lib.rs", 2, False),
     ("crates/kexat-mcp/src/lib.rs", 2, False),
     ("extension/content/fill.js", 2, False),
     # Fail closed: an unplanned crate or top-level path stays S3.
@@ -186,8 +211,8 @@ def _check_text(text, name="input"):
                 raise CheckError(f"{name} line {number}: character {ord(ch):#04x} is not printable ASCII")
 
 
-def read_capped(path):
-    """Read a regular file of at most MAX_FILE_BYTES of printable ASCII text."""
+def _read_capped_bytes(path):
+    """Read a regular file of at most MAX_FILE_BYTES, following no symlink."""
     path = Path(path)
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
@@ -203,6 +228,12 @@ def read_capped(path):
         data = handle.read(MAX_FILE_BYTES + 1)
     if len(data) > MAX_FILE_BYTES:
         raise CheckError(f"{path}: larger than {MAX_FILE_BYTES} bytes")
+    return data
+
+
+def read_capped(path):
+    """Read a regular file of at most MAX_FILE_BYTES of printable ASCII text."""
+    data = _read_capped_bytes(path)
     try:
         text = data.decode("ascii")
     except UnicodeDecodeError:
@@ -318,6 +349,27 @@ def parse_allowlist(text):
     return logins
 
 
+def read_paths(path, nul):
+    """Read the classify-mode path list: one path per line, or per NUL with -z."""
+    data = _read_capped_bytes(path)
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise CheckError(f"{path}: not UTF-8 text") from None
+    items = text.split("\0" if nul else "\n")
+    if items[-1] == "":
+        items.pop()
+    if not items:
+        raise CheckError(f"{path}: no paths")
+    for number, item in enumerate(items, 1):
+        if len(item) > MAX_LINE_CHARS:
+            raise CheckError(f"{path}: path {number} is longer than {MAX_LINE_CHARS} characters")
+        if any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F for ch in item):
+            raise CheckError(f"{path}: path {number} holds a control character")
+        split_path(item)
+    return items
+
+
 def split_path(path):
     """Split a repository-relative path; raise CheckError if it is not one."""
     if not path or "\0" in path or path.startswith("/") or path.endswith("/"):
@@ -329,7 +381,11 @@ def split_path(path):
 
 
 def _classify_segments(rules, segs):
-    matched = [r for r in rules if r.pattern.matches(segs)]
+    return _resolve([r for r in rules if r.pattern.matches(segs)])
+
+
+def _resolve(matched):
+    """Class and approval from the rules that match one path."""
     if not any(r.pattern.kind == "anchored" for r in matched):
         # Fail closed: a path no anchored pattern covers is S3 with approval;
         # unanchored patterns only raise a class, never set one alone.
@@ -355,9 +411,11 @@ def probes(patterns):
     """One probe path per region of paths the grammar can tell apart.
 
     A path's result depends only on which anchored patterns are prefixes of
-    it and which unanchored patterns match one of its segments, so probing
-    every anchored base, and below it every subset of unanchored exemplars,
-    covers every case.
+    it and which unanchored patterns match one of its segments. Below every
+    anchored base, each subset of unanchored exemplars is probed directly
+    under the base and one and two levels deeper, under a directory no
+    pattern names, so an anchored pattern that happens to share an
+    exemplar's name cannot hide the deeper region.
     """
     bases = {()}
     exemplars = []
@@ -373,6 +431,10 @@ def probes(patterns):
         for size in range(len(exemplars) + 1):
             for subset in itertools.combinations(exemplars, size):
                 result.add(base + subset + (PROBE,))
+                for depth in (1, 2):
+                    result.add(base + (PROBE,) * depth + subset)
+                if subset:
+                    result.add(base + subset)
     return sorted(result)
 
 
@@ -389,18 +451,17 @@ def check_table(rules):
     would give the same result.
     """
     errors = []
-    all_probes = probes(r.pattern for r in rules)
+    matched = [[r for r in rules if r.pattern.matches(segs)] for segs in probes(r.pattern for r in rules)]
     for rule in rules:
-        others = [r for r in rules if r is not rule]
         decides = False
-        for segs in all_probes:
-            if not rule.pattern.matches(segs):
+        for hits in matched:
+            if rule not in hits:
                 continue
-            rivals = [r for r in others if r.pattern.matches(segs)]
+            rivals = [r for r in hits if r is not rule]
             dominated = any(r.cls >= rule.cls and r.approval >= rule.approval for r in rivals)
             if rule.pattern.kind == "anchored" and not dominated:
                 decides = True
-            elif _classify_segments(rules, segs) != _classify_segments(others, segs):
+            elif _resolve(hits) != _resolve(rivals):
                 decides = True
             if decides:
                 break
@@ -434,9 +495,13 @@ def check_codeowners(rules, lines):
             errors.append(f"{_render(segs)}: the table requires maintainer approval but CODEOWNERS does not require {OWNER} (not gated)")
         elif gated and not needs:
             errors.append(f"{_render(segs)}: CODEOWNERS requires {OWNER} but the table does not require maintainer approval (over-gated)")
+    last_matches = set()
+    for segs in all_probes:
+        hits = [index for index, line in enumerate(lines) if line.pattern.matches(segs)]
+        if hits:
+            last_matches.add(hits[-1])
     for index, line in enumerate(lines):
-        later = lines[index + 1:]
-        if not any(line.pattern.matches(s) and not any(o.pattern.matches(s) for o in later) for s in all_probes):
+        if index not in last_matches:
             errors.append(f"{CODEOWNERS_PATH} line {line.line}: pattern {line.pattern.text} is never the last match for any path")
     if len(errors) > MAX_REPORTED:
         errors = errors[:MAX_REPORTED] + [f"{len(errors) - MAX_REPORTED} more errors not shown"]
@@ -471,24 +536,29 @@ def validate(root):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Validate the path-to-class table, CODEOWNERS and the reviewer allowlist.")
     parser.add_argument("--root", default=".", help="repository root (default: current directory)")
-    parser.add_argument("paths", nargs="*", help="repository-relative paths to classify")
+    commands = parser.add_subparsers(dest="command")
+    classify_parser = commands.add_parser("classify", help="classify the paths listed in a file")
+    classify_parser.add_argument("--paths-from", required=True, metavar="FILE", help="file of repository-relative paths")
+    classify_parser.add_argument("-z", action="store_true", help="paths are NUL-separated, not newline-separated")
     args = parser.parse_args(argv)
     errors = validate(args.root)
-    if not errors and args.paths:
-        rules = parse_table(read_capped(Path(args.root) / TABLE_PATH))
+    output = []
+    if not errors and args.command == "classify":
         try:
-            results = [(path, *classify(rules, path)) for path in args.paths]
+            rules = parse_table(read_capped(Path(args.root) / TABLE_PATH))
+            results = [(path, *classify(rules, path)) for path in read_paths(args.paths_from, args.z)]
         except CheckError as err:
             errors.append(str(err))
         else:
-            for path, cls, needs in results:
-                print(f"S{cls} {'maintainer' if needs else '-'} {path}")
-            top = max(cls for _, cls, _ in results)
-            needs_any = any(needs for _, _, needs in results)
-            print(f"derived S{top}{' maintainer' if needs_any else ''}")
-    for error in errors:
-        print(f"error: {error}")
-    return 1 if errors else 0
+            output = [f"S{cls}\t{'maintainer' if needs else '-'}\t{path}" for path, cls, needs in results]
+            output.append(f"HIGHEST\tS{max(cls for _, cls, _ in results)}")
+    if errors:
+        for error in errors:
+            print(f"error: {error}", file=sys.stderr)
+        return 1
+    for line in output:
+        print(line)
+    return 0
 
 
 if __name__ == "__main__":

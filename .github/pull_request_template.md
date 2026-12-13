@@ -12,7 +12,7 @@
 
 Declared class: <!-- S0, S1, S2 or S3 (AGENTS.md section 8) -->
 
-The class is re-derived from the changed paths by `.github/path-classes.txt`; the higher of the declared and the derived class applies.
+The class is re-derived from the changed paths by `.github/path-classes.txt`; the higher of the declared and the derived class applies, and any mismatch between them is a blocker.
 
 <!-- For S2 and S3, answer each question below. For S0 and S1, delete this list. -->
 

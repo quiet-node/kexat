@@ -1,6 +1,8 @@
 """Tests for check_path_classes.py.
 
-Run from the repository root: python3 -m unittest discover -s .github/scripts
+Run from the repository root:
+
+    python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 """
 
 import io
@@ -8,7 +10,8 @@ import os
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+import subprocess
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -80,7 +83,7 @@ EXPECTED = [
     ("crates/kexat-mcp/src/server.rs", 2, N),
     ("crates/kexat-ipc/src/frames.rs", 2, N),
     ("crates/kexat-types/src/limits.rs", 3, M),
-    ("crates/kexat-store/src/schema.rs", 2, N),
+    ("crates/kexat-store/src/schema.rs", 3, M),  # keys SQLCipher, holds the slot D wrap
     ("crates/kexat-log/src/chain.rs", 2, N),
     ("extension/content/fill.js", 2, N),
     ("fuzz/corpus/helper_frame/0001", 2, N),
@@ -139,12 +142,11 @@ class RepositoryFiles(unittest.TestCase):
         text = cpc.read_capped(REPO / cpc.ALLOWLIST_PATH)
         self.assertEqual(cpc.parse_allowlist(text), [])
 
-    def test_cli_exit_zero_and_derived_class(self):
-        out = io.StringIO()
-        with redirect_stdout(out):
-            code = cpc.main(["--root", str(REPO), "docs/research/x.md", "crates/kexat-wire/src/a.rs"])
-        self.assertEqual(code, 0)
-        self.assertIn("derived S2", out.getvalue())
+    def test_cli_validate_exits_zero(self):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(cpc.main(["--root", str(REPO)]), 0)
+        self.assertEqual(err.getvalue(), "")
 
 
 class TableGrammar(unittest.TestCase):
@@ -289,6 +291,15 @@ class Floor(unittest.TestCase):
             ("S0 maintainer /docs/adr/", "S0 - /docs/adr/"),
             ("S3 maintainer *.entitlements", "S2 maintainer *.entitlements"),
             ("S3 maintainer /extension/manifest.json", "S2 maintainer /extension/manifest.json"),
+            ("S3 maintainer /crates/kexat-store/", "S2 - /crates/kexat-store/"),
+            ("S3 maintainer /crates/kexat-types/", "S2 - /crates/kexat-types/"),
+            ("S3 maintainer /crates/kexat-parsers/", "S2 - /crates/kexat-parsers/"),
+            ("S3 maintainer /crates/kexat-ssh-rules/", "S2 - /crates/kexat-ssh-rules/"),
+            ("S3 maintainer /crates/kexat-import/", "S2 - /crates/kexat-import/"),
+            ("S3 maintainer /crates/kexat-bridge/", "S2 - /crates/kexat-bridge/"),
+            ("S3 maintainer /crates/kexat-ipc-client/", "S2 - /crates/kexat-ipc-client/"),
+            ("S3 maintainer /docs/format/", "S0 maintainer /docs/format/"),
+            ("S3 maintainer /docs/runbooks/", "S0 maintainer /docs/runbooks/"),
         ):
             with self.subTest(old=old):
                 self.assertIn(old, text)
@@ -353,6 +364,19 @@ class CodeOwners(unittest.TestCase):
             with self.subTest(line=line):
                 with self.assertRaises(cpc.CheckError):
                     cpc.parse_codeowners(line + "\n")
+
+    def test_unanchored_name_below_a_subdirectory_is_probed(self):
+        # Regression: gating only c/Cargo.toml leaves c/sub/Cargo.toml ungated.
+        rules = table("S0 - /c/", "S2 maintainer Cargo.toml")
+        errors = cpc.check_codeowners(rules, codeowners("* @quiet-node", "/c/", "/c/Cargo.toml @quiet-node"))
+        self.assertTrue(any("not gated" in e and e.startswith("c/~probe/") for e in errors))
+        self.assertEqual(cpc.check_codeowners(rules, codeowners("* @quiet-node", "/c/", "Cargo.toml @quiet-node")), [])
+
+    def test_probes_reach_one_and_two_levels_below_each_base(self):
+        found = set(cpc.probes([cpc.parse_pattern("/c/"), cpc.parse_pattern("Cargo.toml")]))
+        for segs in (("c", "Cargo.toml"), ("c", cpc.PROBE, "Cargo.toml"), ("c", cpc.PROBE, cpc.PROBE, "Cargo.toml")):
+            with self.subTest(segs=segs):
+                self.assertIn(segs, found)
 
     def test_codeowners_duplicate_fails(self):
         with self.assertRaises(cpc.CheckError):
@@ -435,14 +459,117 @@ class HostileInput(unittest.TestCase):
         errors = cpc.validate(root)
         self.assertTrue(any("review-allowlist.txt" in e for e in errors))
         self.assertTrue(any("floor" in e for e in errors))
-        out = io.StringIO()
-        with redirect_stdout(out):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
             self.assertEqual(cpc.main(["--root", str(root)]), 1)
+        self.assertIn("error:", err.getvalue())
 
-    def test_cli_rejects_invalid_path_argument(self):
-        out = io.StringIO()
-        with redirect_stdout(out):
-            self.assertEqual(cpc.main(["--root", str(REPO), "../etc/passwd"]), 1)
+
+class ClassifyMode(unittest.TestCase):
+    """check_path_classes.py classify --paths-from FILE [-z]."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_mode(self, data, nul=False, root=REPO):
+        paths = self.dir / "paths"
+        paths.write_bytes(data)
+        argv = ["--root", str(root), "classify", "--paths-from", str(paths)] + (["-z"] if nul else [])
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = cpc.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def assert_fails_closed(self, data, nul=False, root=REPO):
+        code, out, err = self.run_mode(data, nul, root)
+        self.assertNotEqual(code, 0)
+        self.assertEqual(out, "")
+        self.assertIn("error:", err)
+
+    def expected_output(self, rows):
+        lines = [f"S{cls}\t{'maintainer' if appr else '-'}\t{path}" for path, cls, appr in rows]
+        lines.append(f"HIGHEST\tS{max(cls for _, cls, _ in rows)}")
+        return "\n".join(lines) + "\n"
+
+    def test_every_example_path_newline_separated(self):
+        data = "".join(path + "\n" for path, _, _ in EXPECTED).encode()
+        self.assertEqual(self.run_mode(data), (0, self.expected_output(EXPECTED), ""))
+
+    def test_every_example_path_nul_separated(self):
+        data = "".join(path + "\0" for path, _, _ in EXPECTED).encode()
+        self.assertEqual(self.run_mode(data, nul=True), (0, self.expected_output(EXPECTED), ""))
+
+    def test_highest_class(self):
+        code, out, _ = self.run_mode(b"docs/research/a.md\ncrates/kexat-wire/src/a.rs\n")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.endswith("HIGHEST\tS2\n"))
+
+    def test_hostile_but_valid_names(self):
+        rows = [
+            ("docs/research/a b.md", 0, N),
+            ("-rf", 3, M),
+            ("--root", 3, M),
+            ("docs/research/\u00e9t\u00e9.md", 0, N),
+            ("crates/kexat-wire/src/$(touch x).rs", 2, N),
+        ]
+        for nul in (False, True):
+            with self.subTest(nul=nul):
+                sep = "\0" if nul else "\n"
+                data = "".join(path + sep for path, _, _ in rows).encode()
+                self.assertEqual(self.run_mode(data, nul), (0, self.expected_output(rows), ""))
+
+    def test_unmatched_path_is_s3_maintainer(self):
+        self.assertEqual(self.run_mode(b"newdir/x\n"), (0, "S3\tmaintainer\tnewdir/x\nHIGHEST\tS3\n", ""))
+
+    def test_fails_closed(self):
+        cases = {
+            "empty": (b"", False),
+            "empty nul": (b"", True),
+            "blank line": (b"docs/research/a.md\n\n", False),
+            "newline inside path with -z": (b"docs/research/a\nS0\t-\tx\0", True),
+            "tab": (b"docs/research/a\tb\n", False),
+            "carriage return": (b"docs/research/a.md\r\n", False),
+            "escape": (b"docs/\x1b[2Jx\n", False),
+            "nul without -z": (b"docs/research/a.md\0\n", False),
+            "c1 control": ("docs/\u0085x\n".encode(), False),
+            "invalid utf-8": (b"docs/\xff\n", False),
+            "parent segment": (b"../etc/passwd\n", False),
+            "absolute": (b"/etc/passwd\n", False),
+            "long path": (b"a/" * (cpc.MAX_LINE_CHARS // 2 + 1) + b"\n", False),
+            "oversize": (b"docs/research/a.md\n" * (cpc.MAX_FILE_BYTES // 19 + 1), False),
+        }
+        for name, (data, nul) in cases.items():
+            with self.subTest(case=name):
+                self.assert_fails_closed(data, nul)
+
+    def test_malformed_table_fails_closed(self):
+        root = self.dir / "repo"
+        (root / ".github").mkdir(parents=True)
+        (root / ".github" / "path-classes.txt").write_bytes(b"S9 - /docs/\n")
+        (root / ".github" / "CODEOWNERS").write_bytes(b"* @quiet-node\n")
+        (root / ".github" / "review-allowlist.txt").write_bytes(b"")
+        self.assert_fails_closed(b"docs/a.md\n", root=root)
+
+    def test_missing_paths_file_fails_closed(self):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = cpc.main(["--root", str(REPO), "classify", "--paths-from", str(self.dir / "missing")])
+        self.assertEqual((code, out.getvalue()), (1, ""))
+
+    def test_command_line_end_to_end(self):
+        paths = self.dir / "paths"
+        paths.write_bytes(b"extension/manifest.json\0docs/research/a.md\0")
+        script = Path(cpc.__file__).resolve()
+        result = subprocess.run(
+            [sys.executable, "-I", str(script), "classify", "--paths-from", str(paths), "-z"],
+            cwd=REPO, capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "S3\tmaintainer\textension/manifest.json\nS0\t-\tdocs/research/a.md\nHIGHEST\tS3\n")
 
 
 if __name__ == "__main__":

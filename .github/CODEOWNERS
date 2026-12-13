@@ -13,12 +13,12 @@
 # https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
 #   - The last matching pattern takes precedence.
 #   - A pattern with no owner leaves that path without a code owner.
-#   - /dir/ covers every file below that directory, at any depth.
+#   - /dir/ covers every file below that directory, at any depth, and
+#     /name covers a directory of that name too (the /apps/github example).
 #   - Paths are case sensitive. A line with invalid syntax is skipped.
 #   - Patterns follow most of the same rules as gitignore files.
-# Rules taken from gitignore and not stated on that page: a pattern with no
-# slash (Cargo.toml, *.entitlements) matches at any depth, and /name also
-# covers a directory of that name and everything below it.
+# Rule taken from gitignore and not stated on that page: a pattern with no
+# slash (Cargo.toml, *.entitlements) matches at any depth.
 #
 # Order: the default first, then paths with no owner, then the gated paths
 # below them, then the any-depth patterns, which must stay last. Only the
@@ -37,7 +37,6 @@
 /Cargo.lock
 /docs/research/
 /crates/kexat-wire/
-/crates/kexat-store/
 /crates/kexat-log/
 /crates/kexat-ipc/
 /crates/kexat-mcp/
@@ -77,6 +76,7 @@
 /crates/kexat-crypto/ @quiet-node
 /crates/kexat-import/ @quiet-node
 /crates/kexat-sys/ @quiet-node
+/crates/kexat-store/ @quiet-node
 /crates/kexat-backup/ @quiet-node
 /crates/kexat-egress/ @quiet-node
 /crates/kexat-courier/ @quiet-node
