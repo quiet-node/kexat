@@ -492,7 +492,8 @@ class ClassifyMode(unittest.TestCase):
 
     def expected_output(self, rows):
         lines = [f"S{cls}\t{'maintainer' if appr else '-'}\t{path}" for path, cls, appr in rows]
-        lines.append(f"HIGHEST\tS{max(cls for _, cls, _ in rows)}")
+        approval = "maintainer" if any(appr for _, _, appr in rows) else "-"
+        lines.append(f"HIGHEST\tS{max(cls for _, cls, _ in rows)}\t{approval}")
         return "\n".join(lines) + "\n"
 
     def test_every_example_path_newline_separated(self):
@@ -506,14 +507,18 @@ class ClassifyMode(unittest.TestCase):
     def test_highest_class(self):
         code, out, _ = self.run_mode(b"docs/research/a.md\ncrates/kexat-wire/src/a.rs\n")
         self.assertEqual(code, 0)
-        self.assertTrue(out.endswith("HIGHEST\tS2\n"))
+        self.assertTrue(out.endswith("HIGHEST\tS2\t-\n"))
+
+    def test_summary_reports_approval_for_low_class(self):
+        code, out, _ = self.run_mode(b"docs/adr/0001-example.md\ndocs/research/a.md\n")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.endswith("HIGHEST\tS0\tmaintainer\n"))
 
     def test_hostile_but_valid_names(self):
         rows = [
             ("docs/research/a b.md", 0, N),
             ("-rf", 3, M),
             ("--root", 3, M),
-            ("docs/research/\u00e9t\u00e9.md", 0, N),
             ("crates/kexat-wire/src/$(touch x).rs", 2, N),
         ]
         for nul in (False, True):
@@ -523,7 +528,7 @@ class ClassifyMode(unittest.TestCase):
                 self.assertEqual(self.run_mode(data, nul), (0, self.expected_output(rows), ""))
 
     def test_unmatched_path_is_s3_maintainer(self):
-        self.assertEqual(self.run_mode(b"newdir/x\n"), (0, "S3\tmaintainer\tnewdir/x\nHIGHEST\tS3\n", ""))
+        self.assertEqual(self.run_mode(b"newdir/x\n"), (0, "S3\tmaintainer\tnewdir/x\nHIGHEST\tS3\tmaintainer\n", ""))
 
     def test_fails_closed(self):
         cases = {
@@ -536,15 +541,26 @@ class ClassifyMode(unittest.TestCase):
             "escape": (b"docs/\x1b[2Jx\n", False),
             "nul without -z": (b"docs/research/a.md\0\n", False),
             "c1 control": ("docs/\u0085x\n".encode(), False),
+            "line separator": ("docs/research/a\u2028S0\t-\tx\n".encode(), False),
+            "paragraph separator with -z": ("docs/research/a\u2029b\0".encode(), True),
+            "bidi override": ("docs/research/\u202ex.md\n".encode(), False),
+            "accented letter": ("docs/research/\u00e9t\u00e9.md\n".encode(), False),
+            "delete": (b"docs/research/a\x7f\n", False),
             "invalid utf-8": (b"docs/\xff\n", False),
             "parent segment": (b"../etc/passwd\n", False),
             "absolute": (b"/etc/passwd\n", False),
             "long path": (b"a/" * (cpc.MAX_LINE_CHARS // 2 + 1) + b"\n", False),
-            "oversize": (b"docs/research/a.md\n" * (cpc.MAX_FILE_BYTES // 19 + 1), False),
+            "oversize": (b"docs/research/a.md\n" * (cpc.MAX_PATHS_BYTES // 19 + 1), False),
         }
         for name, (data, nul) in cases.items():
             with self.subTest(case=name):
                 self.assert_fails_closed(data, nul)
+
+    def test_large_path_list(self):
+        rows = [(f"vendor/crate-{i:04d}/src/lib.rs", 2, M) for i in range(5000)]
+        data = "".join(path + "\0" for path, _, _ in rows).encode()
+        self.assertGreater(len(data), cpc.MAX_FILE_BYTES)
+        self.assertEqual(self.run_mode(data, nul=True), (0, self.expected_output(rows), ""))
 
     def test_malformed_table_fails_closed(self):
         root = self.dir / "repo"
@@ -569,7 +585,7 @@ class ClassifyMode(unittest.TestCase):
             cwd=REPO, capture_output=True, text=True, timeout=60,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, "S3\tmaintainer\textension/manifest.json\nS0\t-\tdocs/research/a.md\nHIGHEST\tS3\n")
+        self.assertEqual(result.stdout, "S3\tmaintainer\textension/manifest.json\nS0\t-\tdocs/research/a.md\nHIGHEST\tS3\tmaintainer\n")
 
 
 if __name__ == "__main__":

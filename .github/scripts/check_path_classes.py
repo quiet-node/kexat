@@ -18,9 +18,12 @@ FILE, one per line, or NUL-separated with -z (for example from
     CLASS<TAB>APPROVAL<TAB>PATH
 
 where CLASS is S0 to S3 and APPROVAL is "maintainer" or "-", then a final
-line "HIGHEST<TAB>CLASS". A path the table does not cover is S3 maintainer.
-FILE has the same size and line-length caps as the table; it must be UTF-8
-with no control characters in any path, and must name at least one path.
+line "HIGHEST<TAB>CLASS<TAB>APPROVAL" with the highest class and
+"maintainer" if any path needs it. A path the table does not cover is S3
+maintainer. FILE is capped at MAX_PATHS_BYTES in total and each path at
+MAX_LINE_CHARS; it must name at least one path, and every path must be
+printable ASCII. A path with any other character, a non-ASCII name
+included, fails closed and needs maintainers.
 On any error nothing is printed to standard output, the errors go to
 standard error, and the exit status is non-zero, so a caller fails closed.
 
@@ -50,6 +53,7 @@ ALLOWLIST_PATH = Path(".github/review-allowlist.txt")
 
 OWNER = "@quiet-node"
 MAX_FILE_BYTES = 64 * 1024
+MAX_PATHS_BYTES = 4 * 1024 * 1024
 MAX_LINE_CHARS = 200
 MAX_RULES = 300
 MAX_UNANCHORED = 4
@@ -211,8 +215,8 @@ def _check_text(text, name="input"):
                 raise CheckError(f"{name} line {number}: character {ord(ch):#04x} is not printable ASCII")
 
 
-def _read_capped_bytes(path):
-    """Read a regular file of at most MAX_FILE_BYTES, following no symlink."""
+def _read_capped_bytes(path, cap=MAX_FILE_BYTES):
+    """Read a regular file of at most cap bytes, following no symlink."""
     path = Path(path)
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
@@ -223,11 +227,11 @@ def _read_capped_bytes(path):
         os.close(fd)
         raise CheckError(f"{path}: not a regular file")
     with os.fdopen(fd, "rb") as handle:
-        if info.st_size > MAX_FILE_BYTES:
-            raise CheckError(f"{path}: larger than {MAX_FILE_BYTES} bytes")
-        data = handle.read(MAX_FILE_BYTES + 1)
-    if len(data) > MAX_FILE_BYTES:
-        raise CheckError(f"{path}: larger than {MAX_FILE_BYTES} bytes")
+        if info.st_size > cap:
+            raise CheckError(f"{path}: larger than {cap} bytes")
+        data = handle.read(cap + 1)
+    if len(data) > cap:
+        raise CheckError(f"{path}: larger than {cap} bytes")
     return data
 
 
@@ -351,11 +355,11 @@ def parse_allowlist(text):
 
 def read_paths(path, nul):
     """Read the classify-mode path list: one path per line, or per NUL with -z."""
-    data = _read_capped_bytes(path)
+    data = _read_capped_bytes(path, MAX_PATHS_BYTES)
     try:
-        text = data.decode("utf-8")
+        text = data.decode("ascii")
     except UnicodeDecodeError:
-        raise CheckError(f"{path}: not UTF-8 text") from None
+        raise CheckError(f"{path}: a path holds a non-ASCII character") from None
     items = text.split("\0" if nul else "\n")
     if items[-1] == "":
         items.pop()
@@ -364,7 +368,7 @@ def read_paths(path, nul):
     for number, item in enumerate(items, 1):
         if len(item) > MAX_LINE_CHARS:
             raise CheckError(f"{path}: path {number} is longer than {MAX_LINE_CHARS} characters")
-        if any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F for ch in item):
+        if not all(" " <= ch <= "~" for ch in item):
             raise CheckError(f"{path}: path {number} holds a control character")
         split_path(item)
     return items
@@ -551,7 +555,8 @@ def main(argv=None):
             errors.append(str(err))
         else:
             output = [f"S{cls}\t{'maintainer' if needs else '-'}\t{path}" for path, cls, needs in results]
-            output.append(f"HIGHEST\tS{max(cls for _, cls, _ in results)}")
+            approval = "maintainer" if any(needs for _, _, needs in results) else "-"
+            output.append(f"HIGHEST\tS{max(cls for _, cls, _ in results)}\t{approval}")
     if errors:
         for error in errors:
             print(f"error: {error}", file=sys.stderr)
