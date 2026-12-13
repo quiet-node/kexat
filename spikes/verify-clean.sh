@@ -147,8 +147,14 @@ check "installer receipts" pkgutil --pkgs
 check_dir "system-wide Chrome native messaging manifests" /Library/Google/Chrome/NativeMessagingHosts
 
 if [ -n "$root" ]; then
+    parent="${root%/*}"
+    [ -n "$parent" ] || parent=/
     if [ -e "$root" ] || [ -L "$root" ]; then
         finding "install root exists: $root"
+    elif [ ! -d "$parent" ] || [ ! -x "$parent" ]; then
+        # A missing root reads as absent only when its parent can be searched;
+        # otherwise the test cannot tell absent from unreadable.
+        check_failed "install root (its parent $parent cannot be searched)"
     fi
     if [ -n "$procs" ]; then
         report "processes running from the install root" "$(printf '%s\n' "$procs" | grep -F -- "$root" || true)"

@@ -48,98 +48,218 @@ Rows are from IMPLEMENTATION_PLAN sections 2.3 (Wave 1) and 2.4 (Wave 2); sectio
 
 ### 3.1 Shell, variables and checks
 
-Every command below is written for the POSIX shell. In each Terminal session used for cleanup, start `/bin/sh` first, then set the variables and paste the functions of this section; each account's session sets them for itself. Every command expands a variable as `"${NAME:?}"`, so the shell refuses to run it if the variable is empty or unset.
+Every command below works in the owner's Terminal shell (`zsh`) and in `/bin/sh`; the functions of this section were tested in both on macOS 27.0.1. In each Terminal session used for cleanup, set the variables and paste the functions once; each account's session sets them for itself. Every command expands a variable as `"${NAME:?}"`, so the shell refuses to run it if the variable is empty or unset.
 
 Identity variables, set once per session from the fixed values (PRD OQ-98) and the spike report:
 
 ```sh
 SPIKE_PREFIX=''        # spike-only reverse-DNS prefix (plan 2.1 "Identity")
 SPIKE_ROOT=''          # spike install root, absolute path, from the spike report
-SPIKE_ROOT_PARENT=''   # the directory fixed as the parent of spike install roots
 SPIKE_KEYCHAIN_ID=''   # spike-only keychain identifier, from the spike report
 ```
 
-Per-item variables, each set by hand to one value copied from the spike report and from the listing just before the command, never from a pattern: `LABEL` (a launchd label), `USER_UID` (the UID of a logged-in user), `PID` (a process number), `ACCOUNT` (a role account name), `ACCOUNT_UID` (its UID, recorded in 4.4), `GROUP` (a group name), `PKG_ID` (a package receipt identifier), `TARGET` (one absolute file or directory path), `ANCHOR` (a packet-filter anchor), `TOKEN` (a packet-filter enable token), `CA_NAME`, `CERT_FILE` and `SHA1` (the test certificate authority's name, file and SHA-1 hash), and `BUNDLE_ID` (a spike app's bundle identifier).
+Per-item variables, each set by hand to one value copied from the spike report and from the listing just before the command, never from a pattern: `LABEL` (a launchd label), `USER_UID` (the UID of a logged-in user), `PID` (a process number), `ACCOUNT` and `ACCOUNT_GUID` (a role account's name and the `GeneratedUID` that the report and the `.accounts` marker record for it), `GROUP` and `GROUP_GID` (a group's name and the group ID the report records), `PKG_ID` (a package receipt identifier), `TARGET` (one absolute file or directory path), `ANCHOR` (a packet-filter anchor), `TOKEN` (a packet-filter enable token), `CA_NAME`, `CERT_FILE` and `SHA1` (the test certificate authority's name, file and SHA-1 hash), and `BUNDLE_ID` (a spike app's bundle identifier).
+
+Output variables, set only by the functions below and only on success: `SPIKE_PREFIX_OK` and `SPIKE_RE` (by `spike_prefix_check`), `SPIKE_ID_OK`, `SPIKE_TARGET_OK`, `SPIKE_ROOT_REAL`, `SPIKE_ACCOUNT_OK` and `SPIKE_ACCOUNT_UID`, and `SPIKE_GROUP_OK`. Each function clears its outputs first, so a refusal never leaves an older value behind.
 
 Functions, pasted once per session:
 
 ```sh
+_spike_lc() {
+    printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
+}
+
+_spike_ready() {
+    if [ -n "${SPIKE_RE:-}" ] && [ -n "${SPIKE_PREFIX_OK:-}" ] && [ "${SPIKE_PREFIX:-}" = "$SPIKE_PREFIX_OK" ]; then
+        return 0
+    fi
+    echo "REFUSE: run spike_prefix_check first"
+    return 1
+}
+
+_spike_lexical() {
+    case "$1" in
+        /*) ;;
+        *) return 1 ;;
+    esac
+    case "$1" in
+        / | */./* | */../* | */. | */.. | *//* | */) return 1 ;;
+    esac
+    return 0
+}
+
+_spike_refused() {
+    _r="$(_spike_lc "$1")"
+    _depth="$(printf '%s' "$_r" | tr -cd / | wc -c | tr -d ' ')"
+    _prod='/library/application support/kexat'
+    [ "$_depth" -ge 3 ] || return 0
+    case "$_r" in
+        /system | /system/* | /usr/* | /bin/* | /sbin/* | /applications/* | /library/keychains/* | /private/var/db/* | /private/var/root/*) return 0 ;;
+        "$_prod" | "$_prod"/*) return 0 ;;
+        /private/etc/pf.anchors/?*) ;;
+        /private/etc/*) return 0 ;;
+    esac
+    case "$_prod" in
+        "$_r"/*) return 0 ;;
+    esac
+    if [ "$_depth" -eq 3 ]; then
+        case "$_r" in
+            /users/* | /private/var/* | "/library/application support"/*) return 0 ;;
+        esac
+    fi
+    case "$_r" in
+        /private/var/folders/*)
+            [ "$_depth" -ge 5 ] || return 0 ;;
+    esac
+    return 1
+}
+
 spike_prefix_check() {
-    case "${SPIKE_PREFIX:?}" in
-        *[!A-Za-z0-9.-]* | .* | *. | *..* | -*) echo REFUSE; return 1 ;;
+    unset SPIKE_RE SPIKE_PREFIX_OK
+    case "${SPIKE_PREFIX:-}" in
+        '' | *[!A-Za-z0-9.-]* | .* | *. | *..* | -*) echo "REFUSE: prefix"; return 1 ;;
         *.*) ;;
-        *) echo REFUSE; return 1 ;;
+        *) echo "REFUSE: prefix"; return 1 ;;
     esac
-    case "$(printf '%s' "$SPIKE_PREFIX" | tr '[:upper:]' '[:lower:]')" in
-        com.apple | com.apple.*) echo REFUSE; return 1 ;;
+    case "$(_spike_lc "$SPIKE_PREFIX")" in
+        com.apple | com.apple.*) echo "REFUSE: prefix"; return 1 ;;
     esac
-    if [ "${#SPIKE_PREFIX}" -lt 5 ]; then echo REFUSE; return 1; fi
+    if [ "${#SPIKE_PREFIX}" -lt 5 ]; then echo "REFUSE: prefix"; return 1; fi
     SPIKE_RE="(^|[^A-Za-z0-9.-])$(printf '%s' "$SPIKE_PREFIX" | sed 's/[.]/\\./g')(\$|[^A-Za-z0-9-])"
+    SPIKE_PREFIX_OK="$SPIKE_PREFIX"
     echo prefix-ok
 }
 
 spike_list() {
+    _spike_ready || return 2
     _out="$("$@")" || { echo "LISTING FAILED: $*"; return 2; }
-    _hits="$(printf '%s\n' "$_out" | grep -E -- "${SPIKE_RE:?}" | grep -v -E -- '=>[[:space:]]*enabled[[:space:]]*$')"
+    _hits="$(printf '%s\n' "$_out" | grep -E -- "$SPIKE_RE")"
+    case "$?" in
+        0 | 1) ;;
+        *) echo "LISTING FAILED: bad pattern"; return 2 ;;
+    esac
+    _hits="$(printf '%s\n' "$_hits" | grep -v -E -- '=>[[:space:]]*enabled[[:space:]]*$')"
     if [ -n "$_hits" ]; then printf '%s\n' "$_hits"; return 1; fi
     echo "none: $*"
 }
 
+spike_id_check() {
+    unset SPIKE_ID_OK
+    _spike_ready || return 1
+    case "${1:-}" in
+        '' | *[!A-Za-z0-9._-]*) echo "REFUSE: identifier"; return 1 ;;
+        "$SPIKE_PREFIX_OK" | "$SPIKE_PREFIX_OK".*) ;;
+        *) echo "REFUSE: $1 does not carry the spike prefix"; return 1 ;;
+    esac
+    SPIKE_ID_OK="$1"
+    echo "id-ok: $SPIKE_ID_OK"
+}
+
 spike_target_check() {
-    case "${1:?}" in
-        /*) ;;
-        *) echo REFUSE; return 1 ;;
-    esac
-    case "$1" in
-        / | */./* | */../* | */. | */.. | *//* | */) echo REFUSE; return 1 ;;
-    esac
-    _lc="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
-    _prod='/library/application support/kexat'
-    case "$_lc" in
-        /system | /system/* | "$_prod" | "$_prod"/*) echo REFUSE; return 1 ;;
-    esac
-    case "$_prod" in
-        "$_lc"/*) echo REFUSE; return 1 ;;
-    esac
-    echo target-ok
+    unset SPIKE_TARGET_OK
+    _spike_lexical "${1:-}" || { echo "REFUSE: ${1:-}"; return 1; }
+    _dir="${1%/*}"
+    [ -n "$_dir" ] || _dir=/
+    if [ ! -d "$_dir" ] || [ ! -x "$_dir" ]; then echo "CANNOT READ: $_dir"; return 2; fi
+    if [ ! -e "$1" ] && [ ! -L "$1" ]; then echo "ABSENT: $1"; return 3; fi
+    _rdir="$(/bin/realpath "$_dir")" || { echo "CANNOT READ: $_dir"; return 2; }
+    _real="${_rdir%/}/${1##*/}"
+    if _spike_refused "$_real"; then echo "REFUSE: $_real"; return 1; fi
+    SPIKE_TARGET_OK="$_real"
+    echo "target-ok: $SPIKE_TARGET_OK"
+}
+
+spike_owned_check() {
+    unset SPIKE_TARGET_OK
+    [ -n "${SPIKE_ACCOUNT_OK:-}" ] && [ "${ACCOUNT:-}" = "$SPIKE_ACCOUNT_OK" ] || { echo "REFUSE: run spike_account_check first"; return 1; }
+    _spike_lexical "${1:-}" || { echo "REFUSE: ${1:-}"; return 1; }
+    _real="$(sudo /bin/realpath "$1")" || { echo "CANNOT READ or ABSENT: $1"; return 2; }
+    if _spike_refused "$_real"; then echo "REFUSE: $_real"; return 1; fi
+    _owner="$(sudo /usr/bin/stat -f '%Su' "$_real")" || { echo "CANNOT READ: $_real"; return 2; }
+    [ "$_owner" = "$SPIKE_ACCOUNT_OK" ] || { echo "REFUSE: $_real is owned by $_owner"; return 1; }
+    printf 'Type the exact path to remove, then Return: %s\n' "$_real"
+    read -r _typed
+    [ "$_typed" = "$_real" ] || { echo "REFUSE: the typed path differs"; return 1; }
+    SPIKE_TARGET_OK="$_real"
+    echo "owned-ok: $SPIKE_TARGET_OK"
 }
 
 spike_root_check() {
-    spike_target_check "${SPIKE_ROOT:?}" > /dev/null || { echo REFUSE; return 1; }
-    case "$(printf '%s' "$SPIKE_ROOT" | tr '[:upper:]' '[:lower:]')" in
-        /users | /users/*) echo REFUSE; return 1 ;;
+    unset SPIKE_ROOT_REAL
+    _allow='/library/application support'
+    _want='root:wheel'
+    _spike_ready || return 1
+    _spike_lexical "${SPIKE_ROOT:-}" || { echo "REFUSE: ${SPIKE_ROOT:-}"; return 1; }
+    _lp="$(_spike_lc "$SPIKE_PREFIX_OK")"
+    [ "$(_spike_lc "${SPIKE_ROOT%/*}")" = "$_allow" ] || { echo "REFUSE: parent not allowed"; return 1; }
+    case "$(_spike_lc "${SPIKE_ROOT##*/}")" in
+        "$_lp" | "$_lp".*) ;;
+        *) echo "REFUSE: name does not carry the spike prefix"; return 1 ;;
     esac
-    _real="$(cd -- "$SPIKE_ROOT" 2> /dev/null && pwd -P)" || { echo "ABSENT: $SPIKE_ROOT"; return 1; }
-    _parent="$(cd -- "${SPIKE_ROOT_PARENT:?}" 2> /dev/null && pwd -P)" || { echo REFUSE; return 1; }
-    if [ "$_parent" = / ]; then echo REFUSE; return 1; fi
-    spike_target_check "$_real" > /dev/null || { echo REFUSE; return 1; }
-    case "$(printf '%s' "$_real" | tr '[:upper:]' '[:lower:]')" in
-        /users | /users/*) echo REFUSE; return 1 ;;
+    if [ ! -d "${SPIKE_ROOT%/*}" ] || [ ! -x "${SPIKE_ROOT%/*}" ]; then echo "CANNOT READ: ${SPIKE_ROOT%/*}"; return 2; fi
+    if [ ! -e "$SPIKE_ROOT" ] && [ ! -L "$SPIKE_ROOT" ]; then echo "ABSENT: $SPIKE_ROOT"; return 3; fi
+    _real="$(/bin/realpath "$SPIKE_ROOT")" || { echo "CANNOT READ: $SPIKE_ROOT"; return 2; }
+    [ "$(_spike_lc "${_real%/*}")" = "$_allow" ] || { echo "REFUSE: resolved parent not allowed"; return 1; }
+    case "$(_spike_lc "${_real##*/}")" in
+        "$_lp" | "$_lp".*) ;;
+        *) echo "REFUSE: resolved name does not carry the spike prefix"; return 1 ;;
     esac
-    _lr="$(printf '%s' "${_real%/*}" | tr '[:upper:]' '[:lower:]')"
-    _lp="$(printf '%s' "$_parent" | tr '[:upper:]' '[:lower:]')"
-    if [ "$_lr" != "$_lp" ]; then echo REFUSE; return 1; fi
+    [ -d "$_real" ] || { echo "REFUSE: not a directory"; return 1; }
+    _owner="$(/usr/bin/stat -f '%Su:%Sg' "$_real")" || { echo "CANNOT READ: $_real"; return 2; }
+    [ "$_owner" = "$_want" ] || { echo "REFUSE: owner $_owner"; return 1; }
     SPIKE_ROOT_REAL="$_real"
     echo "root-ok: $SPIKE_ROOT_REAL"
 }
+
+spike_account_check() {
+    unset SPIKE_ACCOUNT_OK SPIKE_ACCOUNT_UID
+    [ -n "${ACCOUNT:-}" ] && [ -n "${ACCOUNT_GUID:-}" ] || { echo "REFUSE: set ACCOUNT and ACCOUNT_GUID"; return 1; }
+    _rec="$(dscl . -read "/Users/$ACCOUNT" GeneratedUID UniqueID)" || { echo "CANNOT READ or ABSENT: $ACCOUNT"; return 2; }
+    _guid="$(printf '%s\n' "$_rec" | awk '$1 == "GeneratedUID:" { print $2 }')"
+    _uid="$(printf '%s\n' "$_rec" | awk '$1 == "UniqueID:" { print $2 }')"
+    [ "$_guid" = "$ACCOUNT_GUID" ] || { echo "REFUSE: GeneratedUID differs"; return 1; }
+    case "$_uid" in
+        '' | *[!0-9]*) echo "REFUSE: UID"; return 1 ;;
+    esac
+    if [ "$_uid" -lt 450 ] || [ "$_uid" -gt 499 ]; then echo "REFUSE: UID $_uid"; return 1; fi
+    SPIKE_ACCOUNT_OK="$ACCOUNT"
+    SPIKE_ACCOUNT_UID="$_uid"
+    echo "account-ok: $SPIKE_ACCOUNT_OK $SPIKE_ACCOUNT_UID"
+}
+
+spike_group_check() {
+    unset SPIKE_GROUP_OK
+    [ -n "${GROUP:-}" ] && [ -n "${GROUP_GID:-}" ] || { echo "REFUSE: set GROUP and GROUP_GID"; return 1; }
+    _rec="$(dscl . -read "/Groups/$GROUP")" || { echo "CANNOT READ or ABSENT: $GROUP"; return 2; }
+    _gid="$(printf '%s\n' "$_rec" | awk '$1 == "PrimaryGroupID:" { print $2 }')"
+    [ "$_gid" = "$GROUP_GID" ] || { echo "REFUSE: PrimaryGroupID differs"; return 1; }
+    if printf '%s\n' "$_rec" | grep -q '^GroupMembership:'; then echo "REFUSE: the group still has members"; return 1; fi
+    SPIKE_GROUP_OK="$GROUP"
+    echo "group-ok: $SPIKE_GROUP_OK"
+}
 ```
 
-What they do:
+What they do. Each prints one line that starts with `REFUSE`, `CANNOT READ`, `ABSENT`, `LISTING FAILED` or an `-ok` word, and returns 0 only on success.
 
-- `spike_prefix_check` accepts only a prefix of at least five letters, digits, dots and hyphens that contains a dot, does not start or end with a dot or start with a hyphen, has no empty label, and is not `com.apple` or under it in any letter case. It then sets `SPIKE_RE`, a pattern that matches the prefix only as a whole identifier or followed by a dot, so `com.example` never matches `com.example2`, `com.example-x` or `org.com.example`. `spikes/verify-clean.sh` applies the same rule.
-- `spike_list COMMAND ...` runs one listing command and checks its own exit status before filtering. If the command fails it prints `LISTING FAILED` and returns 2; otherwise it prints the lines that hold the prefix (return 1) or `none:` with the command (return 0). It drops launchd override lines that end `=> enabled`, which are not spike state (4.3).
-- `spike_target_check PATH` accepts only an absolute path with no `.` or `..` component, no `//` and no trailing slash, outside `/System` (which includes the `/System/Volumes/Data` firmlink paths), and neither the product install root of SA 11, nor inside it, nor one of its parents, compared in lower case because the volume compares names without regard to case.
-- `spike_root_check` applies `spike_target_check` to `SPIKE_ROOT`, refuses anything under `/Users`, resolves the path with `cd` and `pwd -P`, applies the checks again to the resolved path, and accepts it only if its parent is the resolved `SPIKE_ROOT_PARENT` (not `/`). It sets `SPIKE_ROOT_REAL`; every listing and removal of the install root uses `SPIKE_ROOT_REAL`, never `SPIKE_ROOT`.
+- `spike_prefix_check` accepts only a prefix of at least five letters, digits, dots and hyphens that contains a dot, does not start or end with a dot or start with a hyphen, has no empty label, and is not `com.apple` or under it in any letter case. Only then it sets `SPIKE_PREFIX_OK` and `SPIKE_RE`, a pattern that matches the prefix only as a whole identifier or followed by a dot, so `com.example` never matches `com.example2`, `com.example-x` or `org.com.example`. `spikes/verify-clean.sh` applies the same rule. Every other function refuses to run until `spike_prefix_check` has succeeded for the current `SPIKE_PREFIX`.
+- `spike_list COMMAND ...` runs one listing command and checks its own exit status, and the status of the filter, before reading the output. If either fails it prints `LISTING FAILED` and returns 2; otherwise it prints the lines that hold the prefix (return 1) or `none:` with the command (return 0). It drops launchd override lines that end `=> enabled`, which are not spike state (4.3).
+- `spike_id_check ID` accepts a launchd label, receipt identifier, bundle identifier, anchor name or keychain identifier only if it is the spike prefix or begins with the prefix and a dot, and sets `SPIKE_ID_OK`.
+- `spike_target_check PATH` accepts only an existing absolute path with no `.` or `..` component, no `//` and no trailing slash. It resolves the directory that holds it with `realpath` (`man realpath`) and refuses the resolved path if it has fewer than three components; lies under `/System` (which includes the `/System/Volumes/Data` firmlink paths), `/usr`, `/bin`, `/sbin`, `/Applications`, `/Library/Keychains`, `/private/var/db`, `/private/var/root`, or `/private/etc` other than `/private/etc/pf.anchors`; is a direct child of `/Users/NAME`, `/private/var` or `/Library/Application Support`; lies under `/private/var/folders` with fewer than five components; or is the product install root of SA 11, inside it, or one of its parents. Names are compared in lower case because the volume compares names without regard to case. It sets `SPIKE_TARGET_OK` to the resolved path; it prints `CANNOT READ` (return 2) when the holding directory cannot be searched and `ABSENT` (return 3) when the path does not exist.
+- `spike_owned_check PATH` is for the `sudo rm -R` of 4.6, where the records do not say where a role account writes. It needs a successful `spike_account_check` for the current `ACCOUNT`, resolves the path with `sudo realpath`, applies the refusals of `spike_target_check`, requires `stat -f %Su` (`man stat`) to name the verified role account, then shows the resolved path and accepts only if the owner types it back exactly. It sets `SPIKE_TARGET_OK`.
+- `spike_root_check` accepts `SPIKE_ROOT` only if its parent is on the procedure's allowlist, which holds one entry, `/Library/Application Support` (the parent of the product root in SA 11; no record places the spike root, PRD OQ-98), and its last component is the spike prefix or begins with the prefix and a dot, compared in lower case, both as written and after `realpath`; the path exists and is a directory; and its owner and group are `root:wheel`, which SA 11 gives the product install root and which the spike root follows where a row installs the product shape (SA 3.13 item 2). It prints `CANNOT READ` (return 2) when the parent cannot be searched and `ABSENT` (return 3) when the root does not exist. It sets `SPIKE_ROOT_REAL`; every listing and removal of the install root uses `SPIKE_ROOT_REAL`. If maintainers fix a spike root that these rules refuse, the rules change through review before the procedure is used.
+- `spike_account_check` accepts `ACCOUNT` only if its `GeneratedUID` equals `ACCOUNT_GUID` and its UID is from 450 to 499, and sets `SPIKE_ACCOUNT_OK` and `SPIKE_ACCOUNT_UID`. `spike_group_check` accepts `GROUP` only if its `PrimaryGroupID` equals `GROUP_GID` and it has no members, and sets `SPIKE_GROUP_OK`.
 
-**Run `spike_prefix_check` first in every session, and do not continue unless it prints `prefix-ok`.** Run `spike_root_check` before any step that lists or removes the install root, and continue only on `root-ok`. Run `spike_target_check "${TARGET:?}"` before every removal of a `TARGET`, and continue only on `target-ok`.
+**Run `spike_prefix_check` first in every session, and do not continue unless it prints `prefix-ok`.**
 
-**An empty result counts only when the listing command itself succeeded.** Every listing in this file goes through `spike_list`, or its success is checked as the step says. A `LISTING FAILED` line, or a command that reports an error, is never read as clean: fix the cause (often a missing `sudo` or the wrong account, section 3.3) or stop (rule 8).
+**Never paste a removal without its guard.** Every destructive command in this file is written as one line, `CHECK && REMOVAL`, and the removal uses the output variable that the check set (for example `spike_target_check "${TARGET:?}" && sudo rm -- "${SPIKE_TARGET_OK:?}"`). If the check refuses, the removal on the same line does not run, and a removal pasted alone stops at `"${SPIKE_TARGET_OK:?}"` because the refused check cleared it. Never split such a line, and never replace the output variable with the input variable.
+
+**An empty result counts only when the listing command itself succeeded.** Every listing in this file goes through `spike_list`, or its success is checked as the step says. A `LISTING FAILED` or `CANNOT READ` line, or a command that reports an error, is never read as clean: fix the cause (often a missing `sudo` or the wrong account, section 3.3) or stop (rule 8).
 
 ### 3.2 Rules
 
 1. **The owner runs every command that needs root, in person, typed or pasted by them.** No agent runs a cleanup command. Run cleanup in a Terminal window where no agent program is running, because RISK_REGISTER R-73 (open) records that agents may watch or inject keystrokes in Terminal, where `sudo` asks for the administrator password (PRD OQ-101).
 2. **List, read, then remove.** Every destructive command is preceded by the listing command of the same step, and removes only items that the listing printed and the spike report names. Copy each value into its per-item variable by hand; never pipe a listing into a removal command.
-3. **Anchor to the spike identity.** Match labels, receipts and identifiers with `spike_list` and `SPIKE_RE`, and accounts, groups, paths and receipts by their exact names from the spike report. No pattern may be able to match the product identity, another product, or an Apple or system account. Remove files by explicit path after `spike_target_check`, never with a glob.
+3. **Anchor to the spike identity.** Match labels, receipts and identifiers with `spike_list` and `spike_id_check`, accounts with `spike_account_check`, groups with `spike_group_check`, and paths with `spike_target_check`, `spike_owned_check` or `spike_root_check`. No pattern may be able to match the product identity, another product, or an Apple or system account. Remove files by explicit path, never with a glob. This procedure removes only identifiers that carry the spike prefix; if maintainers fix an identity value without it (PRD OQ-98), the checks change through review first.
 4. **Never select by UID range alone.** UID 450 to 499 is used for listing and verification only. An account is deleted only by its exact name, after its UID and `GeneratedUID` match the spike report and the `.accounts` marker (SA 3.11).
 5. **Never touch a production vault** (AGENTS.md section 6). No cleanup command names the product install root, a product label, a product role account or a production vault path. Once a real vault exists, spikes still run in the test account (plan 2.2 item 1), so product state may show in a listing: leave it untouched; this procedure never removes it.
 6. **No global resets.** These commands reach state that is not the spike's and are never used in cleanup: `sfltool resetbtm`, `tccutil reset` without a bundle identifier, `spctl --reset-default` and any command that turns Gatekeeper off (SA 6.1 tells the owner never to turn it off), `pfctl -F all` or a flush without `-a`, `pfctl -d` when packet filtering was on before the spike, `bioutil -p` and `bioutil -d`, `launchctl bootout` of a whole domain, and `dscl` or `sysadminctl` deletion of any account the spike report does not name.
@@ -164,8 +284,8 @@ Commands and flags are checked against the manual pages of macOS 27.0.1 (build 2
 
 ### 4.1 Secure Enclave keys and keychain items (test account, first)
 
-- Secure Enclave keys: delete them with the spike app's own delete operation (the `DeviceKeys` protocol includes "delete keys", ADR 0036) while the app bundle still exists, and verify with the spike app's own lookup returning no key. Also delete by explicit path, after `spike_target_check`, every copied key blob the report lists (F1/SP-14 and F1/SP-1 use copied blobs).
-- Items the spike wrote under its keychain identifier in the file-based keychains: list with `security find-generic-password -s "${SPIKE_KEYCHAIN_ID:?}"` and `security find-internet-password -s "${SPIKE_KEYCHAIN_ID:?}"` (attributes only, no `-g`), and delete with `security delete-generic-password -s "${SPIKE_KEYCHAIN_ID:?}"` or `security delete-internet-password -s "${SPIKE_KEYCHAIN_ID:?}"`, repeated until each find command exits with status 44 and reports that the item could not be found (`man security`; status 44 for a missing item was observed on 2026-12-13). Any other non-zero status is a failed listing, not a clean result.
+- Secure Enclave keys: delete them with the spike app's own delete operation (the `DeviceKeys` protocol includes "delete keys", ADR 0036) while the app bundle still exists, and verify with the spike app's own lookup returning no key. Also delete every copied key blob the report lists (F1/SP-14 and F1/SP-1 use copied blobs), one at a time: `spike_target_check "${TARGET:?}" && rm -- "${SPIKE_TARGET_OK:?}"`.
+- Items the spike wrote under its keychain identifier in the file-based keychains: list with `security find-generic-password -s "${SPIKE_KEYCHAIN_ID:?}"` and `security find-internet-password -s "${SPIKE_KEYCHAIN_ID:?}"` (attributes only, no `-g`), and delete with `spike_id_check "${SPIKE_KEYCHAIN_ID:?}" && security delete-generic-password -s "${SPIKE_ID_OK:?}"` or `spike_id_check "${SPIKE_KEYCHAIN_ID:?}" && security delete-internet-password -s "${SPIKE_ID_OK:?}"`, repeated until each find command exits with status 44 and reports that the item could not be found (`man security`; status 44 for a missing item was observed on 2026-12-13). Any other non-zero status is a failed listing, not a clean result.
 - Data protection keychain: `man security` does not say that the `security` tool reads the data protection keychain, so whether these commands see items there is UNVERIFIED. A `security` result of "not found" is therefore not proof that no spike key remains; the spike app's own lookup is the check.
 - What deleting the keychain item does and does not remove is UNVERIFIED: whether a copied key blob stays usable on this Mac after the item is deleted, and whether the Secure Enclave keeps any per-key state, are not stated by the records (PRD OQ-99), and no primary Apple source checked on 2026-12-13 describes key deletion. F1/SP-14 records copied-blob behaviour; a cleanup check that tries a copied blob after deletion, or Apple's developer documentation on Secure Enclave keys, would verify it.
 - The keychain files F1/SP-8 deletes or corrupts are the test account's own; restoring them is recorded in the report. The records do not say which files the row targets.
@@ -174,16 +294,16 @@ Commands and flags are checked against the manual pages of macOS 27.0.1 (build 2
 
 - List jobs in the system domain: `spike_list launchctl print system`.
 - Inspect one job: `sudo launchctl print "system/${LABEL:?}"`. Shows its plist path, program and state.
-- Stop and unload it: `sudo launchctl bootout "system/${LABEL:?}"`. Removes the service from the system domain (`man launchctl`, `bootout`).
-- The global LaunchAgent in `/Library/LaunchAgents/` loads in every GUI session (SA 3.4), including the owner's daily account. `who` lists logged-in users and `id -u NAME` gives each `USER_UID`. For each one, list with `spike_list sudo launchctl print "gui/${USER_UID:?}"` and remove with `sudo launchctl bootout "gui/${USER_UID:?}/${LABEL:?}"`. Reading another user's GUI domain without `sudo` fails ("Could not find domain"), which `spike_list` reports as `LISTING FAILED`.
+- Stop and unload it: `spike_id_check "${LABEL:?}" && sudo launchctl bootout "system/${SPIKE_ID_OK:?}"`. Removes the service from the system domain (`man launchctl`, `bootout`).
+- The global LaunchAgent in `/Library/LaunchAgents/` loads in every GUI session (SA 3.4), including the owner's daily account. `who` lists logged-in users and `id -u NAME` gives each `USER_UID`. For each one, list with `spike_list sudo launchctl print "gui/${USER_UID:?}"` and remove with `spike_id_check "${LABEL:?}" && sudo launchctl bootout "gui/${USER_UID:?}/${SPIKE_ID_OK:?}"`. Reading another user's GUI domain without `sudo` fails ("Could not find domain"), which `spike_list` reports as `LISTING FAILED`.
 - List plist files, one directory at a time so the folder of each plist is visible: `spike_list ls -l /Library/LaunchDaemons` and `spike_list ls -l /Library/LaunchAgents`.
-- Remove one plist by its full listed path: set `TARGET`, run `spike_target_check "${TARGET:?}"`, then `sudo rm -- "${TARGET:?}"`.
+- Remove one plist by its full listed path: set `TARGET`, then `spike_target_check "${TARGET:?}" && sudo rm -- "${SPIKE_TARGET_OK:?}"`.
 - Verify: every listing of this step prints `none:`.
 
 ### 4.3 User LaunchAgents and disabled overrides (test account)
 
-- A user LaunchAgent written in the test account (F1/SP-16): list with `spike_list ls -l "$HOME/Library/LaunchAgents"` and `spike_list launchctl print "gui/$(id -u)"`; remove with `launchctl bootout "gui/$(id -u)/${LABEL:?}"`, then `spike_target_check "${TARGET:?}"` and `rm -- "${TARGET:?}"`. No root needed.
-- Disabled overrides (F3/S13): list with `spike_list launchctl print-disabled "gui/$(id -u)"` and `spike_list launchctl print-disabled system`. Each entry reads `"LABEL" => disabled` or `"LABEL" => enabled` (output observed on 2026-12-13). Only a `=> disabled` line for a spike label is a finding; `=> enabled` lines stay recorded after `enable`, here and in the disabled-services section of `launchctl print system`, and `spike_list` drops them. A disabled state persists across boots (`man launchctl`). Undo with `launchctl enable "gui/$(id -u)/${LABEL:?}"` or, in the administrator account, `sudo launchctl enable "system/${LABEL:?}"`.
+- A user LaunchAgent written in the test account (F1/SP-16): list with `spike_list ls -l "$HOME/Library/LaunchAgents"` and `spike_list launchctl print "gui/$(id -u)"`; remove with `spike_id_check "${LABEL:?}" && launchctl bootout "gui/$(id -u)/${SPIKE_ID_OK:?}"`, then `spike_target_check "${TARGET:?}" && rm -- "${SPIKE_TARGET_OK:?}"`. No root needed.
+- Disabled overrides (F3/S13): list with `spike_list launchctl print-disabled "gui/$(id -u)"` and `spike_list launchctl print-disabled system`. Each entry reads `"LABEL" => disabled` or `"LABEL" => enabled` (output observed on 2026-12-13). Only a `=> disabled` line for a spike label is a finding; `=> enabled` lines stay recorded after `enable`, here and in the disabled-services section of `launchctl print system`, and `spike_list` drops them. A disabled state persists across boots (`man launchctl`). Undo with `spike_id_check "${LABEL:?}" && launchctl enable "gui/$(id -u)/${SPIKE_ID_OK:?}"` or, in the administrator account, `spike_id_check "${LABEL:?}" && sudo launchctl enable "system/${SPIKE_ID_OK:?}"`.
 
 ### 4.4 Processes (administrator)
 
@@ -194,15 +314,15 @@ Commands and flags are checked against the manual pages of macOS 27.0.1 (build 2
 ### 4.5 Role accounts and groups: record before removal (administrator)
 
 - List local accounts in the role range for review: `dscl . -list /Users UniqueID`, then read the lines with a UID from 450 to 499. Every such line must be a spike account named in the report or explained; otherwise stop (rule 8).
-- Read one account: `dscl . -read "/Users/${ACCOUNT:?}" UniqueID GeneratedUID PrimaryGroupID NFSHomeDirectory UserShell IsHidden`. Record `UniqueID` as `ACCOUNT_UID`.
-- Read the marker: `cat "${SPIKE_ROOT_REAL:?}/.accounts"`. The marker records each role account's `GeneratedUID` and UID (SA 3.11). Name, UID and `GeneratedUID` must match the spike report and the marker; on any mismatch stop. A spike that did not install through the package may have no marker: then the `GeneratedUID` recorded in the report when the account was created is used, and with neither record the account is not deleted and the step stops (rule 8).
+- Read one account: `dscl . -read "/Users/${ACCOUNT:?}" UniqueID GeneratedUID PrimaryGroupID NFSHomeDirectory UserShell IsHidden`. Record `UniqueID` as `ACCOUNT_UID`, and set `ACCOUNT_GUID` to the `GeneratedUID` that the report records.
+- Read the marker: `cat "${SPIKE_ROOT_REAL:?}/.accounts"`. The marker records each role account's `GeneratedUID` and UID (SA 3.11). Name, UID and `GeneratedUID` must match the spike report and the marker; on any mismatch stop. Then `spike_account_check` must print `account-ok`; the later steps of this account need it. A spike that did not install through the package may have no marker: then the `GeneratedUID` recorded in the report when the account was created is used, and with neither record the account is not deleted and the step stops (rule 8).
 - Groups: the records do not say whether a role account gets its own group. List groups whose name or ID the report records with `dscl . -read "/Groups/${GROUP:?}" PrimaryGroupID GroupMembership`, and the groups that list the account as a member with `dscl . -search /Groups GroupMembership "${ACCOUNT:?}"`. Record each result.
 - A second local account created for F3/S4 or F3/S9 is not a role account: delete it by its exact name from the report through System Settings, Users and Groups, after checking it holds nothing the owner needs.
 
 ### 4.6 Files owned by the role accounts outside the install root (administrator)
 
 - List: `sudo find /Library /private/var /private/tmp /Users/Shared -user "${ACCOUNT:?}" -print`. Covers the core account's temporary directories under `/private/var/folders`, which F5/SP-2 names, and any container or file the account wrote elsewhere. A `find` that exits non-zero (for example on an unreadable directory) is a failed listing; record the error.
-- Remove each listed path that the spike created and the install root does not hold: `spike_target_check "${TARGET:?}"`, then `sudo rm -R -- "${TARGET:?}"`. A listed path the report does not explain is a stop (rule 8).
+- Remove each listed path that the spike created and the install root does not hold, one at a time: `spike_owned_check "${TARGET:?}" && sudo rm -R -- "${SPIKE_TARGET_OK:?}"`. The check asks for the resolved path to be typed back. A listed path the report does not explain is a stop (rule 8).
 - After the account is deleted (4.8), repeat the listing with `-uid "${ACCOUNT_UID:?}"` in place of `-user`; it must print nothing and exit 0.
 
 ### 4.7 Install root, runtime directories, sockets and system-wide files (administrator)
@@ -210,43 +330,43 @@ Commands and flags are checked against the manual pages of macOS 27.0.1 (build 2
 - Check and resolve the root: `spike_root_check` must print `root-ok` with the resolved path.
 - List the install root: `sudo ls -laR "${SPIKE_ROOT_REAL:?}"`. It holds `bin/`, the app bundle, `data/`, `run/` with the sockets, `helper/`, the courier socket and `.accounts` (SA 11), plus the package copies of F3/S15 if the report places them there.
 - List what the package installed: `pkgutil --files "${PKG_ID:?}"`. Lists every path the receipt records; each must be covered by this step or 4.2.
-- Remove the install root: `sudo rm -R -- "${SPIKE_ROOT_REAL:?}"`, in the same session, right after `spike_root_check` printed `root-ok`.
-- System-wide files outside the root that the report names, for example the spike native messaging manifest in `/Library/Google/Chrome/NativeMessagingHosts/` (SA 11, PD-78 (a)): list with `spike_list ls -l /Library/Google/Chrome/NativeMessagingHosts`, then for each: `spike_target_check "${TARGET:?}"` and `sudo rm -- "${TARGET:?}"`.
-- Sockets: launchd creates the helper and courier socket nodes (`SockPathOwner`, `SockPathMode`, SA 11) and the core's sockets are under `run/` (SA 11). They go with the install root. Verify: `sudo find "${SPIKE_ROOT_PARENT:?}" -type s -print` exits 0 and shows no spike path.
-- Memory dumps of F2/S-2 and any file the report names elsewhere: remove each by its recorded path after `spike_target_check` (where F2/S-2 writes them is open, PRD OQ-100).
-- Verify: `ls -ld "${SPIKE_ROOT_REAL:?}"` fails with "No such file or directory", and `spike_root_check` prints `ABSENT`.
+- Remove the install root: `spike_root_check && sudo rm -R -- "${SPIKE_ROOT_REAL:?}"`.
+- System-wide files outside the root that the report names, for example the spike native messaging manifest in `/Library/Google/Chrome/NativeMessagingHosts/` (SA 11, PD-78 (a)): list with `spike_list ls -l /Library/Google/Chrome/NativeMessagingHosts`, then for each: `spike_target_check "${TARGET:?}" && sudo rm -- "${SPIKE_TARGET_OK:?}"`.
+- Sockets: launchd creates the helper and courier socket nodes (`SockPathOwner`, `SockPathMode`, SA 11) and the core's sockets are under `run/` (SA 11). They go with the install root. Verify: `sudo find "/Library/Application Support" -type s -print` exits 0 and shows no spike path.
+- Memory dumps of F2/S-2 and any file the report names elsewhere: remove each by its recorded path with `spike_target_check "${TARGET:?}" && sudo rm -- "${SPIKE_TARGET_OK:?}"` (where F2/S-2 writes them is open, PRD OQ-100).
+- Verify: `spike_root_check` prints `ABSENT` and returns 3. `CANNOT READ` is not a clean result.
 
 ### 4.8 Group memberships, role accounts and groups (administrator)
 
-- For each group that 4.5 found listing the account as a member, remove the membership first: `sudo dseditgroup -o edit -d "${ACCOUNT:?}" -t user "${GROUP:?}"` (`man dseditgroup`: `-d` names the record to delete from the group, `-t` its type).
-- Delete one account, by the exact name checked in 4.5: `sudo dscl . -delete "/Users/${ACCOUNT:?}"`. `dscl -delete` removes the record (`man dscl`).
-- Delete one group the spike created, by its exact name from the report: `sudo dseditgroup -o delete "${GROUP:?}"` (`man dseditgroup`, `-o delete`).
+- For each group that 4.5 found listing the account as a member, remove the membership first: `spike_account_check && sudo dseditgroup -o edit -d "${SPIKE_ACCOUNT_OK:?}" -t user "${GROUP:?}"` (`man dseditgroup`: `-d` names the record to delete from the group, `-t` its type).
+- Delete one account, by the exact name checked in 4.5: `spike_account_check && sudo dscl . -delete "/Users/${SPIKE_ACCOUNT_OK:?}"`. `dscl -delete` removes the record (`man dscl`).
+- Delete one group the spike created, by its exact name and group ID from the report, once it has no members: `spike_group_check && sudo dseditgroup -o delete "${SPIKE_GROUP_OK:?}"` (`man dseditgroup`, `-o delete`).
 - Verify: `dscl . -read "/Users/${ACCOUNT:?}"` and `id "${ACCOUNT:?}"` fail, `dscl . -read "/Groups/${GROUP:?}"` fails for each deleted group, `dscl . -search /Groups GroupMembership "${ACCOUNT:?}"` exits 0 and prints nothing, and the UID listing of 4.5 no longer shows the account.
 - `sysadminctl -deleteUser` also exists; its usage text says role accounts need a name starting with `_` and a UID in 450 to 499, but no manual page exists on macOS 27.0.1 and whether it deletes a role account with home `/var/empty` cleanly is UNVERIFIED. Use `dscl` unless a spike result verifies it.
 
 ### 4.9 Installer receipts (administrator)
 
 - List: `spike_list pkgutil --pkgs`, then `pkgutil --pkg-info "${PKG_ID:?}"`. The records do not give the receipt identifier; it comes from the spike report.
-- Remove: `sudo pkgutil --forget "${PKG_ID:?}"`. "Discard all receipt data about package-id, but do not touch the installed files" (`man pkgutil`), so it runs after 4.7.
+- Remove: `spike_id_check "${PKG_ID:?}" && sudo pkgutil --forget "${SPIKE_ID_OK:?}"`. "Discard all receipt data about package-id, but do not touch the installed files" (`man pkgutil`), so it runs after 4.7.
 - Verify: `spike_list pkgutil --pkgs` prints `none:`.
 
 ### 4.10 Downloaded packages, quarantine and Gatekeeper (test account)
 
 - List the spike packages the test account downloaded and their quarantine attribute: `xattr -p com.apple.quarantine "${TARGET:?}"` (`man xattr`, `-p`).
-- Remove each downloaded package and spike build copy by explicit path: `spike_target_check "${TARGET:?}"`, then `rm -- "${TARGET:?}"`.
+- Remove each downloaded package and spike build copy by explicit path: `spike_target_check "${TARGET:?}" && rm -- "${SPIKE_TARGET_OK:?}"`.
 - Open Anyway approvals (F3/S1, TR/SP-36): since macOS 15, "operations that modify the rule database or the global state of the assessment subsystem will no longer be supported" (`man spctl`). How an Open Anyway approval is stored, whether it survives removal of the file, and how to remove it are UNVERIFIED (PRD OQ-100); a spike that records `spctl --assess` of a fresh copy of the same file after cleanup would verify it. Never turn Gatekeeper off (SA 6.1).
 
 ### 4.11 Sandbox profiles
 
-- No record names a sandbox profile file on disk: the helper enters its sandbox at start through the App Sandbox entitlement or `sandbox_init` (SA 3.2). Any file a sandboxed spike process wrote is found by the owner-file listing of 4.6. If a spike report records a profile file, remove it by its recorded path after `spike_target_check` and list its directory to verify.
+- No record names a sandbox profile file on disk: the helper enters its sandbox at start through the App Sandbox entitlement or `sandbox_init` (SA 3.2). Any file a sandboxed spike process wrote is found by the owner-file listing of 4.6. If a spike report records a profile file, remove it with `spike_target_check "${TARGET:?}" && sudo rm -- "${SPIKE_TARGET_OK:?}"` and list its directory to verify.
 
 ### 4.12 Packet-filter rule (administrator; only if SA/S-2 installed the DP-9 rule)
 
 - The records say the postinstall "adds a packet-filter rule that blocks all network traffic for the helper account's uid" (SA 3.2, ADR 0004 DP-9) and name no anchor or file (PRD OQ-100). Reading packet-filter state needs root: `pfctl -s Anchors` fails without it (checked 2026-12-13).
-- Before the spike, record: a copy of `/etc/pf.conf`; `sudo pfctl -v -s Anchors`, which shows every anchor recursively (`man pfctl`: with `-v`, "all anchors attached under the target anchor will be displayed recursively"); `sudo pfctl -s rules`, the rules of the main ruleset; and the `Status:` line of `sudo pfctl -s info`, compared only on its enabled or disabled word, because the rest of `-s info` holds counters. The exact text of the `Status:` line is not in `man pfctl` and is UNVERIFIED until it is recorded.
+- Before the spike, record: a copy of `/etc/pf.conf`; `sudo pfctl -v -s Anchors`, which shows every anchor recursively (`man pfctl`: with `-v`, "all anchors attached under the target anchor will be displayed recursively"); `sudo pfctl -s rules`, the rules of the main ruleset; `sudo pfctl -a "${ANCHOR:?}" -s rules` for every anchor that the recursive list shows, because a rule added inside an existing anchor changes neither the anchor list nor the main rules; and the `Status:` line of `sudo pfctl -s info`, compared only on its enabled or disabled word, because the rest of `-s info` holds counters. The exact text of the `Status:` line is not in `man pfctl` and is UNVERIFIED until it is recorded.
 - List: the same three commands, `sudo pfctl -a "${ANCHOR:?}" -s rules`, `ls -l /etc/pf.anchors` and `grep -n -F -- "${SPIKE_PREFIX:?}" /etc/pf.conf`. Each command must exit 0; `grep` exits 1 when nothing matches.
-- Remove: `sudo pfctl -a "${ANCHOR:?}" -F rules` flushes the filter rules of that anchor only (`man pfctl`, `-a` applies `-F` to the named anchor). Restore `/etc/pf.conf` from the saved copy, delete any anchor file the spike added by explicit path after `spike_target_check`, and reload with `sudo pfctl -f /etc/pf.conf`. If the spike enabled packet filtering with `-E`, release its token with `sudo pfctl -X "${TOKEN:?}"` (`man pfctl`).
-- Verify: `sudo pfctl -v -s Anchors` and `sudo pfctl -s rules` equal their recorded before-state, and the `Status:` word equals the recorded one.
+- Remove: `spike_id_check "${ANCHOR:?}" && sudo pfctl -a "${SPIKE_ID_OK:?}" -F rules` flushes the filter rules of that anchor only (`man pfctl`, `-a` applies `-F` to the named anchor); `spike_id_check` refuses Apple's own anchors, such as `com.apple`. Restore `/etc/pf.conf` from the saved copy, delete any anchor file the spike added with `spike_target_check "${TARGET:?}" && sudo rm -- "${SPIKE_TARGET_OK:?}"`, and reload with `sudo pfctl -f /etc/pf.conf`. If the spike enabled packet filtering with `-E`, release its token with `sudo pfctl -X "${TOKEN:?}"` (`man pfctl`).
+- Verify: `sudo pfctl -v -s Anchors`, `sudo pfctl -s rules` and `sudo pfctl -a "${ANCHOR:?}" -s rules` for every anchor of the before-state and of the current list equal their recorded before-state, and the `Status:` word equals the recorded one.
 
 ### 4.13 Test certificate authority and trust settings
 
@@ -256,7 +376,7 @@ Commands and flags are checked against the manual pages of macOS 27.0.1 (build 2
 ### 4.14 Owner-account state in the test account
 
 - MCP client registrations of the spike (F4/S1, F3/S11; SA 6.19 step 3): remove each with the client's own remove command and record it. The records do not give each client's configuration path.
-- The unpacked spike extension (F4/S5, SA/S-11): remove it by hand in Chrome, as the product does (SA 6.19 step 3). A user-level native messaging manifest written by SA/S-11 item 7: remove it by its recorded path after `spike_target_check` (the path is open, PRD OQ-100).
+- The unpacked spike extension (F4/S5, SA/S-11): remove it by hand in Chrome, as the product does (SA 6.19 step 3). A user-level native messaging manifest written by SA/S-11 item 7: remove it with `spike_target_check "${TARGET:?}" && rm -- "${SPIKE_TARGET_OK:?}"` (the path is open, PRD OQ-100).
 - Backup files written to iCloud Drive, Dropbox or an external drive (F5/SP-4): delete the spike folders by their recorded paths; cloud copies sync off the Mac, so check the cloud service's own deleted-items view.
 
 ## 5. Settings that carry no spike name
@@ -267,17 +387,17 @@ These changes carry no spike identifier, so no prefix match finds them. Before t
 |---|---|---|---|
 | Remote Login (SSH) | F1/SP-16; F2/S-1 and F3/S9 if their `sshd` test server is the system service | `sudo systemsetup -getremotelogin` (`man systemsetup`) | `sudo systemsetup -setremotelogin off` only if it was off before; the manual page says it "Requires Full Disk Access privileges". Or System Settings, General, Sharing |
 | Full Disk Access and System and App Protection Override for a terminal | F3/S3 | System Settings, Privacy and Security | Switch off by hand |
-| TCC answers for spike apps (iCloud Drive, Dropbox, files and folders, Accessibility) | SA/S-5, F5/SP-4, F1/SP-13 | System Settings, Privacy and Security | `tccutil reset All "${BUNDLE_ID:?}"` for each spike bundle identifier (`man tccutil`); it resets every decision for that identifier, so see the rule below the table |
+| TCC answers for spike apps (iCloud Drive, Dropbox, files and folders, Accessibility) | SA/S-5, F5/SP-4, F1/SP-13 | System Settings, Privacy and Security | `spike_id_check "${BUNDLE_ID:?}" && tccutil reset All "${SPIKE_ID_OK:?}"` for each spike bundle identifier (`man tccutil`); it resets every decision for that identifier, so see the rule below the table |
 | Developer Tools access | F1/SP-7 | `DevToolsSecurity -status` and `dscl . -read /Groups/_developer GroupMembership` (`man DevToolsSecurity`) | Set back by hand to the recorded value; whether `lldb` attach changes either is UNVERIFIED |
 | Login Items and background items | F3/S1, F3/S12 | System Settings, General, Login Items and Extensions; `sudo sfltool dumpbtm` | Removing the plists (4.2) and switching back any toggled item by hand. `sfltool dumpbtm` appears only in the tool's usage text and not in `man sfltool`, so its output and whether it needs root are UNVERIFIED; whether entries clear when the plists are removed is UNVERIFIED |
 | Touch ID enrolment and Touch ID for unlock | F1/SP-2, F1/SP-13 | `bioutil -r` and `bioutil -c` for the current user; `bioutil -r -s` for system-wide settings (`man bioutil`) | Re-enrol fingers and switch settings back by hand in System Settings, Touch ID and Password |
 | Magic Keyboard with Touch ID pairing | F1/SP-13 | System Settings, Bluetooth | Pair again by hand |
 | Chrome policy `NativeMessagingUserLevelHosts` | SA/S-11 item 10 | The records do not say how the policy is installed (PRD OQ-100). `defaults read /Library/Preferences/com.google.Chrome` and `sudo profiles list` (as root it lists the device's configuration profiles, `man profiles`) are candidate places; that Chrome reads policy there is UNVERIFIED | Remove the policy the way the spike report says it was installed |
-| Time Machine exclusions | F5/SP-9 | `tmutil isexcluded "${TARGET:?}"` (`man tmutil`) | A sticky exclusion goes with the item. A fixed-path exclusion "is not automatically cleaned up when items are moved or deleted" (`man tmutil`): remove it with `sudo tmutil removeexclusion -p "${TARGET:?}"`, which needs root and Full Disk Access |
+| Time Machine exclusions | F5/SP-9 | `tmutil isexcluded "${TARGET:?}"` (`man tmutil`) | A sticky exclusion goes with the item. A fixed-path exclusion "is not automatically cleaned up when items are moved or deleted" (`man tmutil`): remove it with `spike_target_check "${TARGET:?}" && sudo tmutil removeexclusion -p "${SPIKE_TARGET_OK:?}"`, which needs root and Full Disk Access. Run it before 4.7 removes the item, while the path still exists for the check |
 | `launchctl disable` overrides | F3/S13 | Section 4.3 | Section 4.3 |
 | Packet filter | SA/S-2 | Section 4.12 | Section 4.12 |
 
-**`tccutil reset` only for spike bundle identifiers.** A `BUNDLE_ID` is reset only if it carries the spike prefix (`printf '%s\n' "${BUNDLE_ID:?}" | grep -E -- "${SPIKE_RE:?}"` prints it) and the report names it. F1/SP-14 runs a second ad hoc app that reuses the genuine spike app's bundle identifier, so one reset covers both; it never reaches the product, whose identifiers carry the product prefix `<id>` (SA conventions), not the spike prefix. Once a production install exists, check before each reset that the app at the report's path carries the spike identifier: `codesign -d --verbose=2 "${TARGET:?}"` shows its `Identifier` (`man codesign`, `-d`).
+**`tccutil reset` only for spike bundle identifiers.** A `BUNDLE_ID` is reset only if `spike_id_check` accepts it and the report names it. F1/SP-14 runs a second ad hoc app that reuses the genuine spike app's bundle identifier, so one reset covers both; it never reaches the product, whose identifiers carry the product prefix `<id>` (SA conventions), not the spike prefix. Once a production install exists, check before each reset that the app at the report's path carries the spike identifier: `codesign -d --verbose=2 "${TARGET:?}"` shows its `Identifier` (`man codesign`, `-d`).
 
 ## 6. Clean-state checklist
 
@@ -293,7 +413,7 @@ Run in this order after the steps above, each in the account section 3.3 names. 
    | 4 | Nothing found, but a listing command failed or `-r` or `-a` was not given, shown on a `NOT CHECKED (failed)` line | No |
 
    The script has no exit 0, because it alone never proves the clean state. Each account it lists as `REVIEW` (UID 450 to 499) is covered by item 3.
-2. In the administrator account: `sudo find /Library /private/var /private/tmp /Users/Shared -uid "${ACCOUNT_UID:?}" -print` exits 0 and prints nothing for each deleted account (4.6); `sudo pfctl -v -s Anchors`, `sudo pfctl -s rules` and the `Status:` word of `sudo pfctl -s info` equal their before-state (4.12).
+2. In the administrator account: `sudo find /Library /private/var /private/tmp /Users/Shared -uid "${ACCOUNT_UID:?}" -print` exits 0 and prints nothing for each deleted account (4.6); `sudo pfctl -v -s Anchors`, `sudo pfctl -s rules`, the rules of every anchor (`sudo pfctl -a "${ANCHOR:?}" -s rules`) and the `Status:` word of `sudo pfctl -s info` equal their before-state (4.12).
 3. Accounts and groups (4.8): `dscl . -list /Users UniqueID` shows no spike account, and every other line with a UID from 450 to 499 is explained in the report; `dscl . -read "/Users/${ACCOUNT:?}"` fails for each deleted account; `dscl . -read "/Groups/${GROUP:?}"` fails for each group the report says the spike created, whether or not it is named after an account; `dscl . -search /Groups GroupMembership "${ACCOUNT:?}"` exits 0 and prints nothing.
 4. The global LaunchAgent is gone from every GUI session that was logged in: `spike_list sudo launchctl print "gui/${USER_UID:?}"` prints `none:` for each logged-in user (4.2).
 5. Keychain items (test account, 4.1): `security find-generic-password -s "${SPIKE_KEYCHAIN_ID:?}"` and `security find-internet-password -s "${SPIKE_KEYCHAIN_ID:?}"` exit 44. This does not cover the data protection keychain (4.1, UNVERIFIED).
