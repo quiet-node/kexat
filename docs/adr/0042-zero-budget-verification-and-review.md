@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-08 (PRD PD-46). Amended 2026-12-09 (PD-50, PD-51, PD-54, see Amendment): Rust tiers and tests. Amended 2026-12-11 (see Amendment; its content is Proposed): blocking finding defined, reviewer independence, composition specs with a second implementation. Amended 2026-12-13 (PD-96, ADR 0047, see Amendment; accepted with ADR 0047): commands set at M1; repository public before M1. Supersedes the external review gate of ADR 0033 (the no-custom-cryptography rule of ADR 0033 stands). Amends PD-42 and PD-43.
+Accepted 2026-12-08 (PRD PD-46). Amended 2026-12-09 (PD-50, PD-51, PD-54, see Amendment): Rust tiers and tests. Amended 2026-12-11 (see Amendment; its content is Proposed): blocking finding defined, reviewer independence, composition specs with a second implementation. Amended 2026-12-13 (PD-96, ADR 0047, see Amendment; accepted with ADR 0047): commands set at M1; repository public before M1. Amended 2026-12-13 (PD-98, PD-99, see Amendment, spikes with no backup): for spikes only, no backup first; rows that need root or system-wide state run only in a disposable local macOS guest; the test account is a Standard account; spikes use the spike identity. Supersedes the external review gate of ADR 0033 (the no-custom-cryptography rule of ADR 0033 stands). Amends PD-42 and PD-43.
 
 ## Date
 
@@ -87,3 +87,16 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 
 - **When commands are set.** "Exact commands are set at milestone M0" in the amendment of 2026-12-09 reads as set at milestone M1, which builds the Cargo workspace and production CI; M0 holds the Phase 0 spikes, ADR 0047 and the project harness (ADR 0047 item 10).
 - **Repository public before M1 (PD-96).** The repository, and with it the design, is public from M0, so the "while the repository is private" period for T2 ends before M1. Inviting public review of the design stays a roadmap item after the first release works, as above. The review rules of this ADR and its amendments are unchanged, and the project still states that it is not independently audited.
+
+## Amendment (2026-12-13, PD-98, PD-99): spikes with no backup
+
+This amendment records the maintainers' rulings PD-98 and PD-99 of 2026-12-13. It applies to the Phase 0 spikes only. T1, T2 and T3 are unchanged, and so are the T3 lines above, the backup before T3 included.
+
+- **No backup before a spike.** The project has no backup drive and no budget for one (PD-46). For spikes, "after a full Time Machine backup" in the line on T3 and spikes above and "after a full backup" in the Decision no longer apply.
+- **Where a spike runs.** A spike row that needs root, an installer, a role account, a LaunchDaemon, a system-wide file, a packet-filter change or any other state outside the test account's home runs only inside a disposable local macOS guest, and never on the host. Only rows that need Touch ID or the Secure Enclave and need no root run on the host, in the separate test account. A row that needs both runs only after maintainers rule on that row through PRD section 21 (PRD OQ-106).
+- **The guest.** UTM (free, open source) with Apple's Virtualization framework; guest images created fresh and deleted after use; at most two guest installations at any time. Touch ID and the Secure Enclave in a guest, the SIP state of a guest, the validity of a timing measured in a guest (PRD OQ-107), how the macOS licence counts instances, and UTM's use of the Virtualization framework stay UNVERIFIED, each with what resolves it as PD-98 (b) lists it.
+- **The test account.** A Standard account, not an administrator. No spike uses `sudo` on the host.
+- **Identity.** Spikes use the spike identity of PD-99 (ADR 0036 amendment of 2026-12-13). For spikes, "the spike or test identity" and "with the test identity" above read as the spike identity.
+- **Consequences.** For spikes, "the separate account and the backup limit it" reads: with no backup, a defect in a host spike can harm the test account's data and, in the worst case, the host; the Standard account, no root on the host, generated throwaway secrets and the cleanup procedure in `spikes/CLEANUP.md` limit it, and system-wide changes stay inside a guest (RISK_REGISTER R-54). A result obtained in a guest may not hold on the host where one of the UNVERIFIED facts above matters (RISK_REGISTER R-97).
+- **Revisit.** Unchanged: if a spike damages the owner's account or data, spikes on that Mac stop and the matter is escalated.
+- **Evidence.** Maintainers' rulings PD-98 and PD-99 (2026-12-13). The macOS 27 licence, section 2B(iii), allows up to two additional copies or instances of macOS in virtual machines on each Mac that already runs it, for development and testing; checked 2026-12-13 at https://www.apple.com/legal/sla/docs/macOS27.pdf (VERIFIED for that wording; whether it counts installed or running guests is UNVERIFIED). UTM is licensed Apache-2.0; checked 2026-12-13 at https://raw.githubusercontent.com/utmapp/UTM/main/LICENSE (VERIFIED).
