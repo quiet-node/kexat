@@ -1,0 +1,20 @@
+# Reviewer allowlist (ADR 0047 item 5, AGENTS.md section 10).
+#
+# The review-record check accepts a round record on a pull request only when
+# it is posted by an identity listed here, names the full head commit hash
+# and gives the result "clean". The author of a change never counts as its
+# reviewer, even when listed. A record from any other account, including any
+# outside GitHub user, counts for nothing.
+#
+# How the reviewer identities are set up is settled by the change that
+# switches the rulesets on (ADR 0047 item 5, UNVERIFIED until then).
+#
+# While this list is empty, no review record counts, so no pull request can
+# merge on the automatic path: maintainers merge every pull request
+# (ADR 0047 item 6).
+#
+# Grammar: one GitHub login per line, without "@": letters, digits and
+# single hyphens, not starting or ending with a hyphen, at most 39
+# characters. Logins are compared without regard to case; a duplicate is an
+# error. Lines starting with "#" and blank lines are ignored. No trailing
+# comments.

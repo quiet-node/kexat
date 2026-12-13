@@ -1,0 +1,98 @@
+# Code owners (ADR 0047 item 6, AGENTS.md section 8).
+#
+# @quiet-node is a required reviewer on exactly the paths that need
+# maintainer approval: the harness paths, docs/adr/, docs/product/,
+# docs/architecture/, docs/security/, docs/spikes/, Vectors/, vendor/,
+# third_party/, Packaging/, the dependency allowlist files, and every path
+# .github/path-classes.txt classes S3, including every path it does not
+# list. S2 paths outside that list are not code-owner gated (ADR 0047).
+# .github/scripts/check_path_classes.py checks that this file and the table
+# agree for every path.
+#
+# Rules stated by GitHub's about-code-owners page, checked 2026-12-13,
+# https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+#   - The last matching pattern takes precedence.
+#   - A pattern with no owner leaves that path without a code owner.
+#   - /dir/ covers every file below that directory, at any depth, and
+#     /name covers a directory of that name too (the /apps/github example).
+#   - Paths are case sensitive. A line with invalid syntax is skipped.
+#   - Patterns follow most of the same rules as gitignore files.
+# Rule taken from gitignore and not stated on that page: a pattern with no
+# slash (Cargo.toml, *.entitlements) matches at any depth.
+#
+# Order: the default first, then paths with no owner, then the gated paths
+# below them, then the any-depth patterns, which must stay last. Only the
+# forms /dir/, /name, name and *.suffix are used, each owned by @quiet-node
+# or by no one; the check script rejects anything else.
+
+# Default: unlisted paths are S3 in the table, so they need approval.
+* @quiet-node
+
+# Not code-owner gated (S0 to S2 outside the approval list).
+/LICENSE
+/README.md
+/SECURITY.md
+/CONTRIBUTING.md
+/.gitignore
+/Cargo.lock
+/docs/research/
+/crates/kexat-wire/
+/crates/kexat-log/
+/crates/kexat-ipc/
+/crates/kexat-mcp/
+/extension/
+/fuzz/
+/tests/
+/Fixtures/compat/
+/spikes/
+
+# Harness paths (ADR 0047 item 7). Every Cargo.toml is gated below.
+/AGENTS.md @quiet-node
+/.claude/ @quiet-node
+/.github/ @quiet-node
+/.cargo/ @quiet-node
+/scripts/ @quiet-node
+/deny.toml @quiet-node
+/supply-chain/ @quiet-node
+/rust-toolchain.toml @quiet-node
+/clippy.toml @quiet-node
+
+# Documents that define or evidence a gate, and S3 documents.
+/docs/adr/ @quiet-node
+/docs/product/ @quiet-node
+/docs/architecture/ @quiet-node
+/docs/security/ @quiet-node
+/docs/spikes/ @quiet-node
+/docs/format/ @quiet-node
+/docs/runbooks/ @quiet-node
+/docs/adr/0047-engineering-process-and-harness.md @quiet-node
+
+# S3 crates.
+/crates/kexat-types/ @quiet-node
+/crates/kexat-statement/ @quiet-node
+/crates/kexat-policy/ @quiet-node
+/crates/kexat-parsers/ @quiet-node
+/crates/kexat-ssh-rules/ @quiet-node
+/crates/kexat-crypto/ @quiet-node
+/crates/kexat-import/ @quiet-node
+/crates/kexat-sys/ @quiet-node
+/crates/kexat-store/ @quiet-node
+/crates/kexat-backup/ @quiet-node
+/crates/kexat-egress/ @quiet-node
+/crates/kexat-courier/ @quiet-node
+/crates/kexat-bridge/ @quiet-node
+/crates/kexat-ipc-server/ @quiet-node
+/crates/kexat-ipc-client/ @quiet-node
+/crates/kexat-core/ @quiet-node
+
+# App, extension manifest, install path, vectors, vendored and third-party code.
+/app/ @quiet-node
+/extension/manifest.json @quiet-node
+/Packaging/ @quiet-node
+/Vectors/ @quiet-node
+/vendor/ @quiet-node
+/third_party/ @quiet-node
+
+# Any depth; keep last so they win over the ungated directories above.
+Cargo.toml @quiet-node
+*.entitlements @quiet-node
