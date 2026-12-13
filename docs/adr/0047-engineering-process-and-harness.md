@@ -167,3 +167,39 @@ The coverage tool, a secret scanner in CI, the toolchain and sanitizers the fuzz
 The content of this amendment is Proposed with ADR 0054 and is accepted only with it. Item 9 stays as written and is read with this amendment.
 
 - **Item 9.** ADR 0054, once accepted, is the admitting ADR for the CI tools it lists, with a CI tool defined there as a program a workflow installs onto a runner beyond what the pinned runner image provides, every GitHub Action, and every third-party crate only the fuzz crate links: the pinned stable toolchain and a separately pinned nightly for branch coverage and fuzzing only, the coverage tool, the fuzzing tool and its bounded build-time exception inside `fuzz/`, `cargo-deny` and `cargo-vet`, the install method for every tool, and the first-party actions it admits. It also records the tools it does not admit, among them a third-party secret scanner. A CI tool outside its table still needs an amendment of ADR 0054 or its own ADR before use. Which sanitizers the fuzz runs use is left to spike QA/S-2. The history scan of the going-public checklist stays a manual pattern scan.
+
+## Amendment (2026-12-13): state after the harness landed
+
+This amendment changes no decision. It records which parts of this ADR are live on 2026-12-13, which are enforced by GitHub and which by process, and which remain owed. Every item above stays as written and is read with this amendment.
+
+### What is live
+
+- **Public repository (item 10, PD-96).** The repository is public.
+- **Guidance (item 1, layer 1).** The project skills are in `.claude/skills/`, among them the pull request review skill `pr-review`, which carries the procedure of items 3 to 5.
+- **Local gates (item 1, layer 2).** The local agent hooks are in `.claude/hooks/`, with their tests in `.claude/hooks/test-hooks.sh`.
+- **Merge gates (item 1, layer 3).** The harness CI workflow `.github/workflows/harness.yml` is on `main`. Its aggregator job `required` depends on every other job of the workflow, and it is a required status check in the ruleset on `main`. That ruleset has an empty bypass list and also blocks deletion and force pushes, requires signed commits and linear history, and requires a pull request with squash as the only merge method. A second ruleset blocks creating, updating and deleting `v*` tags; no release process exists yet.
+- **Classification (item 2).** CODEOWNERS and the path-to-class table are in `.github/`; `.github/scripts/check_path_classes.py` checks that the two agree and derives the class of a set of paths.
+- **Repository settings (item 10).** Secret scanning, push protection and private vulnerability reporting are enabled. GitHub Actions is limited to GitHub-owned actions, with pinning by full commit SHA required. Workflow runs from every outside contributor need approval. The default workflow token is read-only. Squash merge uses the pull request title with a blank body, and web commit sign-off is required.
+
+### Enforced by GitHub and enforced by process
+
+- **Enforced by GitHub:** the required `required` check and the rules of the ruleset on `main` listed above, with no bypass.
+- **Not enforced by GitHub:** code-owner review and any approval count. The project works from one maintainer account, and GitHub cannot require that account's approval on its own pull requests. Maintainer approval on the paths of item 6 is therefore a process step: maintainers merge every pull request, and the automatic merge path stays off (item 6, decision 5).
+
+### What remains owed
+
+Each item below stays open under the ADR 0047 item named; this list adds no question and decides none.
+
+- **Review-record check (items 1 and 5).** Not built, so the required check does not yet include it. Maintainers decide.
+- **Reviewer identities (item 5) and the agent identity of the stated limit (item 1).** Items 1 and 5 placed these in the change that switches the rulesets on; the rulesets are on and neither is settled. `.github/review-allowlist.txt` lists no identity. The stated limit of item 1 stays a stated limit. Maintainers decide.
+- **Gate-evidence approval mechanism (item 6).** Not built. Until it exists, the gate-evidence job fails on any finding, so a pull request that removes or weakens gate evidence cannot pass the required check. Maintainers decide.
+- **The DCO trailer on squash commits (item 8).** No record settles how the trailer reaches a squash commit. Maintainers decide.
+- **Enabling the automatic merge path (item 6).** Stays off until the rulesets and the review-record check are both on. Maintainers decide when that holds.
+- **M1 entry (item 10).** Not met: the review-record check is not live.
+
+### Evidence
+
+- Repository visibility public; secret scanning and push protection enabled; squash merge only, with the pull request title and a blank body; web commit sign-off required. VERIFIED 2026-12-13 from the GitHub REST API (`GET /repos/quiet-node/kexat`). This replaces, for this repository, the UNVERIFIED label on push protection in the Evidence above; it says nothing about GitHub plans in general.
+- Ruleset on the default branch: active, empty bypass list, rules for deletion, non-fast-forward, required signatures, required linear history, a pull request with squash as the only allowed method, code-owner review not required, required approving review count 0, and the required status check `required`. Tag ruleset on `refs/tags/v*`: active, empty bypass list, blocks creation, update, deletion and non-fast-forward. VERIFIED 2026-12-13 from the GitHub REST API (`GET /repos/quiet-node/kexat/rulesets` and each ruleset by id).
+- Private vulnerability reporting enabled; Actions allowed only for GitHub-owned actions with SHA pinning required; approval required for workflow runs from all outside contributors; default workflow token permission read. VERIFIED 2026-12-13 from the GitHub REST API (`private-vulnerability-reporting`, `actions/permissions`, `actions/permissions/selected-actions`, `actions/permissions/fork-pr-contributor-approval`, `actions/permissions/workflow`).
+- The workflow, its `required` job, the gate-evidence job failing on any finding, the skills, the hooks and an empty reviewer allowlist: VERIFIED 2026-12-13 from the files on `main`. The check script tests, the hook tests and the path-to-class check each exit 0 on `main`: VERIFIED 2026-12-13 by running them.
