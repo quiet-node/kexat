@@ -1,0 +1,313 @@
+# The harness-only CI workflow: the merge-gate layer of ADR 0047 item 1 for a repository that holds documents and the harness, with no Rust yet.
+#
+# This file is a harness path (AGENTS.md section 12, ADR 0047 item 7), and changing it needs maintainer approval. A pull request runs this file as the pull request has it, so a pull request could rewrite or delete the jobs that judge it, and nothing in CI can stop that. The control is code-owner review, and the order of switching it on matters:
+#   1. CODEOWNERS lands first.
+#   2. The required job below becomes a required check only after code-owner review is enforced on main.
+#   3. Until then maintainers merge every pull request (ADR 0047 item 6).
+# No other workflow may define a job named required: the branch rules match the check by that name, and every workflow file is a harness path that needs maintainer approval.
+#
+# Squash merges on main: make them with an explicit title and a body that holds only the Signed-off-by trailer. GitHub's default squash message for a pull request with several commits lists those commits in the body and fails the commits job on the push to main.
+#
+# Owed, not built here: ADR 0047 item 1 puts a review-record check inside the required check. It is not built yet because the reviewer identity is not settled (ADR 0047 item 5); the automatic merge path stays off until it exists.
+#
+# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047 item 7; required there for harness_paths.py, applied here to every check). A pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library.
+#
+# Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time; untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
+#
+# Local test command: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+name: Harness
+
+on:
+  pull_request:
+    # edited re-runs the checks when the description changes, so a description edited after a green run is checked again.
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new run for a pull request cancels the run it replaces. A push to main has a group of its own and is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Works out the two commits every check compares. On a pull request: the current tip of the base branch (pull_request.base.sha goes stale when the base branch moves) and the pull request's head commit, never the synthetic merge commit. On a push to main: the commit before the push and the commit pushed. Anything else, including an all-zero or malformed hash, fails here, and every check fails with it.
+  range:
+    name: range
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      base: ${{ steps.range.outputs.base }}
+      head: ${{ steps.range.outputs.head }}
+    steps:
+      # fetch-depth: 0 fetches every branch, so origin/<base branch> is the base tip at the start of this job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Choose the commits to compare
+        id: range
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
+        run: |
+          case "$EVENT" in
+            pull_request)
+              git check-ref-format --branch "$BASE_REF" > /dev/null || { echo "::error::The base branch name is not valid."; exit 2; }
+              base="$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}")" || { echo "::error::The base branch tip is not in the checkout."; exit 2; }
+              head="$PR_HEAD"
+              ;;
+            push) base="$PUSH_BEFORE"; head="$PUSH_SHA" ;;
+            *) echo "::error::No commit range is defined for the event $EVENT."; exit 2 ;;
+          esac
+          for sha in "$base" "$head"; do
+            if ! [[ "$sha" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || [[ "$sha" =~ ^0+$ ]]; then
+              echo "::error::Not a usable commit hash: '$sha'."
+              exit 2
+            fi
+          done
+          echo "Comparing $base to $head."
+          {
+            echo "base=$base"
+            echo "head=$head"
+          } >> "$GITHUB_OUTPUT"
+
+  # A pull request that touches a harness path changes nothing else, apart from the two sets ADR 0047 item 7 allows.
+  harness-paths:
+    name: harness paths
+    needs: range
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check that a harness change stands alone
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+          SCRIPT: .github/scripts/harness_paths.py
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          if git cat-file -e "$BASE:$SCRIPT" 2>/dev/null; then
+            echo "Running $SCRIPT as the base commit $BASE has it."
+            git cat-file blob "$BASE:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          else
+            echo "Running $SCRIPT as the head commit $HEAD has it: the file is absent at the base commit (first introduction)."
+            git cat-file blob "$HEAD:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          fi
+          python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
+
+  # Every commit carries the author's DCO sign-off and a title-only message (AGENTS.md section 3 rule 6). Cryptographic signatures are left to the ruleset on main.
+  commits:
+    name: commits
+    needs: range
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check commit messages and sign-offs
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+          SCRIPT: .github/scripts/check_commits.py
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          if git cat-file -e "$BASE:$SCRIPT" 2>/dev/null; then
+            echo "Running $SCRIPT as the base commit $BASE has it."
+            git cat-file blob "$BASE:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          else
+            echo "Running $SCRIPT as the head commit $HEAD has it: the file is absent at the base commit (first introduction)."
+            git cat-file blob "$HEAD:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          fi
+          python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
+
+  # No secret in any line a commit adds or in any commit message (AGENTS.md section 3 rule 4). An in-house scan; GitHub push protection is the second control.
+  secrets:
+    name: secrets
+    needs: range
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Scan the added lines and messages for secrets
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+          SCRIPT: .github/scripts/check_secrets.py
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          if git cat-file -e "$BASE:$SCRIPT" 2>/dev/null; then
+            echo "Running $SCRIPT as the base commit $BASE has it."
+            git cat-file blob "$BASE:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          else
+            echo "Running $SCRIPT as the head commit $HEAD has it: the file is absent at the base commit (first introduction)."
+            git cat-file blob "$HEAD:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          fi
+          python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
+
+  # No em dash and no to-do marker without an issue reference in the lines the change adds.
+  text-lint:
+    name: text lint
+    needs: range
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Lint the added lines
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+          SCRIPT: .github/scripts/lint_text.py
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          if git cat-file -e "$BASE:$SCRIPT" 2>/dev/null; then
+            echo "Running $SCRIPT as the base commit $BASE has it."
+            git cat-file blob "$BASE:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          else
+            echo "Running $SCRIPT as the head commit $HEAD has it: the file is absent at the base commit (first introduction)."
+            git cat-file blob "$HEAD:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          fi
+          python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
+
+  # The description declares the class the base tip's path-to-class table derives and, for S2 and S3, answers the checklist of AGENTS.md section 8. The description is read from the event JSON file, so the job needs no pull-requests permission. A push to main has no description; the step says so and passes, because a skipped job would fail the required check.
+  pr-body:
+    name: pull request description
+    needs: range
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check the pull request description and class
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+          SCRIPT: .github/scripts/check_pr_body.py
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "A push to main has no pull request description to check."
+            exit 0
+          fi
+          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          if git cat-file -e "$BASE:$SCRIPT" 2>/dev/null; then
+            echo "Running $SCRIPT as the base commit $BASE has it."
+            git cat-file blob "$BASE:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          else
+            echo "Running $SCRIPT as the head commit $HEAD has it: the file is absent at the base commit (first introduction)."
+            git cat-file blob "$HEAD:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          fi
+          python3 -I "$RUNNER_TEMP/check.py" "$GITHUB_EVENT_PATH" "$BASE" "$HEAD"
+
+  # Removing or weakening gate evidence needs maintainer approval (ADR 0047 item 6). The approval mechanism is not defined yet (owed with the agent-identity ticket), so the check fails on any finding.
+  gate-evidence:
+    name: gate evidence
+    needs: range
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check that no gate evidence is removed or weakened
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+          SCRIPT: .github/scripts/check_gate_evidence.py
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          if git cat-file -e "$BASE:$SCRIPT" 2>/dev/null; then
+            echo "Running $SCRIPT as the base commit $BASE has it."
+            git cat-file blob "$BASE:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          else
+            echo "Running $SCRIPT as the head commit $HEAD has it: the file is absent at the base commit (first introduction)."
+            git cat-file blob "$HEAD:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          fi
+          python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
+
+  # The tests of the check scripts, the local hook tests and the path-class validator (ADR 0047 item 1: each hook has tests, and they run in CI). These test the change itself, so they run from the checkout: on a pull request, the merge commit GitHub makes of the head and the base; on a push, the commit pushed. They run without -I so a test can import the script beside it. A test file that the base commit has and the head commit lacks fails the job, so deleting a test cannot pass silently.
+  script-tests:
+    name: script tests
+    needs: range
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Fail when a test the base commit has is missing
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          missing=0
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              .claude/hooks/test-hooks.sh | .github/scripts/check_path_classes.py | .github/scripts/test_*.py) ;;
+              *) continue ;;
+            esac
+            if ! git cat-file -e "$HEAD:$path" 2>/dev/null; then
+              echo "::error::$path exists at the base commit but not at the head commit. Deleting a test needs maintainer approval (ADR 0047 item 6)."
+              missing=1
+            fi
+          done < <(git ls-tree -r -z --name-only "$BASE" -- .claude/hooks .github/scripts)
+          exit "$missing"
+      - name: Test the check scripts
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+      - name: Test the local hooks
+        run: |
+          if [ -f .claude/hooks/test-hooks.sh ]; then
+            bash .claude/hooks/test-hooks.sh
+          else
+            echo "No .claude/hooks/test-hooks.sh in this checkout."
+          fi
+      - name: Validate the path-to-class table
+        run: |
+          if [ -f .github/scripts/check_path_classes.py ]; then
+            python3 .github/scripts/check_path_classes.py
+          else
+            echo "No .github/scripts/check_path_classes.py in this checkout."
+          fi
+
+  # The one check the branch rules will require (ADR 0047 item 1, PD-97), once code-owner review is enforced (see the header). It always runs and passes only when every job it needs succeeded, so a failed, cancelled or skipped job fails it. The length test stops an empty result list from passing.
+  required:
+    name: required
+    if: always()
+    needs: [range, harness-paths, commits, secrets, text-lint, pr-body, gate-evidence, script-tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every needed job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          jq -e 'length == 8 and all(. == "success")' <<< "$RESULTS"
