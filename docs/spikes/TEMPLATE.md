@@ -47,6 +47,7 @@ The raw results of each step and of each attempt count the criteria ask for (for
 - **Fallback taken:** `<none, or the fallback from the row's Fallback cell>`
 - **ADR amendment accepted by maintainers before the dependent work package starts:** `<not applicable, or the ADR, amendment date and acceptance (plan 2.1 "Outcome"; plan 2.7)>`
 - **Pre-approved by:** `<the ADR or PD row that pre-approved the fallback; if none, the fallback is not taken and the work stops (AGENTS.md section 6); write the ADR or PRD section 21 entry raised instead>`
+- **Cleanup done and verified:** `<yes or no, the date, and the evidence that spikes/CLEANUP.md section 6 asks for; not applicable only if the spike changed nothing outside the test account>`
 
 ## Facts re-labelled
 
