@@ -33,7 +33,7 @@ These are not style. A change that breaks one is rejected, whatever else it does
 3. **Never weaken a guard.** Do not loosen, bypass, stub, flag off, widen or add an exception to: peer admission (including the socket peer checks) and floors, Touch ID binding, user verification asserted in a passkey signature only when Touch ID actually happened (PD-79, PD-90), the approval statement, single-use request ids, the cut-off counter, write limits and token buckets, the header allowlist, egress limits, popup text rules, refusal indistinguishability (PD-10), channel pinning, the lock on restart, logout, crash and update, the Seal (never delayed; only Touch ID unseals), the courier's rules (destination only from the record, never from the request: the owner's record, or, for a record an agent created with the starting-level setting on, the host frozen at creation (PD-88, a labelled exception), or, for the update check, the one compiled-in address (PD-71), the secret only in its one recorded header, no redirects, the reply scrubbed, one fresh process per job, no reach into the vault), or any `fail closed` path. No "test mode", "trust anything" or "skip Touch ID" path may exist in any release binary (ADR 0036). A guard that blocks you is a signal to ask, not to remove.
 4. **No secrets in logs, tests, fixtures, errors, crash reports, commits or chat.** Use generated throwaway values in tests and mark them. Never print a secret, a key, a code, a token or a recovery value. No `println!`, `eprintln!`, `print!` or `dbg!` in the core; use the core's structured logging and never format secret bytes into it. Never paste real credentials into a prompt.
 5. **No third-party build-time code.** No build scripts that fetch code, package postinstall hooks or generated code from outside this repo. The proc macros and `build.rs` of every dependency are audited. Third-party runtime crates come only from the allowlist in ADR 0044 (the cryptography set of ADR 0045, rusqlite with bundled SQLCipher, libc), each with a pinned version, written reason, second reviewer and licence check; cargo-deny and cargo-vet run in CI. Any other crate (for example an async runtime, an HTTP or TLS client, a CBOR library) needs its own ADR. The Swift app uses Apple system frameworks only: no third-party Swift packages, SwiftPM plugins or macros. Sparkle is not allowed (ADR 0041). Adding to the allowlist is an ADR. If a spike fails, use its named fallback or stop and escalate.
-6. **Signed commits with `-s`.** Every commit uses `git commit -s` and carries a cryptographic signature; `main` requires signed commits, and release tags are signed (PD-97 (c)). The commit message is a single title line plus the `Signed-off-by` trailer; put explanation in the pull request description. No attribution footers. Contributions use the DCO sign-off for now (PD-55). Branches are named `<type>/<slug>` (ADR 0047).
+6. **Signed commits with `-s`.** Every commit uses `git commit -s` and carries a cryptographic signature; `main` requires signed commits, and release tags are signed (PD-97 (c)). The commit message is a single title line plus the `Signed-off-by` trailer; put explanation in the pull request description. No attribution footers. Contributions use the DCO sign-off for now (PD-55).
 7. **No em dashes** in code, comments, docs, commits or PR text. Use a colon, comma, semicolon or period.
 8. **Fail closed on hostile input.** Anything agent-reachable is hostile (section 7).
 9. **Respect process boundaries.** The core never holds Secure Enclave keys; the app does (daemons cannot use the data protection keychain). The app and the core talk only over the local Unix socket with peer checks; no FFI between them and no XPC (ADR 0044). The core has no network reach. The courier is the only part of Kexat that goes online: it receives one job at a time from the core over its own channel with peer checks on both sides, holds at most that job's value, and never reads, lists or queries the vault (ADR 0050). The parser helper parses agent-reachable byte streams and holds no network, file or IPC reach after sandbox entry. Do not move work across a boundary without an ADR.
@@ -55,6 +55,7 @@ All commands are TBD until milestone M1 creates the build (M0 holds the spikes a
 | Dependency and licence allowlist check (cargo-deny, cargo-vet) | TBD (M1) |
 | Reproducible build check and attestations | TBD (M1) |
 | Release build | TBD (M1), release lead only |
+| Harness checks (local agent hook tests, harness-path one-concern check, review-record check; ADR 0047) | TBD (harness change, M0) |
 
 Standing rules until then:
 
@@ -142,7 +143,7 @@ Treat every byte that an agent, a remote server, a file from disk, a backup, an 
 
 ## 8. Security review per change
 
-Every pull request is classified. The author states the class in the description.
+Every pull request is classified. The author states the class in the description. The class is also derived from the changed paths by the path-to-class table kept beside CODEOWNERS; the review panel re-derives it, the higher class applies when unsure (PD-57), and a mismatch between the declared and the derived class is a blocker (ADR 0047).
 
 | Class | Examples | Review required |
 |---|---|---|
@@ -160,11 +161,11 @@ Every S2 or S3 pull request description answers, in a short checklist:
 - Which spike gates it, and has that spike passed?
 - Which ADR authorises any behaviour that differs from the design?
 
-A change is rejected, not merged with a follow-up, if it: adds custom crypto, adds a dependency outside the allowlist, adds an `unsafe` or FFI site without review, adds a panic or trap on hostile input, introduces a new claim not in SEC 11, or lacks the checklist. CODEOWNERS covers S2 and S3 paths. On `main`, every commit must carry both the DCO `Signed-off-by` trailer (PD-55) and a cryptographic signature, and one required CI check must pass: an aggregator job that fails when any other job fails, is cancelled or is skipped (PD-97, ADR 0047).
+A change is rejected, not merged with a follow-up, if it: adds custom crypto, adds a dependency outside the allowlist, adds an `unsafe` or FFI site without review, adds a panic or trap on hostile input, introduces a new claim not in SEC 11, or lacks the checklist. CODEOWNERS requires code-owner review exactly on the maintainer-approval paths below, which include every path the path-to-class table marks S3; S2 paths outside that list are not code-owner gated (ADR 0047). On `main`, every commit must carry both the DCO `Signed-off-by` trailer (PD-55) and a cryptographic signature, and one required CI check must pass: an aggregator job that fails when any other job fails, is cancelled or is skipped (PD-97, ADR 0047).
 
 **Who fills the roles (ADR 0047).** The project has one maintainer. The security lead and the second reviewer are independent Opus reviewer agents with fresh context that did not author the change and cannot push to its branch; "one reviewer" is the review panel of section 10; maintainer sign-off is the maintainers' approval below. This gives no independent human review (ADR 0042, SEC 11.2).
 
-**Merge rule (PD-97).** A pull request merges without maintainer action when the required check is green and a clean review round (section 10) is recorded on its head commit; the squash merge is pinned to that commit. Maintainer approval is required for any harness path (section 12), `docs/adr/`, `docs/product/PRD.md`, the dependency allowlist (`deny.toml`, `supply-chain/`, `third_party/ALLOWLIST.md`) and every S3 change. Until the repository rulesets are switched on, this rule rests on this file and the local hooks only (ADR 0047). Reviews follow the caps of PD-57: at most 3 rounds, at most 5 findings a round, nitpicks never block.
+**Merge rule (PD-97).** A pull request merges without maintainer action when the required check is green and a clean review round (section 10) is recorded on its head commit; the squash merge is pinned to that commit. Maintainer approval is required for a change to the rules, the records or the gates themselves, the dependency allowlist, and every S3 change. ADR 0047 lists the paths: any harness path (section 12), `docs/adr/`, `docs/product/`, `docs/architecture/`, `docs/security/`, `docs/spikes/`, `Vectors/`, `vendor/`, `third_party/` and `Packaging/`. The automatic merge path is off until the rulesets and the review-record check are switched on; until then maintainers merge every pull request. Reviews follow the caps of PD-57: at most 3 rounds, at most 5 notes a round (blockers and should-fix findings are never capped), nitpicks never block.
 
 ## 9. When to stop and ask
 
@@ -180,12 +181,15 @@ Stop and ask maintainers (through the pull request or PRD section 21) when:
 
 The procedure is ADR 0047 (PD-57); a pull request review skill will carry it once that skill exists.
 
-- **Panel by class.** S0: a records lens (Sonnet). S1: correctness and a tests and simplicity lens (Sonnet). S2: adds a security and hostile-input lens (Opus), and correctness moves to Opus. S3: adds a cryptography and vectors lens (Opus), the skeptic always runs, and the ADR 0042 review record is required where cryptography is touched. A pull request in several classes gets the union. A pull request that touches a harness path also gets a gate-weakening lens (Opus).
-- **Rounds.** Round 1 reviews the whole change; later rounds review only the commits since the last round. At most 3 rounds; the count never restarts, including after new commits.
-- **Findings.** At most 5 a round. Each names a file and a line and a concrete failure. Levels: blocker, should-fix, note. Nitpicks are not findings and never block.
-- **Skeptic.** An independent Opus agent, never one of the reviewers, tries to refute each blocker and should-fix. A finding that survives stands.
-- **Clean round.** A round on the head commit with no surviving blocker or should-fix. A blocker or should-fix that survives round 3 goes to maintainers.
-- **Records.** Round records live on the pull request, never in the repository (PD-58).
+- **Panel by class.** S0: a records lens (Sonnet). S1: correctness and a tests and simplicity lens (Sonnet). S2: correctness, tests and simplicity, and a security and hostile-input lens, every lens on Opus. S3: the S2 panel plus a cryptography and vectors lens (Opus); a change that touches cryptography also needs the ADR 0042 review record under its amendment of 2026-12-11 (Proposed). A pull request in several classes gets the union. A pull request that touches a harness path also gets a gate-weakening lens (Opus).
+- **Rounds.** Round 1 reviews the whole change. Each later round reviews the commits since the last round and re-verifies every surviving finding of every earlier round. At most 3 rounds; the count never restarts, including after new commits.
+- **Findings.** Each names a file and a line and a concrete failure. Levels: blocker, should-fix, note. At most 5 notes a round; blockers and should-fix findings are never capped. Nitpicks are not findings and never block.
+- **Skeptic.** An independent Opus agent, never one of the reviewers, tries to refute each blocker and should-fix, only with evidence recorded in the round. The only accepted ground for a downgrade is that the defect predates the change; on any other ground the finding keeps its level.
+- **Clean round.** A round on the head commit with no surviving blocker or should-fix that also verifies every earlier surviving finding is fixed.
+- **After round 3.** An open blocker goes to maintainers. An open should-fix goes to maintainers on an S2 or S3 change, and to one follow-up issue on an S0 or S1 change, where the round then counts as clean.
+- **Commits after a clean round.** A conflict-free merge of `main` whose tree equals the merge of the reviewed head with that `main` commit keeps the clean state. Any other commit needs a new round; with no round left, the pull request goes to maintainers.
+- **Records.** The round record is posted on the pull request by the reviewing lead, never by the author of the change, and the required check verifies that a record for the exact head commit exists from an identity other than the author's. Round records never go in the repository (PD-58).
+- **Branches.** Named `<type>/<slug>`, for example `docs/adr-0047-engineering-process`.
 
 ## 11. Model routing
 
@@ -193,7 +197,7 @@ Opus for security-sensitive and high-stakes work, Sonnet for other code and docs
 
 ## 12. Harness paths and the one-concern rule
 
-- **Harness paths:** `AGENTS.md`, `.claude/`, `.github/`, `.cargo/`, `scripts/`, `deny.toml`, `supply-chain/`, `third_party/ALLOWLIST.md`, `rust-toolchain.toml`, `clippy.toml`, every `[lints]` and `[profile.*]` table in any `Cargo.toml`, and ADR 0047.
+- **Harness paths:** `AGENTS.md`, `.claude/`, `.github/` (CODEOWNERS, the path-to-class table and the workflows included), `.cargo/`, `scripts/`, `deny.toml`, `supply-chain/`, `third_party/ALLOWLIST.md`, `rust-toolchain.toml`, `clippy.toml`, every `[lints]` and `[profile.*]` table in any `Cargo.toml`, and ADR 0047.
 - **One concern.** A pull request that touches a harness path changes nothing else, with two exceptions: an ADR pull request may carry its dependents under section 5 step 5 (the ADR files and the ADR index, this file, the PRD, SA, SEC, TM, the risk register and the implementation plan), and a dependency admission may carry `Cargo.toml` and `Cargo.lock` with the allowlist files.
-- **Checked from the base.** The check for this rule runs in its version from the pull request's base commit, so a pull request cannot weaken its own check.
+- **Checked from the base.** CI runs the check script as it is in the pull request's base commit, not as the pull request changes it. The workflow file that invokes the script is itself a harness path and needs maintainer approval to change.
 - A harness-path pull request needs maintainer approval (section 8).
