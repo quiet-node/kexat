@@ -1,6 +1,6 @@
 # Harness path (ADR 0047 item 7, AGENTS.md section 12): a pull request that changes this file changes nothing else and needs maintainer approval.
 # Pinned stable toolchain for the Phase 0 spikes (IMPLEMENTATION_PLAN 2.2 item 6). Version taken from the official release channel manifest https://static.rust-lang.org/dist/channel-rust-stable.toml (stable 1.100.1, manifest date 2026-11-27), checked 2026-12-13.
-# The coverage tool is not chosen yet (ADR 0047 item 9), so no component for it is listed. Fuzzing may later need a pinned nightly toolchain; that is decided by its own ADR (ADR 0047 item 9), not here.
+# This stable toolchain builds and tests everything and is the only toolchain that produces a release artifact (ADR 0054). Branch-coverage measurement (cargo-llvm-cov) and fuzzing (cargo-fuzz) run on a separately pinned, dated nightly that never builds anything that ships; its date is pinned in one file under an existing harness path, not yet created, and the date and the components it lists are set by the harness change that first needs it (ADR 0054), so nothing for coverage or fuzzing is listed here.
 
 [toolchain]
 channel = "1.100.1"
