@@ -1,0 +1,132 @@
+# Path-to-class table (ADR 0047 item 2, AGENTS.md section 8).
+#
+# Maps repository paths to the security class S0 to S3 and to whether a change
+# needs maintainer approval. The class of a pull request is the highest class
+# of its changed paths; the author also declares a class, and the higher of
+# the two applies. CODEOWNERS must require @quiet-node on exactly the paths
+# this table sends to maintainer approval; .github/scripts/check_path_classes.py
+# checks that and the grammar below.
+#
+# Raising a class or adding approval is always allowed. Lowering a class or
+# removing approval needs an ADR (ADR 0047 item 2).
+#
+# Grammar, one rule per line, fields separated by one space:
+#
+#   CLASS APPROVAL PATTERN
+#
+#   CLASS     S0, S1, S2 or S3.
+#   APPROVAL  "maintainer" (code-owner review required) or "-". S3 always
+#             takes "maintainer".
+#   PATTERN   /name or /dir/name   that file (or directory) at that place, and
+#                                  everything below it
+#             /dir/                everything below that directory
+#             name                 any file or directory with that name, at any
+#                                  depth
+#             *.suffix             any file or directory whose name ends in
+#                                  .suffix, at any depth
+#             Names use letters, digits, ".", "_" and "-" only; paths are case
+#             sensitive. These forms follow gitignore rules as CODEOWNERS uses
+#             them; no other wildcard, negation, range or escape is allowed.
+#
+# Lines starting with "#" and blank lines are ignored. No trailing comments.
+#
+# Resolution:
+#
+#   - Every matching rule counts, in any order: the highest class wins and
+#     approval is required if any matching rule requires it. A narrower rule
+#     can raise a broader one, never lower it.
+#   - A path that no /-anchored pattern matches is S3 with maintainer approval
+#     (fail closed). Unanchored patterns (name, *.suffix) only raise; they
+#     never classify a path on their own.
+#   - Every rule must decide the class or approval of some path; a rule that
+#     another rule always equals or exceeds is an error.
+#
+# Classes follow AGENTS.md section 8 and the planned layout of
+# IMPLEMENTATION_PLAN section 3. Where the plan leaves open what a path holds,
+# the higher class is used (PD-57). Harness paths (AGENTS.md section 12) all
+# need maintainer approval; their class is at least S2 because they define
+# the gates.
+
+# Harness paths (ADR 0047 item 7).
+S2 maintainer /AGENTS.md
+S2 maintainer /.claude/
+S2 maintainer /.github/
+S3 maintainer /.github/workflows/
+S2 maintainer /.cargo/
+S3 maintainer /scripts/
+S2 maintainer /deny.toml
+S2 maintainer /supply-chain/
+S2 maintainer /rust-toolchain.toml
+S2 maintainer /clippy.toml
+S2 maintainer /Cargo.toml
+S2 maintainer Cargo.toml
+S2 maintainer /docs/adr/0047-engineering-process-and-harness.md
+
+# Repository root files.
+S0 - /LICENSE
+S0 - /README.md
+S0 - /SECURITY.md
+S0 - /CONTRIBUTING.md
+S1 - /.gitignore
+S2 - /Cargo.lock
+
+# Documents. The listed directories define or evidence a gate (ADR 0047
+# item 6). docs/format/ holds the HKDF label registry; docs/runbooks/ holds
+# the release and signing runbook.
+S0 - /docs/
+S0 maintainer /docs/adr/
+S0 maintainer /docs/product/
+S0 maintainer /docs/architecture/
+S0 maintainer /docs/security/
+S0 maintainer /docs/spikes/
+S3 maintainer /docs/format/
+S3 maintainer /docs/runbooks/
+
+# Rust crates, by role in IMPLEMENTATION_PLAN section 3.2. A crate not listed
+# here falls through to S3.
+S3 maintainer /crates/kexat-types/
+S2 - /crates/kexat-wire/
+S3 maintainer /crates/kexat-statement/
+S3 maintainer /crates/kexat-policy/
+S2 - /crates/kexat-parsers/
+S3 maintainer /crates/kexat-ssh-rules/
+S3 maintainer /crates/kexat-crypto/
+S3 maintainer /crates/kexat-import/
+S3 maintainer /crates/kexat-sys/
+S2 - /crates/kexat-store/
+S2 - /crates/kexat-log/
+S3 maintainer /crates/kexat-backup/
+S3 maintainer /crates/kexat-egress/
+S3 maintainer /crates/kexat-courier/
+S3 maintainer /crates/kexat-bridge/
+S2 - /crates/kexat-ipc/
+S3 maintainer /crates/kexat-ipc-server/
+S3 maintainer /crates/kexat-ipc-client/
+S3 maintainer /crates/kexat-core/
+S2 - /crates/kexat-mcp/
+
+# Swift app: Touch ID, Secure Enclave keys, the statement decoder, the pinned
+# owner channel, entitlements and code-signing settings (ADR 0047 item 2).
+S3 maintainer /app/
+
+# Chrome extension; its manifest sets permissions and reach to the bridge.
+S2 - /extension/
+S3 maintainer /extension/manifest.json
+
+# Install path, vectors, vendored and third-party code.
+S3 maintainer /Packaging/
+S3 maintainer /Vectors/
+S2 maintainer /vendor/
+S2 maintainer /third_party/
+
+# Gate evidence. Deleting or shrinking files here needs maintainer approval
+# through the harness check, not through this table (ADR 0047 item 6).
+S2 - /fuzz/
+S2 - /tests/
+S2 - /Fixtures/compat/
+
+# Phase 0 spikes (throwaway, test identity only).
+S2 - /spikes/
+
+# Every entitlements file, wherever it lives.
+S3 maintainer *.entitlements
