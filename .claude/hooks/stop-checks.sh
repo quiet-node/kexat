@@ -56,32 +56,36 @@ cd "$root" || fail_closed "the stop hook cannot enter $root."
 rootp=$(pwd -P) || fail_closed "the stop hook cannot resolve $root."
 
 base=$(git merge-base HEAD origin/main 2>/dev/null) || fail_closed "$root has no merge base with origin/main, so the changed paths are unknown. Run \`git fetch origin\`, then stop again."
-changed=$(git -c core.quotePath=false diff --name-only "$base" --) || fail_closed "\`git diff\` failed in $root."
+# --no-renames lists both paths of a move, so a file moved out of a package still counts for that package.
+changed=$(git -c core.quotePath=false diff --no-renames --name-only "$base" --) || fail_closed "\`git diff\` failed in $root."
 untracked=$(git -c core.quotePath=false ls-files --others --exclude-standard) || fail_closed "\`git ls-files\` failed in $root."
 
 tmp=$(mktemp -d) || fail_closed "the stop hook cannot create a temporary folder."
 trap 'rm -rf "$tmp"' EXIT
 start=$SECONDS
 
-# bounded <command...>: runs the command with its output in $tmp/out and $tmp/err, and stops it when the deadline passes. Sets rc, 124 when the deadline passed.
+# bounded <command...>: runs the command in a process group of its own, with its output in $tmp/out and $tmp/err, and stops it when the deadline passes. Sets rc, 124 when the deadline passed. The whole group is killed at the end, so no test process outlives the hook.
 bounded() {
   left=$((deadline - (SECONDS - start)))
   if [ "$left" -le 0 ]; then
     rc=124
     return
   fi
+  set -m
   "$@" >"$tmp/out" 2>"$tmp/err" &
   pid=$!
+  set +m
   (
     trap 'kill "$sp" 2>/dev/null; exit 0' TERM
     sleep "$left" &
     sp=$!
     wait "$sp"
-    kill -TERM "$pid" 2>/dev/null
+    kill -TERM -- "-$pid" 2>/dev/null
   ) &
   wd=$!
-  wait "$pid"
+  wait "$pid" 2>/dev/null
   rc=$?
+  kill -KILL -- "-$pid" 2>/dev/null
   kill -TERM "$wd" 2>/dev/null
   wait "$wd" 2>/dev/null
   if [ "$rc" -ne 0 ] && [ $((SECONDS - start)) -ge "$deadline" ]; then rc=124; fi

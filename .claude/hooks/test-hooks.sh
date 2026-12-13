@@ -768,6 +768,126 @@ check "an author that is the tool's address is blocked as attribution" 2 stderr 
 run commit-checks.sh "$(pre 'git commit -s --author="$WHO" -m x' "$s")"
 check "an author that only the shell can expand is blocked" 2 stderr "$expansion"
 
+echo "-- round 2: only allowlisted git shapes are read; anything else that mentions commit blocks"
+make_docs "$s"
+printf 'A dash %s here.\n' "$ed" >>docs/a.md
+for c in 'git 2>&1 commit -s -am x' 'git >/dev/null commit -s -am x' 'git <&- commit -s -am x' 'git -P commit -s -am x' 'git --paginate commit -s -am x' 'git --no-optional-locks commit -s -am x' 'git -C . 2>&1 commit -s -am x' 'git --version; echo commit' 'git -c core.pager=cat log; git commit -s -am x'; do
+  run commit-checks.sh "$(pre "$c" "$s")"
+  check "$c is blocked as a git shape the hook does not accept" 2 stderr "cannot prove what runs"
+done
+git checkout --quiet -- docs/a.md
+for c in 'git --no-pager -C . commit -s -m x' 'git -C . --no-pager commit -s -m x' 'git -C . status && echo commit' 'git log --oneline --grep commit'; do
+  run commit-checks.sh "$(pre "$c" "$s")"
+  check "allowlisted shape: $c passes" 0 stderr ""
+done
+for c in 'git -c Alias.x=commit x -s -am x' 'git config ALIAS.ci commit' 'git config Alias.ci log' 'git -c ALIAS.y=status y'; do
+  run commit-checks.sh "$(pre "$c" "$s")"
+  check "alias in any letter case: $c is blocked" 2 stderr "cannot follow"
+done
+run commit-checks.sh "$(pre 'git commit -s -m "Fix \$(x) parsing"' "$s")"
+check "an escaped \$( in double quotes is literal and passes" 0 stderr ""
+run commit-checks.sh "$(pre 'git commit -s -m "Fix \`x\` parsing"' "$s")"
+check "an escaped backtick in double quotes is literal and passes" 0 stderr ""
+run commit-checks.sh "$(pre "git commit -s -m 'Fix \$(x) and \`y\` parsing'" "$s")"
+check "\$( and a backtick in single quotes pass" 0 stderr ""
+run commit-checks.sh "$(pre 'git commit -s -m "Fix $(x) parsing"' "$s")"
+check "a substitution in double quotes blocks" 2 stderr "$expansion"
+check "same state: the reason says to use single quotes or -F" 2 stderr "single quotes, or write the message to a file"
+
+echo "-- round 2: the scans read raw staged blobs, not a checkout"
+make_docs "$s"
+printf '*.txt working-tree-encoding=UTF-16\n' >.gitattributes
+printf 'A dash %s here.\n' "$ed" | iconv -f UTF-8 -t UTF-16 >docs/u.txt
+git add .gitattributes docs/u.txt
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "an em dash in a working-tree-encoding UTF-16 file is read from the raw blob" 2 stderr "docs/u.txt"
+make_docs "$s"
+printf '*.txt working-tree-encoding=UTF-16\n' >.gitattributes
+printf 'tok=%s\n' "$ghp" | iconv -f UTF-8 -t UTF-16 >docs/u.txt
+git add .gitattributes docs/u.txt
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "a token in a working-tree-encoding UTF-16 file is read from the raw blob" 2 stderr "$material"
+make_docs "$s"
+git config filter.hide.smudge "sed s/gh""p_/xxx_/"
+git config filter.hide.clean cat
+printf '*.txt filter=hide\n' >.gitattributes
+printf 'tok=%s\n' "$ghp" >docs/u.txt
+git add .gitattributes docs/u.txt
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "a token behind a smudge filter is read from the raw blob" 2 stderr "$material"
+make_docs "$s"
+printf '*.md ident\n' >.gitattributes
+printf 'A dash %s here.\n' "$ed" >docs/i.md
+git add .gitattributes docs/i.md
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "an em dash in a file with the ident attribute is read from the raw blob" 2 stderr "docs/i.md"
+make_docs "$s"
+ln -s "$ghp" docs/link
+git add docs/link
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "a token used as a symbolic link target is read" 2 stderr "docs/link"
+for kind in "OPENSSH " "RSA " ""; do
+  for wrap in 64 76; do
+    make_docs "$s"
+    printf -- '-----BEGIN %sPRIVATE KEY-----\n%s\n-----END %sPRIVATE KEY-----\n' "$kind" "$pem_body$pem_body" "$kind" | base64 | tr -d '\n' | fold -w "$wrap" >docs/k.b64
+    git add docs/k.b64
+    run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+    check "a base64-wrapped '${kind}PRIVATE KEY' folded at $wrap columns is blocked" 2 stderr "$material"
+  done
+done
+make_docs "$s"
+printf -- '-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n' "$pem_body$pem_body" | base64 | tr -d '\n' | fold -w 64 >docs/c.b64
+printf 'The value is base64 and starts with %s, the base64 of a PEM header.\n' "$b64_head" >docs/prose.md
+git add docs/c.b64 docs/prose.md
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "a folded base64 certificate and a prose mention of the base64 PEM prefix pass" 0 stderr ""
+
+echo "-- round 2: any program the repository installs to run inside git commit blocks"
+for h in reference-transaction post-index-change pre-auto-gc post-rewrite any-name .hidden; do
+  make_docs "$s"
+  printf '#!/bin/sh\nexit 0\n' >".git/hooks/$h"
+  chmod +x ".git/hooks/$h"
+  run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+  check "an executable .git/hooks/$h blocks the commit" 2 stderr "git hook"
+done
+make_docs "$s"
+chmod +x .git/hooks/*.sample 2>/dev/null
+printf '#!/bin/sh\nexit 0\n' >.git/hooks/pre-commit.sample
+chmod +x .git/hooks/pre-commit.sample
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "executable *.sample files do not run, so the commit passes" 0 stderr ""
+make_docs "$s"
+printf '#!/bin/sh\nexit 0\n' >.git/hooks/pre-commit
+chmod +x .git/hooks/pre-commit
+git config core.hooksPath ""
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "an empty core.hooksPath still checks the repository's own hooks folder" 2 stderr "git hook"
+make_docs "$s"
+mkdir -p hk
+printf '#!/bin/sh\nexit 0\n' >hk/pre-commit
+chmod +x hk/pre-commit
+printf '[core]\n\thooksPath = hk\n' >.git/inc
+git config include.path inc
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "a core.hooksPath from a file the repository includes blocks" 2 stderr "git hook"
+git config --unset include.path
+git config extensions.worktreeConfig true
+git config --worktree core.hooksPath ./hk/
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "a core.hooksPath in the worktree configuration blocks" 2 stderr "git hook"
+git config --worktree --unset core.hooksPath
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$s/hk"
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "a core.hooksPath from the environment blocks" 2 stderr "git hook"
+unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+make_docs "$s"
+git config core.fsmonitor "$s/fsm.sh"
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "a core.fsmonitor command in the repository's configuration blocks" 2 stderr "core.fsmonitor"
+git config core.fsmonitor false
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "core.fsmonitor false passes" 0 stderr ""
+
 echo "-- cargo checks run only when the stored tree has a root Cargo.toml"
 make_docs "$s"
 printf 'fn broken( {\n' >broken.rs
@@ -1027,6 +1147,31 @@ check "same state with stop_hook_active true: stop is allowed with a message" 0 
 hook_arg=abc
 run stop-checks.sh "$(stop false)"
 check "a deadline that is not a number blocks" 2 stderr "deadline"
+hook_path=
+hook_arg=
+
+echo "-- round 2: a file moved out of a package, and the process group at the deadline"
+make_ws b-passes
+mkdir -p docs
+git mv crates/a/data.txt docs/data.txt
+run stop-checks.sh "$(stop false)"
+check "a staged git mv of a data file out of crate a still runs the checks, which fail" 0 stdout '"decision": "block"'
+treebin="$work/treebin"
+mkdir -p "$treebin"
+printf '#!/bin/sh\nsleep 37 &\nsleep 38 &\nwait\n' >"$treebin/cargo"
+chmod +x "$treebin/cargo"
+make_ws b-passes
+printf '// changed\n' >>crates/a/src/lib.rs
+hook_path="$treebin:$PATH"
+hook_arg=2
+run stop-checks.sh "$(stop false)"
+check "a check whose children outlive it is stopped at the deadline" 0 stdout "did not finish within 2 seconds"
+sleep 1
+out=
+err=$(pgrep -f 'sleep 3[78]' 2>/dev/null)
+[ -z "$err" ] && code=0 || code=1
+check "same state: no child process of the check survives the hook" 0 stderr ""
+pkill -f 'sleep 3[78]' 2>/dev/null
 hook_path=
 hook_arg=
 
