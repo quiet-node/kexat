@@ -4,7 +4,7 @@ The round record is posted on the pull request by the reviewing lead, never by t
 
 **Skill's own rules for the form:**
 
-- The first line stays `## Review round <N> of 3`, the `Head:` line holds the 40-character hash in backticks, and the `Result:` line holds one result word of the closed set below, alone on its line. Step 5 of [SKILL.md](SKILL.md) counts and parses rounds by these three lines.
+- The first line stays `## Review round <N> of 3`, the `Earlier records:` line lists the comment ids (the first field of `comments.tsv`) of every earlier counted round record, comma-separated with no spaces, or `none` (step 5.2 of [SKILL.md](SKILL.md) checks them in later rounds), the `Head:` line holds the 40-character hash in backticks, and the `Result:` line holds one result word of the closed set below, alone on its line. Step 5 of [SKILL.md](SKILL.md) counts and parses rounds by these three lines.
 - The closed set of results: `clean`, `open findings`, `open findings, to maintainers`, `stopped`. Only `clean` contains the word "clean", so a check that looks for the line `Result: clean` cannot match any other result.
 - Each finding is one line of at most 2 short sentences. No praise, no recap, no em dash or en dash, no personal name.
 - Identifiers: each new surviving finding gets `R<N>-F<m>`, numbered from 1 in this record. An earlier finding that is not fixed is listed under Surviving again with the identifier it was first given, never a new one, so a later round re-verifies it by that identifier.
@@ -16,10 +16,10 @@ The round record is posted on the pull request by the reviewing lead, never by t
 Run it on `<d>/round.md` before posting (step 12 of [SKILL.md](SKILL.md)). It counts record lines with and without leading whitespace:
 
 ```sh
-awk '/^[ \t]*##[ \t]*[Rr]eview round/{r++} /^[ \t]*Head:/{h++} /^[ \t]*Result:/{s++} /^## Review round /{r0++} /^Head: /{h0++} /^Result: /{s0++} END{print r+0, h+0, s+0, r0+0, h0+0, s0+0}' "<d>/round.md"
+awk '/^[ \t]*##[ \t]*[Rr]eview round/{r++} /^[ \t]*Head:/{h++} /^[ \t]*Result:/{s++} /^[ \t]*Earlier records:/{e++} /^## Review round /{r0++} /^Head: /{h0++} /^Result: /{s0++} /^Earlier records: ([0-9]+(,[0-9]+)*|none)$/{e0++} END{print r+0, h+0, s+0, e+0, r0+0, h0+0, s0+0, e0+0}' "<d>/round.md"
 ```
 
-`<d>/round.md` passes only when it prints `1 1 1 1 1 1` and its first line is `## Review round <N> of 3`. The cryptography review record `<d>/crypto.md` passes only when the same command, run on it, prints `0 0 0 0 0 0`.
+`<d>/round.md` passes only when it prints `1 1 1 1 1 1 1 1` and its first line is `## Review round <N> of 3`. The cryptography review record `<d>/crypto.md` passes only when the same command, run on it, prints `0 0 0 0 0 0 0 0`.
 
 ## Template
 
@@ -28,6 +28,7 @@ awk '/^[ \t]*##[ \t]*[Rr]eview round/{r++} /^[ \t]*Head:/{h++} /^[ \t]*Result:/{
 
 Head: `<head, all 40 characters>`
 Base: `<base, all 40 characters>`
+Earlier records: <the comment ids of every earlier counted round record, comma-separated, from the step 5 snapshot | none>
 Scope: <whole change against the base | commits since `<since>`>; earlier findings re-verified: <count | none, round 1>.
 Class: declared <S-class or none>; paths <S-classes, or "path-to-class check unavailable: S3">; panel <highest re-derived S-class>; applied <S-class>.
 Panel: <lens> (<model>, <effort>), ... Skeptic (Opus, high): <ran | not needed, no blocker or should-fix>.

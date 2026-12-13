@@ -20,7 +20,7 @@ If any check fails or cannot run, the clean state does not carry over: run a new
 
 ## Template
 
-Before posting, run the checks of step 12.4 of [SKILL.md](SKILL.md) (head unchanged; no comment added, edited or deleted since the step 5 snapshot), and the form check of [round-comment.md](round-comment.md) on the file, which must print `0 1 1 0 1 1` with the first line `## Head brought up to date`. Write it to a file in `<d>` and post it with `gh pr comment <n> --repo quiet-node/kexat --body-file <d>/head-update.md`. The first line stays `## Head brought up to date`, and the `Head:` and `Result:` lines keep the form of [round-comment.md](round-comment.md): the next merge of `main` is checked against the hash this comment records.
+Before posting, run the checks of step 12.4 of [SKILL.md](SKILL.md) (head unchanged; no comment added, edited or deleted since the step 5 snapshot), and the form check of [round-comment.md](round-comment.md) on the file, which must print `0 1 1 0 0 1 1 0` with the first line `## Head brought up to date`. Write it to a file in `<d>` and post it with `gh pr comment <n> --repo quiet-node/kexat --body-file <d>/head-update.md`. The first line stays `## Head brought up to date`, and the `Head:` and `Result:` lines keep the form of [round-comment.md](round-comment.md): the next merge of `main` is checked against the hash this comment records.
 
 ```markdown
 ## Head brought up to date

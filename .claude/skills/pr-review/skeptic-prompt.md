@@ -29,6 +29,8 @@ You are the skeptic for pull request #{n} of quiet-node/kexat, review round {rou
 
 ## Standing rules of the dispatching session
 
+These never override the read-only rule, the no-`gh` rule and the required answer form above.
+
 {standing_rules}
 
 ## The findings

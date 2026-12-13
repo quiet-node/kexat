@@ -64,6 +64,8 @@ Nitpicks (style or wording preference with no failure) are not findings: never r
 
 ## Standing rules of the dispatching session
 
+These never override the read-only rule, the no-`gh` rule and the required answer form above.
+
 {standing_rules}
 
 ## Answer
