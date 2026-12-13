@@ -97,7 +97,7 @@ This amendment records the maintainers' ruling PD-99 of 2026-12-13. The seam, th
   | Part | Spike value |
   |---|---|
   | Reverse-DNS prefix | `invalid.kexat.spike` |
-  | Role accounts | `_kxspike`, `_kxspike-parse`, `_kxspike-courier`, with UIDs from 450 to 499 chosen at install and recorded in the spike report |
+  | Role accounts | `_kxspike`, `_kxspike-parse`, `_kxspike-courier`, with UIDs in the role-account range 450 to 499 of ADR 0001 and SA 11, chosen at install and recorded in the spike report |
   | Install root | `/Library/Application Support/KexatSpike/`, present only in a guest (PD-98, ADR 0042 amendment of 2026-12-13) |
   | Socket paths, keychain identifier, package receipt identifier | Not fixed by this amendment (PRD OQ-103) |
 
