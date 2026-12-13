@@ -32,7 +32,7 @@ Files of this skill, read when a step names them:
 
 ## 2. Pin the head and the base
 
-1. `gh pr view <n> --repo quiet-node/kexat --json headRefOid,author,state --jq '.headRefOid, .author.login, .state'`. Write down the first line as `<head>`, all 40 characters, and the second as the author's login.
+1. `gh pr view <n> --repo quiet-node/kexat --json headRefOid,author,state --jq '.headRefOid, .author.login, .state'`. Write down the first line as `<head>`, all 40 characters, and the second as the author's login. The third must be `OPEN`; a closed or merged pull request is not reviewed, and the skill stops and posts nothing.
 2. `git fetch origin main "pull/<n>/head"`, then `git cat-file -t <head>` must print `commit`. Write down `git rev-parse origin/main` as `<base>`, all 40 characters. **Skill's own rule:** the pull request's `baseRefOid` is not used, because GitHub can leave it behind `main`.
 3. `d="$(mktemp -d)" && echo "$d"`. Note the absolute folder as `<d>`. Every file below is written there, never in the repository.
 
@@ -76,19 +76,19 @@ gh pr view <n> --repo quiet-node/kexat --json commits --jq '[.commits[].authors[
 
 The authors of the change are the pull request's author login and every commit author login.
 
-- **Allowlist present.** The lead's login must be on it and must not be an author of the change; otherwise stop, because no record it posts would count (ADR 0047 item 5). A record counts only when its poster is on the allowlist and is not an author of the change; every other record is listed in the round record as ignored.
-- **Allowlist absent (UNVERIFIED identity setup, ADR 0047 item 5).** The round runs. Every `## Review round` record counts toward the round number, whoever posted it, and no record is trusted to narrow the scope of a later round (step 5). The round record says that it counts for nothing for the review-record check. The same applies when the lead's login is an author of the change.
+- **Allowlist present.** The lead's login must be on it and must not be an author of the change; otherwise stop, because no record it posts would count (ADR 0047 item 5). A record is trusted, and counted, only when its poster is on the allowlist and is not an author of the change; every other record is listed in the round record as ignored.
+- **Allowlist absent (identity setup UNVERIFIED, ADR 0047 item 5).** The round runs, also when the lead's login is an author of the change, because no identity can yet be told apart. Every record counts toward the round number, whoever posted it, and no record is trusted: none narrows the scope of a later round (step 5) or carries a clean state across a merge of `main` ([head-update-comment.md](head-update-comment.md)). The round record says that it counts for nothing for the review-record check, and why.
 
 ## 5. Count the round
 
 1. List the round and head records, one line each:
 
    ```sh
-   gh api --paginate repos/quiet-node/kexat/issues/<n>/comments --jq '.[] | select(.body | test("\\A\\s*##\\s*(review round|head brought up to date)"; "i")) | [.user.login, .created_at, .html_url, (.body | capture("\\A## (?<t>[^\\r\\n]+)").t // "UNPARSED"), ((.body | capture("(?m)^Head: `(?<h>[0-9a-f]{40})`$").h) // "NO-HEAD"), ((.body | capture("(?m)^Result: (?<r>[a-z, ]+)$").r) // "NO-RESULT")] | @tsv' > "<d>/records.tsv"; echo "exit $?"
+   gh api --paginate repos/quiet-node/kexat/issues/<n>/comments --jq '.[] | select(.body | test("\\A\\s*##\\s*(review round|head brought up to date)"; "i")) | [.user.login, .created_at, .html_url, (.body | capture("\\A## (?<t>[^\\r\\n]+)").t // "UNPARSED"), ((.body | capture("(?m)^Head: `(?<h>[0-9a-f]{40})`$").h) // "NO-HEAD"), ((.body | capture("(?m)^Result: (?<r>[a-z, ]+)$").r) // "NO-RESULT"), ([.body | scan("(?m)^Head: ")] | length), ([.body | scan("(?m)^Result: ")] | length)] | @tsv' > "<d>/records.tsv"; echo "exit $?"
    ```
 
-   The match is loose (any first line that starts with `## Review round` or `## Head brought up to date`, in any case and spacing); the parse is strict.
-2. The counted records are every record when the allowlist is absent, and the records from trusted posters (step 4) when it is present. Each counted round record must have the title `Review round <k> of 3`, one `Head:` hash and one result from the closed set of [round-comment.md](round-comment.md); each counted head record must have the title `Head brought up to date`, one `Head:` hash and `Result: clean`. A counted record that does not parse, or counted round numbers that are not exactly 1 to k with each number once, means the rounds cannot be counted: stop.
+   Each line holds the poster, the time, the link, the title, the head, the result, and the number of `Head:` and `Result:` lines. The match is loose (any first line that starts with `## Review round` or `## Head brought up to date`, in any case and spacing); the parse is strict.
+2. The counted records are every record when the allowlist is absent, and the records from trusted posters (step 4) when it is present. Each counted round record must have the title `Review round <k> of 3`, exactly one `Head:` line with a hash and exactly one `Result:` line with a result from the closed set of [round-comment.md](round-comment.md); each counted head record must have the title `Head brought up to date`, exactly one `Head:` line with a hash and exactly one `Result:` line, `Result: clean`. A counted record that does not parse, or counted round numbers that are not exactly 1 to k with each number once, means the rounds cannot be counted: stop.
 3. `<N>` is one more than the highest counted round number, or 1 when there is none. At most 3 rounds, and the count never restarts, including after new commits, a rebase or a reopened pull request (ADR 0047 item 3). If `<N>` would be 4 or more, run no round and post nothing: every open blocker and should-fix is before maintainers, and the pull request does not merge until they rule.
 4. Round 1 reviews the whole change against `<base>`. For rounds 2 and 3, `<since>` is the `Head:` hash of the latest record (round or head update) from a trusted poster. When there is none (the allowlist is absent, or no trusted record exists), or `git merge-base --is-ancestor <since> <head>` does not exit 0 (a rebase or force push), the round reviews the whole change against `<base>`, as round 1 does. **Skill's own rule:** an untrusted record never narrows what a round reviews.
 5. For rounds 2 and 3, the earlier findings are every finding listed under "Surviving" in every counted earlier round record, with its identifier (`R<k>-F<m>`). Each must be re-verified this round (ADR 0047 item 3).
@@ -126,7 +126,7 @@ Follow [classes.md](classes.md). Write down the class of each changed path and i
 git worktree add --detach ".claude/worktrees/review-<n>-<first 12 characters of head>" <head>; echo "exit $?"
 ```
 
-Run it from the checkout where this session started, which step 3 showed is at `origin/main`. Step 3 refused every pull request that changes a `.claude/` path, a rules file, `.mcp.json` or a symbolic link, so every rules file and skill in `<dir>` is the same as at the merge base, a commit of `main`. Then run `git -C <dir> rev-parse HEAD`; it must print `<head>`.
+Run it from the checkout where this session started, which step 3 showed is at `origin/main`. If the folder is left from an earlier run that did not finish, remove it first with `git worktree remove --force <dir>`. Step 3 refused every pull request that changes a `.claude/` path, a rules file, `.mcp.json` or a symbolic link, so every rules file and skill in `<dir>` is the same as at the merge base, a commit of `main`. Then run `git -C <dir> rev-parse HEAD`; it must print `<head>`.
 
 ## 9. Start the reviewers
 
@@ -162,9 +162,10 @@ If any check fails, or cannot run, the head cannot be confirmed unchanged: the r
    - `open findings, to maintainers`: otherwise, in round 3. Every open blocker and every open should-fix, in any class, goes to maintainers.
    - `stopped`: a step after step 9 could not complete.
 2. Fill [round-comment.md](round-comment.md) and write it to `<d>/round.md`. If the cryptography and vectors lens returned a cryptography review record, write it to `<d>/crypto.md` from [crypto-review-record.md](crypto-review-record.md).
-3. Immediately before posting, run the first check of step 11 again. If the head moved, the result becomes `stopped` with the reason "head moved before posting": fill the record again.
-4. `gh pr comment <n> --repo quiet-node/kexat --body-file <d>/round.md`, then, when it exists, `gh pr comment <n> --repo quiet-node/kexat --body-file <d>/crypto.md`. Never pass a comment as inline text. Round records live on the pull request, never in the repository (PD-58).
-5. Leave `<dir>`, then `git worktree remove --force <dir>` from the checkout where this session started.
+3. Check the form: `awk '/^## Review round /{r++} /^Head: /{h++} /^Result: /{s++} END{print r+0, h+0, s+0}' <d>/round.md` prints `1 1 1`, and the first line of the file is `## Review round <N> of 3`. (`awk` counts here because a shell hook can give `grep -c` another meaning.) A finding copied from an agent can hold such a line; put it on one line, inside its bullet, and check again. **Skill's own rule:** this keeps agent text from forging the lines that step 5 and the review-record check read.
+4. Immediately before posting, run the first check of step 11 again. If the head moved, the result becomes `stopped` with the reason "head moved before posting": fill the record again.
+5. `gh pr comment <n> --repo quiet-node/kexat --body-file <d>/round.md`, then, when it exists, `gh pr comment <n> --repo quiet-node/kexat --body-file <d>/crypto.md`. Never pass a comment as inline text. Round records live on the pull request, never in the repository (PD-58).
+6. Leave `<dir>`, then `git worktree remove --force <dir>` from the checkout where this session started.
 
 ## 13. After the round
 

@@ -9,7 +9,7 @@ The lead fills every `{...}` and passes the text below the line as the prompt of
 - `{d}`: the folder of step 2 of [SKILL.md](SKILL.md).
 - `{lens}`, `{lens_text}`: the lens name and its text from [classes.md](classes.md).
 - `{model}`, `{effort}`: the model and effort of this agent, as passed to the Agent tool.
-- `{classes}`: the class of each changed path with its reason, the applied class, and the declared class with the lines the description names it on, or `none`.
+- `{classes}`: the class of each changed path with its reason, the derived class, the applied class, and the declared class with the lines the description names it on, or `none`.
 - `{harness}`: the harness paths and the other paths of [classes.md](classes.md) section 2, or `No harness path.`
 - `{scope}`: for round 1, and for a later round that reviews the whole change, `Review the whole change in {d}/pr.diff against the base.` For a later round with a `<since>`, `Review the commits since <since>, the last recorded head: the change in {d}/round.diff and the commits in {d}/commits.txt. {d}/pr.diff is the whole change, for context. A defect you find outside those commits is still reported at its level.`
 - `{earlier}`: for rounds 2 and 3, every earlier finding of step 5 of [SKILL.md](SKILL.md), copied whole with its identifier; for round 1, `None: round 1.`
@@ -39,7 +39,7 @@ Review the change through your lens:
 ## Step 2: checks every reviewer makes
 
 - Re-derive the class of the change from the diff and the S-class examples of AGENTS.md section 8. When unsure, the higher class applies (PD-57).
-- A mismatch between the declared class and the applied class (or your re-derived class, if higher) is a blocker (ADR 0047 item 2). No declared class, or several without one stated as the class, is a mismatch. Name the first changed path that carries the higher class, line 1.
+- A mismatch between the declared class and the derived class (the higher of the derived class above and your re-derived class) is a blocker, in either direction (ADR 0047 item 2). No declared class, or several without one stated as the class, is a mismatch. Name the first changed path that carries the derived class, line 1.
 - A harness path changed together with a path outside the allowed co-travel of ADR 0047 item 7 is a blocker. Name the first non-harness path, line 1.
 - An S2 or S3 pull request whose description lacks the checklist of AGENTS.md section 8 is a blocker (AGENTS.md section 8 rejects it).
 
