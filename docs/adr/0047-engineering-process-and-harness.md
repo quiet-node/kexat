@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-13 by the maintainers. Records PRD PD-57 (maintainers, 2026-12-09), PD-96 and PD-97 (maintainers, 2026-12-13); PD-58 applies throughout. Where this ADR goes past the wording of those rows, that part is a decision of this ADR itself, accepted with it; the Decision section lists them. Those that touch PD-97 (b) only widen maintainer approval. The number was reserved for this subject on 2026-12-09. Carries dated amendments of 2026-12-13 to ADR 0036 and ADR 0042 (commands set at M1; repository public before M1). Amended 2026-12-13 (see Amendment, CI tool set; Proposed with ADR 0054 and accepted only with it): item 9 points to ADR 0054.
+Accepted 2026-12-13 by the maintainers. Records PRD PD-57 (maintainers, 2026-12-09), PD-96 and PD-97 (maintainers, 2026-12-13); PD-58 applies throughout. Where this ADR goes past the wording of those rows, that part is a decision of this ADR itself, accepted with it; the Decision section lists them. Those that touch PD-97 (b) only widen maintainer approval. The number was reserved for this subject on 2026-12-09. Carries dated amendments of 2026-12-13 to ADR 0036 and ADR 0042 (commands set at M1; repository public before M1). Amended 2026-12-13 (see Amendment, CI tool set; Proposed with ADR 0054 and accepted only with it): item 9 points to ADR 0054. Amended 2026-12-13 (see Amendment, state after the harness landed; changes no decision): what is live, what GitHub enforces and what process enforces, and what remains owed.
 
 ## Date
 
@@ -184,8 +184,9 @@ This amendment changes no decision. It records which parts of this ADR are live 
 ### Enforced by GitHub and enforced by process
 
 - **Enforced by GitHub:** that a check named `required` is green, and the rules of the ruleset on `main` listed above; the bypass list is empty, and the stated limit of item 1 still holds.
-- **Limit of the required check:** a pull request runs the workflow file as that pull request has it, so GitHub enforces that the `required` check is green, not what the check contains. Until code-owner review is enforced, that control is the maintainers' merge.
-- **Not enforced by GitHub:** code-owner review and any approval count. The project works from one maintainer account, and GitHub cannot require that account's approval on its own pull requests. Maintainer approval on the paths of item 6 is therefore a process step: maintainers merge every pull request, and the automatic merge path stays off (item 6, decision 5).
+- **Limit of the required check:** a pull request runs the workflow file as that pull request has it, so GitHub enforces that the `required` check is green, not what the check contains. Until code-owner review is enforced, that control is the maintainers' merge. The header comment of `.github/workflows/harness.yml` still says that `required` becomes a required check only after code-owner review is enforced; it is already a required check. That file is corrected by a separate harness pull request.
+- **Not enforced by GitHub:** code-owner review and any approval count. The project works from one maintainer account, and GitHub does not let a pull request's author approve that pull request, so it cannot require that account's approval on its own pull requests. Maintainer approval on the paths of item 6 is therefore a process step: maintainers merge every pull request, and the automatic merge path stays off (item 6, decision 5).
+- **DCO trailer on squash commits (item 8):** every squash commit on `main` carries the `Signed-off-by` trailer and a valid signature. The trailer is a process step: the header of `.github/workflows/harness.yml` directs whoever merges to write it in the squash body, and the `commits` job checks it on the push to `main` after the merge. Whether the web commit sign-off setting also adds it to a squash merge is UNVERIFIED. No check enforces it before the merge.
 
 ### What remains owed
 
@@ -193,8 +194,11 @@ Each item below stays open under the ADR 0047 item named; this list adds no ques
 
 - **Review-record check (items 1 and 5).** Not built, so the required check does not yet include it. Maintainers decide.
 - **Reviewer identities (item 5).** Item 5 placed their setup in the change that switches the rulesets on; the rulesets are on, and `.github/review-allowlist.txt` lists no identity. Maintainers decide.
+- **Agent identity (item 1).** Item 1 says "The change that switches the rulesets on gives agents an identity with no administrator or ruleset-edit rights and keeps the bypass list empty." The rulesets are on and the bypass list is empty; no such identity is recorded, so the stated limit of item 1 stays a stated limit. Maintainers decide.
+- **Code-owner review enforcement (item 6).** Item 6 says "code-owner review is required exactly on the maintainer-approval paths above". Code-owner review is a rule of the ruleset on `main`, and that rule is off, so the rulesets are not yet on as item 6 describes them. Maintainers decide.
 - **Gate-evidence approval mechanism (item 6).** Not built. Until it exists, a pull request that removes or weakens gate evidence fails the gate-evidence job as the workflow stands on `main`. Maintainers decide.
-- **Enabling the automatic merge path (item 6).** Stays off until the rulesets and the review-record check are both on. Maintainers decide when that holds.
+- **Pre-merge enforcement of the DCO trailer on squash commits (item 8).** Item 8 says "whether the squash message carries the DCO trailer is settled in the change that switches the rulesets on"; it is checked only after the merge. Maintainers decide.
+- **Enabling the automatic merge path (item 6).** Item 6 says "the automatic path is off until the rulesets and the review-record check are switched on"; that includes the code-owner review rule of the ruleset above. Maintainers decide when that holds.
 - **M1 entry (item 10).** Not met: the review-record check is not live.
 
 ### Evidence
@@ -203,3 +207,5 @@ Each item below stays open under the ADR 0047 item named; this list adds no ques
 - Ruleset on the default branch: active, empty bypass list, rules for deletion, non-fast-forward, required signatures, required linear history, a pull request with squash as the only allowed method, code-owner review not required, required approving review count 0, and the required status check `required`. Tag ruleset on `refs/tags/v*`: active, empty bypass list, blocks creation, update, deletion and non-fast-forward. VERIFIED 2026-12-13 from the GitHub REST API (`GET /repos/quiet-node/kexat/rulesets` and each ruleset by id).
 - Private vulnerability reporting enabled; Actions allowed only for GitHub-owned actions with SHA pinning required; approval required for workflow runs from all outside contributors; default workflow token permission read. VERIFIED 2026-12-13 from the GitHub REST API (`private-vulnerability-reporting`, `actions/permissions`, `actions/permissions/selected-actions`, `actions/permissions/fork-pr-contributor-approval`, `actions/permissions/workflow`).
 - The workflow, its `required` job, the gate-evidence job failing on any finding, the skills, the hooks and an empty reviewer allowlist: VERIFIED 2026-12-13 from the files on `main`. The check script tests, the hook tests and the path-to-class check each exit 0 on `main`: VERIFIED 2026-12-13 by running them.
+- "Pull request authors cannot approve their own pull requests." VERIFIED 2026-12-13 at https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/approving-a-pull-request-with-required-reviews
+- The 12 squash-merged pull request commits on `main` on 2026-12-13 each carry a `Signed-off-by` trailer and a signature GitHub reports as verified. VERIFIED 2026-12-13 from the commits themselves (`git log` and `GET /repos/quiet-node/kexat/commits/{sha}`). The `commits` job runs on the push to `main`: VERIFIED 2026-12-13 from `.github/workflows/harness.yml`.
