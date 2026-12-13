@@ -183,7 +183,8 @@ This amendment changes no decision. It records which parts of this ADR are live 
 
 ### Enforced by GitHub and enforced by process
 
-- **Enforced by GitHub:** the required `required` check and the rules of the ruleset on `main` listed above, with no bypass.
+- **Enforced by GitHub:** that a check named `required` is green, and the rules of the ruleset on `main` listed above; the bypass list is empty, and the stated limit of item 1 still holds.
+- **Limit of the required check:** a pull request runs the workflow file as that pull request has it, so GitHub enforces that the `required` check is green, not what the check contains. Until code-owner review is enforced, that control is the maintainers' merge.
 - **Not enforced by GitHub:** code-owner review and any approval count. The project works from one maintainer account, and GitHub cannot require that account's approval on its own pull requests. Maintainer approval on the paths of item 6 is therefore a process step: maintainers merge every pull request, and the automatic merge path stays off (item 6, decision 5).
 
 ### What remains owed
@@ -191,9 +192,8 @@ This amendment changes no decision. It records which parts of this ADR are live 
 Each item below stays open under the ADR 0047 item named; this list adds no question and decides none.
 
 - **Review-record check (items 1 and 5).** Not built, so the required check does not yet include it. Maintainers decide.
-- **Reviewer identities (item 5) and the agent identity of the stated limit (item 1).** Items 1 and 5 placed these in the change that switches the rulesets on; the rulesets are on and neither is settled. `.github/review-allowlist.txt` lists no identity. The stated limit of item 1 stays a stated limit. Maintainers decide.
-- **Gate-evidence approval mechanism (item 6).** Not built. Until it exists, the gate-evidence job fails on any finding, so a pull request that removes or weakens gate evidence cannot pass the required check. Maintainers decide.
-- **The DCO trailer on squash commits (item 8).** No record settles how the trailer reaches a squash commit. Maintainers decide.
+- **Reviewer identities (item 5).** Item 5 placed their setup in the change that switches the rulesets on; the rulesets are on, and `.github/review-allowlist.txt` lists no identity. Maintainers decide.
+- **Gate-evidence approval mechanism (item 6).** Not built. Until it exists, a pull request that removes or weakens gate evidence fails the gate-evidence job as the workflow stands on `main`. Maintainers decide.
 - **Enabling the automatic merge path (item 6).** Stays off until the rulesets and the review-record check are both on. Maintainers decide when that holds.
 - **M1 entry (item 10).** Not met: the review-record check is not live.
 
