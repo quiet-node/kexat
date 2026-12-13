@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-13 by the maintainers. Records PRD PD-57 (maintainers, 2026-12-09), PD-96 and PD-97 (maintainers, 2026-12-13); PD-58 applies throughout. Where this ADR goes past the wording of those rows, that part is a decision of this ADR itself, accepted with it; the Decision section lists them. Those that touch PD-97 (b) only widen maintainer approval. The number was reserved for this subject on 2026-12-09. Carries dated amendments of 2026-12-13 to ADR 0036 and ADR 0042 (commands set at M1; repository public before M1). Amended 2026-12-13 (see Amendment, CI tool set; Proposed with ADR 0054 and accepted only with it): item 9 points to ADR 0054.
+Accepted 2026-12-13 by the maintainers. Records PRD PD-57 (maintainers, 2026-12-09), PD-96 and PD-97 (maintainers, 2026-12-13); PD-58 applies throughout. Where this ADR goes past the wording of those rows, that part is a decision of this ADR itself, accepted with it; the Decision section lists them. Those that touch PD-97 (b) only widen maintainer approval. The number was reserved for this subject on 2026-12-09. Carries dated amendments of 2026-12-13 to ADR 0036 and ADR 0042 (commands set at M1; repository public before M1). Amended 2026-12-13 (see Amendment, CI tool set; Proposed with ADR 0054 and accepted only with it): item 9 points to ADR 0054. Amended 2026-12-13 (see Amendment, state after the harness landed; changes no decision): what is live, what GitHub enforces and what process enforces, and what remains owed.
 
 ## Date
 
@@ -167,3 +167,45 @@ The coverage tool, a secret scanner in CI, the toolchain and sanitizers the fuzz
 The content of this amendment is Proposed with ADR 0054 and is accepted only with it. Item 9 stays as written and is read with this amendment.
 
 - **Item 9.** ADR 0054, once accepted, is the admitting ADR for the CI tools it lists, with a CI tool defined there as a program a workflow installs onto a runner beyond what the pinned runner image provides, every GitHub Action, and every third-party crate only the fuzz crate links: the pinned stable toolchain and a separately pinned nightly for branch coverage and fuzzing only, the coverage tool, the fuzzing tool and its bounded build-time exception inside `fuzz/`, `cargo-deny` and `cargo-vet`, the install method for every tool, and the first-party actions it admits. It also records the tools it does not admit, among them a third-party secret scanner. A CI tool outside its table still needs an amendment of ADR 0054 or its own ADR before use. Which sanitizers the fuzz runs use is left to spike QA/S-2. The history scan of the going-public checklist stays a manual pattern scan.
+
+## Amendment (2026-12-13): state after the harness landed
+
+This amendment changes no decision. It records which parts of this ADR are live on 2026-12-13, which are enforced by GitHub and which by process, and which remain owed. Every item above stays as written and is read with this amendment.
+
+### What is live
+
+- **Public repository (item 10, PD-96).** The repository is public.
+- **Guidance (item 1, layer 1).** The project skills are in `.claude/skills/`, among them the pull request review skill `pr-review`, which carries the procedure of items 3 to 5.
+- **Local gates (item 1, layer 2).** The local agent hooks are in `.claude/hooks/`, with their tests in `.claude/hooks/test-hooks.sh`.
+- **Merge gates (item 1, layer 3).** The harness CI workflow `.github/workflows/harness.yml` is on `main`. Its aggregator job `required` depends on every other job of the workflow, and it is a required status check in the ruleset on `main`. That ruleset has an empty bypass list and also blocks deletion and force pushes, requires signed commits and linear history, and requires a pull request with squash as the only merge method. A second ruleset blocks creating, updating and deleting `v*` tags; no release process exists yet.
+- **Classification (item 2).** CODEOWNERS and the path-to-class table are in `.github/`; `.github/scripts/check_path_classes.py` checks that the two agree and derives the class of a set of paths.
+- **Repository settings (item 10).** Secret scanning, push protection and private vulnerability reporting are enabled. GitHub Actions is limited to GitHub-owned actions, with pinning by full commit SHA required. Workflow runs from every outside contributor need approval. The default workflow token is read-only. Squash merge uses the pull request title with a blank body, and web commit sign-off is required.
+
+### Enforced by GitHub and enforced by process
+
+- **Enforced by GitHub:** that a check named `required` is green, and the rules of the ruleset on `main` listed above; the bypass list is empty, and the stated limit of item 1 still holds.
+- **Limit of the required check:** a pull request runs the workflow file as that pull request has it, so GitHub enforces that the `required` check is green, not what the check contains. Until code-owner review is enforced, that control is the maintainers' merge. The header comment of `.github/workflows/harness.yml` still says that `required` becomes a required check only after code-owner review is enforced; it is already a required check. That file is corrected by a separate harness pull request.
+- **Not enforced by GitHub:** code-owner review and any approval count. The project works from one maintainer account, and GitHub does not let a pull request's author approve that pull request, so it cannot require that account's approval on its own pull requests. Maintainer approval on the paths of item 6 is therefore a process step: maintainers merge every pull request, and the automatic merge path stays off (item 6, decision 5).
+- **DCO trailer on squash commits (item 8):** every squash commit on `main` carries the `Signed-off-by` trailer and a valid signature. The trailer is a process step: the header of `.github/workflows/harness.yml` directs whoever merges to write it in the squash body, and the `commits` job checks it on the push to `main` after the merge. Whether the web commit sign-off setting also adds it to a squash merge is UNVERIFIED. No check enforces it before the merge.
+
+### What remains owed
+
+Each item below stays open under the ADR 0047 item named; this list adds no question and decides none.
+
+- **Review-record check (items 1 and 5).** Not built, so the required check does not yet include it. Maintainers decide.
+- **Reviewer identities (item 5).** Item 5 placed their setup in the change that switches the rulesets on; the rulesets are on, and `.github/review-allowlist.txt` lists no identity. Maintainers decide.
+- **Agent identity (item 1).** Item 1 says "The change that switches the rulesets on gives agents an identity with no administrator or ruleset-edit rights and keeps the bypass list empty." The rulesets are on and the bypass list is empty; no such identity is recorded, so the stated limit of item 1 stays a stated limit. Maintainers decide.
+- **Code-owner review enforcement (item 6).** Item 6 says "code-owner review is required exactly on the maintainer-approval paths above"; GitHub does not enforce it today. Enforcing it is owed. Maintainers decide.
+- **Gate-evidence approval mechanism (item 6).** Not built. Until it exists, a pull request that removes or weakens gate evidence fails the gate-evidence job as the workflow stands on `main`. Maintainers decide.
+- **Pre-merge enforcement of the DCO trailer on squash commits (item 8).** Item 8 says "whether the squash message carries the DCO trailer is settled in the change that switches the rulesets on"; it is checked only after the merge. Maintainers decide.
+- **Enabling the automatic merge path (item 6).** Item 6 says "the automatic path is off until the rulesets and the review-record check are switched on". Maintainers decide when that holds.
+- **M1 entry (item 10).** Not met: the review-record check is not live.
+
+### Evidence
+
+- Repository visibility public; secret scanning and push protection enabled; squash merge only, with the pull request title and a blank body; web commit sign-off required. VERIFIED 2026-12-13 from the GitHub REST API (`GET /repos/quiet-node/kexat`). This replaces, for this repository, the UNVERIFIED label on push protection in the Evidence above; it says nothing about GitHub plans in general.
+- Ruleset on the default branch: active, empty bypass list, rules for deletion, non-fast-forward, required signatures, required linear history, a pull request with squash as the only allowed method, code-owner review not required, required approving review count 0, and the required status check `required`. Tag ruleset on `refs/tags/v*`: active, empty bypass list, blocks creation, update, deletion and non-fast-forward. VERIFIED 2026-12-13 from the GitHub REST API (`GET /repos/quiet-node/kexat/rulesets` and each ruleset by id).
+- Private vulnerability reporting enabled; Actions allowed only for GitHub-owned actions with SHA pinning required; approval required for workflow runs from all outside contributors; default workflow token permission read. VERIFIED 2026-12-13 from the GitHub REST API (`private-vulnerability-reporting`, `actions/permissions`, `actions/permissions/selected-actions`, `actions/permissions/fork-pr-contributor-approval`, `actions/permissions/workflow`).
+- The workflow, its `required` job, the gate-evidence job failing on any finding, the skills, the hooks and an empty reviewer allowlist: VERIFIED 2026-12-13 from the files on `main`. The check script tests, the hook tests and the path-to-class check each exit 0 on `main`: VERIFIED 2026-12-13 by running them.
+- "Pull request authors cannot approve their own pull requests." VERIFIED 2026-12-13 at https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/approving-a-pull-request-with-required-reviews
+- The 12 squash-merged pull request commits on `main` on 2026-12-13 each carry a `Signed-off-by` trailer and a signature GitHub reports as verified. VERIFIED 2026-12-13 from the commits themselves (`git log` and `GET /repos/quiet-node/kexat/commits/{sha}`). The `commits` job runs on the push to `main`: VERIFIED 2026-12-13 from `.github/workflows/harness.yml`.
