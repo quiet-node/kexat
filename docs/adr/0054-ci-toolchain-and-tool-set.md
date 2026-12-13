@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-13. Admits, once accepted, the CI tools that ADR 0047 item 9 left to their own ADR: the toolchains, the coverage tool, the fuzzing tool and its test-only crates, the dependency policy tools, the GitHub Actions and how each tool is installed, and records which tools are not admitted. While it is Proposed it admits nothing. Pending spikes QA/S-2 (fuzz toolchain) and TM/SP-23 (reproducible builds) for the parts they gate. Where the 24-hour fuzz runs happen stays open in PRD OQ-57, and where T2 runs on macOS 27 is open in PRD OQ-97; this ADR decides neither. Carries a dated amendment of 2026-12-13 to ADR 0047 (item 9 points here), Proposed with this ADR and accepted only with it. No new security claim (SEC 11 unchanged).
+Accepted 2026-12-13 (maintainers; PRD PD-101); proposed 2026-12-13. Admits, from its acceptance, the CI tools that ADR 0047 item 9 left to their own ADR: the toolchains, the coverage tool, the fuzzing tool and its test-only crates, the dependency policy tools, the GitHub Actions and how each tool is installed, and records which tools are not admitted. Pending spikes QA/S-2 (fuzz toolchain) and TM/SP-23 (reproducible builds) for the parts they gate. Where the 24-hour fuzz runs happen stays open in PRD OQ-57, and where T2 runs on macOS 27 is open in PRD OQ-97; this ADR decides neither. Carries a dated amendment of 2026-12-13 to ADR 0047 (item 9 points here), proposed with this ADR and accepted with it on 2026-12-13. The owed follow-ups listed in Consequences stay owed, each in its own pull request. No new security claim (SEC 11 unchanged).
 
 ## Date
 

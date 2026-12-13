@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-13. Answers the async runtime item that ADR 0044 left open at M0: no async runtime is admitted, and the core uses standard-library threads and blocking I/O. Admits no crate. The connection caps it relies on are those of SA 3.2 and SA 4.1; the measured thread and memory peak at those caps, and the macOS behaviour of the chosen wake mechanism, are UNVERIFIED until the implementing change tests them. Covers the courier only as far as concurrency goes; the courier's HTTP and TLS client stays with its own ADR (ADR 0020 amendment). Carries a dated amendment of 2026-12-13 to ADR 0044, Proposed with this ADR and accepted only with it. No new security claim (SEC 11 unchanged).
+Accepted 2026-12-13 (maintainers; PRD PD-101); proposed 2026-12-13. Answers the async runtime item that ADR 0044 left open at M0: no async runtime is admitted, and the core uses standard-library threads and blocking I/O. Admits no crate. The connection caps it relies on are those of SA 3.2 and SA 4.1; the measured thread and memory peak at those caps, and the macOS behaviour of the chosen wake mechanism, are UNVERIFIED until the implementing change tests them. Covers the courier only as far as concurrency goes; the courier's HTTP and TLS client stays with its own ADR (ADR 0020 amendment). Carries a dated amendment of 2026-12-13 to ADR 0044, proposed with this ADR and accepted with it on 2026-12-13. The `AGENTS.md` section 7.4 wording owed in Consequences is carried with the acceptance; the `rust-standards` skill update stays owed. No new security claim (SEC 11 unchanged).
 
 ## Date
 

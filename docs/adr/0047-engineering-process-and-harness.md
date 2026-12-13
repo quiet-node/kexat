@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-13 by the maintainers. Records PRD PD-57 (maintainers, 2026-12-09), PD-96 and PD-97 (maintainers, 2026-12-13); PD-58 applies throughout. Where this ADR goes past the wording of those rows, that part is a decision of this ADR itself, accepted with it; the Decision section lists them. Those that touch PD-97 (b) only widen maintainer approval. The number was reserved for this subject on 2026-12-09. Carries dated amendments of 2026-12-13 to ADR 0036 and ADR 0042 (commands set at M1; repository public before M1). Amended 2026-12-13 (see Amendment, CI tool set; Proposed with ADR 0054 and accepted only with it): item 9 points to ADR 0054. Amended 2026-12-13 (see Amendment, state after the harness landed; changes no decision): what is live, what GitHub enforces and what process enforces, and what remains owed.
+Accepted 2026-12-13 by the maintainers. Records PRD PD-57 (maintainers, 2026-12-09), PD-96 and PD-97 (maintainers, 2026-12-13); PD-58 applies throughout. Where this ADR goes past the wording of those rows, that part is a decision of this ADR itself, accepted with it; the Decision section lists them. Those that touch PD-97 (b) only widen maintainer approval. The number was reserved for this subject on 2026-12-09. Carries dated amendments of 2026-12-13 to ADR 0036 and ADR 0042 (commands set at M1; repository public before M1). Amended 2026-12-13 (see Amendment, CI tool set; proposed with ADR 0054 and accepted with it on 2026-12-13): item 9 points to ADR 0054. Amended 2026-12-13 (see Amendment, state after the harness landed; changes no decision): what is live, what GitHub enforces and what process enforces, and what remains owed. Amended 2026-12-13 (see Amendment, ADR 0054 accepted): ADR 0054 accepted (PRD PD-101), keeping its pending conditions; accepted with it: the amendment of 2026-12-13 "CI tool set".
 
 ## Date
 
@@ -209,3 +209,7 @@ Each item below stays open under the ADR 0047 item named; this list adds no ques
 - The workflow, its `required` job, the gate-evidence job failing on any finding, the skills, the hooks and an empty reviewer allowlist: VERIFIED 2026-12-13 from the files on `main`. The check script tests, the hook tests and the path-to-class check each exit 0 on `main`: VERIFIED 2026-12-13 by running them.
 - "Pull request authors cannot approve their own pull requests." VERIFIED 2026-12-13 at https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/approving-a-pull-request-with-required-reviews
 - The 12 squash-merged pull request commits on `main` on 2026-12-13 each carry a `Signed-off-by` trailer and a signature GitHub reports as verified. VERIFIED 2026-12-13 from the commits themselves (`git log` and `GET /repos/quiet-node/kexat/commits/{sha}`). The `commits` job runs on the push to `main`: VERIFIED 2026-12-13 from `.github/workflows/harness.yml`.
+
+## Amendment (2026-12-13): ADR 0054 accepted
+
+- On 2026-12-13 the maintainers accepted ADR 0054 (PRD PD-101), keeping its pending conditions. Accepted with it, as tied to it: the amendment of 2026-12-13 "CI tool set" above, so ADR 0054 is the admitting ADR for the CI tools it lists. Every other item and amendment above keeps its own status.

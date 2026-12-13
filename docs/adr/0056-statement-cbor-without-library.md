@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-13. Answers the CBOR item that ADR 0044 left open at M0: no CBOR library is admitted; the core has a small hand-written canonical encoder for the fixed statement schema of ADR 0011 and never decodes CBOR, and the Swift app has a hand-written strict decoder for the same schema; both are checked against shared vectors. Admits no crate. The statement-level part of the encoder and decoder still waits for PRD OQ-64, as ADR 0011 says; this ADR does not answer it. JSON handling, also listed in ADR 0044, is not covered. Carries a dated amendment of 2026-12-13 to ADR 0044, Proposed with this ADR and accepted only with it. No new security claim (SEC 11 unchanged).
+Accepted 2026-12-13 (maintainers; PRD PD-101); proposed 2026-12-13. Answers the CBOR item that ADR 0044 left open at M0: no CBOR library is admitted; the core has a small hand-written canonical encoder for the fixed statement schema of ADR 0011 and never decodes CBOR, and the Swift app has a hand-written strict decoder for the same schema; both are checked against shared vectors. Admits no crate. The statement-level part of the encoder and decoder still waits for PRD OQ-64, as ADR 0011 says; this ADR does not answer it. JSON handling, also listed in ADR 0044, is not covered. Carries a dated amendment of 2026-12-13 to ADR 0044, proposed with this ADR and accepted with it on 2026-12-13. ADR 0054, which Requirements and constraints cites as Proposed, was accepted the same day (PRD PD-101). No new security claim (SEC 11 unchanged).
 
 ## Date
 
