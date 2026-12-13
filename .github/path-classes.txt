@@ -70,10 +70,11 @@ S0 - /CONTRIBUTING.md
 S1 - /.gitignore
 S2 - /Cargo.lock
 
-# Documents. The listed directories define or evidence a gate (ADR 0047
-# item 6). docs/format/ holds the HKDF label registry; docs/runbooks/ holds
-# the release and signing runbook.
-S0 - /docs/
+# Documents. A docs directory not listed here falls through to S3. The
+# directories with approval define or evidence a gate (ADR 0047 item 6).
+# docs/format/ holds the HKDF label registry; docs/runbooks/ holds the
+# release and signing runbook.
+S0 - /docs/research/
 S0 maintainer /docs/adr/
 S0 maintainer /docs/product/
 S0 maintainer /docs/architecture/
@@ -88,7 +89,7 @@ S3 maintainer /crates/kexat-types/
 S2 - /crates/kexat-wire/
 S3 maintainer /crates/kexat-statement/
 S3 maintainer /crates/kexat-policy/
-S2 - /crates/kexat-parsers/
+S3 maintainer /crates/kexat-parsers/
 S3 maintainer /crates/kexat-ssh-rules/
 S3 maintainer /crates/kexat-crypto/
 S3 maintainer /crates/kexat-import/

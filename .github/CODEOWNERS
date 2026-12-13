@@ -9,13 +9,16 @@
 # .github/scripts/check_path_classes.py checks that this file and the table
 # agree for every path.
 #
-# GitHub rules relied on (about-code-owners page, checked 2026-12-13,
-# https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners):
+# Rules stated by GitHub's about-code-owners page, checked 2026-12-13,
+# https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
 #   - The last matching pattern takes precedence.
 #   - A pattern with no owner leaves that path without a code owner.
-#   - /dir/ covers everything below that directory; a pattern with no slash,
-#     such as *.entitlements, matches at any depth (gitignore rules).
+#   - /dir/ covers every file below that directory, at any depth.
 #   - Paths are case sensitive. A line with invalid syntax is skipped.
+#   - Patterns follow most of the same rules as gitignore files.
+# Rules taken from gitignore and not stated on that page: a pattern with no
+# slash (Cargo.toml, *.entitlements) matches at any depth, and /name also
+# covers a directory of that name and everything below it.
 #
 # Order: the default first, then paths with no owner, then the gated paths
 # below them, then the any-depth patterns, which must stay last. Only the
@@ -32,9 +35,8 @@
 /CONTRIBUTING.md
 /.gitignore
 /Cargo.lock
-/docs/
+/docs/research/
 /crates/kexat-wire/
-/crates/kexat-parsers/
 /crates/kexat-store/
 /crates/kexat-log/
 /crates/kexat-ipc/
@@ -70,6 +72,7 @@
 /crates/kexat-types/ @quiet-node
 /crates/kexat-statement/ @quiet-node
 /crates/kexat-policy/ @quiet-node
+/crates/kexat-parsers/ @quiet-node
 /crates/kexat-ssh-rules/ @quiet-node
 /crates/kexat-crypto/ @quiet-node
 /crates/kexat-import/ @quiet-node

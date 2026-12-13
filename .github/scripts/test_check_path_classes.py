@@ -54,6 +54,7 @@ EXPECTED = [
     ("docs/spikes/f1-sp-1.md", 0, M),
     ("docs/format/labels.md", 3, M),
     ("docs/runbooks/release.md", 3, M),
+    ("docs/new-area/x.md", 3, M),  # unlisted docs directory fails closed
     ("README.md", 0, N),
     ("LICENSE", 0, N),
     # Harness paths (AGENTS.md section 12).
@@ -75,7 +76,7 @@ EXPECTED = [
     ("docs/adr/0047-engineering-process-and-harness.md", 2, M),
     # Pure-logic crates and other code.
     ("crates/kexat-wire/src/reader.rs", 2, N),
-    ("crates/kexat-parsers/src/ssh.rs", 2, N),
+    ("crates/kexat-parsers/src/restore.rs", 3, M),  # backup and recovery parsers
     ("crates/kexat-mcp/src/server.rs", 2, N),
     ("crates/kexat-ipc/src/frames.rs", 2, N),
     ("crates/kexat-types/src/limits.rs", 3, M),
