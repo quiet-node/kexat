@@ -4,6 +4,9 @@
 #   1. CODEOWNERS lands first.
 #   2. The required job below becomes a required check only after code-owner review is enforced on main.
 #   3. Until then maintainers merge every pull request (ADR 0047 item 6).
+# No other workflow may define a job named required: the branch rules match the check by that name, and every workflow file is a harness path that needs maintainer approval.
+#
+# Squash merges on main: make them with an explicit title and a body that holds only the Signed-off-by trailer. GitHub's default squash message for a pull request with several commits lists those commits in the body and fails the commits job on the push to main.
 #
 # Owed, not built here: ADR 0047 item 1 puts a review-record check inside the required check. It is not built yet because the reviewer identity is not settled (ADR 0047 item 5); the automatic merge path stays off until it exists.
 #

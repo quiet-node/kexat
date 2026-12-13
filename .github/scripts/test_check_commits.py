@@ -113,6 +113,8 @@ CASES = [
     ("em dash in a trailer", message("Add a check", SIGN_OFF, ("X-Note: a " + EM_DASH + " b").encode()),
      AUTHOR, None, 1),
     ("carriage return", b"Add a check\r\n\r\n" + SIGN_OFF + b"\r\n", AUTHOR, None, 1),
+    ("GitHub default squash message", b"Add a check (#12)\n\n* Add a check\n\n* Fix it\n\n" + SIGN_OFF + b"\n",
+     AUTHOR, WEB_FLOW, 1),
     ("forged log line in the message", b"Add a check\n::notice::forged\n\n" + SIGN_OFF + b"\n", AUTHOR, None, 1),
 ]
 
@@ -142,6 +144,7 @@ class CheckCommitsTest(unittest.TestCase):
         code, output = run_check(self.repo.root, self.base, head)
         self.assertEqual(code, 1, output)
         self.assertIn(bad, output)
+        self.assertIn("squash merge", output)
 
     def test_forged_log_line_is_escaped(self):
         head = self.repo.commit(b"Add a check\n::notice::forged\n\n" + SIGN_OFF + b"\n", [self.base])

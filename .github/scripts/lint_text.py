@@ -16,9 +16,10 @@ The file contents are read as blobs by hash and compared in Python, never throug
 `git diff`, so `.gitattributes`, diff drivers and text conversion cannot hide a file. A file
 larger than the cap fails the lint instead of being skipped, so padding cannot bypass it.
 Every changed file with a text extension is linted, and a NUL byte in one fails, so a NUL
-cannot turn a text file into a skipped binary. A file with any other name is linted when it
-decodes as UTF-8 and is otherwise treated as binary and skipped. Symbolic links and
-submodules are not linted.
+cannot turn a text file into a skipped binary. A file with any other name is linted unless
+it holds a NUL byte, which marks it binary. The em dash is found by its UTF-8 byte sequence,
+so an invalid UTF-8 byte elsewhere in a file cannot hide it. Symbolic links and submodules
+are not linted.
 
 Exit codes: 0 when no added line breaks a rule, 1 when any does, 2 when the lint cannot
 decide (fail closed).
@@ -55,7 +56,7 @@ def git(*args):
     """Run git with literal pathspecs and return its standard output as bytes."""
     try:
         result = subprocess.run(
-            ["git", "--literal-pathspecs", *args], capture_output=True, timeout=GIT_TIMEOUT_SECONDS
+            ["git", "--literal-pathspecs", *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=GIT_TIMEOUT_SECONDS
         )
     except (OSError, subprocess.TimeoutExpired) as err:
         raise CheckError(f"git could not run: {err}") from err
@@ -124,11 +125,8 @@ def lint_entry(path, old_mode, new_mode, old_blob, new_blob):
     if folded.endswith(TEXT_EXTENSIONS):
         if b"\0" in new:
             problems.append(f"{json.dumps(path)}: NUL byte in a text file")
-    else:
-        try:
-            new.decode("utf-8")
-        except UnicodeDecodeError:
-            return [], f"skipped binary file {json.dumps(path)}"
+    elif b"\0" in new:
+        return [], f"skipped binary file {json.dumps(path)}"
     old = b""
     if old_mode in REGULAR_MODES and blob_size(old_blob) <= FILE_CAP_BYTES:
         old = git("cat-file", "blob", old_blob)

@@ -19,7 +19,11 @@ file. A file or message larger than the cap fails instead of being skipped.
 The patterns (PATTERNS below) match a known key or token prefix followed by key material
 of the full length, so a design document that names a format, such as a PEM header line
 with prose after it or a token prefix on its own, passes. A PEM private key header fails
-only when key material follows it on the next line or on the same line.
+when key material follows it on the next line or on the same line. Because a key's header
+and body can arrive in different commits, or be split by a blank line, an added line that
+is only a base64 run of 40 or more characters also fails when the file, as that commit has
+it, holds a PEM or OpenSSH private key header above it. A certificate or public key header
+does not count.
 
 A finding prints the commit, the file and line (or the message line), the pattern name and
 at most the first 4 characters of the match: never the matched value.
@@ -48,6 +52,7 @@ PEM_HEADER = re.compile(rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----
 # Key material after a PEM header on the same line, as in a JSON or YAML string.
 PEM_SAME_LINE_MATERIAL = re.compile(rb"(?:\\n|\\r|\s)+" + BASE64_RUN)
 PEM_NEXT_LINE_MATERIAL = re.compile(rb"\s*(?:" + BASE64_RUN + rb"|Proc-Type:)")
+PEM_BODY_LINE = re.compile(rb"\s*" + BASE64_RUN + rb"\s*")
 AGE_DATA = rb"[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}"
 
 PATTERNS = (
@@ -74,11 +79,15 @@ class CheckError(Exception):
     """The scan cannot decide; the script exits 2."""
 
 
-def git(*args):
-    """Run git with literal pathspecs and return its standard output as bytes."""
+def git(*args, input_bytes=None):
+    """Run git with literal pathspecs and return its standard output as bytes.
+
+    Standard input is empty, or the given bytes, so git never waits on the caller's input.
+    """
+    stdin = {"input": input_bytes} if input_bytes is not None else {"stdin": subprocess.DEVNULL}
     try:
         result = subprocess.run(
-            ["git", "--literal-pathspecs", *args], capture_output=True, timeout=GIT_TIMEOUT_SECONDS
+            ["git", "--literal-pathspecs", *args], capture_output=True, timeout=GIT_TIMEOUT_SECONDS, **stdin
         )
     except (OSError, subprocess.TimeoutExpired) as err:
         raise CheckError(f"git could not run: {err}") from err
@@ -151,11 +160,22 @@ def added_line_numbers(old, new):
     return numbers
 
 
+def first_private_key_header(lines):
+    """Return the 1-based number of the first line with a private key header, or None."""
+    for number, line in enumerate(lines, 1):
+        if PEM_HEADER.search(line):
+            return number
+    return None
+
+
 def findings_in(lines, numbers):
     """Return (line number, pattern name, shown prefix) for each secret on the given lines."""
     found = []
+    header = first_private_key_header(lines)
     for number in numbers:
         line = lines[number - 1]
+        if header is not None and number > header and PEM_BODY_LINE.fullmatch(line):
+            found.append((number, "PEM private key body", line.strip()))
         for match in PEM_HEADER.finditer(line):
             following = lines[number] if number < len(lines) else b""
             if PEM_SAME_LINE_MATERIAL.match(line, match.end()) or PEM_NEXT_LINE_MATERIAL.match(following):
@@ -174,7 +194,8 @@ def parents_of(sha):
 
 
 def empty_tree():
-    return git("hash-object", "-t", "tree", "--stdin").decode("ascii").strip()
+    """Return the hash of the empty tree, written from an empty standard input."""
+    return git("hash-object", "-t", "tree", "--stdin", input_bytes=b"").decode("ascii").strip()
 
 
 def scan_commit(sha, root_tree):

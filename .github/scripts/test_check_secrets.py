@@ -221,6 +221,39 @@ class CheckSecretsTest(unittest.TestCase):
         code, output = run_check(self.repo.root, self.base, orphan)
         self.assertEqual(code, 1, output)
 
+    def test_pem_body_added_after_its_header(self):
+        header = f"{DASHES}BEGIN OPENSSH PRIV" + f"ATE KEY{DASHES}\n"
+        first = self.repo.build(self.base, {"key.txt": header})
+        second = self.repo.build(first, {"key.txt": header + BODY64 + "\n" + BODY64 + "\n"})
+        code, output = run_check(self.repo.root, self.base, second)
+        self.assertEqual(code, 1, output)
+        self.assertIn(second, output)
+        self.assert_not_leaked(BODY64, output)
+
+    def test_pem_header_followed_by_a_blank_line(self):
+        text = f"{DASHES}BEGIN RSA PRIV" + f"ATE KEY{DASHES}\n\n{BODY64}\n{DASHES}END RSA PRIVATE KEY{DASHES}\n"
+        code, output = self.check({"key.pem": text})
+        self.assertEqual(code, 1, output)
+
+    def test_public_certificate_passes(self):
+        text = f"{DASHES}BEGIN CERTIFICATE{DASHES}\n{BODY64}\n{BODY64}\n{DASHES}END CERTIFICATE{DASHES}\n"
+        code, output = self.check({"cert.pem": text})
+        self.assertEqual(code, 0, output)
+
+    def test_open_stdin_does_not_hang(self):
+        head = self.repo.build(self.base, {"a.txt": "x\n"})
+        proc = subprocess.Popen(
+            [sys.executable, "-I", str(CHECK), self.base, head],
+            cwd=self.repo.root, env=ENV, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        try:
+            self.assertEqual(proc.wait(timeout=30), 0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            proc.stdin.close()
+            proc.wait()
+
     def test_empty_range_exits_2(self):
         code, output = run_check(self.repo.root, self.base, self.base)
         self.assertEqual(code, 2, output)

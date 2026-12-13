@@ -54,7 +54,7 @@ class CheckError(Exception):
 def git(*args):
     """Run git and return its standard output as bytes."""
     try:
-        result = subprocess.run(["git", *args], capture_output=True, timeout=GIT_TIMEOUT_SECONDS)
+        result = subprocess.run(["git", *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=GIT_TIMEOUT_SECONDS)
     except (OSError, subprocess.TimeoutExpired) as err:
         raise CheckError(f"git could not run: {err}") from err
     if result.returncode != 0:
@@ -216,6 +216,11 @@ def main(argv):
         print(
             f"{failed} of {len(results)} commits break the commit rules: a single title line plus a "
             "matching Signed-off-by trailer, no attribution footer, no em dash (AGENTS.md section 3 rule 6)."
+        )
+        print(
+            "On a push to main: a squash merge must be made with an explicit title and a body that holds "
+            "only the Signed-off-by trailer. GitHub's default squash message for a pull request with "
+            "several commits lists those commits in the body and fails this rule."
         )
         return 1
     print(f"All {len(results)} commits pass.")

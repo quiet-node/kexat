@@ -14,8 +14,8 @@ Rules (AGENTS.md sections 3 and 8, ADR 0047 items 2 and 8):
 
 - The description holds exactly one class line, at the start of a line and in one of two
   forms: `Declared class: S2` (the pull request template) or `Security class: S2`, with an
-  optional short reason in parentheses. AGENTS.md defines no format for this line; these
-  are the forms the check reads.
+  optional reason in parentheses and an optional final period, and nothing else.
+  AGENTS.md defines no format for this line; these are the forms the check reads.
 - The declared class equals the class derived from the changed paths. The derivation runs
   `.github/scripts/check_path_classes.py classify` as the BASE commit has it, with the
   path-to-class table, CODEOWNERS and reviewer allowlist of the BASE commit, so a pull
@@ -58,7 +58,7 @@ HIGHEST_LINE = re.compile(r"HIGHEST\tS([0-3])\t(?:maintainer|-)")
 ABSENT_DERIVED_CLASS = 3
 
 HTML_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
-CLASS_LINE = re.compile(r"(?:Declared|Security) class: S([0-3])(?: \([^()]*\))?\s*")
+CLASS_LINE = re.compile(r"(?:Declared|Security) class: S([0-3])(?: \([^()\n]*\))?\.?[ \t]*")
 ATTRIBUTION_LINE = re.compile(r"[\W_]*(?:generated[\s-]+(?:with|by)\b|co-authored-by\s*:)", re.IGNORECASE)
 LEADING_MARKUP = re.compile(r"^(?:\s*(?:[#>*+-]+|[0-9]+[.)]|\[[ xX]?\]))+\s*")
 EMPHASIS = re.compile(r"[*_`]+")
@@ -101,7 +101,7 @@ def git(*args):
     """Run git with literal pathspecs and return its standard output as bytes."""
     try:
         result = subprocess.run(
-            ["git", "--literal-pathspecs", *args], capture_output=True, timeout=GIT_TIMEOUT_SECONDS
+            ["git", "--literal-pathspecs", *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=GIT_TIMEOUT_SECONDS
         )
     except (OSError, subprocess.TimeoutExpired) as err:
         raise CheckError(f"git could not run: {err}") from err
@@ -191,7 +191,7 @@ def derive_class(base, head):
             result = subprocess.run(
                 [sys.executable, "-I", os.path.join(root, CLASSIFIER), "--root", root,
                  "classify", "--paths-from", paths_file, "-z"],
-                capture_output=True, cwd=root, timeout=GIT_TIMEOUT_SECONDS,
+                stdin=subprocess.DEVNULL, capture_output=True, cwd=root, timeout=GIT_TIMEOUT_SECONDS,
             )
         except (OSError, subprocess.TimeoutExpired) as err:
             raise CheckError(f"the classifier could not run: {err}") from err

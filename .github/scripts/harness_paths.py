@@ -115,7 +115,7 @@ def git(*args):
     try:
         result = subprocess.run(
             ["git", "--literal-pathspecs", *args],
-            capture_output=True,
+            stdin=subprocess.DEVNULL, capture_output=True,
             timeout=GIT_TIMEOUT_SECONDS,
         )
     except (OSError, subprocess.TimeoutExpired) as err:

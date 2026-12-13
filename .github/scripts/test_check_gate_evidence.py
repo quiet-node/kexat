@@ -23,7 +23,10 @@ CFG_ATTR_IGNORE = "#[" + "cfg_attr(not(feature = \"x\"), ign" + "ore)]"
 SHOULD_PANIC = "#[" + "should_panic]"
 PYTEST_SKIP = "@pytest.mark." + "skip"
 SWIFT_TESTS = "func testA() {}\nfunc testB() {}\n"
-CRATE = "[package]\nname = \"x\"\n\n[lib]\npath = \"src/lib.rs\"\n"
+CRATE = "[package]\nname = \"x\"\n\n[lib]\npath = \"src/lib.rs\"\n\n[[bench]]\nname = \"b1\"\n"
+UNIT = f"{CFG_TEST}\nmod tests {{\n    {TEST_ATTR}\n    fn a() {{}}\n}}\n"
+PY_TEST = "def test_a():\n    pass\n"
+JS_TEST = "it('a', () => {});\n"
 
 
 def hermetic_env():
@@ -122,7 +125,9 @@ BASE_FILES = {
     "docs/notes.md": "x\n",
     "app/KexatTests/ATests.swift": SWIFT_TESTS,
     "app/Sources/Helper.swift": "func testHelper() {}\nfunc other() {}\n",
-    "src/unit.rs": f"{CFG_TEST}\nmod tests {{\n    {TEST_ATTR}\n    fn a() {{}}\n}}\n",
+    "src/unit.rs": UNIT,
+    "tools/test_a.py": PY_TEST,
+    "ext/a.test.js": JS_TEST,
     "crates/x/Cargo.toml": CRATE,
 }
 
@@ -154,40 +159,61 @@ CASES = [
     ("name with a space deleted", {"tests/a b.rs": None}, 1),
     ("name with a newline deleted", {"tests/new\nline.rs": None}, 1),
     ("name with a leading dash deleted", {"tests/-rf.rs": None}, 1),
-    ("ignore attribute added", {"src/new.rs": f"{IGNORE}]\nfn t() {{}}\n"}, 1),
-    ("ignore attribute with a reason added", {"src/lib.rs": LIB + f"{IGNORE} = \"x\"]\nfn u() {{}}\n"}, 1),
-    ("ignore attribute with spaces", {"src/new.rs": "# [ " + "ign" + "ore ]\nfn t() {}\n"}, 1),
+    ("ignore added to an existing test", {"src/lib.rs": LIB.replace("fn other", f"{IGNORE}]\nfn other")}, 1),
+    ("ignore with a reason added to an existing test",
+     {"src/lib.rs": LIB.replace("fn other", f"{IGNORE} = \"x\"]\nfn other")}, 1),
+    ("ignore with spaces added to an existing test",
+     {"src/lib.rs": LIB.replace("fn other", "# [ " + "ign" + "ore ]\nfn other")}, 1),
     ("existing ignore kept", {"src/lib.rs": LIB + "fn more() {}\n"}, 0),
     ("existing ignore moved", {"src/lib.rs": "fn other() {}\n\n" + LIB.replace("\nfn other() {}\n", "")}, 0),
-    ("existing ignore reason changed", {"src/lib.rs": LIB.replace("slow", "slower")}, 0),
-    ("Swift skip added", {"app/Tests/T.swift": f"func t() throws {{ throw {SKIP_SWIFT}(\"x\") }}\n"}, 1),
-    ("JavaScript skip added", {"ext/a.test.js": f"it{SKIP_CALL}'x', () => {{}});\n"}, 1),
-    ("Python skip added", {"tools/test_a.py": f"@unittest{SKIP_CALL}'x')\n"}, 1),
+    ("existing ignore reason changed", {"src/lib.rs": LIB.replace("slow\"", "slower\"")}, 0),
+    ("Swift skip added to an existing file", {"app/Tests/T.swift": f"func t() throws {{ throw {SKIP_SWIFT}(\"x\") }}\n"}, 1),
+    ("JavaScript skip added to an existing file", {"ext/a.test.js": f"it{SKIP_CALL}'a', () => {{}});\n"}, 1),
+    ("Python skip added to an existing file", {"tools/test_a.py": f"@unittest{SKIP_CALL}'x')\n" + PY_TEST}, 1),
     ("skip in Markdown is prose", {"docs/notes.md": f"x\nUse it{SKIP_CALL}) sparingly.\n"}, 0),
     ("skip in a text file is prose", {"docs/notes.txt": f"it{SKIP_CALL})\n"}, 0),
-    ("inner cfg(any()) added", {"src/new.rs": CFG_OFF_INNER + "\nfn t() {}\n"}, 1),
-    ("cfg(any()) on a test added", {"src/new.rs": CFG_OFF + "\nfn t() {}\n"}, 1),
-    ("cfg_attr ignore added", {"src/new.rs": CFG_ATTR_IGNORE + "\nfn t() {}\n"}, 1),
-    ("should_panic added", {"src/new.rs": SHOULD_PANIC + "\nfn t() {}\n"}, 1),
-    ("autotests switched off", {"crates/x/Cargo.toml": CRATE + "autotests = false\n"}, 1),
-    ("lib tests switched off", {"crates/x/Cargo.toml": CRATE + "test = false\n"}, 1),
-    ("test harness switched off", {"crates/x/Cargo.toml": CRATE + "harness = false\n"}, 1),
-    ("doctests switched off", {"crates/x/Cargo.toml": CRATE + "doctest = false\n"}, 1),
-    ("root Cargo.toml test switch", {"Cargo.toml": "[package]\nname = \"y\"\nautotests = false\n"}, 1),
-    ("pytest skip added", {"tools/test_b.py": PYTEST_SKIP + "\ndef test_b(): pass\n"}, 1),
-    ("pytest skipif added", {"tools/test_b.py": PYTEST_SKIP + "if(True, reason='x')\n"}, 1),
-    ("unittest skip-if helper added", {"tools/test_b.py": "@unittest." + "skip" + "If(True, 'x')\n"}, 1),
-    ("unittest skip-test helper added", {"tools/test_b.py": "def test_b(self):\n    self." + "skip" + "Test('x')\n"}, 1),
-    ("JavaScript xit added", {"ext/b.test.js": "x" + "it('a', () => {});\n"}, 1),
-    ("JavaScript xdescribe added", {"ext/b.test.js": "x" + "describe('a', () => {});\n"}, 1),
+    ("inner cfg(any()) added to an existing file", {"src/unit.rs": CFG_OFF_INNER + "\n" + UNIT}, 1),
+    ("cfg(any()) added to an existing test module", {"src/unit.rs": UNIT.replace("mod tests", CFG_OFF + "\nmod tests")}, 1),
+    ("cfg(any()) added to an existing test", {"src/lib.rs": LIB.replace("fn other", CFG_OFF + "\nfn other")}, 1),
+    ("cfg_attr ignore added to an existing test", {"src/lib.rs": LIB.replace("fn other", CFG_ATTR_IGNORE + "\nfn other")}, 1),
+    ("should_panic added to an existing test", {"src/lib.rs": LIB.replace("fn other", SHOULD_PANIC + "\nfn other")}, 1),
+    ("autotests switched off in an existing package",
+     {"crates/x/Cargo.toml": CRATE.replace('name = "x"\n', 'name = "x"\nautotests = false\n')}, 1),
+    ("existing lib tests switched off",
+     {"crates/x/Cargo.toml": CRATE.replace('path = "src/lib.rs"\n', 'path = "src/lib.rs"\ntest = false\n')}, 1),
+    ("existing lib doctests switched off",
+     {"crates/x/Cargo.toml": CRATE.replace('path = "src/lib.rs"\n', 'path = "src/lib.rs"\ndoctest = false\n')}, 1),
+    ("existing bench harness switched off", {"crates/x/Cargo.toml": CRATE + "harness = false\n"}, 1),
+    ("new crate with autotests off is an addition", {"Cargo.toml": "[package]\nname = \"y\"\nautotests = false\n"}, 0),
+    ("new cargo-fuzz target with test = false",
+     {"crates/x/Cargo.toml": CRATE + '\n[[bin]]\nname = "fuzz_parse"\npath = "fuzz/parse.rs"\ntest = false\ndoc = false\n'}, 0),
+    ("new criterion bench with harness = false",
+     {"crates/x/Cargo.toml": CRATE + '\n[[bench]]\nname = "speed"\nharness = false\n'}, 0),
+    ("new should_panic test in an existing file",
+     {"src/lib.rs": LIB + f"\n{TEST_ATTR}\n{SHOULD_PANIC}\nfn panics() {{}}\n"}, 0),
+    ("new should_panic test in a new file", {"src/p.rs": f"{TEST_ATTR}\n{SHOULD_PANIC}\nfn p() {{}}\n"}, 0),
+    ("new ignored test in a new file", {"src/q.rs": f"{TEST_ATTR}\n{IGNORE}]\nfn q() {{}}\n"}, 0),
+    ("new skipped JavaScript test file", {"ext/b.test.js": "x" + "it('a', () => {});\n"}, 0),
+    ("renaming a Rust file with tests", {"src/unit.rs": ("rename", "src/unit2.rs")}, 0),
+    ("rename hides one deleted test",
+     {"src/unit.rs": ("rename", "src/unit2.rs"), "src/lib.rs": LIB.replace("#[test]\n", "// moved\n")}, 1),
+    ("Swift test moved between Tests files",
+     {"app/KexatTests/ATests.swift": "func testA() {}\n", "app/KexatTests/BTests.swift": "func testB() {}\n"}, 0),
+    ("pytest skip added to an existing file", {"tools/test_a.py": PYTEST_SKIP + "\n" + PY_TEST}, 1),
+    ("pytest skipif added to an existing file", {"tools/test_a.py": PYTEST_SKIP + "if(True, reason='x')\n" + PY_TEST}, 1),
+    ("unittest skip-if helper added", {"tools/test_a.py": "@unittest." + "skip" + "If(True, 'x')\n" + PY_TEST}, 1),
+    ("unittest skip-test helper added", {"tools/test_a.py": PY_TEST + "    self." + "skip" + "Test('x')\n"}, 1),
+    ("JavaScript xit added to an existing file", {"ext/a.test.js": "x" + "it('a', () => {});\n"}, 1),
+    ("JavaScript xdescribe added to an existing file", {"ext/a.test.js": JS_TEST + "x" + "describe('b', () => {});\n"}, 1),
     ("Rust test attribute removed", {"src/lib.rs": LIB.replace("#[test]\n", "// moved\n")}, 1),
     ("cfg(test) module removed", {"src/unit.rs": "mod tests {}\n" + "x" * 80 + "\n"}, 1),
     ("file with tests deleted outside tests/", {"src/unit.rs": None}, 1),
     ("Swift test method deleted, size kept", {"app/KexatTests/ATests.swift": SWIFT_TESTS.replace("testB", "helpB")}, 1),
     ("Swift test file deleted in a Tests directory", {"app/KexatTests/ATests.swift": None}, 1),
     ("Swift helper renamed outside a Tests directory", {"app/Sources/Helper.swift": "func helper() {}\nfunc other() {}\n"}, 0),
-    ("test function edited, attribute kept", {"src/unit.rs": f"{CFG_TEST}\nmod tests {{\n    {TEST_ATTR}\n    fn b() {{}}\n}}\n"}, 0),
-    ("Cargo.toml change without a test switch", {"crates/x/Cargo.toml": CRATE + "edition = \"2024\"\n"}, 0),
+    ("test function edited, attribute kept", {"src/unit.rs": UNIT.replace("fn a()", "fn b()")}, 0),
+    ("Cargo.toml change without a test switch",
+     {"crates/x/Cargo.toml": CRATE.replace('name = "x"\n', 'name = "x"\nedition = "2024"\n')}, 0),
     ("oversized code file", {"src/big.rs": b"a\n" * (CAP // 2 + 1)}, 1),
 ]
 
@@ -216,6 +242,11 @@ class GateEvidenceTest(unittest.TestCase):
         self.assertEqual(code, 1, output)
         self.assertIn("not defined yet", output)
         self.assertIn("agent-identity", output)
+
+    def test_invalid_manifest_exits_2(self):
+        head = self.repo.build(self.base, {"crates/x/Cargo.toml": "[[[\n"})
+        code, output = run_check(self.repo.root, self.base, head)
+        self.assertEqual(code, 2, output)
 
     def test_hostile_name_is_escaped(self):
         head = self.repo.build(self.base, {"tests/new\nline.rs": None})
