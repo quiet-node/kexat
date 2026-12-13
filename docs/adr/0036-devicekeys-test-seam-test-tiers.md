@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review OPE-04). Amended 2026-12-08 (PD-46, see Amendment): tier hosts changed by ADR 0042. Amended 2026-12-08 (PD-47, see Amendment): no Team ID in the first release. Amended 2026-12-09 (PD-50, PD-54, see Amendment): Rust core tests, tier hosts, coverage and test gates. Amended 2026-12-11 (see Amendment, courier and browser in the test tiers): the courier and the browser bridge join the test identity and the tiers after their spikes. Amended 2026-12-13 (PD-96, ADR 0047, see Amendment; accepted with ADR 0047): commands set at M1.
+Accepted 2026-12-07 (design review OPE-04). Amended 2026-12-08 (PD-46, see Amendment): tier hosts changed by ADR 0042. Amended 2026-12-08 (PD-47, see Amendment): no Team ID in the first release. Amended 2026-12-09 (PD-50, PD-54, see Amendment): Rust core tests, tier hosts, coverage and test gates. Amended 2026-12-11 (see Amendment, courier and browser in the test tiers): the courier and the browser bridge join the test identity and the tiers after their spikes. Amended 2026-12-13 (PD-96, ADR 0047, see Amendment; accepted with ADR 0047): commands set at M1. Amended 2026-12-13 (PD-99, see Amendment, spike identity): spikes use a spike identity separate from the product and test identities.
 
 ## Date
 
@@ -86,3 +86,21 @@ Read with ADR 0043. The test identity rules stand: separate identifier prefix, r
 ## Amendment (2026-12-13, PD-96, ADR 0047; accepted with ADR 0047)
 
 - **When commands are set.** "Exact commands are set at milestone M0" in the amendment of 2026-12-09 reads as set at milestone M1, which builds the Cargo workspace and production CI; M0 holds the Phase 0 spikes, ADR 0047 and the project harness (ADR 0047 item 10). The tiers, their hosts and the coverage floors are unchanged; T2 moves to free GitHub-hosted macOS runners once the repository is public, which PD-96 brings before M1.
+
+## Amendment (2026-12-13, PD-99): spike identity
+
+This amendment records the maintainers' ruling PD-99 of 2026-12-13. The seam, the test identity, the tiers and the no-test-mode rule are unchanged.
+
+- **A third identity.** Phase 0 spikes run under a spike identity, separate from the product identity and from the test identity above. Spikes never use the test identity, and test installs never use the spike identity. For spikes, "with the test identity" in the amendment of 2026-12-08 reads as the spike identity; for T3 it stands.
+- **Values.**
+
+  | Part | Spike value |
+  |---|---|
+  | Reverse-DNS prefix | `invalid.kexat.spike` |
+  | Role accounts | `_kxspike`, `_kxspike-parse`, `_kxspike-courier`, with UIDs in the role-account range 450 to 499 of ADR 0001 and SA 3.1, chosen at install and recorded in the spike report |
+  | Install root | `/Library/Application Support/KexatSpike/`, present only in a guest (PD-98, ADR 0042 amendment of 2026-12-13) |
+  | Socket paths, keychain identifier, package receipt identifier | Not fixed by this amendment (PRD OQ-103) |
+
+- **Separation.** The spike prefix never equals, and is never a prefix of, the product identity or the test identity. The role-account names do not start with `_kexat`, so no match on a product account name reaches them. Every spike is ad hoc signed under the spike identity (PD-47).
+- **Where spikes run.** For spikes, the line of the amendment of 2026-12-08 on T3 and the Phase 0 spikes that need Touch ID or the Secure Enclave reads with the ADR 0042 amendment of 2026-12-13: no backup first, rows that need root or system-wide state only in a disposable guest, the test account a Standard account. T3 is unchanged.
+- **Evidence.** Maintainers' ruling PD-99 (2026-12-13). RFC 6761 section 6.4 reserves `.invalid`: such names never resolve and are never registered; checked 2026-12-13 at https://www.rfc-editor.org/rfc/rfc6761.txt (VERIFIED). A bundle identifier may hold only ASCII letters, digits, hyphens and periods; checked 2026-12-13 at https://developer.apple.com/tutorials/data/documentation/bundleresources/information-property-list/cfbundleidentifier.json (VERIFIED). Whether macOS treats any identifier that starts with `invalid.` in a special way is UNVERIFIED; no source found says it does. The longest role-account short name macOS allows is UNVERIFIED; the names above have 16 characters or fewer.
