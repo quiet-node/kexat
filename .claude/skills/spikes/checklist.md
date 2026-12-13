@@ -7,8 +7,8 @@ Walk this list before running a spike and before recording one. Rules are in [SK
 - Is the spike named with its qualified id, and does it have a row in IMPLEMENTATION_PLAN section 2?
 - Did I copy the pass criteria from that row exactly, with nothing widened or softened?
 - Is this the right order (design-changing gates first; the risk register checked)?
-- Am I in the separate macOS test user account on the project's Mac, with a full Time Machine backup taken first? (IMPLEMENTATION_PLAN 2.2 item 1 lets a spike that needs no Touch ID or Secure Enclave run in the local virtual machine, while AGENTS.md section 4 says the test account only. If the difference matters for your spike, stop and ask maintainers.)
-- Does the run use the spike identity: spike-only reverse-DNS prefix, role-account names, install root, socket paths and keychain identifier, all ad hoc signed, with no Apple Development signing on a Mac that holds a production vault?
+- Does the row run where its plan row is marked (AGENTS.md section 4, PD-98): a row that needs root or state outside the test account's home only in a disposable local macOS guest created, run and deleted from the test account; a Touch ID or Secure Enclave row with no root on the host in the Standard test account, with no `sudo`; a blocked row not at all until maintainers rule (PRD OQ-106)? No backup is required, and nothing of a spike runs in the owner's daily account.
+- Does the run use the spike identity, never the test identity: prefix `invalid.kexat.spike`, role accounts `_kxspike`, `_kxspike-parse` and `_kxspike-courier`, install root `/Library/Application Support/KexatSpike/` (PD-99), with socket paths and keychain identifier from the open PRD OQ-103, all ad hoc signed, with no Apple Development signing on a Mac that holds a production vault?
 - Am I using generated throwaway secrets first, and nothing important until the earlier steps are done?
 - Does the code live under `spikes/`, with nothing in a product crate or target importing it?
 - Is the macOS matrix (15, 26 and 27) covered for a row that touches launchd, local sockets, keychain, Secure Enclave, sandbox, TCC or the Installer?
