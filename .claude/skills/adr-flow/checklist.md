@@ -1,0 +1,42 @@
+# ADR flow checklist
+
+Walk this list before opening a pull request that touches `docs/adr/` or that needs to differ from a decision. Rules are in [SKILL.md](SKILL.md); citations are to [AGENTS.md](../../../AGENTS.md).
+
+## Before writing
+
+- Did I stop instead of implementing the difference, and record which document it contradicts?
+- Did I search the ADR index, the risk register and PRD section 21, in case the question is already open with an owner?
+- Is the thing I want to change a PD row, an escalation (E-nn) or a PRD requirement? If yes, it goes to maintainers through PRD section 21 and I do not decide it.
+- When two documents disagree, did I apply the order: ADRs, then the PRD, then SA, SEC, TM, the plan, the testing strategy, the risk register and the research?
+
+## The ADR file
+
+- Is it `docs/adr/NNNN-slug.md` with the next free number?
+- Does it have, in order: Status, Date, Context and problem, Requirements and constraints, Options considered, Trade-off analysis, Security and operational implications, Evidence, Decision, Consequences and accepted compromises, Revisit conditions?
+- Is the Status Proposed?
+- Is every item of Evidence labelled VERIFIED (source and date) or UNVERIFIED?
+- Does it state its claims only as far as SEC 11 allows, with no new security claim?
+
+## Changing an existing ADR
+
+- Is the original text of an accepted ADR untouched, with only a dated Amendment section added, or a new ADR that supersedes it?
+- If superseded: is the old status "Superseded by NNNN" and the ADR index updated?
+
+## Dependents (same pull request)
+
+- SA section 14 and the affected section updated?
+- SEC updated, and SEC 11 if a claim changes, with TM synced?
+- TM rows, the risk register and (if a requirement changes) the PRD updated?
+- Does nothing that depends on the ADR merge before the ADR is Accepted?
+
+## Repository text (PD-58)
+
+- Roles are "the owner" and "maintainers" only; no personal names?
+- No working notes and no review-round records in any file?
+- No em dashes; one paragraph per line, not hard-wrapped?
+- Commit message is a title line plus the sign-off trailer, with no attribution footer?
+
+## Pull request shape
+
+- Does a pull request that touches a harness path change nothing else, apart from the ADR-dependents and dependency-admission exceptions?
+- Is the S-class stated, and are the S2 or S3 checklist answers in the description if they apply?
