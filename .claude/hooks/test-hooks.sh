@@ -888,6 +888,65 @@ git config core.fsmonitor false
 run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
 check "core.fsmonitor false passes" 0 stderr ""
 
+echo "-- final round: dashed git programs and hooks defined in configuration"
+make_docs "$s"
+printf 'A dash %s here.\n' "$ed" >>docs/a.md
+for c in '"$(git --exec-path)/git-commit" -s -am x' '/usr/libexec/git-core/git-commit -s -am x' './git-core/git-commit -s -am x' 'git-commit -s -am x' "'git-commit' -s -am x" '"/opt/git/libexec/git-core/git-commit" -s -am x' 'cd /tmp && git-commit -s -am x'; do
+  run commit-checks.sh "$(pre "$c" "$s")"
+  check "a dashed git program is blocked: $c" 2 stderr "dashed git program"
+done
+git checkout --quiet -- docs/a.md
+for c in 'ls git-notes.md' 'cat docs/git-notes.md && git status'; do
+  run commit-checks.sh "$(pre "$c" "$s")"
+  check "a git- file name in a command that does not mention commit passes: $c" 0 stderr ""
+done
+make_docs "$s"
+git config hook.stage.command 'git add -A'
+git config hook.stage.event pre-commit
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "a hook defined in the repository's configuration blocks" 2 stderr "hook.stage.command"
+make_docs "$s"
+git config Hook.Mixed.command true
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "a configured hook with a mixed-case section name blocks" 2 stderr "configuration defines a git hook"
+make_docs "$s"
+git config hook.only.event pre-commit
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "a hook event with no command defines no hook and passes" 0 stderr ""
+make_docs "$s"
+git config extensions.worktreeConfig true
+git config --worktree hook.wt.command true
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "a hook defined in the worktree configuration blocks" 2 stderr "configuration defines a git hook"
+make_docs "$s"
+printf '[hook "inc"]\n\tcommand = true\n' >.git/inc
+git config include.path inc
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "a hook defined in a file the repository includes blocks" 2 stderr "configuration defines a git hook"
+make_docs "$s"
+printf '[hook "incif"]\n\tcommand = true\n' >.git/inc
+git config "includeIf.gitdir:$s/.git.path" inc
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "a hook defined in a file the repository includes conditionally blocks" 2 stderr "configuration defines a git hook"
+make_docs "$s"
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=hook.env.command GIT_CONFIG_VALUE_0=true
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "a hook defined through GIT_CONFIG_* in the environment blocks" 2 stderr "configuration defines a git hook"
+unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+run commit-checks.sh "$(pre 'git -c hook.cl.command=true -c hook.cl.event=pre-commit commit -s -m x' "$s")"
+check "a hook defined with -c on the command line blocks" 2 stderr "cannot prove what runs"
+printf '[hook "owner"]\n\tcommand = true\n\tevent = pre-commit\n' >"$work/ownerhookconfig"
+GIT_CONFIG_GLOBAL="$work/ownerhookconfig"
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "a hook defined in the user's own git configuration is the owner's setup and is not checked" 0 stderr ""
+GIT_CONFIG_GLOBAL=/dev/null
+make_docs "$s"
+printf '#!/bin/sh\nexit 0\n' >.git/hooks/pre-commit
+chmod +x .git/hooks/pre-commit
+git config core.hooksPath ""
+run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
+check "empty core.hooksPath: the block says why and how to clear it" 2 stderr "core.hooksPath is set to an empty value"
+
 echo "-- cargo checks run only when the stored tree has a root Cargo.toml"
 make_docs "$s"
 printf 'fn broken( {\n' >broken.rs

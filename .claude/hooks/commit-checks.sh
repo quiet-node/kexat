@@ -6,9 +6,9 @@
 #   (d) no private key or access token material in the message or in any staged blob (rule 4);
 #   (e) when the stored tree has a root Cargo.toml, `cargo fmt --all --check` and `cargo check --workspace --all-targets --locked` pass on that tree.
 # It reads copies only: of the index, of the object store (a temporary store that reads the real one as an alternate), the raw staged blobs, a checked-out tree for cargo, and a temporary cargo target folder, so the repository is left as it was.
-# It fails closed: a commit it cannot place, a message or blob it cannot read, a git hook or fsmonitor the repository installs that could run inside the commit, and any failure of its own block with exit 2. The settings also set "onFailure": "block", so a hook that cannot start or times out blocks too.
-# Allowlist: the matcher is only a hint, so the script reads the command itself. Every word git in the command must start a shape it can prove: `git`, then only `-C <dir>` or `--no-pager`, then a plain subcommand word. A command that mentions commit and holds any other git shape (a redirection, any other option, a quoted or built subcommand) blocks. A commit is placed in three plain forms only: `git commit`, `git -C <dir> commit`, and `cd <dir> && git commit` (or `;`), with nothing else before the commit in the same command, since a command there would run after the checks.
-# What it is not: this hook catches mistakes, not a determined bypass. Out of its reach: a subcommand word built at run time (such as co$()mmit), a script written by another tool, a git alias defined before the command, other commands that create commits (merge, cherry-pick, revert, rebase, am, pull, stash), commands run by tools other than Bash, a key or token split across several string parts, and git hooks set by a core.hooksPath in the user's or the system's git configuration (the machine owner's own setup; a relative path there would resolve inside each repository and is not checked either). Where an indirect form shows in the command text (eval, xargs, a shell's -c with git and commit, commit-tree, update-ref, an alias set with -c or git config, in any letter case), the hook blocks it. The push deny rules in .claude/settings.json also match command text only and are not a security boundary. The gates that bind are the required CI check on pull requests and the ruleset on main (ADR 0047 item 1, layer 3).
+# It fails closed: a commit it cannot place, a message or blob it cannot read, a hook mechanism the repository sets up that could run inside the commit, and any failure of its own block with exit 2. The hook mechanisms checked are exactly these: an executable file other than *.sample in a hooks folder the repository controls (its own hooks folder, or a core.hooksPath set in repository or worktree configuration, an included file or the environment); a hook.<name>.command set at repository or worktree scope, in a file that configuration includes, or through the environment; and core.fsmonitor set at those scopes. The same settings in the user's or the system's git configuration are the machine owner's own setup and are not checked. The settings also set "onFailure": "block", so a hook that cannot start or times out blocks too.
+# Allowlist: the matcher is only a hint, so the script reads the command itself. Every word git in the command must start a shape it can prove: `git`, then only `-C <dir>` or `--no-pager`, then a plain subcommand word. A command that mentions commit and holds any other git shape (a redirection, any other option, a quoted or built subcommand) blocks, and so does one that holds a dashed git program (a word whose name starts with git- followed by a letter, with or without a path or quotes, such as $(git --exec-path)/git-commit). A commit is placed in three plain forms only: `git commit`, `git -C <dir> commit`, and `cd <dir> && git commit` (or `;`), with nothing else before the commit in the same command, since a command there would run after the checks.
+# What it is not: this hook catches mistakes, not a determined bypass. Out of its reach: a subcommand or program name built at run time (such as co$()mmit), a script written by another tool, a git alias defined before the command, other commands that create commits (merge, cherry-pick, revert, rebase, am, pull, stash), commands run by tools other than Bash, a key or token split across several string parts, and hooks, hook commands, and fsmonitor set in the user's or the system's git configuration (a relative core.hooksPath there would resolve inside each repository and is not checked either). Where an indirect form shows in the command text (eval, xargs, a shell's -c with git and commit, commit-tree, update-ref, an alias set with -c or git config, in any letter case, a dashed git program), the hook blocks it. The push deny rules in .claude/settings.json also match command text only and are not a security boundary. The gates that bind are the required CI check on pull requests and the ruleset on main (ADR 0047 item 1, layer 3).
 
 input=$(cat)
 # Bash 5.2 replaces an & in the replacement of ${var//pattern/replacement} with the match unless this is off. Older versions lack the option.
@@ -63,6 +63,15 @@ fi
 if [[ "$q" =~ $runner_re ]] && [[ "$q" =~ $gitword_re ]] && [[ "$q" =~ $commitword_re ]]; then
   block "the command runs git commit through eval, xargs, or a shell's -c, which the hook cannot follow. $follow"
 fi
+# A dashed git program, such as git-commit in git's exec path, runs a git command without the word git, so the allowlist below never sees it. Any word whose name starts with git- and a letter, after a path, a quote, or a substitution, blocks in a command that mentions commit anywhere, git-commit included.
+dashed_re='(^|[[:space:];&|()<>/=`$])git-[a-z]'
+case "$q" in
+  *commit*)
+    if [[ "$q" =~ $dashed_re ]]; then
+      block "the command runs a dashed git program (a name such as git-commit, as in \$(git --exec-path)/git-commit), which the hook cannot follow, so it cannot prove what runs. $follow"
+    fi
+    ;;
+esac
 
 # Reads the command as the shell splits it, so a separator, a flag, or a directory change inside a message cannot mislead the reading below. Each quoted string, and each character escaped with a backslash, becomes a token QSTR<n>Q; the originals are kept for a quoted directory or message. A backslash before a newline is removed, joining the two lines, as the shell does outside single quotes. A comment is dropped. The body of a here-document whose delimiter is quoted is not expanded by the shell, so it runs nothing: it is skipped, its position is kept for a commit that reads its message from it, and its operator becomes <<QHDQ.
 # The reading moves a position through the command and matches each pattern against a short window from that position, widened only while a token may run past it, so its cost grows with the length of the command, not its square.
@@ -466,6 +475,8 @@ cd "$root" || block "the hook cannot enter $root."
 hooks_line=$(git config --show-scope --get core.hooksPath 2>/dev/null)
 hooks_scope=${hooks_line%%"$tab"*}
 hooks_path=${hooks_line#*"$tab"}
+empty_path=0
+[ -z "$hooks_line" ] || [ -n "$hooks_path" ] || empty_path=1
 if [ -z "$hooks_line" ] || [ -z "$hooks_path" ]; then
   hooks=$(git rev-parse --git-path hooks) || block "the hook cannot find the git hooks folder of $root."
   case "$hooks" in /*) ;; *) hooks=$root/$hooks ;; esac
@@ -490,10 +501,25 @@ while IFS= read -r hd; do
   for h in "$hd"/* "$hd"/.[!.]*; do
     [ -f "$h" ] && [ -x "$h" ] || continue
     case "$h" in *.sample) continue ;; esac
+    if [ "$empty_path" -eq 1 ]; then
+      block "core.hooksPath is set to an empty value, so git may run no hooks, but the hook still blocks while an executable git hook file, $h, is in a folder git could read hooks from (fail closed). Run \`git config --unset core.hooksPath\` and remove that file or make it not executable, then commit again."
+    fi
     block "the repository has an executable git hook, $h, which can run inside \`git commit\` after this check and change what it stores. Remove it or make it not executable, then commit again."
   done
 done <<EOF
 $hooks
+EOF
+# A hook.<name>.command (with hook.<name>.event) defines a hook in configuration, which git runs inside the commit like a hook file. git reports keys with the section name in lower case, so Hook.X.command is found too. Every scope blocks except the user's and the system's.
+while IFS= read -r line; do
+  [ -n "$line" ] || continue
+  case "${line%%"$tab"*}" in
+    global | system) continue ;;
+  esac
+  key=${line#*"$tab"}
+  key=${key%% *}
+  block "the repository's configuration defines a git hook, $key, which runs inside \`git commit\` after this check and can change what it stores. Remove it with \`git config --unset $key\`, then commit again."
+done <<EOF
+$(git config --show-scope --get-regexp '^hook\..*\.command$' 2>/dev/null)
 EOF
 # core.fsmonitor names a program git runs while it reads the index, inside the commit.
 fsm_line=$(git config --show-scope --get core.fsmonitor 2>/dev/null)
