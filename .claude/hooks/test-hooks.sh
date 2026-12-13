@@ -44,6 +44,10 @@ age_prefix="AGE-SECRET-""KEY-1"
 age_upper="$age_prefix${b32:0:58}"
 age_lower="$(printf '%s' "$age_prefix" | tr 'A-Z' 'a-z')${b32_lower:0:58}"
 age_short="$age_prefix${b32:0:57}"
+age_pq_prefix="AGE-SECRET-""KEY-PQ-1"
+age_pq="$age_pq_prefix${b32:0:58}"
+age_pq_lower="$(printf '%s' "$age_pq_prefix" | tr 'A-Z' 'a-z')${b32_lower:0:58}"
+hex64=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 ghp="gh""p_$alnum"
 gho="gh""o_$alnum"
 gh_fine="github""_pat_$alnum${alnum}_$alnum"
@@ -218,7 +222,7 @@ expect_ok "SubagentStop runs stop-checks.sh with no matcher, so every agent type
 for f in $(jq -r '.hooks[][].hooks[].args[]' "$settings" | sed 's|^\${CLAUDE_PROJECT_DIR}/||'); do
   expect_ok "the hook script $f exists" test -f "$repo/$f"
 done
-for rule in 'Bash(git push *main)' 'Bash(git push *main *)' 'Bash(git * push *main)' 'Bash(git * push *main *)' 'Bash(git push *--all*)' 'Bash(git push *--mirror*)'; do
+for rule in 'Bash(git push *main)' 'Bash(git push *main *)' 'Bash(git -C * push *main)' 'Bash(git -C * push *main *)' 'Bash(git push *--all*)' 'Bash(git push *--mirror*)'; do
   expect_ok "permissions.deny holds $rule" jq -e --arg r "$rule" '.permissions.deny | index($r) != null' "$settings"
 done
 for f in commit-checks.sh stop-checks.sh test-hooks.sh; do
@@ -510,6 +514,11 @@ run commit-checks.sh "$(pre 'git commit -s -F - <<< "Add it"' "$s")"
 check "-F - with a here-string is blocked" 2 stderr "here-document"
 run commit-checks.sh "$(pre "git commit -s -F - <<'A' 3<<'B'${nl}Add it${nl}A${nl}x${nl}B" "$s")"
 check "-F - with two here-documents is blocked" 2 stderr "here-document"
+for c in "git commit -s -F - <<'EOF' < body.txt${nl}Add it${nl}EOF" "git commit -s -F - <<'EOF' <<< \"Add it\"${nl}Add it${nl}EOF" "git commit -s -F - 3<<'EOF' < body.txt${nl}Add it${nl}EOF" "git commit -s -F - 0<<'EOF'${nl}Add it${nl}EOF"; do
+  run commit-checks.sh "$(pre "$c" "$s")"
+  label=${c//$nl/<newline>}
+  check "-F - with another input beside the here-document is blocked: $label" 2 stderr "here-document and no other input"
+done
 run commit-checks.sh "$(pre "git commit -s -F - <<EOF${nl}\$(git add -A)${nl}EOF" "$s")"
 check "a here-document with an unquoted delimiter is blocked" 2 stderr "delimiter is not quoted"
 run commit-checks.sh "$(pre "git commit -s -F - <<'EOF'${nl}Fix the cd handling; git commit it with pushd's help${nl}EOF" "$s")"
@@ -562,7 +571,7 @@ scan_case() {
   git add docs/value.txt
   run commit-checks.sh "$(pre 'git commit -s -m x' "$s")"
 }
-for pair in "age identity, upper case|$age_upper" "age identity, lower case|$age_lower" "GitHub classic token|$ghp" "GitHub OAuth token|$gho" "GitHub fine-grained token|$gh_fine" "AWS access key id|key = $aws" "Slack token|$slack" "Stripe live key|$stripe" "Anthropic API key|$anthropic" "OpenAI project key|$openai" "Google API key|$google" "GitLab token|$gitlab" "npm token|$npm" "OpenSSH private key|$pem_head$nl$pem_body" "RSA private key in a code string|let k = \"$pem_rsa\\n$pem_body\";" "encrypted RSA private key with headers|$pem_rsa${nl}Proc-Type: 4,ENCRYPTED${nl}DEK-Info: AES-128-CBC,00${nl}${nl}$pem_body" "PGP private key block|$pem_pgp${nl}${nl}$pem_body"; do
+for pair in "age identity, upper case|$age_upper" "age identity, lower case|$age_lower" "age post-quantum identity|$age_pq" "age post-quantum identity, lower case|$age_pq_lower" "GitHub classic token|$ghp" "GitHub OAuth token|$gho" "GitHub fine-grained token|$gh_fine" "AWS access key id|key = $aws" "Slack token|$slack" "Stripe live key|$stripe" "Anthropic API key|$anthropic" "OpenAI project key|$openai" "Google API key|$google" "GitLab token|$gitlab" "npm token|$npm" "OpenSSH private key|$pem_head$nl$pem_body" "RSA private key in a code string|let k = \"$pem_rsa\\n$pem_body\";" "encrypted RSA private key with headers|$pem_rsa${nl}Proc-Type: 4,ENCRYPTED${nl}DEK-Info: AES-128-CBC,00${nl}${nl}$pem_body" "PGP private key block|$pem_pgp${nl}${nl}$pem_body"; do
   name=${pair%%|*}
   value=${pair#*|}
   scan_case "$name" "$value"
@@ -570,7 +579,7 @@ for pair in "age identity, upper case|$age_upper" "age identity, lower case|$age
   check "same state: the reason names the file" 2 stderr "docs/value.txt"
   absent "same state: the value is never printed" "${value##*$nl}"
 done
-for pair in "a prose mention of the age prefix|The \`$age_prefix\` prefix marks an age identity." "an age placeholder|identity: $age_prefix..." "an age identity one character short|$age_short" "a prose mention of GitHub prefixes|GitHub classic tokens start with \`gh""p_\` and OAuth tokens with \`gh""o_\`." "a GitHub prefix with a short tail|gh""p_abc123" "a prose mention of AWS key ids|AWS access key ids start with AK""IA." "a word that ends in sk- material|task-$alnum" "a PEM header followed by prose|$pem_head${nl}The body is base64 and is never shown here." "a PEM header in a code fence with no body|\`\`\`${nl}$pem_head${nl}\`\`\`" "a PEM header at the end of the file|The header reads $pem_head" "a public key with a body|$pem_pub$nl$pem_body" "an sk-ant placeholder|key: sk""-ant-..."; do
+for pair in "a prose mention of the age prefix|The \`$age_prefix\` prefix marks an age identity." "an age placeholder|identity: $age_prefix..." "an age identity one character short|$age_short" "a prose mention of the age post-quantum prefix|Post-quantum identities start with \`$age_pq_prefix\`." "a PEM header named in prose with a long URL path on the next line|The file starts with $pem_head as the reference shows:${nl}https://example.invalid/docs/en/repositories/configuring/managing/rulesets/about" "a PEM header named in prose with a hex digest nearby|Its header is $pem_head and the file digest is${nl}sha256:$hex64" "a prose mention of GitHub prefixes|GitHub classic tokens start with \`gh""p_\` and OAuth tokens with \`gh""o_\`." "a GitHub prefix with a short tail|gh""p_abc123" "a prose mention of AWS key ids|AWS access key ids start with AK""IA." "a word that ends in sk- material|task-$alnum" "a PEM header followed by prose|$pem_head${nl}The body is base64 and is never shown here." "a PEM header in a code fence with no body|\`\`\`${nl}$pem_head${nl}\`\`\`" "a PEM header at the end of the file|The header reads $pem_head" "a public key with a body|$pem_pub$nl$pem_body" "an sk-ant placeholder|key: sk""-ant-..."; do
   name=${pair%%|*}
   value=${pair#*|}
   scan_case "$name" "$value"

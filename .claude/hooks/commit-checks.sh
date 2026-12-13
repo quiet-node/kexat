@@ -413,6 +413,9 @@ kind=
 msgword=
 unreadable=
 value=
+# Input redirections of the commit: plain here-documents on standard input, and every other kind (a file, a here-string, a duplicated descriptor, or a here-document on another descriptor). `-F -` is read from the here-document only when it is the one input of standard input.
+stdin_docs=0
+other_inputs=0
 
 # Records the value $2 of the option $1. Only the message options keep theirs.
 take_value() {
@@ -438,6 +441,10 @@ for w in $segment; do
     continue
   fi
   if [[ "$w" =~ $redirect_re ]]; then
+    case "$w" in
+      '<<QHDQ') stdin_docs=$((stdin_docs + 1)) ;;
+      *'<'*) other_inputs=$((other_inputs + 1)) ;;
+    esac
     [ "$w" != "${BASH_REMATCH[0]}" ] || value=redirect
     continue
   fi
@@ -529,7 +536,7 @@ resolve_word "$msgword" || block "the message or its file name uses shell expans
 if [ "$kind" = m ]; then
   msg=$rw
 elif [ "$rw" = - ]; then
-  [ "$nh" -eq 1 ] || block "\`-F -\` reads the message from standard input, $cannot_msg Give it as exactly one here-document."
+  [ "$nh" -eq 1 ] && [ "$stdin_docs" -eq 1 ] && [ "$other_inputs" -eq 0 ] || block "\`-F -\` reads the message from standard input, $cannot_msg Give standard input as exactly one here-document and no other input redirection."
   msg=${cmd:${hstart[0]}:$((hend[0] - hstart[0]))}
   if [ "${hdash[0]}" = 1 ]; then
     msg=$(printf '%s\n' "$msg" | sed "s/^$tab*//") || block "the hook failed to read the here-document."
@@ -545,10 +552,10 @@ else
   msg=$(cat "$f") || block "the hook failed to read the message file $rw."
 fi
 
-# (d) Key and token patterns (AGENTS.md section 3 rule 4). Each prefix blocks only when the key material the format defines follows it: the full length in that format's alphabet. So a format name in the design documents (`AGE-SECRET-KEY-1`, `ghp_`, a PEM header) does not block, while a value of real length does. The age identity is Bech32 with the HRP AGE-SECRET-KEY- and 32 bytes of data, which is 58 characters after the separator 1 (C2SP age specification).
+# (d) Key and token patterns (AGENTS.md section 3 rule 4). Each prefix blocks only when the key material the format defines follows it: the full length in that format's alphabet. So a format name in the design documents (`AGE-SECRET-KEY-1`, `ghp_`, a PEM header) does not block, while a value of real length does. An age identity is Bech32 with the HRP AGE-SECRET-KEY- (X25519) or AGE-SECRET-KEY-PQ- (the ML-KEM-768 and X25519 hybrid) and 32 bytes of data, which is 58 characters after the separator 1 (C2SP age specification).
 secret_res=(
-  'AGE-SECRET-KEY-1[02-9AC-HJ-NP-Z]{58}'
-  'age-secret-key-1[02-9ac-hj-np-z]{58}'
+  'AGE-SECRET-KEY-(PQ-)?1[02-9AC-HJ-NP-Z]{58}'
+  'age-secret-key-(pq-)?1[02-9ac-hj-np-z]{58}'
   '(^|[^A-Za-z0-9_])gh[pousr]_[A-Za-z0-9]{36}'
   'github_pat_[A-Za-z0-9_]{60}'
   '(^|[^A-Za-z0-9])(AKIA|ASIA)[A-Z0-9]{16}([^A-Za-z0-9]|$)'
@@ -562,9 +569,9 @@ secret_res=(
 secret_args=()
 for r in "${secret_res[@]}"; do secret_args+=(-e "$r"); done
 pem_re='-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----'
-# A PEM private key header blocks only with a body: a run of 40 or more base64 characters after the header on its line (as in a code string with \n) or on one of the next 5 lines (encrypted keys carry header lines before the body).
+# A PEM private key header blocks only with a body: a run of 40 or more base64 characters that mixes upper case, lower case, and digits, after the header on its line (as in a code string with \n) or on one of the next 5 lines (encrypted keys carry header lines before the body). The mix keeps a URL path or a hex digest in nearby prose from reading as a body.
 pem_awk='
-function body(s) { while (match(s, /[A-Za-z0-9+\/]+/)) { if (RLENGTH >= 40) return 1; s = substr(s, RSTART + RLENGTH) } return 0 }
+function body(s,   r) { while (match(s, /[A-Za-z0-9+\/]+/)) { r = substr(s, RSTART, RLENGTH); if (RLENGTH >= 40 && r ~ /[A-Z]/ && r ~ /[a-z]/ && r ~ /[0-9]/) return 1; s = substr(s, RSTART + RLENGTH) } return 0 }
 left > 0 { if (body($0)) { found = 1; exit } left-- }
 /-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----/ { if (body(substr($0, index($0, "PRIVATE KEY")))) { found = 1; exit } left = 5 }
 END { exit !found }'

@@ -4,8 +4,8 @@
     "deny": [
       "Bash(git push *main)",
       "Bash(git push *main *)",
-      "Bash(git * push *main)",
-      "Bash(git * push *main *)",
+      "Bash(git -C * push *main)",
+      "Bash(git -C * push *main *)",
       "Bash(git push *--all*)",
       "Bash(git push *--mirror*)"
     ]
