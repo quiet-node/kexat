@@ -195,10 +195,10 @@ Each item below stays open under the ADR 0047 item named; this list adds no ques
 - **Review-record check (items 1 and 5).** Not built, so the required check does not yet include it. Maintainers decide.
 - **Reviewer identities (item 5).** Item 5 placed their setup in the change that switches the rulesets on; the rulesets are on, and `.github/review-allowlist.txt` lists no identity. Maintainers decide.
 - **Agent identity (item 1).** Item 1 says "The change that switches the rulesets on gives agents an identity with no administrator or ruleset-edit rights and keeps the bypass list empty." The rulesets are on and the bypass list is empty; no such identity is recorded, so the stated limit of item 1 stays a stated limit. Maintainers decide.
-- **Code-owner review enforcement (item 6).** Item 6 says "code-owner review is required exactly on the maintainer-approval paths above". Code-owner review is a rule of the ruleset on `main`, and that rule is off, so the rulesets are not yet on as item 6 describes them. Maintainers decide.
+- **Code-owner review enforcement (item 6).** Item 6 says "code-owner review is required exactly on the maintainer-approval paths above"; GitHub does not enforce it today. Enforcing it is owed. Maintainers decide.
 - **Gate-evidence approval mechanism (item 6).** Not built. Until it exists, a pull request that removes or weakens gate evidence fails the gate-evidence job as the workflow stands on `main`. Maintainers decide.
 - **Pre-merge enforcement of the DCO trailer on squash commits (item 8).** Item 8 says "whether the squash message carries the DCO trailer is settled in the change that switches the rulesets on"; it is checked only after the merge. Maintainers decide.
-- **Enabling the automatic merge path (item 6).** Item 6 says "the automatic path is off until the rulesets and the review-record check are switched on"; that includes the code-owner review rule of the ruleset above. Maintainers decide when that holds.
+- **Enabling the automatic merge path (item 6).** Item 6 says "the automatic path is off until the rulesets and the review-record check are switched on". Maintainers decide when that holds.
 - **M1 entry (item 10).** Not met: the review-record check is not live.
 
 ### Evidence
