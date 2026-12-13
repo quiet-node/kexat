@@ -31,7 +31,11 @@ not single patterns: a PEM or PuTTY private key header followed, on its line or 
 next 30 lines before an END line, by a base64 run of 40 or more characters that mixes upper
 case, lower case and digits (a key written as quoted string pieces); and lines that hold
 only base64, joined and checked for a base64-wrapped private key (a key wrapped narrowly).
-test_check_secrets.py fails when the hook's secret-scan code changes without this file.
+test_check_secrets.py pins, by digest, the hook's pattern section, its commit-message scan,
+its staged-blob scan and every hook line that calls grep, awk or sed or makes a [[ =~ ]]
+match, so a change to any of them fails that test until the pin is updated; the update is
+the point where this file is checked against the hook. Each hook pattern and rule it knows
+is also tested against this file with samples.
 
 The rules that span lines (the PEM header rules and the two hook rules) run on the whole
 of each changed file, and on the parents' versions of it: a hit counts when the commit's
@@ -239,6 +243,9 @@ class BlobReader:
 
     def __exit__(self, exc_type, exc, tb):
         self.timer.cancel()
+        # On an error git may still be writing output nobody will read, so it is killed rather than waited for.
+        if exc_type is not None:
+            self.proc.kill()
         try:
             self.proc.stdin.close()
         except OSError:
@@ -345,12 +352,18 @@ def base64_line_runs(lines):
 
 def wrapped_private_key(joined):
     """Return the base64 run of a private key in joined base64 lines, by the hook's rule, or None."""
+    # One pass: each prefix is tested for the markers in its bounded window first, and the base64 run that
+    # holds it is matched once and reused for every later prefix inside it, so the time is linear in the
+    # length of JOINED however many prefixes it holds.
+    run_end = -1
     start = joined.find(BASE64_BEGIN)
     while start >= 0:
         window = joined[start:start + BASE64_MARKER_WINDOW]
-        run = BASE64_CHARS.match(joined, start)
-        if any(marker in window for marker in BASE64_PRIVATE_KEY_MARKERS) and run.end() - start >= BASE64_WRAPPED_MIN_RUN:
-            return run.group(0)
+        if any(marker in window for marker in BASE64_PRIVATE_KEY_MARKERS):
+            if start >= run_end:
+                run_end = BASE64_CHARS.match(joined, start).end()
+            if run_end - start >= BASE64_WRAPPED_MIN_RUN:
+                return joined[start:run_end]
         start = joined.find(BASE64_BEGIN, start + 1)
     return None
 

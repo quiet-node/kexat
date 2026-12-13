@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -215,6 +216,12 @@ HOOK_REGIONS = {
         "fa911d23dbaa5e68cf1b2820e156871f3a3922b8fde298cbd47505b55957522f",
     ),
 }
+
+# Every line of the whole hook that calls grep, awk or sed, or makes a [[ =~ ]] match, in order and with its
+# outer whitespace removed (comment lines are skipped), pinned by SHA-256 of the lines joined by newlines.
+# A scan call added, removed or changed anywhere in the hook fails, even outside the regions above.
+SCAN_CALL = re.compile(r"(?:^|[\s|(;&!])(?:grep|awk|sed)(?=\s)|\[\[.*=~")
+HOOK_SCAN_CALLS_DIGEST = "b9b0bf374e65274217d85e71073cd0dfcba8e495d47ea3fdaf54983559c67d31"
 
 
 def hermetic_env():
@@ -461,6 +468,39 @@ class CheckSecretsTest(unittest.TestCase):
         code, output = self.check({"docs/keys.md": text})
         self.assertEqual(code, 1, output)
 
+    def test_many_base64_begin_prefixes_scan_in_linear_time(self):
+        # 1 MB of lines that each hold only the base64 of "-----BEGIN" and a few more base64 characters, so
+        # the joined run holds 50,000 prefixes: a scan that is quadratic in them runs past the job timeout.
+        prefix = "LS0tLS1CRUdJ" + "Ti"
+        shapes = {
+            "prefix and 6 characters": (prefix + "AAAAAA\n") * 50000,
+            "prefix, marker and padding": (prefix + "SVZBVEUgS0VZ" + "=\n") * 40000,
+        }
+        for name, text in shapes.items():
+            with self.subTest(name):
+                start = time.monotonic()
+                code, output = self.check({"big.b64": text})
+                self.assertEqual(code, 0, output)
+                self.assertLess(time.monotonic() - start, 5, "the base64 join search is too slow")
+
+    def test_error_during_a_read_ends_git_quickly(self):
+        module = load_check_module()
+        oid = self.repo.git("hash-object", "-w", "--stdin", stdin=b"a" * (4 << 20)).strip()
+        cwd = os.getcwd()
+        os.chdir(self.repo.root)
+        try:
+            start = time.monotonic()
+            with self.assertRaises(RuntimeError):
+                with module.BlobReader() as reader:
+                    # A blob requested and never read leaves git blocked on its output when the error is raised.
+                    reader.proc.stdin.write(oid + b"\n")
+                    reader.proc.stdin.flush()
+                    raise RuntimeError("synthetic error")
+            self.assertLess(time.monotonic() - start, 2)
+            self.assertIsNotNone(reader.proc.returncode)
+        finally:
+            os.chdir(cwd)
+
     def test_key_body_beyond_the_window_or_after_end_passes(self):
         far = '"' + PEM_HEAD + '",\n' + "x\n" * 30 + '"' + BODY64 + '",\n'
         ended = '"' + PEM_HEAD + '",\n' + f"{DASHES}END RSA PRIVATE KEY{DASHES}\n" + '"' + BODY64 + '",\n'
@@ -546,12 +586,20 @@ def hook_region(text, name):
     return text[start + 1:end + len(end_marker)]
 
 
+def hook_scan_calls(text):
+    lines = (line.strip() for line in text.split("\n"))
+    return [line for line in lines if line and not line.startswith("#") and SCAN_CALL.search(line)]
+
+
 def changed_hook_regions(text):
-    """Return the names of the pinned regions whose digest differs from HOOK_REGIONS."""
-    return [
+    """Return the names of the pins that differ: the regions of HOOK_REGIONS, and "scan calls"."""
+    changed = [
         name for name, (_, _, digest) in HOOK_REGIONS.items()
         if hashlib.sha256(hook_region(text, name).encode()).hexdigest() != digest
     ]
+    if hashlib.sha256("\n".join(hook_scan_calls(text)).encode()).hexdigest() != HOOK_SCAN_CALLS_DIGEST:
+        changed.append("scan calls")
+    return changed
 
 
 def hook_patterns(section):
@@ -613,9 +661,36 @@ class HookParityTest(unittest.TestCase):
     def test_hook_secret_code_is_pinned(self):
         self.assertEqual(
             changed_hook_regions(self.text), [],
-            "the hook's secret-scan code changed; make check_secrets.py block everything it blocks, then update "
-            "the digests in HOOK_REGIONS and the tables in this file in the same pull request",
+            "the hook's secret-scan code or a hook line that calls grep, awk, sed or [[ =~ ]] changed; check whether "
+            "check_secrets.py needs the same rule so it blocks everything the hook blocks, then update the digests "
+            "(HOOK_REGIONS, HOOK_SCAN_CALLS_DIGEST) and the tables in this file in the same pull request",
         )
+
+    def test_pins_catch_scan_calls_outside_the_regions(self):
+        target = "export CARGO_TARGET_DIR=$tmp/target\n"
+        mutants = {
+            "message grep after the message scan": self.text.replace(
+                "\n# git cleans a message",
+                "\nprintf '%s\\n' \"$msg\" | grep -E -q -e 'xkey_[a-z]{30}' && block \"x\"\n# git cleans a message"),
+            "new array and grep in section (e)": self.text.replace(
+                target, target + "extra_res=('xkey_[a-z]{30}')\ngrep -r -l -a -E -e \"${extra_res[0]}\" \"$tree\" && block \"x\"\n"),
+        }
+        for name, mutant in mutants.items():
+            with self.subTest(name):
+                self.assertNotEqual(mutant, self.text, "the mutation did not apply; update this test")
+                self.assertEqual(changed_hook_regions(mutant), ["scan calls"])
+
+    def test_unrelated_hook_edits_pass_the_pins(self):
+        edits = {
+            "changed message string": self.text.replace(
+                "the hook cannot enter the exported tree.", "the hook cannot enter the tree it exported."),
+            "new comment": self.text.replace(
+                "export CARGO_TARGET_DIR=$tmp/target\n", "# The build output stays in the temporary folder.\nexport CARGO_TARGET_DIR=$tmp/target\n"),
+        }
+        for name, edited in edits.items():
+            with self.subTest(name):
+                self.assertNotEqual(edited, self.text, "the edit did not apply; update this test")
+                self.assertEqual(changed_hook_regions(edited), [])
 
     def test_pins_catch_patterns_added_outside_the_array(self):
         mutants = {
