@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-13. Records PRD PD-57 (maintainers, 2026-12-09), PD-96 and PD-97 (maintainers, 2026-12-13); PD-58 applies throughout. Where this ADR goes past the wording of those rows (the classification rule, the clean-round rule, the review record, the path list for maintainer approval, the M1 entry items), that part is its own Proposed decision, which maintainers accept by accepting this ADR. The number was reserved for this subject on 2026-12-09. Carries dated amendments of 2026-12-13 to ADR 0036 and ADR 0042 (commands set at M1; repository public before M1).
+Proposed 2026-12-13. Records PRD PD-57 (maintainers, 2026-12-09), PD-96 and PD-97 (maintainers, 2026-12-13); PD-58 applies throughout. Where this ADR goes past the wording of those rows, that part is its own Proposed decision, which maintainers accept by accepting this ADR; the Decision section lists them. Those that touch PD-97 (b) only widen maintainer approval. The number was reserved for this subject on 2026-12-09. Carries dated amendments of 2026-12-13 to ADR 0036 and ADR 0042 (commands set at M1; repository public before M1).
 
 ## Date
 
@@ -48,18 +48,20 @@ Each layer covers a gap in the one before it. Guidance tells an agent what is ex
 
 - **Derived from paths.** The class of a pull request is derived from its changed paths by a path-to-class table kept beside CODEOWNERS in `.github/` (a harness path), not only from the description. The author still states the class in the description (AGENTS.md section 8).
 - **Re-derived by the panel.** The review panel re-derives the class from the diff. When unsure, the higher class applies (PD-57: work that may be security-sensitive counts as security-sensitive). A mismatch between the declared and the derived class is a blocker.
-- **Notes for the table.** `Packaging/` (installer scripts, plists, designated requirements, entitlements, the native messaging manifest template) is the install path and is S3 (AGENTS.md section 8). The manifest of the Chrome extension in `extension/` sets the extension's permissions and its reach to the bridge (ADR 0052) and is S3 under the higher-class rule.
+- **Derived S3.** The table derives S3, so maintainer approval applies, for: the S3 examples of AGENTS.md section 8; peer admission code (the socket peer checks and floors); every entitlements file and every code-signing setting in `app/` and `Packaging/`; `Packaging/` as a whole (installer scripts, plists, designated requirements, the native messaging manifest template), which is the install path; and the manifest of the Chrome extension in `extension/`, which sets the extension's permissions and its reach to the bridge (ADR 0052), under the higher-class rule.
+- **Derived at least S2.** Other code that carries a guard of AGENTS.md section 3 rule 3 (for example refusal indistinguishability or the popup text rules) derives at least S2 and always gets the gate-weakening lens (Opus) of item 4.
+- **Changing the table.** Raising a path's class never needs an ADR; lowering one does.
 
 ### 3. Review process (PD-57)
 
 - **Reviewers by kind of change:** the panel in item 4.
 - **Rounds:** round 1 reviews the whole change against its base. Each later round reviews the commits added since the head commit of the previous round and re-verifies every surviving finding of every earlier round. A pull request gets at most 3 rounds, and the count never restarts, including after new commits, a rebase or a reopened pull request.
 - **Findings:** every finding names a file and a line and a concrete failure: the input, state or sequence that goes wrong and what then happens. A finding without them is not counted.
-- **Levels:** **blocker** (a concrete failure of correctness or security, a broken hard rule of AGENTS.md section 3, or a record that becomes false; fixed before merge), **should-fix** (a real, bounded failure; fixed before merge), **note** (information; never blocks). Nitpicks (style or wording preference with no failure) are not findings and never block.
+- **Levels:** **blocker** (a concrete failure of correctness or security, a broken hard rule of AGENTS.md section 3, or a record that becomes false), **should-fix** (a real, bounded failure); each is fixed before merge, or after round 3 ruled on by maintainers, **note** (information; never blocks). Nitpicks (style or wording preference with no failure) are not findings and never block.
 - **Cap:** this ADR reads PD-57's "at most 5 notes a round" as a cap on notes only; blockers and should-fix findings are never capped.
 - **Skeptic:** an independent Opus agent with fresh context, never one of the reviewers of that round, tries to refute each blocker and should-fix. It may refute a finding only with evidence recorded in the round. The only accepted ground for a downgrade is that the defect predates the change; a downgrade on any other ground leaves the finding at its original level.
 - **Clean round:** a round on the head commit that (i) has no surviving blocker and no surviving should-fix, and (ii) verifies that every surviving finding of every earlier round is fixed.
-- **After round 3:** an open blocker goes to maintainers. An open should-fix on an S2 or S3 change goes to maintainers. An open should-fix on an S0 or S1 change goes to one follow-up issue, and the round counts as clean. A pull request with a matter before maintainers does not merge until they rule.
+- **After round 3:** every open blocker and every open should-fix, in any class, goes to maintainers. Nothing merges on the automatic path with an open blocker or should-fix; a pull request with a matter before maintainers does not merge until they rule.
 - **Commits after a clean round:** a merge of `main` that had no conflict, whose tree equals the result of merging the reviewed head commit with that `main` commit, keeps the clean state. Any other commit needs a new round; if no round is left, the pull request goes to maintainers.
 - **Records:** round records live on the pull request, never in the repository (PD-58).
 
@@ -81,19 +83,21 @@ A pull request that touches a harness path (item 7) always also gets a gate-weak
 - **Security lead and second reviewer (AGENTS.md section 8, S2 and S3):** filled by the security and hostile-input lens and the correctness lens, each an independent Opus reviewer agent with fresh context that did not author the change and cannot push to its branch.
 - **One reviewer (S0, S1):** filled by the panel of item 4.
 - **Maintainer sign-off (S3):** the maintainers' approval of PD-97 (b).
-- **Review record:** the record of each round, and the statement that a round is clean, is posted on the pull request by the reviewing lead, never by the author of the change. The required CI check verifies that a review record for the exact head commit exists from an identity other than the author's. How those identities are set up is settled in the change that switches the rulesets on (UNVERIFIED until then).
+- **Review record:** the record of each round, and the statement that a round is clean, is posted on the pull request by the reviewing lead, never by the author of the change. The review-record check, part of the required CI check, accepts a record only if it comes from an identity on the reviewer allowlist, a file on a harness path, and names the full head commit hash and the result "clean". A record from any other account, including any outside GitHub user, counts for nothing. How those identities are set up is settled in the change that switches the rulesets on (UNVERIFIED until then).
 - **What this does not give:** no independent human review of the code. The reviewer agents may share blind spots with the agents that wrote the change. This is the position of ADR 0042 and SEC 11.2 (not independently audited), unchanged; no new claim is made.
 
 ### 6. Merge rules (PD-97)
 
 - **Automatic path (PD-97 (a)):** a pull request merges without maintainer action when the required aggregator check is green on its head commit and a clean review round is recorded on that same commit. The squash merge is pinned to that head commit, so a commit pushed after the review cannot merge with it.
-- **Off until the gates are live:** the automatic path is off until the rulesets and the review-record check are switched on. Until then maintainers merge every pull request.
-- **Maintainer approval (PD-97 (b)), path list:** maintainers approve every pull request that touches a file that defines or evidences a gate: any harness path (item 7), `docs/adr/`, `docs/product/`, `docs/architecture/`, `docs/security/`, `docs/spikes/` (spike results), `Vectors/`, `vendor/`, `third_party/` (the allowlist included) and `Packaging/`; and every S3 change, declared or derived. An approval counts only for the head commit it was given on. Reason: an agent must not be able to change the gate it is judged by.
-- **CODEOWNERS:** code-owner review is required exactly on the maintainer-approval paths above, which include every path the path-to-class table marks S3. S2 paths outside that list are not code-owner gated and may merge on the automatic path once it is on.
+- **Off until the gates are live (Proposed decision of this ADR):** the automatic path is off until the rulesets and the review-record check are switched on. Until then maintainers merge every pull request.
+- **Maintainer approval (PD-97 (b)):** required for any harness path, `docs/adr/`, `docs/product/PRD.md`, the dependency allowlist (`deny.toml`, `supply-chain/`, `third_party/ALLOWLIST.md`) and every S3 change. Reason: an agent must not be able to change the gate it is judged by.
+- **Wider approval list (Proposed decision of this ADR, an addition to PD-97 (b) that only widens approval):** maintainers also approve every pull request that touches a file that defines or evidences a gate: any harness path (item 7), `docs/adr/`, `docs/product/`, `docs/architecture/`, `docs/security/`, `docs/spikes/` (spike results), `Vectors/`, `vendor/`, `third_party/` (the allowlist included) and `Packaging/`; and every S3 change, declared or derived. An approval counts only for the head commit it was given on.
+- **Gate evidence (Proposed decision of this ADR, an addition to PD-97 (b) that only widens approval):** removing or weakening gate evidence needs maintainer approval: deleting or shrinking a file under `fuzz/` (corpora), `Fixtures/compat/`, `Vectors/` or `tests/`, or disabling or ignoring a test. The harness check detects such deletions and newly ignored tests and fails the pull request unless a maintainer approved it. Adding corpus files, fixtures, vectors or tests needs no maintainer approval.
+- **CODEOWNERS:** code-owner review is required exactly on the maintainer-approval paths above (PD-97 (b) and the wider list), which include every path the path-to-class table marks S3. S2 paths outside that list are not code-owner gated and may merge on the automatic path once it is on.
 
 ### 7. Harness paths and the one-concern rule
 
-- **Harness paths:** `AGENTS.md`, `.claude/`, `.github/` (CODEOWNERS, the path-to-class table and the workflows included), `.cargo/`, `scripts/`, `deny.toml`, `supply-chain/`, `third_party/ALLOWLIST.md`, `rust-toolchain.toml`, `clippy.toml`, every `[lints]` and `[profile.*]` table in any `Cargo.toml`, and this ADR.
+- **Harness paths:** `AGENTS.md`, `.claude/`, `.github/` (CODEOWNERS, the path-to-class table, the reviewer allowlist and the workflows included), `.cargo/`, `scripts/`, `deny.toml`, `supply-chain/`, `third_party/ALLOWLIST.md`, `rust-toolchain.toml`, `clippy.toml`, every `[lints]` and `[profile.*]` table in any `Cargo.toml`, and this ADR.
 - **One concern:** a pull request that touches a harness path changes nothing else.
 - **Allowed co-travel:** (i) an ADR pull request may carry its dependents under AGENTS.md section 5 step 5: the ADR files and `docs/adr/README.md`, AGENTS.md, the PRD, SA, SEC, TM, the risk register and the implementation plan; (ii) a dependency admission may carry `Cargo.toml` and `Cargo.lock` with the allowlist files.
 - **Check from the base:** the CI workflow runs the check script as it is in the pull request's base commit, not as the pull request changes it. The workflow file that invokes the script is itself a harness path and needs maintainer approval to change. A change to the list above is itself a harness-path change.
@@ -128,12 +132,24 @@ The coverage tool, a secret scanner in CI, the toolchain and sanitizers the fuzz
 
 ## Decision
 
-The engineering process of PD-57 is enforced in three layers: guidance, local agent hooks with tests in CI, and server-side merge gates (one required aggregator check with a review-record check, and rulesets on `main` with an empty bypass list). The class of a pull request is derived from its paths and re-derived by the panel. Reviews follow item 3 with the panel of item 4; the round record is posted by the reviewing lead, never the author. Once the gates are live, a pull request merges without maintainer action on a green required check and a clean review round on its head commit; until then maintainers merge every pull request. Files that define or evidence a gate, the dependency allowlist and S3 changes need maintainer approval (PD-97). Harness-path pull requests carry one concern, checked by the base commit's script. Every commit carries the DCO trailer and a cryptographic signature. The repository goes public during M0, before M1, by the going-public checklist (PD-96).
+**Recorded from the PRD rows.** The review process and model routing of PD-57. The merge rules of PD-97: a pull request merges without maintainer action when the single required CI check is green and a clean review round is recorded on its head commit, with the squash merge pinned to that commit; maintainer approval for any harness path, `docs/adr/`, `docs/product/PRD.md`, the dependency allowlist and every S3 change; every commit with the DCO trailer and a cryptographic signature, signed commits on `main`, signed release tags. The going-public order of PD-96: the repository goes public during M0, before M1.
+
+**Proposed decisions of this ADR** (maintainers accept them by accepting this ADR; decisions 5, 6 and 7 below are additions to PD-97 (b) that only widen maintainer approval):
+
+1. Three enforcement layers: guidance, local agent hooks with tests in CI, and server-side merge gates (one required aggregator check with the review-record check, and rulesets on `main` with an empty bypass list) (item 1).
+2. The class of a pull request is derived from its paths by the path-to-class table and re-derived by the panel; the higher class applies when unsure (item 2).
+3. The review rules of item 3: re-verification in later rounds, the cap on notes only, the skeptic's evidence and downgrade rule, the clean-round rule, every open blocker and should-fix after round 3 to maintainers, and commits after a clean round. The panel of item 4.
+4. The review record is posted by the reviewing lead and counts only from an allowlisted reviewer identity, naming the full head commit hash and the result "clean" (item 5).
+5. The automatic merge path stays off until the rulesets and the review-record check are switched on; until then maintainers merge every pull request (item 6).
+6. The wider maintainer-approval list: every file that defines or evidences a gate (item 6).
+7. Removing or weakening gate evidence needs maintainer approval (item 6).
+8. The harness paths and the one-concern rule, checked by the base commit's script (item 7); the commit, branch and description rules (item 8); the M1 entry items (item 10).
 
 ## Consequences and accepted compromises
 
 - No independent human review of the code; the panel is agents (ADR 0042, SEC 11.2 unchanged).
 - The one maintainer approves every pull request on the maintainer-approval paths and every S3 change, and merges every pull request until the automatic path is on, which bounds how fast work moves.
+- Once the automatic path is on, an S2 change merges on agent review alone. This narrows the earlier AGENTS.md sentence "CODEOWNERS covers S2 and S3 paths": code-owner review now covers only the maintainer-approval paths, which include every path derived S3 (item 2). Raising a path's class never needs an ADR; lowering one does.
 - A maintainer's administrator credentials could edit or bypass a ruleset; agents must not run with them (item 1).
 - The design documents and spike results are public before any product code exists.
 - No outside contribution is accepted until OQ-46 is answered, though the repository is public.
