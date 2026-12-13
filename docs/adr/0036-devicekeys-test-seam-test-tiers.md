@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review OPE-04). Amended 2026-12-08 (PD-46, see Amendment): tier hosts changed by ADR 0042. Amended 2026-12-08 (PD-47, see Amendment): no Team ID in the first release. Amended 2026-12-09 (PD-50, PD-54, see Amendment): Rust core tests, tier hosts, coverage and test gates. Amended 2026-12-11 (see Amendment, courier and browser in the test tiers): the courier and the browser bridge join the test identity and the tiers after their spikes.
+Accepted 2026-12-07 (design review OPE-04). Amended 2026-12-08 (PD-46, see Amendment): tier hosts changed by ADR 0042. Amended 2026-12-08 (PD-47, see Amendment): no Team ID in the first release. Amended 2026-12-09 (PD-50, PD-54, see Amendment): Rust core tests, tier hosts, coverage and test gates. Amended 2026-12-11 (see Amendment, courier and browser in the test tiers): the courier and the browser bridge join the test identity and the tiers after their spikes. Amended 2026-12-13 (PD-96, ADR 0047, see Amendment; accepted with ADR 0047): commands set at M1.
 
 ## Date
 
@@ -82,3 +82,7 @@ Read with ADR 0043. The test identity rules stand: separate identifier prefix, r
 - **Courier (ADR 0050).** The `http_request` case against a local TLS server runs through the courier, one fresh process per request; the courier cases that SA/S-10 records become T2 regressions when it passes.
 - **Browser (ADR 0052).** T3 gains Chrome with the unpacked extension and the bridge, and the cases that SA/S-11 records, when it passes.
 - **Test identity.** The courier and the native messaging host get test-identity counterparts (identifier prefix, role account, socket paths) like the other components. No test mode exists in any release binary (unchanged).
+
+## Amendment (2026-12-13, PD-96, ADR 0047; accepted with ADR 0047)
+
+- **When commands are set.** "Exact commands are set at milestone M0" in the amendment of 2026-12-09 reads as set at milestone M1, which builds the Cargo workspace and production CI; M0 holds the Phase 0 spikes, ADR 0047 and the project harness (ADR 0047 item 10). The tiers, their hosts and the coverage floors are unchanged; T2 moves to free GitHub-hosted macOS runners once the repository is public, which PD-96 brings before M1.

@@ -1,0 +1,163 @@
+# ADR 0047: Engineering process and project harness: review panel, merge gates and harness paths
+
+## Status
+
+Accepted 2026-12-13 by the maintainers. Records PRD PD-57 (maintainers, 2026-12-09), PD-96 and PD-97 (maintainers, 2026-12-13); PD-58 applies throughout. Where this ADR goes past the wording of those rows, that part is a decision of this ADR itself, accepted with it; the Decision section lists them. Those that touch PD-97 (b) only widen maintainer approval. The number was reserved for this subject on 2026-12-09. Carries dated amendments of 2026-12-13 to ADR 0036 and ADR 0042 (commands set at M1; repository public before M1).
+
+## Date
+
+2026-12-13
+
+## Context and problem
+
+PD-57 set the review process (reviewers by kind of change, at most 3 rounds, at most 5 notes a round, nitpicks never block, every finding with a file, a line and a concrete failure) and the model routing, and left both to be written down with the project harness. PD-58 keeps working notes and review rounds out of the repository. Neither is yet a rule an agent or a merge gate can follow.
+
+Most code in this project will be written by AI coding agents (RISK_REGISTER R-47). AGENTS.md section 8 asks for a "security lead review", a "second reviewer" and a "maintainer sign-off", but the project has one maintainer and no paid reviewer (PD-46, ADR 0042), so these roles have no defined holder. Section 8 also said "branch protection requires signed commits and passing gates", which did not say whether "signed" means the DCO `Signed-off-by` trailer (PD-55) or a cryptographic signature, nor which gates. Written guidance alone does not hold an agent: a model can misread or skip it. And an agent that can edit the check, the hook or the rule that judges its own change can weaken the gate it is judged by.
+
+On GitHub's Free plan, rulesets (the server-side merge rules) are available for public repositories, and a private repository needs a paid plan for them; standard hosted runners are free for public repositories, while a private repository draws on a small included allowance in which macOS minutes cost about ten times Linux minutes (Evidence). The plan kept the repository private until release (IMPLEMENTATION_PLAN M9) and placed LICENSE, the DCO sign-off check and CI in M1. With zero budget (PD-46) the maintainers ruled that the repository goes public before M1 (PD-96) and set the merge authority and commit signing rules (PD-97).
+
+## Requirements and constraints
+
+- AGENTS.md section 3: rule 2 (no change to a decision without an ADR), rule 3 (never weaken a guard), rule 5 (no third-party build-time code; new tools are admitted by ADR), rule 6 (sign-off, title-only commits), rule 7 (no em dashes); section 5 (ADR flow); section 8 (classes S0 to S3 and the S2 and S3 checklist).
+- PD-46 and ADR 0042: zero cost; no independent human review of the code; SEC 11.2 and the README state that the project is not independently audited. This ADR makes no new claim.
+- PD-54: test tiers and coverage floors, unchanged. PD-55: DCO sign-off on every commit. PD-57: review caps and model routing; work that may be security-sensitive counts as security-sensitive. PD-58: no working notes, review rounds or personal names in the repository.
+- ADR 0027: third-party actions pinned by commit SHA, releases built from a git tag, protected release environments. ADR 0044: the dependency allowlist, cargo-deny and cargo-vet.
+- PRD OQ-46 is open: until it is answered no outside contribution is accepted (the stricter IMPLEMENTATION_PLAN M9 gate).
+
+## Options considered
+
+1. **Three enforcement layers (guidance, local hooks, server-side merge gates), automatic merge of routine changes once the gates are live, and maintainer approval for the rules, records and gates themselves, the dependency allowlist and S3 changes (chosen).**
+2. **Guidance only (AGENTS.md and skills):** no setup cost, but nothing stops a model that skips or misreads a rule.
+3. **Maintainer review and merge of every pull request:** the strongest human control, but one maintainer becomes the bottleneck on every routine change, and approval at that volume turns into a formality. Kept for the subset where it matters (PD-97 (b)), and for every pull request until the automatic path is switched on.
+4. **Keep the repository private until release and run the gates locally:** a private repository on the Free plan gets no rulesets and pays for hosted macOS minutes past a small allowance; a paid plan breaks PD-46.
+
+## Trade-off analysis
+
+Each layer covers a gap in the one before it. Guidance tells an agent what is expected but cannot enforce it. Local hooks run on the author's machine and stop most mistakes before a commit, but anyone who controls that machine can bypass them, so they catch errors, not an adversary. Rulesets on `main` are the only layer that binds a merge, and they hold only against identities that cannot edit or bypass them: an agent running with a maintainer's administrator credentials could edit or bypass a ruleset. Automatic merge on a green required check plus a clean review round keeps the maintainer out of routine changes; maintainer approval is kept for the files that define or evidence a gate (so an agent cannot loosen the rule that judges it), for the dependency allowlist, and for S3 changes. Going public early costs some exposure of design and spike work before code exists; the project is open source (AGPL-3.0), the documents hold no secret (AGENTS.md section 3 rule 4), and a history scan runs before the flip.
+
+## Security and operational implications
+
+### 1. Three enforcement layers
+
+- **Layer 1, guidance:** AGENTS.md and the project skills (a pull request review skill follows in a later change). A model can ignore it; layers 2 and 3 exist for that reason.
+- **Layer 2, local gates:** local agent hooks under `.claude/`: a commit check that runs before each commit, and a stop check that runs before an agent ends its turn. What each checks is set by the change that adds it. Each hook has tests, and those tests run in CI.
+- **Layer 3, merge gates:** one required CI check on `main`, an aggregator job that depends on every other job and fails when any of them fails, is cancelled or is skipped, so a skipped job never reads as a pass; it includes the review-record check of item 5. Repository rulesets on `main` require a pull request, the aggregator check and signed commits, block force pushes and deletion, allow squash merge only, and have an empty bypass list.
+- **Stated limit, not a control:** an agent running with a maintainer's administrator credentials could edit or bypass a ruleset. The change that switches the rulesets on gives agents an identity with no administrator or ruleset-edit rights and keeps the bypass list empty. Until then this is a stated limit.
+
+### 2. Classification
+
+- **Derived from paths.** The class of a pull request is derived from its changed paths by a path-to-class table kept beside CODEOWNERS in `.github/` (a harness path), not only from the description. The author still states the class in the description (AGENTS.md section 8).
+- **Re-derived by the panel.** The review panel re-derives the class from the diff. When unsure, the higher class applies (PD-57: work that may be security-sensitive counts as security-sensitive). A mismatch between the declared and the derived class is a blocker.
+- **Derived S3.** The table derives S3, so maintainer approval applies, for: the S3 examples of AGENTS.md section 8; peer admission code (the socket peer checks and floors); every entitlements file and every code-signing setting in `app/` and `Packaging/`; `Packaging/` as a whole (installer scripts, plists, designated requirements, the native messaging manifest template), which is the install path; and the manifest of the Chrome extension in `extension/`, which sets the extension's permissions and its reach to the bridge (ADR 0052), under the higher-class rule.
+- **Derived at least S2.** Other code that carries a guard of AGENTS.md section 3 rule 3 (for example refusal indistinguishability or the popup text rules) derives at least S2 and always gets the gate-weakening lens (Opus) of item 4.
+- **Changing the table.** Raising a path's class never needs an ADR; lowering one does.
+
+### 3. Review process (PD-57)
+
+- **Reviewers by kind of change:** the panel in item 4.
+- **Rounds:** round 1 reviews the whole change against its base. Each later round reviews the commits added since the head commit of the previous round and re-verifies every surviving finding of every earlier round. A pull request gets at most 3 rounds, and the count never restarts, including after new commits, a rebase or a reopened pull request.
+- **Findings:** every finding names a file and a line and a concrete failure: the input, state or sequence that goes wrong and what then happens. A finding without them is not counted.
+- **Levels:** **blocker** (a concrete failure of correctness or security, a broken hard rule of AGENTS.md section 3, or a record that becomes false), **should-fix** (a real, bounded failure); each is fixed before merge, or after round 3 ruled on by maintainers, **note** (information; never blocks). Nitpicks (style or wording preference with no failure) are not findings and never block.
+- **Cap:** this ADR reads PD-57's "at most 5 notes a round" as a cap on notes only; blockers and should-fix findings are never capped.
+- **Skeptic:** an independent Opus agent with fresh context, never one of the reviewers of that round, tries to refute each blocker and should-fix. It may refute a finding only with evidence recorded in the round. The only accepted ground for a downgrade is that the defect predates the change; a downgrade on any other ground leaves the finding at its original level.
+- **Clean round:** a round on the head commit that (i) has no surviving blocker and no surviving should-fix, and (ii) verifies that every surviving finding of every earlier round is fixed.
+- **After round 3:** every open blocker and every open should-fix, in any class, goes to maintainers. Nothing merges on the automatic path with an open blocker or should-fix; a pull request with a matter before maintainers does not merge until they rule.
+- **Commits after a clean round:** a merge of `main` that had no conflict, whose tree equals the result of merging the reviewed head commit with that `main` commit, keeps the clean state. Any other commit needs a new round; if no round is left, the pull request goes to maintainers.
+- **Records:** round records live on the pull request, never in the repository (PD-58).
+
+### 4. Review panel by security class
+
+A pull request that meets several classes gets the union of their panels. Every lens on an S2 or S3 change runs on Opus.
+
+| Class | Panel (model) |
+|---|---|
+| S0 | Records lens (Sonnet): references resolve, the documents agree in the priority order of AGENTS.md section 2, no claim outside SEC 11, PD-58 respected |
+| S1 | Correctness lens (Sonnet); tests and simplicity lens (Sonnet) |
+| S2 | Correctness lens (Opus); tests and simplicity lens (Opus); security and hostile-input lens (Opus) |
+| S3 | The S2 panel plus a cryptography and vectors lens (Opus). A change that touches cryptography also needs the ADR 0042 review record, under the rules of the ADR 0042 amendment of 2026-12-11 (Proposed) |
+
+A pull request that touches a harness path (item 7) always also gets a gate-weakening lens (Opus), which asks whether the change loosens, skips or bypasses any check, hook, rule, ruleset or required approval.
+
+### 5. Roles and the review record
+
+- **Security lead and second reviewer (AGENTS.md section 8, S2 and S3):** filled by the security and hostile-input lens and the correctness lens, each an independent Opus reviewer agent with fresh context that did not author the change and cannot push to its branch.
+- **One reviewer (S0, S1):** filled by the panel of item 4.
+- **Maintainer sign-off (S3):** the maintainers' approval of PD-97 (b).
+- **Review record:** the record of each round, and the statement that a round is clean, is posted on the pull request by the reviewing lead, never by the author of the change. The review-record check, part of the required CI check, accepts a record only if it comes from an identity on the reviewer allowlist, a file on a harness path, and names the full head commit hash and the result "clean". A record from any other account, including any outside GitHub user, counts for nothing. How those identities are set up is settled in the change that switches the rulesets on (UNVERIFIED until then).
+- **What this does not give:** no independent human review of the code. The reviewer agents may share blind spots with the agents that wrote the change. This is the position of ADR 0042 and SEC 11.2 (not independently audited), unchanged; no new claim is made.
+
+### 6. Merge rules (PD-97)
+
+- **Automatic path (PD-97 (a)):** a pull request merges without maintainer action when the required aggregator check is green on its head commit and a clean review round is recorded on that same commit. The squash merge is pinned to that head commit, so a commit pushed after the review cannot merge with it.
+- **Off until the gates are live (decision of this ADR):** the automatic path is off until the rulesets and the review-record check are switched on. Until then maintainers merge every pull request.
+- **Maintainer approval (PD-97 (b)):** required for any harness path, `docs/adr/`, `docs/product/PRD.md`, the dependency allowlist (`deny.toml`, `supply-chain/`, `third_party/ALLOWLIST.md`) and every S3 change. Reason: an agent must not be able to change the gate it is judged by.
+- **Wider approval list (decision of this ADR, an addition to PD-97 (b) that only widens approval):** maintainers also approve every pull request that touches a file that defines or evidences a gate: any harness path (item 7), `docs/adr/`, `docs/product/`, `docs/architecture/`, `docs/security/`, `docs/spikes/` (spike results), `Vectors/`, `vendor/`, `third_party/` (the allowlist included) and `Packaging/`; and every S3 change, declared or derived. An approval counts only for the head commit it was given on.
+- **Gate evidence (decision of this ADR, an addition to PD-97 (b) that only widens approval):** removing or weakening gate evidence needs maintainer approval: deleting or shrinking a file under `fuzz/` (corpora), `Fixtures/compat/`, `Vectors/` or `tests/`, or disabling or ignoring a test. The harness check detects such deletions and newly ignored tests and fails the pull request unless a maintainer approved it. Adding corpus files, fixtures or tests needs no maintainer approval; any change under `Vectors/`, an added vector included, stays on the wider approval list.
+- **CODEOWNERS:** code-owner review is required exactly on the maintainer-approval paths above (PD-97 (b) and the wider list), which include every path the path-to-class table marks S3. S2 paths outside that list are not code-owner gated and may merge on the automatic path once it is on.
+
+### 7. Harness paths and the one-concern rule
+
+- **Harness paths:** `AGENTS.md`, `.claude/`, `.github/` (CODEOWNERS, the path-to-class table, the reviewer allowlist and the workflows included), `.cargo/`, `scripts/`, `deny.toml`, `supply-chain/`, `third_party/ALLOWLIST.md`, `rust-toolchain.toml`, `clippy.toml`, every `[lints]` and `[profile.*]` table in any `Cargo.toml`, and this ADR.
+- **One concern:** a pull request that touches a harness path changes nothing else.
+- **Allowed co-travel:** (i) an ADR pull request may carry its dependents under AGENTS.md section 5 step 5: the ADR files and `docs/adr/README.md`, AGENTS.md, the PRD, SA, SEC, TM, the risk register and the implementation plan; (ii) a dependency admission may carry `Cargo.toml` and `Cargo.lock` with the allowlist files.
+- **Check from the base:** the CI workflow runs the check script as it is in the pull request's base commit, not as the pull request changes it. The workflow file that invokes the script is itself a harness path and needs maintainer approval to change. A change to the list above is itself a harness-path change.
+
+### 8. Commits, branches and pull request descriptions
+
+- **Commits (PD-97 (c), AGENTS.md section 3 rule 6):** every commit carries the DCO `Signed-off-by` trailer (PD-55) and a cryptographic signature; the message is a single title line plus the trailer. `main` requires signed commits. Release tags are signed, and releases are built from a tag only (ADR 0027). GitHub signs the squash commit it creates; whether the squash message carries the DCO trailer is settled in the change that switches the rulesets on.
+- **Branches:** named `<type>/<slug>`, for example `docs/adr-0047-engineering-process`.
+- **Pull request descriptions:** state the S-class and, for S2 and S3, answer the checklist of AGENTS.md section 8.
+
+### 9. CI tooling owed
+
+The coverage tool, a secret scanner in CI, the toolchain and sanitizers the fuzz runs use, and the installers used by GitHub Actions are named in no record yet. Each is admitted by its own ADR when first needed (AGENTS.md section 3 rule 5). This ADR decides none of them. The history scan of the going-public checklist is a manual pattern scan recorded by the maintainers; it does not admit a scanner tool.
+
+### 10. Milestones and the going-public order (PD-96)
+
+- **M0:** the Phase 0 spikes, plus this ADR and the harness (hooks, skills, a harness-only CI workflow, rulesets) and the going-public checklist.
+- **Going-public checklist, in order:** a history scan (item 9); LICENSE, a README with the "not independently audited, no warranty" text (PD-46 (d)), SECURITY.md and CONTRIBUTING.md, each true for a public repository (CONTRIBUTING.md says no outside contribution is accepted until OQ-46 is answered); the visibility flip; then rulesets, secret scanning, push protection and private vulnerability reporting switched on.
+- **M1 entry, added by this ADR:** the going-public checklist is done; the rulesets are on with an empty bypass list; the required check and the review-record check are live.
+- **M1:** the Cargo workspace and production CI (T1, T2, cargo-deny, cargo-vet and the checks of IMPLEMENTATION_PLAN 3.4). Product code still waits for M1 entry; the spike rules and the PD-54 tiers are unchanged, and T2 moves to hosted macOS runners once the repository is public, as PD-54 already says.
+
+## Evidence
+
+- Maintainers' rulings: PD-57 (2026-12-09), PD-96 and PD-97 (2026-12-13).
+- Rulesets on the Free plan: "Rulesets are available in public repositories with GitHub Free and GitHub Free for organizations", GitHub documentation as checked on 2026-12-06 (VERIFIED on that date by the maintainers' check). The about-rulesets page fetched on 2026-12-13 (https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) describes rulesets for customers on GitHub Team and GitHub Enterprise plans, so a private repository needs a paid plan for them; VERIFIED 2026-12-13 for that wording. That page did not show the Free plan sentence on 2026-12-13; it is re-checked when the rulesets are switched on.
+- Hosted runners: "Use of the standard GitHub-hosted runners is free and unlimited on public repositories". VERIFIED 2026-12-13 at https://docs.github.com/en/actions/reference/runners/github-hosted-runners (also cited by ADR 0042). For a private repository, GitHub Free includes 12 USD of compute a month, and a Linux 2-core minute costs 0.006 USD against 0.062 USD for a macOS minute, about ten times. VERIFIED 2026-12-13 at https://docs.github.com/en/billing/concepts/product-billing/github-actions
+- Ruleset rules "Require signed commits", "Require status checks to pass before merging" and "Require a pull request before merging" exist, and under "Require signed commits" the page says GitHub would sign the final squash commit. VERIFIED 2026-12-13 at https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets. Whether the squash message carries the DCO trailer: UNVERIFIED.
+- Private vulnerability reporting is for public repositories. VERIFIED 2026-12-13 at https://docs.github.com/en/code-security/security-advisories/working-with-repository-security-advisories/configuring-private-vulnerability-reporting-for-a-repository
+- Protected branches, required reviewers and code owners in private repositories are listed for the paid Pro and Team plans. VERIFIED 2026-12-13 at https://docs.github.com/en/get-started/learning-about-github/githubs-plans
+- Secret scanning "runs automatically for free" on public repositories. VERIFIED 2026-12-13 at https://docs.github.com/en/code-security/secret-scanning/introduction/about-secret-scanning. Push protection on a public Free repository: UNVERIFIED (not stated on that page).
+- How the reviewing identity and the maintainer approval are set up for agent-authored pull requests: UNVERIFIED until the rulesets change.
+
+## Decision
+
+**Recorded from the PRD rows.** The review process and model routing of PD-57. The merge rules of PD-97: a pull request merges without maintainer action when the single required CI check is green and a clean review round is recorded on its head commit, with the squash merge pinned to that commit; maintainer approval for any harness path, `docs/adr/`, `docs/product/PRD.md`, the dependency allowlist and every S3 change; every commit with the DCO trailer and a cryptographic signature, signed commits on `main`, signed release tags. The going-public order of PD-96: the repository goes public during M0, before M1.
+
+**Decisions of this ADR** (accepted with it; decisions 5, 6 and 7 below are additions to PD-97 (b) that only widen maintainer approval):
+
+1. Three enforcement layers: guidance, local agent hooks with tests in CI, and server-side merge gates (one required aggregator check with the review-record check, and rulesets on `main` with an empty bypass list) (item 1).
+2. The class of a pull request is derived from its paths by the path-to-class table and re-derived by the panel; the higher class applies when unsure (item 2).
+3. The review rules of item 3: re-verification in later rounds, the cap on notes only, the skeptic's evidence and downgrade rule, the clean-round rule, every open blocker and should-fix after round 3 to maintainers, and commits after a clean round. The panel of item 4.
+4. The review record is posted by the reviewing lead and counts only from an allowlisted reviewer identity, naming the full head commit hash and the result "clean" (item 5).
+5. The automatic merge path stays off until the rulesets and the review-record check are switched on; until then maintainers merge every pull request (item 6).
+6. The wider maintainer-approval list: every file that defines or evidences a gate (item 6).
+7. Removing or weakening gate evidence needs maintainer approval (item 6).
+8. The harness paths and the one-concern rule, checked by the base commit's script (item 7); the commit, branch and description rules (item 8); the M1 entry items (item 10).
+
+## Consequences and accepted compromises
+
+- No independent human review of the code; the panel is agents (ADR 0042, SEC 11.2 unchanged).
+- The one maintainer approves every pull request on the maintainer-approval paths and every S3 change, and merges every pull request until the automatic path is on, which bounds how fast work moves.
+- Once the automatic path is on, an S2 change merges on agent review alone. This narrows the earlier AGENTS.md sentence "CODEOWNERS covers S2 and S3 paths": code-owner review now covers only the maintainer-approval paths, which include every path derived S3 (item 2). Raising a path's class never needs an ADR; lowering one does.
+- A maintainer's administrator credentials could edit or bypass a ruleset; agents must not run with them (item 1).
+- The design documents and spike results are public before any product code exists.
+- No outside contribution is accepted until OQ-46 is answered, though the repository is public.
+- Each CI tool still needs its own ADR before use (item 9).
+
+## Revisit conditions
+
+- A second maintainer joins: fill the security lead and second reviewer roles with people for S2 and S3.
+- Outside contributions open (OQ-46): review the panel, DCO enforcement and CI approval rules for outside authors.
+- The project moves to a paid plan: rulesets on a private repository and other approval mechanisms become available.
+- A defect merges that a rule of this ADR should have stopped: tighten the rule (never loosen it without a new ADR).
