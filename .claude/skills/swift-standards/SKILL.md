@@ -13,7 +13,7 @@ The rules that bind the Swift app, each quoted or closely paraphrased from the r
 
 ## When to Use
 
-- Before writing or changing a `.swift` file, the Xcode project, an entitlements file, a code-signing setting or a package manifest of the app. Entitlements files and code-signing settings in `app/` and `Packaging/` derive S3 (ADR 0047 item 2): maintainer approval, and a declared class lower than the derived one is a blocker.
+- Before writing or changing a `.swift` file, the Xcode project, an entitlements file, a code-signing setting or a package manifest of the app. Entitlements files and code-signing settings in `app/` and `Packaging/` derive S3 (ADR 0047 item 2): maintainer approval, and any mismatch between the declared and the derived class is a blocker.
 - When reviewing a change that does any of that.
 - When a popup, a screen that shows a secret, the Touch ID flow or a read from the local socket is touched.
 - Not for Rust (use `rust-standards`).

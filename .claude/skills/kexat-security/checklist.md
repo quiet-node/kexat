@@ -50,7 +50,7 @@ Walk this list before a commit and in a review. It passes only when each questio
 
 ## Class and pull request description (section 8)
 
-- Is the S-class stated, and does it equal the class derived from the changed paths (the higher class when unsure)? Derived S3 (maintainer approval) covers all of `Packaging/`, every entitlements file and code-signing setting in `app/` and `Packaging/`, peer admission code, the Chrome extension manifest and the S3 examples of section 8; a declared class lower than the derived one is a blocker (ADR 0047 item 2).
+- Is the S-class stated, and does it equal the class derived from the changed paths (the higher class when unsure)? Derived S3 (maintainer approval) covers all of `Packaging/`, every entitlements file and code-signing setting in `app/` and `Packaging/`, peer admission code, the Chrome extension manifest and the S3 examples of section 8; any mismatch between the declared and the derived class is a blocker (ADR 0047 item 2).
 - For S2 and S3, does the description answer all six questions: which TM threats (T-nn) and SEC controls are touched and whether any score or claim changes; what new input is read and where the cap, typed error and corpus test are; what secret is held, for how long, in what type, and whether any copy reaches a log, error, file or crash report; which guard was added and which left unchanged; which spike gates it and whether it has passed; which ADR authorises any behaviour that differs from the design?
 - For S3, is maintainer sign-off, the ADR, test vectors and (for crypto) the ADR 0042 review record present?
 - Does the change touch a harness path? Then it changes nothing else (section 12), except the two allowed co-travel cases.
