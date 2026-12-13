@@ -1,6 +1,6 @@
 ---
 name: spikes
-description: "Kexat Phase 0 spikes. Use before planning, running, recording or citing a spike (ids like F1/SP-14, F2/S-6, SA/S-1, TM/SP-01, QA/S-n): pass criteria, the spikes/ directory, the separate test account and Time Machine backup, spike identity and ad hoc signing, throwaway secrets, writing the result, what to do when a spike fails, and not writing a claim before its spike passes."
+description: "Kexat Phase 0 spikes. Use before planning, running, recording or citing a spike (ids like F1/SP-14, F2/S-6, SA/S-1, TM/SP-01, QA/S-n): pass criteria, the spikes/ directory, where a spike runs (a disposable guest from the test account, or the Standard test account for Touch ID rows with no root; no backup needed), spike identity and ad hoc signing, throwaway secrets, writing the result, what to do when a spike fails, and not writing a claim before its spike passes."
 ---
 
 # Spikes
@@ -22,7 +22,7 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 ## Process
 
 1. Find the spike's row in IMPLEMENTATION_PLAN section 2 and read its goal, method, pass criteria, gates and fallback. Use the criteria exactly as written.
-2. Check the preconditions below (test account, backup, identity). Stop if one is missing.
+2. Check the preconditions below (where the row runs, as its plan row is marked host, guest or blocked; the spike identity). Stop if one is missing or the row is blocked.
 3. Run it under the rules below, with code under `spikes/`.
 4. Record the result. Update the table that lists it.
 5. Pass, fail with the pre-approved fallback, or fail and stop: act only as the rules below allow.
@@ -43,11 +43,11 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 
 ### Where and how a spike runs (section 4, section 6, 2.1, 2.2)
 
-- "Spikes run only in the separate test macOS user account on the project's Mac with the spike identity and ad hoc signing, after a full Time Machine backup (PD-42, PD-46)." (section 4)
-- "Authorization to run spikes. Met by PD-42 (formerly OQ-44) as amended by PD-46 ... there is no dedicated test Mac. Spikes run on the owner's own Mac, in a separate macOS user account used only for testing, with the spike identity and ad hoc signing, after a full Time Machine backup. Spikes that need no Touch ID or Secure Enclave run in the local macOS virtual machine. Generated throwaway secrets come first, then a few low-value real secrets, then important ones; once a real vault exists on that Mac, spikes run only in the test account." (2.2 item 1)
-- Conflict to know about: AGENTS.md section 4 says spikes run "only" in the separate test account, while 2.2 item 1 lets spikes that need no Touch ID or Secure Enclave run in the local macOS virtual machine. By the order of AGENTS.md section 2 the ADRs and PRD rank above both; PD-42 as amended by PD-46 is the ruling that 2.2 item 1 cites. If it matters for your spike (for example, which environment a row may run in), stop and ask maintainers through PRD section 21 instead of choosing.
+- "A spike row that needs root or any state outside the test account's home runs only in a disposable local macOS guest; only rows that need Touch ID or the Secure Enclave and no root run on the project's Mac, in the separate test macOS user account, a Standard account in which no spike uses `sudo`. Both use the spike identity and ad hoc signing, and no backup is required (PD-42, PD-46, PD-98, PD-99). A row that needs both waits for a ruling (PRD OQ-106). The guest tool is installed for, and guests are created, run and deleted only from, the host's separate test account; nothing of a spike runs in the owner's daily account. Any administrator step is performed by the owner in person; no agent uses `sudo` or enters an administrator password." (section 4)
+- "Authorization to run spikes. Met by PD-42 (formerly OQ-44) as amended by PD-46 (2026-12-08, ADR 0042) and by PD-98 (2026-12-13, ADR 0042 amendment): there is no dedicated test Mac, and no backup is required before a spike. A row that needs root, an installer, a role account, a LaunchDaemon, a system-wide file, a packet-filter change or any other state outside the test account's home runs only in a disposable local macOS guest, never on the host. Only rows that need Touch ID or the Secure Enclave and no root run on the owner's own Mac, in a separate macOS user account used only for testing, a Standard account in which no spike uses `sudo`. A row that needs both waits for a ruling (PRD OQ-106). The guest tool is installed for, and guests are created, run and deleted only from, the separate test account; nothing of a spike runs in the owner's daily account. Any administrator step is performed by the owner in person; no agent uses `sudo` or enters an administrator password. Every spike uses the spike identity (PD-99) and ad hoc signing. Generated throwaway secrets come first, then a few low-value real secrets, then important ones; once a real vault exists on that Mac, spikes on the host run only in the test account." (2.2 item 1)
+- The spike identity's prefix is `invalid.kexat.spike`, with role accounts `_kxspike`, `_kxspike-parse` and `_kxspike-courier` and the install root `/Library/Application Support/KexatSpike/` (PD-99); spikes never use the test identity. Rows that need both Touch ID or the Secure Enclave and root are blocked until maintainers rule on each (PRD OQ-106).
 - "No code, install or experiment on a real Mac outside an approved spike or milestone task." "Experiments outside an approved spike are not allowed (AGENTS.md section 4); Phase 0 allows only the rows below." (section 4; 2.2 item 1)
-- "Spike code lives under a clearly marked `spikes/` directory (created at M0), runs only in the separate test account with the test identity, never touches a production vault, and is never imported by product crates or targets. Delete or archive it when the result is recorded." (section 6)
+- "Spike code lives under a clearly marked `spikes/` directory (created at M0), runs only in a disposable local macOS guest run from the separate test account or, for rows that need Touch ID or the Secure Enclave and no root, in the separate test account (PD-98), with the spike identity (PD-99), never touches a production vault, and is never imported by product crates or targets. Delete or archive it when the result is recorded." (section 6)
 - "Spike code is a prototype. It lives under `spikes/` (section 3), never in `crates/` or `app/`, and is deleted or archived after the spike report is written. No production crate or module may depend on it." (2.1)
 - Identity (2.1): "a spike-only reverse-DNS prefix, spike role-account names (the courier's included, SA/S-10), a spike install root, spike socket paths and a spike-only keychain identifier that no production build ever uses." "Every spike is ad hoc signed under that spike identity" (no Developer ID exists in the first release, PD-47, ADR 0043).
 - "Apple Development certificates are used only on Macs that hold no production vault (SEC 8)" (2.1), and: "Once a real vault exists on that Mac, T3 runs only in the test account and no Apple Development signing is used on that Mac (F1 RT-5)." (section 4)
@@ -79,7 +79,7 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 | Thought | Answer |
 |---|---|
 | "It passed 18 of 20, close enough." | Section 6 and 2.1: pass criteria are used exactly as written, never widened or softened. |
-| "I will run it on my main account, it is quicker." | Section 4: spikes run only in the separate test account, after a full Time Machine backup. |
+| "I will run it on my main account, it is quicker." | Section 4: nothing of a spike runs in the owner's daily account; a row runs in a disposable guest from the test account, or, for Touch ID or Secure Enclave rows with no root, in the Standard test account, with no `sudo` on the host. |
 | "I will reuse the spike code in the crate." | Section 6: spike code is never imported by product crates or targets; delete or archive it. |
 | "The spike will obviously pass, so I will write the claim now." | Section 6: claims follow spikes. |
 | "It failed, so I will pick the fallback that seems best." | Section 6: follow the named fallback only if the ADR or PD row pre-approved it. Anything else is an ADR. |
@@ -88,7 +88,7 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 
 ## Red Flags
 
-- A spike run outside the separate test account, or with no Time Machine backup.
+- A spike run in the owner's daily account; a row that needs root run on the host instead of a guest; `sudo` on the host; a blocked row (PRD OQ-106) run; the test identity used instead of the spike identity.
 - Spike code outside `spikes/`, or imported by a product crate or target.
 - A pass recorded against criteria that differ from the plan's row.
 - An unqualified spike id.
