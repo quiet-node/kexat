@@ -34,7 +34,7 @@ concurrency:
 
 env:
   PYTHONDONTWRITEBYTECODE: "1"
-  # The committed expected python3 minimum (major.minor) that each job asserts before it runs a script.
+  # ADR 0054 item 1: the runner image does not pin python3, so every job that runs it first asserts this committed minimum (MAJOR.MINOR) and fails closed on an older python3 or a malformed value. 3.11 is the oldest release with tomllib, which harness_paths.py and check_gate_evidence.py import.
   PYTHON_MIN: "3.11"
 
 defaults:
@@ -97,11 +97,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # ADR 0054 item 1: the runner image does not pin python3, so every job that runs it asserts the minimum first and fails closed on an older or unparsable version. 3.11 is the oldest release with tomllib, which harness_paths.py and check_gate_evidence.py import.
       - name: Assert the python3 version
         run: |
-          python3 -I -c 'import os, sys
-          major, minor = (int(part) for part in os.environ["PYTHON_MIN"].split("."))
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
           print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
           if sys.version_info[:2] < (major, minor):
               print("::error::python3 is older than the minimum the harness scripts need.")
@@ -133,11 +136,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # ADR 0054 item 1: the runner image does not pin python3, so every job that runs it asserts the minimum first and fails closed on an older or unparsable version. 3.11 is the oldest release with tomllib, which harness_paths.py and check_gate_evidence.py import.
       - name: Assert the python3 version
         run: |
-          python3 -I -c 'import os, sys
-          major, minor = (int(part) for part in os.environ["PYTHON_MIN"].split("."))
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
           print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
           if sys.version_info[:2] < (major, minor):
               print("::error::python3 is older than the minimum the harness scripts need.")
@@ -169,11 +175,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # ADR 0054 item 1: the runner image does not pin python3, so every job that runs it asserts the minimum first and fails closed on an older or unparsable version. 3.11 is the oldest release with tomllib, which harness_paths.py and check_gate_evidence.py import.
       - name: Assert the python3 version
         run: |
-          python3 -I -c 'import os, sys
-          major, minor = (int(part) for part in os.environ["PYTHON_MIN"].split("."))
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
           print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
           if sys.version_info[:2] < (major, minor):
               print("::error::python3 is older than the minimum the harness scripts need.")
@@ -205,11 +214,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # ADR 0054 item 1: the runner image does not pin python3, so every job that runs it asserts the minimum first and fails closed on an older or unparsable version. 3.11 is the oldest release with tomllib, which harness_paths.py and check_gate_evidence.py import.
       - name: Assert the python3 version
         run: |
-          python3 -I -c 'import os, sys
-          major, minor = (int(part) for part in os.environ["PYTHON_MIN"].split("."))
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
           print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
           if sys.version_info[:2] < (major, minor):
               print("::error::python3 is older than the minimum the harness scripts need.")
@@ -241,11 +253,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # ADR 0054 item 1: the runner image does not pin python3, so every job that runs it asserts the minimum first and fails closed on an older or unparsable version. 3.11 is the oldest release with tomllib, which harness_paths.py and check_gate_evidence.py import.
       - name: Assert the python3 version
         run: |
-          python3 -I -c 'import os, sys
-          major, minor = (int(part) for part in os.environ["PYTHON_MIN"].split("."))
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
           print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
           if sys.version_info[:2] < (major, minor):
               print("::error::python3 is older than the minimum the harness scripts need.")
@@ -282,11 +297,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # ADR 0054 item 1: the runner image does not pin python3, so every job that runs it asserts the minimum first and fails closed on an older or unparsable version. 3.11 is the oldest release with tomllib, which harness_paths.py and check_gate_evidence.py import.
       - name: Assert the python3 version
         run: |
-          python3 -I -c 'import os, sys
-          major, minor = (int(part) for part in os.environ["PYTHON_MIN"].split("."))
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
           print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
           if sys.version_info[:2] < (major, minor):
               print("::error::python3 is older than the minimum the harness scripts need.")
@@ -318,11 +336,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # ADR 0054 item 1: the runner image does not pin python3, so every job that runs it asserts the minimum first and fails closed on an older or unparsable version. 3.11 is the oldest release with tomllib, which harness_paths.py and check_gate_evidence.py import.
       - name: Assert the python3 version
         run: |
-          python3 -I -c 'import os, sys
-          major, minor = (int(part) for part in os.environ["PYTHON_MIN"].split("."))
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
           print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
           if sys.version_info[:2] < (major, minor):
               print("::error::python3 is older than the minimum the harness scripts need.")
