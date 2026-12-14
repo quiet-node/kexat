@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-09 (maintainers; PRD PD-51). Replaces CryptoKit in the core (ADR 0003 superseded by ADR 0044). The no-custom-cryptography rule (AGENTS.md section 3 rule 1) and the review gate of ADR 0042 stand. Open checks listed under Evidence must close before M1. Amended 2026-12-11 (see Amendment, passkey signing and the courier): the passkey signing algorithm is an open gap that needs its own allowlist ADR before use; the courier's TLS crates come with the client-choice ADR. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 accepted (PRD PD-93), keeping their pending conditions; accepted with them: the amendment of 2026-12-11 "passkey signing and the courier".
+Accepted 2026-12-09 (maintainers; PRD PD-51). Replaces CryptoKit in the core (ADR 0003 superseded by ADR 0044). The no-custom-cryptography rule (AGENTS.md section 3 rule 1) and the review gate of ADR 0042 stand. Open checks listed under Evidence must close before M1. Amended 2026-12-11 (see Amendment, passkey signing and the courier): the passkey signing algorithm is an open gap that needs its own allowlist ADR before use; the courier's TLS crates come with the client-choice ADR. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 accepted (PRD PD-93), keeping their pending conditions; accepted with them: the amendment of 2026-12-11 "passkey signing and the courier". Amended 2026-12-13 (see Amendment, scope of the rejection; Proposed with ADR 0057 and accepted only with it): a proposed scope reading, not a clerical one; the rejection of `aws-lc-rs` and `ring` applies to the core, the helper and the CLI, as the Decision says; the courier's TLS cryptography is admitted by ADR 0057; this set is unchanged.
 
 ## Date
 
@@ -87,3 +87,12 @@ The core, the helper and the CLI use only this set for cryptography: `chacha20po
 ## Amendment (2026-12-12): ADR 0050 and ADR 0052 accepted
 
 - On 2026-12-12 the maintainers accepted ADR 0050 and ADR 0052 (PRD PD-93), each keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with them, as tied to them: the amendment of 2026-12-11 "passkey signing and the courier" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status.
+
+## Amendment (2026-12-13): scope of the rejection (ADR 0057)
+
+The content of this amendment is Proposed with ADR 0057 and is accepted only with it. It changes no text above. It proposes, for maintainers to accept with ADR 0057, how two passages read together; because that reading decides whether the rejection of `aws-lc-rs` and `ring` reaches the courier, it is a proposed scope change, not a clarification.
+
+- **The two passages.** The Decision reads: "The core, the helper and the CLI use only this set for cryptography: ... `aws-lc-rs` and `ring` are rejected. Anything outside the set needs an amendment to this ADR, under the ADR 0042 review gate." The amendment of 2026-12-11 reads: "The TLS and HTTP client chosen at M0 brings its own cryptography under its own ADR and is linked into the courier only (ADR 0050); this set for the core is unchanged, and the core links no TLS stack."
+- **Reading.** The rejection of `aws-lc-rs` and `ring` applies to the core, the helper and the CLI. The courier's TLS cryptography is admitted by ADR 0057, under the dependency rule of ADR 0044 and the review gate of ADR 0042, and is linked into the courier only. Texts that state the rejection without that scope (SA 4.9.2, risk R-59, the ADR 0020 amendment of 2026-12-09) are read this way and corrected with ADR 0057.
+- **Build-time C.** If maintainers choose a C provider for the courier under ADR 0057, the statement above that the only C compiled at build time is the SQLCipher amalgamation holds for the core's binaries, not for the workspace build that also builds the courier; ADR 0057 states the build-time controls for that provider.
+- **Unchanged.** This set, its scope and every rule above. PRD PD-51 and NFR-13 scope the set to the core and do not change.
