@@ -102,6 +102,10 @@ FLOOR = (
     ("docs/architecture/IMPLEMENTATION_PLAN.md", 0, True),
     ("docs/security/SECURITY_ARCHITECTURE.md", 0, True),
     ("docs/spikes/report.md", 0, True),
+    # Spike code and reports (ADR 0047, amendment of 2026-12-14).
+    ("experiments/F1-SP-14/README.md", 2, True),
+    ("experiments/F1-SP-14/main.swift", 2, True),
+    ("experiments/CLEANUP.md", 2, True),
     ("Vectors/statement/format1.json", 0, True),
     ("vendor/zeroize/src/lib.rs", 0, True),
     ("third_party/age/main.go", 0, True),
@@ -111,6 +115,7 @@ FLOOR = (
     ("app/DeviceKeysSecureEnclave/Keys.swift", S3, True),
     ("app/Kexat.xcodeproj/project.pbxproj", S3, True),
     ("spikes/example/example.entitlements", S3, True),
+    ("experiments/F1-SP-16/peer.entitlements", S3, True),
     ("extension/manifest.json", S3, True),
     ("scripts/sign", S3, True),
     ("crates/kexat-crypto/src/lib.rs", S3, True),

@@ -10,16 +10,16 @@ Walk this list before running a spike and before recording one. Rules are in [SK
 - Does the row run where its plan row is marked (AGENTS.md section 4, PD-98): a row that needs root or state outside the test account's home only in a disposable local macOS guest created, run and deleted from the test account; a Touch ID or Secure Enclave row with no root on the host in the Standard test account, with no `sudo`; a blocked row not at all until maintainers rule (PRD OQ-106)? No backup is required, and nothing of a spike runs in the owner's daily account.
 - Does the run use the spike identity, never the test identity: prefix `invalid.kexat.spike`, role accounts `_kxspike`, `_kxspike-parse` and `_kxspike-courier`, install root `/Library/Application Support/KexatSpike/` (PD-99), with socket paths and keychain identifier from the open PRD OQ-103, all ad hoc signed, with no Apple Development signing on a Mac that holds a production vault?
 - Am I using generated throwaway secrets first, and nothing important until the earlier steps are done?
-- Does the code live under `spikes/`, with nothing in a product crate or target importing it?
+- Does the code live in the spike's own folder under `experiments/`, with nothing in a product crate or target importing it?
 - Is the macOS matrix (15, 26 and 27) covered for a row that touches launchd, local sockets, keychain, Secure Enclave, sandbox, TCC or the Installer?
 
 ## Recording
 
 - Does the entry hold the date, macOS versions and build, hardware model, keyboard, toolchain versions, exact commands and steps, raw outcome, and pass or fail?
 - Does the outcome match the row's criteria and nothing else?
-- Is the report at `docs/spikes/<row-id>.md`, free of any secret?
+- Is the report at `experiments/<row-id>/README.md`, written from `experiments/TEMPLATE.md`, free of any secret?
 - Is the table that lists the spike updated, and is every UNVERIFIED fact the spike resolved re-labelled VERIFIED with the date?
-- Is the spike code deleted or archived?
+- Is the spike code archived, frozen in its folder beside the report?
 - Is the passing gate turned into a named T2 or T3 regression case with an owner?
 
 ## After the result
