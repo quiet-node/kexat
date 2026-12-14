@@ -17,7 +17,7 @@ experiments/
     ...              the spike's code
 ```
 
-A spike folder exists only for a row that has run. GitHub shows a folder's `README.md` when the folder is opened, so a reader who opens `experiments/F1-SP-14/` sees the report first and the code beside it.
+A spike folder is created when work on its row starts, never before. GitHub shows a folder's `README.md` when the folder is opened, so a reader who opens `experiments/F1-SP-14/` sees the report first and the code beside it.
 
 ## Lifecycle of an experiment
 
@@ -25,7 +25,7 @@ A spike folder exists only for a row that has run. GitHub shows a folder's `READ
 2. **Built and run.** Its code goes in its own folder here and runs under the rules below.
 3. **Reported.** The report is written in the same folder as `README.md`, from [TEMPLATE.md](TEMPLATE.md): why the spike exists (purpose), what was done (method), what happened (result), and what it confirms or changes in the design (impact).
 4. **Recorded.** The plan row's status changes from "not run", and every record the result touches is updated in the same pull request (AGENTS.md section 5 step 5, section 6).
-5. **Archived.** The code stays in its folder beside the report, frozen as the record of what was run (ADR 0047, amendment of 2026-12-14). Product code never imports it.
+5. **Archived.** The code stays in its folder beside the report, frozen as the record of what was run (ADR 0047, amendment of 2026-12-14). Product code never imports it. A later run of the same row, for example on a new macOS version, is recorded in the same report (IMPLEMENTATION_PLAN section 2.1, "Record per run").
 
 ## Rules
 
@@ -71,7 +71,7 @@ PD-98 (2026-12-13, ADR 0042 amendment of 2026-12-13) settles where spike rows ru
 
 ## Not decided yet
 
-Each item below is open in the record named; this list adds no question and decides none.
+Each item below is open; where a PRD section 21 question covers it, the question is named. This list adds no question and decides none.
 
 - **The rest of the spike identity.** PD-99 fixes the prefix, the role accounts and the install root. The socket paths, the keychain identifier and the package receipt identifier are open (PRD OQ-103), to be answered before the first spike that uses each runs.
 - **Rows that need both Touch ID or the Secure Enclave and root.** They do not run until maintainers rule on each (PRD OQ-106).
