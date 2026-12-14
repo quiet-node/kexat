@@ -11,11 +11,13 @@ Wrong: "SP-14 passed", "S-6 failed". The same short id appears in several docume
 ## Layout of spike code
 
 ```text
-spikes/
-  f1-sp-14/        # throwaway; run only in the test account; never imported by crates/ or app/
+experiments/
+  F1-SP-14/        # one folder per spike row; never imported by crates/ or app/
+    README.md      # the report, written from experiments/TEMPLATE.md
+    ...            # the spike's code
 ```
 
-The code is deleted or archived when the result is recorded. A product crate never lists a path into `spikes/` as a dependency.
+When the result is recorded, the code stays frozen beside its report as the archive. A product crate never lists a path into `experiments/` as a dependency.
 
 ## Pass criteria are copied, not paraphrased
 

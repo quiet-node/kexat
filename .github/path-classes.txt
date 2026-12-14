@@ -129,7 +129,14 @@ S2 - /fuzz/
 S2 - /tests/
 S2 - /Fixtures/compat/
 
-# Phase 0 spikes (throwaway, test identity only).
+# Phase 0 spikes: each spike's code beside its report, kept frozen as the
+# archive once the report is written (ADR 0047, amendment of 2026-12-14).
+# Test identity only.
+S2 maintainer /experiments/
+
+# Former spike code location, replaced by experiments/ (ADR 0047, amendment
+# of 2026-12-14); the former report location /docs/spikes/ is listed with the
+# documents above. Both rules stay while files remain under them.
 S2 - /spikes/
 
 # Every entitlements file, wherever it lives.
