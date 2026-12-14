@@ -50,7 +50,7 @@ EXPECTED = [
     (".github/workflows/ci.yml", 3, M),
     # Docs.
     ("docs/research/TECHNICAL_RESEARCH.md", 0, N),
-    ("docs/adr/0001-example.md", 0, M),
+    ("docs/adr/0001-example.md", 3, M),
     ("docs/product/PRD.md", 0, M),
     ("docs/architecture/SYSTEM_ARCHITECTURE.md", 0, M),
     ("docs/security/SECURITY_ARCHITECTURE.md", 0, M),
@@ -76,7 +76,7 @@ EXPECTED = [
     ("Cargo.toml", 2, M),
     ("crates/kexat-wire/Cargo.toml", 2, M),  # [lints] and [profile.*] tables
     ("crates/kexat-crypto/Cargo.toml", 3, M),
-    ("docs/adr/0047-engineering-process-and-harness.md", 2, M),
+    ("docs/adr/0047-engineering-process-and-harness.md", 3, M),
     # Pure-logic crates and other code.
     ("crates/kexat-wire/src/reader.rs", 2, N),
     ("crates/kexat-parsers/src/restore.rs", 3, M),  # backup and recovery parsers
@@ -288,7 +288,8 @@ class Floor(unittest.TestCase):
         for old, new in (
             ("S3 maintainer /Packaging/", "S2 maintainer /Packaging/"),
             ("S2 - /crates/kexat-wire/", "S2 - /crates/kexat-wire/\nS1 - /crates/"),
-            ("S0 maintainer /docs/adr/", "S0 - /docs/adr/"),
+            ("S3 maintainer /docs/adr/", "S2 maintainer /docs/adr/"),
+            ("S3 maintainer /docs/adr/", "S0 maintainer /docs/adr/"),
             ("S3 maintainer *.entitlements", "S2 maintainer *.entitlements"),
             ("S3 maintainer /extension/manifest.json", "S2 maintainer /extension/manifest.json"),
             ("S3 maintainer /crates/kexat-store/", "S2 - /crates/kexat-store/"),
@@ -510,7 +511,7 @@ class ClassifyMode(unittest.TestCase):
         self.assertTrue(out.endswith("HIGHEST\tS2\t-\n"))
 
     def test_summary_reports_approval_for_low_class(self):
-        code, out, _ = self.run_mode(b"docs/adr/0001-example.md\ndocs/research/a.md\n")
+        code, out, _ = self.run_mode(b"docs/product/PRD.md\ndocs/research/a.md\n")
         self.assertEqual(code, 0)
         self.assertTrue(out.endswith("HIGHEST\tS0\tmaintainer\n"))
 
