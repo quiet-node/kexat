@@ -1,15 +1,35 @@
 # <Qualified row ID>: <goal of the row>
 
-Copy this file to `docs/spikes/<qualified-id with the slash written as a hyphen>.md` (for example `F1-SP-16.md`; the hyphenated name is a convention of this directory, not of a record), one report per row (IMPLEMENTATION_PLAN 2.1 "Record per run"). Fill every field. Write "none" or "not applicable" where a field has nothing to say; never leave a field out. Use generated throwaway values only and never write a secret, a key, a code or a token in a report (AGENTS.md section 3 rule 4). No working notes and no personal names (PD-58). Delete this paragraph.
+Copy this file to `experiments/<qualified-id with the slash written as a hyphen>/README.md` (for example `experiments/F1-SP-16/README.md`), one report per row (IMPLEMENTATION_PLAN 2.1 "Record per run"). The report sits beside the spike's code in the same folder, named as the ADR 0047 amendment of 2026-12-14 sets out. Fill every field. Write "none" or "not applicable" where a field has nothing to say; never leave a field out. Use generated throwaway values only and never write a secret, a key, a code or a token in a report (AGENTS.md section 3 rule 4). No working notes and no personal names (PD-58). Delete this paragraph.
 
-## Row
+## Purpose
 
+Why this experiment exists, in words a reader new to the project can follow.
+
+- **Question it answers:** `<the design question, in one or two sentences, from the row's Goal>`
+- **Why it matters:** `<the work it gates or the choice it decides, from the row's Gates cell, and what happens to that work if it fails>`
 - **Qualified ID (the ID of record, with its slash):** `<for example F1/SP-16>`
 - **Aliases:** `<the Aliases column of the row, or none>`
 - **Row type:** `<Gate, Decides or Informs; Gate rows: P0 gate, production gate, or P0 then production (plan 2.1 "Two kinds of gate")>`
 - **Plan reference:** IMPLEMENTATION_PLAN section `<2.x>`, row line `<line number>` at the commit `<short hash>` of the plan used for this run.
 
-## Run
+### Pass criteria
+
+Copied exactly from the plan row, not widened or softened (AGENTS.md section 6; plan 2.1 "Outcome"):
+
+> `<the Pass criteria cell of the row, verbatim>`
+
+## Method
+
+What was done, in enough detail that a maintainer can repeat the run.
+
+### Code in this folder
+
+- **Files:** `<each file of this folder other than this report, and what it does>`
+- **How to build and run it:** `<the build command and the run command, with the working directory of each>`
+- **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
+
+### Environment
 
 - **Date of the run:** `<YYYY-MM-DD>`
 - **macOS version and build:** `<for example 15.x (build), one line per version of the matrix used (plan 2.1 "Matrix")>`
@@ -22,34 +42,38 @@ Copy this file to `docs/spikes/<qualified-id with the slash written as a hyphen>
 - **Tests passed before any real secret was used:** `<yes or no, with the date; real secrets only after yes (PD-46 (b), ADR 0042); not applicable if none used>`
 - **Toolchain versions:** `<Rust (rust-toolchain.toml), Xcode and Swift, Go where used, and any other tool, each with its exact version>`
 
-## Pass criteria
+### Steps
 
-Copied exactly from the plan row, not widened or softened (AGENTS.md section 6; plan 2.1 "Outcome"):
-
-> `<the Pass criteria cell of the row, verbatim>`
-
-## Steps
-
-The exact commands, in order, with the working directory of each, so that a maintainer can repeat the run:
+The exact commands, in order, with the working directory of each:
 
 1. `<command>`
 2. `<command>`
 
-## Raw outcome
+## Result
+
+What happened, first as observed, then as judged against the pass criteria.
+
+### Raw outcome
 
 The raw results of each step and of each attempt count the criteria ask for (for example "0 uses in 20 attempts"), as observed, before any judgment:
 
 `<raw output, counts and observations>`
 
-## Result
+### Outcome
 
 - **Result:** `<pass, fail with the named fallback taken, or fail, stop and escalate (plan 2.1 "Outcome")>`
 - **Fallback taken:** `<none, or the fallback from the row's Fallback cell>`
 - **ADR amendment accepted by maintainers before the dependent work package starts:** `<not applicable, or the ADR, amendment date and acceptance (plan 2.1 "Outcome"; plan 2.7)>`
 - **Pre-approved by:** `<the ADR or PD row that pre-approved the fallback; if none, the fallback is not taken and the work stops (AGENTS.md section 6); write the ADR or PRD section 21 entry raised instead>`
-- **Cleanup done and verified:** `<yes or no, the date, and the evidence that spikes/CLEANUP.md section 6 asks for; not applicable only if the spike changed nothing outside the test account; for a guest run, deleting the guest is its cleanup (PD-98)>`
+- **Cleanup done and verified:** `<yes or no, the date, and the evidence that experiments/CLEANUP.md section 6 asks for; not applicable only if the spike changed nothing outside the test account; for a guest run, deleting the guest is its cleanup (PD-98)>`
 
-## Facts re-labelled
+## Impact
+
+What this result confirms or changes in the design, and where the records now say so.
+
+- **What it means for the design:** `<in plain words: the design holds as written, or what changes and why; the work it gates may now start, or stays stopped>`
+
+### Facts re-labelled
 
 UNVERIFIED facts that this spike resolves become VERIFIED with the date (AGENTS.md section 6):
 
@@ -57,7 +81,15 @@ UNVERIFIED facts that this spike resolves become VERIFIED with the date (AGENTS.
 |---|---|---|---|---|
 | `<fact>` | `<document and section>` | UNVERIFIED | VERIFIED | `<YYYY-MM-DD>` |
 
-## Documents updated
+### Claims affected
+
+The claims in SEC section 11 that depend on this spike, and what happens to each (a claim is written only after the spike passes, AGENTS.md section 6):
+
+| Claim in SEC 11 | Effect of this result |
+|---|---|
+| `<claim, or none>` | `<kept, narrowed or still not made>` |
+
+### Documents updated
 
 Tick each one changed in the same pull request, or write "none needed" with the reason (AGENTS.md section 5 step 5, section 6):
 
@@ -68,17 +100,9 @@ Tick each one changed in the same pull request, or write "none needed" with the 
 - [ ] ADRs: the dated amendment, if a fallback was taken (plan 2.1 "Outcome")
 - [ ] PRD, RISK_REGISTER, and PRD section 21 if the result is raised to maintainers
 
-## Regression owner
+### Regression owner
 
 For a passing gate, the named T2 or T3 regression case that keeps it passing, with its owner in TESTING_STRATEGY (plan 2.1 "Record per run", plan 2.7; TESTING_STRATEGY section 10):
 
 - **Regression case ID:** `<ID in TESTING_STRATEGY>`
 - **Owner:** `<the owner named there>`
-
-## Claims affected
-
-The claims in SEC section 11 that depend on this spike, and what happens to each (a claim is written only after the spike passes, AGENTS.md section 6):
-
-| Claim in SEC 11 | Effect of this result |
-|---|---|
-| `<claim, or none>` | `<kept, narrowed or still not made>` |
