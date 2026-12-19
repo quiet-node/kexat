@@ -1,3 +1,9 @@
+## Ticket
+
+<!-- Name exactly one ticket of this repository written by an owner (ADR 0058): "Closes" when this pull request finishes it, or "Part of" followed by the number otherwise. -->
+
+Closes #
+
 ## Overview
 
 <!-- What this pull request does and why it exists. -->
