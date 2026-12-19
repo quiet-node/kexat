@@ -18,7 +18,7 @@ Closes #
 
 Declared class: <!-- S0, S1, S2 or S3 (AGENTS.md section 8) -->
 
-The class is re-derived from the changed paths by `.github/path-classes.txt`; the higher of the declared and the derived class applies, and any mismatch between them is a blocker.
+The class is derived from the changed paths by `.github/path-classes.txt`. The declared class must equal it, and any mismatch fails the check. A change that needs a higher class than its paths derive gets it only by a separate pull request that raises the path's class in that table (AGENTS.md section 8).
 
 <!-- For S2 and S3, answer each question below. For S0 and S1, delete this list. -->
 

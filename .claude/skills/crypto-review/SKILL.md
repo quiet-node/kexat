@@ -1,6 +1,6 @@
 ---
 name: crypto-review
-description: "For every pull request of class S3 and any other that may touch cryptography; a session that did not author the change starts a fresh Opus agent that posts on the pull request either the ADR 0042 review record or a statement that the change touches no cryptography, from this skill's templates."
+description: "For every pull request of class S3 and any other that may touch cryptography; a session that did not author the change starts a fresh Opus agent that writes either the ADR 0042 review record or a statement that the change touches no cryptography, from this skill's templates, and that session posts it on the pull request."
 ---
 
 # Cryptography review record
@@ -16,7 +16,7 @@ No seat of a Keel round decides whether a change touches cryptography, so this s
 - A session that wrote, committed or pushed no part of the change starts one fresh agent with the Agent tool, `subagent_type: general-purpose`, `model: opus` and `effort: high` (AGENTS.md section 11). The agent is read-only, runs no `gh` command and never pushes.
 - The agent reads the change at the pull request's head commit, fills every field of the record template or of the statement template below from what it read and ran, and returns it. A field with nothing to report says `None.` and why.
 - The session writes the record or statement to a file outside the repository, checks that no line of it contains `keel-review` or `keel-defect` (so it cannot be read as a Keel round marker: `grep -n -E 'keel-(review|defect)' <file>` prints nothing), and posts it with `gh pr comment <n> --repo quiet-node/kexat --body-file <file>`. Review records live on the pull request, never in the repository (PD-58).
-- A change that touches cryptography is S3: it also needs maintainer sign-off (AGENTS.md section 8), and it does not merge without the record. A pull request this skill runs on merges only with a record or statement on its head commit, or on an earlier commit when the maintainers confirm on the pull request that no later commit touches cryptography; after such a commit, write the record or statement again on the new head. While the latest record lists an open blocking finding, it does not merge until a new record shows the finding closed or the maintainers rule on it (ADR 0047 amendment of 2026-12-20).
+- A change that touches cryptography is S3: it also needs maintainer sign-off (AGENTS.md section 8), and it does not merge without the record. A pull request this skill runs on merges only with a record or statement on its head commit; after any later commit, write the record or statement again on the new head. While the latest record lists an open blocking finding, it does not merge until a new record shows the finding closed or the maintainers rule on it (ADR 0047 amendment of 2026-12-20).
 
 The record template has two parts:
 
