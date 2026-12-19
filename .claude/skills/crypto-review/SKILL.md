@@ -17,6 +17,7 @@ No seat of a Keel round decides whether a change touches cryptography, so this s
 - The agent reads the change at the pull request's head commit, fills every field of the record template or of the statement template below from what it read and ran, and returns it. A field with nothing to report says `None.` and why.
 - The session writes the record or statement to a file outside the repository, checks that no line of it contains `keel-review` or `keel-defect` (so it cannot be read as a Keel round marker: `grep -n -E 'keel-(review|defect)' <file>` prints nothing), and posts it with `gh pr comment <n> --repo quiet-node/kexat --body-file <file>`. Review records live on the pull request, never in the repository (PD-58).
 - A change that touches cryptography is S3: it also needs maintainer sign-off (AGENTS.md section 8), and it does not merge without the record. A pull request this skill runs on merges only with a record or statement on its head commit; after any later commit, write the record or statement again on the new head. While the latest record lists an open blocking finding, it does not merge until a new record shows the finding closed or the maintainers rule on it (ADR 0047 amendment of 2026-12-20).
+- The record or statement is a plain comment under the owner login that agent sessions also use, so no session other than one running the `crypto-review` skill posts a comment headed `## Cryptography review record` or `## Cryptography decision`, and before merging the maintainer confirms that the record or statement on the head commit came from a `crypto-review` session the maintainer started (ADR 0058, Consequences, "One account").
 
 The record template has two parts:
 
@@ -68,7 +69,7 @@ Date: <YYYY-MM-DD>
 Reviewer: a fresh agent (Opus, high effort) that did not author the change.
 
 Decision: the change touches no cryptography.
-Reason: <for each changed path that the path-to-class table marks S3, `<path>`: why it touches no composition, primitive, key, nonce, HKDF label, wrap, MAC, signature, approval statement or test vector>.
+Reason: <for each changed path that the path-to-class table marks S3, and each changed path named as a reason this skill runs (every changed path when the doubt named none), `<path>`: why it touches no composition, primitive, key, nonce, HKDF label, wrap, MAC, signature, approval statement or test vector>.
 
 Any doubt counts as touching cryptography; with any doubt, the record above is written instead. The project is not independently audited (ADR 0042, SEC 11.2). This statement changes no claim.
 ```
