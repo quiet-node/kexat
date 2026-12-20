@@ -1,0 +1,51 @@
+# Keel settings for Kexat (Keel v0.1.0, schema shared/keel.schema.json).
+# Keys left out on purpose: commits.scopes (ADR 0058 Decision 4 sets
+# Conventional Commits titles with no scope; AGENTS.md section 3 rule 6 sets a
+# single title line), pull_requests.size and labels.slice_plan (no record sets
+# a size limit).
+version = 1
+
+[project]
+# The one maintainer (AGENTS.md section 8, "Who fills the roles"; .github/CODEOWNERS).
+owners = ["quiet-node"]
+
+[branches]
+# Head branches of the pull requests open at adoption, 2026-12-20.
+grandfathered = [
+  "docs/adr-0016-encoding-conventions",
+  "docs/adr-courier-http-tls-client",
+  "harness/python-version-assert",
+  "harness/adr-path-class",
+  "docs/adr-0047-experiments-folder",
+  "harness/experiments-path-class",
+  "docs/experiments-folder",
+]
+
+[paths]
+# Harness paths (AGENTS.md section 12, ADR 0047 item 7), plus the decision
+# records and the dependents an ADR pull request may carry with them
+# (AGENTS.md section 5 step 5 and the section 12 exception). The [lints] and
+# [profile.*] tables of Cargo.toml are harness paths too, but a glob cannot
+# name a table, so they stay with review.
+rules = [
+  "AGENTS.md",
+  "CLAUDE.md",
+  ".claude/**",
+  ".github/**",
+  ".cargo/**",
+  "scripts/**",
+  "deny.toml",
+  ".deny.toml",
+  "supply-chain/**",
+  "third_party/ALLOWLIST.md",
+  "rust-toolchain.toml",
+  "rust-toolchain",
+  "clippy.toml",
+  ".clippy.toml",
+  "CODEOWNERS",
+  "docs/CODEOWNERS",
+  "docs/adr/**",
+  "docs/product/**",
+  "docs/architecture/**",
+  "docs/security/**",
+]

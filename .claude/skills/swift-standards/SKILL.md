@@ -54,7 +54,7 @@ The rules that bind the Swift app, each quoted or closely paraphrased from the r
 ### Popups (7.5)
 
 - "Popups follow the popup text rules (section 3 rule 3): a fixed template, trusted fields first, agent-supplied text kept separate." (7.5)
-- The popup text rules are on the guard list that must never be weakened: "Do not loosen, bypass, stub, flag off, widen or add an exception to: ... popup text rules ..." (section 3 rule 3). "Other code that carries a guard of section 3 rule 3 derives at least S2 and always gets the gate-weakening lens." (section 8)
+- The popup text rules are on the guard list that must never be weakened: "Do not loosen, bypass, stub, flag off, widen or add an exception to: ... popup text rules ..." (section 3 rule 3). "Other code that carries a guard of section 3 rule 3 derives at least S2; in review it is covered by Keel's security reviewer and by its correctness reviewer, which checks breaks of section 3 rule 3 (ADR 0047 amendment of 2026-12-20)." (section 8)
 
 ### Documentation (engineering standard, harness guidance)
 
