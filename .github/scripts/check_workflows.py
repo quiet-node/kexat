@@ -114,6 +114,11 @@ def text_lines(path, data):
     for char, name in (("\0", "a NUL byte"), ("\r", "a carriage return"), ("\t", "a tab"), ("\ufeff", "a byte order mark")):
         if char in text:
             raise CheckError(f"{json.dumps(path)} holds {name}")
+    # Any other character a reader may take as a line break (U+0085, U+2028, U+2029 and the
+    # ASCII separators str.splitlines honours) could move text out of a comment, so refuse it.
+    for char in "\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029":
+        if char in text:
+            raise CheckError(f"{json.dumps(path)} holds the line break U+{ord(char):04X}")
     return text.split("\n")
 
 
@@ -308,7 +313,7 @@ def main(argv):
     for problem in problems:
         print(f"::error::{problem}")
     if problems:
-        print(f"Workflow check failed with {len(problems)} problems.")
+        print(f"Workflow check failed with {len(problems)} problem{'' if len(problems) == 1 else 's'}.")
         return 1
     print("Workflow check passed.")
     return 0
