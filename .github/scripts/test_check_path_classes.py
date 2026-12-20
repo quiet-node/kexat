@@ -43,8 +43,11 @@ EXPECTED = [
     ("app/Kexat/Kexat.entitlements", 3, M),  # entitlements
     ("Packaging/entitlements/kexatd.entitlements", 3, M),
     ("spikes/f1-sp-16/peer.entitlements", 3, M),  # entitlements anywhere
+    ("experiments/F1-SP-16/peer.entitlements", 3, M),
     ("crates/kexat-wire/fixtures/test.entitlements", 3, M),
     ("app/Kexat.xcodeproj/project.pbxproj", 3, M),  # code-signing settings
+    ("experiments/F1-SP-16/Peer.xcodeproj/project.pbxproj", 3, M),  # code-signing settings anywhere
+    ("experiments/F1-SP-16/Signing.xcconfig", 3, M),  # code-signing settings anywhere
     ("extension/manifest.json", 3, M),  # extension manifest
     ("Vectors/statement/format1.json", 3, M),
     (".github/workflows/ci.yml", 3, M),
@@ -91,6 +94,12 @@ EXPECTED = [
     ("tests/t2/install.rs", 2, N),
     ("Fixtures/compat/v1/vault.db", 2, N),
     ("spikes/f1-sp-1/main.swift", 2, N),
+    # Spike code and reports (ADR 0047, amendment of 2026-12-14).
+    ("experiments/F1-SP-14/README.md", 2, M),
+    ("experiments/F1-SP-14/main.swift", 2, M),
+    ("experiments/CLEANUP.md", 2, M),
+    ("experiments/verify-clean.sh", 2, M),
+    ("experiments/TEMPLATE.md", 2, M),
     ("vendor/zeroize/src/lib.rs", 2, M),
     ("third_party/age/cmd/age/age.go", 2, M),
     ("Cargo.lock", 2, N),
