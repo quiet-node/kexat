@@ -53,7 +53,7 @@ Accepted, Proposed, Pending, Amended, and "Superseded by NNNN" are defined in th
 ### Who may decide, and the harness rule
 
 - "A change touching a decision row (PD-nn), an escalation (E-nn) or a PRD requirement is raised to maintainers through PRD section 21, never decided by an agent." (section 5 step 6)
-- `docs/adr/` needs maintainer approval to merge, and an ADR pull request may carry its dependents; ADR 0047 is itself a harness path (AGENTS.md sections 8 and 12).
+- Accepting, superseding or rejecting an ADR needs maintainer approval, quoted on the pull request before the CTO session merges it (AGENTS.md section 8, merge rule), and an ADR pull request may carry its dependents; ADR 0047 is itself a harness path (AGENTS.md sections 8 and 12).
 - "A pull request that touches a harness path changes nothing else, with two exceptions: an ADR pull request may carry its dependents under section 5 step 5 (the ADR files and the ADR index, this file, the PRD, SA, SEC, TM, the risk register and the implementation plan), and a dependency admission may carry `Cargo.toml` and `Cargo.lock` with the allowlist files." (section 12)
 - "Raising a path's class never needs an ADR; lowering one does (ADR 0047)." (section 8)
 

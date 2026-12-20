@@ -10,9 +10,10 @@
 # How the reviewer identities are set up is settled by the change that
 # switches the rulesets on (ADR 0047 item 5, UNVERIFIED until then).
 #
-# While this list is empty, no review record counts, so no pull request can
-# merge on the automatic path: maintainers merge every pull request
-# (ADR 0047 item 6).
+# While this list is empty, no review record counts for the review-record
+# check, which is not built. Until it is, the CTO session merges on the bar
+# and confirms each round by process (ADR 0047, amendment "merges by the CTO
+# session").
 #
 # Grammar: one GitHub login per line, without "@": letters, digits and
 # single hyphens, not starting or ending with a hyphen, at most 39
