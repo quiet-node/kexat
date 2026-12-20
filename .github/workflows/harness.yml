@@ -325,6 +325,33 @@ jobs:
           fi
           python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
 
+  # Only .github/workflows/keel-pr-check.yml may report the required check pr-check / check, it runs only on pull_request_target, and it calls Keel at the commit .claude/settings.json pins (ADR 0058). The files are read as git objects of the head commit.
+  workflows:
+    name: workflows
+    needs: range
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check the workflows and the Keel pin
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+          SCRIPT: .github/scripts/check_workflows.py
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          if git cat-file -e "$BASE:$SCRIPT" 2>/dev/null; then
+            echo "Running $SCRIPT as the base commit $BASE has it."
+            git cat-file blob "$BASE:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          else
+            echo "Running $SCRIPT as the head commit $HEAD has it: the file is absent at the base commit (first introduction)."
+            git cat-file blob "$HEAD:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          fi
+          python3 -I "$RUNNER_TEMP/check.py" "$HEAD"
+
   # The tests of the check scripts, the local hook tests and the path-class validator (ADR 0047 item 1: each hook has tests, and they run in CI). These test the change itself, so they run from the checkout: on a pull request, the merge commit GitHub makes of the head and the base; on a push, the commit pushed. They run without -I so a test can import the script beside it. A test file that the base commit has and the head commit lacks fails the job, so deleting a test cannot pass silently.
   script-tests:
     name: script tests
@@ -387,7 +414,7 @@ jobs:
   required:
     name: required
     if: always()
-    needs: [range, harness-paths, commits, secrets, text-lint, pr-body, gate-evidence, script-tests]
+    needs: [range, harness-paths, commits, secrets, text-lint, pr-body, gate-evidence, workflows, script-tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -396,4 +423,4 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 8 and all(. == "success")' <<< "$RESULTS"
+          jq -e 'length == 9 and all(. == "success")' <<< "$RESULTS"
