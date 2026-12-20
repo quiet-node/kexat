@@ -63,7 +63,7 @@ S2 maintainer Cargo.toml
 S2 maintainer /docs/adr/0047-engineering-process-and-harness.md
 
 # Repository root files. Claims text in README.md and SECURITY.md is governed
-# by SEC section 11 and reviewed with the records lens of the S0 panel.
+# by SEC section 11 and reviewed under AGENTS.md section 10.
 S0 - /LICENSE
 S0 - /README.md
 S0 - /SECURITY.md
