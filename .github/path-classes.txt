@@ -60,7 +60,6 @@ S2 maintainer /rust-toolchain.toml
 S2 maintainer /clippy.toml
 S2 maintainer /Cargo.toml
 S2 maintainer Cargo.toml
-S2 maintainer /docs/adr/0047-engineering-process-and-harness.md
 
 # Repository root files. Claims text in README.md and SECURITY.md is governed
 # by SEC section 11 and reviewed under AGENTS.md section 10.
@@ -74,9 +73,11 @@ S2 - /Cargo.lock
 # Documents. A docs directory not listed here falls through to S3. The
 # directories with approval define or evidence a gate (ADR 0047 item 6).
 # docs/format/ holds the HKDF label registry; docs/runbooks/ holds the
-# release and signing runbook.
+# release and signing runbook. docs/adr/ is S3 as a whole: an ADR decides the
+# key hierarchy, wraps, approval statement and the other S3 subjects, and a
+# list of the cryptographic ADRs would not cover the next one.
 S0 - /docs/research/
-S0 maintainer /docs/adr/
+S3 maintainer /docs/adr/
 S0 maintainer /docs/product/
 S0 maintainer /docs/architecture/
 S0 maintainer /docs/security/
