@@ -129,7 +129,7 @@ S2 maintainer /third_party/
 
 # Gate evidence. Deleting or shrinking files here needs maintainer approval
 # through the planned harness check, not through this table (ADR 0047
-# item 6).
+# item 6 and its amendment "merges by the CTO session").
 S2 - /fuzz/
 S2 - /tests/
 S2 - /Fixtures/compat/

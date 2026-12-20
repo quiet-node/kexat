@@ -286,7 +286,7 @@ jobs:
           fi
           python3 -I "$RUNNER_TEMP/check.py" "$GITHUB_EVENT_PATH" "$BASE" "$HEAD"
 
-  # Removing or weakening gate evidence needs maintainer approval (ADR 0047 item 6). The approval mechanism is not defined yet (owed with the agent-identity ticket), so the check fails on any finding.
+  # Removing or weakening gate evidence needs maintainer approval (ADR 0047 item 6 and its amendment "merges by the CTO session"). The approval mechanism is not defined yet (owed with the agent-identity ticket), so the check fails on any finding.
   gate-evidence:
     name: gate evidence
     needs: range
@@ -400,7 +400,7 @@ jobs:
               *) continue ;;
             esac
             if ! git cat-file -e "$HEAD:$path" 2>/dev/null; then
-              echo "::error::$path exists at the base commit but not at the head commit. Deleting a test needs maintainer approval (ADR 0047 item 6)."
+              echo "::error::$path exists at the base commit but not at the head commit. Deleting a test needs maintainer approval (ADR 0047 item 6 and its amendment 'merges by the CTO session')."
               missing=1
             fi
           done < <(git ls-tree -r -z --name-only "$BASE" -- .claude/hooks .github/scripts)
