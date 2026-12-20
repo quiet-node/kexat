@@ -46,6 +46,8 @@ EXPECTED = [
     ("experiments/F1-SP-16/peer.entitlements", 3, M),
     ("crates/kexat-wire/fixtures/test.entitlements", 3, M),
     ("app/Kexat.xcodeproj/project.pbxproj", 3, M),  # code-signing settings
+    ("experiments/F1-SP-16/Peer.xcodeproj/project.pbxproj", 3, M),  # code-signing settings anywhere
+    ("experiments/F1-SP-16/Signing.xcconfig", 3, M),  # code-signing settings anywhere
     ("extension/manifest.json", 3, M),  # extension manifest
     ("Vectors/statement/format1.json", 3, M),
     (".github/workflows/ci.yml", 3, M),
