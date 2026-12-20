@@ -182,7 +182,11 @@ CALLER_CASES = [
     ("caller pinned to a tag", {CALLER_PATH: caller(uses="    uses: quiet-node/keel/.github/workflows/pr-check.yml@v0.1.0\n")}, 1),
     ("caller calls another repository", {CALLER_PATH: caller(uses=f"    uses: someone/keel/.github/workflows/pr-check.yml@{REF}\n")}, 1),
     ("caller with no uses line", {CALLER_PATH: caller(uses="    runs-on: ubuntu-24.04\n")}, 1),
-    ("caller with two uses lines", {CALLER_PATH: caller() + f"  second:\n    uses: quiet-node/keel/.github/workflows/pr-check.yml@{REF}\n"}, 1),
+    ("caller with two uses lines", {CALLER_PATH: caller() + f"  second:\n    uses: quiet-node/keel/.github/workflows/pr-check.yml@{REF}\n"}, 2),
+    # Only a direct uses key of the pr-check job is the call; any other uses line fails closed.
+    ("caller job runs steps and hides the call in a block scalar", {CALLER_PATH: caller(uses="    runs-on: ubuntu-24.04\n    steps:\n      - run: |\n          uses: quiet-node/keel/.github/workflows/pr-check.yml@" + REF + "\n      - run: echo pass\n")}, 2),
+    ("caller job runs steps and hides the call under env", {CALLER_PATH: caller(uses="    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n        env:\n          uses: quiet-node/keel/.github/workflows/pr-check.yml@" + REF + "\n")}, 2),
+    ("caller call in a job other than pr-check", {CALLER_PATH: caller(uses="    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n") + f"  other:\n    uses: quiet-node/keel/.github/workflows/pr-check.yml@{REF}\n"}, 2),
     ("caller also on pull_request", {CALLER_PATH: caller(on="\n  pull_request_target:\n  pull_request:")}, 1),
     ("caller trigger list with pull_request", {CALLER_PATH: caller(on=" [pull_request_target, pull_request]")}, 1),
     ("caller on pull_request only", {CALLER_PATH: caller(on=" pull_request")}, 1),
