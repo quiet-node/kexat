@@ -16,7 +16,10 @@ by name and app only, so two rules hold for the tree of COMMIT:
   calls `quiet-node/keel/.github/workflows/pr-check.yml` at the commit that
   `.extraKnownMarketplaces.keel.source.ref` of `.claude/settings.json` pins, so the pin of
   the plugin and the pin of the CI check move together (ADR 0058, Security and operational
-  implications 2). Without the file both rules for it are skipped.
+  implications 2). In that file a quote or a backslash outside a full-line comment, or a
+  line that mentions `uses` but is not a plain `uses:` line, fails closed, so a quoted,
+  escaped or flow-style key cannot add a call the count misses. Without the file both rules
+  for it are skipped.
 
 The files are read as git objects of COMMIT, never from the working tree. There is no YAML
 library, so the files are read line by line and anything this script does not read with
@@ -273,7 +276,16 @@ def caller_problems(lines, top, ref):
             only_target = events == ["pull_request_target"]
         if not only_target:
             problems.append(f"{CALLER}:{at + 1}: the only trigger must be pull_request_target")
-    uses = [plain_value(m.group(1)) for m in (USES_LINE.fullmatch(lines[i]) for i in significant(lines)) if m]
+    uses = []
+    for i in significant(lines):
+        line = lines[i]
+        if any(char in line for char in "\"'\\"):
+            raise CheckError(f"{CALLER}:{i + 1}: holds a quote or a backslash; this check reads no quoted text or escape in the caller")
+        match = USES_LINE.fullmatch(line)
+        if match:
+            uses.append(plain_value(match.group(1)))
+        elif "uses" in line.casefold():
+            raise CheckError(f"{CALLER}:{i + 1}: mentions uses outside a plain uses: line")
     if len(uses) != 1:
         problems.append(f"{CALLER}: {len(uses)} uses lines; exactly one must call the Keel workflow")
     else:
