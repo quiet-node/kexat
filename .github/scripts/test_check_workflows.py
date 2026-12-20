@@ -1,0 +1,238 @@
+"""Tests for check_workflows.py, each case built as a commit in a temporary git repository.
+
+Commit hashes in the fixtures are built at run time, so this file holds no fixed hash.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+CHECK = Path(__file__).resolve().with_name("check_workflows.py")
+HARNESS = Path(__file__).resolve().parents[1] / "workflows" / "harness.yml"
+REF = "".join("0123456789abcdef"[i % 16] for i in range(7, 47))
+OTHER_REF = "".join("0123456789abcdef"[i % 16] for i in range(3, 43))
+CALLER_PATH = ".github/workflows/keel-pr-check.yml"
+SETTINGS_PATH = ".claude/settings.json"
+
+
+def hermetic_env():
+    """Return an environment that ignores the user's git configuration and hooks."""
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(
+        {
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "Test Author",
+            "GIT_AUTHOR_EMAIL": "author@example.invalid",
+            "GIT_COMMITTER_NAME": "Test Author",
+            "GIT_COMMITTER_EMAIL": "author@example.invalid",
+            "LC_ALL": "C",
+        }
+    )
+    return env
+
+
+ENV = hermetic_env()
+
+
+class Repo:
+    """A temporary repository whose commits are built from the index alone."""
+
+    def __init__(self, root):
+        self.root = root
+        self.git("init", "-q", "-b", "main")
+
+    def git(self, *args, stdin=None):
+        return subprocess.run(
+            ["git", "-c", "core.hooksPath=" + os.devnull, "-c", "commit.gpgsign=false",
+             "-c", "core.ignorecase=false", "--literal-pathspecs", *args],
+            cwd=self.root, env=ENV, input=stdin, capture_output=True, check=True,
+        ).stdout
+
+    def stage(self, path, data, mode="100644"):
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        sha = self.git("hash-object", "-w", "--stdin", stdin=data).decode().strip()
+        self.git("update-index", "--add", "--cacheinfo", f"{mode},{sha},{path}")
+
+    def build(self, files):
+        """Commit a tree that holds exactly FILES and return the new commit."""
+        self.git("read-tree", "--empty")
+        for path, data in files.items():
+            if isinstance(data, tuple) and data[0] == "symlink":
+                self.stage(path, data[1], mode="120000")
+            else:
+                self.stage(path, data)
+        tree = self.git("write-tree").decode().strip()
+        return self.git("commit-tree", tree, "-m", "fixture").decode().strip()
+
+
+def run_check(cwd, *args):
+    result = subprocess.run(
+        [sys.executable, "-I", str(CHECK), *args], cwd=cwd, env=ENV, capture_output=True, timeout=120,
+    )
+    return result.returncode, (result.stdout + result.stderr).decode("utf-8", "replace")
+
+
+def settings(ref=REF):
+    return json.dumps(
+        {"extraKnownMarketplaces": {"keel": {"source": {"source": "github", "repo": "quiet-node/keel", "ref": ref}}}}
+    )
+
+
+def caller(ref=REF, on="\n  pull_request_target:\n    types: [opened, edited, synchronize, reopened]", uses=None):
+    """The caller of PR #49; ON is the text after "on:", and None leaves the key out."""
+    if uses is None:
+        uses = f"    uses: quiet-node/keel/.github/workflows/pr-check.yml@{ref}\n"
+    return (
+        "name: Keel pull request check\n"
+        + ("" if on is None else f"on:{on}\n")
+        + "permissions: {}\n"
+        "jobs:\n"
+        "  pr-check:\n"
+        "    permissions:\n"
+        "      contents: read\n"
+        "      issues: read\n"
+        f"{uses}"
+    )
+
+
+def other(jobs):
+    """A plain workflow on pull_request with the given jobs block."""
+    return "name: Other\non:\n  pull_request:\npermissions:\n  contents: read\njobs:\n" + jobs
+
+
+PLAIN_JOB = "  build:\n    runs-on: ubuntu-24.04\n    steps:\n      - name: Test ${{ matrix.os }}\n        run: echo ok\n"
+
+BASE = {"README.md": "# Kexat\n", SETTINGS_PATH: settings(), ".github/workflows/harness.yml": HARNESS.read_bytes()}
+WITH_CALLER = {**BASE, CALLER_PATH: caller()}
+
+CASES = [
+    # The caller is not on main yet: the check passes without it.
+    ("no caller, harness only", {}, 0),
+    ("no caller, no settings", {SETTINGS_PATH: None}, 0),
+    ("no workflows at all", {".github/workflows/harness.yml": None}, 0),
+    ("other workflow with an ordinary job", {".github/workflows/o.yml": other(PLAIN_JOB)}, 0),
+    ("other workflow mentions pr-check in a comment only", {".github/workflows/o.yml": "# pr-check is Keel's.\n" + other(PLAIN_JOB)}, 0),
+    # Job ids and names that report pr-check / check.
+    ("job id pr-check in another workflow", {".github/workflows/o.yml": other("  pr-check:\n    runs-on: ubuntu-24.04\n")}, 1),
+    ("job id pr-check in a .yaml file", {".github/workflows/o.yaml": other("  pr-check:\n    runs-on: ubuntu-24.04\n")}, 1),
+    ("job id pr-check in a nested folder", {".github/workflows/sub/o.yml": other("  pr-check:\n    runs-on: ubuntu-24.04\n")}, 1),
+    ("job named pr-check", {".github/workflows/o.yml": other("  x:\n    name: pr-check\n    uses: ./.github/workflows/y.yml\n")}, 1),
+    ("job named pr-check / check", {".github/workflows/o.yml": other("  x:\n    name: 'pr-check / check'\n    runs-on: ubuntu-24.04\n")}, 1),
+    ("job named in other case", {".github/workflows/o.yml": other("  x:\n    name: \"PR-Check / check\"\n    runs-on: ubuntu-24.04\n")}, 1),
+    ("caller name with .yaml is not exempt", {CALLER_PATH: None, ".github/workflows/keel-pr-check.yaml": caller()}, 1),
+    # Names that cannot be read as literal text fail closed.
+    ("job name with an expression", {".github/workflows/o.yml": other("  x:\n    name: ${{ format('pr-{0}', 'check') }}\n    runs-on: ubuntu-24.04\n")}, 2),
+    ("job name with an escape", {".github/workflows/o.yml": other("  x:\n    name: \"pr\\x2dcheck\"\n    runs-on: ubuntu-24.04\n")}, 2),
+    ("job name as a block scalar", {".github/workflows/o.yml": other("  x:\n    name: >\n      pr-check\n    runs-on: ubuntu-24.04\n")}, 2),
+    ("job name over two lines", {".github/workflows/o.yml": other("  x:\n    name: pr-\n      check\n    runs-on: ubuntu-24.04\n")}, 2),
+    ("job name as an alias", {".github/workflows/o.yml": other("  x:\n    name: *n\n    runs-on: ubuntu-24.04\n")}, 2),
+    ("merge key in a job", {".github/workflows/o.yml": other("  x:\n    <<: *j\n    runs-on: ubuntu-24.04\n")}, 2),
+    ("quoted job id", {".github/workflows/o.yml": other("  \"pr\\u002dcheck\":\n    runs-on: ubuntu-24.04\n")}, 2),
+    ("job written in flow style", {".github/workflows/o.yml": other("  x: {name: y}\n")}, 2),
+    ("jobs written in flow style", {".github/workflows/o.yml": "on: push\njobs: {x: {runs-on: a}}\n"}, 2),
+    ("tab in indentation", {".github/workflows/o.yml": other("  x:\n\tname: y\n")}, 2),
+    ("document marker", {".github/workflows/o.yml": "---\n" + other(PLAIN_JOB)}, 2),
+    ("carriage return", {".github/workflows/o.yml": other(PLAIN_JOB).replace("\n", "\r\n")}, 2),
+    ("quoted top-level key", {".github/workflows/o.yml": "\"on\": push\njobs:\n" + PLAIN_JOB}, 2),
+    ("duplicate job id", {".github/workflows/o.yml": other(PLAIN_JOB + PLAIN_JOB)}, 2),
+    ("no jobs key", {".github/workflows/o.yml": "name: x\non: push\n"}, 2),
+    ("invalid UTF-8", {".github/workflows/o.yml": b"name: \xff\non: push\njobs:\n" + PLAIN_JOB.encode()}, 2),
+    ("symlinked workflow", {".github/workflows/o.yml": ("symlink", "harness.yml")}, 2),
+]
+
+CALLER_CASES = [
+    ("caller as PR 49 has it", {}, 0),
+    ("caller with the comment header and blank lines of Keel's template", {CALLER_PATH: (
+        "# Copy to .github/workflows/keel-pr-check.yml in the project.\n"
+        "# pull_request_target runs this file from the default branch.\n"
+        "name: Keel pull request check\n\n"
+        "on:\n  pull_request_target:\n    types: [opened, edited, synchronize, reopened]\n\n"
+        "permissions: {}\n\n"
+        "jobs:\n  pr-check:\n    permissions:\n      contents: read\n      issues: read\n"
+        f"    uses: quiet-node/keel/.github/workflows/pr-check.yml@{REF}\n"
+    )}, 0),
+    ("caller uses line with a comment", {CALLER_PATH: caller(uses=f"    uses: quiet-node/keel/.github/workflows/pr-check.yml@{REF} # v0.1.0\n")}, 0),
+    ("caller with a one-word trigger", {CALLER_PATH: caller(on=" pull_request_target")}, 0),
+    ("caller with a one-item trigger list", {CALLER_PATH: caller(on=" [pull_request_target]")}, 0),
+    ("caller SHA differs from the settings ref", {CALLER_PATH: caller(ref=OTHER_REF)}, 1),
+    ("settings ref differs from the caller SHA", {SETTINGS_PATH: settings(OTHER_REF)}, 1),
+    ("caller SHA in upper case", {CALLER_PATH: caller(ref=REF.upper())}, 1),
+    ("caller pinned to a tag", {CALLER_PATH: caller(uses="    uses: quiet-node/keel/.github/workflows/pr-check.yml@v0.1.0\n")}, 1),
+    ("caller calls another repository", {CALLER_PATH: caller(uses=f"    uses: someone/keel/.github/workflows/pr-check.yml@{REF}\n")}, 1),
+    ("caller with no uses line", {CALLER_PATH: caller(uses="    runs-on: ubuntu-24.04\n")}, 1),
+    ("caller with two uses lines", {CALLER_PATH: caller() + f"  second:\n    uses: quiet-node/keel/.github/workflows/pr-check.yml@{REF}\n"}, 1),
+    ("caller also on pull_request", {CALLER_PATH: caller(on="\n  pull_request_target:\n  pull_request:")}, 1),
+    ("caller trigger list with pull_request", {CALLER_PATH: caller(on=" [pull_request_target, pull_request]")}, 1),
+    ("caller on pull_request only", {CALLER_PATH: caller(on=" pull_request")}, 1),
+    ("caller on push", {CALLER_PATH: caller(on="\n  push:")}, 1),
+    ("caller with no trigger", {CALLER_PATH: caller(on=None)}, 1),
+    ("caller with two on keys", {CALLER_PATH: caller() + "on: push\n"}, 2),
+    ("caller with a true key", {CALLER_PATH: caller() + "true: push\n"}, 1),
+    ("caller with no settings file", {SETTINGS_PATH: None}, 2),
+    ("settings that are not JSON", {SETTINGS_PATH: "{"}, 2),
+    ("settings with a duplicate key", {SETTINGS_PATH: settings()[:-1] + ', "extraKnownMarketplaces": {}}'}, 2),
+    ("settings ref that is not a full hash", {SETTINGS_PATH: settings("main")}, 2),
+    ("caller and another pr-check job", {".github/workflows/o.yml": other("  pr-check:\n    runs-on: ubuntu-24.04\n")}, 1),
+]
+
+
+class CheckWorkflowsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.repo = Repo(Path(cls.tmp.name))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def check_cases(self, base, cases):
+        for name, changes, expected in cases:
+            with self.subTest(name):
+                files = {**base, **changes}
+                commit = self.repo.build({path: data for path, data in files.items() if data is not None})
+                code, output = run_check(self.repo.root, commit)
+                self.assertEqual(code, expected, output)
+
+    def test_without_caller(self):
+        self.check_cases(BASE, CASES)
+
+    def test_with_caller(self):
+        self.check_cases(WITH_CALLER, CALLER_CASES)
+
+    def test_caller_at_the_repository_pin(self):
+        real = (Path(__file__).resolve().parents[2] / SETTINGS_PATH).read_bytes()
+        ref = json.loads(real)["extraKnownMarketplaces"]["keel"]["source"]["ref"]
+        commit = self.repo.build({**BASE, SETTINGS_PATH: real, CALLER_PATH: caller(ref=ref)})
+        code, output = run_check(self.repo.root, commit)
+        self.assertEqual(code, 0, output)
+
+    def test_reports_the_two_hashes(self):
+        commit = self.repo.build({**WITH_CALLER, SETTINGS_PATH: settings(OTHER_REF)})
+        code, output = run_check(self.repo.root, commit)
+        self.assertEqual(code, 1, output)
+        self.assertIn(REF, output)
+        self.assertIn(OTHER_REF, output)
+
+    def test_unknown_commit_exits_2(self):
+        code, output = run_check(self.repo.root, "0" * 40)
+        self.assertEqual(code, 2, output)
+
+    def test_leading_dash_argument_exits_2(self):
+        code, output = run_check(self.repo.root, "-p")
+        self.assertEqual(code, 2, output)
+
+    def test_wrong_argument_count_exits_2(self):
+        commit = self.repo.build(BASE)
+        code, output = run_check(self.repo.root, commit, commit)
+        self.assertEqual(code, 2, output)
+
+
+if __name__ == "__main__":
+    unittest.main()
