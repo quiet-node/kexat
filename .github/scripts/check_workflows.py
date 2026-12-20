@@ -18,7 +18,8 @@ by name and app only, so two rules hold for the tree of COMMIT:
   the plugin and the pin of the CI check move together (ADR 0058, Security and operational
   implications 2). In that file a quote or a backslash outside a full-line comment, or a
   line that mentions `uses` but is not a plain `uses:` line, fails closed, so a quoted,
-  escaped or flow-style key cannot add a call the count misses. Without the file both rules
+  escaped or flow-style key cannot add a call the count misses; so does a `uses:` line that
+  is not a direct key of the `pr-check` job, such as one in a block scalar or another job. Without the file both rules
   for it are skipped.
 
 The files are read as git objects of COMMIT, never from the working tree. There is no YAML
@@ -262,6 +263,19 @@ def settings_ref(commit):
     return ref
 
 
+def pr_check_uses(lines, sig, top):
+    """Return the indexes of the uses keys directly in the body of the caller's pr-check job."""
+    if "jobs" not in top:
+        return set()
+    jobs = direct_keys(CALLER, lines, children(sig, lines, top["jobs"][1], 0))
+    found = set()
+    for key, _, at in jobs:
+        if key == RESERVED:
+            body = direct_keys(CALLER, lines, children(sig, lines, at, indent(lines[at])))
+            found.update(i for name, _, i in body if name == "uses")
+    return found
+
+
 def caller_problems(lines, top, ref):
     """Return the problems of the caller's trigger and its call of the Keel workflow."""
     problems = [f"{CALLER}: top-level key {json.dumps(key)} is not one a caller uses" for key in sorted(set(top) - CALLER_KEYS)]
@@ -276,12 +290,18 @@ def caller_problems(lines, top, ref):
             only_target = events == ["pull_request_target"]
         if not only_target:
             problems.append(f"{CALLER}:{at + 1}: the only trigger must be pull_request_target")
+    sig = significant(lines)
+    call_at = pr_check_uses(lines, sig, top)
     uses = []
-    for i in significant(lines):
+    for i in sig:
         line = lines[i]
         if any(char in line for char in "\"'\\"):
             raise CheckError(f"{CALLER}:{i + 1}: holds a quote or a backslash; this check reads no quoted text or escape in the caller")
         match = USES_LINE.fullmatch(line)
+        if match and i not in call_at:
+            # A uses line in a block scalar, a mapping or another job is not the call, and this
+            # check cannot tell what it does, so it fails closed.
+            raise CheckError(f"{CALLER}:{i + 1}: a uses line that is not a direct key of the pr-check job")
         if match:
             uses.append(plain_value(match.group(1)))
         elif "uses" in line.casefold():
