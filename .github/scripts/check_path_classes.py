@@ -95,9 +95,8 @@ FLOOR = (
     ("clippy.toml", 0, True),
     ("Cargo.toml", 0, True),
     ("crates/kexat-wire/Cargo.toml", 0, True),
-    ("docs/adr/0047-engineering-process-and-harness.md", 0, True),
+    ("docs/adr/0047-engineering-process-and-harness.md", S3, True),
     # Files that define or evidence a gate (ADR 0047 item 6).
-    ("docs/adr/README.md", 0, True),
     ("docs/product/PRD.md", 0, True),
     ("docs/architecture/IMPLEMENTATION_PLAN.md", 0, True),
     ("docs/security/SECURITY_ARCHITECTURE.md", 0, True),
@@ -135,6 +134,10 @@ FLOOR = (
     ("crates/kexat-import/src/lib.rs", S3, True),
     ("crates/kexat-bridge/src/lib.rs", S3, True),
     ("crates/kexat-ipc-client/src/lib.rs", S3, True),
+    # Every ADR decides S3 subjects (key hierarchy, wraps, approval statement),
+    # so docs/adr/ is S3 as a whole; no per-file list can miss a new ADR.
+    ("docs/adr/README.md", S3, True),
+    ("docs/adr/0001-example.md", S3, True),
     ("docs/format/labels.md", S3, True),
     ("docs/runbooks/release.md", S3, True),
     # Derived at least S2 (AGENTS.md section 8: parsers, socket code, logging;
