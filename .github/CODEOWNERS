@@ -99,3 +99,5 @@
 # Any depth; keep last so they win over the ungated directories above.
 Cargo.toml @quiet-node
 *.entitlements @quiet-node
+project.pbxproj @quiet-node
+*.xcconfig @quiet-node

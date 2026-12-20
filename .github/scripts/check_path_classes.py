@@ -115,6 +115,8 @@ FLOOR = (
     ("app/Kexat.xcodeproj/project.pbxproj", S3, True),
     ("spikes/example/example.entitlements", S3, True),
     ("experiments/F1-SP-16/peer.entitlements", S3, True),
+    ("experiments/F1-SP-16/Peer.xcodeproj/project.pbxproj", S3, True),
+    ("experiments/F1-SP-16/Signing.xcconfig", S3, True),
     ("extension/manifest.json", S3, True),
     ("scripts/sign", S3, True),
     ("crates/kexat-crypto/src/lib.rs", S3, True),

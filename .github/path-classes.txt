@@ -140,5 +140,8 @@ S2 maintainer /experiments/
 # documents above. Both rules stay while files remain under them.
 S2 - /spikes/
 
-# Every entitlements file, wherever it lives.
+# Every entitlements file and every code-signing settings file, wherever it
+# lives, so a spike under /experiments/ keeps the class they have in /app/.
 S3 maintainer *.entitlements
+S3 maintainer project.pbxproj
+S3 maintainer *.xcconfig
