@@ -1,13 +1,13 @@
 # Code owners (ADR 0047 item 6, AGENTS.md section 8).
 #
 # @quiet-node is listed on exactly the paths that define or evidence a gate
-# (ADR 0047, amendment "merges by the CTO session"): the harness paths, docs/adr/, docs/product/,
-# docs/architecture/, docs/security/, docs/spikes/, Vectors/, vendor/,
-# third_party/, Packaging/, the dependency allowlist files, and every path
-# .github/path-classes.txt classes S3, including every path it does not
-# list. S2 paths outside that list are not code-owner gated (ADR 0047).
-# .github/scripts/check_path_classes.py checks that this file and the table
-# agree for every path.
+# (ADR 0047, amendment "merges by the CTO session"): the harness paths,
+# docs/adr/, docs/product/, docs/architecture/, docs/security/, docs/spikes/,
+# experiments/, Vectors/, vendor/, third_party/, Packaging/, the dependency
+# allowlist files, and every path .github/path-classes.txt classes S3,
+# including every path it does not list. S2 paths outside that list are not
+# code-owner gated (ADR 0047). .github/scripts/check_path_classes.py checks
+# that this file and the table agree for every path.
 #
 # Rules stated by GitHub's about-code-owners page, checked 2026-12-13,
 # https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
@@ -67,6 +67,9 @@
 /docs/runbooks/ @quiet-node
 /docs/adr/0047-engineering-process-and-harness.md @quiet-node
 
+# Phase 0 spikes: code and reports (ADR 0047, amendment of 2026-12-14).
+/experiments/ @quiet-node
+
 # S3 crates.
 /crates/kexat-types/ @quiet-node
 /crates/kexat-statement/ @quiet-node
@@ -96,3 +99,5 @@
 # Any depth; keep last so they win over the ungated directories above.
 Cargo.toml @quiet-node
 *.entitlements @quiet-node
+project.pbxproj @quiet-node
+*.xcconfig @quiet-node
