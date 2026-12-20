@@ -17,7 +17,7 @@ Walk this list before running a spike and before recording one. Rules are in [SK
 
 - Does the entry hold the date, macOS versions and build, hardware model, keyboard, toolchain versions, exact commands and steps, raw outcome, and pass or fail?
 - Does the outcome match the row's criteria and nothing else?
-- Is the report at `experiments/<row-id>/README.md`, written from `experiments/TEMPLATE.md`, free of any secret?
+- Is the report in the row's folder under `experiments/`, written from the template that the move of the spike folders into `experiments/` adds (ticket #51), free of any secret?
 - Is the table that lists the spike updated, and is every UNVERIFIED fact the spike resolved re-labelled VERIFIED with the date?
 - Is the spike code archived, frozen in its folder beside the report?
 - Is the passing gate turned into a named T2 or T3 regression case with an owner?

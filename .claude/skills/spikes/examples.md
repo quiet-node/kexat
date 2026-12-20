@@ -13,7 +13,7 @@ Wrong: "SP-14 passed", "S-6 failed". The same short id appears in several docume
 ```text
 experiments/
   F1-SP-14/        # one folder per spike row; never imported by crates/ or app/
-    README.md      # the report, written from experiments/TEMPLATE.md
+    README.md      # the report, written from the template that the move into experiments/ adds (ticket #51)
     ...            # the spike's code
 ```
 
