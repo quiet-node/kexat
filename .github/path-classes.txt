@@ -17,8 +17,10 @@
 #   CLASS APPROVAL PATTERN
 #
 #   CLASS     S0, S1, S2 or S3.
-#   APPROVAL  "maintainer" (code-owner review required) or "-". S3 always
-#             takes "maintainer".
+#   APPROVAL  "maintainer" (the path defines or evidences a gate, is listed
+#             for @quiet-node in CODEOWNERS, and its changes merge by the
+#             merge rule of AGENTS.md section 8) or "-". S3 always takes
+#             "maintainer".
 #   PATTERN   /name or /dir/name   that file (or directory) at that place, and
 #                                  everything below it
 #             /dir/                everything below that directory
