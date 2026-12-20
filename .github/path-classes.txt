@@ -2,12 +2,12 @@
 #
 # Maps repository paths to the security class S0 to S3 and to whether the path
 # defines or evidences a gate (the approval column). A change on such a path
-# merges on the bar of ADR 0047, amendment "merges by the CTO session", and
-# needs maintainer approval only in the cases that amendment lists. The class of a pull request is the highest class
-# of its changed paths; the author also declares a class, and the higher of
-# the two applies. CODEOWNERS must list @quiet-node on exactly the paths
-# this table marks in the approval column; .github/scripts/check_path_classes.py
-# checks that and the grammar below.
+# merges by the merge rule of AGENTS.md section 8 (PD-104), which names the
+# cases that need maintainer approval. The class of a pull request is the
+# highest class of its changed paths; the author also declares a class, and
+# the higher of the two applies. CODEOWNERS must list @quiet-node on exactly
+# the paths this table marks in the approval column;
+# .github/scripts/check_path_classes.py checks that and the grammar below.
 #
 # Raising a class or adding approval is always allowed. Lowering a class or
 # removing approval needs an ADR (ADR 0047 item 2).
@@ -35,19 +35,19 @@
 # Resolution:
 #
 #   - Every matching rule counts, in any order: the highest class wins and
-#     approval is required if any matching rule requires it. A narrower rule
-#     can raise a broader one, never lower it.
-#   - A path that no /-anchored pattern matches is S3 with maintainer approval
-#     (fail closed). Unanchored patterns (name, *.suffix) only raise; they
-#     never classify a path on their own.
+#     the approval column is marked if any matching rule marks it. A
+#     narrower rule can raise a broader one, never lower it.
+#   - A path that no /-anchored pattern matches is S3 and marked in the
+#     approval column (fail closed). Unanchored patterns (name, *.suffix) only
+#     raise; they never classify a path on their own.
 #   - Every rule must decide the class or approval of some path; a rule that
 #     another rule always equals or exceeds is an error.
 #
 # Classes follow AGENTS.md section 8 and the planned layout of
 # IMPLEMENTATION_PLAN section 3. Where the plan leaves open what a path holds,
-# the higher class is used (PD-57). Harness paths (AGENTS.md section 12) all
-# need maintainer approval; their class is at least S2 because they define
-# the gates.
+# the higher class is used (PD-57). Harness paths (AGENTS.md section 12) are
+# all marked in the approval column; their class is at least S2 because
+# they define the gates.
 
 # Harness paths (ADR 0047 item 7).
 S2 maintainer /AGENTS.md
