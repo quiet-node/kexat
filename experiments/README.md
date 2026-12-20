@@ -12,7 +12,7 @@ experiments/
   TEMPLATE.md        the report template
   CLEANUP.md         how to undo and verify what a spike leaves on the owner's Mac
   verify-clean.sh    read-only check used by CLEANUP.md section 6
-  F1-SP-14/          one folder per spike row that has run, named by its qualified ID
+  F1-SP-14/          one folder per spike row whose work has started, named by its qualified ID
     README.md        the report: purpose, method, result and impact
     ...              the spike's code
 ```
