@@ -35,8 +35,9 @@ scanned: Markdown and other prose may name a marker without disabling anything.
 
 Adding corpus files, fixtures, vectors or tests never fails this check.
 
-What this check cannot see, and leaves to the review panel's gate-weakening lens (ADR 0047
-item 4): junk that keeps a gate file the same size, a commented-out or weakened assertion,
+What this check cannot see, and leaves to review (AGENTS.md section 10) and to maintainer
+approval, which a ticket cannot replace (ADR 0058, Consequences; ADR 0047
+item 6): junk that keeps a gate file the same size, a commented-out or weakened assertion,
 swapping which test is ignored (one added, one removed), a disabled test renamed in the same
 change, a test with a duplicate name gaining a marker while another of that name is added,
 a non-Rust file that moves and gains a skip (only files the base has at the same path are
