@@ -314,6 +314,30 @@ def caller_problems(lines, top, ref):
             problems.append(f"{CALLER}: uses {json.dumps(uses[0])}, not quiet-node/keel/.github/workflows/pr-check.yml at a full commit hash")
         elif called.group(1) != ref:
             problems.append(f"{CALLER}: calls Keel at {called.group(1)}, but {SETTINGS} pins {ref}; move both together")
+    return problems + job_shape_problems(lines, sig, top)
+
+
+def job_shape_problems(lines, sig, top):
+    """Return why the caller's jobs are not exactly the one pr-check job of Keel's template.
+
+    Any other job could report a check of its own name, and any other key of the pr-check job,
+    such as `if`, `secrets` or `with`, changes what runs, so only the template's shape passes.
+    """
+    if "jobs" not in top:
+        return [f"{CALLER}: no jobs key"]
+    jobs = direct_keys(CALLER, lines, children(sig, lines, top["jobs"][1], 0))
+    if [key for key, _, _ in jobs] != [RESERVED]:
+        return [f"{CALLER}: the only job must be {RESERVED}"]
+    at = jobs[0][2]
+    body = direct_keys(CALLER, lines, children(sig, lines, at, indent(lines[at])))
+    problems = []
+    if sorted(key for key, _, _ in body) != ["permissions", "uses"]:
+        problems.append(f"{CALLER}:{at + 1}: the {RESERVED} job must hold only permissions and uses")
+    for key, value, i in body:
+        if key == "permissions":
+            grants = direct_keys(CALLER, lines, children(sig, lines, i, indent(lines[i])))
+            if value or sorted((name, plain_value(raw)) for name, raw, _ in grants) != [("contents", "read"), ("issues", "read")]:
+                problems.append(f"{CALLER}:{i + 1}: the {RESERVED} job permissions must be exactly contents: read and issues: read")
     return problems
 
 
