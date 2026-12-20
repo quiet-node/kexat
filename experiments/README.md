@@ -1,16 +1,44 @@
-# Spikes
+# Experiments
 
-This directory holds Phase 0 spike code and nothing else. A spike is a short, throwaway test with written pass criteria ([AGENTS.md](../AGENTS.md) section 6). [IMPLEMENTATION_PLAN section 2](../docs/architecture/IMPLEMENTATION_PLAN.md) is the single list of spikes, with each row's pass criteria, fallback and schedule. Whether a spike has run is shown by the status of its row in the plan's spike tables (plan Conventions: every row is "not run" until its report exists). Results go in [docs/spikes/](../docs/spikes/README.md), using [the report template](../docs/spikes/TEMPLATE.md).
+This directory holds all of Kexat's experiment work: the Phase 0 experiments that test the design before the product is built, each with its code and a written report that explains it. The records call such an experiment a spike: a short, throwaway test with written pass criteria that settles a design question before the work that depends on it ([AGENTS.md](../AGENTS.md) section 6). Spike IDs such as `F1/SP-14` and `SA/S-10` keep their record form everywhere.
+
+[IMPLEMENTATION_PLAN section 2](../docs/architecture/IMPLEMENTATION_PLAN.md) is the single list of spikes, with each row's goal, pass criteria, fallback and schedule. This directory keeps no second list. Whether a spike has run is shown by the status of its row in the plan's spike tables (plan Conventions: every row is "not run" until its report exists). Code and reports live together here by maintainer instruction of 2026-12-14 (ADR 0047, amendment of 2026-12-14).
+
+## Layout
+
+```text
+experiments/
+  README.md          this file: what the directory is and the rules for it
+  TEMPLATE.md        the report template
+  CLEANUP.md         how to undo and verify what a spike leaves on the owner's Mac
+  verify-clean.sh    read-only check used by CLEANUP.md section 6
+  F1-SP-14/          one folder per spike row whose work has started, named by its qualified ID
+    README.md        the report: purpose, method, result and impact
+    ...              the spike's code
+```
+
+A spike folder is created when work on its row starts, never before. GitHub shows a folder's `README.md` when the folder is opened, so a reader who opens `experiments/F1-SP-14/` sees the report first and the code beside it.
+
+## Lifecycle of an experiment
+
+1. **Planned.** The spike has a row in IMPLEMENTATION_PLAN section 2 with its pass criteria. Nothing runs without a row (AGENTS.md section 4).
+2. **Built and run.** Its code goes in its own folder here and runs under the rules below.
+3. **Reported.** The report is written in the same folder as `README.md`, from [TEMPLATE.md](TEMPLATE.md): why the spike exists (purpose), what was done (method), what happened (result), and what it confirms or changes in the design (impact).
+4. **Recorded.** The plan row's status changes from "not run", and every record the result touches is updated in the same pull request (AGENTS.md section 5 step 5, section 6).
+5. **Archived.** The code stays in its folder beside the report, frozen as the record of what was run (ADR 0047, amendment of 2026-12-14). Product code never imports it. A later run of the same row, for example on a new macOS version, is recorded in the same report (IMPLEMENTATION_PLAN section 2.1, "Record per run").
 
 ## Rules
 
-Each rule below is the source's own rule, with its citation.
+Each rule below is the source's own rule, with its citation. Where a rule is a convention of this directory and not of a record, it says so.
 
-### Where spike code lives
+### Where experiment code and reports live
 
-- Spike code lives only under `spikes/<qualified-id>/`, for example `spikes/F1-SP-16/` (plan 2.1 "Throwaway code"; AGENTS.md section 6 "Isolate"). The hyphenated directory name and one folder per row are conventions set by this README, not by any record: a slash cannot appear in a directory name, so the slash of a qualified ID is written as a hyphen. The plan's report path `docs/spikes/<row-id>.md` has the same issue and follows the same convention. The qualified ID with its slash stays the ID of record.
+- Spike code lives only under `experiments/<qualified-id>/`, for example `experiments/F1-SP-16/` (plan 2.1 "Throwaway code"; AGENTS.md section 6 "Isolate"; ADR 0047, amendment of 2026-12-14). One folder per row, named by its qualified ID with the slash written as a hyphen, is set by the ADR 0047 amendment of 2026-12-14: a slash cannot appear in a directory name. The qualified ID with its slash stays the ID of record, inside each report too.
+- One report per row, as `README.md` in the spike's folder (plan 2.1 "Record per run"; ADR 0047, amendment of 2026-12-14). The fields are in [the template](TEMPLATE.md). Reports hold results only: no working notes and no personal names (PD-58).
 - Spike code is a prototype. It never goes in `crates/` or `app/`, and no production crate, module or target may depend on it or import it (plan 2.1; AGENTS.md section 6).
-- Spike code is deleted or archived after the spike report is written (plan 2.1; AGENTS.md section 6).
+- Spike code is archived after the spike report is written: it stays frozen in its folder beside the report and is not changed afterwards (plan 2.1; AGENTS.md section 6; ADR 0047, amendment of 2026-12-14).
+- A spike report is gate evidence: a row's status stays "not run" until its report exists (plan Conventions), and a passing gate needs a named regression case in TESTING_STRATEGY (plan 2.7).
+- Any pull request that touches `experiments/`, code or report, needs maintainer approval, and an approval counts only for the head commit it was given on (ADR 0047 item 6 and its amendment of 2026-12-14). The path-to-class table gives this directory S2 with maintainer approval, and an entitlements file in it is S3 (`.github/path-classes.txt`).
 
 ### Where and how a spike runs
 
@@ -41,15 +69,12 @@ PD-98 (2026-12-13, ADR 0042 amendment of 2026-12-13) settles where spike rows ru
 - No record says that spikes are exempt from rule 5, and no record sets a rule for dependencies inside spikes. Where a row needs a crate outside the allowlist, the row says how it is admitted: for `F1/SP-3` the crate is named by an ADR 0045 amendment before the row runs (plan section 2.3). Ask before adding any dependency to a spike.
 - AGENTS.md section 3 rule 4 applies: a spike never prints or logs a secret, a key, a code or a token, and its tests use generated throwaway values.
 
-### Reports
-
-- One report per row, in `docs/spikes/` (plan 2.1 "Record per run"). The fields are in [the template](../docs/spikes/TEMPLATE.md).
-
 ## Not decided yet
+
+Each item below is open; where a PRD section 21 question covers it, the question is named. This list adds no question and decides none.
 
 - **The rest of the spike identity.** PD-99 fixes the prefix, the role accounts and the install root. The socket paths, the keychain identifier and the package receipt identifier are open (PRD OQ-103), to be answered before the first spike that uses each runs.
 - **Rows that need both Touch ID or the Secure Enclave and root.** They do not run until maintainers rule on each (PRD OQ-106).
 - **Timing in a guest.** Whether a timing measured in a guest can meet a timing criterion is open (PRD OQ-107); meanwhile a guest timing is recorded as a guest value and meets no timing criterion.
-- **The script that builds `spikes/` targets under the spike identity.** Named as spike tooling in plan 2.2 item 6; no record fixes its name, place or content. A script under `scripts/` is a harness path (ADR 0047 item 7), so it arrives in its own pull request.
-- **The archive for results and archived spike code.** Named in plan 2.2 item 6 and in AGENTS.md section 6 ("delete or archive"); no record fixes where it is.
+- **The script that builds `experiments/` targets under the spike identity.** Named as spike tooling in plan 2.2 item 6; no record fixes its name, place or content. A script under `scripts/` is a harness path (ADR 0047 item 7), so it arrives in its own pull request.
 - **The Xcode and Swift pin, Go for the age reference binary and cargo-fuzz.** Listed with the toolchain in plan 2.2 item 6; only the Rust toolchain is pinned so far (`rust-toolchain.toml`). ADR 0054 decided that fuzzing runs `cargo-fuzz` 0.13.2 on a separately pinned, dated nightly; the nightly's date, its components and the file that pins it are not set yet, and are set by the harness change that first needs them (the fuzz spikes of M0, QA/S-2 and F2/S-1, or at the latest the CI change at M1).
