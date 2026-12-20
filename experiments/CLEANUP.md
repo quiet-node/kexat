@@ -326,7 +326,7 @@ spike_cert_file_check() {
 
 What they do. Each prints one line that starts with `REFUSE`, `CANNOT READ`, `ABSENT`, `LISTING FAILED` or an `-ok` word, and returns 0 only on success.
 
-- `spike_prefix_check` accepts only a prefix of at least five letters, digits, dots and hyphens that contains a dot, does not start or end with a dot or start with a hyphen, has no empty label, and is not `com.apple` or under it in any letter case. Only then it sets `SPIKE_PREFIX_OK` and `SPIKE_RE`, a pattern that matches the prefix only as a whole identifier or followed by a dot, so `com.example` never matches `com.example2`, `com.example-x` or `org.com.example`. `spikes/verify-clean.sh` applies the same rule. Every other function refuses to run until `spike_prefix_check` has succeeded for the current `SPIKE_PREFIX`.
+- `spike_prefix_check` accepts only a prefix of at least five letters, digits, dots and hyphens that contains a dot, does not start or end with a dot or start with a hyphen, has no empty label, and is not `com.apple` or under it in any letter case. Only then it sets `SPIKE_PREFIX_OK` and `SPIKE_RE`, a pattern that matches the prefix only as a whole identifier or followed by a dot, so `com.example` never matches `com.example2`, `com.example-x` or `org.com.example`. `experiments/verify-clean.sh` applies the same rule. Every other function refuses to run until `spike_prefix_check` has succeeded for the current `SPIKE_PREFIX`.
 - `spike_list COMMAND ...` runs one listing command and checks its own exit status, and the status of the filter, before reading the output. If either fails it prints `LISTING FAILED` and returns 2; otherwise it prints the lines that hold the prefix (return 1) or `none:` with the command (return 0). It drops launchd override lines that end `=> enabled`, which are not spike state (4.3).
 - `spike_id_check ID` accepts a launchd label, receipt identifier, bundle identifier, anchor name or keychain identifier only if it is the spike prefix or begins with the prefix and a dot, and sets `SPIKE_ID_OK`.
 - `spike_target_check PATH` accepts only an existing absolute path with no `.` or `..` component, no `//` and no trailing slash. It resolves the directory that holds it with `realpath` (`man realpath`) and refuses the resolved path if it has fewer than three components; lies under `/System` (which includes the `/System/Volumes/Data` firmlink paths), `/usr`, `/bin`, `/sbin`, `/Applications`, `/Library/Keychains`, `/private/var/db`, `/private/var/root`, or `/private/etc` other than `/private/etc/pf.anchors`; is a direct child of `/Users/NAME`, `/private/var` or `/Library/Application Support`; lies under `/private/var/folders` with fewer than five components; or is the product install root of SA 11, inside it, or one of its parents. Names are compared in lower case because the volume compares names without regard to case. It sets `SPIKE_TARGET_OK` to the resolved path; it prints `CANNOT READ` (return 2) when the holding directory cannot be searched and `ABSENT` (return 3) when the path does not exist.
@@ -361,7 +361,7 @@ Paths with `~`, the `gui/$(id -u)` domain, the `security` keychain commands and 
 
 - **In the test account, as that user:** 4.1 (keys and keychain items, first), 4.3, 4.10 (its downloads), 4.13 (user trust settings), 4.14, and the per-user readings of section 5 (`bioutil -r`, `bioutil -c`, the per-user privacy answers).
 - **In an administrator account, with `sudo`, in a Terminal with no agent running (rule 1):** 4.2, 4.4 to 4.9, 4.11, 4.12, 4.13 (system keychain and admin trust settings) and the system-wide settings of section 5. The test account is a Standard account (PD-98); these steps cover state that exists only in a guest (section 1).
-- **`spikes/verify-clean.sh`:** run once in the test account and once in the account used for the root steps.
+- **`experiments/verify-clean.sh`:** run once in the test account and once in the account used for the root steps.
 
 ### 3.4 Order
 
@@ -482,7 +482,7 @@ These changes carry no spike identifier, so no prefix match finds them. Before t
 | Touch ID enrolment and Touch ID for unlock | F1/SP-2, F1/SP-13 | `bioutil -r` and `bioutil -c` for the current user; `bioutil -r -s` for system-wide settings (`man bioutil`) | Re-enrol fingers and switch settings back by hand in System Settings, Touch ID and Password |
 | Magic Keyboard with Touch ID pairing | F1/SP-13 | System Settings, Bluetooth | Pair again by hand |
 | Chrome policy `NativeMessagingUserLevelHosts` | SA/S-11 item 10 | The records do not say how the policy is installed (PRD OQ-105). `defaults read /Library/Preferences/com.google.Chrome` and `sudo profiles list` (as root it lists the device's configuration profiles, `man profiles`) are candidate places; that Chrome reads policy there is UNVERIFIED | Remove the policy the way the spike report says it was installed |
-| Time Machine exclusions | F5/SP-9 | `tmutil isexcluded "${TARGET:?}"` (`man tmutil`) | A sticky exclusion goes with the item. A fixed-path exclusion "is not automatically cleaned up when items are moved or deleted" (`man tmutil`): remove it with `spike_target_check "${TARGET:?}" && sudo tmutil removeexclusion -p "${SPIKE_TARGET_OK:?}"`, which needs root and Full Disk Access. Run it before 4.7 removes the item, while the path still exists for the check |
+| Time Machine exclusions | F5/SP-9 | `tmutil isexcluded "${TARGET:?}"` (`man tmutil`) | A sticky exclusion goes with the item. Fixed-path exclusions "are not automatically cleaned up when items are moved or deleted" (`man tmutil`): remove one with `spike_target_check "${TARGET:?}" && sudo tmutil removeexclusion -p "${SPIKE_TARGET_OK:?}"`, which needs root and Full Disk Access. Run it before 4.7 removes the item, while the path still exists for the check |
 | `launchctl disable` overrides | F3/S13 | Section 4.3 | Section 4.3 |
 | Packet filter | SA/S-2 | Section 4.12 | Section 4.12 |
 
@@ -492,7 +492,7 @@ These changes carry no spike identifier, so no prefix match finds them. Before t
 
 Run in this order after the steps above, each in the account section 3.3 names. Every item must hold before the next spike starts, and every listing must have succeeded (section 3.1).
 
-1. `spikes/verify-clean.sh -p "${SPIKE_PREFIX:?}" -r "${SPIKE_ROOT:?}" -a ACCOUNT ...` (one `-a` per spike role account), run in the test account and in the administrator account, prints no `FOUND` line and no `NOT CHECKED (failed)` line and exits 3 in both. The script needs no root and changes nothing. Its exit codes:
+1. `experiments/verify-clean.sh -p "${SPIKE_PREFIX:?}" -r "${SPIKE_ROOT:?}" -a ACCOUNT ...` (one `-a` per spike role account), run in the test account and in the administrator account, prints no `FOUND` line and no `NOT CHECKED (failed)` line and exits 3 in both. The script needs no root and changes nothing. Its exit codes:
 
    | Code | Meaning | Accepted |
    |---|---|---|
@@ -511,7 +511,7 @@ Run in this order after the steps above, each in the account section 3.3 names. 
 8. Every setting of section 5 equals its value before the spike.
 9. The test account's MCP registrations, extension and cloud folders from the spike are removed (4.14).
 
-Record in the spike report, in the field "Cleanup done and verified": yes or no, the date, and the evidence: the exact commands run with their output (no secret values, rule 7), the exit status of each `spikes/verify-clean.sh` run, each section 5 value before and after, and any item that could not be removed with the reason. If the answer is no, the next spike does not start; the item is raised to maintainers (rule 8), and no backup exists to restore from (PD-98).
+Record in the spike report, in the field "Cleanup done and verified": yes or no, the date, and the evidence: the exact commands run with their output (no secret values, rule 7), the exit status of each `experiments/verify-clean.sh` run, each section 5 value before and after, and any item that could not be removed with the reason. If the answer is no, the next spike does not start; the item is raised to maintainers (rule 8), and no backup exists to restore from (PD-98).
 
 ## 7. Limits of this procedure
 

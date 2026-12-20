@@ -1,6 +1,6 @@
 ---
 name: spikes
-description: "Kexat Phase 0 spikes. Use before planning, running, recording or citing a spike (ids like F1/SP-14, F2/S-6, SA/S-1, TM/SP-01, QA/S-n): pass criteria, the spikes/ directory, where a spike runs (a disposable guest from the test account, or the Standard test account for Touch ID rows with no root; no backup needed), spike identity and ad hoc signing, throwaway secrets, writing the result, what to do when a spike fails, and not writing a claim before its spike passes."
+description: "Kexat Phase 0 spikes. Use before planning, running, recording or citing a spike (ids like F1/SP-14, F2/S-6, SA/S-1, TM/SP-01, QA/S-n): pass criteria, the experiments/ directory, where a spike runs (a disposable guest from the test account, or the Standard test account for Touch ID rows with no root; no backup needed), spike identity and ad hoc signing, throwaway secrets, writing the result, what to do when a spike fails, and not writing a claim before its spike passes."
 ---
 
 # Spikes
@@ -14,7 +14,7 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 ## When to Use
 
 - Before running, planning or scripting any spike.
-- Before writing a spike result, a report in `docs/spikes/`, or changing the table that lists one.
+- Before writing a spike result, a report under `experiments/`, or changing the table that lists one.
 - Before writing any text (code comment, README, UI text, docs) that depends on what a spike would show.
 - When a spike fails or its result contradicts the design.
 - When you cite a spike id.
@@ -23,7 +23,7 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 
 1. Find the spike's row in IMPLEMENTATION_PLAN section 2 and read its goal, method, pass criteria, gates and fallback. Use the criteria exactly as written.
 2. Check the preconditions below (where the row runs, as its plan row is marked host, guest or blocked; the spike identity). Stop if one is missing or the row is blocked.
-3. Run it under the rules below, with code under `spikes/`.
+3. Run it under the rules below, with its code in its own folder under `experiments/` (ADR 0047, amendment of 2026-12-14).
 4. Record the result. Update the table that lists it.
 5. Pass, fail with the pre-approved fallback, or fail and stop: act only as the rules below allow.
 
@@ -47,8 +47,8 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 - "Authorization to run spikes. Met by PD-42 (formerly OQ-44) as amended by PD-46 (2026-12-08, ADR 0042) and by PD-98 (2026-12-13, ADR 0042 amendment): there is no dedicated test Mac, and no backup is required before a spike. A row that needs root, an installer, a role account, a LaunchDaemon, a system-wide file, a packet-filter change or any other state outside the test account's home runs only in a disposable local macOS guest, never on the host. Only rows that need Touch ID or the Secure Enclave and no root run on the owner's own Mac, in a separate macOS user account used only for testing, a Standard account in which no spike uses `sudo`. A row that needs both waits for a ruling (PRD OQ-106). The guest tool is installed for, and guests are created, run and deleted only from, the separate test account; nothing of a spike runs in the owner's daily account. Any administrator step is performed by the owner in person; no agent uses `sudo` or enters an administrator password. Every spike uses the spike identity (PD-99) and ad hoc signing. Generated throwaway secrets come first, then a few low-value real secrets, then important ones; once a real vault exists on that Mac, spikes on the host run only in the test account." (2.2 item 1)
 - The spike identity's prefix is `invalid.kexat.spike`, with role accounts `_kxspike`, `_kxspike-parse` and `_kxspike-courier` and the install root `/Library/Application Support/KexatSpike/` (PD-99); spikes never use the test identity. Rows that need both Touch ID or the Secure Enclave and root are blocked until maintainers rule on each (PRD OQ-106).
 - "No code, install or experiment on a real Mac outside an approved spike or milestone task." "Experiments outside an approved spike are not allowed (AGENTS.md section 4); Phase 0 allows only the rows below." (section 4; 2.2 item 1)
-- "Spike code lives under a clearly marked `spikes/` directory (created at M0), runs only in a disposable local macOS guest run from the separate test account or, for rows that need Touch ID or the Secure Enclave and no root, in the separate test account (PD-98), with the spike identity (PD-99), never touches a production vault, and is never imported by product crates or targets. Delete or archive it when the result is recorded." (section 6)
-- "Spike code is a prototype. It lives under `spikes/` (section 3), never in `crates/` or `app/`, and is deleted or archived after the spike report is written. No production crate or module may depend on it." (2.1)
+- "Spike code lives under a clearly marked `experiments/` directory (created at M0), in one folder per spike beside its report (its `README.md` is added by the move of the spike folders into `experiments/`, ticket #51; ADR 0047, amendment of 2026-12-14), runs only in a disposable local macOS guest run from the separate test account or, for rows that need Touch ID or the Secure Enclave and no root, in the separate test account (PD-98), with the spike identity (PD-99), never touches a production vault, and is never imported by product crates or targets. When the result is recorded, the code is archived: it stays frozen in its folder beside the report (ADR 0047, amendment of 2026-12-14)." (section 6)
+- "Spike code is a prototype. It lives under `experiments/` (section 3), in its spike's folder beside the report, never in `crates/` or `app/`, and is archived after the spike report is written: it stays frozen in that folder (ADR 0047, amendment of 2026-12-14). No production crate or module may depend on it." (2.1)
 - Identity (2.1): "a spike-only reverse-DNS prefix, spike role-account names (the courier's included, SA/S-10), a spike install root, spike socket paths and a spike-only keychain identifier that no production build ever uses." "Every spike is ad hoc signed under that spike identity" (no Developer ID exists in the first release, PD-47, ADR 0043).
 - "Apple Development certificates are used only on Macs that hold no production vault (SEC 8)" (2.1), and: "Once a real vault exists on that Mac, T3 runs only in the test account and no Apple Development signing is used on that Mac (F1 RT-5)." (section 4)
 - "No Apple account of any kind is needed (PD-47, ADR 0043)" (2.2 item 2).
@@ -57,9 +57,9 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 
 ### Recording the result (section 6, 2.1)
 
-- "Record the result (date, macOS versions, hardware, exact steps, raw outcome, pass or fail) in the spike's own entry, then update the table that lists it. UNVERIFIED facts that the spike resolves are re-labelled VERIFIED with the date." (section 6)
-- "Record per run. macOS version and build, hardware model, keyboard (built-in Touch ID or Magic Keyboard with Touch ID), toolchain versions (Rust, Xcode and Swift, Go where used), exact commands, raw results. One report per row in `docs/spikes/<row-id>.md`. Each passing gate becomes a permanent T2 or T3 regression case with an owner." (2.1)
-- A spike report under `docs/spikes/` is on the maintainer-approval list (AGENTS.md section 8, ADR 0047 item 6).
+- "Record the result (date, macOS versions, hardware, exact steps, raw outcome, pass or fail) in the spike's own entry, its report `experiments/<row-id>/README.md` written from the report template `experiments/TEMPLATE.md` (added by that move), then update the table that lists it. UNVERIFIED facts that the spike resolves are re-labelled VERIFIED with the date." (section 6)
+- "Record per run. macOS version and build, hardware model, keyboard (built-in Touch ID or Magic Keyboard with Touch ID), toolchain versions (Rust, Xcode and Swift, Go where used), exact commands, raw results. One report per row in `experiments/<row-id>/README.md`, written from the report template `experiments/TEMPLATE.md` (added by the move of the spike folders into `experiments/`, ticket #51). Each passing gate becomes a permanent T2 or T3 regression case with an owner (OPE-04 item 4, OPE-10; owned by TESTING_STRATEGY)." (2.1)
+- "ADR 0047 widens that list to every file that defines or evidences a gate: also `docs/product/`, `docs/architecture/`, `docs/security/`, `experiments/`, `Vectors/`, `vendor/`, `third_party/` and `Packaging/`." (AGENTS.md section 8, Merge rule)
 - No secret in a report: "No secrets in logs, tests, fixtures, errors, crash reports, commits or chat" (section 3 rule 4).
 
 ### When a spike fails (section 6, 2.1)
@@ -80,7 +80,7 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 |---|---|
 | "It passed 18 of 20, close enough." | Section 6 and 2.1: pass criteria are used exactly as written, never widened or softened. |
 | "I will run it on my main account, it is quicker." | Section 4: nothing of a spike runs in the owner's daily account; a row runs in a disposable guest from the test account, or, for Touch ID or Secure Enclave rows with no root, in the Standard test account, with no `sudo` on the host. |
-| "I will reuse the spike code in the crate." | Section 6: spike code is never imported by product crates or targets; delete or archive it. |
+| "I will reuse the spike code in the crate." | Section 6: spike code is never imported by product crates or targets; it stays archived in its experiment folder. |
 | "The spike will obviously pass, so I will write the claim now." | Section 6: claims follow spikes. |
 | "It failed, so I will pick the fallback that seems best." | Section 6: follow the named fallback only if the ADR or PD row pre-approved it. Anything else is an ADR. |
 | "I will sign it with my Apple Development identity." | 2.1 and section 4: spikes are ad hoc signed under the spike identity; no Apple Development signing on a Mac that holds a production vault. |
@@ -89,7 +89,7 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 ## Red Flags
 
 - A spike run in the owner's daily account; a row that needs root run on the host instead of a guest; `sudo` on the host; a blocked row (PRD OQ-106) run; the test identity used instead of the spike identity.
-- Spike code outside `spikes/`, or imported by a product crate or target.
+- Spike code outside its folder under `experiments/`, changed after its report was written, or imported by a product crate or target.
 - A pass recorded against criteria that differ from the plan's row.
 - An unqualified spike id.
 - A real high-value secret used before throwaway generated ones, or a secret in a report.
@@ -101,6 +101,6 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 
 - The result entry holds date, macOS versions, hardware, exact steps, raw outcome and pass or fail, and matches the criteria in the plan's row.
 - The table that lists the spike is updated, and UNVERIFIED facts the spike resolved are re-labelled VERIFIED with the date.
-- `spikes/` code is deleted or archived, and nothing imports it.
+- The spike code is archived, frozen in its folder under `experiments/` beside the report, and nothing imports it.
 - No claim in any text depends on a spike that has not passed; SEC 11 was changed first where a result narrowed a claim.
 - Run [checklist.md](checklist.md).

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Read-only inventory of spike-identity state left on this Mac (spikes/CLEANUP.md
+# Read-only inventory of spike-identity state left on this Mac (experiments/CLEANUP.md
 # section 6). It lists what exists and changes nothing. It needs no root: checks
 # that need root or a person are named on "NOT CHECKED (manual)" lines with the
 # checklist item of CLEANUP.md section 6 that covers each.
