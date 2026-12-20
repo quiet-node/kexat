@@ -65,6 +65,8 @@ class Repo:
         for path, data in files.items():
             if isinstance(data, tuple) and data[0] == "symlink":
                 self.stage(path, data[1], mode="120000")
+            elif isinstance(data, tuple) and data[0] == "submodule":
+                self.git("update-index", "--add", "--cacheinfo", f"160000,{data[1]},{path}")
             else:
                 self.stage(path, data)
         tree = self.git("write-tree").decode().strip()
@@ -107,6 +109,7 @@ def other(jobs):
 
 
 PLAIN_JOB = "  build:\n    runs-on: ubuntu-24.04\n    steps:\n      - name: Test ${{ matrix.os }}\n        run: echo ok\n"
+EXTRA_JOB = "  extra:\n    runs-on: ubuntu-24.04\n    steps:\n"
 
 BASE = {"README.md": "# Kexat\n", SETTINGS_PATH: settings(), ".github/workflows/harness.yml": HARNESS.read_bytes()}
 WITH_CALLER = {**BASE, CALLER_PATH: caller()}
@@ -144,11 +147,19 @@ CASES = [
     ("next line hides a job in a comment", {".github/workflows/o.yml": other(PLAIN_JOB + "# note\x85  pr-check:\x85    runs-on: ubuntu-24.04\n")}, 2),
     ("vertical tab in a comment", {".github/workflows/o.yml": other(PLAIN_JOB + "# note\x0b  pr-check:\x0b    runs-on: ubuntu-24.04\n")}, 2),
     ("form feed in a comment", {".github/workflows/o.yml": other(PLAIN_JOB + "# note\x0c  pr-check:\x0c    runs-on: ubuntu-24.04\n")}, 2),
+    ("file separator in a comment", {".github/workflows/o.yml": other(PLAIN_JOB + "# note\x1c  pr-check:\x1c    runs-on: ubuntu-24.04\n")}, 2),
+    ("group separator in a comment", {".github/workflows/o.yml": other(PLAIN_JOB + "# note\x1d  pr-check:\x1d    runs-on: ubuntu-24.04\n")}, 2),
+    ("record separator in a comment", {".github/workflows/o.yml": other(PLAIN_JOB + "# note\x1e  pr-check:\x1e    runs-on: ubuntu-24.04\n")}, 2),
+    ("NUL byte in a comment", {".github/workflows/o.yml": other(PLAIN_JOB + "# note\0\n")}, 2),
+    ("byte order mark at the start", {".github/workflows/o.yml": "\ufeff" + other(PLAIN_JOB)}, 2),
+    ("byte order mark in a comment", {".github/workflows/o.yml": "# note\ufeff\n" + other(PLAIN_JOB)}, 2),
     ("quoted top-level key", {".github/workflows/o.yml": "\"on\": push\njobs:\n" + PLAIN_JOB}, 2),
     ("duplicate job id", {".github/workflows/o.yml": other(PLAIN_JOB + PLAIN_JOB)}, 2),
     ("no jobs key", {".github/workflows/o.yml": "name: x\non: push\n"}, 2),
     ("invalid UTF-8", {".github/workflows/o.yml": b"name: \xff\non: push\njobs:\n" + PLAIN_JOB.encode()}, 2),
     ("symlinked workflow", {".github/workflows/o.yml": ("symlink", "harness.yml")}, 2),
+    ("submodule in the workflows folder", {".github/workflows/vendored": ("submodule", REF)}, 2),
+    ("workflow file over 1 MiB", {".github/workflows/o.yml": other(PLAIN_JOB) + "# " + "x" * (1 << 20) + "\n"}, 2),
 ]
 
 CALLER_CASES = [
@@ -184,6 +195,17 @@ CALLER_CASES = [
     ("settings with a duplicate key", {SETTINGS_PATH: settings()[:-1] + ', "extraKnownMarketplaces": {}}'}, 2),
     ("settings ref that is not a full hash", {SETTINGS_PATH: settings("main")}, 2),
     ("caller and another pr-check job", {".github/workflows/o.yml": other("  pr-check:\n    runs-on: ubuntu-24.04\n")}, 1),
+    # Quoted values, quoted keys, escapes and flow-style uses keys in the caller fail closed.
+    ("caller uses value in single quotes", {CALLER_PATH: caller(uses=f"    uses: 'quiet-node/keel/.github/workflows/pr-check.yml@{REF}'\n")}, 2),
+    ("caller uses value in double quotes", {CALLER_PATH: caller(uses=f'    uses: "quiet-node/keel/.github/workflows/pr-check.yml@{REF}"\n')}, 2),
+    ("caller uses value with an escape", {CALLER_PATH: caller(uses=f'    uses: "quiet-node/keel/.github/workflows/pr-check.yml\\x40{REF}"\n')}, 2),
+    ("caller step uses key in flow style", {CALLER_PATH: caller() + EXTRA_JOB + "      - {uses: attacker/action@main}\n"}, 2),
+    ("caller steps as a flow sequence", {CALLER_PATH: caller() + "  extra:\n    runs-on: ubuntu-24.04\n    steps: [{uses: attacker/action@main}]\n"}, 2),
+    ("caller step with a double-quoted uses key", {CALLER_PATH: caller() + EXTRA_JOB + '      - "uses": attacker/other@main\n'}, 2),
+    ("caller step with a single-quoted uses key", {CALLER_PATH: caller() + EXTRA_JOB + "      - 'uses': attacker/other@main\n"}, 2),
+    ("caller step with an escaped uses key", {CALLER_PATH: caller() + EXTRA_JOB + '      - "u\\x73es": attacker/other@main\n'}, 2),
+    ("caller step with an escaped uses key in flow style", {CALLER_PATH: caller() + EXTRA_JOB + '      - {"u\\u0073es": attacker/other@main}\n'}, 2),
+    ("caller step with a uses key in another case", {CALLER_PATH: caller() + EXTRA_JOB + "      - Uses: attacker/other@main\n"}, 2),
 ]
 
 
@@ -224,6 +246,14 @@ class CheckWorkflowsTest(unittest.TestCase):
         self.assertEqual(code, 1, output)
         self.assertIn(REF, output)
         self.assertIn(OTHER_REF, output)
+
+    def test_quoted_uses_value_names_the_quote(self):
+        uses = f"    uses: 'quiet-node/keel/.github/workflows/pr-check.yml@{REF}'\n"
+        commit = self.repo.build({**WITH_CALLER, CALLER_PATH: caller(uses=uses)})
+        code, output = run_check(self.repo.root, commit)
+        self.assertEqual(code, 2, output)
+        self.assertIn("quote", output)
+        self.assertNotIn("full commit hash", output)
 
     def test_unknown_commit_exits_2(self):
         code, output = run_check(self.repo.root, "0" * 40)
