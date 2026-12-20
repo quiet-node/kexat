@@ -265,8 +265,6 @@ def settings_ref(commit):
 
 def pr_check_uses(lines, sig, top):
     """Return the indexes of the uses keys directly in the body of the caller's pr-check job."""
-    if "jobs" not in top:
-        return set()
     jobs = direct_keys(CALLER, lines, children(sig, lines, top["jobs"][1], 0))
     found = set()
     for key, _, at in jobs:
@@ -323,8 +321,6 @@ def job_shape_problems(lines, sig, top):
     Any other job could report a check of its own name, and any other key of the pr-check job,
     such as `if`, `secrets` or `with`, changes what runs, so only the template's shape passes.
     """
-    if "jobs" not in top:
-        return [f"{CALLER}: no jobs key"]
     jobs = direct_keys(CALLER, lines, children(sig, lines, top["jobs"][1], 0))
     if [key for key, _, _ in jobs] != [RESERVED]:
         return [f"{CALLER}: the only job must be {RESERVED}"]

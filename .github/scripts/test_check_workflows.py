@@ -193,6 +193,7 @@ CALLER_CASES = [
     ("caller with a second job named check", {CALLER_PATH: caller() + "  fake:\n    name: check\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n"}, 1),
     ("caller job with write permission", {CALLER_PATH: caller().replace("      issues: read\n", "      issues: write\n")}, 1),
     ("caller job with an extra permission", {CALLER_PATH: caller().replace("      issues: read\n", "      issues: read\n      pull-requests: write\n")}, 1),
+    ("caller job permissions as one value", {CALLER_PATH: caller().replace("    permissions:\n      contents: read\n      issues: read\n", "    permissions: read-all\n")}, 1),
     ("caller job with no permissions", {CALLER_PATH: caller().replace("    permissions:\n      contents: read\n      issues: read\n", "")}, 1),
     ("caller call in a job other than pr-check", {CALLER_PATH: caller(uses="    runs-on: ubuntu-24.04\n    steps:\n      - run: echo pass\n") + f"  other:\n    uses: quiet-node/keel/.github/workflows/pr-check.yml@{REF}\n"}, 2),
     ("caller also on pull_request", {CALLER_PATH: caller(on="\n  pull_request_target:\n  pull_request:")}, 1),
