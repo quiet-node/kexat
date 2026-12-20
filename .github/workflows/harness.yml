@@ -1,14 +1,14 @@
 # The harness-only CI workflow: the merge-gate layer of ADR 0047 item 1 for a repository that holds documents and the harness, with no Rust yet.
 #
-# This file is a harness path (AGENTS.md section 12, ADR 0047 item 7), and changing it needs maintainer approval. A pull request runs this file as the pull request has it, so a pull request could rewrite or delete the jobs that judge it, and nothing in CI can stop that. The control is review by a maintainer, and its state on main is:
+# This file is a harness path (AGENTS.md section 12, ADR 0047 item 7), and a change to it merges by the merge rule of AGENTS.md section 8 (PD-104), including that rule's maintainer-approval cases. A pull request runs this file as the pull request has it, so a pull request could rewrite or delete the jobs that judge it, and nothing in CI can stop that. The control is review, and its state on main is:
 #   1. CODEOWNERS is in place, but code-owner review is not enforced by the branch rules.
 #   2. The required job below is a required check on main, set by a branch ruleset that expects it from GitHub Actions. A pull request that rewrites this file can still change what that job runs, so the check alone does not protect this file.
-#   3. Maintainers merge every pull request and, by process, approve every change to a harness path (ADR 0047 item 6). That approval, not CI, is what catches a pull request that weakens this file.
-# No other workflow may define a job named required: the branch rules match the check by that name, and every workflow file is a harness path that needs maintainer approval.
+#   3. The CTO session merges a pull request by the merge rule of AGENTS.md section 8 (PD-104; ADR 0047, amendment "merges by the CTO session"): a clean Keel round, whose rules-weakening reviewer reviews every change to this file, every required check green, every review thread resolved, a cryptography decision where that rule needs one, and maintainer approval quoted on the pull request in that rule's cases (that rule also names the maintainer ruling that can stand in for a clean round or close a blocking cryptography finding). That review and that approval, not CI, are what catch a pull request that weakens this file.
+# No other workflow may define a job named required: the branch rules match the check by that name, and every workflow file is a harness path (AGENTS.md section 12) and merges by the merge rule of AGENTS.md section 8.
 #
 # Squash merges on main: make them with an explicit title and a body that holds only the Signed-off-by trailer. GitHub's default squash message for a pull request with several commits lists those commits in the body and fails the commits job on the push to main.
 #
-# Owed, not built here: ADR 0047 item 1 puts a review-record check inside the required check. It is not built yet because the reviewer identity is not settled (ADR 0047 item 5); the automatic merge path stays off until it exists. The maintainer-approval mechanism for removing or weakening gate evidence (ADR 0047 item 6) is owed too, with the agent-identity ticket, so the gate-evidence job fails on any finding until it exists.
+# Owed, not built here: ADR 0047 item 1 puts a review-record check inside the required check. It is not built yet because the reviewer identity is not settled (ADR 0047 item 5); until it exists, the CTO session confirms by process that each round came from a session it started (ADR 0047, amendment "merges by the CTO session"). The maintainer-approval mechanism for removing or weakening gate evidence (ADR 0047 item 6) is owed too, with the agent-identity ticket, so the gate-evidence job fails on any finding until it exists.
 #
 # The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047 item 7; required there for harness_paths.py, applied here to every check). A pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library.
 #
@@ -286,7 +286,7 @@ jobs:
           fi
           python3 -I "$RUNNER_TEMP/check.py" "$GITHUB_EVENT_PATH" "$BASE" "$HEAD"
 
-  # Removing or weakening gate evidence needs maintainer approval (ADR 0047 item 6). The approval mechanism is not defined yet (owed with the agent-identity ticket), so the check fails on any finding.
+  # Removing or weakening gate evidence needs maintainer approval (ADR 0047 item 6 and its amendment "merges by the CTO session"). The approval mechanism is not defined yet (owed with the agent-identity ticket), so the check fails on any finding.
   gate-evidence:
     name: gate evidence
     needs: range
@@ -400,7 +400,7 @@ jobs:
               *) continue ;;
             esac
             if ! git cat-file -e "$HEAD:$path" 2>/dev/null; then
-              echo "::error::$path exists at the base commit but not at the head commit. Deleting a test needs maintainer approval (ADR 0047 item 6)."
+              echo "::error::$path exists at the base commit but not at the head commit. Deleting a test needs maintainer approval (ADR 0047 item 6 and its amendment 'merges by the CTO session')."
               missing=1
             fi
           done < <(git ls-tree -r -z --name-only "$BASE" -- .claude/hooks .github/scripts)
