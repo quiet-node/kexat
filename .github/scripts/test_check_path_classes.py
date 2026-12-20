@@ -43,14 +43,17 @@ EXPECTED = [
     ("app/Kexat/Kexat.entitlements", 3, M),  # entitlements
     ("Packaging/entitlements/kexatd.entitlements", 3, M),
     ("spikes/f1-sp-16/peer.entitlements", 3, M),  # entitlements anywhere
+    ("experiments/F1-SP-16/peer.entitlements", 3, M),
     ("crates/kexat-wire/fixtures/test.entitlements", 3, M),
     ("app/Kexat.xcodeproj/project.pbxproj", 3, M),  # code-signing settings
+    ("experiments/F1-SP-16/Peer.xcodeproj/project.pbxproj", 3, M),  # code-signing settings anywhere
+    ("experiments/F1-SP-16/Signing.xcconfig", 3, M),  # code-signing settings anywhere
     ("extension/manifest.json", 3, M),  # extension manifest
     ("Vectors/statement/format1.json", 3, M),
     (".github/workflows/ci.yml", 3, M),
     # Docs.
     ("docs/research/TECHNICAL_RESEARCH.md", 0, N),
-    ("docs/adr/0001-example.md", 0, M),
+    ("docs/adr/0001-example.md", 3, M),
     ("docs/product/PRD.md", 0, M),
     ("docs/architecture/SYSTEM_ARCHITECTURE.md", 0, M),
     ("docs/security/SECURITY_ARCHITECTURE.md", 0, M),
@@ -76,7 +79,7 @@ EXPECTED = [
     ("Cargo.toml", 2, M),
     ("crates/kexat-wire/Cargo.toml", 2, M),  # [lints] and [profile.*] tables
     ("crates/kexat-crypto/Cargo.toml", 3, M),
-    ("docs/adr/0047-engineering-process-and-harness.md", 2, M),
+    ("docs/adr/0047-engineering-process-and-harness.md", 3, M),
     # Pure-logic crates and other code.
     ("crates/kexat-wire/src/reader.rs", 2, N),
     ("crates/kexat-parsers/src/restore.rs", 3, M),  # backup and recovery parsers
@@ -91,6 +94,12 @@ EXPECTED = [
     ("tests/t2/install.rs", 2, N),
     ("Fixtures/compat/v1/vault.db", 2, N),
     ("spikes/f1-sp-1/main.swift", 2, N),
+    # Spike code and reports (ADR 0047, amendment of 2026-12-14).
+    ("experiments/F1-SP-14/README.md", 2, M),
+    ("experiments/F1-SP-14/main.swift", 2, M),
+    ("experiments/CLEANUP.md", 2, M),
+    ("experiments/verify-clean.sh", 2, M),
+    ("experiments/TEMPLATE.md", 2, M),
     ("vendor/zeroize/src/lib.rs", 2, M),
     ("third_party/age/cmd/age/age.go", 2, M),
     ("Cargo.lock", 2, N),
@@ -288,7 +297,8 @@ class Floor(unittest.TestCase):
         for old, new in (
             ("S3 maintainer /Packaging/", "S2 maintainer /Packaging/"),
             ("S2 - /crates/kexat-wire/", "S2 - /crates/kexat-wire/\nS1 - /crates/"),
-            ("S0 maintainer /docs/adr/", "S0 - /docs/adr/"),
+            ("S3 maintainer /docs/adr/", "S2 maintainer /docs/adr/"),
+            ("S3 maintainer /docs/adr/", "S0 maintainer /docs/adr/"),
             ("S3 maintainer *.entitlements", "S2 maintainer *.entitlements"),
             ("S3 maintainer /extension/manifest.json", "S2 maintainer /extension/manifest.json"),
             ("S3 maintainer /crates/kexat-store/", "S2 - /crates/kexat-store/"),
@@ -510,7 +520,7 @@ class ClassifyMode(unittest.TestCase):
         self.assertTrue(out.endswith("HIGHEST\tS2\t-\n"))
 
     def test_summary_reports_approval_for_low_class(self):
-        code, out, _ = self.run_mode(b"docs/adr/0001-example.md\ndocs/research/a.md\n")
+        code, out, _ = self.run_mode(b"docs/product/PRD.md\ndocs/research/a.md\n")
         self.assertEqual(code, 0)
         self.assertTrue(out.endswith("HIGHEST\tS0\tmaintainer\n"))
 
