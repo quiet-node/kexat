@@ -1,10 +1,12 @@
 # Path-to-class table (ADR 0047 item 2, AGENTS.md section 8).
 #
-# Maps repository paths to the security class S0 to S3 and to whether a change
-# needs maintainer approval. The class of a pull request is the highest class
+# Maps repository paths to the security class S0 to S3 and to whether the path
+# defines or evidences a gate (the approval column). A change on such a path
+# merges on the bar of ADR 0047, amendment "merges by the CTO session", and
+# needs maintainer approval only in the cases that amendment lists. The class of a pull request is the highest class
 # of its changed paths; the author also declares a class, and the higher of
-# the two applies. CODEOWNERS must require @quiet-node on exactly the paths
-# this table sends to maintainer approval; .github/scripts/check_path_classes.py
+# the two applies. CODEOWNERS must list @quiet-node on exactly the paths
+# this table marks in the approval column; .github/scripts/check_path_classes.py
 # checks that and the grammar below.
 #
 # Raising a class or adding approval is always allowed. Lowering a class or

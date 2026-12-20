@@ -1,7 +1,7 @@
 # Code owners (ADR 0047 item 6, AGENTS.md section 8).
 #
-# @quiet-node is a required reviewer on exactly the paths that need
-# maintainer approval: the harness paths, docs/adr/, docs/product/,
+# @quiet-node is listed on exactly the paths that define or evidence a gate
+# (ADR 0047, amendment "merges by the CTO session"): the harness paths, docs/adr/, docs/product/,
 # docs/architecture/, docs/security/, docs/spikes/, Vectors/, vendor/,
 # third_party/, Packaging/, the dependency allowlist files, and every path
 # .github/path-classes.txt classes S3, including every path it does not
