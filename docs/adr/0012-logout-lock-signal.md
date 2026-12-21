@@ -75,4 +75,4 @@ Read with ADR 0044. The Rust core evaluates the same predicate: the owner-uid `l
 
 ## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
 
-ADR 0059 item 2 (PRD OQ-116) proposes that 0.1 has no lock at every start and no logout lock: the core unlocks by itself and stays unlocked when the owner logs out. The owner's containment control in 0.1 is to stop the vault service as administrator, or to uninstall. Spike SA/S-1 gates 0.2 only (ADR 0059 item 18, OQ-129). The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-116 and OQ-129 are ruled.
+ADR 0059 item 2 (PRD OQ-116) proposes that 0.1 has no lock at every start and no logout lock: the core unlocks by itself and stays unlocked when the owner logs out. In 0.1 the owner can stop the vault service as administrator, or uninstall; this is an available action, not a claimed containment control (SEC 11.3). Spike SA/S-1 gates 0.2 only (ADR 0059 item 18, OQ-129). The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-116 and OQ-129 are ruled.
