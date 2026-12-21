@@ -6,8 +6,8 @@ Operating guide for AI coding agents working in this repository. Read it fully b
 
 - Kexat is an open-source (AGPL-3.0), self-hosted secrets vault for macOS (Apple silicon with Touch ID, macOS 15 or later), built for AI agents. It is the agent vault only: the owner keeps their existing password manager for daily use (PD-49).
 - Agents use secrets without reading them wherever possible (SSH signing in the vault, blind HTTP sent by the courier, child-process injection). The owner sets a guard level per secret; an Ask secret needs the owner's Touch ID approval, asked once per agent session per secret (PD-52), except an Ask passkey, which needs Touch ID for every signature, and no grant serves one (PD-91); with the owner's starting-level setting on, what an agent creates starts at Free (PD-87 to PD-89). Website login, signup and passkeys are in the first release through a Chrome extension and a native messaging bridge, built last (PD-63, PD-65 to PD-67, ADR 0052), with a stated limit: any program of the owner account can obtain a Free website login through the bridge, and an agent that controls the browser can read a filled password. The owner's containment control is the Seal: a menu bar item of the app that wipes the keys from memory and ends every grant; only Touch ID unseals (PD-64, ADR 0048). Databases and other non-web connections are design-only (ADR 0053).
-- Shape: a Rust core, the vault (daemon `kexatd`, CLI and MCP server `kexat`, SSH agent, parser helper `kexat-parse`, all logic), which stores, guards, decides and signs and never contacts an outside server; the courier, a small separate Rust process under its own role account (recommended, ADR 0050) and the only part of Kexat that goes online, which sends each web request the vault allows from a fresh process to the host recorded for the secret (the owner's record, or, for a record an agent created with the starting-level setting on, the host frozen at its creation, PD-88) with the secret in its one recorded header, and performs the update check as a job with no secret (PD-59, PD-69, ADR 0050); a native messaging host that bridges the Chrome extension to the core (ADR 0052); plus a small Swift macOS app (popup UI, Touch ID, Secure Enclave keys). The app and the core talk over a local Unix socket with peer checks; there is no FFI between them and no XPC (PD-50, ADR 0044).
-- Design is finished and was accepted on 2026-12-07 (CON-07, PD-44), with later changes recorded as PD rows and ADRs. ADR 0048 (as amended, except `end_grants_and_sessions`, which stays proposed), ADR 0050, ADR 0051, ADR 0052 and ADR 0053 (design only) were accepted on 2026-12-12 (PD-93), each keeping its pending conditions. ADR 0054, ADR 0055 and ADR 0056 were accepted on 2026-12-13 (PD-101), each keeping its pending conditions. Implementation is still gated: nothing is built until the gate spikes in section 6 have passed and the internal cryptography review (ADR 0042) has no blocking finding (IMPLEMENTATION_PLAN M1). Milestone M0 holds the Phase 0 spikes plus the engineering process and the project harness (ADR 0047); M1 builds the Cargo workspace and production CI. The repository is public (PD-96). Phase 0 spikes are authorized on the project's one Mac, with no backup required: rows that need root or system-wide state run only in a disposable local macOS guest, and rows that need Touch ID or the Secure Enclave and no root run in a separate, Standard macOS user account used only for testing (PD-42 as amended by PD-46 and PD-98); no spike has run. There is zero budget: no paid review and no spare test Mac (PD-46, ADR 0042).
+- Shape: a Rust core, the vault (daemon `kexatd`, CLI and MCP server `kexat`, SSH agent, parser helper `kexat-parse`, all logic), which stores, guards, decides and signs and never contacts an outside server; the courier, a small separate Rust process under its own role account (recommended, ADR 0050) and the only part of Kexat that goes online, which sends each web request the vault allows and performs the update check as a job with no secret (PD-59, PD-69, ADR 0050; its rules are in section 3 rule 3); a native messaging host that bridges the Chrome extension to the core (ADR 0052); plus a small Swift macOS app (popup UI, Touch ID, Secure Enclave keys). The app and the core talk over a local Unix socket with peer checks; there is no FFI between them and no XPC (PD-50, ADR 0044).
+- Design is finished and was accepted on 2026-12-07 (CON-07, PD-44), with later changes recorded as PD rows and ADRs. Each ADR's status, acceptance date and pending conditions are in [docs/adr/README.md](docs/adr/README.md). Implementation is still gated: nothing is built until the gate spikes in section 6 have passed and the internal cryptography review (ADR 0042) has no blocking finding (IMPLEMENTATION_PLAN M1). Milestone M0 holds the Phase 0 spikes plus the engineering process and the project harness (ADR 0047); M1 builds the Cargo workspace and production CI. The repository is public (PD-96). Phase 0 spikes are authorized on the project's one Mac, with no backup required, under the limits of section 4 (PD-42 as amended by PD-46 and PD-98); no spike has run. There is zero budget: no paid review and no spare test Mac (PD-46, ADR 0042).
 
 ## 2. Source of truth and priority
 
@@ -33,7 +33,7 @@ Repository skills in [.claude/skills/](.claude/skills/) (each line from the skil
 - `spikes`: before planning, running, recording or citing a spike (ids like F1/SP-14, F2/S-6, SA/S-1, TM/SP-01, QA/S-n).
 - `swift-standards`: before writing, changing or reviewing Swift code, the Xcode project, entitlements, code-signing settings or any Package.swift in the macOS app.
 
-The Keel plugin (ADR 0058), pinned in `.claude/settings.json` and configured by `.claude/keel.toml`, adds `/keel:ticket` (write a ticket), `/keel:pr-check` (run the pull request check locally), `/keel:review` (run one review round, section 10), `/keel:commit` (commit with a checked title and `-s`) and `/keel:setup` (turn on the CI check, run once by the maintainer). Each clone runs these two commands once, with `<keel-sha>` the `ref` in `.claude/settings.json`, because `claude plugin install` alone does not find the marketplace on a fresh machine (Keel README, "Install" step 2): `claude plugin marketplace add "quiet-node/keel#<keel-sha>" --scope project`, then `claude plugin install keel@keel --scope project`. After a pin move, each clone runs the same `marketplace add` with the new commit, then `claude plugin update keel@keel --scope project` (Keel README, "Updating Keel"). Its manual is the Keel README at the pinned commit; where it and a record of this repository differ, the record wins and the difference is raised (section 5).
+The Keel plugin (ADR 0058), pinned in `.claude/settings.json` and configured by `.claude/keel.toml`, adds `/keel:ticket` (write a ticket), `/keel:pr-check` (run the pull request check locally), `/keel:review` (run one review round, section 10), `/keel:commit` (commit with a checked title and `-s`) and `/keel:setup` (turn on the CI check, run once by the maintainer). Each clone installs it once, and again after a pin move, by the steps of the Keel README at the pinned commit ("Install" step 2 and "Updating Keel"), because `claude plugin install` alone does not find the marketplace on a fresh machine. Where the README and a record of this repository differ, the record wins and the difference is raised (section 5).
 
 ## 3. Hard rules
 
@@ -52,21 +52,17 @@ These are not style. A change that breaks one is rejected, whatever else it does
 
 ## 4. Build and test commands
 
-All commands except the harness checks are TBD until milestone M1 creates the build (M0 holds the spikes and the harness, ADR 0047). Do not invent or guess commands; when M1 lands, replace each TBD with the exact command and keep this table as the single list.
+Only the harness checks have commands today. Every other command (fast build check, tests, coverage, fuzzing, scans, supply-chain checks, builds) is TBD until milestone M1 creates the build (M0 holds the spikes and the harness, ADR 0047). Do not invent or guess commands; when M1 lands, add each exact command here and keep this section as the single list.
 
-| Purpose | Command |
-|---|---|
-| Fast build check (debug build, `cargo fmt` check, `cargo clippy`, Swift app build) | TBD (M1) |
-| Pure-logic tests, tier T1 (`cargo test`, CI on Linux and macOS) | TBD (M1) |
-| Installer, launchd, socket admission and update tests, tier T2 (free GitHub-hosted macOS runners, the repository being public; test identity; the macOS 27 leg is open in PRD OQ-97) | TBD (M1) |
-| Touch ID and Secure Enclave matrix, tier T3 (the project's Mac, separate test account, person present; Touch ID in a VM is UNVERIFIED and not relied on) | TBD (M1), per release candidate |
-| Coverage (95 percent on decision logic, 85 percent elsewhere; PD-54) | TBD (M1) |
-| Fuzzing (cargo-fuzz on every parser, 24-hour zero-crash gate run overnight) | TBD (M1) |
-| Secret-hygiene and plaintext-spill scans | TBD (M1) |
-| Dependency and licence allowlist check (cargo-deny, cargo-vet) | TBD (M1) |
-| Reproducible build check and attestations | TBD (M1) |
-| Release build | TBD (M1), release lead only |
-| Harness checks (ADR 0047): tests of the CI check scripts, among them the harness-path one-concern check; local agent hook tests (need `jq` and `cargo`); CODEOWNERS and path-to-class consistency. The review-record check is not built. | `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p 'test_*.py'`; `bash .claude/hooks/test-hooks.sh`; `python3 .github/scripts/check_path_classes.py` |
+Harness checks (ADR 0047): tests of the CI check scripts, among them the harness-path one-concern check; local agent hook tests (need `jq` and `cargo`); CODEOWNERS and path-to-class consistency. The review-record check is not built.
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+bash .claude/hooks/test-hooks.sh
+python3 .github/scripts/check_path_classes.py
+```
+
+Test tiers and gates planned for M1, with the facts no other record carries: T1 is `cargo test` on Linux and macOS; T2 (installer, launchd, socket admission, update tests) runs on free GitHub-hosted macOS runners with a test identity, the macOS 27 leg being open in PRD OQ-97; T3 (Touch ID and Secure Enclave matrix) runs on the project's Mac in the separate test account with a person present, per release candidate, and Touch ID in a VM is UNVERIFIED and not relied on; coverage is 95 percent on decision logic and 85 percent elsewhere (PD-54); every parser joins the 24-hour cargo-fuzz zero-crash gate run overnight; the release build is for the release lead only.
 
 Standing rules until then:
 
@@ -156,12 +152,7 @@ Treat every byte that an agent, a remote server, a file from disk, a backup, an 
 
 Every pull request is classified. The author states the class in the description. The class is also derived from the changed paths by the path-to-class table kept beside CODEOWNERS, which uses the higher class where it is unsure what a path holds (PD-57); the pull request description check of the harness workflow compares the two, and a mismatch between the declared and the derived class is a blocker (ADR 0047). No reviewer raises the class above the table for what a change contains: a change that needs a higher class than its paths derive gets it by a separate pull request that raises the path's class in the table (ADR 0058, Consequences).
 
-| Class | Examples | Review required |
-|---|---|---|
-| **S0: no security surface** | Docs without claims, formatting, tests that touch no guard | One reviewer. |
-| **S1: ordinary code** | UI layout, non-secret logic, build scripts that fetch nothing | One reviewer; CI gates. |
-| **S2: security-relevant** | Any parser or decoder of external bytes, socket code, logging, error text, popups, storage layout, installer or launchd code, dependency changes, `unsafe` or FFI code, release scripts | Security lead review plus a second reviewer; threat model rows named; hostile-input tests; fuzz corpus updated. |
-| **S3: critical** | Key hierarchy, wraps, approval statement, Touch ID binding, backup and recovery, egress and header injection, cut-off counter, write limits, update and install path, signing, peer admission, entitlements | S2 plus a cryptography decision (section 10) and maintainer sign-off in the cases of the merge rule; ADR cited; test vectors; review gate of ADR 0033 as replaced by ADR 0042 where crypto is touched. |
+The class table (S0 to S3, with the examples and the review each class needs) is in the `kexat-security` skill, section "Review class".
 
 Every S2 or S3 pull request description answers, in a short checklist:
 
