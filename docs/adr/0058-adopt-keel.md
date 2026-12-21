@@ -143,7 +143,7 @@ Accepted 2026-12-20 by the maintainers (PRD PD-104), with the ADR 0047 amendment
 
 ## Amendment (2026-12-20): Keel v0.2.0
 
-Accepted 2026-12-21 by the maintainers; proposed 2026-12-20. Everything above stays as written and is read with this amendment. It admits the Keel commit that pull request 59 pins; the pin moves by Decision 9, with maintainer approval.
+Accepted 2026-12-21 by the maintainers, whose approval is quoted on pull request 61; proposed 2026-12-20. Everything above stays as written and is read with this amendment. It admits the Keel commit that pull request 59 pins; the pin moves by Decision 9, with maintainer approval.
 
 - **Decision 1.** From the merge of the pin move, read: Keel v0.2.0 at commit `6420b50182222fd728dd08bf806211a75d10b565`, as the plugin pinned in `.claude/settings.json` and as the reusable CI workflow pinned in the caller. The ADR 0054 amendment "Keel v0.2.0" admits that commit for the Keel check job.
 - **Security and operational implications 3, allowed actions.** The one pattern of `patterns_allowed` is replaced, right after the pin move merges, by exactly `quiet-node/keel/.github/workflows/pr-check.yml@6420b50182222fd728dd08bf806211a75d10b565`. No other pattern is admitted. Until it is replaced, the caller on `main` names a commit the setting does not allow, so the order is: merge, then replace.

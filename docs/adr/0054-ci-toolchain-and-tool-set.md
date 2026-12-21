@@ -287,7 +287,7 @@ Recorded here because they govern this job; made by the maintainer through `/kee
 
 ## Amendment (2026-12-20): Keel v0.2.0
 
-Accepted 2026-12-21 by the maintainers, with the ADR 0058 amendment of the same title; proposed 2026-12-20. Everything above stays as written and is read with this amendment.
+Accepted 2026-12-21 by the maintainers, whose approval is quoted on pull request 61, with the ADR 0058 amendment of the same title; proposed 2026-12-20. Everything above stays as written and is read with this amendment.
 
 - **Admitted for the Keel check job only.** In the row of the reusable workflow `quiet-node/keel/.github/workflows/pr-check.yml`, from the merge of the pin move read the version as commit `6420b50182222fd728dd08bf806211a75d10b565` (Keel v0.2.0), the full SHA in the caller's `uses:` line, equal to the `ref` in `.claude/settings.json`, in place of commit `5d5dde27355c46c27100e84824ca8e6a03a27d4b`. Every other cell of that row, and every other row, exception and setting of the amendment "Keel check job", stays as written.
 - **Repository settings.** The one pattern the allowed-actions setting admits becomes `quiet-node/keel/.github/workflows/pr-check.yml@6420b50182222fd728dd08bf806211a75d10b565`, replaced right after the pin move merges.
