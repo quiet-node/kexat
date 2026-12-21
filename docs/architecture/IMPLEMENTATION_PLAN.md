@@ -408,9 +408,9 @@ Every spike ID resolves to the row or rows that carry it; where a test is split,
 
 ### 2.8 The 0.1 gating (ADR 0059)
 
-ADR 0059 item 18 (OQ-129, OQ-130, ruled) sets the gating below for a 0.1 release. **No pass criterion changes, and no existing row of sections 2.3 to 2.5 is changed:** a row's effect only says whether it gates 0.1, gates 0.1 before its work package, or waits for 0.2. Four new rows, SA/S-12, SA/S-13, SA/S-14 and SA/S-15, carry the 0.1 courier isolation, the 0.1 terminal import, the 0.1 backup copier and the 0.1 update path; SA/S-10, F5/SP-8 and F3/S7 stay as written. Section 2.7 and the rows above stand as written for 0.2. Rows of type Informs, Retired, Void or Replaced are not gates and are not listed; the AC-38 release gate is unchanged for 0.1 and, not being a spike row, is not listed. A row whose basis says "Derived" is not named in item 18; its effect follows from item 18's rule that a gate that guards work 0.1 still builds stays a gate, and maintainers confirm it with OQ-129.
+ADR 0059 item 18 (OQ-129, OQ-130, ruled) sets the gating below for a 0.1 release. **No pass criterion changes, and no existing row of sections 2.3 to 2.5 is changed:** a row's effect only says whether it gates 0.1, gates 0.1 before its work package, or waits for 0.2. Four new rows, SA/S-12, SA/S-13, SA/S-14 and SA/S-15, carry the 0.1 courier isolation, the 0.1 terminal import, the 0.1 backup copier and the 0.1 update path; SA/S-10, F5/SP-8 and F3/S7 stay as written. Section 2.7 and the rows above stand as written for 0.2. Rows of type Informs, Retired, Void or Replaced are not gates and are not listed; the AC-38 release gate is unchanged for 0.1 and, not being a spike row, is not listed. A row whose basis says "Derived" is not named in item 18; its effect follows from item 18's rule that a gate that guards work 0.1 still builds stays a gate, as ruled with OQ-129.
 
-| Row | Proposed effect | Basis |
+| Row | Effect | Basis |
 |---|---|---|
 | F1/SP-1 | Gates 0.2 only | Item 18 |
 | F1/SP-2 | Gates 0.2 only | Item 18: marked host |
@@ -437,7 +437,7 @@ ADR 0059 item 18 (OQ-129, OQ-130, ruled) sets the gating below for a 0.1 release
 | F5/SP-11 design pass | Gates 0.1 before its work package (unchanged) | Item 18 |
 | F1/SP-4 | Gates 0.2 only | Item 18: marked host |
 | F1/SP-6 | Gates 0.2 only | Item 18: marked host |
-| TM/SP-26 | Gates 0.1 before its work package (unchanged) | Derived, not named in item 18: storage rollback and hints; maintainers to confirm |
+| TM/SP-26 | Gates 0.1 before its work package (unchanged) | Derived, not named in item 18: storage rollback and hints; ruled with OQ-129 |
 | F1/SP-8 | Gates 0.2 only | Item 18: marked host |
 | F1/SP-9 | Gates 0.2 only | Derived, not named in item 18: lock and logout lifecycle, marked blocked |
 | F1/SP-10 | Gates 0.2 only | Item 18: marked host |
