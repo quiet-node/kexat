@@ -84,3 +84,7 @@ On 2026-12-07 PRD OQ-40 was decided as PRD PD-38, a reading of PD-21: three limi
 ## Amendment (2026-12-12): ADR 0052 accepted
 
 - On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with it, as tied to it: the amendment of 2026-12-11 "fill limits and signup" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status.
+
+## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
+
+ADR 0059 item 6 (PRD OQ-120) proposes that the write limits of this ADR stay as a runaway guard in 0.1, that the limit of 200 writes in any 24 hours is raised well above 200 to a number set during the build from measured agent use, and that the per-value and kept-storage limits are unchanged. The new number is recorded by an amendment of ADR 0059. The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-120 is ruled.

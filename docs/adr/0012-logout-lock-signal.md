@@ -72,3 +72,7 @@ On 2026-12-07 PRD OQ-37 was decided as recommended, with no change; the decision
 ## Amendment (2026-12-09, PD-50)
 
 Read with ADR 0044. The Rust core evaluates the same predicate: the owner-uid `loginwindow` process pinned by pid and start time at each unlock, polled every 2 seconds. Process facts (`proc_pidpath`, start time, parent) and the `SCDynamicStore` console-user notifications are OS calls without a safe binding in the allowlist, so they sit in the one reviewed unsafe crate (ADR 0044). The lock-within-5-seconds criterion of F1/SP-9 applies with or without the notification wake-up. The pre-approved fallback, the root session watcher `<id>.sessiond`, would be a Rust binary that reports to the core over a Unix socket with the same peer checks (ADR 0044), in place of "a fourth Mach listener". Lock still wipes the VMK and subkeys (zeroising secret buffer) and ends grants, sessions, popups and helper jobs. SA/S-1 is unchanged and still gates this ADR.
+
+## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
+
+ADR 0059 item 2 (PRD OQ-116) proposes that 0.1 has no lock at every start and no logout lock: the core unlocks by itself and stays unlocked when the owner logs out. The owner's containment control in 0.1 is to stop the vault service as administrator, or to uninstall. Spike SA/S-1 gates 0.2 only (ADR 0059 item 18, OQ-129). The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-116 and OQ-129 are ruled.

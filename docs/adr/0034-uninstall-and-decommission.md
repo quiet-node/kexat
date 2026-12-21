@@ -72,3 +72,7 @@ On 2026-12-07 PRD OQ-43 was decided as PRD PD-41, which adds FR-50 and AC-60 for
 ## Amendment (2026-12-12): ADR 0050 and ADR 0052 accepted
 
 - On 2026-12-12 the maintainers accepted ADR 0050 and ADR 0052 (PRD PD-93), each keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with them, as tied to them: the amendment of 2026-12-11 "courier and browser bridge" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status.
+
+## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
+
+ADR 0059 items 13 and 17 (PRD OQ-115, OQ-125) propose that 0.1 has no Mac app and no Touch ID, so the Touch ID confirmation of remove-everything and the app's removal of its own artefacts are not part of 0.1. ADR 0059 names the stop of the vault service as administrator, or the uninstall, as the owner's containment control in 0.1, and does not set what confirms remove-everything there. The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-115 and OQ-125 are ruled. That 0.1 confirmation is left to the amendment that accepts it.

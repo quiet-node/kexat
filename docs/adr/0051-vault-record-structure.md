@@ -144,3 +144,7 @@ The maintainers decided on 2026-12-13 (PRD PD-94, answering OQ-95). Where this a
 - **Owner control.** The owner can raise the level of any record at any time (PD-08).
 - **Warning.** When the owner turns the setting on, the owner window shows, among the fixed texts of recommendation (a) of the starting-level setting, a fixed text saying that a passkey the owner registers through the browser also starts at Free with no Touch ID, and the documentation states the same. The rest of recommendation (a) stays a recommendation.
 - **Guards unchanged.** Only the owner turns the setting on, with Touch ID on the owner socket; records the owner made outside the bridge keep their level (PRD PD-87).
+
+## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
+
+ADR 0059 items 9 and 10 (PRD OQ-121, OQ-122) propose that in 0.1 a record's host is fixed when the record is saved and never changes, with no change command and no copy to a new host, and that each secret carries a blind or visible mark fixed at save. Item 3 (OQ-117) proposes that every record is Free, so the starting-level setting and the owner review of agent records do not apply in 0.1. The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-117, OQ-121 and OQ-122 are ruled.

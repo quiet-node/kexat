@@ -85,3 +85,7 @@ Read with ADR 0044 and ADR 0046.
 ## Amendment (2026-12-12): ADR 0050 and ADR 0052 accepted
 
 - On 2026-12-12 the maintainers accepted ADR 0050 and ADR 0052 (PRD PD-93), each keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with them, as tied to them: the amendment of 2026-12-11 "website login tools and courier codes" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status.
+
+## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
+
+ADR 0059 items 3, 4, 10, 11 and 12 (PRD OQ-117, OQ-118, OQ-122, OQ-123, OQ-124) propose that in 0.1 agent requests use one strict format read by one decoder with a size cap, a depth cap and a typed error, that only Free records exist, that agents create, change and delete records with no owner review, that website passwords are returned and API keys stay blind, and that a TOTP code, never the seed, is returned. Item 13 (OQ-124) proposes that "the shim holds no secrets" does not hold in 0.1: with no app, `kexat` holds import plaintext, a revealed visible password and a TOTP code, each only in the secret buffer type and only for the one call; and item 13 proposes one hand-written capped JSON decoder in `kexat`, shared by MCP and the import, with no JSON library, following ADR 0056. The one binary is unchanged. The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-117, OQ-118, OQ-122, OQ-123 and OQ-124 are ruled.

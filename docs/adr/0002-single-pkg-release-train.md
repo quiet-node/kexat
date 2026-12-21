@@ -84,3 +84,7 @@ Read with ADR 0044, ADR 0045 and ADR 0046. The single package now installs `bin/
 ## Amendment (2026-12-12): ADR 0050 and ADR 0052 accepted
 
 - On 2026-12-12 the maintainers accepted ADR 0050 and ADR 0052 (PRD PD-93), each keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with them, as tied to them: the amendment of 2026-12-11 "the courier and the browser bridge in the package" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status.
+
+## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
+
+ADR 0059 item 13 (PRD OQ-125) proposes that 0.1 has no Swift app, so the 0.1 package installs no owner app and no LaunchAgent for it, and the owner uses the `kexat` command in a terminal. Item 12 (OQ-124) proposes that the install is run once in the owner's terminal with the administrator password typed by the owner. The single signed package, root ownership and the release train are not changed. The original decision stays in force for 0.2 and later, and for 0.1 too until ADR 0059 is accepted and OQ-124 and OQ-125 are ruled.
