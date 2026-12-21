@@ -98,3 +98,7 @@ This amendment changes no decision. It narrows how the trade-off analysis reads.
 ## Amendment (2026-12-12): ADR 0050 and ADR 0052 accepted
 
 - On 2026-12-12 the maintainers accepted ADR 0050 and ADR 0052 (PRD PD-93), each keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with them, as tied to them: the amendment of 2026-12-11 "the courier and the browser bridge without a Team ID" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status; ADR 0049, named in the amendment "integrity at use, not only the first launch", stays Proposed.
+
+## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
+
+ADR 0059 item 18 (PRD OQ-129) proposes that spikes F1/SP-14 and F1/SP-16 gate 0.2 only and are dropped from the M1 entry criteria for 0.1, and that no pass criterion changes. Item 2 (OQ-116) proposes that 0.1 has no Secure Enclave key, so the key confinement question of F1/SP-14 does not arise in 0.1. Whether the vault key file is out of reach of owner-account programs is decided by TM/SP-01. The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-116 and OQ-129 are ruled.

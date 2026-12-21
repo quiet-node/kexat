@@ -127,3 +127,7 @@ There is no separate display digest. The app renders the popup only from the dec
 ## Amendment (2026-12-13): CBOR encoding
 
 - The question left by the amendment of 2026-12-09, how the deterministic CBOR encoding is produced (a small encoder in the core or a CBOR library), is answered by ADR 0056, accepted on 2026-12-13 (PRD PD-101): a hand-written encoder in the core and no CBOR library. The core still only encodes statements and never decodes them; the statement format and its encoding are unchanged, and the encoder waits for PRD OQ-64 as this ADR says, at both the statement level and the item level (ADR 0056 amendment of 2026-12-13).
+
+## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
+
+ADR 0059 item 3 (PRD OQ-117) proposes that Ask and Never move to 0.2 and that every record in 0.1 is Free, so 0.1 has no approval popup, no signed approval statement and no statement encoder. The statement format, its encoding and the popup text rules stay designed for 0.2. The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-117 is ruled.
