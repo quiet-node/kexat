@@ -90,3 +90,7 @@ On 2026-12-07 PRD OQ-29 and OQ-42 were decided as recommended, with no change; t
 
 - On 2026-12-12 the maintainers accepted ADR 0050 and ADR 0052 (PRD PD-93), each keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with them, as tied to them: the amendment of 2026-12-11 "passkey popups and requests in flight" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status.
 - **C-1 and passkeys (PRD PD-89, PD-91).** Every Ask passkey signature is its own popup under PD-07; a grant never serves one. The Touch ID at an agent's passkey creation is a popup only while the owner's starting-level setting is off; with it on there is none. On Free a passkey signs with no popup, as before; every signature is still logged before it is returned.
+
+## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
+
+ADR 0059 item 3 (PRD OQ-117) proposes that 0.1 has only Free records, so there is no approval popup, no popup queue and no per-secret grant. The request ids, caps, counting rules and clock rules stay for the requests 0.1 serves. The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-117 is ruled.

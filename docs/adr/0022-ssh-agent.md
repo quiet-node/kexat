@@ -78,3 +78,7 @@ Read with ADR 0044 and ADR 0045. The Rust core `kexatd` serves the ssh-agent pro
 - **ECDSA signing: open.** ADR 0045 has no library for ECDSA P-256, P-384 or P-521 signing (`p256` is verify-only). The agent-usable key types above are not narrowed by this amendment; the ECDSA part cannot be built until an amendment to ADR 0045 adds a vetted signing implementation under the ADR 0042 review. Narrowing the key types instead would change PD-12 and goes to PRD section 21.
 - **Host-key verification: partly open.** `session-bind` signatures by ECDSA P-256 host keys can be verified with `p256`. Verification for ECDSA P-384, P-521 and RSA host keys has no library in ADR 0045 and is decided at M0 with the signing gap. Until then a bind whose host-key type cannot be verified fails closed, as every failed bind does under the rules above.
 - **Revisit.** "Move the helper to Rust" in the revisit conditions is moot; an interop failure in F2/S-1 is fixed in the Rust parser.
+
+## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
+
+ADR 0059 item 17 (PRD OQ-115) proposes that SSH signing is not part of 0.1 and is a later item. Spike F4/S4 does not gate 0.1 (item 18, OQ-129). The original decision stays in force for later releases, and for 0.1 too until ADR 0059 is accepted and OQ-115 and OQ-129 are ruled.
