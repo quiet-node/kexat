@@ -90,7 +90,3 @@ PRD PD-45 (2026-12-08) accepted the first-release cut list. The first release ad
 ## Amendment (2026-12-08, PD-46 zero budget)
 
 PRD PD-46 and ADR 0042 replace the external cryptography review gate of ADR 0033 with test vectors checked against independent implementations plus an internal adversarial review recorded before build (ADR 0042). A blocking internal finding blocks build and release. Slot L is not in the first release (PD-45), so nothing from this ADR is on the review list; the references to ADR 0033 above are historical. The no-custom-cryptography rule stands, and no guard changes.
-
-## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
-
-ADR 0059 item 16 (PRD OQ-128) proposes that the recovery key, in the PD-20 format, is shown once at install in the owner's terminal and never stored, and that the owner types it back once to prove it. A lost paper recovery key makes every backup unopenable, which is a stated limit of 0.1. The recovery key still opens backups only, and the removal of slot L by PD-45 is unchanged. The original decision stays in force for 0.2 and later, and for 0.1 too until ADR 0059 is accepted and OQ-128 is ruled.

@@ -90,7 +90,3 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 ## Amendment (2026-12-12): ADR 0052 accepted
 
 - On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with it, as tied to it: the amendment of 2026-12-11 "the fill listener returns" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status; the amendment "pinned hash set, shim reconnect, one owner connection, pre-admission bound" stays Proposed, pending PRD OQ-63.
-
-## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
-
-ADR 0059 item 12 (PRD OQ-132) proposes that in 0.1 the core admits a peer on its sockets by the peer's uid (`getpeereid`) plus the peer floor and the wire-protocol version, not by audit token and code identity. The courier channel keeps its peer checks on both sides, by uid. With no app in 0.1 the app socket has no peer. The code-identity admission item and the pinned hash set of this ADR return in 0.2 with F1/SP-16. The peer floor and the protocol range of this ADR are not changed. The stated limit is that any program of the owner account counts as an agent in 0.1. Item 20 (OQ-128) proposes that setup is served at `run/owner.sock` only to a peer with euid 0. The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-128 and OQ-132 are ruled.

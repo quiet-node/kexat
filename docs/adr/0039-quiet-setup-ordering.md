@@ -84,7 +84,3 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 ## Amendment (2026-12-12): ADR 0052 accepted
 
 - On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with it, as tied to it: the amendment of 2026-12-11 "the extension-install hand step" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status; the amendment "quiet phase for every recovery-key flow" stays Proposed, pending PRD OQ-52.
-
-## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
-
-ADR 0059 items 12 and 16 (PRD OQ-124, OQ-128) propose that in 0.1 the install runs once in the owner's terminal, with the administrator password typed by the owner in person. The recovery key is shown once there, the owner writes it down and types it back, then picks the backup folder and runs the import. The five hand steps of PD-14 become these four. The original decision stays in force for 0.2 and later, and for 0.1 too until ADR 0059 is accepted and OQ-124 and OQ-128 are ruled.
