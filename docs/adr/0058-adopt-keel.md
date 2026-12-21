@@ -165,7 +165,7 @@ Accepted 2026-12-21 by the maintainers (PRD PD-105). Everything above stays as w
 
 - **Consequences, "Rounds".** The words "At most 4 rounds in a series instead of 3" no longer apply: a series has the rounds that the Keel README, "Review rules", sets at the pinned commit. The rest of that item stays.
 - **Amendment "Keel v0.2.0", "Review rounds".** The sentences from "The records of this repository set at most 4 rounds" to the end of the item are replaced: the CTO session starts rounds as Keel's rules allow, with no limit of this repository's own. Where Keel runs a round only on the owner's word, that word is the maintainers', given in chat and quoted on the pull request; the CTO session never gives it, since it runs as the owner login.
-- **Amendment "merges by the CTO session".** The maintainer ruling to merge without a clean round follows a round that Keel ends `stopped`, in place of a fourth round that is not clean.
+- **ADR 0047 amendment "merges by the CTO session", "The bar".** As the ADR 0047 amendment "Keel round rules" sets out, the maintainer ruling to merge without a clean round follows a round that Keel ends `stopped`, in place of a fourth round that is not clean.
 
 ### Evidence
 
