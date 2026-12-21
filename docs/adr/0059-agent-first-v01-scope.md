@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-21. Splits the first release into a 0.1 release, with no Mac app, no Touch ID and no Secure Enclave, and a 0.2 release that brings them back. The decision rows it changes are raised to maintainers as PRD section 21 rows OQ-115 to OQ-132; until they are ruled and this ADR is accepted, every accepted ADR, PD row, SA and SEC section stays in force as written, and nothing of 0.1 is built (AGENTS.md section 5 step 7). Each accepted ADR this one changes gets a dated amendment of 2026-12-21 that points here and states the change as proposed; the amendments and the SA, SEC, TM, risk register and plan updates land with this ADR as its dependents, after it, by the maintainers' ruling of 2026-12-21 on how they are split.
+Accepted 2026-12-21, by the owner's decision in chat on that date, on every item of this ADR and every row OQ-115 to OQ-132. Splits the first release into a 0.1 release, with no Mac app, no Touch ID and no Secure Enclave, and a 0.2 release that brings them back. The decision rows it changes were raised to maintainers as PRD section 21 rows OQ-115 to OQ-132, which are closed in PRD section 21 ("Closed on 2026-12-21") with PD-108 to PD-111. The dated amendments of 2026-12-21 in the accepted ADRs, the SA, SEC, TM, risk register and plan updates, and the PRD notes that call this ADR proposed or pending now read as accepted. Code that depends on 0.1 is built under the milestones of IMPLEMENTATION_PLAN, after the gates of item 18, and the ADR 0045 amendment for TOTP lands first, as its own pull request (item 11).
 
 ## Date
 
@@ -85,7 +85,7 @@ Operational: the install, the setup and every update run in the owner's terminal
 
 ## Decision
 
-Adopt option 2 as the 0.1 release. Each item below is proposed; the PRD section 21 row that raises it is named.
+Adopt option 2 as the 0.1 release. Each item below is adopted; the PRD section 21 row that raised it is named, and the rulings of 2026-12-21 that settle what the items left open follow item 28.
 
 1. **Scope and product (OQ-115).** 0.1 is the agents' own password manager. Storage, the key hierarchy below the vault key, the log and the backup format are unchanged.
 2. **Automatic unlock (OQ-116).** The core opens the vault on its own once macOS has unlocked the disk at boot, and after every restart, crash and update. The key that opens the vault is held in a key file of mode 0600, owned by the vault role account (`_kexat`). The key file replaces `slot_d.bin` inside the generation directory `g<n>/`, and is written and flushed with the rest of the generation before the `CURRENT` rename, so the one commit point of SA 5.3.1 stays one. The Time Machine exclusion of `data/`, set by the root install step, covers it. The install checks `fdesetup status` and refuses when FileVault is off (fail closed). The key file is not in the owner's login keychain (a daemon has no data protection keychain, AGENTS.md section 3 rule 9) and needs no crate beyond the standard library. No further wrap is added around it, since a wrap whose key sits beside it would be a construction with no gain (AGENTS.md section 3 rule 1). This replaces the lock at every start (PD-04, PD-52) for 0.1. There is no logout lock in 0.1: the vault is a system daemon that runs independently of the owner's login, so ADR 0012 does not apply until 0.2. The Seal (PD-64, ADR 0048) is not in 0.1, because only Touch ID unseals; it returns in 0.2. Stated limit: root, and a local APFS snapshot (SEC 11.2), obtain the key file and the database together. The key hierarchy is otherwise unchanged; the Secure Enclave wraps of ADR 0008 and ADR 0009 return in 0.2.
@@ -184,6 +184,19 @@ Adopt option 2 as the 0.1 release. Each item below is proposed; the PRD section 
 27. **Courier request checks (OQ-124).** The `kexat` process parses the agent's URL and headers (item 12). The core parses no header bytes and does not parse the path and query, since 0.1 has no parser helper and no parser of agent-supplied structured data runs in the core (AGENTS.md section 7.3): its one strict decoder carries the headers as one length-capped opaque field and the path and query as another, and checks only fixed fields, the method against the allowlist, the field lengths and the body cap, each with a typed error. The courier's request writer (ADR 0057) alone checks the path and query grammar and the headers, since an agent can reach the core without `kexat`. For 0.1 this ADR adds three checks to the writer's refusal list, run at send time only, once per job, on the job's parts before the writer opens a connection or writes any byte, each refusing with a typed error and never repairing: a request-target that breaks the path grammar of the `fields` job in SA 4.3 (a `\`, a `#`, a raw `@` before the first `/`, a `/../`, or `%2f` in either case in the first segment) is refused, beside the writer's own origin-form and character rules; a job that carries an agent header named on the dropped-header list of SA 4.9.1 is refused; and a job whose injected header name or prefix breaks the injected header rule of SA 4.9.1 is refused. Header names are compared without regard to ASCII case. None of these is checked at record save, since the courier never reads the vault. In 0.1 each of these checks runs once, in the courier. 0.1 adopts the writer of ADR 0057, which is still Proposed, with these three checks added by the amendment of 2026-12-21 to ADR 0057 proposed with this ADR, so 0.1 depends on the acceptance of both. The host, port, scheme and the private flag are fixed together at save, and agents cannot set the private flag in 0.1: the core's request decoder refuses an agent request that carries the field, with `invalid_request`.
 28. **Blind values (OQ-122).** Hand-over (`kexat run`, `reveal`, environment injection) is refused for blind records, with no switch. Secret values are never accepted in argv, only from a no-echo prompt or from standard input. The SEC 11 API-key claim is narrowed for 0.1 to "the stored value is never returned". The add and import guidance flags keys with administrator scope. Stated limits: a value the owner enters passes through the owner's account first, and blind starts once it is in Kexat; a key that can create keys gives the agent a working key.
 
+### Rulings of 2026-12-21
+
+By the owner's decision in chat on 2026-12-21, every item above is adopted as written, and the points the items left open are settled as follows.
+
+- **TOTP seed and `reveal` (item 11, PD-109).** `reveal` never shows a TOTP seed, to an agent or to the owner. It shows the current code. The seed is seen once, when the agent saves it at 2FA setup, and is never returned afterwards.
+- **TOTP ahead of its code (item 11, OQ-123).** No TOTP code is written until a separate pull request has amended ADR 0045 for the HMAC and SHA-1 construction of RFC 6238 and the ADR 0042 internal cryptography review has recorded its result. That amendment is not part of the acceptance of this ADR.
+- **Restore in 0.1 (items 20 and 21, PD-110).** A restore rotates the recovery key and the backup check key K_auth, as SA 6.14 step 5 sets out, and shows the new recovery key once in the owner's terminal under the rules of item 20. An old copy of the key file can then no longer forge a backup that passes the check.
+- **Update path without a fallback (items 18 and 23, PD-111).** SA/S-15 has no fallback. If it fails, 0.1 does not ship until the update path is fixed.
+- **Risk ratings (PD-111).** The ratings of R-107 to R-114 stay as written and are revisited at M1.
+- **Open check on the key file (item 2).** TM/SP-01 and F3/S3 still decide whether an owner-account program can read the key file. If one can, 0.1 does not ship as written.
+- **Guest version (item 18, OQ-130).** A spike that names a macOS newer than the project's Mac can run is run on the newest guest the Mac can make, the version is recorded, and the row stays open until it is rerun on the named version.
+- **Build gate (item 18, OQ-129).** For 0.1 the build gate of AGENTS.md section 1 is the re-cut gate set of item 18, with no pass criterion changed. The Touch ID spikes gate 0.2 only.
+
 ## Consequences and accepted compromises
 
 - The 0.1 SEC 11.1 is narrower: the Ask, restart-lock, Secure Enclave, Never, agent-deletion, website-login and passkey claims are not made for 0.1. The API-key claim keeps its courier conditions, loses the hand-over switch wording because 0.1 has no Touch ID switch (a blind secret is never handed over), and is narrowed to "the stored value is never returned" (item 28).
@@ -205,7 +218,8 @@ Adopt option 2 as the 0.1 release. Each item below is proposed; the PRD section 
 
 - TM/SP-01 or F3/S3 shows that an owner-account program can read the vault key file: 0.1 does not ship as written; maintainers decide.
 - SA/S-12 or F2/S-6 fails: its named fallback, or a new ADR.
-- SA/S-14, SA/S-15, F5/SP-3 or SA/S-7 fails: the dependent item (21, 22, 23, 25 or 26) is not built as written; its named fallback, or a new ADR.
+- SA/S-14, F5/SP-3 or SA/S-7 fails: the dependent item (21, 22, 25 or 26) is not built as written; its named fallback, or a new ADR.
+- SA/S-15 fails: 0.1 does not ship until the update path is fixed (Rulings of 2026-12-21).
 - Measured agent use shows the raised write limit is too low or too high: an amendment sets the number.
-- Maintainers rule against any of OQ-115 to OQ-132: this ADR is amended or rejected.
+- Maintainers later reverse any ruling of 2026-12-21: this ADR is amended or superseded.
 - 0.2 planning starts: a new ADR or an amendment sets its milestones.
