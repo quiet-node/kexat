@@ -152,7 +152,12 @@ Treat every byte that an agent, a remote server, a file from disk, a backup, an 
 
 Every pull request is classified. The author states the class in the description. The class is also derived from the changed paths by the path-to-class table kept beside CODEOWNERS, which uses the higher class where it is unsure what a path holds (PD-57); the pull request description check of the harness workflow compares the two, and a mismatch between the declared and the derived class is a blocker (ADR 0047). No reviewer raises the class above the table for what a change contains: a change that needs a higher class than its paths derive gets it by a separate pull request that raises the path's class in the table (ADR 0058, Consequences).
 
-The class table (S0 to S3, with the examples and the review each class needs) is in the `kexat-security` skill, section "Review class".
+| Class | Examples | Review required |
+|---|---|---|
+| **S0: no security surface** | Docs without claims, formatting, tests that touch no guard | One reviewer. |
+| **S1: ordinary code** | UI layout, non-secret logic, build scripts that fetch nothing | One reviewer; CI gates. |
+| **S2: security-relevant** | Any parser or decoder of external bytes, socket code, logging, error text, popups, storage layout, installer or launchd code, dependency changes, `unsafe` or FFI code, release scripts | Security lead review plus a second reviewer; threat model rows named; hostile-input tests; fuzz corpus updated. |
+| **S3: critical** | Key hierarchy, wraps, approval statement, Touch ID binding, backup and recovery, egress and header injection, cut-off counter, write limits, update and install path, signing, peer admission, entitlements | S2 plus a cryptography decision (section 10) and maintainer sign-off in the cases of the merge rule; ADR cited; test vectors; review gate of ADR 0033 as replaced by ADR 0042 where crypto is touched. |
 
 Every S2 or S3 pull request description answers, in a short checklist:
 
