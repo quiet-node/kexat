@@ -72,12 +72,12 @@ ADR 0059 (Proposed 2026-12-21; PRD OQ-115 to OQ-132) proposes to split release o
 | Website logins | Later: Chrome extension and bridge host | Item 17 |
 | Passkeys | Later | Item 17 |
 | Agent changes and signup | 0.1: agents create, change and delete records at once, every earlier version and deleted record kept and restorable, generated passwords, TOTP, one shared agent space, a write limit raised above 200 in 24 hours (the number set during the build). 0.2: owner-only records, owner review and Touch ID for agent-typed values. Later: signup through the browser | Items 4, 5, 6, 7, 10, 11, 17 |
-| Hand-over | Settled by ADR 0059 item 10: environment-variable hand-over (`kexat run`) exists in 0.1 for visible records only and is refused for blind records; the PD-35 (d) Remote Login rule is kept as written where it does not depend on Touch ID | Open for maintainers to rule with OQ-122 |
+| Hand-over | Shape set by ADR 0059 item 10, final ruling pending OQ-122: environment-variable hand-over (`kexat run`) exists in 0.1 for visible records only and is refused for blind records; the PD-35 (d) Remote Login rule is kept as written where it does not depend on Touch ID | Open for maintainers to rule with OQ-122 |
 | Owner window | 0.1: the `kexat` command in a terminal. 0.2: the owner window with view and copy by Touch ID | Items 13, 17 |
 | Setup and import | 0.1: install in the owner's terminal with the administrator password typed by the owner, four hand steps, terminal import checklist for Bitwarden JSON, 1Password CSV and generic CSV, the export parser in the `kexat` process. 0.2: CXP import | Items 14, 15, 16, 17 |
 | Backup and recovery | 0.1: the backup format and schedule of PD-18 and ADR 0015 unchanged, the recovery key shown once in the terminal, the copy to copy 1 and copy 2 done by `kexat` under the owner's user. 0.2: the app as courier | Items 1, 16, 17 |
 | Log | 0.1 and 0.2, unchanged | Item 1 |
-| Install, update, uninstall | 0.1: install, update notices and uninstall without the app, the bridge host or the parser helper. Later: the bridge host and its manifest | Items 12, 16, 17, 18 (F3/S7 stays a gate) |
+| Install, update, uninstall | 0.1: install, update notices and uninstall without the app, the bridge host or the parser helper. Later: the bridge host and its manifest | Items 12, 16, 17, 18 (SA/S-15 gates 0.1; F3/S7 gates 0.2 only) |
 | Diagnostics | Not settled by ADR 0059; the row stands as written | Open for maintainers |
 
 Spike gating for the split is in section 2.8, and the milestones in section 7.4.
@@ -133,6 +133,7 @@ Run first, in this order of priority. Rows marked host run one after another on 
 | F3/S5 | Gate; blocked | TM/SP-20, TR/SP-20, TR/SP-26 | The root-owned install tree, plists and `SpawnConstraint` resist the admin owner without sudo | Rename or replace bundle and binaries; modify `bin/`, `/Library/LaunchDaemons` (the courier's plist included) and the system-wide native messaging manifest (PD-78 (a)); root places a re-signed foreign binary at the core's path; without a Team ID, root places an ad hoc signed foreign binary that states the genuine signing identifier at the core's path while the `SpawnConstraint` pins that identifier and the code directory hash recorded at install (the launchd part of the former F1/SP-15, ADR 0001 amendment of 2026-12-09) | Only refusals by the core and failing Secure Enclave key access; nothing under `bin/`, `/Library/LaunchDaemons` or the system-wide manifest modifiable; `SpawnConstraint` blocks the foreign binary, including the ad hoc signed one with the genuine identifier | ADR 0001, ADR 0002, WP-9 | None pre-approved: stop and escalate |
 | SA/S-5 | Gate; blocked | TM/SP-20 (app location part) | The app works from inside the root-owned install root, not `/Applications` | LaunchAgent starts the app; Secure Enclave keys work under the confinement of F1/SP-14; iCloud Drive and Dropbox writable through the app (TCC prompts recorded); notifications, menu bar item, an update notice pushed by the core | All as SA Appendix C | SA-D6, ADR 0002, WP-3, WP-9 | FND-11: keep the bundle in `/Applications` and have the LaunchAgent run a root-owned launcher in `bin/` that checks the bundle's code signature before `exec`, with the rename case added to F3/S5; reopens SA-D6 through an ADR |
 | SA/S-14 | Gate (0.1, ADR 0059, Proposed); guest | none (ADR 0059; SA/S-5 re-scoped under a new ID, SA/S-5 unchanged) | 0.1 backup copier: the `kexat` binary run as a root-owned LaunchAgent in the owner's session copies backup ciphertext to the owner's iCloud Drive or Dropbox folder, and the owner is told when the copy is stale | Spike identity in a disposable guest, a spike core and the `kexat` copier binary, ad hoc signed, started by a plist that is root-owned in `/Library/LaunchAgents`. (1) The LaunchAgent starts the copier at login and after a kill; a process of the owner's user cannot edit or replace the plist. (2) The copier writes into an iCloud Drive folder and a Dropbox folder (the sync clients stand in as folders in the guest where they cannot run); record every TCC prompt that appears, its wording, and whether the copier works after a deny. (3) The copier rewrites an acknowledged file that is deleted from the owner's folder, from the core's own retention directory. (4) The notification: post a macOS notification from the non-bundled `kexat` binary run by the LaunchAgent; record the mechanism that works, or that none does, and what the owner sees. (5) Staleness: with copy 1 older than 24 hours, a `kexat` CLI and MCP reply carries the fixed staleness banner. macOS 15, 26 and 27 | The copier starts under the root-owned plist, 0 edits of the plist by the owner's user; the copy reaches the iCloud Drive and Dropbox folders, with every TCC prompt recorded; a deleted acknowledged file is rewritten; the notification mechanism is recorded as measured (a mechanism that shows the owner a message, or a recorded finding that none does); the staleness banner appears on every reply when copy 1 is older than 24 hours. The copier handles ciphertext only: 0 keys and 0 values in its memory or files | ADR 0059 (Proposed; OQ-129), the 0.1 backup copy step of M7, the staleness alarm (ADR 0059 item 21) | The notification cannot be posted from a non-bundled binary: the staleness banner on every reply stays the only owner-visible alarm, and the finding goes to maintainers through PRD section 21. A copier that cannot write to iCloud Drive or Dropbox, or cannot run under a root-owned LaunchAgent: none pre-approved; stop and write a new ADR |
+| SA/S-15 | Gate (0.1, ADR 0059, Proposed); guest | none (ADR 0059; the F3/S7 cells that need neither the app, an Ask grant nor Touch ID; F3/S7 unchanged) | 0.1 update, floors and manifest: update, floors and `client_outdated` behave as designed; the signed-manifest notice path works | Spike identity in a disposable guest. Install N+1 over N with the core running and a build-N `kexat` client running, once with build N at or above the new peer floor and once below it; then install N; mixed installed set; `unregister` then `register`; reboot; replay an older `.pkg` and an older signed manifest; unsigned, altered, oversize and slow manifests (TESTING_STRATEGY IA-10) | Installing N+1 over N: the old core exits, the new core starts and opens by the automatic unlock, and the core floor becomes N+1 after that unlock (SA 6.17 step 3); a still-running build-N `kexat` client at or above the peer floor reconnects, registers a new session and keeps working (ADR 0007, SA 3.5, SA 6.17 step 4); a still-running client below the peer floor gets `client_outdated` (SA 4.12) and exits with the restart message; installing N afterwards: the core stays locked with the "install N+1 or later" refusal; a mixed installed set (only `kexat` replaced) is refused with "reinstall"; replayed older packages and manifests, and unsigned, altered, oversize and slow manifests, are refused | ADR 0059 (Proposed; OQ-129), the 0.1 update path (item 23), the peer floor and the core's manifest parse (item 12) | None pre-approved: stop and escalate |
 
 **Group C. Authorization header injection**
 
@@ -353,6 +354,7 @@ Every spike ID resolves to the row or rows that carry it; where a test is split,
 | | SA/S-12 | SA/S-12 (0.1, ADR 0059, Proposed) |
 | | SA/S-13 | SA/S-13 (0.1, ADR 0059, Proposed) |
 | | SA/S-14 | SA/S-14 (0.1, ADR 0059, Proposed) |
+| | SA/S-15 | SA/S-15 (0.1, ADR 0059, Proposed) |
 | TM section 16 (TR/SP-01 to TR/SP-25 are the same tests) | TM/SP-01, TR/SP-01 | F3/S3 |
 | | TM/SP-02, TR/SP-02 | F3/S1 (toggle part F3/S12) |
 | | TM/SP-03, TR/SP-03 | F1/SP-1 (deletion part F1/SP-8) |
@@ -406,7 +408,7 @@ Every spike ID resolves to the row or rows that carry it; where a test is split,
 
 ### 2.8 Proposed 0.1 gating (ADR 0059)
 
-ADR 0059 item 18 (OQ-129, OQ-130; Proposed, pending maintainers) proposes the gating below for a 0.1 release. **No pass criterion changes, and no existing row of sections 2.3 to 2.5 is changed:** a row's effect only says whether it gates 0.1, gates 0.1 before its work package, or waits for 0.2. Three new rows, SA/S-12, SA/S-13 and SA/S-14, carry the 0.1 courier isolation, the 0.1 terminal import and the 0.1 backup copier; SA/S-10 and F5/SP-8 stay as written. Section 2.7 and the rows above stand as written until ADR 0059 is accepted. Rows of type Informs, Retired, Void or Replaced, and the AC-38 release gate, are not gates and are not listed. A row whose basis says "Derived" is not named in item 18; its effect follows from item 18's rule that a gate that guards work 0.1 still builds stays a gate, and maintainers confirm it with OQ-129.
+ADR 0059 item 18 (OQ-129, OQ-130; Proposed, pending maintainers) proposes the gating below for a 0.1 release. **No pass criterion changes, and no existing row of sections 2.3 to 2.5 is changed:** a row's effect only says whether it gates 0.1, gates 0.1 before its work package, or waits for 0.2. Four new rows, SA/S-12, SA/S-13, SA/S-14 and SA/S-15, carry the 0.1 courier isolation, the 0.1 terminal import, the 0.1 backup copier and the 0.1 update path; SA/S-10, F5/SP-8 and F3/S7 stay as written. Section 2.7 and the rows above stand as written until ADR 0059 is accepted. Rows of type Informs, Retired, Void or Replaced, and the AC-38 release gate, are not gates and are not listed. A row whose basis says "Derived" is not named in item 18; its effect follows from item 18's rule that a gate that guards work 0.1 still builds stays a gate, and maintainers confirm it with OQ-129.
 
 | Row | Proposed effect | Basis |
 |---|---|---|
@@ -427,7 +429,7 @@ ADR 0059 item 18 (OQ-129, OQ-130; Proposed, pending maintainers) proposes the ga
 | F4/S5 | Not gating 0.1 (work cut or later) | Item 18: browser rows, later |
 | F3/S10 | Not gating 0.1 (work cut or later) | Item 18: browser rows, later |
 | SA/S-11 | Not gating 0.1 (work cut or later) | Item 18 |
-| F3/S7 | Gates 0.1 before its work package (unchanged) | Item 18 |
+| F3/S7 | Gates 0.2 only: its method needs the app, an Ask grant and a Touch ID unlock (blocked on OQ-106) | Item 18 |
 | F3/S15 | Gates 0.1 before its work package (unchanged) | Derived, not named in item 18 |
 | SA/S-2 | Not gating 0.1 (work cut or later) | Item 18: parser helper |
 | TM/SP-28 | Not gating 0.1 (work cut or later) | Item 18: parser helper |
@@ -442,7 +444,7 @@ ADR 0059 item 18 (OQ-129, OQ-130; Proposed, pending maintainers) proposes the ga
 | F1/SP-13 | Gates 0.2 only | Derived, not named in item 18: Touch ID outage |
 | SA/S-6 | Gates 0.2 only | Item 18: marked host |
 | F5/SP-10 | Gates 0.1 before its work package (unchanged) | Item 18 |
-| F3/S4 | Gates 0.1 before its work package (unchanged) | Item 18 |
+| F3/S4 | Gates 0.2 only: its method is the F1/SP-16 admission rule (unchanged) | Item 18 |
 | F4/S3 | Gates 0.1 before its work package (unchanged) | Item 18 |
 | TR/SP-27 | Not gating 0.1 (work cut or later) | Derived, not named in item 18: ssh-agent labels, later |
 | F3/S2 | Gates 0.1 before its work package (unchanged) | Derived, not named in item 18 |
@@ -452,10 +454,10 @@ ADR 0059 item 18 (OQ-129, OQ-130; Proposed, pending maintainers) proposes the ga
 | F2/S-4 | Gates 0.1 before its work package (unchanged) | Item 18 |
 | F4/S1 | Gates 0.1 before its work package (unchanged) | Item 18 |
 | F2/S-5 | Gates 0.1 before its work package (unchanged) | Item 18 |
-| F2/S-1 | Gates 0.1 before its work package (unchanged) | Item 18: the import parser of item 15 joins its fuzz gate |
+| F2/S-1 | Gates 0.1 before its work package (unchanged) | Item 18: the import parser of item 15 joins its fuzz gate; item 12: so does the core's decoder of `manifest.json`, `segment.json` and `delta.json` |
 | F2/S-2 | Gates 0.1 before its work package (unchanged) | Derived, not named in item 18 |
 | F4/S2 | Gates 0.1 before its work package (unchanged) | Item 18 |
-| TM/SP-27 | Gates 0.1 before its work package (unchanged) | Derived, not named in item 18: hand-over, which ADR 0059 leaves open |
+| TM/SP-27 | Gates 0.1 before its work package (unchanged) | Derived, not named in item 18: hand-over, whose final ruling ADR 0059 leaves to OQ-122 |
 | F5/SP-1 | Gates 0.1 before its work package (unchanged) | Item 18 |
 | F5/SP-2 | Gates 0.1 before its work package (unchanged) | Item 18 |
 | F5/SP-3 | Gates 0.1 before its work package (unchanged) | Item 18 |
@@ -464,6 +466,7 @@ ADR 0059 item 18 (OQ-129, OQ-130; Proposed, pending maintainers) proposes the ga
 | TM/SP-29 | Gates 0.1 before its work package (unchanged) | Derived, not named in item 18: runs only if the F5/SP-6 fallback is taken |
 | F5/SP-8 | Gates 0.2 only; row and criteria unchanged | Item 18: password-protected Bitwarden export decrypted in the helper |
 | SA/S-14 (new) | Gates 0.1 before its work package; gates the 0.1 backup copy step | Item 21: the copier as a root-owned LaunchAgent, guest only |
+| SA/S-15 (new) | Gates 0.1 before its work package; gates the 0.1 update path | Item 18: the F3/S7 cells that need no app, Ask grant or Touch ID, guest only |
 | SA/S-13 (new) | Gates 0.1 before its work package (unchanged); gates the 0.1 import | Item 18: items 14 and 15 |
 | F4/S6 | Not gating 0.1 (work cut or later) | Derived, not named in item 18: browser rows, later |
 | F4/S8 | Not gating 0.1 (work cut or later) | Derived, not named in item 18: browser rows, later |
@@ -852,14 +855,14 @@ ADR 0059 (Proposed) proposes that 0.1 uses the milestones below with the changes
 
 | Milestone | 0.1 use | Entry criteria adjusted for 0.1 (only as ADR 0059 item 18 says) |
 |---|---|---|
-| M0 | Used: the Wave 1 and Wave 2 rows that section 2.8 marks as gating 0.1 | Section 2.8 replaces the list of rows to resolve; SA/S-12, SA/S-13 and SA/S-14 are new rows; F5/SP-3 (limit numbers), SA/S-7 (staged-operation faults) and SA/S-14 are 0.1 gates, guest only |
+| M0 | Used: the Wave 1 and Wave 2 rows that section 2.8 marks as gating 0.1 | Section 2.8 replaces the list of rows to resolve; SA/S-12 to SA/S-15 are new rows; F5/SP-3 (limit numbers), SA/S-7 (staged-operation faults), SA/S-14 and SA/S-15 are 0.1 gates, guest only |
 | M1 | Used | Drops F1/SP-14 and F1/SP-16, and takes SA/S-12 instead of SA/S-10; no other entry criterion is changed here |
-| M2 | Used without the parser helper | Without the helper rows SA/S-2 and TM/SP-28, and without WP-2 (the helper work); F1/SP-16 is dropped with M1; the other rows stand |
+| M2 | Used without the parser helper | Without the helper rows SA/S-2 and TM/SP-28, and without WP-2 (the helper work); F1/SP-16 is dropped with M1 and the F3/S4 matrix waits for 0.2; the other rows stand |
 | M3 | Used with the automatic unlock key file held by `_kexat` | Without `DeviceKeys`, the Touch ID setup screens, the logout lock and the Seal; the Wave 2 key rows that section 2.8 marks as 0.2 only leave the entry list |
 | M4 | Used: agent surface and the courier, with the blind or visible mark, TOTP, and create, change and delete by agents | Without approvals, popups and the Seal; SA/S-12 and F2/S-6 (or SA/S-3) resolved in place of SA/S-10; F4/S7 is not an exit item |
 | M5 | Not in 0.1 (SSH is later) | Not applicable |
 | M6 | Out of the first release, as written | Not applicable |
-| M7 | Used with the terminal import and the `kexat` backup copy step | The import is the terminal import of ADR 0059 items 14 and 15 in place of the WP-2 `import` job, gated by SA/S-13 in place of F5/SP-8; F3/S7 stays a gate; the rest stands |
+| M7 | Used with the terminal import and the `kexat` backup copy step | The import is the terminal import of ADR 0059 items 14 and 15 in place of the WP-2 `import` job, gated by SA/S-13 in place of F5/SP-8; F3/S7 moves to 0.2 and SA/S-15 gates the 0.1 update work (item 18); the rest stands |
 | M8 | Used, over the 0.1 scope | Not set by ADR 0059; follows the M4 and M7 exits |
 | M9 | Used, as the 0.1 release | Not set by ADR 0059; follows M8 |
 | M10 | Not in 0.1 (browser, signup and passkeys are later) | Not applicable |
