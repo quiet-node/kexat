@@ -107,4 +107,4 @@ This amendment changes no decision and makes no choice between the two M0 routes
 
 ## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
 
-ADR 0059 item 2 (PRD OQ-116) proposes that in 0.1 the key that opens the vault is held in a file inside the install root readable only by the vault role account, with no Secure Enclave wrap and no per-unlock inner key rotation, so the vault opens by itself after every restart. A copy of the vault files together with that key file opens the vault on any Mac, and this is a stated limit of 0.1. The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-116 is ruled.
+ADR 0059 item 2 (PRD OQ-116) proposes that in 0.1 the key that opens the vault is held in a file inside the install root readable only by the vault role account and root, with no Secure Enclave wrap and no per-unlock inner key rotation, so the vault opens by itself after every restart. A copy of the vault files together with that key file opens the vault on any Mac, and this is a stated limit of 0.1. The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-116 is ruled.
