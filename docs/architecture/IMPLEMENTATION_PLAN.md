@@ -457,7 +457,7 @@ ADR 0059 item 18 (OQ-129, OQ-130, ruled) sets the gating below for a 0.1 release
 | F2/S-1 | Gates 0.1 before its work package (unchanged) | Item 18: the import parser of item 15 joins its fuzz gate; item 12: so does the core's decoder of `manifest.json`, `segment.json` and `delta.json` |
 | F2/S-2 | Gates 0.1 before its work package (unchanged) | Derived, not named in item 18 |
 | F4/S2 | Gates 0.1 before its work package (unchanged) | Item 18 |
-| TM/SP-27 | Gates 0.1 before its work package (unchanged) | Derived, not named in item 18: hand-over, whose final ruling ADR 0059 leaves to OQ-122 |
+| TM/SP-27 | Gates 0.1 before its work package (unchanged) | Derived, not named in item 18: hand-over, ruled with OQ-122 (ADR 0059 item 10) |
 | F5/SP-1 | Gates 0.1 before its work package (unchanged) | Item 18 |
 | F5/SP-2 | Gates 0.1 before its work package (unchanged) | Item 18 |
 | F5/SP-3 | Gates 0.1 before its work package (unchanged) | Item 18 |
