@@ -981,7 +981,7 @@ By the owner's decision in chat on 2026-12-21, ADR 0059 is accepted and each que
 | OQ-122 | Blind and visible marks | Decided: accepted; API keys are always blind, website passwords are visible to the agent, hand-over works for visible records only, and secrets never go in argv (ADR 0059 items 10 and 28) |
 | OQ-123 | TOTP in 0.1 | Decided: accepted, on the condition that a separate pull request amends ADR 0045 and passes the ADR 0042 review before any TOTP code; `reveal` never shows a seed (ADR 0059 item 11; PD-109) |
 | OQ-124 | Two role accounts and no parser helper | Decided: accepted; one strict capped decoder in the core, and the courier's request writer checks headers and paths once, before sending (ADR 0059 items 12 and 27) |
-| OQ-125 | No Mac app; terminal and root steps | Decided: accepted; the administrator password is typed at install and at every update, setup, restore and uninstall, each followed by `sudo -k`; no Seal in 0.1 (ADR 0059 items 19 and 23) |
+| OQ-125 | No Mac app; terminal and root steps | Decided: accepted; the administrator password is typed at install and at every update, setup, restore and uninstall, each followed by `/usr/bin/sudo -k`; no Seal in 0.1 (ADR 0059 items 19 and 23) |
 | OQ-126 | Terminal import checklist | Decided: accepted; Bitwarden JSON, 1Password CSV and generic CSV, risky accounts unchecked, all or nothing (ADR 0059 items 14 and 26) |
 | OQ-127 | Where the import parser runs | Decided: in the `kexat` process the owner starts, never in the core or the courier (ADR 0059 items 15 and 26) |
 | OQ-128 | Backups and the recovery key in 0.1 | Decided: accepted; backups stay as designed, the recovery key is shown once in the terminal at setup, there is no re-issue, and a restore makes a new recovery key (ADR 0059 items 16, 20 and 21; PD-110) |
@@ -1210,6 +1210,10 @@ Every discovery decision, accepted proposal and decision made after discovery ma
 | PD-105 Keel review rounds as Keel runs them (amended by PD-107) | CON-07, PD-102, PD-104 |
 | PD-106 The author session may run the review round (amends PD-104) | CON-07, PD-104, PD-105 |
 | PD-107 Keel pin follows /keel:upgrade (amends PD-102 and PD-105) | CON-07, PD-102, PD-105 |
+| PD-108 Agent-first 0.1 scope | CON-07, PD-49, PD-52, PD-64, OQ-115 to OQ-132 |
+| PD-109 A TOTP seed is never shown | CON-07, PD-108, OQ-123 |
+| PD-110 Restore in 0.1 makes a new recovery key | CON-07, PD-108, OQ-128 |
+| PD-111 No fallback for the 0.1 update spike; risk ratings kept | CON-07, PD-108, OQ-129 |
 
 | Discovery open question (section 8) | Carried as |
 |---|---|
