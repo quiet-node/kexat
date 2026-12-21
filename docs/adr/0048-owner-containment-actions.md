@@ -93,3 +93,7 @@ The content of this amendment is **Proposed** (2026-12-11), as is the rest of th
 - **Not accepted with it.** `end_grants_and_sessions` stays as proposed, because PD-64 does not name it, and the rest of PRD OQ-65 stays open (a guard raise and `end_grants_and_sessions` during a staged operation, the form of the persisted seal state, and whether a completed restore or recovery clears it).
 - **Courier jobs.** ADR 0050 was accepted the same day (PRD PD-93), so the courier bullet above no longer reads "ADR 0050, Proposed"; its content is unchanged.
 - **Principle (PRD PD-87).** The Seal and the log stay the owner's: no ruling of 2026-12-12 changes who seals, unseals or reads the log, and nothing in this ADR is loosened.
+
+## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
+
+ADR 0059 items 2 and 17 (PRD OQ-116, OQ-115) propose that the Seal is not part of 0.1, because it is a menu bar item of the app, 0.1 has no app, and only Touch ID unseals. No containment control is claimed for 0.1 in its place (SEC 11.3). The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-115 and OQ-116 are ruled.

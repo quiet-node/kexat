@@ -171,3 +171,13 @@ Proposed, for maintainers to accept or reject as a whole; the provider (item 4) 
 - A recorded host the owner needs refuses HTTP/1.1, or fails with intermediate fetching off.
 - The decoder fails the fuzz gate in a way that its rules cannot fix: reconsider an HTTP crate under its own review.
 - `rustls` 0.24 makes the provider an explicit separate crate (the main-branch README already names `rustls-aws-lc-rs`): the pin moves through an amendment of this ADR.
+
+## Amendment (2026-12-21): path and header checks for the agent-first 0.1 scope (ADR 0059, Proposed)
+
+Proposed with ADR 0059 (item 27, PRD OQ-124) and accepted only with it. The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-124 is ruled. In 0.1 the core parses no header bytes and does not parse the path and query, so the core's checks of SA 4.3 and SA 4.9.1 on them, to which the writer's checks were an addition, do not run. For 0.1 the writer's refusal list (Decision item 1, Writer) gains three checks. All three run at send time only, once per job, on the job's parts before name resolution, before any connection is opened and before any byte is written; each refuses the job with a typed error and never repairs it:
+
+- **Path grammar.** A request-target that breaks the path grammar of the `fields` job in SA 4.3 is refused: a `\`, a `#`, a raw `@` before the first `/`, a `/../`, or `%2f` in either case in the first segment. These refusals are beside the writer's own origin-form and character rules, which stay.
+- **Dropped-header list.** A job that carries an agent header named on the dropped-header list of SA 4.9.1 (`Authorization`, `Proxy-Authorization`, `Cookie`, the recorded header, `Vault-*`, hop-by-hop headers, `Forwarded`, `X-Forwarded-*`, `Host`, `Content-Length`, `Transfer-Encoding` and `Expect`) is refused: the header is not dropped and the job is not sent.
+- **Injected header rule.** A job whose injected header name or prefix breaks the injected header rule of SA 4.9.1 (review SEC-07) is refused.
+
+Header names are compared without regard to ASCII case. None of the three runs at record save, since the courier never reads the vault (ADR 0050). No new security claim (SEC 11 unchanged).

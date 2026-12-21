@@ -72,3 +72,9 @@ On 2026-12-07 PRD OQ-43 was decided as PRD PD-41, which adds FR-50 and AC-60 for
 ## Amendment (2026-12-12): ADR 0050 and ADR 0052 accepted
 
 - On 2026-12-12 the maintainers accepted ADR 0050 and ADR 0052 (PRD PD-93), each keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with them, as tied to them: the amendment of 2026-12-11 "courier and browser bridge" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status.
+
+## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
+
+ADR 0059 items 13 and 17 (PRD OQ-115, OQ-125) propose that 0.1 has no Mac app and no Touch ID, so the Touch ID confirmation of remove-everything and the app's removal of its own artefacts are not part of 0.1. In 0.1 the owner can stop the vault service as administrator, or uninstall; this is an available action, not a claimed containment control (SEC 11.3). The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-115 and OQ-125 are ruled.
+
+Remove-everything in 0.1. ADR 0059 item 19 (PRD OQ-125) sets that remove-everything runs only from the root uninstall tool, with the administrator password the owner types in person, by absolute path (`/usr/bin/sudo "/Library/Application Support/Kexat/bin/kexat-uninstall" --remove-everything` from `zsh -f`, followed by `/usr/bin/sudo -k`). It is not an agent command and has no Touch ID confirmation; the Touch ID confirmation returns in 0.2. Restore from a backup runs only from the root install tool in the same way (`/usr/bin/sudo "/Library/Application Support/Kexat/bin/kexat" ...`).
