@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5); aggregation reading of FR-31 accepted 2026-12-07 (PD-36). Pending spike F5/SP-3. Amended 2026-12-07 (REL-05, REL-06, REL-12, REL-18; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-50, PD-53, see Amendment): no hourly log-delta files. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the log entry hash for release 0.1.
+Accepted 2026-12-07 (decision panel F5); aggregation reading of FR-31 accepted 2026-12-07 (PD-36). Pending spike F5/SP-3. Amended 2026-12-07 (REL-05, REL-06, REL-12, REL-18; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-50, PD-53, see Amendment): no hourly log-delta files. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the log entry hash for release 0.1. Amended 2026-12-22 (see Amendment, older ADRs read for release 0.1; Proposed, pending PRD OQ-151 and, for each part that rests on another pending amendment, the acceptance of that amendment): the 0.1 merge rule, no separate clearing of closed segments, and where the owner reads the log. Amended 2026-12-22 (see Amendment, event type 32 is a policy change; Proposed, pending PRD OQ-166): the write-limit and backup-place entry moves the anchor MAC.
 
 ## Date
 
@@ -230,3 +230,23 @@ None is written here. They wait for M1 and belong to spike F5/SP-10.
 - **No new label.** `log-entry/v1` keeps its one use.
 - **No migration.** Nothing has been built, so no entry exists under an earlier reading.
 - **No security claim changes.** This amendment adds none to SEC 11 and weakens no guard.
+
+## Amendment (2026-12-22): older ADRs read for release 0.1 (Proposed)
+
+Proposed, pending PRD OQ-151; it takes effect only when maintainers accept it. The last bullet also depends on PRD OQ-149. A part that rests on another amendment still pending takes effect only with that amendment. It applies to 0.1 only, restates ADR 0059 and its amendments, and decides nothing of its own. The item numbers below are those of ADR 0059.
+
+- **Merging of uses (item 22).** Identical successful uses merge by secret, place, kind and minute across the vault. A log byte cap per day collapses the rest into one counted row; F5/SP-3 sets the number, through its 0.1 row SA/S-23 (ADR 0059 amendment pending PRD OQ-146).
+- **Session of a merged row.** Item 22 leaves the session out of that key. PRD OQ-138 asks whether the audit session id joins it. Until that is ruled, the rule of the byte-layout amendment of this date holds: an actor field in which the merged callers differ is absent.
+- **Log before act.** The first use of each window is still committed to the log before it releases anything (amendment of 2026-12-07; INV-05).
+- **No separate clearing (items 5 and 19).** `clear_log_archive` is absent, so no command clears closed segments separately. Uninstall is outside this bullet: ADR 0034 and its amendments, the one pending PRD OQ-171 included, set what it removes.
+- **Reading and the size warning (item 13; PRD OQ-149).** There is no Kexat window. The owner reads the log with the root step `kexat log`, and `kexat status` shows the log size, with a warning above 256 MiB.
+
+The hash chain, the segments and the constant shape of refusal entries are unchanged. The text above stays in force for 0.2.
+
+## Amendment (2026-12-22): event type 32 is a policy change (Proposed)
+
+Proposed, pending PRD OQ-166; it is accepted only with part 1 of the ADR 0016 amendment of this date on the policy digest, and needs the review of ADR 0042 with it. It changes one class in the byte-layout amendment of this date and nothing else.
+
+- **Class.** Event type 32, "Backup place or write-limit value set by a root step", has the class "Yes" under "Policy change" in the event table.
+- **Closed list.** The list under "Two classes of event" becomes 5, 6, 9, 10, 31, 32, 37 and 38, and no other.
+- **Reason.** Both values are policy rows under the policy digest once PRD OQ-166 is accepted. A committed change of either must therefore bring a new anchor MAC, and the writer and the start check must read the same list.
