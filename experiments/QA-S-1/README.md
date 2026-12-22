@@ -161,7 +161,7 @@ Do every guest step as the first account, except where step 11 names another. A 
 
 **Bring the output out, then clean up** (about 10 minutes)
 
-16. Administrator step, done by the owner in person: in the guest `qa-s-1`, turn on Remote Login in System Settings, General, Sharing. Then, from the test account on the host: `scp -r '<user>@<guest address>:invalid.kexat.spike.qa-s-1' '<user>@<guest address>:/Library/Application Support/KexatSpike/qa-s-1-admin.txt' .`. Copy the `pair` output of `qa-s-1-b` the same way, with the same administrator step in that guest. Read the files before any part goes into this report.
+16. Administrator step, done by the owner in person: in the guest `qa-s-1`, turn on Remote Login in System Settings, General, Sharing. Then, from the test account on the host: `scp -r '<user>@<guest address>:invalid.kexat.spike.qa-s-1' '<user>@<guest address>:/Library/Application Support/KexatSpike/qa-s-1-admin.txt' .`. Copy the `pair` output of `qa-s-1-b` the same way, with the same administrator step in that guest. Read the files before any part goes into this report. Copy the three numbers of the `role account` lines of `qa-s-1-admin.txt` into "Account and spike identity used" (PD-99).
 17. Delete both guests in UTM, with their data. Check that UTM lists neither and that `~/Library/Containers/com.utmapp.UTM/Data/Documents` in the test account holds no `qa-s-1` file. Turn the MAC address setting back to its earlier value. Deleting the guests is the cleanup (PD-98). Destroy the paper with the two passwords.
 
 **Facts this method relies on**
