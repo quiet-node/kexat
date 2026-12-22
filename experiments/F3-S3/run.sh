@@ -251,7 +251,7 @@ else
 
   # ---- Clause: rename ----
   for f in $FILES; do deny_rename rename "rename data/$f" "$DATA/$f" "$DATA/$f.moved"; done
-  deny_rename rename-folder "rename data/g1" "$DATA/g1" "$DATA/g1.moved"
+  for d in g1 state tmp; do deny_rename rename-folder "rename data/$d" "$DATA/$d" "$DATA/$d.moved"; done
   deny_rename move-out "move the key file out" "$DATA/g1/vault.key" "$OUT/moved-key"
   deny_rename rename-folder "rename data/ in its parent folder" "$DATA" "$SPIKE_ROOT/data.moved"
   deny_rename rename-folder "rename the install root in its parent folder" "$SPIKE_ROOT" "$SPIKE_ROOT.moved"
@@ -259,7 +259,8 @@ else
   # ---- Clause: delete ----
   for f in $FILES; do deny delete unlink "delete data/$f" p unlink "$DATA/$f"; done
   deny delete number-unlink "delete the key file through its folder number" p unlink "/.vol/$DEV/$DATA_ID/g1/vault.key"
-  deny delete rmdir "delete the folder data/tmp" p rmdir "$DATA/tmp"
+  # A folder that is not empty can also answer "Directory not empty". That is no refusal, so the check is INCONCLUSIVE.
+  for d in g1 state tmp; do deny delete rmdir "delete the folder data/$d" p rmdir "$DATA/$d"; done
   deny delete rmdir "delete the folder data/" p rmdir "$DATA"
 
   # ---- Finder, asked by AppleScript. Last, because it can move the tree ----
