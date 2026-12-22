@@ -4,7 +4,7 @@
 #
 # It is a workflow of its own because a round is posted after the checks of a push have run, so it runs again whenever a review changes, and the jobs of harness.yml do not need to.
 #
-# This file is a harness path (AGENTS.md section 12) and follows the security rules in the header of .github/workflows/harness.yml. The script and the allowlist are read as the tip of the base branch has them; the script's own copy at the head runs only while the base branch has none (first introduction).
+# This file is a harness path (AGENTS.md section 12) and follows the security rules in the header of .github/workflows/harness.yml. The script, the allowlist and the Keel config (its list of owners) are read as the tip of the base branch has them; the script's own copy at the head runs only while the base branch has none (first introduction).
 name: Review record
 
 on:
@@ -62,6 +62,7 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
           SCRIPT: .github/scripts/check_review_record.py
           ALLOWLIST: .github/review-allowlist.txt
+          KEEL_CONFIG: .claude/keel.toml
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           git check-ref-format --branch "$BASE_REF" > /dev/null || { echo "::error::The base branch name is not valid."; exit 2; }
@@ -76,8 +77,9 @@ jobs:
             git cat-file blob "$HEAD:$SCRIPT" > "$RUNNER_TEMP/check.py"
           fi
           git cat-file blob "$base:$ALLOWLIST" > "$RUNNER_TEMP/allowlist.txt" || { echo "::error::The base commit has no reviewer allowlist."; exit 2; }
+          git cat-file blob "$base:$KEEL_CONFIG" > "$RUNNER_TEMP/keel.toml" || { echo "::error::The base commit has no Keel config."; exit 2; }
           status=0
-          result="$(python3 -I "$RUNNER_TEMP/check.py" "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/allowlist.txt" "$merge_base")" || status=$?
+          result="$(python3 -I "$RUNNER_TEMP/check.py" "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/allowlist.txt" "$RUNNER_TEMP/keel.toml" "$merge_base")" || status=$?
           echo "$result" | tee -a "$GITHUB_STEP_SUMMARY"
           # python3 also exits 1 when it cannot run the script at all, and then prints no result.
           if [ -z "$result" ]; then status=2; fi

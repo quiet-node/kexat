@@ -5,7 +5,8 @@
 # (ADR 0058) only when it is submitted by an identity listed here and its
 # marker names the full head commit hash and gives the result "clean". The author of a change never counts as its
 # reviewer, even when listed. A record from any other account, including any
-# outside GitHub user, counts for nothing.
+# outside GitHub user, counts for nothing. Every identity listed here must
+# also be in project.owners of .claude/keel.toml: Keel counts no other round.
 #
 # How the reviewer identities are set up is settled by the change that
 # switches the rulesets on (ADR 0047 item 5, UNVERIFIED until then).

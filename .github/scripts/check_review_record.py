@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """Check that a pull request carries a clean Keel round review on its head commit.
 
-Usage: check_review_record.py EVENT_JSON_PATH ALLOWLIST_PATH MERGE_BASE
+Usage: check_review_record.py EVENT_JSON_PATH ALLOWLIST_PATH KEEL_CONFIG_PATH MERGE_BASE
 
-The workflow passes `$GITHUB_EVENT_PATH`, the reviewer allowlist as the base commit has it
-and the merge base of the base branch and the head commit. The script reads the pull
-request and its reviews from the GitHub REST API with the read-only token in
-`GITHUB_TOKEN`, for the repository named in `GITHUB_REPOSITORY`.
+The workflow passes `$GITHUB_EVENT_PATH`, the reviewer allowlist and `.claude/keel.toml` as
+the base commit has them, and the merge base of the base branch and the head commit. The
+script reads the pull request and its reviews from the GitHub REST API with the read-only
+token in `GITHUB_TOKEN`, for the repository named in `GITHUB_REPOSITORY`.
 
 Rules (ADR 0047 item 5 as amended on 2026-12-20, AGENTS.md section 10):
 
 - A round review is a submitted review of type "Comment" whose first line is Keel's marker
   and nothing else. It counts only when an identity on the allowlist submitted it, compared
   without regard to case. The author of the pull request never counts, even when listed.
+- Keel counts a round only under a login in `project.owners` of `.claude/keel.toml`, so an
+  allowlist that names anyone else is an error and nothing is decided.
 - The latest round review that counts decides, so a later round that is not clean overrides
   an earlier clean one. A review without a marker, such as a thread reply, is not a round.
 - That round names the full head commit, in its marker and as the commit GitHub recorded,
@@ -41,6 +43,7 @@ import json
 import os
 import re
 import sys
+import tomllib
 import urllib.error
 import urllib.request
 from typing import NamedTuple
@@ -50,6 +53,7 @@ API = "https://api.github.com"
 EVENT_CAP_BYTES = 5 << 20
 # The caps of the allowlist are those of check_path_classes.py.
 ALLOWLIST_CAP_BYTES = 64 << 10
+CONFIG_CAP_BYTES = 64 << 10
 # A page holds at most 100 reviews, and GitHub caps a review body at 65536 characters.
 PAGE_CAP_BYTES = 32 << 20
 MAX_PAGES = 30
@@ -130,6 +134,19 @@ def parse_allowlist(text):
         seen.add(line.lower())
         logins.append(line)
     return logins
+
+
+def read_owners(path):
+    """Return the logins of project.owners in the Keel config file, in lower case."""
+    try:
+        config = tomllib.loads(read_capped(path, CONFIG_CAP_BYTES).decode("utf-8"))
+    except (ValueError, RecursionError) as err:
+        raise CheckError(f"the Keel config is not valid TOML ({type(err).__name__})") from None
+    project = config.get("project")
+    owners = project.get("owners") if isinstance(project, dict) else None
+    if not isinstance(owners, list) or not all(isinstance(owner, str) for owner in owners):
+        raise CheckError("the Keel config has no list of owners")
+    return {owner.lower() for owner in owners}
 
 
 def pull_request_facts(pull_request):
@@ -240,7 +257,7 @@ def rejection(records, head, merge_base):
     return None
 
 
-def run(event_path, allowlist_path, merge_base):
+def run(event_path, allowlist_path, config_path, merge_base):
     """Return the reason to reject the pull request, or None."""
     if FULL_HASH.fullmatch(merge_base) is None:
         raise CheckError("the merge base is not one full hash")
@@ -258,6 +275,8 @@ def run(event_path, allowlist_path, merge_base):
     number, head, _, author = facts
     if not allowlist:
         return "the reviewer allowlist lists no identity, so no round review counts"
+    if not {login.lower() for login in allowlist} <= read_owners(config_path):
+        raise CheckError("the reviewer allowlist lists an identity that is not in project.owners of the Keel config")
     opener = urllib.request.build_opener(NoRedirect)
     live = fetch(f"/repos/{repository}/pulls/{number}", EVENT_CAP_BYTES, "the pull request", token, opener)
     if pull_request_facts(live) != facts:
@@ -267,8 +286,11 @@ def run(event_path, allowlist_path, merge_base):
 
 
 def main(argv):
-    if len(argv) != 3:
-        print("usage: check_review_record.py EVENT_JSON_PATH ALLOWLIST_PATH MERGE_BASE", file=sys.stderr)
+    if len(argv) != 4:
+        print(
+            "usage: check_review_record.py EVENT_JSON_PATH ALLOWLIST_PATH KEEL_CONFIG_PATH MERGE_BASE",
+            file=sys.stderr,
+        )
         return 2
     try:
         reason = run(*argv)

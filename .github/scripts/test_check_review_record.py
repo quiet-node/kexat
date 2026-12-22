@@ -233,6 +233,7 @@ class DecideTest(unittest.TestCase):
             review(commit=5),
             review(submitted_at=None),
             review(submitted_at="yesterday"),
+            review(submitted_at="2026-12-22T10:00:00Z\n"),
             review(submitted_at="2026-12-22T10:00:00+02:00"),
         ]
         for item in cases:
@@ -246,6 +247,9 @@ class AllowlistTest(unittest.TestCase):
         "# comment\n\n",
         "one\nTwo-2\n",
         "one\nONE\n",
+        "ONE\none\n",
+        "# \u00e9\n",
+        "# a\tb\n",
         "@one\n",
         "-one\n",
         "one-\n",
@@ -299,20 +303,21 @@ class FetchTest(unittest.TestCase):
         url = "https://api.github.com/"
         for page in (
             b"{}",
-            b"not json",
-            b"\xff",
+            PLANTED.encode(),
+            b"\xff" + PLANTED.encode(),
             b"[" * 200000,
             b"[" + b"1" * 5000 + b"]",
             b"[]" + b" " * check.PAGE_CAP_BYTES,
-            urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO()),
-            urllib.error.URLError("no route"),
-            TimeoutError("slow"),
-            http.client.IncompleteRead(b""),
-            ValueError("Invalid IPv6 URL"),
+            urllib.error.HTTPError(url, 404, PLANTED, {}, io.BytesIO(PLANTED.encode())),
+            urllib.error.URLError(PLANTED),
+            TimeoutError(PLANTED),
+            http.client.BadStatusLine(PLANTED),
+            ValueError(PLANTED),
         ):
             with self.subTest(page=str(page)[:40]), self.assertRaises(check.CheckError) as caught:
                 check.round_records(self.fetch(Opener(page)), [REVIEWER], AUTHOR)
             self.assertNotIn(TOKEN, str(caught.exception))
+            self.assertNotIn(PLANTED, str(caught.exception))
 
     def test_every_request_has_a_timeout(self):
         opener = Opener()
@@ -364,6 +369,10 @@ class MainTest(unittest.TestCase):
             self.assertEqual(build.call_args.args, (check.NoRedirect,))
         return code, out.getvalue()
 
+    def test_logins_are_compared_without_regard_to_case(self):
+        self.allowlist = REVIEWER.title() + "\n"
+        self.assertEqual(self.run_main(Opener([review()]))[0], 0)
+
     def test_exit_codes(self):
         self.assertEqual(self.run_main(Opener([review()]))[0], 0)
         self.assertEqual(self.run_main(Opener([]))[0], 1)
@@ -408,7 +417,7 @@ class MainTest(unittest.TestCase):
         good = self.event["pull_request"]
         number, commit = "number is not a positive integer", "head commit of the pull request is not a full hash"
         for event, reason in (
-            ("not json", "not valid JSON"),
+            (PLANTED, "not valid JSON"),
             ("[]", "is not an object"),
             ({}, "is not an object"),
             ({"pull_request": {**good, "number": "7"}}, number),
@@ -431,6 +440,7 @@ class MainTest(unittest.TestCase):
                 code, out = self.run_main(Opener([review()]))
                 self.assertEqual(code, 2)
                 self.assertIn(reason, out)
+                self.assertNotIn(PLANTED, out)
 
     def test_event_that_is_out_of_date_cannot_be_decided(self):
         for live in (pull_request(head=OTHER), pull_request(base="release"), pull_request(author="new-name")):
@@ -473,25 +483,24 @@ class MainTest(unittest.TestCase):
                 code, out = self.run_main(Opener([review()]))
                 self.assertEqual(code, 2)
                 self.assertIn(f"{name} is ", out)
-        with contextlib.redirect_stderr(io.StringIO()):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(check.main([]), 2)
+        self.assertIn("usage: ", err.getvalue())
 
     def test_missing_file_cannot_be_decided(self):
         with mock.patch.dict(os.environ, self.env, clear=True), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(check.main([str(self.root / "none")] * 3 + [MERGE_BASE]), 2)
 
     def test_unexpected_error_cannot_be_decided(self):
-        planted = "::error::planted"
-        code, out = self.run_main(Opener(RuntimeError(planted)))
+        code, out = self.run_main(Opener(RuntimeError(PLANTED)))
         self.assertEqual(code, 2)
-        self.assertNotIn(planted, out)
+        self.assertNotIn(PLANTED, out)
 
     def test_untrusted_text_is_not_printed(self):
-        planted = "::error::planted"
-        self.event["pull_request"]["body"] = planted
-        body = marker(result="not_clean") + "\n" + planted
-        _, out = self.run_main(Opener([review(body), review(planted, login="stranger")]))
-        self.assertNotIn(planted, out)
+        self.event["pull_request"]["body"] = PLANTED
+        body = marker(result="not_clean") + "\n" + PLANTED
+        _, out = self.run_main(Opener([review(body), review(PLANTED, login="stranger")]))
+        self.assertNotIn(PLANTED, out)
 
 
 class WorkflowTest(unittest.TestCase):
@@ -591,7 +600,7 @@ jobs:
         links = [word for parent in parents for word in ("-p", parent)]
         return self.git("commit-tree", self.git("write-tree"), "-m", f"commit {len(parents)}", *links)
 
-    def report(self, base, head):
+    def report(self, base, head, base_ref="main"):
         """Run the step for a pull request from head into base; return its exit code and output."""
         self.git("update-ref", "refs/remotes/origin/main", base)
         event = {"pull_request": pull_request(head=head)}
@@ -602,7 +611,7 @@ jobs:
             env={
                 **self.env,
                 **self.paths,
-                "BASE_REF": "main",
+                "BASE_REF": base_ref,
                 "HEAD": head,
                 "GITHUB_EVENT_PATH": str(self.root / "event.json"),
                 "GITHUB_REPOSITORY": "owner/name",
@@ -637,6 +646,7 @@ jobs:
         code, out = self.report(base, self.commit(base))
         self.assertEqual(code, 0)
         self.assertIn("::warning::Review record: not accepted.", out)
+        self.assertEqual((self.root / "summary.md").read_text(encoding="utf-8"), "Review record: not accepted.\n")
 
     def test_a_script_that_cannot_decide_or_crashes_fails_the_job(self):
         for script in (self.UNDECIDED, "raise SystemExit(1)\n", "raise RuntimeError\n", "not python\n", ""):
@@ -654,12 +664,12 @@ jobs:
         self.assertIn("::warning::Review record: not accepted: the reviewer allowlist lists no identity", out)
 
     def test_the_script_and_its_lists_come_from_the_base_commit(self):
-        show = 'import sys\nprint("base", *(open(path).read().strip() for path in sys.argv[2:4]))\n'
+        show = 'import sys\nprint("base", sys.flags.isolated, *(open(path).read().strip() for path in sys.argv[2:4]))\n'
         base = self.commit(script=show, allowlist="# base list\n", config="# base owners\n")
         head = self.commit(base, script=self.UNDECIDED, allowlist="# head list\n", config="# head owners\n")
         code, out = self.report(base, head)
         self.assertEqual(code, 0)
-        self.assertIn("base # base list # base owners", out)
+        self.assertIn("base 1 # base list # base owners", out)
 
     def test_the_script_of_the_head_runs_when_the_base_has_none(self):
         base = self.commit()
@@ -672,6 +682,16 @@ jobs:
             with self.subTest(missing=missing):
                 base = self.commit(script=self.ACCEPTED, **{missing: None})
                 self.assertNotEqual(self.report(base, self.commit(base))[0], 0)
+
+    def test_a_base_branch_name_that_is_not_one_fails_the_job(self):
+        base = self.commit(script=self.ACCEPTED)
+        head = self.commit(base)
+        invalid, gone = "name is not valid", "not in the checkout"
+        for name, reason in (("main~0", invalid), ("", invalid), ("gone", gone)):
+            with self.subTest(name=name):
+                code, out = self.report(base, head, base_ref=name)
+                self.assertNotEqual(code, 0)
+                self.assertIn(reason, out)
 
     def test_no_or_several_merge_bases_fail_the_job(self):
         # Keel's review script refuses a pull request without exactly one merge base.
