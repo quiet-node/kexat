@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Kexat admits very few third-party Rust crates, because every crate is code that runs beside the vault, and some crates also run code on the machine that builds it. This spike lays out the planned crates as empty shells, declares the third-party crates that the records name, and lets Cargo and two checking tools show what that choice really brings in. This folder covers only the P0 part of the row, which runs before product work. The production part, on the real build, is not prepared here.
+Kexat admits very few third-party Rust crates, because every crate is code that runs beside the vault, and some crates also run code on the machine that builds it. This spike lays out the planned crates as empty shells, declares the admitted third-party crates, and lets Cargo and two checking tools show what that choice really brings in. This folder covers only the P0 part of the row, which runs before product work. The production part, on the real build, is not prepared here.
 
 - **Question it answers:** With the planned crates laid out as the plan says, what is the real dependency tree, does every crate in it pass the licence, advisory, ban, source and audit checks, and which crates run code at build time?
 - **Why it matters:** The row gates ADR 0044, ADR 0045 and M1 (PD-100: the P0 part before M1 entry, the production part at M1 exit). No fallback is pre-approved. If it fails, the dependency comparison is run again with the measured numbers, and the work stops and goes to maintainers.
@@ -29,7 +29,7 @@ How each part of the P0 criteria is checked. A check prints `PASS`, `FAIL` or `I
 
 | Part of the criteria | Check | What the script decides, and what it leaves to people |
 |---|---|---|
-| Runtime crates only from the allowlist | a1 to a4 | a1 and a2 decide the direct crates: names, exact versions, features and source. a3 lists every crate that no record names and stays INCONCLUSIVE on them (open point 4). a4 stays INCONCLUSIVE on the two crates whose admission is only Proposed (open point 2) |
+| Runtime crates only from the allowlist | a1, a2, a3 | a1 and a2 decide the direct crates: names, exact versions, features and source. a3 lists every resolved crate that is not on the list and stays INCONCLUSIVE on them (open point 4). |
 | HTTP and TLS client crates resolve into the courier only | b1, b2 | b1 stays INCONCLUSIVE while no client is declared (open point 1). b2 checks the "Must never link" lists of plan 3.3 for every executable |
 | Each pinned with reason, second reviewer and licence check | c1, c2 | c1 decides that every locked crate comes from crates.io with a checksum. c2 lists each declared licence; the reason, the reviewer and the sign-off are people's work |
 | `cargo-deny` and `cargo-vet` pass | d0 to d6 | d1 to d4 are the four `cargo-deny` checks, d6 is `cargo-vet`. A result that rests on an exemption is INCONCLUSIVE, never PASS |
@@ -46,19 +46,17 @@ Positive controls, so that an empty or green answer means something:
 
 Third-party crates declared. Reasons are taken from the admitting record; the second reviewer is empty until a person fills it:
 
-| Crate | Exact version | Features (upstream defaults off) | Declared by | Named by | Reason | Second reviewer |
+| Crate | Exact version | Features (upstream defaults off) | Declared by | Admitted by | Reason | Second reviewer |
 |---|---|---|---|---|---|---|
 | `age` | 0.13.0 | none | `kexat-backup` | ADR 0045 | The age file format of backups | |
 | `chacha20poly1305` | 0.11.0 | `alloc`, `zeroize` | `kexat-crypto` | ADR 0045 | Authenticated encryption | |
 | `ed25519-dalek` | 3.0.0 | `fast`, `zeroize` | `kexat-crypto` | ADR 0045 | Ed25519 signatures, `verify_strict` | |
 | `getrandom` | 0.4.4 | none | `kexat-crypto` | ADR 0045 | Random bytes from the system | |
 | `hkdf` | 0.13.0 | none | `kexat-crypto` | ADR 0045 | Key derivation | |
-| `hmac` | 0.13.0 | `zeroize` | `kexat-crypto` | ADR 0045, amendment of 2026-12-22 (Proposed) | HMAC, also for one-time codes | |
 | `hpke` | 0.15.3 | `chacha`, `getrandom`, `x25519` | `kexat-crypto` | ADR 0045 | Public-key encryption of wraps | |
 | `libc` | 0.2.192 | none | `kexat-sys` | ADR 0044 | System calls | |
 | `p256` | 0.14.0 | `ecdsa` | `kexat-crypto` | ADR 0045 | Verification of P-256 signatures, public data only | |
 | `rusqlite` | 0.44.0 | `bundled-sqlcipher`, `serialize` | `kexat-store` | ADR 0044 | The encrypted database | |
-| `sha1` | 0.11.0 | `zeroize` | `kexat-crypto` | ADR 0045, amendment of 2026-12-22 (Proposed) | HMAC-SHA-1 for one-time codes only | |
 | `sha2` | 0.11.3 | `zeroize` | `kexat-crypto` | ADR 0045 | SHA-256 | |
 | `subtle` | 2.6.1 | none | `kexat-crypto` | ADR 0045 | Constant-time comparison | |
 | `x25519-dalek` | 3.0.0 | `precomputed-tables`, `zeroize` | `kexat-crypto` | ADR 0045 | X25519 key agreement | |
@@ -73,8 +71,8 @@ Choices of this folder that no record fixes:
 
 Open points:
 
-1. **HTTP and TLS client.** ADR 0057 is Proposed, so the courier declares no client. Left out: `rustls`, `rustls-pki-types`, `rustls-webpki`, `once_cell`, one provider (`aws-lc-rs` with `aws-lc-sys`, or `ring`; PRD OQ-111), and `security-framework` with `bitflags`, `core-foundation`, `core-foundation-sys` and `security-framework-sys`. Once the ADR is accepted, the crates are added to the courier, `Cargo.lock` and `deny.toml` are updated, and the row is run again. Until then the client part of the criteria is not decided.
-2. **One-time codes.** The ADR 0045 amendment of 2026-12-22 that admits `hmac` as its own entry and `sha1` has the status Proposed and waits on the internal cryptography review (ADR 0042) and on maintainers. Both crates are declared, so that their cost is measured, and check a4 stays INCONCLUSIVE for them. If the amendment is rejected or changed, the workspace is changed and the row is run again.
+1. **HTTP and TLS client.** ADR 0057 is Proposed, so the courier declares no client. Left out: `rustls`, `rustls-pki-types`, `rustls-webpki`, `once_cell`, one provider (`aws-lc-rs` with `aws-lc-sys`, or `ring`; PRD OQ-111), and `security-framework` with `bitflags`, `core-foundation`, `core-foundation-sys` and `security-framework-sys`. Once the ADR is accepted, the crates are added to the courier, `Cargo.lock`, `analyse.py` and `deny.toml` are updated, and the row is run again. Until then the client part of the criteria is not decided.
+2. **One-time codes.** The ADR 0045 amendment of 2026-12-22, which admits `hmac` as its own entry and adds `sha1`, is Proposed, so `kexat-crypto` declares neither. Left out: `hmac` and `sha1`. The amendment waits on the internal cryptography review (ADR 0042) and on maintainers. Once it is accepted, the two crates are added to `kexat-crypto`, `Cargo.lock` and `analyse.py` are updated, and the row is run again. `hmac` can still resolve as a dependency of `hkdf`; check a3 then lists it like any other transitive crate.
 3. **Gaps of ADR 0045.** Nothing is declared for AES, PBKDF2 and Argon2 in `kexat-import`, the outer seal of recovery slot D, ECDSA SSH signing or passkey signing, because no record admits a crate for them. Each will change the tree.
 4. **Transitive crates.** TESTING_STRATEGY and the plan ask that only allowed crates resolve, and the allowlist names only direct crates. Maintainers decide whether a crate that an admitted crate brings in is admitted with it.
 5. **Audit imports.** No record says whether audits published by other organisations may be imported into `cargo-vet`. Waits on maintainers.
@@ -161,7 +159,7 @@ Times are estimates, not measurements. The guest needs network access to GitHub,
    cd "$HOME/kexat/experiments/F2-S-5" && ./run.sh; echo "exit code $?"
    ```
 
-   Exit code 0: every check is PASS. 1: at least one FAIL. 2: no FAIL and at least one INCONCLUSIVE. 3: the run did not start or stopped early. Code 0 cannot happen with this version of the folder, because checks a4, c2, e1 and f2 always wait for people.
+   Exit code 0: every check is PASS. 1: at least one FAIL. 2: no FAIL and at least one INCONCLUSIVE. 3: the run did not start or stopped early. Code 0 cannot happen with this version of the folder, because checks c2, e1 and f2 always wait for people.
 7. Copy `results.txt` and the other text files at the top of the output directory out of the guest by the guest tool's own copy command or by selecting the text; leave `cargo-home/` and `target/` behind. Anyone in the guest, 5 minutes. See: the files on the host's test account.
 8. People complete the parts the script leaves open: read each build script and proc macro listed under e1 (this also answers f2), fill the second reviewer for each crate, and rule on the open points. The time depends on the list and is not estimated.
 9. Shut the guest down and delete it with the guest tool. Person, 2 minutes. See: the guest is no longer listed. Deleting the guest is the whole cleanup (PD-98, [CLEANUP.md](../CLEANUP.md) section 1).

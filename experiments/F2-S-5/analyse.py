@@ -13,27 +13,22 @@ from pathlib import Path
 
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 
-# The crates named by ADR 0044 and ADR 0045: exact version, features declared here.
+# The crates admitted by ADR 0044 and ADR 0045: exact version, features declared here.
 ALLOWED = {
     "age": ("0.13.0", set()),
     "chacha20poly1305": ("0.11.0", {"alloc", "zeroize"}),
     "ed25519-dalek": ("3.0.0", {"fast", "zeroize"}),
     "getrandom": ("0.4.4", set()),
     "hkdf": ("0.13.0", set()),
-    "hmac": ("0.13.0", {"zeroize"}),
     "hpke": ("0.15.3", {"chacha", "getrandom", "x25519"}),
     "libc": ("0.2.192", set()),
     "p256": ("0.14.0", {"ecdsa"}),
     "rusqlite": ("0.44.0", {"bundled-sqlcipher", "serialize"}),
-    "sha1": ("0.11.0", {"zeroize"}),
     "sha2": ("0.11.3", {"zeroize"}),
     "subtle": ("2.6.1", set()),
     "x25519-dalek": ("3.0.0", {"precomputed-tables", "zeroize"}),
     "zeroize": ("1.9.2", {"alloc"}),
 }
-
-# Named only by the ADR 0045 amendment of 2026-12-22 (Proposed), or "pending confirmation" in its first text.
-PENDING = ("hmac", "sha1")
 
 EXECUTABLES = ("kexatd", "kexat-courier", "kexat-bridge", "kexat-parse", "kexat", "kexat-uninstall")
 
@@ -95,13 +90,12 @@ def check_direct(members, third):
     for name in sorted(declared):
         show("NOTE", "a1", f"{name} declared by {', '.join(sorted(declared[name]))}")
     show("FAIL" if wrong else "PASS", "a1", "; ".join(wrong) or "direct crates, pins and features equal the list")
-    show("INCONCLUSIVE", "a4", f"admission still Proposed when this was written: {', '.join(PENDING)} (ADR 0045 amendment of 2026-12-22)")
 
     direct = {(name, version) for name, (version, _) in ALLOWED.items()}
     resolved = {(p["name"], p["version"]) for p in third}
     missing = direct - resolved
     show("FAIL" if missing else "PASS", "a2", f"listed pins missing from the resolved set: {names(missing)}")
-    show("NOTE", "a3", f"crates that no record names: {names(resolved - direct)}")
+    show("NOTE", "a3", f"resolved crates that are not on the list: {names(resolved - direct)}")
     if resolved - direct:
         show("INCONCLUSIVE", "a3", "maintainers decide whether ADR 0044 admits these with their parent crate")
     else:
@@ -134,10 +128,6 @@ def check_clients(resolved, trees):
         broken += [f"{exe} resolves {name}" for name in sorted(hit)]
     extra = {name for name, _ in trees["kexat-uninstall"]} - {"kexat-uninstall", "kexat-types"}
     broken += [f"kexat-uninstall resolves {name}" for name in sorted(extra)]
-    for exe in EXECUTABLES[1:]:
-        for name, version in trees[exe]:
-            if name == "sha1":
-                broken.append(f"{exe} resolves sha1 {version}, admitted for the core only (ADR 0045)")
     if broken:
         show("FAIL", "b2", "; ".join(broken))
     elif not sees_graph:

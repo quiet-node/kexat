@@ -36,8 +36,6 @@ for name in $(compgen -e | grep -E '^(CARGO_|RUSTC|RUSTFLAGS|CC|CFLAGS|SDKROOT|P
     unset "$name"
 done
 export RUSTUP_TOOLCHAIN=$RUST_WANT RUSTUP_AUTO_INSTALL=0 CARGO_TERM_COLOR=never
-# ADR 0045: the portable code path of sha1.
-export RUSTFLAGS='--cfg sha1_backend="soft"'
 
 for tool in cargo rustc cargo-deny cargo-vet python3 git cc curl; do
     command -v "$tool" >/dev/null 2>&1 || stop "missing tool: $tool"
