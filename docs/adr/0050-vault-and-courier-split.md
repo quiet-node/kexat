@@ -146,5 +146,5 @@ Item 27 (PRD OQ-124) proposes that the courier writer alone enforces the path an
 The content of this amendment is Proposed with ADR 0057 and is accepted only with it.
 
 - **Trust evaluation.** Apple's published source shows that the two switches stop every fetch whose address comes from a certificate, and that an evaluation can still prompt macOS to download its own trust updates from Apple. The rule of the amendment of 2026-12-13 is unchanged: a `trustd` or `ocspd` connection during the job counts as a failure and stops the work. Whether an update from an Apple host that neither the certificate, the request nor the record chose is accepted as a labelled residual is asked in PRD OQ-110; until it is ruled, it is not accepted.
-- **Reply scrub.** The courier drops a constant 48 KiB at its 1 MiB cap and refuses a job whose injected header line is longer than 8,192 bytes, or that carries `Range` or `If-Range` (PRD OQ-112).
+- **Reply scrub.** The courier drops a constant 48 KiB at its 1 MiB cap and refuses a job whose injected header line is longer than 8,192 bytes, or that carries `Range` or `If-Range`, and a reply that is a byte range (PRD OQ-112).
 - **Unchanged.** The courier's rules, among them the destination only from the record and one fresh process for each job.
