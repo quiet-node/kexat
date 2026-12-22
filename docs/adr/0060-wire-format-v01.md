@@ -232,8 +232,8 @@ The core opens one connection for each job, and both sides check the peer's uid 
 | `0x0014` | method | ASCII 0x21 to 0x7E, 1 to 32 bytes | The request | Core, against the method allowlist |
 | `0x0015` | path and query | 1 to 8,192 bytes, opaque to the core | The request | Courier's writer |
 | `0x0016` | headers | 0 to 32 KiB, opaque to the core | The request | Courier's writer |
-| `0x0017` | injected header name | 1 to 64 bytes | The record | Courier's writer |
-| `0x0018` | injected prefix | 0 to 32 bytes | The record | Courier's writer |
+| `0x0017` | injected header name | 1 to 64 bytes | The record | Core, against the frame cap before the job; courier's writer, the injected header rule |
+| `0x0018` | injected prefix | 0 to 64 bytes | The record | Core, against the frame cap before the job; courier's writer, the injected header rule |
 | `0x0019` | secret value | 1 byte to 64 KiB, secret | The record | Courier's writer, inside the secret buffer |
 | `0x001A` | body | 0 to 1 MiB, optional | The request | Core, length only |
 | `0x001B` | total time left | `u32`, 1 to 55,000 ms | The core | Courier |
@@ -243,6 +243,7 @@ The core opens one connection for each job, and both sides check the peer's uid 
 - The scheme is always `https` and has no field, so no job can ask for anything else.
 - The headers field is zero or more lines, each `name: value` followed by CRLF, with exactly one space after the colon, at most 100 lines, and nothing after the last CRLF. The courier's writer splits it, and applies the checks of ADR 0057 and ADR 0059 item 27: header names and values, the dropped-header list, the path grammar, and the injected header rule. They include the two refusals of ADR 0057 for every job: an injected header line of more than 8,192 bytes, CRLF included, and an agent header named `Range` or `If-Range`. A failed check is `forbidden_request`, before name resolution, with no detail, so the reply carries no length.
 - The secret goes only into the header named by `0x0017`, after the prefix of `0x0018`.
+- Before it writes a `send` job, the core checks the recorded header name and prefix against their frame caps, and only against them: 1 to 64 bytes for the name and 0 to 64 bytes for the prefix. If one is out of range, it writes no job and the call ends as `forbidden_request`, with no detail. These caps are transport limits and not part of the injected header rule of SA 4.9.1, so ADR 0059 item 27 still holds: that rule, its prefix limit of 32 bytes included, is checked once, by the courier's writer, and a break of it is `forbidden_request`. A job that still breaks a frame cap means a fault in the core: the courier's decoder answers with the refusal frame, and the agent gets `upstream_error` with reason 8.
 - A missing body means that the request has no body. A body of length 0 means an empty body.
 - The two hosts must be equal. If they differ, the courier opens no connection and answers with an ordinary reply whose code is `invalid_request`. The core compared them first, so this means a fault in the core: the agent gets `upstream_error` with reason 8.
 - Times are the time left when the core writes the job, since the two programs share no deadline value. The core keeps its own deadline and ends the job if the courier does not.
@@ -280,7 +281,7 @@ Rules for the reply:
 
 ### 5. Tests that come first
 
-The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the code: a byte vector for each kind of this ADR, one rejecting vector for each rule of the decoder, a field of the wrong length for each integer type among them, each cap tested at the cap and one byte over it, each least length tested at that length and, above zero, one byte under it, and a fuzz harness for each channel in the 24-hour gate: FZ-09 feeds raw hostile frames to the core's frame decoder on the agent and owner sockets and to the client's decoder of replies, and FZ-14 covers both directions of the courier socket.
+The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the code: a byte vector for each kind of this ADR, one rejecting vector for each rule of the decoder, a field of the wrong length for each integer type among them, each cap tested at the cap and one byte over it, each least length tested at that length and, above zero, one byte under it, a recorded header name of 0 and of 65 bytes and a recorded prefix of 65 bytes, each ending as `forbidden_request` with no job written, a recorded prefix of 33 bytes, sent in a job and refused by the writer with `forbidden_request`, and a fuzz harness for each channel in the 24-hour gate: FZ-09 feeds raw hostile frames to the core's frame decoder on the agent and owner sockets and to the client's decoder of replies, and FZ-14 covers both directions of the courier socket.
 
 ## Consequences and accepted compromises
 
