@@ -1,4 +1,4 @@
-# Keel settings for Kexat (Keel v0.1.0, schema shared/keel.schema.json).
+# Keel settings for Kexat (Keel v0.2.1, schema shared/keel.schema.json).
 # Keys left out on purpose: commits.scopes (ADR 0058 Decision 4 sets
 # Conventional Commits titles with no scope; AGENTS.md section 3 rule 6 sets a
 # single title line), pull_requests.size and labels.slice_plan (no record sets
