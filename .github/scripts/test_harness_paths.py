@@ -182,6 +182,7 @@ CASES = [
     ("crate comment only, with src, fails closed", {"crates/core/Cargo.toml": CRATE_COMMENT, **SRC}, 1),
     ("new crate with a [lints] table is mixed", {"crates/x/Cargo.toml": CRATE_CARGO}, 1),
     ("crate Cargo.toml deleted", {"crates/core/Cargo.toml": None}, 1),
+    ("[lints] removed with a dependency change", {"crates/core/Cargo.toml": CRATE_DEP.split("[lints", 1)[0]}, 1),
     ("[workspace.lints] change and src", {"Cargo.toml": WS_LINT, **SRC}, 1),
     ("workspace members change and src", {"Cargo.toml": WS_MEMBERS, **SRC}, 0),
     ("[workspace.lints] change only", {"Cargo.toml": WS_LINT}, 0),
@@ -355,6 +356,35 @@ class HarnessPathsTest(unittest.TestCase):
                 head = self.repo.build(base, {"x/Cargo.toml": manifest})
                 code, output = run_check(self.repo.root, base, head)
                 self.assertEqual(code, 1, output)
+
+    def test_date_and_look_alike_string_differ(self):
+        for table in ("profile.dev", "lints.rust"):
+            for date, text in (
+                ("1979-05-27", "datetime.date(1979, 5, 27)"),
+                ("07:32:00", "datetime.time(7, 32)"),
+                ("1979-05-27T07:32:00", "datetime.datetime(1979, 5, 27, 7, 32)"),
+            ):
+                with self.subTest(table=table, date=date):
+                    manifest = f"[{table}]\nk = %s\n"
+                    base = self.repo.build(self.base, {"x/Cargo.toml": manifest % date})
+                    changed = manifest % json.dumps(text) + "\n[dependencies]\n"
+                    head = self.repo.build(base, {"x/Cargo.toml": changed})
+                    code, output = run_check(self.repo.root, base, head)
+                    self.assertEqual(code, 1, output)
+
+    def test_values_too_large_to_compare_exit_2(self):
+        nested = "1"
+        for _ in range(120):
+            nested = "{" + ".".join(["a"] * 990) + "=" + nested + "}"
+        for name, value in (
+            ("deep nesting", nested),
+            ("long hexadecimal number", "0x" + "f" * 5000),
+            ("long decimal number", "9" * 5000),
+        ):
+            with self.subTest(name):
+                manifest = CRATE_CARGO + f"\n[package.metadata]\nv = {value}\n"
+                code, output = self.check({"crates/core/Cargo.toml": manifest, **SRC})
+                self.assertEqual(code, 2, output)
 
     def test_non_utf8_manifest_exits_2(self):
         code, output = self.check({"crates/core/Cargo.toml": b"name = \"\xff\"\n", **SRC})
