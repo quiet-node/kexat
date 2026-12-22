@@ -74,7 +74,7 @@ The four `extra-change` checks (open for writing, create, write an attribute, re
   - `common.sh`: names, refusals and the listing used by the root steps. Never run by itself.
   - `admin-setup.sh`: root. Makes the role account and both folders.
   - `admin-verify.sh`: root. Compares `data/` with the state after setup and writes a one-time stamp.
-  - `test-scripts.sh`: checks parts of `run.sh` and of the admin scripts with stub commands, among them that each script refuses to start outside its allowed environment; needs no guest, no root and no build.
+  - `test-scripts.sh`: checks parts of `run.sh` and of the admin scripts with stub commands, among them that each script refuses to start outside its allowed environment; runs on a Mac, since it calls the macOS `stat` and `ls`, and needs no guest, no root and no build: `./test-scripts.sh`.
 - **How to build and run it:** nothing to build. Run command, in this folder in the guest: `./run.sh baseline`, `./run.sh fda` or `./run.sh override`, in the order of the steps below.
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
 
