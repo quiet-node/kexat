@@ -89,7 +89,7 @@ env >> "$HOME/cargo-versions-env.txt"; echo "a stub"'; done
 cp "$HOME/.cargo/bin/cc" "$tmp/bin/cc"
 # The stub build notes its environment and gives a program that copies the findings of the control.
 stub "$HOME/.cargo/bin/cargo" '[ "$(cat "$HOME/cargo-breaks.txt")" != "${CARGO_TARGET_DIR##*/}" ] || exit 1
-env >> "$HOME/cargo-env.txt"
+env >> "$HOME/cargo-env.txt"; echo "$*" >> "$HOME/cargo-args.txt"
 case "${CARGO_HOME:-}" in "$HOME"/kexat-spike-*) if [ -d "$CARGO_HOME" ]; then ls -A "$CARGO_HOME" >> "$HOME/cargo-home.txt"; fi ;; esac
 mkdir -p "$CARGO_TARGET_DIR/release"
 printf "#!/bin/sh\ncp \"\$TMP/control.txt\" \"\$4\"\n" > "$CARGO_TARGET_DIR/release/kexat-spike-f5-sp-1"
@@ -155,6 +155,16 @@ explains() { # DESCRIPTION LAST_LINE [FINDING]
 OPENSSL_DIR=/nonexistent ends 'good findings whose last line comes in two parts' 0 'Raw output: '
 [ "$(grep -c '^PASS: ' "$tmp/said.txt")" -eq 5 ] && ! grep -q -e '^FAIL: ' -e '^INCONCLUSIVE: ' "$tmp/said.txt"
 check 'run.sh, good findings: five PASS lines and no other verdict' $?
+cmp -s "$tmp/said.txt" "$HOME"/kexat-spike-*/run.log
+check 'run.sh writes all that it prints to run.log' $?
+said 'compile_option=TEMP_STORE=3' && said 'compile_option=TEMP_STORE=2'
+check 'run.sh prints the findings of the daemon and of the control' $?
+[ "$(grep -c '^build ' "$HOME/cargo-args.txt")" -eq 2 ] && ! grep -qvw -e --locked "$HOME/cargo-args.txt"
+check 'run.sh passes --locked to its two builds' $?
+for name in spike control; do
+    grep -q "/codesign --force -s - -i invalid.kexat.spike.sqlcipher $HOME/.*/build-$name/release/" "$tmp/calls.txt"
+    check "run.sh signs the $name build ad hoc with the spike identifier" $?
+done
 [ "$(grep -c '^CARGO_TARGET_DIR=' "$HOME/cargo-env.txt")" -eq 2 ] && ! grep -q OPENSSL "$HOME/cargo-env.txt"
 check 'run.sh passes no OpenSSL variable of the shell to its two builds' $?
 [ "$(grep -c "^CARGO_HOME=$HOME/kexat-spike-F5-SP-1-[^/]*/cargo-home\$" "$HOME/cargo-env.txt")" -eq 2 ] && cmp -s "$HOME/cargo-home.txt" /dev/null
@@ -210,7 +220,9 @@ ends 'another process' 2 'STOP: INCONCLUSIVE: the findings are not from the runn
 explains 'another process' 'INCONCLUSIVE: the findings are not from the running daemon' 'pid=78'
 ends 'another version' 1 'FAIL: version:' 's/4\.21\.0/4.14.0/'
 ends 'another provider' 1 'FAIL: provider:' 's/commoncrypto/openssl/'
-ends 'another TEMP_STORE' 1 'FAIL: temp_store:' 's/TEMP_STORE=3/TEMP_STORE=2/'
+for value in 1 2; do
+    ends "TEMP_STORE=$value" 1 'FAIL: temp_store:' "s/TEMP_STORE=3/TEMP_STORE=$value/"
+done
 ends 'a file opened by the sort' 1 'FAIL: temp_store:' 's/^sort.files_opened=0/sort.files_opened=1/'
 ends 'a function of another library' 1 'FAIL: symbols:' 's/^image.sqlite3_step.own=yes/image.sqlite3_step.own=no/'
 ends 'a file that opens without the key' 1 'FAIL: random_data:' 's/^open.no_key=.*/open.no_key=rows:60000/'
@@ -291,6 +303,8 @@ for fact in encrypted.size=19999999 encrypted.size=1000000001 plain.markers=5999
     ends "$fact, one outside its limit" 2 'INCONCLUSIVE: random_data:' "s/^${fact%=*}=.*/$fact/"
 done
 ends 'each of these values at its limit' 0 'Raw output: ' 's/^encrypted.size=.*/encrypted.size=20000000/; s/^plain.chi_square=.*/plain.chi_square=10000/; s/^plain.worst_page=.*/plain.worst_page=1000/; s/^encrypted.chi_square=.*/encrypted.chi_square=150/; s/^encrypted.worst_page=.*/encrypted.worst_page=500/'
+
+ends 'the highest byte statistic' 0 'Raw output: ' 's/^encrypted.chi_square=.*/encrypted.chi_square=400/'
 
 # ---- admin-install.sh ----
 program="$tmp/program"
