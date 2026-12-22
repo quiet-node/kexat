@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review REL-03, OPE-02, OPE-03). Pending a fault-injection spike on generation promotion and the format compatibility corpus in the release gate. Amended 2026-12-08 (PD-47, see Amendment): access group chain pending F1/SP-14. Amended 2026-12-09 (PD-50, see Amendment): Rust core, socket listener.
+Accepted 2026-12-07 (design review REL-03, OPE-02, OPE-03). Pending a fault-injection spike on generation promotion and the format compatibility corpus in the release gate. Amended 2026-12-08 (PD-47, see Amendment): access group chain pending F1/SP-14. Amended 2026-12-09 (PD-50, see Amendment): Rust core, socket listener. Amended 2026-12-22 (see Amendment, ADR 0035 read for release 0.1; Proposed, pending PRD OQ-178): in 0.1 the core writes the pre-migration snapshot, "acknowledged" has the 0.1 reading, the crash-loop counter and the `degraded` state apply with no Touch ID and no app, and no keychain access group is used.
 
 ## Date
 
@@ -63,3 +63,15 @@ Read with ADR 0043. The 12-month support window and the chain of keychain access
 ## Amendment (2026-12-09, PD-50)
 
 The core is the Rust daemon of ADR 0044, which supersedes ADR 0006 (XPC listeners). The `degraded` state named above (from the ADR 0006 amendment) is a state of the core, not of XPC: in it the core stays up, never opens the database for agents, stops asking for Touch ID and names the build to reinstall, and it answers over the local Unix socket of ADR 0044. The migration runs in the Rust core with `sqlcipher_export` through rusqlite with bundled-sqlcipher (ADR 0045). The generation directories, the atomic `CURRENT` rename, the floor rule, the 12-month format window and the compatibility corpus are unchanged.
+
+## Amendment (2026-12-22): ADR 0035 read for release 0.1 (Proposed)
+
+Proposed, pending PRD OQ-178; it takes effect only when maintainers accept it. A part that rests on another amendment still pending takes effect only with that amendment. It applies to 0.1 only, restates ADR 0059 and its amendments, and decides nothing of its own. Release 0.1 has no app, no Touch ID and no Secure Enclave key, and the core opens the vault on its own (ADR 0059 item 2). The item numbers below are those of ADR 0059.
+
+- **Snapshot before a migration.** The core writes it through the normal backup path, with its pre-encryption check, into its own backup directory, and the copier copies it to copy 1 and copy 2 (item 21 and its amendment pending PRD OQ-165; SA 5.4). Where the text above says that the courier writes the snapshot, 0.1 reads the core. The daily snapshot limit does not hold it back (ADR 0038, amendment of the same date for release 0.1).
+- **The acknowledgement that lets the old generation go.** The pre-migration generation is kept until the first post-migration snapshot passes its pre-encryption check and is acknowledged. In 0.1 "acknowledged" reads "finished in the backup directory, read back from there and equal to its recorded SHA-256" (ADR 0059, amendment pending PRD OQ-165, "Acknowledged in 0.1"), which states the cost: the old generation can go before the new backup has left this Mac.
+- **Crash-loop counter.** It applies unchanged: 3 starts in 10 minutes that fail before `unlocked` put the core in the `degraded` state (ADR 0059, Consequences, M3; SA 5.7, 0.1 paragraph).
+- **The `degraded` state.** The core stays up, never opens the database for agents and names the build to reinstall, as the amendment of 2026-12-09 says. With no Touch ID there is no request to stop, and with no app there is no Kexat window (SA 5.7, 0.1 paragraph). The owner sees the state and its reason in `kexat status` (ADR 0059, amendment pending PRD OQ-149).
+- **Keychain access groups.** 0.1 holds no Secure Enclave key and has no app, so the access-group bullet above, its chain and the amendment of 2026-12-08 do not apply; the key that opens the vault is the 0.1 key file (item 2). They return with the app in 0.2, and the format window of 12 months covers formats only in 0.1. The migration from 0.1 to 0.2 is a full master-key rotation in a staged generation (ADR 0059, Consequences, M6).
+
+Forward-only migration, the staged generation, the atomic `CURRENT` rename, the floor rule, the 12-month format window and the compatibility corpus are unchanged. The text above stays in force for 0.2.

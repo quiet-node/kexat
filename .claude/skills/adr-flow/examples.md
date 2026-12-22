@@ -67,7 +67,7 @@ If a new ADR replaces the old one instead, set the old Status to "Superseded by 
 
 ## A question no document answers
 
-Do not start a list of open questions in the new document. Raise it through PRD section 21, which is the only register. A decision row (PD-nn), an escalation (E-nn) or a PRD requirement is decided by maintainers, never by an agent.
+Do not start a list of open questions in the new document. Raise it through PRD section 21, which is the only register. The CTO session decides a decision row (PD-nn) that is an engineering matter under the merge rule of AGENTS.md section 8 (PD-112); maintainers decide every other one. An escalation (E-nn) and a PRD requirement are decided by maintainers, never by an agent.
 
 ## Repository text (PD-58)
 
