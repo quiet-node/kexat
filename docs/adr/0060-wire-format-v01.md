@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. Admits no dependency. No new security claim (SEC 11 unchanged).
+Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. Admits no dependency. No new security claim (SEC 11 unchanged).
 
 ## Date
 
@@ -108,7 +108,7 @@ These frame checks run inside step 1 of SA 4.4, after the uid check has admitted
 - **The stream ended, failed or passed its deadline** in step 1 or step 6: no frame, only a close.
 - **Any other error of steps 2 to 7:** a refusal frame, with `client_outdated` for step 2 and `invalid_request` for the rest, then a close.
 - **A hello that decoded in full and then fails a check of section 3:** a close in every case. `client_outdated` and `invalid_request` go in a refusal frame, and `owner_channel_busy` goes in the hello reply.
-- **Any other request that decoded in full and then fails a check on its meaning:** an ordinary reply with its code. On the agent and owner sockets the connection stays open; the courier exits after its one reply, whatever the code (section 4).
+- **Any other request that decoded in full and then fails a check on its meaning,** such as a method that is not on the allowlist: an ordinary reply with its code. On the agent and owner sockets the connection stays open; the courier exits after its one reply, whatever the code (section 4).
 
 **Operation id.** On the agent and owner sockets the hello has `op_id` 1 and each later request has the previous id plus 1; anything else is an error. A reply repeats the id of its request. The id matches a reply to its request and has no other use: it is not the single-use request id of the approval records.
 
@@ -166,7 +166,7 @@ Reserved for the records that own them, and refused until those records define t
 | 10 | `bad_host` | 21 | private-address refusal (name `private_address` recommended in SA 4.12) |
 | | | 22 | `owner_channel_busy` (SA 4.1, 4.12) |
 
-A new code takes the next free number, a number is never reused, and a reader that meets an unknown number treats the reply as malformed. Codes that only 0.2 can give (approvals, Touch ID) get numbers with 0.2.
+A new code takes the next free number, a number is never reused, and a reader that meets an unknown number treats the reply as malformed. Codes that only 0.2 can give (approvals, Touch ID) get numbers with 0.2. The codes for the storage ceiling, the free-disk floor and an import over its cap (ADR 0059 items 22 and 26) have no name in SA 4.12 yet: the record that names them gives each one the next free number here.
 
 ### 3. The hello
 
@@ -199,6 +199,7 @@ Rules:
 - `client_kind` and the label are what the client says. They are used for display and the log, grant nothing and refuse nothing beyond their own format. The kinds that a connection may use depend on the socket and the peer's uid, never on `client_kind`.
 - A label that breaks the rule is refused with `invalid_request`, not repaired. `kexat` leaves the label out when the name it was given does not conform.
 - The hello is answered in every lock state. After it, while the core is not `unlocked`, each request is decoded in full and then answered under the unchanged order of SA 4.4, which gives an agent `vault_locked`.
+- The checks of the hello run in this order: the fields, the peer floor, then the live owner connection. So a build below the floor gets `client_outdated` even while another owner step is connected.
 - After a core restart the client connects again, sends a new hello and gets a new session (SA 4.1).
 
 Example, a command-line client of build 42 with the label `demo`: the header is `0000001c 0001 0001 0000000000000001`, and the payload of 28 bytes is `0010 00000004 0000002a`, `0011 00000002 0001`, `0012 00000004 64656d6f`.
@@ -224,10 +225,10 @@ The core opens one connection for each job, and both sides check the peer's uid 
 | `0x001A` | body | 0 to 1 MiB, optional | The request | Core, length only |
 | `0x001B` | total time left | `u32`, 1 to 55,000 ms | The core | Courier |
 | `0x001C` | idle limit | `u32`, 1 to 20,000 ms | The core | Courier |
-| `0x001D` | response cap | `u32`, exactly 1 MiB in 0.1 | The core | Courier |
+| `0x001D` | response cap | `u32`, in 0.1 exactly 1 MiB for `send` and exactly 8 KiB for `update_check` | The core | Courier |
 
 - The scheme is always `https` and has no field, so no job can ask for anything else.
-- The headers field is zero or more lines, each `name: value` followed by CRLF, with exactly one space after the colon, at most 100 lines, and nothing after the last CRLF. The courier's writer splits it, and applies the checks of ADR 0057 and ADR 0059 item 27: header names and values, the dropped-header list, the path grammar, and the injected header rule. A failed check is `forbidden_request`, before name resolution, with no detail.
+- The headers field is zero or more lines, each `name: value` followed by CRLF, with exactly one space after the colon, at most 100 lines, and nothing after the last CRLF. The courier's writer splits it, and applies the checks of ADR 0057 and ADR 0059 item 27: header names and values, the dropped-header list, the path grammar, and the injected header rule. They include the two refusals of ADR 0057 for every job: an injected header line of more than 8,192 bytes, CRLF included, and an agent header named `Range` or `If-Range`. A failed check is `forbidden_request`, before name resolution, with no detail, so the reply carries no length.
 - The secret goes only into the header named by `0x0017`, after the prefix of `0x0018`.
 - A missing body means that the request has no body. A body of length 0 means an empty body.
 - The two hosts must be equal. If they differ, the courier opens no connection and answers with an ordinary reply whose code is `invalid_request`. The core compared them first, so this means a fault in the core: the agent gets `upstream_error` with reason 8.
@@ -242,7 +243,7 @@ The core opens one connection for each job, and both sides check the peer's uid 
 |---|---|---|---|
 | `0x0001` | code | `u16` | 0, `upstream_error`, `unscannable_response`, `forbidden_request`, `invalid_request` (the two hosts differ) or the private-address refusal |
 | `0x0002` | detail | `u16` | Required with `upstream_error`, absent otherwise |
-| `0x0010` | status | `u16`, 200 to 999 | Required with code 0 |
+| `0x0010` | status | `u16`, 200 to 999, never 206 | Required with code 0 |
 | `0x0011` | truncated | `u8`, 0 or 1 | Required with code 0 |
 | `0x0012` | scrubbed | `u8`, 0 or 1 | Required with code 0 |
 | `0x0013` | redirect location | 1 to 8,192 bytes | Optional, only with a status of 300 to 399 |
@@ -258,7 +259,8 @@ The two deadlines end differently. At the idle deadline the courier closes the u
 
 Rules for the reply:
 
-- The caps of the reply apply after the courier's scrub, since a marker can be longer than what it replaces. A body that is over 1 MiB after the scrub is cut to 1 MiB and marked `truncated`; this is safe because every whole form of the value is already replaced. Headers or a redirect location over their caps give `upstream_error` with reason 7.
+- The caps of the reply apply after the courier's scrub, since a marker can be longer than what it replaces. When the courier stops reading a `send` body at its 1 MiB cap, a body of exactly 1 MiB included, it follows the cut rule of ADR 0057 (PRD OQ-112): it scrubs all the bytes it holds, then drops the constant 49,152 bytes of decoded body, without condition and without setting `scrubbed`, and marks the reply `truncated`. A body that is still over 1 MiB after the scrub, because markers made it longer, is cut to 1 MiB and marked `truncated` too; this is safe because every whole form of the value is already replaced. An `update_check` body is never cut. Headers or a redirect location over their caps give `upstream_error` with reason 7.
+- A `send` reply from the server that is a byte range (status 206, or a `Content-Range` header) is refused, as ADR 0057 requires; the code recommended here is `unscannable_response`, because a slice can hold a part of the value that no scrub finds. For `update_check`, a `Content-Range` header with status 200 gives the same code, and status 206 gives reason 9 like any other status.
 - The redirect location is scrubbed like a header. The courier never follows it.
 - The core decodes the reply as hostile input. It then removes `Set-Cookie` and `Vault-*` headers, scrubs again, headers as the line `name: value`, and only then cuts the body to the agent's `max_response_bytes` (SA 4.3.1, 4.9.4).
 - A bad reply ends that job only. It never ends the core.
@@ -274,7 +276,7 @@ The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the 
 - A client that sends one malformed frame loses its connection. That is meant: a stream that is out of step cannot be trusted to find the next frame.
 - Two copies of the host travel in a job so that the courier can compare them. The cost is at most 253 bytes.
 - The agent learns only `invalid_request` for a malformed frame, not which rule failed. The exact rule is in the core's own typed error.
-- The reply-withheld code that `kexat` makes itself also covers a request that was never sent, because the client cannot tell. PRD PD-82 words the code as "sent"; the 0.1 text of SA 4.12 says "may have been sent". The cost is that an agent sometimes checks an outcome that never happened; the other choice, `vault_unavailable`, would not give the code that PD-82 requires after a core restart.
+- The reply-withheld code that `kexat` makes itself also covers a request that was never sent, because the client cannot tell. PRD PD-82, FR-54 and AG-13 word the code as "sent"; the 0.1 text of SA 4.12 says "may have been sent". The cost is that an agent sometimes checks an outcome that never happened; the other choice, `vault_unavailable`, would not give the code that PD-82 requires after a core restart.
 - An agent whose path, headers or response head exceeds a cap cannot make that request through Kexat.
 - ADR 0044 still leaves JSON handling and the MCP layer open; `kexat` handles both outside the core.
 
