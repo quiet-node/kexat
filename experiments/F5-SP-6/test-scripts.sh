@@ -33,8 +33,8 @@ function_of() { # file, name
     sed -n "/^$2() {/,/^}/p" "$1"
 }
 
-verdicts() { # name of a check, or nothing for every check. Prints how many verdict lines said.txt holds for it.
-    awk -F ' [|] ' -v name="${1-}" '$1 ~ /^(PASS|FAIL|INCONCLUSIVE)$/ && (name == "" || $2 == name) { count++ } END { print count + 0 }' "$tmp/said.txt"
+verdicts() { # name of a check, or nothing for every check. Prints how many verdict lines said.txt holds for it, with or without a return code before the verdict.
+    awk -F ' [|] ' -v name="${1-}" '$1 ~ /^([0-9]+ )?(PASS|FAIL|INCONCLUSIVE)$/ && (name == "" || $2 == name) { count++ } END { print count + 0 }' "$tmp/said.txt"
 }
 
 # ---- How derive-identity.py reads a typed key (ADR 0016 amendment of 2026-12-22, Proposed) ----
@@ -159,7 +159,7 @@ starts() { # script. The variables below change one part of the allowed environm
     grep -q STARTED "$tmp/said.txt"
 }
 refuses() { # what is wrong, words of the refusal, script
-    ! starts "$3" && grep -q "^INCONCLUSIVE | setup | $2" "$tmp/said.txt"
+    ! starts "$3" && grep -q "^INCONCLUSIVE | setup | $2" "$tmp/said.txt" && [ "$(verdicts)" = 1 ]
     check "$3 refuses to start: $1" $?
 }
 opening build.sh TOOLS=
@@ -186,7 +186,7 @@ part() { # name, stubs. The extracted lines come on standard input.
 part_refuses() { # what is wrong, words of the refusal, part, stubs that make it wrong
     { sed '/^# broken$/,$d' "$tmp/$3.sh"; printf '%s\n' "$4"; sed '1,/^# broken$/d' "$tmp/$3.sh"; } >"$tmp/broken.sh"
     /bin/bash "$tmp/broken.sh" >"$tmp/said.txt" 2>&1
-    ! grep -q STARTED "$tmp/said.txt" && grep -q "^INCONCLUSIVE | setup | $2" "$tmp/said.txt"
+    ! grep -q STARTED "$tmp/said.txt" && grep -q "^INCONCLUSIVE | setup | $2" "$tmp/said.txt" && [ "$(verdicts)" = 1 ]
     check "$3 stops: $1" $?
 }
 part_works() { # part
@@ -504,14 +504,20 @@ rule() { # name, functions of run.sh, stubs and the call
     } >"$tmp/rule-$1.sh"
 }
 ruled() { # rule, start of the wanted line, what happens. The variables before the call make it happen.
-    local name
+    local name wanted=$2
     /bin/bash "$tmp/rule-$1.sh" >"$tmp/said.txt" 2>&1
     grep -q "^$2" "$tmp/said.txt" || { check "$1, $3: $2" 1; return; }
-    # A wanted verdict is the only verdict of its check; a wanted verdict that names no check is the only verdict.
-    case $2 in
+    # A wanted verdict, with or without a return code before it, is the only verdict of its check; a wanted verdict that names no check is the only verdict.
+    # The check is named only when a field follows it, so a pattern in its place names none.
+    [[ $wanted =~ ^[0-9]+\ (.*)$ ]] && wanted=${BASH_REMATCH[1]}
+    case $wanted in
         PASS\ \|\ * | FAIL\ \|\ * | INCONCLUSIVE\ \|\ *)
-            name=${2#* | }
-            [ "$(verdicts "${name%% | *}")" = 1 ] ;;
+            name=${wanted#* | }
+            case $name in
+                *' | '*) name=${name%% | *} ;;
+                *) name= ;;
+            esac
+            [ "$(verdicts "$name")" = 1 ] ;;
     esac
     check "$1, $3: $2" $?
 }
