@@ -27,20 +27,27 @@ mkdir -p "$here" "$tmp/bin" "$HOME/.cargo/bin" || exit 2
 cp ./*.plist "$here/" || exit 2
 for script in run.sh admin-install.sh admin-cleanup.sh; do
     sed -e "s#/Library/#$tmp/Library/#g" -e "s#^export PATH=.*#export PATH='$tmp/bin'#" \
+        -e "s#PATH=\"\$HOME/.cargo/bin:.*\"#PATH=\"\$HOME/.cargo/bin:$tmp/bin\"#" \
         -e 's#^WAIT_SECONDS=.*#WAIT_SECONDS=8#' "$script" > "$here/$script" || exit 2
-    # A copy that could still reach a real path or a real command never runs.
+    # A copy that still names a path in the real /Library/, or that sets a PATH with any folder
+    # but the two of the stubs, never runs.
     if grep -F /Library/ "$here/$script" | grep -qvF "$tmp/Library/"; then exit 2; fi
-    [ "$script" = run.sh ] || grep -qxF "export PATH='$tmp/bin'" "$here/$script" || exit 2
+    paths=$(grep -o 'PATH=.*' "$here/$script") || exit 2
+    case "$script" in
+        run.sh) [ "$paths" = "PATH=\"\$HOME/.cargo/bin:$tmp/bin\" \\" ] || exit 2 ;;
+        *) [ "$paths" = "PATH='$tmp/bin'" ] || exit 2 ;;
+    esac
 done
 
 # ---- Commands: a few real ones, and stubs for all that would read or change the system ----
-for tool in awk cat cmp cp date dirname env grep head mkdir rm tail tee; do
+for tool in awk cat chmod cmp cp date dirname env grep head ls mkdir rm tail tee; do
     ln -s "$(command -v "$tool")" "$tmp/bin/$tool" || exit 2
 done
 stub() { # PATH BODY
     printf '#!/bin/sh\n%s\n' "$2" > "$1" && chmod +x "$1"
 }
-for name in sw_vers csrutil git codesign shasum chown; do stub "$tmp/bin/$name" ':'; done
+for name in sw_vers csrutil git shasum; do stub "$tmp/bin/$name" ':'; done
+for name in codesign chown; do stub "$tmp/bin/$name" 'echo "$0 $*" >> "$TMP/calls.txt"'; done
 stub "$tmp/bin/sysctl" 'if [ "$2" = kern.hv_vmm_present ]; then echo "${GUEST-1}"; fi'
 stub "$tmp/bin/id" 'if [ "$#" -eq 2 ]; then echo 450; else echo "${USER_ID:-501}"; fi'
 stub "$tmp/bin/install" 'while [ "$#" -gt 2 ]; do shift; done; cp "$1" "$2"'
@@ -70,8 +77,7 @@ if [ ! -d "$root" ]; then
 elif [ "${STAYS:-}" != half ]; then
     cp "$TMP/daemon.txt" "$root/out/findings.txt"
 fi'
-stub "$HOME/.cargo/bin/rustc" 'echo "rustc of the stub"'
-stub "$HOME/.cargo/bin/cc" 'echo "cc of the stub"'
+for name in rustc cc; do stub "$HOME/.cargo/bin/$name" 'env >> "$HOME/cargo-versions-env.txt"; echo "a stub"'; done
 cp "$HOME/.cargo/bin/cc" "$tmp/bin/cc"
 # The stub build notes its environment and gives a program that copies the findings of the control.
 stub "$HOME/.cargo/bin/cargo" 'env >> "$HOME/cargo-env.txt"
@@ -90,7 +96,9 @@ start() { # SCRIPT [ARGUMENT]
     PATH="$tmp/bin" /bin/bash "$here/$script" "$@" > "$tmp/said.txt" 2>&1
 }
 said() { grep -qF -- "$1" "$tmp/said.txt"; }
-state() { find "$tmp/Library" "$tmp/state" "$HOME" | sort; }
+# All that a script could change: the name, type, mode, owner, link target and content of every
+# file in the temporary folder, except the output that start() keeps.
+state() { find "$tmp" ! -name said.txt -ls | sort; find "$tmp" -type f ! -name said.txt -exec cksum {} + | sort; }
 refuses() { # WHAT_IS_WRONG WORDS_OF_THE_MESSAGE SCRIPT [ARGUMENT]
     local what=$1 words=$2 before status
     shift 2
@@ -132,6 +140,8 @@ check 'run.sh, good findings: five PASS lines and no other verdict' $?
 check 'run.sh passes no OpenSSL variable of the shell to its two builds' $?
 [ "$(grep -c "^CARGO_HOME=$HOME/kexat-spike-F5-SP-1-[^/]*/cargo-home\$" "$HOME/cargo-env.txt")" -eq 2 ] && cmp -s "$HOME/cargo-home.txt" /dev/null
 check 'run.sh builds with a new, empty CARGO_HOME in its output folder' $?
+[ "$(grep -c "^CARGO_HOME=$HOME/kexat-spike-F5-SP-1-[^/]*/cargo-home\$" "$HOME/cargo-versions-env.txt")" -eq 2 ] && ! grep -q OPENSSL "$HOME/cargo-versions-env.txt"
+check 'run.sh asks rustc and cc for their versions in the environment of the build' $?
 for folder in "$here" "$tmp/clone/experiments" "$tmp/clone" "$tmp"; do
     for name in config.toml config; do
         fresh
@@ -179,6 +189,12 @@ ends 'no provider' 2 'INCONCLUSIVE: provider:' '/^cipher_provider=/d'
 ends 'no self-test' 2 'INCONCLUSIVE: temp_store:' '/^observer.open_file_seen=/d'
 ends 'no image' 2 'INCONCLUSIVE: symbols:' '/^image.sqlite3_step.own=/d'
 ends 'no byte statistic' 2 'INCONCLUSIVE: random_data:' '/^encrypted.chi_square=/d'
+ends 'no image of the control function' 2 'INCONCLUSIVE: symbols:' '/^image.control_write=/d'
+cp "$tmp/control.txt" "$tmp/good-control.txt"
+sed 's/files_opened=1/files_opened=0/' "$tmp/good-control.txt" > "$tmp/control.txt"
+ends 'a control that opens no file' 2 'INCONCLUSIVE: temp_store:'
+ends 'a file opened by the sort beside a control that opens none' 1 'FAIL: temp_store:' 's/^sort.files_opened=0/sort.files_opened=1/'
+cp "$tmp/good-control.txt" "$tmp/control.txt"
 
 # ---- admin-install.sh ----
 program="$tmp/program"
