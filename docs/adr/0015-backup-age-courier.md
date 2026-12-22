@@ -296,7 +296,7 @@ SA 5.4 writes the full log head into the tag input, while the name shows only it
 | B. The 4 bytes that `<head8>` shows in the input (recommended, used in items 7 and 8) | Every input field except the full vault id, which the core holds, comes from the name. The full head stays in the JSON member, under its MAC |
 | C. Full head in the input and in the name | Also verifiable; the name grows by 56 characters and SA 5.4, SA 5.5 and ADR 0017 change their name form |
 
-B is recommended because the name keeps its recorded form and the tag covers everything that the name shows. In B the tag vouches for 4 bytes of the head and no more: two unrelated heads agree in them with probability 2^-32, a party that can choose log content can find a second head with the same 4 bytes in about 2^32 hash computations, and the 128-bit tag itself is not shortened. SA 5.5 already compares only `head8` against the names. Wherever the full head matters, it is read from the authenticated JSON member. If maintainers choose A or C, field 6 of items 7 and 8 becomes 32 raw bytes.
+B is recommended because the name keeps its recorded form and the tag covers everything that the name shows. In B the tag vouches for 4 bytes of the head and no more: two unrelated heads agree in them with probability 2^-32, a party that can choose log content can find a second head with the same 4 bytes in about 2^32 hash computations, or a pair of its own choice in about 2^16, and the 128-bit tag itself is not shortened. SA 5.5 already compares only `head8` against the names. Wherever the full head matters, it is read from the authenticated JSON member. If maintainers choose A or C, field 6 of items 7 and 8 becomes 32 raw bytes.
 
 #### 11. The written form of a name
 
@@ -305,7 +305,7 @@ The name forms are those of SA 5.4. The version of the name format, which SA 5.7
 | Part | Form | Length |
 |---|---|---|
 | `<vid8>` | First 8 characters of the vault id in lowercase hexadecimal (its first 4 bytes) | 8 |
-| `<epoch>`, `<logcount>`, `<segid>` | Decimal, no sign, no leading zero (0 is `0`), at most the largest u64. ADR 0016 (amendment of 2026-12-11) uses decimal epoch and count in its example names | 1 to 20 |
+| `<epoch>`, `<logcount>`, `<segid>` | Decimal, no sign, no leading zero (0 is `0`, valid for a log count only), at most the largest u64. ADR 0016 (amendment of 2026-12-11) uses decimal epoch and count in its example names | 1 to 20 |
 | `<UTCtime>` | `YYYYMMDDThhmmssZ`: UTC, 24-hour clock, every part zero-padded, with the letters `T` and `Z` in upper case; for example `20261222T090507Z`. It is the same second as field 5 of the tag | 16 |
 | `<head8>` | First 8 hexadecimal characters of the log head (SA 5.4), lowercase | 8 |
 | `<tag>` | The 16 tag bytes in hexadecimal (SA 5.4), lowercase | 32 |
@@ -313,7 +313,7 @@ The name forms are those of SA 5.4. The version of the name format, which SA 5.7
 A snapshot name is therefore at most 114 ASCII characters, a delta name at most 115 and a segment name at most 67.
 
 - **Writer.** It builds the name and the tag from the same values, and writes the same values in the JSON member. A time outside `19700101T000000Z` to `99991231T235959Z` (0 to 253402300799 Unix seconds) is refused, by the writer and by the verifier.
-- **Verifier.** The parsed text becomes integers and raw bytes before the input is built, so no decimal or hexadecimal text enters it (rule 5). The verifier checks that `<vid8>` matches its own vault id and uses that full vault id in the input. It selects the label from the kind the name shows, and compares the 16 tag bytes in constant time. A snapshot or delta name that shows the live epoch is checked under the current K_name only, one that shows a lower epoch under each retired K_name only (SA 5.2), and one that shows a higher epoch is an "unrecognised file", because a genuine one is tagged under a K_name that this database does not hold. A segment name shows no epoch, so it is checked under the current K_name and then each retired one, and it never changes state. It also rebuilds the canonical name from the fields and compares it byte for byte (SA 4.3), so a leading zero, an upper-case hexadecimal digit, an invalid date or any other second spelling is refused. A known conflict suffix is stripped first (SA 4.3). Proposed: the only known suffix in version 1 is one space and a decimal number of 1 to 3 digits, with no leading zero, directly before `.age`. A name with any other extra text is not recognised: it holds no request, and the file stays a restore candidate that is accepted only on its MAC. The names that each sync service really writes are UNVERIFIED.
+- **Verifier.** The parsed text becomes integers and raw bytes before the input is built, so no decimal or hexadecimal text enters it (rule 5). The verifier checks that `<vid8>` matches its own vault id and uses that full vault id in the input. It selects the label from the kind the name shows, and compares the 16 tag bytes in constant time. A snapshot or delta name that shows the live epoch is checked under the current K_name only, one that shows a lower epoch under each retired K_name only (SA 5.2), and one that shows a higher epoch is an "unrecognised file", because a genuine one is tagged under a K_name that this database does not hold. A segment name shows no epoch, so it is checked under the current K_name and then each retired one, and it never changes state. It also rebuilds the canonical name from the fields and compares it byte for byte (SA 4.3), so a leading zero, an upper-case hexadecimal digit, an invalid date or any other second spelling is refused. A known conflict suffix is stripped first (SA 4.3). Proposed: the only known suffix in version 1 is one space and a decimal number of 1 to 3 digits, with no leading zero, directly before `.age` or, for a marker (ADR 0017), `.marker`. A name with any other extra text is not recognised: it holds no request, and the file stays a restore candidate that is accepted only on its MAC. The names that each sync service really writes are UNVERIFIED.
 - **New Mac.** The vault id and the K_name list are unknown until the first snapshot is open, so names only rank candidates until then (ADR 0017). That first file is accepted on its MAC, not on its name tag.
 
 #### 12. The three JSON members
@@ -324,7 +324,7 @@ SA 5.4 lists the contents of `manifest.json` and `delta.json`, and no record lis
 
 - The member is one JSON object in ASCII. The writer emits the fields in the order of the tables, with no whitespace, no escape sequence and no byte order mark.
 - Every value is a string, except `segments`, which is an array of objects. A JSON number is not used, because RFC 8259 section 6 calls integers interoperable only up to 2^53 - 1 and the counters here are u64.
-- A **counter** is decimal, with no sign and no leading zero (0 is `0`), at most the largest u64. A **hex** value is lowercase hexadecimal of exactly the length given. A **text** value is 1 to 32 printable ASCII characters (0x20 to 0x7E) without `"` and `\`.
+- A **counter** is decimal, with no sign and no leading zero (0 is `0`), at most the largest u64; an epoch or segment id of 0 is refused (ADR 0016). A **hex** value is lowercase hexadecimal of exactly the length given. A **text** value is 1 to 32 printable ASCII characters (0x20 to 0x7E) without `"` and `\`.
 - The reader refuses, with a typed error, every other form: a field that is missing, unknown, repeated or out of order, a null, whitespace, an escape sequence, a wrong length, a number over the largest u64, and any byte after the closing brace. It reads `format_version` first and refuses every value other than `1`. A new or changed field takes a new format version.
 - Decimal and hexadecimal text is allowed here, because the member enters the MAC whole, as one byte string (rule 5).
 
@@ -347,7 +347,7 @@ SA 5.4 lists the contents of `manifest.json` and `delta.json`, and no record lis
 | 13 | `canary_item_id` | Hex, 32 | Item id of the canary |
 | 14 | `segments` | Array, at most 4,096 objects | Closed segments, ascending by `segment_id`; a repeated id is refused |
 
-Each object of `segments` holds `segment_id` (counter), `log_head` (hex, 64, the head of that segment) and `file_sha256` (hex, 64, the SHA-256 of the age file), in that order. The limit of 4,096 is the one that the ADR 0016 amendment of 2026-12-22 (Proposed) sets for the verified segment heads. A manifest with 4,096 segments and every other field at its greatest length is 807,632 bytes, under the 1 MiB cap.
+Each object of `segments` holds `segment_id` (counter), `last_seq` (counter, the sequence number of its last entry), `log_head` (hex, 64, the head of that segment) and `file_sha256` (hex, 64, the SHA-256 of the age file), in that order. The limit of 4,096 is the one that the ADR 0016 amendment of 2026-12-22 (Proposed) sets for the verified segment heads. A manifest with 4,096 segments and every other field at its greatest length is 946,894 bytes, under the 1 MiB cap.
 
 The exact file-name fields that SA 5.4 asks for are fields 2 to 6; they are not repeated.
 
@@ -365,8 +365,9 @@ The exact file-name fields that SA 5.4 asks for are fields 2 to 6; they are not 
 | 8 | `time` | Counter | UTC time, as in the manifest |
 | 9 | `extends_tag` | Hex, 32 | Name tag of the snapshot or delta that this file extends, the tag that the high-water mark stores (SA 5.3) |
 | 10 | `database_sha256` | Hex, 64 | SHA-256 of `delta.sqlite` |
+| 11 | `schema_version` | Counter | Schema version of the rows in `delta.sqlite` |
 
-The reader refuses a file whose `first_seq` is 0 or greater than `last_seq`. `first_seq` is one more than the log count of the extended file.
+The reader refuses a file whose `first_seq` is 0 or greater than `last_seq`. `first_seq` is one more than the log count of the extended file. It also refuses a delta whose `schema_version` differs from that of the snapshot at the start of its chain, so the first backup after a migration is a full snapshot (proposed).
 
 **`segment.json`.**
 
@@ -381,7 +382,7 @@ The reader refuses a file whose `first_seq` is 0 or greater than `last_seq`. `fi
 | 7 | `log_head` | Hex, 64 | Hash of its last entry |
 | 8 | `database_sha256` | Hex, 64 | SHA-256 of `segment.sqlite` |
 
-With every field at its greatest length, `delta.json` is 487 bytes and `segment.json` is 369 bytes.
+With every field at its greatest length, `delta.json` is 525 bytes and `segment.json` is 367 bytes.
 
 ### Test vectors needed
 
@@ -406,7 +407,7 @@ None is written here; they wait for M1 and belong to spike F5/SP-10.
 
 ### Consequences
 
-- **At acceptance, in the same change or linked ones (AGENTS.md section 5 step 5):** SA 4.3 (the `names` row, whose parsed fields need `head8`, the delta marker and the segment id), SA 5.4 (label and key of the segment MAC, the delta and segment tags, the JSON fields, the size of `pad` and the header values, the log head in the tag, the time form), SA 5.2 (the registry rows and the purpose of K_auth, which today names the manifest only), SEC 5.1 (its list of HMAC labels), IMPLEMENTATION_PLAN (F5/SP-10 vectors), and the format document under `docs/format/`. The layouts here depend on the ADR 0016 amendments of 2026-12-13 and 2026-12-22, so they are accepted with those or after them.
+- **At acceptance, in the same change or linked ones (AGENTS.md section 5 step 5):** SA 4.3 (the `names` row, whose parsed fields need `head8`, the delta marker and the segment id), SA 5.4 (label and key of the segment MAC, the delta and segment tags, the JSON fields, the size of `pad` and the header values, the log head in the tag, the time form), SA 5.2 (the registry rows and the purpose of K_auth), SEC 5.1 (its list of HMAC labels), IMPLEMENTATION_PLAN (F5/SP-10 vectors), and the format document under `docs/format/`. The layouts here depend on the ADR 0016 amendments of 2026-12-13 and 2026-12-22, so they are accepted with those or after them.
 - **No migration.** Nothing has been built, so no file exists under an earlier reading of these inputs.
 - **Written once, per epoch.** SA 5.4 says that a segment file is never rewritten, and SA 6.14 step 6 writes new segment files when a restore rotates the keys. Read together, a segment is written once for each epoch, under the K_auth and K_name of that epoch. That is why `segment.json` records the epoch.
 - **No security claim changes.** This amendment adds none to SEC 11.

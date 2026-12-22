@@ -100,7 +100,7 @@ The file holds the body and nothing else. Proposed: the body is the recorded sen
 
 | Part | Form | Cap |
 |---|---|---|
-| `<e>` | Old key epoch, decimal, no sign and no leading zero (0 is `0`), below the largest u64 | 20 digits |
+| `<e>` | Old key epoch, decimal, no sign and no leading zero (0 is `0`, valid for `<n>` only), below the largest u64 | 20 digits |
 | `<e+1>` | New key epoch, same form, exactly one more than `<e>`, at most the largest u64 | 20 digits |
 | `<n>` | Log count, same form, at most the largest u64 | 20 digits |
 | Fixed text | The 35 other characters, spaces included | 35 bytes |
