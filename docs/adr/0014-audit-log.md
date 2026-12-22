@@ -202,13 +202,13 @@ Fields 10 to 13 depend on the outcome of a request. For example, a refusal for a
 
 #### 5. Verification
 
-The verifier rebuilds the input from the stored fields, computes SHA-256 and compares it with the stored entry hash. It also checks that field 2 equals the entry hash of the entry before, and that the sequence number is one higher. A stored field that breaks a rule above, including a non-zero byte in the place after its text, fails the check with a typed error. When the checks run stays as SA 5.5 sets it. Across a gap that a restore has flagged (SA 6.14 step 4) the missing entries themselves cannot be checked, and the verifier reports the gap. The first entry after the gap is still checked: its previous hash equals the head hash, and its sequence number is one higher than the last sequence number, that the trust anchors hold for the missing segment just before it (ADR 0016 amendment of 2026-12-22, field 7, state 2, Proposed). A difference fails the check, so a flagged gap hides no change to the entries around it.
+The verifier rebuilds the input from the stored fields, computes SHA-256 and compares it with the stored entry hash. It also checks that field 2 equals the entry hash of the entry before, and that the sequence number is one higher. A stored field that breaks a rule above, including a non-zero byte in the place after its text, fails the check with a typed error. When the checks run stays as SA 5.5 sets it. Across a gap that a restore has flagged (SA 6.14 step 4) the missing entries themselves cannot be checked, and the verifier reports the gap. The first entry after the gap is still checked: its previous hash equals the head hash, and its sequence number is one higher than the last sequence number that the trust anchors hold for the missing segment just before it (ADR 0016 amendment of 2026-12-22, field 7, state 2, Proposed). A difference fails the check, so a flagged gap hides no change to the entries around it.
 
 ### Test vectors needed
 
 None is written here. They wait for M1 and belong to spike F5/SP-10.
 
-- Input bytes and hash for: the first entry, a second entry that chains to it, a refusal with all four constant-shape fields empty, a refusal with all four filled, a merged entry, and the first entry of a new segment.
+- Input bytes and hash for: the first entry, a second entry that chains to it, a refusal with an empty item, version and place and a non-zero reason code, a refusal with all four constant-shape fields filled, a merged entry, and the first entry of a new segment.
 - The two refusals above have inputs of the same length.
 - Two entries whose program label and agent text together hold the same characters, split at a different point, give different inputs.
 - The rule 17 cases: a place and the same place followed by 0x00 give different bytes; a host of 253 bytes is accepted and one of 254 is refused; port 0 with a host, a port with an empty host and port 65,536 are refused; an all-zero item id, a version number 0 and a reason code 0 are refused where they are not the empty case.
