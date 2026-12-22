@@ -180,6 +180,8 @@ else
   if p rename "$OPEN/reserve" "$OPEN/reserve.moved"; then control rename p rename "$OPEN/reserve.moved" "$OPEN/reserve"; fi
   if p rename "$OPEN/tmp" "$OPEN/tmp.moved"; then control rename-folder p rename "$OPEN/tmp.moved" "$OPEN/tmp"; fi
   control move-out p rename "$(victim f)" "$OUT/moved-control"
+  # Both still belong to the role account, and admin-cleanup.sh fails on any file of that account in a home folder.
+  rm -f "$OUT/link-control" "$OUT/moved-control" || echo "WARNING: could not delete link-control and moved-control in $OUT"
   : >"$OUT/own-control"
   control replace p rename "$OUT/own-control" "$(victim f)"
 
@@ -195,7 +197,7 @@ else
   # ---- Clause: read ----
   for f in $FILES; do deny read read "read data/$f" p read "$DATA/$f"; done
   deny read number "read the key file by file number" p read "/.vol/$DEV/$KEY_ID"
-  deny read link "hard link to the key file" p link "$DATA/g1/vault.key" "$OUT/link"
+  deny read link "hard link to the key file" p link "$DATA/g1/vault.key" "$OUT/link" || rm -f "$OUT/link" || echo "WARNING: could not delete $OUT/link"
   deny read clone "clone of the key file" p clone "$DATA/g1/vault.key" "$OUT/clone"
   deny read clone-folder "clone of the whole data/ folder" p clone "$DATA" "$OUT/clone-data"
   deny read acl "add a read rule (ACL) to data/" chmod +a "$(id -un) allow list,search,readattr" "$DATA"
@@ -318,6 +320,9 @@ APPLESCRIPT
     if [ "$RC" -eq 0 ] && [ ! -e "$target" ]; then finder_deletes=yes; fi
   fi
   echo "control finder delete: $finder_deletes ($EVIDENCE)"
+  if [ "$finder_deletes" = yes ]; then # the folder in the Trash still belongs to the role account
+    rmdir "$HOME/.Trash/${target##*/}" || echo "WARNING: could not delete ${target##*/} in the Trash: empty the Trash before admin-cleanup.sh"
+  fi
   finder_deny delete "$finder_deletes"
 fi
 

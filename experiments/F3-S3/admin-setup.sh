@@ -12,11 +12,12 @@ if [ -e "$SPIKE_ROOT" ] || [ -L "$SPIKE_ROOT" ]; then die "$SPIKE_ROOT already e
 if dscl . -read "/Users/$ACCOUNT" >/dev/null 2>&1; then die "user $ACCOUNT already exists"; fi
 if dscl . -read "/Groups/$ACCOUNT" >/dev/null 2>&1; then die "group $ACCOUNT already exists"; fi
 
-# First number from 450 to 499 that no user and no group holds (PD-99).
+# First number from 450 to 499 that no user and no group holds (PD-99). A failed lookup never counts as free.
 new_id=
+used=$({ dscl . -list /Users UniqueID && dscl . -list /Groups PrimaryGroupID; } | awk '{ printf "%s ", $NF }') || die "cannot read the numbers in use"
+[ -n "$used" ] || die "cannot read the numbers in use: the lookup returned nothing"
 for candidate in $(seq 450 499); do
-  used=$(dscl . -search /Users UniqueID "$candidate"; dscl . -search /Groups PrimaryGroupID "$candidate")
-  if [ -z "$used" ]; then new_id=$candidate; break; fi
+  case " $used" in *" $candidate "*) ;; *) new_id=$candidate; break ;; esac
 done
 [ -n "$new_id" ] || die "no free id from 450 to 499"
 

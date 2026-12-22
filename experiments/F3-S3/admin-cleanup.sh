@@ -30,7 +30,11 @@ failed=0
 if [ -e "$expected" ]; then echo "STILL THERE: $expected"; failed=1; fi
 if dscl . -read "/Users/$ACCOUNT" >/dev/null 2>&1; then echo "STILL THERE: user $ACCOUNT"; failed=1; fi
 if dscl . -read "/Groups/$ACCOUNT" >/dev/null 2>&1; then echo "STILL THERE: group $ACCOUNT"; failed=1; fi
-left=$(find /Library /private/var /private/tmp /Users -xdev -uid "$number" || true)
+# macOS refuses parts of these folders even to root, so what find could not read is shown, never counted as clean.
+found=$(find /Library /private/var /private/tmp /Users -xdev -uid "$number" 2>&1 || true)
+unread=$(grep '^find: ' <<<"$found" || true)
+left=$(grep -v '^find: ' <<<"$found" || true)
+if [ -n "$unread" ]; then echo "NOT SEARCHED for files of id $number:"; echo "$unread"; fi
 if [ -n "$left" ]; then echo "FILES LEFT of id $number:"; echo "$left"; failed=1; fi
 [ "$failed" = 0 ] || exit 1
 echo "CLEANUP DONE. Local snapshots still hold the throwaway tree; deleting the guest removes them."
