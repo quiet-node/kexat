@@ -103,5 +103,5 @@ Proposed with ADR 0060 and accepted only with it. It sets how the version and fl
 - **Build.** The client states its build in the hello, the first frame of a connection, and the core answers with its own build and the fields of the fixed lines, the state of the core among them (ADR 0060). A build below the peer floor is refused with `client_outdated` and a close.
 - **Second owner connection.** The `owner_channel_busy` refusal of the amendment of 2026-12-11 is the hello reply, with the peer's process id and, when it could be read, its path.
 - **Core restart.** `kexat` itself makes the reply-withheld code of PRD PD-82 when an `http_request` ends without a valid reply after its whole frame was written.
-- **Fixed for good.** The frame header, the refusal frame and the number of `client_outdated` never change in later versions, so an old client and a new core can always tell each other so.
+- **Fixed for good.** The frame header, the refusal frame and the numbers of its two codes, `client_outdated` and `invalid_request`, never change in later versions, so an old client and a new core can always tell each other so.
 - **Not changed.** These checks read what the peer declares. They refuse an honest older client and are not an admission control (ADR 0059 item 12). The pre-admission bound and its 2-second deadline stay, and the hello must arrive inside it.
