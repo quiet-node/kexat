@@ -135,11 +135,13 @@ judge_temp_store() {
 }
 
 judge_symbols() {
-    local name
+    local name own image
     # Positive controls: each source of evidence must show something it has to show.
     name=$(fact "$F" image.control_write)
+    own=$(fact "$F" image.own)
     if ! grep -q libSystem "$OUT/otool.txt" || ! grep -q '_dladdr$' "$OUT/undefined.txt" ||
-        ! is "$F" image.control_write.own no || [ -z "$name" ] || [ "$name" = unknown ]; then
+        ! is "$F" image.control_write.own no || [ -z "$name" ] || [ "$name" = unknown ] ||
+        [ -z "$own" ] || [ "$own" = unknown ]; then
         verdict INCONCLUSIVE symbols 'a positive control of otool, nm or dladdr failed'
         return
     fi
@@ -148,8 +150,9 @@ judge_symbols() {
         return
     fi
     for name in sqlite3_open_v2 sqlite3_prepare_v2 sqlite3_step; do
-        if is "$F" "image.$name.own" no && [ "$(fact "$F" "image.$name")" != unknown ]; then
-            verdict FAIL symbols "$name comes from $(fact "$F" "image.$name")"
+        image=$(fact "$F" "image.$name")
+        if is "$F" "image.$name.own" no && [ -n "$image" ] && [ "$image" != unknown ]; then
+            verdict FAIL symbols "$name comes from $image"
             return
         fi
         if ! is "$F" "image.$name.own" yes || ! grep -q " [Tt] _$name\$" "$OUT/defined.txt"; then
@@ -157,7 +160,7 @@ judge_symbols() {
             return
         fi
     done
-    verdict PASS symbols "defined in and resolved to $(fact "$F" image.own); no libsqlite3 linked, no sqlite3 symbol imported"
+    verdict PASS symbols "defined in and resolved to $own; no libsqlite3 linked, no sqlite3 symbol imported"
 }
 
 judge_random() {
