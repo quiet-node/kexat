@@ -1,0 +1,20 @@
+[package]
+name = "kexat-core"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+kexat-backup = { path = "../kexat-backup" }
+kexat-crypto = { path = "../kexat-crypto" }
+kexat-egress = { path = "../kexat-egress" }
+kexat-ipc = { path = "../kexat-ipc" }
+kexat-ipc-server = { path = "../kexat-ipc-server" }
+kexat-log = { path = "../kexat-log" }
+kexat-policy = { path = "../kexat-policy" }
+kexat-ssh-rules = { path = "../kexat-ssh-rules" }
+kexat-statement = { path = "../kexat-statement" }
+kexat-store = { path = "../kexat-store" }
+kexat-sys = { path = "../kexat-sys" }
+kexat-types = { path = "../kexat-types" }
+kexat-wire = { path = "../kexat-wire" }

@@ -1,0 +1,12 @@
+[package]
+name = "kexat"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+kexat-ipc = { path = "../../crates/kexat-ipc" }
+kexat-ipc-client = { path = "../../crates/kexat-ipc-client" }
+kexat-mcp = { path = "../../crates/kexat-mcp" }
+kexat-sys = { path = "../../crates/kexat-sys" }
+kexat-types = { path = "../../crates/kexat-types" }

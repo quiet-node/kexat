@@ -1,0 +1,11 @@
+[package]
+name = "kexat-store"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+kexat-crypto = { path = "../kexat-crypto" }
+kexat-sys = { path = "../kexat-sys" }
+kexat-types = { path = "../kexat-types" }
+rusqlite = { workspace = true }
