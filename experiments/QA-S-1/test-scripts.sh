@@ -327,7 +327,7 @@ installer() {
   if [ "${BROKEN:-}" != receipt ]; then touch "$DIR/installed"; fi
   [ "${BROKEN:-}" != installer ]
 }
-sysctl() { echo B1; }
+sysctl() { [ "${BROKEN:-}" = session ] || echo B1; }
 launchctl() { if [ "$1" = bootstrap ]; then echo "${LINE:-}" >"$STARTS"; fi; }
 sleep() { :; }
 EOF
@@ -407,6 +407,7 @@ done <<'CASES'
 B1 _kxspike stub;;PASS;its start line is there
 B0 _kxspike stub;;FAIL;the start line is of another boot session
 B1 root stub;;FAIL;another account wrote the start line
+ _kxspike stub;session;FAIL;the boot session cannot be read
 ;;FAIL;no start line
 ;install;INCONCLUSIVE;its files cannot be copied
 CASES

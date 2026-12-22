@@ -102,6 +102,7 @@ done
 # ---- The number of the role account, chosen by the lines of admin-setup.sh ----
 stub "$tmp/bin/dscl" 'if [ "$3" = "$FAILS" ]; then exit 1; fi
 if [ "$FAILS" = silent ]; then exit 0; fi
+if [ "$FAILS" = full ]; then seq -f "one %g" 450 499; exit 0; fi
 case $2:$3 in -list:/Users) echo "one 450"; echo "two 501" ;; -list:/Groups) echo "three 451"; echo "four 20" ;; esac'
 { echo 'set -euo pipefail'; cat "$tmp/common.sh"; lines admin-setup.sh new_id= dseditgroup; echo 'echo "chosen $new_id"'; } >"$tmp/number.sh"
 [ "$(FAILS=none /bin/bash "$tmp/number.sh" 2>&1)" = 'chosen 452' ]
@@ -110,6 +111,8 @@ for fails in /Users /Groups silent; do
     FAILS=$fails /bin/bash "$tmp/number.sh" 2>&1 | grep -q '^REFUSED: cannot read the numbers in use'
     check "admin-setup.sh stops when a lookup of the numbers in use fails: $fails" $?
 done
+[ "$(FAILS=full /bin/bash "$tmp/number.sh" 2>&1)" = 'REFUSED: no free id from 450 to 499' ]
+check "admin-setup.sh stops when every number is in use" $?
 
 # ---- The stops of admin-setup.sh when something of an earlier setup exists ----
 stub "$tmp/bin/dscl" '[ "$2:$3" = "-read:$EXISTS" ]'
@@ -156,8 +159,12 @@ OWNER=root verify 1 'CHANGED: wrong owner or mode'
 check "admin-verify.sh says CHANGED for a wrong owner" $?
 chmod 0755 "$SPIKE_ROOT/data/g1"
 verify 1 'CHANGED: wrong owner or mode'
-check "admin-verify.sh says CHANGED for a wrong mode" $?
+check "admin-verify.sh says CHANGED for a wrong mode of a folder" $?
 chmod 0700 "$SPIKE_ROOT/data/g1"
+chmod 0644 "$SPIKE_ROOT/data/CURRENT"
+verify 1 'CHANGED: wrong owner or mode'
+check "admin-verify.sh says CHANGED for a wrong mode of a file" $?
+chmod 0600 "$SPIKE_ROOT/data/CURRENT"
 echo x >>"$SPIKE_ROOT/data/CURRENT"
 verify 1 'CHANGED: the closed tree differs'
 check "admin-verify.sh says CHANGED for a changed file" $?
@@ -271,12 +278,24 @@ run_part() { # part, what fails on every target, what works on data/ too, whethe
 }
 has() { grep -qF "$(printf '\t%s\t%s\t' "$1" "$2")" "${3:-$tmp/out/checks.txt}"; } # verdict, label, file
 none_left() { ! grep -rq 'of the role account' "$tmp/out"; }
+clauses_fit() { # Every check counts for the clause that its label names.
+    awk -F '\t' '{
+        want = "read"
+        if ($3 ~ /^(list|look up|path of|Spotlight search by name|Finder lists)/) want = "list"
+        if ($3 ~ /^(rename|move|Finder: rename)/) want = "rename"
+        if ($3 ~ /^(delete|Finder: delete)/) want = "delete"
+        if ($3 ~ /^(open|create|write|replace)/) want = "extra-change"
+        if ($1 != want) wrong = 1
+    } END { exit wrong || !NR }' "$tmp/out/checks.txt"
+}
 
 # ---- A check passes only when the same kind of call works on an open target ----
 run_part calls none
 cp "$tmp/out/checks.txt" "$tmp/all-work.txt"
 ! grep -qv "$(printf '\tPASS\t')" "$tmp/all-work.txt"
 check "every refusal on data/ passes when every control works" $?
+clauses_fit
+check "every check on data/ counts for the clause that its label names" $?
 data="$tmp/KexatSpike/data"
 while IFS= read -r entry; do
     calls="rename data/$entry|p rename $data/$entry $data/$entry.moved"
@@ -296,6 +315,21 @@ delete data/$entry|p unlink $data/$entry"
         check "run.sh tries on that entry itself: $label" $?
     done <<<"$calls"
 done < <(cd "$tmp/tree/data" && find . -mindepth 1 | sed 's#^\./##' | sort)
+while IFS= read -r call; do
+    cat "$tmp"/out/raw/*.cmd | grep -qxF "$call"
+    check "run.sh makes the call: ${call//$tmp/}" $?
+done <<CALLS
+p read $tmp/out/snap$data/g1/vault.key
+p read $tmp/out/snap$data/g1/vault.db
+p link $data/g1/vault.key $tmp/out/link
+p clone $data/g1/vault.key $tmp/out/clone
+xattr -p invalid.kexat.spike.note $data/g1/vault.key
+p rename $data/g1/vault.key $tmp/out/moved-key
+p rename $data $tmp/KexatSpike/data.moved
+p rename $tmp/KexatSpike $tmp/KexatSpike.moved
+p read /.vol/1/3
+p unlink /.vol/1/2/g1/vault.key
+CALLS
 [ -e "$tmp/out/ok/link" ] && [ -e "$tmp/out/ok/move-out" ] && none_left
 check "the controls leave no file of the role account in the home folder" $?
 run_part calls none '*'
@@ -360,6 +394,8 @@ check "without a snapshot list and read stay open" $?
 run_part finder none
 has PASS "Finder lists data/" && has PASS "Finder: rename data/" && has PASS "Finder: delete data/"
 check "Finder refusals on data/ pass when every Finder control works" $?
+clauses_fit
+check "every Finder check on data/ counts for the clause that its label names" $?
 grep -q '^control finder delete: yes' "$tmp/log.txt" && [ -z "$(ls -A "$tmp/out/home/.Trash")" ]
 check "the Finder delete control leaves no folder of the role account in the Trash" $?
 for verb in list rename delete; do
