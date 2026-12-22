@@ -55,8 +55,10 @@ EXPECTED = [
     ("docs/research/TECHNICAL_RESEARCH.md", 0, N),
     ("docs/adr/0001-example.md", 3, M),
     ("docs/product/PRD.md", 0, M),
-    ("docs/architecture/SYSTEM_ARCHITECTURE.md", 0, M),
-    ("docs/security/SECURITY_ARCHITECTURE.md", 0, M),
+    ("docs/architecture/SYSTEM_ARCHITECTURE.md", 3, M),  # key hierarchy, backup format, audit log chain
+    ("docs/architecture/IMPLEMENTATION_PLAN.md", 0, M),
+    ("docs/security/SECURITY_ARCHITECTURE.md", 3, M),  # cryptographic design
+    ("docs/security/THREAT_MODEL.md", 0, M),
     ("docs/spikes/f1-sp-1.md", 0, M),
     ("docs/format/labels.md", 3, M),
     ("docs/runbooks/release.md", 3, M),
@@ -308,6 +310,10 @@ class Floor(unittest.TestCase):
             ("S3 maintainer /crates/kexat-import/", "S2 - /crates/kexat-import/"),
             ("S3 maintainer /crates/kexat-bridge/", "S2 - /crates/kexat-bridge/"),
             ("S3 maintainer /crates/kexat-ipc-client/", "S2 - /crates/kexat-ipc-client/"),
+            ("S3 maintainer /docs/architecture/SYSTEM_ARCHITECTURE.md", "S2 maintainer /docs/architecture/SYSTEM_ARCHITECTURE.md"),
+            ("S3 maintainer /docs/security/SECURITY_ARCHITECTURE.md", "S2 maintainer /docs/security/SECURITY_ARCHITECTURE.md"),
+            ("S0 maintainer /docs/architecture/", "S0 - /docs/architecture/"),
+            ("S0 maintainer /docs/security/", "S0 - /docs/security/"),
             ("S3 maintainer /docs/format/", "S0 maintainer /docs/format/"),
             ("S3 maintainer /docs/runbooks/", "S0 maintainer /docs/runbooks/"),
         ):
