@@ -81,7 +81,16 @@ The exact commands, in order, with the working directory of each. The row needs 
 
 1. Owner, in the host's separate test account: create a fresh macOS guest in UTM with network access and one administrator account with a neutral name such as `spike`, since the name appears in the raw output (30 to 60 minutes, mostly waiting).
 2. Owner, in the guest's Terminal, home folder: `xcode-select --install`, then accept the dialog. This gives `git`, `clang`, `nm`, `otool` and `codesign` (10 minutes).
-3. Tester, in the guest, home folder: install `rustup` from `https://rustup.rs`, then run `"$HOME/.cargo/bin/rustup" toolchain install 1.100.1`, the version in `rust-toolchain.toml` (5 minutes).
+3. Tester, in the guest, home folder: install Rust 1.100.1, the version in `rust-toolchain.toml`, with the installer of rustup 1.29.4. Its SHA-256 is the one that `static.rust-lang.org` publishes beside the file, read on 2026-12-22. The commands stop at the first failure, so an installer with another checksum never runs. It must print `rustup-init: OK`, then `rustc 1.100.1` (5 minutes).
+
+   ```bash
+   mkdir "$HOME/tools" && cd "$HOME/tools" &&
+     curl --fail --location --remote-name https://static.rust-lang.org/rustup/archive/1.29.4/aarch64-apple-darwin/rustup-init &&
+     echo "217d1f3386b158fa54c14e234bf59b060abfb955d511e2603e94ace0467796f8  rustup-init" | shasum -a 256 -c - &&
+     chmod +x rustup-init && ./rustup-init -y --profile minimal --default-toolchain 1.100.1 &&
+     "$HOME/.cargo/bin/rustc" --version
+   ```
+
 4. Tester, in the guest, home folder: `git clone https://github.com/quiet-node/kexat.git && git -C kexat checkout COMMIT`, where `COMMIT` is the published commit under test. No shared folder is used (1 minute).
 5. Tester, in `~/kexat/experiments/F5-SP-1`: `/bin/bash run.sh`. It prints the environment, two builds and the control findings, then one line that starts with `sudo /bin/bash` (5 to 10 minutes).
 6. Owner, in person, in a second Terminal window of the guest: type that line and the administrator password. It must end with `INSTALLED:`. The first window waits up to 30 minutes for it (2 minutes).

@@ -12,6 +12,7 @@ NAME='kexat-spike-f5-sp-1'
 ROWS=60000           # the same number as ROWS in src/main.rs
 WAIT_SECONDS=1800
 HERE=$(cd "$(dirname "$0")" && pwd -P) || exit 2
+cd "$HERE" || exit 2 # rustup picks the toolchain from the working directory
 
 die() { echo "STOP: $*" >&2; exit 2; }
 
