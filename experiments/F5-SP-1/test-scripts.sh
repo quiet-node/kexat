@@ -40,7 +40,7 @@ for script in run.sh admin-install.sh admin-cleanup.sh; do
 done
 
 # ---- Commands: a few real ones, and stubs for all that would read or change the system ----
-for tool in awk cat chmod cmp cp date dirname env grep head ls mkdir tail tee; do
+for tool in awk cat chmod cmp date dirname env grep head ls mkdir tail tee; do
     ln -s "$(command -v "$tool")" "$tmp/bin/$tool" || exit 2
 done
 stub() { # PATH BODY
@@ -51,6 +51,7 @@ for name in codesign chown; do stub "$tmp/bin/$name" 'echo "$0 $*" >> "$TMP/call
 stub "$tmp/bin/sysctl" 'if [ "$2" = kern.hv_vmm_present ]; then echo "${GUEST-1}"; fi'
 stub "$tmp/bin/id" 'if [ "$#" -eq 2 ]; then [ "${BREAKS:-}" != id ] && echo 450; else echo "${USER_ID:-501}"; fi'
 stub "$tmp/bin/rm" '[ "${BREAKS:-}" = rm ] || exec /bin/rm "$@"'
+stub "$tmp/bin/cp" 'case "${BREAKS:-} $2" in "findings "*/findings-daemon.txt) exit 1 ;; esac; exec /bin/cp "$@"'
 stub "$tmp/bin/install" 'while [ "$#" -gt 2 ]; do shift; done; cp "$1" "$2"'
 stub "$tmp/bin/launchctl" 'case "$1" in
     print) [ -e "$TMP/state/loaded" ] && printf "\tstate = ${STATE:-running}\n\tpid = ${PID-77}\n" ;;
@@ -75,8 +76,11 @@ if [ ! -d "$root" ]; then
     mkdir -p "$root/out" "$root/bin" && : > "$TMP/state/loaded"
     cp "$HOME"/kexat-spike-*/build-spike/release/kexat-spike-f5-sp-1 "$root/bin/"
     if [ "${BREAKS:-}" = program ]; then echo : >> "$root/bin/kexat-spike-f5-sp-1"; fi
-    awk "{ if (NR > 1) print last; last = \$0 } END { printf \"%s\", substr(last, 1, length(last) - 3) }" "$TMP/daemon.txt" > "$root/out/findings.txt"
-elif [ "${STAYS:-}" != half ]; then
+    if [ "${STAYS:-}" != none ]; then
+        echo "a last word" > "$root/out/stderr.txt"
+        awk "{ if (NR > 1) print last; last = \$0 } END { printf \"%s\", substr(last, 1, length(last) - 3) }" "$TMP/daemon.txt" > "$root/out/findings.txt"
+    fi
+elif [ -z "${STAYS:-}" ]; then
     cp "$TMP/daemon.txt" "$root/out/findings.txt"
 fi'
 # The next stubs run without the variables of the test, so ends() keeps the name of what breaks in a file.
@@ -135,8 +139,16 @@ ends() { # DESCRIPTION EXIT_STATUS WORDS [EDIT_OF_THE_GOOD_FINDINGS] [EDIT_OF_TH
     echo "${BREAKS:-}" > "$HOME/cargo-breaks.txt"
     start run.sh
     status=$?
-    [ "$status" -eq "$2" ] && said "$3"
-    check "run.sh, $1: status $2 and \"$3\"" $?
+    [ "$status" -eq "$2" ] && said "$3" && said "Raw output: $HOME/kexat-spike-F5-SP-1-"
+    check "run.sh, $1: status $2, \"$3\" and the output folder" $?
+}
+
+# run.log is all that leaves the guest, so the reason of a STOP has to be in it.
+logged() { grep -qxF -- "$1" "$HOME"/kexat-spike-*/run.log; }
+explains() { # DESCRIPTION LAST_LINE [FINDING]
+    logged 'a last word' && logged "$(printf '\tpid = 77')" && logged "${3:-pid=77}" &&
+        [ "$(tail -n 1 "$HOME"/kexat-spike-*/run.log)" = "STOP: $2" ]
+    check "run.log holds the findings, the error output and the launchd state before the STOP: $1" $?
 }
 
 # ---- run.sh: the build reads no setting from outside this folder ----
@@ -166,6 +178,10 @@ USER_ID=0 refuses 'root' 'as root' run.sh
 HOME="$tmp/good.txt" refuses 'no output folder can be made' 'cannot create the output folder' run.sh
 mkdir "$root"
 refuses 'the install root exists' 'exists already' run.sh
+fresh
+unset USER
+refuses 'USER is not set' 'USER is not set' run.sh
+export USER=spike
 
 # ---- run.sh: the wait, and the verdicts ----
 eval "$(grep '^ended() ' run.sh)"
@@ -182,8 +198,16 @@ done
 ! ended "$tmp/none.txt"
 check 'run.sh waits on while there are no findings' $?
 STAYS=half ends 'a last line that is never finished' 2 'STOP: the daemon wrote no complete findings in time'
+explains 'a last line that is never finished' 'the daemon wrote no complete findings in time' 'done='
+STAYS=none ends 'a daemon that writes no file' 2 'STOP: the daemon wrote no complete findings in time'
+logged "$(printf '\tpid = 77')" && [ "$(tail -n 1 "$HOME"/kexat-spike-*/run.log)" = 'STOP: the daemon wrote no complete findings in time' ]
+check 'run.log holds the launchd state before the STOP: a daemon that writes no file' $?
+BREAKS=findings ends 'findings that cannot be copied' 2 'STOP: cannot copy the findings'
+explains 'findings that cannot be copied' 'cannot copy the findings'
 ends 'an error line' 2 'STOP: INCONCLUSIVE: the daemon stopped at an error' 's/^done=yes/error.sort=sqlite:1/'
+explains 'an error line' 'INCONCLUSIVE: the daemon stopped at an error, see the findings' 'error.sort=sqlite:1'
 ends 'another process' 2 'STOP: INCONCLUSIVE: the findings are not from the running daemon' 's/^pid=77/pid=78/'
+explains 'another process' 'INCONCLUSIVE: the findings are not from the running daemon' 'pid=78'
 ends 'another version' 1 'FAIL: version:' 's/4\.21\.0/4.14.0/'
 ends 'another provider' 1 'FAIL: provider:' 's/commoncrypto/openssl/'
 ends 'another TEMP_STORE' 1 'FAIL: temp_store:' 's/TEMP_STORE=3/TEMP_STORE=2/'
@@ -209,6 +233,7 @@ ends 'no user ID in the findings' 2 'STOP: INCONCLUSIVE: the findings are not fr
 PID='' ends 'no process ID in the findings or from launchd' 2 'STOP: INCONCLUSIVE: the findings are not from' '/^pid=/d'
 STATE=waiting ends 'a daemon that does not run' 2 'STOP: INCONCLUSIVE: the findings are not from'
 BREAKS=program ends 'another installed program' 2 'STOP: INCONCLUSIVE: the installed program is not'
+explains 'another installed program' 'INCONCLUSIVE: the installed program is not this build'
 LINKED='' ends 'no library list' 2 'INCONCLUSIVE: provider:'
 LINKED='libSystem libcrypto' ends 'libcrypto linked' 1 'FAIL: provider:'
 LINKED='libSystem libssl' ends 'libssl linked' 1 'FAIL: provider:'
