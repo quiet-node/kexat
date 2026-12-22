@@ -14,10 +14,16 @@ WAIT_SECONDS=1800
 HERE=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 cd "$HERE" || exit 2 # rustup picks the toolchain from the working directory
 
-die() { echo "STOP: $*" >&2; exit 2; }
+OUT=
+die() {
+    [ ! -d "$OUT" ] || echo "Raw output: $OUT" >&2
+    echo "STOP: $*" >&2
+    exit 2
+}
 
 [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || die 'this is not a guest'
 [ "$(id -u)" -ne 0 ] || die 'do not run this as root'
+[ -n "${USER:-}" ] || die 'USER is not set'
 [ ! -e "$ROOT" ] || die "exists already: $ROOT (run admin-cleanup.sh, or use a fresh guest)"
 # Cargo reads a configuration file from this folder and from every folder above it.
 folder=$HERE
@@ -195,6 +201,20 @@ judge_random() {
     fi
 }
 
+# A STOP once the owner step was printed. Only run.log leaves the guest, so it has to show the
+# reason: what the daemon wrote and how launchd sees it. The daemon never writes a key.
+die_with_evidence() {
+    local name
+    for name in findings.txt stderr.txt; do
+        echo "== $ROOT/out/$name"
+        cat "$ROOT/out/$name"
+        echo # the last line of the file can be unfinished
+    done
+    echo "== launchctl print system/$LABEL"
+    launchctl print "system/$LABEL"
+    die "$@"
+}
+
 main() {
     local built="$OUT/build-spike/release/$NAME" control="$OUT/build-control/release/$NAME"
     local installed="$ROOT/bin/$NAME" waited=0 pid state uid
@@ -225,9 +245,9 @@ main() {
     until ended "$ROOT/out/findings.txt"; do
         sleep 2
         waited=$((waited + 2))
-        [ "$waited" -lt "$WAIT_SECONDS" ] || die 'the daemon wrote no complete findings in time'
+        [ "$waited" -lt "$WAIT_SECONDS" ] || die_with_evidence 'the daemon wrote no complete findings in time'
     done
-    cp "$ROOT/out/findings.txt" "$F" || die 'cannot copy the findings'
+    cp "$ROOT/out/findings.txt" "$F" || die_with_evidence 'cannot copy the findings'
 
     echo '== Findings of the daemon'
     cat "$F"
@@ -244,12 +264,12 @@ main() {
     shasum -a 256 "$built" "$installed"
 
     # Without these the findings do not come from the running daemon of this build.
-    is "$F" 'done' yes || die 'INCONCLUSIVE: the daemon stopped at an error, see the findings'
+    is "$F" 'done' yes || die_with_evidence 'INCONCLUSIVE: the daemon stopped at an error, see the findings'
     if [ -z "$pid" ] || [ -z "$uid" ] || ! is "$F" pid "$pid" || [ "$state" != running ] ||
         ! is "$F" ppid 1 || ! is "$F" uid "$uid"; then
-        die 'INCONCLUSIVE: the findings are not from the running daemon'
+        die_with_evidence 'INCONCLUSIVE: the findings are not from the running daemon'
     fi
-    cmp "$built" "$installed" || die 'INCONCLUSIVE: the installed program is not this build'
+    cmp "$built" "$installed" || die_with_evidence 'INCONCLUSIVE: the installed program is not this build'
 
     echo '== Pass criteria, clause by clause'
     judge_version
