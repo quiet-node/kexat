@@ -197,7 +197,7 @@ judge_random() {
 
 main() {
     local built="$OUT/build-spike/release/$NAME" control="$OUT/build-control/release/$NAME"
-    local installed="$ROOT/bin/$NAME" waited=0 pid state
+    local installed="$ROOT/bin/$NAME" waited=0 pid state uid
     F="$OUT/findings-daemon.txt"
     C="$OUT/findings-control.txt"
 
@@ -234,18 +234,19 @@ main() {
     launchctl print "system/$LABEL" > "$OUT/launchctl.txt"
     pid=$(awk '$1 == "pid" && $2 == "=" { print $3; exit }' "$OUT/launchctl.txt")
     state=$(awk '$1 == "state" && $2 == "=" { print $3; exit }' "$OUT/launchctl.txt")
+    uid=$(id -u "$ACCOUNT")
     otool -L "$installed" | tail -n +2 > "$OUT/otool.txt"
     nm -u "$installed" > "$OUT/undefined.txt"
     nm "$installed" > "$OUT/defined.txt"
     echo '== Libraries linked by the installed program'
     cat "$OUT/otool.txt"
-    echo "launchd: state=$state pid=$pid; findings: pid=$(fact "$F" pid) ppid=$(fact "$F" ppid) uid=$(fact "$F" uid); $ACCOUNT: uid=$(id -u "$ACCOUNT")"
+    echo "launchd: state=$state pid=$pid; findings: pid=$(fact "$F" pid) ppid=$(fact "$F" ppid) uid=$(fact "$F" uid); $ACCOUNT: uid=$uid"
     shasum -a 256 "$built" "$installed"
 
     # Without these the findings do not come from the running daemon of this build.
     is "$F" 'done' yes || die 'INCONCLUSIVE: the daemon stopped at an error, see the findings'
-    if [ -z "$pid" ] || ! is "$F" pid "$pid" || [ "$state" != running ] || ! is "$F" ppid 1 ||
-        ! is "$F" uid "$(id -u "$ACCOUNT")"; then
+    if [ -z "$pid" ] || [ -z "$uid" ] || ! is "$F" pid "$pid" || [ "$state" != running ] ||
+        ! is "$F" ppid 1 || ! is "$F" uid "$uid"; then
         die 'INCONCLUSIVE: the findings are not from the running daemon'
     fi
     cmp "$built" "$installed" || die 'INCONCLUSIVE: the installed program is not this build'
