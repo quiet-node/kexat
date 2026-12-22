@@ -116,7 +116,7 @@ These frame checks run inside step 1 of SA 4.4, after the uid check has admitted
 
 **Deadlines.** Once the first byte of a frame is read, the rest must arrive within 10 seconds; a frame must be written within 10 seconds. A miss closes the connection. There is no limit on idle time between requests. The time a request takes between its frame and its reply follows SA 4.1.
 
-**The client's side.** A client decodes replies with the same rules. It accepts only the reply kind of its open request, with the same `op_id`, or a refusal frame. Anything else, a close or a missed deadline is `vault_unavailable`, a code the client makes itself and that never travels. `http_request` is the exception: once the client has written the whole request frame, any end without a valid reply is the reply-withheld code (number 20), which the client then makes itself. This is how the code of PRD PD-82 reaches an agent whose core restarted. The client cannot tell whether the request was sent, so it errs toward "may have been sent", and an agent does not blindly resend. When a write fails, the client reads once for a refusal frame before it reports `vault_unavailable`.
+**The client's side.** A client decodes replies with the same rules. It accepts only the reply kind of its open request, with the same `op_id`, or a refusal frame. Anything else, a close or a missed deadline is `vault_unavailable`, a code the client makes itself and that never travels. `http_request` is the exception: once the client has written the whole request frame, a close, a missed deadline or an answer that does not decode or does not match the open request is the reply-withheld code (number 20), which the client then makes itself. A refusal frame that decodes is a valid answer to `http_request` too: the client reports its code as received, because the core sends that frame only for a frame it did not accept, so no check ran and nothing was sent. This is how the code of PRD PD-82 reaches an agent whose core restarted. The client cannot tell whether the request was sent, so it errs toward "may have been sent", and an agent does not blindly resend. When a write fails, the client reads once for a refusal frame before it reports `vault_unavailable`.
 
 ### 2. Kinds and caps on the agent socket
 
@@ -268,7 +268,7 @@ The core opens one connection for each job, and both sides check the peer's uid 
 
 **Reasons for `upstream_error`:** 1 name resolution, 2 connect, 3 TLS, 4 deadline, 5 closed early, 6 malformed response (a status below 200 that is not a skipped interim response included), 7 response head too large, 8 courier failed, 9 unexpected status, 10 body too large. The courier sends 1 to 7, and 9 and 10 for `update_check` only; it never sends 8, and a courier reply that carries 8 did not decode.
 
-The two deadlines end differently. At the idle deadline the courier closes the upstream connection, wipes the value, sends reason 4 and exits. At the total deadline it exits without a reply (ADR 0057), so the core makes reason 4 itself when a job ends without a reply at or after the core's own total deadline. The core makes reason 8 for every other end without a valid reply: a crash, a refusal frame or a reply that did not decode.
+The two deadlines end differently. At the idle deadline the courier closes the upstream connection, wipes the value, sends reason 4 and exits. At the total deadline it exits without a reply (ADR 0057), so the core makes reason 4 itself when a job ends without a reply at or after the core's own total deadline. The core makes reason 8 for every other end without a `send` or `update_check` reply that decodes: a crash, a refusal frame or a reply that did not decode. This rule is for the courier socket only; what a client makes of a refusal frame is in section 1.
 
 Rules for the reply:
 
@@ -280,7 +280,7 @@ Rules for the reply:
 
 ### 5. Tests that come first
 
-The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the code: a byte vector for each kind of this ADR, one rejecting vector for each rule of the decoder, each cap tested at the cap and one byte over it, and a fuzz harness for each channel in the 24-hour gate (FZ-09 and FZ-14).
+The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the code: a byte vector for each kind of this ADR, one rejecting vector for each rule of the decoder, each cap tested at the cap and one byte over it, and a fuzz harness for each channel in the 24-hour gate: FZ-09 feeds raw hostile frames to the core's frame decoder on the agent and owner sockets and to the client's decoder of replies, and FZ-14 covers both directions of the courier socket.
 
 ## Consequences and accepted compromises
 
