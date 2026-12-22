@@ -202,9 +202,10 @@ judge_random() {
     fi
 }
 
-# A STOP once the owner step was printed. run.log and the output of step 6 leave the guest, and
-# run.log has to show the reason: what the daemon wrote and how launchd sees it. The daemon never
-# writes a key.
+# A STOP once the owner step was printed. run.log and the output of step 6 leave the guest. run.log
+# shows what the daemon wrote, its error output and the launchd state when they exist; otherwise
+# (launchd never loaded the daemon) the reason of the STOP is in the output of step 6. The daemon
+# never writes a key.
 die_with_evidence() {
     local name
     for name in findings.txt stderr.txt; do
