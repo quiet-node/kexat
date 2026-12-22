@@ -142,7 +142,8 @@ swiftc() {
   printf '#!/bin/bash\necho "PASS | stub | stub"\nexit %s\n' "${PROBE:-0}" >"$2"
   chmod +x "$2"
 }
-codesign() { [ "${BROKEN:-}" != signature ]; }
+# Only ad hoc signing under the spike identity is accepted (PD-99).
+codesign() { [ "${BROKEN:-}" != signature ] && [ "$*" = "-f -s - -i invalid.kexat.spike.qa-s-1.hw-probe $OUT/hw-probe" ]; }
 EOF
   sed -n '/^# Prints yes, no or none/,$p' run.sh
 } >"$tmp/phases.sh"
@@ -359,7 +360,7 @@ run_part() { # part; what differs is in the environment
   if [ -n "$closed" ]; then chmod 000 "$DIR/$closed"; fi
   echo "stub ${USERS:-501}" | tr ' ' '\n' >"$DIR/Users"
   echo "stub ${GROUPS_USED:-20}" | tr ' ' '\n' >"$DIR/Groups"
-  answer=$(SUDO_UID=$(id -u) SUDO_GID=$(id -g) SUM=$(echo package | shasum -a 256 | cut -d ' ' -f 1) /bin/bash "$tmp/$1.sh" 2>/dev/null; echo ENDED)
+  answer=$(SUDO_UID=${AS_UID:-$(id -u)} SUDO_GID=${AS_GID:-$(id -g)} SUM=$(echo package | shasum -a 256 | cut -d ' ' -f 1) /bin/bash "$tmp/$1.sh" 2>/dev/null; echo ENDED)
 }
 
 mode() { ls -l "$1" | cut -c 1-10; }
@@ -445,6 +446,15 @@ for closed in here/qa-s-1-daemon.sh here/stub.plist; do
   check "admin-setup.sh copies no daemon file that the person who started sudo cannot read: $closed" $?
 done
 
+# Rights that this test cannot take, as with a person other than the one who runs it.
+for as in "AS_UID=$(($(id -u) + 1))" "AS_GID=$(($(id -g) + 1))"; do
+  for part in package-copy daemon; do
+    eval "LINE='B1 _kxspike stub' $as run_part $part"
+    only INCONCLUSIVE "${answer%ENDED}" && [ ! -s "$DIR/root/copy" ] && [ ! -s "$DIR/plist" ] && [ ! -s "$DIR/root/qa-s-1-daemon.sh" ]
+    check "the part $part of admin-setup.sh copies nothing when it cannot take the rights of the person who started sudo (${as%%=*})" $?
+  done
+done
+
 password_of() { grep -Eo 'throwaway-[0-9a-f]{12}' | head -1; }
 
 run_part account
@@ -461,5 +471,35 @@ check "admin-setup.sh fails an ordinary account that is not there afterwards" $?
 run_part no-random
 [ ! -s "$DIR/calls" ] && only INCONCLUSIVE "$(cat "$DIR/log")"
 check "admin-setup.sh makes no account when no password can be generated" $?
+
+# The launch daemon runs the copied daemon script as the role account of the spike identity, and nothing else (PD-99).
+diff - invalid.kexat.spike.qa-s-1.plist >/dev/null <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>invalid.kexat.spike.qa-s-1</string>
+	<key>UserName</key>
+	<string>_kxspike</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/bash</string>
+		<string>/Library/Application Support/KexatSpike/qa-s-1-daemon.sh</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+</dict>
+</plist>
+EOF
+check "the launch daemon file names only the spike identity, its role account and its install root" $?
+
+# No script of this folder calls sudo: the word stands only in comments and in the one message allowed below.
+calls=$(for file in *; do
+  if [ "$file" != test-scripts.sh ] && [ "$file" != README.md ]; then grep -w sudo "$file" | sed "s#^#$file:#"; fi
+done | grep -v '^[^:]*:[[:space:]]*#' |
+  grep -vxF 'admin-setup.sh:[[ ${SUDO_UID:-} =~ ^[1-9][0-9]*$ && ${SUDO_GID:-} =~ ^[1-9][0-9]*$ ]] || stop "start it with sudo from the account that holds the package, as step 9 of the report says"')
+[ -z "$calls" ]
+check "no script of this folder calls sudo" $?
 
 [ "$failures" = 0 ]

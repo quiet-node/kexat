@@ -149,6 +149,13 @@ cp admin-verify.sh "$tmp/verify/"
 /bin/bash "$tmp/setup.sh" || exit 2
 [ -n "$(ls "$SPIKE_ROOT/data")" ] && [ -z "$(find "$SPIKE_ROOT/data" \( -type d ! -perm 0700 -o -type f ! -perm 0600 \))" ]
 check "admin-setup.sh closes every folder and file of data/" $?
+# Each file of both trees, the victims included, holds one marked throwaway line of its own (AGENTS.md section 3 rule 4).
+files=$(find "$SPIKE_ROOT/data" "$SPIKE_ROOT/open" -type f | wc -l)
+[ "$files" -gt 80 ] &&
+    [ -z "$(find "$SPIKE_ROOT/data" "$SPIKE_ROOT/open" -type f -exec grep -Lx 'THROWAWAY kxspikef3s3canary [0-9a-f]\{64\}' {} +)" ] &&
+    [ "$(find "$SPIKE_ROOT/data" "$SPIKE_ROOT/open" -type f -exec cat {} + | wc -l)" = "$files" ] &&
+    [ "$(find "$SPIKE_ROOT/data" "$SPIKE_ROOT/open" -type f -exec cat {} + | sort -u | wc -l)" = "$files" ]
+check "admin-setup.sh writes a random value marked THROWAWAY, different in each file" $?
 cp -R "$SPIKE_ROOT" "$tmp/tree"
 verify() { # exit status, first words of its last run. A stamp is there only after INTACT.
     local status
@@ -479,6 +486,17 @@ FAULT='*/Mail:' grant baseline 27.2 1 Safari -25211 '' off 'one protected place 
 grant baseline 27.2 1 '@(Safari|Mail)' -1719 '' on 'two protected places are closed'
 FAULT='*/Mail:' grant fda 27.2 1 none works '' off 'a place that was closed is missing now'
 grant override 27.3 1 none works 'override on, accessibility off, full disk access off' on 'the baseline shows a closed app'
+
+# The account and the install root are those of the spike identity (PD-99).
+grep -qx 'ACCOUNT=_kxspike' common.sh && grep -qx 'SPIKE_ROOT="/Library/Application Support/KexatSpike"' common.sh
+check "common.sh names the role account and the install root of the spike identity" $?
+
+# No script of this folder calls sudo: the word stands only in comments.
+calls=$(for file in *; do
+    if [ "$file" != test-scripts.sh ] && [ "$file" != README.md ]; then grep -w sudo "$file" | sed "s#^#$file:#"; fi
+done | grep -v '^[^:]*:[[:space:]]*#')
+[ -z "$calls" ]
+check "no script of this folder calls sudo" $?
 
 echo "failed checks: $failures"
 [ "$failures" = 0 ]
