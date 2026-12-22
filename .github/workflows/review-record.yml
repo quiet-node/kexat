@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      # The head commit is named because the merge commit GitHub offers can be stale or missing. fetch-depth: 0 also fetches the base branch. Nothing from the checkout runs except the script chosen below.
+      # The head commit is checked out because a round review names it; the default is a merge commit. fetch-depth: 0 also fetches the base branch. Nothing from the checkout runs except the script chosen below.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -74,10 +74,12 @@ jobs:
             echo "Running $SCRIPT as the head commit $HEAD has it: the file is absent at the base commit (first introduction)."
             git cat-file blob "$HEAD:$SCRIPT" > "$RUNNER_TEMP/check.py"
           fi
-          git cat-file blob "$base:$ALLOWLIST" > "$RUNNER_TEMP/allowlist.txt"
+          git cat-file blob "$base:$ALLOWLIST" > "$RUNNER_TEMP/allowlist.txt" || { echo "::error::The base commit has no reviewer allowlist."; exit 2; }
           status=0
           result="$(python3 -I "$RUNNER_TEMP/check.py" "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/allowlist.txt" "$merge_base")" || status=$?
           echo "$result" | tee -a "$GITHUB_STEP_SUMMARY"
+          # python3 also exits 1 when it cannot run the script at all, and then prints no result.
+          if [ -z "$result" ]; then status=2; fi
           case "$status" in
             0) ;;
             1) echo "::warning::$result This job only reports; it blocks nothing." ;;

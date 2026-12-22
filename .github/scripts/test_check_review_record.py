@@ -7,6 +7,7 @@ Run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -
 """
 
 import contextlib
+import http.client
 import importlib.util
 import io
 import json
@@ -69,8 +70,10 @@ class Opener:
     def __init__(self, *pages):
         self.pages = [page if isinstance(page, (bytes, Exception)) else json.dumps(page).encode() for page in pages]
         self.requests = []
+        self.timeouts = []
 
     def open(self, request, timeout):
+        self.timeouts.append(timeout)
         self.requests.append(request)
         index = len(self.requests) - 1
         page = self.pages[index] if index < len(self.pages) else b"[]"
@@ -122,6 +125,7 @@ class DecideTest(unittest.TestCase):
         for commit in (OTHER, None):
             with self.subTest(commit=commit):
                 self.assertIsNotNone(self.reason([review(commit=commit)]))
+        self.assertIsNotNone(self.reason([review(marker(head=OTHER), commit=HEAD)]))
 
     def test_other_or_missing_merge_base_fails(self):
         for base in (OTHER, None):
@@ -137,6 +141,15 @@ class DecideTest(unittest.TestCase):
         self.assertIsNotNone(self.reason(clean_first[::-1]))
         self.assertIsNone(self.reason(clean_last))
         self.assertIsNone(self.reason(clean_last[::-1]))
+
+    def test_latest_round_decides_when_it_covers_another_head_or_merge_base(self):
+        late = "2026-12-22T11:00:00Z"
+        for later in (
+            review(marker(2, head=OTHER, result="not_clean"), commit=OTHER, time=late),
+            review(marker(2, base=OTHER, result="not_clean"), time=late),
+        ):
+            with self.subTest(body=later["body"]):
+                self.assertIsNotNone(self.reason([review(), later]))
 
     def test_equal_times_keep_the_order_of_the_list(self):
         self.assertIsNotNone(self.reason([review(), review(marker(2, result="not_clean"))]))
@@ -263,14 +276,21 @@ class FetchTest(unittest.TestCase):
             b"\xff",
             b"[" * 200000,
             b"[" + b"1" * 5000 + b"]",
-            b" " * (check.PAGE_CAP_BYTES + 1),
+            b"[]" + b" " * check.PAGE_CAP_BYTES,
             urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO()),
             urllib.error.URLError("no route"),
             TimeoutError("slow"),
+            http.client.IncompleteRead(b""),
+            ValueError("Invalid IPv6 URL"),
         ):
             with self.subTest(page=str(page)[:40]), self.assertRaises(check.CheckError) as caught:
                 check.round_records(self.fetch(Opener(page)), [REVIEWER], AUTHOR)
             self.assertNotIn(TOKEN, str(caught.exception))
+
+    def test_every_request_has_a_timeout(self):
+        opener = Opener()
+        self.fetch(opener)
+        self.assertEqual(opener.timeouts, [check.TIMEOUT_SECONDS])
 
     def test_redirect_is_refused(self):
         handler = check.NoRedirect()
@@ -326,6 +346,8 @@ class MainTest(unittest.TestCase):
             {"pull_request": {**good, "number": True}},
             {"pull_request": {**good, "number": 0}},
             {"pull_request": {**good, "head": {"sha": "main"}}},
+            {"pull_request": {**good, "head": {"sha": HEAD + "a"}}},
+            json.dumps(self.event) + " " * check.EVENT_CAP_BYTES,
             {"pull_request": {**good, "head": None}},
             {"pull_request": {**good, "user": None}},
         ):
@@ -334,9 +356,12 @@ class MainTest(unittest.TestCase):
                 self.assertEqual(self.run_main(Opener([review()]))[0], 2)
 
     def test_bad_arguments_and_environment_cannot_be_decided(self):
-        self.assertEqual(self.run_main(Opener([review()]), merge_base="main")[0], 2)
-        self.allowlist = "@bad\n"
-        self.assertEqual(self.run_main(Opener([review()]))[0], 2)
+        for merge_base in ("main", MERGE_BASE + "c"):
+            self.assertEqual(self.run_main(Opener([review()]), merge_base=merge_base)[0], 2)
+        for allowlist in ("@bad\n", "\u00e9\n", "#\n" * check.ALLOWLIST_CAP_BYTES):
+            with self.subTest(allowlist=allowlist[:10]):
+                self.allowlist = allowlist
+                self.assertEqual(self.run_main(Opener([review()]))[0], 2)
         self.allowlist = REVIEWER + "\n"
         for name, value in (
             ("GITHUB_REPOSITORY", ""),
@@ -354,8 +379,15 @@ class MainTest(unittest.TestCase):
         with mock.patch.dict(os.environ, self.env, clear=True), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(check.main([str(self.root / "none"), str(self.root / "none"), MERGE_BASE]), 2)
 
+    def test_unexpected_error_cannot_be_decided(self):
+        planted = "::error::planted"
+        code, out = self.run_main(Opener(RuntimeError(planted)))
+        self.assertEqual(code, 2)
+        self.assertNotIn(planted, out)
+
     def test_untrusted_text_is_not_printed(self):
         planted = "::error::planted"
+        self.event["pull_request"]["body"] = planted
         body = marker(result="not_clean") + "\n" + planted
         _, out = self.run_main(Opener([review(body), review(planted, login="stranger")]))
         self.assertNotIn(planted, out)

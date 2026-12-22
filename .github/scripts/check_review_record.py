@@ -21,7 +21,8 @@ Rules (ADR 0047 item 5 as amended on 2026-12-20, AGENTS.md section 10):
   head and merge base only: after a retarget the same head is a different change.
 
 A pass is not proof that an independent round ran: whoever holds the credential of a listed
-identity can post a marker (AGENTS.md section 10, "Records").
+identity can post a marker (AGENTS.md section 10, "Records"), and the REST reply does not
+say whether a review was edited after it was submitted, or by whom.
 
 The event and every reply are hostile input: sizes, pages and types are checked, and no
 text from a review is printed. The token goes only to api.github.com: redirects are
@@ -164,7 +165,8 @@ def fetch_reviews(repository, number, token, opener):
                 data = response.read(PAGE_CAP_BYTES + 1)
         except urllib.error.HTTPError as err:
             raise CheckError(f"GitHub answered the review list with HTTP status {err.code}") from None
-        except (OSError, http.client.HTTPException) as err:
+        # urllib raises a plain ValueError for a malformed redirect address.
+        except (OSError, ValueError, http.client.HTTPException) as err:
             raise CheckError(f"the review list could not be fetched ({type(err).__name__})") from None
         if len(data) > PAGE_CAP_BYTES:
             raise CheckError(f"a page of reviews is larger than {PAGE_CAP_BYTES} bytes")
@@ -248,6 +250,10 @@ def main(argv):
         reason = run(*argv)
     except CheckError as err:
         print(f"Review record: cannot decide: {err}.")
+        return 2
+    # Python exits 1 on an uncaught exception, which would read as "no accepted record".
+    except Exception as err:
+        print(f"Review record: cannot decide: unexpected {type(err).__name__}.")
         return 2
     if reason is not None:
         print(f"Review record: not accepted: {reason}.")
