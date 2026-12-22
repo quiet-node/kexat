@@ -319,8 +319,10 @@ CRATE=other verdict FAIL 'the recipient is of another type'
 } >"$tmp/refused.sh"
 printf 'full text' >"$tmp/full.txt"
 refusal() { # wanted verdict, reader, exit code, error text, plaintext that comes out
+    local named=" $tmp/stderr.txt\$" # every verdict but PASS names the error file
+    [ "$1" != PASS ] || named=
     READER=$2 CODE=$3 SAID=$4 RELEASED=${5-} /bin/bash "$tmp/refused.sh" >"$tmp/said.txt" 2>&1
-    grep -q "^$1 | stub | " "$tmp/said.txt"
+    grep -q "^$1 | stub | .*$named" "$tmp/said.txt"
     check "a bad file is $1: $2, exit $3, $4${5:+, with the output: $5}" $?
 }
 refusal PASS rust 3 'refused: No matching keys found'
@@ -493,10 +495,10 @@ printf "full text" >"$OUT/full.txt"
 line=$(check_accepted stub rust key file "$OUT/full.txt")
 echo "$? $line"'
 RELEASED='full text' ruled accepted '0 PASS | ' 'the plaintext is equal'
-RELEASED='full' ruled accepted '1 FAIL | ' 'the plaintext is short'
-RELEASED='full test' ruled accepted '1 FAIL | ' 'the plaintext differs'
-CODE=3 RELEASED='full text' ruled accepted '1 FAIL | ' 'the reader ends with an error'
-CODE=90 RELEASED='full text' ruled accepted '1 INCONCLUSIVE | ' 'the pipe fails'
+RELEASED='full' ruled accepted '1 FAIL | .*/stderr.txt$' 'the plaintext is short'
+RELEASED='full test' ruled accepted '1 FAIL | .*/stderr.txt$' 'the plaintext differs'
+CODE=3 RELEASED='full text' ruled accepted '1 FAIL | .*/stderr.txt$' 'the reader ends with an error'
+CODE=90 RELEASED='full text' ruled accepted '1 INCONCLUSIVE | .*/stderr.txt$' 'the pipe fails'
 
 rule bad_files check_bad_files "$(lines run.sh DAMAGES= PASSED=)"'
 KEY=key OTHER_KEY=other-key RECIPIENT_1=one RECIPIENT_2=two PY=py
@@ -515,8 +517,8 @@ bad_files 60 "refused misaddressed, $pair | rust key other.go.age small.plain$" 
 bad_files 60 "refused truncated-one-byte, $pair | rust key damaged.age small.plain$" 'nothing is wrong'
 bad_files 60 "accepted control, untouched file, $pair | rust key small.go.age small.plain$" 'nothing is wrong'
 bad_files 60 "accepted control, other recipient's own key, $pair | rust other-key other.go.age small.plain$" 'nothing is wrong'
-BROKEN='go one' bad_files 30 'INCONCLUSIVE | bad files, written by go | ' 'the file is not written'
-BROKEN='go two' bad_files 30 'INCONCLUSIVE | bad files, written by go | ' 'the file for the other recipient is not written'
+BROKEN='go one' bad_files 30 'INCONCLUSIVE | bad files, written by go | .*/stderr.txt$' 'the file is not written'
+BROKEN='go two' bad_files 30 'INCONCLUSIVE | bad files, written by go | .*/stderr.txt$' 'the file for the other recipient is not written'
 BROKEN="control, untouched file, $pair" bad_files 45 "INCONCLUSIVE | bad files, $pair | " 'the first control fails'
 BROKEN="control, other recipient's own key, $pair" bad_files 45 "INCONCLUSIVE | bad files, $pair | " 'the second control fails'
 BROKEN='tampered-nonce fails' bad_files 56 "INCONCLUSIVE | tampered-nonce, $pair | " 'a damaged copy is not made'
