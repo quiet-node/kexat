@@ -8,7 +8,7 @@ Why this experiment exists, in words a reader new to the project can follow.
 - **Why it matters:** It gates ADR 0013 (storage), ADR 0044 (Rust core) and WP-11. The row has no pre-approved fallback: if it fails, that work stops and the result is raised to maintainers.
 - **Qualified ID (the ID of record, with its slash):** F5/SP-1
 - **Aliases:** TM/SP-17 (build part), TR/SP-17 (build part)
-- **Row type:** Gate; runs in a guest (PD-98)
+- **Row type:** Gate, P0 gate; runs in a guest (PD-98)
 - **Plan reference:** IMPLEMENTATION_PLAN section 2.4, row line 230 at the commit `e4e058b`, the plan this code was written against. Check both again before a run.
 
 ### Pass criteria
@@ -24,12 +24,14 @@ What was done, in enough detail that a maintainer can repeat the run.
 ### Code in this folder
 
 - **Files:** the list below.
+  - `.gitignore`: keeps a local `target/` build folder out of the repository.
   - `Cargo.toml`, `Cargo.lock`: the exact dependency versions. The manifest has no OpenSSL feature.
-  - `src/main.rs`: the program. It creates an encrypted database with a random throwaway key and a plain one for comparison, measures, writes `name=value` lines to a findings file and, as a daemon, stays running. It judges nothing and never writes the key.
+  - `src/main.rs`: the program. It creates an encrypted database with a random throwaway key and a plain one for comparison, tries to open the encrypted one with a second random key, measures, writes `name=value` lines to a findings file and, as a daemon, stays running. It judges nothing and never writes a key.
   - `run.sh`: the one entry command. It builds, runs the control, waits for the owner step, collects, and prints `PASS`, `FAIL` or `INCONCLUSIVE` with the evidence for each clause.
-  - `admin-install.sh`, `admin-cleanup.sh`: the two owner steps that need root. Both refuse to run outside a guest.
+  - `admin-install.sh`, `admin-cleanup.sh`: the two owner steps that need root. Like `run.sh`, both refuse to run outside a guest. Every spike uses the same install root (PD-99), so the first writes a marker there that names this spike and its account. The second deletes nothing when that marker is missing or does not match.
   - `invalid.kexat.spike.sqlcipher.plist`: the LaunchDaemon definition.
-- **How to build and run it:** `/bin/bash run.sh` in this folder, inside the guest. It builds with `cargo build --release --locked` and writes everything to a new folder in the home folder of the guest user, never to the repository.
+  - `test-scripts.sh`: checks the three scripts above with stub commands in a temporary folder. `/bin/bash test-scripts.sh` runs as an ordinary user on any Mac, needs no guest and no build, and takes under a minute.
+- **How to build and run it:** `/bin/bash run.sh` in this folder, inside the guest. It builds with `cargo build --release --locked` and writes everything, the downloaded crates included, to a new folder in the home folder of the guest user, never to the repository. It does not start when this folder or a folder above it, such as the home folder, holds a Cargo configuration file (`.cargo/config.toml` or `.cargo/config`).
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
 
 #### What each check compares
@@ -53,7 +55,7 @@ Limits: the byte statistic can reject a file that is not random but cannot prove
 | `libsqlite3-sys` 0.38.2 is the newest release that carries the SQLCipher source in the crate itself, and that source is SQLCipher 4.14.0 with SQLite 3.51.3 | VERIFIED (published crate files, 2026-12-22) |
 | From `libsqlite3-sys` 0.39.0 the source comes from a separate crate, `sqlcipher-src`; `libsqlite3-sys` 0.41.0, used by `rusqlite` 0.44.0, takes SQLCipher 4.21.0 from it | VERIFIED (published crate files, 2026-12-22) |
 | The 0.38.2 build script sets `SQLITE_TEMP_STORE=2`, then appends the flags of `LIBSQLITE3_FLAGS` | VERIFIED (its `build.rs`, 2026-12-22) |
-| The 0.38.2 build script selects CommonCrypto on macOS when no OpenSSL variable is set; `run.sh` builds with a clean environment | VERIFIED (its `build.rs`, 2026-12-22) |
+| The 0.38.2 build script selects CommonCrypto on macOS when no OpenSSL variable is set; `run.sh` passes on no variable of the calling shell except `HOME` and `USER`, and lets no Cargo configuration file take part | VERIFIED (its `build.rs`, 2026-12-22) |
 | The compiler keeps the value 3 when `-USQLITE_TEMP_STORE -DSQLITE_TEMP_STORE=3` follows the first definition | UNVERIFIED; the run shows it |
 
 #### Known difference from ADR 0013
@@ -71,7 +73,7 @@ ADR 0013 expects SQLCipher 4.21.x, and its amendment of 2026-12-09 describes a s
 - **Where it ran:**
 - **Account and spike identity used:** prefix `invalid.kexat.spike` (label and signing identifier `invalid.kexat.spike.sqlcipher`), role account `_kxspike`, install root `/Library/Application Support/KexatSpike/`, ad hoc signed (PD-47, PD-99). No socket and no keychain item is used (OQ-103).
 - **Guest created fresh and deleted after the run:**
-- **Secrets used:** generated throwaway values only: two random keys per run, held in memory and never written
+- **Secrets used:** generated throwaway values only: two random keys for each start of the program, one that encrypts and one that serves as the wrong key. A run starts it twice, as the control and as the daemon, so it uses four. They are held in memory and never written
 - **Tests passed before any real secret was used:** not applicable, no real secret is used
 - **Toolchain versions:**
 
@@ -93,10 +95,10 @@ The exact commands, in order, with the working directory of each. The row needs 
 
 4. Tester, in the guest, home folder: `git clone https://github.com/quiet-node/kexat.git && git -C kexat checkout COMMIT`, where `COMMIT` is the published commit under test. No shared folder is used (1 minute).
 5. Tester, in `~/kexat/experiments/F5-SP-1`: `/bin/bash run.sh`. It prints the environment, two builds and the control findings, then one line that starts with `sudo /bin/bash` (5 to 10 minutes).
-6. Owner, in person, in a second Terminal window of the guest: type that line and the administrator password. It must end with `INSTALLED:`. The first window waits up to 30 minutes for it (2 minutes).
-7. Tester: the first window goes on by itself and prints one line for each of `version`, `provider`, `temp_store`, `symbols` and `random_data`, then the output folder. If it waits without end, read `/Library/Application Support/KexatSpike/out/stderr.txt`. The exit status is 0 only when all five lines say `PASS` (1 minute).
+6. Owner, in person, in a second Terminal window of the guest: type that line and the administrator password. Its last line must start with `INSTALLED:`. The first window waits up to 30 minutes for the findings of the daemon (2 minutes).
+7. Tester: the first window goes on by itself and prints one line for each of `version`, `provider`, `temp_store`, `symbols` and `random_data`, then the output folder. The exit status is 0 when all five lines say `PASS`, 1 when at least one says `FAIL`, and 2 otherwise. If it stops with `STOP: the daemon wrote no complete findings in time`, 30 minutes have passed: read the output of step 6 and `/Library/Application Support/KexatSpike/out/stderr.txt`. Every other line that starts with `STOP:` names its reason. After a `STOP:` the exit status is 2 and the five lines are missing (1 minute).
 8. Tester: copy the text of `run.log` in the output folder into "Raw outcome". It holds no key.
-9. Owner: delete the guest, which is the cleanup (PD-98). To repeat the run in the same guest instead, type `sudo /bin/bash "$HOME/kexat/experiments/F5-SP-1/admin-cleanup.sh"`, which must end with `CLEAN:` (2 minutes).
+9. Owner: delete the guest, which is the cleanup (PD-98). To repeat the run in the same guest instead, type `sudo /bin/bash "$HOME/kexat/experiments/F5-SP-1/admin-cleanup.sh"`, whose last line must start with `CLEAN:`. If it prints `STOP:` or `LEFT:` instead, delete the guest (2 minutes).
 
 ## Result
 

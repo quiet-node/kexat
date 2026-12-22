@@ -1,7 +1,8 @@
 #!/bin/bash
 # Spike F5/SP-1, administrator step. The owner starts it in person, in the guest:
 #   sudo /bin/bash admin-cleanup.sh
-# It removes only what admin-install.sh created. Deleting the guest does the same.
+# It removes only what admin-install.sh created, and nothing at all without the marker that
+# admin-install.sh wrote. Deleting the guest is the cleanup when this script stops.
 set -u
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
@@ -9,6 +10,7 @@ ROOT='/Library/Application Support/KexatSpike'
 LABEL='invalid.kexat.spike.sqlcipher'
 PLIST="/Library/LaunchDaemons/$LABEL.plist"
 ACCOUNT='_kxspike'
+SPIKE='F5/SP-1'
 
 die() { echo "STOP: $*" >&2; exit 2; }
 
@@ -17,12 +19,20 @@ die() { echo "STOP: $*" >&2; exit 2; }
 [ "$#" -eq 0 ] || die 'this script takes no argument'
 [ ! -L "$ROOT" ] && [ ! -L "$PLIST" ] || die 'a spike path is a symbolic link'
 
-# Prove the account before anything is removed.
+if [ -d "$ROOT" ]; then
+    [ "$(cd "$ROOT" && pwd -P)" = '/Library/Application Support/KexatSpike' ] ||
+        die 'the install root resolves to another path'
+fi
+
+# Every spike uses this install root and this account name, so prove both before anything is
+# removed. The account may be gone already when an earlier cleanup stopped half way.
+read -r spike account uid guid 2>/dev/null < "$ROOT/.accounts"
+[ "${spike:-} ${account:-}" = "$SPIKE $ACCOUNT" ] && [ -n "${guid:-}" ] ||
+    die "$ROOT holds no marker of $SPIKE, so nothing was deleted; delete the guest instead"
 if dscl . -read "/Users/$ACCOUNT" >/dev/null 2>&1; then
-    uid=$(dscl . -read "/Users/$ACCOUNT" UniqueID | awk '{ print $2 }')
-    guid=$(dscl . -read "/Users/$ACCOUNT" GeneratedUID | awk '{ print $2 }')
-    [ "$(cat "$ROOT/.accounts" 2>/dev/null)" = "$ACCOUNT $uid $guid" ] ||
-        die "$ACCOUNT does not match the marker; delete the guest instead"
+    [ "$(dscl . -read "/Users/$ACCOUNT" UniqueID | awk '{ print $2 }')" = "$uid" ] &&
+        [ "$(dscl . -read "/Users/$ACCOUNT" GeneratedUID | awk '{ print $2 }')" = "$guid" ] ||
+        die "$ACCOUNT does not match the marker, so nothing was deleted; delete the guest instead"
 fi
 
 if launchctl print "system/$LABEL" >/dev/null 2>&1; then
@@ -32,11 +42,7 @@ if [ -f "$PLIST" ]; then rm -- "$PLIST" || die 'cannot remove the plist'; fi
 if dscl . -read "/Users/$ACCOUNT" >/dev/null 2>&1; then
     dscl . -delete "/Users/$ACCOUNT" || die 'cannot delete the account'
 fi
-if [ -d "$ROOT" ]; then
-    [ "$(cd "$ROOT" && pwd -P)" = '/Library/Application Support/KexatSpike' ] ||
-        die 'the install root resolves to another path'
-    rm -R -- "$ROOT" || die 'cannot remove the install root'
-fi
+rm -R -- "$ROOT" || die 'cannot remove the install root'
 
 left=0
 if launchctl print "system/$LABEL" >/dev/null 2>&1; then echo "LEFT: $LABEL"; left=1; fi

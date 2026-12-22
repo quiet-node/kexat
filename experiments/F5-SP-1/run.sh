@@ -19,8 +19,18 @@ die() { echo "STOP: $*" >&2; exit 2; }
 [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || die 'this is not a guest'
 [ "$(id -u)" -ne 0 ] || die 'do not run this as root'
 [ ! -e "$ROOT" ] || die "exists already: $ROOT (run admin-cleanup.sh, or use a fresh guest)"
+# Cargo reads a configuration file from this folder and from every folder above it.
+folder=$HERE
+while :; do
+    for name in config.toml config; do
+        [ ! -e "$folder/.cargo/$name" ] || die "a Cargo configuration file can change the build: $folder/.cargo/$name"
+    done
+    [ "$folder" != / ] || break
+    folder=$(dirname "$folder")
+done
 OUT="$HOME/kexat-spike-F5-SP-1-$(date +%Y%m%d-%H%M%S)"
 mkdir -m 0755 "$OUT" || die 'cannot create the output folder'
+mkdir "$OUT/cargo-home" || die 'cannot create the Cargo home folder'
 
 failed=0
 open=0
@@ -45,14 +55,22 @@ between() { # FILE NAME LOW HIGH
     case "$value" in '' | *[!0-9]*) return 1 ;; esac
     [ "$value" -ge "$3" ] && [ "$value" -le "$4" ]
 }
-ended() { grep -q -e '^done=' -e '^error\.' "$1" 2>/dev/null; }
+# True once the program has written its last line in full. The search comes first: after a
+# last line was seen, a newline at the end of the file can only be the end of that line.
+ended() { grep -q -e '^done=yes$' -e '^error\.' "$1" 2>/dev/null && [ -z "$(tail -c 1 "$1")" ]; }
 
-# A clean environment: no OpenSSL or pkg-config variable can steer the build script.
+# The build script takes OpenSSL instead of CommonCrypto when a variable names it. Such a
+# variable can come from the calling shell or from a Cargo configuration file. So only the
+# variables below are passed on, and CARGO_HOME is a folder that this script created empty;
+# the start of this script refused a configuration file in this folder or above it.
+clean() { # [NAME=VALUE] COMMAND
+    env -i HOME="$HOME" USER="$USER" PATH="$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+        CARGO_HOME="$OUT/cargo-home" "$@"
+}
 build() { # TARGET_DIR [NAME=VALUE]
     local target=$1
     shift
-    env -i HOME="$HOME" USER="$USER" PATH="$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
-        CARGO_TARGET_DIR="$target" "$@" \
+    clean CARGO_TARGET_DIR="$target" "$@" \
         cargo build --release --locked --manifest-path "$HERE/Cargo.toml" &&
         codesign --force -s - -i "$LABEL" "$target/release/$NAME"
 }
@@ -185,8 +203,8 @@ main() {
     sysctl -n hw.model
     git -C "$HERE" rev-parse HEAD
     git -C "$HERE" status --porcelain -- "$HERE"
-    (cd "$HERE" && "$HOME/.cargo/bin/rustc" --version) || die 'the pinned Rust toolchain is missing'
-    cc --version | head -1
+    clean rustc --version || die 'the pinned Rust toolchain is missing'
+    clean cc --version | head -1
 
     echo '== Build'
     build "$OUT/build-spike" 'LIBSQLITE3_FLAGS=-USQLITE_TEMP_STORE -DSQLITE_TEMP_STORE=3' ||

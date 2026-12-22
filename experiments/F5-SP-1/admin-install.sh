@@ -10,6 +10,7 @@ LABEL='invalid.kexat.spike.sqlcipher'
 PLIST="/Library/LaunchDaemons/$LABEL.plist"
 ACCOUNT='_kxspike'
 NAME='kexat-spike-f5-sp-1'
+SPIKE='F5/SP-1'
 HERE=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 
 die() { echo "STOP: $*" >&2; exit 2; }
@@ -37,12 +38,13 @@ while echo "$users" | awk -v uid="$uid" '$2 == uid { found = 1 } END { exit !fou
     [ "$uid" -le 499 ] || die 'no free UID from 450 to 499'
 done
 
-# The marker lets admin-cleanup.sh prove that it deletes the account made here.
+# Every spike uses this install root and this account name. The marker names this spike and
+# the account made here, and admin-cleanup.sh deletes nothing without it.
 mkdir -m 0755 "$ROOT" || die 'cannot create the install root'
 dscl . -create "/Users/$ACCOUNT" || die 'cannot create the account'
 guid=$(dscl . -read "/Users/$ACCOUNT" GeneratedUID | awk '{ print $2 }')
 [ -n "$guid" ] || die 'the account has no GeneratedUID'
-echo "$ACCOUNT $uid $guid" > "$ROOT/.accounts" || die 'cannot write the marker'
+echo "$SPIKE $ACCOUNT $uid $guid" > "$ROOT/.accounts" || die 'cannot write the marker'
 # Group 20 is the existing group staff, so no group has to be created.
 dscl . -create "/Users/$ACCOUNT" UniqueID "$uid" || die 'UniqueID'
 dscl . -create "/Users/$ACCOUNT" PrimaryGroupID 20 || die 'PrimaryGroupID'
