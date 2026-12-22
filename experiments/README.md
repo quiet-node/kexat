@@ -54,7 +54,7 @@ PD-98 (2026-12-13, ADR 0042 amendment of 2026-12-13) settles where spike rows ru
 ### Pass criteria and failure
 
 - Pass criteria are the exact ones in plan section 2. They are never widened or softened to get a pass (AGENTS.md section 6; plan 2.1 "Outcome").
-- A row ends as pass, fail with the named fallback taken, or fail, stop and escalate (plan 2.1 "Outcome"). If a spike fails, stop the dependent work and follow the named fallback only if the ADR or PD row pre-approved it; anything else is an ADR (AGENTS.md section 6, section 5). A fallback's ADR amendment must be accepted by maintainers through the ADR flow before the dependent work package starts (plan 2.1 "Outcome"; plan 2.7).
+- A row ends as pass, fail with the named fallback taken, or fail, stop and escalate (plan 2.1 "Outcome"). If a spike fails, stop the dependent work and follow the named fallback only if the ADR or PD row pre-approved it; anything else is an ADR (AGENTS.md section 6, section 5). A fallback's ADR amendment must be accepted through the ADR flow, by the maintainers or, for an engineering matter, the CTO session (PD-112), before the dependent work package starts (plan 2.1 "Outcome"; plan 2.7).
 - If `F1/SP-14` or `F1/SP-16` fails, stop and raise it with maintainers through PRD section 21 (AGENTS.md section 6).
 - A claim that depends on a spike is not written in any text until the spike passes. Where a result narrows a claim, change SEC 11 first (AGENTS.md section 6).
 

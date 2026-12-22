@@ -158,7 +158,7 @@ The raw results of each step, as observed, before any judgment:
 
 - **Result:**
 - **Fallback taken:**
-- **ADR amendment accepted by maintainers before the dependent work package starts:**
+- **ADR amendment accepted (by the maintainers or, for an engineering matter, the CTO session) before the dependent work package starts:**
 - **Pre-approved by:**
 - **Cleanup done and verified:**
 
