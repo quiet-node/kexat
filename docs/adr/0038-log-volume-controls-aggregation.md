@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review REL-05, REL-06). Aggregation of successful uses: accepted 2026-12-07 (PD-36). Log-delta reading of PD-18: accepted 2026-12-07 (PD-37). Numbers are provisional constants pending spike F5/SP-3 (DP-6). Amended 2026-12-07 (DP-6, DP-10; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-53, see Amendment): hourly log-delta files dropped. Amended 2026-12-22 (see Amendment, older ADRs read for release 0.1; Proposed, pending PRD OQ-151): the 0.1 merge rule and backup cadence.
+Accepted 2026-12-07 (design review REL-05, REL-06). Aggregation of successful uses: accepted 2026-12-07 (PD-36). Log-delta reading of PD-18: accepted 2026-12-07 (PD-37). Numbers are provisional constants pending spike F5/SP-3 (DP-6). Amended 2026-12-07 (DP-6, DP-10; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-53, see Amendment): hourly log-delta files dropped. Amended 2026-12-22 (see Amendment, older ADRs read for release 0.1; Proposed, pending PRD OQ-151 and, for each part that rests on another pending amendment, the open question named there): the 0.1 merge rule, the backup cadence and where the log size is shown.
 
 ## Date
 
@@ -71,7 +71,7 @@ PRD PD-53 cuts the backup design (ADR 0015 amendment). There are no separate hou
 
 ## Amendment (2026-12-22): older ADRs read for release 0.1 (Proposed)
 
-Proposed, pending PRD OQ-151; it takes effect only when maintainers accept it. The last bullet also depends on PRD OQ-149. It applies to 0.1 only, restates ADR 0059 and its amendments, and decides nothing of its own. The item numbers below are those of ADR 0059.
+Proposed, pending PRD OQ-151; it takes effect only when maintainers accept it. The last bullet also depends on PRD OQ-149. A part that rests on another amendment still pending takes effect only with that amendment. It applies to 0.1 only, restates ADR 0059 and its amendments, and decides nothing of its own. The item numbers below are those of ADR 0059.
 
 - **Merging of uses (item 22).** As in the ADR 0014 amendment of the same date and subject: uses merge by secret, place, kind and minute across the vault, and a log byte cap per day collapses the rest into one counted row. The first use of each window is still committed to the log before it releases anything. PRD OQ-138 asks whether the audit session id joins the key.
 - **Counters and buckets (item 22).** They are durable across a restart. Each TOTP code costs a bucket token (ADR 0059, Consequences, M2).

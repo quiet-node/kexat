@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5); aggregation reading of FR-31 accepted 2026-12-07 (PD-36). Pending spike F5/SP-3. Amended 2026-12-07 (REL-05, REL-06, REL-12, REL-18; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-50, PD-53, see Amendment): no hourly log-delta files. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the log entry hash for release 0.1. Amended 2026-12-22 (see Amendment, older ADRs read for release 0.1; Proposed, pending PRD OQ-151 and, for the last point, OQ-149): the 0.1 merge rule, no separate clearing of closed segments, and where the owner reads the log. Amended 2026-12-22 (see Amendment, event type 32 is a policy change; Proposed, pending PRD OQ-166): the write-limit and backup-place entry moves the anchor MAC.
+Accepted 2026-12-07 (decision panel F5); aggregation reading of FR-31 accepted 2026-12-07 (PD-36). Pending spike F5/SP-3. Amended 2026-12-07 (REL-05, REL-06, REL-12, REL-18; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-50, PD-53, see Amendment): no hourly log-delta files. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the log entry hash for release 0.1. Amended 2026-12-22 (see Amendment, older ADRs read for release 0.1; Proposed, pending PRD OQ-151 and, for each part that rests on another pending amendment, the open question named there): the 0.1 merge rule, no separate clearing of closed segments, and where the owner reads the log. Amended 2026-12-22 (see Amendment, event type 32 is a policy change; Proposed, pending PRD OQ-166): the write-limit and backup-place entry moves the anchor MAC.
 
 ## Date
 
@@ -233,7 +233,7 @@ None is written here. They wait for M1 and belong to spike F5/SP-10.
 
 ## Amendment (2026-12-22): older ADRs read for release 0.1 (Proposed)
 
-Proposed, pending PRD OQ-151; it takes effect only when maintainers accept it. The last bullet also depends on PRD OQ-149. It applies to 0.1 only, restates ADR 0059 and its amendments, and decides nothing of its own. The item numbers below are those of ADR 0059.
+Proposed, pending PRD OQ-151; it takes effect only when maintainers accept it. The last bullet also depends on PRD OQ-149. A part that rests on another amendment still pending takes effect only with that amendment. It applies to 0.1 only, restates ADR 0059 and its amendments, and decides nothing of its own. The item numbers below are those of ADR 0059.
 
 - **Merging of uses (item 22).** Identical successful uses merge by secret, place, kind and minute across the vault. A log byte cap per day collapses the rest into one counted row; F5/SP-3 sets the number, through its 0.1 row SA/S-23 (ADR 0059 amendment pending PRD OQ-146).
 - **Session of a merged row.** Item 22 leaves the session out of that key. PRD OQ-138 asks whether the audit session id joins it. Until that is ruled, the rule of the byte-layout amendment of this date holds: an actor field in which the merged callers differ is absent.
