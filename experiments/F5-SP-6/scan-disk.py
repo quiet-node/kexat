@@ -47,7 +47,7 @@ def main():
                     counts["canary"] += 1
                 if any(content.find(secret) != -1 for secret in secrets):
                     counts["secret"] += 1
-                    print("key material found in:", path)
+                    print("key material found in:", path, flush=True)
         except FileNotFoundError:
             return
         except OSError:
