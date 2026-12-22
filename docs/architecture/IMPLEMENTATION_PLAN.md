@@ -1039,7 +1039,7 @@ This table gives the 0.1 reading of the acceptance criteria AC-01 to AC-70 of PR
 | AC-57 | Applies as written | No change |
 | AC-58 | Applies as written | No change |
 | AC-59 | Applies as written | No change |
-| AC-60 | Applies in part | Applies to what 0.1 installs, with remove-everything run by the root uninstall tool with the administrator password (item 19). What replaces the condition of ADR 0034 that the keys are erased first, after a Touch ID confirmation, is open as OQ-171 (PRD section 21). Waits for later: the bridge host, its manifest and the extension (item 17); 0.1 has no keychain key (item 2) |
+| AC-60 | Applies in part | Applies to what 0.1 installs, with remove-everything run by the root uninstall tool with the administrator password (item 19). What replaces the condition of ADR 0034 that the keys are erased first, after a Touch ID confirmation, is open as OQ-171 (PRD section 21), whose recommended condition is in the ADR 0034 amendment of 2026-12-22 (Proposed). Waits for later: the bridge host, its manifest and the extension (item 17); 0.1 has no keychain key (item 2) |
 | AC-61 | Applies as written | Section 1.4 leaves the diagnostics row as written; the form of the export in 0.1 is open as OQ-152 (PRD section 21) |
 | AC-62 | 0.2 | The Seal (items 2, 17) |
 | AC-63 | 0.2 | The "start as Free" setting (item 3) |
