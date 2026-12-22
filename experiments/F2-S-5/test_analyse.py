@@ -198,6 +198,13 @@ class Checks(Graph):
                 self.declare("kexat-wire", *dependency)
                 self.assertStatus(self.judge()["a1"], "FAIL", f"kexat-wire {words}")
 
+    def test_an_empty_planned_crate_outside_the_workspace_is_not_third_party(self):
+        clean = self.judge()
+        self.setUp()
+        self.outside = {"kexat-wire"}
+        self.assertEqual(self.judge(), clean)
+        self.assertEqual(len(self.note("all platforms: 16; ")), 1)
+
     def test_a_planned_crate_is_missing(self):
         del self.packages["kexat-wire"]
         self.assertStatus(self.judge()["a1"], "FAIL", "kexat-wire")
