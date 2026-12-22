@@ -103,7 +103,7 @@ The payload is a flat list of fields, each `u16 tag || u32 len || bytes`, with n
 6. For each field: read tag and length, check the tag, its order and count, its cap and the bytes left, then read the value straight into its destination. A field that a table marks secret is read straight into the secret buffer type and never into another buffer.
 7. Check that every required field arrived and that no byte is left.
 
-These frame checks run inside step 1 of SA 4.4, after the uid check has admitted the peer, and end before step 2; the order of that section is unchanged. Each step has its own typed error inside the program. What the side that serves requests then puts on the wire is one of these:
+These frame checks run inside step 1 of SA 4.4, after the uid check has admitted the peer, and end before step 2; the order of that section is unchanged. They check only the form of the frame: the header, each field's tag, order, count and length, and that no byte is left. The checks of each field's value run in the later steps of that section: its form and canonical encoding at step 3, for example a malformed host, and what it refers to from step 5 on. Each step has its own typed error inside the program. What the side that serves requests then puts on the wire is one of these:
 
 - **The stream ended, failed or passed its deadline** in step 1 or step 6: no frame, only a close.
 - **Any other error of steps 2 to 7:** a refusal frame, with `client_outdated` for step 2 and `invalid_request` for the rest, then a close.
