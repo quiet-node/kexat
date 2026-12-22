@@ -90,6 +90,16 @@ scanned 'a folder that cannot be listed counts, although it is older' 'secret=0 
 scanned 'a file that cannot be read counts when it changed after the start' 'secret=0 unreadable=1$' 0 "$scan/plain"
 scanned 'a file that cannot be read does not count when it is older' 'secret=0 unreadable=0$' "$later" "$scan/plain"
 scanned 'a path given as a symbolic link is read' 'secret=1 unreadable=0$' "$later" "$tmp/linked/history"
+mkdir "$scan/unnamed"
+echo "$scan_key" >"$scan/unnamed/key.txt"
+chmod 444 "$scan/unnamed"
+scanned 'a file whose state cannot be read counts, although it is older' 'secret=0 unreadable=1$' "$later" "$scan/unnamed"
+chmod 700 "$scan/unnamed"
+rm -r "$scan/unnamed"
+scan_key=1234567890123456789 scanned 'a text of 19 characters stops the scan' '^scan-disk: the texts to look for are missing$' 0 "$scan/plain"
+scan_key=12345678901234567890 scanned 'a text of 20 characters is enough' '^texts=2 ' 0 "$scan/plain"
+echo synthetic-canary-0123456789 | "$python" -I -B scan-disk.py 0 /dev/null "$scan/plain" 2>&1 | grep -q '^scan-disk: the texts to look for are missing$'
+check "scan-disk.py: a canary without any key stops the scan" $?
 scanned 'a missing path is skipped' 'files=0 unsearched=0 canary=0 secret=0 unreadable=0$' 0 "$tmp/missing"
 scanned 'an empty path stops the scan' '^scan-disk: a path is empty$' 0 ''
 scanned 'the record of an earlier scan holds a folder and a file' 'secret=0 unreadable=2$' 0 "$scan"
@@ -263,6 +273,11 @@ part_works recipients
 part_refuses 'no first recipient' 'no recipient' recipients 'derivation_agrees() { [ "$1" != 1 ]; }'
 part_refuses 'no second recipient' 'no second recipient' recipients 'derivation_agrees() { [ "$1" != 2 ]; }'
 
+# ---- The synthetic keys are four different ones ----
+HERE=. /bin/bash -c '. ./lib.sh; for key in $SYNTHETIC_KEYS; do echo "$key"; done' >"$tmp/said.txt"
+[ "$(wc -l <"$tmp/said.txt")" -eq 4 ] && [ "$(sort -u "$tmp/said.txt" | grep -cxE '[0-9A-HJKMNP-TV-Z]{26}')" = 4 ]
+check "lib.sh holds four different synthetic keys" $?
+
 # ---- No inherited variable carries a key to a child program ----
 for name in KEY OTHER_KEY SYNTHETIC_KEYS key seed identity script_identity script_check synthetic pairs; do
     for scope in '' local; do
@@ -295,7 +310,7 @@ sandbox() { # Without its whole input each program ends as the real one does.
         */rust-age\ seed-check*) return "$SEED" ;;
         */encodecheck) return "$ENCODE" ;;
         */rust-age\ recipient) echo "$CRATE"; return "$ACCEPT" ;;
-        */age-keygen*) echo age1pq1same; return "$KEYGEN" ;;
+        */age-keygen*) echo "${REFERENCE-age1pq1same}"; return "$KEYGEN" ;;
     esac
 }
 STUBS
@@ -340,7 +355,7 @@ for code in 71 126 127; do
     KEYGEN=$code verdict INCONCLUSIVE "the Go reference did not start, exit $code"
 done
 CRATE=age1pq1other verdict FAIL 'the recipients differ'
-CRATE=other verdict FAIL 'the recipient is of another type'
+CRATE=age1same REFERENCE=age1same verdict FAIL 'both sides give the same recipient of another type'
 
 {
     printf 'set -u\nPASSED=0 FAILED=0 UNDECIDED=0 STDERR=%s PLAIN=%s\n' "$tmp/stderr.txt" "$tmp/plain.txt"
