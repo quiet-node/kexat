@@ -134,14 +134,14 @@ check_accepted() { # check name, reader, recovery key, encrypted file, expected 
     decrypt "$2" "$3" "$4"
     status=$?
     if [ "$status" = 90 ]; then
-        result INCONCLUSIVE "$1" "the pipe around the reader failed"
+        result INCONCLUSIVE "$1" "the pipe around the reader failed, error file $STDERR"
     elif [ "$status" != 0 ]; then
-        result FAIL "$1" "exit $status, $(error_line)"
+        result FAIL "$1" "exit $status, $(error_line), error file $STDERR"
     elif cmp -s "$5" "$PLAIN"; then
         result PASS "$1" "$(wc -c <"$PLAIN" | tr -d ' ') bytes equal, $(memory_line)"
         return 0
     else
-        result FAIL "$1" "exit 0, but the plaintext differs"
+        result FAIL "$1" "exit 0, but the plaintext differs, error file $STDERR"
     fi
     return 1
 }
@@ -153,19 +153,19 @@ check_refused() { # check name, reader, recovery key, encrypted file, full plain
     released=$(wc -c <"$PLAIN" | tr -d ' ')
     reason=$(error_line)
     if [ "$status" = 90 ]; then
-        result INCONCLUSIVE "$1" "the pipe around the reader failed"
+        result INCONCLUSIVE "$1" "the pipe around the reader failed, error file $STDERR"
     elif [ "$released" -ge "$(wc -c <"$5")" ]; then
-        result FAIL "$1" "exit $status, but $released bytes came out"
+        result FAIL "$1" "exit $status, but $released bytes came out, error file $STDERR"
     elif [ "$released" != 0 ] && ! head -c "$released" "$5" | cmp -s - "$PLAIN"; then
-        result FAIL "$1" "exit $status, and the $released bytes that came out are not the start of the plaintext"
+        result FAIL "$1" "exit $status, and the $released bytes that came out are not the start of the plaintext, error file $STDERR"
     else
         # Only the reader's own refusal of the file counts: a crash, a signal, a setup error or a refused identity is not one.
         case "$2 $status $reason" in
             "rust 3 refused: identity: "* | "go 1 age: error: reading "* | "go 1 age: error: failed to open input file "*)
-                result FAIL "$1" "the file was not tested: exit $status, $reason" ;;
+                result FAIL "$1" "the file was not tested: exit $status, $reason, error file $STDERR" ;;
             "rust 3 refused: "* | "go 1 age: error: "*)
                 result PASS "$1" "exit $status, $released bytes released before the error, $reason" ;;
-            *) result FAIL "$1" "no clean refusal: exit $status, $reason" ;;
+            *) result FAIL "$1" "no clean refusal: exit $status, $reason, error file $STDERR" ;;
         esac
     fi
 }
@@ -190,7 +190,7 @@ check_bad_files() {
     for writer in rust go; do
         if ! encrypt "$writer" "$RECIPIENT_1" "$OUT/small.plain" "$OUT/small.$writer.age" ||
             ! encrypt "$writer" "$RECIPIENT_2" "$OUT/small.plain" "$OUT/other.$writer.age"; then
-            result INCONCLUSIVE "bad files, written by $writer" "the small files were not written: $(error_line)"
+            result INCONCLUSIVE "bad files, written by $writer" "the small files were not written: $(error_line), error file $STDERR"
             continue
         fi
         for reader in rust go; do
