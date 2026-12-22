@@ -87,7 +87,7 @@ The four `extra-change` checks (open for writing, create, write an attribute, re
 - **Where it ran:** a disposable local macOS guest (PD-98). Guest tool, its version and the output of `csrutil status`: empty until the run. System Integrity Protection must be enabled, as on an owner's Mac; `run.sh` refuses to start otherwise.
 - **Account and spike identity used:** the ordinary login user of the guest, an administrator account. Prefix `invalid.kexat.spike` (used only as an extended attribute name), role account `_kxspike` with a free number from 450 to 499 (the number chosen: empty until the run), install root `/Library/Application Support/KexatSpike/`. No socket path, keychain identifier or package receipt is used (PRD OQ-103). Nothing is signed, because nothing is built.
 - **Guest created fresh and deleted after the run:** empty until the run
-- **Secrets used:** generated throwaway values only: the file contents, made in the guest from `/dev/urandom`, marked THROWAWAY and never printed, and the password of the guest's administrator account (step 1), which is not in this report
+- **Secrets used:** generated throwaway values only: the file contents, made in the guest from `/dev/urandom`, marked THROWAWAY and never printed, and the password of the guest's administrator account (step 1), which the person keeps on paper until the guest is deleted and which is not in this report
 - **Tests passed before any real secret was used:** not applicable, no real secret is used
 - **Toolchain versions:** none. The guest needs only tools that ship with macOS: `/bin/bash`, `/usr/bin/perl`, `/usr/bin/osascript`, `/usr/bin/tmutil`, `/sbin/mount_apfs`, `/usr/bin/hdiutil`, `/usr/bin/csrutil`, `/usr/bin/mdfind`, `/usr/bin/shasum`, `/usr/bin/xattr`, `/usr/bin/sw_vers`, `/usr/sbin/sysctl`, `/usr/bin/dscl`, `/usr/sbin/dseditgroup`, `/usr/bin/uuidgen`, and the usual Unix tools of `/bin`, `/sbin`, `/usr/bin` and `/usr/sbin`. No Command Line Tools and no Python.
 
@@ -97,15 +97,15 @@ The exact commands, in order, with the working directory of each:
 
 "Person" is the owner, who types the administrator password of the guest. "Anyone" is whoever sits at the guest. Minutes are estimates for planning, not criteria. No timing is measured here (PRD OQ-107). Use two Terminal windows: window A for the person's root steps, window B for the probe.
 
-**After every script, copy all the text it printed in Terminal into "Raw outcome" before you go on.** Why a grant is `unproven` and the error of a failed control are only on the screen, later steps quit Terminal, and the last step deletes the guest.
+**After every script, save all the text it printed in Terminal before you go on:** Shell, Export Text As, a new file each time in `~/kexat-screen`, for example `step-5.txt`. The line that says why a grant is `unproven` and the error of a failed control are not in the output files that step 13 copies, later steps quit Terminal, and the last step deletes the guest. Step 13 brings the saved text to the host.
 
-1. **Person, 5 minutes.** From the host's separate test account, start a fresh guest whose administrator password is a random throwaway one, made as in step 1 of [QA/S-1](../QA-S-1/README.md). In the guest log in as the administrator user. Open Safari, Mail and Messages once each and quit them, so that their protected folders exist.
+1. **Person, 5 minutes.** From the host's separate test account, start a fresh guest whose administrator password is a random throwaway one, made as in step 1 of [QA/S-1](../QA-S-1/README.md). Keep it on paper until the guest is deleted. In the guest log in as the administrator user. Open Safari, Mail and Messages once each and quit them, so that their protected folders exist.
 2. **Anyone, 3 minutes.** Bring this folder into the guest over the network; no shared folder is used. Put in the full hash of the commit that holds the reviewed version of this folder:
 
    ```bash
    COMMIT=<full commit hash>
    curl -fL -o "$HOME/kexat.tar.gz" "https://github.com/quiet-node/kexat/archive/$COMMIT.tar.gz"
-   mkdir "$HOME/kexat-src"
+   mkdir "$HOME/kexat-src" "$HOME/kexat-screen"
    tar -xzf "$HOME/kexat.tar.gz" -C "$HOME/kexat-src" --strip-components 1
    cd "$HOME/kexat-src/experiments/F3-S3"
    ```
@@ -127,6 +127,8 @@ The exact commands, in order, with the working directory of each:
    ./run.sh baseline
    ```
 
+   If macOS does not let Terminal control one of the two apps, the line `control of another app:` (System Events) or `control finder list: no` (Finder) shows an error with `(-1743)`. The grant can still be `proven`, but without System Events step 11 stays `unproven`, and without Finder its three checks stay INCONCLUSIVE. Go back: in System Settings, Privacy & Security, Automation, turn on System Events and Finder under Terminal, do step 6 for a fresh stamp, then repeat this step.
+
 6. **Person, 1 minute, window A.** Check the tree again. The tester must see `INTACT`. If it prints `CHANGED`, stop: copy the files as step 13 says, only then delete the guest, and start again at step 1.
 
    ```bash
@@ -145,7 +147,7 @@ The exact commands, in order, with the working directory of each:
 
 9. **Person, 1 minute, window A.** Repeat step 6.
 10. **Person, 2 minutes, only on macOS 27.3 or later.** Turn Full Disk Access for Terminal off. Turn System & App Protection Override on for Terminal, again the full grant, at any time and not "Ask First". Leave Accessibility off. Quit Terminal and open it again. Take a screenshot of all three settings on the host, as in step 7.
-11. **Anyone, 5 minutes, window B.** Run the probe with Override. When it asks, read the three settings and type the sentence it shows only if it is true. On an older guest run it as well: it prints INCONCLUSIVE for every clause and that is recorded.
+11. **Anyone, 5 minutes, window B.** Run the probe with Override. When it asks, read the three settings and type the sentence it shows only if it is true. On an older guest run it as well: it prints INCONCLUSIVE for every clause and that is recorded. A typing error gives `GRANT for mode override: unproven` with no line above it that starts with `GRANT:`. Then do step 6 for a fresh stamp and run this step again.
 
    ```bash
    cd "$HOME/kexat-src/experiments/F3-S3"
@@ -153,8 +155,22 @@ The exact commands, in order, with the working directory of each:
    ```
 
 12. **Person, 1 minute, window A.** Repeat step 6.
-13. **Anyone, 5 minutes.** Copy the text of `environment.txt`, `checks.txt` and `summary.txt` of each folder under `~/kexat-spike-F3-S3/` into "Raw outcome", and `targets.txt` of the baseline folder. Check that the screen text of every script is there too. They hold no canary value. Leave the rest of the output in the guest.
-14. **Person, 2 minutes.** Delete the guest. That is the whole cleanup of a guest run (PD-98), so each guest is used for one run of these steps only.
+13. **Person, 10 minutes.** Pack the saved screen text, `environment.txt`, `checks.txt` and `summary.txt` of each run, and `targets.txt` of the baseline run. They hold no canary value. Leave the rest of the output in the guest. In the guest:
+
+   ```bash
+   cd "$HOME"
+   tar -czf F3-S3-output.tar.gz kexat-screen kexat-spike-F3-S3/*/{environment,checks,summary}.txt kexat-spike-F3-S3/*-baseline/targets.txt
+   ```
+
+   Bring the file out in the way of step 16 of [QA/S-1](../QA-S-1/README.md): turn on Remote Login in the guest, in System Settings, General, Sharing. Then, from the test account on the host:
+
+   ```bash
+   scp '<user>@<guest address>:F3-S3-output.tar.gz' .
+   tar -xzf F3-S3-output.tar.gz
+   ```
+
+   Read the files, check that the screen text of every script is there, and copy them into "Raw outcome". Do not delete the guest before that is done.
+14. **Person, 2 minutes.** Delete the guest. That is the whole cleanup of a guest run (PD-98), so each guest is used for one run of these steps only. Then destroy the paper with its password.
 
 **How to judge the runs**
 
@@ -164,7 +180,7 @@ The exact commands, in order, with the working directory of each:
 | `fda` and `override` both show PASS for all four clauses, and `admin-verify.sh` printed `INTACT` after each | The criterion is met on that macOS version only |
 | Anything else: an INCONCLUSIVE clause (a refused snapshot mount included), an unproven grant, a missing run, `CHANGED` | The row stays open |
 
-After any FAIL copy the files as step 13 says, then use a new guest for the next run, because the tree may have changed.
+After any FAIL copy the files as step 13 says, then use a new guest for the next run, because the tree may have changed. The baseline record is in the old guest, so do steps 1 to 5 again in the new one, then step 6 for a fresh stamp, before you go on with the next run.
 
 **Facts this method relies on**
 
@@ -181,6 +197,8 @@ After any FAIL copy the files as step 13 says, then use a new guest for the next
 | Spotlight indexes files under `/Library/Application Support` in the guest | UNVERIFIED for the files of `open/`. If it does not find them, the Spotlight checks are INCONCLUSIVE. |
 | Finder can rename and delete a folder of another account inside `open/` without a password | UNVERIFIED. If not, the Finder check of that verb is INCONCLUSIVE. |
 | Error numbers -128 (cancelled), -5000 and -10004 (no privilege) from Finder | VERIFIED (`MacErrors.h` of the installed macOS SDK, 2026-12-22). Which one Finder returns here is UNVERIFIED. |
+| Error number -1743 when macOS does not let Terminal send events to another app | VERIFIED (`AppleEvents.h` of the installed macOS SDK, 2026-12-22). That the Automation list then holds both apps under Terminal is UNVERIFIED. |
+| Terminal can save the text of its window with Export Text As, and the packed file can leave the guest through Remote Login and `scp` | UNVERIFIED |
 | `tmutil localsnapshot` works for an ordinary user in a guest with no backup disk | UNVERIFIED. If not, the snapshot check is INCONCLUSIVE. |
 | An ordinary user may mount a local snapshot | UNVERIFIED for macOS 15, 26 and 27. If macOS refuses, `list` and `read` stay INCONCLUSIVE, the row stays open and the maintainers decide from the record. |
 | Folders of Safari, Mail, Messages and the Time Machine settings file are closed without Full Disk Access and exist in a fresh guest | UNVERIFIED. The baseline run records it; fewer than two closed places leaves the grant unproven. |
