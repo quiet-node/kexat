@@ -363,7 +363,7 @@ Accepted 2026-12-22 by the maintainers (PRD PD-112); it takes effect when the pu
 
 On the bar of "The merge path", with every one of its conditions unchanged, the CTO session decides these without a maintainer approval, unless the change falls under a case of the next section:
 
-- Accepting, amending, superseding or rejecting an ADR.
+- Accepting, amending, superseding or rejecting an ADR that is an engineering matter.
 - Adding or changing a PD row, or a ruling in PRD section 21, that is an engineering matter and changes no PRD requirement.
 - Signing off the recorded result of a cryptography review whose record lists no open blocking finding.
 
@@ -371,8 +371,8 @@ Before the merge the CTO session posts a plain comment on the pull request that 
 
 ### What still needs the maintainers
 
-- **Case 1, replaced.** Accepting, amending, superseding or rejecting an ADR that changes product scope, what the product does for the owner, a security claim of SEC section 11, money, what the project itself runs, installs or stores on the owner's Mac (spikes, guests, tools and test accounts, for example), or any use of the owner's real data. The design of the product is not in the Mac case by itself, although the product runs on that Mac and stores data there.
-- **Case 2, replaced.** Adding or changing a PD row, or a ruling in PRD section 21, that changes any item of case 1; changing a PRD requirement (any ID of PRD sections 7 to 13, for example FR, NFR or SEC, and every AC); and deciding an escalation (E-nn).
+- **Case 1, replaced.** Accepting, amending, superseding or rejecting an ADR that is not an engineering matter, or that changes product scope, what the product does for the owner, a security claim of SEC section 11, money, what the project itself runs, installs or stores on the owner's Mac (spikes, guests, tools and test accounts, for example), or any use of the owner's real data. The design of the product is not in the Mac case by itself, although the product runs on that Mac and stores data there.
+- **Case 2, replaced.** Adding or changing a PD row, or a ruling in PRD section 21, that is not an engineering matter, or that changes any item of case 1; changing a PRD requirement (any ID of PRD sections 7 to 13, for example FR, NFR or SEC, and every AC); and deciding an escalation (E-nn).
 - **Cases 3, 4 and 5, unchanged.** Moving the Keel pin, changing the dependency allowlist, and any change that loosens a gate.
 - **Case 6, replaced.** Signing off the recorded result of a change that touches cryptography when its record lists an open blocking finding. The maintainers' ruling on that finding stays required, as before.
 - **Limits of this amendment.** A change that narrows this list, or relaxes a rule of AGENTS.md, a guard of its section 3 rule 3, a limit that any record sets on the CTO session, or a rule of the merge or review process, needs maintainer approval, whichever record states the rule or limit and whichever record carries the change. AGENTS.md section 9 already keeps the rules of that file with the maintainers; the whole limit is stated here so that the CTO session cannot widen its own authority.
