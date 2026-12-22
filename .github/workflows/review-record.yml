@@ -66,7 +66,8 @@ jobs:
         run: |
           git check-ref-format --branch "$BASE_REF" > /dev/null || { echo "::error::The base branch name is not valid."; exit 2; }
           base="$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}")" || { echo "::error::The base branch tip is not in the checkout."; exit 2; }
-          merge_base="$(git merge-base "$base" "$HEAD")" || { echo "::error::The base branch and the head commit have no merge base."; exit 2; }
+          # --all, so that several merge bases reach the script as several lines, which it refuses: Keel reviews a branch with exactly one.
+          merge_base="$(git merge-base --all "$base" "$HEAD")" || { echo "::error::The base branch and the head commit have no merge base."; exit 2; }
           if git cat-file -e "$base:$SCRIPT" 2>/dev/null; then
             echo "Running $SCRIPT as the base commit $base has it."
             git cat-file blob "$base:$SCRIPT" > "$RUNNER_TEMP/check.py"

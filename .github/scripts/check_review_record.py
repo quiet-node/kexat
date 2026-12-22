@@ -224,7 +224,7 @@ def rejection(records, head, merge_base):
 def run(event_path, allowlist_path, merge_base):
     """Return the reason to reject the pull request, or None."""
     if FULL_HASH.fullmatch(merge_base) is None:
-        raise CheckError("the merge base is not a full hash")
+        raise CheckError("the merge base is not one full hash")
     repository = os.environ.get("GITHUB_REPOSITORY", "")
     if REPOSITORY.fullmatch(repository) is None:
         raise CheckError("GITHUB_REPOSITORY is not an owner and a repository name")
