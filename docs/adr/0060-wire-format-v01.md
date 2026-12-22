@@ -12,7 +12,7 @@ Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 
 
 Release 0.1 (ADR 0059) has three programs that talk over local Unix sockets: `kexat` (the command and the MCP server), the core `kexatd`, and the courier. ADR 0059 item 12 fixes the principle: the core reads only flat, length-prefixed, fixed-field frames, through one decoder with a size cap, a depth cap and a typed error. No record says which bytes make a frame, what each side says first, or which fields a courier job and its reply carry. Without that, the three programs cannot be built apart and still fit together, and no fuzz harness or test vector can be written before the code.
 
-This ADR fixes three things: the frame, the hello, and the courier job with its reply. It gives every agent call a number and a size cap. It does not list the fields of the single agent calls, the root steps, the staged import or the backup messages: each belongs to the record that owns the call, and each uses the frame of this ADR.
+This ADR fixes three things: the frame, the hello, and the courier job with its reply. It gives each call listed in section 2 a number and a size cap. The hand-over of `kexat run`, the staged import, the backup copier and the root steps get only a reserved range of numbers there, and the record that owns each of them sets its numbers and caps. This ADR does not list the fields of the single agent calls, the root steps, the staged import or the backup messages: each belongs to the record that owns the call, and each uses the frame of this ADR.
 
 ## Requirements and constraints
 
@@ -178,6 +178,7 @@ Reserved for the records that own them, and refused until those records define t
 | 9 | `upstream_error` | 20 | reply withheld (name `reply_withheld` recommended in SA 4.12) |
 | 10 | `bad_host` | 21 | private-address refusal (name `private_address` recommended in SA 4.12) |
 | | | 22 | `owner_channel_busy` (SA 4.1, 4.12) |
+| | | 23 | signup match (name `signup_match` recommended in SA 4.12; PRD AC-85) |
 
 A new code takes the next free number, a number is never reused, and a reader that meets an unknown number treats the reply as malformed. Codes that only 0.2 can give (approvals, Touch ID) get numbers with 0.2. The codes for the storage ceiling, the free-disk floor and an import over its cap (ADR 0059 items 22 and 26) have no name in SA 4.12 yet: the record that names them gives each one the next free number here.
 
