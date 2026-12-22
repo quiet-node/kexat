@@ -759,6 +759,9 @@ out=
 err=$(grep 'git maintenance run' "$work/trace")
 grep -q 'built-in: git commit' "$work/trace" && code=0 || code=1
 check "the setup commit starts no background git maintenance, so only the hook can change the snapshots" 0 stderr ""
+err=$(git config --get-regexp '^(maintenance|gc)\.' 2>&1)
+code=$?
+check "git maintenance keeps its defaults in the test repository, so maintenance that the hook starts still shows" 1 stderr ""
 printf 'New line.\n' >>docs/a.md
 snapshot() { git count-objects -v; find . -path ./.git -prune -o -print | sort; cksum <"$(git rev-parse --git-path index)"; }
 before=$(snapshot)
