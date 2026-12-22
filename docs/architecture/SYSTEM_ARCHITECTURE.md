@@ -672,7 +672,7 @@ Merged vocabulary (normative; supersedes F4 6.9). Codes are fixed, vault-written
 | `reply_withheld` | status | "The connection to Kexat ended before the reply came. The request may have been sent, and its outcome is unknown. Check the outcome before you send it again." | 23 |
 | `signup_match` | refusal | "A record with this site and username already exists, so nothing was created and no password was generated." | 24 |
 
-`kexat` makes the reply-withheld code itself when an `http_request` ends without a valid reply after its whole frame was written (4.1). A refusal frame counts as a valid reply: its code is reported as received, since the core refused the frame before any check and sent nothing (ADR 0060). When `kexat` makes the code itself, it knows neither whether the checks of 4.4 passed nor whether the request was sent, so the code tells the agent nothing about the record.
+`kexat` makes the reply-withheld code itself when an `http_request` ends without a valid reply after its whole frame was written (4.1). A refusal frame counts as a valid reply: its code is reported as received, since the core refused the frame before step 2 of 4.4 and sent nothing (ADR 0060, Proposed). When `kexat` makes the code itself, it knows neither whether the checks of 4.4 passed nor whether the request was sent, so the code tells the agent nothing about the record.
 
 ---
 
