@@ -82,7 +82,7 @@ The payload is a flat list of fields, each `u16 tag || u32 len || bytes`, with n
 
 - Depth is 1: a field never contains fields.
 - Tags never decrease. A tag appears once, unless its table marks it repeatable with a maximum count. A list of pairs is two repeatable tags, one for each column; the nth value of one belongs to the nth value of the other, and unequal counts are refused.
-- An unknown tag, a tag out of order, a duplicate, a missing required field, a field under its least length or over its cap, a group of fields over the total its table states, an integer field of the wrong size, an integer outside the range that its table or the text of its kind states, a field that the condition in its table or the text of its kind forbids, unequal counts in a list of pairs, a trailing byte, or a field that runs past the payload is an error.
+- A frame rule is a rule of this section, or a rule that a table or the text of a kind states about a field's presence, order, count or length, a total for a group of fields, the size or value of an integer, or the byte range of an ASCII field, whether it holds for the field alone or depends on another field. Breaking a frame rule is an error. Examples: an unknown tag, a tag out of order, a duplicate, a missing required field, a field under its least length or over its cap, a group of fields over its total, an integer field of the wrong size or outside its range, a field that the code forbids, a value that vault_state forbids, unequal counts in a list of pairs, a trailing byte, or a field that runs past the payload. Every other rule on a value, for example the form of a host or of a header line, or the peer floor of the hello, is checked after the decoder, as stated below and in section 3.
 - Text fields hold bytes. A field that a table calls ASCII is refused if it holds a byte outside the stated range.
 - There is no continuation: one request is one frame and one reply is one frame. An operation that moves more data than one frame uses several requests of its own kinds.
 - Frames carry no file descriptors in 0.1. Readers pass no ancillary buffer.
@@ -100,10 +100,10 @@ The payload is a flat list of fields, each `u16 tag || u32 len || bytes`, with n
 3. Check that `kind` is one this socket accepts in this direction. Each socket accepts only its own kinds. On the agent and owner sockets the core accepts only the hello as the first frame and never accepts it later.
 4. Check `length` against the cap of that kind, before any allocation. For the kind `0x8000`, `length` must be exactly 8.
 5. Check `op_id`.
-6. For each field: read tag and length, check the tag, its order and count, its length against every length its table states (the least length, the cap, and the exact size of an integer field), any total that its table states for a group of fields, and the bytes left, all before any byte of the value is read; then read the value straight into its destination and check the range that its table or the text of its kind states for an integer or an ASCII field, given the kind and the code, as the rules above say. A field that a table marks secret is read straight into the secret buffer type and never into another buffer.
-7. Check that every required field arrived, that every field present is allowed by the condition in its table or the text of its kind, that the two tags of each list of pairs have equal counts, and that no byte is left.
+6. For each field: read tag and length, and check every frame rule on that field alone, or on a total for a group of fields, that the tag and length settle, before any byte of the value is read: for example the tag, its order and count, the least length, the cap, the exact size of an integer field, a group total and the bytes left. No frame rule on a length depends on another field. Then read the value straight into its destination and check every frame rule on that value alone, given the kind and the socket, for example the range of an integer or the byte range of an ASCII field. A field that a table marks secret is read straight into the secret buffer type and never into another buffer.
+7. After the last field, check every frame rule that depends on another field, for example a field that the code requires or forbids, a value that vault_state bounds, and equal counts in a list of pairs; then check that every required field arrived and that no byte is left.
 
-These frame checks run inside step 1 of SA 4.4, after the uid check has admitted the peer, and end before step 2; the order of that section is unchanged. They check the form of the frame and the type that a table states for each field: the header; each field's tag, order, count and length, and any stated total of a group of fields; the size and stated range of an integer; the byte range of an ASCII field; that each field present is allowed and each required one arrived; and that no byte is left. The other checks of a field's value run in the later steps of that section: its form and canonical encoding at step 3, for example a malformed host, and what it refers to from step 5 on. Each step has its own typed error inside the program. What the side that serves requests then puts on the wire is one of these:
+These frame checks run inside step 1 of SA 4.4, after the uid check has admitted the peer, and end before step 2; the order of that section is unchanged. They check the header and every frame rule. The other checks of a field's value run in the later steps of that section: its form and canonical encoding at step 3, for example a malformed host, and what it refers to from step 5 on. Each step has its own typed error inside the program. What the side that serves requests then puts on the wire is one of these:
 
 - **The stream ended, failed or passed its deadline** in step 1 or step 6: no frame, only a close.
 - **Any other error of steps 2 to 7:** a refusal frame, with `client_outdated` for step 2 and `invalid_request` for the rest, then a close.
@@ -190,8 +190,8 @@ Request, kind `0x0001`, `op_id` 1. The protocol version is in the header.
 
 | Tag | Field | Type | Rule |
 |---|---|---|---|
-| `0x0010` | build | `u32` | Build number of the client |
-| `0x0011` | client_kind | `u16` | 1 command line, 2 MCP server, 3 `kexat run`, 4 root step, 5 backup copier; any other value is refused with `invalid_request` |
+| `0x0010` | build | `u32` | Required. Build number of the client |
+| `0x0011` | client_kind | `u16` | Required. 1 command line, 2 MCP server, 3 `kexat run`, 4 root step, 5 backup copier; any other value is refused with `invalid_request` |
 | `0x0012` | session label | 1 to 64 bytes of ASCII 0x20 to 0x7E | Optional |
 
 Reply, kind `0x8001`:
@@ -264,7 +264,7 @@ The core opens one connection for each job, and both sides check the peer's uid 
 | `0x0015` | header value | 0 to 64 KiB, repeatable, at most 100 | All names and values together at most 64 KiB |
 | `0x0016` | body | 0 to 1 MiB | Required with code 0 |
 
-**`update_check` reply, kind `0x8101`, cap 16 KiB.** The code is 0, `upstream_error`, `unscannable_response` (a `Content-Encoding` other than identity, ADR 0057), `forbidden_request` (the writer refused the path, which means a fault in the core) or the private-address refusal; `detail` is required with `upstream_error` and absent otherwise; the core treats every code other than 0 as a failed check for updates; with code 0 the body field `0x0016` of at most 8 KiB is required: the raw bytes, which the core treats as hostile (SA 6.23). Only status 200 gives code 0. Any other status, a redirect included, is `upstream_error` with reason 9, and a body over the cap is `upstream_error` with reason 10, never cut.
+**`update_check` reply, kind `0x8101`, cap 16 KiB.** The code is 0, `upstream_error`, `unscannable_response` (a `Content-Encoding` other than identity, ADR 0057), `forbidden_request` (the writer refused the path, which means a fault in the core) or the private-address refusal; `detail` is required with `upstream_error` and absent otherwise; the core treats every code other than 0 as a failed check for updates; with code 0 the body field `0x0016` of at most 8 KiB is required: the raw bytes, which the core treats as hostile (SA 6.23). The reply carries no other field. Only status 200 gives code 0. Any other status, a redirect included, is `upstream_error` with reason 9, and a body over the cap is `upstream_error` with reason 10, never cut.
 
 **Reasons for `upstream_error`:** 1 name resolution, 2 connect, 3 TLS, 4 deadline, 5 closed early, 6 malformed response (a status below 200 that is not a skipped interim response included), 7 response head too large, 8 courier failed, 9 unexpected status, 10 body too large. A `send` reply may carry 1 to 7, and an `update_check` reply 1 to 7, 9 or 10. A courier reply with any other reason, 8 included, did not decode.
 
@@ -280,7 +280,7 @@ Rules for the reply:
 
 ### 5. Tests that come first
 
-The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the code: a byte vector for each kind of this ADR, one rejecting vector for each rule of the decoder, a field of the wrong length for each integer type among them, each cap tested at the cap and one byte over it, each least length tested at that length and one byte under it, and a fuzz harness for each channel in the 24-hour gate: FZ-09 feeds raw hostile frames to the core's frame decoder on the agent and owner sockets and to the client's decoder of replies, and FZ-14 covers both directions of the courier socket.
+The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the code: a byte vector for each kind of this ADR, one rejecting vector for each rule of the decoder, a field of the wrong length for each integer type among them, each cap tested at the cap and one byte over it, each least length above zero tested at that length and one byte under it, and a fuzz harness for each channel in the 24-hour gate: FZ-09 feeds raw hostile frames to the core's frame decoder on the agent and owner sockets and to the client's decoder of replies, and FZ-14 covers both directions of the courier socket.
 
 ## Consequences and accepted compromises
 
