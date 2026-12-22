@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (F4 decision panel, F4 RT-13). Amended 2026-12-09 (PD-50, PD-52, see Amendment).
+Accepted 2026-12-07 (F4 decision panel, F4 RT-13). Amended 2026-12-09 (PD-50, PD-52, see Amendment). Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): no approval popup and no per-session approval in 0.1, because every record is Free; session identity stays reported attribution and the root process rule is unchanged.
 
 ## Date
 

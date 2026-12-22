@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (PD-35 d; F4 RT-18; formerly PRD OQ-37 item d). Amended 2026-12-07 (PD-35, see Amendment). Amended 2026-12-09 (PD-48, PD-50, see Amendment): fill out of the first release; audit session id read from the socket peer. Amended 2026-12-11 (see Amendment): the default rests on an audit session id read that is unproven and may be laundered. Amended 2026-12-11 (see Amendment, website fill returns): the website-fill half of the setting applies again with ADR 0052. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 accepted (PRD PD-93), keeping its pending conditions; accepted with it: the amendment of 2026-12-11 "website fill returns".
+Accepted 2026-12-07 (PD-35 d; F4 RT-18; formerly PRD OQ-37 item d). Amended 2026-12-07 (PD-35, see Amendment). Amended 2026-12-09 (PD-48, PD-50, see Amendment): fill out of the first release; audit session id read from the socket peer. Amended 2026-12-11 (see Amendment): the default rests on an audit session id read that is unproven and may be laundered. Amended 2026-12-11 (see Amendment, website fill returns): the website-fill half of the setting applies again with ADR 0052. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 accepted (PRD PD-93), keeping its pending conditions; accepted with it: the amendment of 2026-12-11 "website fill returns". Amended 2026-12-22 (see Amendment, older ADRs read for release 0.1; Proposed, pending PRD OQ-151 and, for each part that rests on another pending amendment, the acceptance of that amendment): in 0.1 the setting is absent and stays off.
 
 ## Date
 
@@ -74,3 +74,15 @@ This amendment changes no decision. It records what the default-off setting rest
 ## Amendment (2026-12-12): ADR 0052 accepted
 
 - On 2026-12-12 the maintainers accepted ADR 0052 (PRD PD-93), keeping its pending conditions (its spikes, or design-only status, or open questions). Accepted with it, as tied to it: the amendment of 2026-12-11 "website fill returns" above; nothing in it that depends on a spike is claimed until it passes. Every other amendment above keeps its own status.
+
+## Amendment (2026-12-22): older ADRs read for release 0.1 (Proposed)
+
+Proposed, pending PRD OQ-151; it takes effect only when maintainers accept it. A part that rests on another amendment still pending takes effect only with that amendment. It applies to 0.1 only, restates ADR 0059 and its amendments, and decides nothing of its own. The item numbers below are those of ADR 0059.
+
+- **The setting is absent (items 10 and 19).** `enable_nonconsole_free` needs Touch ID and is not in 0.1, so the default stays off and cannot be changed.
+- **What is refused (item 10).** `kexat run`, `reveal` and the return of a visible website password are refused to a request whose audit session is not the console session. A TOTP code follows the same rule. So does the return of an `environment_value`, where the ADR 0059 amendment that adds this kind is accepted (PRD OQ-174), and the return of a login's username with its password (PRD OQ-160).
+- **What still works (item 10).** Blind uses through the courier work over Remote Login and are logged with the audit session id.
+- **Merged rows (item 22).** "Always logged" does not hold for every row (ADR 0014, byte-layout amendment of 2026-12-22, Proposed). In a merged row whose callers differ in the audit session id, the id is absent. The rows that only count (event types 24, 25 and 26) and the rows with no caller never carry it. PRD OQ-138 asks whether the id joins the merge key of uses, which would remove the first case for uses only.
+- **Stated limit (item 10).** The audit session id is unproven until F1/SP-16 runs in 0.2, so this is a default and not a claim.
+
+The text above stays in force for 0.2.
