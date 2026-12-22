@@ -183,7 +183,7 @@ Not run.
 
 - **Result:** `<pass, or fail, stop and escalate>`
 - **Fallback taken:** `<none is pre-approved for this row>`
-- **ADR amendment accepted by maintainers before the dependent work package starts:** `<not applicable, or the ADR, amendment date and acceptance>`
+- **ADR amendment accepted (by the maintainers or, for an engineering matter, the CTO session) before the dependent work package starts:** `<not applicable, or the ADR, amendment date and acceptance>`
 - **Pre-approved by:** `<not applicable, or the ADR or PRD section 21 entry raised>`
 - **Cleanup done and verified:** `<yes or no, and the date the guest was deleted>`
 
