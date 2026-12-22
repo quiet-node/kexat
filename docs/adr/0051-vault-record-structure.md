@@ -165,7 +165,7 @@ Proposed, pending PRD OQ-174; it takes effect only when maintainers accept it, t
 
 Proposed, pending PRD OQ-143; it takes effect only when maintainers accept it, together with the amendment of the same date to ADR 0059 on import. It applies to 0.1 only.
 
-- **Rule 5, an added exception.** The core cannot tell an import the owner started from one an agent sends. An agent that sends an import row with the fingerprint of a record made by an earlier import may therefore learn that this record exists, whether it holds the value sent and, for an API-key row, the record's host, header and prefix.
+- **Rule 5, an added exception.** The core cannot tell an import the owner started from one an agent sends. An agent that sends an import row with the fingerprint of a record made by an earlier import may therefore learn that this record exists, its host, whether it holds the value sent (for a login, only when the host sent is the same) and, for an API-key row, the record's header and prefix.
 - **Conflicts.** A row that collides with a record no import made is shown as a conflict, so the agent may learn that a record for that host and username exists.
 - **Unchanged.** The reply carries no value and no username the agent did not send, and a deleted record is never shown.
 
