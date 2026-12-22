@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (F4 decision panel, F4 RT-5). Amended 2026-12-07 (claims wording; PD-35 c; see Amendments). Amended 2026-12-09 (PD-49, PD-50, see Amendment): command names and the agent-vault scope. Amended 2026-12-11 (see Amendment, hand-over exceptions and databases): Free website logins and passkeys are an explicit exception to PD-11; database passwords stay a labelled hand-over.
+Accepted 2026-12-07 (F4 decision panel, F4 RT-5). Amended 2026-12-07 (claims wording; PD-35 c; see Amendments). Amended 2026-12-09 (PD-49, PD-50, see Amendment): command names and the agent-vault scope. Amended 2026-12-11 (see Amendment, hand-over exceptions and databases): Free website logins and passkeys are an explicit exception to PD-11; database passwords stay a labelled hand-over. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 hand-over follows a blind or visible mark fixed at save, with no Touch ID switch; `kexat run`, `reveal` and environment injection are refused for blind records.
 
 ## Date
 
