@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5, findings RT-3, RT-5). Amended 2026-12-11 (see Amendment; its content is Proposed): high-water mark for a restore on this Mac. Amended 2026-12-22 (see Amendment, rollback detection and failed opens in 0.1; Proposed, pending PRD OQ-137): in 0.1 an older vault stops serving until a restore.
+Accepted 2026-12-07 (decision panel F5, findings RT-3, RT-5). Amended 2026-12-11 (see Amendment; its content is Proposed): high-water mark for a restore on this Mac. Amended 2026-12-22 (see Amendment, rollback detection and failed opens in 0.1; Proposed, pending PRD OQ-137): in 0.1 an older vault stops serving until a restore; its rules on backup names and markers apply to every release.
 
 ## Date
 

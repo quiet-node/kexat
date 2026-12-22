@@ -173,7 +173,7 @@ Proposed, pending PRD OQ-157; it takes effect only when maintainers accept it, t
 
 Proposed, pending PRD OQ-160; it takes effect only when maintainers accept it, together with the amendment of the same date to ADR 0059 on the username of a login. It applies to 0.1 only.
 
-- **Rule 5, one exception.** The `reveal` reply that returns a website login's password to an agent also returns its username. No other reply, message or log entry carries it.
+- **Rule 5, an added exception.** The `reveal` reply that returns a website login's password to an agent also returns its username. No other reply, message or log entry carries it.
 - **Storage.** The username stays sealed in the version payload.
 - **`kexat list`.** Where the amendment of 2026-12-21 names `kexat list`, it is a root step of the owner and not an agent command.
 - **After 0.1.** The username row of the field table stands as written for 0.2.
