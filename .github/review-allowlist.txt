@@ -11,9 +11,10 @@
 # switches the rulesets on (ADR 0047 item 5, UNVERIFIED until then).
 #
 # While this list is empty, no review record counts for the review-record
-# check, which is not built. Until it is, the CTO session merges on the bar
-# and confirms each round by process (ADR 0047, amendment "merges by the CTO
-# session").
+# check, which only reports its result
+# (.github/workflows/review-record.yml). Until it is required, the CTO
+# session merges on the bar and confirms each round by process (ADR 0047,
+# amendment "merges by the CTO session").
 #
 # Grammar: one GitHub login per line, without "@": letters, digits and
 # single hyphens, not starting or ending with a hyphen, at most 39

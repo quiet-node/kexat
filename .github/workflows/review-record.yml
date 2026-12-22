@@ -1,0 +1,85 @@
+# The review-record check of ADR 0047 item 5 (as amended on 2026-12-20), report only: it says whether the pull request carries a clean Keel round review on its head commit from an identity on .github/review-allowlist.txt. AGENTS.md section 10 holds the review rules.
+#
+# Never make this job a required check as it stands: it passes when there is no accepted record, so it would gate nothing. Requiring the check first needs the reviewer identity to be settled (.github/review-allowlist.txt) and the step below to fail when the script exits 1.
+#
+# It is a workflow of its own because a round is posted after the checks of a push have run, so it runs again whenever a review changes, and the jobs of harness.yml do not need to.
+#
+# This file is a harness path (AGENTS.md section 12) and follows the security rules in the header of .github/workflows/harness.yml. The script and the allowlist are read as the tip of the base branch has them; the script's own copy at the head runs only while the base branch has none (first introduction).
+name: Review record
+
+on:
+  pull_request:
+    # edited covers a change of the base branch, which changes the merge base.
+    types: [opened, synchronize, reopened, edited]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+# A new run for a pull request cancels the run it replaces: each run reads the full, current list of reviews.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  # The minimum of ADR 0054 item 1, as in harness.yml.
+  PYTHON_MIN: "3.11"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  review-record:
+    name: review record (report only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # The head commit is named because the merge commit GitHub offers can be stale or missing. fetch-depth: 0 also fetches the base branch. Nothing from the checkout runs except the script chosen below.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Assert the python3 version
+        run: |
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
+          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
+          if sys.version_info[:2] < (major, minor):
+              print("::error::python3 is older than the minimum the harness scripts need.")
+              sys.exit(1)'
+      - name: Report the review record
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          SCRIPT: .github/scripts/check_review_record.py
+          ALLOWLIST: .github/review-allowlist.txt
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git check-ref-format --branch "$BASE_REF" > /dev/null || { echo "::error::The base branch name is not valid."; exit 2; }
+          base="$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}")" || { echo "::error::The base branch tip is not in the checkout."; exit 2; }
+          merge_base="$(git merge-base "$base" "$HEAD")" || { echo "::error::The base branch and the head commit have no merge base."; exit 2; }
+          if git cat-file -e "$base:$SCRIPT" 2>/dev/null; then
+            echo "Running $SCRIPT as the base commit $base has it."
+            git cat-file blob "$base:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          else
+            echo "Running $SCRIPT as the head commit $HEAD has it: the file is absent at the base commit (first introduction)."
+            git cat-file blob "$HEAD:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          fi
+          git cat-file blob "$base:$ALLOWLIST" > "$RUNNER_TEMP/allowlist.txt"
+          status=0
+          result="$(python3 -I "$RUNNER_TEMP/check.py" "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/allowlist.txt" "$merge_base")" || status=$?
+          echo "$result" | tee -a "$GITHUB_STEP_SUMMARY"
+          case "$status" in
+            0) ;;
+            1) echo "::warning::$result This job only reports; it blocks nothing." ;;
+            *) echo "::error::The review-record check could not decide (exit $status)."; exit 2 ;;
+          esac

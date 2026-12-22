@@ -1,0 +1,365 @@
+"""Tests for check_review_record.py.
+
+No test uses the network: the HTTP layer is replaced by a stand-in opener that serves
+pages of reviews. Every hash and token is a generated throwaway value.
+
+Run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+"""
+
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import tempfile
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+
+
+def load(name):
+    """Load a check script as a module without adding its folder to the import path."""
+    spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+check = load("check_review_record")
+path_classes = load("check_path_classes")
+
+HEAD = "a" * 40
+OTHER = "b" * 40
+MERGE_BASE = "c" * 40
+TOKEN = "throwaway-" + "t" * 12
+AUTHOR = "change-author"
+REVIEWER = "round-reviewer"
+
+
+def marker(number=1, head=HEAD, base=MERGE_BASE, result="clean"):
+    base_field = "" if base is None else f" base={base}"
+    return f"<!-- keel-review round={number} head={head}{base_field} result={result} -->"
+
+
+def review(body=None, login=REVIEWER, state="COMMENTED", commit=HEAD, time="2026-12-22T10:00:00Z", **extra):
+    item = {
+        "user": None if login is None else {"login": login},
+        "state": state,
+        "commit_id": commit,
+        "submitted_at": time,
+        "body": marker() if body is None else body,
+    }
+    item.update(extra)
+    return item
+
+
+class Response(io.BytesIO):
+    """The parts of an HTTP response the script reads."""
+
+    status = 200
+
+
+class Opener:
+    """Serves one list of reviews per page, then empty pages, and records each request."""
+
+    def __init__(self, *pages):
+        self.pages = [page if isinstance(page, (bytes, Exception)) else json.dumps(page).encode() for page in pages]
+        self.requests = []
+
+    def open(self, request, timeout):
+        self.requests.append(request)
+        index = len(self.requests) - 1
+        page = self.pages[index] if index < len(self.pages) else b"[]"
+        if isinstance(page, Exception):
+            raise page
+        return Response(page)
+
+
+class DecideTest(unittest.TestCase):
+    def reason(self, reviews, allowlist=(REVIEWER,), author=AUTHOR):
+        records = check.round_records(reviews, list(allowlist), author)
+        return check.rejection(records, HEAD, MERGE_BASE)
+
+    def test_clean_round_on_head_passes(self):
+        self.assertIsNone(self.reason([review()]))
+
+    def test_text_after_the_marker_line_is_allowed(self):
+        self.assertIsNone(self.reason([review(marker() + "\r\nRound report")]))
+
+    def test_login_case_is_ignored(self):
+        self.assertIsNone(self.reason([review(login=REVIEWER.upper())]))
+
+    def test_no_review_fails(self):
+        self.assertIn("no round review", self.reason([]))
+
+    def test_empty_allowlist_accepts_nothing(self):
+        self.assertIsNotNone(self.reason([review()], allowlist=()))
+
+    def test_identity_outside_the_allowlist_counts_for_nothing(self):
+        self.assertIsNotNone(self.reason([review(login="stranger")]))
+
+    def test_deleted_account_counts_for_nothing(self):
+        self.assertIsNotNone(self.reason([review(login=None)]))
+
+    def test_author_counts_for_nothing_even_when_listed(self):
+        reviews = [review(login=AUTHOR)]
+        self.assertIsNotNone(self.reason(reviews, allowlist=(AUTHOR, REVIEWER)))
+        self.assertIsNotNone(self.reason(reviews, allowlist=(AUTHOR,), author=AUTHOR.upper()))
+
+    def test_result_other_than_clean_fails(self):
+        for result in ("not_clean", "stopped"):
+            with self.subTest(result=result):
+                self.assertIn(result, self.reason([review(marker(result=result))]))
+
+    def test_round_on_another_head_fails(self):
+        self.assertIn("head commit", self.reason([review(marker(head=OTHER), commit=OTHER)]))
+
+    def test_marker_head_must_match_the_reviewed_commit(self):
+        for commit in (OTHER, None):
+            with self.subTest(commit=commit):
+                self.assertIsNotNone(self.reason([review(commit=commit)]))
+
+    def test_other_or_missing_merge_base_fails(self):
+        for base in (OTHER, None):
+            with self.subTest(base=base):
+                self.assertIn("merge base", self.reason([review(marker(base=base))]))
+
+    def test_latest_round_decides(self):
+        early = "2026-12-22T09:00:00Z"
+        late = "2026-12-22T11:00:00Z"
+        clean_first = [review(time=early), review(marker(2, result="not_clean"), time=late)]
+        clean_last = [review(marker(1, result="not_clean"), time=early), review(marker(2), time=late)]
+        self.assertIsNotNone(self.reason(clean_first))
+        self.assertIsNotNone(self.reason(clean_first[::-1]))
+        self.assertIsNone(self.reason(clean_last))
+        self.assertIsNone(self.reason(clean_last[::-1]))
+
+    def test_equal_times_keep_the_order_of_the_list(self):
+        self.assertIsNotNone(self.reason([review(), review(marker(2, result="not_clean"))]))
+
+    def test_later_reviews_without_a_marker_change_nothing(self):
+        late = "2026-12-22T11:00:00Z"
+        self.assertIsNone(self.reason([review(), review("", time=late), review("Fixed.", time=late)]))
+
+    def test_later_round_of_a_stranger_changes_nothing(self):
+        stranger = review(marker(2, result="not_clean"), login="stranger", time="2026-12-22T11:00:00Z")
+        self.assertIsNone(self.reason([review(), stranger]))
+
+    def test_only_submitted_comment_reviews_count(self):
+        for state in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED", "commented"):
+            with self.subTest(state=state):
+                self.assertIsNotNone(self.reason([review(state=state)]))
+        pending = review(state="PENDING")
+        del pending["submitted_at"]
+        self.assertIsNotNone(self.reason([pending]))
+
+    def test_marker_must_be_the_whole_first_line(self):
+        good = marker()
+        for body in (
+            "\n" + good,
+            " " + good,
+            "> " + good,
+            good + " ",
+            good + good,
+            good.replace("round=1", "round=0"),
+            good.replace("round=1", "round=\u0661"),
+            good.replace(HEAD, HEAD[:7]),
+            good.replace(HEAD, HEAD.upper()),
+            good.replace("result=clean", "result=clean result=clean"),
+            good.replace("result=clean", "result=CLEAN"),
+            good.replace("keel-review", "keel-revieW"),
+            good + "\u2028",
+            "```\n" + good + "\n```",
+            None,
+        ):
+            with self.subTest(body=body):
+                item = review()
+                item["body"] = body
+                self.assertIsNotNone(self.reason([item]))
+
+    def test_malformed_review_cannot_be_decided(self):
+        cases = [
+            "text",
+            None,
+            review(user="name"),
+            review(user={}),
+            review(user={"login": 5}),
+            review(state=None),
+            review(body=5),
+            review(commit=5),
+            review(submitted_at=None),
+            review(submitted_at="yesterday"),
+            review(submitted_at="2026-12-22T10:00:00+02:00"),
+        ]
+        cases[6]["body"] = 5
+        for item in cases:
+            with self.subTest(item=item), self.assertRaises(check.CheckError):
+                self.reason([review(), item])
+
+
+class AllowlistTest(unittest.TestCase):
+    CASES = (
+        "",
+        "# comment\n\n",
+        "one\nTwo-2\n",
+        "one\nONE\n",
+        "@one\n",
+        "-one\n",
+        "one-\n",
+        "a--b\n",
+        "one # why\n",
+        " one\n",
+        "one\r\n",
+        "\u00e9\n",
+        "a" * 39 + "\n",
+        "a" * 40 + "\n",
+        "one\ttwo\n",
+        "# " + "x" * 198 + "\n",
+        "# " + "x" * 199 + "\n",
+    )
+
+    def test_agrees_with_the_parser_of_the_path_class_check(self):
+        for text in self.CASES:
+            with self.subTest(text=text[:50]):
+                try:
+                    expected = path_classes.parse_allowlist(text)
+                except path_classes.CheckError:
+                    with self.assertRaises(check.CheckError):
+                        check.parse_allowlist(text)
+                else:
+                    self.assertEqual(check.parse_allowlist(text), expected)
+
+    def test_the_committed_allowlist_parses(self):
+        text = (HERE.parent / "review-allowlist.txt").read_text(encoding="ascii")
+        self.assertEqual(check.parse_allowlist(text), path_classes.parse_allowlist(text))
+
+
+class FetchTest(unittest.TestCase):
+    def fetch(self, opener):
+        return check.fetch_reviews("owner/name", 7, TOKEN, opener)
+
+    def test_reads_every_page_until_an_empty_one(self):
+        opener = Opener([review()], [review(), review()])
+        self.assertEqual(len(self.fetch(opener)), 3)
+        self.assertEqual(
+            [request.full_url for request in opener.requests],
+            [f"https://api.github.com/repos/owner/name/pulls/7/reviews?per_page=100&page={page}" for page in (1, 2, 3)],
+        )
+        self.assertEqual(opener.requests[0].get_header("Authorization"), "Bearer " + TOKEN)
+
+    def test_too_many_pages_cannot_be_decided(self):
+        with self.assertRaises(check.CheckError):
+            self.fetch(Opener(*[[review()]] * (check.MAX_PAGES + 1)))
+
+    def test_bad_replies_cannot_be_decided(self):
+        url = "https://api.github.com/"
+        for page in (
+            b"{}",
+            b"not json",
+            b"\xff",
+            b"[" * 200000,
+            b"[" + b"1" * 5000 + b"]",
+            b" " * (check.PAGE_CAP_BYTES + 1),
+            urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO()),
+            urllib.error.URLError("no route"),
+            TimeoutError("slow"),
+        ):
+            with self.subTest(page=str(page)[:40]), self.assertRaises(check.CheckError) as caught:
+                check.round_records(self.fetch(Opener(page)), [REVIEWER], AUTHOR)
+            self.assertNotIn(TOKEN, str(caught.exception))
+
+    def test_redirect_is_refused(self):
+        handler = check.NoRedirect()
+        request = urllib.request.Request("https://api.github.com/x", headers={"Authorization": "Bearer " + TOKEN})
+        self.assertIsNone(handler.redirect_request(request, None, 302, "Found", {}, "https://example.invalid/"))
+
+
+class MainTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.event = {"pull_request": {"number": 7, "head": {"sha": HEAD}, "user": {"login": AUTHOR}}}
+        self.allowlist = REVIEWER + "\n"
+        self.env = {"GITHUB_REPOSITORY": "owner/name", "GITHUB_TOKEN": TOKEN}
+
+    def run_main(self, opener, merge_base=MERGE_BASE):
+        event = self.root / "event.json"
+        event.write_text(self.event if isinstance(self.event, str) else json.dumps(self.event), encoding="utf-8")
+        allowlist = self.root / "allowlist.txt"
+        allowlist.write_text(self.allowlist, encoding="utf-8")
+        out = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, self.env, clear=True),
+            mock.patch.object(check.urllib.request, "build_opener", return_value=opener) as build,
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(out),
+        ):
+            code = check.main([str(event), str(allowlist), merge_base])
+        self.assertNotIn(TOKEN, out.getvalue())
+        if build.called:
+            self.assertEqual(build.call_args.args, (check.NoRedirect,))
+        return code, out.getvalue()
+
+    def test_exit_codes(self):
+        self.assertEqual(self.run_main(Opener([review()]))[0], 0)
+        self.assertEqual(self.run_main(Opener([]))[0], 1)
+        self.assertEqual(self.run_main(Opener(b"{}"))[0], 2)
+
+    def test_empty_allowlist_fails_and_says_so(self):
+        self.allowlist = "# nobody\n"
+        code, out = self.run_main(Opener([review()]))
+        self.assertEqual(code, 1)
+        self.assertIn("lists no identity", out)
+
+    def test_bad_input_cannot_be_decided(self):
+        good = self.event["pull_request"]
+        for event in (
+            "not json",
+            "[]",
+            {},
+            {"pull_request": {**good, "number": "7"}},
+            {"pull_request": {**good, "number": True}},
+            {"pull_request": {**good, "number": 0}},
+            {"pull_request": {**good, "head": {"sha": "main"}}},
+            {"pull_request": {**good, "head": None}},
+            {"pull_request": {**good, "user": None}},
+        ):
+            with self.subTest(event=event):
+                self.event = event
+                self.assertEqual(self.run_main(Opener([review()]))[0], 2)
+
+    def test_bad_arguments_and_environment_cannot_be_decided(self):
+        self.assertEqual(self.run_main(Opener([review()]), merge_base="main")[0], 2)
+        self.allowlist = "@bad\n"
+        self.assertEqual(self.run_main(Opener([review()]))[0], 2)
+        self.allowlist = REVIEWER + "\n"
+        for name, value in (
+            ("GITHUB_REPOSITORY", ""),
+            ("GITHUB_REPOSITORY", "owner/name/../x"),
+            ("GITHUB_REPOSITORY", "owner/.."),
+            ("GITHUB_TOKEN", ""),
+            ("GITHUB_TOKEN", "a\nb"),
+        ):
+            with self.subTest(name=name, value=value), mock.patch.dict(self.env, {name: value}):
+                self.assertEqual(self.run_main(Opener([review()]))[0], 2)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(check.main([]), 2)
+
+    def test_missing_file_cannot_be_decided(self):
+        with mock.patch.dict(os.environ, self.env, clear=True), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(check.main([str(self.root / "none"), str(self.root / "none"), MERGE_BASE]), 2)
+
+    def test_untrusted_text_is_not_printed(self):
+        planted = "::error::planted"
+        body = marker(result="not_clean") + "\n" + planted
+        _, out = self.run_main(Opener([review(body), review(planted, login="stranger")]))
+        self.assertNotIn(planted, out)
+
+
+if __name__ == "__main__":
+    unittest.main()
