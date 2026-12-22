@@ -32,16 +32,16 @@ How each part of the P0 criteria is checked. A check prints `PASS`, `FAIL` or `I
 | Runtime crates only from the allowlist | a1, a2, a3 | a1 and a2 decide the direct crates: names, exact versions, features and source. a3 lists every resolved crate that is not on the list and stays INCONCLUSIVE on them (open point 4). |
 | HTTP and TLS client crates resolve into the courier only | b1, b2 | b1 stays INCONCLUSIVE while no client is declared (open point 1). b2 checks the "Must never link" lists of plan 3.3 for every executable |
 | Each pinned with reason, second reviewer and licence check | c1, c2 | c1 decides that every locked crate comes from crates.io with a checksum. c2 lists each declared licence; the reason, the reviewer and the sign-off are people's work |
-| `cargo-deny` and `cargo-vet` pass | d0 to d6 | d1 to d4 are the four `cargo-deny` checks, d6 is `cargo-vet`. A result that rests on an exemption is INCONCLUSIVE, never PASS |
-| Every `build.rs` and proc macro audited | e1 | Lists each one with the path of its source. The audit is people's work |
-| No build-time code fetched from outside | f1, f2 | f1 builds the workspace with the network denied. f2 is people's work: a script that would fetch when it can, and copes when it cannot, still passes f1 |
+| `cargo-deny` and `cargo-vet` pass | d0 to d6 | d1 to d4 are the four `cargo-deny` checks, d6 is `cargo-vet`. d1 is INCONCLUSIVE when `cargo-deny` warns that it is "unable to check for yanked crates", because the tool still calls the check ok then. A result that rests on an exemption is INCONCLUSIVE, never PASS |
+| Every `build.rs` and proc macro audited | e1 | Lists, with the path of its source, every crate that has a build script, every proc macro, and every crate that runs at build time only because one of those uses it: each build dependency and each dependency of a proc macro, transitively. The audit is people's work |
+| No build-time code fetched from outside | f1, f2 | f1 builds the workspace with the network denied. f2 is people's work: build-time code that would fetch when it can, and copes when it cannot, still passes f1 |
 | Transitive crate count recorded | g1 | Records the counts. The row and the ADRs name no limit, so none is applied |
 
 Positive controls, so that an empty or green answer means something:
 
 - **`cargo-deny` (d0):** a second policy forbids `libc`, every licence and every registry. The tool must report the bans, licences and sources checks as FAILED under it, or d1 to d4 cannot pass. This control does not cover the advisories check.
 - **Client names (b1, b2):** the name filter must match known client crates and must not match known other crates, and the `kexatd` tree must show `libsqlite3-sys`.
-- **Build-time code (e1):** the list must hold the build script of `libsqlite3-sys` and the proc macro `i18n-embed-fl`.
+- **Build-time code (e1):** the list must hold the build script of `libsqlite3-sys`, the proc macro `i18n-embed-fl`, and `cc`, which has no build script and runs only because the build script of `libsqlite3-sys` uses it.
 - **Network (f1):** a request to the crates.io index must succeed outside the sandbox and fail inside it.
 
 Third-party crates declared. Reasons are taken from the admitting record; the second reviewer is empty until a person fills it:
@@ -123,45 +123,47 @@ Times are estimates, not measurements. The guest needs network access to GitHub,
    xcode-select --install
    ```
 
-3. In the guest, install Rust. Anyone in the guest, 5 minutes. See: `rustup-init: OK`, then `rustc 1.100.1`.
+3. In the guest, install Rust 1.100.1 with the installer of rustup 1.29.4. Its SHA-256 is the one that `static.rust-lang.org` publishes beside the file, read on 2026-12-22. Anyone in the guest, 5 minutes. The commands stop at the first failure, so an installer with another checksum never runs. See: `rustup-init: OK`, then `rustc 1.100.1`.
 
    ```bash
-   mkdir "$HOME/tools" && cd "$HOME/tools"
-   curl --fail --location --remote-name https://static.rust-lang.org/rustup/dist/aarch64-apple-darwin/rustup-init
-   echo "$(curl --fail --silent https://static.rust-lang.org/rustup/dist/aarch64-apple-darwin/rustup-init.sha256 | cut -d ' ' -f 1)  rustup-init" | shasum -a 256 -c -
-   chmod +x rustup-init && ./rustup-init -y --profile minimal --default-toolchain 1.100.1
-   . "$HOME/.cargo/env" && rustc --version
+   mkdir "$HOME/tools" && cd "$HOME/tools" &&
+     curl --fail --location --remote-name https://static.rust-lang.org/rustup/archive/1.29.4/aarch64-apple-darwin/rustup-init &&
+     echo "217d1f3386b158fa54c14e234bf59b060abfb955d511e2603e94ace0467796f8  rustup-init" | shasum -a 256 -c - &&
+     chmod +x rustup-init && ./rustup-init -y --profile minimal --default-toolchain 1.100.1 &&
+     "$HOME/.cargo/bin/rustc" --version
    ```
 
-4. In the guest, install the two checking tools from their release files. Anyone in the guest, 3 minutes. See: two lines that end in `OK`. If one does not, stop.
+4. In the guest, install the two checking tools from their release files. Anyone in the guest, 3 minutes. The commands stop at the first failure, so nothing is unpacked or installed unless both checksums match. See: two lines that end in `OK`, then `installed`.
 
    ```bash
-   cd "$HOME/tools"
-   curl --fail --location --remote-name https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-aarch64-apple-darwin.tar.gz
-   curl --fail --location --remote-name https://github.com/mozilla/cargo-vet/releases/download/v0.10.5/cargo-vet-aarch64-apple-darwin.tar.xz
-   echo "be9bf38764d7b87998a27cd1897e507161bd6ac18fca12609cb292b6853ba4c9  cargo-deny-0.22.3-aarch64-apple-darwin.tar.gz" | shasum -a 256 -c -
-   echo "fdbd9cdff575bb3f326482d9e899c13236c90714291fce623c2afee0832d81da  cargo-vet-aarch64-apple-darwin.tar.xz" | shasum -a 256 -c -
-   tar -xf cargo-deny-0.22.3-aarch64-apple-darwin.tar.gz && tar -xf cargo-vet-aarch64-apple-darwin.tar.xz
-   cp cargo-deny-0.22.3-aarch64-apple-darwin/cargo-deny cargo-vet-aarch64-apple-darwin/cargo-vet "$HOME/.cargo/bin/"
+   cd "$HOME/tools" &&
+     curl --fail --location --remote-name https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-aarch64-apple-darwin.tar.gz &&
+     curl --fail --location --remote-name https://github.com/mozilla/cargo-vet/releases/download/v0.10.5/cargo-vet-aarch64-apple-darwin.tar.xz &&
+     echo "be9bf38764d7b87998a27cd1897e507161bd6ac18fca12609cb292b6853ba4c9  cargo-deny-0.22.3-aarch64-apple-darwin.tar.gz" | shasum -a 256 -c - &&
+     echo "fdbd9cdff575bb3f326482d9e899c13236c90714291fce623c2afee0832d81da  cargo-vet-aarch64-apple-darwin.tar.xz" | shasum -a 256 -c - &&
+     tar -xf cargo-deny-0.22.3-aarch64-apple-darwin.tar.gz &&
+     tar -xf cargo-vet-aarch64-apple-darwin.tar.xz &&
+     cp cargo-deny-0.22.3-aarch64-apple-darwin/cargo-deny cargo-vet-aarch64-apple-darwin/cargo-vet "$HOME/.cargo/bin/" &&
+     echo installed
    ```
 
 5. In the guest, get this folder from the public repository, without a shared folder. Anyone in the guest, 1 minute. Use the commit that the maintainers name for the run, and write the printed hash under "Plan reference". See: the full hash.
 
    ```bash
-   git clone https://github.com/quiet-node/kexat.git "$HOME/kexat"
-   cd "$HOME/kexat" && git checkout --detach <commit>
-   git rev-parse HEAD
+   git clone https://github.com/quiet-node/kexat.git "$HOME/kexat" &&
+     cd "$HOME/kexat" && git checkout --detach <commit> &&
+     git rev-parse HEAD
    ```
 
 6. In the guest, run the spike. Anyone in the guest, 10 to 20 minutes, most of it the build. See: the sections `environment`, `resolve`, `cargo-deny`, `cargo-vet`, `judge the graph`, `build with the network denied` and `summary`, then the path of `results.txt`.
 
    ```bash
-   cd "$HOME/kexat/experiments/F2-S-5" && ./run.sh; echo "exit code $?"
+   . "$HOME/.cargo/env" && cd "$HOME/kexat/experiments/F2-S-5" && ./run.sh; echo "exit code $?"
    ```
 
    Exit code 0: every check is PASS. 1: at least one FAIL. 2: no FAIL and at least one INCONCLUSIVE. 3: the run did not start or stopped early. Code 0 cannot happen with this version of the folder, because checks c2, e1 and f2 always wait for people.
 7. Copy `results.txt` and the other text files at the top of the output directory out of the guest by the guest tool's own copy command or by selecting the text; leave `cargo-home/` and `target/` behind. Anyone in the guest, 5 minutes. See: the files on the host's test account.
-8. People complete the parts the script leaves open: read each build script and proc macro listed under e1 (this also answers f2), fill the second reviewer for each crate, and rule on the open points. The time depends on the list and is not estimated.
+8. People complete the parts the script leaves open: read each build script, proc macro and other build-time crate listed under e1 (this also answers f2), fill the second reviewer for each crate, and rule on the open points. The time depends on the list and is not estimated.
 9. Shut the guest down and delete it with the guest tool. Person, 2 minutes. See: the guest is no longer listed. Deleting the guest is the whole cleanup (PD-98, [CLEANUP.md](../CLEANUP.md) section 1).
 
 ## Result

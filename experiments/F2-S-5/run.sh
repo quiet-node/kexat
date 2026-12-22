@@ -120,6 +120,9 @@ for check in advisories bans licenses sources; do
     code=$?
     if grep -Eq "(^|[ ,])$check FAILED" "$log"; then
         say FAIL "d$number" "cargo deny check $check, exit $code: see deny-$check.log"
+    elif grep -q "unable to check for yanked crates" "$log"; then
+        # cargo-deny only warns here and still reports the check as ok.
+        say INCONCLUSIVE "d$number" "cargo-deny could not read the index, so yanked crates were not checked: see deny-$check.log"
     elif [ "$code" = 0 ] && grep -Eq "(^|[ ,])$check ok" "$log"; then
         if [ "$control" = PASS ]; then
             say PASS "d$number" "cargo deny check $check"
@@ -169,7 +172,7 @@ elif rm -rf "${OUT:?}/target" && offline_build env >"$OUT/build-network.log" 2>&
 else
     say INCONCLUSIVE f1 "the build fails with and without the network: see build-network.log"
 fi
-say INCONCLUSIVE f2 "whether a build script would fetch when it can is read from the code listed under e1, by people"
+say INCONCLUSIVE f2 "whether a build script, a proc macro or a crate they use would fetch when it can is read from the code listed under e1, by people"
 
 echo "== summary"
 cmp -s "$HERE/Cargo.lock" "$OUT/Cargo.lock" || say INCONCLUSIVE g0 "Cargo.lock changed during the run"

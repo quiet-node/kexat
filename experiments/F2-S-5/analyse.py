@@ -172,30 +172,42 @@ def check_vet(path, third):
         show("PASS", "d6", f"cargo vet: all {len(third)} crates audited, no exemption")
 
 
-def list_build_code(third, on_mac):
+def list_build_code(third, nodes, on_mac):
     """Clause (e): find every crate that runs code at build time. The audit is done by people."""
-    scripts, macros = set(), set()
-    for package in sorted(third, key=lambda p: (p["name"], p["version"])):
-        key = (package["name"], package["version"])
-        where = "macOS arm64 tree" if key in on_mac else "other platforms only"
-        for target in package["targets"]:
-            if "custom-build" in target["kind"]:
-                scripts.add(key)
-                show("NOTE", "e1", f"build script {key[0]} {key[1]} ({where}): {target['src_path']}")
-            if "proc-macro" in target["kind"]:
-                macros.add(key)
-                show("NOTE", "e1", f"proc macro {key[0]} {key[1]} ({where}): {target['src_path']}")
-    seen = "libsqlite3-sys" in {n for n, _ in scripts} and "i18n-embed-fl" in {n for n, _ in macros}
+    label = {p["id"]: (p["name"], p["version"]) for p in third}
+    kinds = {p["id"]: {kind for target in p["targets"] for kind in target["kind"]} for p in third}
+    scripts = {i for i in kinds if "custom-build" in kinds[i]}
+    macros = {i for i in kinds if "proc-macro" in kinds[i]}
+
+    # Start at every proc macro and every build dependency, then follow normal and build dependencies.
+    uses = {node["id"]: [(dep["pkg"], {k["kind"] for k in dep["dep_kinds"]}) for dep in node["deps"]] for node in nodes}
+    queue = list(macros) + [pkg for deps in uses.values() for pkg, how in deps if "build" in how]
+    reached = set()
+    while queue:
+        crate = queue.pop()
+        if crate not in reached:
+            reached.add(crate)
+            queue += [pkg for pkg, how in uses[crate] if how & {None, "build"}]
+
+    sources = {p["id"]: p["manifest_path"] for p in third}
+    for what, found in (("build script", scripts), ("proc macro", macros), ("used at build time", reached - macros)):
+        for crate in sorted(found & set(label), key=label.get):
+            where = "macOS arm64 tree" if label[crate] in on_mac else "other platforms only"
+            show("NOTE", "e1", f"{what}: {label[crate][0]} {label[crate][1]} ({where}): {sources[crate]}")
+    groups = [{label[i] for i in found if i in label} for found in (scripts, macros, reached - macros)]
+    controls = ("libsqlite3-sys", "i18n-embed-fl", "cc")
+    seen = all(name in {n for n, _ in group} for name, group in zip(controls, groups))
     text = "listed above; the audit of each is done by people" if seen else "a positive control was not found: the list is not trusted"
     show("INCONCLUSIVE", "e1", text)
-    return scripts, macros
+    return groups
 
 
-def count(third, trees, on_mac, scripts, macros):
+def count(third, trees, on_mac, build_code):
     """Clause (g). The plan and the ADRs name no limit, so none is applied."""
-    show("NOTE", "g1", f"third-party crates, all platforms: {len(third)}; build scripts {len(scripts)}, proc macros {len(macros)}")
-    show("NOTE", "g1", f"third-party crates, macOS arm64: {len(on_mac)}; build scripts {len(scripts & on_mac)}, proc macros {len(macros & on_mac)}")
     resolved = {(p["name"], p["version"]) for p in third}
+    for where, crates in (("all platforms", resolved), ("macOS arm64", on_mac)):
+        scripts, macros, helpers = (len(group & crates) for group in build_code)
+        show("NOTE", "g1", f"third-party crates, {where}: {len(crates)}; build scripts {scripts}, proc macros {macros}, used at build time {helpers}")
     for exe in EXECUTABLES:
         show("NOTE", "g1", f"third-party crates, macOS arm64, {exe}: {len(trees[exe] & resolved)}")
     sane = on_mac and on_mac <= resolved and len(trees["kexatd"] & resolved) >= len(ALLOWED)
@@ -231,8 +243,8 @@ def main():
     check_clients(resolved, trees)
     check_pins(third, (out / "Cargo.lock").read_text(encoding="utf-8"))
     check_vet(out / "vet.json", third)
-    scripts, macros = list_build_code(third, on_mac)
-    count(third, trees, on_mac, scripts, macros)
+    build_code = list_build_code(third, metadata["resolve"]["nodes"], on_mac)
+    count(third, trees, on_mac, build_code)
     linux_note(read_tree(out / "tree-kexat-crypto-linux.txt"), third)
 
 
