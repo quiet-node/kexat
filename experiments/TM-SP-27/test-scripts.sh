@@ -1,10 +1,11 @@
 #!/bin/bash
-# Checks parts of run.sh and admin-other-user.sh with stub programs, as an ordinary user, in a temporary folder.
-# It generates no value, starts no target and needs no guest: ./test-scripts.sh
-# shellcheck disable=SC2016 # quoted patterns are literal
+# Checks run.sh and admin-other-user.sh, as an ordinary user, in a temporary folder. It runs parts of them, and copies of them that find
+# only stub programs and a few harmless system tools, and whose folders lie in the temporary folder.
+# It does not build or start probe.c or target.c and needs no guest: ./test-scripts.sh
+# shellcheck disable=SC2016,SC2319 # quoted patterns are literal; $? is the status of the test just above
 set -u
 cd "$(dirname "$0")" || exit 2
-tmp=$(mktemp -d) || exit 2
+tmp=$(mktemp -d) && tmp=$(cd "$tmp" && pwd -P) || exit 2
 trap 'rm -rf "$tmp"' EXIT
 failures=0
 
@@ -45,18 +46,6 @@ check "one failed probe keeps the results of the other cases" $?
 grep -q 'INCONCLUSIVE | case=b reader=nobody' "$tmp/shown.txt"
 check "a failed probe is reported as INCONCLUSIVE for its case" $?
 
-folder_check() { # folder
-    { sed -n '/^OUT=/,/^\[ -s/p' admin-other-user.sh | sed '$d'; echo 'echo accepted'; } >"$tmp/part.sh"
-    /bin/bash "$tmp/part.sh" "$1" | grep -q accepted
-}
-! folder_check /Users/a/invalid.kexat.spike.tm-sp-27.x/../../Shared/evil
-check "the root script refuses a path that leads out of the spike's folder" $?
-{ grep '^\[\[ \$OUT =~' admin-other-user.sh; echo 'echo accepted'; } >"$tmp/part.sh"
-OUT=/Users/a/invalid.kexat.spike.tm-sp-27.Ab12Cd /bin/bash "$tmp/part.sh" | grep -q accepted
-check "the root script accepts the folder run.sh makes" $?
-! OUT=/Users/a/invalid.kexat.spike.tm-sp-27.x/y /bin/bash "$tmp/part.sh" | grep -q accepted
-check "the root script refuses a folder below the spike's folder" $?
-
 printf '#!/bin/sh\necho "PROBE $*"\n' >"$tmp/bin/probe"
 : >"$tmp/session"
 touch "$tmp/plain.env" "$tmp/plain.stdin"
@@ -81,10 +70,142 @@ sed -n '/^while read/,$p' admin-other-user.sh >"$tmp/part.sh"
 grep -q 'PROBE --as-nobody live plain-grandchild .*env=' "$tmp/shown.txt" && ! grep -q 'plain-grandchild .*stdin=' "$tmp/shown.txt"
 check "the other-user part does not probe the grandchild for it either" $?
 
-{ echo 'stop() { echo "$1"; exit 2; }'; grep 'SSH_CONNECTION' run.sh; echo 'echo accepted'; } >"$tmp/part.sh"
-! SSH_CONNECTION="192.0.2.1 1 192.0.2.2 22" /bin/bash "$tmp/part.sh" | grep -q accepted
-check "run.sh refuses a remote login" $?
-env -u SSH_CONNECTION /bin/bash "$tmp/part.sh" | grep -q accepted
-check "run.sh accepts a local Terminal" $?
+# From here on whole copies of the two scripts run. The stubs describe a guest where nothing is wrong. A variable changes one answer.
+
+stub() { # path, body
+    printf '#!/bin/sh\n%s\n' "$2" >"$1"
+    chmod +x "$1"
+}
+
+unset OUT BIN PIDS SSH_CONNECTION
+export CALLS="$tmp/calls" CHILD="$tmp/child" HOME="$tmp/Users/a"
+mkdir -p "$tmp/stubs" "$tmp/planted" "$tmp/copy" "$HOME"
+sip="System Integrity Protection status: enabled."
+# The stand-in for the target programs reports that it holds no value, so run.sh probes nothing.
+stub "$CHILD" 'echo "0 x x" >"$3"'
+stub "$tmp/stubs/sysctl" 'echo "${GUEST:-1}"'
+stub "$tmp/stubs/id" '[ "$1" = -u ] && echo "${USER_ID:-0}"'
+stub "$tmp/stubs/csrutil" 'echo "${SIP:-'"$sip"'}"'
+stub "$tmp/stubs/xcode-select" '[ -z "${NO_TOOLS:-}" ]'
+stub "$tmp/stubs/clang" 'echo clang >>"$CALLS"
+for word; do
+    if [ "${before:-}" = -o ]; then
+        [ "${word##*/}" != "${NO_BUILD:-}" ] || exit 1
+        /bin/cp "$CHILD" "$word"
+    fi
+    before=$word
+done'
+stub "$tmp/stubs/codesign" 'for word; do :; done
+name=${word##*/}
+if [ "$1" = -f ]; then [ "$name" != "${NO_SIGN:-}" ]; exit; fi
+runtime=
+case $name in *hard) runtime=,runtime ;; esac
+if [ "$name" = "${WRONG_FLAG:-}" ]; then
+    if [ -n "$runtime" ]; then runtime=; else runtime=,runtime; fi
+fi
+echo "flags=0x2(adhoc$runtime)" >&2'
+stub "$tmp/stubs/xxd" '[ -n "${NO_VALUE:-}" ] || exec /usr/bin/xxd "$@"'
+stub "$tmp/stubs/sleep" 'exec /bin/sleep 0.1'
+for name in sw_vers ps dscl; do
+    stub "$tmp/stubs/$name" :
+done
+for tool in /bin/cat /bin/mkdir /bin/rm /usr/bin/dirname /usr/bin/grep /usr/bin/head /usr/bin/mktemp /usr/bin/tee /usr/bin/touch /usr/bin/tr /usr/bin/wc /bin/date; do
+    ln -s "$tool" "$tmp/stubs/"
+done
+for script in run.sh admin-other-user.sh; do
+    sed -e "s|^export PATH=/usr/bin:/bin:/usr/sbin:/sbin\$|export PATH='$tmp/stubs'|" -e "s|=~ ^/Users/|=~ ^$tmp/Users/|" "$script" >"$tmp/copy/$script"
+done
+
+run() { # settings NAME=VALUE, script, arguments. Sets shown and status.
+    local settings=()
+    while [[ $1 == *=* ]]; do
+        settings+=("$1")
+        shift
+    done
+    local script=$1
+    shift
+    : >"$CALLS"
+    shown=$(env PATH="$tmp/stubs" ${settings[@]+"${settings[@]}"} /bin/bash "$tmp/copy/$script" "$@" 2>&1 </dev/null)
+    status=$?
+}
+
+refuses() { # description, status expected, whole output expected, then as for run. Nothing may be written or started before the refusal.
+    local what=$1 code=$2 text=$3 before
+    shift 3
+    before=$(find "$HOME" -ls)
+    run "$@"
+    [ "$status" = "$code" ] && [ "$shown" = "$text" ] && [ ! -s "$CALLS" ] && [ "$(find "$HOME" -ls)" = "$before" ]
+    check "$what" $?
+}
+
+stops() { # description, last line expected, then as for run
+    local what=$1 text=$2
+    shift 2
+    run "$@"
+    [ "$status" = 2 ] && [ "${shown##*$'\n'}" = "INCONCLUSIVE | setup | $text" ]
+    check "$what" $?
+}
+
+for name in sysctl id; do
+    stub "$tmp/planted/$name" 'echo planted >>"$CALLS"'
+done
+
+# run.sh
+
+refuses "run.sh refuses to start outside a virtual machine" 2 "INCONCLUSIVE | setup | not a guest: refusing to start" GUEST=0 USER_ID=501 run.sh
+refuses "run.sh ignores programs planted in the caller's PATH" 2 "INCONCLUSIVE | setup | not a guest: refusing to start" GUEST=0 PATH="$tmp/planted" run.sh
+refuses "run.sh refuses to start as root" 2 "INCONCLUSIVE | setup | run as the ordinary guest user, not as root" USER_ID=0 run.sh
+refuses "run.sh refuses a remote login" 2 "INCONCLUSIVE | setup | remote login: use the Terminal app on the guest's own screen" \
+    USER_ID=501 SSH_CONNECTION="192.0.2.1 1 192.0.2.2 22" run.sh
+custom="System Integrity Protection status: unknown (Custom Configuration)."
+refuses "run.sh refuses to start when SIP is not plainly enabled" 2 "$custom"$'\n'"INCONCLUSIVE | setup | SIP is not plainly enabled" USER_ID=501 SIP="$custom" run.sh
+refuses "run.sh refuses to start without the Command Line Tools" 2 "$sip"$'\n'"INCONCLUSIVE | setup | Command Line Tools are missing (clang)" USER_ID=501 NO_TOOLS=1 run.sh
+stops "run.sh stops when it cannot make its folder" "cannot create the output directory" USER_ID=501 HOME="$tmp/none" run.sh
+stops "run.sh stops when a program cannot be built" "cannot build kxspike-plain" USER_ID=501 NO_BUILD=kxspike-plain run.sh
+stops "run.sh stops when a program cannot be signed" "cannot sign kxspike-plain" USER_ID=501 NO_SIGN=kxspike-plain run.sh
+stops "run.sh stops when a value cannot be generated" "cannot generate a value" USER_ID=501 NO_VALUE=1 run.sh
+for name in kxspike-hard kxspike-chard; do
+    stops "run.sh stops when $name lacks the hardened runtime" "hardened runtime flag is missing" USER_ID=501 WRONG_FLAG="$name" run.sh
+done
+stops "run.sh stops when kxspike-plain has the hardened runtime" "the plain program has the hardened runtime" USER_ID=501 WRONG_FLAG=kxspike-plain run.sh
+run USER_ID=501 run.sh
+[ "$status" = 0 ] && [[ $shown == *"info | /bin/sleep flags="*"raw output: $HOME/invalid.kexat.spike.tm-sp-27."* ]]
+check "run.sh passes every start check in a guest where nothing is wrong" $?
+
+# admin-other-user.sh
+
+spike="$HOME/invalid.kexat.spike.tm-sp-27.Ab12Cd"
+for folder in "$spike" "$spike/below" "$HOME/other.Ab12Cd" "$tmp/Shared/evil"; do
+    mkdir -p "$folder/bin"
+    echo 'live a 11 c a' >"$folder/session"
+    stub "$folder/bin/probe" 'echo "PROBE $*"'
+done
+ln -s "$tmp/Shared/evil" "$HOME/invalid.kexat.spike.tm-sp-27.link"
+ln -s "$spike" "$HOME/link"
+
+refuses "the root script refuses to start outside a virtual machine" 2 "INCONCLUSIVE | not a guest: refusing to start" GUEST=0 admin-other-user.sh "$spike"
+refuses "the root script ignores programs planted in the caller's PATH" 2 "INCONCLUSIVE | not a guest: refusing to start" GUEST=0 PATH="$tmp/planted" admin-other-user.sh "$spike"
+refuses "the root script refuses to start without root" 2 "INCONCLUSIVE | needs root" USER_ID=501 admin-other-user.sh "$spike"
+usage="usage: admin-other-user.sh <output directory printed by run.sh>"
+refuses "the root script refuses to start without a folder" 64 "$usage" admin-other-user.sh
+refuses "the root script refuses a second argument" 64 "$usage" admin-other-user.sh "$spike" x
+
+foreign="INCONCLUSIVE | not an output directory of this spike"
+refuses "the root script refuses a folder of another name" 2 "$foreign" admin-other-user.sh "$HOME/other.Ab12Cd"
+refuses "the root script refuses a folder below the spike's folder" 2 "$foreign" admin-other-user.sh "$spike/below"
+refuses "the root script refuses a path that leads out of the spike's folder" 2 "$foreign" admin-other-user.sh "$spike/../../../Shared/evil"
+refuses "the root script refuses a link with the spike's name that leads elsewhere" 2 "$foreign" admin-other-user.sh "$HOME/invalid.kexat.spike.tm-sp-27.link"
+for folder in "$spike" "$HOME/link"; do
+    run admin-other-user.sh "$folder"
+    [ "$status" = 0 ] && [[ $shown == *"PROBE --as-nobody live a 11 c env=$spike/a.env"*"other-user part complete" ]]
+    check "the root script accepts the folder run.sh makes, given as ${folder##*/}" $?
+done
+
+unprepared="INCONCLUSIVE | run.sh has not prepared this directory"
+mv "$spike/bin/probe" "$tmp/probe"
+refuses "the root script refuses a folder without the probe" 2 "$unprepared" admin-other-user.sh "$spike"
+mv "$tmp/probe" "$spike/bin/probe"
+: >"$spike/session"
+refuses "the root script refuses a folder without recorded objects" 2 "$unprepared" admin-other-user.sh "$spike"
 
 [ "$failures" = 0 ]
