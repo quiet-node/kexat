@@ -33,6 +33,10 @@ function_of() { # file, name
     sed -n "/^$2() {/,/^}/p" "$1"
 }
 
+verdicts() { # name of a check, or nothing for every check. Prints how many verdict lines said.txt holds for it, with or without a return code before the verdict.
+    awk -F ' [|] ' -v name="${1-}" '$1 ~ /^([0-9]+ )?(PASS|FAIL|INCONCLUSIVE)$/ && (name == "" || $2 == name) { count++ } END { print count + 0 }' "$tmp/said.txt"
+}
+
 # ---- How derive-identity.py reads a typed key (ADR 0016 amendment of 2026-12-22, Proposed) ----
 derived() { # text, as printf reads it
     # shellcheck disable=SC2059 # the text holds escapes
@@ -155,7 +159,7 @@ starts() { # script. The variables below change one part of the allowed environm
     grep -q STARTED "$tmp/said.txt"
 }
 refuses() { # what is wrong, words of the refusal, script
-    ! starts "$3" && grep -q "^INCONCLUSIVE | setup | $2" "$tmp/said.txt"
+    ! starts "$3" && grep -q "^INCONCLUSIVE | setup | $2" "$tmp/said.txt" && [ "$(verdicts)" = 1 ]
     check "$3 refuses to start: $1" $?
 }
 opening build.sh TOOLS=
@@ -182,7 +186,7 @@ part() { # name, stubs. The extracted lines come on standard input.
 part_refuses() { # what is wrong, words of the refusal, part, stubs that make it wrong
     { sed '/^# broken$/,$d' "$tmp/$3.sh"; printf '%s\n' "$4"; sed '1,/^# broken$/d' "$tmp/$3.sh"; } >"$tmp/broken.sh"
     /bin/bash "$tmp/broken.sh" >"$tmp/said.txt" 2>&1
-    ! grep -q STARTED "$tmp/said.txt" && grep -q "^INCONCLUSIVE | setup | $2" "$tmp/said.txt"
+    ! grep -q STARTED "$tmp/said.txt" && grep -q "^INCONCLUSIVE | setup | $2" "$tmp/said.txt" && [ "$(verdicts)" = 1 ]
     check "$3 stops: $1" $?
 }
 part_works() { # part
@@ -243,7 +247,7 @@ lines write-vectors.sh new_output 'echo "Vectors:' | part vectors "SYNTHETIC_KEY
 new_output() { :; }
 prepare() { :; }
 derivation_agrees() { :; }
-derive() { :; }
+derive() { case \$3 in identity) echo \"identity of \$1 \$2\" ;; check) printf 'seed of %s %s\\nsecond line\\n' \"\$1\" \"\$2\" ;; esac; }
 # broken"
 part_works vectors
 part_refuses 'the programs are not ready' 'stub prepare' vectors 'prepare() { stop "stub prepare"; }'
@@ -255,9 +259,10 @@ part_refuses 'a vector is not written' 'cannot write the vectors' vectors 'print
 
 rm -f "$tmp/out/"*
 /bin/bash "$tmp/vectors.sh" >/dev/null 2>&1
-[ "$(ls "$tmp/out")" = vectors.tsv ] &&
-    [ "$(grep -v '^#' "$tmp/out/vectors.tsv" | cut -f 1,2)" = "raw"$'\t'"$CANONICAL"$'\n'"terminated"$'\t'"$CANONICAL" ]
-check "write-vectors.sh leaves vectors.tsv with every vector, and no partial file" $?
+[ "$(ls "$tmp/out")" = vectors.tsv ] && [ "$(grep -v '^#' "$tmp/out/vectors.tsv")" = "$(for reading in raw terminated; do
+    printf '%s\t%s\tseed of %s %s\tidentity of %s %s\tstub\n' "$reading" "$CANONICAL" "$CANONICAL" "$reading" "$CANONICAL" "$reading"
+done)" ]
+check "write-vectors.sh leaves vectors.tsv with all five columns of every vector, and no partial file" $?
 rm -f "$tmp/out/"*
 part_refuses 'a later vector fails' 'the implementations do not agree' vectors 'derivation_agrees() { [ "$2" = raw ]; }'
 [ -z "$(ls "$tmp/out")" ]
@@ -334,7 +339,7 @@ verdict() { # wanted verdict, what happens. The variables below are the exit cod
     : >"$DERIVED"
     SCRIPT="${SCRIPT-0}" SEED="${SEED-0}" ENCODE="${ENCODE-0}" ACCEPT="${ACCEPT-0}" KEYGEN="${KEYGEN-0}" CRATE="${CRATE-age1pq1same}" \
         /bin/bash "$tmp/one.sh" >"$tmp/said.txt" 2>&1
-    grep -q "^$1 | derivation, stub, labels raw | " "$tmp/said.txt" && ! grep -q SECRET "$tmp/said.txt"
+    grep -q "^$1 | derivation, stub, labels raw | " "$tmp/said.txt" && ! grep -q SECRET "$tmp/said.txt" && [ "$(verdicts)" = 1 ]
     check "derivation is $1: $2" $?
 }
 verdict PASS 'all agree'
@@ -379,7 +384,7 @@ refusal() { # wanted verdict, reader, exit code, error text, plaintext that come
     local named=" $tmp/stderr.txt\$" # every verdict but PASS names the error file
     [ "$1" != PASS ] || named=
     READER=$2 CODE=$3 SAID=$4 RELEASED=${5-} /bin/bash "$tmp/refused.sh" >"$tmp/said.txt" 2>&1
-    grep -q "^$1 | stub | .*$named" "$tmp/said.txt"
+    grep -q "^$1 | stub | .*$named" "$tmp/said.txt" && [ "$(verdicts)" = 1 ]
     check "a bad file is $1: $2, exit $3, $4${5:+, with the output: $5}" $?
 }
 refusal PASS rust 3 'refused: No matching keys found'
@@ -468,7 +473,7 @@ check "only sandboxed programs read a key" $?
 } >"$tmp/disk.sh"
 disk() { # wanted verdict, output of the scan that gets the record, its exit code when it fails
     SAID=$2 CODE=${3-0} /bin/bash "$tmp/disk.sh" >"$tmp/said.txt" 2>&1
-    grep -q "^$1 | identity never on disk | " "$tmp/said.txt"
+    grep -q "^$1 | identity never on disk | " "$tmp/said.txt" && [ "$(verdicts)" = 1 ]
     check "the disk check is $1: ${2//$'\n'/, }${3:+, exit $3}" $?
 }
 found='key material found in: stub'
@@ -499,8 +504,21 @@ rule() { # name, functions of run.sh, stubs and the call
     } >"$tmp/rule-$1.sh"
 }
 ruled() { # rule, start of the wanted line, what happens. The variables before the call make it happen.
+    local name wanted=$2
     /bin/bash "$tmp/rule-$1.sh" >"$tmp/said.txt" 2>&1
-    grep -q "^$2" "$tmp/said.txt"
+    grep -q "^$2" "$tmp/said.txt" || { check "$1, $3: $2" 1; return; }
+    # A wanted verdict, with or without a return code before it, is the only verdict of its check; a wanted verdict that names no check is the only verdict.
+    # The check is named only when a field follows it, so a pattern in its place names none.
+    [[ $wanted =~ ^[0-9]+\ (.*)$ ]] && wanted=${BASH_REMATCH[1]}
+    case $wanted in
+        PASS\ \|\ * | FAIL\ \|\ * | INCONCLUSIVE\ \|\ *)
+            name=${wanted#* | }
+            case $name in
+                *' | '*) name=${name%% | *} ;;
+                *) name= ;;
+            esac
+            [ "$(verdicts "$name")" = 1 ] ;;
+    esac
     check "$1, $3: $2" $?
 }
 mkdir -p "$tmp/rules/out"
@@ -512,6 +530,11 @@ check_round_trips'
 for writer in rust go; do
     BROKEN=$writer ruled round_trips "FAIL | stream of 9 bytes, written by $writer | .*age: error: stub.*/stderr.$writer.txt" 'an encrypt call fails, and the line names its error file'
     CODE=90 BROKEN=$writer ruled round_trips "INCONCLUSIVE | stream of 9 bytes, written by $writer | .*/stderr.$writer.txt" 'the plaintext does not reach the writer'
+    for code in 1 90; do
+        CODE=$code BROKEN=$writer /bin/bash "$tmp/rule-round_trips.sh" >"$tmp/said.txt" 2>&1
+        grep -q "^[A-Z]* | stream of 9 bytes, written by $writer | " "$tmp/said.txt" && ! grep -q "^accepted .*, written by $writer, " "$tmp/said.txt"
+        check "round_trips, the encrypt call of $writer ends with exit $code: no reader gets its file" $?
+    done
     for reader in rust go; do
         ruled round_trips "accepted stream of 9 bytes, written by $writer, read by $reader | $reader key big.$writer.age big.plain$" 'each file is read by each reader'
     done
@@ -746,7 +769,7 @@ stub "$tmp/build-bin/shasum" 'echo "stub checksum"; exit "${SHASUM-0}"'
     printf 'echo STARTED\nexit 0\n'
 } >"$tmp/build-part.sh"
 CALLS="$tmp/go-calls.txt" HOME="$build_home" PATH="$tmp/build-bin" /bin/bash "$tmp/build-part.sh" >"$tmp/said.txt" 2>&1
-grep -q STARTED "$tmp/said.txt" && [ "$(uniq "$tmp/go-calls.txt" | tr '\n' ' ')" = 'env build version ' ]
+grep -q STARTED "$tmp/said.txt" && [ "$(tr '\n' ' ' <"$tmp/go-calls.txt")" = 'env build version version version version version ' ]
 check "the lines of build.sh run to the end with stub programs" $?
 [ -z "$(ls -A "$build_home")" ] && [ -n "$(find "$tmp/build/target" -name telemetry)" ]
 check "every go command of build.sh keeps its usage counters in target/" $?
@@ -755,12 +778,12 @@ check "the other commands of build.sh keep the user's HOME" $?
 
 : >"$tmp/go-calls.txt"
 SHASUM=1 CALLS="$tmp/go-calls.txt" HOME="$build_home" PATH="$tmp/build-bin" /bin/bash "$tmp/build-part.sh" >"$tmp/said.txt" 2>&1
-grep -q 'cannot record the checksums' "$tmp/said.txt" && [ ! -e "$tmp/build/target/bin.sha256" ]
+grep -q 'cannot record the checksums' "$tmp/said.txt" && [ "$(verdicts)" = 1 ] && [ ! -e "$tmp/build/target/bin.sha256" ]
 check "build.sh leaves no checksum list when it cannot finish it" $?
 
 build_stops() { # what is wrong, words of the refusal. The variables before the call make it wrong.
     CALLS="$tmp/go-calls.txt" HOME="$build_home" PATH="$tmp/build-bin" /bin/bash "$tmp/build-part.sh" >"$tmp/said.txt" 2>&1
-    ! grep -q STARTED "$tmp/said.txt" && grep -q "$2\$" "$tmp/said.txt"
+    ! grep -q STARTED "$tmp/said.txt" && grep -q "$2\$" "$tmp/said.txt" && [ "$(verdicts)" = 1 ]
     check "build.sh stops: $1" $?
 }
 for program in age age-keygen age-inspect encodecheck; do
@@ -775,7 +798,30 @@ mkdir "$tmp/evidence"
 grep '^9\. ' README.md | grep -oE '`[^`]*`' | tr -d '`' | grep -E '^(mkdir |out=|sed |for |grep )' |
     sed "s|<output directory of step 7>|$tmp/evidence|" >"$tmp/step9.sh"
 account=$(id -un)
-last_line='texts=15 files=9 unsearched=3 canary=1 secret=0 unreadable=0'
+# The lines of the disk scan come from scan-disk.py itself: a key in raw.txt and in an error file, an error file that cannot be read, and a canary.
+mkdir -p "$tmp/scanned/key" "$tmp/scanned/locked" "$tmp/scanned/empty"
+echo synthetic-canary-0123456789 >"$tmp/scanned/canary.txt"
+for file in raw.txt stderr.1.txt; do echo "$scan_key" >"$tmp/scanned/key/$file"; done
+echo "$scan_key" >"$tmp/scanned/locked/stderr.1.txt"
+chmod 000 "$tmp/scanned/locked/stderr.1.txt"
+real_scan() { # how many texts, path. Prints the lines of scan-disk.py.
+    local turn
+    {
+        echo synthetic-canary-0123456789
+        echo "$scan_key"
+        for ((turn = 3; turn <= $1; turn++)); do echo "synthetic-text-$turn-0123456789"; done
+    } | "$python" -I -B scan-disk.py 0 /dev/null "$2"
+}
+last_line=$(real_scan 15 "$tmp/scanned/canary.txt" | tail -n 1)
+first_scan_line=$(real_scan 2 "$tmp/scanned/canary.txt" | tail -n 1)
+short_scan_line=$(real_scan 15 "$tmp/scanned/empty" | tail -n 1)
+found_in_raw=$(real_scan 15 "$tmp/scanned/key" | grep '^key material found in: .*/raw\.txt$')
+found_in_error_file=$(real_scan 15 "$tmp/scanned/key" | grep '^key material found in: .*/stderr\.1\.txt$')
+unreadable_error_file=$(real_scan 15 "$tmp/scanned/locked" | grep "^unreadable file: '.*/stderr\.1\.txt'\$")
+chmod 600 "$tmp/scanned/locked/stderr.1.txt"
+[ "${last_line%% *}" = texts=15 ] && [ "${last_line##* canary=1 }" = 'secret=0 unreadable=0' ] && [ "${first_scan_line%% *}" = texts=2 ] &&
+    [ "${short_scan_line##* canary=0 }" = 'secret=0 unreadable=0' ] && [ -n "$found_in_raw" ] && [ -n "$found_in_error_file" ] && [ -n "$unreadable_error_file" ]
+check "scan-disk.py prints the lines that the step 9 cases use" $?
 collects() { # what happens, files that are copied, last line of the scan, a line in raw.txt, a line in the named error file
     local shell
     {
@@ -790,23 +836,31 @@ collects() { # what happens, files that are copied, last line of the scan, a lin
         (cd "$tmp/collect" && HOME="$tmp/collect" "/bin/$shell" "$tmp/step9.sh") >"$tmp/said.txt" 2>&1
         [ -d "$tmp/collect/f5-sp-6-out" ] &&
             [ "$(cd "$tmp/collect/f5-sp-6-out" && find . -type f ! -name verdicts.txt | sort | tr '\n' ' ')" = "$2" ] &&
-            ! grep -rqE "$account|$scan_key|^goroutine" "$tmp/collect"
-        check "step 9 in $shell, $1: it copies ${2:-nothing}" $?
+            ! grep -rqE "$account|$scan_key|^goroutine|^runtime stack" "$tmp/collect" &&
+            [ "$(grep '^not copied: ' "$tmp/said.txt" | tr '\n' ' ')" = "$(for file in raw.txt stderr.1.txt; do
+                case " $2" in *" ./$file "*) ;; *) printf 'not copied: %s ' "$file" ;; esac
+            done)" ]
+        check "step 9 in $shell, $1: it copies ${2:-nothing} and names each other file as not copied" $?
         [ "$(cat "$tmp/collect/f5-sp-6-out/verdicts.txt" 2>/dev/null | tr '\n' ',')" = 'PASS | first ,FAIL | second ,INCONCLUSIVE | setup | reason,' ]
         check "step 9 in $shell, $1: verdicts.txt holds each verdict without its evidence" $?
     done
 }
 collects 'the scan found no key' './raw.txt ./stderr.1.txt ' "$last_line"
-EVIDENCE=$scan_key collects 'the scan found a key in raw.txt' './stderr.1.txt ' "$last_line" "key material found in: $tmp/evidence/raw.txt"
-collects 'the scan found a key in the error file' './raw.txt ' "$last_line" "key material found in: $tmp/evidence/stderr.1.txt" "$scan_key"
-collects 'the scan could not read the error file' './raw.txt ' "$last_line" "unreadable file: '$tmp/evidence/stderr.1.txt'" "$scan_key"
-EVIDENCE=$scan_key collects 'the last scan did not run' '' 'texts=2 files=9 unsearched=3 canary=0 secret=0 unreadable=0' '' "$scan_key"
-EVIDENCE=$scan_key collects 'the last scan did not reach the output directory' '' "${last_line/canary=1/canary=0}" '' "$scan_key"
+EVIDENCE=$scan_key collects 'the scan found a key in raw.txt' './stderr.1.txt ' "$last_line" "$found_in_raw"
+collects 'the scan found a key in the error file' './raw.txt ' "$last_line" "$found_in_error_file" "$scan_key"
+collects 'the scan could not read the error file' './raw.txt ' "$last_line" "$unreadable_error_file" "$scan_key"
+EVIDENCE=$scan_key collects 'the last scan did not run' '' "$first_scan_line" '' "$scan_key"
+EVIDENCE=$scan_key collects 'the last scan did not reach the output directory' '' "$short_scan_line" '' "$scan_key"
 collects 'raw.txt holds a crash trace' './stderr.1.txt ' "$last_line" 'goroutine 1 [running]:'
 collects 'the error file holds a crash trace' './raw.txt ' "$last_line" '' 'goroutine 1 [running]:'
-# The tester writes the reason for each file that is not copied, so the step names every condition of its test.
-grep '^9\. ' README.md | grep -qF 'did not get all 15 texts'
-check "step 9 names a scan that did not get all 15 texts as a reason for a file that is not copied" $?
+collects 'raw.txt holds a runtime stack trace' './stderr.1.txt ' "$last_line" 'runtime stack:'
+collects 'the error file holds a runtime stack trace' './raw.txt ' "$last_line" '' 'runtime stack:'
+# The tester writes the reason for each file that is not copied. Each of the four reasons of step 9 is checked by one fixed phrase, except the first, which has one phrase for each of its two cases: the scan did not reach the end, or did not get all 15 texts; a key was found in the file or it could not be read; a Go crash trace; a missing error file.
+for phrase in 'did not search the output directory to the end' 'did not get all 15 texts' 'the scan found a key in the file or could not read it' \
+    'the file holds the crash trace of a Go program' 'the error file is missing, and `No such file or directory` stands above the line'; do
+    grep '^9\. ' README.md | grep -qF "$phrase"
+    check "step 9 names a reason for a file that is not copied: $phrase" $?
+done
 # A second try finds the folder of the first one. It starts in $HOME, as the tester does.
 way_back=$(grep '^9\. ' README.md | grep -oE '`[^`]*`' | tr -d '`' | grep -xF 'rm -r ~/f5-sp-6-out')
 again() { # shell, what is typed before the commands. Leaves the names of all files in the home folder in $left.
