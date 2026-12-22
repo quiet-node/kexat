@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>invalid.kexat.spike.sqlcipher</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Library/Application Support/KexatSpike/bin/kexat-spike-f5-sp-1</string>
+		<string>daemon</string>
+		<string>/Library/Application Support/KexatSpike/data</string>
+		<string>/Library/Application Support/KexatSpike/tmp</string>
+		<string>/Library/Application Support/KexatSpike/out/findings.txt</string>
+	</array>
+	<key>UserName</key>
+	<string>_kxspike</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>SQLITE_TMPDIR</key>
+		<string>/Library/Application Support/KexatSpike/tmp</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>/Library/Application Support/KexatSpike/out/stdout.txt</string>
+	<key>StandardErrorPath</key>
+	<string>/Library/Application Support/KexatSpike/out/stderr.txt</string>
+</dict>
+</plist>
