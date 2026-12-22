@@ -50,6 +50,10 @@ def marker(number=1, head=HEAD, base=MERGE_BASE, result="clean"):
     return f"<!-- keel-review round={number} head={head}{base_field} result={result} -->"
 
 
+def pull_request(head=HEAD, base="main", author=AUTHOR):
+    return {"number": 7, "head": {"sha": head}, "base": {"ref": base}, "user": {"login": author}}
+
+
 def review(body=None, login=REVIEWER, state="COMMENTED", commit=HEAD, time="2026-12-22T10:00:00Z", **extra):
     item = {
         "user": None if login is None else {"login": login},
@@ -63,21 +67,27 @@ def review(body=None, login=REVIEWER, state="COMMENTED", commit=HEAD, time="2026
 
 
 class Opener:
-    """Serves one list of reviews per page, then empty pages, and records each request."""
+    """Serves the pull request, and one list of reviews per page, then empty pages.
 
-    def __init__(self, *pages):
-        self.pages = [page if isinstance(page, (bytes, Exception)) else json.dumps(page).encode() for page in pages]
+    Records each request.
+    """
+
+    def __init__(self, *pages, live=None):
+        self.pages = list(pages)
+        self.live = pull_request() if live is None else live
         self.requests = []
         self.timeouts = []
 
     def open(self, request, timeout):
         self.timeouts.append(timeout)
         self.requests.append(request)
-        index = len(self.requests) - 1
-        page = self.pages[index] if index < len(self.pages) else b"[]"
-        if isinstance(page, Exception):
-            raise page
-        return io.BytesIO(page)
+        if request.full_url == "https://api.github.com/repos/owner/name/pulls/7":
+            reply = self.live
+        else:
+            reply = self.pages.pop(0) if self.pages else []
+        if isinstance(reply, Exception):
+            raise reply
+        return io.BytesIO(reply if isinstance(reply, bytes) else json.dumps(reply).encode())
 
 
 class DecideTest(unittest.TestCase):
@@ -93,6 +103,7 @@ class DecideTest(unittest.TestCase):
 
     def test_login_case_is_ignored(self):
         self.assertIsNone(self.reason([review(login=REVIEWER.upper())]))
+        self.assertIsNone(self.reason([review()], allowlist=(REVIEWER.upper(),)))
 
     def test_no_review_fails(self):
         self.assertIn("no round review", self.reason([]))
@@ -300,7 +311,7 @@ class MainTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
-        self.event = {"pull_request": {"number": 7, "head": {"sha": HEAD}, "user": {"login": AUTHOR}}}
+        self.event = {"pull_request": pull_request()}
         self.allowlist = REVIEWER + "\n"
         self.env = {"GITHUB_REPOSITORY": "owner/name", "GITHUB_TOKEN": TOKEN}
 
@@ -347,10 +358,26 @@ class MainTest(unittest.TestCase):
             json.dumps(self.event) + " " * check.EVENT_CAP_BYTES,
             {"pull_request": {**good, "head": None}},
             {"pull_request": {**good, "user": None}},
+            {"pull_request": {**good, "base": None}},
+            {"pull_request": {**good, "base": {"ref": ""}}},
         ):
             with self.subTest(event=event):
                 self.event = event
                 self.assertEqual(self.run_main(Opener([review()]))[0], 2)
+
+    def test_event_that_is_out_of_date_cannot_be_decided(self):
+        for live in (pull_request(head=OTHER), pull_request(base="release"), pull_request(author="new-name")):
+            with self.subTest(live=live):
+                code, out = self.run_main(Opener([review()], live=live))
+                self.assertEqual(code, 2)
+                self.assertIn("changed since", out)
+
+    def test_bad_pull_request_reply_cannot_be_decided(self):
+        missing = urllib.error.HTTPError("https://api.github.com/", 404, "Not Found", {}, io.BytesIO())
+        padded = json.dumps(pull_request()).encode() + b" " * check.EVENT_CAP_BYTES
+        for live in (b"not json", [], {}, {**pull_request(), "user": None}, padded, missing):
+            with self.subTest(live=str(live)[:40]):
+                self.assertEqual(self.run_main(Opener([review()], live=live))[0], 2)
 
     def test_bad_arguments_and_environment_cannot_be_decided(self):
         for merge_base in ("main", MERGE_BASE + "c"):
@@ -441,7 +468,7 @@ class WorkflowTest(unittest.TestCase):
     def report(self, base, head):
         """Run the step for a pull request from head into base; return its exit code and output."""
         self.git("update-ref", "refs/remotes/origin/main", base)
-        event = {"pull_request": {"number": 7, "head": {"sha": head}, "user": {"login": AUTHOR}}}
+        event = {"pull_request": pull_request(head=head)}
         (self.root / "event.json").write_text(json.dumps(event), encoding="utf-8")
         done = subprocess.run(
             ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", self.step],
