@@ -144,10 +144,10 @@ ends() { # DESCRIPTION EXIT_STATUS WORDS [EDIT_OF_THE_GOOD_FINDINGS] [EDIT_OF_TH
     check "run.sh, $1: status $2, \"$3\" and the output folder" $?
 }
 
-# run.log leaves the guest beside the output of step 6, and it has to hold the reason of a STOP:
-# the daemon findings, its error output and the launchd state.
+# run.log leaves the guest beside the output of step 6. It holds the daemon findings, its error output
+# and the launchd state of a STOP when they exist; otherwise the reason is in the output of step 6.
 logged() { grep -qxF -- "$1" "$HOME"/kexat-spike-*/run.log; }
-# The control findings hold the same lines, so a finding of the daemon counts only below its header.
+# The control findings share some lines with the daemon findings, such as pid=77, so a finding of the daemon counts only below its header.
 copied() {
     awk -v head="== $root/out/findings.txt" -v want="$1" '$0 == head { on = 1; next } /^== / { on = 0 }
         on && $0 == want { found = 1 } END { exit !found }' "$HOME"/kexat-spike-*/run.log
