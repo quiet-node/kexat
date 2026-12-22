@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review REL-05, REL-06). Aggregation of successful uses: accepted 2026-12-07 (PD-36). Log-delta reading of PD-18: accepted 2026-12-07 (PD-37). Numbers are provisional constants pending spike F5/SP-3 (DP-6). Amended 2026-12-07 (DP-6, DP-10; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-53, see Amendment): hourly log-delta files dropped. Amended 2026-12-22 (see Amendment, older ADRs read for release 0.1; Proposed, pending PRD OQ-151 and, for each part that rests on another pending amendment, the open question named there): the 0.1 merge rule, the backup cadence and where the log size is shown.
+Accepted 2026-12-07 (design review REL-05, REL-06). Aggregation of successful uses: accepted 2026-12-07 (PD-36). Log-delta reading of PD-18: accepted 2026-12-07 (PD-37). Numbers are provisional constants pending spike F5/SP-3 (DP-6). Amended 2026-12-07 (DP-6, DP-10; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-53, see Amendment): hourly log-delta files dropped. Amended 2026-12-22 (see Amendment, older ADRs read for release 0.1; Proposed, pending PRD OQ-151 and, for each part that rests on another pending amendment, the acceptance of that amendment): the 0.1 merge rule, the backup cadence and where the log size is shown.
 
 ## Date
 
