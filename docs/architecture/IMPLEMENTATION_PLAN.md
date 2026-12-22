@@ -690,7 +690,7 @@ A pure crate cannot link `kexat-sys`, so it cannot name the secret buffer type. 
 | HTTP response (ADR 0057, Proposed) | `kexat-courier` | `kexat-courier` |
 | Courier reply, with its size cap and depth cap | `kexat-egress` | `kexatd` |
 | ustar framing, then `manifest.json`, `segment.json` and `delta.json` after the `.hmac` check (ADR 0059 item 12) | `kexat-files` | `kexatd` |
-| Database members of a backup (`vault.sqlite`, `segment.sqlite`, `delta.sqlite`): their SHA-256 is compared with the digest in the authenticated JSON member before SQLite opens them, and a member that differs is never opened (ADR 0015; the digests of `segment.sqlite` and `delta.sqlite` are in its Proposed amendment) | `kexat-backup` (digest check), then `kexat-store` (SQLite) | `kexatd` |
+| Database members of a backup (`vault.sqlite`, `segment.sqlite`, `delta.sqlite`): their SHA-256 is compared with the digest in the authenticated JSON member before SQLite opens them, and a member that differs is never opened (ADR 0015 amendment of 2026-12-22, Proposed: this check before opening, and the digests of `segment.sqlite` and `delta.sqlite`; the digest of `vault.sqlite` is in the manifest of SA 5.4) | `kexat-backup` (digest check), then `kexat-store` (SQLite) | `kexatd` |
 | age header and decryption, on bytes not yet authenticated (the residual that ADR 0059 item 12 states) | `kexat-backup`, with the `age` crate | `kexatd` |
 | Control files of SA 5.3 (`CURRENT`, hints, counters), the vault key file (ADR 0008 amendment, Proposed) and the supersession marker body (ADR 0017 amendment, Proposed) | `kexat-files` | `kexatd` |
 | Typed recovery key (SEC 5.5) | `kexat-wire` (codec), `kexat-core` (check) | `kexatd` |
