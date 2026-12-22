@@ -348,7 +348,7 @@ done
 
 # ---- The last pinned vector counts without a line feed at the end of the file ----
 {
-    printf 'set -u\nHERE=%s PASSED=0 FAILED=0 UNDECIDED=0\n' "$tmp/pinned"
+    printf 'set -u\nHERE=%s SYNTHETIC_KEYS=stub PASSED=0 FAILED=0 UNDECIDED=0\n' "$tmp/pinned"
     echo 'derivation_agrees() { RECIPIENT=recipient; }; derive() { echo "$3"; }'
     function_of run.sh result
     function_of run.sh check_vectors
@@ -464,8 +464,9 @@ CODE=3 ruled seed_control 'PASS | ' 'the wrong seed is refused'
 CODE=0 ruled seed_control 'INCONCLUSIVE | ' 'the wrong seed is accepted'
 CODE=2 ruled seed_control 'INCONCLUSIVE | ' 'the seeds could not be compared'
 
-# The recovery key of a stub vector is the exit code of derivation_agrees.
-rule vectors check_vectors 'rm -f "$HERE/vectors.tsv"
+# The recovery key of a stub vector is the exit code of derivation_agrees. write-vectors.sh writes two vectors for each synthetic key, tested above.
+rule vectors check_vectors 'SYNTHETIC_KEYS=${KEYS-one}
+rm -f "$HERE/vectors.tsv"
 [ -z "${VECTORS-}" ] || printf "$VECTORS" >"$HERE/vectors.tsv"
 derivation_agrees() { RECIPIENT=recipient; return "$1"; }
 derive() { echo "$3"; [ "$3" != "${BROKEN-}" ]; }
@@ -473,7 +474,11 @@ check_vectors'
 good='raw\t0\tcheck\tidentity\trecipient\n'
 ruled vectors 'INCONCLUSIVE | pinned vectors | no vectors.tsv' 'there is no file'
 VECTORS='# comment\n' ruled vectors 'INCONCLUSIVE | pinned vectors | vectors.tsv holds no vector' 'the file holds a comment only'
-VECTORS="# comment\n$good" ruled vectors 'PASS | pinned vectors | 1 vectors match' 'all agree'
+VECTORS="# comment\n$good$good" ruled vectors 'PASS | pinned vectors | 2 vectors match' 'all agree'
+KEYS='one two' VECTORS="$good$good$good$good" ruled vectors 'PASS | pinned vectors | 4 vectors match' 'two keys have four vectors'
+VECTORS=$good ruled vectors 'INCONCLUSIVE | pinned vectors | .* 1 vectors, not 2$' 'a vector is missing'
+VECTORS="$good$good$good" ruled vectors 'INCONCLUSIVE | pinned vectors | .* 3 vectors, not 2$' 'there is a vector too many'
+KEYS='one two' VECTORS="$good$good" ruled vectors 'INCONCLUSIVE | pinned vectors | .* 2 vectors, not 4$' 'the vectors of one key are missing'
 VECTORS="raw\t0\tother\tidentity\trecipient\n$good" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'a seed differs'
 VECTORS="raw\t0\tcheck\tother\trecipient\n$good" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'an identity differs'
 VECTORS="raw\t1\tcheck\tidentity\trecipient\n$good" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'the implementations disagree'
