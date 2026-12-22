@@ -1,8 +1,9 @@
 """Tests for check_review_record.py.
 
 No test uses the network: the HTTP layer is replaced by a stand-in opener that serves
-pages of reviews. The report step of the workflow runs in bash, as GitHub Actions starts it,
-in a temporary git repository. Every hash and token is a generated throwaway value.
+pages of reviews. The report step of the workflow runs in a temporary git repository, in bash
+with the flags that GitHub Actions uses, but passed with `-c` instead of as a script file.
+Every hash and token is a generated throwaway value.
 
 Run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 """
@@ -132,7 +133,7 @@ class DecideTest(unittest.TestCase):
     def test_identity_outside_the_allowlist_counts_for_nothing(self):
         self.assertIsNotNone(self.reason([review(login="stranger")]))
 
-    def test_deleted_account_counts_for_nothing(self):
+    def test_a_review_without_a_user_counts_for_nothing(self):
         self.assertIsNotNone(self.reason([review(login=None)]))
 
     def test_author_counts_for_nothing_even_when_listed(self):
@@ -178,9 +179,11 @@ class DecideTest(unittest.TestCase):
             with self.subTest(body=later["body"]):
                 self.assertIsNotNone(self.reason([review(), later]))
 
-    def test_a_round_number_of_two_digits_counts(self):
-        later = review(marker(10, result="not_clean"), time="2026-12-22T11:00:00Z")
-        self.assertIn("not_clean", self.reason([review(marker(9)), later]))
+    def test_a_round_number_of_several_digits_counts(self):
+        for number in (10, 100):
+            with self.subTest(number=number):
+                later = review(marker(number, result="not_clean"), time="2026-12-22T11:00:00Z")
+                self.assertIn("not_clean", self.reason([review(marker(number - 1)), later]))
 
     def test_equal_times_keep_the_order_of_the_list(self):
         self.assertIsNotNone(self.reason([review(), review(marker(2, result="not_clean"))]))
@@ -353,6 +356,14 @@ class FetchTest(unittest.TestCase):
         self.assertIsNone(handler.redirect_request(request, None, 302, "Found", {}, "https://example.invalid/"))
 
 
+class CapTest(unittest.TestCase):
+    def test_the_caps_have_their_intended_values(self):
+        self.assertEqual(check.EVENT_CAP_BYTES, 5 * 1024 * 1024)
+        self.assertEqual(check.PAGE_CAP_BYTES, 32 * 1024 * 1024)
+        self.assertEqual(check.ALLOWLIST_CAP_BYTES, 64 * 1024)
+        self.assertEqual(check.CONFIG_CAP_BYTES, 64 * 1024)
+
+
 class MainTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -391,6 +402,10 @@ class MainTest(unittest.TestCase):
         self.assertEqual(self.run_main(Opener([review()]))[0], 0)
         self.assertEqual(self.run_main(Opener([]))[0], 1)
         self.assertEqual(self.run_main(Opener(b"{}"))[0], 2)
+
+    def test_an_allowlist_equal_to_the_keel_owners_is_accepted(self):
+        self.config = keel_config(REVIEWER)
+        self.assertEqual(self.run_main(Opener([review()]))[0], 0)
 
     def test_empty_allowlist_fails_and_says_so(self):
         self.allowlist = "# nobody\n"
@@ -518,13 +533,19 @@ class MainTest(unittest.TestCase):
 
 
 class WorkflowTest(unittest.TestCase):
-    """The report step of review-record.yml: what each ending of the script does to the job."""
+    """The settings of review-record.yml and its report step.
+
+    For the step: which commit the script and its lists come from, and what each ending of the
+    script does to the job.
+    """
 
     WORKFLOW = HERE.parent / "workflows" / "review-record.yml"
     ACCEPTED = 'print("Review record: accepted.")\n'
     NOT_ACCEPTED = 'import sys\nprint("Review record: not accepted.")\nsys.exit(1)\n'
     UNDECIDED = 'import sys\nprint("Review record: cannot decide.")\nsys.exit(2)\n'
-    # The text before the script of the report step, without comments and the pinned commit of the checkout action.
+    UNKNOWN_CODE = 'import sys\nprint("Review record: unknown.")\nsys.exit(3)\n'
+    # The text before the script of the report step, without its `run: |` line, comments and the pinned commit of the
+    # checkout action.
     SETTINGS = """
 name: Review record
 
@@ -674,7 +695,8 @@ jobs:
         self.assertEqual((self.root / "summary.md").read_text(encoding="utf-8"), "Review record: not accepted.\n")
 
     def test_a_script_that_cannot_decide_or_crashes_fails_the_job(self):
-        for script in (self.UNDECIDED, "raise SystemExit(1)\n", "raise RuntimeError\n", "not python\n", ""):
+        crashes = ("raise SystemExit(1)\n", "raise RuntimeError\n", "not python\n", "")
+        for script in (self.UNDECIDED, self.UNKNOWN_CODE, *crashes):
             with self.subTest(script=script):
                 base = self.commit(script=script)
                 code, out = self.report(base, self.commit(base))

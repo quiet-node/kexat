@@ -1,6 +1,6 @@
 # The review-record check of ADR 0047 item 5 (as amended on 2026-12-20), report only: it says whether the pull request carries a clean Keel round review on its head commit from an identity on .github/review-allowlist.txt. AGENTS.md section 10 holds the review rules.
 #
-# Never make this job a required check as it stands: it passes when there is no accepted record, so it would gate nothing. Requiring the check first needs the reviewer identity to be settled (.github/review-allowlist.txt) and the step below to fail when the script exits 1.
+# Never make this job a required check as it stands: it passes when there is no accepted record, so it would not stop a merge without one. Requiring the check first needs the reviewer identity to be settled (.github/review-allowlist.txt) and the step below to fail when the script exits 1.
 #
 # It is a workflow of its own because a round is posted after the checks of a push have run, so it runs again whenever a review changes, and the jobs of harness.yml do not need to.
 #
@@ -9,7 +9,7 @@ name: Review record
 
 on:
   pull_request:
-    # edited covers a change of the base branch, which changes the merge base.
+    # edited covers a change of the base branch, which can change the merge base.
     types: [opened, synchronize, reopened, edited]
   pull_request_review:
     types: [submitted, edited, dismissed]

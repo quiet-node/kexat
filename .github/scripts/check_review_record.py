@@ -228,7 +228,7 @@ def round_records(reviews, allowlist, author):
             raise CheckError("a review is not an object")
         user, state, body = item.get("user"), item.get("state"), item.get("body")
         commit, time = item.get("commit_id"), item.get("submitted_at")
-        # GitHub gives no user for a deleted account.
+        # GitHub's API schema allows a review without a user.
         login = user.get("login") if isinstance(user, dict) else None
         if user is not None and not isinstance(login, str):
             raise CheckError("a review has a malformed user")
