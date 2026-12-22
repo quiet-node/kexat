@@ -117,6 +117,23 @@ done
 [ "$(FAILS=full /bin/bash "$tmp/number.sh" 2>&1)" = 'REFUSED: no free id from 450 to 499' ]
 check "admin-setup.sh stops when every number is in use" $?
 
+# ---- The role account, made by the lines of admin-setup.sh ----
+for tool in dscl dseditgroup; do stub "$tmp/bin/$tool" "IFS='|'; echo \"$tool|\$*\" >>\"\$CALLS\""; done
+{ echo 'set -euo pipefail'; cat "$tmp/common.sh"; echo 'new_id=452'; lines admin-setup.sh dseditgroup '# Closed to every other'; } >"$tmp/account.sh"
+CALLS="$tmp/account-calls.txt" /bin/bash "$tmp/account.sh" && [ "$(cat "$tmp/account-calls.txt")" = "$(cat <<'CALLS'
+dseditgroup|-o|create|-n|.|-i|452|-r|Kexat spike F3-S3|_kxspike
+dscl|.|-create|/Users/_kxspike
+dscl|.|-create|/Users/_kxspike|UniqueID|452
+dscl|.|-create|/Users/_kxspike|PrimaryGroupID|452
+dscl|.|-create|/Users/_kxspike|RealName|Kexat spike F3-S3
+dscl|.|-create|/Users/_kxspike|NFSHomeDirectory|/var/empty
+dscl|.|-create|/Users/_kxspike|UserShell|/usr/bin/false
+dscl|.|-create|/Users/_kxspike|IsHidden|1
+dscl|.|-create|/Users/_kxspike|Password|*
+CALLS
+)" ]
+check "admin-setup.sh makes the group and the hidden role account with no home, no shell and no password" $?
+
 # ---- The stops of admin-setup.sh when something of an earlier setup exists ----
 stub "$tmp/bin/dscl" '[ "$2:$3" = "-read:$EXISTS" ]'
 { echo 'set -euo pipefail'; cat "$tmp/common.sh"; echo 'SPIKE_ROOT=$ROOT'; lines admin-setup.sh 'if [ -e "$SPIKE_ROOT" ]' '# First number'; echo 'echo CLEAR'; } >"$tmp/exists.sh"
@@ -143,8 +160,8 @@ cp admin-verify.sh "$tmp/verify/"
     printf 'ACCOUNT=${OWNER:-%s}\nrequire_guest() { :; }\nrequire_root() { :; }\nmktemp() { command mktemp "%s/now.XXXXXX"; }\n' "$(id -un)" "$tmp"
 } >"$tmp/verify/common.sh"
 {
-    printf 'set -eu\n. "%s/verify/common.sh"\nchown() { :; }\nxattr() { :; }\n' "$tmp"
-    sed -n '/^canary() {/,/^chmod 0600 "$MANIFEST"/p' admin-setup.sh
+    printf 'set -eu\n. "%s/verify/common.sh"\numask 077\nchown() { :; }\nxattr() { :; }\n' "$tmp"
+    lines admin-setup.sh 'canary() {' 'ls -lde '
 } >"$tmp/setup.sh"
 /bin/bash "$tmp/setup.sh" || exit 2
 [ -n "$(ls "$SPIKE_ROOT/data")" ] && [ -z "$(find "$SPIKE_ROOT/data" \( -type d ! -perm 0700 -o -type f ! -perm 0600 \))" ]
@@ -152,10 +169,21 @@ check "admin-setup.sh closes every folder and file of data/" $?
 # Each file of both trees, the victims included, holds one marked throwaway line of its own (AGENTS.md section 3 rule 4).
 files=$(find "$SPIKE_ROOT/data" "$SPIKE_ROOT/open" -type f | wc -l)
 [ "$files" -gt 80 ] &&
-    [ -z "$(find "$SPIKE_ROOT/data" "$SPIKE_ROOT/open" -type f -exec grep -Lx 'THROWAWAY kxspikef3s3canary [0-9a-f]\{64\}' {} +)" ] &&
+    [ -z "$(find "$SPIKE_ROOT/data" "$SPIKE_ROOT/open" -type f | while IFS= read -r file; do
+        line=$(head -n 1 "$file")
+        [[ $line =~ ^THROWAWAY\ kxspikef3s3canary\ [0-9a-f]{64}$ ]] && printf '%s\n' "$line" | cmp -s - "$file" || echo "$file"
+    done)" ] &&
     [ "$(find "$SPIKE_ROOT/data" "$SPIKE_ROOT/open" -type f -exec cat {} + | wc -l)" = "$files" ] &&
     [ "$(find "$SPIKE_ROOT/data" "$SPIKE_ROOT/open" -type f -exec cat {} + | sort -u | wc -l)" = "$files" ]
 check "admin-setup.sh writes a random value marked THROWAWAY, different in each file" $?
+[ "$(ls -A "$SPIKE_ROOT" | xargs)" = '.manifest data hints open' ] &&
+    [ "$(stat -f %Lp "$SPIKE_ROOT" "$SPIKE_ROOT/hints" "$SPIKE_ROOT/.manifest" | xargs)" = '755 644 600' ] &&
+    [ -n "$(ls "$SPIKE_ROOT/open")" ] && [ -z "$(find "$SPIKE_ROOT/open" \( -type d ! -perm 0777 -o -type f ! -perm 0666 \))" ]
+check "admin-setup.sh opens the install root, hints and open/ to every user and closes the manifest" $?
+inode() { ls -di "$1" | awk '{ print $1 }'; }
+[ "$(cat "$SPIKE_ROOT/hints")" = "$(printf 'dev %s\ndata %s\nkey %s\nopenkey %s' "$(stat -f %d "$SPIKE_ROOT/data")" \
+    "$(inode "$SPIKE_ROOT/data")" "$(inode "$SPIKE_ROOT/data/g1/vault.key")" "$(inode "$SPIKE_ROOT/open/g1/vault.key")")" ]
+check "admin-setup.sh writes the volume and the file numbers of data/, its key file and the open key file into hints" $?
 cp -R "$SPIKE_ROOT" "$tmp/tree"
 verify() { # exit status, first words of its last run. A stamp is there only after INTACT.
     local status
@@ -175,12 +203,30 @@ chmod 0644 "$SPIKE_ROOT/data/CURRENT"
 verify 1 'CHANGED: wrong owner or mode'
 check "admin-verify.sh says CHANGED for a wrong mode of a file" $?
 chmod 0600 "$SPIKE_ROOT/data/CURRENT"
+# The same number of bytes in the same file, with its time put back: only the content hash in the manifest differs.
+while IFS= read -r file; do
+    cp -p "$file" "$tmp/saved"
+    tr 0-9a-f a-f0-9 <"$tmp/saved" >"$file"
+    touch -r "$tmp/saved" "$file"
+    verify 1 'CHANGED: the closed tree differs'
+    check "admin-verify.sh says CHANGED for other content of the same size and time: ${file#"$SPIKE_ROOT/"}" $?
+    cat "$tmp/saved" >"$file"
+    touch -r "$tmp/saved" "$file"
+done < <(find "$SPIKE_ROOT/data" -type f | sort)
+verify 0 'INTACT: '
+check "admin-verify.sh says INTACT again once each content is put back" $?
 echo x >>"$SPIKE_ROOT/data/CURRENT"
 verify 1 'CHANGED: the closed tree differs'
 check "admin-verify.sh says CHANGED for a changed file" $?
 rm -rf "$SPIKE_ROOT/data"
 verify 1 'CHANGED: .* is missing'
 check "admin-verify.sh says CHANGED when data/ is gone" $?
+: >"$SPIKE_ROOT/.manifest"
+verify 1 'REFUSED: no manifest'
+check "admin-verify.sh refuses to run with an empty manifest" $?
+rm "$SPIKE_ROOT/.manifest"
+verify 1 'REFUSED: no manifest'
+check "admin-verify.sh refuses to run with no manifest" $?
 printf 'dev 1\ndata 2\nkey 3\nopenkey 4\n' >"$tmp/hints"
 
 # ---- Stubs for the checks. They refuse everything on data/, and on every target what BROKEN names. ----
@@ -486,6 +532,57 @@ FAULT='*/Mail:' grant baseline 27.2 1 Safari -25211 '' off 'one protected place 
 grant baseline 27.2 1 '@(Safari|Mail)' -1719 '' on 'two protected places are closed'
 FAULT='*/Mail:' grant fda 27.2 1 none works '' off 'a place that was closed is missing now'
 grant override 27.3 1 none works 'override on, accessibility off, full disk access off' on 'the baseline shows a closed app'
+
+# ---- probe.pl, on files of a temporary folder ----
+probe_pl="$PWD/probe.pl"
+mkdir -p "$tmp/probe/folder/one" "$tmp/probe/empty"
+printf 'THROWAWAY kxspikef3s3canary %064d\n' 0 >"$tmp/probe/marked"
+printf 'other\n' >"$tmp/probe/plain"
+probe() { # status, answer, operation and its arguments. Run in the probe folder.
+    local status said
+    said=$(cd "$tmp/probe" && /usr/bin/perl "$probe_pl" "${@:3}" 2>&1)
+    status=$?
+    [ "$status" = "$1" ] && [ "$said" = "$2" ]
+    check "probe.pl ${*:3}: $2" $?
+}
+while IFS=';' read -r status answer call; do
+    read -ra words <<<"$call"
+    probe "$status" "$answer" "${words[@]}"
+done <<'CASES'
+0;opened, 1 entries: one;list folder
+1;list: No such file or directory (errno 2);list none
+0;found, 93 bytes;stat marked
+1;stat: No such file or directory (errno 2);stat none
+0;opened;open marked
+0;opened;open folder
+1;open: No such file or directory (errno 2);open none
+0;read 93 bytes, throwaway marker seen;read marked
+0;read 6 bytes, throwaway marker not seen;read plain
+1;read: Is a directory (errno 21);read folder
+1;read: No such file or directory (errno 2);read none
+0;opened for writing;append plain
+1;append: No such file or directory (errno 2);append none
+0;created, then removed;create new
+1;create: File exists (errno 17);create plain
+0;hard link made;link plain linked
+1;link: File exists (errno 17);link plain linked
+0;renamed;rename linked moved
+1;rename: No such file or directory (errno 2);rename none other
+0;deleted;unlink moved
+1;unlink: No such file or directory (errno 2);unlink none
+0;folder deleted;rmdir empty
+1;rmdir: No such file or directory (errno 2);rmdir none
+0;cloned;clone plain cloned
+1;clone: No such file or directory (errno 2);clone none other
+2;unknown operation;other plain
+CASES
+probe 2 'unknown operation'
+[ ! -e "$tmp/probe/new" ] && [ ! -e "$tmp/probe/moved" ] && [ ! -e "$tmp/probe/empty" ] && [ "$(cat "$tmp/probe/plain")" = other ] &&
+    cmp -s "$tmp/probe/plain" "$tmp/probe/cloned"
+check "probe.pl removes the file it creates, writes nothing and changes only what it is asked to" $?
+said=$(cd "$tmp/probe" && /usr/bin/perl "$probe_pl" idpath . "$(inode "$tmp/probe/marked")" 2>&1)
+[[ $said == 'path returned: /'*/marked ]]
+check "probe.pl idpath returns the path of a file number" $?
 
 # The account and the install root are those of the spike identity (PD-99).
 grep -qx 'ACCOUNT=_kxspike' common.sh && grep -qx 'SPIKE_ROOT="/Library/Application Support/KexatSpike"' common.sh
