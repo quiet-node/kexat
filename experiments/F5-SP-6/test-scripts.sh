@@ -739,5 +739,40 @@ done
 SUM=stub build_stops 'another age checksum' 'does not carry the pinned age version and checksum'
 NO_VERSION=1 build_stops 'a version cannot be recorded' 'cannot record the versions'
 
+# ---- Step 9 of the README copies no file that may hold a key ----
+# The commands of the step run as they are written, in both shells, on stub files. The one that copies the vectors is left out: they are synthetic.
+mkdir "$tmp/evidence"
+grep '^9\. ' README.md | grep -oE '`[^`]*`' | tr -d '`' | grep -E '^(mkdir |out=|sed |for |grep )' |
+    sed "s|<output directory of step 7>|$tmp/evidence|" >"$tmp/step9.sh"
+account=$(id -un)
+last_line='texts=15 files=9 unsearched=3 canary=1 secret=0 unreadable=0'
+collects() { # what happens, files that are copied, last line of the scan, a line in raw.txt, a line in the named error file
+    local shell
+    {
+        printf 'Output directory: /Users/%s/out\nPASS | first | evidence\n' "$account"
+        printf 'FAIL | second | %s, error file /Users/%s/out/stderr.1.txt\n%s\n%s\nINCONCLUSIVE | setup | reason\n' "${EVIDENCE-text}" "$account" "${4-}" "$3"
+    } >"$tmp/evidence/raw.txt"
+    printf '/Users/%s/file\n%s\n' "$account" "${5-}" >"$tmp/evidence/stderr.1.txt"
+    echo unnamed >"$tmp/evidence/stderr.2.txt"
+    for shell in bash zsh; do
+        rm -rf "$tmp/collect"
+        mkdir "$tmp/collect"
+        (cd "$tmp/collect" && HOME="$tmp/collect" "/bin/$shell" "$tmp/step9.sh") >"$tmp/said.txt" 2>&1
+        [ "$(cd "$tmp/collect/f5-sp-6-out" && find . -type f ! -name verdicts.txt | sort | tr '\n' ' ')" = "$2" ] &&
+            ! grep -rqE "$account|$scan_key|^goroutine" "$tmp/collect"
+        check "step 9 in $shell, $1: it copies ${2:-nothing}" $?
+        [ "$(cat "$tmp/collect/f5-sp-6-out/verdicts.txt" 2>/dev/null | tr '\n' ',')" = 'PASS | first ,FAIL | second ,INCONCLUSIVE | setup | reason,' ]
+        check "step 9 in $shell, $1: verdicts.txt holds each verdict without its evidence" $?
+    done
+}
+collects 'the scan found no key' './raw.txt ./stderr.1.txt ' "$last_line"
+EVIDENCE=$scan_key collects 'the scan found a key in raw.txt' './stderr.1.txt ' "$last_line" "key material found in: $tmp/evidence/raw.txt"
+collects 'the scan found a key in the error file' './raw.txt ' "$last_line" "key material found in: $tmp/evidence/stderr.1.txt" "$scan_key"
+collects 'the scan could not read the error file' './raw.txt ' "$last_line" "unreadable file: '$tmp/evidence/stderr.1.txt'" "$scan_key"
+EVIDENCE=$scan_key collects 'the last scan did not run' '' 'texts=2 files=9 unsearched=3 canary=0 secret=0 unreadable=0' '' "$scan_key"
+EVIDENCE=$scan_key collects 'the last scan did not reach the output directory' '' "${last_line/canary=1/canary=0}" '' "$scan_key"
+collects 'raw.txt holds a crash trace' './stderr.1.txt ' "$last_line" 'goroutine 1 [running]:'
+collects 'the error file holds a crash trace' './raw.txt ' "$last_line" '' 'goroutine 1 [running]:'
+
 echo "failed checks: $failures"
 [ "$failures" = 0 ]
