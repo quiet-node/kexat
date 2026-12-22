@@ -1,0 +1,274 @@
+#!/bin/bash
+# Checks run.sh, admin-install.sh and admin-cleanup.sh with stub commands: /bin/bash test-scripts.sh
+# It runs as an ordinary user in a temporary folder and needs no guest, root, network or build.
+# shellcheck disable=SC2016,SC2030,SC2031 # the text of a stub is literal; a setting before a call is for that call only
+set -u
+cd "$(dirname "$0")" || exit 2
+tmp=$(mktemp -d) || exit 2
+trap 'rm -rf "${tmp:?}"' EXIT
+tmp=$(cd "$tmp" && pwd -P) || exit 2
+export HOME="$tmp/home" USER=spike TMP="$tmp"
+root="$tmp/Library/Application Support/KexatSpike"
+plist="$tmp/Library/LaunchDaemons/invalid.kexat.spike.sqlcipher.plist"
+here="$tmp/clone/experiments/F5-SP-1"
+failures=0
+
+check() { # DESCRIPTION STATUS_OF_THE_TEST
+    if [ "$2" -eq 0 ]; then
+        echo "ok: $1"
+    else
+        echo "FAILED: $1"
+        failures=$((failures + 1))
+    fi
+}
+
+# ---- Copies of the scripts whose fixed paths lie in the temporary folder ----
+mkdir -p "$here" "$tmp/bin" "$HOME/.cargo/bin" || exit 2
+cp ./*.plist "$here/" || exit 2
+for script in run.sh admin-install.sh admin-cleanup.sh; do
+    sed -e "s#/Library/#$tmp/Library/#g" -e "s#^export PATH=.*#export PATH='$tmp/bin'#" \
+        -e 's#^WAIT_SECONDS=.*#WAIT_SECONDS=8#' "$script" > "$here/$script" || exit 2
+    # A copy that could still reach a real path or a real command never runs.
+    if grep -F /Library/ "$here/$script" | grep -qvF "$tmp/Library/"; then exit 2; fi
+    [ "$script" = run.sh ] || grep -qxF "export PATH='$tmp/bin'" "$here/$script" || exit 2
+done
+
+# ---- Commands: a few real ones, and stubs for all that would read or change the system ----
+for tool in awk cat cmp cp date dirname env grep head mkdir rm tail tee; do
+    ln -s "$(command -v "$tool")" "$tmp/bin/$tool" || exit 2
+done
+stub() { # PATH BODY
+    printf '#!/bin/sh\n%s\n' "$2" > "$1" && chmod +x "$1"
+}
+for name in sw_vers csrutil git codesign shasum chown; do stub "$tmp/bin/$name" ':'; done
+stub "$tmp/bin/sysctl" 'if [ "$2" = kern.hv_vmm_present ]; then echo "${GUEST-1}"; fi'
+stub "$tmp/bin/id" 'if [ "$#" -eq 2 ]; then echo 450; else echo "${USER_ID:-501}"; fi'
+stub "$tmp/bin/install" 'while [ "$#" -gt 2 ]; do shift; done; cp "$1" "$2"'
+stub "$tmp/bin/launchctl" 'case "$1" in
+    print) [ -e "$TMP/state/loaded" ] && printf "\tstate = running\n\tpid = 77\n" ;;
+    bootstrap) [ "${BREAKS:-}" != bootstrap ] && : > "$TMP/state/loaded" ;;
+    bootout) rm "${TMP:?}/state/loaded" ;;
+esac'
+# An account is a folder with one file for each attribute.
+stub "$tmp/bin/dscl" 'account="$TMP/state${3#/Users}"
+case "$2" in
+    -list) printf "%b" "${ACCOUNTS-root 0\nspike 501\n}"; [ "${BREAKS:-}" != list ] ;;
+    -read) [ -d "$account" ] && if [ "$#" -eq 4 ]; then echo "$4: $(cat "$account/$4")"; fi ;;
+    -create) if [ "${BREAKS:-}" = "${4:-account}" ]; then exit 1; fi
+        if [ "$#" -eq 3 ]; then mkdir "$account" && echo GUID-1 > "$account/GeneratedUID"; else echo "$5" > "$account/$4"; fi ;;
+    -delete) rm -R "${TMP:?}/state/_kxspike" ;;
+esac'
+stub "$tmp/bin/otool" 'printf "%s:\n\t/usr/lib/libSystem.B.dylib\n" "$2"'
+stub "$tmp/bin/nm" 'if [ "$1" = -u ]; then echo "   U _dladdr"; else
+    for name in open_v2 prepare_v2 step; do echo "0001 T _sqlite3_$name"; done; fi'
+# Each wait of run.sh gives the daemon time: it writes findings that stop inside the last line, then all of it.
+stub "$tmp/bin/sleep" 'root="$TMP/Library/Application Support/KexatSpike"
+if [ ! -d "$root" ]; then
+    mkdir -p "$root/out" "$root/bin" && : > "$TMP/state/loaded"
+    cp "$HOME"/kexat-spike-*/build-spike/release/kexat-spike-f5-sp-1 "$root/bin/"
+    awk "{ if (NR > 1) print last; last = \$0 } END { printf \"%s\", substr(last, 1, length(last) - 3) }" "$TMP/daemon.txt" > "$root/out/findings.txt"
+elif [ "${STAYS:-}" != half ]; then
+    cp "$TMP/daemon.txt" "$root/out/findings.txt"
+fi'
+stub "$HOME/.cargo/bin/rustc" 'echo "rustc of the stub"'
+stub "$HOME/.cargo/bin/cc" 'echo "cc of the stub"'
+cp "$HOME/.cargo/bin/cc" "$tmp/bin/cc"
+# The stub build notes its environment and gives a program that copies the findings of the control.
+stub "$HOME/.cargo/bin/cargo" 'env >> "$HOME/cargo-env.txt"
+case "${CARGO_HOME:-}" in "$HOME"/kexat-spike-*) if [ -d "$CARGO_HOME" ]; then ls -A "$CARGO_HOME" >> "$HOME/cargo-home.txt"; fi ;; esac
+mkdir -p "$CARGO_TARGET_DIR/release"
+printf "#!/bin/sh\ncp \"\$TMP/control.txt\" \"\$4\"\n" > "$CARGO_TARGET_DIR/release/kexat-spike-f5-sp-1"
+chmod +x "$CARGO_TARGET_DIR/release/kexat-spike-f5-sp-1"'
+
+fresh() { # a guest that no spike has touched
+    rm -rf "${tmp:?}/Library" "${tmp:?}/state" "${tmp:?}"/home/kexat-spike-* "${tmp:?}"/home/cargo-*.txt
+    mkdir -p "$tmp/Library/Application Support" "$tmp/Library/LaunchDaemons" "$tmp/state"
+}
+start() { # SCRIPT [ARGUMENT]
+    local script=$1
+    shift
+    PATH="$tmp/bin" /bin/bash "$here/$script" "$@" > "$tmp/said.txt" 2>&1
+}
+said() { grep -qF -- "$1" "$tmp/said.txt"; }
+state() { find "$tmp/Library" "$tmp/state" "$HOME" | sort; }
+refuses() { # WHAT_IS_WRONG WORDS_OF_THE_MESSAGE SCRIPT [ARGUMENT]
+    local what=$1 words=$2 before status
+    shift 2
+    before=$(state)
+    start "$@"
+    status=$?
+    [ "$status" -eq 2 ] && grep -q "^STOP: .*$words" "$tmp/said.txt" && [ "$(state)" = "$before" ]
+    check "$1 stops and changes nothing: $what" $?
+}
+
+# ---- run.sh: the findings of a good run ----
+{
+    printf '%s\n' pid=77 ppid=1 uid=450 sqlite_tmpdir_set=yes image.own=program
+    for name in sqlite3_open_v2 sqlite3_prepare_v2 sqlite3_step; do printf '%s\n' "image.$name.own=yes" "image.$name=program"; done
+    printf '%s\n' image.control_write.own=no image.control_write=system observer.open_file_seen=yes observer.tmp_change_seen=yes \
+        cipher_version='4.21.0 community' cipher_provider=commoncrypto compile_option=TEMP_STORE=3 \
+        sort.complete=yes sort.files_opened=0 sort.tmp_changed=no table.complete=yes table.files_opened=0 table.tmp_changed=no \
+        encrypted.size=26000000 encrypted.header_texts=0 encrypted.markers=0 encrypted.chi_square=255 encrypted.worst_page=340 \
+        plain.header_texts=1 plain.markers=60000 plain.chi_square=90000000 plain.worst_page=20000 \
+        open.right_key=rows:60000 open.no_key=sqlite:26 open.wrong_key=sqlite:26 open.plain_no_key=rows:60000 'done=yes'
+} > "$tmp/good.txt"
+sed -e 's/TEMP_STORE=3/TEMP_STORE=2/' -e 's/files_opened=0/files_opened=1/' -e 's/tmp_changed=no/tmp_changed=yes/' "$tmp/good.txt" > "$tmp/control.txt"
+
+ends() { # DESCRIPTION EXIT_STATUS WORDS [EDIT_OF_THE_GOOD_FINDINGS]
+    local status
+    sed "${4:-}" "$tmp/good.txt" > "$tmp/daemon.txt"
+    fresh
+    start run.sh
+    status=$?
+    [ "$status" -eq "$2" ] && said "$3"
+    check "run.sh, $1: status $2 and \"$3\"" $?
+}
+
+# ---- run.sh: the build reads no setting from outside this folder ----
+OPENSSL_DIR=/nonexistent ends 'good findings whose last line comes in two parts' 0 'Raw output: '
+[ "$(grep -c '^PASS: ' "$tmp/said.txt")" -eq 5 ] && ! grep -q -e '^FAIL: ' -e '^INCONCLUSIVE: ' "$tmp/said.txt"
+check 'run.sh, good findings: five PASS lines and no other verdict' $?
+[ "$(grep -c '^CARGO_TARGET_DIR=' "$HOME/cargo-env.txt")" -eq 2 ] && ! grep -q OPENSSL "$HOME/cargo-env.txt"
+check 'run.sh passes no OpenSSL variable of the shell to its two builds' $?
+[ "$(grep -c "^CARGO_HOME=$HOME/kexat-spike-F5-SP-1-[^/]*/cargo-home\$" "$HOME/cargo-env.txt")" -eq 2 ] && cmp -s "$HOME/cargo-home.txt" /dev/null
+check 'run.sh builds with a new, empty CARGO_HOME in its output folder' $?
+for folder in "$here" "$tmp/clone/experiments" "$tmp/clone" "$tmp"; do
+    for name in config.toml config; do
+        fresh
+        mkdir "$folder/.cargo" && : > "$folder/.cargo/$name"
+        refuses "${folder#"$tmp"}/.cargo/$name exists" 'Cargo configuration file' run.sh
+        rm "${folder:?}/.cargo/$name" && rmdir "${folder:?}/.cargo"
+    done
+done
+
+# ---- run.sh: the other refusals at its start ----
+fresh
+GUEST=0 refuses 'not a guest' 'not a guest' run.sh
+GUEST='' refuses 'no answer whether this is a guest' 'not a guest' run.sh
+USER_ID=0 refuses 'root' 'as root' run.sh
+HOME="$tmp/good.txt" refuses 'no output folder can be made' 'cannot create the output folder' run.sh
+mkdir "$root"
+refuses 'the install root exists' 'exists already' run.sh
+
+# ---- run.sh: the wait, and the verdicts ----
+eval "$(grep '^ended() ' run.sh)"
+for last in 'done=' 'done=yes' error. error.sort=sqlite; do
+    printf 'pid=77\n%s' "$last" > "$tmp/part.txt"
+    ! ended "$tmp/part.txt"
+    check "run.sh waits on while the unfinished last line is \"$last\"" $?
+done
+for last in 'done=yes' error.sort=sqlite:1; do
+    printf 'pid=77\n%s\n' "$last" > "$tmp/part.txt"
+    ended "$tmp/part.txt"
+    check "run.sh takes the whole last line \"$last\"" $?
+done
+! ended "$tmp/none.txt"
+check 'run.sh waits on while there are no findings' $?
+STAYS=half ends 'a last line that is never finished' 2 'STOP: the daemon wrote no complete findings in time'
+ends 'an error line' 2 'STOP: INCONCLUSIVE: the daemon stopped at an error' 's/^done=yes/error.sort=sqlite:1/'
+ends 'another process' 2 'STOP: INCONCLUSIVE: the findings are not from the running daemon' 's/^pid=77/pid=78/'
+ends 'another version' 1 'FAIL: version:' 's/4\.21\.0/4.14.0/'
+ends 'another provider' 1 'FAIL: provider:' 's/commoncrypto/openssl/'
+ends 'another TEMP_STORE' 1 'FAIL: temp_store:' 's/TEMP_STORE=3/TEMP_STORE=2/'
+ends 'a file opened by the sort' 1 'FAIL: temp_store:' 's/^sort.files_opened=0/sort.files_opened=1/'
+ends 'a function of another library' 1 'FAIL: symbols:' 's/^image.sqlite3_step.own=yes/image.sqlite3_step.own=no/'
+ends 'a file that opens without the key' 1 'FAIL: random_data:' 's/^open.no_key=.*/open.no_key=rows:60000/'
+ends 'readable text in the file' 1 'FAIL: random_data:' 's/^encrypted.markers=0/encrypted.markers=1/'
+ends 'no version' 2 'INCONCLUSIVE: version:' '/^cipher_version=/d'
+ends 'no provider' 2 'INCONCLUSIVE: provider:' '/^cipher_provider=/d'
+ends 'no self-test' 2 'INCONCLUSIVE: temp_store:' '/^observer.open_file_seen=/d'
+ends 'no image' 2 'INCONCLUSIVE: symbols:' '/^image.sqlite3_step.own=/d'
+ends 'no byte statistic' 2 'INCONCLUSIVE: random_data:' '/^encrypted.chi_square=/d'
+
+# ---- admin-install.sh ----
+program="$tmp/program"
+echo program > "$program"
+ln -s "$program" "$tmp/link"
+export USER_ID=0
+fresh
+GUEST=0 refuses 'not a guest' 'not a guest' admin-install.sh "$program"
+USER_ID=501 refuses 'not root' 'needs root' admin-install.sh "$program"
+refuses 'no argument' 'give the path' admin-install.sh
+refuses 'two arguments' 'give the path' admin-install.sh "$program" "$program"
+refuses 'no program' 'not a regular file' admin-install.sh "$tmp/none"
+refuses 'a link to a program' 'not a regular file' admin-install.sh "$tmp/link"
+mv "$here/${plist##*/}" "$tmp/away.plist"
+refuses 'no plist beside the script' 'plist is missing' admin-install.sh "$program"
+mv "$tmp/away.plist" "$here/${plist##*/}"
+for path in "$root" "$plist"; do
+    fresh
+    : > "$path"
+    refuses "${path##*/} exists" 'exists already' admin-install.sh "$program"
+    fresh
+    ln -s "$tmp/none" "$path"
+    refuses "${path##*/} is a link to nothing" 'exists already' admin-install.sh "$program"
+done
+fresh
+: > "$tmp/state/loaded"
+refuses 'the daemon is loaded' 'loaded already' admin-install.sh "$program"
+fresh
+BREAKS=list refuses 'the accounts cannot be listed' 'cannot list the accounts' admin-install.sh "$program"
+ACCOUNTS='' refuses 'an empty account list' 'account list looks wrong' admin-install.sh "$program"
+ACCOUNTS='root 0\n_kxspike 460\n' refuses 'the account exists' 'exists already: _kxspike' admin-install.sh "$program"
+ACCOUNTS="root 0\n$(printf 'user %s\\n' {450..499})" refuses 'no free number' 'no free UID' admin-install.sh "$program"
+ACCOUNTS='root 0\none 450\n' start admin-install.sh "$program" &&
+    said 'INSTALLED: ' && [ "$(cat "$tmp/state/_kxspike/UniqueID")" = 451 ] && cmp -s "$program" "$root/bin/kexat-spike-f5-sp-1" && [ -f "$plist" ] && [ -e "$tmp/state/loaded" ]
+check 'admin-install.sh installs, with the first free number' $?
+[ "$(cat "$root/.accounts")" = 'F5/SP-1 _kxspike 451 GUID-1' ]
+check 'admin-install.sh writes a marker that names this spike and its account' $?
+
+# ---- admin-cleanup.sh ----
+installed() { fresh && start admin-install.sh "$program"; }
+cleans() { # DESCRIPTION
+    start admin-cleanup.sh && said 'CLEAN: ' && [ ! -e "$root" ] && [ ! -e "$plist" ] && [ -z "$(ls -A "$tmp/state")" ]
+    check "admin-cleanup.sh removes everything: $1" $?
+}
+installed
+GUEST=0 refuses 'not a guest' 'not a guest' admin-cleanup.sh
+USER_ID=501 refuses 'not root' 'needs root' admin-cleanup.sh
+refuses 'an argument' 'takes no argument' admin-cleanup.sh "$root"
+cleans 'after an install'
+installed
+rm -R "${tmp:?}/state/_kxspike"
+cleans 'after a cleanup that stopped once the account was gone'
+fresh
+BREAKS=bootstrap start admin-install.sh "$program"
+said 'STOP: launchd refused the plist'
+check 'admin-install.sh stops when launchd refuses the plist' $?
+cleans 'after an install that stopped at its last step'
+fresh
+BREAKS=account start admin-install.sh "$program"
+refuses 'an install that stopped before its marker' 'delete the guest' admin-cleanup.sh
+fresh
+BREAKS=UniqueID start admin-install.sh "$program"
+refuses 'an install that stopped before the account had its number' 'delete the guest' admin-cleanup.sh
+for path in "$root" "$plist"; do
+    installed
+    mv "$path" "$tmp/moved" && ln -s "$tmp/moved" "$path"
+    refuses "${path##*/} is a link" 'symbolic link' admin-cleanup.sh
+    rm -r "${tmp:?}/moved"
+done
+installed
+mv "${root%/*}" "$tmp/moved" && ln -s "$tmp/moved" "${root%/*}"
+refuses 'the folder above the install root is a link' 'resolves to another path' admin-cleanup.sh
+rm -r "${tmp:?}/moved"
+fresh
+refuses 'nothing is installed' 'no marker of F5/SP-1' admin-cleanup.sh
+mkdir -p "$root/bin"
+refuses 'an install root with no marker and no account' 'no marker of F5/SP-1' admin-cleanup.sh
+for marker in '' '_kxspike 450 GUID-1' 'F3/S3 _kxspike 450 GUID-1' 'F5/SP-1 _kxspike-parse 450 GUID-1' 'F5/SP-1 _kxspike'; do
+    installed
+    echo "$marker" > "$root/.accounts"
+    refuses "the marker is \"$marker\"" 'no marker of F5/SP-1' admin-cleanup.sh
+done
+for attribute in UniqueID GeneratedUID; do
+    installed
+    echo other > "$tmp/state/_kxspike/$attribute"
+    refuses "another $attribute than in the marker" 'does not match the marker' admin-cleanup.sh
+done
+
+if [ "$failures" -gt 0 ]; then
+    echo "$failures checks failed"
+    exit 1
+fi
+echo 'all checks passed'
