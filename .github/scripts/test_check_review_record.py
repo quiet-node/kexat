@@ -43,6 +43,11 @@ MERGE_BASE = "c" * 40
 TOKEN = "throwaway-" + "t" * 12
 AUTHOR = "change-author"
 REVIEWER = "round-reviewer"
+PLANTED = "::error::planted"
+
+
+def keel_config(*owners):
+    return "[project]\nowners = " + json.dumps(owners) + "\n"
 
 
 def marker(number=1, head=HEAD, base=MERGE_BASE, result="clean"):
@@ -336,6 +341,7 @@ class MainTest(unittest.TestCase):
         self.root = Path(folder.name)
         self.event = {"pull_request": pull_request()}
         self.allowlist = REVIEWER + "\n"
+        self.config = keel_config("someone", REVIEWER.upper())
         self.env = {"GITHUB_REPOSITORY": "owner/name", "GITHUB_TOKEN": TOKEN}
 
     def run_main(self, opener, merge_base=MERGE_BASE):
@@ -343,6 +349,8 @@ class MainTest(unittest.TestCase):
         event.write_text(self.event if isinstance(self.event, str) else json.dumps(self.event), encoding="utf-8")
         allowlist = self.root / "allowlist.txt"
         allowlist.write_text(self.allowlist, encoding="utf-8")
+        config = self.root / "keel.toml"
+        config.write_text(self.config, encoding="utf-8")
         out = io.StringIO()
         with (
             mock.patch.dict(os.environ, self.env, clear=True),
@@ -350,7 +358,7 @@ class MainTest(unittest.TestCase):
             contextlib.redirect_stdout(out),
             contextlib.redirect_stderr(out),
         ):
-            code = check.main([str(event), str(allowlist), merge_base])
+            code = check.main([str(event), str(allowlist), str(config), merge_base])
         self.assertNotIn(TOKEN, out.getvalue())
         if build.called:
             self.assertEqual(build.call_args.args, (check.NoRedirect,))
@@ -369,6 +377,32 @@ class MainTest(unittest.TestCase):
         self.assertIn("lists no identity", out)
         # Nothing on GitHub can change this answer, so nothing is asked.
         self.assertEqual(opener.requests, [])
+
+    def test_a_listed_identity_that_is_not_a_keel_owner_cannot_be_decided(self):
+        self.allowlist = f"{REVIEWER}\noutsider\n"
+        opener = Opener([review()])
+        code, out = self.run_main(opener)
+        self.assertEqual(code, 2)
+        self.assertIn("not in project.owners", out)
+        self.assertEqual(opener.requests, [])
+
+    def test_bad_keel_config_cannot_be_decided(self):
+        for config, reason in (
+            (PLANTED, "not valid TOML"),
+            ("a = " + "[" * 50000, "not valid TOML"),
+            ("", "no list of owners"),
+            ("project = 5\n", "no list of owners"),
+            ("[project]\nowners = 5\n", "no list of owners"),
+            (f'[project]\nowners = "{REVIEWER}"\n', "no list of owners"),
+            (f'[project]\nowners = ["{REVIEWER}", 5]\n', "no list of owners"),
+            (self.config + "#" * check.CONFIG_CAP_BYTES, "is larger than"),
+        ):
+            with self.subTest(config=config[:40]):
+                self.config = config
+                code, out = self.run_main(Opener([review()]))
+                self.assertEqual(code, 2)
+                self.assertIn(reason, out)
+                self.assertNotIn(PLANTED, out)
 
     def test_bad_input_cannot_be_decided(self):
         good = self.event["pull_request"]
@@ -444,7 +478,7 @@ class MainTest(unittest.TestCase):
 
     def test_missing_file_cannot_be_decided(self):
         with mock.patch.dict(os.environ, self.env, clear=True), contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(check.main([str(self.root / "none"), str(self.root / "none"), MERGE_BASE]), 2)
+            self.assertEqual(check.main([str(self.root / "none")] * 3 + [MERGE_BASE]), 2)
 
     def test_unexpected_error_cannot_be_decided(self):
         planted = "::error::planted"
@@ -511,6 +545,7 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
           SCRIPT: .github/scripts/check_review_record.py
           ALLOWLIST: .github/review-allowlist.txt
+          KEEL_CONFIG: .claude/keel.toml
           GITHUB_TOKEN: ${{ github.token }}
 """
 
@@ -536,18 +571,20 @@ jobs:
         # The step is the last of the file, so its script is all the text after this key.
         settings, found, script = step.partition("        run: |\n")
         self.assertTrue(found)
-        self.paths = dict(re.findall(r"^ +(SCRIPT|ALLOWLIST): (\S+)$", settings, re.MULTILINE))
-        self.assertEqual(set(self.paths), {"SCRIPT", "ALLOWLIST"})
+        self.paths = dict(re.findall(r"^ +(SCRIPT|ALLOWLIST|KEEL_CONFIG): (\S+)$", settings, re.MULTILINE))
+        self.assertEqual(set(self.paths), {"SCRIPT", "ALLOWLIST", "KEEL_CONFIG"})
         self.step = textwrap.dedent(script)
 
     def git(self, *args, stdin=b""):
         done = subprocess.run(["git", *args], cwd=self.repo, env=self.env, input=stdin, capture_output=True, check=True)
         return done.stdout.decode().strip()
 
-    def commit(self, *parents, script=None, allowlist="# nobody\n"):
-        """Return a new commit that holds the script and the allowlist, without those that are None."""
+    def commit(self, *parents, script=None, allowlist="# nobody\n", config=keel_config(REVIEWER)):
+        """Return a new commit that holds the script and its two lists, without those that are None."""
         self.git("read-tree", "--empty")
-        for path, text in ((self.paths["SCRIPT"], script), (self.paths["ALLOWLIST"], allowlist)):
+        texts = {"SCRIPT": script, "ALLOWLIST": allowlist, "KEEL_CONFIG": config}
+        for key, text in texts.items():
+            path = self.paths[key]
             if text is not None:
                 blob = self.git("hash-object", "-w", "--stdin", stdin=text.encode())
                 self.git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}")
@@ -616,12 +653,13 @@ jobs:
         self.assertEqual(code, 0)
         self.assertIn("::warning::Review record: not accepted: the reviewer allowlist lists no identity", out)
 
-    def test_the_script_and_the_allowlist_come_from_the_base_commit(self):
-        show = 'import sys\nprint("base", open(sys.argv[2]).read().strip())\n'
-        base = self.commit(script=show, allowlist="# base list\n")
-        code, out = self.report(base, self.commit(base, script=self.UNDECIDED, allowlist="# head list\n"))
+    def test_the_script_and_its_lists_come_from_the_base_commit(self):
+        show = 'import sys\nprint("base", *(open(path).read().strip() for path in sys.argv[2:4]))\n'
+        base = self.commit(script=show, allowlist="# base list\n", config="# base owners\n")
+        head = self.commit(base, script=self.UNDECIDED, allowlist="# head list\n", config="# head owners\n")
+        code, out = self.report(base, head)
         self.assertEqual(code, 0)
-        self.assertIn("base # base list", out)
+        self.assertIn("base # base list # base owners", out)
 
     def test_the_script_of_the_head_runs_when_the_base_has_none(self):
         base = self.commit()
@@ -629,9 +667,11 @@ jobs:
         self.assertEqual(code, 0)
         self.assertIn("Review record: accepted.", out)
 
-    def test_a_base_without_an_allowlist_fails_the_job(self):
-        base = self.commit(script=self.ACCEPTED, allowlist=None)
-        self.assertNotEqual(self.report(base, self.commit(base))[0], 0)
+    def test_a_base_without_one_of_the_lists_fails_the_job(self):
+        for missing in ("allowlist", "config"):
+            with self.subTest(missing=missing):
+                base = self.commit(script=self.ACCEPTED, **{missing: None})
+                self.assertNotEqual(self.report(base, self.commit(base))[0], 0)
 
     def test_no_or_several_merge_bases_fail_the_job(self):
         # Keel's review script refuses a pull request without exactly one merge base.
