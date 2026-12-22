@@ -33,9 +33,9 @@ stub "$CANARY" 'echo "canary $1" >>"$CALLS"
 case $1 in
 keygen) echo masked >"$2" ;;
 plant-log) [ -z "${PLANT_FAILS:-}" ] || exit 2; echo "LOG_EVENTS 39" ;;
-plant-swap) echo "SWAP_PROVEN 1" ;;
+plant-swap) echo "SWAP_PROVEN 1"; while [ -z "${SWAP_ENDS:-}" ] && [ -e "$CANARY" ]; do /bin/sleep 1; done ;;
 plant-files) printf "LIVE_OFFSET 1\nFREED_OFFSET 2\n" ;;
-judge-*) [ -z "${JUDGE_FAILS:-}" ] || exit 2; /bin/cat; echo "JUDGED $3" ;;
+judge-*) [ -z "${JUDGE_FAILS:-}" ] || exit 2; /bin/cat; shift 2; echo "JUDGED $*" ;;
 esac'
 stub "$tmp/stubs/sysctl" 'echo "${GUEST:-1}"'
 stub "$tmp/stubs/id" 'echo "${USER_ID:-0}"'
@@ -46,6 +46,7 @@ stub "$tmp/stubs/log" 'echo "log $1" >>"$CALLS"
 if [ "$1" = show ]; then echo "kxqa5 form raw"; exit; fi
 for archive; do :; done
 /bin/mkdir "$archive" && echo ARCHIVE >"$archive/part"
+[ -z "${UNREADABLE:-}" ] || /bin/chmod 0 "$archive/part"
 [ -z "${PLANT_LINK:-}" ] || for name in archive.bin log-scan.txt; do /bin/ln -s "$PLANT_LINK" "$HOME/kxspike-QA-S-5/$name"; done'
 stub "$tmp/stubs/diskutil" '[ "${3:-}" != "${UNKNOWN_DISK:-none}" ] || exit 1
 echo "$3"'
@@ -121,20 +122,33 @@ run USER_ID=501 run.sh plant-log
 check "run.sh plants the log canaries once" $?
 refuses "run.sh refuses to plant them a second time" "$tried" USER_ID=501 run.sh plant-log
 
+hand_over() { # the first four numbers. Prints the line of five that admin-scan-image.sh accepts.
+    local sum
+    sum=$(cksum <"$prepared/values.masked" | cut -d ' ' -f 1)
+    echo "$* $(printf '%s %s' "$*" "$sum" | cksum | cut -d ' ' -f 1)"
+}
+
 run USER_ID=501 run.sh plant-disk
-[ "$status" = 0 ] && [[ $shown =~ HAND-OVER:\ (1 2 [01] 0 [0-9]+) ]]
+[ "$status" = 0 ] && [[ $shown == *"HAND-OVER: $(hand_over 1 2 1 0)"$'\n'* ]]
 check "run.sh plants the disk canaries and prints the hand-over line" $?
 refuses "run.sh refuses a second disk planting" "REFUSED: a disk planting was already tried in this guest; start again from a fresh guest" USER_ID=501 run.sh plant-disk
+rm "$prepared/swap.txt"
+run USER_ID=501 UNKNOWN_DISK=-plist run.sh plant-disk # the third argument of the snapshot listing
+[ "$status" = 0 ] && [[ $shown == *"HAND-OVER: $(hand_over 1 2 1 1)"$'\n'* ]]
+check "run.sh counts a failed snapshot listing as one snapshot" $?
+rm "$prepared/swap.txt"
+run USER_ID=501 SWAP_ENDS=1 run.sh plant-disk
+[ "$status" = 0 ] && [[ $shown == *"HAND-OVER: $(hand_over 1 2 0 0)"$'\n'* ]]
+check "run.sh takes swap as not proven when the swap process has ended" $?
 
 # The two administrator scripts
 
 mkdir "$tmp/no-canary" "$tmp/no-values"
 echo masked >"$tmp/no-canary/values.masked"
 cp "$CANARY" "$tmp/no-values/canary"
-line="1 2 1 0"
-sum=$(cksum <"$prepared/values.masked" | cut -d ' ' -f 1)
-sum=$(printf '%s %s' "$line" "$sum" | cksum | cut -d ' ' -f 1)
-image=(admin-scan-image.sh "$prepared" disk4 1 2 1 0 "$sum")
+line=$(hand_over 1 2 0 3)
+sum=${line##* }
+image=(admin-scan-image.sh "$prepared" disk4 1 2 0 3 "$sum")
 
 root_check="REFUSED: this needs root inside a virtual machine guest"
 folder="REFUSED: give the folder that run.sh prepare made"
@@ -158,18 +172,18 @@ seven="REFUSED: seven arguments are needed, see the head of this script"
 handover="REFUSED: the hand-over line was mistyped, or this guest is not a clone of the target guest"
 refuses "admin-scan-image.sh refuses a missing argument" "$seven" "${image[@]:0:7}"
 refuses "admin-scan-image.sh refuses an extra argument" "$seven" "${image[@]}" 1
-refuses "admin-scan-image.sh refuses a mistyped number" "$handover" admin-scan-image.sh "$prepared" disk4 1 3 1 0 "$sum"
-refuses "admin-scan-image.sh refuses a partition" "REFUSED: the disk must look like disk4" admin-scan-image.sh "$prepared" disk4s1 1 2 1 0 "$sum"
+refuses "admin-scan-image.sh refuses a mistyped number" "$handover" admin-scan-image.sh "$prepared" disk4 1 3 0 3 "$sum"
+refuses "admin-scan-image.sh refuses a partition" "REFUSED: the disk must look like disk4" admin-scan-image.sh "$prepared" disk4s1 1 2 0 3 "$sum"
 refuses "admin-scan-image.sh refuses a disk that is not whole" "REFUSED: disk4 is not a whole disk" WHOLE=false "${image[@]}"
 refuses "admin-scan-image.sh refuses an APFS container" "REFUSED: disk4 is not a partitioned disk (an APFS container is not enough)" CONTENT=other "${image[@]}"
 refuses "admin-scan-image.sh refuses a writable disk" "REFUSED: disk4 is writable: attach the image as a read-only removable drive" WRITABLE=true "${image[@]}"
 refuses "admin-scan-image.sh refuses the disk the guest runs from" "REFUSED: disk4 is the disk this guest runs from" BOOT=disk4 "${image[@]}"
 
-readable() { # file. True if others can enter the results folder and read the file, as the guest user must without root.
+readable() { # file. True if group and others can enter the results folder and read the file, as the guest user must without root.
     [ -n "$(find "$results" -maxdepth 0 -perm -055)" ] && [ -n "$(find "$1" -perm -044)" ]
 }
 
-umask 077 # the strictest caller: the administrator scripts must open their results themselves
+umask 077 # a strict caller: the administrator scripts must open their results themselves
 before=$(find "$prepared" -ls)
 run admin-log.sh "$prepared"
 [ "$status" = 0 ] && [[ $shown == *$'ARCHIVE\nJUDGED 1'* ]] && [ "$(cat "$results/log-scan.txt")" = "$shown" ] && [ "$(cat "$results/archive.bin")" = ARCHIVE ]
@@ -181,7 +195,7 @@ check "admin-log.sh writes nothing in the guest user's folder" $?
 refuses "admin-log.sh refuses a second scan" "REFUSED: cannot make a new $results; each guest is scanned once" admin-log.sh "$prepared"
 rm -r "$results"
 run "${image[@]}"
-[ "$status" = 0 ] && [[ $shown == *$'IMAGE\nJUDGED 1' ]] && [ "$(cat "$results/image-scan.txt")" = "$shown" ]
+[ "$status" = 0 ] && [[ $shown == *$'IMAGE\nJUDGED 1 2 0 3' ]] && [ "$(cat "$results/image-scan.txt")" = "$shown" ]
 check "admin-scan-image.sh scans the image and keeps the output in the results folder" $?
 readable "$results/image-scan.txt"
 check "admin-scan-image.sh lets the guest user read its results" $?
@@ -208,6 +222,10 @@ rm -rf "$prepared/archive.bin" "$prepared/log-scan.txt" "$results"
 run UNKNOWN_DISK=/ admin-log.sh "$prepared"
 [[ $shown == *"INFO not tested: the boot disk could not be identified"* ]] && ! grep -Eq ': (not )?readable' <<<"$shown"
 check "admin-log.sh records no reading of a disk it could not identify" $?
+rm -rf "$results"
+run UNREADABLE=1 admin-log.sh "$prepared"
+[ "$status" = 2 ] && [[ $shown == *"INCONCLUSIVE log: the archive cannot be read" ]]
+check "admin-log.sh reports an archive it cannot read as INCONCLUSIVE" $?
 rm -rf "$results"
 run JUDGE_FAILS=1 admin-log.sh "$prepared"
 [ "$status" = 2 ] && [[ $shown == *"INCONCLUSIVE log: the scan did not finish" ]]

@@ -51,24 +51,48 @@ printf '#!/bin/sh\necho "PROBE $*"\n' >"$tmp/bin/probe"
 touch "$tmp/plain.env" "$tmp/plain.stdin"
 echo '3 held held' >"$tmp/plain.status"
 echo '4 held not-held' >"$tmp/plain-gc.status"
+export REPORT="$tmp/home/Library/Logs/DiagnosticReports/kxspike-cplain 1.ips"
+mkdir -p "${REPORT%/*}"
+touch "$tmp/crash.env" "$tmp/crash.stdin"
+echo '3 held held' >"$tmp/crash.status"
 {
-    echo 'launch() { :; }'
+    echo 'launch() { [ "$1" != crash ] || echo "\"pid\" : $REPORT_PID," >"$REPORT"; }'
+    echo 'sleep() { :; }'
     part '^wait_for_file() {' '^}' run.sh
     part '^read_status() {' '^}' run.sh
     part '^probe_live() {' '^}' run.sh
     part '^parent_and_grandchild() {' '^}' run.sh
     part '^inherited() {' '^}' run.sh
-    echo 'parent_and_grandchild plain x'
-} >"$tmp/part.sh"
-/bin/bash "$tmp/part.sh" >"$tmp/shown.txt"
+    part '^crash_report() {' '^}' run.sh
+    echo '"$@"'
+} >"$tmp/run-part.sh"
+/bin/bash "$tmp/run-part.sh" parent_and_grandchild plain x >"$tmp/shown.txt"
 grep -q 'PROBE live plain .*env=.*stdin=' "$tmp/shown.txt" && grep -q 'PROBE live plain-grandchild .*env=' "$tmp/shown.txt"
 check "the child is probed for both values and the grandchild for the environment value" $?
 ! grep -q 'PROBE live plain-grandchild .*stdin=' "$tmp/shown.txt"
 check "the grandchild is not probed for a value it never held" $?
+grep -q '^OBSERVED VISIBLE | case=plain-grandchild .*value=env ' "$tmp/shown.txt" && grep -q '^OBSERVED NOT VISIBLE | case=plain-grandchild .*value=stdin ' "$tmp/shown.txt"
+check "a value the grandchild holds is reported as visible and one it does not hold as not visible" $?
+/bin/bash "$tmp/run-part.sh" inherited env unknown a | grep -q '^INCONCLUSIVE | case=a '
+check "an unknown report of the grandchild is INCONCLUSIVE" $?
 sed -n '/^while read/,$p' admin-other-user.sh >"$tmp/part.sh"
 /bin/bash "$tmp/part.sh" >"$tmp/shown.txt"
 grep -q 'PROBE --as-nobody live plain-grandchild .*env=' "$tmp/shown.txt" && ! grep -q 'plain-grandchild .*stdin=' "$tmp/shown.txt"
 check "the other-user part does not probe the grandchild for it either" $?
+
+: >"$tmp/session"
+HOME="$tmp/home" REPORT_PID=31 /bin/bash "$tmp/run-part.sh" crash_report crash kxspike-cplain >"$tmp/shown.txt"
+grep -q '^INCONCLUSIVE | case=crash route=crash-report | no readable report' "$tmp/shown.txt" && [ ! -s "$tmp/session" ]
+check "the crash report of a process with a longer pid is not taken" $?
+HOME="$tmp/home" REPORT_PID=3 /bin/bash "$tmp/run-part.sh" crash_report crash kxspike-cplain >"$tmp/shown.txt"
+/bin/bash "$tmp/part.sh" >>"$tmp/shown.txt"
+probed="file crash $REPORT kxspike-cplain env=$tmp/crash.env stdin=$tmp/crash.stdin"
+grep -qxF "PROBE $probed" "$tmp/shown.txt" && grep -qxF "PROBE --as-nobody $probed" "$tmp/shown.txt"
+check "both readers probe the crash report of the process for its values" $?
+
+printf '#!/bin/sh\nexit 1\n' >"$tmp/bin/probe"
+/bin/bash "$tmp/run-part.sh" probe_live a 11 c a | grep -q '^INCONCLUSIVE | case=a reader=same-user '
+check "a failed probe of the same user is reported as INCONCLUSIVE" $?
 
 # From here on whole copies of the two scripts run. The stubs describe a guest where nothing is wrong. A variable changes one answer.
 
@@ -171,6 +195,8 @@ stops "run.sh stops when kxspike-plain has the hardened runtime" "the plain prog
 run USER_ID=501 run.sh
 [ "$status" = 0 ] && [[ $shown == *"info | /bin/sleep flags="*"raw output: $HOME/invalid.kexat.spike.tm-sp-27."* ]]
 check "run.sh passes every start check in a guest where nothing is wrong" $?
+[[ $shown == *$'\nINCONCLUSIVE | reader=nobody | the other-user part was not run to its end\n'* ]]
+check "run.sh reports a skipped other-user part as INCONCLUSIVE" $?
 
 # admin-other-user.sh
 
