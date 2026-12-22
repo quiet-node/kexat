@@ -61,7 +61,7 @@ open_script() { # script, the one thing that differs from an allowed start (NAME
   shift 2
   if [ "$script" = admin-setup.sh ]; then my_id=0; fi
   env -u SSH_CONNECTION HOME="$tmp" GUEST=1 MY_ID="$my_id" TERMINALS="0 1" SIP=enabled SESSION=stub BOOTED='{ sec = 1, usec = 0 }' \
-    EXISTS=none ACCOUNT=none "$differs" /bin/bash "$tmp/open-$script" "$@" </dev/null 2>&1
+    EXISTS=none ACCOUNT=none SUDO_UID=501 SUDO_GID=20 "$differs" /bin/bash "$tmp/open-$script" "$@" </dev/null 2>&1
 }
 starts() { # description, script, arguments
   local about=$1 script=$2
@@ -95,6 +95,9 @@ starts "in the allowed environment" admin-setup.sh "$tmp/package" "$sum"
 refuses "outside a virtual machine" admin-setup.sh GUEST=0 "$tmp/package" "$sum"
 refuses "when it cannot tell whether this is a virtual machine" admin-setup.sh GUEST= "$tmp/package" "$sum"
 refuses "without root" admin-setup.sh MY_ID=501 "$tmp/package" "$sum"
+refuses "when it was not started with sudo" admin-setup.sh SUDO_UID= "$tmp/package" "$sum"
+refuses "when sudo was started by root" admin-setup.sh SUDO_UID=0 "$tmp/package" "$sum"
+refuses "when sudo was started with group 0" admin-setup.sh SUDO_GID=0 "$tmp/package" "$sum"
 refuses "when standard input is not a terminal" admin-setup.sh TERMINALS=1 "$tmp/package" "$sum"
 refuses "when standard output is not a terminal" admin-setup.sh TERMINALS=0 "$tmp/package" "$sum"
 refuses "without a package" admin-setup.sh NONE= "$tmp/no-package" "$sum"
@@ -296,8 +299,8 @@ part() { # name, pattern of the first line, pattern of the line after the part
   {
     cat <<'EOF'
 set -u
-HERE=. LABEL=stub LOGIN_USER=kxspikeu ROLES="_kxspike _kxspike-parse _kxspike-courier"
-ROOT="$DIR/root" PLIST="$DIR/plist" LOG="$DIR/log" PKG=package
+HERE="$DIR/here" LABEL=stub LOGIN_USER=kxspikeu ROLES="_kxspike _kxspike-parse _kxspike-courier"
+ROOT="$DIR/root" PLIST="$DIR/plist" LOG="$DIR/log" PKG="$DIR/package"
 COPY="$ROOT/copy" STARTS="$DIR/starts"
 stop() { echo "INCONCLUSIVE | setup | $1"; exit 2; }
 say() { echo "$*" | tee -a "$LOG"; }
@@ -312,8 +315,9 @@ sysadminctl() {
 }
 install() {
   if [ "${BROKEN:-}" = install ]; then return 1; fi
-  if [ "$1" = -d ]; then mkdir "${!#}"; else echo "${SPOILED:-package}" >"${!#}"; fi
+  if [ "$1" = -d ]; then mkdir "${!#}"; else called install "$@"; echo installed >"${!#}"; fi
 }
+chown() { :; }
 pkgutil() {
   case "$1" in
     --check-signature) [ "${BROKEN:-}" != signature ] && [ "$2" = "$COPY" ] ;;
@@ -331,6 +335,7 @@ sysctl() { [ "${BROKEN:-}" = session ] || echo B1; }
 launchctl() { if [ "$1" = bootstrap ]; then echo "${LINE:-}" >"$STARTS"; fi; }
 sleep() { :; }
 EOF
+    awk '/^copy_as_person[(][)] /, /^}/' admin-setup.sh
     awk -v first="$2" -v after="$3" '$0 ~ first { on = 1 } on && $0 ~ after { ended = 1; exit } on { print } END { exit !ended }' admin-setup.sh
   } >"$tmp/$1.sh"
   check "the part $1 of admin-setup.sh is found" $?
@@ -345,20 +350,34 @@ run_part() { # part; what differs is in the environment
   export DIR
   touch "$DIR/calls" "$DIR/made"
   if [ "$1" != package-copy ]; then mkdir "$DIR/root"; fi
+  mkdir "$DIR/here"
+  echo "${SPOILED:-package}" >"$DIR/package"
+  echo daemon >"$DIR/here/qa-s-1-daemon.sh"
+  echo plist >"$DIR/here/stub.plist"
+  local closed=${CLOSED:-}
+  if [ -n "${LINKED:-}" ]; then mv "$DIR/package" "$DIR/secret" && ln -s "$DIR/secret" "$DIR/package"; closed=secret; fi
+  if [ -n "$closed" ]; then chmod 000 "$DIR/$closed"; fi
   echo "stub ${USERS:-501}" | tr ' ' '\n' >"$DIR/Users"
   echo "stub ${GROUPS_USED:-20}" | tr ' ' '\n' >"$DIR/Groups"
-  answer=$(SUM=$(echo package | shasum -a 256 | cut -d ' ' -f 1) /bin/bash "$tmp/$1.sh" 2>/dev/null; echo ENDED)
+  answer=$(SUDO_UID=$(id -u) SUDO_GID=$(id -g) SUM=$(echo package | shasum -a 256 | cut -d ' ' -f 1) /bin/bash "$tmp/$1.sh" 2>/dev/null; echo ENDED)
 }
 
+mode() { ls -l "$1" | cut -c 1-10; }
 run_part package-copy
-[ "$answer" = ENDED ] && [ -s "$DIR/root/copy" ]
-check "admin-setup.sh goes on with a package that has the given SHA-256" $?
+[ "$answer" = ENDED ] && [ "$(cat "$DIR/root/copy")" = package ] && [ "$(mode "$DIR/root/copy")" = -rw------- ]
+check "admin-setup.sh goes on with a package that has the given SHA-256, in a copy that only root may read" $?
 SPOILED=other run_part package-copy
 only INCONCLUSIVE "${answer%ENDED}" && [ ! -e "$DIR/root" ]
 check "admin-setup.sh stops and leaves nothing when the copy has another SHA-256" $?
 BROKEN=install run_part package-copy
 only INCONCLUSIVE "${answer%ENDED}"
-check "admin-setup.sh stops when the package cannot be copied" $?
+check "admin-setup.sh stops when the install root cannot be made" $?
+CLOSED=package run_part package-copy
+only INCONCLUSIVE "${answer%ENDED}" && [ ! -e "$DIR/root" ]
+check "admin-setup.sh stops and leaves nothing when the person who started sudo cannot read the package" $?
+LINKED=yes run_part package-copy
+only INCONCLUSIVE "${answer%ENDED}" && [ ! -e "$DIR/root" ]
+check "admin-setup.sh stops and leaves nothing when the package is a link to a file that the person cannot read" $?
 
 numbers() { awk '{ print $3 }' "$DIR/calls" | xargs; }
 USERS="501 450 1451" GROUPS_USED="20 452" run_part roles
@@ -411,6 +430,20 @@ B1 root stub;;FAIL;another account wrote the start line
 ;;FAIL;no start line
 ;install;INCONCLUSIVE;its files cannot be copied
 CASES
+LINE="B1 _kxspike stub" run_part daemon
+only PASS "${answer%ENDED}" && [ "$(cat "$DIR/plist")" = plist ] && [ "$(mode "$DIR/plist")" = -rw-r--r-- ] &&
+  [ "$(cat "$DIR/root/qa-s-1-daemon.sh")" = daemon ] && [ "$(mode "$DIR/root/qa-s-1-daemon.sh")" = -rwxr-xr-x ]
+check "admin-setup.sh installs the daemon files from the person's folder with their modes" $?
+for part in package-copy daemon; do
+  LINE="B1 _kxspike stub" run_part $part
+  ! grep -q "^install .*$DIR/\(package\|here/\)" "$DIR/calls"
+  check "the part $part of admin-setup.sh copies no file of the person's folder with the rights of root" $?
+done
+for closed in here/qa-s-1-daemon.sh here/stub.plist; do
+  LINE="B1 _kxspike stub" CLOSED=$closed run_part daemon
+  only INCONCLUSIVE "${answer%ENDED}"
+  check "admin-setup.sh copies no daemon file that the person who started sudo cannot read: $closed" $?
+done
 
 password_of() { grep -Eo 'throwaway-[0-9a-f]{12}' | head -1; }
 
