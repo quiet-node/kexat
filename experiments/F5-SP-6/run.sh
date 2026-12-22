@@ -59,17 +59,26 @@ check_seed_control() {
 }
 
 check_vectors() {
-    local reading key seed identity recipient status script_identity script_check count=0 wrong=0 undecided=0 wanted=0
+    local reading key seed identity recipient status script_identity script_check
+    local pairs=" " count=0 wrong=0 undecided=0 unexpected=0 wanted=0 missing
     if [ ! -f "$HERE/vectors.tsv" ]; then
         result INCONCLUSIVE "pinned vectors" "no vectors.tsv is committed yet"
         return
     fi
     # write-vectors.sh writes one vector for each synthetic key and each of the two label readings.
-    for key in $SYNTHETIC_KEYS; do wanted=$((wanted + 2)); done
+    for key in $SYNTHETIC_KEYS; do
+        pairs="${pairs}raw:$key terminated:$key "
+        wanted=$((wanted + 2))
+    done
     # The second test keeps a last line that has no line feed.
     while IFS=$'\t' read -r reading key seed identity recipient <&3 || [ -n "$reading" ]; do
         case $reading in '#'*) continue ;; esac
         count=$((count + 1))
+        # Each pair is taken off the list once, so a second vector for it is not expected.
+        case $pairs in
+            *" $reading:$key "*) pairs=${pairs/" $reading:$key "/ } ;;
+            *) unexpected=$((unexpected + 1)) ;;
+        esac
         derivation_agrees "$key" "$reading"
         status=$?
         if [ "$status" = 0 ]; then
@@ -88,22 +97,24 @@ check_vectors() {
             *) undecided=$((undecided + 1)) ;;
         esac
     done 3<"$HERE/vectors.tsv"
+    missing=$((wanted - count + unexpected))
     if [ "$count" = 0 ]; then
         result INCONCLUSIVE "pinned vectors" "vectors.tsv holds no vector"
     elif [ "$wrong" != 0 ]; then
         result FAIL "pinned vectors" "$wrong of $count vectors do not match, $undecided could not be compared"
     elif [ "$undecided" != 0 ]; then
         result INCONCLUSIVE "pinned vectors" "$undecided of $count vectors could not be compared"
-    elif [ "$count" != "$wanted" ]; then
-        result INCONCLUSIVE "pinned vectors" "vectors.tsv holds $count vectors, not $wanted"
+    elif [ "$unexpected" != 0 ] || [ "$missing" != 0 ]; then
+        result INCONCLUSIVE "pinned vectors" "repeated or not expected: $unexpected, missing: $missing of $wanted"
     else
         result PASS "pinned vectors" "$count vectors match"
     fi
 }
 
 # Encrypts from a pipe, so the writer cannot know the length beforehand.
+# Returns the exit status of the writer, or 90 when the writer ended without an error but the plaintext could not be read.
 encrypt() { # writer, recipient, plaintext file, encrypted file
-    local command
+    local command status
     new_call
     case $1 in
         rust) command=("$BIN/rust-age" encrypt "$2") ;;
@@ -111,6 +122,10 @@ encrypt() { # writer, recipient, plaintext file, encrypted file
     esac
     # shellcheck disable=SC2002 # the pipe is the point: the writer must see a stream, not a file
     cat "$3" | /usr/bin/time -l "${command[@]}" 2>"$STDERR" >"$4"
+    status=("${PIPESTATUS[@]}")
+    [ "${status[1]}" = 0 ] || return "${status[1]}"
+    # 141 means that the writer stopped reading. The comparison with the plaintext judges that.
+    case ${status[0]} in 0 | 141) ;; *) return 90 ;; esac
 }
 
 # Pipes the output of the derivation script into the reader. The file is an argument, the identity is not.
@@ -187,9 +202,14 @@ check_refused() { # check name, reader, recovery key, encrypted file, full plain
 }
 
 check_round_trips() {
-    local writer reader
+    local writer reader status
     for writer in rust go; do
-        if ! encrypt "$writer" "$RECIPIENT_1" "$OUT/big.plain" "$OUT/big.$writer.age"; then
+        encrypt "$writer" "$RECIPIENT_1" "$OUT/big.plain" "$OUT/big.$writer.age"
+        status=$?
+        if [ "$status" = 90 ]; then
+            result INCONCLUSIVE "stream of $BIG_BYTES bytes, written by $writer" "the plaintext could not be read, error file $STDERR"
+            continue
+        elif [ "$status" != 0 ]; then
             result FAIL "stream of $BIG_BYTES bytes, written by $writer" "the encrypt call failed: $(error_line). Read $STDERR first: a cause outside the program, such as a full disk, gives the same verdict"
             continue
         fi
@@ -234,7 +254,7 @@ check_header() { # writer
     local types inspected wanted=0 grease=0 other=0 type evidence
     # Stanza lines start with "-> "; the header ends at the line that starts with "---".
     types=$(LC_ALL=C awk '/^---/ { exit } /^-> / { print $2 }' "$OUT/big.$1.age")
-    inspected=$("$BIN/age-inspect" --json "$OUT/big.$1.age" |
+    inspected=$(set -o pipefail; "$BIN/age-inspect" --json "$OUT/big.$1.age" |
         "$PY" -I -B -c 'import json, sys; print("\n".join(json.load(sys.stdin)["stanza_types"]))') || inspected="unreadable"
     set -f
     for type in $types; do
@@ -349,4 +369,6 @@ main() {
 require_guest >/dev/null
 new_output
 main 2>&1 | tee "$OUT/raw.txt"
-exit "${PIPESTATUS[0]}"
+status=("${PIPESTATUS[@]}")
+[ "${status[1]}" = 0 ] || stop "raw.txt is not complete"
+exit "${status[0]}"

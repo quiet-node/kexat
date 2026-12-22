@@ -5,7 +5,7 @@
 set -u
 set +a +x
 # Every variable of these scripts that holds key material. A name that the caller exported would carry the key into the environment of each child program.
-unset -v KEY OTHER_KEY SYNTHETIC_KEYS key seed identity script_identity script_check synthetic
+unset -v KEY OTHER_KEY SYNTHETIC_KEYS key seed identity script_identity script_check synthetic pairs
 umask 077
 ulimit -c 0
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -41,7 +41,7 @@ new_output() {
 prepare() {
     [ -f "$HERE/target/bin.sha256" ] || stop "nothing is built: run build.sh first"
     (cd "$BIN" && shasum -a 256 -c ../bin.sha256) || stop "the programs differ from what build.sh built"
-    cat "$HERE/target/versions.txt"
+    cat "$HERE/target/versions.txt" || stop "the list of versions is missing"
     PY=$(xcrun -f python3) || stop "python3 is missing"
     "$PY" --version
     /usr/bin/touch "$OUT/control-outside" || stop "sandbox control: a write outside the sandbox failed"
@@ -60,7 +60,7 @@ derive() { # recovery key, label reading, identity or check
 # Compares, for one recovery key: the seed between the script and the Rust side, the Bech32 text of the seed between the script and the Go library, and the recipient between the crate and the Go reference, which both must accept the identity. Sets RECIPIENT.
 # Returns 0 when all of this agrees, 1 when something differs or is not accepted, 2 when it could not be compared.
 derivation_agrees() { # recovery key, label reading
-    local crate reference status
+    local identity crate reference status
     RECIPIENT=
     derive "$1" "$2" check >/dev/null || return 2
 
@@ -75,7 +75,9 @@ derivation_agrees() { # recovery key, label reading
     echo "  Bech32 text, script against Go: exit $status"
     [ "$status" = 0 ] || return $((status == 3 ? 1 : 2))
 
-    crate=$(derive "$1" "$2" identity | "${SANDBOX[@]}" "$BIN/rust-age" recipient)
+    # Without an identity age-keygen ends as it does when it refuses one.
+    identity=$(derive "$1" "$2" identity) || return 2
+    crate=$(printf '%s\n' "$identity" | "${SANDBOX[@]}" "$BIN/rust-age" recipient)
     status=$?
     echo "  identity accepted by the crate: exit $status"
     case $status in
@@ -85,7 +87,7 @@ derivation_agrees() { # recovery key, label reading
         # 3 is a refusal. A crash on the identity counts as one.
         *) return 1 ;;
     esac
-    reference=$(derive "$1" "$2" identity | "${SANDBOX[@]}" "$BIN/age-keygen" -y)
+    reference=$(printf '%s\n' "$identity" | "${SANDBOX[@]}" "$BIN/age-keygen" -y)
     status=$?
     echo "  identity accepted by the Go reference: exit $status"
     case $status in

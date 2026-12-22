@@ -34,13 +34,15 @@ for program in "${PROGRAMS[@]}"; do
 done
 
 {
-    rustc --version
-    cargo --version
-    grep -A 3 '^name = "age"$' "$HERE/Cargo.lock"
-    go version -m "$BIN/age" "$BIN/age-keygen" "$BIN/age-inspect" "$BIN/encodecheck"
+    rustc --version &&
+        cargo --version &&
+        grep -A 3 '^name = "age"$' "$HERE/Cargo.lock" &&
+        go version -m "$BIN/age" "$BIN/age-keygen" "$BIN/age-inspect" "$BIN/encodecheck"
 } >"$TARGET/versions.txt" || stop "cannot record the versions"
-grep -q 'filippo.io/age.*v1\.4\.0.*h1:1WiolPTPrUqRHJEnqIBkUs31omwmDJTLFwVln7MHorI=' "$TARGET/versions.txt" ||
-    stop "the Go tools do not carry the pinned age version and checksum"
+for program in age age-keygen age-inspect encodecheck; do
+    go version -m "$BIN/$program" | grep -q 'filippo.io/age.*v1\.4\.0.*h1:1WiolPTPrUqRHJEnqIBkUs31omwmDJTLFwVln7MHorI=' ||
+        stop "$program does not carry the pinned age version and checksum"
+done
 # run.sh trusts bin.sha256, so a partial list must never carry that name.
 rm -f "$TARGET/bin.sha256"
 (cd "$BIN" && shasum -a 256 "${PROGRAMS[@]}") >"$TARGET/bin.sha256.partial" ||
