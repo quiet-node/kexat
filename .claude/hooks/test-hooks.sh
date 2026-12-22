@@ -169,9 +169,10 @@ git_init() {
   git config commit.gpgsign true
 }
 
+# Automatic maintenance is off for this one commit, since git runs it in the background and it can repack the repository while a case compares snapshots. It is not turned off in the repository's configuration, so the hook's git commands run with git's defaults.
 base_commit() {
   git add -A
-  git -c commit.gpgsign=false commit --quiet -m base
+  git -c maintenance.auto=false -c commit.gpgsign=false commit --quiet -m base
   git update-ref refs/remotes/origin/main HEAD
 }
 
@@ -753,7 +754,14 @@ for name in "$(printf 'k\303\251.pem')" "$(printf 'k\tx.pem')" 'k"x.pem' '-k.pem
 done
 
 echo "-- the real repository is left as it was"
-make_docs "$s"
+GIT_TRACE="$work/trace" make_docs "$s"
+out=
+err=$(grep 'git maintenance run' "$work/trace")
+grep -q 'built-in: git commit' "$work/trace" && code=0 || code=1
+check "the setup commit starts no background git maintenance" 0 stderr ""
+err=$(git config --get-regexp '^(maintenance|gc)\.' 2>&1)
+code=$?
+check "the test repository's configuration leaves git maintenance at its defaults" 1 stderr ""
 printf 'New line.\n' >>docs/a.md
 snapshot() { git count-objects -v; find . -path ./.git -prune -o -print | sort; cksum <"$(git rev-parse --git-path index)"; }
 before=$(snapshot)

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (PD-30; formerly PRD OQ-31). Amended 2026-12-07 (PD-30, see Amendment). Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust age crate for the post-quantum recipient; no XPC peer API.
+Accepted 2026-12-07 (PD-30; formerly PRD OQ-31). Amended 2026-12-07 (PD-30, see Amendment). Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust age crate for the post-quantum recipient; no XPC peer API. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): no Touch ID is needed in 0.1, so that part of the floor applies from 0.2; Apple silicon and macOS 15 or later stay the floor.
 
 ## Date
 

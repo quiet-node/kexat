@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-12 (maintainers; PRD PD-93); proposed 2026-12-11. It folds in the maintainers' decisions of 2026-12-11 (PRD PD-62, PD-67, PD-68, PD-72 to PD-74, PD-86) and the technical lead's rulings of the same day, which maintainers may revisit (PD-77, PD-79 to PD-81, PD-83). Pending spikes SA/S-11, for the website login and passkey rows only, which are not built until it passes; the rest of the record structure has no gating spike of its own. No claim that depends on a spike is made until it passes. Lifts the record structure out of the SA 5.1 entity table into one home; every field that was new relative to SA 5.1 is marked proposed and is accepted with this ADR. Holds the owner setting for the starting level of records an agent created (PD-68), which covers everything an agent creates (PRD PD-72, answering OQ-79). The candidate fields (OQ-70), Free website logins and passkeys against PD-11 (OQ-82) and what "pending" means for a record an agent created (OQ-62) are settled by PD-81, PD-80 and PD-83; the generated value on an existing record stays open as OQ-84, and a second agent-created record for a covered place as OQ-86. The passkey signing algorithm stays open and waits for its own ADR against ADR 0045. Amended 2026-12-12 (see Amendment, the rulings of 2026-12-12): with the starting-level setting on, an API key an agent created is usable at once at the host it recorded, frozen at creation (PRD PD-88), and a passkey an agent creates needs no Touch ID and starts at Free (PRD PD-89); the interim exceptions for OQ-91 and OQ-93 no longer hold. Amended 2026-12-13 (see Amendment, owner passkey registrations): with the starting-level setting on, a passkey the owner registers through the bridge also starts at Free with no Touch ID, a stated limit, and the owner window warns of it when the owner turns the setting on (PRD PD-94).
+Accepted 2026-12-12 (maintainers; PRD PD-93); proposed 2026-12-11. It folds in the maintainers' decisions of 2026-12-11 (PRD PD-62, PD-67, PD-68, PD-72 to PD-74, PD-86) and the technical lead's rulings of the same day, which maintainers may revisit (PD-77, PD-79 to PD-81, PD-83). Pending spikes SA/S-11, for the website login and passkey rows only, which are not built until it passes; the rest of the record structure has no gating spike of its own. No claim that depends on a spike is made until it passes. Lifts the record structure out of the SA 5.1 entity table into one home; every field that was new relative to SA 5.1 is marked proposed and is accepted with this ADR. Holds the owner setting for the starting level of records an agent created (PD-68), which covers everything an agent creates (PRD PD-72, answering OQ-79). The candidate fields (OQ-70), Free website logins and passkeys against PD-11 (OQ-82) and what "pending" means for a record an agent created (OQ-62) are settled by PD-81, PD-80 and PD-83; the generated value on an existing record stays open as OQ-84, and a second agent-created record for a covered place as OQ-86. The passkey signing algorithm stays open and waits for its own ADR against ADR 0045. Amended 2026-12-12 (see Amendment, the rulings of 2026-12-12): with the starting-level setting on, an API key an agent created is usable at once at the host it recorded, frozen at creation (PRD PD-88), and a passkey an agent creates needs no Touch ID and starts at Free (PRD PD-89); the interim exceptions for OQ-91 and OQ-93 no longer hold. Amended 2026-12-13 (see Amendment, owner passkey registrations): with the starting-level setting on, a passkey the owner registers through the bridge also starts at Free with no Touch ID, a stated limit, and the owner window warns of it when the owner turns the setting on (PRD PD-94). Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 every record is Free, its host and each secret's blind or visible mark are fixed at save, and a deleted record keeps every version and can be restored. Amended 2026-12-22 (see Amendments; each Proposed, pending the PRD question named): the type `environment_value` (PRD OQ-174); what an import match shows (PRD OQ-143); the kind as an agent-readable field (PRD OQ-157); what an agent may learn of a deleted record (PRD OQ-159); the username of a website login in 0.1 (PRD OQ-160); the version number, and the name in each version (PRD OQ-161).
 
 ## Date
 
@@ -150,3 +150,53 @@ The maintainers decided on 2026-12-13 (PRD PD-94, answering OQ-95). Where this a
 ADR 0059 items 9 and 10 (PRD OQ-121, OQ-122) propose that in 0.1 a record's host is fixed when the record is saved and never changes, with no change command and no copy to a new host, and that each secret carries a blind or visible mark fixed at save. Item 3 (OQ-117) proposes that every record is Free, so the starting-level setting and the owner review of agent records do not apply in 0.1. The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-117, OQ-121 and OQ-122 are ruled.
 
 ADR 0059 item 24 (PRD OQ-118, OQ-119) proposes these 0.1 record rules. Delete sets status `deleted` and keeps every version payload, which amends the SA 5.1 tombstone rule for 0.1; restore is in place, with the same item id, host and mark, appended as a new version. `set_value{ref, value, expected_version}` is refused with a fixed `version_conflict` code on mismatch, and delete and restore likewise. A generated signup password version is current at once and committed with full fsync before the value is returned (the pending state of PD-67 has no exit in 0.1). Refs resolve to an immutable record id that is never reused after delete; a host-only match is refused when more than one record covers the host. `kexat list` and each session's first reply show "value changed <time> by <label>". Stated limit: an agent can replace a secret's value with its own; the host stays fixed, the account behind the key does not (T-055). Item 26 (OQ-126, OQ-127) proposes that import never writes into a record it did not create: dedupe uses an import fingerprint (the export item id when present, else type plus exact host plus username) stored only on import-created records; the same fingerprint with the same value is skipped, with a new value is a new version, and a collision with a non-import record or two rows with one fingerprint is shown as a conflict, unchecked. The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-118, OQ-119, OQ-126 and OQ-127 are ruled.
+
+## Amendment (2026-12-22): the type `environment_value` (Proposed)
+
+Proposed, pending PRD OQ-174; it takes effect only when maintainers accept it, together with the amendment of the same date to ADR 0059 on the record kind and the blind mark.
+
+- **New type.** The closed set of types gains `environment_value`: a value that a program must read itself, such as a token in an environment variable. In the policy digest of the ADR 0016 amendment of 2026-12-22 (Decision 4) its item type has the value 8 and its place kind the value 3, look-up only. This amendment adds both values to the tables there, and they need the review of ADR 0042.
+- **Fields.** Its fields are a name, a place and the value. The type has no injection header or prefix, no username and no authenticator seed.
+- **Value.** The value is sealed like every other secret (rule 2) and is visible to agent.
+- **Place.** The place serves only to find the record and is never a courier destination.
+- **After 0.1.** The type stays in the set after 0.1. How the guard level and the hand-over switch apply to it in 0.2 is decided with the 0.2 plan.
+
+## Amendment (2026-12-22): what an import match shows (Proposed)
+
+Proposed, pending PRD OQ-143; it takes effect only when maintainers accept it, together with the amendment of the same date to ADR 0059 on import. It applies to 0.1 only.
+
+- **Rule 5, an added exception.** The core cannot tell an import the owner started from one an agent sends. An agent that sends an import row with the fingerprint of a record made by an earlier import may therefore learn that this record exists, its host, whether it holds the value sent (for a login, only when the host sent is the same) and, for an API-key row, the record's header and prefix.
+- **Conflicts.** A row that collides with a record no import made is shown as a conflict, so the agent may learn that a record for that host and username exists.
+- **Unchanged.** The reply carries no value and no username the agent did not send, and a deleted record is never shown.
+
+## Amendment (2026-12-22): the kind as an agent-readable field (Proposed)
+
+Proposed, pending PRD OQ-157; it takes effect only when maintainers accept it, together with the amendment of the same date to ADR 0059 on a record's kind. It applies to 0.1 only.
+
+- **Rule 5.** An agent may also learn the type of a record that is not deleted, by asking by its place or by its `ref`.
+- **By `ref`.** An agent that asks by `ref` also gets the place of that record.
+- **Unchanged.** Notes and custom fields stay unreadable to agents, and there is no list.
+
+## Amendment (2026-12-22): what an agent may learn of a deleted record (Proposed)
+
+Proposed, pending PRD OQ-159; it takes effect only when maintainers accept it, together with the amendment of the same date to ADR 0059 on a delete whose reply was lost. It applies to 0.1 only.
+
+- **Rule 5, an added exception.** An agent that names a deleted record by its `ref` in a delete or a restore may learn that the record exists and is deleted, and its version number. The reply to a delete that is repeated with the right version number states both; `version_conflict` shows that the record exists, a look-up that does not find it then shows that it is deleted, and the number can be found by trying.
+- **Unchanged.** No reply about a deleted record carries its name, place, type, username or value. A look-up never shows a deleted record, by place or by `ref`.
+
+## Amendment (2026-12-22): the username of a website login in 0.1 (Proposed)
+
+Proposed, pending PRD OQ-160; it takes effect only when maintainers accept it, together with the amendment of the same date to ADR 0059 on the username of a login. It applies to 0.1 only.
+
+- **Rule 5, an added exception.** The `reveal` reply that returns a website login's password to an agent also returns its username. No other reply, message or log entry carries it.
+- **Storage.** The username stays sealed in the version payload.
+- **`kexat list`.** Where the amendment of 2026-12-21 names `kexat list`, it is a root step of the owner and not an agent command.
+- **After 0.1.** The username row of the field table stands as written for 0.2.
+
+## Amendment (2026-12-22): the version number, and the name in each version (Proposed)
+
+Proposed, pending PRD OQ-161; it takes effect only when maintainers accept it, together with the amendment of the same date to ADR 0059 on the version check for `edit_item`. It applies to 0.1 only.
+
+- **Rule 5.** An agent may also learn the current version number of a record that is not deleted, in a look-up and in the reply to its own save or change.
+- **Rule 6.** A change of the name or the username appends a new item version, as a change of the value does.
+- **Name.** Each version payload also holds the name the record had in that version. The record row holds the current name.

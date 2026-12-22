@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5, findings RT-3, RT-5). Amended 2026-12-11 (see Amendment; its content is Proposed): high-water mark for a restore on this Mac.
+Accepted 2026-12-07 (decision panel F5, findings RT-3, RT-5). Amended 2026-12-11 (see Amendment; its content is Proposed): high-water mark for a restore on this Mac. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the supersession marker tag and body for release 0.1. Amended 2026-12-22 (see Amendment, rollback detection and failed opens in 0.1; Proposed, pending PRD OQ-169): in 0.1 an older vault stops serving until a restore; its rules on backup names and markers apply to every release.
 
 ## Date
 
@@ -61,3 +61,163 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 - **Rule.** The core keeps a non-secret high-water mark in its core-only state directory `data/state/` (SA 5.3), outside every generation so a restore does not replace it: the vault epoch, the log entry count, the name tag and the date of the newest backup file the courier has acknowledged for the committed generation. Newest means highest in the order of (epoch, log count): one pair is below another when its epoch is lower, or when its epoch is equal and its log count is lower. A backup written for a staged generation (re-issue, rotation, restore) advances the mark only after that generation commits, so a cancelled or crashed operation never leaves a mark naming a backup of a generation that never committed. It only advances: an acknowledgement of a backup below the mark (for example a late courier retry of an older file) leaves it unchanged. The one exception is a committed restore, after which the first acknowledged backup of the restored generation replaces the mark. Each change is written by temporary name, `F_FULLFSYNC`, rename and directory fsync, and it is readable before unlock with no key. On a restore on this Mac, when the chosen backup's authenticated (epoch, log count) pair is below the mark in that order, which includes an older snapshot of the same epoch, the app shows a plain warning that a newer backup existed, with the mark's date, log count and epoch, and the restore continues only after an explicit owner confirmation. The confirmation is logged in the restored vault when the restore commits. Comparison uses epoch and log count, never the wall clock (REL-16). An absent or unreadable mark means "unknown", never "nothing newer", and the app says so.
 - **What the mark holds.** Nothing secret: the epoch, log count and tag already appear in every backup file name (SA 5.4).
 - **Stated limits.** A new Mac has no mark, so the new-Mac limit above and TM T-062 are unchanged. Root or the core account can change or delete the mark, the same residual as rolling back the database. The mark warns; it does not prove which backup is newest.
+
+## Amendment (2026-12-22): byte layout of the supersession marker tag and body for release 0.1 (Proposed)
+
+**Status of this amendment: Proposed.**
+
+It waits for maintainers to accept it and for the internal cryptography review of ADR 0042. Until then the text above stands. It fixes the bytes that enter HMAC-SHA256, which SA 5.4 already names for the tag, and adds no primitive, mode or MAC construction (AGENTS.md section 3 rule 1). The choices that wait for a ruling are PRD OQ-133 (g) and (h), OQ-139 and OQ-140.
+
+### Context
+
+This ADR gives the marker body as "epoch e superseded by e+1 at log count n", tagged under the retired K_name. SA 5.4 gives the file name, `<vid8>-e<old>-superseded-<tag>.marker`. No record gives the label of the tag, its input or the exact bytes of the body. The ADR 0016 amendment of 2026-12-13, rule 15, assigns this gap to this ADR. "Rule n" below means a rule of that amendment, read as in force.
+
+### Scope
+
+- **Release 0.1 writes this marker.** 0.1 has no re-issue of the recovery key (ADR 0059 item 19, `reissue_recovery_key`), but it has restore, and a restore in 0.1 rotates the keys as SA 6.14 step 5 sets out (ADR 0059, Rulings, "Restore in 0.1"). That step raises the epoch and makes a new K_name, with the restored one retired, and step 6 writes the marker. ADR 0059 item 1 leaves the backup format unchanged. The layout is therefore fixed now and not deferred.
+- **0.2.** The move from 0.1 to 0.2 is a full master-key rotation (ADR 0059, Consequences, M6). 0.2 takes this layout over or records its own version by its own amendment. No field here exists only for 0.2.
+- **Not set here.** When a marker is written, which process lists the backup folder in 0.1, and how `held` is entered and left in 0.1. The rule above lets the owner leave `held` by a restore or by accepting the older vault, with Touch ID. Release 0.1 has no Touch ID and no `accept_older_vault` (ADR 0059 item 19), so only the restore of the root install tool is left. No record says so for `held`; maintainers rule on it before the 0.1 rollback check is built. This amendment changes none of the rules above.
+- **Where the body is read (proposed).** In the core, only after its tag has matched, because the K_name list is there. ADR 0059 item 12 and SA 3 do not list this body among the inputs that the 0.1 core parses, so acceptance adds it there and to the F2/S-1 fuzz gate.
+
+### Decision
+
+#### 1. The tag
+
+HMAC-SHA256, key: the K_name of the old epoch, which the rotation retires. Label `backup-superseded/v1`, registered by the ADR 0016 amendment of 2026-12-22 (Proposed). Output: the first 16 bytes of the HMAC. SA 5.4 and ADR 0015 already record that truncation for `<tag>`, and it is recorded here for rule 8. There is no nonce.
+
+| # | Field | Encoding (rule n) | Width or cap |
+|---|---|---|---|
+| 1 | Label `backup-superseded/v1` | ASCII bytes, then 0x00 (3) | 21 bytes |
+| 2 | Vault id, in full | Raw bytes (8) | 16 bytes |
+| 3 | Old key epoch, the `<old>` of the file name | u64 (5, 6) | 8 bytes |
+| 4 | Body, the file's bytes as received | u32 length, then the bytes (5, 7, 8) | 4 bytes plus at most 95 |
+
+The new epoch and the log count are inside the body, so the tag covers them there and they are not repeated as fields. The old epoch is a field as well, because the name shows it: a marker renamed to another epoch fails its tag check. The vault id is in full because the name shows only its first 8 characters.
+
+#### 2. The body
+
+The file holds the body and nothing else. Proposed: the body is the recorded sentence in ASCII, `epoch <e> superseded by <e+1> at log count <n>`, with one space between words, no quotation marks and no newline. For example, `epoch 1 superseded by 2 at log count 5310`.
+
+| Part | Form | Cap |
+|---|---|---|
+| `<e>` | Old key epoch, decimal, no sign and no leading zero (0 is `0`, valid for `<n>` only), below the largest u64 | 20 digits |
+| `<e+1>` | New key epoch, same form, exactly one more than `<e>`, at most the largest u64 | 20 digits |
+| `<n>` | Log count, same form, at most the largest u64 | 20 digits |
+| Fixed text | The 35 other characters, spaces included | 35 bytes |
+
+- **Cap: 95 bytes.** It is 35 plus three numbers of at most 20 digits, the length of the largest u64.
+- **Decimal text is allowed here.** Rule 5 bars decimal text in a field that Kexat encodes into an input, and exempts this body by name, because it enters whole as one byte string.
+- **Meaning of n (proposed; the records do not define it).** It is the log count of the newest entry under the old epoch that the new generation carries over, before the new generation adds its first entry. No rule in the records compares it with anything, and this amendment adds none.
+- **No version field.** SA 5.7 says that every format carries a version, and the recorded sentence has none. The version is the suffix of the label. A changed body takes a new label.
+- **Alternative.** A binary body of a version byte and three u64 values needs no decimal parser. It is not recommended, because this ADR and SA 5.4 both record the sentence, and a person who opens the backup folder can read it.
+
+#### 3. The written form of the name
+
+The form is that of SA 5.4. `<vid8>`, `<old>` and `<tag>` are written as the ADR 0015 amendment of 2026-12-22 (Proposed), item 11, proposes for the other backup files: lowercase hexadecimal, and decimal with no leading zero. The tag is 32 characters, and a marker name is at most 81 ASCII characters.
+
+#### 4. Order of the checks
+
+- **Writer.** It builds the body, the tag and the name from the same values. The new epoch is computed with checked addition.
+- **Verifier.** (a) It reads at most 96 bytes and refuses a file longer than 95. (b) It builds the input from its own full vault id, the epoch in the name and the received body bytes. (c) It picks the keys by the epoch in the name. For the live epoch of the database it checks against, it computes the HMAC under the current K_name only. For a lower epoch it computes it under each retired K_name only. A higher epoch is refused here. It compares the 16 bytes in constant time. (d) Only after a match does it use any field of the body. (e) It checks that `<e>` equals the epoch in the name, that `<e+1>` is one more, and that the sentence rebuilt from the three numbers equals the received bytes. (f) It rebuilds the canonical name and compares it byte for byte with the file name, after a known conflict suffix is stripped (SA 4.3).
+- **Why the epoch picks the key.** A database that was rolled back to the old epoch still holds that epoch's K_name as its current one, so a genuine marker for its live epoch always verifies under the current K_name. That is the case this ADR exists to detect. A retired K_name is inside every old copy of the database and every old backup, so whoever opens one of those can compute a valid tag for any epoch number. A tag under a retired K_name on a marker for the live epoch is therefore never genuine and never changes state.
+- **A failure at any step.** The file is an "unrecognised file" and changes no state, as the rule for unauthenticated files above says. The size limits hold before any key is used.
+- **A verified marker.** For the live epoch it has the effect that this ADR already gives it. For a lower epoch, which the database has already retired, it changes no state. A marker for an epoch above the live one is an "unrecognised file": a genuine one is tagged under a K_name that this database does not hold.
+
+### Test vectors needed
+
+None is written here. They wait for M1 and belong to spike F5/SP-10.
+
+- One vector of body, input bytes, tag and name, and one with every number at 20 digits.
+- Refusal cases for the tag: a renamed epoch, another vault id, one changed body byte, a wrong K_name, a marker for the live epoch tagged under a retired K_name, a marker for an epoch above the live one tagged under the current or a retired K_name, a length prefix one byte short and one byte long, and a tag of the same body under `backup-name/v1`.
+- Refusal cases for a body with a valid tag: an epoch that differs from the name, a new epoch that is not one more, the largest u64 as the old epoch, a log count one above the largest u64 (still 20 digits), a leading zero, a trailing newline, a double space and an empty body.
+- A body of 96 bytes, refused before the tag is computed.
+
+### Evidence
+
+- **HMAC truncation.** RFC 2104 section 5 lets an application output "the t leftmost bits of the HMAC computation" and recommends a length of not less than half the hash output and not less than 80 bits. The recorded 16 bytes are 128 bits, half of the 256-bit output. VERIFIED, https://www.rfc-editor.org/rfc/rfc2104.txt , 2026-12-22.
+- **Repository facts.** The name, the truncation and the sentence are in SA 5.4, the restore steps in SA 6.14, and the 0.1 restore ruling in ADR 0059. VERIFIED by reading them, 2026-12-22.
+
+### Consequences
+
+- **At acceptance, in the same change or linked ones (AGENTS.md section 5 step 5):** SA 5.4 (the label, the input and the exact body), SA 5.2 (the registry row), SA 5.6 (which K_name a marker for the live epoch must verify under), SA 3 (its 0.1 note on what the core parses), SEC 5.1 (its list of HMAC labels), F5/SP-10 (the vectors), and the format document under `docs/format/`. The layout depends on the ADR 0016 amendments of 2026-12-13 and 2026-12-22 and on item 11 of the ADR 0015 amendment of 2026-12-22, so it is accepted with those or after them.
+- **No migration.** Nothing has been built, so no marker exists under an earlier reading.
+- **No security claim changes.** This amendment adds none to SEC 11 and weakens no guard.
+
+## Amendment (2026-12-22): rollback detection and failed opens in 0.1 (Proposed)
+
+Proposed, pending PRD OQ-169; it takes effect only when maintainers accept it. It can be accepted only together with the amendment of 2026-12-11, which defines the high-water mark it relies on. It applies to 0.1 only, except the rules under "Names and markers", which apply to every release. The Decision above stays as written for 0.2.
+
+In 0.1 there is no app to list the backup folders and no parser helper, so backup names are parsed in the `kexat` process (ADR 0059 item 12). There is no Touch ID, and `accept_older_vault` is absent (ADR 0059 item 19). The hold stays. This amendment sets who detects a rollback, what ends the hold, and what happens when the vault does not open. "Backup directory" means the core-owned directory beside `data/` that the ADR 0059 amendment of 2026-12-22 on the backup copier defines (PRD OQ-165), and "acknowledged" has the 0.1 meaning set there.
+
+**What holds the vault.** Pairs of (epoch, log count) are compared by epoch first and then by log count. The core enters `held` when one of these is true:
+
+- **Own mark.** The committed pair is below the high-water mark in `data/state/`. An absent or unreadable mark is "unknown": it is logged and does not hold.
+- **Newer name.** A backup name whose tag verifies under the current K_name for this vault id has a higher pair than the committed one, or has the live epoch and a `head8` that differs from the live log's head at that log count.
+- **Marker.** A supersession marker for the live epoch verifies.
+
+Nothing else holds the vault. A name that does not verify under the current K_name, a name of an earlier epoch, a file of an unfinished setup or restore, an unreadable file or an unreachable folder changes no state (Decision above).
+
+**Who checks, and when.**
+
+- **At every start, before any request is served,** the core checks its mark and the names in its own backup directory. By design an agent can write neither; this is UNVERIFIED until TM/SP-01 and F3/S3 have run.
+- **After the owner logs in, and at every later pass,** the copier lists copy 1, and copy 2 if mounted, and sends the core the parsed name fields and the bytes of each supersession marker in capped frames (ADR 0059 item 12). The core recomputes every tag and does not trust the copier. This check never delays `unlocked`.
+- **A hold found during service takes effect at once.** The core moves from `unlocked` to `held` and starts no new work. The reply of a request the courier has already sent is withheld with the reply-withheld code of SA 4.12, because its outcome is unknown. An import stage that is not committed is dropped. A root restore that is already running continues.
+- **Deletion waits for the check.** The core orders no deletion in a copy until it has checked the names listed there in the same pass.
+- **Content swapped under a valid name.** The copier rewrites a copy that is missing or does not match from the core's own set (ADR 0059 item 21). In 0.1 this takes the place of the app's hash check and of the fresh snapshot.
+
+**While held.**
+
+- Every agent request gets `vault_locked`, also while a restore runs. A log entry for such a refusal carries the reason code 24, `vault_locked`, which this amendment adds to the table of the ADR 0014 amendment of 2026-12-22. The copier's messages are not agent requests and are still served (PRD OQ-165).
+- The core changes no record, writes no new backup and deletes no backup, in its own directory or in a copy, except as part of a restore, committed or not, and the clean-up of `staged/` (ADR 0059 amendment of 2026-12-22, PRD OQ-165). A restore writes the last snapshot of the vault in force, which goes only into the backup directory, and the first backup of the restored vault with its copy (ADR 0059 amendment of 2026-12-22 on restore, PRD OQ-173).
+- The copier still puts back an acknowledged copy that is missing or does not match, because that restores an existing backup and creates none.
+- A restore that is cancelled or fails before its commit returns the core to `held`, never to `unlocked`.
+
+**The one exit.**
+
+- The root step `restore` (ADR 0059 item 19), with the recovery key that opens the chosen backup, ends the hold. No command accepts the older vault as it is.
+- It offers the backups in the core's own backup directory as well as those in copy 1 and copy 2, so deleting the copies does not remove the exit while the core's own set is intact.
+- Choosing a backup below the mark, or below the highest name the core has verified in any of these places, needs the explicit confirmation of the amendment of 2026-12-11, given in that step. The warning shows the higher of the two.
+- **Epoch rule.** The restored vault takes an epoch one above the highest epoch among the chosen backup, the vault in force, the mark, every backup name on this Mac or in a backup folder whose tag the core has verified, and both epochs of every supersession marker it has verified, leaving out any that cannot be read. This rule is the answer proposed to PRD OQ-140. A committed restore therefore always ends the hold.
+
+**When the vault does not open.** In 0.1 the core goes from `locked` to `unlocking` by itself at every start. If the open fails, the core wipes the keys from memory, which is the relock that TM/SP-26 requires, and stays up in `degraded` with one of these reasons:
+
+- **Data missing:** the key file or another file of the generation is absent, the key file is refused by the checks of the ADR 0008 amendment of 2026-12-22, or its vault id differs from the one in the Vault row. For a refused key file the reason names the failed check.
+- **Vault key or database damaged:** the key file passes its checks, but the key does not open the database. The core does not claim to know whether the key or the database is at fault.
+- **Trust anchors do not match:** an anchor or its MAC fails.
+- **Build too old:** the build is below the core floor; the reason names the build to install.
+
+The core never creates a new key file for an existing vault, never enters `uninitialized` from this state and never serves an agent. The exits are the root step `restore`, or a restart once the cause is gone, for example after the right build is installed. In `held` and in `degraded` the owner socket serves, to a peer with euid 0, `kexat status`, `kexat log`, `restore` and `kexat update`. In `degraded` the log is shown only where the database can still be read (SA 7.1; ADR 0059 amendment of 2026-12-22 on the owner's view, PRD OQ-149). An update needs no open vault, because the core checks the package against the signed manifest only. The root step `kexat list` (PRD OQ-160) is not served while the vault is held.
+
+- **Wrong `owner.hint`.** The core relocks and rewrites the hint from the anchor (SA section 8). In 0.1 nobody unlocks the vault, so the core then opens it again by itself, once. If the hint disagrees with the anchor a second time in the same start, the core stays in `degraded` with the reason "trust anchors do not match".
+- **Crash-loop counter.** A start that reaches `held` has opened the vault, so it clears the counter of ADR 0035 as reaching `unlocked` does. The counter is otherwise unchanged.
+
+**What is shown.** While the vault is not `unlocked`, every `kexat` command-line and MCP reply carries a fixed line with the state and the reason, in the place of the staleness banner of ADR 0059 item 21. While the vault is `unlocked` and the check of copy 1 has not finished since the last start, the line says that the backup check is pending, beside any staleness warning. The line does not explain the restore and never asks for the recovery key, because an agent reads it too; the owner guide explains the restore.
+
+**Names and markers.**
+
+- The tag of a backup name covers only the vault id and fields that the name itself carries, so `head8` and not the full log head. Otherwise a rolled-back vault, which does not know the newer log head, could not verify the newer name. The byte layout, and the choice of `head8`, are those of the ADR 0015 amendment of 2026-12-22 on byte layouts (PRD OQ-133 (a)). This changes a MAC input, and the marker rule below changes a tagged body, so both need the review of ADR 0042 before they are built.
+- A restore supersedes two epochs when the chosen backup is of an earlier epoch than the vault in force. Before the commit, the core prepares one supersession marker for the epoch of the chosen backup and one for the epoch of the vault in force, where that vault opens and the two differ. Each is tagged under the K_name of the epoch it supersedes, and its body has the form of the byte-layout amendment of the same date, `epoch <e> superseded by <f> at log count <n>`, where `<f>` is the epoch of the vault that replaces it. That amendment requires `<f>` to be exactly one more than `<e>`; this rule changes that, in its table of body fields and in check (e) of its verifier, to any epoch greater than `<e>`. In the marker for the vault in force, `<n>` is the log count of that vault when the write hold began, because the new generation carries over none of its entries.
+- The prepared markers are stored with the new generation. None is written to the backup directory or to a copy before the commit, so a cancelled or crashed operation never holds the vault still in force. After the commit, or at the next start if the core stopped in between, the core writes them to the backup directory and the copier copies them from there. No report of the copier removes a stored marker. The prior generation is deleted only after the markers are stored.
+- If the vault in force does not open, no marker can be made for its epoch, and `restore` says so.
+
+**Stated limits.**
+
+- A held vault stays closed when the owner has no recovery key that opens a surviving backup. That is the case when the key is lost, and also when the only backups left are of an earlier epoch whose key was thrown away after a restore. Nothing is deleted, but 0.1 has no other way to open it.
+- If only `data/` is rolled back, the mark goes back with it, but the backup directory beside it does not, and the check at start finds the newer names there. If the whole disk is rolled back, both go back, and only the check of copy 1 and copy 2 can detect it. Until the owner has logged in and that check has run, the older vault is served.
+- The backup place is kept in the database. If `data/` and the backup directory are both rolled back to a time before the place was changed, the copier checks the earlier folder. The newer backups in the current folder are then not seen, and the older vault is served until the owner sets the place again.
+- If the vault in force did not open at a restore, its epoch has no marker, and a later rollback of both `data/` and the backup directory to that vault is not detected.
+- A program running as the owner can stop the copier, or hide or delete the newer files in the copies, and so prevent that detection. It cannot cause a hold without a genuine newer name or marker.
+- Root and the vault role account can change the vault, the mark and the backup directory together, as before.
+
+**Options rejected.**
+
+- A root command that accepts the older vault: it reopens an action that ADR 0059 item 19 leaves out and adds one more path for old values and old permissions to return.
+- A warning with no hold: it drops the guard and fails TM/SP-26 and F5/SP-7.
+
+**Evidence.**
+
+- A LaunchAgent of the default session type loads only after a graphical login, so the copier cannot check copy 1 at boot. VERIFIED (`man launchctl` on the project's Mac, 2026-12-22).
+- SQLCipher reports a wrong key only at the first read, and a wrong key and a damaged file can give the same error. VERIFIED (Zetetic SQLCipher API page and vendor forum topic 6513, 2026-12-22).
+- An agent cannot write `data/state/` or the backup directory. UNVERIFIED (TM/SP-01, F3/S3).
+- The copier can list copy 1 and copy 2. UNVERIFIED (no spike row tests listing; SA/S-14 is to record it).
+- A backup is never acknowledged for a log count that a power cut can still take back. UNVERIFIED (RISK_REGISTER R-63). If it is false, a power cut can hold a healthy vault.
