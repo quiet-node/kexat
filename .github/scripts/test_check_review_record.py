@@ -175,6 +175,7 @@ class DecideTest(unittest.TestCase):
         for later in (
             review(marker(2, head=OTHER, result="not_clean"), commit=OTHER, time=late),
             review(marker(2, base=OTHER, result="not_clean"), time=late),
+            review(marker(2, result="not_clean"), commit=OTHER, time=late),
         ):
             with self.subTest(body=later["body"]):
                 self.assertIsNotNone(self.reason([review(), later]))
@@ -216,18 +217,23 @@ class DecideTest(unittest.TestCase):
             good.replace("round=1", "round=0"),
             good.replace("round=1", "round=\u0661"),
             good.replace(HEAD, HEAD[:7]),
+            good.replace(HEAD, HEAD + "a"),
+            good.replace(MERGE_BASE, MERGE_BASE[:7]),
+            good.replace(MERGE_BASE, MERGE_BASE + "c"),
             good.replace(HEAD, HEAD.upper()),
             good.replace("result=clean", "result=clean result=clean"),
             good.replace("result=clean", "result=CLEAN"),
+            good.replace("result=clean", "result=planted"),
             good.replace("keel-review", "keel-revieW"),
             good + "\u2028",
             "```\n" + good + "\n```",
             None,
         ):
             with self.subTest(body=body):
-                item = review()
+                item = review(time="2026-12-22T11:00:00Z")
                 item["body"] = body
                 self.assertIsNotNone(self.reason([item]))
+                self.assertIsNone(self.reason([review(), item]))
 
     def test_malformed_review_cannot_be_decided(self):
         cases = [
@@ -305,7 +311,7 @@ class FetchTest(unittest.TestCase):
     def test_too_many_pages_cannot_be_decided(self):
         self.assertEqual(len(self.fetch(Opener(*[[review()]] * (check.MAX_PAGES - 1)))), check.MAX_PAGES - 1)
         with self.assertRaises(check.CheckError):
-            self.fetch(Opener(*[[review()]] * (check.MAX_PAGES + 1)))
+            self.fetch(Opener(*[[review()]] * check.MAX_PAGES))
 
     def test_bad_replies_cannot_be_decided(self):
         url = "https://api.github.com/"
@@ -326,6 +332,8 @@ class FetchTest(unittest.TestCase):
                 check.round_records(self.fetch(Opener(page)), [REVIEWER], AUTHOR)
             self.assertNotIn(TOKEN, str(caught.exception))
             self.assertNotIn(PLANTED, str(caught.exception))
+            for decoder_message in ("Expecting value", "codec can't decode", "Exceeds the limit"):
+                self.assertNotIn(decoder_message, str(caught.exception))
 
     def test_an_error_reply_is_closed(self):
         # With ResourceWarning shown, as under unittest, Python 3.14 names an unclosed error reply, with its status
@@ -375,13 +383,15 @@ class MainTest(unittest.TestCase):
         self.config = keel_config("someone", REVIEWER.upper())
         self.env = {"GITHUB_REPOSITORY": "owner/name", "GITHUB_TOKEN": TOKEN}
 
-    def run_main(self, opener, merge_base=MERGE_BASE):
+    def run_main(self, opener, merge_base=MERGE_BASE, missing=None):
         event = self.root / "event.json"
         event.write_text(self.event if isinstance(self.event, str) else json.dumps(self.event), encoding="utf-8")
         allowlist = self.root / "allowlist.txt"
         allowlist.write_text(self.allowlist, encoding="utf-8")
         config = self.root / "keel.toml"
         config.write_text(self.config, encoding="utf-8")
+        if missing is not None:
+            (self.root / missing).unlink()
         out = io.StringIO()
         with (
             mock.patch.dict(os.environ, self.env, clear=True),
@@ -403,6 +413,12 @@ class MainTest(unittest.TestCase):
         self.assertEqual(self.run_main(Opener([review()]))[0], 0)
         self.assertEqual(self.run_main(Opener([]))[0], 1)
         self.assertEqual(self.run_main(Opener(b"{}"))[0], 2)
+
+    def test_a_round_by_the_author_is_not_accepted(self):
+        self.event = {"pull_request": pull_request(author=REVIEWER)}
+        code, out = self.run_main(Opener([review()], live=pull_request(author=REVIEWER)))
+        self.assertEqual(code, 1)
+        self.assertIn("other than the author", out)
 
     def test_an_allowlist_equal_to_the_keel_owners_is_accepted(self):
         self.config = keel_config(REVIEWER)
@@ -456,6 +472,7 @@ class MainTest(unittest.TestCase):
             ({"pull_request": {**good, "head": None}}, commit),
             ({"pull_request": {**good, "head": {"sha": 5}}}, commit),
             ({"pull_request": {**good, "head": {"sha": "main"}}}, commit),
+            ({"pull_request": {**good, "head": {"sha": HEAD[:7]}}}, commit),
             ({"pull_request": {**good, "head": {"sha": HEAD + "a"}}}, commit),
             ({"pull_request": {**good, "base": None}}, "no base branch"),
             ({"pull_request": {**good, "base": {"ref": 5}}}, "no base branch"),
@@ -518,8 +535,11 @@ class MainTest(unittest.TestCase):
         self.assertIn("usage: ", err.getvalue())
 
     def test_missing_file_cannot_be_decided(self):
-        with mock.patch.dict(os.environ, self.env, clear=True), contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(check.main([str(self.root / "none")] * 3 + [MERGE_BASE]), 2)
+        for name in ("event.json", "allowlist.txt", "keel.toml"):
+            with self.subTest(name=name):
+                code, out = self.run_main(Opener([review()]), missing=name)
+                self.assertEqual(code, 2)
+                self.assertIn("a file could not be read", out)
 
     def test_unexpected_error_cannot_be_decided(self):
         code, out = self.run_main(Opener(RuntimeError(PLANTED)))
@@ -536,8 +556,8 @@ class MainTest(unittest.TestCase):
 class WorkflowTest(unittest.TestCase):
     """The settings of review-record.yml and its report step.
 
-    For the step: which commit the script and its lists come from, and what each ending of the
-    script does to the job.
+    For the step: which commit the script and its lists come from, which merge base the script
+    is given, and what each ending of the script does to the job.
     """
 
     WORKFLOW = HERE.parent / "workflows" / "review-record.yml"
@@ -720,7 +740,7 @@ jobs:
         self.assertIn("base 1 # base list # base owners", out)
 
     def test_the_script_and_its_lists_come_from_the_tip_when_it_is_ahead_of_the_merge_base(self):
-        show = 'import sys\nprint("tip", *(open(path).read().strip() for path in sys.argv[2:4]))\n'
+        show = 'import sys\nprint("tip", *(open(path).read().strip() for path in sys.argv[2:4]), sys.argv[4])\n'
         for old_script in (self.UNDECIDED, None):
             with self.subTest(old_script=old_script):
                 old = self.commit(script=old_script, allowlist="# old list\n", config="# old owners\n")
@@ -728,7 +748,7 @@ jobs:
                 head = self.commit(old, script=self.UNDECIDED, allowlist="# head list\n", config="# head owners\n")
                 code, out = self.report(tip, head)
                 self.assertEqual(code, 0)
-                self.assertIn("tip # tip list # tip owners", out)
+                self.assertIn(f"tip # tip list # tip owners {old}\n", out)
 
     def test_the_script_of_the_head_runs_when_the_base_has_none(self):
         base = self.commit()
