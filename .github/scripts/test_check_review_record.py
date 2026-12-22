@@ -362,6 +362,7 @@ class CapTest(unittest.TestCase):
         self.assertEqual(check.PAGE_CAP_BYTES, 32 * 1024 * 1024)
         self.assertEqual(check.ALLOWLIST_CAP_BYTES, 64 * 1024)
         self.assertEqual(check.CONFIG_CAP_BYTES, 64 * 1024)
+        self.assertEqual(check.MAX_PAGES, 30)
 
 
 class MainTest(unittest.TestCase):
@@ -717,6 +718,17 @@ jobs:
         code, out = self.report(base, head)
         self.assertEqual(code, 0)
         self.assertIn("base 1 # base list # base owners", out)
+
+    def test_the_script_and_its_lists_come_from_the_tip_when_it_is_ahead_of_the_merge_base(self):
+        show = 'import sys\nprint("tip", *(open(path).read().strip() for path in sys.argv[2:4]))\n'
+        for old_script in (self.UNDECIDED, None):
+            with self.subTest(old_script=old_script):
+                old = self.commit(script=old_script, allowlist="# old list\n", config="# old owners\n")
+                tip = self.commit(old, script=show, allowlist="# tip list\n", config="# tip owners\n")
+                head = self.commit(old, script=self.UNDECIDED, allowlist="# head list\n", config="# head owners\n")
+                code, out = self.report(tip, head)
+                self.assertEqual(code, 0)
+                self.assertIn("tip # tip list # tip owners", out)
 
     def test_the_script_of_the_head_runs_when_the_base_has_none(self):
         base = self.commit()
