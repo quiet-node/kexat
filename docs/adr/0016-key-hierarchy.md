@@ -394,7 +394,7 @@ Proposed; it needs the review of ADR 0042 and takes effect only when maintainers
 **Part 1: the backup place and the write limits.**
 
 - **Decision 4.** The sentence that leaves the backup place and the write-limit values out of the 0.1 digest no longer holds. Both are policy rows and join the policy digest (ADR 0059, amendment pending PRD OQ-166).
-- **Decision 5.** Event type 32 of ADR 0014, "Backup place or write-limit value set by a root step", joins the policy-change types. The entry of a committed change of either value therefore moves field 6 and brings a new anchor MAC in the same transaction. In the event table of ADR 0014 its class reads "Yes".
+- **Decision 5.** Event type 32 of ADR 0014, "Backup place or write-limit value set by a root step", joins the policy-change types. The entry of a committed change of either value therefore moves field 6 and brings a new anchor MAC in the same transaction. The ADR 0014 amendment of this date pending PRD OQ-166 makes the same change to the event table and to the closed list under "Two classes of event"; the two are accepted together.
 - **Layout still owed.** The byte layout of these fields is not written. It is a further dated amendment of this ADR, with its test vectors and the review of ADR 0042. Until it is accepted, no policy digest is built for a vault that stores the two values, and neither is the root step that sets them. The same amendment decides whether the label `policy-digest/v1` can keep its name, which it can only while nothing has been built under it.
 
 **Part 2: item type 8 and place kind 3.**

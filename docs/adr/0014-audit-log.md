@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5); aggregation reading of FR-31 accepted 2026-12-07 (PD-36). Pending spike F5/SP-3. Amended 2026-12-07 (REL-05, REL-06, REL-12, REL-18; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-50, PD-53, see Amendment): no hourly log-delta files. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the log entry hash for release 0.1. Amended 2026-12-22 (see Amendment, older ADRs read for release 0.1; Proposed, pending PRD OQ-151): the 0.1 merge rule, no removal of closed segments, and where the owner reads the log.
+Accepted 2026-12-07 (decision panel F5); aggregation reading of FR-31 accepted 2026-12-07 (PD-36). Pending spike F5/SP-3. Amended 2026-12-07 (REL-05, REL-06, REL-12, REL-18; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-50, PD-53, see Amendment): no hourly log-delta files. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the log entry hash for release 0.1. Amended 2026-12-22 (see Amendment, older ADRs read for release 0.1; Proposed, pending PRD OQ-151): the 0.1 merge rule, no removal of closed segments, and where the owner reads the log. Amended 2026-12-22 (see Amendment, event type 32 is a policy change; Proposed, pending PRD OQ-166): the write-limit and backup-place entry moves the anchor MAC.
 
 ## Date
 
@@ -242,3 +242,11 @@ Proposed, pending PRD OQ-151; it takes effect only when maintainers accept it. T
 - **Reading and the size warning (item 13; PRD OQ-149).** There is no Kexat window. The owner reads the log with the root step `kexat log`, and `kexat status` shows the log size, with a warning above 256 MiB.
 
 The hash chain, the segments and the constant shape of refusal entries are unchanged. The text above stays in force for 0.2.
+
+## Amendment (2026-12-22): event type 32 is a policy change (Proposed)
+
+Proposed, pending PRD OQ-166; it is accepted only with part 1 of the ADR 0016 amendment of this date on the policy digest, and needs the review of ADR 0042 with it. It changes one class in the byte-layout amendment of this date and nothing else.
+
+- **Class.** Event type 32, "Backup place or write-limit value set by a root step", has the class "Yes" under "Policy change" in the event table.
+- **Closed list.** The list under "Two classes of event" becomes 5, 6, 9, 10, 31, 32, 37 and 38, and no other.
+- **Reason.** Both values are policy rows under the policy digest once PRD OQ-166 is accepted. A committed change of either must therefore bring a new anchor MAC, and the writer and the start check must read the same list.

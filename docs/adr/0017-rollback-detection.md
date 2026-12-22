@@ -240,13 +240,13 @@ Proposed, pending PRD OQ-140 and PRD OQ-169; it takes effect only when maintaine
 
 - One restore raises the epoch by at most 1,025 above B, so planted markers cannot bring it near the largest u64.
 - A committed restore still ends the hold: its epoch is above the mark, and its K_name is new, so no older name and no older marker verifies under it.
-- **Stated limit.** A restore of a backup whose epoch is at most 1,025 below the largest u64 can give the restored vault the largest u64 itself. That vault works, but every later restore over it is refused. No vault gets near that value by its own rotations. A backup that states such an epoch must still pass its check under K_auth (ADR 0015), so only a holder of the vault's keys can make one.
+- **Stated limit.** A restore of a backup whose epoch is at most 1,025 below the largest u64 can give the restored vault the largest u64 itself. That vault works, but every later restore over it and every later rotation of it is refused, a rotation that answers an exposed key included. No vault gets near that value by its own rotations. A backup that states such an epoch must still pass its check under K_auth (ADR 0015), so only a holder of the vault's keys can make one.
 - **Stated cost.** A genuine marker whose `<f>` is left out can let the restored vault share an epoch number with a vault that this Mac no longer holds. Their K_names differ, so neither verifies the names or the markers of the other for that epoch.
 
 **The marker body and its checks.** These lines replace the parts of the byte-layout amendment that assume a new epoch exactly one above the old one.
 
 - **Form.** The sentence is `epoch <e> superseded by <f> at log count <n>`. `<f>` is decimal in the same form as `<e>`, greater than `<e>` and at most the largest u64. The fixed text, the cap of 95 bytes and the tag input do not change.
-- **Writer.** `<f>` is the epoch of the vault that replaces the old one: the result above for a restore, and one more than `<e>`, with checked addition, for any other rotation.
+- **Writer.** `<f>` is the epoch of the vault that replaces the old one: the result above for a restore, and one more than `<e>`, with checked addition, for any other rotation. Where `<e>` is the largest u64, the rotation is refused with a typed error, before anything is written.
 - **Verifier, check (e).** `<e>` equals the epoch in the name, `<f>` is greater than `<e>`, and the sentence rebuilt from the three numbers equals the received bytes. The bound of step 3 is not part of this check. It decides only whether `<f>` counts for the epoch of a restored vault, so a marker for the live epoch still holds the vault whatever its `<f>` is.
 - **Meaning of n.** In the marker for the epoch of the chosen backup, and in the marker of a rotation without a restore, `<n>` stays the log count of the newest entry under the old epoch that the new generation carries over. In the marker for the vault in force, where its epoch differs from that of the chosen backup, it is the log count of that vault when the write hold began, because the new generation is built from the chosen backup and not from that vault. No rule compares it with anything.
 
@@ -254,7 +254,7 @@ Proposed, pending PRD OQ-140 and PRD OQ-169; it takes effect only when maintaine
 
 - Accepted by the verifier: `<f>` one above `<e>`, `<f>` several above `<e>`, and `<f>` at the largest u64.
 - Epoch of a restore: no marker; a marker under a retired K_name with `<f>` at B + 1,024 (counts), at B + 1,025 (left out) and at the largest u64 (left out, and the restore still commits); a name that states an epoch above B, tagged under a retired K_name (does not verify).
-- The largest values: B one below the largest u64 gives the largest u64, also with a marker whose `<f>` is the largest u64; B at the largest u64 is refused with the typed error and nothing is written.
+- The largest values: B one below the largest u64 gives the largest u64, also with a marker whose `<f>` is the largest u64; B at the largest u64 is refused with the typed error and nothing is written, for a restore and for a rotation.
 - `<n>` of both markers after a restore from an earlier epoch, and after a restore from a later epoch than that of the vault in force.
 
 **Options considered.**
