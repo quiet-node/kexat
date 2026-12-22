@@ -3,6 +3,7 @@
 #   sudo /bin/bash admin-install.sh PATH_OF_THE_BUILT_PROGRAM
 # It creates the role account _kxspike, the spike install root and one LaunchDaemon.
 set -u
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
 ROOT='/Library/Application Support/KexatSpike'
 LABEL='invalid.kexat.spike.sqlcipher'

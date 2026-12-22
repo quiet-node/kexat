@@ -3,6 +3,7 @@
 #   sudo /bin/bash admin-cleanup.sh
 # It removes only what admin-install.sh created. Deleting the guest does the same.
 set -u
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
 ROOT='/Library/Application Support/KexatSpike'
 LABEL='invalid.kexat.spike.sqlcipher'
