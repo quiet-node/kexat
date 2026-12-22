@@ -111,7 +111,7 @@ ADR 0059 item 2 (PRD OQ-116) proposes that in 0.1 the key that opens the vault i
 
 ## Amendment (2026-12-22): byte layout of the 0.1 key file (Proposed)
 
-**Status of this amendment: Proposed.** It waits for the maintainers and for the internal cryptography review of ADR 0042. No code depends on it before both. It changes no guard and makes no security claim: SEC section 11 stays the only claims list.
+**Status of this amendment: Proposed.** It waits for the maintainers and for the internal cryptography review of ADR 0042. No code depends on it before both. It changes no guard and makes no security claim: SEC section 11 stays the only claims list. The choices that wait for a ruling are PRD OQ-133 (e) and OQ-137.
 
 ### Context
 
@@ -120,7 +120,7 @@ ADR 0059 item 2 (Accepted 2026-12-21) replaces `slot_d.bin` in 0.1 with a key fi
 ### Scope
 
 - **In scope:** the key file of release 0.1.
-- **Out of scope:** slot D, its inner associated data, its nonce (PRD OQ-109), its epoch and its outer seal. They return in 0.2 with their own layout, under the M0 decision this ADR already requires. The migration from 0.1 to 0.2 is a full master-key rotation in a staged generation (ADR 0059, Consequences, M6), so a 0.2 build never re-wraps the MK of a 0.1 key file.
+- **Out of scope:** slot D, its inner associated data, its nonce (PRD OQ-109), its epoch and its outer seal. They return in 0.2 with their own layout, under the M0 decision this ADR already requires. The migration from 0.1 to 0.2 is a full master-key rotation in a staged generation (ADR 0059, Consequences, M6), so a 0.2 build never re-wraps the MK of a 0.1 key file. It still reads the file by the rules below, to open the 0.1 generation it migrates (SA 5.7 items 2 and 8).
 
 ### What the file holds
 
@@ -128,7 +128,7 @@ ADR 0059 item 2 (Accepted 2026-12-21) replaces `slot_d.bin` in 0.1 with a key fi
 |---|---|---|
 | MK | Yes | SEC 5.2, 0.1 note: the key file "holds MK with no further wrap". MK is 256 bits (SA 5.2). |
 | Vault id | Yes (Proposed) | The records are silent. K_db, the key that opens the database, is derived from MK with the vault id as the HKDF salt (SA 5.2), and the vault id is recorded in the Vault row inside that encrypted database (SA 5.1). The core therefore needs the vault id before it can open the database, and no record names a place to read it from. The key file is written with the generation and read at the same moment as MK, so it adds no file and no new commit point. The vault id is an identifier, not a secret. |
-| K_db, K_val, K_opd, K_anchor | No | Derived from MK (SA 5.2). |
+| K_db, K_val, K_opd, K_anchor | No | Derived from MK (SA 5.2). K_opd is not derived in 0.1 (ADR 0016, amendment of 2026-12-22, Proposed). |
 | K_auth, the wrapped K_val copy, K_name and retired K_name | No | Held in the database (SA 5.1, SA 5.2; SEC 5.2, 0.1 note). |
 | Key epoch | No | Held in the Vault row (SA 5.1). It is not needed to open the database. |
 | Slot epoch, `pending_epoch`, K_e, outer seal | No | There is no slot D and no K_e in 0.1 (SEC 5.2, 0.1 note; ADR 0016, amendment of 2026-12-21). |
@@ -152,22 +152,29 @@ A field that only 0.2 needs is absent from this layout, not reserved or zero-fil
 
 **Writing.**
 
-- The file is written once, when its generation is built, and is flushed with the rest of the generation before the `CURRENT` rename (ADR 0059 item 2; durability order of SA 5.3.1). It is never rewritten in place, and an unlock does not write it.
-- It is owned by `_kexat` with mode 0600 (ADR 0059 item 2).
-- Setup generates an MK (SA 6.2) and a restore generates a new one (SEC 5.3). A schema migration within 0.1 rotates no key, so the new generation's file carries the same vault id and MK.
+- The file is written once, when its generation is built, and is flushed with the rest of the generation before the `CURRENT` rename (ADR 0059 item 2; durability order of SA 5.3.1 step 4, itself Proposed in the ADR 0016 amendment of 2026-12-11). It is never rewritten in place, and an unlock does not write it.
+- It is owned by `_kexat` with mode 0600 (ADR 0059 item 2). It is created with that mode by an exclusive create (`O_CREAT | O_EXCL`), so no wider mode ever exists and an existing file is an error. It is created under its final name: the temporary name and rename that SA 5.3 sets for slot files protect a file that is replaced in a committed generation, and this file never is (Proposed).
+- **Check before the commit (Proposed; an addition to SA 5.3.1 step 3).** After the flush and before the `CURRENT` rename, the core reads `vault.key` back from disk by the opening and decoding rules below, derives K_db from the decoded bytes, not from the MK in memory, and opens the new generation's database with it. If any step fails, the operation fails, the uncommitted generation is deleted and the previous generation, if any, stays in force.
+- Setup generates the vault id and an MK (SA 6.2). A restore generates a new MK (SEC 5.3) and keeps the vault id of the restored snapshot: SA 6.14 step 5 does not list the vault id among the values it renews, and the names of older backups verify only under the same vault id (ADR 0015, ADR 0017). A schema migration within 0.1 rotates no key, so the new generation's file carries the same vault id and MK.
+- **More than one key file.** Until the previous generation is deleted, its key file is a second file that opens a vault. After a migration both files hold the same MK, and SA 5.3.1 step 5 sets when the previous generation goes. After a restore on a Mac that still holds a previous generation, no record sets a deletion; Proposed here: the core deletes that generation, its key file first, once the new generation has opened from its own key file, its anchors have verified and the new backup of SA 6.14 step 6 has passed. No claim is made that a deletion erases the bytes from the disk.
+
+**Opening (Proposed).** No record says what the core checks before it reads a file inside `data/`; the recorded open rules cover backup destinations and owner-chosen files (SA 5.6, SEC 7; ADR 0059 item 26 for the import file). The core opens `vault.key` read-only with `O_NOFOLLOW | O_NONBLOCK`, so a symbolic link is refused and a FIFO cannot block the start. It then runs `fstat` on that open descriptor and refuses anything other than a regular file, owned by the core's own account (`_kexat`), with permission bits exactly 0600 and a link count of 1. It reads only from that descriptor and never opens the path a second time. An open or read error is a refusal too.
 
 **Decoding.** The decoder is a total function: every input gives the vault id and MK, or one typed error (AGENTS.md section 7.3). It refuses, in this order:
 
-1. A length other than 57 bytes. The read is bounded at 58 bytes, so a longer file is detected without reading it all, and trailing bytes are refused.
+1. Fewer than 9 bytes, too short to hold the magic and the format version. The read is bounded at 58 bytes, so a longer file is detected without reading it all.
 2. A magic other than the eight bytes above.
 3. A format version other than 1, the value 0 included.
-4. A vault id of 16 zero bytes, a value the core never issues as an identifier (ADR 0016 rules 16 and 17).
+4. A length other than 57 bytes, so trailing bytes are refused.
+5. A vault id of 16 zero bytes, a value the core never issues as an identifier (ADR 0016 rules 16 and 17).
 
-A refusal fails closed. The decoder repairs nothing, fills in no default and tries no other layout. The core does not open another generation, does not create a new key and does not enter `uninitialized`. It enters `degraded` and offers restore, as the start-up rule of SA 5.3 already does when `CURRENT` names a generation that is missing or incomplete. Applying that rule to a key file that is present but malformed is Proposed here; it matches the fail-closed result that TESTING_STRATEGY FZ-11 expects for slot files. The error names the failed check only and carries no byte of the file.
+A refusal at opening or at decoding fails closed. The core repairs nothing (it changes no owner and no mode, and rewrites no byte), fills in no default and tries no other layout. The core does not open another generation, does not create a new key and does not enter `uninitialized`. It enters `degraded` with the reason "data missing" and offers restore, as the start-up rule of SA 5.3 already does when `CURRENT` names a generation that is missing or incomplete. Applying that rule to a key file that is present but refused is Proposed here; it matches the fail-closed result that TESTING_STRATEGY FZ-11 expects for slot files. The error names the failed check only and carries no byte of the file.
+
+**Vault id check (Proposed).** The vault id of the key file is used only as the salt that opens the database. As soon as the database is open, and before it verifies the anchors, opens any value or serves any request, the core compares that vault id with the one in the Vault row (SA 5.1). If they differ, the core closes the database, wipes the keys and enters `degraded`, as for a refused key file; it corrects neither copy. This is the check that SA 5.3 already sets for `owner.hint`. After the check the Vault row's value is the one every other use takes.
 
 **Memory.** The read buffer and the decoded MK follow AGENTS.md section 7.2 (the secret buffer type). This amendment adds no rule to it.
 
-**No protection inside the file.** The file carries no confidentiality and no integrity construction: no wrap, no MAC and no checksum. ADR 0059 item 2 gives the reason: a wrap whose key sits beside it would be a construction with no gain (AGENTS.md section 3 rule 1). The same holds for a MAC, whose key would have to sit in the same file or be derived from the MK it protects. The file rests on its owner and mode, within the limits that ADR 0059 and SEC 11.3 state: root, and a local APFS snapshot, obtain the key file and the database together. Whether a program of the owner account can read it is decided by TM/SP-01 and F3/S3.
+**No protection inside the file.** The file carries no confidentiality and no integrity construction: no wrap, no MAC and no checksum. ADR 0059 item 2 gives the reason: a wrap whose key sits beside it would be a construction with no gain (AGENTS.md section 3 rule 1). The same holds for a MAC, whose key would have to sit in the same file or be derived from the MK it protects. The file rests on its owner and mode, within the limits that ADR 0059 and SEC 11.3 state: root, a local APFS snapshot, and a copy of the disk taken with FileVault off obtain the key file and the database together. Whether a program of the owner account can read it is decided by TM/SP-01 and F3/S3.
 
 **Relation to the anchors.** This amendment adds none. K_anchor is derived from the MK in this file, so in 0.1 the anchor MAC detects only a writer that cannot read the key file (SEC 5.8, 0.1 residual).
 
@@ -179,7 +186,7 @@ A refusal fails closed. The decoder repairs nothing, fills in no default and tri
 
 ### Consequences
 
-- **Test vectors, later and not here:** one encode and decode vector with a generated throwaway MK, and refusal cases for 0, 56 and 58 bytes, a wrong magic, format versions 0 and 2, and an all-zero vault id. The decoder joins the fuzz target for on-disk control files (TESTING_STRATEGY FZ-11).
+- **Test vectors, later and not here:** one encode and decode vector with a generated throwaway MK, and refusal cases for 0, 56 and 58 bytes, a wrong magic, format versions 0 and 2, and an all-zero vault id; and, for the opening checks, a symbolic link, a FIFO, a directory, another owner, modes 0640 and 0644, and a second hard link. The decoder joins the fuzz target for on-disk control files (TESTING_STRATEGY FZ-11).
 - **Accepted compromise:** a changed bit inside the vault id or MK passes the decoder. The derived K_db is then wrong and the database does not open, so the failure is closed, but the core cannot tell this case from a damaged database.
-- **Dependents at acceptance:** SA 5.2 and SEC 5.2 (the key file also holds the vault id), SA 5.3 (file name and content), SA 5.7 and IMPLEMENTATION_PLAN 6.2 (the key file joins the list of versioned formats), TESTING_STRATEGY FZ-11 (the key file joins its inputs), and the format document that is derived from the ADRs (ADR 0016 rule 14).
+- **Dependents at acceptance:** SA 5.2 and SEC 5.2 (the key file also holds the vault id), SA 5.3 and SA section 11 (file name and content), SA 5.3.1 (the check before the commit in step 3, the restore case in step 5), SA 7.1 (a refused key file under "data missing"), IMPLEMENTATION_PLAN 6.1 (the file list), SA 5.7 and IMPLEMENTATION_PLAN 6.2 (the key file joins the list of versioned formats), TESTING_STRATEGY FZ-11 (the key file joins its inputs), and the format document that is derived from the ADRs (ADR 0016 rule 14).
 - **Unchanged:** the custody design of this ADR for 0.2, every guard, and SEC section 11.

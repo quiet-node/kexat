@@ -82,7 +82,7 @@ Read with ADR 0015 (amendment of 2026-12-09). PRD PD-53 (b) removes the separate
 
 **Status of this amendment: Proposed.**
 
-It waits for maintainers to accept it and for the internal cryptography review of ADR 0042. Until then the text above stands. It fixes the bytes that enter SHA-256, which this ADR already names, and adds no primitive, mode or construction (AGENTS.md section 3 rule 1).
+It waits for maintainers to accept it and for the internal cryptography review of ADR 0042. Until then the text above stands. It fixes the bytes that enter SHA-256, which this ADR already names, and adds no primitive, mode or construction (AGENTS.md section 3 rule 1). The choices that wait for a ruling are PRD OQ-133 (c) and (h), OQ-135, OQ-136 and OQ-138.
 
 ### Context
 
@@ -113,7 +113,7 @@ SHA-256, no key, label `log-entry/v1` (existing), output 32 bytes. There is no n
 | 9 | Event type | u8 (6) | 1 byte |
 | 10 | Item id; empty case 16 zero bytes | Constant shape: raw bytes (8, 17) | 16 bytes |
 | 11 | Version number, from 1; empty case 0 | Constant shape: u64 (6, 17) | 8 bytes |
-| 12 | Place; empty case length 0 | Constant shape: u32 length, UTF-8, then zero bytes to the width (11, 17) | 263 bytes, text at most 259 |
+| 12 | Place: host, then port; empty case length 0 and port 0 | Constant shape: u32 length, UTF-8, then zero bytes to 257 bytes; then the port as u64 (6, 11, 17) | 265 bytes, host text at most 253 |
 | 13 | Reason code; empty case 0 | Constant shape: u8 (6, 17) | 1 byte |
 | 14 | Aggregation count, at least 1 | u64 (6) | 8 bytes |
 | 15 | First time | u64 Unix seconds (12) | 8 bytes |
@@ -123,38 +123,86 @@ SHA-256, no key, label `log-entry/v1` (existing), output 32 bytes. There is no n
 
 **The entry hash is not an input.** It is the output. It is stored beside the fields and becomes field 2 of the next entry.
 
-The input is at least 398 bytes and at most 2,562 bytes. The section "Security and operational implications" above says "length-prefixed fields"; under rule 8 only the variable-length fields 6 and 18 carry a prefix, and the place holds its length inside its width.
+The input is at least 400 bytes and at most 2,564 bytes. The section "Security and operational implications" above says "length-prefixed fields"; under rule 8 only the variable-length fields 6 and 18 carry a prefix, and the place holds its length inside its width.
 
 #### 2. The chain
 
 - **Order of the first fields.** The previous hash follows the label directly, as that section writes it. The layout version comes next, at a fixed offset, so a reader knows the version before it reads any field that depends on it.
 - **Layout version (proposed project choice).** SA 5.7 says that every format carries a version, but its list does not name the log entry, and no record forbids one. The label is not stored in a row, so the version stored with the row tells a verifier which layout to rebuild. The alternative is no version byte and a new label for each layout. In 0.1 any value other than 1 is refused with a typed error. Rule 4 says that the label fixes the layout, so the amendment that adds a second layout also says whether it takes a new label.
-- **First entry (proposed project choice; no record gives it).** The previous hash of the first entry of a vault is 32 zero bytes. A zero value is used only with sequence number 1. A restore continues the log (SA 6.14 step 5), so it starts no second chain.
-- **Sequence number.** IMPLEMENTATION_PLAN 6.1 requires it to be strictly increasing. Proposed: it starts at 1 and rises by exactly 1, so the log count equals the sequence number of the newest entry. It orders the log; the time does not, because entries held while locked are appended later (SA 5.5) and the wall clock can be set back.
-- **Segments.** The head hash of a closed segment is the entry hash of its last entry. The first entry of the next segment carries that same value as its previous hash, so the chain runs across segments with no extra field. In the same way the log head of a backup is the entry hash of the newest entry that it holds.
+- **First entry (proposed project choice; no record gives it).** The previous hash of the first entry of a vault is 32 zero bytes. A zero value is used only with sequence number 1. The field is never optional, so this value is not an absence marker in the sense of rule 9. An empty log has log count 0 and a log head of 32 zero bytes, which backup 1 needs because setup writes it before the first entry (SA 6.2 steps 8 and 9). A restore continues the log (SA 6.14 step 5), so it starts no second chain.
+- **Sequence number.** IMPLEMENTATION_PLAN 6.1 requires it to be strictly increasing. Proposed: it starts at 1 and rises by exactly 1, so the log count equals the sequence number of the newest entry. It orders the log; the time does not, because merged entries and entries held while the disk is full are appended later (SA 5.5) and the wall clock can be set back.
+- **Segments.** The head hash of a closed segment is the entry hash of its last entry. The first entry of the next segment carries that same value as its previous hash, so the chain runs across segments with no extra field. The vault id is not an input either: every vault starts from the same first value, and the vault id stands beside the log head in the manifest and in the backup name tag (SA 5.4). In the same way the log head of a backup is the entry hash of the newest entry that it holds.
 
 #### 3. Constant-shape fields
 
 Fields 10 to 13 depend on the outcome of a request. For example, a refusal for a Never secret has an item, and a refusal for an empty place has none. This ADR and SA 5.5 therefore require one width whatever the outcome (PD-10), and rule 17 applies that to every entry. Fields 6, 7, 8 and 18 can vary in length, but only with who called and what the caller sent, never with the outcome. The writer fills them in the same way for every outcome.
 
 - **Version: a number, not an identifier (proposed project choice).** SA 5.1 gives an item version both. A number is unique within its item (IMPLEMENTATION_PLAN 6.1), so fields 10 and 11 together name one version, and a person can read it. Version numbers start at 1. A version number with an empty item is refused.
-- **Place: 263 bytes (proposed project choice).** Rule 17 asks for the decoder cap plus 4 bytes, and names a host of up to 253 bytes (SA 9.3), which gives 257. SA 5.1 records the place of an API key as an exact host and port. The place text of an API key is therefore the stored host, a colon and the port in decimal with no leading zero, for example `api.example.com:443`, and the port is always written. That is at most 253 + 1 + 5 = 259 bytes, and 263 with the length. A website place is the stored host alone. With 257 bytes the entry could hold only the host, and two ports on one host would look the same in the log. If maintainers prefer the host alone, the width is 257 and nothing else changes.
-- **Refusals of the encoder.** A place over 259 bytes, an all-zero item id where an item exists, a version number 0 where a version exists and a reason code 0 where a reason exists are refused with a typed error. Nothing is truncated. A place that the input decoder refused never reaches the log; that entry has the empty place.
+- **Place: 265 bytes, a host part and a port (proposed project choice).** Rule 17 asks for the decoder cap plus 4 bytes, and names a host of up to 253 bytes (SA 9.3), which gives a host part of 257 bytes. SA 5.1 records the place of an API key as an exact host and port, and the policy digest gives every place a port (amendment of ADR 0016 of 2026-12-22, Decision 4). The port follows the host part as a u64 from 1 to 65,535, because rule 6 names ports and rule 5 allows no decimal text of a number. The host is the stored host, byte for byte (rule 11). Port 0 with a host, a port with an empty host, and a port over 65,535 are refused. Without the port, two ports on one host would look the same in the log. If maintainers prefer the host alone, the width is 257 and the input is at least 392 and at most 2,556 bytes.
+- **Refusals of the encoder.** A host over 253 bytes, an all-zero item id where an item exists, a version number 0 where a version exists and a reason code 0 where a reason exists are refused with a typed error. Nothing is truncated. The place is the one that the request named; a request that names none, such as `reveal` by reference, has the empty place, and so does one whose place the input decoder refused.
 
 #### 4. The other fields
 
 - **Actor.** The records name one field, "actor", and state its content elsewhere: the agent program and the time it started (PRD AC-25), as Kexat found them and not as the agent claims (PRD AC-40), and the audit session id (ADR 0030, ADR 0059 item 10). The field lists of SA 5.1 and IMPLEMENTATION_PLAN 6.1 do not name the audit session id. It is included here because ADR 0030 says that it is always logged, and a value outside the hash would not be covered by the chain. An entry with no caller, such as one that the core writes about itself, has all three absent.
 - **Program label cap: 1,024 bytes (proposed project choice).** It equals `PATH_MAX` in the macOS SDK, so a program path fits. The label is made valid UTF-8 and brought within the cap once, when the core records the caller, and the log takes the recorded value (rule 11). An unusual program name can then never cause an entry to be refused.
-- **Audit session id.** macOS defines it as a signed 32-bit type. It enters as the same 32 bits read as unsigned and widened to u64.
-- **Event type and reason code.** The two code tables are published in the format document under `docs/format/` (rule 14), which does not exist yet. The kinds of event are those of PRD AC-25 and the reasons are the vocabulary of SA 4.12, as far as 0.1 has them. No record gives any of them a number, and none is assigned here. Proposed: 0 is never assigned in either table, and a published number is never reused. The records have no field for the request kind, although it is part of the refusal aggregation key, so the event-type table gives each request kind that must be told apart its own code.
-- **Count and times.** Proposed: an entry for one event has count 1 and its first time, last time and time are equal. A merged entry has the count and times of its window, and its time equals its first time. A count of 0 is refused. No check requires the last time to be later than the first, because the wall clock can be set back.
-- **Merged entries with more than one caller.** ADR 0059 item 22 merges uses across the vault without the session, so one entry can stand for several programs. Proposed: such an entry has an absent value in each actor field in which its callers differ, so the log does not credit all the uses to one of them.
+- **Audit session id.** macOS defines it as a signed 32-bit type. It enters as the same 32 bits read as unsigned and widened to u64, so a value over 4,294,967,295 is refused.
+- **Event type (proposed project choice).** The table below is the whole 0.1 set. No record numbers the events. The kinds come from PRD AC-25, the SEC list of logged events and ADR 0059, as far as 0.1 has them; AC-25 alone names no deletion, no return from deletion and no floor raise. The records have no field for the request kind, although it is part of the refusal aggregation key (SA 5.5), so each refused request kind has its own event type. 0 is assigned to nothing, a value outside the table is refused with a typed error, and a published number is never reused. The format document of rule 14 copies this table and the next one.
+
+| Value | Event type | Policy change | Source |
+|---|---|---|---|
+| 1 | Use: web request sent by the courier | No | AC-25 use; SEC courier jobs |
+| 2 | Use: TOTP code returned | No | ADR 0059 item 11 |
+| 3 | Use: visible value returned (`reveal`, or a generated website password) | No | ADR 0059 item 10 |
+| 4 | Hand-over: value placed in the environment of a program (`kexat run`) | No | AC-25 hand-over; ADR 0059 item 10 |
+| 5 | Record created, a signup included | Yes | AC-25 addition, signup |
+| 6 | Record created by import; one entry for each record | Yes | AC-25 import |
+| 7 | Value or name changed, by an agent or by an import | No | AC-25 change; ADR 0059 items 19 and 26 |
+| 8 | Earlier version restored on a record that is not deleted | No | AC-25 restore of an earlier version |
+| 9 | Record deleted | Yes | ADR 0016 amendment of 2026-12-22; ADR 0059 item 24 |
+| 10 | Deleted record returned | Yes | ADR 0016 amendment of 2026-12-22; ADR 0059 item 24 |
+| 11 | Refused: search or list | No | AC-25 refusal; SA 5.5 request kind |
+| 12 | Refused: web request | No | The same |
+| 13 | Refused: TOTP code | No | The same |
+| 14 | Refused: `reveal` | No | The same |
+| 15 | Refused: hand-over | No | The same |
+| 16 | Refused: create or signup | No | The same |
+| 17 | Refused: change | No | The same |
+| 18 | Refused: restore or return from deletion | No | The same |
+| 19 | Refused: delete | No | The same |
+| 20 | Refused: import | No | The same |
+| 21 | Refused: any other request, or one whose kind could not be read | No | The same |
+| 22 | Courier job ended at its deadline | No | SEC list of logged events |
+| 23 | Courier job sent, reply withheld, outcome unknown | No | SEC list; PD-82 |
+| 24 | Further refusals in this window, targets not itemised | No | SA 5.5 refusal-row budget |
+| 25 | Further uses of this day, not itemised | No | ADR 0059 item 22 |
+| 26 | Refusals dropped because the buffer was full | No | SA 5.5 buffer |
+| 27 | Setup finished | No | SA 6.2 step 9 |
+| 28 | Core started and vault opened | No | SEC unlock; ADR 0059 item 2 |
+| 29 | Backup written | No | SEC backup |
+| 30 | Backup check run (`verify_backup`) | No | ADR 0059 item 19 |
+| 31 | Restored from backup, with its key rotation | No | SA 6.14 step 5; PD-110 |
+| 32 | Backup place or write-limit value set by a root step | No | ADR 0059 item 19 |
+| 33 | Update installed | No | ADR 0059 item 23 |
+| 34 | Rollback finding or anchor MAC failure | No | SEC rollback findings, anchor MAC failures |
+| 35 | Owner-setup check result | No | SEC 4.10 |
+| 36 | Quiet-phase override | No | SA 6.2 step 9 |
+| 37 | Peer floor raised | Yes | ADR 0016 amendment of 2026-12-22, Decision 5; SA 4.1 |
+| 38 | Core floor raised | Yes | The same |
+
+- **Two classes of event.** "Policy change" is the class that the anchor MAC reads (amendment of ADR 0016 of 2026-12-22, Decision 5): 5, 6, 9, 10, 37 and 38, and no other. The restore of an earlier version and the return of a deleted record are separate types for this reason.
+- **Reason code (proposed project choice).** The values are, in this order from 1: 1 `nothing_available`, 2 `wrong_place`, 3 `invalid_request`, 4 `ambiguous_secret`, 5 `handover_not_enabled`, 6 `unsupported`, 7 `upstream_error`, 8 `bad_host`, 9 `invalid_token`, 10 `forbidden_request`, 11 `unscannable_response`, 12 `rate_limited`, 13 `agent_write_limit`, 14 `vault_busy`, 15 `storage_error`, 16 `client_outdated`, 17 courier busy, 18 reply withheld, 19 signup match, 20 `version_conflict` (ADR 0059 item 24), 21 storage ceiling reached (ADR 0059 item 22), 22 free-disk floor reached (ADR 0059 item 22), 23 import over its cap (ADR 0059 item 26). The names without an item number are those of SA 4.12; its other codes belong to approvals, the lock, website fill or a reply that is not a refusal, or are never sent by the core. 0 is the empty case, used by an entry that has no reason. A value outside the list is refused with a typed error, and a published number is never reused.
+- **Count and times.** Proposed: an entry for one event has count 1 and its first time, last time and time are equal. A merged entry has the count of its window and the times of its first and last event, and its time equals its first time. A count of 0 is refused. No check requires the last time to be later than the first, because the wall clock can be set back.
+- **Merged uses (proposed).** This ADR, SA 5.5 and PD-36 merge uses within one session. For 0.1, ADR 0059 item 22 governs (PD-108): uses merge by secret, place, kind and minute across the vault, and the session is not in the key. A use of another version of the same secret closes the open window and starts a new one, so a merged entry names exactly one version.
+- **Merged entries with more than one caller (proposed).** A merged use can stand for several programs, and a merged refusal for several runs of one program, because its key holds the program label only. In either, each actor field in which the callers differ is absent, so the log does not credit all the events to one of them. The event type tells such an entry from one that the core writes about itself. ADR 0030 says that the audit session id is always logged; in a merged entry whose callers differ in it, it is not, and that is a stated narrowing for 0.1.
+- **Agent text of a merged entry (proposed).** It is the text when every merged event had the same text, and length 0 otherwise.
+- **Rows that only count (proposed).** Event types 24, 25 and 26 have the four constant-shape fields empty, except that type 24 holds the reason code. No record defines the "reason class" of SA 5.5, so here it is the reason code. Type 24 names the program label and leaves the other two actor fields absent; types 25 and 26 have no actor. The agent text has length 0.
+- **Pending rows.** A pending aggregate row (SA 5.5) holds every field of the entry that it becomes, except the previous hash and the sequence number, which are set when it is sealed.
 - **Approval reference.** 0.1 has no approvals (ADR 0059 item 3). The field is a reserved constant of 16 zero bytes, and any other value is refused. It is not an absence marker in the sense of rule 9, because no 0.1 entry can have an approval. The alternative under rule 9 is one presence byte 0x00. The fixed width is recommended because the length then cannot depend on an approval once 0.2 has them. 0.2 sets the encoding of a real reference in its own layout version.
-- **Agent text cap: 1,120 bytes (proposed project choice).** This ADR says "length-capped" and gives no number. SA 4.5 allows at most 280 characters for the reason text of `request_access`, and a character takes at most 4 bytes in UTF-8. The input decoder applies the cap, so the log never shortens the text. An entry with no agent text has length 0. The text is hashed as stored; escaping happens on display only.
+- **Agent text cap: 1,120 bytes (proposed project choice).** This ADR says "length-capped" and gives no number. SA 4.5 allows at most 280 characters for the reason text of `request_access`, and a character takes at most 4 bytes in UTF-8. The input decoder applies the cap, so the log never shortens the text. An entry with no agent text has length 0. `request_access` has no use in 0.1, which has no approvals, so no 0.1 request supplies this text and the length is 0 in 0.1 until a record names a source. The text is hashed as stored; escaping happens on display only.
 
 #### 5. Verification
 
-The verifier rebuilds the input from the stored fields, computes SHA-256 and compares it with the stored entry hash. It also checks that field 2 equals the entry hash of the entry before, and that the sequence number is one higher. A stored field that breaks a rule above, including a non-zero byte in the place after its text, fails the check with a typed error. When the checks run stays as SA 5.5 sets it.
+The verifier rebuilds the input from the stored fields, computes SHA-256 and compares it with the stored entry hash. It also checks that field 2 equals the entry hash of the entry before, and that the sequence number is one higher. A stored field that breaks a rule above, including a non-zero byte in the place after its text, fails the check with a typed error. When the checks run stays as SA 5.5 sets it. Across a gap that a restore has flagged (SA 6.14 step 4) neither the previous hash nor the sequence number can be checked, and the verifier reports the gap.
 
 ### Test vectors needed
 
@@ -163,7 +211,7 @@ None is written here. They wait for M1 and belong to spike F5/SP-10.
 - Input bytes and hash for: the first entry, a second entry that chains to it, a refusal with all four constant-shape fields empty, a refusal with all four filled, a merged entry, and the first entry of a new segment.
 - The two refusals above have inputs of the same length.
 - Two entries whose program label and agent text together hold the same characters, split at a different point, give different inputs.
-- The rule 17 cases: a place and the same place followed by 0x00 give different bytes; a place of 259 bytes is accepted and one of 260 is refused; an all-zero item id, a version number 0 and a reason code 0 are refused where they are not the empty case.
+- The rule 17 cases: a place and the same place followed by 0x00 give different bytes; a host of 253 bytes is accepted and one of 254 is refused; port 0 with a host, a port with an empty host and port 65,536 are refused; an all-zero item id, a version number 0 and a reason code 0 are refused where they are not the empty case.
 - Refusal cases: layout versions 0 and 2, a presence byte 0x02, a length prefix one byte short and one byte long, invalid UTF-8, a program label and an agent text one byte over their caps, a count of 0, and a non-zero approval reference.
 
 ### Evidence
@@ -173,11 +221,11 @@ None is written here. They wait for M1 and belong to spike F5/SP-10.
 - **UTF-8.** RFC 3629 section 3 encodes a character in 1 to 4 octets. VERIFIED, https://www.rfc-editor.org/rfc/rfc3629.txt , 2026-12-22.
 - **macOS types.** `PATH_MAX` is 1024 (`sys/syslimits.h`), and `au_asid_t` is a `pid_t` (`bsm/audit.h`). VERIFIED in the macOS SDK headers of the Command Line Tools on the project's Mac, 2026-12-22.
 - **UNVERIFIED.** That the core can read the audit session id from the socket peer (F1/SP-16, in 0.2; ADR 0059 item 10). If it cannot, field 8 is absent.
-- **UNVERIFIED.** That entries stay near the 500 bytes that SA 9.3 assumes. With the entry hash and without the label, a row with every actor field present and no agent text holds 437 bytes plus the program label. F5/SP-3 measures it.
+- **UNVERIFIED.** That entries stay near the 500 bytes that SA 9.3 assumes. With the entry hash and without the label, a row with every actor field present and no agent text holds 439 bytes plus the program label. F5/SP-3 measures it.
 
 ### Consequences
 
-- **At acceptance, in the same change or linked ones (AGENTS.md section 5 step 5):** SA 5.1 and IMPLEMENTATION_PLAN 6.1 (the actor content, the layout version and the version number), SA 5.5 (a reference to this layout), SA 5.7 and IMPLEMENTATION_PLAN 6.2 (the log entry joins the versioned formats), SA 9.3 (the place width), F5/SP-10 (the vectors), and the format document with its two code tables. The layout depends on the ADR 0016 amendment of 2026-12-13, so it is accepted with that amendment or after it.
+- **At acceptance, in the same change or linked ones (AGENTS.md section 5 step 5):** SA 5.1 and IMPLEMENTATION_PLAN 6.1 (the actor content, the layout version and the version number), SA 5.5 (a reference to this layout, the 0.1 merge key of ADR 0059 item 22 and the reason class), IMPLEMENTATION_PLAN 6.1 (the fields of a pending aggregate), SA 5.7 and IMPLEMENTATION_PLAN 6.2 (the log entry joins the versioned formats), SA 9.3 (the place width), F5/SP-10 (the vectors), and the format document, which copies the two code tables. The layout depends on the ADR 0016 amendment of 2026-12-13, so it is accepted with that amendment or after it.
 - **No new label.** `log-entry/v1` keeps its one use.
 - **No migration.** Nothing has been built, so no entry exists under an earlier reading.
 - **No security claim changes.** This amendment adds none to SEC 11 and weakens no guard.

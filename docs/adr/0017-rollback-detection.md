@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5, findings RT-3, RT-5). Amended 2026-12-11 (see Amendment; its content is Proposed): high-water mark for a restore on this Mac.
+Accepted 2026-12-07 (decision panel F5, findings RT-3, RT-5). Amended 2026-12-11 (see Amendment; its content is Proposed): high-water mark for a restore on this Mac. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the supersession marker tag and body for release 0.1.
 
 ## Date
 
@@ -66,7 +66,7 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 
 **Status of this amendment: Proposed.**
 
-It waits for maintainers to accept it and for the internal cryptography review of ADR 0042. Until then the text above stands. It fixes the bytes that enter HMAC-SHA256, which SA 5.4 already names for the tag, and adds no primitive, mode or MAC construction (AGENTS.md section 3 rule 1).
+It waits for maintainers to accept it and for the internal cryptography review of ADR 0042. Until then the text above stands. It fixes the bytes that enter HMAC-SHA256, which SA 5.4 already names for the tag, and adds no primitive, mode or MAC construction (AGENTS.md section 3 rule 1). The choices that wait for a ruling are PRD OQ-133 (g), OQ-139 and OQ-140.
 
 ### Context
 
@@ -76,7 +76,8 @@ This ADR gives the marker body as "epoch e superseded by e+1 at log count n", ta
 
 - **Release 0.1 writes this marker.** 0.1 has no re-issue of the recovery key (ADR 0059 item 19, `reissue_recovery_key`), but it has restore, and a restore in 0.1 rotates the keys as SA 6.14 step 5 sets out (ADR 0059, Rulings, "Restore in 0.1"). That step raises the epoch and makes a new K_name, with the restored one retired, and step 6 writes the marker. ADR 0059 item 1 leaves the backup format unchanged. The layout is therefore fixed now and not deferred.
 - **0.2.** The move from 0.1 to 0.2 is a full master-key rotation (ADR 0059, Consequences, M6). 0.2 takes this layout over or records its own version by its own amendment. No field here exists only for 0.2.
-- **Not set here.** When a marker is written, how `held` is entered and left in 0.1, and which process parses the body. This amendment changes none of the rules above.
+- **Not set here.** When a marker is written, which process lists the backup folder in 0.1, and how `held` is entered and left in 0.1. The rule above lets the owner leave `held` by a restore or by accepting the older vault, with Touch ID. Release 0.1 has no Touch ID and no `accept_older_vault` (ADR 0059 item 19), so only the restore of the root install tool is left. No record says so for `held`; maintainers rule on it before the 0.1 rollback check is built. This amendment changes none of the rules above.
+- **Where the body is read (proposed).** In the core, only after its tag has matched, because the K_name list is there. ADR 0059 item 12 and SA 3 do not list this body among the inputs that the 0.1 core parses, so acceptance adds it there and to the F2/S-1 fuzz gate.
 
 ### Decision
 
@@ -99,9 +100,9 @@ The file holds the body and nothing else. Proposed: the body is the recorded sen
 
 | Part | Form | Cap |
 |---|---|---|
-| `<e>` | Old key epoch, decimal, no sign and no leading zero | 20 digits |
-| `<e+1>` | New key epoch, same form, exactly one more than `<e>` | 20 digits |
-| `<n>` | Log count, same form; 0 is written `0` | 20 digits |
+| `<e>` | Old key epoch, decimal, no sign and no leading zero (0 is `0`), below the largest u64 | 20 digits |
+| `<e+1>` | New key epoch, same form, exactly one more than `<e>`, at most the largest u64 | 20 digits |
+| `<n>` | Log count, same form, at most the largest u64 | 20 digits |
 | Fixed text | The 35 other characters, spaces included | 35 bytes |
 
 - **Cap: 95 bytes.** It is 35 plus three numbers of at most 20 digits, the length of the largest u64.
@@ -117,18 +118,18 @@ The form is that of SA 5.4. `<vid8>`, `<old>` and `<tag>` are written as the ADR
 #### 4. Order of the checks
 
 - **Writer.** It builds the body, the tag and the name from the same values. The new epoch is computed with checked addition.
-- **Verifier.** (a) It reads at most 96 bytes and refuses a file longer than 95. (b) It builds the input from its own full vault id, the epoch in the name and the received body bytes. (c) It computes the HMAC under the current K_name and then under each retired one, and compares the 16 bytes in constant time. (d) Only after a match does it use any field of the body. (e) It checks that `<e>` equals the epoch in the name, that `<e+1>` is one more, and that the sentence rebuilt from the three numbers equals the received bytes. (f) It rebuilds the canonical name and compares it byte for byte.
-- **Why the current K_name comes first.** A database that was rolled back to the old epoch still holds that epoch's K_name as its current one. That is the case this ADR exists to detect.
+- **Verifier.** (a) It reads at most 96 bytes and refuses a file longer than 95. (b) It builds the input from its own full vault id, the epoch in the name and the received body bytes. (c) It picks the keys by the epoch in the name. For the live epoch of the database it checks against, it computes the HMAC under the current K_name only. For a lower epoch it computes it under each retired K_name only. A higher epoch is refused here. It compares the 16 bytes in constant time. (d) Only after a match does it use any field of the body. (e) It checks that `<e>` equals the epoch in the name, that `<e+1>` is one more, and that the sentence rebuilt from the three numbers equals the received bytes. (f) It rebuilds the canonical name and compares it byte for byte with the file name, after a known conflict suffix is stripped (SA 4.3).
+- **Why the epoch picks the key.** A database that was rolled back to the old epoch still holds that epoch's K_name as its current one, so a genuine marker for its live epoch always verifies under the current K_name. That is the case this ADR exists to detect. A retired K_name is inside every old copy of the database and every old backup, so whoever opens one of those can compute a valid tag for any epoch number. A tag under a retired K_name on a marker for the live epoch is therefore never genuine and never changes state.
 - **A failure at any step.** The file is an "unrecognised file" and changes no state, as the rule for unauthenticated files above says. The size limits hold before any key is used.
-- **A verified marker.** For the live epoch it has the effect that this ADR already gives it. For an epoch that is already retired in the database it changes no state.
+- **A verified marker.** For the live epoch it has the effect that this ADR already gives it. For a lower epoch, which the database has already retired, it changes no state. A marker for an epoch above the live one is an "unrecognised file": a genuine one is tagged under a K_name that this database does not hold.
 
 ### Test vectors needed
 
 None is written here. They wait for M1 and belong to spike F5/SP-10.
 
 - One vector of body, input bytes, tag and name, and one with every number at 20 digits.
-- Refusal cases for the tag: a renamed epoch, another vault id, one changed body byte, a wrong K_name, a length prefix one byte short and one byte long, and a tag of the same body under `backup-name/v1`.
-- Refusal cases for a body with a valid tag: an epoch that differs from the name, a new epoch that is not one more, the largest u64 as the old epoch, a leading zero, a trailing newline, a double space and an empty body.
+- Refusal cases for the tag: a renamed epoch, another vault id, one changed body byte, a wrong K_name, a marker for the live epoch tagged under a retired K_name, a marker for an epoch above the live one tagged under the current or a retired K_name, a length prefix one byte short and one byte long, and a tag of the same body under `backup-name/v1`.
+- Refusal cases for a body with a valid tag: an epoch that differs from the name, a new epoch that is not one more, the largest u64 as the old epoch, a log count one above the largest u64 (still 20 digits), a leading zero, a trailing newline, a double space and an empty body.
 - A body of 96 bytes, refused before the tag is computed.
 
 ### Evidence
@@ -138,6 +139,6 @@ None is written here. They wait for M1 and belong to spike F5/SP-10.
 
 ### Consequences
 
-- **At acceptance, in the same change or linked ones (AGENTS.md section 5 step 5):** SA 5.4 (the label, the input and the exact body), SA 5.2 (the registry row), SEC 5.1 (its list of HMAC labels), F5/SP-10 (the vectors), and the format document under `docs/format/`. The layout depends on the ADR 0016 amendments of 2026-12-13 and 2026-12-22 and on item 11 of the ADR 0015 amendment of 2026-12-22, so it is accepted with those or after them.
+- **At acceptance, in the same change or linked ones (AGENTS.md section 5 step 5):** SA 5.4 (the label, the input and the exact body), SA 5.2 (the registry row), SA 5.6 (which K_name a marker for the live epoch must verify under), SA 3 (its 0.1 note on what the core parses), SEC 5.1 (its list of HMAC labels), F5/SP-10 (the vectors), and the format document under `docs/format/`. The layout depends on the ADR 0016 amendments of 2026-12-13 and 2026-12-22 and on item 11 of the ADR 0015 amendment of 2026-12-22, so it is accepted with those or after them.
 - **No migration.** Nothing has been built, so no marker exists under an earlier reading.
 - **No security claim changes.** This amendment adds none to SEC 11 and weakens no guard.
