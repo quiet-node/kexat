@@ -178,8 +178,13 @@ class DecideTest(unittest.TestCase):
             with self.subTest(body=later["body"]):
                 self.assertIsNotNone(self.reason([review(), later]))
 
+    def test_a_round_number_of_two_digits_counts(self):
+        later = review(marker(10, result="not_clean"), time="2026-12-22T11:00:00Z")
+        self.assertIn("not_clean", self.reason([review(marker(9)), later]))
+
     def test_equal_times_keep_the_order_of_the_list(self):
         self.assertIsNotNone(self.reason([review(), review(marker(2, result="not_clean"))]))
+        self.assertIsNone(self.reason([review(marker(1, result="not_clean")), review(marker(2))]))
 
     def test_later_reviews_without_a_marker_change_nothing(self):
         late = "2026-12-22T11:00:00Z"
@@ -320,7 +325,8 @@ class FetchTest(unittest.TestCase):
             self.assertNotIn(PLANTED, str(caught.exception))
 
     def test_an_error_reply_is_closed(self):
-        # A reply left open makes Python 3.14 print the text of the reply in a later warning.
+        # With ResourceWarning shown, as under unittest, Python 3.14 names an unclosed error reply, with its status
+        # reason, in a later warning.
         body = io.BytesIO()
         with self.assertRaises(check.CheckError):
             self.fetch(Opener(urllib.error.HTTPError("https://api.github.com/", 404, "Not Found", {}, body)))
@@ -330,6 +336,7 @@ class FetchTest(unittest.TestCase):
         opener = Opener()
         self.fetch(opener)
         self.assertEqual(opener.timeouts, [check.TIMEOUT_SECONDS])
+        self.assertGreater(check.TIMEOUT_SECONDS, 0)
 
     def test_no_read_exceeds_its_cap_by_more_than_one_byte(self):
         opener = Opener()
@@ -517,7 +524,7 @@ class WorkflowTest(unittest.TestCase):
     ACCEPTED = 'print("Review record: accepted.")\n'
     NOT_ACCEPTED = 'import sys\nprint("Review record: not accepted.")\nsys.exit(1)\n'
     UNDECIDED = 'import sys\nprint("Review record: cannot decide.")\nsys.exit(2)\n'
-    # Without the comments and the pinned commit of the checkout action.
+    # The text before the script of the report step, without comments and the pinned commit of the checkout action.
     SETTINGS = """
 name: Review record
 
@@ -554,8 +561,19 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
-"""
-    REPORT_ENV = """\
+      - name: Assert the python3 version
+        run: |
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
+          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
+          if sys.version_info[:2] < (major, minor):
+              print("::error::python3 is older than the minimum the harness scripts need.")
+              sys.exit(1)'
+      - name: Report the review record
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           HEAD: ${{ github.event.pull_request.head.sha }}
@@ -634,13 +652,13 @@ jobs:
         return done.returncode, done.stdout
 
     def test_the_settings_of_the_workflow(self):
-        """The triggers, permissions and values that the other tests do not run."""
+        """The triggers, permissions, values and steps that the other tests do not run."""
         lines = self.WORKFLOW.read_text(encoding="utf-8").splitlines()
         text = "\n".join(line for line in lines if not line.lstrip().startswith("#"))
-        head, _, rest = text.partition("      - name: Assert the python3 version\n")
-        self.assertEqual(re.sub(r"(actions/checkout)@[0-9a-f]{40} # \S+", r"\1", head).strip(), self.SETTINGS.strip())
-        report = rest.partition("      - name: Report the review record\n")[2]
-        self.assertEqual(report.partition("        run: |\n")[0], self.REPORT_ENV)
+        before, name, step = text.partition("      - name: Report the review record\n")
+        settings = before + name + step.partition("        run: |\n")[0]
+        settings = re.sub(r"(actions/checkout)@[0-9a-f]{40} # \S+", r"\1", settings)
+        self.assertEqual(settings.strip(), self.SETTINGS.strip())
 
     def test_an_accepted_record_passes_without_a_warning(self):
         base = self.commit(script=self.ACCEPTED)

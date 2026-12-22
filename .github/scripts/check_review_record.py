@@ -31,8 +31,8 @@ identity can post a marker (AGENTS.md section 10, "Records"), and the REST reply
 say whether a review was edited after it was submitted, or by whom.
 
 The event and every reply are hostile input: sizes, pages and types are checked, and no
-text from a review is printed. The token goes only to api.github.com: redirects are
-refused.
+text from a review is printed, except the result word of a marker, one of the three that
+the marker pattern allows. The token goes only to api.github.com: redirects are refused.
 
 Exit codes: 0 when the record is accepted, 1 when there is no accepted record, 2 when the
 check cannot decide (fail closed).
@@ -49,7 +49,7 @@ import urllib.request
 from typing import NamedTuple
 
 API = "https://api.github.com"
-# Also the cap of the pull request reply, which the event holds in full.
+# Also the cap of the pull request reply.
 EVENT_CAP_BYTES = 5 << 20
 # The caps of the allowlist are those of check_path_classes.py.
 ALLOWLIST_CAP_BYTES = 64 << 10
