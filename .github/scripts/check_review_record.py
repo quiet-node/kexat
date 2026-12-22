@@ -4,9 +4,9 @@
 Usage: check_review_record.py EVENT_JSON_PATH ALLOWLIST_PATH MERGE_BASE
 
 The workflow passes `$GITHUB_EVENT_PATH`, the reviewer allowlist as the base commit has it
-and the merge base of the base branch and the head commit. The script reads the reviews of
-the pull request from the GitHub REST API with the read-only token in `GITHUB_TOKEN`, for
-the repository named in `GITHUB_REPOSITORY`.
+and the merge base of the base branch and the head commit. The script reads the pull
+request and its reviews from the GitHub REST API with the read-only token in
+`GITHUB_TOKEN`, for the repository named in `GITHUB_REPOSITORY`.
 
 Rules (ADR 0047 item 5 as amended on 2026-12-20, AGENTS.md section 10):
 
@@ -19,6 +19,8 @@ Rules (ADR 0047 item 5 as amended on 2026-12-20, AGENTS.md section 10):
   and has the result `clean`.
 - That round names the merge base given. Keel's review script counts a clean round for its
   head and merge base only: after a retarget the same head is a different change.
+- The event must still describe the pull request: a new head, base branch or author login
+  since the event means the run is out of date and decides nothing.
 
 A pass is not proof that an independent round ran: whoever holds the credential of a listed
 identity can post a marker (AGENTS.md section 10, "Records"), and the REST reply does not
@@ -42,6 +44,7 @@ import urllib.request
 from typing import NamedTuple
 
 API = "https://api.github.com"
+# Also the cap of the pull request reply, which the event holds in full.
 EVENT_CAP_BYTES = 5 << 20
 # The caps of the allowlist are those of check_path_classes.py.
 ALLOWLIST_CAP_BYTES = 64 << 10
@@ -127,12 +130,10 @@ def parse_allowlist(text):
     return logins
 
 
-def read_event(path):
-    """Return the number, head commit and author login of the pull request."""
-    event = parse_json(read_capped(path, EVENT_CAP_BYTES), "the event file")
-    pull_request = event.get("pull_request") if isinstance(event, dict) else None
+def pull_request_facts(pull_request):
+    """Return the number, head commit, base branch and author login of a pull request."""
     if not isinstance(pull_request, dict):
-        raise CheckError("the event has no pull request")
+        raise CheckError("the pull request is not an object")
     number = pull_request.get("number")
     if type(number) is not int or number < 1:
         raise CheckError("the pull request number is not a positive integer")
@@ -140,37 +141,53 @@ def read_event(path):
     sha = head.get("sha") if isinstance(head, dict) else None
     if not isinstance(sha, str) or FULL_HASH.fullmatch(sha) is None:
         raise CheckError("the head commit of the pull request is not a full hash")
+    base = pull_request.get("base")
+    ref = base.get("ref") if isinstance(base, dict) else None
+    if not isinstance(ref, str) or not ref:
+        raise CheckError("the pull request has no base branch")
     user = pull_request.get("user")
     author = user.get("login") if isinstance(user, dict) else None
     if not isinstance(author, str) or not author:
         raise CheckError("the pull request has no author login")
-    return number, sha, author
+    return number, sha, ref, author
+
+
+def read_event(path):
+    """Return the facts of the pull request in the event file."""
+    event = parse_json(read_capped(path, EVENT_CAP_BYTES), "the event file")
+    return pull_request_facts(event.get("pull_request") if isinstance(event, dict) else None)
+
+
+def fetch(path, cap, name, token, opener):
+    """Return the decoded JSON reply of the GitHub REST API for path."""
+    request = urllib.request.Request(
+        API + path,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {token}",
+            "User-Agent": "review-record-check",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    try:
+        with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
+            data = response.read(cap + 1)
+    except urllib.error.HTTPError as err:
+        raise CheckError(f"GitHub answered the request for {name} with HTTP status {err.code}") from None
+    # urllib raises a plain ValueError for a malformed redirect address.
+    except (OSError, ValueError, http.client.HTTPException) as err:
+        raise CheckError(f"{name} could not be fetched ({type(err).__name__})") from None
+    if len(data) > cap:
+        raise CheckError(f"{name} is larger than {cap} bytes")
+    return parse_json(data, name)
 
 
 def fetch_reviews(repository, number, token, opener):
     """Return every review of the pull request, in the order GitHub lists them."""
     reviews = []
     for page in range(1, MAX_PAGES + 1):
-        request = urllib.request.Request(
-            f"{API}/repos/{repository}/pulls/{number}/reviews?per_page=100&page={page}",
-            headers={
-                "Accept": "application/vnd.github+json",
-                "Authorization": f"Bearer {token}",
-                "User-Agent": "review-record-check",
-                "X-GitHub-Api-Version": "2022-11-28",
-            },
-        )
-        try:
-            with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
-                data = response.read(PAGE_CAP_BYTES + 1)
-        except urllib.error.HTTPError as err:
-            raise CheckError(f"GitHub answered the review list with HTTP status {err.code}") from None
-        # urllib raises a plain ValueError for a malformed redirect address.
-        except (OSError, ValueError, http.client.HTTPException) as err:
-            raise CheckError(f"the review list could not be fetched ({type(err).__name__})") from None
-        if len(data) > PAGE_CAP_BYTES:
-            raise CheckError(f"a page of reviews is larger than {PAGE_CAP_BYTES} bytes")
-        items = parse_json(data, "a page of reviews")
+        path = f"/repos/{repository}/pulls/{number}/reviews?per_page=100&page={page}"
+        items = fetch(path, PAGE_CAP_BYTES, "a page of reviews", token, opener)
         if not isinstance(items, list):
             raise CheckError("a page of reviews is not a list")
         # Only an empty page ends the list: stopping at a short page could miss a later
@@ -235,10 +252,15 @@ def run(event_path, allowlist_path, merge_base):
         allowlist = parse_allowlist(read_capped(allowlist_path, ALLOWLIST_CAP_BYTES).decode("ascii"))
     except UnicodeDecodeError:
         raise CheckError("the reviewer allowlist is not ASCII") from None
-    number, head, author = read_event(event_path)
+    facts = read_event(event_path)
+    number, head, _, author = facts
     if not allowlist:
         return "the reviewer allowlist lists no identity, so no round review counts"
-    reviews = fetch_reviews(repository, number, token, urllib.request.build_opener(NoRedirect))
+    opener = urllib.request.build_opener(NoRedirect)
+    live = fetch(f"/repos/{repository}/pulls/{number}", EVENT_CAP_BYTES, "the pull request", token, opener)
+    if pull_request_facts(live) != facts:
+        raise CheckError("the head commit, base branch or author of the pull request changed since the event")
+    reviews = fetch_reviews(repository, number, token, opener)
     return rejection(round_records(reviews, allowlist, author), head, merge_base)
 
 
