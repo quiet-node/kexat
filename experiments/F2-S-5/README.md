@@ -29,7 +29,7 @@ How each part of the P0 criteria is checked. A check prints `PASS`, `FAIL` or `I
 
 | Part of the criteria | Check | What the script decides, and what it leaves to people |
 |---|---|---|
-| Runtime crates only from the allowlist | a1, a2, a3 | a1 and a2 decide the direct crates as the planned crates declare them: names, exact versions, features and source. A feature that another third-party crate turns on in a direct crate is not decided. a1 also fails when a local package is not one of the packages of plan 3.2, has a `[features]` table, or declares a dependency only for builds, for tests or for one platform. So that copied third-party code cannot pass as a planned crate, a1 fails when the folder of a local package holds any file besides its `Cargo.toml`, `src/lib.rs` and `src/main.rs`, when one of these two holds any other text than the empty one of this folder, and when Cargo would build a file from another place. a3 lists every resolved crate that is not on the list and stays INCONCLUSIVE on them (open point 4) |
+| Runtime crates only from the allowlist | a1, a2, a3 | a1 and a2 decide the direct crates as the planned crates declare them: names, exact versions, features and source. A feature that another third-party crate turns on in a direct crate is not decided. a1 also fails when a local package is not one of the packages of plan 3.2, declares a feature, or declares a dependency only for builds, for tests or for one platform. So that copied third-party code cannot pass as a planned crate, a1 fails when the folder of a local package holds any file besides its `Cargo.toml`, `src/lib.rs` and `src/main.rs`, when one of these two holds any other text than the empty one of this folder, and when Cargo would build a file from another place. a3 lists every resolved crate that is not on the list and stays INCONCLUSIVE on them (open point 4) |
 | HTTP and TLS client crates resolve into the courier only | b1, b2 | b1 stays INCONCLUSIVE while no client is declared (open point 1). b2 checks the "Must never link" lists of plan 3.3 for every executable on macOS arm64; the client crates among them are left to b1 |
 | Each pinned with reason, second reviewer and licence check | c1, c2 | c1 decides that every locked crate names exactly the crates.io address as its source and has a checksum, and that the lock file and the graph hold the same crates. c2 lists each declared licence; the reason, the reviewer and the sign-off are people's work |
 | `cargo-deny` and `cargo-vet` pass | d0 to d6 | d1 to d4 are the four `cargo-deny` checks, d6 is `cargo-vet`. d1 is INCONCLUSIVE when `cargo-deny` warns that it is "unable to check for yanked crates", because the tool still calls the check ok then. A result that may rest on an exemption is INCONCLUSIVE, never PASS. For d1 to d4, an exemption is any difference between `deny.toml` and the text whose SHA-256 is written in `run.sh`, even in a comment: `cargo-deny` has many keys that remove a crate from a check or lower a check (for example `ignore`, `exclude`, `bypass`, `skip`, `clarify`, `wrappers`, `allow-git`, a shorter `targets` or `deny` list, or `warn` in place of `deny`), and a later version can add more. For d6, it is every line of the store that is neither empty, a comment, the store version nor part of an audit entry (a policy, another default requirement, own criteria, an exemption, an import, a trusted publisher or a wildcard audit), each printed as a NOTE |
@@ -131,7 +131,7 @@ Times are estimates, not measurements. The guest needs network access to GitHub,
 3. In the guest, install Rust 1.100.1 with the installer of rustup 1.29.4. Its SHA-256 is the one that `static.rust-lang.org` publishes beside the file, read on 2026-12-22. Anyone in the guest, 5 minutes. The commands stop at the first failure, so an installer with another checksum never runs. See: `rustup-init: OK`, then `rustc 1.100.1`.
 
    ```bash
-   mkdir "$HOME/tools" && cd "$HOME/tools" &&
+   mkdir -p "$HOME/tools" && cd "$HOME/tools" &&
      curl --fail --location --remote-name https://static.rust-lang.org/rustup/archive/1.29.4/aarch64-apple-darwin/rustup-init &&
      echo "217d1f3386b158fa54c14e234bf59b060abfb955d511e2603e94ace0467796f8  rustup-init" | shasum -a 256 -c - &&
      chmod +x rustup-init && ./rustup-init -y --profile minimal --default-toolchain 1.100.1 &&
@@ -152,7 +152,7 @@ Times are estimates, not measurements. The guest needs network access to GitHub,
      echo installed
    ```
 
-5. In the guest, get this folder from the public repository, without a shared folder. Anyone in the guest, 1 minute. Use the commit that the maintainers name for the run, and write the printed hash under "Plan reference". See: the full hash.
+5. In the guest, get this folder from the public repository, without a shared folder. Anyone in the guest, 1 minute. Use the commit that the maintainers name for the run, and write the printed hash under "Plan reference". See: the full hash. To repeat this step, first run `cd "$HOME" && rm -rf "$HOME/kexat"`.
 
    ```bash
    git clone https://github.com/quiet-node/kexat.git "$HOME/kexat" &&
