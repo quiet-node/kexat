@@ -56,6 +56,7 @@ The row passes only with three PASS lines. An INCONCLUSIVE line is not a pass.
   - `run.sh`: the steps that need no administrator (`prepare`, `plant-log`, `plant-disk`).
   - `admin-log.sh`: target guest, root: collects the log archive and scans it.
   - `admin-scan-image.sh`: scanner guest, root: scans the target's disk image.
+  - `test-scripts.sh`: checks parts of the two administrator scripts with stub programs; not part of a run.
   - `.gitignore`: keeps outputs and the built program out of the repository.
 - **How to build and run it:** `./run.sh prepare` in this folder builds `canary` into `~/kxspike-QA-S-5` in the guest and runs its self-test. The other commands are in Steps. Every script and the program refuse to run outside a virtual machine.
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).

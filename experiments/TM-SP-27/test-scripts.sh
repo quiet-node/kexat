@@ -36,7 +36,7 @@ check "run.sh ends its child programs when it finishes" $?
 printf 'live a 11 c a\nlive b 12 c b\nlive d 13 c d\n' >"$tmp/session"
 printf '#!/bin/sh\necho "OBSERVED | case=$3"\n[ "$3" != b ]\n' >"$tmp/bin/probe"
 chmod +x "$tmp/bin/probe"
-sed -n '/^failed=0$/p;/^while read/,$p' admin-other-user.sh >"$tmp/part.sh"
+sed -n '/^while read/,$p' admin-other-user.sh >"$tmp/part.sh"
 /bin/bash "$tmp/part.sh" >"$tmp/other-user.txt"
 { part '^other_user() {' '^}' run.sh; echo other_user; } >"$tmp/part.sh"
 HERE=. /bin/bash "$tmp/part.sh" </dev/null >"$tmp/shown.txt"
@@ -76,7 +76,7 @@ grep -q 'PROBE live plain .*env=.*stdin=' "$tmp/shown.txt" && grep -q 'PROBE liv
 check "the child is probed for both values and the grandchild for the environment value" $?
 ! grep -q 'PROBE live plain-grandchild .*stdin=' "$tmp/shown.txt"
 check "the grandchild is not probed for a value it never held" $?
-sed -n '/^failed=0$/p;/^while read/,$p' admin-other-user.sh >"$tmp/part.sh"
+sed -n '/^while read/,$p' admin-other-user.sh >"$tmp/part.sh"
 /bin/bash "$tmp/part.sh" >"$tmp/shown.txt"
 grep -q 'PROBE --as-nobody live plain-grandchild .*env=' "$tmp/shown.txt" && ! grep -q 'plain-grandchild .*stdin=' "$tmp/shown.txt"
 check "the other-user part does not probe the grandchild for it either" $?

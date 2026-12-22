@@ -109,7 +109,14 @@ parent_and_grandchild() { # case, program
     PIDS="$PIDS $S_PID"
     inherited env "$S_ENV" "$name-grandchild"
     inherited stdin "$S_STDIN" "$name-grandchild"
-    probe_live "$name-grandchild" "$S_PID" "$name-gc-control" "$name"
+    if [ "$S_ENV" != held ]; then
+        echo "INCONCLUSIVE | case=$name-grandchild | the grandchild does not hold the environment value"
+        return
+    fi
+    # The probes look only for values the grandchild holds: a value it never held says nothing about a route.
+    cp "$OUT/$name.env" "$OUT/$name-grandchild.env"
+    [ "$S_STDIN" = held ] && cp "$OUT/$name.stdin" "$OUT/$name-grandchild.stdin"
+    probe_live "$name-grandchild" "$S_PID" "$name-gc-control" "$name-grandchild"
 }
 
 inherited() { # value, held or not-held, case
@@ -229,6 +236,7 @@ main() {
     crash_report crash-hardened kxspike-chard
     other_user
     echo "raw output: $OUT/raw.txt"
+    exit 0 # main runs in a pipeline's subshell, where only an exit fires the trap
 }
 
 main 2>&1 | tee "$OUT/raw.txt"

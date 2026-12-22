@@ -4,6 +4,8 @@
 #   sudo ./admin-scan-image.sh "$HOME/kxspike-QA-S-5" diskN LIVE FREED SWAP SNAPSHOTS CHECK
 # The last five arguments are the hand-over line of the target guest.
 set -euo pipefail
+set -o noclobber # root creates only new files in the guest user's folder and follows no link
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
 refuse() {
     echo "REFUSED: $1" >&2
@@ -19,7 +21,7 @@ disk=$2
 line="$3 $4 $5 $6"
 check=$7
 
-if [ ! -x "$out/canary" ] || [ ! -f "$out/values.masked" ] || [ -e "$out/image-scan.txt" ]; then
+if [ ! -x "$out/canary" ] || [ ! -f "$out/values.masked" ] || [ -e "$out/image-scan.txt" ] || [ -L "$out/image-scan.txt" ]; then
     refuse "give the folder that run.sh prepare made; each image is scanned once"
 fi
 sum=$(cksum <"$out/values.masked" | cut -d ' ' -f 1)
@@ -50,4 +52,4 @@ scan_image() {
     fi
 }
 
-scan_image "$@" 2>&1 | tee "$out/image-scan.txt"
+scan_image "$@" 2>&1 | tee /dev/fd/3 3>"$out/image-scan.txt"

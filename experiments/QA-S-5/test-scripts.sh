@@ -37,7 +37,7 @@ for script in admin-log.sh admin-scan-image.sh; do
 done
 
 folder_check() { # script, folder: runs only the script's check of the folder
-    { echo 'refuse() { exit 1; }'; sed -n '/^if \[ ! -x "\$out\/canary"/,/^fi$/p' "$1"; } >"$tmp/part.sh"
+    { echo 'refuse() { exit 1; }'; sed -n '/^if \[ ! -x "\$out\/canary"/,/^fi$/p;/^for name in/,/^done$/p' "$1"; } >"$tmp/part.sh"
     out="$tmp/$2" /bin/bash "$tmp/part.sh" 2>/dev/null
 }
 
@@ -64,7 +64,7 @@ for case in admin-log.sh:log-scan.txt:scan_log admin-scan-image.sh:image-scan.tx
 done
 
 stub "$tmp/bin/diskutil" 'exit 1'
-{ echo 'set -euo pipefail'; sed -En '/^    (if )?store=/,/^    fi$/p' admin-log.sh; } >"$tmp/part.sh"
+{ echo 'set -euo pipefail'; sed -En '/^    (if ! )?store=/,/^    fi$/p' admin-log.sh; } >"$tmp/part.sh"
 [ "$(wc -l <"$tmp/part.sh")" -gt 1 ] && ! PATH="$tmp/bin:$PATH" /bin/bash "$tmp/part.sh" 2>&1 | grep -Eq ': (not )?readable'
 check "admin-log.sh records no reading of a disk it could not identify" $?
 

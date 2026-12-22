@@ -63,7 +63,7 @@ Controls: the child must report that it holds the value; the probe must see a kn
 
 ### Code in this folder
 
-- **Files:** `run.sh` is the entry command: it builds, starts the cases and calls the probe. `admin-other-user.sh` is the part for `nobody`, started by a person as root in the guest. `target.c` is the child and grandchild. `probe.c` is the reader.
+- **Files:** `run.sh` is the entry command: it builds, starts the cases and calls the probe. `admin-other-user.sh` is the part for `nobody`, started by a person as root in the guest. `target.c` is the child and grandchild. `probe.c` is the reader. `test-scripts.sh` checks the two scripts with stub programs and is not part of a run.
 - **How to build and run it:** `./run.sh` in this folder builds and runs everything; there is no separate build command. It builds into a new directory `~/invalid.kexat.spike.tm-sp-27.XXXXXX` in the guest user's home, which also holds the raw output `raw.txt`.
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
 
@@ -86,11 +86,11 @@ The row names macOS 15, 26 and 27. The first run uses the newest guest the host 
 
 Expected time: about 10 minutes, plus creating the guest and installing the tools. Use the Terminal app on the guest's own screen, not a remote login, because macOS chooses the crash report directory by how the program was started.
 
-1. A person, in the guest: create the guest from the separate test account with UTM, with a guest user that is an administrator of the guest. (Guest creation time.)
+1. A person, on the host in the separate test account: create the guest with UTM, with a guest user that is an administrator of the guest. (Guest creation time.)
 2. A person, in the guest: `xcode-select --install`, then accept the dialog. This installs `git` and `clang`. (About 10 minutes, once.)
 3. Anyone in the guest: `git clone https://github.com/quiet-node/kexat.git ~/kexat`, then `git -C ~/kexat checkout <commit of this folder>`. Nothing is shared from the host. (1 minute.)
 4. Anyone in the guest: `cd ~/kexat/experiments/TM-SP-27 && ./run.sh`. The tester sees the macOS version, `System Integrity Protection status: enabled.`, then one line per check. The crash part waits up to 3 minutes for each report. (2 to 7 minutes.)
-5. The person as administrator, in a second Terminal window, when `run.sh` asks for it: type the command that `run.sh` prints. It has the form `sudo '<folder>/admin-other-user.sh' '<output directory>' | tee '<output directory>/other-user.txt'`. It must end with `other-user part complete`. (1 minute.) Leaving it out makes only the `nobody` lines INCONCLUSIVE.
+5. The person as administrator, in a second Terminal window, when `run.sh` asks for it: type the command that `run.sh` prints. It has the form `sudo '<folder>/admin-other-user.sh' '<output directory>' | tee '<output directory>/other-user.txt'`. It must end with `other-user part complete`; a case whose probe failed shows as INCONCLUSIVE. (1 minute.) Leaving it out makes only the `nobody` lines INCONCLUSIVE.
 6. Anyone in the guest: press Return in the first window. `run.sh` prints the lines of the second part, ends its child programs and prints the path of `raw.txt`.
 7. Anyone in the guest: read `raw.txt` and copy it into "Raw outcome" below, without the guest user's name. It holds no value. The directory beside it does hold the throwaway values and is not copied.
 8. A person: delete the guest. That removes the values, the crash reports and the programs, and is the whole cleanup.
