@@ -174,7 +174,7 @@ check_round_trips() {
     local writer reader
     for writer in rust go; do
         if ! encrypt "$writer" "$RECIPIENT_1" "$OUT/big.plain" "$OUT/big.$writer.age"; then
-            result FAIL "stream of $BIG_BYTES bytes, written by $writer" "$(error_line)"
+            result FAIL "stream of $BIG_BYTES bytes, written by $writer" "the encrypt call failed: $(error_line). Read $STDERR first: a cause outside the program, such as a full disk, gives the same verdict"
             continue
         fi
         echo "  written by $writer: $(wc -c <"$OUT/big.$writer.age" | tr -d ' ') bytes, $(memory_line)"
@@ -249,7 +249,7 @@ scan_disk() { # output of an earlier scan, or /dev/null
 }
 
 check_disk() {
-    local canary report summary key reading
+    local canary report status summary key reading
     canary="kxspike-canary-$(head -c 12 /dev/urandom | xxd -p)"
     printf '%s\n' "$canary" >"$OUT/canary.txt"
     sysctl vm.swapusage
@@ -262,18 +262,25 @@ check_disk() {
                 derive "$key" "$reading" check
             done
         done
-    } | scan_disk "$OUT/unlistable.txt") || {
-        result INCONCLUSIVE "identity never on disk" "the scan failed"
-        return
-    }
+    } | scan_disk "$OUT/unlistable.txt")
+    status=$?
     echo "$report"
     summary=$(echo "$report" | tail -n 1)
+    # A key that was found is a failure, whatever else went wrong.
+    case $report in
+        *"key material found in:"*)
+            result FAIL "identity never on disk" "$summary"
+            return ;;
+    esac
+    if [ "$status" != 0 ]; then
+        result INCONCLUSIVE "identity never on disk" "the scan failed"
+        return
+    fi
     # 15 texts: the canary, and for each of two keys the key itself and three lines for each label reading.
     case $summary in
         "texts=15 "*" canary=1 secret=0 unreadable=0")
             result PASS "identity never on disk" "every program that read a key, but not the shell that runs them, was blocked from opening files for writing; $summary" ;;
-        "texts=15 "*" secret=0 "*) result INCONCLUSIVE "identity never on disk" "$summary" ;;
-        "texts=15 "*) result FAIL "identity never on disk" "$summary" ;;
+        "texts=15 "*) result INCONCLUSIVE "identity never on disk" "$summary" ;;
         *) result INCONCLUSIVE "identity never on disk" "the scan did not get all texts: $summary" ;;
     esac
 }
