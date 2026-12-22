@@ -372,7 +372,7 @@ Before the merge the CTO session posts a plain comment on the pull request that 
 ### What still needs the maintainers
 
 - **Case 1, replaced.** Accepting, amending, superseding or rejecting an ADR that changes product scope, what the product does for the owner, a security claim of SEC section 11, money, what the project itself runs, installs or stores on the owner's Mac (spikes, guests, tools and test accounts, for example), or any use of the owner's real data. The design of the product is not in the Mac case by itself, although the product runs on that Mac and stores data there.
-- **Case 2, replaced.** Adding or changing a PD row, or a ruling in PRD section 21, that changes any item of case 1; changing a PRD requirement (FR, NFR, AC); and deciding an escalation (E-nn).
+- **Case 2, replaced.** Adding or changing a PD row, or a ruling in PRD section 21, that changes any item of case 1; changing a PRD requirement (any ID of PRD sections 7 to 13, for example FR, NFR or SEC, and every AC); and deciding an escalation (E-nn).
 - **Cases 3, 4 and 5, unchanged.** Moving the Keel pin, changing the dependency allowlist, and any change that loosens a gate.
 - **Case 6, replaced.** Signing off the recorded result of a change that touches cryptography when its record lists an open blocking finding. The maintainers' ruling on that finding stays required, as before.
 - **Limits of this amendment.** A change that narrows this list, or relaxes a rule of AGENTS.md or a guard of its section 3 rule 3, needs maintainer approval, whichever record carries it. AGENTS.md section 9 already keeps that with the maintainers; it is stated here so that the CTO session cannot widen its own authority.
@@ -381,6 +381,8 @@ The stop-and-ask cases of AGENTS.md section 9 stay with the maintainers, except 
 
 ### Read with this amendment
 
+- **Text that names the maintainers as the one who decides.** Many records written before this amendment say that maintainers accept, approve, confirm, decide or rule on something: a status or an amendment of an ADR that is still Proposed, a row of PRD section 21, the implementation plan, the testing strategy. Such a decision moves to the CTO session only when it is one of the three kinds under "What the CTO session decides" and falls under none of the cases above; every other one, and every one that is unsure, stays with the maintainers. A row about a guard of AGENTS.md section 3 rule 3 (for example the write limits) therefore stays with the maintainers when its answer would relax that guard. Every other condition of the text, for example a recorded cryptography review with no blocking finding or a deadline, stays as written.
+- **The paragraph "Maintainers also keep every ruling the records give them" of the amendment "merges by the CTO session".** The rulings it lists stay with the maintainers: product and money, the decision after a round that Keel ends `stopped`, an open blocking cryptography finding, and the stop-and-ask cases of AGENTS.md section 9 with the one exception above. For any other ruling the records give them, the bullet above applies.
 - **Amendment "merges by the CTO session".** Where it, the amendment "Keel review rounds" or ADR 0058 refers to the cases that still need the maintainers, or to maintainer sign-off, read the cases above. Case numbers cited elsewhere (3 for the pin, 5 for a loosened gate) are unchanged.
 - **ADR 0042.** Its amendment of 2026-12-22 says who signs off the recorded result of a cryptography review.
 
