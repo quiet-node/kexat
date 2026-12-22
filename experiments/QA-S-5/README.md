@@ -105,7 +105,7 @@ About 90 minutes, of which about 30 need a person. The minutes are estimates, no
 
 **D. Target guest: swap and files (anyone in the guest, about 15 minutes)**
 
-9. Run `./run.sh plant-disk` and leave the window open. The guest becomes slow. Expect `SWAP_PROVEN 1`, then a line `HAND-OVER:` with five numbers. Write the five numbers down. Before step 10, also take a screenshot of the whole output of this command on the host, which writes nothing to the target's disk: the swap amounts, the encrypted flag and the reason for a `SWAP_PROVEN 0` are kept nowhere else once the target is off. Copy its text into Raw outcome after step 10, without the guest user's name.
+9. Run `./run.sh plant-disk` and leave the window open. The guest becomes slow. Expect `SWAP_PROVEN 1`, then a line `HAND-OVER:` with five numbers. Write the five numbers down. Before step 10, also take a screenshot of the whole output of this command on the host, which writes nothing to the target's disk: the swap amounts, the encrypted flag and the reason for a `SWAP_PROVEN 0` are otherwise only in `swap.txt` on the target's disk, and the target is not started again. Copy its text into Raw outcome after step 10, without the guest user's name.
 10. Right after the screenshot, **force** the target off from the guest tool (in UTM, "Force shut down"). A normal shutdown may erase swap and the freed blocks. Do not start the target again: starting it changes the evidence.
 
 **E. Scanner guest: the image (owner, about 20 minutes)**

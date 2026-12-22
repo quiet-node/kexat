@@ -70,7 +70,7 @@ plant_disk() {
     sum=$(cksum <"$masked" | cut -d ' ' -f 1)
     line="$live $freed $proven $snapshots"
     echo "HAND-OVER: $line $(printf '%s %s' "$line" "$sum" | cksum | cut -d ' ' -f 1)"
-    echo "Write the five numbers down, then force the virtual machine off now. Do not shut it down normally."
+    echo "Write the five numbers down and take the screenshot of step 9 in README.md, then force the virtual machine off now. Do not shut it down normally."
 }
 
 case "${1:-}" in
