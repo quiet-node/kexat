@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5); aggregation reading of FR-31 accepted 2026-12-07 (PD-36). Pending spike F5/SP-3. Amended 2026-12-07 (REL-05, REL-06, REL-12, REL-18; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-50, PD-53, see Amendment): no hourly log-delta files. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the log entry hash for release 0.1.
+Accepted 2026-12-07 (decision panel F5); aggregation reading of FR-31 accepted 2026-12-07 (PD-36). Pending spike F5/SP-3. Amended 2026-12-07 (REL-05, REL-06, REL-12, REL-18; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-50, PD-53, see Amendment): no hourly log-delta files. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the log entry hash for release 0.1. Amended 2026-12-22 (see Amendment, older ADRs read for release 0.1; Proposed, pending PRD OQ-151): the 0.1 merge rule, no removal of closed segments, and where the owner reads the log.
 
 ## Date
 
@@ -230,3 +230,15 @@ None is written here. They wait for M1 and belong to spike F5/SP-10.
 - **No new label.** `log-entry/v1` keeps its one use.
 - **No migration.** Nothing has been built, so no entry exists under an earlier reading.
 - **No security claim changes.** This amendment adds none to SEC 11 and weakens no guard.
+
+## Amendment (2026-12-22): older ADRs read for release 0.1 (Proposed)
+
+Proposed, pending PRD OQ-151; it takes effect only when maintainers accept it. The last bullet also depends on PRD OQ-149. It applies to 0.1 only, restates ADR 0059 and its amendments, and decides nothing of its own. The item numbers below are those of ADR 0059.
+
+- **Merging of uses (item 22).** Identical successful uses merge by secret, place, kind and minute across the vault. A log byte cap per day collapses the rest into one counted row; F5/SP-3 sets the number.
+- **Session of a merged row.** Item 22 leaves the session out of that key. PRD OQ-138 asks whether the audit session id joins it. Until that is ruled, the rule of the byte-layout amendment of this date holds: an actor field in which the merged callers differ is absent.
+- **Log before act.** The first use of each window is still committed to the log before it releases anything (amendment of 2026-12-07; INV-05).
+- **Nothing is removed (items 5 and 19).** `clear_log_archive` is absent, so closed segments are kept with no way to remove them.
+- **Reading and the size warning (item 13; PRD OQ-149).** There is no Kexat window. The owner reads the log with the root step `kexat log`, and `kexat status` shows the log size, with a warning above 256 MiB.
+
+The hash chain, the segments and the constant shape of refusal entries are unchanged. The text above stays in force for 0.2.
