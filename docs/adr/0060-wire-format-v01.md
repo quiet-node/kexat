@@ -180,7 +180,7 @@ Reserved for the records that own them, and refused until those records define t
 | | | 22 | `owner_channel_busy` (SA 4.1, 4.12) |
 | | | 23 | signup match (name `signup_match` recommended in SA 4.12; PRD AC-85) |
 
-A new code takes the next free number, a number is never reused, and a reader that meets an unknown number treats the reply as malformed. Codes that only 0.2 can give (approvals, Touch ID) get numbers with 0.2. The codes for the storage ceiling, the free-disk floor and an import over its cap (ADR 0059 items 22 and 26) have no name in SA 4.12 yet: the record that names them gives each one the next free number here.
+A new code takes the next free number, a number is never reused, and a reader that meets an unknown number treats the reply as malformed. Codes that only 0.2 can give (approvals, Touch ID) get numbers with 0.2. Four more names that SA 4.12 recommends for 0.1 take 24 `storage_full`, 25 `import_too_large`, 26 `remote_session` and 27 `clock_error`; the free-disk floor answers 17.
 
 ### 3. The hello
 
