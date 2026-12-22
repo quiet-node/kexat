@@ -35,10 +35,19 @@ Every check prints `PASS`, `FAIL` or `INCONCLUSIVE` with its evidence. A missing
 | Reboot and come back | `after-reboot` | Boot session UUID and boot time both changed; the person saw it return with no help |
 | Login window, log out and in | `after-login` | The person saw the login window; both users have a new console session in the same boot session, and only one is open |
 | Preload privacy permissions | `control`, `base`, `restored` | Full Disk Access is denied before the grant and works after the restore |
-| Clean-image restore per job | `plant`, `restored` | The planted marker is gone, the base marker is present, and the code proves that a marker was planted; done twice |
+| Clean-image restore per job | `plant`, `restored` | The planted marker is gone, the base marker is present, and the code is the one of this job ("What a restore `PASS` proves" below); done twice |
 | Two guests at once | `pair` in both guests | Both sample over the same time with no gap above 5 s, and the person saw both react |
 | Expose or hide hardware features | `hardware` | ADR 0036 assumes no Touch ID and no Secure Enclave: absent is `PASS`, present is `FAIL` |
 | Hosted runners | none | See "What this run cannot decide" |
+
+**What a restore `PASS` proves**
+
+A restored guest remembers nothing of the job before, so what is fresh comes from outside it: from the report and from what the person copied.
+
+- `plant` prints a code that belongs to one job number. Job 1 needs nothing. A later job needs the receipt that `restored` printed when the job before it passed, so its marker was planted after that `PASS`.
+- `restored` asks how many restore jobs the report already holds as `PASS`, and refuses the code unless it belongs to the next job. A code already used, given twice or from an earlier job is refused, and so is a code when nothing is answered.
+- So the `PASS` lines of job 1 and job 2 show two separate restores: each marker was planted in this image after the `PASS` before it and is gone.
+- **What it relies on:** the person reads the number from the report. With a wrong number a used code can print its line again, but the line still names the old job, so two lines with the same job number count as one job. The codes guard against mistakes, not against a person who deletes the marker or computes a code.
 
 **What this run cannot decide**
 
@@ -55,6 +64,7 @@ Every check prints `PASS`, `FAIL` or `INCONCLUSIVE` with its evidence. A missing
   - `admin-setup.sh`: the part that needs root: three role accounts, one ordinary account, one package, one LaunchDaemon.
   - `invalid.kexat.spike.qa-s-1.plist`, `qa-s-1-daemon.sh`: the LaunchDaemon, which writes one line per start.
   - `hw-probe.swift`: asks the guest for a Touch ID sensor and a Secure Enclave.
+  - `test-scripts.sh`: checks parts of `run.sh` and `admin-setup.sh` with stub programs, as an ordinary user and with no guest: `./test-scripts.sh`.
   - `.gitignore`: keeps outputs and packages out of the repository.
 - **How to build and run it:** nothing is built beforehand. In the guest, from this folder: `/bin/bash run.sh <phase>` in the order of the steps below; `run.sh hardware` compiles `hw-probe.swift` in the guest. To check that the probe compiles without running it, from this folder: `mkdir -p target && swiftc -typecheck -module-cache-path target/module-cache hw-probe.swift`, then delete `target/`.
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
@@ -68,7 +78,7 @@ Every check prints `PASS`, `FAIL` or `INCONCLUSIVE` with its evidence. A missing
 - **Where it ran:** guest
 - **Account and spike identity used:** on the host, the separate test account (Standard); in the guest, prefix `invalid.kexat.spike`, role accounts `_kxspike`, `_kxspike-parse`, `_kxspike-courier`, install root `/Library/Application Support/KexatSpike/` (PD-99). No socket path, keychain identifier or package receipt identifier is used. The ordinary guest account `kxspikeu` is a name of this run only. `run.sh` signs `hw-probe` ad hoc with the identifier `invalid.kexat.spike.qa-s-1.hw-probe`.
 - **Guest created fresh and deleted after the run:**
-- **Secrets used:** generated throwaway values only: one login password that the person chooses for `kxspikeu`, and one Secure Enclave key that exists only inside the probe if the guest allows it
+- **Secrets used:** generated throwaway values only: two random login passwords that start with `throwaway-`, one for the guest's administrator account (command in step 1) and one for `kxspikeu` (`admin-setup.sh`), and one Secure Enclave key that exists only inside the probe if the guest allows it. The person types the passwords and keeps them on paper until the guests are deleted; they are not in this report or in the output folder
 - **Tests passed before any real secret was used:** not applicable
 - **Toolchain versions:**
 
@@ -79,6 +89,7 @@ The exact commands, in order, with the working directory of each:
 **What is needed**
 
 - **People:** one person at the Mac for the whole run, who is also the guest's administrator. Agents type no administrator password.
+- **Passwords:** never type a password of your own, or one used anywhere else, into the guest. Use only the two generated ones, write them on paper, and copy them into no file and not into this report.
 - **Time:** about 2 to 3 hours, of which about 1 hour is hands-on. This is an estimate; the download is extra.
 - **Host:** macOS 27 or later, because UTM offers snapshots of macOS guests only from macOS 27. 24 GB of memory is enough for two guests with 8 GB each.
 - **Disk:** about 80 GB free (estimate, UNVERIFIED). The restore image alone is 25.7 GB.
@@ -104,7 +115,13 @@ The exact commands, in order, with the working directory of each:
 
    - Record the version, the SHA-256 and the output of both commands in this report, under "Toolchain versions".
 
-   In UTM, choose Create, Virtualize, macOS, with no restore image chosen, so that UTM fetches the newest one the host supports. Give it 8192 MB of memory and a 64 GB disk, add no shared folder, and name it `qa-s-1`. Start it, install macOS, and create one administrator account with a throwaway password. Skip the Apple Account. When macOS runs, delete the downloaded `.ipsw` file from UTM's caches folder to get the space back.
+   In UTM, choose Create, Virtualize, macOS, with no restore image chosen, so that UTM fetches the newest one the host supports. Give it 8192 MB of memory and a 64 GB disk, add no shared folder, and name it `qa-s-1`. Start it and install macOS. Generate the password of the guest's administrator account in the Terminal of the test account:
+
+   ```sh
+   echo "throwaway-$(openssl rand -hex 6)"
+   ```
+
+   Create one administrator account in the guest with exactly that password, not one of your own. Skip the Apple Account. When macOS runs, delete the downloaded `.ipsw` file from UTM's caches folder to get the space back.
 2. In the guest's Terminal, fetch this folder at the commit under test. `<commit>` is the full hash:
 
    ```sh
@@ -117,18 +134,18 @@ The exact commands, in order, with the working directory of each:
 3. Open Safari once and quit it, so that its protected folder `~/Library/Safari` exists. Then run `/bin/bash run.sh control`. It must print `PASS`: Terminal has no Full Disk Access yet. `INCONCLUSIVE` with "No such file or directory" means that the folder is missing.
 4. Administrator step, done by the owner in person: in System Settings, Privacy & Security, Full Disk Access, turn on Terminal. On macOS 27.3 or later choose the full grant ("Bypass System Protections", then "Turn On Full Disk Access"), not "Choose Folder". Then quit Terminal, open it again, return to the folder, and run `/bin/bash run.sh base`. It must say that the base image is ready.
 5. Shut down the guest. On the host, take a snapshot of the stopped guest named `clean`: in UTM, or with `/Applications/UTM.app/Contents/MacOS/utmctl snapshot create qa-s-1 --name clean` (adjust the path to where UTM is installed).
-6. Start the guest and run `/bin/bash run.sh plant`. Write down the code. Shut down, restore the snapshot in UTM (or `utmctl snapshot restore qa-s-1 --snapshot clean`), and start the guest.
-7. `/bin/bash run.sh restored <code>`. Expect two verdict lines and no permission prompt. Copy both lines into this report now: the next restore deletes them.
-8. Do steps 6 and 7 once more, as the second job.
+6. Start the guest and run `/bin/bash run.sh plant`. Write down the code, which starts with `p1-`. Shut down, restore the snapshot in UTM (or `utmctl snapshot restore qa-s-1 --snapshot clean`), and start the guest.
+7. `/bin/bash run.sh restored <code>`. When it asks how many restore jobs the report already holds as `PASS`, count them in this report and type the number: `0` for the first job. Expect two verdict lines, one receipt that starts with `r1-`, and no permission prompt. Copy the verdict lines and the receipt into this report now: the next restore deletes them. After a `FAIL` there is no receipt: stop here.
+8. Do steps 6 and 7 once more, as the second job, with `/bin/bash run.sh plant <receipt of the first job>`. The code now starts with `p2-`, and the answer is `1`.
 
 **Guest: accounts, package, daemon** (the owner in person; about 15 minutes)
 
-9. Download the current Go installer for Apple silicon (`.pkg`) from https://go.dev/dl/ and compare `shasum -a 256 <file>` with the value on that page. Then run `sudo /bin/bash admin-setup.sh <path of the .pkg> <SHA-256 from that page>` and type a throwaway password for `kxspikeu` when asked. The script copies the package into the root-owned install root, and checks and installs only that copy; if the SHA-256 differs, it stops before it changes anything else. Expect a verdict line for each of the three role accounts, the ordinary account, the package and the daemon.
+9. Download the current Go installer for Apple silicon (`.pkg`) from https://go.dev/dl/ and compare `shasum -a 256 <file>` with the value on that page. Then run `sudo /bin/bash admin-setup.sh <path of the .pkg> <SHA-256 from that page>` in the Terminal window, with no redirection. It shows a random password for `kxspikeu`, only on the screen: copy it to paper and type it when asked, never a password of your own. The script copies the package into the root-owned install root, and checks and installs only that copy; if the SHA-256 differs, it stops before it changes anything else. Expect a verdict line for each of the three role accounts, the ordinary account, the package and the daemon.
 
 **Guest: reboot, logout, login** (about 15 minutes)
 
 10. `/bin/bash run.sh before-reboot`, then Apple menu, Restart. Touch nothing in UTM. When the login window is back, log in as the first account and run `/bin/bash run.sh after-reboot`.
-11. Apple menu, Log Out. Do not use fast user switching. At the login window, log in as `Kexat spike user`, wait for the desktop, and log out again.
+11. Apple menu, Log Out. Do not use fast user switching. At the login window, log in as `Kexat spike user` with the password from step 9, wait for the desktop, and log out again.
 12. Log in as the first account and run `/bin/bash run.sh after-login`.
 
 **Guest: hardware features** (about 20 minutes with the tools download)
@@ -143,7 +160,7 @@ The exact commands, in order, with the working directory of each:
 **Bring the output out, then clean up** (about 10 minutes)
 
 16. Administrator step, done by the owner in person: in the guest `qa-s-1`, turn on Remote Login in System Settings, General, Sharing. Then, from the test account on the host: `scp -r '<user>@<guest address>:invalid.kexat.spike.qa-s-1' '<user>@<guest address>:/Library/Application Support/KexatSpike/qa-s-1-admin.txt' .`. Copy the `pair` output of `qa-s-1-b` the same way, with the same administrator step in that guest. Read the files before any part goes into this report.
-17. Delete both guests in UTM, with their data. Check that UTM lists neither and that `~/Library/Containers/com.utmapp.UTM/Data/Documents` in the test account holds no `qa-s-1` file. Turn the MAC address setting back to its earlier value. Deleting the guests is the cleanup (PD-98).
+17. Delete both guests in UTM, with their data. Check that UTM lists neither and that `~/Library/Containers/com.utmapp.UTM/Data/Documents` in the test account holds no `qa-s-1` file. Turn the MAC address setting back to its earlier value. Deleting the guests is the cleanup (PD-98). Destroy the paper with the two passwords.
 
 **Facts this method relies on**
 

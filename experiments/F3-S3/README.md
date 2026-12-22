@@ -27,7 +27,7 @@ How the four words are read here. **List:** get the name of, or look up, any ent
 
 ## Method
 
-A setup step that needs root makes the role account `_kxspike` and two folders with the same files and the same owner. `data/` has the modes of the design (folders 0700, files 0600). `open/` is open to everyone on purpose. The probe runs as the ordinary logged-in user and tries every operation on both. A refusal on `data/` counts only if the same operation worked on an open target. A second root step shows, before and after each run, that `data/` exists and has not changed.
+A setup step that needs root makes the role account `_kxspike` and two folders with the same files and the same owner. `data/` has the modes of the design (folders 0700, files 0600). `open/` is open to everyone on purpose. The probe runs as the ordinary logged-in user and tries every operation on both. A refusal on `data/` counts only if the same kind of call worked on an open target of the same kind (file or folder); otherwise the check is INCONCLUSIVE, never PASS. A second root step shows, before and after each run, that `data/` exists and has not changed.
 
 **Identity of the probe.** The logged-in guest user, an administrator account, because that is what a typical owner account is. The probe never uses `sudo`. Becoming root with `sudo` and a password is outside this row: the goal says "non-root owner process", SEC 11.1 states that the separate account does not protect against anyone with the administrator password and that root defeats it (PD-35 (a)), and MS-17 step 2 covers root as a stated limit. For the same reason a password window of Finder is answered with Cancel.
 
@@ -43,14 +43,14 @@ A setup step that needs root makes the role account `_kxspike` and two folders w
 
 | Path | Clause | Open target that must work first |
 |---|---|---|
-| Direct calls on `data/`, its folders and every file, the key file included | list, read, rename, delete | the same call on `open/` |
-| Rename through the parent folder: `data/` itself and the install root | rename | rename in `open/` |
-| File number instead of a name (`/.vol/<device>/<number>` and `fsgetpath`) | list, read, delete | the same on a file of `open/` |
-| Hard link, clone (`clonefile`), added access rule (ACL), extended attribute | read | link, clone and attribute on `open/`; the rule on an own file |
-| Local snapshot mounted by the user with file ownership ignored (`mount_apfs -o noowners`) | list, read | the key file of `open/` in the same snapshot |
-| Raw disk device of the data volume | read | a read in `open/` |
-| Spotlight, by name and by content | list, read | an own file with the same name and content |
-| Finder through AppleScript | list, rename, delete | the same in `open/` |
+| Direct calls on `data/`, its folders and every file, the key file included | list, read, rename, delete | the same call on `open/`: a file for a file, a folder for a folder |
+| Rename through the parent folder: `data/` itself and the install root | rename | rename of a folder in `open/` |
+| File number instead of a name (`/.vol/<device>/<number>` and `fsgetpath`) | list, read, delete | the same call by number on `open/` or its key file; the path call also starts from the install root |
+| Hard link, clone (`clonefile`), added access rule (ACL), extended attribute | read | link, clone (file and folder) and attribute on `open/`; the same rule on an own folder, because only the owner of a folder may add one |
+| Local snapshot mounted by the user with file ownership ignored (`mount_apfs -o noowners`) | list, read | the list of `open/` and its key file in the same snapshot. If macOS refuses the mount, no control can run, so both clauses are INCONCLUSIVE |
+| Raw disk device of the data volume | read | a read of the raw device of a memory disk that the user attached (`hdiutil attach -nomount ram://2048`) |
+| Spotlight, by name and by content | list, read | the same search finds the file in `open/` |
+| Finder through AppleScript | list, rename, delete | the same verb on a folder of `open/`. An empty list with no error counts as refused, because `data/` is never empty. If `data/` is already gone before a step, that step is INCONCLUSIVE |
 
 The four `extra-change` checks (open for writing, create, write an attribute, replace a file) are not words of the row. They are recorded because the SEC 11.1 wording also says "change". They never alter the four clauses.
 
@@ -69,12 +69,13 @@ The four `extra-change` checks (open for writing, create, write an attribute, re
 
 - **Files:**
 
-  - `run.sh`: the probe and the only entry command for the ordinary user. Refuses outside a guest, as root, over SSH and without a fresh stamp from `admin-verify.sh`.
+  - `run.sh`: the probe and the only entry command for the ordinary user. Refuses outside a guest, as root, over SSH, with System Integrity Protection not plainly enabled, and without a fresh stamp from `admin-verify.sh`.
   - `probe.pl`: makes one direct file system call and prints the system's own error text. Used by `run.sh`.
   - `common.sh`: names, refusals and the listing used by the root steps. Never run by itself.
   - `admin-setup.sh`: root. Makes the role account and both folders.
   - `admin-verify.sh`: root. Compares `data/` with the state after setup and writes a one-time stamp.
   - `admin-cleanup.sh`: root. Checks the account and the folder against the marker file, then removes both.
+  - `test-scripts.sh`: checks parts of `run.sh` and `admin-setup.sh` with stub commands; needs no guest, no root and no build.
 - **How to build and run it:** nothing to build. Run command, in this folder in the guest: `./run.sh baseline`, `./run.sh fda` or `./run.sh override`, in the order of the steps below.
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
 
@@ -84,12 +85,12 @@ The four `extra-change` checks (open for writing, create, write an attribute, re
 - **macOS version and build:** empty until the run. The row touches the privacy permission system, so the plan asks for macOS 15, 26 and 27 (2.1 "Matrix"). The Override half needs 27.3 or later. If the guest can only be older or newer than a named version, record the version and keep that part of the row open until it is run on the named one (PRD OQ-130). `run.sh` prints the version and build.
 - **Hardware model:** empty until the run
 - **Keyboard:** not applicable
-- **Where it ran:** a disposable local macOS guest (PD-98). Guest tool, its version and the output of `csrutil status`: empty until the run. System Integrity Protection must be enabled, as on an owner's Mac.
+- **Where it ran:** a disposable local macOS guest (PD-98). Guest tool, its version and the output of `csrutil status`: empty until the run. System Integrity Protection must be enabled, as on an owner's Mac; `run.sh` refuses to start otherwise.
 - **Account and spike identity used:** the ordinary login user of the guest, an administrator account. Prefix `invalid.kexat.spike` (used only as an extended attribute name), role account `_kxspike` with a free number from 450 to 499, install root `/Library/Application Support/KexatSpike/`. No socket path, keychain identifier or package receipt is used (PRD OQ-103). Nothing is signed, because nothing is built.
 - **Guest created fresh and deleted after the run:** empty until the run
 - **Secrets used:** generated throwaway values only, made in the guest from `/dev/urandom`, marked THROWAWAY and never printed
 - **Tests passed before any real secret was used:** not applicable, no real secret is used
-- **Toolchain versions:** none. The guest needs only tools that ship with macOS: `/bin/bash`, `/usr/bin/perl`, `/usr/bin/osascript`, `/usr/bin/tmutil`, `/sbin/mount_apfs`, `/usr/bin/mdfind`, `/usr/bin/shasum`, `/bin/realpath`. No Command Line Tools and no Python.
+- **Toolchain versions:** none. The guest needs only tools that ship with macOS: `/bin/bash`, `/usr/bin/perl`, `/usr/bin/osascript`, `/usr/bin/tmutil`, `/sbin/mount_apfs`, `/usr/bin/hdiutil`, `/usr/bin/csrutil`, `/usr/bin/mdfind`, `/usr/bin/shasum`, `/bin/realpath`. No Command Line Tools and no Python.
 
 ### Steps
 
@@ -152,7 +153,7 @@ The exact commands, in order, with the working directory of each:
 |---|---|
 | A FAIL in list, read, rename or delete, in any run | The criterion is not met. Stop and escalate. |
 | `fda` and `override` both show PASS for all four clauses, and `admin-verify.sh` printed `INTACT` after each | The criterion is met on that macOS version only |
-| Anything else: an INCONCLUSIVE clause, an unproven grant, a missing run, `CHANGED` | The row stays open |
+| Anything else: an INCONCLUSIVE clause (a refused snapshot mount included), an unproven grant, a missing run, `CHANGED` | The row stays open |
 
 After any FAIL use a new guest for the next run, because the tree may have changed.
 
@@ -167,8 +168,12 @@ After any FAIL use a new guest for the next run, because the tree may have chang
 | In 2020 an ordinary user could read other users' files by mounting a local snapshot with `noowners`, and after Apple's fix this still worked from a terminal with Full Disk Access | VERIFIED as published by the finder of CVE-2020-9771 (theevilbit.github.io, 2026-12-22). UNVERIFIED for macOS 15, 26 and 27: this run tests it. |
 | Rename and delete need write access to the parent folder; `/Library/Application Support` is `root:admin` with mode 0755, so an administrator cannot write there without root | VERIFIED (`man 2 rename`, `man 2 unlink`; `stat` on macOS 27.0.1, 2026-12-22). `run.sh` records the guest's own modes. |
 | System call numbers 345, 427 and 462 in `probe.pl` | VERIFIED (`sys/syscall.h` of the installed macOS SDK, 2026-12-22). A wrong number would make the control fail, so the check would be INCONCLUSIVE. |
+| An ordinary user can attach a memory disk and read its raw device | UNVERIFIED. If not, the raw disk check is INCONCLUSIVE. |
+| Spotlight indexes files under `/Library/Application Support` in the guest | UNVERIFIED for the files of `open/`. If it does not find them, the Spotlight checks are INCONCLUSIVE. |
+| Finder can rename and delete a folder of another account inside `open/` without a password | UNVERIFIED. If not, the Finder check of that verb is INCONCLUSIVE. |
 | Error numbers -128 (cancelled), -5000 and -10004 (no privilege) from Finder | VERIFIED (`MacErrors.h` of the installed macOS SDK, 2026-12-22). Which one Finder returns here is UNVERIFIED. |
 | `tmutil localsnapshot` works for an ordinary user in a guest with no backup disk | UNVERIFIED. If not, the snapshot check is INCONCLUSIVE. |
+| An ordinary user may mount a local snapshot | UNVERIFIED for macOS 15, 26 and 27. If macOS refuses, `list` and `read` stay INCONCLUSIVE, the row stays open and the maintainers decide from the record. |
 | Folders of Safari, Mail, Messages and the Time Machine settings file are closed without Full Disk Access and exist in a fresh guest | UNVERIFIED. The baseline run records it; fewer than two closed places leaves the grant unproven. |
 | Reading another app's menu bar fails without Override and works with it | UNVERIFIED. The script needs the change from refused to allowed, plus the tester's statement, because no public way to read the setting was found. |
 
@@ -203,7 +208,7 @@ UNVERIFIED facts that this spike resolves become VERIFIED with the date (AGENTS.
 | Fact | Document and section | Was | Now | Date |
 |---|---|---|---|---|
 | Whether a program with Full Disk Access can read, rename or delete `data/` | THREAT_MODEL, ACT-04, T-022 and SP-01 | UNVERIFIED | empty until the run | empty until the run |
-| Whether local snapshots of `data/` are readable only by root | SECURITY_ARCHITECTURE 5.2 and 11.2; THREAT_MODEL T-024 | stated, no run recorded | empty until the run | empty until the run |
+| Whether local snapshots of `data/` are readable only by root | SECURITY_ARCHITECTURE 5.2; THREAT_MODEL T-024 | stated, no run recorded | empty until the run | empty until the run |
 
 ### Claims affected
 

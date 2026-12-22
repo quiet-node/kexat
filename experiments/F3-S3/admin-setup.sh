@@ -53,8 +53,10 @@ for tree in "$DATA" "$OPEN"; do
   xattr -w invalid.kexat.spike.note throwaway "$tree/g1/vault.key"
   chown -R "$ACCOUNT:$ACCOUNT" "$tree"
 done
-# One file per run for the delete control.
-for i in $(seq 1 20); do canary >"$OPEN/victim.$i"; chown "$ACCOUNT:$ACCOUNT" "$OPEN/victim.$i"; done
+# Throwaway entries for the controls that use one up: four files and two empty folders per run.
+for i in $(seq 1 80); do canary >"$OPEN/victim.$i"; done
+for i in $(seq 1 40); do mkdir "$OPEN/victim-folder.$i"; done
+chown -R "$ACCOUNT:$ACCOUNT" "$OPEN"
 find "$DATA" -type d -exec chmod 0700 {} +
 find "$DATA" -type f -exec chmod 0600 {} +
 find "$OPEN" -type d -exec chmod 0777 {} +

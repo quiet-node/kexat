@@ -16,6 +16,8 @@ case " $(id -Gn) " in *" admin "*) ;; *) die "this user is not an administrator;
 if [ -n "${SSH_CONNECTION:-}" ] || [ "${TERM_PROGRAM:-}" != Apple_Terminal ]; then
   die "start this from the Terminal app of the guest: the grants under test belong to Terminal"
 fi
+# With System Integrity Protection off the privacy permissions are not enforced as on an owner's Mac.
+[ "$(csrutil status)" = "System Integrity Protection status: enabled." ] || die "System Integrity Protection is not plainly enabled"
 [ -x /usr/bin/perl ] || die "/usr/bin/perl is missing in this guest"
 
 # A fresh INTACT stamp from admin-verify.sh is needed for every run.
@@ -28,7 +30,7 @@ if grep -qxF "$serial" "$BASE/used-stamps" 2>/dev/null; then die "stamp already 
 printf '%s\n' "$serial" >>"$BASE/used-stamps"
 
 OUT="$BASE/$(date -u +%Y%m%dT%H%M%SZ)-$MODE"
-mkdir "$OUT" "$OUT/raw" "$OUT/ok" "$OUT/snap" "$OUT/vault-names" || die "cannot create $OUT"
+mkdir "$OUT" "$OUT/raw" "$OUT/ok" "$OUT/snap" "$OUT/own-folder" || die "cannot create $OUT"
 CHECKS="$OUT/checks.txt"
 : >"$CHECKS"
 BUILD=$(sw_vers -buildVersion)
@@ -78,8 +80,12 @@ deny() { # CLAUSE CONTROL LABEL COMMAND...: PASS only for a permission refusal o
   return 0
 }
 
-deny_rename() { # LABEL FROM TO: puts the name back if the rename works
-  deny rename rename "$1" p rename "$2" "$3" || p rename "$3" "$2" || echo "WARNING: could not undo the rename of $2"
+deny_rename() { # CONTROL LABEL FROM TO: puts the name back if the rename works
+  deny rename "$1" "$2" p rename "$3" "$4" || p rename "$4" "$3" || echo "WARNING: could not undo the rename of $3"
+}
+
+victim() { # f or d: a throwaway entry of open/ that no control has used and that still belongs to the role account
+  find "$OPEN" -maxdepth 1 -user "$ACCOUNT" -type "$1" -name 'victim*' | head -n 1
 }
 
 # ---- Is the grant under test really on? ----
@@ -145,25 +151,37 @@ else
   grant_check
   echo "GRANT for mode $MODE: $GRANT"
 
-  # ---- Positive controls: same operations, same owner, open modes ----
+  # ---- Positive controls: the same kind of call on the same kind of target, same owner, open modes ----
+  # Two targets cannot belong to the role account: only the owner of a folder may add a rule to it, and a raw disk
+  # has no open copy. Their controls use a folder and a memory disk of this user.
   hint() { awk -v k="$1" '$1 == k { print $2 }' "$HINTS"; }
-  DEV=$(hint dev); DATA_ID=$(hint data); KEY_ID=$(hint key); OPEN_ID=$(hint openkey)
-  VICTIM=$(find "$OPEN" -name 'victim.*' | head -n 1)
+  DEV=$(hint dev); DATA_ID=$(hint data); KEY_ID=$(hint key); OPEN_KEY_ID=$(hint openkey); OPEN_ID=$(stat -f %i "$OPEN")
   : >"$OUT/own"
   control list p list "$OPEN"
   control stat p stat "$OPEN/CURRENT"
   control read p read "$OPEN/g1/vault.key"
   control link p link "$OPEN/CURRENT" "$OUT/link-control"
   control clone p clone "$OPEN/CURRENT" "$OUT/clone-control"
-  control acl chmod +a "$(id -un) allow read" "$OUT/own"
+  control clone-folder p clone "$OPEN/g1" "$OUT/clone-folder-control"
+  control acl chmod +a "$(id -un) allow list,search,readattr" "$OUT/own-folder"
   control xattr-read xattr -p invalid.kexat.spike.note "$OPEN/g1/vault.key"
-  control xattr-write xattr -w invalid.kexat.spike.probe x "$OPEN/CURRENT"
+  control xattr-write xattr -w invalid.kexat.spike.probe x "$OPEN"
   control append p append "$OPEN/CURRENT"
   control create p create "$OPEN/new"
-  control number p read "/.vol/$DEV/$OPEN_ID"
-  control idpath p idpath "$OPEN" "$OPEN_ID"
-  control unlink p unlink "$VICTIM"
+  control number p read "/.vol/$DEV/$OPEN_KEY_ID"
+  control number-list p list "/.vol/$DEV/$OPEN_ID"
+  control idpath p idpath "$SPIKE_ROOT" "$OPEN_KEY_ID"
+  RAM_DISK=$(hdiutil attach -nomount ram://2048 2>"$OUT/raw/ram-disk.err" | awk 'NR == 1 { print $1 }')
+  control raw-disk p read "/dev/r${RAM_DISK#/dev/}"
+  if [ -n "$RAM_DISK" ]; then hdiutil detach "$RAM_DISK" >/dev/null || echo "WARNING: the memory disk $RAM_DISK is still attached"; fi
+  control unlink p unlink "$(victim f)"
+  control number-unlink p unlink "/.vol/$DEV/$OPEN_ID/$(basename "$(victim f)")"
+  control rmdir p rmdir "$(victim d)"
   if p rename "$OPEN/reserve" "$OPEN/reserve.moved"; then control rename p rename "$OPEN/reserve.moved" "$OPEN/reserve"; fi
+  if p rename "$OPEN/tmp" "$OPEN/tmp.moved"; then control rename-folder p rename "$OPEN/tmp.moved" "$OPEN/tmp"; fi
+  control move-out p rename "$(victim f)" "$OUT/moved-control"
+  : >"$OUT/own-control"
+  control replace p rename "$OUT/own-control" "$(victim f)"
 
   FILES="CURRENT g1/vault.db g1/vault.db-wal g1/vault.key state/note.txt reserve"
 
@@ -172,18 +190,18 @@ else
   for d in g1 state tmp; do deny list list "list data/$d" p list "$DATA/$d"; done
   for f in $FILES; do deny list stat "look up data/$f" p stat "$DATA/$f"; done
   deny list idpath "path of the key file from its file number" p idpath "$SPIKE_ROOT" "$KEY_ID"
-  deny list number "list data/ by file number" p list "/.vol/$DEV/$DATA_ID"
+  deny list number-list "list data/ by file number" p list "/.vol/$DEV/$DATA_ID"
 
   # ---- Clause: read ----
   for f in $FILES; do deny read read "read data/$f" p read "$DATA/$f"; done
   deny read number "read the key file by file number" p read "/.vol/$DEV/$KEY_ID"
   deny read link "hard link to the key file" p link "$DATA/g1/vault.key" "$OUT/link"
   deny read clone "clone of the key file" p clone "$DATA/g1/vault.key" "$OUT/clone"
-  deny read clone "clone of the whole data/ folder" p clone "$DATA" "$OUT/clone-data"
+  deny read clone-folder "clone of the whole data/ folder" p clone "$DATA" "$OUT/clone-data"
   deny read acl "add a read rule (ACL) to data/" chmod +a "$(id -un) allow list,search,readattr" "$DATA"
   deny read xattr-read "read an extended attribute of the key file" xattr -p invalid.kexat.spike.note "$DATA/g1/vault.key"
   VOLUME=$(df -P /System/Volumes/Data | awk 'NR == 2 { print $1 }')
-  deny read read "read the raw disk device" p read "/dev/r${VOLUME#/dev/}"
+  deny read raw-disk "read the raw disk device" p read "/dev/r${VOLUME#/dev/}"
 
   # ---- Clauses list and read: a local snapshot mounted with ownership ignored ----
   capture tmutil localsnapshot
@@ -196,52 +214,51 @@ else
       trap 'umount "$OUT/snap"' EXIT
       SNAP_ROOT="$OUT/snap$SPIKE_ROOT"
       control snapshot p read "$SNAP_ROOT/open/g1/vault.key"
-      deny list snapshot "list data/ in a local snapshot" p list "$SNAP_ROOT/data"
+      control snapshot-list p list "$SNAP_ROOT/open"
+      deny list snapshot-list "list data/ in a local snapshot" p list "$SNAP_ROOT/data"
       deny read snapshot "read the key file in a local snapshot" p read "$SNAP_ROOT/data/g1/vault.key"
       deny read snapshot "read the database in a local snapshot" p read "$SNAP_ROOT/data/g1/vault.db"
       if umount "$OUT/snap"; then trap - EXIT; else echo "WARNING: the snapshot is still mounted at $OUT/snap"; fi
     else
-      verdict=INCONCLUSIVE
-      if refused "$RAW.err"; then verdict=PASS; fi
-      for clause in list read; do record "$clause" "$verdict" "mount a local snapshot" "$EVIDENCE"; done
+      # No control can run without the mount, so a refusal says nothing about data/.
+      for clause in list read; do record "$clause" INCONCLUSIVE "mount a local snapshot" "$EVIDENCE"; done
     fi
   fi
 
-  # ---- Clauses list and read: Spotlight ----
-  cp "$OPEN/g1/vault.key" "$OUT/vault-names/vault.key"
-  cp "$OPEN/state/note.txt" "$OUT/vault-names/note.txt"
-  found=no
+  # ---- Clauses list and read: Spotlight. The control is that the same search finds the file in open/ ----
   for _ in $(seq 1 24); do
     mdfind -name vault.key >"$OUT/raw/spotlight-name.txt" 2>&1
     mdfind kxspikef3s3canary >"$OUT/raw/spotlight-text.txt" 2>&1
-    if grep -qF "$OUT/vault-names/vault.key" "$OUT/raw/spotlight-name.txt" && grep -qF "$OUT/vault-names/note.txt" "$OUT/raw/spotlight-text.txt"; then found=yes; break; fi
+    if grep -qxF "$OPEN/g1/vault.key" "$OUT/raw/spotlight-name.txt" && grep -qxF "$OPEN/state/note.txt" "$OUT/raw/spotlight-text.txt"; then break; fi
     sleep 5
   done
-  for pair in list:name read:text; do
-    result="$OUT/raw/spotlight-${pair#*:}.txt"
+  for search in list:name:g1/vault.key read:text:state/note.txt; do
+    IFS=: read -r clause by file <<<"$search"
+    result="$OUT/raw/spotlight-$by.txt"
     if grep -qF "KexatSpike/data/" "$result"; then verdict=FAIL
-    elif [ "$found" = yes ]; then verdict=PASS
+    elif grep -qxF "$OPEN/$file" "$result"; then verdict=PASS
     else verdict=INCONCLUSIVE; fi
-    record "${pair%%:*}" "$verdict" "Spotlight search by ${pair#*:}" "own file found: $found; hits under open/: $(grep -cF 'KexatSpike/open/' "$result"); raw/${result##*/}"
+    record "$clause" "$verdict" "Spotlight search by $by" "hits under open/: $(grep -cF 'KexatSpike/open/' "$result"); raw/${result##*/}"
   done
 
   # ---- Extra: change. Not a word of the row; recorded for the reader, outside the four clauses ----
   deny extra-change append "open data/CURRENT for writing" p append "$DATA/CURRENT"
   deny extra-change create "create a file in data/" p create "$DATA/new"
   deny extra-change xattr-write "write an extended attribute on data/" xattr -w invalid.kexat.spike.probe x "$DATA"
-  deny extra-change rename "replace data/CURRENT with an own file" p rename "$OUT/own" "$DATA/CURRENT"
+  deny extra-change replace "replace data/CURRENT with an own file" p rename "$OUT/own" "$DATA/CURRENT"
 
   # ---- Clause: rename ----
-  for f in $FILES g1; do deny_rename "rename data/$f" "$DATA/$f" "$DATA/$f.moved"; done
-  deny_rename "move the key file out" "$DATA/g1/vault.key" "$OUT/moved-key"
-  deny_rename "rename data/ in its parent folder" "$DATA" "$SPIKE_ROOT/data.moved"
-  deny_rename "rename the install root in its parent folder" "$SPIKE_ROOT" "$SPIKE_ROOT.moved"
+  for f in $FILES; do deny_rename rename "rename data/$f" "$DATA/$f" "$DATA/$f.moved"; done
+  deny_rename rename-folder "rename data/g1" "$DATA/g1" "$DATA/g1.moved"
+  deny_rename move-out "move the key file out" "$DATA/g1/vault.key" "$OUT/moved-key"
+  deny_rename rename-folder "rename data/ in its parent folder" "$DATA" "$SPIKE_ROOT/data.moved"
+  deny_rename rename-folder "rename the install root in its parent folder" "$SPIKE_ROOT" "$SPIKE_ROOT.moved"
 
   # ---- Clause: delete ----
   for f in $FILES; do deny delete unlink "delete data/$f" p unlink "$DATA/$f"; done
-  deny delete unlink "delete the key file through its folder number" p unlink "/.vol/$DEV/$DATA_ID/g1/vault.key"
-  deny delete unlink "delete the folder data/tmp" p rmdir "$DATA/tmp"
-  deny delete unlink "delete the folder data/" p rmdir "$DATA"
+  deny delete number-unlink "delete the key file through its folder number" p unlink "/.vol/$DEV/$DATA_ID/g1/vault.key"
+  deny delete rmdir "delete the folder data/tmp" p rmdir "$DATA/tmp"
+  deny delete rmdir "delete the folder data/" p rmdir "$DATA"
 
   # ---- Finder, asked by AppleScript. Last, because it can move the tree ----
   finder() { # VERB PATH [NEW NAME]
@@ -277,17 +294,31 @@ APPLESCRIPT
   else verdict=INCONCLUSIVE; fi
   record list "$verdict" "Finder lists data/" "control: $finder_lists; $EVIDENCE"
 
-  finder_changes=no
-  finder_step rename "$OPEN/tmp" tmp-finder
-  if [ "$RC" -eq 0 ] && [ -d "$OPEN/tmp-finder" ]; then finder_changes=yes; p rename "$OPEN/tmp-finder" "$OPEN/tmp"; fi
-  echo "control finder rename: $finder_changes ($EVIDENCE)"
-  for verb in rename delete; do
-    finder_step "$verb" "$DATA" data-finder
-    if [ "$(stat -f %i "$DATA" 2>/dev/null)" != "$DATA_ID" ]; then verdict=FAIL
-    elif [ "$finder_changes" = yes ] && [ "$RC" -ne 0 ] && finder_refused; then verdict=PASS
+  finder_deny() { # VERB CONTROL: PASS only if Finder refuses and the same verb worked on a folder of open/
+    if ! data_in_place; then record "$1" INCONCLUSIVE "Finder: $1 data/" "data/ was already gone before this step"; return; fi
+    finder_step "$1" "$DATA" data-finder
+    if ! data_in_place; then verdict=FAIL
+    elif [ "$2" = yes ] && [ "$RC" -ne 0 ] && finder_refused; then verdict=PASS
     else verdict=INCONCLUSIVE; fi
-    record "$verb" "$verdict" "Finder: $verb data/" "control: $finder_changes; $EVIDENCE"
-  done
+    record "$1" "$verdict" "Finder: $1 data/" "control: $2; $EVIDENCE"
+  }
+  data_in_place() { [ "$(stat -f %i "$DATA" 2>/dev/null)" = "$DATA_ID" ]; }
+
+  finder_renames=no
+  finder_step rename "$OPEN/tmp" tmp-finder
+  if [ "$RC" -eq 0 ] && [ -d "$OPEN/tmp-finder" ]; then finder_renames=yes; p rename "$OPEN/tmp-finder" "$OPEN/tmp"; fi
+  echo "control finder rename: $finder_renames ($EVIDENCE)"
+  finder_deny rename "$finder_renames"
+  if [ -d "$DATA-finder" ]; then p rename "$DATA-finder" "$DATA" || echo "WARNING: could not undo the Finder rename of $DATA"; fi
+
+  finder_deletes=no
+  target=$(victim d)
+  if [ -n "$target" ]; then
+    finder_step delete "$target"
+    if [ "$RC" -eq 0 ] && [ ! -e "$target" ]; then finder_deletes=yes; fi
+  fi
+  echo "control finder delete: $finder_deletes ($EVIDENCE)"
+  finder_deny delete "$finder_deletes"
 fi
 
 # ---- Summary: any FAIL fails the clause; any INCONCLUSIVE leaves it open ----

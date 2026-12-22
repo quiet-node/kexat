@@ -21,7 +21,7 @@ stop() { echo "INCONCLUSIVE | setup | $1"; exit 2; }
 [ -t 0 ] || stop "a person has to answer questions: run it in a Terminal window"
 case "$PHASE" in
   control | base | plant | restored | before-reboot | after-reboot | after-login | hardware | pair) ;;
-  *) stop "usage: run.sh control|base|plant|restored CODE|before-reboot|after-reboot|after-login|hardware|pair" ;;
+  *) stop "usage: run.sh control|base|plant [RECEIPT]|restored CODE|before-reboot|after-reboot|after-login|hardware|pair" ;;
 esac
 
 OUT="$HOME/invalid.kexat.spike.qa-s-1"
@@ -91,21 +91,38 @@ case "$PHASE" in
 
   plant)
     [ -s "$OUT/base-marker" ] || halt "phase base has not run"
-    now=$(date +%s)
+    # Job 1 needs no receipt. A later job needs the one that restored printed for the job before it, so
+    # its marker is planted after that job passed, and one restore cannot serve two jobs.
+    receipt=${2:-}
+    job=1
+    if [ -n "$receipt" ]; then
+      job=${receipt%%-*}
+      job=${job#r}
+      [[ $receipt =~ ^r[0-9]+-[0-9a-f]{8}$ ]] && [ "$receipt" = "r$job-$(marker_code "receipt $job")" ] || halt "the receipt is not one that restored printed"
+      job=$((job + 1))
+    fi
     touch "$OUT/planted-marker" || halt "cannot plant the marker"
-    say "Planted. Write down this code, then shut down and restore the snapshot: $now-$(marker_code "$now")"
+    say "Planted for job $job. Write down this code, then shut down and restore the snapshot: p$job-$(marker_code "plant $job")"
     ;;
 
   restored)
     code=${2:-}
     [ -s "$OUT/base-marker" ] || halt "no base marker: this is not the prepared image"
     # The code shows that a marker was planted in this image, which the restored disk cannot remember.
-    [ -n "$code" ] && [ "${code#*-}" = "$(marker_code "${code%%-*}")" ] || halt "the code is not one that plant printed"
+    job=${code%%-*}
+    job=${job#p}
+    [[ $code =~ ^p[0-9]+-[0-9a-f]{8}$ ]] && [ "$code" = "p$job-$(marker_code "plant $job")" ] || halt "the code is not one that plant printed"
+    # Nor can the disk remember which codes were accepted: only the report knows, so the person reads it there.
+    passed=""
+    printf 'How many restore jobs does the report already hold as PASS? Type the number: ' >&2
+    read -r passed
+    [ "$passed" = "$((job - 1))" ] || halt "the code is for job $job, but the report holds '$passed' passed jobs: the code is used, or a job is missing"
     if [ -e "$OUT/planted-marker" ]; then
-      result FAIL "clean-image restore" "the marker planted before the restore is still there"
-    else
-      result PASS "clean-image restore" "code $code: planted marker gone, base marker present"
+      result FAIL "clean-image restore" "job $job: the marker planted before the restore is still there"
+      halt "without a restore the privacy permission cannot be judged"
     fi
+    result PASS "clean-image restore" "job $job, code $code: planted marker gone, base marker present"
+    say "Receipt of job $job, for the plant phase of the next job: r$job-$(marker_code "receipt $job")"
     access=$(fda_read)
     case "$access" in
       granted) result PASS "privacy permission preloaded in the image" "Full Disk Access of Terminal after the restore: $access" ;;

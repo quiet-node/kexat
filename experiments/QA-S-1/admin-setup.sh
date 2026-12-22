@@ -22,6 +22,7 @@ user_exists() { dscl . -read "/Users/$1" UniqueID >/dev/null 2>&1; }
 
 [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || stop "not a guest: refusing to start"
 [ "$(id -u)" = 0 ] || stop "needs root: the owner starts it in person in the guest"
+[ -t 0 ] && [ -t 1 ] || stop "a person has to read and type a password: run it in a Terminal window, with no redirection"
 [ -f "$PKG" ] || stop "give the path of a signed package as the first argument"
 [[ $SUM =~ ^[0-9a-f]{64}$ ]] || stop "give the published SHA-256 of the package as the second argument, 64 lowercase hex digits"
 if [ -e "$ROOT" ] || [ -e "$PLIST" ]; then stop "spike files exist: use a restored clean guest"; fi
@@ -69,13 +70,18 @@ for name in $ROLES; do
   fi
 done
 
-# 2. An ordinary account. The person types a throwaway password at the prompt; it is not logged.
-echo "Type a throwaway password for the new account $LOGIN_USER."
-sysadminctl -addUser "$LOGIN_USER" -fullName "Kexat spike user" -password -
-if user_exists "$LOGIN_USER"; then
-  result PASS "ordinary account" "$(id "$LOGIN_USER")"
+# 2. An ordinary account. The password is random and only shown here, never logged; the person types it at the prompt.
+if ! random=$(openssl rand -hex 6); then
+  result INCONCLUSIVE "ordinary account" "not made: no password could be generated"
 else
-  result FAIL "ordinary account" "$LOGIN_USER is not there"
+  echo "Password for the new account $LOGIN_USER: throwaway-$random"
+  echo "Copy it to paper, then type it at the prompt. Never use a password of your own."
+  sysadminctl -addUser "$LOGIN_USER" -fullName "Kexat spike user" -password -
+  if user_exists "$LOGIN_USER"; then
+    result PASS "ordinary account" "$(id "$LOGIN_USER")"
+  else
+    result FAIL "ordinary account" "$LOGIN_USER is not there"
+  fi
 fi
 
 # 3. A package that its own maker signed and identified (the spike receipt identifier is open, PRD OQ-103).
