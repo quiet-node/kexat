@@ -24,6 +24,7 @@ die() {
 [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || die 'this is not a guest'
 [ "$(id -u)" -ne 0 ] || die 'do not run this as root'
 [ -n "${USER:-}" ] || die 'USER is not set'
+[ -n "${HOME:-}" ] || die 'HOME is not set'
 [ ! -e "$ROOT" ] || die "exists already: $ROOT (run admin-cleanup.sh, or use a fresh guest)"
 # Cargo reads a configuration file from this folder and from every folder above it.
 folder=$HERE
