@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""Checks analyse.py on a small made-up dependency graph, as an ordinary user, in a temporary folder.
+
+It runs no Cargo command and needs no guest, no root and no network: python3 -I -B test_analyse.py
+"""
+
+import contextlib
+import importlib.util
+import io
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+SPEC = importlib.util.spec_from_file_location("analyse", HERE / "analyse.py")
+analyse = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(analyse)
+
+LOCAL = (
+    "kexatd kexat kexat-parse kexat-uninstall kexat-backup kexat-bridge kexat-core kexat-courier kexat-crypto "
+    "kexat-egress kexat-import kexat-ipc kexat-ipc-client kexat-ipc-server kexat-log kexat-mcp kexat-parsers "
+    "kexat-policy kexat-ssh-rules kexat-statement kexat-store kexat-sys kexat-types kexat-wire"
+).split()
+BUILD_CODE = {"libsqlite3-sys": "custom-build", "i18n-embed-fl": "proc-macro"}
+EMPTY_CONFIG = '# comment\n\n[cargo-vet]\nversion = "0.10"\n'
+AUDITS = '# comment\n\n[[audits.age]]\nwho = "nobody"\ncriteria = "safe-to-deploy"\nversion = "0.13.0"\n'
+
+
+class Graph(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.out = Path(folder.name)
+        self.packages = {}
+        self.edges = []  # user, used crate, kind, where: "mac" or "other"
+        for name in LOCAL:
+            self.add(name, "0.0.0", source=None)
+        for name, (version, features) in analyse.ALLOWED.items():
+            self.add(name, version)
+            self.use("kexat-crypto", name)
+            self.packages["kexat-crypto"]["dependencies"].append(
+                dict(name=name, req=f"={version}", features=sorted(features), uses_default_features=False,
+                     source=analyse.CRATES_IO, kind=None, target=None)
+            )
+        for user, used, kind in (("rusqlite", "libsqlite3-sys", None), ("libsqlite3-sys", "cc", "build"), ("age", "i18n-embed-fl", None)):
+            self.add(used, "1.0.0", BUILD_CODE.get(used, "lib"))
+            self.use(user, used, kind)
+        self.use_local("kexatd", "kexat-crypto")
+        self.store = {"config.toml": EMPTY_CONFIG, "audits.toml": AUDITS, "imports.lock": "# comment\n"}
+        self.vet = None
+        self.lock_edit = lambda text: text
+        self.trees = {}
+
+    def add(self, name, version, kind="lib", source=analyse.CRATES_IO):
+        self.packages[name] = dict(
+            id=name, name=name, version=version, source=source, license="MIT", links=None,
+            manifest_path=f"/src/{name}/Cargo.toml", targets=[{"kind": ["lib"]}, {"kind": [kind]}], dependencies=[],
+        )
+
+    def use(self, user, used, kind=None, where="mac"):
+        self.edges.append((user, used, kind, where))
+
+    def use_local(self, user, used):
+        self.use(user, used)
+        self.packages[user]["dependencies"].append(dict(name=used, path=f"/src/{used}", source=None, kind=None, target=None))
+
+    def metadata(self, where):
+        nodes = {name: {} for name in self.packages}
+        for user, used, kind, place in self.edges:
+            if place in where:
+                nodes[user].setdefault(used, []).append({"kind": kind})
+        return {
+            "packages": list(self.packages.values()),
+            "workspace_members": [n for n, p in self.packages.items() if p["source"] is None and n != "outside"],
+            "resolve": {"nodes": [
+                {"id": name, "deps": [{"pkg": used, "dep_kinds": kinds} for used, kinds in deps.items()]}
+                for name, deps in nodes.items()
+            ]},
+        }
+
+    def tree(self, *roots):
+        """The text of `cargo tree` for macOS from these packages."""
+        found, queue = [], list(roots)
+        while queue:
+            name = queue.pop()
+            if name not in found:
+                found.append(name)
+                queue += [used for user, used, _, where in self.edges if user == name and where == "mac"]
+        return "".join(f"{name} v{self.packages[name]['version']}\n" for name in found)
+
+    def judge(self):
+        """Write the files that run.sh would save, run the script, and return its lines by check."""
+        third = [p for p in self.packages.values() if p["source"]]
+        vetted = [{"name": p["name"], "version": p["version"]} for p in third]
+        report = dict(conclusion="success", vetted_fully=vetted, vetted_partially=[], vetted_with_exemptions=[])
+        lock = "version = 4\n"
+        for p in self.packages.values():
+            lock += f'\n[[package]]\nname = "{p["name"]}"\nversion = "{p["version"]}"\n'
+            if p["source"]:
+                lock += f'source = "{p["source"]}"\nchecksum = "{"0" * 64}"\n'
+        files = {
+            "metadata.json": json.dumps(self.metadata(("mac", "other"))),
+            "metadata-macos.json": json.dumps(self.metadata(("mac",))),
+            "Cargo.lock": self.lock_edit(lock),
+            "vet.json": json.dumps(report) if self.vet is None else self.vet,
+            "tree-workspace.txt": self.tree(*(n for n, p in self.packages.items() if p["source"] is None)),
+            "tree-kexat-crypto-linux.txt": self.tree("kexat-crypto"),
+        }
+        files.update({f"tree-{exe}.txt": self.tree(exe) for exe in analyse.EXECUTABLES})
+        files.update(self.trees)
+        files.update({f"supply-chain/{name}": text for name, text in self.store.items()})
+        (self.out / "supply-chain").mkdir()
+        for name, text in files.items():
+            (self.out / name).write_text(text, encoding="utf-8")
+        printed = io.StringIO()
+        self.stopped = False
+        with contextlib.redirect_stdout(printed), mock.patch("sys.argv", ["analyse.py", str(self.out)]):
+            try:
+                analyse.main()
+            except SystemExit:
+                self.stopped = True
+        self.lines = printed.getvalue().splitlines()
+        return {line[13:17].strip(): line for line in self.lines if not line.startswith("NOTE ")}
+
+    def note(self, words):
+        return [line for line in self.lines if line.startswith("NOTE ") and words in line]
+
+    def assertStatus(self, line, status, words=""):
+        self.assertEqual(line.split()[0], status, line)
+        self.assertIn(words, line)
+
+
+class Checks(Graph):
+    def test_a_clean_graph(self):
+        found = {check: line.split()[0] for check, line in self.judge().items()}
+        self.assertEqual(found, {
+            "a1": "PASS", "a2": "PASS", "a3": "INCONCLUSIVE", "b1": "INCONCLUSIVE", "b2": "PASS", "c1": "PASS",
+            "c2": "INCONCLUSIVE", "d6": "PASS", "e1": "INCONCLUSIVE", "g1": "PASS",
+        })
+
+    def test_build_time_code_of_another_platform_is_not_counted_for_macos(self):
+        # The macOS tree holds bitflags as an ordinary crate, and only another platform uses it at build time.
+        self.add("bitflags", "2.0.0")
+        self.use("rusqlite", "bitflags")
+        self.use("cc", "bitflags", None, "other")
+        self.judge()
+        self.assertEqual(len(self.note("bitflags 2.0.0 (other platforms only)")), 1)
+        self.assertEqual(len(self.note("used at build time: cc 1.0.0 (macOS arm64)")), 1)
+        self.assertEqual(len(self.note("all platforms: 17; build scripts 1, proc macros 1, used at build time 2")), 1)
+        self.assertEqual(len(self.note("macOS arm64: 17; build scripts 1, proc macros 1, used at build time 1")), 1)
+
+    def test_a_copied_crate_in_the_workspace(self):
+        self.add("vendored", "1.0.0", "custom-build", source=None)
+        self.use_local("kexat-store", "vendored")
+        self.assertStatus(self.judge()["a1"], "FAIL", "vendored")
+        self.assertEqual(len(self.note("build script: vendored 1.0.0")), 1)
+
+    def test_a_copied_crate_outside_the_workspace(self):
+        self.add("outside", "1.0.0", source=None)
+        self.use_local("kexat-store", "outside")
+        found = self.judge()
+        self.assertStatus(found["a1"], "FAIL", "outside")
+        self.assertStatus(found["c1"], "FAIL", "outside")
+
+    def test_a_planned_crate_is_missing(self):
+        del self.packages["kexat-wire"]
+        self.assertStatus(self.judge()["a1"], "FAIL", "kexat-wire")
+
+    def test_no_transitive_crate_is_not_a_pass_on_an_empty_graph(self):
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            analyse.check_direct([], [])
+        self.assertNotRegex(printed.getvalue(), "(?m)^PASS")
+
+    def test_source_and_checksum_are_compared_whole(self):
+        edits = (
+            (analyse.CRATES_IO, analyse.CRATES_IO + ".evil"),
+            (analyse.CRATES_IO, "git+https://example.invalid/age"),
+            ('checksum = "', 'checksum = "x'),
+            ("checksum", "other"),
+        )
+        for old, new in edits:
+            with self.subTest(new=new):
+                self.setUp()
+                self.lock_edit = lambda text: text.replace(old, new, 1)
+                self.assertStatus(self.judge()["c1"], "FAIL", "age")
+
+    def test_the_lock_file_must_hold_the_graph(self):
+        for edit in (lambda text: "", lambda text: text.replace('"0.13.0"', '"0.12.0"')):
+            with self.subTest():
+                self.setUp()
+                self.lock_edit = edit
+                self.assertStatus(self.judge()["c1"], "INCONCLUSIVE")
+
+    def test_a_tree_that_is_empty_short_or_malformed_stops_the_script(self):
+        for text in ("", "kexatd v0.0.0\n", "kexatd v0.0.0\nerror: something\n"):
+            with self.subTest(text=text):
+                self.setUp()
+                self.trees = {"tree-kexatd.txt": text}
+                self.judge()
+                self.assertTrue(self.stopped)
+                self.assertEqual(self.lines, [])
+
+    def test_counts_that_do_not_fit_together(self):
+        self.trees = {"tree-workspace.txt": self.tree(*LOCAL) + "stranger v1.0.0\n"}
+        self.assertStatus(self.judge()["g1"], "INCONCLUSIVE")
+
+    def test_text_of_a_crate_cannot_add_a_result_line(self):
+        self.packages["age"]["license"] = "MIT\nPASS         z9  forged"
+        self.judge()
+        self.assertFalse([line for line in self.lines if re.match("PASS +z9", line)])
+
+
+class Vet(Graph):
+    def test_a_violation_names_the_crate_and_no_count(self):
+        self.vet = json.dumps({"conclusion": "fail (violation)", "violations": {"age:0.13.0": []}})
+        line = self.judge()["d6"]
+        self.assertStatus(line, "FAIL", "age:0.13.0")
+        self.assertNotIn("unaudited", line)
+
+    def test_unaudited_crates_are_counted_and_named(self):
+        self.vet = json.dumps({"conclusion": "fail (vetting)", "failures": [{"name": "age", "version": "0.13.0"}]})
+        self.assertStatus(self.judge()["d6"], "FAIL", "1 of 16 crates unaudited")
+        self.assertEqual(len(self.note("unaudited: age 0.13.0")), 1)
+
+    def test_a_store_line_that_weakens_the_check(self):
+        cases = (
+            ("config.toml", "[policy.kexatd]", "\ncriteria = []\n"),
+            ("config.toml", 'default-criteria = "safe-to-run"', "\n"),
+            ("config.toml", "[[exemptions.age]]", '\nversion = "0.13.0"\n'),
+            ("config.toml", "[imports.other]", '\nurl = "https://example.invalid"\n'),
+            ("audits.toml", "[[trusted.age]]", "\nuser-id = 1\n"),
+            ("audits.toml", "[[wildcard-audits.age]]", "\nuser-id = 1\n"),
+            ("audits.toml", "[criteria.easy]", '\nimplies = "safe-to-deploy"\n'),
+            ("imports.lock", "[[publisher.age]]", '\nversion = "0.13.0"\n'),
+        )
+        for name, line, rest in cases:
+            with self.subTest(line=line):
+                self.setUp()
+                self.store[name] += line + rest
+                self.assertStatus(self.judge()["d6"], "INCONCLUSIVE")
+                self.assertEqual(len(self.note(line)), 1)
+
+    def test_a_missing_store_file(self):
+        del self.store["config.toml"]
+        self.assertStatus(self.judge()["d6"], "INCONCLUSIVE")
+
+    def test_an_exemption_in_the_report(self):
+        report = dict(conclusion="success", vetted_fully=[], vetted_partially=[], vetted_with_exemptions=[
+            {"name": p["name"], "version": p["version"]} for p in self.packages.values() if p["source"]])
+        self.vet = json.dumps(report)
+        self.assertStatus(self.judge()["d6"], "INCONCLUSIVE", "exemptions")
+
+    def test_a_report_that_shows_no_audit_is_not_a_pass(self):
+        nothing = dict(conclusion="success", vetted_fully=[], vetted_partially=[], vetted_with_exemptions=[])
+        for report in ("", "[]", "{}", '{"conclusion": "success"}', '{"conclusion": "successful"}', json.dumps(nothing)):
+            with self.subTest(report=report):
+                self.setUp()
+                self.vet = report
+                self.assertStatus(self.judge()["d6"], "INCONCLUSIVE")
+
+
+if __name__ == "__main__":
+    unittest.main()
