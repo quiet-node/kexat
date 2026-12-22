@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-13 (maintainers; PRD PD-101); proposed 2026-12-13. Answers the CBOR item that ADR 0044 left open at M0: no CBOR library is admitted; the core has a small hand-written canonical encoder for the fixed statement schema of ADR 0011 and never decodes CBOR, and the Swift app has a hand-written strict decoder for the same schema; both are checked against shared vectors. Admits no crate. The encoder and decoder wait for PRD OQ-64, as ADR 0011 says, at both the statement level and the item level (see Amendment, acceptance); this ADR does not answer it. JSON handling, also listed in ADR 0044, is not covered. Carries a dated amendment of 2026-12-13 to ADR 0044, proposed with this ADR and accepted with it on 2026-12-13. Amended 2026-12-13 (see Amendment, acceptance): Decision item 5, the reading of ADR 0011, is not confirmed and stays open with PRD OQ-64 (PRD PD-101). No new security claim (SEC 11 unchanged).
+Accepted 2026-12-13 (maintainers; PRD PD-101); proposed 2026-12-13. Answers the CBOR item that ADR 0044 left open at M0: no CBOR library is admitted; the core has a small hand-written canonical encoder for the fixed statement schema of ADR 0011 and never decodes CBOR, and the Swift app has a hand-written strict decoder for the same schema; both are checked against shared vectors. Admits no crate. The encoder and decoder wait for PRD OQ-64, as ADR 0011 says, at both the statement level and the item level (see Amendment, acceptance); this ADR does not answer it. JSON handling, also listed in ADR 0044, is not covered. Carries a dated amendment of 2026-12-13 to ADR 0044, proposed with this ADR and accepted with it on 2026-12-13. Amended 2026-12-13 (see Amendment, acceptance): Decision item 5, the reading of ADR 0011, is not confirmed and stays open with PRD OQ-64 (PRD PD-101). No new security claim (SEC 11 unchanged). Amended 2026-12-22 (see Amendment, the socket frame format; its content is Proposed): ADR 0060 sets that format for 0.1 without CBOR.
 
 ## Date
 
@@ -111,3 +111,7 @@ All facts below were read from the cited primary source on 2026-12-13 unless mar
 - **Decision item 5 not confirmed (maintainers, PRD PD-101).** The proposed reading of ADR 0011 in Decision item 5 is not confirmed and stays open with PRD OQ-64. Until OQ-64 is answered, both the statement-level part (the format 1 field layout in code, the statement-level encoder and decoder, the statement vectors and the Swift template layer) and the item-level layer (heads, shortest arguments, the 5 item kinds, their RFC 8949 Appendix A vectors and the item-level hostile corpus) wait.
 - **Still pending.** PRD OQ-64; the DF-07 oracle, admitted before DF-07 runs as Consequences says; the CBOR maps of passkey registration, decided by the passkey work; JSON handling, not covered.
 - **ADR 0044.** The amendment of 2026-12-13 to ADR 0044, CBOR, proposed with this ADR and accepted only with it, is accepted with it.
+
+## Amendment (2026-12-22): the socket frame format (ADR 0060, Proposed)
+
+Proposed with ADR 0060 and accepted only with it. The Consequences of this ADR say that the socket frame format is still open with its own ADR. ADR 0060 is that ADR for release 0.1. It chooses flat length-prefixed fields and no CBOR, so the statement that core wire formats are not CBOR stands, and nothing else in this ADR changes.
