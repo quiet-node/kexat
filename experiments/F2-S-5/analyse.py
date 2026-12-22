@@ -39,6 +39,11 @@ PLANNED = set(
     "kexat-statement kexat-store kexat-sys kexat-types kexat-wire".split()
 )
 
+# The only text that a source file of a local package may hold. kexat-sys leaves out the unsafe_code line.
+EMPTY = b"//! Empty on purpose: F2/S-5 measures the dependency tree only.\n"
+NO_UNSAFE = b"#![forbid(unsafe_code)]\n"
+EMPTY_FILES = {"src/lib.rs": (EMPTY, EMPTY + NO_UNSAFE), "src/main.rs": (EMPTY + NO_UNSAFE + b"\nfn main() {}\n",)}
+
 EXECUTABLES = ("kexatd", "kexat-courier", "kexat-bridge", "kexat-parse", "kexat", "kexat-uninstall")
 
 # IMPLEMENTATION_PLAN 3.3, column "Must never link". SQLCipher is libsqlite3-sys here.
@@ -90,12 +95,23 @@ def names(packages):
     return ", ".join(f"{name} {version}" for name, version in sorted(packages)) or "none"
 
 
+def odd_files(package):
+    """Return the files of a local package, and the files Cargo builds for it, that are neither its Cargo.toml nor an empty source file."""
+    folder = Path(package["manifest_path"]).parent
+    texts = {folder / name: text for name, text in EMPTY_FILES.items()}
+    files = {path for path in folder.rglob("*") if path.is_symlink() or not path.is_dir()} - {folder / "Cargo.toml"}
+    files |= {Path(target["src_path"]) for target in package["targets"]}
+    return sorted(str(path) for path in files if path not in texts or path.is_symlink() or path.read_bytes() not in texts[path])
+
+
 def check_direct(members, third):
     """Clause (a), and the exact pins of clause (c)."""
     declared = {}
     wrong = []
     for package in members:
         for dep in package["dependencies"]:
+            if dep["kind"] or dep["target"]:
+                wrong.append(f"{package['name']} uses {dep['name']} only for {dep['kind'] or dep['target']}")
             if dep.get("path"):
                 if dep["name"] not in PLANNED:
                     wrong.append(f"{package['name']} uses the local package {dep['name']}, which is not planned")
@@ -109,13 +125,18 @@ def check_direct(members, third):
             if got != (f"={want[0]}", want[1], False) or dep["source"] != CRATES_IO:
                 wrong.append(f"{package['name']} declares {dep['name']} as {got} from {dep['source']}")
     wrong += [f"{name} is on the list and not declared" for name in sorted(set(ALLOWED) - set(declared))]
-    local = Counter(p["name"] for p in members + third if p["source"] is None)
+    here = [p for p in members + third if p["source"] is None]
+    for package in here:
+        if package["features"]:
+            wrong.append(f"{package['name']} has a features table")
+        wrong += [f"{path} is not an empty source file" for path in odd_files(package)]
+    local = Counter(p["name"] for p in here)
     for name in sorted(PLANNED | set(local)):
         if local[name] != (name in PLANNED):
             wrong.append(f"local package {name}: {local[name]} found, {int(name in PLANNED)} planned")
     for name in sorted(declared):
         show("NOTE", "a1", f"{name} declared by {', '.join(sorted(declared[name]))}")
-    show("FAIL" if wrong else "PASS", "a1", "; ".join(wrong) or "direct crates, pins, features and local packages equal the list")
+    show("FAIL" if wrong else "PASS", "a1", "; ".join(wrong) or "direct crates, pins, declared features and local packages equal the list")
 
     direct = {(name, version) for name, (version, _) in ALLOWED.items()}
     resolved = {(p["name"], p["version"]) for p in third}

@@ -133,10 +133,10 @@ control=INCONCLUSIVE
 say "$control" d0 "positive control: cargo-deny rejects the tree under a policy that forbids it"
 doubt=
 [ "$control" = PASS ] || doubt="the positive control d0 failed"
-for line in 'ignore = []' 'exceptions = []' 'skip = []' 'skip-tree = []' 'allow-git = []'; do
-    grep -Fxq "$line" deny.toml || doubt="deny.toml holds an exemption"
-done
-! grep -Eq 'clarify|allow-org' deny.toml || doubt="deny.toml holds an exemption"
+# Many keys of cargo-deny remove a crate from a check or lower a check, so only the exact text of deny.toml named here can give PASS.
+# The README says when this SHA-256 may change.
+[ "$(shasum -a 256 <deny.toml)" = "e2f4981f057be64ef98fe57f21b7753f9622198d6b37e03d0a9f6ad35c37f95f  -" ] ||
+    doubt="deny.toml is not the text that run.sh knows, so it may exempt a crate or lower a check"
 number=0
 for check in advisories bans licenses sources; do
     number=$((number + 1))

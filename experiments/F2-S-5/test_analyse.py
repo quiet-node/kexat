@@ -59,10 +59,11 @@ class Graph(unittest.TestCase):
     def add(self, name, version, kind="lib", source=analyse.CRATES_IO):
         # A planned crate is judged on its real folder.
         folder = next(HERE.glob(f"[bc]*/{name}"), Path("/src", name)) if source is None else Path("/src", name)
+        sources = list(folder.glob("src/*.rs")) or [folder / "build.rs"]
         self.packages[name] = dict(
             id=name, name=name, version=version, source=source, license="MIT", links=None, features={},
             manifest_path=str(folder / "Cargo.toml"), dependencies=[],
-            targets=[{"kind": ["lib"], "src_path": str(path)} for path in folder.glob("src/*.rs")] + [{"kind": [kind], "src_path": str(folder / "src/lib.rs")}],
+            targets=[{"kind": [k], "src_path": str(path)} for path in sources for k in ("lib", kind)],
         )
 
     def change(self, name, file):
