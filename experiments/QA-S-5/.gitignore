@@ -1,0 +1,6 @@
+# Raw output and the built program belong in the guest, never here.
+/canary
+*.masked
+*.txt
+*.bin
+*.logarchive/
