@@ -1,6 +1,6 @@
 #!/bin/bash
 # F5/SP-6: writes candidate vectors for the derivation, from synthetic recovery keys only. Runs only in a disposable macOS guest, after build.sh.
-# vectors.tsv appears only when derivation_agrees in lib.sh accepts every key. A run that stops earlier leaves no file.
+# vectors.tsv appears only when derivation_agrees in lib.sh accepts every key. A run that stops earlier leaves no vectors file.
 HERE=$(cd "$(dirname "$0")" && pwd) || exit 2
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"

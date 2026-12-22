@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Throwaway spike code for F5/SP-6: shared by build.sh, run.sh and write-vectors.sh. It does nothing when started by itself.
-# Key material lives in shell variables and pipes only, except the synthetic vectors that write-vectors.sh writes to a file. It is never an argument of a program, and no here-document or here-string holds it, because bash 3.2 writes those to temporary files.
+# Key material lives in shell variables and pipes only, except the synthetic keys below and their vectors, which write-vectors.sh writes to a file. It is never an argument of a program, and no here-document or here-string holds it, because bash 3.2 writes those to temporary files.
 
 set -u
 set +a +x
@@ -12,7 +12,7 @@ export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
 BIN="$HERE/target/bin"
 ID=invalid.kexat.spike.f5-sp-6
-# Every program that reads a key runs under this profile: it cannot open any file for writing except /dev/null. It can still write to a file that was open when it started, such as its error file.
+# Every program that reads a key, except the shell that runs these scripts, runs under this profile: it cannot open any file for writing except /dev/null. It can still write to a file that was open when it started, such as its error file.
 PROFILE='(version 1)(allow default)(deny file-write*)(allow file-write* (literal "/dev/null"))'
 SANDBOX=(/usr/bin/sandbox-exec -p "$PROFILE")
 # Not secret: written down here, so never a real recovery key. The output of run.sh names them by number, in this order.
