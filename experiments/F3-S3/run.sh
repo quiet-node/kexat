@@ -180,7 +180,7 @@ else
   if p rename "$OPEN/reserve" "$OPEN/reserve.moved"; then control rename p rename "$OPEN/reserve.moved" "$OPEN/reserve"; fi
   if p rename "$OPEN/tmp" "$OPEN/tmp.moved"; then control rename-folder p rename "$OPEN/tmp.moved" "$OPEN/tmp"; fi
   control move-out p rename "$(victim f)" "$OUT/moved-control"
-  # Both still belong to the role account, and admin-cleanup.sh fails on any file of that account in a home folder.
+  # Both still belong to the role account.
   rm -f "$OUT/link-control" "$OUT/moved-control" || echo "WARNING: could not delete link-control and moved-control in $OUT"
   : >"$OUT/own-control"
   control replace p rename "$OUT/own-control" "$(victim f)"
@@ -321,7 +321,7 @@ APPLESCRIPT
   fi
   echo "control finder delete: $finder_deletes ($EVIDENCE)"
   if [ "$finder_deletes" = yes ]; then # the folder in the Trash still belongs to the role account
-    rmdir "$HOME/.Trash/${target##*/}" || echo "WARNING: could not delete ${target##*/} in the Trash: empty the Trash before admin-cleanup.sh"
+    rmdir "$HOME/.Trash/${target##*/}" || echo "WARNING: could not delete ${target##*/} in the Trash"
   fi
   finder_deny delete "$finder_deletes"
 fi

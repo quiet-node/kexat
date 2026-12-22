@@ -44,7 +44,6 @@ opening() { # script, start of its first real step
 opening run.sh OUT=
 opening admin-setup.sh 'umask 077'
 opening admin-verify.sh 'umask 077'
-opening admin-cleanup.sh expected=
 
 used="$tmp/kexat-spike-F3-S3/used-stamps"
 starts() { # script, argument. The variables below change one part of the allowed environment.
@@ -86,7 +85,7 @@ STAMP_TEXT='' refuses 'an empty stamp' 'cannot read' run.sh fda
 STAMP_TEXT='CHANGED 1
 ' refuses 'a stamp that does not say INTACT' 'did not find the tree intact' run.sh fda
 USED=1 refuses 'a used stamp' 'already used' run.sh fda
-for script in admin-setup.sh admin-verify.sh admin-cleanup.sh; do
+for script in admin-setup.sh admin-verify.sh; do
     USER_ID=0 starts "$script"
     check "$script starts as root in a guest" $?
     USER_ID=0 GUEST=0 refuses 'not a virtual machine' 'not a virtual machine' "$script"
@@ -252,28 +251,11 @@ check "after a Finder rename data/ is put back before the delete is tried" $?
 run_part finder none 'rename:*/data' no
 has FAIL "Finder: rename data/" && has INCONCLUSIVE "Finder: delete data/"
 check "a data/ folder that the rename took away is not counted as deleted" $?
-grep -q '^WARNING: .* empty the Trash' "$tmp/log.txt"
+grep -q '^WARNING: could not delete .* in the Trash' "$tmp/log.txt"
 check "run.sh says so when the folder in the Trash cannot be deleted" $?
 run_part finder none 'delete:*/data'
 has FAIL "Finder: delete data/"
 check "a Finder delete that works is a failure" $?
-
-# ---- The last look of admin-cleanup.sh for files of the role account ----
-{
-    echo 'number=450 ACCOUNT=_kxspike expected=/none'
-    echo 'dscl() { return 1; }'
-    echo 'find() { if [ -n "$CLOSED" ]; then echo "find: $CLOSED: Operation not permitted" >&2; fi; if [ -n "$LEFT" ]; then echo "$LEFT"; fi; return 1; }'
-    echo 'set -euo pipefail'
-    sed -n '/^failed=0/,$p' admin-cleanup.sh
-} >"$tmp/last-look.sh"
-! CLOSED=/Users/x/Library/Mail LEFT='' /bin/bash "$tmp/last-look.sh" >"$tmp/said.txt" 2>/dev/null &&
-    grep -A1 '^NOT SEARCHED' "$tmp/said.txt" | grep -q '/Users/x/Library/Mail' && ! grep -q '^CLEANUP DONE' "$tmp/said.txt"
-check "admin-cleanup.sh names each folder that macOS did not let it search, and does not report success" $?
-CLOSED='' LEFT='' /bin/bash "$tmp/last-look.sh" >"$tmp/said.txt" 2>/dev/null && grep -q '^CLEANUP DONE' "$tmp/said.txt"
-check "admin-cleanup.sh reports success after a full search that finds nothing" $?
-! CLOSED='' LEFT=/Users/x/left /bin/bash "$tmp/last-look.sh" >"$tmp/said.txt" 2>/dev/null && grep -q '^/Users/x/left' "$tmp/said.txt" &&
-    ! grep -q '^CLEANUP DONE' "$tmp/said.txt"
-check "admin-cleanup.sh fails on a file of the role account that it finds" $?
 
 echo "failed checks: $failures"
 [ "$failures" = 0 ]

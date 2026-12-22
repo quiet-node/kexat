@@ -9,7 +9,6 @@ ACCOUNT=_kxspike
 SPIKE_ROOT="/Library/Application Support/KexatSpike"
 DATA="$SPIKE_ROOT/data"   # the closed tree: role account, 0700 and 0600
 OPEN="$SPIKE_ROOT/open"   # the control tree: same owner, deliberately open modes
-MARKER="$SPIKE_ROOT/.accounts"
 MANIFEST="$SPIKE_ROOT/.manifest"
 HINTS="$SPIKE_ROOT/hints"
 STAMP="$SPIKE_ROOT/verified"

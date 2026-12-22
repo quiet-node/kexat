@@ -30,14 +30,10 @@ dscl . -create "/Users/$ACCOUNT" NFSHomeDirectory /var/empty
 dscl . -create "/Users/$ACCOUNT" UserShell /usr/bin/false
 dscl . -create "/Users/$ACCOUNT" IsHidden 1
 dscl . -create "/Users/$ACCOUNT" Password '*'
-guid=$(dscl . -read "/Users/$ACCOUNT" GeneratedUID | awk '{print $2}')
-[ -n "$guid" ] || die "the new account has no GeneratedUID; delete this guest and start again"
 
 # Closed to every other user until the last change below, so nobody can swap a file in open/ while root works in it.
 mkdir -m 0700 "$SPIKE_ROOT"
 chown root:wheel "$SPIKE_ROOT"
-printf '%s %s %s\n' "$ACCOUNT" "$guid" "$new_id" >"$MARKER"
-chmod 0644 "$MARKER"
 
 # Throwaway content: a fixed marker word plus random bytes. Never printed.
 canary() {
