@@ -548,7 +548,7 @@ One monorepo, one release train (ADR 0002). A Cargo workspace builds every Rust 
 | `kexat-bridge` | Platform | The bridge host (ADR 0052; crate name recommended): Chrome native messaging framing on stdio, the one capped decoder of extension messages with a depth cap and a typed error (hand-written and fuzzed, or a JSON crate admitted by its own ADR, ADR 0052 (h)), and the fill socket client; holds a value only for one fill or one signature | SA 3.6, 4.8; ADR 0052 |
 | `kexat-ipc` | Pure | Message definitions per socket with fixed caps, `proto` constants and ranges, including the core-courier job frames (recommended: the flat frames of SA 4.3; set for 0.1 by ADR 0060, Proposed) and the fill socket frames | SA 4.1, 4.2, 4.3.1, 4.5, 4.8; ADR 0044, ADR 0050, ADR 0052, ADR 0060 |
 | `kexat-ipc-server` | Platform | Socket listeners, one admission rule per socket set before the first accept, peer admission by audit token and code signature (F1/SP-16, SA-D5), owner-uid check, per-connection threads with no async runtime (ADR 0055) | SA 4.1; ADR 0044, 0007, 0055 |
-| `kexat-ipc-client` | Platform | Client connection to the agent socket with the core's identity pinned, per-call deadlines, `vault_unavailable` mapping | SA 4.1; ADR 0044 |
+| `kexat-ipc-client` | Platform | Client connection to the agent socket with the core's identity pinned, per-call deadlines, `vault_unavailable` mapping (for 0.1 `http_request` see the exception in SA 4.1) | SA 4.1; ADR 0044 |
 | `kexat-core` | Platform | The core and handlers for every socket, the courier job hand-off and reply handling, ssh-agent server, owner actions (the Seal and `end_grants_and_sessions` included), the signup tool, the fill socket, setup, unlock, rotation, status ring, logout lock built on the `kexat-sys` primitives; no HTTP or TLS client (ADR 0050) | SA 3.1, 6, 7 |
 | `kexat-mcp` | Pure | Hand-written MCP stdio server, both protocol eras, tools-only | SA 4.5; ADR 0018 |
 
@@ -894,7 +894,7 @@ Every box is checked, with a pointer to the test or review that proves it, befor
 - [ ] Hardened runtime and no `get-task-allow` checked at admission; `euid` equals the enrolled owner; `owner.hint` used only before unlock and compared with the anchor after. SA 4.1.
 - [ ] Clients (the app and `kexat`) pin the core's identity before sending. SA 4.1, ADR 0044.
 - [ ] Protocol range per socket: current and previous; `client_outdated` outside it. SA 4.1.
-- [ ] Per-call deadlines; shim and CLI emit `vault_unavailable` themselves. SA 4.1, 4.12.
+- [ ] Per-call deadlines; shim and CLI emit `vault_unavailable` themselves (for 0.1 `http_request` see the exception in SA 4.1). SA 4.1, 4.12.
 
 **Input handling**
 

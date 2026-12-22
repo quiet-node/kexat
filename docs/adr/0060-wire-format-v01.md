@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. Admits no dependency. No new security claim (SEC 11 unchanged).
+Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. Admits no dependency. No new security claim; in SEC 11.3.1 one stated limit is reworded, since the reply-withheld code of 0.1 says that the request may have been sent.
 
 ## Date
 
@@ -253,9 +253,9 @@ The core opens one connection for each job, and both sides check the peer's uid 
 
 **`update_check` reply, kind `0x8101`, cap 16 KiB.** The code is 0, `upstream_error`, `unscannable_response` (a `Content-Encoding` other than identity, ADR 0057), `forbidden_request` (the writer refused the path, which means a fault in the core) or the private-address refusal; `detail` is required with `upstream_error` and absent otherwise; the core treats every code other than 0 as a failed check for updates; with code 0 the body field `0x0016` of at most 8 KiB is required: the raw bytes, which the core treats as hostile (SA 6.23). Only status 200 gives code 0. Any other status, a redirect included, is `upstream_error` with reason 9, and a body over the cap is `upstream_error` with reason 10, never cut.
 
-**Reasons for `upstream_error`:** 1 name resolution, 2 connect, 3 TLS, 4 deadline, 5 closed early, 6 malformed response, 7 response head too large, 8 courier failed, 9 unexpected status, 10 body too large. The courier sends 1 to 7, and 9 and 10 for `update_check` only; it never sends 8, and a courier reply that carries 8 did not decode.
+**Reasons for `upstream_error`:** 1 name resolution, 2 connect, 3 TLS, 4 deadline, 5 closed early, 6 malformed response (a status below 200 that is not a skipped interim response included), 7 response head too large, 8 courier failed, 9 unexpected status, 10 body too large. The courier sends 1 to 7, and 9 and 10 for `update_check` only; it never sends 8, and a courier reply that carries 8 did not decode.
 
-The two deadlines end differently. At the idle deadline the courier closes the upstream connection, wipes the value, sends reason 4 and exits. At the total deadline it exits without a reply (ADR 0057), so the core makes reason 4 itself when a job ends without a reply at or after the core's own total deadline. The core makes reason 8 for every other end without a valid reply: a crash, a refusal frame or a reply that did not decode. A job that ends because of a seal keeps the reply-withheld code (SA 4.3.1).
+The two deadlines end differently. At the idle deadline the courier closes the upstream connection, wipes the value, sends reason 4 and exits. At the total deadline it exits without a reply (ADR 0057), so the core makes reason 4 itself when a job ends without a reply at or after the core's own total deadline. The core makes reason 8 for every other end without a valid reply: a crash, a refusal frame or a reply that did not decode.
 
 Rules for the reply:
 
