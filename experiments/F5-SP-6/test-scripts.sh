@@ -100,6 +100,13 @@ mkdir -m 311 "$scan/plain/new"
 scanned 'a folder that is not in the record counts' 'unsearched=1 canary=0 secret=0 unreadable=1$' "$later" "$scan" "$tmp/record.txt"
 scanned 'a missing record stops the scan' '^FileNotFoundError' 0 "$scan/plain" "$tmp/missing"
 chmod 700 "$scan/locked" "$scan/plain/new"
+# The scan ends right after its first file, as a signal would end it: nothing is written at the exit.
+printf 'synthetic-canary-0123456789\n%s\n' "$scan_key" | "$python" -I -B -c 'import os, runpy, sys
+os.walk = lambda *_, **__: os._exit(9)
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")' scan-disk.py 0 /dev/null "$tmp/linked/target.txt" >"$tmp/said.txt" 2>&1
+[ $? = 9 ] && grep -q '^key material found in:' "$tmp/said.txt"
+check "scan-disk.py: a key that was found is reported, although the scan is killed" $?
 
 # ---- The refusals at the start of each script ----
 # Only the lines before the first real step run, then an exit. They find no command outside bin/.
