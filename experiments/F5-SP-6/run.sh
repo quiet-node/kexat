@@ -59,11 +59,13 @@ check_seed_control() {
 }
 
 check_vectors() {
-    local reading key seed identity recipient status script_identity script_check count=0 wrong=0 undecided=0
+    local reading key seed identity recipient status script_identity script_check count=0 wrong=0 undecided=0 wanted=0
     if [ ! -f "$HERE/vectors.tsv" ]; then
         result INCONCLUSIVE "pinned vectors" "no vectors.tsv is committed yet"
         return
     fi
+    # write-vectors.sh writes one vector for each synthetic key and each of the two label readings.
+    for key in $SYNTHETIC_KEYS; do wanted=$((wanted + 2)); done
     # The second test keeps a last line that has no line feed.
     while IFS=$'\t' read -r reading key seed identity recipient <&3 || [ -n "$reading" ]; do
         case $reading in '#'*) continue ;; esac
@@ -92,6 +94,8 @@ check_vectors() {
         result FAIL "pinned vectors" "$wrong of $count vectors do not match, $undecided could not be compared"
     elif [ "$undecided" != 0 ]; then
         result INCONCLUSIVE "pinned vectors" "$undecided of $count vectors could not be compared"
+    elif [ "$count" != "$wanted" ]; then
+        result INCONCLUSIVE "pinned vectors" "vectors.tsv holds $count vectors, not $wanted"
     else
         result PASS "pinned vectors" "$count vectors match"
     fi
