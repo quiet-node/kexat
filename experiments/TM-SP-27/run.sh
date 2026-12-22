@@ -199,11 +199,9 @@ other_user() {
     if [ -t 0 ]; then
         read -r -p "Press Return here when that command has ended, or to leave this part out: " _
     fi
-    if grep -q '^other-user part complete$' "$OUT/other-user.txt" 2>/dev/null; then
-        cat "$OUT/other-user.txt"
-    else
+    cat "$OUT/other-user.txt" 2>/dev/null
+    grep -q '^other-user part complete$' "$OUT/other-user.txt" 2>/dev/null ||
         echo "INCONCLUSIVE | reader=nobody | the other-user part was not run to its end"
-    fi
 }
 
 main() {
