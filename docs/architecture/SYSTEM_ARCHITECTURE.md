@@ -459,7 +459,7 @@ The app opens the connection at launch and holds it open; the core pushes its me
 - **Never sent to the courier:** the VMK or any subkey, a handle or handle list, an item id beyond what the log needs, any value other than the current job's, the recovery key, the backup identity, and, for `update_check`, any vault data.
 - **A seal or a core restart while a job is in flight (PD-82).** At a seal the core hands out no further job; the job connection stays open, so the job finishes or hits its deadline (PD-64), and the core discards its reply unread, because its scrub pass needs the value the seal wiped. After a core restart the connection is gone and the courier wipes its value and exits. In both cases the agent gets the fixed code meaning "sent, reply withheld, outcome unknown" (4.12; in 0.1 the code says that the request may have been sent; ADR 0060, Proposed; PRD OQ-175), and the job is logged as sent with its outcome unknown. How the code reaches an agent whose core restarted is set with the shim design (ADR 0007 amendment of 2026-12-11); for 0.1 `kexat` makes it itself (ADR 0060, Proposed). Recommended, not ruled (PRD OQ-60): the core closes every job connection on logout and shutdown, and a logout withholds the reply the same way.
 
-0.1 (ADR 0059 item 2): there is no Seal, so the reply-withheld case arises only from a core restart.
+0.1 (ADR 0059 item 2): there is no Seal, so the core itself withholds a reply only by restarting; `kexat` also makes the reply-withheld code for any `http_request` that ends without a valid reply after its whole frame was written (4.1).
 
 ### 4.4 Order of checks (every operation, every face)
 
