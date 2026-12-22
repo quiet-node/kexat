@@ -49,10 +49,10 @@ stub() { # PATH BODY
 for name in sw_vers csrutil git shasum; do stub "$tmp/bin/$name" ':'; done
 for name in codesign chown; do stub "$tmp/bin/$name" 'echo "$0 $*" >> "$TMP/calls.txt"'; done
 stub "$tmp/bin/sysctl" 'if [ "$2" = kern.hv_vmm_present ]; then echo "${GUEST-1}"; fi'
-stub "$tmp/bin/id" 'if [ "$#" -eq 2 ]; then echo 450; else echo "${USER_ID:-501}"; fi'
+stub "$tmp/bin/id" 'if [ "$#" -eq 2 ]; then [ "${BREAKS:-}" != id ] && echo 450; else echo "${USER_ID:-501}"; fi'
 stub "$tmp/bin/install" 'while [ "$#" -gt 2 ]; do shift; done; cp "$1" "$2"'
 stub "$tmp/bin/launchctl" 'case "$1" in
-    print) [ -e "$TMP/state/loaded" ] && printf "\tstate = ${STATE:-running}\n\tpid = 77\n" ;;
+    print) [ -e "$TMP/state/loaded" ] && printf "\tstate = ${STATE:-running}\n\tpid = ${PID-77}\n" ;;
     bootstrap) [ "${BREAKS:-}" != bootstrap ] && : > "$TMP/state/loaded" ;;
     bootout) rm "${TMP:?}/state/loaded" ;;
 esac'
@@ -198,6 +198,10 @@ ends 'a file opened by the sort beside a control that opens none' 1 'FAIL: temp_
 # ---- run.sh: one case for each other fact that a verdict needs ----
 ends 'another parent process' 2 'STOP: INCONCLUSIVE: the findings are not from' 's/^ppid=1/ppid=2/'
 ends 'another account' 2 'STOP: INCONCLUSIVE: the findings are not from' 's/^uid=450/uid=451/'
+BREAKS=id ends 'no user ID in the findings or for the account' 2 'STOP: INCONCLUSIVE: the findings are not from' '/^uid=/d'
+BREAKS=id ends 'no user ID for the account' 2 'STOP: INCONCLUSIVE: the findings are not from'
+ends 'no user ID in the findings' 2 'STOP: INCONCLUSIVE: the findings are not from' '/^uid=/d'
+PID='' ends 'no process ID in the findings or from launchd' 2 'STOP: INCONCLUSIVE: the findings are not from' '/^pid=/d'
 STATE=waiting ends 'a daemon that does not run' 2 'STOP: INCONCLUSIVE: the findings are not from'
 BREAKS=program ends 'another installed program' 2 'STOP: INCONCLUSIVE: the installed program is not'
 LINKED='' ends 'no library list' 2 'INCONCLUSIVE: provider:'
