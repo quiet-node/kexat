@@ -30,6 +30,17 @@ EMPTY_CONFIG = '# comment\n\n[cargo-vet]\nversion = "0.10"\n'
 EMPTY_LIB = "//! Empty on purpose: F2/S-5 measures the dependency tree only.\n#![forbid(unsafe_code)]\n"
 AUDITS = '# comment\n\n[[audits.age]]\nwho = "nobody"\ncriteria = "safe-to-deploy"\nversion = "0.13.0"\n'
 
+# The crates of the column "Must never link" of plan 3.3, without the client crates. kexat-uninstall may link kexat-types only.
+BANNED = {
+    "kexatd": "argon2 kexat-bridge kexat-courier kexat-import kexat-mcp kexat-parsers",
+    "kexat-courier": "kexat-backup kexat-bridge kexat-core kexat-crypto kexat-import kexat-ipc-server kexat-log kexat-parsers "
+    "kexat-policy kexat-store libsqlite3-sys",
+    "kexat-bridge": "kexat-backup kexat-core kexat-courier kexat-crypto kexat-import kexat-ipc-server kexat-log kexat-parsers "
+    "kexat-policy kexat-store libsqlite3-sys",
+    "kexat-parse": "kexat-core kexat-crypto kexat-ipc-server kexat-policy kexat-store libsqlite3-sys",
+    "kexat": "kexat-backup kexat-crypto kexat-log kexat-parsers kexat-policy kexat-store libsqlite3-sys",
+}
+
 
 class Graph(unittest.TestCase):
     def setUp(self):
@@ -52,7 +63,7 @@ class Graph(unittest.TestCase):
         self.store = {"config.toml": EMPTY_CONFIG, "audits.toml": AUDITS, "imports.lock": "# comment\n"}
         self.vet = None
         self.lock_edit = lambda text: text
-        self.trees = {}
+        self.trees = {}  # saved files that differ from the graph
 
     def add(self, name, version, kind="lib", source=analyse.CRATES_IO):
         # A planned crate is judged on its real folder.
@@ -166,11 +177,14 @@ class Checks(Graph):
         self.add("bitflags", "2.0.0")
         self.use("rusqlite", "bitflags")
         self.use("cc", "bitflags", None, "other")
+        self.add("windows-sys", "1.0.0", "custom-build")
+        self.use("getrandom", "windows-sys", None, "other")
         self.judge()
         self.assertEqual(len(self.note("bitflags 2.0.0 (other platforms only)")), 1)
         self.assertEqual(len(self.note("used at build time: cc 1.0.0 (macOS arm64)")), 1)
-        self.assertEqual(len(self.note("all platforms: 17; build scripts 1, proc macros 1, used at build time 2")), 1)
+        self.assertEqual(len(self.note("all platforms: 18; build scripts 2, proc macros 1, used at build time 2")), 1)
         self.assertEqual(len(self.note("macOS arm64: 17; build scripts 1, proc macros 1, used at build time 1")), 1)
+        self.assertEqual([len(self.note(words)) for words in ("arm64, kexatd: 17", "arm64, kexat-courier: 0")], [1, 1])
 
     def test_a_copied_crate_in_the_workspace(self):
         self.add("vendored", "1.0.0", "custom-build", source=None)
@@ -216,6 +230,32 @@ class Checks(Graph):
                 next(d for d in self.packages["kexat-crypto"]["dependencies"] if d["name"] == "age")[field] = value
                 self.assertStatus(self.judge()["a1"], "FAIL", "declares age as")
 
+    def test_the_direct_crates_and_the_local_packages_equal_the_list(self):
+        def unlisted():
+            self.add("bitflags", "2.0.0")
+            self.use("kexat-crypto", "bitflags")
+            self.declare("kexat-crypto", "bitflags", "2.0.0")
+
+        def undeclared():
+            crate = self.packages["kexat-crypto"]
+            crate["dependencies"] = [d for d in crate["dependencies"] if d["name"] != "age"]
+
+        cases = (
+            (unlisted, "declares bitflags, which is not on the list"),
+            (undeclared, "age is on the list and not declared"),
+            (lambda: self.add("kexat-more", "0.0.0", source=None), "local package kexat-more: 1 found, 0 planned"),
+            (lambda: self.packages.update(twice={**self.packages["kexat-wire"], "id": "twice"}), "local package kexat-wire: 2 found, 1 planned"),
+        )
+        for change, words in cases:
+            with self.subTest(words=words):
+                self.setUp()
+                change()
+                self.assertStatus(self.judge()["a1"], "FAIL", words)
+
+    def test_a_listed_pin_that_does_not_resolve(self):
+        self.packages["age"]["version"] = "0.12.0"
+        self.assertStatus(self.judge()["a2"], "FAIL", "age 0.13.0")
+
     def test_a_features_table_of_a_planned_crate(self):
         self.packages["kexat-store"]["features"] = {"default": ["rusqlite/load_extension"]}
         self.assertStatus(self.judge()["a1"], "FAIL", "kexat-store has a features table")
@@ -241,27 +281,71 @@ class Checks(Graph):
         self.setUp()
         self.change("kexat-wire", "linked").symlink_to("/")
         self.assertStatus(self.judge()["a1"], "FAIL", "kexat-wire/linked is not")
+        self.setUp()
+        path = self.change("kexat-wire", "src/lib.rs")
+        path.unlink()
+        path.symlink_to(HERE / "crates/kexat-wire/src/lib.rs")
+        self.assertStatus(self.judge()["a1"], "FAIL", "kexat-wire/src/lib.rs is not")
 
     def test_a_client_crate_outside_the_courier(self):
         self.add("ureq", "3.0.0")
         self.use("kexat-courier", "ureq")
         self.assertStatus(self.judge()["b1"], "PASS")
-        self.setUp()
-        self.add("ureq", "3.0.0")
-        self.use("kexatd", "ureq")
-        self.assertStatus(self.judge()["b1"], "FAIL", "kexatd")
-
-    def test_an_executable_that_resolves_a_banned_crate(self):
-        for exe, banned in (("kexat", "libsqlite3-sys"), ("kexat-uninstall", "subtle")):
+        for exe in ("kexatd", "kexat-bridge", "kexat-parse", "kexat", "kexat-uninstall"):
             with self.subTest(exe=exe):
                 self.setUp()
-                self.use(exe, banned)
-                self.assertStatus(self.judge()["b2"], "FAIL", f"{exe} resolves {banned}")
+                self.add("ureq", "3.0.0")
+                self.use("kexat-courier", "ureq")
+                self.use(exe, "ureq")
+                self.assertStatus(self.judge()["b1"], "FAIL", f"outside the courier: {exe}")
 
-    def test_no_transitive_crate_is_not_a_pass_on_an_empty_graph(self):
+    def test_a_client_crate_that_no_executable_resolves(self):
+        for name in ("ureq", "ring"):
+            self.add(name, "3.0.0")
+        self.use("kexat-courier", "ureq")
+        self.assertStatus(self.judge()["b1"], "INCONCLUSIVE", "not all of them in the courier")
+
+    def test_a_failed_control_of_the_client_check(self):
+        for names in ("ureq", analyse.CLIENT.pattern + "|bitflags"):
+            with self.subTest(names=names), mock.patch.object(analyse, "CLIENT", re.compile(names)):
+                self.setUp()
+                self.add("ureq", "3.0.0")
+                self.use("kexat-courier", "ureq")
+                self.assertStatus(self.judge()["b1"], "INCONCLUSIVE", "positive control")
+        self.setUp()
+        self.add("ureq", "3.0.0")
+        self.use("kexat-courier", "ureq")
+        self.trees = {"tree-kexatd.txt": "kexatd v0.0.0\nkexat-crypto v0.0.0\n"}
+        found = self.judge()
+        self.assertStatus(found["b1"], "INCONCLUSIVE", "positive control")
+        self.assertStatus(found["b2"], "INCONCLUSIVE", "libsqlite3-sys")
+
+    def test_an_executable_that_resolves_banned_crates(self):
+        for exe, banned in (*BANNED.items(), ("kexat-uninstall", "subtle")):
+            with self.subTest(exe=exe):
+                self.setUp()
+                self.add("argon2", "0.5.3")
+                for name in banned.split():
+                    self.use(exe, name)
+                line = self.judge()["b2"]
+                self.assertStatus(line, "FAIL")
+                self.assertEqual(line[17:], "; ".join(f"{exe} resolves {name}" for name in banned.split()))
+
+    def test_the_list_is_the_list_of_the_workspace(self):
+        lines = (HERE / "Cargo.toml").read_text(encoding="utf-8").split("[workspace.dependencies]\n")[1].splitlines()
+        listed = {}
+        for line in lines:
+            name, version, features = re.fullmatch(r'(\S+) = \{ version = "=(\S+)", default-features = false(?:, features = \[(.+)\])? \}', line).groups()
+            listed[name] = (version, set(re.findall('"([^"]+)"', features or "")))
+        self.assertEqual(analyse.ALLOWED, listed)
+
+    def test_an_empty_graph_is_never_a_pass(self):
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             analyse.check_direct([], [])
+            analyse.check_pins([], "")
         self.assertNotRegex(printed.getvalue(), "(?m)^PASS")
+        report = dict(conclusion="success", vetted_fully=[], vetted_partially=[], vetted_with_exemptions=[])
+        self.assertEqual(analyse.judge_vet(report, [], [])[0], "INCONCLUSIVE")
 
     def test_source_and_checksum_are_compared_whole(self):
         edits = (
@@ -284,7 +368,7 @@ class Checks(Graph):
                 self.assertStatus(self.judge()["c1"], "INCONCLUSIVE")
 
     def test_a_tree_that_is_empty_short_or_malformed_stops_the_script(self):
-        for text in ("", "kexatd v0.0.0\n", "kexatd v0.0.0\nerror: something\n"):
+        for text in ("", "kexatd v0.0.0\n", "kexatd v0.0.0\nkexat-crypto v0.0.0\nerror: something\n"):
             with self.subTest(text=text):
                 self.setUp()
                 self.trees = {"tree-kexatd.txt": text}
@@ -293,8 +377,48 @@ class Checks(Graph):
                 self.assertEqual(self.lines, [])
 
     def test_counts_that_do_not_fit_together(self):
-        self.trees = {"tree-workspace.txt": self.tree(*LOCAL) + "stranger v1.0.0\n"}
-        self.assertStatus(self.judge()["g1"], "INCONCLUSIVE")
+        def mac(packages):
+            return {"metadata-macos.json": json.dumps({**self.metadata(("mac",)), "packages": packages})}
+
+        cases = {
+            "a listed crate in no executable": lambda: {"tree-kexatd.txt": self.tree("kexatd").replace("age v0.13.0\n", "")},
+            "a crate of an executable not in the workspace": lambda: {"tree-workspace.txt": self.tree(*LOCAL).replace("cc v1.0.0\n", "")},
+            "a crate of the workspace not in the graph": lambda: {"tree-workspace.txt": self.tree(*LOCAL) + "stranger v1.0.0\n"},
+            "no build-time code": lambda: {"metadata-macos.json": '{"packages": [], "resolve": {"nodes": []}}'},
+            "build-time code of macOS only": lambda: mac(
+                [{**p, "targets": [{"kind": ["custom-build"]}]} if p["name"] == "age" else p for p in self.packages.values()]),
+        }
+        for what, files in cases.items():
+            with self.subTest(what=what):
+                self.setUp()
+                self.trees = files()
+                self.assertStatus(self.judge()["g1"], "INCONCLUSIVE")
+
+    def test_every_crate_that_runs_at_build_time_is_listed(self):
+        for name in ("derive", "quote", "ident"):
+            self.add(name, "1.0.0", "proc-macro" if name == "derive" else "lib")
+        for user, used in (("zeroize", "derive"), ("derive", "quote"), ("quote", "ident")):
+            self.use(user, used)
+        self.assertStatus(self.judge()["e1"], "INCONCLUSIVE", "listed above")
+        listed = sorted(line[17:].split(" (")[0] for line in self.lines if line.startswith("NOTE         e1"))
+        self.assertEqual(listed, [
+            "build script: libsqlite3-sys 1.0.0", "proc macro: derive 1.0.0", "proc macro: i18n-embed-fl 1.0.0",
+            "used at build time: cc 1.0.0", "used at build time: ident 1.0.0", "used at build time: quote 1.0.0",
+        ])
+
+    def test_a_failed_control_of_the_build_time_list(self):
+        cc = ("libsqlite3-sys", "cc", "build", "mac")
+        changes = (
+            lambda: self.packages["libsqlite3-sys"].update(targets=[]),
+            lambda: self.packages["i18n-embed-fl"].update(targets=[]),
+            lambda: self.edges.remove(cc),
+            lambda: self.edges.__setitem__(self.edges.index(cc), (*cc[:3], "other")),
+        )
+        for number, change in enumerate(changes):
+            with self.subTest(number=number):
+                self.setUp()
+                change()
+                self.assertStatus(self.judge()["e1"], "INCONCLUSIVE", "a positive control was not found")
 
     def test_text_of_a_crate_cannot_add_a_result_line(self):
         self.packages["age"]["license"] = "MIT\nPASS         z9  forged"
@@ -319,10 +443,11 @@ class Vet(Graph):
             ("config.toml", "[policy.kexatd]", "\ncriteria = []\n"),
             ("config.toml", 'default-criteria = "safe-to-run"', "\n"),
             ("config.toml", "[[exemptions.age]]", '\nversion = "0.13.0"\n'),
-            ("config.toml", "[imports.other]", '\nurl = "https://example.invalid"\n'),
+            ("config.toml", "[imports.other] # a comment", '\nurl = "https://example.invalid"\n'),
             ("audits.toml", "[[trusted.age]]", "\nuser-id = 1\n"),
             ("audits.toml", "[[wildcard-audits.age]]", "\nuser-id = 1\n"),
             ("audits.toml", "[criteria.easy]", '\nimplies = "safe-to-deploy"\n'),
+            ("imports.lock", "publisher.age = []", "\n"),
             ("imports.lock", "[[publisher.age]]", '\nversion = "0.13.0"\n'),
         )
         for name, line, rest in cases:
@@ -332,19 +457,29 @@ class Vet(Graph):
                 self.assertStatus(self.judge()["d6"], "INCONCLUSIVE")
                 self.assertEqual(len(self.note(line)), 1)
 
+    def test_a_store_line_before_the_first_audit(self):
+        self.store["audits.toml"] = 'criteria = "safe-to-run"\n' + AUDITS
+        self.assertStatus(self.judge()["d6"], "INCONCLUSIVE")
+        self.assertEqual(len(self.note("audits.toml line 1: criteria")), 1)
+
     def test_a_missing_store_file(self):
         del self.store["config.toml"]
         self.assertStatus(self.judge()["d6"], "INCONCLUSIVE")
 
-    def test_an_exemption_in_the_report(self):
-        report = dict(conclusion="success", vetted_fully=[], vetted_partially=[], vetted_with_exemptions=[
-            {"name": p["name"], "version": p["version"]} for p in self.packages.values() if p["source"]])
-        self.vet = json.dumps(report)
-        self.assertStatus(self.judge()["d6"], "INCONCLUSIVE", "exemptions")
+    def test_a_crate_that_rests_on_an_exemption(self):
+        for key in ("vetted_partially", "vetted_with_exemptions"):
+            with self.subTest(key=key):
+                self.setUp()
+                report = dict(conclusion="success", vetted_fully=[], vetted_partially=[], vetted_with_exemptions=[])
+                report[key] = [{"name": p["name"], "version": p["version"]} for p in self.packages.values() if p["source"]]
+                self.vet = json.dumps(report)
+                self.assertStatus(self.judge()["d6"], "INCONCLUSIVE", "exemptions")
 
     def test_a_report_that_shows_no_audit_is_not_a_pass(self):
         nothing = dict(conclusion="success", vetted_fully=[], vetted_partially=[], vetted_with_exemptions=[])
-        for report in ("", "[]", "{}", '{"conclusion": "success"}', '{"conclusion": "successful"}', json.dumps(nothing)):
+        unknown = dict(nothing, conclusion="successful", vetted_fully=[
+            {"name": p["name"], "version": p["version"]} for p in self.packages.values() if p["source"]])
+        for report in ("", "[]", "{}", '{"conclusion": "success"}', json.dumps(unknown), json.dumps(nothing)):
             with self.subTest(report=report):
                 self.setUp()
                 self.vet = report

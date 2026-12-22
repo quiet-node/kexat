@@ -143,6 +143,37 @@ for odd in 'NOT.A.NAME=x' 'BASH_FUNC_cargo%%=() { echo hidden; }'; do
 done
 fresh
 
+# ---- The arguments ----
+echo 'case "$me $*" in
+    *" --version") ;;
+    "cargo "*) echo "$*" >>"$HOME/calls.txt"; echo "$RUSTUP_TOOLCHAIN $RUSTUP_AUTO_INSTALL $CARGO_HOME $CARGO_TARGET_DIR" >>"$HOME/setup.txt" ;;
+    "python3 "*analyse.py*) echo "$*" >>"$HOME/calls.txt" ;;
+esac' >"$home/change"
+run
+{
+    echo 'fetch --locked'
+    echo 'metadata --locked --offline --format-version 1'
+    echo 'metadata --locked --offline --format-version 1 --filter-platform aarch64-apple-darwin'
+    for name in kexatd kexat-courier kexat-bridge kexat-parse kexat kexat-uninstall; do
+        echo "tree --locked --offline --edges normal,build --prefix none --format {p} --package $name --target aarch64-apple-darwin"
+    done
+    echo 'tree --locked --offline --edges normal,build --prefix none --format {p} --workspace --target aarch64-apple-darwin'
+    echo 'tree --locked --offline --edges normal,build --prefix none --format {p} --package kexat-crypto --target x86_64-unknown-linux-gnu'
+    for name in 'OUT/deny-control.toml check bans licenses sources' 'HERE/deny.toml check advisories' 'HERE/deny.toml check bans' \
+        'HERE/deny.toml check licenses' 'HERE/deny.toml check sources'; do
+        echo "deny --color never --locked --manifest-path HERE/Cargo.toml --config $name"
+    done
+    echo 'vet --locked --manifest-path HERE/Cargo.toml --store-path OUT/supply-chain --cache-dir OUT/vet-cache --output-format json'
+    echo '-I -B HERE/analyse.py OUT'
+    echo 'build --workspace --locked --offline'
+} >"$tmp/calls.txt"
+short() { sed -E -e "s#$spike#HERE#g" -e "s#$home/F2-S-5-[^/ ]*#OUT#g" "$1"; }
+short "$home/calls.txt" | diff "$tmp/calls.txt" -
+check "cargo, its tools and analyse.py get the expected arguments" $?
+[ "$(short "$home/setup.txt" | sort -u)" = '1.100.1 0 OUT/cargo-home OUT/target' ]
+check "cargo always gets the fixed toolchain and the folders of this run" $?
+fresh
+
 # ---- cargo-deny and cargo-vet ----
 gives 'the policy that forbids the tree is not refused' INCONCLUSIVE d0 'case "$*" in *deny-control.toml*) echo "bans ok, licenses FAILED, sources FAILED"; exit 1 ;; esac'
 gives 'the control failed' INCONCLUSIVE d2 'case "$*" in *deny-control.toml*) exit 1 ;; esac'
@@ -174,6 +205,7 @@ gives 'analyse.py stops early' INCONCLUSIVE a0 'if [ "$me $2" = "python3 -B" ]; 
 # ---- The build and the results ----
 gives 'the sandbox does not start' INCONCLUSIVE f1 'if [ "$me" = sandbox-exec ]; then exit 1; fi'
 gives 'the sandbox lets a file write through' INCONCLUSIVE f1 'case "$me $5" in "sandbox-exec /usr/bin/touch") exit 0 ;; esac'
+gives 'the sandbox reports an error and still writes the file' INCONCLUSIVE f1 'case "$me $5" in "sandbox-exec /usr/bin/touch") : >"$6"; exit 1 ;; esac'
 gives 'the network is down' INCONCLUSIVE f1 'if [ "$me" = curl ]; then exit 1; fi'
 gives 'the sandbox lets the network through' INCONCLUSIVE f1 'case "$me $5" in "sandbox-exec curl") exit 0 ;; esac'
 gives 'no build works' INCONCLUSIVE f1 'if [ "$me $1" = "cargo build" ]; then exit 1; fi'
