@@ -67,10 +67,10 @@ If a new ADR replaces the old one instead, set the old Status to "Superseded by 
 
 ## A question no document answers
 
-Do not start a list of open questions in the new document. Raise it through PRD section 21, which is the only register. A decision row (PD-nn), an escalation (E-nn) or a PRD requirement is decided by maintainers, never by an agent.
+Do not start a list of open questions in the new document. Raise it through PRD section 21, which is the only register. An ADR, a decision row (PD-nn) or a ruling that falls, or may fall, under the maintainer-approval cases of AGENTS.md section 8, an escalation (E-nn) or a PRD requirement is decided by maintainers, never by an agent. An ADR, a decision row or a ruling that is an engineering matter and falls under none of those cases is decided by the CTO session, and by no other agent session.
 
 ## Repository text (PD-58)
 
 Wrong: "Thanks to <a person's name> for the review in round 2."
 
-Right: "the owner approves each grant with Touch ID" and "maintainers accept or reject the ADR". No names, no notes about how the work was done, no review rounds in the file.
+Right: "the owner approves each grant with Touch ID", "maintainers decide the escalation" and "Accepted <date> by the CTO session". No names, no notes about how the work was done, no review rounds in the file.

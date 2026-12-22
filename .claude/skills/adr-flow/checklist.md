@@ -6,7 +6,7 @@ Walk this list before opening a pull request that touches `docs/adr/` or that ne
 
 - Did I stop instead of implementing the difference, and record which document it contradicts?
 - Did I search the ADR index, the risk register and PRD section 21, in case the question is already open with an owner?
-- Is the thing I want to change a PD row, an escalation (E-nn) or a PRD requirement? If yes, it goes to maintainers through PRD section 21 and I do not decide it.
+- Is the thing I want to change an escalation (E-nn), a PRD requirement, or an ADR, a PD row or a ruling that falls, or may fall, under the maintainer-approval cases of section 8? If yes, it goes to maintainers through PRD section 21 and I do not decide it. If no, and it is an engineering matter, the CTO session decides it, and no other agent session does.
 - When two documents disagree, did I apply the order: ADRs, then the PRD, then SA, SEC, TM, the plan, the testing strategy, the risk register and the research?
 
 ## The ADR file
@@ -31,7 +31,7 @@ Walk this list before opening a pull request that touches `docs/adr/` or that ne
 
 ## Repository text (PD-58)
 
-- Roles are "the owner" and "maintainers" only; no personal names?
+- Roles are "the owner" and "maintainers" only, plus "the CTO session" where it decided the record (ADR 0047); no personal names?
 - No working notes and no review-round records in any file?
 - No em dashes (section 3 rule 7)? One paragraph per line, not hard-wrapped (harness guidance, no record source)?
 - Does every commit use `git commit -s` and carry a cryptographic signature (PD-97 (c)), with a message of one title line plus the `Signed-off-by` trailer and no attribution footer?

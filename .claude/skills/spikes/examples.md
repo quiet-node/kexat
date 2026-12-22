@@ -43,7 +43,7 @@ Any secret used was a generated throwaway, for example `THROWAWAY-GENERATED-0001
 ## When a spike fails
 
 1. Stop the work the spike gates.
-2. Does the ADR or PD row name a pre-approved fallback for this row? If yes, take it only through a dated amendment of that ADR, accepted by maintainers through the ADR flow, and update SA, SEC and the ADRs before the dependent work package starts.
+2. Does the ADR or PD row name a pre-approved fallback for this row? If yes, take it only through a dated amendment of that ADR, accepted through the ADR flow by the maintainers or, for an engineering matter, the CTO session (PD-112), and update SA, SEC and the ADRs before the dependent work package starts.
 3. If no fallback is pre-approved, or the result contradicts the design, stop and raise it with maintainers (use the `adr-flow` skill). For `F1/SP-14` and `F1/SP-16`, raise it through PRD section 21.
 4. Narrow any claim in SEC 11 first; do not write the claim the spike was meant to support.
 
