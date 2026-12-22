@@ -778,12 +778,12 @@ check "the other commands of build.sh keep the user's HOME" $?
 
 : >"$tmp/go-calls.txt"
 SHASUM=1 CALLS="$tmp/go-calls.txt" HOME="$build_home" PATH="$tmp/build-bin" /bin/bash "$tmp/build-part.sh" >"$tmp/said.txt" 2>&1
-grep -q 'cannot record the checksums' "$tmp/said.txt" && [ ! -e "$tmp/build/target/bin.sha256" ]
+grep -q 'cannot record the checksums' "$tmp/said.txt" && [ "$(verdicts)" = 1 ] && [ ! -e "$tmp/build/target/bin.sha256" ]
 check "build.sh leaves no checksum list when it cannot finish it" $?
 
 build_stops() { # what is wrong, words of the refusal. The variables before the call make it wrong.
     CALLS="$tmp/go-calls.txt" HOME="$build_home" PATH="$tmp/build-bin" /bin/bash "$tmp/build-part.sh" >"$tmp/said.txt" 2>&1
-    ! grep -q STARTED "$tmp/said.txt" && grep -q "$2\$" "$tmp/said.txt"
+    ! grep -q STARTED "$tmp/said.txt" && grep -q "$2\$" "$tmp/said.txt" && [ "$(verdicts)" = 1 ]
     check "build.sh stops: $1" $?
 }
 for program in age age-keygen age-inspect encodecheck; do
@@ -855,7 +855,7 @@ collects 'raw.txt holds a crash trace' './stderr.1.txt ' "$last_line" 'goroutine
 collects 'the error file holds a crash trace' './raw.txt ' "$last_line" '' 'goroutine 1 [running]:'
 collects 'raw.txt holds a runtime stack trace' './stderr.1.txt ' "$last_line" 'runtime stack:'
 collects 'the error file holds a runtime stack trace' './raw.txt ' "$last_line" '' 'runtime stack:'
-# The tester writes the reason for each file that is not copied. One fixed phrase of step 9 is checked for each reason that its test has: the scan did not reach the end, or did not get all 15 texts; a key was found in the file or it could not be read; a Go crash trace; a missing error file.
+# The tester writes the reason for each file that is not copied. Each of the four reasons of step 9 is checked by one fixed phrase, except the first, which has one phrase for each of its two cases: the scan did not reach the end, or did not get all 15 texts; a key was found in the file or it could not be read; a Go crash trace; a missing error file.
 for phrase in 'did not search the output directory to the end' 'did not get all 15 texts' 'the scan found a key in the file or could not read it' \
     'the file holds the crash trace of a Go program' 'the error file is missing, and `No such file or directory` stands above the line'; do
     grep '^9\. ' README.md | grep -qF "$phrase"
