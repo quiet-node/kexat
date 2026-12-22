@@ -52,7 +52,7 @@ stub "$tmp/bin/sysctl" 'if [ "$2" = kern.hv_vmm_present ]; then echo "${GUEST-1}
 stub "$tmp/bin/id" 'if [ "$#" -eq 2 ]; then echo 450; else echo "${USER_ID:-501}"; fi'
 stub "$tmp/bin/install" 'while [ "$#" -gt 2 ]; do shift; done; cp "$1" "$2"'
 stub "$tmp/bin/launchctl" 'case "$1" in
-    print) [ -e "$TMP/state/loaded" ] && printf "\tstate = running\n\tpid = 77\n" ;;
+    print) [ -e "$TMP/state/loaded" ] && printf "\tstate = ${STATE:-running}\n\tpid = 77\n" ;;
     bootstrap) [ "${BREAKS:-}" != bootstrap ] && : > "$TMP/state/loaded" ;;
     bootout) rm "${TMP:?}/state/loaded" ;;
 esac'
@@ -65,14 +65,15 @@ case "$2" in
         if [ "$#" -eq 3 ]; then mkdir "$account" && echo GUID-1 > "$account/GeneratedUID"; else echo "$5" > "$account/$4"; fi ;;
     -delete) rm -R "${TMP:?}/state/_kxspike" ;;
 esac'
-stub "$tmp/bin/otool" 'printf "%s:\n\t/usr/lib/libSystem.B.dylib\n" "$2"'
-stub "$tmp/bin/nm" 'if [ "$1" = -u ]; then echo "   U _dladdr"; else
-    for name in open_v2 prepare_v2 step; do echo "0001 T _sqlite3_$name"; done; fi'
+stub "$tmp/bin/otool" 'echo "$2:"; for name in ${LINKED-libSystem}; do printf "\t/usr/lib/$name.dylib\n"; done'
+stub "$tmp/bin/nm" 'if [ "$1" = -u ]; then for name in ${IMPORTED-dladdr}; do echo "   U _$name"; done; else
+    for name in ${DEFINED-open_v2 prepare_v2 step}; do echo "0001 T _sqlite3_$name"; done; fi'
 # Each wait of run.sh gives the daemon time: it writes findings that stop inside the last line, then all of it.
 stub "$tmp/bin/sleep" 'root="$TMP/Library/Application Support/KexatSpike"
 if [ ! -d "$root" ]; then
     mkdir -p "$root/out" "$root/bin" && : > "$TMP/state/loaded"
     cp "$HOME"/kexat-spike-*/build-spike/release/kexat-spike-f5-sp-1 "$root/bin/"
+    if [ "${BREAKS:-}" = program ]; then echo : >> "$root/bin/kexat-spike-f5-sp-1"; fi
     awk "{ if (NR > 1) print last; last = \$0 } END { printf \"%s\", substr(last, 1, length(last) - 3) }" "$TMP/daemon.txt" > "$root/out/findings.txt"
 elif [ "${STAYS:-}" != half ]; then
     cp "$TMP/daemon.txt" "$root/out/findings.txt"
@@ -120,11 +121,12 @@ refuses() { # WHAT_IS_WRONG WORDS_OF_THE_MESSAGE SCRIPT [ARGUMENT]
         plain.header_texts=1 plain.markers=60000 plain.chi_square=90000000 plain.worst_page=20000 \
         open.right_key=rows:60000 open.no_key=sqlite:26 open.wrong_key=sqlite:26 open.plain_no_key=rows:60000 'done=yes'
 } > "$tmp/good.txt"
-sed -e 's/TEMP_STORE=3/TEMP_STORE=2/' -e 's/files_opened=0/files_opened=1/' -e 's/tmp_changed=no/tmp_changed=yes/' "$tmp/good.txt" > "$tmp/control.txt"
+sed -e 's/TEMP_STORE=3/TEMP_STORE=2/' -e 's/files_opened=0/files_opened=1/' -e 's/tmp_changed=no/tmp_changed=yes/' "$tmp/good.txt" > "$tmp/good-control.txt"
 
-ends() { # DESCRIPTION EXIT_STATUS WORDS [EDIT_OF_THE_GOOD_FINDINGS]
+ends() { # DESCRIPTION EXIT_STATUS WORDS [EDIT_OF_THE_GOOD_FINDINGS] [EDIT_OF_THE_GOOD_CONTROL]
     local status
     sed "${4:-}" "$tmp/good.txt" > "$tmp/daemon.txt"
+    sed "${5:-}" "$tmp/good-control.txt" > "$tmp/control.txt"
     fresh
     start run.sh
     status=$?
@@ -140,7 +142,7 @@ check 'run.sh, good findings: five PASS lines and no other verdict' $?
 check 'run.sh passes no OpenSSL variable of the shell to its two builds' $?
 [ "$(grep -c "^CARGO_HOME=$HOME/kexat-spike-F5-SP-1-[^/]*/cargo-home\$" "$HOME/cargo-env.txt")" -eq 2 ] && cmp -s "$HOME/cargo-home.txt" /dev/null
 check 'run.sh builds with a new, empty CARGO_HOME in its output folder' $?
-[ "$(grep -c "^CARGO_HOME=$HOME/kexat-spike-F5-SP-1-[^/]*/cargo-home\$" "$HOME/cargo-versions-env.txt")" -eq 2 ] && ! grep -q OPENSSL "$HOME/cargo-versions-env.txt"
+[ "$(grep -c "^CARGO_HOME=$HOME/kexat-spike-F5-SP-1-[^/]*/cargo-home\$" "$HOME/cargo-versions-env.txt")" -eq 2 ] && ! grep -q -e OPENSSL -e '^TMP=' "$HOME/cargo-versions-env.txt"
 check 'run.sh asks rustc and cc for their versions in the environment of the build' $?
 for folder in "$here" "$tmp/clone/experiments" "$tmp/clone" "$tmp"; do
     for name in config.toml config; do
@@ -190,11 +192,54 @@ ends 'no self-test' 2 'INCONCLUSIVE: temp_store:' '/^observer.open_file_seen=/d'
 ends 'no image' 2 'INCONCLUSIVE: symbols:' '/^image.sqlite3_step.own=/d'
 ends 'no byte statistic' 2 'INCONCLUSIVE: random_data:' '/^encrypted.chi_square=/d'
 ends 'no image of the control function' 2 'INCONCLUSIVE: symbols:' '/^image.control_write=/d'
-cp "$tmp/control.txt" "$tmp/good-control.txt"
-sed 's/files_opened=1/files_opened=0/' "$tmp/good-control.txt" > "$tmp/control.txt"
-ends 'a control that opens no file' 2 'INCONCLUSIVE: temp_store:'
-ends 'a file opened by the sort beside a control that opens none' 1 'FAIL: temp_store:' 's/^sort.files_opened=0/sort.files_opened=1/'
-cp "$tmp/good-control.txt" "$tmp/control.txt"
+ends 'a control that opens no file' 2 'INCONCLUSIVE: temp_store:' '' 's/files_opened=1/files_opened=0/'
+ends 'a file opened by the sort beside a control that opens none' 1 'FAIL: temp_store:' 's/^sort.files_opened=0/sort.files_opened=1/' 's/files_opened=1/files_opened=0/'
+
+# ---- run.sh: one case for each other fact that a verdict needs ----
+ends 'another parent process' 2 'STOP: INCONCLUSIVE: the findings are not from' 's/^ppid=1/ppid=2/'
+ends 'another account' 2 'STOP: INCONCLUSIVE: the findings are not from' 's/^uid=450/uid=451/'
+STATE=waiting ends 'a daemon that does not run' 2 'STOP: INCONCLUSIVE: the findings are not from'
+BREAKS=program ends 'another installed program' 2 'STOP: INCONCLUSIVE: the installed program is not'
+LINKED='' ends 'no library list' 2 'INCONCLUSIVE: provider:'
+LINKED='libSystem libcrypto' ends 'libcrypto linked' 1 'FAIL: provider:'
+LINKED='libSystem libssl' ends 'libssl linked' 1 'FAIL: provider:'
+ends 'no TEMP_STORE option' 2 'INCONCLUSIVE: temp_store:' '/^compile_option=/d'
+ends 'a temporary folder changed by the table' 1 'FAIL: temp_store:' 's/^table.tmp_changed=no/table.tmp_changed=yes/'
+ends 'a file opened by the sort beside a failed self-test' 1 'FAIL: temp_store:' 's/^sort.files_opened=0/sort.files_opened=1/; s/^observer.open_file_seen=yes/observer.open_file_seen=no/'
+ends 'no file count' 2 'INCONCLUSIVE: temp_store:' '/^table.files_opened=/d'
+ends 'no answer about the temporary folder' 2 'INCONCLUSIVE: temp_store:' '/^table.tmp_changed=/d'
+ends 'an incomplete workload' 2 'INCONCLUSIVE: temp_store:' 's/^table.complete=yes/table.complete=no/'
+ends 'a failed self-test of the temporary folder' 2 'INCONCLUSIVE: temp_store:' 's/^observer.tmp_change_seen=yes/observer.tmp_change_seen=no/'
+ends 'another temporary folder' 2 'INCONCLUSIVE: temp_store:' 's/^sqlite_tmpdir_set=yes/sqlite_tmpdir_set=no/'
+ends 'a control that leaves its temporary folder unchanged' 2 'INCONCLUSIVE: temp_store:' '' 's/^table.tmp_changed=yes/table.tmp_changed=no/'
+ends 'an incomplete control workload' 2 'INCONCLUSIVE: temp_store:' '' 's/^table.complete=yes/table.complete=no/'
+ends 'another temporary folder of the control' 2 'INCONCLUSIVE: temp_store:' '' 's/^sqlite_tmpdir_set=yes/sqlite_tmpdir_set=no/'
+ends 'a control with another TEMP_STORE' 2 'INCONCLUSIVE: temp_store:' '' 's/TEMP_STORE=2/TEMP_STORE=1/'
+LINKED=libother ends 'no libSystem in the library list' 2 'INCONCLUSIVE: symbols:'
+IMPORTED=other ends 'no dladdr among the imports' 2 'INCONCLUSIVE: symbols:'
+ends 'a control function in an unknown image' 2 'INCONCLUSIVE: symbols:' 's/^image.control_write=.*/image.control_write=unknown/'
+ends 'a control function in the program itself' 2 'INCONCLUSIVE: symbols:' 's/^image.control_write.own=no/image.control_write.own=yes/'
+ends 'no image of the program' 2 'INCONCLUSIVE: symbols:' '/^image.own=/d'
+ends 'an unknown image of the program' 2 'INCONCLUSIVE: symbols:' 's/^image.own=.*/image.own=unknown/; s/^\(image.*\.own\)=yes/\1=no/'
+LINKED='libSystem libsqlite3' ends 'libsqlite3 linked' 1 'FAIL: symbols:'
+IMPORTED='dladdr sqlite3_step' ends 'an imported SQLite function' 1 'FAIL: symbols:'
+DEFINED='open_v2 prepare_v2' ends 'a function that the program does not define' 2 'INCONCLUSIVE: symbols:'
+ends 'a function in an unknown image' 2 'INCONCLUSIVE: symbols:' 's/^image.sqlite3_step.own=yes/image.sqlite3_step.own=no/; s/^image.sqlite3_step=.*/image.sqlite3_step=unknown/'
+ends 'a function in an image with no name' 2 'INCONCLUSIVE: symbols:' 's/^image.sqlite3_step.own=yes/image.sqlite3_step.own=no/; /^image.sqlite3_step=/d'
+ends 'the right key refused' 2 'INCONCLUSIVE: random_data:' 's/^open.right_key=.*/open.right_key=sqlite:26/'
+ends 'a plain database that does not open' 2 'INCONCLUSIVE: random_data:' 's/^open.plain_no_key=.*/open.plain_no_key=sqlite:14/'
+ends 'a small file' 2 'INCONCLUSIVE: random_data:' 's/^encrypted.size=.*/encrypted.size=4096/'
+for name in header_texts markers chi_square worst_page; do
+    ends "a plain database with $name 0" 2 'INCONCLUSIVE: random_data:' "s/^plain.$name=.*/plain.$name=0/"
+done
+for name in header_texts markers worst_page; do
+    ends "no $name" 2 'INCONCLUSIVE: random_data:' "/^encrypted.$name=/d"
+done
+ends 'a file that does not open for another reason' 2 'INCONCLUSIVE: random_data:' 's/^open.wrong_key=.*/open.wrong_key=sqlite:14/'
+ends 'a file that opens with the wrong key' 1 'FAIL: random_data:' 's/^open.wrong_key=.*/open.wrong_key=rows:60000/'
+ends 'a header text in the file' 1 'FAIL: random_data:' 's/^encrypted.header_texts=0/encrypted.header_texts=1/'
+ends 'a byte statistic that is too high' 1 'FAIL: random_data:' 's/^encrypted.chi_square=.*/encrypted.chi_square=401/'
+ends 'a page that is not random' 1 'FAIL: random_data:' 's/^encrypted.worst_page=.*/encrypted.worst_page=501/'
 
 # ---- admin-install.sh ----
 program="$tmp/program"
