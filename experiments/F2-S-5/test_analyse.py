@@ -38,15 +38,13 @@ class Graph(unittest.TestCase):
         self.out = Path(folder.name)
         self.packages = {}
         self.edges = []  # user, used crate, kind, where: "mac" or "other"
+        self.outside = {"outside"}  # local packages that are not members of the workspace
         for name in LOCAL:
             self.add(name, "0.0.0", source=None)
         for name, (version, features) in analyse.ALLOWED.items():
             self.add(name, version)
             self.use("kexat-crypto", name)
-            self.packages["kexat-crypto"]["dependencies"].append(
-                dict(name=name, req=f"={version}", features=sorted(features), uses_default_features=False,
-                     source=analyse.CRATES_IO, kind=None, target=None)
-            )
+            self.declare("kexat-crypto", name, version, features)
         for user, used, kind in (("rusqlite", "libsqlite3-sys", None), ("libsqlite3-sys", "cc", "build"), ("age", "i18n-embed-fl", None)):
             self.add(used, "1.0.0", BUILD_CODE.get(used, "lib"))
             self.use(user, used, kind)
@@ -83,6 +81,12 @@ class Graph(unittest.TestCase):
         self.use(user, used)
         self.packages[user]["dependencies"].append(dict(name=used, path=f"/src/{used}", source=None, kind=None, target=None))
 
+    def declare(self, user, name, version, features=(), kind=None):
+        self.packages[user]["dependencies"].append(
+            dict(name=name, req=f"={version}", features=sorted(features), uses_default_features=False,
+                 source=analyse.CRATES_IO, kind=kind, target=None)
+        )
+
     def metadata(self, where):
         nodes = {name: {} for name in self.packages}
         for user, used, kind, place in self.edges:
@@ -90,7 +94,7 @@ class Graph(unittest.TestCase):
                 nodes[user].setdefault(used, []).append({"kind": kind})
         return {
             "packages": list(self.packages.values()),
-            "workspace_members": [n for n, p in self.packages.items() if p["source"] is None and n != "outside"],
+            "workspace_members": [n for n, p in self.packages.items() if p["source"] is None and n not in self.outside],
             "resolve": {"nodes": [
                 {"id": name, "deps": [{"pkg": used, "dep_kinds": kinds} for used, kinds in deps.items()]}
                 for name, deps in nodes.items()
@@ -180,6 +184,19 @@ class Checks(Graph):
         found = self.judge()
         self.assertStatus(found["a1"], "FAIL", "outside")
         self.assertStatus(found["c1"], "FAIL", "outside")
+
+    def test_a_planned_crate_outside_the_workspace_is_held_to_the_list(self):
+        cases = (
+            (("bitflags", "2.0.0"), "declares bitflags, which is not on the list"),
+            (("cc", "1.0.0", (), "build"), "uses cc only for build"),
+            (("rusqlite", "0.44.0", ("bundled-sqlcipher", "load_extension", "serialize")), "declares rusqlite as"),
+        )
+        for dependency, words in cases:
+            with self.subTest(words=words):
+                self.setUp()
+                self.outside = {"kexat-wire"}
+                self.declare("kexat-wire", *dependency)
+                self.assertStatus(self.judge()["a1"], "FAIL", f"kexat-wire {words}")
 
     def test_a_planned_crate_is_missing(self):
         del self.packages["kexat-wire"]
