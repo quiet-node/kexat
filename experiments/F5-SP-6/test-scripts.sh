@@ -107,6 +107,18 @@ sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")' scan-disk.py 0 /dev/null "$tmp/linked/target.txt" >"$tmp/said.txt" 2>&1
 [ $? = 9 ] && grep -q '^key material found in:' "$tmp/said.txt"
 check "scan-disk.py: a key that was found is reported, although the scan is killed" $?
+# The seed is a throwaway one, generated for this run.
+throwaway_seed=$(head -c 32 /dev/urandom | xxd -p -c 64)
+mkdir -p "$tmp/two/first" "$tmp/two/second"
+echo nothing >"$tmp/two/first/plain.txt"
+echo "$throwaway_seed" >"$tmp/two/second/text"
+printf %s "$throwaway_seed" | xxd -r -p >"$tmp/two/second/raw"
+printf 'synthetic-canary-0123456789\n%s\n' "$throwaway_seed" |
+    "$python" -I -B scan-disk.py 0 /dev/null "$tmp/two/first" "$tmp/two/second" >"$tmp/said.txt" 2>&1
+for form in text raw; do
+    grep -q "^key material found in: .*/two/second/$form\$" "$tmp/said.txt"
+    check "scan-disk.py: a seed in the second folder is found, form $form" $?
+done
 
 # ---- The refusals at the start of each script ----
 # Only the lines before the first real step run, then an exit. They find no command outside bin/.
@@ -345,6 +357,7 @@ for code in 71 126 127; do
     refusal INCONCLUSIVE rust "$code" 'the reader did not start'
     refusal INCONCLUSIVE go "$code" 'the reader did not start'
 done
+refusal FAIL rust 71 'refused: stub' 'text'
 
 # ---- The last pinned vector counts without a line feed at the end of the file ----
 {
@@ -498,6 +511,26 @@ CODE=3 ruled decrypt 'exit 3$' 'the reader refuses the file'
 BROKEN=script ruled decrypt 'exit 90$' 'the derivation script fails'
 BROKEN=output ruled decrypt 'exit 90$' 'the plaintext cannot be written'
 
+rule new_call new_call 'CALLS=0
+for turn in one two; do new_call; echo "$turn ${STDERR##*/} ${PLAIN##*/}"; done'
+ruled new_call 'one stderr.1.txt plain.1.out$' 'the first call has its own files'
+ruled new_call 'two stderr.2.txt plain.2.out$' 'the second call has its own files'
+
+# Each program is a stub that prints its name and its arguments.
+mkdir "$tmp/rules/bin"
+for program in rust-age age; do stub "$tmp/rules/bin/$program" 'cat >/dev/null; echo "${0##*/} $*"'; done
+rule programs 'new_call encrypt decrypt' 'CALLS=0 BIN=$HERE/bin READING=raw SANDBOX=(/usr/bin/env)
+derive() { echo stub; }
+echo text >"$OUT/full.txt"
+for side in rust go; do
+    encrypt "$side" recipient "$OUT/full.txt" "$OUT/written.age"; echo "$side writes: $(cat "$OUT/written.age")"
+    decrypt "$side" key file; echo "$side reads: $(cat "$PLAIN")"
+done'
+ruled programs 'rust writes: rust-age encrypt recipient$' 'encrypt starts the program of its writer'
+ruled programs 'go writes: age -r recipient$' 'encrypt starts the program of its writer'
+ruled programs 'rust reads: rust-age decrypt file$' 'decrypt starts the program of its reader'
+ruled programs 'go reads: age -d -i - file$' 'decrypt starts the program of its reader'
+
 # The number is what check_accepted returns: 0 lets the bad files that follow a control be tested.
 rule accepted 'never_started check_accepted' 'PLAIN=$OUT/plain.txt STDERR=$OUT/stderr.txt
 decrypt() { echo "refused: stub" >"$STDERR"; printf %s "$RELEASED" >"$PLAIN"; return "${CODE-0}"; }
@@ -511,6 +544,10 @@ CODE=3 RELEASED='full text' ruled accepted '1 FAIL | .*/stderr.txt$' 'the reader
 CODE=90 RELEASED='full text' ruled accepted '1 INCONCLUSIVE | .*/stderr.txt$' 'the pipe fails'
 for code in 71 126 127; do
     CODE=$code RELEASED='' ruled accepted '1 INCONCLUSIVE | .*/stderr.txt$' "the reader did not start, exit $code"
+done
+CODE=71 RELEASED='full' ruled accepted '1 FAIL | .*/stderr.txt$' 'the reader wrote plaintext, so it did start'
+for code in 1 2 3 101; do
+    CODE=$code RELEASED='' ruled accepted '1 FAIL | .*/stderr.txt$' "the reader fails without any plaintext, exit $code"
 done
 
 rule bad_files check_bad_files "$(lines run.sh DAMAGES= PASSED=)"'
@@ -612,7 +649,7 @@ stub "$tmp/build-bin/go" 'mkdir -p "$HOME/Library/Application Support/go/telemet
 echo "$1" >>"$CALLS"
 case $1 in
     env) echo go1.27.5 ;;
-    version) echo "dep filippo.io/age v1.4.0 h1:1WiolPTPrUqRHJEnqIBkUs31omwmDJTLFwVln7MHorI=" ;;
+    version) echo "dep filippo.io/age ${AGE-v1.4.0} h1:${SUM-1WiolPTPrUqRHJEnqIBkUs31omwmDJTLFwVln7MHorI=}" ;;
 esac'
 stub "$tmp/build-bin/codesign" ''
 stub "$tmp/build-bin/shasum" 'echo "stub checksum"; exit "${SHASUM-0}"'
@@ -634,6 +671,14 @@ check "the other commands of build.sh keep the user's HOME" $?
 SHASUM=1 CALLS="$tmp/go-calls.txt" HOME="$build_home" PATH="$tmp/build-bin" /bin/bash "$tmp/build-part.sh" >"$tmp/said.txt" 2>&1
 grep -q 'cannot record the checksums' "$tmp/said.txt" && [ ! -e "$tmp/build/target/bin.sha256" ]
 check "build.sh leaves no checksum list when it cannot finish it" $?
+
+other_age() { # what differs. The variables before the call make it differ.
+    CALLS="$tmp/go-calls.txt" HOME="$build_home" PATH="$tmp/build-bin" /bin/bash "$tmp/build-part.sh" >"$tmp/said.txt" 2>&1
+    ! grep -q STARTED "$tmp/said.txt" && grep -q 'do not carry the pinned age version and checksum$' "$tmp/said.txt"
+    check "build.sh stops: $1" $?
+}
+AGE=v1.4.1 other_age 'another age version'
+SUM=stub other_age 'another age checksum'
 
 echo "failed checks: $failures"
 [ "$failures" = 0 ]
