@@ -201,13 +201,13 @@ readable "$results/image-scan.txt"
 check "admin-scan-image.sh lets the guest user read its results" $?
 [ "$(find "$prepared" -ls)" = "$before" ]
 check "admin-scan-image.sh writes nothing in the guest user's folder" $?
-refuses "admin-scan-image.sh refuses a second scan" "REFUSED: cannot make a new $results; each scanner guest scans once" "${image[@]}"
-refuses "admin-scan-image.sh refuses a scan of another image and does not blame the image" "REFUSED: cannot make a new $results; each scanner guest scans once" \
+refuses "admin-scan-image.sh refuses a second scan" "REFUSED: cannot make a new $results; before a second scan see step 13 in README.md" "${image[@]}"
+refuses "admin-scan-image.sh refuses a scan of another image and does not blame the image" "REFUSED: cannot make a new $results; before a second scan see step 13 in README.md" \
     admin-scan-image.sh "$prepared" disk5 "${image[@]:3}"
 rm -r "$results"
 ln -s "$tmp/victim" "$results"
 refuses "admin-log.sh refuses a results folder that is a link" "REFUSED: cannot make a new $results; each guest is scanned once" admin-log.sh "$prepared"
-refuses "admin-scan-image.sh refuses a results folder that is a link" "REFUSED: cannot make a new $results; each scanner guest scans once" "${image[@]}"
+refuses "admin-scan-image.sh refuses a results folder that is a link" "REFUSED: cannot make a new $results; before a second scan see step 13 in README.md" "${image[@]}"
 rm "$results"
 
 # A program of the guest user plants links to a pipe while the log is collected. Descriptor 9 keeps the pipe open, so no writer waits.

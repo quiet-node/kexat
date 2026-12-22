@@ -45,6 +45,10 @@ grep -q 'case=a' "$tmp/shown.txt" && grep -q 'case=d' "$tmp/shown.txt"
 check "one failed probe keeps the results of the other cases" $?
 grep -q 'INCONCLUSIVE | case=b reader=nobody' "$tmp/shown.txt"
 check "a failed probe is reported as INCONCLUSIVE for its case" $?
+echo 'OBSERVED | case=a' >"$tmp/other-user.txt"
+HERE=. /bin/bash "$tmp/part.sh" </dev/null >"$tmp/shown.txt"
+[ "$(tail -n 2 "$tmp/shown.txt")" = $'OBSERVED | case=a\nINCONCLUSIVE | reader=nobody | the other-user part was not run to its end' ]
+check "run.sh shows what an unfinished other-user part printed and calls the part INCONCLUSIVE" $?
 
 printf '#!/bin/sh\necho "PROBE $*"\n' >"$tmp/bin/probe"
 : >"$tmp/session"
