@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5, findings RT-3, RT-5). Amended 2026-12-11 (see Amendment; its content is Proposed): high-water mark for a restore on this Mac.
+Accepted 2026-12-07 (decision panel F5, findings RT-3, RT-5). Amended 2026-12-11 (see Amendment; its content is Proposed): high-water mark for a restore on this Mac. Amended 2026-12-22 (see Amendment, "high-water mark for a restore on this Mac" accepted): the amendment of 2026-12-11 is accepted (PRD PD-121); where the earlier entry calls its content Proposed, read: accepted on 2026-12-22.
 
 ## Date
 
@@ -61,3 +61,9 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 - **Rule.** The core keeps a non-secret high-water mark in its core-only state directory `data/state/` (SA 5.3), outside every generation so a restore does not replace it: the vault epoch, the log entry count, the name tag and the date of the newest backup file the courier has acknowledged for the committed generation. Newest means highest in the order of (epoch, log count): one pair is below another when its epoch is lower, or when its epoch is equal and its log count is lower. A backup written for a staged generation (re-issue, rotation, restore) advances the mark only after that generation commits, so a cancelled or crashed operation never leaves a mark naming a backup of a generation that never committed. It only advances: an acknowledgement of a backup below the mark (for example a late courier retry of an older file) leaves it unchanged. The one exception is a committed restore, after which the first acknowledged backup of the restored generation replaces the mark. Each change is written by temporary name, `F_FULLFSYNC`, rename and directory fsync, and it is readable before unlock with no key. On a restore on this Mac, when the chosen backup's authenticated (epoch, log count) pair is below the mark in that order, which includes an older snapshot of the same epoch, the app shows a plain warning that a newer backup existed, with the mark's date, log count and epoch, and the restore continues only after an explicit owner confirmation. The confirmation is logged in the restored vault when the restore commits. Comparison uses epoch and log count, never the wall clock (REL-16). An absent or unreadable mark means "unknown", never "nothing newer", and the app says so.
 - **What the mark holds.** Nothing secret: the epoch, log count and tag already appear in every backup file name (SA 5.4).
 - **Stated limits.** A new Mac has no mark, so the new-Mac limit above and TM T-062 are unchanged. Root or the core account can change or delete the mark, the same residual as rolling back the database. The mark warns; it does not prove which backup is newest.
+
+## Amendment (2026-12-22): "high-water mark for a restore on this Mac" accepted
+
+- The maintainers accepted the amendment of 2026-12-11 "high-water mark for a restore on this Mac" above (PRD PD-121). The acceptance takes effect with the maintainers' approval of the pull request that adds this section. Where that amendment calls its content Proposed, read: accepted on 2026-12-22. Its text is unchanged.
+- The acceptance adds a guard and removes none: an unauthenticated signal still never blocks a restore, and an absent or unreadable mark still means "unknown".
+- The amendment describes the restore on this Mac after the Touch ID keys are lost, a flow of the app. Release 0.1 (ADR 0059) has no Mac app and no Touch ID keys; what of this amendment applies in 0.1 is as ADR 0059 states, and this acceptance adds nothing to the 0.1 scope and removes nothing from it.
