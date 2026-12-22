@@ -110,7 +110,7 @@ The core never creates a new key file for an existing vault, never enters `unini
 - **Wrong `owner.hint`.** The core relocks and rewrites the hint from the anchor (SA section 8). In 0.1 nobody unlocks the vault, so the core then opens it again by itself, once. If the hint disagrees with the anchor a second time in the same start, the core stays in `degraded` with the reason "trust anchors do not match".
 - **Crash-loop counter.** A start that reaches `held` has opened the vault, so it clears the counter of ADR 0035 as reaching `unlocked` does. The counter is otherwise unchanged.
 
-**What is shown.** Every `kexat` command-line and MCP reply carries a fixed line with the state and the reason, in the place of the staleness banner of ADR 0059 item 21. While the vault is `unlocked` and the check of copy 1 has not finished since the last start, the line says that the backup check is pending, beside any staleness warning. The line does not explain the restore and never asks for the recovery key, because an agent reads it too; the owner guide explains the restore.
+**What is shown.** While the vault is not `unlocked`, every `kexat` command-line and MCP reply carries a fixed line with the state and the reason, in the place of the staleness banner of ADR 0059 item 21. While the vault is `unlocked` and the check of copy 1 has not finished since the last start, the line says that the backup check is pending, beside any staleness warning. The line does not explain the restore and never asks for the recovery key, because an agent reads it too; the owner guide explains the restore.
 
 **Names and markers.**
 
