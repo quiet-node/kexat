@@ -21,6 +21,8 @@ Rules (ADR 0047 item 5 as amended on 2026-12-20, AGENTS.md section 10):
   head and merge base only: after a retarget the same head is a different change.
 - The event must still describe the pull request: a new head, base branch or author login
   since the event means the run is out of date and decides nothing.
+- An empty allowlist accepts nothing, whatever the event and the reviews say, so the script
+  answers without asking GitHub.
 
 A pass is not proof that an independent round ran: whoever holds the credential of a listed
 identity can post a marker (AGENTS.md section 10, "Records"), and the REST reply does not

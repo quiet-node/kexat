@@ -66,10 +66,22 @@ def review(body=None, login=REVIEWER, state="COMMENTED", commit=HEAD, time="2026
     return item
 
 
+class Reply(io.BytesIO):
+    """A reply or file that records the size of each read."""
+
+    def __init__(self, data, sizes):
+        super().__init__(data)
+        self.sizes = sizes
+
+    def read(self, size=-1):
+        self.sizes.append(size)
+        return super().read(size)
+
+
 class Opener:
     """Serves the pull request, and one list of reviews per page, then empty pages.
 
-    Records each request.
+    Records each request, its timeout and the size of each read.
     """
 
     def __init__(self, *pages, live=None):
@@ -77,6 +89,7 @@ class Opener:
         self.live = pull_request() if live is None else live
         self.requests = []
         self.timeouts = []
+        self.sizes = []
 
     def open(self, request, timeout):
         self.timeouts.append(timeout)
@@ -87,7 +100,7 @@ class Opener:
             reply = self.pages.pop(0) if self.pages else []
         if isinstance(reply, Exception):
             raise reply
-        return io.BytesIO(reply if isinstance(reply, bytes) else json.dumps(reply).encode())
+        return Reply(reply if isinstance(reply, bytes) else json.dumps(reply).encode(), self.sizes)
 
 
 class DecideTest(unittest.TestCase):
@@ -273,6 +286,7 @@ class FetchTest(unittest.TestCase):
         self.assertEqual(opener.requests[0].get_header("Authorization"), "Bearer " + TOKEN)
 
     def test_too_many_pages_cannot_be_decided(self):
+        self.assertEqual(len(self.fetch(Opener(*[[review()]] * (check.MAX_PAGES - 1)))), check.MAX_PAGES - 1)
         with self.assertRaises(check.CheckError):
             self.fetch(Opener(*[[review()]] * (check.MAX_PAGES + 1)))
 
@@ -299,6 +313,15 @@ class FetchTest(unittest.TestCase):
         opener = Opener()
         self.fetch(opener)
         self.assertEqual(opener.timeouts, [check.TIMEOUT_SECONDS])
+
+    def test_no_read_exceeds_its_cap_by_more_than_one_byte(self):
+        opener = Opener()
+        self.fetch(opener)
+        self.assertEqual(opener.sizes, [check.PAGE_CAP_BYTES + 1])
+        sizes = []
+        with mock.patch.object(check, "open", create=True, return_value=Reply(b"text", sizes)):
+            self.assertEqual(check.read_capped("name", 4), b"text")
+        self.assertEqual(sizes, [5])
 
     def test_redirect_is_refused(self):
         handler = check.NoRedirect()
@@ -340,30 +363,40 @@ class MainTest(unittest.TestCase):
 
     def test_empty_allowlist_fails_and_says_so(self):
         self.allowlist = "# nobody\n"
-        code, out = self.run_main(Opener([review()]))
+        opener = Opener([review()], live=pull_request(head=OTHER))
+        code, out = self.run_main(opener)
         self.assertEqual(code, 1)
         self.assertIn("lists no identity", out)
+        # Nothing on GitHub can change this answer, so nothing is asked.
+        self.assertEqual(opener.requests, [])
 
     def test_bad_input_cannot_be_decided(self):
         good = self.event["pull_request"]
-        for event in (
-            "not json",
-            "[]",
-            {},
-            {"pull_request": {**good, "number": "7"}},
-            {"pull_request": {**good, "number": True}},
-            {"pull_request": {**good, "number": 0}},
-            {"pull_request": {**good, "head": {"sha": "main"}}},
-            {"pull_request": {**good, "head": {"sha": HEAD + "a"}}},
-            json.dumps(self.event) + " " * check.EVENT_CAP_BYTES,
-            {"pull_request": {**good, "head": None}},
-            {"pull_request": {**good, "user": None}},
-            {"pull_request": {**good, "base": None}},
-            {"pull_request": {**good, "base": {"ref": ""}}},
+        number, commit = "number is not a positive integer", "head commit of the pull request is not a full hash"
+        for event, reason in (
+            ("not json", "not valid JSON"),
+            ("[]", "is not an object"),
+            ({}, "is not an object"),
+            ({"pull_request": {**good, "number": "7"}}, number),
+            ({"pull_request": {**good, "number": True}}, number),
+            ({"pull_request": {**good, "number": 0}}, number),
+            ({"pull_request": {**good, "head": None}}, commit),
+            ({"pull_request": {**good, "head": {"sha": 5}}}, commit),
+            ({"pull_request": {**good, "head": {"sha": "main"}}}, commit),
+            ({"pull_request": {**good, "head": {"sha": HEAD + "a"}}}, commit),
+            ({"pull_request": {**good, "base": None}}, "no base branch"),
+            ({"pull_request": {**good, "base": {"ref": 5}}}, "no base branch"),
+            ({"pull_request": {**good, "base": {"ref": ""}}}, "no base branch"),
+            ({"pull_request": {**good, "user": None}}, "no author login"),
+            ({"pull_request": {**good, "user": {"login": 5}}}, "no author login"),
+            ({"pull_request": {**good, "user": {"login": ""}}}, "no author login"),
+            (json.dumps(self.event) + " " * check.EVENT_CAP_BYTES, "is larger than"),
         ):
-            with self.subTest(event=event):
+            with self.subTest(event=str(event)[:200]):
                 self.event = event
-                self.assertEqual(self.run_main(Opener([review()]))[0], 2)
+                code, out = self.run_main(Opener([review()]))
+                self.assertEqual(code, 2)
+                self.assertIn(reason, out)
 
     def test_event_that_is_out_of_date_cannot_be_decided(self):
         for live in (pull_request(head=OTHER), pull_request(base="release"), pull_request(author="new-name")):
@@ -380,12 +413,20 @@ class MainTest(unittest.TestCase):
                 self.assertEqual(self.run_main(Opener([review()], live=live))[0], 2)
 
     def test_bad_arguments_and_environment_cannot_be_decided(self):
-        for merge_base in ("main", MERGE_BASE + "c"):
-            self.assertEqual(self.run_main(Opener([review()]), merge_base=merge_base)[0], 2)
-        for allowlist in ("@bad\n", "\u00e9\n", "#\n" * check.ALLOWLIST_CAP_BYTES):
+        for merge_base in ("main", MERGE_BASE + "c", MERGE_BASE + "\n" + OTHER):
+            code, out = self.run_main(Opener([review()]), merge_base=merge_base)
+            self.assertEqual(code, 2)
+            self.assertIn("not one full hash", out)
+        for allowlist, reason in (
+            ("@bad\n", "not a GitHub login"),
+            ("\u00e9\n", "not ASCII"),
+            ("#\n" * check.ALLOWLIST_CAP_BYTES, "is larger than"),
+        ):
             with self.subTest(allowlist=allowlist[:10]):
                 self.allowlist = allowlist
-                self.assertEqual(self.run_main(Opener([review()]))[0], 2)
+                code, out = self.run_main(Opener([review()]))
+                self.assertEqual(code, 2)
+                self.assertIn(reason, out)
         self.allowlist = REVIEWER + "\n"
         for name, value in (
             ("GITHUB_REPOSITORY", ""),
@@ -395,7 +436,9 @@ class MainTest(unittest.TestCase):
             ("GITHUB_TOKEN", "a\nb"),
         ):
             with self.subTest(name=name, value=value), mock.patch.dict(self.env, {name: value}):
-                self.assertEqual(self.run_main(Opener([review()]))[0], 2)
+                code, out = self.run_main(Opener([review()]))
+                self.assertEqual(code, 2)
+                self.assertIn(f"{name} is ", out)
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(check.main([]), 2)
 
@@ -424,6 +467,52 @@ class WorkflowTest(unittest.TestCase):
     ACCEPTED = 'print("Review record: accepted.")\n'
     NOT_ACCEPTED = 'import sys\nprint("Review record: not accepted.")\nsys.exit(1)\n'
     UNDECIDED = 'import sys\nprint("Review record: cannot decide.")\nsys.exit(2)\n'
+    # Without the comments and the pinned commit of the checkout action.
+    SETTINGS = """
+name: Review record
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  PYTHON_MIN: "3.11"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  review-record:
+    name: review record (report only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+"""
+    REPORT_ENV = """\
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          SCRIPT: .github/scripts/check_review_record.py
+          ALLOWLIST: .github/review-allowlist.txt
+          GITHUB_TOKEN: ${{ github.token }}
+"""
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -491,8 +580,14 @@ class WorkflowTest(unittest.TestCase):
         self.assertNotIn(TOKEN, done.stdout + done.stderr)
         return done.returncode, done.stdout
 
-    def test_the_job_name_says_it_only_reports(self):
-        self.assertIn("\n    name: review record (report only)\n", self.WORKFLOW.read_text(encoding="utf-8"))
+    def test_the_settings_of_the_workflow(self):
+        """The triggers, permissions and values that the other tests do not run."""
+        lines = self.WORKFLOW.read_text(encoding="utf-8").splitlines()
+        text = "\n".join(line for line in lines if not line.lstrip().startswith("#"))
+        head, _, rest = text.partition("      - name: Assert the python3 version\n")
+        self.assertEqual(re.sub(r"(actions/checkout)@[0-9a-f]{40} # \S+", r"\1", head).strip(), self.SETTINGS.strip())
+        report = rest.partition("      - name: Report the review record\n")[2]
+        self.assertEqual(report.partition("        run: |\n")[0], self.REPORT_ENV)
 
     def test_an_accepted_record_passes_without_a_warning(self):
         base = self.commit(script=self.ACCEPTED)
