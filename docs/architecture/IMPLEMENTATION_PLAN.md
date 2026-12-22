@@ -912,11 +912,11 @@ This table gives the 0.1 reading of each acceptance criterion of PRD section 17.
 | AC-33 | Applies in part | Applies, as a root step (item 19). Each secret comes back with its blind or visible mark in place of the guard level and label (items 3, 10) |
 | AC-34 | Applies as written | No change |
 | AC-35 | Applies as written | PD-110; the new key is shown in the owner's terminal under the rules of item 20 |
-| AC-36 | Applies in part | Applies: the runs of AC-02 and AC-15. Waits for 0.2: the runs of AC-04 and AC-10 |
+| AC-36 | Applies in part | Applies: the runs of AC-02 and AC-15. Waits for 0.2: the runs of AC-04 and AC-10 (items 3, 17) |
 | AC-37 | Applies as written | No change |
 | AC-38 | Applies as written | No change |
 | AC-39 | 0.2 | Guard-level changes and approvals (items 3, 17) |
-| AC-40 | Applies in part | Applies: the log part. Waits for 0.2: the popup part |
+| AC-40 | Applies in part | Applies: the log part. Waits for 0.2: the popup part (items 3, 17) |
 | AC-41 | 0.2 | Ask approvals (items 3, 17) |
 | AC-42 | Replaced | Item 2: the core opens the vault on its own after a boot, restart, crash or update, with no Touch ID. The lock on restart returns in 0.2 |
 | AC-43 | 0.2 | Touch ID outage and Ask (items 3, 17) |
@@ -925,7 +925,7 @@ This table gives the 0.1 reading of each acceptance criterion of PRD section 17.
 | AC-46 | Later than 0.2 | Passkeys (item 17) |
 | AC-47 | Applies in part | Applies: Kexat reads no email or messages, opens no email confirmation link and answers no CAPTCHA or phone code (item 11). Waits for later: the replies of a website fill and of a signup in Chrome (item 17) |
 | AC-48 | Applies in part | Applies: a lookup returns no value, username, note or custom field. Waits for 0.2: the Ask and Never parts (item 3) |
-| AC-49 | Applies in part | Applies: an imported row of a note or secure-note type is always saved blind, so it is never returned or handed over to an agent (items 10 and 26). Waits for 0.2: its levels, Never and Ask (items 3 and 17); for later: its SSH key part (item 17) |
+| AC-49 | Applies in part | Applies: an imported row of a note or secure-note type is always saved blind, so it is never returned or handed over to an agent (items 10 and 26). Waits for 0.2: its levels, Never and Ask (items 3 and 17); for later: its SSH key part (item 17). Open: item 26 forces the blind mark only for a host `api.*`, a note or secure-note type, or a field named key or token, and no record sets the mark of other imported cards, identities and custom fields, which needs a maintainer ruling through PRD section 21 |
 | AC-50 | Replaced | Items 4, 9, 19 and 24: the host is fixed at save with no confirmation and no change command, and an agent request to change it, or the mark, is refused. A value that an agent sets, typed or generated, is stored at once when the expected version matches |
 | AC-51 | Replaced | Item 10: the mark is fixed at save and never changes, so no label appears later and none clears |
 | AC-52 | Applies in part | Applies: every earlier version and its log entry stay, the limit per value stands and a refused write discards nothing. Replaced: no command clears history (item 5), and the count and storage limits follow items 6, 22 and 25, with a fixed code to the agent in place of the window notice |
