@@ -29,7 +29,7 @@ How a decision changes in this repository, and which document wins when they dis
 3. **Write the ADR** "as `docs/adr/NNNN-slug.md` with the next free number, in the existing MADR style: Status, Date, Context and problem, Requirements and constraints, Options considered, Trade-off analysis, Security and operational implications, Evidence, Decision, Consequences and accepted compromises, Revisit conditions. Evidence is labelled VERIFIED (source and date) or UNVERIFIED. Status starts as **Proposed**."
 4. **Never edit an accepted ADR in place.** To change one, add a dated Amendment section (the original text stays) or write a new ADR that supersedes it, set the old status to "Superseded by NNNN", and update `docs/adr/README.md` (section 5 step 4).
 5. **Update dependents in the same pull request:** "SA section 14 and the affected section, SEC (and SEC 11 if a claim changes, with TM synced), TM rows, the risk register, and the PRD if a requirement changes."
-6. **Review and rulings.** "Maintainers accept or reject. A change touching a decision row (PD-nn), an escalation (E-nn) or a PRD requirement is raised to maintainers through PRD section 21, never decided by an agent. Keep working on other items while it is pending."
+6. **Review and rulings.** "The CTO session accepts or rejects an ADR, and decides a decision row (PD-nn) or a PRD section 21 ruling, that is an engineering matter under the merge rule of section 8 (PD-112); maintainers accept or reject every other one. A change that falls under the maintainer-approval cases of that rule, an escalation (E-nn) or a PRD requirement is raised to maintainers through PRD section 21, never decided by an agent. No agent session other than the CTO session decides an engineering matter. Keep working on other items while it is pending."
 7. "Code that depends on the change merges only after the ADR is Accepted."
 
 "Open questions stay in PRD section 21 only. Do not create other lists of open questions." (section 5)
@@ -52,7 +52,7 @@ Accepted, Proposed, Pending, Amended, and "Superseded by NNNN" are defined in th
 
 ### Who may decide, and the harness rule
 
-- "A change touching a decision row (PD-nn), an escalation (E-nn) or a PRD requirement is raised to maintainers through PRD section 21, never decided by an agent." (section 5 step 6)
+- "A change that falls under the maintainer-approval cases of that rule, an escalation (E-nn) or a PRD requirement is raised to maintainers through PRD section 21, never decided by an agent." (section 5 step 6)
 - An ADR pull request merges by the merge rule of AGENTS.md section 8, including its maintainer-approval cases, and may carry its dependents; ADR 0047 is itself a harness path (AGENTS.md sections 8 and 12).
 - "A pull request that touches a harness path changes nothing else, with two exceptions: an ADR pull request may carry its dependents under section 5 step 5 (the ADR files and the ADR index, this file, the PRD, SA, SEC, TM, the risk register and the implementation plan), and a dependency admission may carry `Cargo.toml` and `Cargo.lock` with the allowlist files." (section 12)
 - "Raising a path's class never needs an ADR; lowering one does (ADR 0047)." (section 8)
@@ -71,7 +71,7 @@ Accepted, Proposed, Pending, Amended, and "Superseded by NNNN" are defined in th
 | "I will fix the typo in the accepted ADR directly." | Section 5 step 4: never edit an accepted ADR in place; add a dated Amendment or supersede it. |
 | "The index says Accepted, so it is." | Section 2: an ADR's own Status section wins over any index or summary. |
 | "I will list the open questions in this new doc." | Section 5: open questions stay in PRD section 21 only. |
-| "The PD row is clearly wrong, I will change it." | Section 5 step 6: a PD row, an escalation or a PRD requirement is raised to maintainers, never decided by an agent. |
+| "The PD row is clearly wrong, I will change it." | Section 5 step 6: a change under the maintainer-approval cases of the merge rule, an escalation or a PRD requirement is raised to maintainers, never decided by an agent; the CTO session decides a PD row that is an engineering matter (PD-112). |
 | "I will update the dependents in a follow-up." | Section 5 step 5: in the same pull request. |
 | "The ADR is Proposed, so I can promise it in the UI text." | Section 2: do not treat a Proposed ADR as confirmed in user-facing text. |
 | "I remember how the Apple API works." | Section 2: recalled facts are UNVERIFIED until checked against a fresh primary source or a spike result. |
