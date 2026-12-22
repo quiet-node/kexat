@@ -601,7 +601,7 @@ One monorepo, one release train (ADR 0002). A Cargo workspace builds every Rust 
 
 ### 3.6 The 0.1 workspace (ADR 0059)
 
-This section states the Cargo workspace of release 0.1. Sections 3.2 to 3.4 stand as written for 0.2; where a crate or a program of 0.1 differs from its row there, the difference is stated here with the record that sets it. Where this section names a record that is still Proposed, that part waits for its acceptance. No table here admits a third-party crate or an `unsafe` site: rules 6 and 7 of section 3.4 decide those.
+This section states the Cargo workspace of release 0.1. Sections 3.2 to 3.4 stand as written for 0.2; this section states what 0.1 changes in the packages, their links and the place of each parser, with the record that sets it. The contents column of section 3.2 also lists features that ADR 0059 leaves out of 0.1: where a row and ADR 0059 differ, ADR 0059 holds, whether or not this section repeats the difference. Where this section names a record that is still Proposed, that part waits for its acceptance. No table here admits a third-party crate or an `unsafe` site: rules 6 and 7 of section 3.4 decide those.
 
 **Packages.** 0.1 has 21 packages, all under `crates/`: 18 libraries and four programs, with the courier package counted in both. The workspace names each member, with no glob.
 
@@ -619,7 +619,9 @@ crates/
 fuzz/                      a workspace and lock file of its own, outside the product graph
 ```
 
-- `kexat-statement`, `kexat-ssh-rules`, `kexat-bridge` and the program `kexat-parse` have no folder in 0.1: it has no approval statement, SSH agent, browser bridge or parser helper (ADR 0059).
+- These crates of section 3.2 have no folder in 0.1: `kexat-statement`, `kexat-ssh-rules` and `kexat-bridge`, since 0.1 has no approval statement, SSH agent or browser bridge (ADR 0059 items 2, 3 and 17).
+- These rows of section 3.3 have no folder in 0.1: `kexat-parse` (ADR 0059 item 12), `Kexat.app` with its `app/` folder and every Swift module of section 3.2 (item 13), and the bridge host and the Kexat extension with its `extension/` folder (item 17).
+- `kexat-core`, `kexat-policy` and `kexat-ipc` leave out the parts of their rows that ADR 0059 cuts: the ssh-agent server and the fill socket (item 17), the Seal and the lock on logout and restart (items 2 and 17), and grants, the popup queue and the starting-level setting (item 3 and the table of item 19). A kind marked absent in that table has no message and no code path.
 - `kexat-files` is new in 0.1 (name recommended). It is pure: it holds the decoders of the files that the core reads itself, so they keep their Linux tests and are fuzzed without SQLCipher (AGENTS.md section 7.1). It does no file access and no cryptography; its callers do both.
 - Each `main.rs` is thin: `kexatd` calls `kexat-core`, and the courier's calls its own library. No product package depends on one of the four program packages (rule 2 of section 3.4).
 - Whether the courier builds in a workspace of its own is not decided here: ADR 0057 (Proposed) item 4 leaves it to maintainers at M1. Until they rule, it is a member of the one workspace.
@@ -669,7 +671,7 @@ A further OS call that 0.1 turns out to need also goes into `kexat-sys`, with th
 
 A pure crate cannot link `kexat-sys`, so it cannot name the secret buffer type. It takes and returns a secret only as a borrowed slice (`&[u8]`, `&mut [u8]`) of a secret buffer that its caller owns, never as an owned type (AGENTS.md section 7.2).
 
-**Which crate holds each parser.** `kexatd` never links `kexat-parsers` or `kexat-import`, and the build checks show that. They do not show that nothing else in the core parses hostile bytes: the rows marked `kexatd` list what does, and each of those decoders joins the fuzz gate.
+**Which crate holds each parser.** `kexatd` never links `kexat-parsers` or `kexat-import`, and the build checks show that. They do not show that nothing else in the core parses hostile bytes: the rows marked `kexatd` list what does. Each decoder there that Kexat writes joins the fuzz gate; the SQLite, SQLCipher and age formats are third-party code, fuzzed only as far as TESTING_STRATEGY section 6.1 states.
 
 | Input | Crate | Runs in |
 |---|---|---|
@@ -688,6 +690,7 @@ A pure crate cannot link `kexat-sys`, so it cannot name the secret buffer type. 
 | HTTP response (ADR 0057, Proposed) | `kexat-courier` | `kexat-courier` |
 | Courier reply, with its size cap and depth cap | `kexat-egress` | `kexatd` |
 | ustar framing, then `manifest.json`, `segment.json` and `delta.json` after the `.hmac` check (ADR 0059 item 12) | `kexat-files` | `kexatd` |
+| Database members of a backup (`vault.sqlite`, `segment.sqlite`, `delta.sqlite`): their SHA-256 is compared with the digest in the authenticated JSON member before SQLite opens them, and a member that differs is never opened (ADR 0015; the digests of `segment.sqlite` and `delta.sqlite` are in its Proposed amendment) | `kexat-backup` (digest check), then `kexat-store` (SQLite) | `kexatd` |
 | age header and decryption, on bytes not yet authenticated (the residual that ADR 0059 item 12 states) | `kexat-backup`, with the `age` crate | `kexatd` |
 | Control files of SA 5.3 (`CURRENT`, hints, counters), the vault key file (ADR 0008 amendment, Proposed) and the supersession marker body (ADR 0017 amendment, Proposed) | `kexat-files` | `kexatd` |
 | Typed recovery key (SEC 5.5) | `kexat-wire` (codec), `kexat-core` (check) | `kexatd` |
