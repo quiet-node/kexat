@@ -30,8 +30,8 @@ What was done, in enough detail that a maintainer can repeat the run.
   - `run.sh`: the one entry command. It builds, runs the control, waits for the owner step, collects, and prints `PASS`, `FAIL` or `INCONCLUSIVE` with the evidence for each clause.
   - `admin-install.sh`, `admin-cleanup.sh`: the two owner steps that need root. Like `run.sh`, both refuse to run outside a guest. Every spike uses the same install root (PD-99), so the first writes a marker there that names this spike and its account. The second deletes nothing when that marker is missing or does not match.
   - `invalid.kexat.spike.sqlcipher.plist`: the LaunchDaemon definition.
-  - `test-scripts.sh`: checks the three scripts above with stub commands in a temporary folder. `/bin/bash test-scripts.sh` runs as an ordinary user on any Mac, needs no guest and no build, and takes one to two minutes.
-- **How to build and run it:** `/bin/bash run.sh` in this folder, inside the guest. It builds with `cargo build --release --locked` and writes everything, the downloaded crates included, to a new folder in the home folder of the guest user, never to the repository. It does not start when this folder or a folder above it, such as the home folder, holds a Cargo configuration file (`.cargo/config.toml` or `.cargo/config`).
+  - `test-scripts.sh`: checks the three scripts above with stub commands in a temporary folder. `/bin/bash test-scripts.sh` runs as an ordinary user on any Mac, needs no guest and no build, and takes a few minutes.
+- **How to build and run it:** `/bin/bash run.sh` in this folder, inside the guest. It builds with `cargo build --release --locked` and writes its output, the downloaded crates included, to a new folder in the home folder of the guest user, never to the repository. rustup itself can add `clippy` and `rustfmt` to `~/.rustup` during the run: the repository's `rust-toolchain.toml` names them, step 3 does not install them, and this spike does not use them. It does not start when this folder or a folder above it, such as the home folder, holds a Cargo configuration file (`.cargo/config.toml` or `.cargo/config`).
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
 
 #### What each check compares
@@ -83,22 +83,23 @@ The exact commands, in order, with the working directory of each. The row needs 
 
 1. Owner, in the host's separate test account: create a fresh macOS guest in UTM with network access and one administrator account with a neutral name such as `spike`, since the name appears in the raw output (30 to 60 minutes, mostly waiting).
 2. Owner, in the guest's Terminal, home folder: `xcode-select --install`, then accept the dialog. This gives `git`, `clang`, `nm`, `otool` and `codesign` (10 minutes).
-3. Tester, in the guest, home folder: install Rust 1.100.1, the version in `rust-toolchain.toml`, with the installer of rustup 1.29.4. Its SHA-256 is the one that `static.rust-lang.org` publishes beside the file, read on 2026-12-22. The commands stop at the first failure, so an installer with another checksum never runs. It must print `rustup-init: OK`, then `rustc 1.100.1` (5 minutes).
+3. Tester, in the guest, home folder: install Rust 1.100.1, the version in `rust-toolchain.toml`, with the installer of rustup 1.29.4. Its SHA-256 is the one that `static.rust-lang.org` publishes beside the file, read on 2026-12-22. The commands stop at the first failure, so an incomplete download or an installer with another checksum never runs. After a failure, paste the whole block again: a new download replaces the old file. It must print `rustup-init: OK`, then `rustc 1.100.1` (5 minutes).
 
    ```bash
-   mkdir "$HOME/tools" && cd "$HOME/tools" &&
+   mkdir -p "$HOME/tools" && cd "$HOME/tools" &&
      curl --fail --location --remote-name https://static.rust-lang.org/rustup/archive/1.29.4/aarch64-apple-darwin/rustup-init &&
      echo "217d1f3386b158fa54c14e234bf59b060abfb955d511e2603e94ace0467796f8  rustup-init" | shasum -a 256 -c - &&
      chmod +x rustup-init && ./rustup-init -y --profile minimal --default-toolchain 1.100.1 &&
      "$HOME/.cargo/bin/rustc" --version
    ```
 
-4. Tester, in the guest, home folder: `git clone https://github.com/quiet-node/kexat.git && git -C kexat checkout COMMIT`, where `COMMIT` is the published commit under test. No shared folder is used (1 minute).
+4. Tester, in the guest: `cd "$HOME" && git clone https://github.com/quiet-node/kexat.git && git -C kexat checkout COMMIT`, where `COMMIT` is the published commit under test. No shared folder is used (1 minute).
 5. Tester, in `~/kexat/experiments/F5-SP-1`: `/bin/bash run.sh`. It prints the environment, two builds and the control findings, then one line that starts with `sudo /bin/bash` (5 to 10 minutes).
 6. Owner, in person, in a second Terminal window of the guest: type that line and the administrator password. Its last line must start with `INSTALLED:`. The first window waits up to 30 minutes for the findings of the daemon (2 minutes).
 7. Tester: the first window goes on by itself and prints one line for each of `version`, `provider`, `temp_store`, `symbols` and `random_data`, then the output folder. The exit status is 0 when all five lines say `PASS`, 1 when at least one says `FAIL`, and 2 otherwise. If it stops with `STOP: the daemon wrote no complete findings in time`, 30 minutes have passed: read the output of step 6 and `/Library/Application Support/KexatSpike/out/stderr.txt`. Every other line that starts with `STOP:` names its reason. After a `STOP:` the exit status is 2 and the five lines are missing (1 minute).
-8. Tester: copy the text of `run.log` in the output folder into "Raw outcome". It holds no key.
-9. Owner: delete the guest, which is the cleanup (PD-98). To repeat the run in the same guest instead, type `sudo /bin/bash "$HOME/kexat/experiments/F5-SP-1/admin-cleanup.sh"`, whose last line must start with `CLEAN:`. If it prints `STOP:` or `LEFT:` instead, delete the guest (2 minutes).
+8. Tester, in the guest, then owner, on the host: copy `run.log` out of the guest, also after a `STOP:` when the output folder holds one. It holds no key. In the guest, in the output folder: `shasum -a 256 run.log`, then `ipconfig getifaddr en0`, which prints the address of the guest, then `python3 -m http.server 8000 --bind "$(ipconfig getifaddr en0)"`. On the host, in the separate test account, in a new folder: `curl -fO http://ADDRESS:8000/run.log`, where `ADDRESS` is the address of the guest, then `shasum -a 256 run.log`. Both checksums must be equal. Then press Control-C in the guest. That the host reaches the guest this way is UNVERIFIED; if it does not, keep the guest until the file is out by another way (3 minutes).
+9. Tester, on the host: fill in the copy of this report that is in a clone on the host, never the one in the guest, which is deleted with it. Put the text of the copied `run.log` into "Raw outcome", and check there that it ends with the five lines and the `Raw output:` line, or with the `STOP:` line, that the guest showed (5 minutes).
+10. Owner, only after the check of step 9: delete the guest, which is the cleanup (PD-98). To repeat the run in the same guest instead, type `sudo /bin/bash "$HOME/kexat/experiments/F5-SP-1/admin-cleanup.sh"`, whose last line must start with `CLEAN:`. If it prints `STOP:` or `LEFT:` instead, delete the guest (2 minutes).
 
 ## Result
 
