@@ -976,7 +976,7 @@ Stated limits that bind the 0.1 plan are in ADR 0059, Security and operational i
 
 #### Acceptance criteria in 0.1 (ADR 0059)
 
-This table gives the 0.1 reading of the acceptance criteria AC-01 to AC-70 of PRD section 17. The criteria themselves are not changed and stand as written for 0.2 and later. Item numbers are those of the Decision section of ADR 0059. "Applies in part" names the part that applies and the part that waits or is replaced; "Replaced" states what 0.1 does instead; "0.2" and "Later than 0.2" name the feature the criterion waits for. Of these 70 criteria, 16 apply as written, 21 apply in part, 12 are replaced and 21 wait, 15 of them for 0.2 and 6 for later. PRD OQ-144 proposes criteria of its own for 0.1 and another map; until it is ruled on, this table stands.
+This table gives the 0.1 reading of the acceptance criteria AC-01 to AC-70 of PRD section 17. The criteria themselves are not changed and stand as written for 0.2 and later. Item numbers are those of the Decision section of ADR 0059. "Applies in part" names the part that applies and the part that waits or is replaced; "Replaced" states what 0.1 does instead; "0.2" and "Later than 0.2" name the feature the criterion waits for. Of these 70 criteria, 16 apply as written, 21 apply in part, 12 are replaced and 21 wait, 15 of them for 0.2 and 6 for later. PRD OQ-144 is open and recommends criteria written for 0.1 (AC-71 to AC-96) and a map of its own (ADR 0059, amendment of 2026-12-22, Proposed). Until it is ruled on, work on 0.1 proceeds on that recommendation: where its map and this table differ, the map is followed. Neither is settled before the ruling.
 
 | Criterion | In 0.1 | What applies, what replaces it or what it waits for |
 |---|---|---|
