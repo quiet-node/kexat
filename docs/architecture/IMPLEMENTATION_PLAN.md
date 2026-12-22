@@ -418,7 +418,7 @@ ADR 0059 item 18 (OQ-129, OQ-130, ruled) sets the gating below for a 0.1 release
 | F1/SP-7 | Not gating 0.1 (work cut or later) | Derived, not named in item 18: guards the app |
 | F1/SP-14 | Gates 0.2 only | Item 18 |
 | F1/SP-16 | Gates 0.2 only | Item 18 |
-| F3/S3 (alias TM/SP-01) | Gates 0.1 (design-changing) | Item 18: now also the vault key file |
+| F3/S3 (alias TM/SP-01) | Gates 0.1 (design-changing) | Item 18: now also the vault key file. The fallback of the F3/S3 row in section 2.3 (narrow the wording and continue) does not apply to 0.1. Any failure stops the work and is raised to maintainers; if a program of the owner account can read the vault key file, 0.1 does not ship as written (ADR 0059, Rulings of 2026-12-21, open check on the key file) |
 | F3/S1 | Gates 0.1 before its work package (unchanged) | Item 18 |
 | F3/S5 | Gates 0.1 before its work package (unchanged) | Derived, not named in item 18 |
 | SA/S-5 | Not gating 0.1 (work cut or later) | Derived, not named in item 18: the app location |
