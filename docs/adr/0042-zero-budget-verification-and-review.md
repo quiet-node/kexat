@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-08 (PRD PD-46). Amended 2026-12-09 (PD-50, PD-51, PD-54, see Amendment): Rust tiers and tests. Amended 2026-12-11 (see Amendment; its content is Proposed): blocking finding defined, reviewer independence, composition specs with a second implementation. Amended 2026-12-13 (PD-96, ADR 0047, see Amendment; accepted with ADR 0047): commands set at M1; repository public before M1. Amended 2026-12-13 (PD-98, PD-99, see Amendment, spikes with no backup): for spikes only, no backup first; rows that need root or system-wide state run only in a disposable local macOS guest; the test account is a Standard account; spikes use the spike identity. Amended 2026-12-22 (PD-112, see Amendment, sign-off of the recorded result): the CTO session signs off a cryptography review record that lists no open blocking finding. Supersedes the external review gate of ADR 0033 (the no-custom-cryptography rule of ADR 0033 stands). Amends PD-42 and PD-43.
+Accepted 2026-12-08 (PRD PD-46). Amended 2026-12-09 (PD-50, PD-51, PD-54, see Amendment): Rust tiers and tests. Amended 2026-12-11 (see Amendment; its content is Proposed): blocking finding defined, reviewer independence, composition specs with a second implementation. Amended 2026-12-13 (PD-96, ADR 0047, see Amendment; accepted with ADR 0047): commands set at M1; repository public before M1. Amended 2026-12-13 (PD-98, PD-99, see Amendment, spikes with no backup): for spikes only, no backup first; rows that need root or system-wide state run only in a disposable local macOS guest; the test account is a Standard account; spikes use the spike identity. Amended 2026-12-22 (PD-112, see Amendment, sign-off of the recorded result): the CTO session signs off a cryptography review record that lists no open blocking finding. Amended 2026-12-22 (PD-113, see Amendment, sign-off of cryptography the CTO session wrote): the maintainers also sign off the recorded result when the CTO session wrote any part of the change. Supersedes the external review gate of ADR 0033 (the no-custom-cryptography rule of ADR 0033 stands). Amends PD-42 and PD-43.
 
 ## Date
 
@@ -109,3 +109,11 @@ Accepted 2026-12-22 by the maintainers with the ADR 0047 amendment "engineering 
 - **Unchanged.** The rest of the amendment of 2026-12-11 stays Proposed. The reviewer is still not the author, a session that wrote any part of a change never writes or posts its cryptography decision, and a blocking finding still blocks build and release.
 - **Consequence.** The CTO session is an agent session, so its sign-off is not a human review, and the project is not independently audited (SEC 11.2).
 - **Evidence.** The owner's decision in chat on 2026-12-22 (PRD PD-112). UNVERIFIED in the repository, since the chat is not in it; the maintainers' approval of the pull request that adds this amendment confirms it.
+
+## Amendment (2026-12-22): sign-off of cryptography the CTO session wrote
+
+Accepted by the maintainers with the ADR 0047 amendment "sign-off of cryptography the CTO session wrote"; it takes effect with that amendment. Everything above stays as written and is read with this amendment.
+
+- **Who signs off.** The CTO session signs off a record that lists no open blocking finding on a change of which it wrote no part. The maintainers sign off a record that lists an open blocking finding, and every record on a change of which the CTO session wrote any part. Every other text that names the sign-off of a cryptography review, TESTING_STRATEGY RG-07 included, is read the same way.
+- **Unchanged.** A session that wrote any part of a change never writes or posts its cryptography decision, and a blocking finding still blocks build and release.
+- **Evidence.** The cryptography review record on pull request #137, non-blocking finding 1.
