@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5, findings RT-3, RT-5). Amended 2026-12-11 (see Amendment; its content is Proposed): high-water mark for a restore on this Mac. Amended 2026-12-22 (see Amendment, rollback detection and failed opens in 0.1; Proposed, pending PRD OQ-137): in 0.1 an older vault stops serving until a restore; its rules on backup names and markers apply to every release.
+Accepted 2026-12-07 (decision panel F5, findings RT-3, RT-5). Amended 2026-12-11 (see Amendment; its content is Proposed): high-water mark for a restore on this Mac. Amended 2026-12-22 (see Amendment, rollback detection and failed opens in 0.1; Proposed, pending PRD OQ-169): in 0.1 an older vault stops serving until a restore; its rules on backup names and markers apply to every release.
 
 ## Date
 
@@ -64,9 +64,9 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 
 ## Amendment (2026-12-22): rollback detection and failed opens in 0.1 (Proposed)
 
-Proposed, pending PRD OQ-137; it takes effect only when maintainers accept it. It can be accepted only together with the amendment of 2026-12-11, which defines the high-water mark it relies on. It applies to 0.1 only, except the rules under "Names and markers", which apply to every release. The Decision above stays as written for 0.2.
+Proposed, pending PRD OQ-169; it takes effect only when maintainers accept it. It can be accepted only together with the amendment of 2026-12-11, which defines the high-water mark it relies on. It applies to 0.1 only, except the rules under "Names and markers", which apply to every release. The Decision above stays as written for 0.2.
 
-In 0.1 there is no app to list the backup folders and no parser helper, so backup names are parsed in the `kexat` process (ADR 0059 item 12). There is no Touch ID, and `accept_older_vault` is absent (ADR 0059 item 19). The hold stays. This amendment sets who detects a rollback, what ends the hold, and what happens when the vault does not open. "Backup directory" means the core-owned directory beside `data/` that the ADR 0059 amendment of 2026-12-22 on the backup copier defines (PRD OQ-133), and "acknowledged" has the 0.1 meaning set there.
+In 0.1 there is no app to list the backup folders and no parser helper, so backup names are parsed in the `kexat` process (ADR 0059 item 12). There is no Touch ID, and `accept_older_vault` is absent (ADR 0059 item 19). The hold stays. This amendment sets who detects a rollback, what ends the hold, and what happens when the vault does not open. "Backup directory" means the core-owned directory beside `data/` that the ADR 0059 amendment of 2026-12-22 on the backup copier defines (PRD OQ-165), and "acknowledged" has the 0.1 meaning set there.
 
 **What holds the vault.** Pairs of (epoch, log count) are compared by epoch first and then by log count. The core enters `held` when one of these is true:
 
@@ -86,8 +86,8 @@ Nothing else holds the vault. A name that does not verify under the current K_na
 
 **While held.**
 
-- Every agent request gets `vault_locked`, also while a restore runs. The copier's messages are not agent requests and are still served (PRD OQ-133).
-- The core changes no record, writes no new backup and deletes no backup, in its own directory or in a copy, except as part of the restore that ends the hold. That restore writes the last snapshot of the vault in force, which goes only into the backup directory, and the first backup of the restored vault with its copy (ADR 0059 amendment of 2026-12-22 on restore, PRD OQ-141).
+- Every agent request gets `vault_locked`, also while a restore runs. The copier's messages are not agent requests and are still served (PRD OQ-165).
+- The core changes no record, writes no new backup and deletes no backup, in its own directory or in a copy, except as part of the restore that ends the hold. That restore writes the last snapshot of the vault in force, which goes only into the backup directory, and the first backup of the restored vault with its copy (ADR 0059 amendment of 2026-12-22 on restore, PRD OQ-173).
 - The copier still puts back an acknowledged copy that is missing or does not match, because that restores an existing backup and creates none.
 - A restore that is cancelled or fails before its commit returns the core to `held`, never to `unlocked`.
 
