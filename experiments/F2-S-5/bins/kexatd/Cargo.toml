@@ -1,0 +1,8 @@
+[package]
+name = "kexatd"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+kexat-core = { path = "../../crates/kexat-core" }
