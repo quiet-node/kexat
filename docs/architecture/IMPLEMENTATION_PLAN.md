@@ -65,7 +65,7 @@ ADR 0059 (accepted 2026-12-21; PRD OQ-115 to OQ-132 ruled) splits release one in
 |---|---|---|
 | Platform | 0.1 and 0.2 | One Apple silicon Mac, macOS 15 or later, one owner; 0.1 uses no Touch ID or Secure Enclave, so those return in 0.2 (items 1, 13, 17) |
 | Processes | 0.1: core `kexatd` under `_kexat`, the courier under `_kexat-courier`, the `kexat` binary, `kexat-uninstall`. 0.2: `Kexat.app` with its LaunchAgent. Later: the bridge host. Designed, unbuilt: the parser helper `kexat-parse` | Two role accounts, no parser helper, no app (items 12, 13, 17) |
-| Guard levels and approval | 0.1: one level, Free. 0.2: Ask, Never, the approval popup and Touch ID statement | PD-09, PD-10, PD-52 and PD-68 to PD-72 do not apply in 0.1 (items 3, 17) |
+| Guard levels and approval | 0.1: one level, Free. 0.2: Ask, Never, the approval popup and Touch ID statement | PD-09, PD-10, PD-52, PD-68 and PD-72 do not apply in 0.1 (items 3, 17); PD-69 and PD-71 stay (item 12), and PD-70 changes only for TOTP (item 11) |
 | Lock and Seal | 0.1: automatic unlock at boot and after restart, crash and update, by a key file held by `_kexat`. 0.2: the lock on restart, the logout lock and the Seal | Items 2, 17 |
 | API keys | 0.1: blind use through the courier under the unchanged courier rules, destination fixed at save, a blind or visible mark fixed at save. 0.2: destination change by an owner action with Touch ID | Items 8, 9, 10, 17; PD-87 to PD-89 do not apply in 0.1 (item 3) |
 | SSH | Later | Item 17 |
@@ -76,7 +76,7 @@ ADR 0059 (accepted 2026-12-21; PRD OQ-115 to OQ-132 ruled) splits release one in
 | Owner window | 0.1: the `kexat` command in a terminal. 0.2: the owner window with view and copy by Touch ID | Items 13, 17 |
 | Setup and import | 0.1: install in the owner's terminal with the administrator password typed by the owner, four hand steps, terminal import checklist for Bitwarden JSON, 1Password CSV and generic CSV, the export parser in the `kexat` process. 0.2: CXP import | Items 14, 15, 16, 17 |
 | Backup and recovery | 0.1: the backup format and schedule of PD-18 and ADR 0015 unchanged, the recovery key shown once in the terminal, the copy to copy 1 and copy 2 done by `kexat` under the owner's user. 0.2: the app as courier | Items 1, 16, 17 |
-| Log | 0.1 and 0.2, unchanged | Item 1 |
+| Log | 0.1 and 0.2: the log format is unchanged. In 0.1 the merge key of use rows drops the session: rows merge by (secret, place, kind, minute) across the vault, and a log byte cap per day collapses the rest into one counted row | Items 1, 22 |
 | Install, update, uninstall | 0.1: install, update notices and uninstall without the app, the bridge host or the parser helper. Later: the bridge host and its manifest | Items 12, 16, 17, 18 (SA/S-15 gates 0.1; F3/S7 gates 0.2 only) |
 | Diagnostics | Not settled by ADR 0059; the row stands as written | Open for maintainers |
 
@@ -870,6 +870,83 @@ ADR 0059 (accepted 2026-12-21) sets that 0.1 uses the milestones below with the 
 | Later | Chrome extension and bridge host (M10 work), passkeys, SSH signing (M5 work) | Their design stays in the records, marked 0.2 or later |
 
 Stated limits that bind the 0.1 plan are in ADR 0059, Security and operational implications; they go to SEC 11.3 by that ADR's dependents, not here.
+
+#### Acceptance criteria in 0.1 (ADR 0059)
+
+This table gives the 0.1 reading of each acceptance criterion of PRD section 17. The criteria themselves are not changed and stand as written for 0.2 and later. Item numbers are those of the Decision section of ADR 0059. "Applies in part" names the part that applies and the part that waits or is replaced; "Replaced" states what 0.1 does instead; "0.2" and "Later than 0.2" name the feature the criterion waits for. Of the 70 criteria, 16 apply as written, 21 apply in part, 12 are replaced and 21 wait, 15 of them for 0.2 and 6 for later.
+
+| Criterion | In 0.1 | What applies, what replaces it or what it waits for |
+|---|---|---|
+| AC-01 | Replaced | Item 3: every record is Free, and there is no other level to show. Item 10: each secret carries the mark "blind" or "visible to agent", fixed at save |
+| AC-02 | Applies as written | No change |
+| AC-03 | Applies as written | No change |
+| AC-04 | 0.2 | Ask, the approval popup and Touch ID (items 3, 17) |
+| AC-05 | 0.2 | The approval popup (items 3, 17) |
+| AC-06 | 0.2 | The approval popup (items 3, 17) |
+| AC-07 | 0.2 | The approval popup (items 3, 17) |
+| AC-08 | 0.2 | Ask approvals per session (items 3, 17) |
+| AC-09 | 0.2 | Ask, Never and the locked-screen answers for them (items 3, 17) |
+| AC-10 | 0.2 | Never (items 3, 17) |
+| AC-11 | Applies as written | 0.1 has no cut-off, so no refusal leads to its alert |
+| AC-12 | 0.2 | The cut-off counts popups, and 0.1 has none (items 3, 17, 19) |
+| AC-13 | Applies in part | Applies: no option turns checks off, an agent write over the limits is refused, and an agent request to turn checks off is refused and logged. Waits for 0.2: the Never, Ask and "start as Free" parts (item 3) |
+| AC-14 | Replaced | Items 4, 19 and 24: delete is an agent command under Free that keeps every version. The level, place, hand-over switch, approval, unseal and starting-level actions are absent. The owner actions that remain are root steps with the administrator password; an agent request for one of them, or to change a host or a mark, is refused and appears in the log |
+| AC-15 | Applies as written | No change |
+| AC-16 | Applies as written | No change |
+| AC-17 | Applies as written | No change |
+| AC-18 | Later than 0.2 | SSH (item 17) |
+| AC-19 | Applies in part | Applies: a hand-over is logged, a secret not open to hand-over is never handed over, and over Remote Login hand-over is off while blind uses still work and are logged. The mark "visible to agent", fixed at save, stands in place of the label and the switch (item 10). Waits: the popup part for 0.2, the website fill part for later (item 17) |
+| AC-20 | Later than 0.2 | Website login in Chrome (item 17) |
+| AC-21 | Later than 0.2 | Website login in Chrome (item 17) |
+| AC-22 | Replaced | Items 10 and 24: a generated website password is committed before it is returned to the agent, is visible to the agent and is current at once, with no pending version and no owner confirmation. The fill in Chrome is later (item 17) |
+| AC-23 | Applies in part | Applies: the log shows which agent added the secret. Replaced: the two lists, by one shared space with no owner review step (items 4, 7) |
+| AC-24 | Applies in part | Applies: an earlier version can be restored, and the change and the restore are logged (items 5, 24). An earlier value can be seen only for a secret marked visible to agent, since a blind value is never returned (items 10, 28) |
+| AC-25 | Applies in part | Applies: the entries for a use, a refusal, an addition, a change, a hand-over, a restore of an earlier version and an import, and the search for planted values; use rows merge as item 22 sets. Waits: the approval, cut-off, resume, guard-level, seal, unseal and "start as Free" entries for 0.2, the website fill and passkey entries and signup through the browser for later (item 17) |
+| AC-26 | Replaced | Items 3, 7 and 10: one shared space in which every agent sees every record, with the recorded creator as a label and the blind or visible mark in place of the guard level |
+| AC-27 | Replaced | Items 16, 20 and 23: four hand steps, which are the install with the administrator password, writing down the recovery key and typing it back, picking the backup folder in the root install step, and the import; and, only if automatic login is on, turning it off. No Touch ID enrolment and no extension |
+| AC-28 | Replaced | Item 16: the owner, not an agent, runs the setup, so there is no agent part to time |
+| AC-29 | Applies in part | Applies: the key is not in the conversation, the clipboard, a file or the log, and Kexat creates no file that holds it. Replaced: the print dialog warning, since the key is shown once on the alternate screen of the owner's terminal (items 16, 20) |
+| AC-30 | Replaced | Items 13 to 15: the import reads the unencrypted Bitwarden JSON export, the 1Password CSV and a generic CSV, through a checklist in the owner's terminal; it is all or nothing and idempotent. The password-protected Bitwarden export waits for 0.2 (item 18, F5/SP-8) |
+| AC-31 | Applies in part | Applies in the owner's terminal in place of the Kexat window (items 13, 20) |
+| AC-32 | Applies in part | Applies: a backup reaches the chosen folder with no further owner action, the daily copies are kept, the folder warning is shown, and a configured external drive copy more than 7 days old gives a warning. Replaced: the cadence, by a change delta within 60 seconds and a full snapshot at most once a day, and the warning for copy 1, by the staleness banner and a notification (item 21) |
+| AC-33 | Applies in part | Applies, as a root step (item 19). Each secret comes back with its blind or visible mark in place of the guard level and label (items 3, 10) |
+| AC-34 | Applies as written | No change |
+| AC-35 | Applies as written | PD-110; the new key is shown in the owner's terminal under the rules of item 20 |
+| AC-36 | Applies in part | Applies: the runs of AC-02 and AC-15. Waits for 0.2: the runs of AC-04 and AC-10 |
+| AC-37 | Applies as written | No change |
+| AC-38 | Applies as written | No change |
+| AC-39 | 0.2 | Guard-level changes and approvals (items 3, 17) |
+| AC-40 | Applies in part | Applies: the log part. Waits for 0.2: the popup part |
+| AC-41 | 0.2 | Ask approvals (items 3, 17) |
+| AC-42 | Replaced | Item 2: the core opens the vault on its own after a boot, restart, crash or update, with no Touch ID. The lock on restart returns in 0.2 |
+| AC-43 | 0.2 | Touch ID outage and Ask (items 3, 17) |
+| AC-44 | Replaced | Items 10, 19 and 28, PD-109: there is no view or copy action. A visible value is read through the agent commands, a blind value is never returned and a TOTP seed is never shown |
+| AC-45 | 0.2 | The approval popup (items 3, 17) |
+| AC-46 | Later than 0.2 | Passkeys (item 17) |
+| AC-47 | Applies in part | Applies: Kexat reads no email or messages, opens no email confirmation link and answers no CAPTCHA or phone code (item 11). Waits for later: the replies of a website fill and of a signup in Chrome (item 17) |
+| AC-48 | Applies in part | Applies: a lookup returns no value, username, note or custom field. Waits for 0.2: the Ask and Never parts (item 3) |
+| AC-49 | Applies in part | Applies: an imported row of a note or secure-note type is always saved blind, so it is never returned or handed over to an agent (items 10 and 26). Waits for 0.2: its levels, Never and Ask (items 3 and 17); for later: its SSH key part (item 17) |
+| AC-50 | Replaced | Items 4, 9, 19 and 24: the host is fixed at save with no confirmation and no change command, and an agent request to change it, or the mark, is refused. A value that an agent sets, typed or generated, is stored at once when the expected version matches |
+| AC-51 | Replaced | Item 10: the mark is fixed at save and never changes, so no label appears later and none clears |
+| AC-52 | Applies in part | Applies: every earlier version and its log entry stay, the limit per value stands and a refused write discards nothing. Replaced: no command clears history (item 5), and the count and storage limits follow items 6, 22 and 25, with a fixed code to the agent in place of the window notice |
+| AC-53 | 0.2 | View and copy with Touch ID in the Mac app (items 13, 17, 19) |
+| AC-54 | Applies in part | Applies: the key format and the look-alike letters. Waits: the re-issue on a working Mac, which 0.1 does not have (item 19) |
+| AC-55 | Applies in part | Applies to the install instructions and the downloaded package. Waits for 0.2: the app (item 13) |
+| AC-56 | Applies as written | No change |
+| AC-57 | Applies as written | No change |
+| AC-58 | Applies as written | No change |
+| AC-59 | Applies as written | No change |
+| AC-60 | Applies in part | Applies to what 0.1 installs, with remove-everything run by the root uninstall tool with the administrator password (item 19). Waits for later: the bridge host, its manifest and the extension (item 17); 0.1 has no keychain key (item 2) |
+| AC-61 | Applies as written | Section 1.4 leaves the diagnostics row as written |
+| AC-62 | 0.2 | The Seal (items 2, 17) |
+| AC-63 | 0.2 | The "start as Free" setting (item 3) |
+| AC-64 | Applies in part | Applies: the refusal of a signup that matches an existing Free record. Waits for 0.2: the Ask and Never parts (item 3) |
+| AC-65 | Applies as written | No change |
+| AC-66 | Later than 0.2 | Signup in Chrome (item 17) |
+| AC-67 | Applies in part | Applies: the core restart case. Waits for 0.2: the seal case (item 2) |
+| AC-68 | Applies in part | Applies, with the cap, the share and the limit taken from SA/S-12 in place of SA/S-10 (item 18) |
+| AC-69 | Later than 0.2 | The bridge host and the extension (item 17) |
+| AC-70 | Replaced | Item 10: a database password is handed over only when its record was saved with the mark "visible to agent"; there is no switch, and a blind secret is never returned to an agent |
 
 ---
 

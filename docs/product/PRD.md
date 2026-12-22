@@ -788,7 +788,7 @@ Each criterion is written so that someone outside the team can check it by using
 
 ## 18. MVP scope
 
-ADR 0059 (Accepted 2026-12-21) splits the first release into 0.1, the agents' own password manager with no Mac app, no Touch ID and no Secure Enclave, and 0.2, which brings them back, as ruled in OQ-115 to OQ-132 (closed in section 21; PD-108 to PD-111). This section describes the first release as designed, which is the 0.2 scope; the 0.1 differences are in ADR 0059.
+ADR 0059 (Accepted 2026-12-21) splits the first release into 0.1, the agents' own password manager with no Mac app, no Touch ID and no Secure Enclave, and 0.2, which brings them back, as ruled in OQ-115 to OQ-132 (closed in section 21; PD-108 to PD-111). This section describes the first release as designed, which is the scope of 0.2 and later; the 0.1 differences are in ADR 0059.
 
 | Area | In the first release | In the first release, but unproven until research | Out of the first release |
 |---|---|---|---|

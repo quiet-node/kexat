@@ -21,6 +21,7 @@
 11. Manual test scripts for the physical tier (T3)
 12. Test environment, fixtures and evidence
 13. Limits of this strategy, blocked tests and new QA spikes
+14. 0.1 scope of this strategy (ADR 0059)
 
 ## 1. Principles and when tests are written
 
@@ -935,3 +936,31 @@ None has been run. They join Phase 0 with the other verification spikes (IMPLEME
 | QA/S-5 | Canary scanner | The raw disk-image scanner finds a planted canary in freed blocks, swap and the unified log archive in every encoding, so a zero result means something |
 | QA/S-6 | PD-10 timing margin and sample budget | Sets the starting equivalence margin for the 6.7 timing test from the measured noise of the reference Mac and the benchmark client (QA/S-3), records the vault-wide rate at which one agent can send each request kind that 6.7 compares under the write limits, token buckets and refusal rate limit, and shows that the test at that sample count detects a planted difference equal to the margin |
 | QA/S-7 | Chrome with the unpacked extension in the T2 guest | Chrome installs and runs in a disposable macOS guest; the Kexat extension loads unpacked and stays loaded across a Chrome restart inside the guest; the test-identity package installs the bridge host and Chrome starts it from the system-wide manifest; a scripted controller drives local test login, signup and relying-party pages; all without weakening any production check. If any part cannot run, the affected T2 cases move to T3 (MS-08) |
+
+## 14. 0.1 scope of this strategy (ADR 0059)
+
+Sections 1 to 13 stand as written for 0.2 and later. This section says which parts apply to the 0.1 release of ADR 0059. The gate effect of each spike is in [IMPLEMENTATION_PLAN](IMPLEMENTATION_PLAN.md) section 2.8, and the 0.1 reading of each acceptance criterion is in its section 7.4; both win over this summary. A case that covers a criterion of section 4 follows that criterion's reading.
+
+**Tiers.** T1 and T2 apply. Neither needs the software `DeviceKeys` implementation, since 0.1 has no Touch ID and no Secure Enclave. T3 applies to the criteria that section 7.4 of the plan keeps, without their Touch ID, Secure Enclave and app steps, for example MS-17 for AC-56.
+
+**Test types.** Every type of section 3 applies, except UI cases that drive or snapshot the app window or a popup, which wait for the app in 0.2.
+
+| Section | Applies to 0.1 | Waits for 0.2 or later |
+|---|---|---|
+| 6.1 Fuzzing | Every target not named in the next cell, and the 0.1 targets below | FZ-01 (SSH), FZ-04 (approval statement), FZ-05 and FZ-15 (bridge and fill), FZ-06 as written (the helper's import of the password-protected export, F5/SP-8), FZ-08 (helper frames), FZ-12 (gateway, day two only). In FZ-02, FZ-07, FZ-13 and FZ-16 the helper part moves to the homes that ADR 0059 item 12 gives those jobs |
+| 6.2 to 6.4 | DF-02 to DF-04, DF-06 and DF-08 where 0.1 has the construction; the display rules of ADR 0059 item 26 for the terminal | DF-01 (SSH), DF-05 as written, DF-07, popups (HS) and approval statements (AS) |
+| 6.5 Floors | The floor, update, migration and whole-file rollback cases (VF-07 without its Touch ID part), with the update path gated by SA/S-15 | The VF-01 admission matrix by audit token and code identity (F1/SP-16, F3/S4), the statement, helper and Ask grant cases of VF-08 and VF-11, and VF-09 (void), VF-10 and VF-12, which rest on code identity or the app's keys |
+| 6.6 Disk spill | All but the next cell; SC-08 also covers a restore, which shows a new recovery key (PD-110) | SC-10 (website fills and passkeys); the re-issue part of SC-08 and the seal part of SC-09 |
+| 6.7 and 6.12 | None | Never indistinguishability and the Seal |
+| 6.8 Egress and scrubber | All, with the courier request checks of ADR 0059 item 27 | Cases that need Ask, a grant or the Seal |
+| 6.9 Isolation and install | IA-01, IA-04 to IA-07, IA-10 and IA-15 to IA-17, less their app and ssh-agent parts. Peer admission is by uid (item 12); IA-04 also covers `run/owner.sock`, where a process of the owner account that is not euid 0 is refused for every root step (ADR 0059, Consequences); IA-15 runs at the limits of items 6, 22 and 25, and IA-17 runs with SA/S-12 | IA-02, IA-03 (helper), the app part of IA-07, IA-08, IA-09 and IA-18 (browser), IA-11 to IA-14, IA-19 |
+| 6.10 and 6.13 | 6.10 in full; the rows of 6.13 whose feature 0.1 has | The other rows of 6.13 |
+| 6.11 Website login | WL-06 (the Free part), WL-07 and WL-12 | The other WL cases (browser, signup in Chrome and passkeys) |
+| 7 Reliability | Every case not named in the next cell, without its app, popup and helper parts | The helper-decrypt and guided-sorting steps of the import row, the fill part of the signup row, Secure Enclave slot and key rotation, recovery key re-issue, Seal, logout, grant and popup clock cases, FI-09 (helper), FI-10 (app), FI-15 (bridge), FI-20 |
+| 8 Performance | All but the next cell | PB-03, PB-05 to PB-07, PB-10 and PB-12, and the Never part of PB-04 |
+| 9 Release gates | Each gate, over the 0.1 scope only | The parts of a gate that name a test of this column |
+| 10 Regression tests | The case of a spike that section 2.8 of the plan marks as gating 0.1; REG-NETCOURIER with SA/S-12 in place of SA/S-10 and REG-UPDATE with SA/S-15 in place of F3/S7, both without their app, approval, grant and Seal parts; REG-REMOTE | The case of every other spike |
+
+**0.1 fuzz targets.** ADR 0059 puts these in the F2/S-1 fuzz gate: the import parser (item 15); the one JSON decoder of `kexat`, which MCP and the import share (item 13); and, in the core, the age header parse and the ustar framing read that run before the HMAC check of a backup file, and the decoder of `manifest.json`, `segment.json` and `delta.json` that runs after it (item 12). The TOTP seed intake of `kexat` (`otpauth` URI and base32, item 12) joins the gate as every parser does.
+
+**0.1 parts with their own gate.** SA/S-12 gates courier isolation and launch, SA/S-13 the terminal import parse, SA/S-14 the backup copier, and SA/S-15 the update path, the floors and the manifest. SA/S-15 has no fallback (PD-111). The pass criteria are in the spike tables of the plan and are not repeated here.
