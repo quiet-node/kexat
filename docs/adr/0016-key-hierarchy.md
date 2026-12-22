@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5, findings RT-2, RT-8). Pending spike F5/SP-10 and internal cryptography review (ADR 0042). Amended 2026-12-07 (REL-02, SEC-05, IND-13; PD-37 e; see Amendments). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust implementations of the same constructions. Amended 2026-12-11 (see Amendment; its content is Proposed): write hold during a staged operation; durability order at the commit; pending PRD OQ-65 (owner actions without Touch ID during a staged operation). Amended 2026-12-11 (see Amendment; its content is Proposed): canonical encoding of MAC, AAD and HKDF info inputs. Amended 2026-12-11 (see Amendment, the Seal in the write hold): `lock_now` reads `seal`; the Seal is never delayed and cancels a staged operation, which starts again later. Amended 2026-12-12 (see Amendment, ADR 0048 accepted): ADR 0048 accepted (PRD PD-93), keeping its pending conditions; accepted with it: the amendment of 2026-12-11 "the Seal in the write hold"; the amendments "write hold during a staged operation; durability order at the commit" and "canonical encoding of MAC, AAD and HKDF info inputs" stay Proposed. Amended 2026-12-13 (see Amendment; its content is Proposed): one encoding rule for every hash, HMAC, HKDF salt and info, AEAD associated-data and HPKE info input (labels, byte order, widths, length prefixes, absent values, lists, text, time, where the bytes are recorded); on acceptance it replaces the Proposed amendment of 2026-12-11 on canonical encoding; raises PRD OQ-109 (the value-seal nonce against RFC 8439). Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 a key file replaces `slot_d.bin`, with no Secure Enclave wrap and no per-unlock slot rotation; the key hierarchy below the vault key is unchanged.
+Accepted 2026-12-07 (decision panel F5, findings RT-2, RT-8). Pending spike F5/SP-10 and internal cryptography review (ADR 0042). Amended 2026-12-07 (REL-02, SEC-05, IND-13; PD-37 e; see Amendments). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust implementations of the same constructions. Amended 2026-12-11 (see Amendment; its content is Proposed): write hold during a staged operation; durability order at the commit; pending PRD OQ-65 (owner actions without Touch ID during a staged operation). Amended 2026-12-11 (see Amendment; its content is Proposed): canonical encoding of MAC, AAD and HKDF info inputs. Amended 2026-12-11 (see Amendment, the Seal in the write hold): `lock_now` reads `seal`; the Seal is never delayed and cancels a staged operation, which starts again later. Amended 2026-12-12 (see Amendment, ADR 0048 accepted): ADR 0048 accepted (PRD PD-93), keeping its pending conditions; accepted with it: the amendment of 2026-12-11 "the Seal in the write hold"; the amendments "write hold during a staged operation; durability order at the commit" and "canonical encoding of MAC, AAD and HKDF info inputs" stay Proposed. Amended 2026-12-13 (see Amendment; its content is Proposed): one encoding rule for every hash, HMAC, HKDF salt and info, AEAD associated-data and HPKE info input (labels, byte order, widths, length prefixes, absent values, lists, text, time, where the bytes are recorded); on acceptance it replaces the Proposed amendment of 2026-12-11 on canonical encoding; raises PRD OQ-109 (the value-seal nonce against RFC 8439). Amended 2026-12-22 (see Amendment; its content is Proposed): byte layouts of the key schedule, the K_val wrap and the anchor MAC for release 0.1, and the registration of seven new labels. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 a key file replaces `slot_d.bin`, with no Secure Enclave wrap and no per-unlock slot rotation; the key hierarchy below the vault key is unchanged.
 
 ## Date
 
@@ -184,3 +184,205 @@ The content of this amendment is **Proposed** (2026-12-13) and waits for maintai
 ## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
 
 ADR 0059 item 2 (PRD OQ-116) proposes that the 0.1 key file replaces `slot_d.bin` and the slot D re-wrap of the amendment of 2026-12-08 (PD-45) above: in 0.1 there is no Secure Enclave wrap and no per-unlock rotation of a slot. The key file sits inside the generation directory `g<n>/`, written and flushed with the rest of the generation before the `CURRENT` rename (SA 5.3.1), so one commit point stays one. It is mode 0600 and owned by the vault role account, and the root-set Time Machine exclusion of `data/` covers it. Install checks `fdesetup status` and refuses with FileVault off (fail closed). "Opens on its own at boot" reads "opens on its own once macOS has unlocked the disk". The key hierarchy below the vault key is unchanged, no new HKDF label is added, and the Secure Enclave wraps return in 0.2 through a full master-key rotation in a staged generation (ADR 0059 Consequences). Stated limit: root, and a local APFS snapshot, obtain the key file and the database together. The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-116 is ruled.
+
+## Amendment (2026-12-22): byte layouts of the key schedule, the K_val wrap and the anchor MAC for release 0.1 (Proposed)
+
+**Status of this amendment: Proposed.** It waits for the maintainers and for the internal cryptography review of ADR 0042. No code and no test vector depends on it before both. It accepts nothing, decides no open question and changes no text above. "Rule n" below means a rule of the amendment of 2026-12-13, also Proposed, and this amendment is not accepted before that one. The choices that wait for a ruling are PRD OQ-109, OQ-133 (d) and (h), OQ-134, OQ-135 and OQ-142 (a).
+
+### Context
+
+Rule 15 names two compositions that this ADR owns and that have no layout: the K_val wrap under K_bk (no associated data, label or nonce rule is stated anywhere) and the anchor MAC (no input label, three coverage lists that differ, no list order, no floor cap, no form for the policy digest). The key derivations have labels, but no record gives the byte form of the recovery key, and its 17-byte width and the output length are recorded for the backup identity seed only.
+
+Rule 15 also names a gap in the registry. `segment.hmac` is HMAC-SHA256 under K_auth (ADR 0015, amendment of 2026-12-21; ADR 0059 item 12), and no label is registered for it. This amendment registers one. It is an HMAC message label, not a new derived key: K_auth keeps its one HKDF derivation, and its three MAC uses (manifest, delta, segment) are told apart by the label that begins each message (rule 3).
+
+### Scope
+
+- **In scope:** release 0.1 as ADR 0059 sets it: the label registrations, the HKDF inputs, the K_val wrap, the policy digest and the anchor MAC.
+- **Left to 0.2:** every field that exists only with the Mac app, Touch ID or the Secure Enclave. Such a field is absent from the 0.1 layouts: not reserved, not zero-filled and not given a presence byte. Release 0.2 records its own layouts under new label versions, in its own amendment. The move from 0.1 to 0.2 is a full master-key rotation in a staged generation (ADR 0059 Consequences, M6), so K_anchor is new as well and no 0.1 input and 0.2 input are ever computed under one K_anchor.
+- **Owned elsewhere:** the 0.1 key file, which holds MK and the vault id, is laid out by the ADR 0008 amendment of 2026-12-22 (Proposed). It is not a covered input and has no label.
+- **Addition to rule 17 (proposed choice):** a layout that records the port of the place adds it after the zero bytes as a u64 (rule 6), with 0 in the empty case only. The place width that rule 17 compares with the decoder's cap is the width without that port. The log entry (ADR 0014) uses this form.
+
+### Decision 1: label registrations
+
+Each row is a registry entry in the form of rules 2 and 14. The status is Proposed and becomes active at acceptance. No label has a second use.
+
+| Label | Kind | Key | Purpose | Layout | Status |
+|---|---|---|---|---|---|
+| `kval-wrap/v1` | AEAD associated data | K_bk | The K_val wrap | Decision 3 | Proposed |
+| `anchor-input/v1` | HMAC message | K_anchor | The anchor MAC | Decision 5 | Proposed |
+| `policy-digest/v1` | Hash (SHA-256) | None | The digest of the policy rows, a field of the anchor MAC | Decision 4 | Proposed |
+| `backup-segment/v1` | HMAC message | K_auth | `segment.hmac` | ADR 0015, amendment of 2026-12-22 | Proposed |
+| `backup-name-delta/v1` | HMAC message | K_name | Name tag of a change delta | ADR 0015, amendment of 2026-12-22 | Proposed |
+| `backup-name-segment/v1` | HMAC message | K_name | Name tag of a log segment | ADR 0015, amendment of 2026-12-22 | Proposed |
+| `backup-superseded/v1` | HMAC message | K_name of the old epoch (retired by the rotation; a rolled-back database still holds it as its current one) | Tag of the supersession marker | ADR 0017, amendment of 2026-12-22 | Proposed |
+
+**Check against rule 3.** The seven labels are 12, 15, 16, 17, 20, 22 and 20 bytes long in the order of the table, inside 4 to 64. Every character is in 0x21 to 0x7E, and each label ends in `/v1`. With the 0x00 terminator appended, no encoded label is equal to, or a prefix of, another in the set of these seven, the 16 labels that the Evidence of the amendment of 2026-12-13 lists, and the domain prefix `VAULT-APPROVAL\x00`. In particular `backup-name/v1`, `backup-name-delta/v1` and `backup-name-segment/v1` differ at their 12th byte or, for the last two, at their 13th, and `kval-wrap/v1` (associated data) is a different string from `backup-kval-wrap/v1` (the HKDF info of K_bk).
+
+### Decision 2: key schedule
+
+**Construction.** HKDF-SHA256, Extract then Expand (RFC 5869), through the crates of ADR 0045. For every row the info is exactly the encoded label, its ASCII bytes then 0x00, with nothing after it (rule 2). Every output is 32 bytes, which is one block of Expand.
+
+| Output | IKM | Salt | Info, encoded label | Info width | Output length | Use in 0.1 |
+|---|---|---|---|---|---|---|
+| Backup identity seed | RK, 17 bytes | `recovery-salt/v1` then 0x00, 17 bytes | `backup-age-identity/v1` | 23 bytes | 32 bytes | The age identity (ADR 0015) |
+| K_auth | RK, 17 bytes | The same | `backup-auth/v1` | 15 bytes | 32 bytes | HMAC key: `manifest.hmac`, `delta.hmac`, `segment.hmac` |
+| K_bk | RK, 17 bytes | The same | `backup-kval-wrap/v1` | 20 bytes | 32 bytes | AEAD key of Decision 3 |
+| K_db | MK, 32 bytes | Vault id, 16 raw bytes | `sqlcipher-key/v1` | 17 bytes | 32 bytes | SQLCipher raw key (ADR 0013) |
+| K_val | MK, 32 bytes | The same | `item-payload/v1` | 16 bytes | 32 bytes | AEAD key of the value seal (ADR 0013) |
+| K_anchor | MK, 32 bytes | The same | `anchor-mac/v1` | 14 bytes | 32 bytes | HMAC key of Decision 5 |
+
+- **Byte form of RK (proposed choice).** The Decision of this ADR and SA 5.2 write "RK as 17 bytes" for the seed and give no byte form; for K_auth and K_bk they give no width at all. Recommended: RK is the unsigned 130-bit integer that its 26 Crockford base32 symbols spell, first symbol most significant, written as exactly 17 bytes big-endian. The top 6 bits of the first byte are therefore zero, as SEC 5.5 requires. The same 17 bytes are the IKM of all three derivations. Reason: big-endian is the byte order of rule 5, and one form leaves no second encoding of the same key. The typed text, its dashes and its letter case never enter the HKDF. RK is generated as 17 bytes from `getrandom` with the top 6 bits of the first byte cleared, and no key is made if `getrandom` fails. The printed form uses upper-case symbols. Decoding first refuses a text over 64 bytes (proposed), then drops ASCII hyphens (0x2D), reads letters in either case, reads O as 0 and I and L as 1, and refuses every other character, U and spaces included, and any count other than 26 symbols.
+- **Byte form of MK.** Its 32 raw bytes, as field 4 of the 0.1 key file holds them.
+- **Output lengths (proposed choice).** The records give 32 bytes for the seed only. The other five follow from the 256-bit keys of ChaCha20-Poly1305 and SQLCipher and, for the two HMAC keys, from the output length of SHA-256.
+- **No vault id in the first three rows.** This is deliberate and unchanged: a new Mac must derive them from the recovery key alone (amendment of 2026-12-07).
+- **K_opd is not derived in 0.1.** Its only recorded uses are the `operation_digest` of agent-typed values and of owner value changes, inside the approval statement (SA 5.2; ADR 0011; ADR 0037). Release 0.1 has no approval statement and no `owner_set_value` owner action (ADR 0059 item 19). The label `op-digest/v1` stays registered for 0.2 and is not reused. The 0.1 note of SEC 5.2 says so, as Proposed.
+- **Not derived.** MK, RK and K_name come from the system random source (SA 5.2; for RK and K_name also the amendment of 2026-12-09), not from HKDF. K_name is 32 raw bytes, used as the HMAC key exactly as they are. The database holds it in the Vault row with the retired ones (SA 5.1), and it has no wrap of its own.
+
+### Decision 3: the K_val wrap
+
+**Construction.** AEAD_CHACHA20_POLY1305 (RFC 8439 section 2.8), as SA 5.2 and SEC 5.1 name it, through the `chacha20poly1305` crate; key K_bk (32 bytes); label `kval-wrap/v1` in the associated data; plaintext the 32 raw bytes of K_val; output 32 bytes of ciphertext and a 16-byte tag.
+
+**Associated data, always 38 bytes.**
+
+| # | Field | Encoding (rule n) | Width or cap |
+|---|---|---|---|
+| 1 | Label `kval-wrap/v1` | Encoded label: 12 ASCII bytes, then 0x00 (rule 3) | 13 bytes |
+| 2 | Format version, value 1 | u8 (rule 6) | 1 byte |
+| 3 | Vault id | Raw identifier (rule 8) | 16 bytes |
+| 4 | Key epoch | u64 (rules 5 and 6) | 8 bytes |
+
+**Stored form, always 61 bytes,** in the Vault row (SA 5.1). The manifest carries the same 61 bytes; how `manifest.json` writes them as text belongs to ADR 0015.
+
+| # | Field | Encoding (rule n) | Width or cap |
+|---|---|---|---|
+| 1 | Format version, value 1 | u8 (rule 6) | 1 byte |
+| 2 | Nonce | Raw bytes | 12 bytes |
+| 3 | Ciphertext | Raw bytes | 32 bytes |
+| 4 | Tag | Raw bytes | 16 bytes |
+
+- **Why these fields (proposed choice).** The vault id is required: SA 5.1 puts it in every AAD. The key epoch ties the wrap to the generation of keys that the manifest states, so a wrap placed beside another epoch does not open. No record gives the first value of the key epoch or of the segment id; both start at 1 in every layout of 2026-12-22 (proposed choice), and 0 is refused. The format version is stored, and is inside the associated data, for the reason the ADR 0013 amendment of 2026-12-22 gives for the value seal: the reader learns the version from the stored byte, and a changed byte then fails the tag.
+- **No field of one particular manifest.** The log count, log head, time and file name stay out. The wrap is made once, when K_bk exists, and K_bk is then forgotten, while the core checks before every snapshot that the manifest's wrap bytes equal the stored ones (SA 5.4). The manifest binds the wrap to itself through `manifest.hmac`, which covers `manifest.json` as a whole.
+- **When it is made.** At setup and at restore only, since 0.1 has no recovery-key re-issue (ADR 0059 item 19). A schema migration rotates no key and copies the stored bytes unchanged.
+- **Opening.** `manifest.hmac` is verified before any field is used. The reader then refuses a length other than 61 bytes and a version other than 1, builds the associated data from the vault id and key epoch of the verified manifest, and opens the wrap. A failure gives a typed error and no K_val. Nothing is repaired and no other key or version is tried.
+
+**Nonce rule.** 12 bytes. No record states how this nonce is made. ADR 0045 names the value seal and the inner slot D wrap, not this wrap; PRD OQ-109 names all three. Until OQ-109 is ruled, the rule written here is the current one of ADR 0013: 12 bytes from `getrandom`, drawn fresh for each wrap, and no wrap is made if `getrandom` fails. This amendment does not decide OQ-109. One fact for that ruling: setup and restore each generate a new RK (SA 6.2 step 6, SA 6.14 step 5), so each K_bk seals exactly one K_val and no nonce can repeat under it while that holds. The layout holds for any rule that gives a 12-byte nonce; another width takes a new format version.
+
+### Decision 4: the policy digest
+
+**Construction.** SHA-256, no key, label `policy-digest/v1`, output 32 bytes. The digest is a field of the anchor MAC and has no other use.
+
+This ADR (amendment of 2026-12-07) requires "a canonical digest of every policy row". No record gives its encoding. The one below is proposed. A policy row in 0.1 is an item's policy fields together with its places.
+
+| # | Field | Encoding (rule n) | Width or cap |
+|---|---|---|---|
+| 1 | Label `policy-digest/v1` | Encoded label (rule 3) | 17 bytes |
+| 2 | Items | List (rule 10), ascending by the 16 raw bytes of the item id; every item row is in it, deleted ones included; a repeated id is refused | u32 count, at most 1,048,576; then the elements |
+
+**Each item element.**
+
+| # | Field | Encoding (rule n) | Width or cap |
+|---|---|---|---|
+| 1 | Item id | Raw identifier (rule 8) | 16 bytes |
+| 2 | Item type | u8 (rule 6): 1 API key, 2 SSH key, 3 website login, 4 passkey, 5 card, 6 note, 7 identity | 1 byte |
+| 3 | Item status | u8 (rule 6): 1 active, 2 pending owner confirmation, 3 deleted | 1 byte |
+| 4 | Guard level | u8 (rule 6): 1 Free, 2 Ask, 3 Never | 1 byte |
+| 5 | Mark | u8 (rule 6): 1 blind, 2 visible to agent | 1 byte |
+| 6 | Injected header | Optional (rule 9): when present, the header name then the prefix, each text (rules 7 and 11) | 1 byte; then name 1 to 64 bytes and prefix 0 to 32 bytes, each after its u32 length |
+| 7 | Places | List (rule 10), ascending by the 16 raw bytes of the place id; an id repeated in the item or in another item is refused | u32 count, 0 to 64; then the elements |
+
+**Each place element.**
+
+| # | Field | Encoding (rule n) | Width or cap |
+|---|---|---|---|
+| 1 | Place id | Raw identifier (rule 8) | 16 bytes |
+| 2 | Place kind | u8 (rule 6): 1 API host, 2 website host | 1 byte |
+| 3 | Scheme | u8 (rule 6): 1 `https` | 1 byte |
+| 4 | Host | Text as stored (rules 7 and 11) | u32 length, then 1 to 253 bytes |
+| 5 | Port | u64 (rule 6) | 8 bytes, value 1 to 65,535 |
+| 6 | Recorded as private | u8 boolean (rule 6) | 1 byte |
+| 7 | Place status | u8 (rule 6): 1 owner-set, 2 agent-supplied, 3 imported, 4 approved | 1 byte |
+
+- **Enumeration values (proposed choice).** No record numbers them. Item type, item status and place status keep the order in which SA 5.1 lists them; the other numbers are set here. 0 is assigned to nothing, so a zeroed byte is never a valid value. A value outside a table is refused and no digest is built. In 0.1 a guard level other than Free is refused as well, since ADR 0059 item 3 has one level.
+- **Fields added to the recorded lists (proposed choice).** The records name guard levels, hand-over switches, places, and injected headers and prefixes. The mark of ADR 0059 item 10 is the 0.1 form of the hand-over switch. The item type, item status and scheme are named in no list. They are added because the core reads each of them to decide whether and how a record is used: without the status, for example, old pages could bring a deleted record back with a matching digest.
+- **Caps.** Host: 253 bytes (SA 9.3). Prefix: 32 bytes (SA 4.9.1, ADR 0020). Header name: 64 bytes, a proposed choice; the pattern of SA 4.9.1 gives at most 50, and the vendor list that ADR 0020 and SEC 4.8 allow states no length. Places for each item (64) and items (1,048,576) are proposed choices, since no record bounds them. The core checks every cap when a record is saved, so a stored row can always be encoded. In 0.1 the form of the header name and prefix is checked by the courier at send time (ADR 0059 item 27); the save checks only their lengths and that they are valid UTF-8.
+- **Several hosts.** A place element holds one host. If a website login has more than one host, each is its own place element.
+- **Not in the 0.1 digest.** Recorded host keys, fill hosts and match modes, website relying parties and the starting-level setting do not exist in 0.1 (ADR 0059 items 3, 17 and 19). The Remote Login setting has no 0.1 command and stays off (item 10), so the 0.1 core reads no stored value for it and it is left out; if the 0.1 schema does store one that the core reads, it must be added here before acceptance. The backup place and the write-limit values are set by the root step and stored root-owned (item 19); they are in no recorded coverage list and are not policy rows here.
+- **Other state that the anchor MAC does not cover (proposed reading).** No recorded coverage list names any of these.
+    - The agent write counters, byte budgets and undo budget (ADR 0059 items 22 and 25) are durable in 0.1, but they are running state that changes at almost every agent write, not policy. Stated limit: a writer that can put older pages of `vault.db` back can restore spent budget, and the anchor check does not detect it.
+    - The version rows and the current version id change with every new value. Stated limit: the same writer can make an earlier value of a record current again. The record's host, header, mark and status stay covered.
+    - A TOTP seed and its parameters are in the sealed payload of a version (ADR 0045, amendment of 2026-12-22, Proposed), so TOTP adds no policy row.
+    - The cut-off state counts popups, and 0.1 has none (ADR 0059 item 19). The seal state, SSH hosts, passkey sites and the owner-only flag come in 0.2 or later (item 17).
+    - The name, the creator and the expiry date are labels that decide no use. The import fingerprint only decides which imported record a later import may add a version to (item 26).
+    - The backup recipient, K_auth, the wrapped K_val and K_name change in 0.1 only with a new MK, because there is no recovery key re-issue (item 19). Their older pages are then under another K_db and do not open.
+
+### Decision 5: the anchor MAC
+
+**Construction.** HMAC-SHA256 (RFC 2104), key K_anchor (32 bytes), label `anchor-input/v1`, output 32 bytes, stored whole in the anchor row and compared in constant time.
+
+| # | Field | Encoding (rule n) | Width or cap |
+|---|---|---|---|
+| 1 | Label `anchor-input/v1` | Encoded label (rule 3) | 16 bytes |
+| 2 | Owner uid | u64 (rule 6) | 8 bytes |
+| 3 | Peer floor | The exact bytes of the `CFBundleVersion` string, length-prefixed (rules 6, 7 and 8) | u32 length, then 1 to 32 bytes |
+| 4 | Core floor | The same form | u32 length, then 1 to 32 bytes |
+| 5 | Policy digest | Raw hash of Decision 4 (rule 8) | 32 bytes |
+| 6 | Latest policy-change log entry | Optional (rule 9): when present, its sequence number, u64, then its entry hash, 32 raw bytes | 1 byte, then 40 bytes when present |
+| 7 | Verified heads of closed log segments | List (rule 10), ascending by segment id; a repeated id or one out of order is refused. Each element is the segment id, u64, the last sequence number, u64, the head hash, 32 raw bytes, and the state, u8: 1 present, 2 gap flagged by a restore, any other value refused (proposed) | u32 count, at most 4,096; then 49 bytes for each element |
+
+**Which fields, and why.** The three coverage lists differ. An Accepted ADR outranks SA and SEC (AGENTS.md section 2), so this ADR's list is the base, and ADR 0014 (amendment of 2026-12-07), also Accepted, adds the segment heads.
+
+| Field | This ADR | SA 5.1 | SEC 5.8 | 0.1 layout |
+|---|---|---|---|---|
+| Owner uid, peer floor, core floor | Yes | Yes | Yes | Fields 2 to 4. ADR 0059 keeps both floors |
+| Policy digest | "every policy row" | Named list, with website hosts, relying parties and, recommended, the starting-level setting | Named list without those three | Field 5; its rows are those of Decision 4 |
+| Latest policy-change log entry | Yes | Yes | Yes | Field 6 |
+| Verified heads of closed segments | Not listed; ADR 0014 adds them | Yes | Named as an SA 5.1 addition | Field 7 |
+| Approval public key and `key_id`, unlock public key, access-group version | Yes | Yes | Yes | Absent: no Secure Enclave keys and no app in 0.1 (ADR 0059 items 2 and 13) |
+| Slot epoch | Yes | Yes | Yes | Absent: no slot D in 0.1 (amendment of 2026-12-21) |
+| `pending_epoch` | Not listed | Yes | Named as an SA 5.1 addition | Absent: no slot rotation in 0.1 |
+| Biometry domain-state hash | Yes | Yes | Yes | Absent: no Touch ID in 0.1 |
+| Break-glass use count | Removed (PD-45) | No | Removed (PD-45) | Absent |
+
+- **Vault id and key epoch are not fields.** No list names them, and the key already fixes both: K_anchor is derived with the vault id as the salt, and MK is new whenever the key epoch rises (SEC 5.3).
+- **No separate version byte.** The label carries the layout version. A later layout takes `anchor-input/v2` or higher, and the same holds for the policy digest.
+- **Sizes.** The anchor input is 71 to 200,877 bytes. The policy digest input is 21 bytes with no items; an item element is 25 to 18,369 bytes and a place element 33 to 285 bytes. The core hashes the policy digest input as a stream and never holds it whole.
+- **Floor strings and cap (proposed choice).** 32 bytes. No record and no Apple source gives a length for the string. 0.1 has no app bundle, so the string is the build string compiled into `kexatd` and `kexat`, one value for each release (SA 11); a peer declares it (ADR 0059 item 12). It is one to three decimal integers joined by periods, each at most 4,294,967,295 and with no leading zero, for example `1.2.0`; any other form is refused before it is stored. Two strings are compared integer by integer, with a missing integer read as 0. A stored floor is replaced only by a strictly higher build, so two spellings of one build never change the stored bytes.
+- **Field 6 is optional.** SA 6.2 builds the anchors in step 6 and writes the first log entries in step 9, after the commit, so an anchor row can exist before any policy-change entry does. When the field is absent, the check of SA 5.1 that no later policy-change entry exists means that the chain holds none at all.
+- **What counts as a policy-change entry (proposed reading).** The class is set by event type, never judged from an entry's content. An event type is a policy-change type when an entry of that type can accompany a change of a floor or of any byte of the policy digest input. In 0.1 these types are the creation of a record (a signup that saves a new record included), its import, its deletion, its return from deletion, the raise of the peer floor or of the core floor, and a restore from backup, so that after a restore field 6 names an entry that the new generation holds. A floor raise therefore writes its own log entry, which no record asks for today: without it, an older anchor row that holds the lower floor would still match the same policy digest and the same field 6, and the check would accept it. A start that raises no floor writes no such entry. The owner uid changes only at a restore, which makes a new K_anchor. A new value alone is not a policy change, because no value or version is in the digest. If one event type covers both a restored version and the return of a deleted record, the whole type is a policy-change type. Every entry of a policy-change type moves field 6, even when it changes no covered byte, because the next unlock would otherwise find a later entry and fail. The entry of a refused or failed request never has a policy-change type. When one transaction writes several such entries, field 6 names the newest. ADR 0014 owns the event types and marks the class of each (its amendment of 2026-12-22).
+- **Segment heads.** The last sequence number names the entry that the head hash belongs to, so the check does not rest on the segment row, which the MAC does not cover. The cap of 4,096 is a proposed choice: segments close monthly or at 64 MiB (ADR 0014), so it stands for more than 300 years of monthly segments or 256 GiB of log. At the worst-case use rate of SA 9.3, about 216 MB of entries a day, 256 GiB is reached in about 3.5 years; the daily log byte cap of ADR 0059 item 22, whose number is not decided, lengthens that time, and the cap is checked again when the number is set. At the cap the core closes no further segment, and the open one keeps growing. The segment id is the number `<n>` of the local file `log-<n>.db` (SA 5.3), a counter that rises by 1, and not one of the 128-bit identifiers of IMPLEMENTATION_PLAN 6.1; the ADR 0015 amendment of 2026-12-22 reads it in the same way. Proposed: at unlock the list must match the log. It has one element for each closed segment and no other, the last sequence numbers rise with the segment id, and the first entry after each closed segment carries that segment's head hash as its previous hash. Any difference fails closed, so an older anchor row with fewer heads is refused. One case is not a difference (proposed): a segment that a restore found missing or altered (SA 6.14 step 4) keeps its element, taken from the verified manifest, with the state byte 2 (gap). The MAC covers that byte, the first entry after the gap is still checked against the head and the last sequence number in the element, and the core reports the gap at every unlock. Only a restore writes state 2; a segment with state 1 that is missing fails closed.
+- **When it is computed.** In the same transaction as every change of a covered field. In 0.1 the moments are: every entry of a policy-change type, floor raises included (field 6); the closing of a segment (ADR 0014); and the building of a new generation by setup (SA 6.2 step 6), restore (SA 6.14 step 5) or migration (SA 5.7 step 4). Setup and restore have a new MK, so they compute the MAC under the new K_anchor from the rows of the new generation. A migration keeps MK; it first runs the whole check at unlock on the old generation, and only after it passes computes the new one from the migrated rows. SEC 5.8 and IMPLEMENTATION_PLAN 6.1 point to this list for the moments other than a policy change. After a start that opens an existing generation, the core writes no new anchor MAC until the check at unlock has passed, so a new MAC never covers state that failed or skipped the check.
+- **How it is checked.** At every unlock, as SA 5.1 and SEC 5.8 say, failing closed. The core recomputes the policy digest from the item and place rows and never takes the stored digest as input. Proposed: before any request is served, the core also walks the open segment to its newest entry, starting at the entry that field 6 names, or at the first entry of the segment when field 6 is absent or names an entry in a closed segment. It recomputes each entry hash and each link, and refuses a policy-change type after the entry of field 6. Closed segments need no second walk, because each was verified when it closed and field 7 binds its head. SA 5.5 and SA 6.3 step 8 verify the open segment in the background and are corrected at acceptance for this part. The time this takes is UNVERIFIED; the walk covers at most 64 MiB of entries, except after the cap of field 7 is reached, when the open segment has no bound. The 0.1 residual that SEC 5.8 states is unchanged.
+
+### Coverage for 0.1
+
+This is where each input that rule 15 lists now has its layout. Except for the rows that stay for 0.2, every amendment named is of 2026-12-22 and Proposed.
+
+| Input of rule 15 | Where it is laid out |
+|---|---|
+| K_val wrap: associated data, label, nonce | Decision 3 here; the nonce rule waits for PRD OQ-109 |
+| Anchor MAC and policy digest | Decisions 4 and 5 here |
+| Manifest, delta and segment MACs; snapshot, delta and segment name tags | ADR 0015 |
+| Supersession marker: tag and body | ADR 0017 |
+| Log entry hash | ADR 0014 |
+| Value-seal associated data and format byte | ADR 0013; the nonce rule waits for PRD OQ-109 |
+| Slot D inner associated data and nonce | Stays for 0.2 (ADR 0008). The 0.1 key file, not a covered input, is laid out in ADR 0008 |
+| Operation digest, both forms | Stays for 0.2 (ADR 0011, with PRD OQ-64) |
+
+The approval statement, which rule 13 leaves to ADR 0011 and ADR 0056, also stays for 0.2.
+
+### Evidence
+
+- RFC 5869 section 2.2: "PRK = HMAC-Hash(salt, IKM)". Section 2.3: `L` is the "length of output keying material in octets (<= 255*HashLen)", and "T(1) = HMAC-Hash(PRK, T(0) | info | 0x01)", so 32 bytes of output under SHA-256 are T(1) alone. VERIFIED, https://www.rfc-editor.org/rfc/rfc5869.txt , fetched 2026-12-22.
+- RFC 2104 section 2 defines HMAC as "H(K XOR opad, H(K XOR ipad, text))". Section 3: "The key for HMAC can be of any length", and a key shorter than the hash output is "strongly discouraged"; the HMAC keys here have the length of the SHA-256 output. VERIFIED, https://www.rfc-editor.org/rfc/rfc2104.txt , fetched 2026-12-22.
+- RFC 8439 section 2.8: the inputs include "A 256-bit key" and "A 96-bit nonce -- different for each invocation with the same key", and the output includes "A 128-bit tag". Section 2.6, on the nonce: "This MUST be unique per invocation with the same key, so it MUST NOT be randomly generated." VERIFIED, https://www.rfc-editor.org/rfc/rfc8439.txt , fetched 2026-12-22.
+- The label check of Decision 1 was run on 2026-12-22 over the 23 labels and the one domain prefix named there. It is a check of strings, not a test vector. VERIFIED.
+- Apple describes `CFBundleVersion` as "a machine-readable string composed of one to three period-separated integers, such as 10.14.1", which "can only contain numeric characters (0-9) and periods", and says that "missing integers in the format are interpreted as zeros". VERIFIED, https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleversion , fetched 2026-12-22. That page gives no greatest length, so the cap of 32 bytes rests on no Apple source.
+- The time to rebuild the policy digest at each policy change and each unlock: UNVERIFIED. It grows with the number of records.
+
+### Consequences
+
+- **Vectors needed, not written here.** They wait for M1 (spike F5/SP-10) and are checked against a second implementation (ADR 0042), with throwaway values. Key schedule: all six outputs from one RK, one MK and one vault id, and an RK whose typed form uses O, I and L, lower case and hyphens; refusals for typed forms with U, a space, 25 and 27 symbols and 65 bytes. K_val wrap: one wrap with a fixed nonce; refusals for a changed version, vault id, epoch, nonce, ciphertext and tag, for 60 and 62 bytes, and for a version of 0 and 2. Policy digest: no items; one item with and one without a header; an empty prefix against an absent header; two items and two places given in the wrong order; a deleted item; refusals for each enumeration value 0 and one past the last, for a repeated item id, a place id repeated in one item and across two items, a guard level other than Free, and for each cap plus one. Anchor MAC: field 6 absent and present; no segment heads and two; states 1 and 2; refusals for states 0 and 3, an empty floor, a floor of 33 bytes, a floor with a leading zero, with four integers and with an integer of 4,294,967,296, a repeated segment id and heads out of order. Unlock check, in TM/SP-26: an older anchor row put back after a floor raise, and one put back after a segment close, are both refused; a vault restored with a segment missing opens and reports the gap, and a missing segment with state 1 is refused. The registry test of rule 3 runs over the whole registry.
+- **Dependents at acceptance.** SA 5.2 (the seven labels, the RK byte form, the output lengths, no K_opd in 0.1); SA 5.1 (the 0.1 anchor fields and policy rows); SEC 5.1 (the K_val wrap row); SEC 5.2 (K_opd in the 0.1 note); SEC 5.5 (hyphens and lower case in the recovery key decoder); SEC 5.8 and IMPLEMENTATION_PLAN 6.1 (coverage); SA 4.1, SA 5.7 and SA 6.3 step 7 (a floor raise writes a log entry); SA 5.5 and SA 6.3 step 8 (the part of the open segment that is verified before any request); ADR 0014 (the class of each event type); THREAT_MODEL T-105 and TM/SP-26 (the replay of an older anchor row after a floor raise and after a segment close); ADR 0045 (its AEAD row does not name the K_val wrap); PRD OQ-109 (its ruling covers this wrap); IMPLEMENTATION_PLAN 6.2 (the wrap's format version); the F5/SP-10 row of IMPLEMENTATION_PLAN section 2; SEC 5.7, TESTING_STRATEGY DF-08 and RG-07 and the F5/SP-11 row of IMPLEMENTATION_PLAN section 2 (the lists of compositions that need a second implementation or a review); RISK_REGISTER R-98 (the K_val wrap); the ADR index; and the format document under `docs/format/` (rule 14). The published emergency derivation script of SA 5.4 uses the inputs of Decision 2.
+- **Cost.** Creating, importing, deleting or bringing back a record recomputes the policy digest over all item and place rows.
+- **What stays open.** The nonce rule of the K_val wrap (PRD OQ-109), and the choices marked proposed above, which the maintainers and the ADR 0042 review accept or change. The hash that binds an import commit to the parsed set shown (ADR 0059 item 26; ADR 0018) is a covered input under rules 1 and 2 with no label and no layout yet. ADR 0018 records both, and the label joins the registry here, before the import is built.
+- No guard is loosened, and no security claim is added (SEC 11 unchanged).
