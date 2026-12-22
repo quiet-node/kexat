@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5). Pending spikes F5/SP-1, F5/SP-2, F5/SP-3. Amended 2026-12-09 (PD-50, PD-51, see Amendment): SQLCipher through `rusqlite` `bundled-sqlcipher`; seal with the `chacha20poly1305` crate. Amended 2026-12-22 (see Amendment, value-seal nonce rule; Proposed): recommends XChaCha20-Poly1305 with a random 24-byte nonce for PRD OQ-109 and changes nothing until the maintainers rule.
+Accepted 2026-12-07 (decision panel F5). Pending spikes F5/SP-1, F5/SP-2, F5/SP-3. Amended 2026-12-09 (PD-50, PD-51, see Amendment): SQLCipher through `rusqlite` `bundled-sqlcipher`; seal with the `chacha20poly1305` crate. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the value seal for release 0.1. Amended 2026-12-22 (see Amendment, value-seal nonce rule; Proposed): recommends XChaCha20-Poly1305 with a random 24-byte nonce for PRD OQ-109 and changes nothing until the maintainers rule.
 
 ## Date
 
@@ -75,11 +75,73 @@ Read with ADR 0044 and ADR 0045. The storage design is unchanged: one SQLCipher 
 - **Export.** The backup export (`ATTACH ':memory:'` and `sqlite3_serialize`) is reached through `rusqlite`; whether its serialize API is available with `bundled-sqlcipher` is UNVERIFIED until M0.
 - **Value seal.** The `chacha20poly1305` crate, with 12-byte random nonces from `getrandom`; format and AAD unchanged.
 
+## Amendment (2026-12-22): byte layout of the value seal for release 0.1 (Proposed)
+
+**Status of this amendment: Proposed.** Maintainers accept or reject it, after the ADR 0042 internal cryptography review of it is recorded with no blocking finding. No value-seal code or test vector is written before it is accepted. It changes no text above. The choices that wait for a ruling are PRD OQ-109 and OQ-133 (f) and (h).
+
+**Context.** This ADR names the parts of the value seal (ChaCha20-Poly1305 per version under K_val, a random 12-byte nonce, the associated data `item-payload/v1` || vault id || item id || version id, format byte `0x01`) but not its bytes. No record gives the order of the stored parts, and rule 15 of the ADR 0016 amendment of 2026-12-13 (Proposed) names one point as undecided: whether the format byte `0x01` is inside the associated data (the bytes an AEAD authenticates but does not encrypt, AAD below). This amendment fixes both. It is written under the encoding rules of that amendment ("rule n" below) and depends on its acceptance.
+
+**Scope.** Release 0.1 (ADR 0059). ADR 0059 changes nothing in the value seal: its item 24 (delete keeps every version payload, restore appends a new version, `expected_version`) and the blind or visible mark of its item 10 add no field to the AAD or to the seal. A later release that needs other bytes takes a new format byte value. Item 7 also gives the form in which K_db reaches SQLCipher. Outside this amendment: the derivation of K_val and the K_val wrap (ADR 0016), the nonce question (PRD OQ-109), and how the fields of one payload are serialized (item 5).
+
+**Decision.**
+
+1. **Construction.** AEAD_CHACHA20_POLY1305 of RFC 8439 section 2.8, through the `chacha20poly1305` crate (ADR 0045), under the 32-byte key K_val. One seal operation covers one item version. The output is a ciphertext as long as the plaintext and a 16-byte tag.
+
+2. **Associated data.** AEAD associated data under K_val, label `item-payload/v1`. Every field is fixed-width, so none has a length prefix, and the whole is always 65 bytes.
+
+    | # | Field | Encoding (rule n) | Width or cap |
+    |---|---|---|---|
+    | 1 | Label `item-payload/v1` | Encoded label: 15 ASCII bytes, then 0x00 (rule 3) | 16 bytes |
+    | 2 | Vault id | Raw identifier (rule 8) | 16 bytes |
+    | 3 | Item id | Raw identifier (rule 8) | 16 bytes |
+    | 4 | Version id | Raw identifier (rule 8) | 16 bytes |
+    | 5 | Format byte, `0x01` | u8 format version (rule 6) | 1 byte |
+
+    - **Version id, not version number.** Field 4 is the 128-bit version id, as this ADR, ADR 0051 rule 2 and SEC 5.1 write it. The version number is a different field of the version row (ADR 0051, fields per type; IMPLEMENTATION_PLAN 6.1): a u64 that starts at 1 (rules 6 and 17). It is not in the AAD, and the seal does not authenticate it. An all-zero identifier is never issued (rule 17), and the seal refuses one with a typed error.
+    - **No key epoch (proposed choice).** A sealed value belongs to the K_val derived from the MK of the vault generation whose database holds the row. MK, and so K_val, is new whenever the key epoch rises (SEC 5.3), so a value from another epoch does not open under the current K_val, and an epoch field would add nothing. A rotation or a restore opens each value under the old K_val and seals it again under the new one; the vault, item and version ids do not change, so the 65 bytes are the same and only the nonce, the ciphertext and the tag differ.
+    - **Format byte inside the AAD (proposed choice).** The records give the byte beside the AAD and do not say whether it is also inside. Proposed: inside, as the last field, so the four fields of the Accepted text keep their order. Reason: outside the AAD the byte is read before anything authenticates it, so once a second format exists, a changed byte would send a stored value to the other format's rules with nothing in the seal to detect the change; inside, a changed byte gives different AAD and the tag does not verify. The cost is one byte of AAD and no stored byte. The alternative, leaving it outside, is equal only while `0x01` is the only value.
+    - **Order of checks.** The reader refuses any format byte other than `0x01` first, then builds the AAD from the byte it read and from the identifiers of the row it is opening, never from identifiers stored beside the ciphertext.
+
+3. **Stored form.** The sealed payload field of the version row (SA 5.1) holds these bytes and nothing else.
+
+    | # | Field | Encoding (rule n) | Width or cap |
+    |---|---|---|---|
+    | 1 | Format byte, `0x01` | u8 (rule 6) | 1 byte |
+    | 2 | Nonce | Raw bytes | 12 bytes |
+    | 3 | Ciphertext | Raw bytes, as long as the plaintext; its length is the stored length minus 29 | 0 to 1,048,576 bytes |
+    | 4 | Tag | Raw bytes | 16 bytes |
+
+    - **Order (proposed choice).** Format byte first, because it decides how the rest is read. Nonce, ciphertext, tag is the order in which the reader needs them. The ciphertext then the tag is also the output order of RFC 8439 section 2.8; no record of this repository states an order.
+    - **Cap (proposed choice).** At most 1,048,576 bytes (1 MiB) of plaintext, so at most 1,048,605 stored bytes. The one recorded cap is 64 KiB for each value an agent writes (ADR 0028, L-1), which stays and is checked before the seal; no record caps a whole payload, which can also hold notes and custom fields that the owner imports. The seal refuses a plaintext over the cap, so nothing is stored that could not be opened.
+    - **Refusals.** A stored form shorter than 29 bytes or over the cap, an unknown format byte, or a tag that does not verify gives a typed error and no plaintext. Nothing is repaired, and no other format or key is tried. An empty field is not a stored form: it is the state of a cleared version (IMPLEMENTATION_PLAN 6.1), it is never passed to the seal, and no 0.1 action creates it (ADR 0059: `clear_versions` is absent).
+
+4. **Nonce.** Field 2 of the stored form is the 12-byte nonce given to the AEAD, exactly as used. How its value is made is not decided here: it is the nonce rule of this ADR in force when the seal is built, which is open as PRD OQ-109 and is ruled by a separate amendment. Every seal operation takes its own nonce under that rule, a restored version and a value sealed again under a new K_val included; if no nonce can be made under it, nothing is sealed. The layout holds for any rule that gives a 12-byte nonce. If the ruling gives another width, items 2 and 3 are corrected before any value is stored; once values are stored, another width takes a new format byte value.
+
+5. **Plaintext.** The plaintext is the version's sensitive payload: the fields that ADR 0051 (fields per type) marks "sealed" for the item's type. An AEAD plaintext is not a covered input (rule 1), and the seal treats it as one opaque byte string. Several types put more than one field in one payload (a website login: password, authenticator seed, username, notes, custom fields), and no record says how those fields are joined into bytes. This amendment does not decide it. It belongs to an amendment of ADR 0051, which gives the serialization a version of its own, and it is needed before the first payload is stored. The first payload stored is the canary item of setup (SA 6.2 step 6; ADR 0015), which is sealed in this layout like any other version, under its own item id and version id; no record gives its item type or its plaintext, and the same ADR 0051 amendment gives both. The bytes of one field, the authenticator seed, are given by the ADR 0045 amendment of 2026-12-22 on the TOTP seed record (Proposed).
+
+6. **Label uses.** `item-payload/v1` has two uses: the HKDF info of K_val (SA 5.2) and the first field of this AAD. Rule 2 allows exactly this case, because Accepted text already gives the label both uses, and the registry records both in one entry. This amendment needs no new label and gives no label another use.
+
+7. **Raw key form of K_db (proposed choice).** SQLCipher takes K_db in its raw key form, so it runs no password-based derivation on it: the 67 ASCII bytes `x'`, then the 64 hexadecimal digits of the 32 bytes of K_db in order, then `'`. The 32 bytes are never passed as they are, because SQLCipher would treat them as a passphrase. No salt is passed: SQLCipher makes a random 16-byte salt for each file and keeps it in the first 16 bytes of that file. Every file under K_db (`vault.db` and each closed `log-<n>.db`) is opened with this form, and every `ATTACH` of such a file states the key. A wrong key shows only at the first read, so the core reads the schema right after it sets the key and refuses to continue on an error. The 67 bytes are key material: they are held only in the secret buffer type. Which call carries them, and what copies SQLCipher keeps, is measured by F2/S-2 (SEC 6).
+
+**Evidence.**
+
+- RFC 8439 section 2.8: a 256-bit key; "A 96-bit nonce -- different for each invocation with the same key"; the output "is the concatenation of" "A ciphertext of the same length as the plaintext" and "A 128-bit tag"; the nonce is exactly 12 octets; the plaintext is at most 274,877,906,880 bytes and the associated data at most 2^64-1 octets; "It is up to the application to create a structure in the AAD input if it is needed." VERIFIED (https://www.rfc-editor.org/rfc/rfc8439.txt , fetched 2026-12-22).
+- RFC 8439 section 2.6, on the nonce: "This MUST be unique per invocation with the same key, so it MUST NOT be randomly generated." The current nonce rule departs from this wording, which is the subject of PRD OQ-109. VERIFIED (same source, fetched 2026-12-22).
+- The `chacha20poly1305` crate, version 0.11.0, returns the tag after the ciphertext (`TagPosition::Postfix` in `src/lib.rs`) and also offers it apart (`encrypt_inout_detached`). VERIFIED (crate source from https://crates.io/crates/chacha20poly1305/0.11.0 , fetched 2026-12-22). The version is pinned at M1 and checked again then. The stored form above holds whichever way the crate returns the tag.
+- SQLCipher raw key form: "it is the calling application's responsibility to ensure that the data provided is a 64 character hex string, which will be converted directly to 32 bytes (256 bits) of key data"; the salt is "generated randomly by SQLCipher and stored in the first 16 bytes of the database". VERIFIED (https://www.zetetic.net/sqlcipher/sqlcipher-api/ , fetched 2026-12-22). That the bundled build behaves so: UNVERIFIED until F5/SP-1.
+
+**Consequences.**
+
+- **Dependents at acceptance.** ADR 0051 rule 2 and the Values row of SEC 5.1 list four AAD fields; each gains a pointer to this layout, whose fifth field is the format byte (in ADR 0051, which is Accepted, by a dated Amendment). The registry entry of `item-payload/v1` in SA 5.2 records both uses. The layout is published in the format document under `docs/format/` (rule 14). The ADR index entry of this ADR is updated.
+- **Vectors needed, not written here.** They wait for M1 (spike F5/SP-10) and are checked against an independent implementation (ADR 0042): a seal with fixed key, nonce, identifiers and plaintext; an empty plaintext and one at the cap. Refusal cases: each identifier changed in turn, format byte 0x00 and 0x02, a changed nonce, ciphertext and tag byte, a stored form of 28 bytes, one cut short by a byte, one with a byte added, and one over the cap; and, on the sealing side, a plaintext over the cap and an all-zero identifier in each place.
+- **What stays open.** The nonce rule (PRD OQ-109), the serialization of a payload with several fields, and the type and plaintext of the canary item (item 5).
+- No guard changes, and no security claim is added (SEC 11 unchanged).
+
 ## Amendment (2026-12-22): recommendation on the value-seal nonce rule, OQ-109 (Proposed)
 
 **Status of this amendment: Proposed.** It decides nothing: OQ-109 stays open in PRD section 21 until the ADR 0042 review and the maintainers rule. Until then the text above stands unchanged.
 
-**Context.** This ADR seals each item version with ChaCha20-Poly1305 under K_val and a random 12-byte nonce. ADR 0045 and ADR 0051 rule 2 repeat that rule, and ADR 0045 gives it to the inner slot D wrap (ADR 0008) too. No record states the nonce of the K_val wrap under K_bk (ADR 0016, amendment of 2026-12-13, rule 15). RFC 8439 says such a nonce must not be randomly generated. This amendment gives fresh evidence, the collision arithmetic, the options and a recommendation. No code and no sealed data exist, so no option needs a data migration today.
+**Context.** This ADR seals each item version with ChaCha20-Poly1305 under K_val and a random 12-byte nonce. ADR 0045 and ADR 0051 rule 2 repeat that rule, and ADR 0045 gives it to the inner slot D wrap (ADR 0008) too. The ADR 0016 amendment of 2026-12-22 (Proposed, Decision 3) gives it to the K_val wrap under K_bk as well, until OQ-109 is ruled. RFC 8439 says such a nonce must not be randomly generated. This amendment gives fresh evidence, the collision arithmetic, the options and a recommendation. No code and no sealed data exist, so no option needs a data migration today.
 
 **Evidence.**
 
@@ -125,7 +187,7 @@ Read with ADR 0044 and ADR 0045. The storage design is unchanged: one SQLCipher 
 - **On (c).** R5 recommendation R4 says "Never write nonce or counter code by hand", and the rollback case is the failure that a database restored outside Kexat would bring. The rollback is the stronger case: a crash repeats a nonce only if a sealed value left the process before the counter was committed.
 - **Outside this comparison.** AES-GCM-SIV (RFC 8452, for nonce misuse) and XAES-256-GCM (C2SP, for random 192-bit nonces) are not in the ADR 0045 set, so each would need its own dependency decision. VERIFIED for what each is for (https://www.rfc-editor.org/rfc/rfc8452.txt and https://c2sp.org/XAES-256-GCM , fetched 2026-12-22).
 
-**Recommendation: option (b).** Seal every item version with XChaCha20-Poly1305, `XChaCha20Poly1305` of the `chacha20poly1305` crate, with a fresh random 24-byte nonce from `getrandom` for each seal; if `getrandom` returns an error, the seal is refused. The crate's `zeroize` feature is on. K_val and the AAD fields of this ADR stay as they are; if the byte layout puts the format byte in the AAD, that byte takes the new value below.
+**Recommendation: option (b).** Seal every item version with XChaCha20-Poly1305, `XChaCha20Poly1305` of the `chacha20poly1305` crate, with a fresh random 24-byte nonce from `getrandom` for each seal; if `getrandom` returns an error, the seal is refused. The crate's `zeroize` feature is on. K_val and the AAD fields stay as they are, except the value of the format byte, which the amendment above on the byte layout puts in the AAD: it takes the new value below.
 
 1. It moves to a construction whose own specification covers random nonces, where RFC 8439 forbids them. The inner RFC 8439 call still receives 8 random nonce bytes, so the literal departure from the section 2.6 sentence remains; it is recorded here, and the draft's own argument covers it.
 2. It keeps no state, so a crash, a rollback or a copied database cannot make a nonce repeat other than by chance. One case remains, as it does for (a): a virtual machine resumed twice from one memory snapshot may replay the state of the random generator (UNVERIFIED for macOS guests).
@@ -144,9 +206,11 @@ For the two wraps that seal once per key, either nonce size meets the uniqueness
 
 **What a ruling for (b) would change.**
 
-- **Format byte.** A new value, `0x02`, for XChaCha20-Poly1305 with a 24-byte nonce. The decoder accepts only that value; `0x01` is retired and never reused, so no text or vector that carries `0x01` can be read as the new form. SEC 5.1 gives `0x01` to this seal today. The byte layout of the seal is separate work; whatever it fixes for a 12-byte nonce (format byte, lengths, vectors) changes with the ruling.
-- **ADR 0045.** Its AEAD row, its requirement for the value seal and item 7 of its amendment on TOTP name XChaCha20-Poly1305 with 24-byte nonces, through an amendment of that ADR. The crate allowlist does not change.
-- **ADR 0016.** The amendment that rule 15 already calls for states the K_val wrap's nonce, beside its associated data and label, and gives the wrap a new version value if a 12-byte form was fixed first. The cipher name in its amendment of 2026-12-09 and in the opening of its amendment of 2026-12-13, the vector line under its Evidence (F5/SP-10), and, in the amendment of 2026-12-13, the `0x01` format byte in rules 6 and 15, the last item of rule 15 and the item "The value-seal nonce and RFC 8439" (both treat the nonce rule as an open question, and the second states the 12-byte nonce) change too.
+- **Format byte.** A new value, `0x02`, for XChaCha20-Poly1305 with a 24-byte nonce. The decoder accepts only that value; `0x01` is retired and never reused, so no text or vector that carries `0x01` can be read as the new form. SEC 5.1 gives `0x01` to this seal today.
+- **The amendment above on the byte layout of the value seal.** Its item 1 names XChaCha20-Poly1305 of the draft in place of the RFC 8439 construction. In item 2, field 5 and the order of checks take `0x02`; the AAD stays 65 bytes. In item 3, the format byte is `0x02` and the nonce is 24 bytes, so the ciphertext length is the stored length minus 41, a stored form is at least 41 and at most 1,048,617 bytes, and a shorter one is refused. Item 4 states the 24-byte nonce. In its vectors, the refused format bytes include `0x00`, `0x01` and `0x03`, and the short stored form is 40 bytes. Its Context and Evidence describe the 12-byte form and gain a pointer to the ruling.
+- **ADR 0045.** Its AEAD row, its requirement for the value seal and item 7 of its amendment on TOTP, and item 1 of its amendment on the TOTP seed record, name XChaCha20-Poly1305 with 24-byte nonces, through an amendment of that ADR. The crate allowlist does not change.
+- **ADR 0016.** In Decision 3 of its amendment of 2026-12-22, the K_val wrap takes the new construction, a 24-byte nonce and format version 2, which is also field 2 of its associated data; the associated data stays 38 bytes and the stored form grows from 61 to 73 bytes, so the length check, the vectors for 60 and 62 bytes and the vector for version 2 change with it. The item on output lengths in Decision 2 of that amendment names the cipher. The cipher name in its amendment of 2026-12-09 and in the opening of its amendment of 2026-12-13, the vector line under its Evidence (F5/SP-10), and, in the amendment of 2026-12-13, the `0x01` format byte in rules 6 and 15, the last item of rule 15 and the item "The value-seal nonce and RFC 8439" (both treat the nonce rule as an open question, and the second states the 12-byte nonce) change too.
+- **ADR 0015.** In its amendment of 2026-12-22, the manifest field `kval_wrap` holds 73 bytes, so 146 hexadecimal digits instead of 122.
 - **ADR 0008.** The inner slot D wrap takes the same rule, through an amendment before 0.2 builds it.
 - **Dependents.** Each place that names the cipher, the nonce or the format byte of these seals:
   - ADR 0051 rule 2, and the title row of this ADR in the ADR index and in SA section 14.
@@ -154,7 +218,7 @@ For the two wraps that seal once per key, either nonce size meets the uniqueness
   - SEC 5.1: the rows for the slot D inner layer, the values and the K_val wrap. SEC section 12: the row of the known-answer vectors (F5/SP-10).
   - THREAT_MODEL WA-05 and WA-06.
   - TESTING_STRATEGY, the known-answer tests item: RFC 8439 alone does not give an XChaCha20-Poly1305 vector.
-  - IMPLEMENTATION_PLAN: the F5/SP-10 row (nonce size and AEAD vector), the crypto work package that lists slot D and the value seal, and the item version row of section 6.1.
+  - IMPLEMENTATION_PLAN: the F5/SP-10 row (nonce size and AEAD vector), the crypto work package that lists slot D and the value seal, and the item version row of section 6.1 (format byte).
   - RISK_REGISTER R-25, which names the seal.
   - TECHNICAL_RESEARCH, the storage bullet that names the per-value cipher.
 
@@ -162,7 +226,7 @@ For the two wraps that seal once per key, either nonce size meets the uniqueness
 
 **Consequences.**
 
-- While this is Proposed, nothing changes: no value seal and no inner slot D wrap is built before the ruling (PRD OQ-109).
+- While this is Proposed, nothing changes: no value seal, no inner slot D wrap and no K_val wrap is built before the ruling (PRD OQ-109).
 - If (b) is accepted: 12 more bytes per version and one more ChaCha-sized block computation per seal and open; the vault depends on a construction without an RFC; a broken random source still breaks the seal, as it does today.
 - No claim changes: SEC section 11 carries no text that depends on this choice being made.
 - Revisit if the review finds a flaw in the draft's proof argument, if the crate drops or gates `XChaCha20Poly1305`, if an RFC for an extended-nonce AEAD is published, or if the K_val wrap or K_e comes to seal more than once per key.
