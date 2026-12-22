@@ -314,6 +314,7 @@ CRATE=other verdict FAIL 'the recipient is of another type'
     echo 'decrypt() { echo "$SAID" >"$STDERR"; printf %s "$RELEASED" >"$PLAIN"; return "$CODE"; }'
     function_of run.sh result
     sed -n '/^error_line() /p' run.sh
+    function_of run.sh never_started
     function_of run.sh check_refused
     echo "check_refused stub \"\$READER\" key file $tmp/full.txt"
 } >"$tmp/refused.sh"
@@ -340,6 +341,10 @@ refusal FAIL rust 3 'refused: stub' 'full text'
 refusal FAIL rust 3 'refused: stub' 'full text and more'
 refusal FAIL rust 0 'no error text' 'full text'
 refusal FAIL rust 0 'no error text'
+for code in 71 126 127; do
+    refusal INCONCLUSIVE rust "$code" 'the reader did not start'
+    refusal INCONCLUSIVE go "$code" 'the reader did not start'
+done
 
 # ---- The last pinned vector counts without a line feed at the end of the file ----
 {
@@ -489,7 +494,7 @@ BROKEN=script ruled decrypt 'exit 90$' 'the derivation script fails'
 BROKEN=output ruled decrypt 'exit 90$' 'the plaintext cannot be written'
 
 # The number is what check_accepted returns: 0 lets the bad files that follow a control be tested.
-rule accepted check_accepted 'PLAIN=$OUT/plain.txt STDERR=$OUT/stderr.txt
+rule accepted 'never_started check_accepted' 'PLAIN=$OUT/plain.txt STDERR=$OUT/stderr.txt
 decrypt() { echo "refused: stub" >"$STDERR"; printf %s "$RELEASED" >"$PLAIN"; return "${CODE-0}"; }
 printf "full text" >"$OUT/full.txt"
 line=$(check_accepted stub rust key file "$OUT/full.txt")
@@ -499,6 +504,9 @@ RELEASED='full' ruled accepted '1 FAIL | .*/stderr.txt$' 'the plaintext is short
 RELEASED='full test' ruled accepted '1 FAIL | .*/stderr.txt$' 'the plaintext differs'
 CODE=3 RELEASED='full text' ruled accepted '1 FAIL | .*/stderr.txt$' 'the reader ends with an error'
 CODE=90 RELEASED='full text' ruled accepted '1 INCONCLUSIVE | .*/stderr.txt$' 'the pipe fails'
+for code in 71 126 127; do
+    CODE=$code RELEASED='' ruled accepted '1 INCONCLUSIVE | .*/stderr.txt$' "the reader did not start, exit $code"
+done
 
 rule bad_files check_bad_files "$(lines run.sh DAMAGES= PASSED=)"'
 KEY=key OTHER_KEY=other-key RECIPIENT_1=one RECIPIENT_2=two PY=py
