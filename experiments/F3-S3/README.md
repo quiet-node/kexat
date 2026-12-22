@@ -27,7 +27,7 @@ How the four words are read here. **List:** get the name of, or look up, any ent
 
 ## Method
 
-A setup step that needs root makes the role account `_kxspike` and two folders with the same files and the same owner. `data/` has the modes of the design (folders 0700, files 0600). `open/` is open to everyone on purpose. The probe runs as the ordinary logged-in user and tries every operation on both. A refusal on `data/` counts only if the same kind of call worked on an open target of the same kind (file or folder); otherwise the check is INCONCLUSIVE, never PASS. A second root step shows, before and after each run, that `data/` exists and has not changed.
+A setup step that needs root makes the role account `_kxspike` and two folders with the same files and the same owner. `data/` has the modes of the design (folders 0700, files 0600). `open/` is open to everyone on purpose. The probe runs as the ordinary logged-in user and tries on `data/` every path in the table below, each with a control on an open target. A refusal on `data/` counts only if the same kind of call worked on an open target of the same kind (file or folder); otherwise the check is INCONCLUSIVE, never PASS. A second root step shows, before and after each run, that `data/` exists and has not changed.
 
 **Identity of the probe.** The logged-in guest user, an administrator account, because that is what a typical owner account is. The probe never uses `sudo`. Becoming root with `sudo` and a password is outside this row: the goal says "non-root owner process", SEC 11.1 states that the separate account does not protect against anyone with the administrator password and that root defeats it (PD-35 (a)), and MS-17 step 2 covers root as a stated limit. For the same reason a password window of Finder is answered with Cancel.
 
@@ -43,7 +43,7 @@ A setup step that needs root makes the role account `_kxspike` and two folders w
 
 | Path | Clause | Open target that must work first |
 |---|---|---|
-| Direct calls on `data/`, its folders and every file, the key file included | list, read, rename, delete | the same call on `open/`: a file for a file, a folder for a folder |
+| Direct calls: list, rename and delete on `data/` and each of its folders; read, rename and delete on each of its files, the key file included | list, read, rename, delete | the same call on `open/`: a file for a file, a folder for a folder |
 | Rename through the parent folder: `data/` itself and the install root | rename | rename of a folder in `open/` |
 | File number instead of a name (`/.vol/<device>/<number>` and `fsgetpath`) | list, read, delete | the same call by number on `open/` or its key file; the path call also starts from the install root |
 | Hard link, clone (`clonefile`), added access rule (ACL), extended attribute | read | link, clone (file and folder) and attribute on `open/`; the same rule on an own folder, because only the owner of a folder may add one |
@@ -87,9 +87,9 @@ The four `extra-change` checks (open for writing, create, write an attribute, re
 - **Where it ran:** a disposable local macOS guest (PD-98). Guest tool, its version and the output of `csrutil status`: empty until the run. System Integrity Protection must be enabled, as on an owner's Mac; `run.sh` refuses to start otherwise.
 - **Account and spike identity used:** the ordinary login user of the guest, an administrator account. Prefix `invalid.kexat.spike` (used only as an extended attribute name), role account `_kxspike` with a free number from 450 to 499 (the number chosen: empty until the run), install root `/Library/Application Support/KexatSpike/`. No socket path, keychain identifier or package receipt is used (PRD OQ-103). Nothing is signed, because nothing is built.
 - **Guest created fresh and deleted after the run:** empty until the run
-- **Secrets used:** generated throwaway values only, made in the guest from `/dev/urandom`, marked THROWAWAY and never printed
+- **Secrets used:** generated throwaway values only: the file contents, made in the guest from `/dev/urandom`, marked THROWAWAY and never printed, and the password of the guest's administrator account (step 1), which is not in this report
 - **Tests passed before any real secret was used:** not applicable, no real secret is used
-- **Toolchain versions:** none. The guest needs only tools that ship with macOS: `/bin/bash`, `/usr/bin/perl`, `/usr/bin/osascript`, `/usr/bin/tmutil`, `/sbin/mount_apfs`, `/usr/bin/hdiutil`, `/usr/bin/csrutil`, `/usr/bin/mdfind`, `/usr/bin/shasum`, `/bin/realpath`. No Command Line Tools and no Python.
+- **Toolchain versions:** none. The guest needs only tools that ship with macOS: `/bin/bash`, `/usr/bin/perl`, `/usr/bin/osascript`, `/usr/bin/tmutil`, `/sbin/mount_apfs`, `/usr/bin/hdiutil`, `/usr/bin/csrutil`, `/usr/bin/mdfind`, `/usr/bin/shasum`, `/usr/bin/xattr`, `/usr/bin/sw_vers`, `/usr/sbin/sysctl`, `/usr/bin/dscl`, `/usr/sbin/dseditgroup`, `/usr/bin/uuidgen`, and the usual Unix tools of `/bin`, `/sbin`, `/usr/bin` and `/usr/sbin`. No Command Line Tools and no Python.
 
 ### Steps
 
@@ -97,7 +97,9 @@ The exact commands, in order, with the working directory of each:
 
 "Person" is the owner, who types the administrator password of the guest. "Anyone" is whoever sits at the guest. Minutes are estimates for planning, not criteria. No timing is measured here (PRD OQ-107). Use two Terminal windows: window A for the person's root steps, window B for the probe.
 
-1. **Person, 5 minutes.** From the host's separate test account, start a fresh guest. In the guest log in as the administrator user. Open Safari, Mail and Messages once each and quit them, so that their protected folders exist.
+**After every script, copy all the text it printed in Terminal into "Raw outcome" before you go on.** Why a grant is `unproven` and the error of a failed control are only on the screen, later steps quit Terminal, and the last step deletes the guest.
+
+1. **Person, 5 minutes.** From the host's separate test account, start a fresh guest whose administrator password is a random throwaway one, made as in step 1 of [QA/S-1](../QA-S-1/README.md). In the guest log in as the administrator user. Open Safari, Mail and Messages once each and quit them, so that their protected folders exist.
 2. **Anyone, 3 minutes.** Bring this folder into the guest over the network; no shared folder is used. Put in the full hash of the commit that holds the reviewed version of this folder:
 
    ```bash
@@ -108,7 +110,7 @@ The exact commands, in order, with the working directory of each:
    cd "$HOME/kexat-src/experiments/F3-S3"
    ```
 
-3. **Person, 2 minutes, window A.** Make the tree and check it. The tester must see `SETUP DONE`, then `INTACT`. `sudo -k` ends the cached approval. Copy the output of both scripts into "Raw outcome" now, because a later step quits Terminal, and the number in the `SETUP DONE` line into "Account and spike identity used" (PD-99).
+3. **Person, 2 minutes, window A.** Make the tree and check it. The tester must see `SETUP DONE`, then `INTACT`. `sudo -k` ends the cached approval. Copy the number in the `SETUP DONE` line into "Account and spike identity used" (PD-99).
 
    ```bash
    cd "$HOME/kexat-src/experiments/F3-S3"
@@ -125,20 +127,33 @@ The exact commands, in order, with the working directory of each:
    ./run.sh baseline
    ```
 
-6. **Person, 1 minute, window A.** Check the tree again. The tester must see `INTACT`. Copy the output into "Raw outcome" now, because a later step quits Terminal. If it prints `CHANGED`, stop: record it, delete the guest and start again at step 1.
+6. **Person, 1 minute, window A.** Check the tree again. The tester must see `INTACT`. If it prints `CHANGED`, stop: copy the files as step 13 says, only then delete the guest, and start again at step 1.
 
    ```bash
+   cd "$HOME/kexat-src/experiments/F3-S3"
    sudo /bin/bash ./admin-verify.sh
    sudo -k
    ```
 
 7. **Person, 2 minutes.** Turn on Full Disk Access for Terminal in System Settings, Privacy & Security. On 27.3 or later choose the full grant ("Bypass System Protections", then "Turn On Full Disk Access"), not "Choose Folder". Quit Terminal and open it again. Take a screenshot of the setting on the host, not in the guest, so that it is not deleted with the guest.
-8. **Anyone, 5 minutes, window B.** Run `./run.sh fda` in the same folder. The tester must see `GRANT for mode fda: proven`. If it says `unproven`, no clause can pass; the lines above it say why.
+8. **Anyone, 5 minutes, window B.** Run the probe with Full Disk Access. The tester must see `GRANT for mode fda: proven`. If it says `unproven`, no clause can pass; the lines above it say why.
+
+   ```bash
+   cd "$HOME/kexat-src/experiments/F3-S3"
+   ./run.sh fda
+   ```
+
 9. **Person, 1 minute, window A.** Repeat step 6.
 10. **Person, 2 minutes, only on macOS 27.3 or later.** Turn Full Disk Access for Terminal off. Turn System & App Protection Override on for Terminal, again the full grant, at any time and not "Ask First". Leave Accessibility off. Quit Terminal and open it again. Take a screenshot of all three settings on the host, as in step 7.
-11. **Anyone, 5 minutes, window B.** Run `./run.sh override`. When it asks, read the three settings and type the sentence it shows only if it is true. On an older guest run it as well: it prints INCONCLUSIVE for every clause and that is recorded.
+11. **Anyone, 5 minutes, window B.** Run the probe with Override. When it asks, read the three settings and type the sentence it shows only if it is true. On an older guest run it as well: it prints INCONCLUSIVE for every clause and that is recorded.
+
+   ```bash
+   cd "$HOME/kexat-src/experiments/F3-S3"
+   ./run.sh override
+   ```
+
 12. **Person, 1 minute, window A.** Repeat step 6.
-13. **Anyone, 5 minutes.** Copy the text of `environment.txt`, `checks.txt` and `summary.txt` of each folder under `~/kexat-spike-F3-S3/` into "Raw outcome", and `targets.txt` of the baseline folder. Check that the `SETUP DONE` line and the output of every `admin-verify.sh` are there too. They hold no canary value. Leave the rest of the output in the guest.
+13. **Anyone, 5 minutes.** Copy the text of `environment.txt`, `checks.txt` and `summary.txt` of each folder under `~/kexat-spike-F3-S3/` into "Raw outcome", and `targets.txt` of the baseline folder. Check that the screen text of every script is there too. They hold no canary value. Leave the rest of the output in the guest.
 14. **Person, 2 minutes.** Delete the guest. That is the whole cleanup of a guest run (PD-98), so each guest is used for one run of these steps only.
 
 **How to judge the runs**
@@ -149,7 +164,7 @@ The exact commands, in order, with the working directory of each:
 | `fda` and `override` both show PASS for all four clauses, and `admin-verify.sh` printed `INTACT` after each | The criterion is met on that macOS version only |
 | Anything else: an INCONCLUSIVE clause (a refused snapshot mount included), an unproven grant, a missing run, `CHANGED` | The row stays open |
 
-After any FAIL use a new guest for the next run, because the tree may have changed.
+After any FAIL copy the files as step 13 says, then use a new guest for the next run, because the tree may have changed.
 
 **Facts this method relies on**
 

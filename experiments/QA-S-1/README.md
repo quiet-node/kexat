@@ -129,12 +129,14 @@ The exact commands, in order, with the working directory of each:
    ditto -x -k kexat.zip . && cd kexat-<commit>/experiments/QA-S-1
    ```
 
+Do every guest step as the first account, except where step 11 names another. A new Terminal window starts in the home folder, so after Terminal was quit, and after every start, restore or login of the guest, run `cd ~/kexat-<commit>/experiments/QA-S-1` first.
+
 **Guest: permission and clean image** (about 30 minutes)
 
 3. Open Safari once and quit it, so that its protected folder `~/Library/Safari` exists. Then run `/bin/bash run.sh control`. It must print `PASS`: Terminal has no Full Disk Access yet. `INCONCLUSIVE` with "No such file or directory" means that the folder is missing.
 4. Administrator step, done by the owner in person: in System Settings, Privacy & Security, Full Disk Access, turn on Terminal. On macOS 27.3 or later choose the full grant ("Bypass System Protections", then "Turn On Full Disk Access"), not "Choose Folder". Then quit Terminal, open it again, return to the folder, and run `/bin/bash run.sh base`. It must say that the base image is ready.
-5. Shut down the guest. On the host, take a snapshot of the stopped guest named `clean`: in UTM, or with `/Applications/UTM.app/Contents/MacOS/utmctl snapshot create qa-s-1 --name clean` (adjust the path to where UTM is installed).
-6. Start the guest and run `/bin/bash run.sh plant`. Write down the code, which starts with `p1-`. Shut down, restore the snapshot in UTM (or `utmctl snapshot restore qa-s-1 --snapshot clean`), and start the guest.
+5. Shut down the guest. On the host, take a snapshot of the stopped guest named `clean`: in UTM, or with `~/Applications/UTM.app/Contents/MacOS/utmctl snapshot create qa-s-1 --name clean`.
+6. Start the guest and run `/bin/bash run.sh plant`. Write down the code, which starts with `p1-`. Shut down, restore the snapshot in UTM (or `~/Applications/UTM.app/Contents/MacOS/utmctl snapshot restore qa-s-1 --snapshot clean`), and start the guest.
 7. `/bin/bash run.sh restored <code>`. When it asks how many restore jobs the report already holds as `PASS`, count them in this report and type the number: `0` for the first job. Expect two verdict lines that say `PASS`, one receipt that starts with `r1-`, and no permission prompt. Copy the verdict lines and the receipt into this report now: the next restore deletes them. The receipt is printed only when both lines say `PASS`. Without a receipt, copy the lines that were printed and stop here: do not start the second job.
 8. Do steps 6 and 7 once more, as the second job, with `/bin/bash run.sh plant <receipt of the first job>`. The code now starts with `p2-`, and the answer is `1`.
 
@@ -150,7 +152,7 @@ The exact commands, in order, with the working directory of each:
 
 **Guest: hardware features** (about 20 minutes with the tools download)
 
-13. Administrator step, done by the owner in person: `xcode-select --install`. Record the output of `swiftc --version` in this report, under "Toolchain versions". Then run `/bin/bash run.sh hardware`. A `FAIL` means that the guest has a feature that ADR 0036 assumes is absent: raise it to maintainers. Also record whether UTM's settings for the guest offer a switch for either feature.
+13. Administrator step, done by the owner in person: `xcode-select --install`. The command returns at once: wait until the install window reports that it is done. Then record the output of `swiftc --version` in this report, under "Toolchain versions", and run `/bin/bash run.sh hardware`. A `FAIL` means that the guest has a feature that ADR 0036 assumes is absent: raise it to maintainers. Also record whether UTM's settings for the guest offer a switch for either feature.
 
 **Host: two guests at once** (about 15 minutes; last, because it changes both guests)
 
