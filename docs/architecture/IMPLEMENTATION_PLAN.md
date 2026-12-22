@@ -567,6 +567,8 @@ One monorepo, one release train (ADR 0002). A Cargo workspace builds every Rust 
 
 ### 3.3 Executables and what each links
 
+0.1 (ADR 0059): the four programs of 0.1 and what each links are in section 3.6; the table below stands as written for 0.2.
+
 | Executable | Process (SA) | Links | Must never link |
 |---|---|---|---|
 | `kexatd` | Core daemon (3.1) | `kexat-core` and its dependencies, SQLCipher through `rusqlite` | `kexat-mcp`, `kexat-import`, `kexat-parsers`, Argon2, `kexat-courier`, `kexat-bridge`, any HTTP or TLS client crate (ADR 0050) |
@@ -596,6 +598,107 @@ One monorepo, one release train (ADR 0002). A Cargo workspace builds every Rust 
 - `scripts/package` assembles the payload tree with the owners and modes of SA 11 and builds an unsigned `.pkg` component and distribution.
 - `scripts/sign`, `scripts/checksums` and `scripts/sign-manifest` run only on the release Mac (section 9).
 - Two identities are built from one source tree: production (`<id>`, ad hoc signed, PD-47) and test (`<test-id>`, different role accounts, install root, plists, socket paths; ad hoc signed). The identity is a build setting; no runtime "test mode" exists (SA 3.13).
+
+### 3.6 The 0.1 workspace (ADR 0059)
+
+This section states the Cargo workspace of release 0.1. Sections 3.2 to 3.4 stand as written for 0.2; this section states what 0.1 changes in the packages, their links and the place of each parser, with the record that sets it. The contents column of section 3.2 also lists features that ADR 0059 leaves out of 0.1: where a row and ADR 0059 differ, ADR 0059 holds, whether or not this section repeats the difference. Where this section names a record that is still Proposed, that part waits for its acceptance. No table here admits a third-party crate or an `unsafe` site: rules 6 and 7 of section 3.4 decide those.
+
+**Packages.** 0.1 has 21 packages, all under `crates/`: 18 libraries and four programs, with the courier package counted in both. The workspace names each member, with no glob.
+
+```text
+Cargo.toml                 the 21 members by name; exclude = ["fuzz"]
+Cargo.lock
+crates/
+  kexatd/                  src/main.rs: program kexatd
+  kexat/                   src/main.rs: program kexat (command line, MCP, backup copier, import, root steps)
+  kexat-uninstall/         src/main.rs: program kexat-uninstall
+  kexat-courier/           src/lib.rs: the courier; src/main.rs: program kexat-courier (name recommended, 3.3)
+  kexat-types/  kexat-wire/  kexat-ipc/  kexat-parsers/  kexat-policy/  kexat-crypto/
+  kexat-import/  kexat-egress/  kexat-mcp/  kexat-sys/  kexat-store/  kexat-log/
+  kexat-files/  kexat-backup/  kexat-core/  kexat-ipc-server/  kexat-ipc-client/        src/lib.rs in each
+fuzz/                      a workspace and lock file of its own, outside the product graph
+```
+
+- These crates of section 3.2 have no folder in 0.1: `kexat-statement`, `kexat-ssh-rules` and `kexat-bridge`, since 0.1 has no approval statement, SSH agent or browser bridge (ADR 0059 items 2, 3 and 17).
+- These rows of section 3.3 have no folder in 0.1: `kexat-parse` (ADR 0059 item 12), `Kexat.app` with its `app/` folder and every Swift module of section 3.2 (item 13), and the bridge host and the Kexat extension with its `extension/` folder (item 17).
+- `kexat-core`, `kexat-policy` and `kexat-ipc` leave out the parts of their rows that ADR 0059 cuts: the ssh-agent server and the fill socket (item 17), the Seal and the lock on logout and restart (items 2 and 17), and grants, the popup queue and the starting-level setting (item 3 and the table of item 19). A kind marked absent in that table has no message and no code path.
+- `kexat-files` is new in 0.1 (name recommended). It is pure: it holds the decoders of the files that the core reads itself, so they keep their Linux tests and are fuzzed without SQLCipher (AGENTS.md section 7.1). It does no file access and no cryptography; its callers do both.
+- Each `main.rs` is thin: `kexatd` calls `kexat-core`, and the courier's calls its own library. No product package depends on one of the four program packages (rule 2 of section 3.4).
+- Whether the courier builds in a workspace of its own is not decided here: ADR 0057 (Proposed) item 4 leaves it to maintainers at M1. Until they rule, it is a member of the one workspace.
+
+**The two base crates in 0.1.**
+
+| Crate | In 0.1 | Not in 0.1 |
+|---|---|---|
+| `kexat-sys` | Secret buffer; clock reads for the clock interface, the wall-clock read for TOTP included (ADR 0059 item 11); `getpeereid`; the peer audit-token read, for the audit session id only and never for admission (ADR 0059 item 10; unproven until F1/SP-16); the peer process id and process facts for attribution; socket node ACL; zero `RLIMIT_CORE`; the courier's sandbox entry; `statvfs`; `clonefile`; the effective uid; terminal modes with their restore on every exit path (ADR 0059 item 13); the read of the key file's access control list (ADR 0008 amendment, Proposed); `_exit` for the courier's watcher thread (ADR 0057, Proposed) | Admission by audit token and code signature (F1/SP-16, ADR 0059 item 12); the `loginwindow` predicate; the bridge host parent-process read; a TLS FFI layer |
+| `kexat-wire` | Bounded reader, socket frame codec, Crockford base32 codec, fixed-width field encodings | Helper frame codec; any JSON or text parser |
+
+A further OS call that 0.1 turns out to need also goes into `kexat-sys`, with the record that calls for it.
+
+**Peer admission.** `kexat-ipc-server` differs from its row in section 3.2: in 0.1 it admits by the uid that `getpeereid` returns. The agent socket admits the owner uid. `run/owner.sock` admits euid 0 only, never the owner uid, and serves only the root steps that ADR 0059 names (its Consequences, peer admission on the app socket).
+
+**What each program links.** The lists are complete: `scripts/check-deps` and `scripts/check-linkage` (rule 8 of section 3.4) fail on a Kexat crate or a direct third-party crate that its row does not name. Adding one changes this table first.
+
+| Program | Kexat crates, whole graph | Direct third-party crates, whole graph | Must never link |
+|---|---|---|---|
+| `kexatd` | `kexat-core`, `kexat-ipc-server`, `kexat-ipc`, `kexat-wire`, `kexat-types`, `kexat-policy`, `kexat-crypto`, `kexat-egress`, `kexat-store`, `kexat-log`, `kexat-files`, `kexat-backup`, `kexat-sys` | The ADR 0045 set (`hmac` as its own entry and `sha1` only once their Proposed amendment is accepted), `rusqlite` with SQLCipher, `libc` | `kexat-parsers`, `kexat-import`, `kexat-mcp`, `kexat-ipc-client`, `kexat-courier`, any HTTP or TLS client crate, Argon2 |
+| `kexat-courier` | Its own library, `kexat-egress`, `kexat-ipc`, `kexat-wire`, `kexat-types`, `kexat-sys` | The TLS crates that ADR 0057 (Proposed) names, `zeroize`, `libc` | `kexat-core`, `kexat-store`, SQLCipher, `kexat-crypto`, `kexat-policy`, `kexat-log`, `kexat-files`, `kexat-backup`, `kexat-parsers`, `kexat-import`, `kexat-mcp`, `kexat-ipc-server`, `kexat-ipc-client`, Argon2 |
+| `kexat` | `kexat-mcp`, `kexat-import`, `kexat-parsers`, `kexat-ipc-client`, `kexat-ipc`, `kexat-wire`, `kexat-types`, `kexat-sys` | `sha2`, `zeroize`, `libc` | `kexat-core`, `kexat-store`, SQLCipher, `kexat-crypto`, `kexat-policy`, `kexat-log`, `kexat-files`, `kexat-backup`, `kexat-egress`, `kexat-courier`, `kexat-ipc-server`, any HTTP or TLS client crate, Argon2 |
+| `kexat-uninstall` | `kexat-types` | None | Everything else |
+
+- **`kexat` differs from its row in section 3.3.** It links `kexat-parsers` and `kexat-import`, because ADR 0059 items 12 and 15 move the agent-data parsers and the import into it. It uses `sha2`, which the ADR 0045 set admits for the command line, to compare each backup copy with the SHA-256 that the core records (ADR 0059 item 21). It still holds no vault key and links no storage, policy or key-hierarchy code (rule 5 of section 3.4).
+- **`kexat-import` holds only the mapping of the unencrypted Bitwarden JSON, the 1Password CSV and the generic CSV** (ADR 0059 items 13 and 14). It links no cryptography crate, so Argon2 links into no program of 0.1; rule 3 of section 3.4 applies to it again with the helper in 0.2.
+
+**Direct links between packages.** Names are without `kexat-`, except the programs. A link that is not listed is not allowed; one that turns out unused is left out.
+
+| Package | Direct internal links |
+|---|---|
+| types | None |
+| wire, policy, sys | types |
+| ipc, crypto, parsers, files | types, wire |
+| egress | types, wire, ipc |
+| import | types, wire, parsers |
+| mcp | types, ipc, parsers |
+| store | types, wire, crypto, files, sys |
+| log | types, wire, crypto, store, sys |
+| backup | types, wire, crypto, files, store, log, sys |
+| ipc-server, ipc-client | types, wire, ipc, sys |
+| core | types, wire, ipc, policy, crypto, egress, files, store, log, backup, ipc-server, sys |
+| `kexat-courier` | types, wire, ipc, egress, sys |
+| `kexatd` | core, sys |
+| `kexat` | types, wire, ipc, parsers, import, mcp, ipc-client, sys |
+| `kexat-uninstall` | types |
+
+A pure crate cannot link `kexat-sys`, so it cannot name the secret buffer type. It takes and returns a secret only as a borrowed slice (`&[u8]`, `&mut [u8]`) of a secret buffer that its caller owns, never as an owned type (AGENTS.md section 7.2).
+
+**Which crate holds each parser.** `kexatd` never links `kexat-parsers` or `kexat-import`, and the build checks show that. They do not show that nothing else in the core parses hostile bytes: the rows marked `kexatd` list what does. Each decoder there that Kexat writes joins the fuzz gate; the SQLite, SQLCipher and age formats are third-party code, fuzzed only as far as TESTING_STRATEGY section 6.1 states.
+
+| Input | Crate | Runs in |
+|---|---|---|
+| JSON text: the one capped decoder that MCP and the import share (ADR 0059 item 13) | `kexat-parsers` | `kexat` |
+| Host text (typed, in an import row or in a URL) to the stored form: the one strict host parser (ADR 0059 item 26) | `kexat-parsers` | `kexat` |
+| Agent URL to host, port, path and query; agent header lines | `kexat-parsers` | `kexat` |
+| Record names, usernames and signup password rules | `kexat-parsers` | `kexat` |
+| `otpauth` URI and base32 seed (ADR 0059 item 11) | `kexat-parsers` | `kexat` |
+| Backup file names (the `names` job of SA 4.3) | `kexat-parsers` | `kexat` |
+| Bitwarden JSON mapping, 1Password CSV, generic CSV | `kexat-import` | `kexat` |
+| MCP messages, on the shared JSON decoder | `kexat-mcp` | `kexat` |
+| Socket and job frames | `kexat-wire` (codec), `kexat-ipc` (messages) | `kexatd`, `kexat-courier`, `kexat` |
+| Check that a received host is in the stored form | `kexat-types` | `kexatd`, `kexat-courier`, `kexat` |
+| Injected header name and prefix rule (SA 4.9.1; ADR 0059 item 27) | `kexat-egress` | `kexat-courier`, at send |
+| Dropped-header list (SA 4.9.1) and path and query grammar (SA 4.3): a job that breaks either is refused, never repaired (ADR 0059 item 27) | `kexat-courier` | `kexat-courier`, at send |
+| HTTP response (ADR 0057, Proposed) | `kexat-courier` | `kexat-courier` |
+| Courier reply, with its size cap and depth cap | `kexat-egress` | `kexatd` |
+| ustar framing, then `manifest.json`, `segment.json` and `delta.json` after the `.hmac` check (ADR 0059 item 12) | `kexat-files` | `kexatd` |
+| Database members of a backup (`vault.sqlite`, `segment.sqlite`, `delta.sqlite`): their SHA-256 is compared with the digest in the authenticated JSON member before SQLite opens them, and a member that differs is never opened (ADR 0015 amendment of 2026-12-22, Proposed: this check before opening, and the digests of `segment.sqlite` and `delta.sqlite`; the digest of `vault.sqlite` is in the manifest of SA 5.4) | `kexat-backup` (digest check), then `kexat-store` (SQLite) | `kexatd` |
+| age header and decryption, on bytes not yet authenticated (the residual that ADR 0059 item 12 states) | `kexat-backup`, with the `age` crate | `kexatd` |
+| Control files of SA 5.3 (`CURRENT`, hints, counters), the vault key file (ADR 0008 amendment, Proposed) and the supersession marker body (ADR 0017 amendment, Proposed) | `kexat-files` | `kexatd` |
+| Typed recovery key (SEC 5.5) | `kexat-wire` (codec), `kexat-core` (check) | `kexatd` |
+| Update manifest, after its Ed25519 signature check (ADR 0059 item 12) | `kexat-files` | `kexatd` |
+
+- **`restore` and `manifest` differ from the `kexat-parsers` row of section 3.2.** In 0.1 the core parses both under ADR 0059 item 12, so their code is in `kexat-files`, which the core links. It reads the three JSON members with a reader of its own for their one fixed form (ADR 0015 amendment, Proposed), not with the general JSON decoder, which the core cannot link.
+- **Host values.** `HostName::from_stored(&[u8])` in `kexat-types` is the only way to make a host value. It accepts the stored form or refuses with a typed error; it never repairs. The host parser of `kexat-parsers` turns text into that form and then calls it. The core calls it on every host it receives, so no malformed host is stored. It does not repeat the mixed-script refusal, which only the `kexat` parser makes and a direct client can skip. Which characters the stored form allows is not decided here.
+- **No hidden copies.** The JSON decoder, the CSV parsers and the seed parser never allocate a copy of a string they read: they return positions in the input, or write the decoded bytes into a slice the caller gives (AGENTS.md section 7.2).
 
 ---
 
