@@ -219,6 +219,11 @@ class Checks(Graph):
         self.assertEqual(self.judge(), clean)
         self.assertEqual(len(self.note("all platforms: 16; ")), 1)
 
+    def test_a_path_dependency_on_a_local_package_that_is_not_planned(self):
+        self.add("extra", "0.0.0", source=None)
+        self.use_local("kexat-wire", "extra")
+        self.assertStatus(self.judge()["a1"], "FAIL", "kexat-wire uses the local package extra, which is not planned")
+
     def test_a_planned_crate_is_missing(self):
         del self.packages["kexat-wire"]
         self.assertStatus(self.judge()["a1"], "FAIL", "kexat-wire")
@@ -407,6 +412,9 @@ class Checks(Graph):
             self.add(name, "1.0.0", "proc-macro" if name == "derive" else "lib")
         for user, used in (("zeroize", "derive"), ("derive", "quote"), ("quote", "ident")):
             self.use(user, used)
+        # A crate that build-time code reaches only as a dev dependency does not run at build time.
+        self.add("tested", "1.0.0")
+        self.use("quote", "tested", "dev")
         self.assertStatus(self.judge()["e1"], "INCONCLUSIVE", "listed above")
         listed = sorted(line[17:].split(" (")[0] for line in self.lines if line.startswith("NOTE         e1"))
         self.assertEqual(listed, [
