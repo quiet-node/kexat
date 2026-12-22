@@ -100,10 +100,10 @@ The payload is a flat list of fields, each `u16 tag || u32 len || bytes`, with n
 3. Check that `kind` is one this socket accepts in this direction. Each socket accepts only its own kinds. On the agent and owner sockets the core accepts only the hello as the first frame and never accepts it later.
 4. Check `length` against the cap of that kind, before any allocation. For the kind `0x8000`, `length` must be exactly 8.
 5. Check `op_id`.
-6. For each field: read tag and length, check the tag, its order and count, its cap and the bytes left, then read the value straight into its destination. A field that a table marks secret is read straight into the secret buffer type and never into another buffer.
+6. For each field: read tag and length, check the tag, its order and count, its cap and the bytes left, then read the value straight into its destination and check the size and range that its table states, as the rules above say. A field that a table marks secret is read straight into the secret buffer type and never into another buffer.
 7. Check that every required field arrived and that no byte is left.
 
-These frame checks run inside step 1 of SA 4.4, after the uid check has admitted the peer, and end before step 2; the order of that section is unchanged. They check only the form of the frame: the header, each field's tag, order, count and length, and that no byte is left. The checks of each field's value run in the later steps of that section: its form and canonical encoding at step 3, for example a malformed host, and what it refers to from step 5 on. Each step has its own typed error inside the program. What the side that serves requests then puts on the wire is one of these:
+These frame checks run inside step 1 of SA 4.4, after the uid check has admitted the peer, and end before step 2; the order of that section is unchanged. They check the form of the frame and the type that a table states for each field: the header; each field's tag, order, count and length; the size and stated range of an integer; the byte range of an ASCII field; and that no byte is left. The other checks of a field's value run in the later steps of that section: its form and canonical encoding at step 3, for example a malformed host, and what it refers to from step 5 on. Each step has its own typed error inside the program. What the side that serves requests then puts on the wire is one of these:
 
 - **The stream ended, failed or passed its deadline** in step 1 or step 6: no frame, only a close.
 - **Any other error of steps 2 to 7:** a refusal frame, with `client_outdated` for step 2 and `invalid_request` for the rest, then a close.
@@ -160,7 +160,7 @@ Reserved for the records that own them, and refused until those records define t
 - **State detail.** With reason 4 it is the check that the key file failed (ADR 0008 amendment of 2026-12-22), 0 when the file is absent or no key file was refused: 1 the open or a read of a file that is present failed, a symbolic link included, 2 not a regular file, 3 wrong owner, 4 wrong permission bits, 5 link count, 6 access control list, 7 too short, 8 magic, 9 format version, 10 length, 11 all-zero vault id, 12 a vault id that differs from the Vault row. With reasons 7, 8 and 10 it is the build number to install, 0 when the core cannot name one.
 - **Pending questions.** The amendments that define these lines are Proposed. If one of the questions is ruled differently, this table changes with it before this ADR is accepted. If the reason for a state is not to reach an agent, the core sends on `run/agent.sock` vault_state 6 when it is unlocked and 3 in every other state, with state_reason and state_detail 0.
 
-`detail` is allowed with two codes only. With `invalid_request` it is the tag of the field that failed, and it is set only by checks that run before step 5 of SA 4.4, which read no vault content. With `upstream_error` it is a reason from the table in section 4. A reply whose code is not 0 carries only the common fields, unless the record that owns the call says otherwise for a code outside the PD-10 set. No reply carries free error text: `kexat` turns the code into the fixed text of SA 4.12.
+`detail` is allowed with two codes only. With `invalid_request` it is the tag of the field that failed, and it is set only by checks that run before step 5 of SA 4.4, which read no vault content. With `upstream_error` it is a reason from the table in section 4. A reply whose code is not 0 carries only the common fields, unless the record that owns the call says otherwise for a code outside the PD-10 set. So a field that SA 4.5.1 adds to the reply of a kind, such as `value_changed`, is sent only in a reply with code 0, and the change notice goes in the first such reply in which a session gets the record (ADR 0059 amendment of 2026-12-22 pending PRD OQ-160, item 6). No reply carries free error text: `kexat` turns the code into the fixed text of SA 4.12.
 
 **Code numbers.** SA 4.12 owns the names and texts; this table owns the numbers. They are not exit codes, which are not unique.
 
@@ -228,7 +228,7 @@ The core opens one connection for each job, and both sides check the peer's uid 
 | `0x0010` | recorded host | ASCII 0x21 to 0x7E, 1 to 253 bytes | The record | Courier compares it with the next field, byte for byte |
 | `0x0011` | request host | ASCII 0x21 to 0x7E, 1 to 253 bytes | The agent's request, after the core compared it with the record | Core, then courier |
 | `0x0012` | port | `u16`, 1 to 65535 | The record | Core |
-| `0x0013` | recorded as private | `u8`, 0 or 1 | The record; never the request | Core |
+| `0x0013` | recorded as private | `u8`, 0 or 1 | The record; never the request | Courier, in its private-address check of every resolved address (ADR 0050, SA 4.9.3 step 1) |
 | `0x0014` | method | ASCII 0x21 to 0x7E, 1 to 32 bytes | The request | Core, against the method allowlist |
 | `0x0015` | path and query | 1 to 8,192 bytes, opaque to the core | The request | Courier's writer |
 | `0x0016` | headers | 0 to 32 KiB, opaque to the core | The request | Courier's writer |
