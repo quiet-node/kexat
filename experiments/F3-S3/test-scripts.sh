@@ -95,6 +95,9 @@ USED=1 refuses 'a used stamp' 'already used' run.sh fda
 for script in admin-setup.sh admin-verify.sh; do
     USER_ID=0 starts "$script"
     check "$script starts as root in a guest" $?
+    rm -f "$tmp/host/calls"
+    USER_ID=0 PATH="$tmp/host:$PATH" starts "$script" && [ ! -e "$tmp/host/calls" ]
+    check "the copied lines of $script take dirname from bin/, not from the caller's PATH" $?
     USER_ID=0 GUEST=0 refuses 'not a virtual machine' 'not a virtual machine' "$script"
     USER_ID=501 refuses 'not root' 'needs root' "$script"
 done
