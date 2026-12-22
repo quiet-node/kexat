@@ -168,7 +168,7 @@ Nothing else holds the vault. A name that does not verify under the current K_na
 **While held.**
 
 - Every agent request gets `vault_locked`, also while a restore runs. A log entry for such a refusal carries the reason code 24, `vault_locked`, which this amendment adds to the table of the ADR 0014 amendment of 2026-12-22. The copier's messages are not agent requests and are still served (PRD OQ-165).
-- The core changes no record, writes no new backup and deletes no backup, in its own directory or in a copy, except as part of the restore that ends the hold. That restore writes the last snapshot of the vault in force, which goes only into the backup directory, and the first backup of the restored vault with its copy (ADR 0059 amendment of 2026-12-22 on restore, PRD OQ-173).
+- The core changes no record, writes no new backup and deletes no backup, in its own directory or in a copy, except as part of a restore, committed or not, and the clean-up of `staged/` (ADR 0059 amendment of 2026-12-22, PRD OQ-165). A restore writes the last snapshot of the vault in force, which goes only into the backup directory, and the first backup of the restored vault with its copy (ADR 0059 amendment of 2026-12-22 on restore, PRD OQ-173).
 - The copier still puts back an acknowledged copy that is missing or does not match, because that restores an existing backup and creates none.
 - A restore that is cancelled or fails before its commit returns the core to `held`, never to `unlocked`.
 
