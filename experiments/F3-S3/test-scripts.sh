@@ -52,7 +52,7 @@ starts() { # script, argument. The variables below change one part of the allowe
     if [ -n "${USED:-}" ]; then echo "$USED" >"$used"; fi
     if [ "${STAMP_TEXT-}" != none ]; then printf '%s' "${STAMP_TEXT-INTACT 1
 }" >"$tmp/stamp"; fi
-    env -u SSH_CONNECTION PATH="$tmp/bin" ${SSH:+"SSH_CONNECTION=$SSH"} HOME="$tmp" TERM_PROGRAM="${TERMINAL-Apple_Terminal}" \
+    env -u SSH_CONNECTION ${SSH:+"SSH_CONNECTION=$SSH"} HOME="$tmp" TERM_PROGRAM="${TERMINAL-Apple_Terminal}" \
         GUEST="${GUEST-1}" USER_ID="${USER_ID-501}" GROUPS_OF_USER="${GROUPS_OF_USER-staff admin}" SIP="${SIP-enabled}" \
         STAMP_OWNER="${STAMP_OWNER-0}" PERL="${PERL-/usr/bin/perl}" /bin/bash "$tmp/$1" "${2:-}" >"$tmp/said.txt" 2>&1
     grep -q STARTED "$tmp/said.txt"
@@ -64,6 +64,11 @@ refuses() { # what is wrong, words of the refusal, script, argument
 
 starts run.sh fda
 check "run.sh starts in the allowed environment" $?
+# A dirname at the front of the caller's PATH notes each call. A copy must never reach it.
+mkdir "$tmp/host"
+stub "$tmp/host/dirname" "echo called >>'$tmp/host/calls'; exec '$tmp/bin/dirname' \"\$@\""
+PATH="$tmp/host:$PATH" starts run.sh fda && [ ! -e "$tmp/host/calls" ]
+check "the copied lines find no command outside bin/" $?
 refuses 'no mode' 'usage' run.sh
 refuses 'an unknown mode' 'usage' run.sh other
 GUEST=0 refuses 'not a virtual machine' 'not a virtual machine' run.sh fda
