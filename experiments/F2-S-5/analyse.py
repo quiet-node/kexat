@@ -104,11 +104,11 @@ def odd_files(package):
     return sorted(str(path) for path in files if path not in texts or path.is_symlink() or path.read_bytes() not in texts[path])
 
 
-def check_direct(members, third):
-    """Clause (a), and the exact pins of clause (c)."""
+def check_direct(here, third):
+    """Clause (a), and the exact pins of clause (c), for the local and the third-party packages."""
     declared = {}
     wrong = []
-    for package in members:
+    for package in here:
         for dep in package["dependencies"]:
             if dep["kind"] or dep["target"]:
                 wrong.append(f"{package['name']} uses {dep['name']} only for {dep['kind'] or dep['target']}")
@@ -125,7 +125,6 @@ def check_direct(members, third):
             if got != (f"={want[0]}", want[1], False) or dep["source"] != CRATES_IO:
                 wrong.append(f"{package['name']} declares {dep['name']} as {got} from {dep['source']}")
     wrong += [f"{name} is on the list and not declared" for name in sorted(set(ALLOWED) - set(declared))]
-    here = [p for p in members + third if p["source"] is None]
     for package in here:
         if package["features"]:
             wrong.append(f"{package['name']} has a features table")
@@ -347,16 +346,18 @@ def main():
     metadata, mac_metadata = (json.loads((out / name).read_text(encoding="utf-8")) for name in ("metadata.json", "metadata-macos.json"))
     member_ids = set(metadata["workspace_members"])
     members = [p for p in metadata["packages"] if p["id"] in member_ids]
-    third = [p for p in metadata["packages"] if p["id"] not in member_ids]
+    # A local package can be outside the workspace. It is still not third-party.
+    here = [p for p in metadata["packages"] if p["source"] is None]
+    third = [p for p in metadata["packages"] if p["source"] is not None]
     package = {p["name"]: p for p in members}
     trees = {exe: read_tree(out / f"tree-{exe}.txt", package[exe]) for exe in EXECUTABLES}
-    local = {(p["name"], p["version"]) for p in members}
+    local = {(p["name"], p["version"]) for p in here}
     workspace = read_tree(out / "tree-workspace.txt", *members)
     linux = read_tree(out / "tree-kexat-crypto-linux.txt", package["kexat-crypto"])
     # Metadata resolves features for every platform at once, so it can hold crates that the macOS tree does not.
     mac_code = {e for e in find_build_code(mac_metadata["packages"], mac_metadata["resolve"]["nodes"]) if e[1:] in workspace}
 
-    check_direct(members, third)
+    check_direct(here, third)
     check_clients({(p["name"], p["version"]) for p in third}, trees)
     check_pins(third, (out / "Cargo.lock").read_text(encoding="utf-8"))
     check_vet(out / "vet.json", third)
