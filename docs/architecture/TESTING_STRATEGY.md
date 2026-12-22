@@ -939,7 +939,7 @@ None has been run. They join Phase 0 with the other verification spikes (IMPLEME
 
 ## 14. 0.1 scope of this strategy (ADR 0059)
 
-Sections 1 to 13 stand as written for 0.2 and later. This section says which parts apply to the 0.1 release of ADR 0059. The gate effect of each spike is in [IMPLEMENTATION_PLAN](IMPLEMENTATION_PLAN.md) section 2.8, and the 0.1 reading of each acceptance criterion is in its section 7.4; both win over this summary. A case that covers a criterion of section 4 follows that criterion's reading. PRD OQ-144, OQ-146, OQ-147 and OQ-163 are open and propose other lists for 0.1 (acceptance criteria, spike gates, release gates and the Time Machine gate); until they are ruled on, this section stands.
+Sections 1 to 13 stand as written for 0.2 and later. This section says which parts apply to the 0.1 release of ADR 0059. The gate effect of each spike is in [IMPLEMENTATION_PLAN](IMPLEMENTATION_PLAN.md) section 2.8, and the 0.1 reading of the acceptance criteria AC-01 to AC-70 is in its section 7.4; both win over this summary. A case that covers a criterion of section 4 follows that criterion's reading. PRD OQ-144, OQ-146, OQ-147 and OQ-163 are open and propose other lists for 0.1 (acceptance criteria, spike gates, release gates and the Time Machine gate); until they are ruled on, this section stands.
 
 **Tiers.** T1 and T2 apply. Neither needs the software `DeviceKeys` implementation, since 0.1 has no Touch ID and no Secure Enclave. T3 applies to the criteria that section 7.4 of the plan keeps, without their Touch ID, Secure Enclave and app steps, for example MS-17 for AC-56.
 
