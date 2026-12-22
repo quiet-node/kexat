@@ -991,7 +991,7 @@ Changes to F5 6.6 are marked with their red-team item.
 - **What it proves and does not prove:** F5 6.4, unchanged. Not tamper-proof against root, the core account or a holder of the recovery key.
 - **Growth controls:** TM 11.1 limits on agent writes; use-rate token buckets (4.4); success aggregation and the refusal-row budget (above); a size notice in the Kexat window when the log passes 256 MiB (TM 11.2); a second notice past 2 GiB of local log that offers `clear_log_archive`. No entry is ever deleted without that owner action.
 
-0.1 (ADR 0059 items 19 and 22; PRD OQ-120): successful uses merge by (secret, place, kind, minute) across the vault; the session is not in the merge key. A log byte cap per day collapses the rest into one counted row. `clear_log_archive` and the Kexat window's size notices do not exist.
+0.1 (ADR 0059 items 19 and 22; PRD OQ-120): successful uses merge by (secret, place, kind, minute) across the vault; the session is not in the merge key (PRD OQ-138 asks whether to add it). A log byte cap per day collapses the rest into one counted row. `clear_log_archive` and the Kexat window's size notices do not exist.
 
 ### 5.6 Rollback detection
 
@@ -1006,7 +1006,7 @@ F5 6.5 with these changes:
 - **New Mac:** rank candidates by parsed name, decrypt the top candidate, confirm its name equals its manifest fields, then use its K_name list to verify and re-rank the rest (F5 RT-13). The owner confirms date, log count and epoch (stated limit: a new Mac cannot know the newest backup).
 - **This Mac, keys lost (6.16; ADR 0017 amendment of 2026-12-11, Proposed):** the same ranking, plus the high-water mark in `state/` (5.3). The mark is the highest acknowledged (epoch, log count) pair, compared by epoch first and then log count, and only advances, except that the first acknowledged backup after a committed restore replaces it. When the chosen backup's authenticated pair is below the mark in that order (a lower epoch, or the same epoch and a lower log count), the app shows a plain warning that a newer backup existed, with the mark's date, log count and epoch, and continues only after an explicit owner confirmation, logged when the restore commits. An absent or unreadable mark is shown as "unknown", never as "nothing newer". Stated limits: root or the core account can change the mark; the mark warns and proves nothing.
 
-0.1 (ADR 0059 items 2, 12 and 19): there is no app to list folders and no helper to parse names, `accept_older_vault` does not exist, and the core opens the vault without the owner. No record says what the 0.1 core does when it finds an authenticated newer backup or a supersession marker; this needs a ruling through PRD section 21.
+0.1 (ADR 0059 items 2, 12 and 19): there is no app to list folders and no helper to parse names, `accept_older_vault` does not exist, and the core opens the vault without the owner. How this check works in 0.1 is open in PRD OQ-139. Its recommendation: the backup copier sends the folder listing and the core checks it, the core reads a marker body only after its tag matches, and `held` is left only by a restore with the root install tool.
 
 ### 5.7 Schema and format migration (SA-D12, REL-03, OPE-02)
 
@@ -1243,7 +1243,7 @@ Amended 2026-12-08 (PD-45, ADR 0010 option 3). There is no device code, no slot 
 3. Stated costs, accepted (PD-45): any fingerprint change means a restore; the recovery key is typed on this Mac in that rare event (F1 RT-3 residual), reduced but not removed by the quiet phase.
 4. Against T-099 (a thief with the Mac and the login password adds a finger): the invalidated keys cannot be replaced without RK, which the thief does not have, so the thief cannot re-enrol. A T-099 case stays in F1/SP-13.
 
-0.1 (ADR 0059 items 2 and 3): 0.1 uses no Touch ID, so neither case arises. No record describes a missing or damaged vault key file.
+0.1 (ADR 0059 items 2 and 3): 0.1 uses no Touch ID, so neither case arises. A vault key file that is missing, or that the core refuses, puts the core in `degraded` with the reason "data missing", and restore is offered (ADR 0008, amendment of 2026-12-22, Proposed; PRD OQ-137).
 
 ### 6.17 Update (F3 ruling, PD-04, PD-26)
 
