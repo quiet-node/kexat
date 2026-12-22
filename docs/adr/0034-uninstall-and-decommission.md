@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review OPE-01). PRD acceptance criterion: accepted 2026-12-07 (PD-41; FR-50, AC-60). Amended 2026-12-07 (PD-41, see Amendment). Amended 2026-12-09 (PD-48, PD-50, see Amendment): tool name `kexat-uninstall`; no extension or native messaging manifests in the first release. Pending a CI virtual-machine test of install, uninstall and re-install (SA/S-8). Amended 2026-12-11 (see Amendment, courier and browser bridge): the uninstall tool also removes the courier and the native messaging host and manifest; the app tells the owner to remove the unpacked extension. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 accepted (PRD PD-93), keeping their pending conditions; accepted with them: the amendment of 2026-12-11 "courier and browser bridge".
+Accepted 2026-12-07 (design review OPE-01). PRD acceptance criterion: accepted 2026-12-07 (PD-41; FR-50, AC-60). Amended 2026-12-07 (PD-41, see Amendment). Amended 2026-12-09 (PD-48, PD-50, see Amendment): tool name `kexat-uninstall`; no extension or native messaging manifests in the first release. Pending a CI virtual-machine test of install, uninstall and re-install (SA/S-8). Amended 2026-12-11 (see Amendment, courier and browser bridge): the uninstall tool also removes the courier and the native messaging host and manifest; the app tells the owner to remove the unpacked extension. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 accepted (PRD PD-93), keeping their pending conditions; accepted with them: the amendment of 2026-12-11 "courier and browser bridge". Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): no Mac app and no Touch ID confirmation in 0.1; remove-everything runs only from the root uninstall tool, with the administrator password typed by the owner. Amended 2026-12-22 (see Amendment, condition for remove-everything in 0.1; Proposed, pending PRD OQ-171): a second password prompt takes the place of the Touch ID erase.
 
 ## Date
 
@@ -78,3 +78,32 @@ On 2026-12-07 PRD OQ-43 was decided as PRD PD-41, which adds FR-50 and AC-60 for
 ADR 0059 items 13 and 17 (PRD OQ-115, OQ-125) propose that 0.1 has no Mac app and no Touch ID, so the Touch ID confirmation of remove-everything and the app's removal of its own artefacts are not part of 0.1. In 0.1 the owner can stop the vault service as administrator, or uninstall; this is an available action, not a claimed containment control (SEC 11.3). The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-115 and OQ-125 are ruled.
 
 Remove-everything in 0.1. ADR 0059 item 19 (PRD OQ-125) sets that remove-everything runs only from the root uninstall tool, with the administrator password the owner types in person, by absolute path (`/usr/bin/sudo "/Library/Application Support/Kexat/bin/kexat-uninstall" --remove-everything` from `zsh -f`, followed by `/usr/bin/sudo -k`). It is not an agent command and has no Touch ID confirmation; the Touch ID confirmation returns in 0.2. Restore from a backup runs only from the root install tool in the same way (`/usr/bin/sudo "/Library/Application Support/Kexat/bin/kexat" ...`).
+
+## Amendment (2026-12-22): condition for remove-everything in 0.1 (Proposed)
+
+Proposed, pending PRD OQ-171; it takes effect only when maintainers accept it. It applies to 0.1 only; the Touch ID confirmation and the refusal rule above stay as written for 0.2.
+
+The tool refuses `--remove-everything` until the core has completed the crypto-erase or `data/` holds no `CURRENT`. In 0.1 no step makes the core do that erase (SA 6.19), so the tool would refuse whenever a vault exists. For 0.1 that rule is replaced by the following.
+
+- **Command.** The owner runs `/usr/bin/sudo -k "/Library/Application Support/Kexat/bin/kexat-uninstall" --remove-everything` from an administrator account, which need not be the account the vault belongs to. The command never names a `SUDO_UID` (PRD OQ-170 allows that for setup and restore only), because the tool uses the value to find the account that must authenticate again.
+- **Statement.** The tool first prints a fixed text: the vault on this Mac and the backup files that Kexat keeps in its own directory will be deleted, this cannot be undone, and only a backup in the owner's backup folder or drive, opened with the paper recovery key, can bring the vault back.
+- **Fresh authentication.** The tool then makes sudo authenticate that account again without the cached credential. It runs `/usr/bin/sudo -u "#<uid>" /usr/bin/sudo -k /usr/bin/true`, where `<uid>` is the value of `SUDO_UID`, and continues only if that command succeeds. If `SUDO_UID` is missing, is not a number or is 0, or if the command fails, the tool deletes nothing. No flag skips this step.
+- **Two password prompts.** The `sudo` of the command and the fresh authentication each ask for the administrator password. For `--remove-everything` in 0.1 this replaces the one administrator prompt stated in the trade-off analysis, the Security and operational implications, the Consequences and the amendment of 2026-12-09. They stay as written for `--keep-data` and for 0.2. FR-50 and PD-41 also state one administrator prompt; accepting PRD OQ-171 accepts the second prompt as a 0.1 exception to both.
+- **Order of removal.** The tool stops every Kexat service and deletes nothing if one does not stop. It then deletes the key file of every generation, then the rest of what remove-everything removes, the core's own backup directory included (PRD OQ-165). It does not need the core to be running or the vault to open. A run that was interrupted is finished by running the tool again, with the same statement and authentication.
+- **The owner's copies stay.** The tool never opens, changes or deletes a file in the owner's backup folder or on the owner's backup drive (FR-50).
+- **No crypto-erase in 0.1.** The key file lies on the same disk as the vault, so deleting it is not a substitute for secure deletion, and none is claimed (PD-15). Deleted blocks and local APFS snapshots can still hold both.
+- **Stated limits.** The step guards against a mistake and against a program that runs this tool while sudo still holds a cached credential. It is no defence against root or against a program that has the administrator password. A program that can use the cached credential can still delete the files with another root command. If the sudo policy of the Mac asks for no password, this step asks for none.
+
+`--keep-data` is unchanged, asks for no second authentication and keeps the backup directory with `data/`.
+
+**Options rejected.**
+
+- A typed phrase alone: it stops a slip but not a program, because whatever drives the terminal can answer it.
+- No second authentication: a program in the same terminal session could delete the vault with one command while a credential is cached.
+- No remove-everything in 0.1: FR-50 and AC-60 would not be met, and the owner would type a root delete by hand.
+
+**Evidence.**
+
+- `sudo -k` with a command ignores the cached credential, asks for a password if the policy requires one and does not update the cache. VERIFIED (local `man sudo`, sudo 1.9.17p2, macOS 27.0.1, 2026-12-22).
+- sudo asks for no password when the invoking user is root, so the tool, which runs as root, steps back to the caller's account before it asks. VERIFIED (sudo.ws sudoers manual, 2026-12-22).
+- The nested sudo command, run from the tool, also with a credential already cached: UNVERIFIED until the install, uninstall and re-install test (SA/S-8) has run it. If it does not work as described, the tool keeps refusing `--remove-everything` and the question returns to maintainers.
