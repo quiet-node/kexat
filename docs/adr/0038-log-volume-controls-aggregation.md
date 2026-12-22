@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review REL-05, REL-06). Aggregation of successful uses: accepted 2026-12-07 (PD-36). Log-delta reading of PD-18: accepted 2026-12-07 (PD-37). Numbers are provisional constants pending spike F5/SP-3 (DP-6). Amended 2026-12-07 (DP-6, DP-10; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-53, see Amendment): hourly log-delta files dropped.
+Accepted 2026-12-07 (design review REL-05, REL-06). Aggregation of successful uses: accepted 2026-12-07 (PD-36). Log-delta reading of PD-18: accepted 2026-12-07 (PD-37). Numbers are provisional constants pending spike F5/SP-3 (DP-6). Amended 2026-12-07 (DP-6, DP-10; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-53, see Amendment): hourly log-delta files dropped. Amended 2026-12-22 (see Amendment, older ADRs read for release 0.1; Proposed, pending PRD OQ-151 and, for each part that rests on another pending amendment, the acceptance of that amendment): the 0.1 merge rule, the backup cadence and where the log size is shown.
 
 ## Date
 
@@ -68,3 +68,14 @@ On 2026-12-07 PRD OQ-38 and OQ-39 (the backup-promise question, since closed) we
 ## Amendment (2026-12-09, PD-53)
 
 PRD PD-53 cuts the backup design (ADR 0015 amendment). There are no separate hourly log-delta files: backups are one snapshot written after changes plus the last 30 daily copies. The backup half of the Decision ("back up log-only growth as hourly encrypted log-delta files with full snapshots only on state changes"), the restore rule for snapshots plus deltas and the consequence about extra restore steps no longer apply, and the agent-caused change delta files of the DP-10 amendment above stay as designed until SA 5.4 settles them with the PD-53 cadence (ADR 0015 amendment). The statement that up to about an hour of log entries can be lost with the Mac no longer follows from this design; the bound for the PD-53 cadence is stated in SA 5.4 and SEC 11, and this ADR adds no figure or claim. The "file really left the Mac" check is dropped for a plain warning to make sure the backup folder syncs, so spike F5/SP-5 is retired and the cloud-quota question cited above under it stays UNVERIFIED. The use-rate token buckets, the counted entries (PD-36), the refusal-row budget and the local log-size notice are unchanged.
+
+## Amendment (2026-12-22): older ADRs read for release 0.1 (Proposed)
+
+Proposed, pending PRD OQ-151; it takes effect only when maintainers accept it. The last bullet also depends on PRD OQ-149. A part that rests on another amendment still pending takes effect only with that amendment. It applies to 0.1 only, restates ADR 0059 and its amendments, and decides nothing of its own. The item numbers below are those of ADR 0059.
+
+- **Merging of uses (item 22).** As in the ADR 0014 amendment of the same date and subject: uses merge by secret, place, kind and minute across the vault, and a log byte cap per day collapses the rest into one counted row. The first use of each window is still committed to the log before it releases anything. PRD OQ-138 asks whether the audit session id joins the key.
+- **Counters and buckets (item 22).** They are durable across a restart. Each TOTP code costs a bucket token (ADR 0059, Consequences, M2).
+- **Backup cadence.** Item 21 sets it: every change to a record is captured in a change delta within 60 seconds, and changes lead to a full snapshot at most once a day. The daily limit covers only snapshots written because of changes. A snapshot that another rule requires, for example at setup, after an import, at a restore or around a schema migration, is not held back by the limit. The amendment of ADR 0059 pending PRD OQ-165 limits import snapshots.
+- **No Kexat window (items 13 and 19).** The notice of SA 5.5 past 2 GiB of log offers `clear_log_archive`, which is absent, so 0.1 has no such notice. `kexat status` shows the log size (PRD OQ-149).
+
+The rates of the use-rate buckets and the budget for refusal rows are unchanged. The text above stays in force for 0.2.
