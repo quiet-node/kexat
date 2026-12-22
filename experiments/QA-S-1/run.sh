@@ -122,10 +122,13 @@ case "$PHASE" in
       halt "without a restore the privacy permission cannot be judged"
     fi
     result PASS "clean-image restore" "job $job, code $code: planted marker gone, base marker present"
-    say "Receipt of job $job, for the plant phase of the next job: r$job-$(marker_code "receipt $job")"
     access=$(fda_read)
     case "$access" in
-      granted) result PASS "privacy permission preloaded in the image" "Full Disk Access of Terminal after the restore: $access" ;;
+      granted)
+        result PASS "privacy permission preloaded in the image" "Full Disk Access of Terminal after the restore: $access"
+        # Only a job that passed both checks has a receipt, so no later job can follow one that did not.
+        say "Receipt of job $job, for the plant phase of the next job: r$job-$(marker_code "receipt $job")"
+        ;;
       denied) result FAIL "privacy permission preloaded in the image" "Full Disk Access of Terminal after the restore: $access" ;;
       *) result INCONCLUSIVE "privacy permission preloaded in the image" "$access" ;;
     esac

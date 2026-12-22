@@ -29,7 +29,7 @@ Every check prints `PASS`, `FAIL` or `INCONCLUSIVE` with its evidence. A missing
 
 | Part of the criteria | Check | What decides it |
 |---|---|---|
-| Accounts and role accounts | `admin-setup.sh` | Each account answers `id` with the number asked for; `kxspikeu` can log in (`after-login`) |
+| Accounts and role accounts | `admin-setup.sh` | Each of the three role accounts answers `id` with the number asked for; `kxspikeu` exists and can log in (`after-login`), and its number is not checked |
 | Install a package | `admin-setup.sh` | A new receipt appears and one of its files is on disk |
 | Load launch daemons | `admin-setup.sh`, `after-reboot` | A start line of `_kxspike` for the current boot session, before and after the reboot |
 | Reboot and come back | `after-reboot` | Boot session UUID and boot time both changed; the person saw it return with no help |
@@ -44,7 +44,7 @@ Every check prints `PASS`, `FAIL` or `INCONCLUSIVE` with its evidence. A missing
 
 A restored guest remembers nothing of the job before, so what is fresh comes from outside it: from the report and from what the person copied.
 
-- `plant` prints a code that belongs to one job number. Job 1 needs nothing. A later job needs the receipt that `restored` printed when the job before it passed, so its marker was planted after that `PASS`.
+- `plant` prints a code that belongs to one job number. Job 1 needs nothing. A later job needs the receipt that `restored` printed when the job before it passed both checks (the clean image and the privacy permission), so its marker was planted after that `PASS`.
 - `restored` asks how many restore jobs the report already holds as `PASS`, and refuses the code unless it belongs to the next job. A code already used, given twice or from an earlier job is refused, and so is a code when nothing is answered.
 - So the `PASS` lines of job 1 and job 2 show two separate restores: each marker was planted in this image after the `PASS` before it and is gone.
 - **What it relies on:** the person reads the number from the report. With a wrong number a used code can print its line again, but the line still names the old job, so two lines with the same job number count as one job. The codes guard against mistakes, not against a person who deletes the marker or computes a code.
@@ -71,16 +71,16 @@ A restored guest remembers nothing of the job before, so what is fresh comes fro
 
 ### Environment
 
-- **Date of the run:**
-- **macOS version and build:**
-- **Hardware model:**
+- **Date of the run:** empty until the run
+- **macOS version and build:** empty until the run; `run.sh` prints both
+- **Hardware model:** empty until the run, for the Mac and for the guest; `run.sh` prints the model of the guest
 - **Keyboard:** not applicable
-- **Where it ran:** guest
+- **Where it ran:** a disposable local macOS guest (PD-98), made with UTM `v5.0.9-2` (step 1). Output of `csrutil status`: empty until the run; `run.sh` prints it and refuses to start unless System Integrity Protection is enabled
 - **Account and spike identity used:** on the host, the separate test account (Standard); in the guest, prefix `invalid.kexat.spike`, role accounts `_kxspike`, `_kxspike-parse`, `_kxspike-courier`, install root `/Library/Application Support/KexatSpike/` (PD-99). No socket path, keychain identifier or package receipt identifier is used. The ordinary guest account `kxspikeu` is a name of this run only. `run.sh` signs `hw-probe` ad hoc with the identifier `invalid.kexat.spike.qa-s-1.hw-probe`.
-- **Guest created fresh and deleted after the run:**
+- **Guest created fresh and deleted after the run:** empty until the run
 - **Secrets used:** generated throwaway values only: two random login passwords that start with `throwaway-`, one for the guest's administrator account (command in step 1) and one for `kxspikeu` (`admin-setup.sh`), and one Secure Enclave key that exists only inside the probe if the guest allows it. The person types the passwords and keeps them on paper until the guests are deleted; they are not in this report or in the output folder
-- **Tests passed before any real secret was used:** not applicable
-- **Toolchain versions:**
+- **Tests passed before any real secret was used:** not applicable, no real secret is used
+- **Toolchain versions:** UTM `v5.0.9-2` on the host; its SHA-256 and the output of `codesign` and `spctl` (step 1): empty until the run. Swift from the Command Line Tools in the guest (step 13): empty until the run. Rust, Xcode and Go toolchains: none; the Go installer of step 9 is only the package under test, and its file name and SHA-256 are empty until the run
 
 ### Steps
 
@@ -135,7 +135,7 @@ The exact commands, in order, with the working directory of each:
 4. Administrator step, done by the owner in person: in System Settings, Privacy & Security, Full Disk Access, turn on Terminal. On macOS 27.3 or later choose the full grant ("Bypass System Protections", then "Turn On Full Disk Access"), not "Choose Folder". Then quit Terminal, open it again, return to the folder, and run `/bin/bash run.sh base`. It must say that the base image is ready.
 5. Shut down the guest. On the host, take a snapshot of the stopped guest named `clean`: in UTM, or with `/Applications/UTM.app/Contents/MacOS/utmctl snapshot create qa-s-1 --name clean` (adjust the path to where UTM is installed).
 6. Start the guest and run `/bin/bash run.sh plant`. Write down the code, which starts with `p1-`. Shut down, restore the snapshot in UTM (or `utmctl snapshot restore qa-s-1 --snapshot clean`), and start the guest.
-7. `/bin/bash run.sh restored <code>`. When it asks how many restore jobs the report already holds as `PASS`, count them in this report and type the number: `0` for the first job. Expect two verdict lines, one receipt that starts with `r1-`, and no permission prompt. Copy the verdict lines and the receipt into this report now: the next restore deletes them. After a `FAIL` there is no receipt: stop here.
+7. `/bin/bash run.sh restored <code>`. When it asks how many restore jobs the report already holds as `PASS`, count them in this report and type the number: `0` for the first job. Expect two verdict lines that say `PASS`, one receipt that starts with `r1-`, and no permission prompt. Copy the verdict lines and the receipt into this report now: the next restore deletes them. The receipt is printed only when both lines say `PASS`. Without a receipt, copy the lines that were printed and stop here: do not start the second job.
 8. Do steps 6 and 7 once more, as the second job, with `/bin/bash run.sh plant <receipt of the first job>`. The code now starts with `p2-`, and the answer is `1`.
 
 **Guest: accounts, package, daemon** (the owner in person; about 15 minutes)
@@ -186,19 +186,21 @@ What happened, first as observed, then as judged against the pass criteria.
 
 The raw results of each step and of each attempt count the criteria ask for (for example "0 uses in 20 attempts"), as observed, before any judgment:
 
+Empty until the run.
+
 ### Outcome
 
-- **Result:**
-- **Fallback taken:**
-- **ADR amendment accepted by maintainers before the dependent work package starts:**
-- **Pre-approved by:**
-- **Cleanup done and verified:**
+- **Result:** empty until the run
+- **Fallback taken:** empty until the run
+- **ADR amendment accepted by maintainers before the dependent work package starts:** empty until the run
+- **Pre-approved by:** empty until the run
+- **Cleanup done and verified:** empty until the run
 
 ## Impact
 
 What this result confirms or changes in the design, and where the records now say so.
 
-- **What it means for the design:**
+- **What it means for the design:** empty until the run
 
 ### Facts re-labelled
 
@@ -206,7 +208,8 @@ UNVERIFIED facts that this spike resolves become VERIFIED with the date (AGENTS.
 
 | Fact | Document and section | Was | Now | Date |
 |---|---|---|---|---|
-| | | | | |
+| Whether a macOS guest has Touch ID | ADR 0036, amendments ("Touch ID inside a virtual machine") | UNVERIFIED | empty until the run | empty until the run |
+| Each fact marked UNVERIFIED in "Facts this method relies on" that the run settles | This report, Steps | UNVERIFIED | empty until the run | empty until the run |
 
 ### Claims affected
 
@@ -214,7 +217,7 @@ The claims in SEC section 11 that depend on this spike, and what happens to each
 
 | Claim in SEC 11 | Effect of this result |
 |---|---|
-| | |
+| none: no claim in SEC section 11 names QA/S-1 | not applicable |
 
 ### Documents updated
 
@@ -231,5 +234,5 @@ Tick each one changed in the same pull request, or write "none needed" with the 
 
 For a passing gate, the named T2 or T3 regression case that keeps it passing, with its owner in TESTING_STRATEGY (plan 2.1 "Record per run", plan 2.7; TESTING_STRATEGY section 10):
 
-- **Regression case ID:**
-- **Owner:**
+- **Regression case ID:** none: TESTING_STRATEGY section 10 names no case for QA/S-1. If the row passes, a case has to be added there (plan 2.1 "Record per run")
+- **Owner:** none until that case exists
