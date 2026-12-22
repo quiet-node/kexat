@@ -1,5 +1,5 @@
 #!/bin/bash
-# Checks derive-identity.py and parts of the shell scripts with stub programs, as an ordinary user, in a temporary folder.
+# Checks derive-identity.py, scan-disk.py and parts of the shell scripts with stub programs, as an ordinary user, in a temporary folder.
 # It builds nothing, calls no Go tool and needs no guest: ./test-scripts.sh
 # Every key here is synthetic.
 # shellcheck disable=SC2016,SC2319 # quoted patterns are literal; $? is the status of the test just above
@@ -68,6 +68,31 @@ no_key 'a carriage return' "$CANONICAL\\r"
 no_key 'an en dash' '0123456789\342\200\223ABCDEFGHJKMNPQRS'
 no_key 'a dotless i' '\304\261123456789ABCDEFGHJKMNPQRS'
 no_key 'a long s' '0123456789ABCDEFGHJKMNPQR\305\277'
+
+# ---- What scan-disk.py counts as unreadable ----
+# A start time in the future makes every file older than the run.
+scan_key=synthetic-key-0123456789
+scan="$tmp/scan"
+mkdir -p "$scan/locked/below" "$scan/plain" "$tmp/linked"
+echo "$scan_key" >"$scan/locked/below/key.txt"
+echo old >"$scan/plain/closed.txt"
+echo "$scan_key" >"$tmp/linked/target.txt"
+ln -s "$tmp/linked/target.txt" "$tmp/linked/history"
+chmod 311 "$scan/locked"
+chmod 000 "$scan/plain/closed.txt"
+later=$(($(date +%s) + 3600))
+scanned() { # what is scanned, words of the last line, start time, path
+    printf 'synthetic-canary-0123456789\n%s\n' "$scan_key" | "$python" -I -B scan-disk.py "$3" "$4" >"$tmp/said.txt" 2>&1
+    tail -n 1 "$tmp/said.txt" | grep -q "$2"
+    check "scan-disk.py: $1" $?
+}
+scanned 'a folder that cannot be listed counts, although it is older' 'secret=0 unreadable=1$' "$later" "$scan/locked"
+scanned 'a file that cannot be read counts when it changed after the start' 'secret=0 unreadable=1$' 0 "$scan/plain"
+scanned 'a file that cannot be read does not count when it is older' 'secret=0 unreadable=0$' "$later" "$scan/plain"
+scanned 'a path given as a symbolic link is read' 'secret=1 unreadable=0$' "$later" "$tmp/linked/history"
+scanned 'a missing path is skipped' 'files=0 canary=0 secret=0 unreadable=0$' 0 "$tmp/missing"
+scanned 'an empty path stops the scan' '^scan-disk: a path is empty$' 0 ''
+chmod 700 "$scan/locked"
 
 # ---- The refusals at the start of each script ----
 # Only the lines before the first real step run, then an exit. They find no command outside bin/.
@@ -177,7 +202,17 @@ part_works vectors
 part_refuses 'the programs are not ready' 'stub prepare' vectors 'prepare() { stop "stub prepare"; }'
 part_refuses 'no output file' 'cannot write the vectors' vectors 'OUT=/nonexistent'
 part_refuses 'the implementations disagree' 'the implementations do not agree' vectors 'derivation_agrees() { return 1; }'
+part_refuses 'the derivation script fails' 'the derivation script failed' vectors 'derive() { return 1; }'
 part_refuses 'a vector is not written' 'cannot write the vectors' vectors 'printf() { case $1 in "%s"*) return 1 ;; esac; }'
+
+rm -f "$tmp/out/"*
+/bin/bash "$tmp/vectors.sh" >/dev/null 2>&1
+[ "$(ls "$tmp/out")" = vectors.tsv ] && [ "$(grep -c "$CANONICAL" "$tmp/out/vectors.tsv")" = 2 ]
+check "write-vectors.sh leaves only vectors.tsv, with every vector" $?
+rm -f "$tmp/out/"*
+part_refuses 'a later vector fails' 'the implementations do not agree' vectors 'derivation_agrees() { [ "$2" = raw ]; }'
+[ -z "$(ls "$tmp/out")" ]
+check "write-vectors.sh leaves no file when a later vector fails" $?
 
 lines run.sh '    KEY=$(new_recovery_key)' '    check_seed_control' | part first_keys "BIG_BYTES=10 SMALL_BYTES=10 COUNT=$tmp/count
 new_recovery_key() { echo >>\"\$COUNT\"; printf '%026d' \"\$(wc -l <\"\$COUNT\")\"; }
@@ -278,6 +313,41 @@ refusal FAIL go 1 'age: error: failed to open input file "damaged.age": open dam
 refusal FAIL go 2 'panic: stub'
 refusal INCONCLUSIVE rust 90 ''
 
+# ---- The last pinned vector counts without a line feed at the end of the file ----
+{
+    printf 'set -u\nHERE=%s PASSED=0 FAILED=0 UNDECIDED=0\n' "$tmp/pinned"
+    echo 'derivation_agrees() { RECIPIENT=recipient; }; derive() { echo "$3"; }'
+    function_of run.sh result
+    function_of run.sh check_vectors
+    echo check_vectors
+} >"$tmp/pinned.sh"
+mkdir "$tmp/pinned"
+pinned() { # wanted result, recipient of the last vector
+    printf 'raw\tkey\tcheck\tidentity\trecipient\nraw\tkey\tcheck\tidentity\t%s' "$2" >"$tmp/pinned/vectors.tsv"
+    [ "$(/bin/bash "$tmp/pinned.sh" 2>&1)" = "$1" ]
+    check "a last vector without a line feed: $1" $?
+}
+pinned 'PASS | pinned vectors | 2 vectors match' recipient
+pinned 'FAIL | pinned vectors | 1 of 2 vectors do not match, 0 could not be compared' other
+
+# ---- No program outside the sandbox reads a key ----
+# The stub sandbox starts the real program. A direct call of one of these programs reaches a function that notes its name.
+{
+    printf 'set -u\nHERE=. BIN=bin SANDBOX=(sandbox) KEY=stub PASSED=0 FAILED=0 UNDECIDED=0\n'
+    printf 'for name in awk cat cut grep head sed tail tr; do eval "$name() { echo $name >>%s; command $name \\"\\$@\\"; }"; done\n' "$tmp/outside.txt"
+    echo 'derive() { echo "$3"; }'
+    echo 'sandbox() { case $1 in bin/*) command cat >/dev/null; echo age1pq1same ;; *) command "$@" ;; esac; }'
+    function_of run.sh result
+    function_of run.sh new_recovery_key
+    function_of run.sh check_seed_control
+    function_of lib.sh derivation_agrees
+    echo 'made=$(new_recovery_key); check_seed_control; derivation_agrees stub raw && [ "${#made}" = 26 ] && echo ENDED'
+} >"$tmp/outside.sh"
+: >"$tmp/outside.txt"
+/bin/bash "$tmp/outside.sh" >"$tmp/said.txt" 2>&1
+grep -q '^ENDED$' "$tmp/said.txt" && [ ! -s "$tmp/outside.txt" ]
+check "only sandboxed programs read a key" $?
+
 # ---- raw.txt names the synthetic keys by number ----
 {
     cat "$tmp/verdicts.sh"
@@ -297,7 +367,7 @@ check "run.sh prints no recovery key in the derivation checks" $?
 build_home="$tmp/build-home"
 mkdir -p "$tmp/build/go-reference" "$build_home" "$tmp/build-bin"
 printf 'name = "age"\n' >"$tmp/build/Cargo.lock"
-for tool in cp grep mkdir touch; do ln -s "$(command -v "$tool")" "$tmp/build-bin/$tool"; done
+for tool in cp grep mkdir mv rm touch; do ln -s "$(command -v "$tool")" "$tmp/build-bin/$tool"; done
 stub "$tmp/build-bin/rustc" 'echo "rustc 1.100.1 (stub)"'
 stub "$tmp/build-bin/cargo" 'mkdir -p "$CARGO_TARGET_DIR/release"; touch "$CARGO_TARGET_DIR/release/kexat-spike-f5-sp-6"; echo "HOME=$HOME" >"$CARGO_TARGET_DIR/home.txt"'
 stub "$tmp/build-bin/go" 'mkdir -p "$HOME/Library/Application Support/go/telemetry"
@@ -307,7 +377,7 @@ case $1 in
     version) echo "dep filippo.io/age v1.4.0 h1:1WiolPTPrUqRHJEnqIBkUs31omwmDJTLFwVln7MHorI=" ;;
 esac'
 stub "$tmp/build-bin/codesign" ''
-stub "$tmp/build-bin/shasum" ''
+stub "$tmp/build-bin/shasum" 'echo "stub checksum"; exit "${SHASUM-0}"'
 {
     printf 'set -u\nHERE=%s BIN=%s\n' "$tmp/build" "$tmp/build/target/bin"
     sed -n '/^stop() /p' lib.sh
@@ -321,6 +391,11 @@ check "the lines of build.sh run to the end with stub programs" $?
 check "every go command of build.sh keeps its usage counters in target/" $?
 grep -qxF "HOME=$build_home" "$tmp/build/target/cargo/home.txt"
 check "the other commands of build.sh keep the user's HOME" $?
+
+: >"$tmp/go-calls.txt"
+SHASUM=1 CALLS="$tmp/go-calls.txt" HOME="$build_home" PATH="$tmp/build-bin" /bin/bash "$tmp/build-part.sh" >"$tmp/said.txt" 2>&1
+grep -q 'cannot record the checksums' "$tmp/said.txt" && [ ! -e "$tmp/build/target/bin.sha256" ]
+check "build.sh leaves no checksum list when it cannot finish it" $?
 
 echo "failed checks: $failures"
 [ "$failures" = 0 ]
