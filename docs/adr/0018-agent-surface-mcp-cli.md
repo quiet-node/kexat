@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panels F4 and F2). Pending spikes F4/S1, F2/S-4. Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): Rust `kexat` binary over the agent socket; no `fill` tool. Amended 2026-12-11 (see Amendment, website login tools and courier codes): a fill tool and a signup tool return with ADR 0052; `http_request` is sent by the courier, with fixed codes for busy and for a withheld reply. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 accepted (PRD PD-93), keeping their pending conditions; accepted with them: the amendment of 2026-12-11 "website login tools and courier codes".
+Accepted 2026-12-07 (decision panels F4 and F2). Pending spikes F4/S1, F2/S-4. Amended 2026-12-09 (PD-48, PD-50, PD-56, see Amendment): Rust `kexat` binary over the agent socket; no `fill` tool. Amended 2026-12-11 (see Amendment, website login tools and courier codes): a fill tool and a signup tool return with ADR 0052; `http_request` is sent by the courier, with fixed codes for busy and for a withheld reply. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 accepted (PRD PD-93), keeping their pending conditions; accepted with them: the amendment of 2026-12-11 "website login tools and courier codes". Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 `kexat` may hold a secret value for one call; website passwords and TOTP codes are returned to agents, API keys stay blind; the one binary is unchanged.
 
 ## Date
 
