@@ -85,7 +85,7 @@ The four `extra-change` checks (open for writing, create, write an attribute, re
 - **Hardware model:** empty until the run
 - **Keyboard:** not applicable
 - **Where it ran:** a disposable local macOS guest (PD-98). Guest tool, its version and the output of `csrutil status`: empty until the run. System Integrity Protection must be enabled, as on an owner's Mac; `run.sh` refuses to start otherwise.
-- **Account and spike identity used:** the ordinary login user of the guest, an administrator account. Prefix `invalid.kexat.spike` (used only as an extended attribute name), role account `_kxspike` with a free number from 450 to 499, install root `/Library/Application Support/KexatSpike/`. No socket path, keychain identifier or package receipt is used (PRD OQ-103). Nothing is signed, because nothing is built.
+- **Account and spike identity used:** the ordinary login user of the guest, an administrator account. Prefix `invalid.kexat.spike` (used only as an extended attribute name), role account `_kxspike` with a free number from 450 to 499 (the number chosen: empty until the run), install root `/Library/Application Support/KexatSpike/`. No socket path, keychain identifier or package receipt is used (PRD OQ-103). Nothing is signed, because nothing is built.
 - **Guest created fresh and deleted after the run:** empty until the run
 - **Secrets used:** generated throwaway values only, made in the guest from `/dev/urandom`, marked THROWAWAY and never printed
 - **Tests passed before any real secret was used:** not applicable, no real secret is used
@@ -108,7 +108,7 @@ The exact commands, in order, with the working directory of each:
    cd "$HOME/kexat-src/experiments/F3-S3"
    ```
 
-3. **Person, 2 minutes, window A.** Make the tree and check it. The tester must see `SETUP DONE`, then `INTACT`. `sudo -k` ends the cached approval.
+3. **Person, 2 minutes, window A.** Make the tree and check it. The tester must see `SETUP DONE`, then `INTACT`. `sudo -k` ends the cached approval. Copy the output of both scripts into "Raw outcome" now, because a later step quits Terminal, and the number in the `SETUP DONE` line into "Account and spike identity used" (PD-99).
 
    ```bash
    cd "$HOME/kexat-src/experiments/F3-S3"
@@ -125,20 +125,20 @@ The exact commands, in order, with the working directory of each:
    ./run.sh baseline
    ```
 
-6. **Person, 1 minute, window A.** Check the tree again. The tester must see `INTACT`. If it prints `CHANGED`, stop: record it, delete the guest and start again at step 1.
+6. **Person, 1 minute, window A.** Check the tree again. The tester must see `INTACT`. Copy the output into "Raw outcome" now, because a later step quits Terminal. If it prints `CHANGED`, stop: record it, delete the guest and start again at step 1.
 
    ```bash
    sudo /bin/bash ./admin-verify.sh
    sudo -k
    ```
 
-7. **Person, 2 minutes.** Turn on Full Disk Access for Terminal in System Settings, Privacy & Security. On 27.3 or later choose the full grant ("Bypass System Protections", then "Turn On Full Disk Access"), not "Choose Folder". Quit Terminal and open it again. Take a screenshot of the setting.
+7. **Person, 2 minutes.** Turn on Full Disk Access for Terminal in System Settings, Privacy & Security. On 27.3 or later choose the full grant ("Bypass System Protections", then "Turn On Full Disk Access"), not "Choose Folder". Quit Terminal and open it again. Take a screenshot of the setting on the host, not in the guest, so that it is not deleted with the guest.
 8. **Anyone, 5 minutes, window B.** Run `./run.sh fda` in the same folder. The tester must see `GRANT for mode fda: proven`. If it says `unproven`, no clause can pass; the lines above it say why.
 9. **Person, 1 minute, window A.** Repeat step 6.
-10. **Person, 2 minutes, only on macOS 27.3 or later.** Turn Full Disk Access for Terminal off. Turn System & App Protection Override on for Terminal, again the full grant, at any time and not "Ask First". Leave Accessibility off. Quit Terminal and open it again. Take a screenshot of all three settings.
+10. **Person, 2 minutes, only on macOS 27.3 or later.** Turn Full Disk Access for Terminal off. Turn System & App Protection Override on for Terminal, again the full grant, at any time and not "Ask First". Leave Accessibility off. Quit Terminal and open it again. Take a screenshot of all three settings on the host, as in step 7.
 11. **Anyone, 5 minutes, window B.** Run `./run.sh override`. When it asks, read the three settings and type the sentence it shows only if it is true. On an older guest run it as well: it prints INCONCLUSIVE for every clause and that is recorded.
 12. **Person, 1 minute, window A.** Repeat step 6.
-13. **Anyone, 5 minutes.** Copy the text of `environment.txt`, `checks.txt` and `summary.txt` of each folder under `~/kexat-spike-F3-S3/` into "Raw outcome", with the output of every `admin-verify.sh`. They hold no canary value. Leave the rest of the output in the guest.
+13. **Anyone, 5 minutes.** Copy the text of `environment.txt`, `checks.txt` and `summary.txt` of each folder under `~/kexat-spike-F3-S3/` into "Raw outcome", and `targets.txt` of the baseline folder. Check that the `SETUP DONE` line and the output of every `admin-verify.sh` are there too. They hold no canary value. Leave the rest of the output in the guest.
 14. **Person, 2 minutes.** Delete the guest. That is the whole cleanup of a guest run (PD-98), so each guest is used for one run of these steps only.
 
 **How to judge the runs**

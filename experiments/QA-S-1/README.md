@@ -150,7 +150,7 @@ The exact commands, in order, with the working directory of each:
 
 **Guest: hardware features** (about 20 minutes with the tools download)
 
-13. Administrator step, done by the owner in person: `xcode-select --install`. Then run `/bin/bash run.sh hardware`. A `FAIL` means that the guest has a feature that ADR 0036 assumes is absent: raise it to maintainers. Also record whether UTM's settings for the guest offer a switch for either feature.
+13. Administrator step, done by the owner in person: `xcode-select --install`. Record the output of `swiftc --version` in this report, under "Toolchain versions". Then run `/bin/bash run.sh hardware`. A `FAIL` means that the guest has a feature that ADR 0036 assumes is absent: raise it to maintainers. Also record whether UTM's settings for the guest offer a switch for either feature.
 
 **Host: two guests at once** (about 15 minutes; last, because it changes both guests)
 
