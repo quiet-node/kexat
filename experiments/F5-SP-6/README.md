@@ -36,7 +36,7 @@ The recovery key is random, made in the guest for this run and never shown. The 
 | The identity never touches disk | `identity never on disk` | See below. |
 | Vectors committed and checked in CI | always INCONCLUSIVE | Not decidable here. See open point 4. |
 
-**How the identity check works.** The derivation script and every age program that receives a key run under a macOS sandbox profile that refuses to open any file for writing except `/dev/null`. Before any key exists, the script proves that a write inside the sandbox fails and the same write outside succeeds; otherwise nothing runs. Keys travel through pipes only, never as an argument or in the environment. At the end, `scan-disk.py` searches the output directory, this folder, the temporary directories and the shell history for both recovery keys and everything derived from them. It must find a planted canary text and no key. Limits: the check does not cover memory that macOS swaps out (`vm.swapusage` is printed), a file that was deleted before the scan, or the shell, which holds the recovery key in a variable.
+**How the identity check works.** The derivation script and every age program that receives a key run under a macOS sandbox profile that refuses to open any file for writing except `/dev/null`. Before any key exists, the script proves that a write inside the sandbox fails and the same write outside succeeds; otherwise nothing runs. The recovery key, the seed and the identity travel through pipes only, never as an argument or in the environment. Each call of a program that writes or reads an age file has its own error file and its own plaintext file, so no later call erases what an earlier one wrote. At the end, `scan-disk.py` searches the output directory, this folder, the temporary directories and the shell history. It looks for both recovery keys and, for both label readings, the seed (as text and as raw bytes), the identity, and the seed in its second Bech32 form. It must find a planted canary text and no key. Limits: the scan does not search for the recipient, which is also derived from the recovery key. The recipient is the public key, and the writers receive it as a command argument, so other programs in the guest can see it. The check also does not cover memory that macOS swaps out (`vm.swapusage` is printed), a file that was deleted before the scan, or the shell, which holds the recovery key in a variable.
 
 **A partial plaintext before the error is normal.** The age format is checked in pieces of 64 KiB. A reader can hand out checked pieces and find the damage later. The number of bytes released is recorded for each file, and they must equal the start of the real plaintext. A restore therefore must not use any output before the reader has ended without an error.
 
@@ -54,7 +54,7 @@ Facts used, with their source:
 
 - **Files:**
   - `run.sh`: the entry command, all checks.
-  - `build.sh`: builds the Rust side and the Go tools in the guest and records their versions and checksums.
+  - `build.sh`: builds the Rust side and the Go tools in the guest, signs the five programs ad hoc under the spike identity, and records their versions and checksums.
   - `lib.sh`: the guest check, the sandbox and the derivation comparison, shared by the three scripts.
   - `write-vectors.sh`: writes candidate vectors from four synthetic recovery keys, only when all implementations agree.
   - `derive-identity.py`: a candidate for the published derivation script. The repository holds no such script yet.
@@ -74,7 +74,7 @@ The row names no macOS version, and it touches nothing the version matrix of pla
 - **Hardware model:**
 - **Keyboard:** not applicable
 - **Where it ran:** guest, as the plan row is marked (PD-98). Guest tool and version, and output of `csrutil status`:
-- **Account and spike identity used:** the guest's own user account. Spike identifier prefix `invalid.kexat.spike`. Role accounts, install root, socket paths, keychain identifier: none used.
+- **Account and spike identity used:** the guest's own user account. Spike identifier prefix `invalid.kexat.spike`; `build.sh` signs each of the five programs ad hoc as `invalid.kexat.spike.<program name>` (PD-47, PD-99). Role accounts, install root, socket paths, keychain identifier: none used.
 - **Guest created fresh and deleted after the run:**
 - **Secrets used:** generated throwaway values only
 - **Tests passed before any real secret was used:** not applicable, none used
@@ -82,18 +82,20 @@ The row names no macOS version, and it touches nothing the version matrix of pla
 
 ### Steps
 
-Times are estimates. Step 1 needs a person; the others can be done by anyone at the guest's Terminal. No step uses `sudo`.
+Times are estimates. Steps 1 and 12 and the host part of step 10 need the person who holds the host's separate test account; the others can be done by anyone at the guest's Terminal. No step uses `sudo`.
 
-1. A person, on the host's separate test account: create a fresh macOS guest with UTM, at least 8 GB of memory and 60 GB of disk, with network. In the guest run `xcode-select --install` and accept the dialog. This installs `git`, `python3` and the linker. (Guest creation time, then about 10 minutes.)
+1. A person, on the host's separate test account: create a fresh macOS guest with UTM, at least 8 GB of memory and 60 GB of disk, with UTM's shared network. Name the guest's user account `kxguest`, never after a person. In the guest run `xcode-select --install` and accept the dialog. This installs `git`, `python3` and the linker. (Guest creation time, then about 10 minutes.)
 2. In the guest: `git clone https://github.com/quiet-node/kexat.git ~/kexat`, then `git -C ~/kexat checkout <commit of this folder>`. Nothing is shared from the host. (1 minute.)
 3. In the guest, download the two toolchains: `mkdir -p ~/kexat-tools/download && cd ~/kexat-tools/download`, then `curl -fO https://static.rust-lang.org/dist/rust-1.100.1-aarch64-apple-darwin.tar.xz`, then `curl -fO https://dl.google.com/go/go1.27.5.darwin-arm64.tar.gz`. (5 minutes.)
 4. In the same directory, check them: `echo 'd3ef86b9c27587497485824d8d485146c6759041c6f343e81f962213b3ea6752  rust-1.100.1-aarch64-apple-darwin.tar.xz' | shasum -a 256 -c`, then `echo 'fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0  go1.27.5.darwin-arm64.tar.gz' | shasum -a 256 -c`. Each must print `OK`. If one does not, stop. (1 minute.)
 5. In the same directory, unpack them: `tar -xzf go1.27.5.darwin-arm64.tar.gz -C ~/kexat-tools`, then `tar -xJf rust-1.100.1-aarch64-apple-darwin.tar.xz`, then `./rust-1.100.1-aarch64-apple-darwin/install.sh --prefix="$HOME/kexat-tools/rust" --components=rustc,cargo,rust-std-aarch64-apple-darwin --disable-ldconfig`. (3 minutes.)
 6. `cd ~/kexat/experiments/F5-SP-6 && ./build.sh`. It ends with `Built. Next: run.sh`. (5 minutes.)
 7. `./run.sh`. The tester sees the macOS version, the versions of the programs, `sandbox control: a write succeeds outside and is blocked inside`, one line for each check, and a last line that counts PASS, FAIL and INCONCLUSIVE. Exit code 1 means at least one FAIL, 3 means no FAIL but at least one INCONCLUSIVE, 2 means the checks did not run to the end. With no committed vectors and the CI clause open, 3 is the best possible result of a first run. (About 5 minutes.)
-8. Copy `raw.txt` from the output directory into "Raw outcome" below, without the guest user's name. It holds no key.
-9. `./write-vectors.sh`. It prints the path of a `vectors.tsv` made from synthetic keys. Keep this file for open point 4. (1 minute.)
-10. The person of step 1: shut the guest down and delete it. This is the whole cleanup (PD-98).
+8. `./write-vectors.sh`. It prints the path of a `vectors.tsv` made from synthetic keys. (1 minute.)
+9. In the guest, collect the two files without the account name, which `raw.txt` holds in file paths: `mkdir ~/f5-sp-6-out && cd ~/f5-sp-6-out`, then `sed "s|$(id -un)|GUEST_USER|g" '<output directory of step 7>/raw.txt' > raw.txt`, then `cp '<path printed in step 8>' vectors.tsv`. Then `grep -c "$(id -un)" raw.txt vectors.tsv` must print 0 for both files. `raw.txt` holds no key; `vectors.tsv` holds synthetic keys only. (1 minute.)
+10. Copy the two files out of the guest. In the guest, in the same directory: `shasum -a 256 raw.txt vectors.tsv`, then `ipconfig getifaddr en0`, which prints the guest's address, then `python3 -m http.server 8000 --bind "$(ipconfig getifaddr en0)"`. The person of step 1, on the host's separate test account, in a new directory: `curl -fO http://<guest address>:8000/raw.txt`, then `curl -fO http://<guest address>:8000/vectors.tsv`, then `shasum -a 256 raw.txt vectors.tsv`. Both checksums must equal those shown in the guest. Then press Control-C in the guest. That the host reaches the guest this way is UNVERIFIED; if it does not, keep the guest until the files are out. (3 minutes.)
+11. Put the copied `raw.txt` into "Raw outcome" below and keep `vectors.tsv` for open point 4.
+12. The person of step 1, only after the checksums of step 10 matched: shut the guest down and delete it. This is the whole cleanup (PD-98).
 
 ### Open points
 

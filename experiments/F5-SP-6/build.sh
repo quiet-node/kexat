@@ -1,5 +1,5 @@
 #!/bin/bash
-# F5/SP-6: builds the Rust side and the Go reference tools. Runs only in a disposable macOS guest.
+# F5/SP-6: builds the Rust side and the Go reference tools and signs them ad hoc under the spike identity (PD-99). Runs only in a disposable macOS guest.
 # Every download is checked: crates against Cargo.lock, Go modules against go.sum. All output stays in target/.
 HERE=$(cd "$(dirname "$0")" && pwd) || exit 2
 # shellcheck source=lib.sh
@@ -13,6 +13,7 @@ export GOTOOLCHAIN=local
 [ "$(go env GOVERSION)" = go1.27.5 ] || stop "Go 1.27.5 is not in $TOOLS/go"
 
 TARGET="$HERE/target"
+PROGRAMS=(rust-age age age-keygen age-inspect encodecheck)
 mkdir -p "$BIN" || stop "cannot create $BIN"
 
 export CARGO_HOME="$TARGET/cargo-home" CARGO_TARGET_DIR="$TARGET/cargo"
@@ -25,6 +26,10 @@ export GOPROXY=https://proxy.golang.org GOFLAGS="-mod=readonly -modcacherw" CGO_
     filippo.io/age/cmd/age filippo.io/age/cmd/age-keygen filippo.io/age/cmd/age-inspect) ||
     stop "the Go reference does not build"
 
+for program in "${PROGRAMS[@]}"; do
+    codesign --force -s - -i "invalid.kexat.spike.$program" "$BIN/$program" || stop "cannot sign $program"
+done
+
 {
     rustc --version
     cargo --version
@@ -33,6 +38,6 @@ export GOPROXY=https://proxy.golang.org GOFLAGS="-mod=readonly -modcacherw" CGO_
 } >"$TARGET/versions.txt" || stop "cannot record the versions"
 grep -q 'filippo.io/age.*v1\.4\.0.*h1:1WiolPTPrUqRHJEnqIBkUs31omwmDJTLFwVln7MHorI=' "$TARGET/versions.txt" ||
     stop "the Go tools do not carry the pinned age version and checksum"
-(cd "$BIN" && shasum -a 256 rust-age age age-keygen age-inspect encodecheck) >"$TARGET/bin.sha256" ||
+(cd "$BIN" && shasum -a 256 "${PROGRAMS[@]}") >"$TARGET/bin.sha256" ||
     stop "cannot record the checksums"
 echo "Built. Next: run.sh"

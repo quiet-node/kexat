@@ -16,6 +16,14 @@ truncated-in-header truncated-after-header truncated-in-chunk truncated-last-chu
 PASSED=0
 FAILED=0
 UNDECIDED=0
+CALLS=0
+
+# Gives each call of an age program its own files, so that the disk scan at the end sees the output of every call.
+new_call() {
+    CALLS=$((CALLS + 1))
+    STDERR="$OUT/stderr.$CALLS.txt"
+    PLAIN="$OUT/plain.$CALLS.out"
+}
 
 result() { # verdict, check, evidence
     echo "$1 | $2 | $3"
@@ -51,7 +59,7 @@ check_seed_control() {
 }
 
 check_vectors() {
-    local reading key seed identity recipient count=0 wrong=0
+    local reading key seed identity recipient status script_identity script_check count=0 wrong=0 undecided=0
     if [ ! -f "$HERE/vectors.tsv" ]; then
         result INCONCLUSIVE "pinned vectors" "no vectors.tsv is committed yet"
         return
@@ -59,62 +67,77 @@ check_vectors() {
     while IFS=$'\t' read -r reading key seed identity recipient <&3; do
         case $reading in '#'*) continue ;; esac
         count=$((count + 1))
-        if ! derivation_agrees "$key" "$reading" ||
-            [ "$RECIPIENT" != "$recipient" ] ||
-            [ "$(derive "$key" "$reading" identity)" != "$identity" ] ||
-            [ "$(derive "$key" "$reading" check | head -n 1)" != "$seed" ]; then
-            wrong=$((wrong + 1))
+        derivation_agrees "$key" "$reading"
+        status=$?
+        if [ "$status" = 0 ]; then
+            # The first line of the check output is the seed.
+            if ! script_identity=$(derive "$key" "$reading" identity) ||
+                ! script_check=$(derive "$key" "$reading" check); then
+                status=2
+            elif [ "$RECIPIENT" != "$recipient" ] || [ "$script_identity" != "$identity" ] ||
+                [ "${script_check%%$'\n'*}" != "$seed" ]; then
+                status=1
+            fi
         fi
+        case $status in
+            0) ;;
+            1) wrong=$((wrong + 1)) ;;
+            *) undecided=$((undecided + 1)) ;;
+        esac
     done 3<"$HERE/vectors.tsv"
     if [ "$count" = 0 ]; then
         result INCONCLUSIVE "pinned vectors" "vectors.tsv holds no vector"
-    elif [ "$wrong" = 0 ]; then
-        result PASS "pinned vectors" "$count vectors match"
+    elif [ "$wrong" != 0 ]; then
+        result FAIL "pinned vectors" "$wrong of $count vectors do not match, $undecided could not be compared"
+    elif [ "$undecided" != 0 ]; then
+        result INCONCLUSIVE "pinned vectors" "$undecided of $count vectors could not be compared"
     else
-        result FAIL "pinned vectors" "$wrong of $count vectors do not match"
+        result PASS "pinned vectors" "$count vectors match"
     fi
 }
 
 # Encrypts from a pipe, so the writer cannot know the length beforehand.
 encrypt() { # writer, recipient, plaintext file, encrypted file
     local command
+    new_call
     case $1 in
         rust) command=("$BIN/rust-age" encrypt "$2") ;;
         go) command=("$BIN/age" -r "$2") ;;
     esac
     # shellcheck disable=SC2002 # the pipe is the point: the writer must see a stream, not a file
-    cat "$3" | /usr/bin/time -l "${command[@]}" 2>"$OUT/stderr.txt" >"$4"
+    cat "$3" | /usr/bin/time -l "${command[@]}" 2>"$STDERR" >"$4"
 }
 
 # Pipes the output of the derivation script into the reader. The file is an argument, the identity is not.
 # Returns the exit status of the reader, or 90 when the pipe around it failed.
-decrypt() { # reader, recovery key, encrypted file, plaintext output
+decrypt() { # reader, recovery key, encrypted file. The plaintext goes to PLAIN.
     local command status
+    new_call
     case $1 in
         rust) command=("$BIN/rust-age" decrypt "$3") ;;
         go) command=("$BIN/age" -d -i - "$3") ;;
     esac
     derive "$2" "$READING" identity |
-        /usr/bin/time -l "${SANDBOX[@]}" "${command[@]}" 2>"$OUT/stderr.txt" |
-        cat >"$4"
+        /usr/bin/time -l "${SANDBOX[@]}" "${command[@]}" 2>"$STDERR" |
+        cat >"$PLAIN"
     status=("${PIPESTATUS[@]}")
     [ "${status[0]}" = 0 ] && [ "${status[2]}" = 0 ] || return 90
     return "${status[1]}"
 }
 
-error_line() { grep -m 1 -E '^(setup|refused|output|age: error): ' "$OUT/stderr.txt" || echo "no error text"; }
-memory_line() { awk '/maximum resident set size/ { print "peak memory " $1 " bytes" }' "$OUT/stderr.txt"; }
+error_line() { grep -m 1 -E '^(setup|refused|output|age: error): ' "$STDERR" || echo "no error text"; }
+memory_line() { awk '/maximum resident set size/ { print "peak memory " $1 " bytes" }' "$STDERR"; }
 
 check_accepted() { # check name, reader, recovery key, encrypted file, expected plaintext
     local status
-    decrypt "$2" "$3" "$4" "$OUT/plain.out"
+    decrypt "$2" "$3" "$4"
     status=$?
     if [ "$status" = 90 ]; then
         result INCONCLUSIVE "$1" "the pipe around the reader failed"
     elif [ "$status" != 0 ]; then
         result FAIL "$1" "exit $status, $(error_line)"
-    elif cmp -s "$5" "$OUT/plain.out"; then
-        result PASS "$1" "$(wc -c <"$OUT/plain.out" | tr -d ' ') bytes equal, $(memory_line)"
+    elif cmp -s "$5" "$PLAIN"; then
+        result PASS "$1" "$(wc -c <"$PLAIN" | tr -d ' ') bytes equal, $(memory_line)"
         return 0
     else
         result FAIL "$1" "exit 0, but the plaintext differs"
@@ -124,15 +147,15 @@ check_accepted() { # check name, reader, recovery key, encrypted file, expected 
 
 check_refused() { # check name, reader, recovery key, encrypted file, full plaintext
     local status released reason
-    decrypt "$2" "$3" "$4" "$OUT/plain.out"
+    decrypt "$2" "$3" "$4"
     status=$?
-    released=$(wc -c <"$OUT/plain.out" | tr -d ' ')
+    released=$(wc -c <"$PLAIN" | tr -d ' ')
     reason=$(error_line)
     if [ "$status" = 90 ]; then
         result INCONCLUSIVE "$1" "the pipe around the reader failed"
     elif [ "$released" -ge "$(wc -c <"$5")" ]; then
         result FAIL "$1" "exit $status, but $released bytes came out"
-    elif [ "$released" != 0 ] && ! head -c "$released" "$5" | cmp -s - "$OUT/plain.out"; then
+    elif [ "$released" != 0 ] && ! head -c "$released" "$5" | cmp -s - "$PLAIN"; then
         result FAIL "$1" "exit $status, and the $released bytes that came out are not the start of the plaintext"
     else
         # Only the reader's own refusal counts: a crash, a signal or a setup error is not one.
