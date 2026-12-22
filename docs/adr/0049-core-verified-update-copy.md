@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-11. Amends the reading of ADR 0041 (update notices) and SA 3.11 for updates only; ADR 0041 and ADR 0043 carry dated amendments that point here. Pending spike F3/S15 (IMPLEMENTATION_PLAN section 2.3, Group E) and, if only its Gatekeeper criterion fails, PRD OQ-66. Nothing is built for it until this ADR is accepted, and no claim is made until F3/S15 passes. Until then the owner's hand check of the SHA-256 checksum stays the only check in force. Amended 2026-12-11 (see Amendment, which process fetches): the signed manifest is fetched by the courier of ADR 0050 as a job with no secret; the package bytes still come from the owner's browser download through the app; the verification stays in the core.
+Proposed 2026-12-11. Amends the reading of ADR 0041 (update notices) and SA 3.11 for updates only; ADR 0041 and ADR 0043 carry dated amendments that point here. Pending spike F3/S15 (IMPLEMENTATION_PLAN section 2.3, Group E) and, if only its Gatekeeper criterion fails, PRD OQ-66. Nothing is built for it until this ADR is accepted, and no claim is made until F3/S15 passes. Until then the owner's hand check of the SHA-256 checksum stays the only check in force. Amended 2026-12-11 (see Amendment, which process fetches): the signed manifest is fetched by the courier of ADR 0050 as a job with no secret; the package bytes still come from the owner's browser download through the app; the verification stays in the core. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; its 0.1 update path was accepted as ADR 0059 item 23 on 2026-12-21, while this ADR stays Proposed): in 0.1 the root step `kexat update <file>` takes the place of the app, and the core-owned copy and the hash check stay in the core.
 
 ## Date
 

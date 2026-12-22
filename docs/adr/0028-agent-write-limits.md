@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted with provisional constants (DP-6, 2026-12-07; numbers from TM 11.1, final values after F5/SP-3); reading of PD-21: accepted 2026-12-07 (PD-38; numbers stay provisional until F5/SP-3). Amended 2026-12-07 (see Amendments). Amended 2026-12-09 (PD-48, PD-53, see Amendment). Amended 2026-12-11 (see Amendment, fill limits and signup): the fill limits apply again with ADR 0052; signup counts against the agent write limits. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 accepted (PRD PD-93), keeping its pending conditions; accepted with it: the amendment of 2026-12-11 "fill limits and signup".
+Accepted with provisional constants (DP-6, 2026-12-07; numbers from TM 11.1, final values after F5/SP-3); reading of PD-21: accepted 2026-12-07 (PD-38; numbers stay provisional until F5/SP-3). Amended 2026-12-07 (see Amendments). Amended 2026-12-09 (PD-48, PD-53, see Amendment). Amended 2026-12-11 (see Amendment, fill limits and signup): the fill limits apply again with ADR 0052; signup counts against the agent write limits. Amended 2026-12-12 (see Amendment, ADR 0052 accepted): ADR 0052 accepted (PRD PD-93), keeping its pending conditions; accepted with it: the amendment of 2026-12-11 "fill limits and signup". Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): for 0.1 the limit of 200 writes in any 24 hours is to be raised, and a daily byte budget and a retained ceiling replace L-3; the per-value limit is unchanged.
 
 ## Date
 
