@@ -201,6 +201,12 @@ run_part calls none
 cp "$tmp/out/checks.txt" "$tmp/all-work.txt"
 ! grep -qv "$(printf '\tPASS\t')" "$tmp/all-work.txt"
 check "every refusal on data/ passes when every control works" $?
+while IFS= read -r entry; do
+    for verb in rename delete; do
+        grep -qE "$(printf '^%s\tPASS\t%s (the folder )?data/%s\t' "$verb" "$verb" "$entry")" "$tmp/all-work.txt"
+        check "run.sh tries to $verb data/$entry" $?
+    done
+done < <(cd "$tmp/tree/data" && find . -mindepth 1 | sed 's#^\./##' | sort)
 [ -e "$tmp/out/ok/link" ] && [ -e "$tmp/out/ok/move-out" ] && none_left
 check "the controls leave no file of the role account in the home folder" $?
 run_part calls none 'link:*/data/*'
