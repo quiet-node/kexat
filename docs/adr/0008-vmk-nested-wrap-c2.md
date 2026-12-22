@@ -128,7 +128,7 @@ ADR 0059 item 2 (Accepted 2026-12-21) replaces `slot_d.bin` in 0.1 with a key fi
 |---|---|---|
 | MK | Yes | SEC 5.2, 0.1 note: the key file "holds MK with no further wrap". MK is 256 bits (SA 5.2). |
 | Vault id | Yes (Proposed) | The records are silent. K_db, the key that opens the database, is derived from MK with the vault id as the HKDF salt (SA 5.2), and the vault id is recorded in the Vault row inside that encrypted database (SA 5.1). The core therefore needs the vault id before it can open the database, and no record names a place to read it from. The key file is written with the generation and read at the same moment as MK, so it adds no file and no new commit point. The vault id is an identifier, not a secret. |
-| K_db, K_val, K_opd, K_anchor | No | Derived from MK (SA 5.2). K_opd is not derived in 0.1 (ADR 0016, amendment of 2026-12-22, Proposed). |
+| K_db, K_val, K_anchor | No | Derived from MK (SA 5.2). K_opd, also derived from MK, is not derived in 0.1 (ADR 0016, amendment of 2026-12-22, Proposed). |
 | K_auth, the wrapped K_val copy, K_name and retired K_name | No | Held in the database (SA 5.1, SA 5.2; SEC 5.2, 0.1 note). |
 | Key epoch | No | Held in the Vault row (SA 5.1). It is not needed to open the database. |
 | Slot epoch, `pending_epoch`, K_e, outer seal | No | There is no slot D and no K_e in 0.1 (SEC 5.2, 0.1 note; ADR 0016, amendment of 2026-12-21). |
