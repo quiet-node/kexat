@@ -81,4 +81,10 @@ sed -n '/^while read/,$p' admin-other-user.sh >"$tmp/part.sh"
 grep -q 'PROBE --as-nobody live plain-grandchild .*env=' "$tmp/shown.txt" && ! grep -q 'plain-grandchild .*stdin=' "$tmp/shown.txt"
 check "the other-user part does not probe the grandchild for it either" $?
 
+{ echo 'stop() { echo "$1"; exit 2; }'; grep 'SSH_CONNECTION' run.sh; echo 'echo accepted'; } >"$tmp/part.sh"
+! SSH_CONNECTION="192.0.2.1 1 192.0.2.2 22" /bin/bash "$tmp/part.sh" | grep -q accepted
+check "run.sh refuses a remote login" $?
+env -u SSH_CONNECTION /bin/bash "$tmp/part.sh" | grep -q accepted
+check "run.sh accepts a local Terminal" $?
+
 [ "$failures" = 0 ]

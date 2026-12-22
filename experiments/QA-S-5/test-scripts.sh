@@ -1,5 +1,5 @@
 #!/bin/bash
-# Checks parts of the two administrator scripts with stub programs, as an ordinary user, in a temporary folder.
+# Checks parts of run.sh and the two administrator scripts with stub programs, as an ordinary user, in a temporary folder.
 # It plants no canary, reads no disk and needs no guest: ./test-scripts.sh
 # shellcheck disable=SC2016,SC2319 # quoted patterns are literal; $? is the status of the test just above
 set -u
@@ -67,5 +67,16 @@ stub "$tmp/bin/diskutil" 'exit 1'
 { echo 'set -euo pipefail'; sed -En '/^    (if ! )?store=/,/^    fi$/p' admin-log.sh; } >"$tmp/part.sh"
 [ "$(wc -l <"$tmp/part.sh")" -gt 1 ] && ! PATH="$tmp/bin:$PATH" /bin/bash "$tmp/part.sh" 2>&1 | grep -Eq ': (not )?readable'
 check "admin-log.sh records no reading of a disk it could not identify" $?
+
+new_folder log
+stub "$tmp/log/canary" 'echo "$RUN"'
+{ echo 'set -euo pipefail'; sed -n '/^case "\${1:-}" in/,/^esac$/p' run.sh; } >"$tmp/part.sh"
+plant_log() { # name of this run
+    RUN=$1 out="$tmp/log" canary="$tmp/log/canary" masked="$tmp/log/values.masked" /bin/bash "$tmp/part.sh" plant-log >/dev/null 2>&1
+}
+plant_log first && [ "$(cat "$tmp/log/plant-log.txt")" = first ]
+check "run.sh plants the log canaries once" $?
+! plant_log second && [ "$(cat "$tmp/log/plant-log.txt")" = first ]
+check "run.sh refuses to plant them a second time" $?
 
 [ "$failures" = 0 ]
