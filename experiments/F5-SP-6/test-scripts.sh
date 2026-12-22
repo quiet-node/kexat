@@ -192,6 +192,7 @@ SANDBOX=(sandbox)
 part_works prepare
 part_refuses 'nothing is built' 'nothing is built' prepare 'HERE=/nonexistent'
 part_refuses 'a changed program' 'the programs differ' prepare 'shasum() { return 1; }'
+part_refuses 'no list of versions' 'the list of versions is missing' prepare 'cat() { return 1; }'
 part_refuses 'no python3' 'python3 is missing' prepare 'xcrun() { return 1; }'
 part_refuses 'the outside write fails' 'sandbox control: a write outside' prepare 'OUT=/nonexistent'
 part_refuses 'the sandbox starts nothing' 'sandbox control: sandbox-exec does not start' prepare 'sandbox() { return 71; }'
@@ -238,7 +239,8 @@ part_refuses 'a vector is not written' 'cannot write the vectors' vectors 'print
 
 rm -f "$tmp/out/"*
 /bin/bash "$tmp/vectors.sh" >/dev/null 2>&1
-[ "$(ls "$tmp/out")" = vectors.tsv ] && [ "$(grep -c "$CANONICAL" "$tmp/out/vectors.tsv")" = 2 ]
+[ "$(ls "$tmp/out")" = vectors.tsv ] &&
+    [ "$(grep -v '^#' "$tmp/out/vectors.tsv" | cut -f 1,2)" = "raw"$'\t'"$CANONICAL"$'\n'"terminated"$'\t'"$CANONICAL" ]
 check "write-vectors.sh leaves vectors.tsv with every vector, and no partial file" $?
 rm -f "$tmp/out/"*
 part_refuses 'a later vector fails' 'the implementations do not agree' vectors 'derivation_agrees() { [ "$2" = raw ]; }'
@@ -262,7 +264,7 @@ part_refuses 'no first recipient' 'no recipient' recipients 'derivation_agrees()
 part_refuses 'no second recipient' 'no second recipient' recipients 'derivation_agrees() { [ "$1" != 2 ]; }'
 
 # ---- No inherited variable carries a key to a child program ----
-for name in KEY OTHER_KEY SYNTHETIC_KEYS key seed identity script_identity script_check synthetic; do
+for name in KEY OTHER_KEY SYNTHETIC_KEYS key seed identity script_identity script_check synthetic pairs; do
     for scope in '' local; do
         env "$name=inherited" HERE=. NAME="$name" SCOPE="$scope" /bin/bash -c '. ./lib.sh
             hold() { if [ -n "$SCOPE" ]; then local "$NAME"; fi; eval "$NAME=synthetic-text"; /usr/bin/env; }; hold' >"$tmp/said.txt" 2>&1
@@ -275,9 +277,20 @@ done
 cat >"$tmp/verdicts.sh" <<'STUBS'
 set -u
 HERE=. BIN=bin SANDBOX=(sandbox) PASSED=0 FAILED=0 UNDECIDED=0
-derive() { if [ "$3" = check ] && [ "$SCRIPT" != 0 ]; then return "$SCRIPT"; fi; echo "SECRET-$1"; }
-sandbox() {
-    cat >/dev/null
+derive() {
+    echo >>"$DERIVED"
+    [ "$(wc -l <"$DERIVED")" -ne "${BROKEN-0}" ] || return 1
+    if [ "$3" = check ] && [ "$SCRIPT" != 0 ]; then return "$SCRIPT"; fi
+    echo "SECRET-$1"
+}
+sandbox() { # Without its whole input each program ends as the real one does.
+    local lines
+    lines=$(grep -c '')
+    case "$*" in
+        */rust-age\ seed-check*) [ "$lines" -ge 2 ] || return 2 ;;
+        */encodecheck | */rust-age\ recipient) [ "$lines" -ge 1 ] || return 2 ;;
+        */age-keygen*) [ "$lines" -ge 1 ] || return 1 ;;
+    esac
     case "$*" in
         */rust-age\ seed-check*) return "$SEED" ;;
         */encodecheck) return "$ENCODE" ;;
@@ -293,13 +306,21 @@ STUBS
 } >>"$tmp/verdicts.sh"
 cp "$tmp/verdicts.sh" "$tmp/one.sh"
 echo 'check_derivation stub 0123 raw' >>"$tmp/one.sh"
+export DERIVED="$tmp/derived.txt" # one line for each call of the derivation script
 verdict() { # wanted verdict, what happens. The variables below are the exit codes.
+    : >"$DERIVED"
     SCRIPT="${SCRIPT-0}" SEED="${SEED-0}" ENCODE="${ENCODE-0}" ACCEPT="${ACCEPT-0}" KEYGEN="${KEYGEN-0}" CRATE="${CRATE-age1pq1same}" \
         /bin/bash "$tmp/one.sh" >"$tmp/said.txt" 2>&1
     grep -q "^$1 | derivation, stub, labels raw | " "$tmp/said.txt" && ! grep -q SECRET "$tmp/said.txt"
     check "derivation is $1: $2" $?
 }
 verdict PASS 'all agree'
+derive_calls=$(wc -l <"$DERIVED")
+[ "$derive_calls" -ge 2 ]
+check "the derivation script is called more than once" $?
+for ((turn = 1; turn <= derive_calls; turn++)); do
+    BROKEN=$turn verdict INCONCLUSIVE "only call $turn of the derivation script fails"
+done
 SCRIPT=1 verdict INCONCLUSIVE 'the script gives no seed'
 SEED=3 verdict FAIL 'the seeds differ'
 SEED=2 verdict INCONCLUSIVE 'the seeds could not be compared'
@@ -361,7 +382,7 @@ refusal FAIL rust 71 'refused: stub' 'text'
 
 # ---- The last pinned vector counts without a line feed at the end of the file ----
 {
-    printf 'set -u\nHERE=%s SYNTHETIC_KEYS=stub PASSED=0 FAILED=0 UNDECIDED=0\n' "$tmp/pinned"
+    printf 'set -u\nHERE=%s SYNTHETIC_KEYS=key PASSED=0 FAILED=0 UNDECIDED=0\n' "$tmp/pinned"
     echo 'derivation_agrees() { RECIPIENT=recipient; }; derive() { echo "$3"; }'
     function_of run.sh result
     function_of run.sh check_vectors
@@ -369,7 +390,7 @@ refusal FAIL rust 71 'refused: stub' 'text'
 } >"$tmp/pinned.sh"
 mkdir "$tmp/pinned"
 pinned() { # wanted result, recipient of the last vector
-    printf 'raw\tkey\tcheck\tidentity\trecipient\nraw\tkey\tcheck\tidentity\t%s' "$2" >"$tmp/pinned/vectors.tsv"
+    printf 'raw\tkey\tcheck\tidentity\trecipient\nterminated\tkey\tcheck\tidentity\t%s' "$2" >"$tmp/pinned/vectors.tsv"
     [ "$(/bin/bash "$tmp/pinned.sh" 2>&1)" = "$1" ]
     check "a last vector without a line feed: $1" $?
 }
@@ -459,11 +480,12 @@ ruled() { # rule, start of the wanted line, what happens. The variables before t
 mkdir -p "$tmp/rules/out"
 
 rule round_trips check_round_trips 'BIG_BYTES=9 RECIPIENT_1=one KEY=key
-encrypt() { STDERR=$OUT/stderr.$1.txt; echo "age: error: stub" >"$STDERR"; : >"$4"; [ "$1" != "${BROKEN-}" ]; }
+encrypt() { STDERR=$OUT/stderr.$1.txt; echo "age: error: stub" >"$STDERR"; : >"$4"; [ "$1" != "${BROKEN-}" ] || return "${CODE-1}"; }
 check_accepted() { echo "accepted $1 | $2 $3 ${4##*/} ${5##*/}"; }
 check_round_trips'
 for writer in rust go; do
     BROKEN=$writer ruled round_trips "FAIL | stream of 9 bytes, written by $writer | .*age: error: stub.*/stderr.$writer.txt" 'an encrypt call fails, and the line names its error file'
+    CODE=90 BROKEN=$writer ruled round_trips "INCONCLUSIVE | stream of 9 bytes, written by $writer | .*/stderr.$writer.txt" 'the plaintext does not reach the writer'
     for reader in rust go; do
         ruled round_trips "accepted stream of 9 bytes, written by $writer, read by $reader | $reader key big.$writer.age big.plain$" 'each file is read by each reader'
     done
@@ -477,28 +499,39 @@ CODE=3 ruled seed_control 'PASS | ' 'the wrong seed is refused'
 CODE=0 ruled seed_control 'INCONCLUSIVE | ' 'the wrong seed is accepted'
 CODE=2 ruled seed_control 'INCONCLUSIVE | ' 'the seeds could not be compared'
 
-# The recovery key of a stub vector is the exit code of derivation_agrees. write-vectors.sh writes two vectors for each synthetic key, tested above.
-rule vectors check_vectors 'SYNTHETIC_KEYS=${KEYS-one}
+# The recovery key of a stub vector starts with the exit code of derivation_agrees. write-vectors.sh writes two vectors for each synthetic key, tested above.
+rule vectors check_vectors 'SYNTHETIC_KEYS=${KEYS-0-a}
 rm -f "$HERE/vectors.tsv"
 [ -z "${VECTORS-}" ] || printf "$VECTORS" >"$HERE/vectors.tsv"
-derivation_agrees() { RECIPIENT=recipient; return "$1"; }
+derivation_agrees() { RECIPIENT=recipient; return "${1%%-*}"; }
 derive() { echo "$3"; [ "$3" != "${BROKEN-}" ]; }
 check_vectors'
-good='raw\t0\tcheck\tidentity\trecipient\n'
+vector() { # label reading, key, seed. Prints the line with its tabs as printf reads them.
+    printf '%s\\t%s\\t%s\\tidentity\\trecipient\\n' "$1" "$2" "${3-check}"
+}
+raw_a=$(vector raw 0-a) end_a=$(vector terminated 0-a) raw_b=$(vector raw 0-b) end_b=$(vector terminated 0-b)
+other_set() { # how many vectors are repeated or not expected, how many are missing, of how many, what happens
+    ruled vectors "INCONCLUSIVE | pinned vectors | repeated or not expected: $1, missing: $2 of $3\$" "$4"
+}
 ruled vectors 'INCONCLUSIVE | pinned vectors | no vectors.tsv' 'there is no file'
 VECTORS='# comment\n' ruled vectors 'INCONCLUSIVE | pinned vectors | vectors.tsv holds no vector' 'the file holds a comment only'
-VECTORS="# comment\n$good$good" ruled vectors 'PASS | pinned vectors | 2 vectors match' 'all agree'
-KEYS='one two' VECTORS="$good$good$good$good" ruled vectors 'PASS | pinned vectors | 4 vectors match' 'two keys have four vectors'
-VECTORS=$good ruled vectors 'INCONCLUSIVE | pinned vectors | .* 1 vectors, not 2$' 'a vector is missing'
-VECTORS="$good$good$good" ruled vectors 'INCONCLUSIVE | pinned vectors | .* 3 vectors, not 2$' 'there is a vector too many'
-KEYS='one two' VECTORS="$good$good" ruled vectors 'INCONCLUSIVE | pinned vectors | .* 2 vectors, not 4$' 'the vectors of one key are missing'
-VECTORS="raw\t0\tother\tidentity\trecipient\n$good" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'a seed differs'
-VECTORS="raw\t0\tcheck\tother\trecipient\n$good" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'an identity differs'
-VECTORS="raw\t1\tcheck\tidentity\trecipient\n$good" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'the implementations disagree'
-VECTORS="raw\t2\tcheck\tidentity\trecipient\n$good" ruled vectors 'INCONCLUSIVE | pinned vectors | 1 of 2' 'a vector could not be compared'
+VECTORS="# comment\n$raw_a$end_a" ruled vectors 'PASS | pinned vectors | 2 vectors match' 'all agree'
+KEYS='0-a 0-b' VECTORS="$end_b$raw_a$raw_b$end_a" ruled vectors 'PASS | pinned vectors | 4 vectors match' 'two keys have four vectors, in any order'
+VECTORS=$raw_a other_set 0 1 2 'a vector is missing'
+VECTORS="$raw_a$end_a$raw_a" other_set 1 0 2 'there is a vector too many'
+KEYS='0-a 0-b' VECTORS="$raw_a$end_a" other_set 0 2 4 'the vectors of one key are missing'
+KEYS='0-a 0-b' VECTORS="$raw_a$raw_a$raw_a$raw_a" other_set 3 3 4 'one vector stands there four times'
+KEYS='0-a 0-b' VECTORS="$raw_a$end_a$raw_b$raw_b" other_set 1 1 4 'one vector stands in the place of another reading'
+VECTORS="$raw_a$end_b" other_set 1 1 2 'a key is not a synthetic one'
+VECTORS="$raw_a$(vector other 0-a)" other_set 1 1 2 'a label reading is unknown'
+VECTORS="$raw_a$(vector terminated '0-*')" other_set 1 1 2 'a key is a pattern that fits a synthetic one'
+VECTORS="$(vector raw 0-a other)$end_a" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'a seed differs'
+VECTORS="raw\t0-a\tcheck\tother\trecipient\n$end_a" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'an identity differs'
+VECTORS="$(vector raw 1-a)$end_a" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'the implementations disagree'
+VECTORS="$(vector raw 2-a)$end_a" ruled vectors 'INCONCLUSIVE | pinned vectors | 1 of 2' 'a vector could not be compared'
 VECTORS='raw\t1\t\t\t\nraw\t2\t\t\t\n' ruled vectors 'FAIL | pinned vectors | 1 of 2' 'one vector differs and one could not be compared'
-BROKEN=identity VECTORS=$good ruled vectors 'INCONCLUSIVE | pinned vectors | 1 of 1' 'the script gives no identity'
-BROKEN=check VECTORS=$good ruled vectors 'INCONCLUSIVE | pinned vectors | 1 of 1' 'the script gives no seed'
+BROKEN=identity VECTORS=$raw_a ruled vectors 'INCONCLUSIVE | pinned vectors | 1 of 1' 'the script gives no identity'
+BROKEN=check VECTORS=$raw_a ruled vectors 'INCONCLUSIVE | pinned vectors | 1 of 1' 'the script gives no seed'
 
 rule decrypt 'new_call decrypt' 'CALLS=0 BIN=$HERE READING=raw SANDBOX=(/usr/bin/env)
 derive() { echo stub; [ "${BROKEN-}" != script ]; }
@@ -510,6 +543,18 @@ ruled decrypt 'exit 0$' 'the reader accepts the file'
 CODE=3 ruled decrypt 'exit 3$' 'the reader refuses the file'
 BROKEN=script ruled decrypt 'exit 90$' 'the derivation script fails'
 BROKEN=output ruled decrypt 'exit 90$' 'the plaintext cannot be written'
+
+rule encrypt 'new_call encrypt' 'CALLS=0 BIN=$HERE/writer
+head -c 200000 /dev/zero >"$OUT/full.txt"
+encrypt rust recipient "${PLAINTEXT-$OUT/full.txt}" "$OUT/written.age"
+echo "exit $?"'
+mkdir "$tmp/rules/writer"
+stub "$tmp/rules/writer/rust-age" '[ -n "${DEAF-}" ] || cat >/dev/null; exit "${CODE-0}"'
+ruled encrypt 'exit 0$' 'the writer accepts the plaintext'
+CODE=3 ruled encrypt 'exit 3$' 'the writer fails'
+CODE=3 DEAF=1 ruled encrypt 'exit 3$' 'the writer fails before it has read the plaintext'
+DEAF=1 ruled encrypt 'exit 0$' 'the writer leaves plaintext unread and reports no error, which the comparison finds'
+PLAINTEXT=/nonexistent ruled encrypt 'exit 90$' 'the plaintext cannot be read'
 
 rule new_call new_call 'CALLS=0
 for turn in one two; do new_call; echo "$turn ${STDERR##*/} ${PLAIN##*/}"; done'
@@ -580,7 +625,7 @@ json=
 for type in ${INSPECT-$TYPES}; do json="$json${json:+, }\"$type\""; done
 echo "{\"stanza_types\": [$json]}" >"$HERE/age-inspect.json"
 check_header stub'
-stub "$tmp/rules/age-inspect" 'cat "$0.json"'
+stub "$tmp/rules/age-inspect" 'cat "$0.json"; exit "${CODE-0}"'
 TYPES=mlkem768x25519 ruled header 'PASS | ' 'one stanza'
 TYPES='mlkem768x25519 x-grease' ruled header 'INCONCLUSIVE | ' 'one stanza and a grease stanza'
 TYPES='' ruled header 'FAIL | ' 'no stanza'
@@ -589,6 +634,7 @@ TYPES='mlkem768x25519 mlkem768x25519' ruled header 'FAIL | ' 'two stanzas'
 TYPES='mlkem768x25519 X25519' ruled header 'FAIL | ' 'a stanza of another type'
 TYPES=mlkem768x25519 INSPECT='mlkem768x25519 X25519' ruled header 'INCONCLUSIVE | ' 'age-inspect lists another stanza'
 TYPES=mlkem768x25519 INSPECT='"' ruled header 'INCONCLUSIVE | ' 'the output of age-inspect cannot be read'
+TYPES=mlkem768x25519 CODE=1 ruled header 'INCONCLUSIVE | ' 'age-inspect lists the stanza and then fails'
 
 rule scan_disk scan_disk 'STARTED=7 PY=python SANDBOX=(echo) HOME=/home
 getconf() { echo "$1"; }
@@ -606,12 +652,14 @@ new_output() { :; }
 sysctl() { :; }
 prepare() { [ "$VERDICT" != none ] || stop; }
 date() { echo 1000; }
+tee() { command tee "$@"; [ -z "${TORN-}" ]; }
 scan_disk() { cat >/dev/null; echo "started at $STARTED"; }
 derivation_agrees() { RECIPIENT=stub; }
 ('"$(sed -n '/^require_guest >/,$p' run.sh)"')
 echo "exit $?"'
 VERDICT=none ruled main 'exit 2$' 'the setup stops'
 VERDICT=FAIL ruled main 'exit 1$' 'a check fails'
+TORN=1 VERDICT=PASS ruled main 'exit 2$' 'raw.txt cannot be written'
 VERDICT=INCONCLUSIVE ruled main 'Checks: 0 PASS, 0 FAIL, 2 INCONCLUSIVE' 'a check is undecided'
 VERDICT=PASS ruled main 'Checks: 1 PASS, 0 FAIL, 1 INCONCLUSIVE' 'a check passes'
 VERDICT=PASS ruled main 'exit 3$' 'only the CI clause is open'
@@ -644,12 +692,20 @@ mkdir -p "$tmp/build/go-reference" "$build_home" "$tmp/build-bin"
 printf 'name = "age"\n' >"$tmp/build/Cargo.lock"
 for tool in cp grep mkdir mv rm touch; do ln -s "$(command -v "$tool")" "$tmp/build-bin/$tool"; done
 stub "$tmp/build-bin/rustc" 'echo "rustc 1.100.1 (stub)"'
-stub "$tmp/build-bin/cargo" 'mkdir -p "$CARGO_TARGET_DIR/release"; touch "$CARGO_TARGET_DIR/release/kexat-spike-f5-sp-6"; echo "HOME=$HOME" >"$CARGO_TARGET_DIR/home.txt"'
+stub "$tmp/build-bin/cargo" '[ "$1" != --version ] || exit "${NO_VERSION-0}"
+mkdir -p "$CARGO_TARGET_DIR/release"; touch "$CARGO_TARGET_DIR/release/kexat-spike-f5-sp-6"; echo "HOME=$HOME" >"$CARGO_TARGET_DIR/home.txt"'
 stub "$tmp/build-bin/go" 'mkdir -p "$HOME/Library/Application Support/go/telemetry"
 echo "$1" >>"$CALLS"
 case $1 in
     env) echo go1.27.5 ;;
-    version) echo "dep filippo.io/age ${AGE-v1.4.0} h1:${SUM-1WiolPTPrUqRHJEnqIBkUs31omwmDJTLFwVln7MHorI=}" ;;
+    version)
+        shift 2
+        for file; do
+            age=v1.4.0
+            [ "${file##*/}" != "${OTHER_AGE-}" ] || age=v1.4.1
+            echo "$file: go1.27.5"
+            echo "dep filippo.io/age $age h1:${SUM-1WiolPTPrUqRHJEnqIBkUs31omwmDJTLFwVln7MHorI=}"
+        done ;;
 esac'
 stub "$tmp/build-bin/codesign" ''
 stub "$tmp/build-bin/shasum" 'echo "stub checksum"; exit "${SHASUM-0}"'
@@ -660,7 +716,7 @@ stub "$tmp/build-bin/shasum" 'echo "stub checksum"; exit "${SHASUM-0}"'
     printf 'echo STARTED\nexit 0\n'
 } >"$tmp/build-part.sh"
 CALLS="$tmp/go-calls.txt" HOME="$build_home" PATH="$tmp/build-bin" /bin/bash "$tmp/build-part.sh" >"$tmp/said.txt" 2>&1
-grep -q STARTED "$tmp/said.txt" && [ "$(tr '\n' ' ' <"$tmp/go-calls.txt")" = 'env build version ' ]
+grep -q STARTED "$tmp/said.txt" && [ "$(uniq "$tmp/go-calls.txt" | tr '\n' ' ')" = 'env build version ' ]
 check "the lines of build.sh run to the end with stub programs" $?
 [ -z "$(ls -A "$build_home")" ] && [ -n "$(find "$tmp/build/target" -name telemetry)" ]
 check "every go command of build.sh keeps its usage counters in target/" $?
@@ -672,13 +728,16 @@ SHASUM=1 CALLS="$tmp/go-calls.txt" HOME="$build_home" PATH="$tmp/build-bin" /bin
 grep -q 'cannot record the checksums' "$tmp/said.txt" && [ ! -e "$tmp/build/target/bin.sha256" ]
 check "build.sh leaves no checksum list when it cannot finish it" $?
 
-other_age() { # what differs. The variables before the call make it differ.
+build_stops() { # what is wrong, words of the refusal. The variables before the call make it wrong.
     CALLS="$tmp/go-calls.txt" HOME="$build_home" PATH="$tmp/build-bin" /bin/bash "$tmp/build-part.sh" >"$tmp/said.txt" 2>&1
-    ! grep -q STARTED "$tmp/said.txt" && grep -q 'do not carry the pinned age version and checksum$' "$tmp/said.txt"
+    ! grep -q STARTED "$tmp/said.txt" && grep -q "$2\$" "$tmp/said.txt"
     check "build.sh stops: $1" $?
 }
-AGE=v1.4.1 other_age 'another age version'
-SUM=stub other_age 'another age checksum'
+for program in age age-keygen age-inspect encodecheck; do
+    OTHER_AGE=$program build_stops "another age version in $program only" "$program does not carry the pinned age version and checksum"
+done
+SUM=stub build_stops 'another age checksum' 'does not carry the pinned age version and checksum'
+NO_VERSION=1 build_stops 'a version cannot be recorded' 'cannot record the versions'
 
 echo "failed checks: $failures"
 [ "$failures" = 0 ]
