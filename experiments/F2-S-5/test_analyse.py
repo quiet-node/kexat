@@ -169,6 +169,29 @@ class Checks(Graph):
         del self.packages["kexat-wire"]
         self.assertStatus(self.judge()["a1"], "FAIL", "kexat-wire")
 
+    def test_a_direct_crate_that_differs_from_the_list(self):
+        for field, value in (("req", "^0.13.0"), ("uses_default_features", True), ("features", ["extra"]), ("source", "git+https://example.invalid/age")):
+            with self.subTest(field=field):
+                self.setUp()
+                next(d for d in self.packages["kexat-crypto"]["dependencies"] if d["name"] == "age")[field] = value
+                self.assertStatus(self.judge()["a1"], "FAIL", "declares age as")
+
+    def test_a_client_crate_outside_the_courier(self):
+        self.add("ureq", "3.0.0")
+        self.use("kexat-courier", "ureq")
+        self.assertStatus(self.judge()["b1"], "PASS")
+        self.setUp()
+        self.add("ureq", "3.0.0")
+        self.use("kexatd", "ureq")
+        self.assertStatus(self.judge()["b1"], "FAIL", "kexatd")
+
+    def test_an_executable_that_resolves_a_banned_crate(self):
+        for exe, banned in (("kexat", "libsqlite3-sys"), ("kexat-uninstall", "subtle")):
+            with self.subTest(exe=exe):
+                self.setUp()
+                self.use(exe, banned)
+                self.assertStatus(self.judge()["b2"], "FAIL", f"{exe} resolves {banned}")
+
     def test_no_transitive_crate_is_not_a_pass_on_an_empty_graph(self):
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             analyse.check_direct([], [])
