@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panels F4 and F2); RSA narrowing accepted 2026-12-07 (PD-39, narrowing PD-12; formerly PRD OQ-41). Pending spikes F4/S4, F2/S-1. Amended 2026-12-07 (PD-39, see Amendment). Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust core; ECDSA signing and some host-key verification have no library in ADR 0045 yet.
+Accepted 2026-12-07 (decision panels F4 and F2); RSA narrowing accepted 2026-12-07 (PD-39, narrowing PD-12; formerly PRD OQ-41). Pending spikes F4/S4, F2/S-1. Amended 2026-12-07 (PD-39, see Amendment). Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust core; ECDSA signing and some host-key verification have no library in ADR 0045 yet. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): SSH signing is not part of 0.1 and is a later item, so spike F4/S4 does not gate 0.1.
 
 ## Date
 
