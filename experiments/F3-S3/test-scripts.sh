@@ -52,7 +52,7 @@ starts() { # script, argument. The variables below change one part of the allowe
     if [ -n "${USED:-}" ]; then echo "$USED" >"$used"; fi
     if [ "${STAMP_TEXT-}" != none ]; then printf '%s' "${STAMP_TEXT-INTACT 1
 }" >"$tmp/stamp"; fi
-    env -u SSH_CONNECTION ${SSH:+"SSH_CONNECTION=$SSH"} HOME="$tmp" TERM_PROGRAM="${TERMINAL-Apple_Terminal}" \
+    env -u SSH_CONNECTION PATH="$tmp/bin" ${SSH:+"SSH_CONNECTION=$SSH"} HOME="$tmp" TERM_PROGRAM="${TERMINAL-Apple_Terminal}" \
         GUEST="${GUEST-1}" USER_ID="${USER_ID-501}" GROUPS_OF_USER="${GROUPS_OF_USER-staff admin}" SIP="${SIP-enabled}" \
         STAMP_OWNER="${STAMP_OWNER-0}" PERL="${PERL-/usr/bin/perl}" /bin/bash "$tmp/$1" "${2:-}" >"$tmp/said.txt" 2>&1
     grep -q STARTED "$tmp/said.txt"
