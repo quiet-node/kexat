@@ -43,7 +43,7 @@ boot=$(field "$(field / APFSPhysicalStores.0.APFSPhysicalStore)" ParentWholeDisk
 
 results=/private/var/db/kxspike-QA-S-5
 # mkdir fails if the name exists, also as a link.
-mkdir "$results" 2>/dev/null || refuse "cannot make a new $results; each image is scanned once"
+mkdir "$results" 2>/dev/null || refuse "cannot make a new $results; each scanner guest scans once"
 
 scan_image() {
     sw_vers
