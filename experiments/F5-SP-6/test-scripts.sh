@@ -788,6 +788,25 @@ EVIDENCE=$scan_key collects 'the last scan did not run' '' 'texts=2 files=9 unse
 EVIDENCE=$scan_key collects 'the last scan did not reach the output directory' '' "${last_line/canary=1/canary=0}" '' "$scan_key"
 collects 'raw.txt holds a crash trace' './stderr.1.txt ' "$last_line" 'goroutine 1 [running]:'
 collects 'the error file holds a crash trace' './raw.txt ' "$last_line" '' 'goroutine 1 [running]:'
+# A second try finds the folder of the first one. It starts in $HOME, as the tester does.
+way_back=$(grep '^9\. ' README.md | grep -oE '`[^`]*`' | tr -d '`' | grep -xF 'rm -r ~/f5-sp-6-out')
+again() { # shell, what is typed before the commands. Leaves the names of all files in the home folder in $left.
+    rm -rf "$tmp/collect"
+    mkdir -p "$tmp/collect/f5-sp-6-out"
+    echo first >"$tmp/collect/f5-sp-6-out/first-try.txt"
+    { printf '%s\n' "$2"; cat "$tmp/step9.sh"; } >"$tmp/again.sh"
+    (cd "$tmp/collect" && HOME="$tmp/collect" "/bin/$1" "$tmp/again.sh") >"$tmp/said.txt" 2>&1
+    left=$(cd "$tmp/collect" && find . -type f | sort | tr '\n' ' ')
+}
+collects 'the first try' './raw.txt ./stderr.1.txt ' "$last_line"
+for shell in bash zsh; do
+    again "$shell" ''
+    [ "$left" = './f5-sp-6-out/first-try.txt ' ] && grep -q 'File exists' "$tmp/said.txt"
+    check "step 9 in $shell, a second try: it stops at mkdir and writes no file" $?
+    again "$shell" "$way_back"
+    [ "$left" = './f5-sp-6-out/raw.txt ./f5-sp-6-out/stderr.1.txt ./f5-sp-6-out/verdicts.txt ' ]
+    check "step 9 in $shell, a second try after the way back: it copies the files again" $?
+done
 
 echo "failed checks: $failures"
 [ "$failures" = 0 ]
