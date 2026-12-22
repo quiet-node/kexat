@@ -17,6 +17,7 @@ stop() { echo "INCONCLUSIVE | setup | $1"; exit 2; }
 
 [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || stop "not a guest: refusing to start"
 [ "$(id -u)" != 0 ] || stop "run as the ordinary guest user, not as root"
+[ -z "${SSH_CONNECTION:-}" ] || stop "remote login: use the Terminal app on the guest's own screen"
 sw_vers
 csrutil status
 # With SIP off the kernel applies other rules to the environment, so no line would mean anything.

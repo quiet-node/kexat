@@ -56,9 +56,9 @@ The row passes only with three PASS lines. An INCONCLUSIVE line is not a pass.
   - `run.sh`: the steps that need no administrator (`prepare`, `plant-log`, `plant-disk`).
   - `admin-log.sh`: target guest, root: collects the log archive and scans it.
   - `admin-scan-image.sh`: scanner guest, root: scans the target's disk image.
-  - `test-scripts.sh`: checks parts of the two administrator scripts with stub programs; not part of a run.
+  - `test-scripts.sh`: checks parts of `run.sh` and the two administrator scripts with stub programs; not part of a run.
   - `.gitignore`: keeps outputs and the built program out of the repository.
-- **How to build and run it:** `./run.sh prepare` in this folder builds `canary` into `~/kxspike-QA-S-5` in the guest and runs its self-test. The other commands are in Steps. Every script and the program refuse to run outside a virtual machine.
+- **How to build and run it:** `./run.sh prepare` in this folder builds `canary` into `~/kxspike-QA-S-5` in the guest and runs its self-test. The other commands are in Steps. Every script of a run and the program refuse to start outside a virtual machine; `test-scripts.sh` uses stub programs only and runs anywhere.
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
 
 ### Environment
@@ -83,7 +83,7 @@ About 90 minutes, of which about 30 need a person. The minutes are estimates, no
 **A. Make the guest (owner, about 40 minutes, mostly waiting)**
 
 1. In the guest tool, create one macOS guest: 4 GB to 8 GB of memory, a disk of at least 80 GB in **raw** format (in UTM, untick the ASIF option), no shared folder. The host needs about 100 GB free for both guests.
-2. In the macOS setup assistant, leave **FileVault off** and skip the Apple Account. With FileVault on, `run.sh prepare` stops.
+2. Generate the password of the guest's administrator account in the Terminal of the test account with `echo "throwaway-$(openssl rand -hex 6)"`, and use exactly that password, not one of your own. In the macOS setup assistant, leave **FileVault off** and skip the Apple Account. With FileVault on, `run.sh prepare` stops.
 3. In the guest's Terminal, install the compiler and `git`: `xcode-select --install`.
 
 **B. Prepare, then clone (anyone in the guest, about 10 minutes)**
@@ -99,7 +99,7 @@ About 90 minutes, of which about 30 need a person. The minutes are estimates, no
 
 **C. Target guest: the log (about 5 minutes)**
 
-7. Start the target, go to the same folder and run `./run.sh plant-log`. Expect `LOG_EVENTS 39` after about 15 seconds.
+7. Start the target, go to the same folder and run `./run.sh plant-log`. Expect `LOG_EVENTS 39` after about 15 seconds. It runs once per guest: a second run is refused, because the scan could not tell the two apart.
 8. Within 10 minutes, the owner runs `sudo ./admin-log.sh "$HOME/kxspike-QA-S-5"`. Expect one line that starts with `PASS log`, `FAIL log` or `INCONCLUSIVE log`. Copy the output of `~/kxspike-QA-S-5/log-scan.txt` into Raw outcome now, without the guest user's name: after step 10 this guest is not started again.
 
 **D. Target guest: swap and files (anyone in the guest, about 15 minutes)**
@@ -141,7 +141,7 @@ About 90 minutes, of which about 30 need a person. The minutes are estimates, no
 
 - **Swap.** If the swap clause fails because of encryption, maintainers decide what a swap scan can mean. Nothing in the records approves another method.
 - **Log text.** `admin-log.sh` also searches the text that `log show` prints. The criterion speaks of the raw scanner, so this search is information only. If raw bytes miss forms that the text shows, whether a decoded search may count is a question for maintainers. `log show` prints the two UTF-16 events as hex, so they are not expected there.
-- **Limits of the swap proof.** That noise pages were swapped follows from the amounts. That the sparse pages were swapped too is expected, not proven: when only sparse forms are missing, the clause is INCONCLUSIVE, and a PASS still needs both kinds.
+- **Limits of the swap proof.** That noise pages were swapped follows from the amounts. That the sparse pages were swapped too is expected, not proven: when only sparse forms are missing, the clause is INCONCLUSIVE, and a PASS still needs both kinds. The scan counts swap canaries over the whole image and does not show that a hit lies inside a swap file.
 
 ## Result
 

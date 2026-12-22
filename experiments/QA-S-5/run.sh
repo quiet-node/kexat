@@ -79,6 +79,10 @@ prepare)
     prepare 2>&1 | tee "$out/prepare.txt"
     ;;
 plant-log)
+    if [ -e "$out/plant-log.txt" ]; then
+        echo "REFUSED: this guest's log was planted already; start again from a fresh guest" >&2
+        exit 1
+    fi
     "$canary" plant-log "$masked" 2>&1 | tee "$out/plant-log.txt"
     ;;
 plant-disk)

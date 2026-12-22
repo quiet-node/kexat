@@ -84,9 +84,9 @@ The row names macOS 15, 26 and 27. The first run uses the newest guest the host 
 
 ### Steps
 
-Expected time: about 10 minutes, plus creating the guest and installing the tools. Use the Terminal app on the guest's own screen, not a remote login, because macOS chooses the crash report directory by how the program was started.
+Expected time: about 10 minutes, plus creating the guest and installing the tools. Use the Terminal app on the guest's own screen, not a remote login, because macOS chooses the crash report directory by how the program was started; `run.sh` stops in an SSH session.
 
-1. A person, on the host in the separate test account: create the guest with UTM, with a guest user that is an administrator of the guest. (Guest creation time.)
+1. A person, on the host in the separate test account: create the guest with UTM, with a guest user that is an administrator of the guest. Generate the password of the guest's administrator account in the Terminal of the test account with `echo "throwaway-$(openssl rand -hex 6)"`, and use exactly that password, not one of your own. (Guest creation time.)
 2. A person, in the guest: `xcode-select --install`, then accept the dialog. This installs `git` and `clang`. (About 10 minutes, once.)
 3. Anyone in the guest: `git clone https://github.com/quiet-node/kexat.git ~/kexat`, then `git -C ~/kexat checkout <commit of this folder>`. Nothing is shared from the host. (1 minute.)
 4. Anyone in the guest: `cd ~/kexat/experiments/TM-SP-27 && ./run.sh`. The tester sees the macOS version, `System Integrity Protection status: enabled.`, then one line per check. The crash part waits up to 3 minutes for each report. (2 to 7 minutes.)
@@ -111,6 +111,7 @@ If `run.sh` is stopped early, its child programs end by themselves within one ho
 
 ### Limits
 
+- The environment control of `KERN_PROCARGS2` and `ps -E` reads the reader's own process, which the kernel never hides from itself. That the reader can see the environment of another process shows only where another case, such as `plain`, is VISIBLE by the same route. If no case is, a "not visible" line does not tell a hidden environment from a reader that cannot see any.
 - The child is started by a shell and not by `kexat run`, which does not exist yet. The values reach it by the same two routes.
 - "Not visible" for standard input covers the routes named here only. Another program that opens the pipe, the child's memory or its files is not tested.
 - The grandchild starts after its parent has read standard input to the end. A parent that leaves input unread passes the open stream on, and a parent that copies the value onward discloses it; neither is tested.
