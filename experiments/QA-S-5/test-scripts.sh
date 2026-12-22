@@ -165,10 +165,17 @@ refuses "admin-scan-image.sh refuses an APFS container" "REFUSED: disk4 is not a
 refuses "admin-scan-image.sh refuses a writable disk" "REFUSED: disk4 is writable: attach the image as a read-only removable drive" WRITABLE=true "${image[@]}"
 refuses "admin-scan-image.sh refuses the disk the guest runs from" "REFUSED: disk4 is the disk this guest runs from" BOOT=disk4 "${image[@]}"
 
+readable() { # file. True if others can enter the results folder and read the file, as the guest user must without root.
+    [ -n "$(find "$results" -maxdepth 0 -perm -055)" ] && [ -n "$(find "$1" -perm -044)" ]
+}
+
+umask 077 # the strictest caller: the administrator scripts must open their results themselves
 before=$(find "$prepared" -ls)
 run admin-log.sh "$prepared"
 [ "$status" = 0 ] && [[ $shown == *$'ARCHIVE\nJUDGED 1'* ]] && [ "$(cat "$results/log-scan.txt")" = "$shown" ] && [ "$(cat "$results/archive.bin")" = ARCHIVE ]
 check "admin-log.sh scans the archive and keeps the output in the results folder" $?
+readable "$results/log-scan.txt"
+check "admin-log.sh lets the guest user read its results" $?
 [ "$(find "$prepared" -ls)" = "$before" ]
 check "admin-log.sh writes nothing in the guest user's folder" $?
 refuses "admin-log.sh refuses a second scan" "REFUSED: cannot make a new $results; each guest is scanned once" admin-log.sh "$prepared"
@@ -176,13 +183,17 @@ rm -r "$results"
 run "${image[@]}"
 [ "$status" = 0 ] && [[ $shown == *$'IMAGE\nJUDGED 1' ]] && [ "$(cat "$results/image-scan.txt")" = "$shown" ]
 check "admin-scan-image.sh scans the image and keeps the output in the results folder" $?
+readable "$results/image-scan.txt"
+check "admin-scan-image.sh lets the guest user read its results" $?
 [ "$(find "$prepared" -ls)" = "$before" ]
 check "admin-scan-image.sh writes nothing in the guest user's folder" $?
-refuses "admin-scan-image.sh refuses a second scan" "REFUSED: cannot make a new $results; each image is scanned once" "${image[@]}"
+refuses "admin-scan-image.sh refuses a second scan" "REFUSED: cannot make a new $results; each scanner guest scans once" "${image[@]}"
+refuses "admin-scan-image.sh refuses a scan of another image and does not blame the image" "REFUSED: cannot make a new $results; each scanner guest scans once" \
+    admin-scan-image.sh "$prepared" disk5 "${image[@]:3}"
 rm -r "$results"
 ln -s "$tmp/victim" "$results"
 refuses "admin-log.sh refuses a results folder that is a link" "REFUSED: cannot make a new $results; each guest is scanned once" admin-log.sh "$prepared"
-refuses "admin-scan-image.sh refuses a results folder that is a link" "REFUSED: cannot make a new $results; each image is scanned once" "${image[@]}"
+refuses "admin-scan-image.sh refuses a results folder that is a link" "REFUSED: cannot make a new $results; each scanner guest scans once" "${image[@]}"
 rm "$results"
 
 # A program of the guest user plants links to a pipe while the log is collected. Descriptor 9 keeps the pipe open, so no writer waits.
