@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Throwaway spike code for F5/SP-6: looks for key material in files.
 
-Usage: scan-disk.py STARTED PATH... with one text per line on standard input. The first text is a canary that is known to be in one file. The other texts are key material and are never printed. A line of 64 hexadecimal digits is also searched as 32 raw bytes.
+Usage: scan-disk.py STARTED RECORD PATH... with one text per line on standard input. The first text is a canary that is known to be in one file. The other texts are key material and are never printed. A line of 64 hexadecimal digits is also searched as 32 raw bytes.
 
 Only the content of regular files of the calling user is read; names and extended attributes are not searched. A PATH may be a symbolic link, but links below it are not followed. A PATH that does not exist is skipped.
 
-A directory that cannot be listed always counts as unreadable, because its own change time says nothing about the files below it. A regular file that cannot be read counts as unreadable when it changed after STARTED (seconds since 1970); an older one cannot hold a key of this run.
+A directory that cannot be listed counts as unreadable whatever its age, because its own change time says nothing about the files below it. The one exception: RECORD is the output of an earlier scan, or /dev/null, and a directory that it names as unreadable counts as unsearched. A regular file that cannot be read counts as unreadable when it changed after STARTED (seconds since 1970); an older one cannot hold a key of this run.
 """
 
 import mmap
@@ -22,18 +22,18 @@ def main():
         sys.exit("scan-disk: the texts to look for are missing")
     if not all(sys.argv[2:]):
         sys.exit("scan-disk: a path is empty")
+    with open(sys.argv[2]) as record:
+        known = set(record.read().splitlines())
     canary, secrets = texts[0], texts[1:]
     secrets += [bytes.fromhex(text.decode()) for text in secrets if re.fullmatch(rb"[0-9a-f]{64}", text)]
-    counts = {"files": 0, "canary": 0, "secret": 0, "unreadable": 0}
-
-    def unreadable(path):
-        counts["unreadable"] += 1
-        print("unreadable:", path)
+    counts = {"files": 0, "unsearched": 0, "canary": 0, "secret": 0, "unreadable": 0}
 
     def unlistable(error):
         # A path that does not exist holds nothing, and scan() has handled a path given as a file.
         if not isinstance(error, (FileNotFoundError, NotADirectoryError)):
-            unreadable(error.filename)
+            line = "unreadable folder: %a" % error.filename
+            counts["unsearched" if line in known else "unreadable"] += 1
+            print(line)
 
     def scan(path):
         status = None
@@ -52,12 +52,13 @@ def main():
             return
         except OSError:
             if status is None or status.st_ctime >= started:
-                unreadable(path)
+                counts["unreadable"] += 1
+                print("unreadable file: %a" % path)
         except ValueError:
             # The file became empty between the two calls.
             return
 
-    for root in map(os.path.realpath, sys.argv[2:]):
+    for root in map(os.path.realpath, sys.argv[3:]):
         scan(root)
         for directory, _, names in os.walk(root, onerror=unlistable):
             for name in names:

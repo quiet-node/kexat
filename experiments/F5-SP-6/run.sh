@@ -241,6 +241,13 @@ check_header() { # writer
     fi
 }
 
+# Searches every place for the texts on standard input.
+scan_disk() { # output of an earlier scan, or /dev/null
+    "${SANDBOX[@]}" "$PY" -I -B "$HERE/scan-disk.py" "$STARTED" "$1" "$OUT" "$HERE" \
+        "$(getconf DARWIN_USER_TEMP_DIR)" "$(getconf DARWIN_USER_CACHE_DIR)" /private/tmp /private/var/tmp \
+        "$HOME/.bash_history" "$HOME/.zsh_history" "$HOME/.zsh_sessions"
+}
+
 check_disk() {
     local canary report summary key reading
     canary="kxspike-canary-$(head -c 12 /dev/urandom | xxd -p)"
@@ -255,9 +262,7 @@ check_disk() {
                 derive "$key" "$reading" check
             done
         done
-    } | "${SANDBOX[@]}" "$PY" -I -B "$HERE/scan-disk.py" "$STARTED" "$OUT" "$HERE" \
-        "$(getconf DARWIN_USER_TEMP_DIR)" "$(getconf DARWIN_USER_CACHE_DIR)" /private/tmp /private/var/tmp \
-        "$HOME/.bash_history" "$HOME/.zsh_history" "$HOME/.zsh_sessions") || {
+    } | scan_disk "$OUT/unlistable.txt") || {
         result INCONCLUSIVE "identity never on disk" "the scan failed"
         return
     }
@@ -266,7 +271,7 @@ check_disk() {
     # 15 texts: the canary, and for each of two keys the key itself and three lines for each label reading.
     case $summary in
         "texts=15 "*" canary=1 secret=0 unreadable=0")
-            result PASS "identity never on disk" "every program that read a key was blocked from opening files for writing; $summary" ;;
+            result PASS "identity never on disk" "every program that read a key, but not the shell that runs them, was blocked from opening files for writing; $summary" ;;
         "texts=15 "*" secret=0 "*) result INCONCLUSIVE "identity never on disk" "$summary" ;;
         "texts=15 "*) result FAIL "identity never on disk" "$summary" ;;
         *) result INCONCLUSIVE "identity never on disk" "the scan did not get all texts: $summary" ;;
@@ -279,6 +284,10 @@ main() {
     require_guest
     sysctl hw.model
     prepare
+    # The scanner needs two texts, and no recovery key exists yet.
+    printf 'stand-in text %s for the first scan\n' 1 2 | scan_disk /dev/null >"$OUT/unlistable.txt" || stop "the first disk scan failed"
+    echo "First disk scan. A folder that it names as unreadable counts as unsearched, not as unreadable, in the last one:"
+    cat "$OUT/unlistable.txt"
 
     KEY=$(new_recovery_key)
     OTHER_KEY=$(new_recovery_key)

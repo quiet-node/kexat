@@ -90,7 +90,7 @@ scanned 'a folder that cannot be listed counts, although it is older' 'secret=0 
 scanned 'a file that cannot be read counts when it changed after the start' 'secret=0 unreadable=1$' 0 "$scan/plain"
 scanned 'a file that cannot be read does not count when it is older' 'secret=0 unreadable=0$' "$later" "$scan/plain"
 scanned 'a path given as a symbolic link is read' 'secret=1 unreadable=0$' "$later" "$tmp/linked/history"
-scanned 'a missing path is skipped' 'files=0 canary=0 secret=0 unreadable=0$' 0 "$tmp/missing"
+scanned 'a missing path is skipped' 'files=0 unsearched=0 canary=0 secret=0 unreadable=0$' 0 "$tmp/missing"
 scanned 'an empty path stops the scan' '^scan-disk: a path is empty$' 0 ''
 scanned 'the record of an earlier scan holds a folder and a file' 'secret=0 unreadable=2$' 0 "$scan"
 cp "$tmp/said.txt" "$tmp/record.txt"
