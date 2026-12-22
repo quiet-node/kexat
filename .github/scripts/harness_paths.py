@@ -169,7 +169,7 @@ def load_manifest(mode, blob):
         raise CheckError(f"a Cargo.toml is larger than {MANIFEST_CAP_BYTES} bytes")
     try:
         return tomllib.loads(git("cat-file", "blob", blob).decode("utf-8"))
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError) as err:
+    except (ValueError, RecursionError) as err:
         raise CheckError(f"a Cargo.toml could not be parsed: {err}") from err
 
 
@@ -188,8 +188,15 @@ def split_manifest(doc):
 
 
 def canonical(value):
-    """Return a text form that tells `1` from `true`, which compare equal in Python."""
-    return json.dumps(value, sort_keys=True, default=repr)
+    """Return a text form that is equal only for values of the same type and content.
+
+    Python compares `1` and `true` as equal. A date or time is tagged with null, which TOML
+    cannot write, so no string or list reads the same.
+    """
+    try:
+        return json.dumps(value, sort_keys=True, default=lambda other: [None, repr(other)])
+    except (ValueError, RecursionError) as err:
+        raise CheckError(f"a Cargo.toml could not be compared: {err}") from err
 
 
 def manifest_parts(old_mode, new_mode, old_blob, new_blob):
