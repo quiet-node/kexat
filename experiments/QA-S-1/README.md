@@ -66,7 +66,7 @@ Every check prints `PASS`, `FAIL` or `INCONCLUSIVE` with its evidence. A missing
 - **Hardware model:**
 - **Keyboard:** not applicable
 - **Where it ran:** guest
-- **Account and spike identity used:** on the host, the separate test account (Standard); in the guest, prefix `invalid.kexat.spike`, role accounts `_kxspike`, `_kxspike-parse`, `_kxspike-courier`, install root `/Library/Application Support/KexatSpike/` (PD-99). No socket path, keychain identifier or package receipt identifier is used. The ordinary guest account `kxspikeu` is a name of this run only. `hw-probe` carries the ad hoc signature that the linker adds.
+- **Account and spike identity used:** on the host, the separate test account (Standard); in the guest, prefix `invalid.kexat.spike`, role accounts `_kxspike`, `_kxspike-parse`, `_kxspike-courier`, install root `/Library/Application Support/KexatSpike/` (PD-99). No socket path, keychain identifier or package receipt identifier is used. The ordinary guest account `kxspikeu` is a name of this run only. `run.sh` signs `hw-probe` ad hoc with the identifier `invalid.kexat.spike.qa-s-1.hw-probe`.
 - **Guest created fresh and deleted after the run:**
 - **Secrets used:** generated throwaway values only: one login password that the person chooses for `kxspikeu`, and one Secure Enclave key that exists only inside the probe if the guest allows it
 - **Tests passed before any real secret was used:** not applicable
@@ -87,7 +87,24 @@ The exact commands, in order, with the working directory of each:
 
 **Host: make the guest** (test account; about 60 minutes, mostly waiting)
 
-1. Install UTM for the test account only, in `~/Applications`. In UTM, choose Create, Virtualize, macOS, with no restore image chosen, so that UTM fetches the newest one the host supports. Give it 8192 MB of memory and a 64 GB disk, add no shared folder, and name it `qa-s-1`. Start it, install macOS, and create one administrator account with a throwaway password. Skip the Apple Account. When macOS runs, delete the downloaded `.ipsw` file from UTM's caches folder to get the space back.
+1. Download `UTM.dmg` of release `v5.0.9-2`, the version that the facts below rely on, from the official release page https://github.com/utmapp/UTM/releases. Check it before UTM starts for the first time, and stop if a check fails:
+
+   - Before opening the file, compare `shasum -a 256 ~/Downloads/UTM.dmg` with the SHA-256 that GitHub publishes for it. Read that value with the command below, or in the `digest` field for `UTM.dmg` at https://api.github.com/repos/utmapp/UTM/releases/tags/v5.0.9-2.
+
+     ```sh
+     gh api repos/utmapp/UTM/releases/tags/v5.0.9-2 --jq '.assets[] | select(.name == "UTM.dmg") | .digest'
+     ```
+
+   - Copy UTM to `~/Applications`, for the test account only. Both commands must succeed, and the second must say `accepted`:
+
+     ```sh
+     codesign --verify --deep --strict --verbose=2 ~/Applications/UTM.app
+     spctl --assess --type execute --verbose=2 ~/Applications/UTM.app
+     ```
+
+   - Record the version, the SHA-256 and the output of both commands in this report, under "Toolchain versions".
+
+   In UTM, choose Create, Virtualize, macOS, with no restore image chosen, so that UTM fetches the newest one the host supports. Give it 8192 MB of memory and a 64 GB disk, add no shared folder, and name it `qa-s-1`. Start it, install macOS, and create one administrator account with a throwaway password. Skip the Apple Account. When macOS runs, delete the downloaded `.ipsw` file from UTM's caches folder to get the space back.
 2. In the guest's Terminal, fetch this folder at the commit under test. `<commit>` is the full hash:
 
    ```sh
@@ -97,8 +114,8 @@ The exact commands, in order, with the working directory of each:
 
 **Guest: permission and clean image** (about 30 minutes)
 
-3. `/bin/bash run.sh control`. It must print `PASS`: Terminal has no Full Disk Access yet.
-4. In System Settings, Privacy & Security, Full Disk Access, turn on Terminal. Quit Terminal, open it again, return to the folder, and run `/bin/bash run.sh base`. It must say that the base image is ready.
+3. Open Safari once and quit it, so that its protected folder `~/Library/Safari` exists. Then run `/bin/bash run.sh control`. It must print `PASS`: Terminal has no Full Disk Access yet. `INCONCLUSIVE` with "No such file or directory" means that the folder is missing.
+4. Administrator step, done by the owner in person: in System Settings, Privacy & Security, Full Disk Access, turn on Terminal. On macOS 27.3 or later choose the full grant ("Bypass System Protections", then "Turn On Full Disk Access"), not "Choose Folder". Then quit Terminal, open it again, return to the folder, and run `/bin/bash run.sh base`. It must say that the base image is ready.
 5. Shut down the guest. On the host, take a snapshot of the stopped guest named `clean`: in UTM, or with `/Applications/UTM.app/Contents/MacOS/utmctl snapshot create qa-s-1 --name clean` (adjust the path to where UTM is installed).
 6. Start the guest and run `/bin/bash run.sh plant`. Write down the code. Shut down, restore the snapshot in UTM (or `utmctl snapshot restore qa-s-1 --snapshot clean`), and start the guest.
 7. `/bin/bash run.sh restored <code>`. Expect two verdict lines and no permission prompt. Copy both lines into this report now: the next restore deletes them.
@@ -106,7 +123,7 @@ The exact commands, in order, with the working directory of each:
 
 **Guest: accounts, package, daemon** (the owner in person; about 15 minutes)
 
-9. Download the current Go installer for Apple silicon (`.pkg`) from https://go.dev/dl/ and compare `shasum -a 256 <file>` with the value on that page. Then run `sudo /bin/bash admin-setup.sh <path of the .pkg>` and type a throwaway password for `kxspikeu` when asked. Expect a verdict line for each of the three role accounts, the ordinary account, the package and the daemon.
+9. Download the current Go installer for Apple silicon (`.pkg`) from https://go.dev/dl/ and compare `shasum -a 256 <file>` with the value on that page. Then run `sudo /bin/bash admin-setup.sh <path of the .pkg> <SHA-256 from that page>` and type a throwaway password for `kxspikeu` when asked. The script copies the package into the root-owned install root, and checks and installs only that copy; if the SHA-256 differs, it stops before it changes anything else. Expect a verdict line for each of the three role accounts, the ordinary account, the package and the daemon.
 
 **Guest: reboot, logout, login** (about 15 minutes)
 
@@ -116,7 +133,7 @@ The exact commands, in order, with the working directory of each:
 
 **Guest: hardware features** (about 20 minutes with the tools download)
 
-13. `xcode-select --install`, then `/bin/bash run.sh hardware`. A `FAIL` means that the guest has a feature that ADR 0036 assumes is absent: raise it to maintainers. Also record whether UTM's settings for the guest offer a switch for either feature.
+13. Administrator step, done by the owner in person: `xcode-select --install`. Then run `/bin/bash run.sh hardware`. A `FAIL` means that the guest has a feature that ADR 0036 assumes is absent: raise it to maintainers. Also record whether UTM's settings for the guest offer a switch for either feature.
 
 **Host: two guests at once** (about 15 minutes; last, because it changes both guests)
 
@@ -125,7 +142,7 @@ The exact commands, in order, with the working directory of each:
 
 **Bring the output out, then clean up** (about 10 minutes)
 
-16. In the guest `qa-s-1`, turn on Remote Login in System Settings, General, Sharing. From the test account on the host: `scp -r '<user>@<guest address>:invalid.kexat.spike.qa-s-1' '<user>@<guest address>:/Library/Application Support/KexatSpike/qa-s-1-admin.txt' .`. Copy the `pair` output of `qa-s-1-b` the same way. Read the files before any part goes into this report.
+16. Administrator step, done by the owner in person: in the guest `qa-s-1`, turn on Remote Login in System Settings, General, Sharing. Then, from the test account on the host: `scp -r '<user>@<guest address>:invalid.kexat.spike.qa-s-1' '<user>@<guest address>:/Library/Application Support/KexatSpike/qa-s-1-admin.txt' .`. Copy the `pair` output of `qa-s-1-b` the same way, with the same administrator step in that guest. Read the files before any part goes into this report.
 17. Delete both guests in UTM, with their data. Check that UTM lists neither and that `~/Library/Containers/com.utmapp.UTM/Data/Documents` in the test account holds no `qa-s-1` file. Turn the MAC address setting back to its earlier value. Deleting the guests is the cleanup (PD-98).
 
 **Facts this method relies on**
@@ -134,7 +151,10 @@ The exact commands, in order, with the working directory of each:
 - A UTM clone gets a new name and UUID, and new MAC addresses only with the setting of step 14; the machine identifier is copied: VERIFIED (UTM source v5.0.9-2, `Platform/UTMData.swift`, 2026-12-22).
 - Two machines that run at once should not share a machine identifier: VERIFIED (Apple documentation, `VZMacMachineIdentifier`, 2026-12-22). What a guest shows when they do is UNVERIFIED.
 - The privacy permission payload cannot be installed by hand and needs user-approved device management: VERIFIED (Apple `device-management` repository, `com.apple.TCC.configuration-profile-policy`, 2026-12-22). `tccutil` can only reset: VERIFIED (`man tccutil`, macOS 27.0.1, 2026-12-22).
-- `TCC.db` in `/Library` is readable by every user by its mode bits, so "Operation not permitted" comes from the privacy system: mode bits VERIFIED (`stat`, macOS 27.0.1, 2026-12-22); the same in the guest is UNVERIFIED, and step 3 is the control.
+- Apps can no longer access the local TCC database directly, so `TCC.db` cannot show whether Full Disk Access is on: VERIFIED (macOS 27 release notes, TCC, Deprecations, 90775556, 2026-12-22).
+- `~/Library/Safari` exists after Safari has been opened once, and is closed to Terminal without Full Disk Access and open with it: UNVERIFIED. The guest user owns the folder, so "Operation not permitted" is read as the answer of the privacy system. Step 3 is the control: `base` refuses to run unless the read was denied there.
+- From macOS 27.3, Full Disk Access can be limited to chosen folders: VERIFIED (support.apple.com/en-us/149699, 2026-12-22). One folder cannot tell a limited grant from a full one, so step 4 names the full grant.
+- Release `v5.0.9-2` of UTM is a full release, not a prerelease, and GitHub publishes a SHA-256 for its `UTM.dmg`: VERIFIED (GitHub releases API, 2026-12-22). That `codesign` and `spctl` accept the app is UNVERIFIED until step 1.
 - Role accounts need a leading underscore and a number from 450 to 499: VERIFIED (`sysadminctl` usage text, macOS 27.0.1, 2026-12-22).
 - `pkgbuild` fails without an identifier, except for a single component from which it infers one: VERIFIED (`man pkgbuild`, macOS 27.0.1, 2026-12-22).
 - `kern.bootsessionuuid` exists: VERIFIED (`sysctl`, macOS 27.0.1, 2026-12-22). That it changes on every boot and only then is UNVERIFIED, so the boot time is compared too.

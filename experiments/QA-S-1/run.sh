@@ -11,7 +11,7 @@ PHASE=${1:-}
 ME=$(id -un)
 LOGIN_USER=kxspikeu
 STARTS="/Library/Application Support/KexatSpike/qa-s-1-log/starts.log"
-TCC_DB="/Library/Application Support/com.apple.TCC/TCC.db"
+PROTECTED="$HOME/Library/Safari"
 
 stop() { echo "INCONCLUSIVE | setup | $1"; exit 2; }
 
@@ -49,11 +49,11 @@ ask() {
   case "$answer" in y | Y) echo yes ;; n | N) echo no ;; *) echo none ;; esac
 }
 
-# Full Disk Access of this Terminal: the file is readable by its mode bits, so only the
-# privacy system can answer "Operation not permitted".
-tcc_read() {
+# Full Disk Access of this Terminal: the guest user owns the Safari folder, so only the
+# privacy system can answer "Operation not permitted". A missing folder is "unknown".
+fda_read() {
   local error
-  if error=$( { head -c 16 "$TCC_DB" >/dev/null; } 2>&1); then
+  if error=$( { ls "$PROTECTED" >/dev/null; } 2>&1); then
     echo granted
   else
     case "$error" in *"Operation not permitted"*) echo denied ;; *) echo "unknown: $error" ;; esac
@@ -72,18 +72,18 @@ load_state() {
 
 case "$PHASE" in
   control)
-    access=$(tcc_read)
+    access=$(fda_read)
     if [ "$access" = denied ]; then
       touch "$OUT/control-denied"
-      result PASS "control: no Full Disk Access before the grant" "read of TCC.db: $access"
+      result PASS "control: no Full Disk Access before the grant" "read of $PROTECTED: $access"
     else
-      result INCONCLUSIVE "control: no Full Disk Access before the grant" "read of TCC.db: $access"
+      result INCONCLUSIVE "control: no Full Disk Access before the grant" "read of $PROTECTED: $access"
     fi
     ;;
 
   base)
     [ -f "$OUT/control-denied" ] || halt "the control was not denied, so a grant would show nothing"
-    access=$(tcc_read)
+    access=$(fda_read)
     [ "$access" = granted ] || halt "Terminal has no Full Disk Access yet: $access"
     uuidgen >"$OUT/base-marker"
     say "Base image is ready: shut down the guest and take the snapshot."
@@ -106,7 +106,7 @@ case "$PHASE" in
     else
       result PASS "clean-image restore" "code $code: planted marker gone, base marker present"
     fi
-    access=$(tcc_read)
+    access=$(fda_read)
     case "$access" in
       granted) result PASS "privacy permission preloaded in the image" "Full Disk Access of Terminal after the restore: $access" ;;
       denied) result FAIL "privacy permission preloaded in the image" "Full Disk Access of Terminal after the restore: $access" ;;
@@ -165,6 +165,8 @@ case "$PHASE" in
     rm -f "$OUT/hw-probe"
     swiftc -o "$OUT/hw-probe" "$HERE/hw-probe.swift" 2>&1 | tee -a "$LOG"
     [ -x "$OUT/hw-probe" ] || halt "the probe did not compile"
+    codesign -f -s - -i invalid.kexat.spike.qa-s-1.hw-probe "$OUT/hw-probe" 2>&1 | tee -a "$LOG"
+    [ "${PIPESTATUS[0]}" = 0 ] || halt "the probe could not be signed"
     "$OUT/hw-probe" 2>&1 | tee -a "$LOG"
     [ "${PIPESTATUS[0]}" = 0 ] || halt "the probe ended with an error"
     ;;

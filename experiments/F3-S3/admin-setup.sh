@@ -32,7 +32,8 @@ dscl . -create "/Users/$ACCOUNT" Password '*'
 guid=$(dscl . -read "/Users/$ACCOUNT" GeneratedUID | awk '{print $2}')
 [ -n "$guid" ] || die "the new account has no GeneratedUID; delete this guest and start again"
 
-mkdir -m 0755 "$SPIKE_ROOT"
+# Closed to every other user until the last change below, so nobody can swap a file in open/ while root works in it.
+mkdir -m 0700 "$SPIKE_ROOT"
 chown root:wheel "$SPIKE_ROOT"
 printf '%s %s %s\n' "$ACCOUNT" "$guid" "$new_id" >"$MARKER"
 chmod 0644 "$MARKER"
@@ -69,6 +70,7 @@ find "$OPEN" -type f -exec chmod 0666 {} +
 chmod 0644 "$HINTS"
 manifest >"$MANIFEST"
 chmod 0600 "$MANIFEST"
+chmod 0755 "$SPIKE_ROOT"
 
 ls -lde "/Library/Application Support" "$SPIKE_ROOT" "$DATA" "$OPEN"
 echo "SETUP DONE: $ACCOUNT has id $new_id. Next: admin-verify.sh"

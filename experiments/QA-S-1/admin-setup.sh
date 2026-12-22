@@ -1,7 +1,7 @@
 #!/bin/bash
 # QA/S-1, administrator part: accounts, one package, one LaunchDaemon.
 # The owner starts it in person, as root, only inside a disposable guest.
-# Usage: admin-setup.sh <signed package of another maker, for example the Go installer>
+# Usage: admin-setup.sh <signed package of another maker, for example the Go installer> <its published SHA-256>
 set -u
 umask 022
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C
@@ -14,19 +14,28 @@ STARTS="$ROOT/qa-s-1-log/starts.log"
 LOGIN_USER=kxspikeu
 ROLES="_kxspike _kxspike-parse _kxspike-courier"
 PKG=${1:-}
+SUM=${2:-}
+COPY="$ROOT/qa-s-1-package.pkg"
 
 stop() { echo "INCONCLUSIVE | setup | $1"; exit 2; }
 user_exists() { dscl . -read "/Users/$1" UniqueID >/dev/null 2>&1; }
 
 [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || stop "not a guest: refusing to start"
 [ "$(id -u)" = 0 ] || stop "needs root: the owner starts it in person in the guest"
-[ -f "$PKG" ] || stop "give the path of a signed package as the only argument"
+[ -f "$PKG" ] || stop "give the path of a signed package as the first argument"
+[[ $SUM =~ ^[0-9a-f]{64}$ ]] || stop "give the published SHA-256 of the package as the second argument, 64 lowercase hex digits"
 if [ -e "$ROOT" ] || [ -e "$PLIST" ]; then stop "spike files exist: use a restored clean guest"; fi
 for name in $ROLES "$LOGIN_USER"; do
   if user_exists "$name"; then stop "account $name exists: use a restored clean guest"; fi
 done
 
 install -d -m 755 -o root -g wheel "$ROOT" || stop "cannot create the install root"
+# The person's folder is writable without root, so only this root-owned copy is checked and installed.
+if ! install -m 644 -o root -g wheel "$PKG" "$COPY" || [ "$(shasum -a 256 "$COPY" | cut -d ' ' -f 1)" != "$SUM" ]; then
+  rm -f "$COPY"
+  rmdir "$ROOT"
+  stop "the package could not be copied or does not have the given SHA-256: nothing was installed"
+fi
 LOG="$ROOT/qa-s-1-admin.txt"
 say() { echo "$*" | tee -a "$LOG"; }
 result() { say "$1 | $2 | $3"; }
@@ -70,13 +79,13 @@ else
 fi
 
 # 3. A package that its own maker signed and identified (the spike receipt identifier is open, PRD OQ-103).
-say "$(shasum -a 256 "$PKG")"
-if ! signature=$(pkgutil --check-signature "$PKG" 2>&1); then
+say "$SUM  $PKG, copied to $COPY"
+if ! signature=$(pkgutil --check-signature "$COPY" 2>&1); then
   result INCONCLUSIVE "package" "not installed, the signature check failed: $signature"
 else
   say "$signature"
   before=$(pkgutil --pkgs | sort)
-  output=$(installer -pkg "$PKG" -target / 2>&1)
+  output=$(installer -pkg "$COPY" -target / 2>&1)
   status=$?
   say "$output"
   new=$(comm -13 <(echo "$before") <(pkgutil --pkgs | sort) | head -1)

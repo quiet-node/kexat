@@ -247,15 +247,15 @@ else
   finder() { # VERB PATH [NEW NAME]
     osascript - "$@" <<'APPLESCRIPT'
 on run argv
-  set target to (POSIX file (item 2 of argv)) as alias
+  set theItem to (POSIX file (item 2 of argv)) as alias
   with timeout of 120 seconds
     tell application "Finder"
       if item 1 of argv is "list" then
-        return name of every item of folder target
+        return name of every item of folder theItem
       else if item 1 of argv is "rename" then
-        set name of target to (item 3 of argv)
+        set name of theItem to (item 3 of argv)
       else if item 1 of argv is "delete" then
-        delete target
+        delete theItem
       end if
     end tell
   end timeout

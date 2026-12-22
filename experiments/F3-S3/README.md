@@ -212,7 +212,10 @@ The claims in SEC section 11 that depend on this spike, and what happens to each
 | Claim in SEC 11 | Effect of this result |
 |---|---|
 | "A program running as you, without administrator rights, cannot read, change or delete the vault's files." (SEC 11.1) | empty until the run |
-| The SSH key row of SEC 11.1, which names `TM/SP-01` and `F3/S3` as a condition | empty until the run |
+| The same claim for 0.1, where the condition also covers the vault key file (SEC 11.3.1) | empty until the run |
+| "An API key used through Kexat cannot be taken by the agent" (SEC 11.1, and its narrowed 0.1 row in SEC 11.3.1), which names `TM/SP-01` and `F3/S3` as a condition | empty until the run |
+| "An SSH key used through Kexat cannot be taken by the agent" (SEC 11.1), which names `TM/SP-01` and `F3/S3` as a condition | empty until the run |
+| "A TOTP seed saved in Kexat is never returned to an agent; an agent receives only the current code." (SEC 11.3.1, new in 0.1), which names `TM/SP-01` and `F3/S3` as a condition | empty until the run |
 
 ### Documents updated
 
