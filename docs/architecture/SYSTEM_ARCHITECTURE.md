@@ -423,7 +423,7 @@ The app opens the connection at launch and holds it open; the core pushes its me
 | core to app | `owner_channel_busy{holder_pid, holder_path}` | Sent once to a second admitted owner connection while one is live, which is then closed (4.1; ADR 0007 amendment of 2026-12-11, Proposed). Values are as reported, not proof; reading the path from the audit token is UNVERIFIED (F1/SP-16). |
 | app to core | `status_request{}` / core to app `status{state, reason, events[]}` | Served even while `locked` or `degraded`, without the database: lock state, reason codes and the bounded ring of redacted operational events (section 10). |
 
-0.1 (ADR 0059 items 12, 19 and 20): the app messages of this section do not exist. The owner socket carries only the root steps of 4.6: setup, restore, update, `verify_backup`, the backup place and the write-limit values. No record sets their message names or fields.
+0.1 (ADR 0059 items 12, 19 and 20): the app messages of this section do not exist. The owner socket carries only the root steps of 4.6: setup, restore, update, `verify_backup`, the backup place and the write-limit values. No record sets their message names or fields. The backup copier runs as the owner, so it cannot use the owner socket, which serves only a peer with euid 0. No record sets the channel on which the core hands it a finished file and it acknowledges the copy; that needs a ruling (6.13, 0.1 note).
 
 ### 4.3 Helper pipe protocol (core to `kexat-parse`)
 
@@ -446,7 +446,7 @@ The app opens the connection at launch and holds it open; the core pushes its me
 
 - **Never sent to the helper:** the VMK or any subkey, secret values (except when an upstream response echoes one, fallback path only, and import plaintext produced by the helper itself), the recovery key, the backup identity. The `restore` job sees value payloads and the wrapped K_val only in their sealed form, as stored, never opened.
 
-0.1 (ADR 0059 item 12): there is no helper pipe. The agent's request fields are parsed in `kexat` and checked by the core's one decoder; backup file names, import files and `otpauth` URIs are parsed in `kexat`; the `restore` job is parsed in the core after the `.hmac` check, and the `manifest` job in the core after its signature check.
+0.1 (ADR 0059 item 12): there is no helper pipe. The agent's request fields are parsed in `kexat` and checked by the core's one decoder; backup file names, import files and `otpauth` URIs are parsed in `kexat`; the `restore` job is parsed in the core, where the age header parse, the decryption and the capped framing read up to the `.hmac` member run on unauthenticated bytes, and every other parse of the file waits for the `.hmac` check (PRD OQ-53, OQ-131); the header parse and the framing read are capped and join the F2/S-1 fuzz gate; and the `manifest` job is parsed in the core after its signature check.
 
 #### 4.3.1 Courier job protocol (core to courier, ADR 0050)
 
@@ -518,12 +518,13 @@ The order is unchanged in substance by ADR 0050 and ADR 0052: every check runs i
 
 **Rules for every call.**
 
+- **Names.** ADR 0059 sets what a call carries, not every field name. A field name of this subsection that neither ADR 0059 nor the table above uses is recommended and needs a ruling.
 - **Level.** Every record is Free, so no reply carries `level`, a grant or a pending request, and no call waits for the owner. Create, change, delete and restore take effect at once.
 - **Shared space.** Every agent sees and uses every record. The creator is a label, not a lock.
 - **`ref`.** A `ref` resolves to an immutable record id that is never reused after a delete.
 - **`version` and `expected_version`.** `version` is the number of the record's current version. An agent learns it from `find_secrets`, from `kexat list` and from the reply of every call that writes the record. `set_value`, `delete_item` and `restore_version` require `expected_version`; when it is not the current version the call is refused with `version_conflict` and nothing is written.
 - **Changed values.** `kexat list` and each session's first reply show "value changed `<time>` by `<label>`", in the field `value_changed`. The label is the session label as reported, not a proven identity.
-- **Backup warning.** While copy 1 of the backup is older than 24 hours, every reply, a refusal included, carries the field `backup_warning` with one fixed text: "The backup copy is more than 24 hours old. Tell the owner." An MCP result repeats it as a second `content` line.
+- **Backup warning.** While copy 1 of the backup is older than 24 hours, every reply, a refusal included, carries a fixed staleness banner (item 21). Recommended, set by no record and in need of a ruling: the field name `backup_warning`, the text "The backup copy is more than 24 hours old. Tell the owner.", and a second `content` line that repeats it in an MCP result.
 - **Blind records.** An API key is always saved blind. A blind value is never returned and never handed over, with no switch: the call is refused with `handover_not_enabled`. A website password is returned to the agent and is visible to it (item 10); in an import the checklist shows the mark of each row (item 26). The mark is fixed at save, and no call changes it. The description of `create_secret` and the import checklist flag API keys with administrator scope (item 28).
 - **Remote Login.** A request whose audit session is not the console session is refused with `remote_session` when it is a hand-over (`kexat run` with `--env` or `--stdin`, `reveal`) or would return a visible website password or a current TOTP code; a refused create or change writes nothing. Blind use through the courier still works and is logged with the audit session id. No setting turns this off in 0.1. The rule is a default, not a claim (ADR 0030).
 - **TOTP.** `kexat` parses the `otpauth` URI and sends the core the seed with the algorithm, digits and period as separate fields; the core refuses parameters outside the accepted set of ADR 0045 (amendment, TOTP for 0.1) with `invalid_request`. After the save no reply carries the seed. No TOTP code is built before that amendment is accepted and its ADR 0042 review is recorded.
@@ -540,10 +541,10 @@ The order is unchanged in substance by ADR 0050 and ADR 0052: every check runs i
 | `delete_item` | `ref`; `expected_version` | `changed` with `ref` and `version`, the two values a later restore needs; every version is kept. No call lists deleted records (see the gap below the table) | `nothing_available`, `version_conflict`, `agent_write_limit`, `storage_full` |
 | `restore_version` | `ref`; `version` (the version to restore); `expected_version` | `changed` with the new `version`. The restored value is appended as a new version under the same id, host and mark. On a deleted record the same call also ends the deletion. | `nothing_available`, `version_conflict`, `agent_write_limit`, `storage_full` |
 | `reveal` | `ref`; `field` optional (`password`, the default, or `totp`) | `password`: `value`, `label_set: true`. `totp`: `totp_code`, the code of the current time step, never the seed. The call takes no time and no counter, and each code costs one token of the use-rate buckets (4.4). | `nothing_available`, `handover_not_enabled`, `remote_session`, `unsupported` (the record holds no seed), `clock_error` |
-| `write_headroom` | none | What is left of each write limit: `writes_day`, `writes_minute`, `writes_session`, `bytes_day`, `bytes_kept`, and `undo` for the undo budget that restores of rows from the last 24 hours use. Also `value_max`, the size limit of one value | none |
+| `write_headroom` | none | What is left of each write limit: `writes_day`, `writes_minute`, `writes_session`, `bytes_day`, `bytes_kept`, and `undo` for the undo budget that restores of rows from the last 24 hours use. Also `value_max`, the size limit of one value. These field names are recommended; no record sets them | none |
 | List (`kexat list`) | none | Per record that is not deleted: `ref`, `name`, `version`, `value_changed` (item 24) | none |
 | Hand-over (`kexat run` with `--env` or `--stdin`) | One `ref` per value handed over | The value, to the `kexat` process only, which gives it to the child program and never prints it (item 10; flow 6.11). The core commits the log entry first. | `nothing_available`, `handover_not_enabled`, `remote_session` |
-| Staged import (`kexat import`) | Each chunk: the import id and rows, each row an ordinary create request (items 15 and 26). Final message: the import id, bound to the hash of the parsed set the owner saw | After the final message: the summary of what the core committed, which `kexat` prints | `import_too_large`, `storage_full` |
+| Staged import (`kexat import`) | Each chunk: the import id and rows, each row an ordinary create request (items 15 and 26). Final message: the import id, bound to the hash of the parsed set the owner saw | After the final message: the summary of what the core committed, which `kexat` prints | `bad_host`, `import_too_large`, `storage_full` |
 
 **Not set for the last three rows.** No record gives the socket message names, whether the MCP server also offers the list or the hand-over, the chunk size, the reply to a chunk, the field names of the summary, or the code for a final message whose hash does not match the staged set. A builder does not choose them; each needs a ruling (4.12).
 
@@ -787,7 +788,7 @@ These codes are never given in 0.1: `granted`, `confirmed`, `not_confirmed`, `pe
 | Client below the floor or outside the protocol range (12) | `client_outdated` | 19 |
 | Malformed or over-cap request (12), a request that carries the private flag (27), TOTP parameters outside the accepted set | `invalid_request` | 2 |
 | Method outside the allowlist, a field over its length cap or a body over its cap (27) | `invalid_request`: the item asks for a typed error and names no code; this is the existing code whose meaning fits | 2 |
-| Host the strict parser refuses at create (12) | `bad_host` | 13 |
+| Host the strict parser refuses at create or in an import row (26) | `bad_host` | 13 |
 | The three checks of the courier's writer (27) | `forbidden_request` | 13 |
 | Match by host alone on more than one record (24) | `ambiguous_secret` | 12 |
 | Write limits per minute, session and day, the byte budget and the undo budget (22, 25) | `agent_write_limit` | 16 |
@@ -1202,7 +1203,7 @@ Passkey creation by an agent is flow 6.22.
 5. The core applies retention and sends delete instructions for files it recognises by tag. It warns per PD-18.
 6. If the app is not running, backups queue and the Kexat window warns when it returns (F3 4.2).
 
-0.1 (ADR 0059 item 21): the copier LaunchAgent does the work of the app in steps 3, 4 and 6 (5.4, 5.7). Whether the stop in step 1 holds in 0.1 needs a ruling (5.4, 0.1 note).
+0.1 (ADR 0059 item 21): the copier LaunchAgent does the work of the app in steps 3, 4 and 6 (5.4, 5.7). Three points are set by no record and need a ruling: the channel between the core and the copier for the finished file and the acknowledgement (4.2, 0.1 note); who deletes the files in copy 1 and copy 2 that step 5 retires; and where the PD-18 warning of step 5 is shown, beyond the staleness banner in every reply and the copier's macOS notification (item 21). Whether the stop in step 1 holds in 0.1 needs a ruling (5.4, 0.1 note).
 
 ### 6.14 Restore on a new Mac (PD-19, FR-37, FR-38, DEP-09, AC-33 to AC-35)
 
@@ -1214,7 +1215,7 @@ Passkey creation by an agent is flow 6.22.
 6. New snapshot and segments written and test-restored with the new RK; supersession marker written; old-epoch files the app can reach are deleted only after the new backup passes; copy 2 marked stale until mounted.
 7. The agent repeats its setup steps on the new Mac (TM v1 item on agent reconnection after recovery, settled; TM 17).
 
-0.1 (ADR 0059 items 12, 16, 19 to 21; PD-110): the owner runs restore as the root step of 4.6 and types the recovery key there; there is no Touch ID enrolment and no app. The core verifies the `.hmac` member of each file before any other parse of it. Restore stops at the first gap in the chain and names the records whose latest changes are lost. Step 5 holds: the recovery key and K_auth rotate, and the new recovery key is shown once under the rules of setup.
+0.1 (ADR 0059 items 12, 16, 19 to 21; PD-110): the owner runs restore as the root step of 4.6 and types the recovery key there; there is no Touch ID enrolment and no app. For each file, the age header parse, the decryption and the capped framing read up to the `.hmac` member come first and run in the core on unauthenticated bytes (PRD OQ-53, OQ-131); the header parse and the framing read are capped and fuzzed. The core then verifies the `.hmac` member, and every other parse of the file waits for that check. Restore stops at the first gap in the chain and names the records whose latest changes are lost. Step 5 holds: the recovery key and K_auth rotate, and the new recovery key is shown once under the rules of setup.
 
 ### 6.15 Recovery key re-issue on a working Mac (PD-20, FR-33, FS-04)
 
