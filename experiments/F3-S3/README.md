@@ -140,7 +140,7 @@ The exact commands, in order, with the working directory of each:
 11. **Anyone, 5 minutes, window B.** Run `./run.sh override`. When it asks, read the three settings and type the sentence it shows only if it is true. On an older guest run it as well: it prints INCONCLUSIVE for every clause and that is recorded.
 12. **Person, 1 minute, window A.** Repeat step 6.
 13. **Anyone, 5 minutes.** Copy the text of `environment.txt`, `checks.txt` and `summary.txt` of each folder under `~/kexat-spike-F3-S3/` into "Raw outcome", with the output of every `admin-verify.sh`. They hold no canary value. Leave the rest of the output in the guest.
-14. **Person, 2 minutes.** Clean up: delete the guest, which is the cleanup of a guest run (PD-98). To reuse the guest for this row, empty the Trash if `run.sh` warned about it, switch the permissions of Terminal off by hand and run the script below; the tester must see `CLEANUP DONE`. Folders it lists under `NOT SEARCHED` were not checked for leftover files. If macOS refuses to delete the account record, delete the guest.
+14. **Person, 2 minutes.** Clean up: delete the guest, which is the cleanup of a guest run (PD-98). To reuse the guest for this row, empty the Trash if `run.sh` warned about it, switch the permissions of Terminal off by hand and run the script below; the tester must see `CLEANUP DONE`. If it lists folders under `NOT SEARCHED`, macOS did not let it look there for leftover files: delete the guest instead. If macOS refuses to delete the account record, delete the guest.
 
    ```bash
    sudo /bin/bash ./admin-cleanup.sh
