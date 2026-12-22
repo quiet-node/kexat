@@ -25,7 +25,7 @@ Walk this list before running a spike and before recording one. Rules are in [SK
 ## After the result
 
 - Pass: did I write any claim that depends on it only now, and did a narrowed result change SEC 11 first?
-- Fail with a pre-approved fallback: did the named ADR get a dated amendment accepted by maintainers through the ADR flow, with SA, SEC and the ADRs updated before the dependent work package starts?
+- Fail with a pre-approved fallback: did the named ADR get a dated amendment accepted through the ADR flow by the maintainers or, for an engineering matter, the CTO session (PD-112), with SA, SEC and the ADRs updated before the dependent work package starts?
 - Fail with no pre-approved fallback: did I stop the dependent work and escalate (an ADR, or PRD section 21 for `F1/SP-14` and `F1/SP-16`)?
 - Does the result contradict the design? Then stop and ask maintainers.
 - Is every spike id I cited qualified, with no id renumbered or reused?
