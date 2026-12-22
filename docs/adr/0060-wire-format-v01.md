@@ -100,7 +100,7 @@ The payload is a flat list of fields, each `u16 tag || u32 len || bytes`, with n
 3. Check that `kind` is one this socket accepts in this direction. Each socket accepts only its own kinds. On the agent and owner sockets the core accepts only the hello as the first frame and never accepts it later.
 4. Check `length` against the cap of that kind, before any allocation. For the kind `0x8000`, `length` must be exactly 8.
 5. Check `op_id`.
-6. For each field: read tag and length, check the tag, its order and count, its cap and the bytes left, then read the value straight into its destination and check the size and range that its table states, as the rules above say. A field that a table marks secret is read straight into the secret buffer type and never into another buffer.
+6. For each field: read tag and length, check the tag, its order and count, its cap, the exact size of an integer field, and the bytes left, all before any byte of the value is read; then read the value straight into its destination and check the range that its table states for an integer or an ASCII field, as the rules above say. A field that a table marks secret is read straight into the secret buffer type and never into another buffer.
 7. Check that every required field arrived and that no byte is left.
 
 These frame checks run inside step 1 of SA 4.4, after the uid check has admitted the peer, and end before step 2; the order of that section is unchanged. They check the form of the frame and the type that a table states for each field: the header; each field's tag, order, count and length; the size and stated range of an integer; the byte range of an ASCII field; and that no byte is left. The other checks of a field's value run in the later steps of that section: its form and canonical encoding at step 3, for example a malformed host, and what it refers to from step 5 on. Each step has its own typed error inside the program. What the side that serves requests then puts on the wire is one of these:
@@ -280,7 +280,7 @@ Rules for the reply:
 
 ### 5. Tests that come first
 
-The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the code: a byte vector for each kind of this ADR, one rejecting vector for each rule of the decoder, each cap tested at the cap and one byte over it, and a fuzz harness for each channel in the 24-hour gate: FZ-09 feeds raw hostile frames to the core's frame decoder on the agent and owner sockets and to the client's decoder of replies, and FZ-14 covers both directions of the courier socket.
+The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the code: a byte vector for each kind of this ADR, one rejecting vector for each rule of the decoder, a field of the wrong length for each integer type among them, each cap tested at the cap and one byte over it, and a fuzz harness for each channel in the 24-hour gate: FZ-09 feeds raw hostile frames to the core's frame decoder on the agent and owner sockets and to the client's decoder of replies, and FZ-14 covers both directions of the courier socket.
 
 ## Consequences and accepted compromises
 
