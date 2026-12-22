@@ -146,6 +146,9 @@ WS_LINT = ROOT_CARGO.replace('"forbid"', '"allow"')
 WS_MEMBERS = ROOT_CARGO.replace('["crates/core"]', '["crates/core", "crates/x"]')
 WS_PROFILE = ROOT_CARGO.replace("overflow-checks = true", "overflow-checks = false")
 DOTTED_PROFILE = "profile.dev.overflow-checks = false\n\n" + ROOT_CARGO
+PACKAGE_WS = '[package]\nname = "x"\nversion = "0.0.0"\n\n[workspace]\n'
+PROFILE_ONE = '[package]\nname = "x"\n\n[package.metadata]\nflag = 1\n\n[profile.dev]\ndebug = 1\n'
+PROFILE_TRUE = PROFILE_ONE.replace("debug = 1", "debug = true")
 LOOK_ALIKE = ".gіthub/workflows/x.yml"
 
 CASES = [
@@ -179,12 +182,29 @@ CASES = [
     ("crate comment only, with src, fails closed", {"crates/core/Cargo.toml": CRATE_COMMENT, **SRC}, 1),
     ("new crate with a [lints] table is mixed", {"crates/x/Cargo.toml": CRATE_CARGO}, 1),
     ("crate Cargo.toml deleted", {"crates/core/Cargo.toml": None}, 1),
+    ("[lints] removed with a dependency change", {"crates/core/Cargo.toml": CRATE_DEP.split("[lints", 1)[0]}, 1),
     ("[workspace.lints] change and src", {"Cargo.toml": WS_LINT, **SRC}, 1),
     ("workspace members change and src", {"Cargo.toml": WS_MEMBERS, **SRC}, 0),
     ("[workspace.lints] change only", {"Cargo.toml": WS_LINT}, 0),
     ("[workspace.lints] and members change together",
      {"Cargo.toml": WS_LINT.replace('["crates/core"]', '["crates/core", "crates/x"]')}, 1),
+    ("new package with an empty [workspace], with src", {"x/Cargo.toml": PACKAGE_WS, **SRC}, 0),
+    ("new workspace with members only, with src",
+     {"x/Cargo.toml": '[workspace]\nmembers = ["crates/*"]\n', **SRC}, 0),
+    ("crate gains an empty [workspace], with src", {"crates/core/Cargo.toml": CRATE_CARGO + "\n[workspace]\n", **SRC}, 0),
+    ("new package with [workspace.lints], with src",
+     {"x/Cargo.toml": PACKAGE_WS + '[workspace.lints.rust]\nunsafe_code = "forbid"\n', **SRC}, 1),
+    ("new package with an empty [workspace.lints], with src",
+     {"x/Cargo.toml": PACKAGE_WS + "[workspace.lints]\n", **SRC}, 1),
+    ("new package with [workspace] and [lints], with src",
+     {"x/Cargo.toml": PACKAGE_WS + '[lints.rust]\nunsafe_code = "forbid"\n', **SRC}, 1),
+    ("new package with [workspace] and [profile.*], with src",
+     {"x/Cargo.toml": PACKAGE_WS + "[profile.release]\ndebug = true\n", **SRC}, 1),
+    ("[workspace] deleted with its lints, with src",
+     {"Cargo.toml": "[profile.release]\noverflow-checks = true\n", **SRC}, 1),
     ("[profile.*] change and src", {"Cargo.toml": WS_PROFILE, **SRC}, 1),
+    ("[profile.*] removed, with src",
+     {"Cargo.toml": ROOT_CARGO.replace("\n[profile.release]\noverflow-checks = true\n", ""), **SRC}, 1),
     ("profile set by a dotted key, with src", {"Cargo.toml": DOTTED_PROFILE, **SRC}, 1),
     ("Cargo.toml inside .github with src", {".github/fixture/Cargo.toml": CRATE_CARGO, **SRC}, 1),
     ("Cargo.toml inside scripts alone", {"scripts/tool/Cargo.toml": CRATE_CARGO}, 0),
@@ -317,6 +337,54 @@ class HarnessPathsTest(unittest.TestCase):
     def test_invalid_toml_exits_2(self):
         code, output = self.check({"crates/core/Cargo.toml": "[[[\n", **SRC})
         self.assertEqual(code, 2, output)
+
+    def test_workspace_that_is_not_a_table_exits_2(self):
+        lints = '{rust = {unsafe_code = "allow"}}'
+        for value in (f'[[], [], [], "2", {{}}, {{}}, {{}}, {lints}]', f"[{{lints = {lints}}}]", "1"):
+            with self.subTest(value):
+                manifest = f"workspace = {value}\n" + CRATE_CARGO
+                code, output = self.check({"crates/core/Cargo.toml": manifest, **SRC})
+                self.assertEqual(code, 2, output)
+
+    def test_values_of_different_types_differ(self):
+        base = self.repo.build(self.base, {"x/Cargo.toml": PROFILE_ONE})
+        for name, manifest in (
+            ("profile value, with an added [workspace]", PROFILE_TRUE + "\n[workspace]\n"),
+            ("package value, with an added lint", PROFILE_ONE.replace("flag = 1", "flag = true") + "\n[lints.rust]\n"),
+        ):
+            with self.subTest(name):
+                head = self.repo.build(base, {"x/Cargo.toml": manifest})
+                code, output = run_check(self.repo.root, base, head)
+                self.assertEqual(code, 1, output)
+
+    def test_date_and_look_alike_string_differ(self):
+        for table in ("profile.dev", "lints.rust"):
+            for date, text in (
+                ("1979-05-27", "datetime.date(1979, 5, 27)"),
+                ("07:32:00", "datetime.time(7, 32)"),
+                ("1979-05-27T07:32:00", "datetime.datetime(1979, 5, 27, 7, 32)"),
+            ):
+                with self.subTest(table=table, date=date):
+                    manifest = f"[{table}]\nk = %s\n"
+                    base = self.repo.build(self.base, {"x/Cargo.toml": manifest % date})
+                    changed = manifest % json.dumps(text) + "\n[dependencies]\n"
+                    head = self.repo.build(base, {"x/Cargo.toml": changed})
+                    code, output = run_check(self.repo.root, base, head)
+                    self.assertEqual(code, 1, output)
+
+    def test_values_too_large_to_compare_exit_2(self):
+        nested = "1"
+        for _ in range(120):
+            nested = "{" + ".".join(["a"] * 990) + "=" + nested + "}"
+        for name, value in (
+            ("deep nesting", nested),
+            ("long hexadecimal number", "0x" + "f" * 5000),
+            ("long decimal number", "9" * 5000),
+        ):
+            with self.subTest(name):
+                manifest = CRATE_CARGO + f"\n[package.metadata]\nv = {value}\n"
+                code, output = self.check({"crates/core/Cargo.toml": manifest, **SRC})
+                self.assertEqual(code, 2, output)
 
     def test_non_utf8_manifest_exits_2(self):
         code, output = self.check({"crates/core/Cargo.toml": b"name = \"\xff\"\n", **SRC})
