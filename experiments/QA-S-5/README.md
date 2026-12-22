@@ -118,6 +118,8 @@ About 90 minutes, of which about 30 need a person. The minutes are estimates, no
     sudo ./admin-scan-image.sh "$HOME/kxspike-QA-S-5" disk4 LIVE FREED SWAP SNAPSHOTS CHECK
     ```
 
+    If the output says that the scan did not finish, or the wrong image was attached, first copy the output into Raw outcome. Then, in the scanner, delete exactly this folder with `sudo rm -r /private/var/db/kxspike-QA-S-5` and scan again. The results of the first scan cannot reach the second one: they are on the scanner's own disk, and the scan reads only the target's image, which is attached read-only.
+
 14. Expect one verdict line for `freed` and one for `swap`. Copy `/private/var/db/kxspike-QA-S-5/image-scan.txt` and `~/kxspike-QA-S-5/prepare.txt` into Raw outcome, without the guest user's name. They hold system facts, offsets, counts and form names, never a canary.
 
 **F. Clean up (owner, about 5 minutes)**
