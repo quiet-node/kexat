@@ -23,7 +23,7 @@ The Method cell of the row, word for word:
 
 > P0: a throwaway workspace under `experiments/F2-S-5/` with the crate layout of section 3.2, declaring every runtime crate admitted at the time and the features this plan names, resolved with `Cargo.lock` only; run cargo-deny and cargo-vet; list every crate with a `build.rs` or a proc macro. Production: resolve the full Rust workspace with `Cargo.lock` only, plus the Swift app build; run cargo-deny and cargo-vet; list every crate with a `build.rs` or a proc macro
 
-The layout follows IMPLEMENTATION_PLAN sections 3.2 and 3.3 in full, not only the part that release 0.1 ships, because the row asks for the layout of section 3.2 and every runtime crate admitted at the time. Counts are printed per executable, but none of them is a count for release 0.1: ADR 0059 leaves some of these crates out of 0.1 and moves the agent-data parsers and the import into `kexat` (its items 12 and 15), while the layout here keeps them out of `kexat`, as plan 3.3 does. No source file holds more than a comment, the line `#![forbid(unsafe_code)]` (left out in `kexat-sys`) and, in an executable, an empty `main`, so the result says nothing about how the crates behave when used.
+The layout follows IMPLEMENTATION_PLAN sections 3.2 and 3.3 in full, not only the part that release 0.1 ships, because the row asks for the layout of section 3.2 and every runtime crate admitted at the time. Counts are printed per executable. Those of `kexat` and the courier are not counts for release 0.1: ADR 0059 gives `kexat` more work in 0.1 than plan 3.3 does (its items 12, 15 and 21), and the courier declares no client crate here (open point 1). No source file holds more than a comment, the line `#![forbid(unsafe_code)]` (left out in `kexat-sys`) and, in an executable, an empty `main`, so the result says nothing about how the crates behave when used.
 
 How each part of the P0 criteria is checked. A check prints `PASS`, `FAIL` or `INCONCLUSIVE`; `NOTE` lines are the evidence.
 
@@ -65,7 +65,7 @@ Third-party crates declared. Reasons are taken from the admitting record; the se
 
 Choices of this folder that no record fixes:
 
-- **Internal crate edges:** they are read from the "Links" column of plan 3.3 and the crate contents of plan 3.2. The plan gives no edge list. The courier and the bridge host keep their executable in the same package as their library.
+- **Internal crate edges:** they are read from the "Links" column of plan 3.3 and the crate contents of plan 3.2. These two sections give no edge list. The courier and the bridge host keep their executable in the same package as their library.
 - **Features:** the plan names only some of them. `serialize` of `rusqlite` is on because SA 5.4 and ADR 0013 use `sqlite3_serialize`. The two `dalek` crates carry their upstream default features, written out. No record names a feature of `age`.
 - **`deny.toml`:** the licence list is the one of ADR 0032 in SPDX identifiers (BSD as the 2-clause and 3-clause texts, Unicode as `Unicode-3.0` and `Unicode-DFS-2016`). Two versions of one crate, a yanked crate and any unmaintained or unsound crate fail the check. It looks at two targets: `aarch64-apple-darwin`, and `x86_64-unknown-linux-gnu` for the T1 tests. A crate that only another platform uses is therefore in none of the four checks, although a3 and c1 list or count it, and the licence check skips the local packages. If a check fails, the policy is not loosened to make it pass: the failure is the result.
 - **Changing `deny.toml` on purpose:** a change that exempts no crate and lowers no check (a stricter rule, or a licence or crate that a record admits) puts the new value of `shasum -a 256 <deny.toml` into `run.sh` in the same commit. The SHA-256 of a policy that exempts a crate or lowers a check is never written there, so d1 to d4 cannot be PASS with it.
@@ -111,7 +111,7 @@ Facts relied on:
 - **Hardware model:** `<host model, and the guest model printed by run.sh>`
 - **Keyboard:** not applicable
 - **Where it ran:** guest (a disposable local macOS guest, PD-98). `<guest tool and version, output of csrutil status>`
-- **Account and spike identity used:** `<guest user name and type>`. The row installs nothing under the spike identity: no prefix, role account, install root, socket path or keychain identifier is used, so PRD OQ-103 does not block it.
+- **Account and spike identity used:** `<guest user name, and its type: Administrator if the last line of terminal.txt that step 6 printed names the group admin, otherwise Standard>`. The row installs nothing under the spike identity: no prefix, role account, install root, socket path or keychain identifier is used, so PRD OQ-103 does not block it.
 - **Guest created fresh and deleted after the run:** `<yes, with both dates>`
 - **Secrets used:** none
 - **Tests passed before any real secret was used:** not applicable
@@ -163,7 +163,7 @@ Times are estimates, not measurements. The guest needs network access to GitHub,
 6. In the guest, run the spike. Anyone in the guest, 10 to 20 minutes, most of it the build. See: the sections `environment`, `resolve`, `cargo-deny`, `cargo-vet`, `judge the graph`, `build with the network denied` and `summary`, then the path of `results.txt`. The file is written at the end, so a run that stops early leaves none.
 
    ```bash
-   . "$HOME/.cargo/env" && cd "$HOME/kexat/experiments/F2-S-5" && ./run.sh; echo "exit code $?"; rustup --version
+   . "$HOME/.cargo/env" && cd "$HOME/kexat/experiments/F2-S-5" && ./run.sh; echo "exit code $?"; rustup --version; id -Gn
    ```
 
    Exit code 0: every check is PASS. 1: at least one FAIL. 2: no FAIL and at least one INCONCLUSIVE. 3: the run did not start or stopped early. Code 0 cannot happen with this version of the folder, because checks c2, e1 and f2 always wait for people.
