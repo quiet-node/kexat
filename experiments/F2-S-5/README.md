@@ -23,7 +23,7 @@ The Method cell of the row, word for word:
 
 > P0: a throwaway workspace under `experiments/F2-S-5/` with the crate layout of section 3.2, declaring every runtime crate admitted at the time and the features this plan names, resolved with `Cargo.lock` only; run cargo-deny and cargo-vet; list every crate with a `build.rs` or a proc macro. Production: resolve the full Rust workspace with `Cargo.lock` only, plus the Swift app build; run cargo-deny and cargo-vet; list every crate with a `build.rs` or a proc macro
 
-The layout follows IMPLEMENTATION_PLAN sections 3.2 and 3.3 in full, not only the part that release 0.1 ships, because the row asks for the layout of section 3.2 and every runtime crate admitted at the time. Counts are printed per executable, so the 0.1 executables (plan 1.4: `kexatd`, the courier, `kexat`, `kexat-uninstall`) can be read on their own. No source file holds more than a comment, the line `#![forbid(unsafe_code)]` (left out in `kexat-sys`) and, in an executable, an empty `main`, so the result says nothing about how the crates behave when used.
+The layout follows IMPLEMENTATION_PLAN sections 3.2 and 3.3 in full, not only the part that release 0.1 ships, because the row asks for the layout of section 3.2 and every runtime crate admitted at the time. Counts are printed per executable, but none of them is a count for release 0.1: ADR 0059 leaves some of these crates out of 0.1 and moves the agent-data parsers and the import into `kexat` (its items 12 and 15), while the layout here keeps them out of `kexat`, as plan 3.3 does. No source file holds more than a comment, the line `#![forbid(unsafe_code)]` (left out in `kexat-sys`) and, in an executable, an empty `main`, so the result says nothing about how the crates behave when used.
 
 How each part of the P0 criteria is checked. A check prints `PASS`, `FAIL` or `INCONCLUSIVE`; `NOTE` lines are the evidence.
 
@@ -115,7 +115,7 @@ Facts relied on:
 - **Guest created fresh and deleted after the run:** `<yes, with both dates>`
 - **Secrets used:** none
 - **Tests passed before any real secret was used:** not applicable
-- **Toolchain versions:** required: Rust 1.100.1, `cargo-deny` 0.22.3, `cargo-vet` 0.10.5 (ADR 0054). `<versions of cargo, rustc, cargo-deny, cargo-vet, python3, git and cc printed by run.sh, plus rustup --version>`
+- **Toolchain versions:** required: Rust 1.100.1, `cargo-deny` 0.22.3, `cargo-vet` 0.10.5 (ADR 0054). `<versions of cargo, rustc, cargo-deny, cargo-vet, python3, git, cc and rustup, from terminal.txt>`
 
 ### Steps
 
@@ -163,11 +163,11 @@ Times are estimates, not measurements. The guest needs network access to GitHub,
 6. In the guest, run the spike. Anyone in the guest, 10 to 20 minutes, most of it the build. See: the sections `environment`, `resolve`, `cargo-deny`, `cargo-vet`, `judge the graph`, `build with the network denied` and `summary`, then the path of `results.txt`. The file is written at the end, so a run that stops early leaves none.
 
    ```bash
-   . "$HOME/.cargo/env" && cd "$HOME/kexat/experiments/F2-S-5" && ./run.sh; echo "exit code $?"
+   . "$HOME/.cargo/env" && cd "$HOME/kexat/experiments/F2-S-5" && ./run.sh; echo "exit code $?"; rustup --version
    ```
 
    Exit code 0: every check is PASS. 1: at least one FAIL. 2: no FAIL and at least one INCONCLUSIVE. 3: the run did not start or stopped early. Code 0 cannot happen with this version of the folder, because checks c2, e1 and f2 always wait for people.
-7. Copy `results.txt` and the other files at the top of the output directory out of the guest by the guest tool's own copy command or by selecting the text; leave its folders behind. Anyone in the guest, 5 minutes. See: the files on the host's test account.
+7. Save what step 6 printed, because the versions of macOS and of the tools, and the exit code, stand in the Terminal only. In the same Terminal window press Command-A, then Command-C, then type `pbpaste > "$HOME/terminal.txt"`. Check with `grep -c -e '^== environment' -e '^exit code' -e '^rustup ' "$HOME/terminal.txt"`: it must print 3 or more, unless the run stopped before `== environment`. Copy `terminal.txt`, `results.txt` and the other files at the top of the output directory out of the guest by the guest tool's own copy command or by selecting the text; leave the folders of the output directory behind. Anyone in the guest, 5 minutes. See: the files on the host's test account. Do not go on to step 9 before they are there.
 8. People complete the parts the script leaves open: read each build script, proc macro and other build-time crate listed under e1 (this also answers f2), fill the second reviewer for each crate, and rule on the open points. The time depends on the list and is not estimated.
 9. Shut the guest down and delete it with the guest tool. Person, 2 minutes. See: the guest is no longer listed. Deleting the guest is the whole cleanup (PD-98, [CLEANUP.md](../CLEANUP.md) section 1).
 
@@ -177,7 +177,7 @@ Not run.
 
 ### Raw outcome
 
-`<results.txt, the exit code, and the parts of the logs that explain each FAIL and INCONCLUSIVE>`
+`<results.txt, the environment section and the exit code from terminal.txt, and the parts of the logs that explain each FAIL and INCONCLUSIVE>`
 
 ### Outcome
 

@@ -116,6 +116,11 @@ for name in .cargo/config .cargo/config.toml deny.exceptions.toml .deny.exceptio
     : >"$home/up/$name"
     refuses "a parent folder holds $name" "config file first: $home/up/$name"
 done
+for name in up/spike/deny.exceptions.toml .cargo/config.toml; do
+    mkdir -p "$home/.cargo"
+    : >"$home/$name"
+    refuses "a config file is at $name" "config file first: $home/$name"
+done
 refuses 'no output directory' 'create the output' 'if [ "$me" = mktemp ]; then exit 1; fi'
 refuses 'the output directory is in the spike folder' 'inside the spike' 'if [ "$me" = mktemp ]; then /bin/mkdir "$HOME/up/spike/out"; echo "$HOME/up/spike/out"; exit; fi'
 refuses 'the output directory cannot be filled' 'fill the output' 'if [ "$me" = cp ]; then exit 1; fi'
