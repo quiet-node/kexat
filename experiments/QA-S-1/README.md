@@ -1,0 +1,198 @@
+# QA/S-1: T2 virtual machine capability
+
+## Purpose
+
+Why this experiment exists, in words a reader new to the project can follow.
+
+- **Question it answers:** Can a disposable macOS virtual machine on the owner's Mac do everything the T2 test tier needs: create accounts, install, reboot, log out and in, keep privacy permissions, start each job from a clean image, and run beside a second guest?
+- **Why it matters:** It gates M1 CI, every T2 suite and ADR 0036. T2 is the tier that tests the installer, launchd and socket admission in a virtual machine. If the row fails, the self-hosted design of TESTING_STRATEGY section 2 stands, as the row's Fallback cell says, and an item the local guest itself cannot do is raised to maintainers.
+- **Qualified ID (the ID of record, with its slash):** QA/S-1
+- **Aliases:** none
+- **Row type:** Gate; P0 gate (plan 2.8: gates 0.1 before its work package)
+- **Plan reference:** IMPLEMENTATION_PLAN section 2.4, row line 255 at the commit `e4e058b` of the plan used to prepare this run.
+
+### Pass criteria
+
+Copied exactly from the plan row, not widened or softened (AGENTS.md section 6; plan 2.1 "Outcome"):
+
+> As TESTING_STRATEGY 13.3
+
+TESTING_STRATEGY section 13.3, row QA/S-1, reads:
+
+> A disposable macOS guest on Apple silicon can: create accounts and role accounts, install a package, load launch daemons, reboot and come back, show the login window and log out and in an owner, preload privacy permissions needed by tests, run under a clean-image restore per job, run two guests at once if the host allows, and expose or hide hardware features as ADR 0036 assumes. If hosted runners cannot do these, the local virtual machine of section 2 stands (the owner's Mac, PD-46)
+
+## Method
+
+What was done, in enough detail that a maintainer can repeat the run.
+
+Every check prints `PASS`, `FAIL` or `INCONCLUSIVE` with its evidence. A missing tool, an error or an unanswered question is never a `PASS`. A `FAIL` is read against the raw output before it is recorded.
+
+| Part of the criteria | Check | What decides it |
+|---|---|---|
+| Accounts and role accounts | `admin-setup.sh` | Each account answers `id` with the number asked for; `kxspikeu` can log in (`after-login`) |
+| Install a package | `admin-setup.sh` | A new receipt appears and one of its files is on disk |
+| Load launch daemons | `admin-setup.sh`, `after-reboot` | A start line of `_kxspike` for the current boot session, before and after the reboot |
+| Reboot and come back | `after-reboot` | Boot session UUID and boot time both changed; the person saw it return with no help |
+| Login window, log out and in | `after-login` | The person saw the login window; both users have a new console session in the same boot session, and only one is open |
+| Preload privacy permissions | `control`, `base`, `restored` | Full Disk Access is denied before the grant and works after the restore |
+| Clean-image restore per job | `plant`, `restored` | The planted marker is gone, the base marker is present, and the code proves that a marker was planted; done twice |
+| Two guests at once | `pair` in both guests | Both sample over the same time with no gap above 5 s, and the person saw both react |
+| Expose or hide hardware features | `hardware` | ADR 0036 assumes no Touch ID and no Secure Enclave: absent is `PASS`, present is `FAIL` |
+| Hosted runners | none | See "What this run cannot decide" |
+
+**What this run cannot decide**
+
+- **Hosted runners.** Testing them needs a workflow file, which is a harness path outside this folder. Until that is done, the local virtual machine stands, as the criteria say.
+- **A package of our own.** `pkgbuild` needs a package identifier, and the spike receipt identifier is open (PRD OQ-103). This run installs a package that its own maker signed and identified. An unsigned package with our own install scripts waits on OQ-103.
+- **Permissions set by a script.** A person grants the permission once and the snapshot carries it. A configuration profile cannot do it without device management, and editing the permission database needs System Integrity Protection off, which no record allows. Accessibility and screen recording belong to QA/S-4. Whether a grant to an ad hoc signed program survives a rebuild is UNVERIFIED.
+- **Jobs with no person.** Logging in, logging out and restoring are done by hand here. Automating them is not tested.
+- **Other macOS versions.** The T2 matrix is macOS 15, 26 and 27. This run uses the newest guest the host can run; the row stays open until it is rerun on the named versions (OQ-130). No timing is measured (OQ-107).
+
+### Code in this folder
+
+- **Files:**
+  - `run.sh`: every check of the ordinary guest user, one phase for each step a person does.
+  - `admin-setup.sh`: the part that needs root: three role accounts, one ordinary account, one package, one LaunchDaemon.
+  - `invalid.kexat.spike.qa-s-1.plist`, `qa-s-1-daemon.sh`: the LaunchDaemon, which writes one line per start.
+  - `hw-probe.swift`: asks the guest for a Touch ID sensor and a Secure Enclave.
+  - `.gitignore`: keeps outputs and packages out of the repository.
+- **How to build and run it:** nothing is built beforehand. In the guest, from this folder: `/bin/bash run.sh <phase>` in the order of the steps below; `run.sh hardware` compiles `hw-probe.swift` in the guest. To check that the probe compiles without running it, from this folder: `mkdir -p target && swiftc -typecheck -module-cache-path target/module-cache hw-probe.swift`, then delete `target/`.
+- **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
+
+### Environment
+
+- **Date of the run:**
+- **macOS version and build:**
+- **Hardware model:**
+- **Keyboard:** not applicable
+- **Where it ran:** guest
+- **Account and spike identity used:** on the host, the separate test account (Standard); in the guest, prefix `invalid.kexat.spike`, role accounts `_kxspike`, `_kxspike-parse`, `_kxspike-courier`, install root `/Library/Application Support/KexatSpike/` (PD-99). No socket path, keychain identifier or package receipt identifier is used. The ordinary guest account `kxspikeu` is a name of this run only. `hw-probe` carries the ad hoc signature that the linker adds.
+- **Guest created fresh and deleted after the run:**
+- **Secrets used:** generated throwaway values only: one login password that the person chooses for `kxspikeu`, and one Secure Enclave key that exists only inside the probe if the guest allows it
+- **Tests passed before any real secret was used:** not applicable
+- **Toolchain versions:**
+
+### Steps
+
+The exact commands, in order, with the working directory of each:
+
+**What is needed**
+
+- **People:** one person at the Mac for the whole run, who is also the guest's administrator. Agents type no administrator password.
+- **Time:** about 2 to 3 hours, of which about 1 hour is hands-on. This is an estimate; the download is extra.
+- **Host:** macOS 27 or later, because UTM offers snapshots of macOS guests only from macOS 27. 24 GB of memory is enough for two guests with 8 GB each.
+- **Disk:** about 80 GB free (estimate, UNVERIFIED). The restore image alone is 25.7 GB.
+- **Guest tools:** Command Line Tools, for step 13 only.
+- **Guests:** at most two installed at any time (PD-98). Delete any other spike guest first.
+
+**Host: make the guest** (test account; about 60 minutes, mostly waiting)
+
+1. Install UTM for the test account only, in `~/Applications`. In UTM, choose Create, Virtualize, macOS, with no restore image chosen, so that UTM fetches the newest one the host supports. Give it 8192 MB of memory and a 64 GB disk, add no shared folder, and name it `qa-s-1`. Start it, install macOS, and create one administrator account with a throwaway password. Skip the Apple Account. When macOS runs, delete the downloaded `.ipsw` file from UTM's caches folder to get the space back.
+2. In the guest's Terminal, fetch this folder at the commit under test. `<commit>` is the full hash:
+
+   ```sh
+   cd ~ && curl -L -o kexat.zip https://github.com/quiet-node/kexat/archive/<commit>.zip
+   ditto -x -k kexat.zip . && cd kexat-<commit>/experiments/QA-S-1
+   ```
+
+**Guest: permission and clean image** (about 30 minutes)
+
+3. `/bin/bash run.sh control`. It must print `PASS`: Terminal has no Full Disk Access yet.
+4. In System Settings, Privacy & Security, Full Disk Access, turn on Terminal. Quit Terminal, open it again, return to the folder, and run `/bin/bash run.sh base`. It must say that the base image is ready.
+5. Shut down the guest. On the host, take a snapshot of the stopped guest named `clean`: in UTM, or with `/Applications/UTM.app/Contents/MacOS/utmctl snapshot create qa-s-1 --name clean` (adjust the path to where UTM is installed).
+6. Start the guest and run `/bin/bash run.sh plant`. Write down the code. Shut down, restore the snapshot in UTM (or `utmctl snapshot restore qa-s-1 --snapshot clean`), and start the guest.
+7. `/bin/bash run.sh restored <code>`. Expect two verdict lines and no permission prompt. Copy both lines into this report now: the next restore deletes them.
+8. Do steps 6 and 7 once more, as the second job.
+
+**Guest: accounts, package, daemon** (the owner in person; about 15 minutes)
+
+9. Download the current Go installer for Apple silicon (`.pkg`) from https://go.dev/dl/ and compare `shasum -a 256 <file>` with the value on that page. Then run `sudo /bin/bash admin-setup.sh <path of the .pkg>` and type a throwaway password for `kxspikeu` when asked. Expect a verdict line for each of the three role accounts, the ordinary account, the package and the daemon.
+
+**Guest: reboot, logout, login** (about 15 minutes)
+
+10. `/bin/bash run.sh before-reboot`, then Apple menu, Restart. Touch nothing in UTM. When the login window is back, log in as the first account and run `/bin/bash run.sh after-reboot`.
+11. Apple menu, Log Out. Do not use fast user switching. At the login window, log in as `Kexat spike user`, wait for the desktop, and log out again.
+12. Log in as the first account and run `/bin/bash run.sh after-login`.
+
+**Guest: hardware features** (about 20 minutes with the tools download)
+
+13. `xcode-select --install`, then `/bin/bash run.sh hardware`. A `FAIL` means that the guest has a feature that ADR 0036 assumes is absent: raise it to maintainers. Also record whether UTM's settings for the guest offer a switch for either feature.
+
+**Host: two guests at once** (about 15 minutes; last, because it changes both guests)
+
+14. Shut down the guest. In UTM settings, Network, turn on "Regenerate MAC addresses on clone". Clone `qa-s-1` as `qa-s-1-b`. Start both. If the host refuses the second one, record its exact message: the criterion says "if the host allows".
+15. In both guests, run `/bin/bash run.sh pair` within a minute of each other and click in both windows while they sample. Answer in both. In the report, compare the two sampling windows: they must overlap. Record both machine lines too; UTM copies the machine identifier into a clone, and Apple says that two running machines should not share one.
+
+**Bring the output out, then clean up** (about 10 minutes)
+
+16. In the guest `qa-s-1`, turn on Remote Login in System Settings, General, Sharing. From the test account on the host: `scp -r '<user>@<guest address>:invalid.kexat.spike.qa-s-1' '<user>@<guest address>:/Library/Application Support/KexatSpike/qa-s-1-admin.txt' .`. Copy the `pair` output of `qa-s-1-b` the same way. Read the files before any part goes into this report.
+17. Delete both guests in UTM, with their data. Check that UTM lists neither and that `~/Library/Containers/com.utmapp.UTM/Data/Documents` in the test account holds no `qa-s-1` file. Turn the MAC address setting back to its earlier value. Deleting the guests is the cleanup (PD-98).
+
+**Facts this method relies on**
+
+- UTM manages snapshots of macOS guests only on macOS 27 or later, and the guest must be stopped for every operation except delete: VERIFIED (UTM scripting documentation and source of v5.0.9-2, 2026-12-22).
+- A UTM clone gets a new name and UUID, and new MAC addresses only with the setting of step 14; the machine identifier is copied: VERIFIED (UTM source v5.0.9-2, `Platform/UTMData.swift`, 2026-12-22).
+- Two machines that run at once should not share a machine identifier: VERIFIED (Apple documentation, `VZMacMachineIdentifier`, 2026-12-22). What a guest shows when they do is UNVERIFIED.
+- The privacy permission payload cannot be installed by hand and needs user-approved device management: VERIFIED (Apple `device-management` repository, `com.apple.TCC.configuration-profile-policy`, 2026-12-22). `tccutil` can only reset: VERIFIED (`man tccutil`, macOS 27.0.1, 2026-12-22).
+- `TCC.db` in `/Library` is readable by every user by its mode bits, so "Operation not permitted" comes from the privacy system: mode bits VERIFIED (`stat`, macOS 27.0.1, 2026-12-22); the same in the guest is UNVERIFIED, and step 3 is the control.
+- Role accounts need a leading underscore and a number from 450 to 499: VERIFIED (`sysadminctl` usage text, macOS 27.0.1, 2026-12-22).
+- `pkgbuild` fails without an identifier, except for a single component from which it infers one: VERIFIED (`man pkgbuild`, macOS 27.0.1, 2026-12-22).
+- `kern.bootsessionuuid` exists: VERIFIED (`sysctl`, macOS 27.0.1, 2026-12-22). That it changes on every boot and only then is UNVERIFIED, so the boot time is compared too.
+- The newest restore image listed for virtual Macs is macOS 27.3.1 (26C91), 25.7 GB: VERIFIED (ipsw.me, a third-party index, 2026-12-22). It lists no signed image among the macOS 26 versions checked, so whether the macOS 26 and 15 reruns can still be installed is UNVERIFIED.
+- The location of UTM's files in step 17 is UNVERIFIED; UTM's "Show in Finder" on the guest shows the real one before deletion.
+
+## Result
+
+What happened, first as observed, then as judged against the pass criteria.
+
+### Raw outcome
+
+The raw results of each step and of each attempt count the criteria ask for (for example "0 uses in 20 attempts"), as observed, before any judgment:
+
+### Outcome
+
+- **Result:**
+- **Fallback taken:**
+- **ADR amendment accepted by maintainers before the dependent work package starts:**
+- **Pre-approved by:**
+- **Cleanup done and verified:**
+
+## Impact
+
+What this result confirms or changes in the design, and where the records now say so.
+
+- **What it means for the design:**
+
+### Facts re-labelled
+
+UNVERIFIED facts that this spike resolves become VERIFIED with the date (AGENTS.md section 6):
+
+| Fact | Document and section | Was | Now | Date |
+|---|---|---|---|---|
+| | | | | |
+
+### Claims affected
+
+The claims in SEC section 11 that depend on this spike, and what happens to each (a claim is written only after the spike passes, AGENTS.md section 6):
+
+| Claim in SEC 11 | Effect of this result |
+|---|---|
+| | |
+
+### Documents updated
+
+Tick each one changed in the same pull request, or write "none needed" with the reason (AGENTS.md section 5 step 5, section 6):
+
+- [ ] The spike's row in IMPLEMENTATION_PLAN section 2 (status no longer "not run"), and any other table that lists it
+- [ ] SA (section 14 and the affected section)
+- [ ] SEC, and SEC 11 first if a claim is narrowed (AGENTS.md section 6)
+- [ ] TM rows
+- [ ] ADRs: the dated amendment, if a fallback was taken (plan 2.1 "Outcome")
+- [ ] PRD, RISK_REGISTER, and PRD section 21 if the result is raised to maintainers
+
+### Regression owner
+
+For a passing gate, the named T2 or T3 regression case that keeps it passing, with its owner in TESTING_STRATEGY (plan 2.1 "Record per run", plan 2.7; TESTING_STRATEGY section 10):
+
+- **Regression case ID:**
+- **Owner:**
