@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. Admits no dependency. No new security claim; in SEC 11.3.1 one stated limit is reworded, since the reply-withheld code of 0.1 says that the request may have been sent.
+Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. Admits no dependency. No new security claim; in SEC 11.3.1 one stated limit is reworded, since the reply-withheld code of 0.1 says that the request may have been sent (PRD OQ-175, open).
 
 ## Date
 
@@ -91,14 +91,14 @@ The payload is a flat list of fields, each `u16 tag || u32 len || bytes`, with n
 
 **Parts that never change.** In every later version, these stay as they are here, so that two programs of different versions can always tell each other so: the header layout, the kind `0x8000` with its payload, and the number of the code `client_outdated`.
 
-**Refusal frame, kind `0x8000`.** It answers a frame that could not be accepted as a frame. Its payload is exactly one field, tag `0x0001`, the `u16` code. It carries the sender's own `proto` and the `op_id` it received. A stream that ends or times out before a frame is complete gets no frame, only a close. The sender closes the connection after it. A client accepts this kind with any `proto`.
+**Refusal frame, kind `0x8000`.** It answers a frame that could not be accepted as a frame. Its payload is exactly one field, tag `0x0001`, the `u16` code, so its cap is 8 bytes and its length is always exactly 8; any other length is an error at step 4 below, before any allocation. It carries the sender's own `proto` and the `op_id` it received. A stream that ends or times out before a frame is complete gets no frame, only a close. The sender closes the connection after it. A client accepts this kind with any `proto`.
 
 **Decoder order.** The reader works in this order and stops at the first error:
 
 1. Read the 16 header bytes.
 2. Check `proto`. A client skips this check when `kind` is `0x8000`.
 3. Check that `kind` is one this socket accepts in this direction. Each socket accepts only its own kinds.
-4. Check `length` against the cap of that kind, before any allocation.
+4. Check `length` against the cap of that kind, before any allocation. For the kind `0x8000`, `length` must be exactly 8.
 5. Check `op_id`.
 6. For each field: read tag and length, check the tag, its order and count, its cap and the bytes left, then read the value straight into its destination. A field that a table marks secret is read straight into the secret buffer type and never into another buffer.
 7. Check that every required field arrived and that no byte is left.
@@ -276,7 +276,7 @@ The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the 
 - A client that sends one malformed frame loses its connection. That is meant: a stream that is out of step cannot be trusted to find the next frame.
 - Two copies of the host travel in a job so that the courier can compare them. The cost is at most 253 bytes.
 - The agent learns only `invalid_request` for a malformed frame, not which rule failed. The exact rule is in the core's own typed error.
-- The reply-withheld code that `kexat` makes itself also covers a request that was never sent, because the client cannot tell. PRD PD-82, FR-54 and AG-13 word the code as "sent"; the 0.1 text of SA 4.12 says "may have been sent". The cost is that an agent sometimes checks an outcome that never happened; the other choice, `vault_unavailable`, would not give the code that PD-82 requires after a core restart.
+- The reply-withheld code that `kexat` makes itself also covers a request that was never sent, because the client cannot tell. PRD PD-82 and the PRD texts that follow it (OQ-175 lists them) word the code as "sent"; the 0.1 text of SA 4.12 says "may have been sent". Whether they take the 0.1 wording is raised as PRD OQ-175, and they stay as they are until it is ruled. The cost is that an agent sometimes checks an outcome that never happened; the other choice, `vault_unavailable`, would not give the code that PD-82 requires after a core restart.
 - An agent whose path, headers or response head exceeds a cap cannot make that request through Kexat.
 - ADR 0044 still leaves JSON handling and the MCP layer open; `kexat` handles both outside the core.
 
