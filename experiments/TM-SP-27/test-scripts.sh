@@ -60,14 +60,17 @@ mkdir -p "${REPORT%/*}"
 touch "$tmp/crash.env" "$tmp/crash.stdin"
 echo '3 held held' >"$tmp/crash.status"
 {
-    echo 'launch() { [ "$1" != crash ] || echo "\"pid\" : $REPORT_PID," >"$REPORT"; }'
+    echo 'launch() { [ -s "$OUT/$1.status" ] || return 1; [ -z "${REPORT_PID:-}" ] || echo "\"pid\" : $REPORT_PID," >"$REPORT"; }'
     echo 'sleep() { :; }'
+    echo 'ps() { [ "$4" != 3 ] || echo "sleep 3607"; }' # only process 3 has become /bin/sleep
+    grep '^APPLE_CONTROL=' run.sh
     part '^wait_for_file() {' '^}' run.sh
     part '^read_status() {' '^}' run.sh
     part '^probe_live() {' '^}' run.sh
     part '^parent_and_grandchild() {' '^}' run.sh
     part '^inherited() {' '^}' run.sh
-    part '^crash_report() {' '^}' run.sh
+    part '^apple_target() {' '^}' run.sh
+    part '^crash_report() {' '^}' run.sh | sed "s| /Library/Logs/DiagnosticReports| '$tmp/system-reports'|"
     echo '"$@"'
 } >"$tmp/run-part.sh"
 /bin/bash "$tmp/run-part.sh" parent_and_grandchild plain x >"$tmp/shown.txt"
@@ -94,7 +97,33 @@ probed="file crash $REPORT kxspike-cplain env=$tmp/crash.env stdin=$tmp/crash.st
 grep -qxF "PROBE $probed" "$tmp/shown.txt" && grep -qxF "PROBE --as-nobody $probed" "$tmp/shown.txt"
 check "both readers probe the crash report of the process for its values" $?
 
+ends() { # case, status of its child, status of the grandchild, number of probes, last line expected, function, its arguments
+    printf '%s' "$2" >"$tmp/$1.status"
+    printf '%s' "$3" >"$tmp/$1-gc.status"
+    HOME="$tmp/home" /bin/bash "$tmp/run-part.sh" "${@:6}" >"$tmp/shown.txt"
+    [ "$(tail -n 1 "$tmp/shown.txt")" = "$5" ] && [ "$(grep -c '^PROBE ' "$tmp/shown.txt")" = "$4" ]
+    check "child '$2', grandchild '$3', $4 probes: $5" $?
+}
+family=(parent_and_grandchild plain x)
+crash=(crash_report crash kxspike-cplain)
+touch "$tmp/apple.env" "$tmp/apple.stdin"
+ends plain "" "" 0 "INCONCLUSIVE | case=plain | the child did not start" "${family[@]}"
+ends plain "3 held not-held" "4 held held" 0 "INCONCLUSIVE | case=plain | the child does not hold both values" "${family[@]}"
+ends plain "3 not-held held" "4 held held" 0 "INCONCLUSIVE | case=plain | the child does not hold both values" "${family[@]}"
+ends plain "3 held held" "" 1 "INCONCLUSIVE | case=plain-grandchild | the grandchild did not start" "${family[@]}"
+ends plain "3 held held" "4 not-held held" 1 "INCONCLUSIVE | case=plain-grandchild | the grandchild does not hold the environment value" "${family[@]}"
+ends apple "" "" 0 "INCONCLUSIVE | case=apple | the launcher did not start" apple_target
+ends apple "5 held held" "" 0 "INCONCLUSIVE | case=apple | the process did not become /bin/sleep" apple_target
+ends apple "3 not-held held" "" 0 "INCONCLUSIVE | case=apple | the launcher does not hold the value" apple_target
+ends apple "3 held held" "" 1 "PROBE live apple 3 3607 env=$tmp/apple.env" apple_target
+ends crash "" "" 0 "INCONCLUSIVE | case=crash | the child did not start" "${crash[@]}"
+REPORT_PID=3 ends crash "3 held not-held" "" 0 "INCONCLUSIVE | case=crash | the child does not hold both values" "${crash[@]}"
+REPORT_PID=3 ends crash "3 not-held held" "" 0 "INCONCLUSIVE | case=crash | the child does not hold both values" "${crash[@]}"
+# The report of process 3 from the checks above is still there, but it is older than this start.
+ends crash "3 held held" "" 0 "INCONCLUSIVE | case=crash route=crash-report | no readable report after 180 seconds" "${crash[@]}"
+
 printf '#!/bin/sh\nexit 1\n' >"$tmp/bin/probe"
+REPORT_PID=3 ends crash "3 held held" "" 0 "INCONCLUSIVE | case=crash reader=same-user | the probe ended with an error" "${crash[@]}"
 /bin/bash "$tmp/run-part.sh" probe_live a 11 c a | grep -q '^INCONCLUSIVE | case=a reader=same-user '
 check "a failed probe of the same user is reported as INCONCLUSIVE" $?
 
@@ -110,7 +139,8 @@ export CALLS="$tmp/calls" CHILD="$tmp/child" HOME="$tmp/Users/a"
 mkdir -p "$tmp/stubs" "$tmp/planted" "$tmp/copy" "$HOME"
 sip="System Integrity Protection status: enabled."
 # The stand-in for the target programs reports that it holds no value, so run.sh probes nothing.
-stub "$CHILD" 'echo "0 x x" >"$3"'
+stub "$CHILD" 'echo "child ${0##*/} $1 $2" >>"$CALLS"
+echo "0 x x" >"$3"'
 stub "$tmp/stubs/sysctl" 'echo "${GUEST:-1}"'
 stub "$tmp/stubs/id" '[ "$1" = -u ] && echo "${USER_ID:-0}"'
 stub "$tmp/stubs/csrutil" 'echo "${SIP:-'"$sip"'}"'
@@ -201,6 +231,12 @@ run USER_ID=501 run.sh
 check "run.sh passes every start check in a guest where nothing is wrong" $?
 [[ $shown == *$'\nINCONCLUSIVE | reader=nobody | the other-user part was not run to its end\n'* ]]
 check "run.sh reports a skipped other-user part as INCONCLUSIVE" $?
+[ "$(grep '^child ' "$CALLS")" = "child kxspike-plain plain-control spawn
+child kxspike-hard hardened-control spawn
+child kxspike-plain apple-launcher apple
+child kxspike-cplain crash-plain-control crash
+child kxspike-chard crash-hardened-control crash" ]
+check "run.sh starts every case with its own program" $?
 
 # admin-other-user.sh
 

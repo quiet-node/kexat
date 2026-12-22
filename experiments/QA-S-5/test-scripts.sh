@@ -29,13 +29,15 @@ results="$tmp/db/kxspike-QA-S-5"
 mkdir "$tmp/stubs" "$tmp/planted" "$tmp/copy" "$tmp/db" "$tmp/dev" "$HOME"
 
 # The stubs describe a guest where nothing is wrong. A variable changes one answer.
+# FAILS names the command of the program that fails.
 stub "$CANARY" 'echo "canary $1" >>"$CALLS"
+[ "$1" != "${FAILS:-}" ] || exit 2
 case $1 in
 keygen) echo masked >"$2" ;;
-plant-log) [ -z "${PLANT_FAILS:-}" ] || exit 2; echo "LOG_EVENTS 39" ;;
-plant-swap) echo "SWAP_PROVEN 1"; while [ -z "${SWAP_ENDS:-}" ] && [ -e "$CANARY" ]; do /bin/sleep 1; done ;;
+plant-log) echo "LOG_EVENTS 39" ;;
+plant-swap) echo "SWAP_PROVEN ${PROVEN:-1}"; n=0; while [ -z "${SWAP_ENDS:-}" ] && [ -e "$CANARY" ] && [ "$n" -lt 60 ]; do /bin/sleep 1; n=$((n + 1)); done ;;
 plant-files) printf "LIVE_OFFSET 1\nFREED_OFFSET 2\n" ;;
-judge-*) [ -z "${JUDGE_FAILS:-}" ] || exit 2; /bin/cat; shift 2; echo "JUDGED $*" ;;
+judge-*) /bin/cat; shift 2; echo "JUDGED $*" ;;
 esac'
 stub "$tmp/stubs/sysctl" 'echo "${GUEST:-1}"'
 stub "$tmp/stubs/id" 'echo "${USER_ID:-0}"'
@@ -43,7 +45,8 @@ stub "$tmp/stubs/fdesetup" 'echo "FileVault is ${VAULT:-Off}."'
 stub "$tmp/stubs/clang" 'echo clang >>"$CALLS"
 for word; do [ "${before:-}" != -o ] || /bin/cp "$CANARY" "$word"; before=$word; done'
 stub "$tmp/stubs/log" 'echo "log $1" >>"$CALLS"
-if [ "$1" = show ]; then echo "kxqa5 form raw"; exit; fi
+if [ "$1" = show ]; then [ -n "${NO_EVENTS:-}" ] || echo "kxqa5 form raw"; exit; fi
+[ -z "${NO_ARCHIVE:-}" ] || exit 1
 for archive; do :; done
 /bin/mkdir "$archive" && echo ARCHIVE >"$archive/part"
 [ -z "${UNREADABLE:-}" ] || /bin/chmod 0 "$archive/part"
@@ -106,13 +109,17 @@ run USER_ID=501 VAULT=On run.sh prepare
 [ "$status" = 2 ] && [[ $shown == *"INCONCLUSIVE: FileVault must be off"* ]] && [ ! -s "$CALLS" ]
 check "run.sh prepare stops before it builds anything when FileVault is on" $?
 rm -r "$prepared"
+run USER_ID=501 FAILS=selftest run.sh prepare
+[ "$status" = 2 ] && [[ $shown != *PREPARED* ]] && [ ! -e "$prepared/values.masked" ]
+check "run.sh prepare stops when the self-test fails" $?
+rm -r "$prepared"
 run USER_ID=501 run.sh prepare
 [ "$status" = 0 ] && [[ $shown == *"PREPARED in $prepared:"* ]] && [ -x "$prepared/canary" ] && [ -f "$prepared/values.masked" ]
 check "run.sh prepare builds the program and the values" $?
 refuses "run.sh prepare refuses a folder that exists" "mkdir: $prepared: File exists" USER_ID=501 run.sh prepare
 
 tried="REFUSED: a log planting was already tried in this guest, and a scan cannot tell two tries apart; start again from a fresh guest"
-run USER_ID=501 PLANT_FAILS=1 run.sh plant-log
+run USER_ID=501 FAILS=plant-log run.sh plant-log
 [ "$status" = 2 ]
 check "run.sh plant-log fails when the program fails" $?
 refuses "run.sh refuses a second log planting after a failed one, and does not say that the log was planted" "$tried" USER_ID=501 run.sh plant-log
@@ -140,6 +147,14 @@ rm "$prepared/swap.txt"
 run USER_ID=501 SWAP_ENDS=1 run.sh plant-disk
 [ "$status" = 0 ] && [[ $shown == *"HAND-OVER: $(hand_over 1 2 0 0)"$'\n'* ]]
 check "run.sh takes swap as not proven when the swap process has ended" $?
+rm "$prepared/swap.txt"
+run USER_ID=501 PROVEN=0 run.sh plant-disk
+[ "$status" = 0 ] && [[ $shown == *"HAND-OVER: $(hand_over 1 2 0 0)"$'\n'* && $shown != *"has ended"* ]]
+check "run.sh hands over that swap was not proven while the swap process still runs" $?
+rm "$prepared/swap.txt"
+run USER_ID=501 FAILS=plant-files run.sh plant-disk
+[ "$status" = 2 ] && [[ $shown != *HAND-OVER* ]]
+check "run.sh prints no hand-over line when the files could not be planted" $?
 
 # The two administrator scripts
 
@@ -223,15 +238,23 @@ run UNKNOWN_DISK=/ admin-log.sh "$prepared"
 [[ $shown == *"INFO not tested: the boot disk could not be identified"* ]] && ! grep -Eq ': (not )?readable' <<<"$shown"
 check "admin-log.sh records no reading of a disk it could not identify" $?
 rm -rf "$results"
+run NO_ARCHIVE=1 admin-log.sh "$prepared"
+[ "$status" = 2 ] && [[ $shown == *"INCONCLUSIVE log: log collect failed" ]]
+check "admin-log.sh reports a failed log collection as INCONCLUSIVE" $?
+rm -rf "$results"
+run NO_EVENTS=1 admin-log.sh "$prepared"
+[ "$status" = 2 ] && [[ $shown == *"INCONCLUSIVE log: the archive shows no planted event" ]]
+check "admin-log.sh reports an archive without planted events as INCONCLUSIVE" $?
+rm -rf "$results"
 run UNREADABLE=1 admin-log.sh "$prepared"
 [ "$status" = 2 ] && [[ $shown == *"INCONCLUSIVE log: the archive cannot be read" ]]
 check "admin-log.sh reports an archive it cannot read as INCONCLUSIVE" $?
 rm -rf "$results"
-run JUDGE_FAILS=1 admin-log.sh "$prepared"
+run FAILS=judge-log admin-log.sh "$prepared"
 [ "$status" = 2 ] && [[ $shown == *"INCONCLUSIVE log: the scan did not finish" ]]
 check "admin-log.sh reports a failed scan as INCONCLUSIVE" $?
 rm -rf "$results"
-run JUDGE_FAILS=1 "${image[@]}"
+run FAILS=judge-image "${image[@]}"
 [ "$status" = 2 ] && [[ $shown == *$'INCONCLUSIVE freed: the scan did not finish\nINCONCLUSIVE swap: the scan did not finish' ]]
 check "admin-scan-image.sh reports a failed scan as INCONCLUSIVE" $?
 
