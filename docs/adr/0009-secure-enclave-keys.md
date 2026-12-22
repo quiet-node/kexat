@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F1). Amended 2026-12-07; the earlier status "Pending (TM 17 item 3, biometry flag)" is corrected by the Amendment (IND-10, OPE-03). The re-enrolment consequence: accepted 2026-12-07 (PD-31), see Amendment (2026-12-07, PD-31). Pending spikes F1/SP-1, F1/SP-2, F1/SP-4. Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): no Team ID access group; confinement pending F1/SP-14. Amended 2026-12-09 (PD-48, PD-50, PD-51, see Amendment): Rust core verifies; keys stay in the Swift app. Amended 2026-12-11 (see Amendment): trade-off rationale after PD-45.
+Accepted 2026-12-07 (decision panel F1). Amended 2026-12-07; the earlier status "Pending (TM 17 item 3, biometry flag)" is corrected by the Amendment (IND-10, OPE-03). The re-enrolment consequence: accepted 2026-12-07 (PD-31), see Amendment (2026-12-07, PD-31). Pending spikes F1/SP-1, F1/SP-2, F1/SP-4. Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): no Team ID access group; confinement pending F1/SP-14. Amended 2026-12-09 (PD-48, PD-50, PD-51, see Amendment): Rust core verifies; keys stay in the Swift app. Amended 2026-12-11 (see Amendment): trade-off rationale after PD-45. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): no Secure Enclave keys and no Touch ID in 0.1; they return with the Mac app in 0.2.
 
 ## Date
 

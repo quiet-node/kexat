@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (PD-31; E-2, E-7; formerly PRD OQ-32). Removal of local slot R proposed (SA-D4) and acknowledged (FND-04). Pending internal cryptography review (ADR 0042; the slot L part and spike SA/S-4 are removed from the first release by PD-45). Amended 2026-12-07 (SEC-09, IND-04; PD-31; see Amendments). Amended 2026-12-08 (PD-45): the first release adopts option 3, no break-glass. Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042.
+Accepted 2026-12-07 (PD-31; E-2, E-7; formerly PRD OQ-32). Removal of local slot R proposed (SA-D4) and acknowledged (FND-04). Pending internal cryptography review (ADR 0042; the slot L part and spike SA/S-4 are removed from the first release by PD-45). Amended 2026-12-07 (SEC-09, IND-04; PD-31; see Amendments). Amended 2026-12-08 (PD-45): the first release adopts option 3, no break-glass. Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 the recovery key is shown once in the owner's terminal, typed back once and never stored; it still opens backups only.
 
 ## Date
 
