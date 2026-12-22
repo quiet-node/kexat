@@ -218,7 +218,7 @@ Empty until the run.
 
 - **Result:** empty until the run
 - **Fallback taken:** empty until the run
-- **ADR amendment accepted by maintainers before the dependent work package starts:** empty until the run
+- **ADR amendment accepted (by the maintainers or, for an engineering matter, the CTO session) before the dependent work package starts:** empty until the run
 - **Pre-approved by:** empty until the run
 - **Cleanup done and verified:** empty until the run
 
