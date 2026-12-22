@@ -8,7 +8,7 @@ Several release gates end with "the scan found nothing". That sentence is worth 
 - **Why it matters:** The plan row gates "SC spill scans, RG gates that rely on them", before their work package. If it fails, the row names no pre-approved fallback: the work stops and is raised to maintainers.
 - **Qualified ID (the ID of record, with its slash):** `QA/S-5`
 - **Aliases:** none
-- **Row type:** Gate; guest. Schedule in plan 2.8: gates 0.1 before its work package.
+- **Row type:** Gate: P0 gate (plan 2.1 "Two kinds of gate"), since a prototype answers it before the dependent work package starts; runs in a guest. Schedule in plan 2.8: gates 0.1 before its work package.
 - **Plan reference:** IMPLEMENTATION_PLAN section 2.4, row line 259 at the commit `e4e058b` of the plan used to prepare this run.
 
 ### Pass criteria
@@ -56,9 +56,10 @@ The row passes only with three PASS lines. An INCONCLUSIVE line is not a pass.
   - `run.sh`: the steps that need no administrator (`prepare`, `plant-log`, `plant-disk`).
   - `admin-log.sh`: target guest, root: collects the log archive and scans it.
   - `admin-scan-image.sh`: scanner guest, root: scans the target's disk image.
-  - `test-scripts.sh`: checks parts of `run.sh` and the two administrator scripts with stub programs; not part of a run.
+  - `test-scripts.sh`: checks `run.sh` and the two administrator scripts with stub programs, and the text of two refusals in `canary.c`; not part of a run.
   - `.gitignore`: keeps outputs and the built program out of the repository.
 - **How to build and run it:** `./run.sh prepare` in this folder builds `canary` into `~/kxspike-QA-S-5` in the guest and runs its self-test. The other commands are in Steps. Every script of a run and the program refuse to start outside a virtual machine; `test-scripts.sh` uses stub programs only and runs anywhere.
+- **Where the outputs go:** `run.sh` writes to `~/kxspike-QA-S-5`. The two administrator scripts write to `/private/var/db/kxspike-QA-S-5`, a new folder that only root can change and everyone in the guest can read, so no program of the guest user can redirect what root writes. Both scripts still run `canary` from the guest user's folder as root, so a program of that user could replace it first. That is accepted here only because the guest is disposable and holds nothing but throwaway values.
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
 
 ### Environment
@@ -99,8 +100,8 @@ About 90 minutes, of which about 30 need a person. The minutes are estimates, no
 
 **C. Target guest: the log (about 5 minutes)**
 
-7. Start the target, go to the same folder and run `./run.sh plant-log`. Expect `LOG_EVENTS 39` after about 15 seconds. It runs once per guest: a second run is refused, because the scan could not tell the two apart.
-8. Within 10 minutes, the owner runs `sudo ./admin-log.sh "$HOME/kxspike-QA-S-5"`. Expect one line that starts with `PASS log`, `FAIL log` or `INCONCLUSIVE log`. Copy the output of `~/kxspike-QA-S-5/log-scan.txt` into Raw outcome now, without the guest user's name: after step 10 this guest is not started again.
+7. Start the target, go to the same folder and run `./run.sh plant-log`. Expect `LOG_EVENTS 39` after about 15 seconds. It runs once per guest: a second try is refused, also after a failed one, because the scan could not tell the two apart.
+8. Within 10 minutes, the owner runs `sudo ./admin-log.sh "$HOME/kxspike-QA-S-5"`. Expect one line that starts with `PASS log`, `FAIL log` or `INCONCLUSIVE log`. Copy `/private/var/db/kxspike-QA-S-5/log-scan.txt` into Raw outcome now, without the guest user's name: after step 10 this guest is not started again.
 
 **D. Target guest: swap and files (anyone in the guest, about 15 minutes)**
 
@@ -117,7 +118,7 @@ About 90 minutes, of which about 30 need a person. The minutes are estimates, no
     sudo ./admin-scan-image.sh "$HOME/kxspike-QA-S-5" disk4 LIVE FREED SWAP SNAPSHOTS CHECK
     ```
 
-14. Expect one verdict line for `freed` and one for `swap`. Copy `~/kxspike-QA-S-5/image-scan.txt` and `prepare.txt` into Raw outcome, without the guest user's name. They hold offsets, counts and form names, never a canary.
+14. Expect one verdict line for `freed` and one for `swap`. Copy `/private/var/db/kxspike-QA-S-5/image-scan.txt` and `~/kxspike-QA-S-5/prepare.txt` into Raw outcome, without the guest user's name. They hold system facts, offsets, counts and form names, never a canary.
 
 **F. Clean up (owner, about 5 minutes)**
 

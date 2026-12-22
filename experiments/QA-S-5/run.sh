@@ -57,7 +57,7 @@ plant_disk() {
         proven=1
     fi
 
-    # From here on nothing is written to a file: a new file could reuse the freed blocks.
+    # From here on only the two planted files are written: any other new file could reuse the freed blocks.
     plants=$("$canary" plant-files "$masked" "$out")
     live=$(printf '%s\n' "$plants" | sed -n 's/^LIVE_OFFSET //p')
     freed=$(printf '%s\n' "$plants" | sed -n 's/^FREED_OFFSET //p')
@@ -80,14 +80,14 @@ prepare)
     ;;
 plant-log)
     if [ -e "$out/plant-log.txt" ]; then
-        echo "REFUSED: this guest's log was planted already; start again from a fresh guest" >&2
+        echo "REFUSED: a log planting was already tried in this guest, and a scan cannot tell two tries apart; start again from a fresh guest" >&2
         exit 1
     fi
     "$canary" plant-log "$masked" 2>&1 | tee "$out/plant-log.txt"
     ;;
 plant-disk)
     if [ -e "$out/swap.txt" ]; then
-        echo "REFUSED: this guest was planted already; start again from a fresh guest" >&2
+        echo "REFUSED: a disk planting was already tried in this guest; start again from a fresh guest" >&2
         exit 1
     fi
     plant_disk

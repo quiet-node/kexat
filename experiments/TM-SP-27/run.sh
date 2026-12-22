@@ -1,7 +1,7 @@
 #!/bin/bash
 # TM/SP-27: can another program read a value handed to a child program?
 # Runs only in a disposable macOS guest, as the ordinary guest user. It never asks for root.
-# This row records facts: each line is OBSERVED VISIBLE, OBSERVED NOT VISIBLE or INCONCLUSIVE.
+# This row records facts: each verdict is OBSERVED VISIBLE, OBSERVED NOT VISIBLE or INCONCLUSIVE.
 set -u
 set +a +x
 umask 077

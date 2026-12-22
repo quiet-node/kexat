@@ -1,8 +1,9 @@
 #!/bin/bash
 # QA/S-5, target guest: collects the unified log archive and scans its raw bytes for the planted canaries.
 # Started in person with administrator rights inside the guest: sudo ./admin-log.sh "$HOME/kxspike-QA-S-5"
+# Root writes only in the results folder, a new folder that only root can change and everyone can read, never in the guest user's folder.
 set -euo pipefail
-set -o noclobber # root creates only new files in the guest user's folder and follows no link
+umask 022
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
 if [ "$(sysctl -n kern.hv_vmm_present)" != 1 ] || [ "$(id -u)" != 0 ]; then
@@ -14,13 +15,12 @@ if [ ! -x "$out/canary" ] || [ ! -f "$out/values.masked" ]; then
     echo "REFUSED: give the folder that run.sh prepare made" >&2
     exit 1
 fi
-for name in log-scan.txt archive.bin canary.logarchive; do
-    if [ -e "$out/$name" ] || [ -L "$out/$name" ]; then
-        echo "REFUSED: $out/$name exists; each guest is scanned once" >&2
-        exit 1
-    fi
-done
-archive="$out/canary.logarchive"
+results=/private/var/db/kxspike-QA-S-5
+if ! mkdir "$results" 2>/dev/null; then # fails if the name exists, also as a link
+    echo "REFUSED: cannot make a new $results; each guest is scanned once" >&2
+    exit 1
+fi
+archive="$results/canary.logarchive"
 
 inconclusive() {
     echo "INCONCLUSIVE log: $1"
@@ -38,8 +38,8 @@ scan_log() {
     csrutil status
     /usr/bin/log collect --last 15m --output "$archive" || inconclusive "log collect failed"
     events=$(show_events | grep -c 'kxqa5 form ') || inconclusive "the archive shows no planted event"
-    find "$archive" -type f -exec cat {} + >"$out/archive.bin" || inconclusive "the archive cannot be read"
-    "$out/canary" judge-log "$out/values.masked" "$events" <"$out/archive.bin" || inconclusive "the scan did not finish"
+    find "$archive" -type f -exec cat {} + >"$results/archive.bin" || inconclusive "the archive cannot be read"
+    "$out/canary" judge-log "$out/values.masked" "$events" <"$results/archive.bin" || inconclusive "the scan did not finish"
 
     echo "INFO the same search over the text that log show prints (not part of the verdict):"
     show_events | "$out/canary" count-log "$out/values.masked" || echo "INFO the text could not be scanned"
@@ -54,4 +54,4 @@ scan_log() {
     fi
 }
 
-scan_log 2>&1 | tee /dev/fd/3 3>"$out/log-scan.txt"
+scan_log 2>&1 | tee "$results/log-scan.txt"

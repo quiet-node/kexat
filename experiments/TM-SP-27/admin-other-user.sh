@@ -1,7 +1,7 @@
 #!/bin/bash
 # TM/SP-27, other-user part. A person starts this as root, in the guest only, while run.sh waits.
-# Root is needed only to become the existing account "nobody". It creates no account, changes no
-# setting and writes no file.
+# Root is needed only to read each object once as a control and then to become the existing account
+# "nobody". It creates no account, changes no setting and writes no file.
 set -u
 set +a +x
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin

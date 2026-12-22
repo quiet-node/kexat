@@ -741,8 +741,8 @@ static uint64_t parse_number(const char *text)
     unsigned long long number = strtoull(text, &end, 10);
 
     if (errno || end == text || *end || *text < '0' || *text > '9' || number > INT64_MAX) {
-        errno = 0;
-        die("bad number on the command line");
+        fprintf(stderr, "ERROR bad number on the command line\n");
+        exit(1);
     }
     return number;
 }
