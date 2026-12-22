@@ -65,7 +65,7 @@ ADR 0059 (accepted 2026-12-21; PRD OQ-115 to OQ-132 ruled) splits release one in
 |---|---|---|
 | Platform | 0.1 and 0.2 | One Apple silicon Mac, macOS 15 or later, one owner; 0.1 uses no Touch ID or Secure Enclave, so those return in 0.2 (items 1, 13, 17) |
 | Processes | 0.1: core `kexatd` under `_kexat`, the courier under `_kexat-courier`, the `kexat` binary, `kexat-uninstall`. 0.2: `Kexat.app` with its LaunchAgent. Later: the bridge host. Designed, unbuilt: the parser helper `kexat-parse` | Two role accounts, no parser helper, no app (items 12, 13, 17) |
-| Guard levels and approval | 0.1: one level, Free. 0.2: Ask, Never, the approval popup and Touch ID statement | PD-09, PD-10, PD-52, PD-68 and PD-72 do not apply in 0.1 (items 3, 17); PD-69 and PD-71 stay (item 12), and PD-70 changes only for TOTP (item 11) |
+| Guard levels and approval | 0.1: one level, Free. 0.2: Ask, Never, the approval popup and Touch ID statement | PD-09, PD-10 (Never indistinguishability), PD-52 (the approval popup), PD-68 and PD-72 do not apply in 0.1 (items 3, 17); PD-69 and PD-71 stay (item 12), and PD-70 changes only for TOTP (item 11) |
 | Lock and Seal | 0.1: automatic unlock at boot and after restart, crash and update, by a key file held by `_kexat`. 0.2: the lock on restart, the logout lock and the Seal | Items 2, 17 |
 | API keys | 0.1: blind use through the courier under the unchanged courier rules, destination fixed at save, a blind or visible mark fixed at save. 0.2: destination change by an owner action with Touch ID | Items 8, 9, 10, 17; PD-87 to PD-89 do not apply in 0.1 (item 3) |
 | SSH | Later | Item 17 |
@@ -75,10 +75,10 @@ ADR 0059 (accepted 2026-12-21; PRD OQ-115 to OQ-132 ruled) splits release one in
 | Hand-over | Shape set by ADR 0059 item 10 (OQ-122, ruled): environment-variable hand-over (`kexat run`) exists in 0.1 for visible records only and is refused for blind records; the PD-35 (d) Remote Login rule is kept as written where it does not depend on Touch ID | Ruled with OQ-122 |
 | Owner window | 0.1: the `kexat` command in a terminal. 0.2: the owner window with view and copy by Touch ID | Items 13, 17 |
 | Setup and import | 0.1: install in the owner's terminal with the administrator password typed by the owner, four hand steps, terminal import checklist for Bitwarden JSON, 1Password CSV and generic CSV, the export parser in the `kexat` process. 0.2: CXP import | Items 14, 15, 16, 17 |
-| Backup and recovery | 0.1: the backup format and schedule of PD-18 and ADR 0015 unchanged, the recovery key shown once in the terminal, the copy to copy 1 and copy 2 done by `kexat` under the owner's user. 0.2: the app as courier | Items 1, 16, 17 |
+| Backup and recovery | 0.1: the backup format of PD-18 and ADR 0015 unchanged, the copier, retention set and cadence set by item 21, the recovery key shown once in the terminal, the copy to copy 1 and copy 2 done by `kexat` under the owner's user. 0.2: the app as courier | Items 1, 16, 17, 21 |
 | Log | 0.1 and 0.2: the log format is unchanged. In 0.1 the merge key of use rows drops the session: rows merge by (secret, place, kind, minute) across the vault, and a log byte cap per day collapses the rest into one counted row | Items 1, 22 |
 | Install, update, uninstall | 0.1: install, update notices and uninstall without the app, the bridge host or the parser helper. Later: the bridge host and its manifest | Items 12, 16, 17, 18 (SA/S-15 gates 0.1; F3/S7 gates 0.2 only) |
-| Diagnostics | Not settled by ADR 0059; the row stands as written | Open for maintainers |
+| Diagnostics | Not settled by ADR 0059; the row stands as written | Open as OQ-152 (PRD section 21) |
 
 Spike gating for the split is in section 2.8, and the milestones in section 7.4.
 
@@ -873,7 +873,7 @@ Stated limits that bind the 0.1 plan are in ADR 0059, Security and operational i
 
 #### Acceptance criteria in 0.1 (ADR 0059)
 
-This table gives the 0.1 reading of each acceptance criterion of PRD section 17. The criteria themselves are not changed and stand as written for 0.2 and later. Item numbers are those of the Decision section of ADR 0059. "Applies in part" names the part that applies and the part that waits or is replaced; "Replaced" states what 0.1 does instead; "0.2" and "Later than 0.2" name the feature the criterion waits for. Of the 70 criteria, 16 apply as written, 21 apply in part, 12 are replaced and 21 wait, 15 of them for 0.2 and 6 for later.
+This table gives the 0.1 reading of the acceptance criteria AC-01 to AC-70 of PRD section 17. The criteria themselves are not changed and stand as written for 0.2 and later. Item numbers are those of the Decision section of ADR 0059. "Applies in part" names the part that applies and the part that waits or is replaced; "Replaced" states what 0.1 does instead; "0.2" and "Later than 0.2" name the feature the criterion waits for. Of these 70 criteria, 16 apply as written, 21 apply in part, 12 are replaced and 21 wait, 15 of them for 0.2 and 6 for later. PRD OQ-144 proposes criteria of its own for 0.1 and another map; until it is ruled on, this table stands.
 
 | Criterion | In 0.1 | What applies, what replaces it or what it waits for |
 |---|---|---|
@@ -911,7 +911,7 @@ This table gives the 0.1 reading of each acceptance criterion of PRD section 17.
 | AC-32 | Applies in part | Applies: a backup reaches the chosen folder with no further owner action, the daily copies are kept, the folder warning is shown, and a configured external drive copy more than 7 days old gives a warning. Replaced: the cadence, by a change delta within 60 seconds and a full snapshot at most once a day, and the warning for copy 1, by the staleness banner and a notification (item 21) |
 | AC-33 | Applies in part | Applies, as a root step (item 19). Each secret comes back with its blind or visible mark in place of the guard level and label (items 3, 10) |
 | AC-34 | Applies as written | No change |
-| AC-35 | Applies as written | PD-110; the new key is shown in the owner's terminal under the rules of item 20 |
+| AC-35 | Applies as written | PD-110; the new key is shown in the owner's terminal under the rules of item 20. When the backups of earlier epochs are deleted in 0.1 is open as OQ-173 (PRD section 21) |
 | AC-36 | Applies in part | Applies: the runs of AC-02 and AC-15. Waits for 0.2: the runs of AC-04 and AC-10 (items 3, 17) |
 | AC-37 | Applies as written | No change |
 | AC-38 | Applies as written | No change |
@@ -925,7 +925,7 @@ This table gives the 0.1 reading of each acceptance criterion of PRD section 17.
 | AC-46 | Later than 0.2 | Passkeys (item 17) |
 | AC-47 | Applies in part | Applies: Kexat reads no email or messages, opens no email confirmation link and answers no CAPTCHA or phone code (item 11). Waits for later: the replies of a website fill and of a signup in Chrome (item 17) |
 | AC-48 | Applies in part | Applies: a lookup returns no value, username, note or custom field. Waits for 0.2: the Ask and Never parts (item 3) |
-| AC-49 | Applies in part | Applies: an imported row of a note or secure-note type is always saved blind, so it is never returned or handed over to an agent (items 10 and 26). Does not hold in 0.1: that an agent gets no lookup of an imported card, note or identity, since every agent sees every record in one shared space (item 7). Waits for 0.2: its levels, Never and Ask (items 3 and 17); for later: its website fill and SSH key parts (item 17). What the 0.1 import does with cards, identities and custom fields is open as OQ-143 (PRD section 21) |
+| AC-49 | Applies in part | Applies: under item 26 as accepted, an imported row of a note or secure-note type is saved blind, so it is never returned or handed over to an agent (items 10 and 26). Does not hold in 0.1: that an agent gets no lookup of an imported card, note or identity, since every agent sees every record in one shared space (item 7). Waits for 0.2: its levels, Never and Ask (items 3 and 17); for later: its website fill and SSH key parts (item 17). What the 0.1 import does with notes, cards, identities, SSH keys, custom fields and every other item that is not a login or an API key is open as OQ-143 (PRD section 21) |
 | AC-50 | Replaced | Items 4, 9, 19 and 24: the host is fixed at save with no confirmation and no change command, and an agent request to change it, or the mark, is refused. A value that an agent sets, typed or generated, is stored at once when the expected version matches |
 | AC-51 | Replaced | Item 10: the mark is fixed at save and never changes, so no label appears later and none clears |
 | AC-52 | Applies in part | Applies: every earlier version and its log entry stay, the limit per value stands and a refused write discards nothing. Replaced: no command clears history (item 5), and the count and storage limits follow items 6, 22 and 25, with a fixed code to the agent in place of the window notice |
@@ -936,8 +936,8 @@ This table gives the 0.1 reading of each acceptance criterion of PRD section 17.
 | AC-57 | Applies as written | No change |
 | AC-58 | Applies as written | No change |
 | AC-59 | Applies as written | No change |
-| AC-60 | Applies in part | Applies to what 0.1 installs, with remove-everything run by the root uninstall tool with the administrator password (item 19). Waits for later: the bridge host, its manifest and the extension (item 17); 0.1 has no keychain key (item 2) |
-| AC-61 | Applies as written | Section 1.4 leaves the diagnostics row as written |
+| AC-60 | Applies in part | Applies to what 0.1 installs, with remove-everything run by the root uninstall tool with the administrator password (item 19). What replaces the condition of ADR 0034 that the keys are erased first, after a Touch ID confirmation, is open as OQ-171 (PRD section 21). Waits for later: the bridge host, its manifest and the extension (item 17); 0.1 has no keychain key (item 2) |
+| AC-61 | Applies as written | Section 1.4 leaves the diagnostics row as written; the form of the export in 0.1 is open as OQ-152 (PRD section 21) |
 | AC-62 | 0.2 | The Seal (items 2, 17) |
 | AC-63 | 0.2 | The "start as Free" setting (item 3) |
 | AC-64 | Applies in part | Applies: the refusal of a signup that matches an existing Free record. Waits for 0.2: the Ask and Never parts (item 3) |
