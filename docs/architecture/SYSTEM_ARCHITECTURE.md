@@ -463,6 +463,8 @@ The order is unchanged in substance by ADR 0050 and ADR 0052: every check runs i
 
 **Use-rate token buckets (REL-05, SA-D13).** Buckets are charged by operation kind, never by outcome, so step 2 stays independent of vault contents (PD-10): every `http_request`, SSH sign request, hand-over call (`kexat run`, `reveal`), fill, re-fill, signup and passkey request (ADR 0052) takes one token, whatever its target and whether it later succeeds, from two buckets: the session's (refill 2 per second, burst 100) and the vault's (refill 5 per second, burst 200). An empty bucket gives `rate_limited` with `retry_after_s`, not counted toward the cut-off, logged as a refusal. The numbers are derived from a log budget, not picked by feel: the vault-wide sustained rate of 5 a second is at most 432,000 entries a day, about 216 MB at 500 bytes an entry, and before aggregation; honest heavy use of 5,000 uses a day averages 0.06 a second and is never throttled, and the burst covers a parallel tool-call fan-out. Starting values for F5/SP-3 to confirm; raising them is the existing owner action `raise_write_limit`.
 
+0.1 (ADR 0059 items 2, 3, 9, 10, 12, 19 and 27; PRD OQ-116, OQ-117, OQ-121, OQ-122, OQ-124): the order stands, with these readings. Step 1 admits by uid, then refuses an honest older client with `client_outdated`. Step 2 applies the write limits of ADR 0059 items 6, 22 and 25, with the storage budget in place of L-3. Step 3 has no helper: `kexat` parses the agent's data and the core's one decoder checks the fixed fields (4.9.1). Step 4 answers `vault_locked` only while the core has not opened the vault or is `degraded`; there is no Seal. At step 5 there is no Never record and no imported place that waits for a confirmation; a deleted record is not visible except to a restore, and a host-only match on more than one record is refused with `ambiguous_secret`. At step 7 every record is Free, so there is no grant and no popup; in place of the hand-over switch the core checks the mark of the record and, for a hand-over or the return of a visible website password or of a current TOTP code, the Remote Login rule (4.5.1). `raise_write_limit` is absent.
+
 ### 4.5 Common envelope and MCP tools
 
 **Envelope** (F4 6.2, unchanged): request `v`, `op`, `args`, plus core-filled `session`, `face`, `received_at`, and later `principal`; reply `ok`, `code`, `message`, `request_id`, `retry_after_s`, operation fields.
@@ -496,6 +498,40 @@ The order is unchanged in substance by ADR 0050 and ADR 0052: every check runs i
 | `set_value` | `ref`; `value` (typed) or `generate: {length, charset}` | Generated: `changed` with version number. Typed: `queued` or `awaiting_owner` with `request_id`, then `changed` after a signed yes (6.6). | Never on Never (`nothing_available`). TM 11.1 limits. |
 | `reveal` | `ref` | `value`, `label_set: true` | Last resort; popup and switch warning say the value goes to the model provider. Prefer `kexat run --env`. |
 
+#### 4.5.1 The 0.1 contract (ADR 0059)
+
+0.1 (ADR 0059 items 3 to 5, 7, 9 to 12, 19, 21, 22, 24, 25, 27 and 28; PRD OQ-117 to OQ-124): this subsection is the normative tool contract of the 0.1 release. The table above stays the 0.2 contract. The envelope, the MCP server rules and the limits of `http_request` above apply unchanged where this subsection does not differ.
+
+**Rules for every call.**
+
+- **Level.** Every record is Free, so no reply carries `level`, a grant or a pending request, and no call waits for the owner. Create, change, delete and restore take effect at once.
+- **Shared space.** Every agent sees and uses every record. The creator is a label, not a lock.
+- **`ref`.** A `ref` resolves to an immutable record id that is never reused after a delete.
+- **`version` and `expected_version`.** `version` is the number of the record's current version. An agent learns it from `find_secrets`, from `kexat list` and from the reply of every call that writes the record. `set_value`, `delete_item` and `restore_version` require `expected_version`; when it is not the current version the call is refused with `version_conflict` and nothing is written.
+- **Changed values.** `kexat list` and each session's first reply show "value changed `<time>` by `<label>`", in the field `value_changed`. The label is the session label as reported, not a proven identity.
+- **Backup warning.** While copy 1 of the backup is older than 24 hours, every reply, a refusal included, carries the field `backup_warning` with one fixed text: "The backup copy is more than 24 hours old. Tell the owner." An MCP result repeats it as a second `content` line.
+- **Blind records.** An API key is always saved blind. A blind value is never returned and never handed over, with no switch: the call is refused with `handover_not_enabled`. A website password is returned to the agent and is visible to it (item 10); in an import the checklist shows the mark of each row (item 26). The mark is fixed at save, and no call changes it. The description of `create_secret` and the import checklist flag API keys with administrator scope (item 28).
+- **Remote Login.** A request whose audit session is not the console session is refused with `remote_session` when it is a hand-over (`kexat run` with `--env` or `--stdin`, `reveal`) or would return a visible website password or a current TOTP code; a refused create or change writes nothing. Blind use through the courier still works and is logged with the audit session id. No setting turns this off in 0.1. The rule is a default, not a claim (ADR 0030).
+- **TOTP.** `kexat` parses the `otpauth` URI and sends the core the seed with the algorithm, digits and period as separate fields; the core refuses parameters outside the accepted set of ADR 0045 (amendment, TOTP for 0.1) with `invalid_request`. After the save no reply carries the seed. No TOTP code is built before that amendment is accepted and its ADR 0042 review is recorded.
+- **Codes of every call.** `invalid_request`, `rate_limited`, `vault_busy`, `vault_locked`, `storage_error`, `client_outdated` and `vault_unavailable` can answer any call; the table lists the others.
+
+| Tool | Request fields | Success reply | Further codes |
+|---|---|---|---|
+| `find_secrets` | `place` (URL or host); `kind` optional (`login`, `api_key`) | `matches`: `{ref, name, version}` for every record at the place that is not deleted | `nothing_available`, `bad_host` |
+| `session` | none | Reported session label; vault state; `recent_refusals` | none |
+| `http_request` | As in 0.2 | As in 0.2 | `nothing_available`, `wrong_place`, `ambiguous_secret` (no `ref`, and more than one record covers the host), `unsupported`, `bad_host`, `forbidden_request` (a send-time check of the courier's writer, 4.9.1), `upstream_error`, `unscannable_response`, the courier-busy code, the reply-withheld code |
+| `create_secret` | `place`; `name`; `kind` (`login`, `api_key`); `username`; `password` or `generate: true`; `totp_uri`; for `api_key`: `value`, `header` and `prefix` | `changed` with `ref` and `version`; for a generated website password also `value`, returned only after the version is committed with a full fsync | `bad_host`, `agent_write_limit`, `storage_full`, `remote_session` |
+| `set_value` | `ref`; `value` or `generate: {length, charset}`; `expected_version` | `changed` with `version`; for a generated website password also `value`, as for `create_secret` | `nothing_available`, `version_conflict`, `agent_write_limit`, `storage_full`, `remote_session` |
+| `edit_item` | `ref`; the fields to change: `name`, `username`, `notes`, custom fields (6.20) | `changed` with `version` | `nothing_available`, `agent_write_limit`, `storage_full` |
+| `delete_item` | `ref`; `expected_version` | `changed` with `ref` and `version`, the two values a later restore needs; every version is kept | `nothing_available`, `version_conflict`, `agent_write_limit`, `storage_full` |
+| `restore_version` | `ref`; `version` (the version to restore); `expected_version` | `changed` with the new `version`. The restored value is appended as a new version under the same id, host and mark. On a deleted record the same call also ends the deletion. | `nothing_available`, `version_conflict`, `agent_write_limit`, `storage_full` |
+| `reveal` | `ref`; `field` optional (`password`, the default, or `totp`) | `password`: `value`, `label_set: true`. `totp`: `totp_code`, the code of the current time step, never the seed. The call takes no time and no counter, and each code costs one token of the use-rate buckets (4.4). | `nothing_available`, `handover_not_enabled`, `remote_session`, `unsupported` (the record holds no seed), `clock_error` |
+| `write_headroom` | none | What is left of each write limit: `writes_day`, `writes_minute`, `writes_session`, `bytes_day`, `bytes_kept`, and `undo` for the undo budget that restores of rows from the last 24 hours use. Also `value_max`, the size limit of one value | none |
+
+**What a caller must not send.** The host, the injected header and its prefix are fixed when the record is saved. There is no call that changes them and no copy to a new host. A `header` or `prefix` is recorded as given and checked by the courier's writer at send time, not at save. A request that carries the private flag is refused with `invalid_request`.
+
+**Absent in 0.1.** `request_access`, `confirm_change`, `fill`, the signup tool, the `ssh` kind and the gateway token have no tool, no socket message and no code path. `create_secret` with `generate: true` is how an agent gets a password for a new account.
+
 ### 4.6 CLI
 
 Merged contract (normative; supersedes F4 6.10). Output is the JSON envelope on stdout with `message` as the human line; exit codes per 4.12; values never travel in argv; no flag writes to a path.
@@ -516,6 +552,43 @@ Merged contract (normative; supersedes F4 6.10). Output is the JSON envelope on 
 | `kexat reveal <ref>` | `reveal`, last resort, labelled |
 | `kexat why` | Recent refusals for this session |
 | `kexat mcp` | Starts the MCP shim on stdio |
+
+0.1 (ADR 0059 items 10, 14, 19, 23, 24, 26 and 28; PRD OQ-118, OQ-122, OQ-125 to OQ-127): the table below replaces the one above for the 0.1 release. The output rule and the exit codes stand. A secret value, and an `otpauth` URI, is read only from a prompt that does not echo or from standard input, never from argv.
+
+| 0.1 command | Equivalent (4.5.1) |
+|---|---|
+| `kexat find <place> [--kind K]` | `find_secrets` |
+| `kexat list` | Every record that is not deleted: `ref`, `name`, `version`, `value_changed` |
+| `kexat session` | `session` |
+| `kexat http <METHOD> <url> [-H 'Name: value'] [--data-stdin] [--ref R]` | `http_request` |
+| `kexat create <place> --name N --kind K [--username U] [--generate] [--totp] [--header H --prefix P]` | `create_secret`; `--totp` also reads the `otpauth` URI, on its own line after the value |
+| `kexat set-value <ref> --expected-version V [--generate]` | `set_value` |
+| `kexat edit <ref>`, with the fields to change on standard input | `edit_item` |
+| `kexat delete <ref> --expected-version V` | `delete_item` |
+| `kexat restore-version <ref> --version N --expected-version V` | `restore_version` |
+| `kexat run [--env NAME=<ref>]... [--stdin <ref>] -- <command...>` | As in 0.2, for visible records only; a blind record gives `handover_not_enabled`. It hands over the password of a login, never its TOTP seed. |
+| `kexat reveal <ref> [--totp]` | `reveal`; `--totp` asks for the current code |
+| `kexat write-headroom` | `write_headroom` |
+| `kexat why` | Recent refusals for this session |
+| `kexat mcp` | Starts the MCP shim on stdio |
+| `kexat import [--format F] <file>`, or `-` for a pipe | The import checklist, for the owner in a terminal, by absolute path. `F` is `bitwarden-json`, `1password-csv` or `csv`. The core gets the rows in capped chunks under one import id and commits them all on the final message, or writes nothing; over the import cap it answers `import_too_large`. |
+
+`kexat env`, `kexat request`, `kexat fill`, the signup command and `kexat confirm-change` are absent in 0.1.
+
+**Root steps (0.1).** These commands are not agent calls and have no MCP tool. The owner runs each one from `zsh -f` as `/usr/bin/sudo "/Library/Application Support/Kexat/bin/kexat" <command>`, types the administrator password, and runs `/usr/bin/sudo -k` right after it. The core serves them only on the owner socket (`run/owner.sock`), only to a peer with euid 0.
+
+| Root command | Input | What it does and shows |
+|---|---|---|
+| `setup` | Terminal only: the recovery key typed back, and the backup folder | First setup. Shows the recovery key once, on the alternate screen of the terminal (6.2). It stops while automatic login is on, until the owner turns it off |
+| `restore` | Terminal only: the recovery key | Restores from a backup, then makes a new recovery key and shows it once under the rules of `setup` (PD-110). It stops at the first gap in the chain and names the records whose latest changes are lost |
+| `update <file>` | The package file, streamed to the core | The core hashes the package against the signed manifest and writes it to a core-owned directory; the owner opens only that copy (ADR 0059 item 23) |
+| `verify-backup` (name recommended) | Terminal only: the recovery key | `verify_backup` of the ADR 0059 item 19 table |
+| `backup-place` (name recommended) | The backup folder | Sets the backup place, stored root-owned |
+| `write-limits` (name recommended) | The limit values | Sets the write-limit values, stored root-owned |
+
+A root command answers with text in the owner's terminal, never with a value of a record. `vault_busy`, `storage_error` and `vault_unavailable` (4.12) can answer any of them. No record sets a code for a wrong recovery key, a backup that fails its check, a package that does not match the manifest or an automatic login that is still on; each of these stops the command, and its code is not set here.
+
+Uninstall and remove-everything run only from the separate root tool `kexat-uninstall` (6.19, 0.1 note).
 
 ### 4.7 SSH agent
 
@@ -662,6 +735,29 @@ Merged vocabulary (normative; supersedes F4 6.9). Codes are fixed, vault-written
 
 `owner_away` and the immediate `touch_id_unavailable` (4.4 step 7) are given only for Ask secrets, whose names and levels agents can already learn (PD-10), so they say nothing about Never secrets; stated limit: `owner_away` tells an agent that the owner is away (PD-29). While the core is `degraded` (7.1) every agent request answers `vault_locked`, and so does every agent request while the vault is sealed (PD-64). The courier-busy reply, the reply-withheld code and the signup-match refusal are not refusals of the PD-10 set and never replace one: the reply-withheld code is given only after every check of 4.4 has passed and the request was sent; the busy reply too, since the wait starts only after step 8 (3.14); and the third only for a Free or Ask record, whose name agents can already learn (PD-73). The reply-withheld code is distinct from `vault_locked`, because a refusal tells the agent that nothing was sent and invites a duplicate of a non-idempotent call (ADR 0048, PD-82).
 
+0.1 (ADR 0059 items 10, 11, 22, 24 to 26 and 28; PRD OQ-118 to OQ-120, OQ-122, OQ-123, OQ-126): the 0.1 release adds the codes of the first table and gives in the second table the 0.1 text or use of each code that differs in 0.1. `clock_error` follows the ADR 0045 amendment for TOTP and waits for it, as the TOTP call does (4.5.1). A code that neither table names keeps its text and exit code. There is no cut-off in 0.1, since there are no popups.
+
+| New 0.1 code | Kind | Message (exact text; placeholders in angle brackets) | Exit |
+|---|---|---|---|
+| `version_conflict` | refusal | "This record changed after you read it, so nothing was written. Read its current version, then decide whether your change still applies." | 25 |
+| `storage_full` | refusal | "Kexat's storage for records is full, so nothing was written. Saved secrets still work. Ask the owner." Given at the retained ceiling C; nothing is pruned. | 26 |
+| `import_too_large` | refusal | "This import has `<rows>` rows and `<bytes>` bytes. The limit now allows `<rows_left>` rows and `<bytes_left>` bytes. Nothing was imported." | 27 |
+| `remote_session` | refusal | "This session is not at the Mac's own screen, so Kexat does not hand over or show a value here. API keys used through Kexat still work." | 28 |
+| `clock_error` | refusal | "The clock of this Mac is out of range, so Kexat made no code. Ask the owner to check the date and time." | 29 |
+
+| Code | 0.1 text and use |
+|---|---|
+| `changed` | Also the status of a create, an edit, a delete and a restore |
+| `vault_locked` | "Kexat cannot open its vault now, so it refuses every request. If this does not stop, ask the owner to check Kexat at the Mac." |
+| `handover_not_enabled` | "This secret is blind: Kexat never returns its stored value and never hands it over. Use it with http_request." |
+| `ambiguous_secret` | "More than one record covers this host. Call again with the ref of the record to use." |
+| `unsupported` | "This secret cannot be used through Kexat this way." |
+| `agent_write_limit` | "A limit on agent changes has been reached, so nothing was written. Check write_headroom before you try again." Given for the limits on writes in 24 hours, per minute and per session, for the daily byte budget, for the undo budget and for the size of one value, which `write_headroom` gives as `value_max`. |
+| `storage_error` | Text unchanged; also given when the free-disk floor refuses a new write |
+| Reply withheld | The meaning names a restart only, since there is no Seal |
+
+These codes are never given in 0.1: `granted`, `confirmed`, `not_confirmed`, `pending_owner`, `awaiting_owner`, `queued`, `denied`, `no_answer`, `approvals_paused`, `touch_id_unavailable`, `approval_required`, `session_required`, `owner_away`, `invalid_token`, the website-fill codes and the signup match.
+
 ---
 
 ## 5. Data architecture
@@ -807,6 +903,8 @@ Changes to F5 6.6 are marked with their red-team item.
 **Backup courier.** The core writes the finished ciphertext to `tmp/`, passes a read-only descriptor to the app, and the app copies it to a temporary name in each destination, flushes and renames with a coordinated write (F5 6.6). The core trusts the app for availability only: it records acknowledgements and warns when copy 1 has not been acknowledged within 2 hours or, if the owner set up copy 2, when copy 2 is over 7 days old (PD-18). Copy 2 on an external drive is advised, not required (PD-53). There is no upload check: the setup screen and the Kexat window show a plain warning to make sure the chosen folder syncs off this Mac, and spike F5/SP-5 is retired (PD-53, ADR 0015 amendment). The recovery key is mandatory and backups are automatic, because the owner cannot copy a vault bound to this Mac's Secure Enclave by hand (PD-53). While the app is down, the app re-lists copy 1 hourly when it runs and reports acknowledged files that have gone missing (review SEC-06).
 
 **Backup courier queue bound (REL-11).** `tmp/` holds at most one pending snapshot (a new snapshot replaces an older queued one), plus the change deltas and closed segments the newest snapshot depends on that are not yet acknowledged, with a cap of 256 MiB. At the cap, or while the last snapshot has been unacknowledged for more than 2 hours, the core produces no new backup files and shows one notice. Orphaned `tmp/` files are deleted at core start.
+
+0.1 (ADR 0059 item 21; PRD OQ-128): the core keeps the full current retention set in a core-owned directory that agents cannot touch, and the copier rewrites from it any acknowledged copy that is missing or does not match. The two stops above, at the cap and after 2 hours without an acknowledgement, are ADR 0015 decisions and stand in 0.1 until a record changes them; while one of them holds, a change is not backed up within the 60 seconds of the 0.1 cadence. An acknowledgement still advances the high-water mark in `state/`, so while none arrives each new change delta still starts at the last acknowledged file. The staleness banner in every reply shows a copy 1 that is more than 24 hours old.
 
 ### 5.5 Audit log
 
@@ -1401,6 +1499,38 @@ Single Mac, three role accounts (core, helper, courier), owner session. Paths un
 
 Every binary: ad hoc signature (no Developer ID, PD-47), hardened runtime, secure timestamp where ad hoc signing allows it (UNVERIFIED), no `get-task-allow`, no DYLD or library-validation exceptions, same `CFBundleVersion` per release, arm64 only. The package is not notarized and carries a published SHA-256 checksum. Supported: Apple silicon with Touch ID (built in or Magic Keyboard with Touch ID), macOS 15 or later (E-1, decided as PD-30). Test matrix macOS 15, 26 and 27.
 
+0.1 (ADR 0059 items 2, 12, 13, 16, 17, 19 to 21 and 23; PRD OQ-116, OQ-124, OQ-125, OQ-128): there are two role accounts, the vault (`_kexat`) and the courier (`_kexat-courier`), and the owner session. The table below replaces the one above for 0.1. "Not set" means that no record gives the value.
+
+| Path | Owner | Group | Mode | Written by | What for |
+|---|---|---|---|---|---|
+| `/Library/Application Support/Kexat/` | root | wheel | 0755 | Package | Install root |
+| `…/bin/kexatd` | root | wheel | 0755 | Package | Core daemon |
+| `…/bin/kexat` | root | wheel | 0755 | Package | Command line and MCP server; run by the owner through `sudo` for the root steps (ADR 0059 item 19); run as the backup copier by the LaunchAgent below |
+| `…/bin/` courier binary (name set at M0) | root | wheel | 0755 | Package | Courier (3.14) |
+| `…/bin/kexat-uninstall` | root | wheel | 0755 | Package | Uninstall tool (6.19), run by the owner through `sudo` |
+| `…/.accounts` | root | wheel | 0644 | Package (postinstall) | `GeneratedUID` marker for the two role accounts (3.11) |
+| `/Library/LaunchDaemons/<id>.kexatd.plist` | root | wheel | 0644 | Package | Core job |
+| Courier LaunchDaemon plist under `/Library/LaunchDaemons/` (name set at M0) | root | wheel | 0644 | Package | Courier job (3.14) |
+| Copier LaunchAgent plist under `/Library/LaunchAgents/` | root | not set | not set; not writable by the owner account | Package | Starts `bin/kexat` as the backup copier in the owner's session (5.4); the only LaunchAgent the package installs |
+| `…/data/` | `_kexat` | not set | 0700 | Package (postinstall) creates it, core writes in it | Vault state (5.3); the root install step excludes it from Time Machine |
+| `…/data/CURRENT` | `_kexat` | not set | not set | Core | Names the committed generation (5.3) |
+| `…/data/g<n>/` | `_kexat` | not set | not set | Core | The committed generation: database, closed log segments, `floor.hint`, `owner.hint` and the vault key file of the next row |
+| Vault key file in `…/data/g<n>/` | `_kexat` | not set | 0600 | Core | Opens the vault without the owner; takes the place of `slot_d.bin` (5.3) |
+| `…/data/tmp/` | `_kexat` | not set | not set | Core | Finished backup ciphertext, never plaintext (5.3) |
+| `…/data/state/` | `_kexat` | not set | not set | Core | State files: crash-loop counter, last `degraded` reason, backup high-water mark (5.3) |
+| `…/data/reserve` | `_kexat` | not set | not set | Core | Reserve file, kept for restore only (ADR 0059 item 22) |
+| Backup retention directory | `_kexat` | not set | not set; agents cannot touch it | Core | The full current retention set, ciphertext only (5.4) |
+| Update directory, outside the generation directories | `_kexat` | not set | 0755 | Core | The copy of the update package that the core checked against the signed manifest; the owner opens only this copy (ADR 0059 item 23, ADR 0049) |
+| `…/run/` | `_kexat` | not set | 0755 | Package (postinstall) creates it, core writes in it | Socket directory |
+| `…/run/owner.sock` | `_kexat` | not set | 0600 | Core | Root steps only, served only to a peer with euid 0 (ADR 0059 items 16, 19, 20 and 23) |
+| `…/run/agent.sock` | `_kexat` | not set | 0600 plus ACL for the owner uid | Core | Agent socket (4.1) |
+| Courier socket (path set at M0) | `_kexat` | not set | 0600 (`SockPathOwner`, `SockPathMode`) | launchd | Courier job socket (3.14, 4.3.1) |
+| Copy 1 folder, copy 2 volume | owner | not set | not set | Copier | Ciphertext snapshots, change deltas, segments, markers |
+
+The backup place and the write-limit values are set only by the root install step, and the values it sets are stored root-owned (ADR 0059 item 19).
+
+Absent in 0.1: `Kexat.app`, its LaunchAgent and the Secure Enclave key references; `bin/kexat-parse`, `helper/`, `helper/parse.sock`, the helper's plist and its role account; the native messaging host, its Chrome manifest, the extension and the fill socket; `run/ssh/agent.sock` and `run/gateway.sock`; and `slot_d.bin`.
+
 ---
 
 ## 12. Extensibility and future
@@ -1723,7 +1853,7 @@ ADRs are in `docs/adr/NNNN-slug.md` (index: [docs/adr/README.md](../adr/README.m
 | 0001 | Core as a root-installed LaunchDaemon under a namespaced role account (`core-launchdaemon-role-account`) | accepted | F3 ruling, C-6, F3 RT-7 |
 | 0002 | Single release train: signed notarized .pkg, everything root-owned, app outside /Applications (`single-pkg-release-train`) | accepted (app location proposed, SA-D6); amended (DP-3, PD-47); amended 2026-12-11 (the courier and the browser bridge in the package) | F3 ruling, C-6, F3 RT-8 |
 | 0003 | Swift everywhere, no third-party build-time code, dependency allowlist (`swift-everywhere`) | superseded by 0044 (PD-50); earlier amendments: DP-3 Sparkle removed, DP-11 extension toolchain, DP-12 swift-crypto test-only | F2 ruling |
-| 0004 | Sandboxed parser helper under its own role account, launchd socket-activated, one process per job (`parser-helper-role-account`) | accepted (launch shape proposed, SA-D2, SA-D9); amended (DP-1 parsing scope and `restore` job, DP-3 `manifest` job, DP-9 packet-filter fallback); amended 2026-12-11 (code-signature evaluation in the IND-06 scope); amended 2026-12-11 (TLS and HTTP parsing leave the core for the courier, ADR 0050, accepted with it on 2026-12-12, pending SA/S-10); amended 2026-12-11, accepted with ADR 0050 and ADR 0052 on 2026-12-12 (the update check and website login inputs: no TLS client in the core, signup rules parsed in the helper, extension messages never parsed in the core); amended 2026-12-13, proposed with ADR 0057 and accepted only with it (the `http_resp` job removed) | F2 ruling, F3 ruling |
+| 0004 | Sandboxed parser helper under its own role account, launchd socket-activated, one process per job (`parser-helper-role-account`) | accepted (launch shape proposed, SA-D2, SA-D9); amended (DP-1 parsing scope and `restore` job, DP-3 `manifest` job, DP-9 packet-filter fallback); amended 2026-12-11 (code-signature evaluation in the IND-06 scope); amended 2026-12-11 (TLS and HTTP parsing leave the core for the courier, ADR 0050, accepted with it on 2026-12-12, pending SA/S-10); amended 2026-12-11, accepted with ADR 0050 and ADR 0052 on 2026-12-12 (the update check and website login inputs: no TLS client in the core, signup rules parsed in the helper, extension messages never parsed in the core); amended 2026-12-13, proposed with ADR 0057 and accepted only with it (the `http_resp` job removed); superseded by ADR 0059 for 0.1 only (accepted 2026-12-21), returns in 0.2 | F2 ruling, F3 ruling |
 | 0005 | Non-trapping input handling in the core (`core-non-trapping-input`) | accepted | F2 RT-2 |
 | 0006 | XPC transport: three Mach services, one requirement per listener, privileged client pinning (`xpc-listeners`) | superseded by 0044 (PD-50) | F3, F4 RT-10 |
 | 0007 | Peer admission by build floor plus wire-protocol version (`peer-floor-protocol-version`) | accepted (shape proposed, SA-D5); amended 2026-12-11, proposed (pinned hash set for N-1 peers, shim reconnect, one live owner connection, pre-admission bound; pending OQ-63); amended 2026-12-11 (the fill listener returns: the native messaging host is an admitted peer on its own socket; the courier is never admitted on a core listener) | F3 ruling, F4 ruling |
