@@ -293,7 +293,7 @@ main() {
     prepare
     # The scanner needs two texts, and no recovery key exists yet.
     printf 'stand-in text %s for the first scan\n' 1 2 | scan_disk /dev/null >"$OUT/unlistable.txt" || stop "the first disk scan failed"
-    echo "First disk scan. A folder that it names as unreadable counts as unsearched, not as unreadable, in the last one:"
+    echo "First disk scan. A folder that neither this scan nor the last one can list is not searched, and the last one counts it as unsearched:"
     cat "$OUT/unlistable.txt"
 
     KEY=$(new_recovery_key)
