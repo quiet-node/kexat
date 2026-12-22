@@ -647,22 +647,14 @@ static bool find_live_file(int64_t *start)
     return false;
 }
 
-static void judge_freed(uint64_t live, uint64_t freed, uint64_t snapshots)
+static void judge_freed(int64_t live_start, uint64_t live, uint64_t freed, uint64_t snapshots)
 {
     uint64_t found[FORMS] = {0};
-    int64_t live_start;
     int missing = 0;
     int zero_blocks = 0;
 
     if (scan.hits_full) {
         printf("INCONCLUSIVE freed: too many hits to place\n");
-        return;
-    }
-    if (!find_live_file(&live_start)) {
-        if (site_total(LIVE))
-            printf("INCONCLUSIVE freed: the live control file was found only in part\n");
-        else
-            printf("FAIL freed: not even the live control file can be read from this image (encrypted image, or the wrong image)\n");
         return;
     }
     /* Both offsets come from the same call in the guest, so their difference holds whatever the offsets are relative to. */
@@ -700,6 +692,7 @@ static void judge_freed(uint64_t live, uint64_t freed, uint64_t snapshots)
         printf("PASS freed: all %d forms found in freed blocks\n", FORMS);
 }
 
+/* Only the noise pages are proven to have been swapped, so only a form missing from them is a failure of the scanner. */
 static void judge_swap(bool proven)
 {
     int missing_noise = missing_forms(SWAP_NOISE);
@@ -707,21 +700,34 @@ static void judge_swap(bool proven)
 
     if (!proven)
         printf("INCONCLUSIVE swap: the guest did not prove that planted pages were swapped out\n");
-    else if (missing_noise || missing_sparse)
+    else if (missing_noise)
         printf("FAIL swap: forms not found: %d of %d in noise pages, %d of %d in sparse pages\n", missing_noise, FORMS, missing_sparse, FORMS);
+    else if (missing_sparse)
+        printf("INCONCLUSIVE swap: %d of %d forms not found in sparse pages, which are not proven to have been swapped out\n", missing_sparse, FORMS);
     else
         printf("PASS swap: all %d forms found from both kinds of page\n", FORMS);
 }
 
 static void judge_image(uint64_t live, uint64_t freed, uint64_t swap_proven, uint64_t snapshots)
 {
+    int64_t live_start;
+
     for (int site = 0; site < SITES; site++)
         print_counts(site);
     if (!absent_is_clean()) {
         printf("INCONCLUSIVE freed: the never-planted canary was found\nINCONCLUSIVE swap: the never-planted canary was found\n");
         return;
     }
-    judge_freed(live, freed, snapshots);
+    /* The positive control: without the live file, nothing shows that this is the target's image or that it is readable. */
+    if (!find_live_file(&live_start)) {
+        const char *why = scan.hits_full ? "too many hits to place the live control file"
+                          : site_total(LIVE) ? "the live control file was found only in part"
+                                             : "the live control file was not found (wrong image, or encrypted image)";
+
+        printf("INCONCLUSIVE freed: %s\nINCONCLUSIVE swap: %s\n", why, why);
+        return;
+    }
+    judge_freed(live_start, live, freed, snapshots);
     judge_swap(swap_proven == 1);
 }
 

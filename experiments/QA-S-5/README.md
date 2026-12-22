@@ -31,7 +31,7 @@ Two guests are used, because a running system changes its own disk and may refus
 - base64url gives the same text as base64 for it, padded or not, so it is not a separate form here.
 - For base64, the scanner searches the characters that do not depend on the neighbouring bytes, 30 per alignment, while the planted copy has random neighbours.
 
-**How a freed block is told from a live one.** Two files are written, `live.bin` and `freed.bin`, each with its own canary. The guest asks the file system where each file lies on the device, then deletes `freed.bin`, flushes the deletion and checks that the name is gone and that no APFS snapshot exists that could still hold the blocks. In the image, the scanner finds `live.bin` (256 blocks in a row, a pattern nothing else has) and adds the distance between the two files. Only hits inside those 256 blocks count as freed. `live.bin` is also the positive control: if it cannot be found, the image is not readable in clear.
+**How a freed block is told from a live one.** Two files are written, `live.bin` and `freed.bin`, each with its own canary. The guest asks the file system where each file lies on the device, then deletes `freed.bin`, flushes the deletion and checks that the name is gone and that no APFS snapshot exists that could still hold the blocks. In the image, the scanner finds `live.bin` (256 blocks in a row, a pattern nothing else has) and adds the distance between the two files. Only hits inside those 256 blocks count as freed. `live.bin` is also the positive control: if it cannot be found whole, the image is the wrong one or is not readable in clear, and the clauses freed and swap are both INCONCLUSIVE.
 
 **How swap is proven.** One process writes more random, incompressible data than the guest has memory and stays alive, so part of it must be in swap. Seven of eight pages are such noise with one canary form each. The eighth is zeros with one form, the shape of an ordinary leak, which the system compresses first. Both kinds must be found.
 
@@ -41,13 +41,13 @@ Two guests are used, because a running system changes its own disk and may refus
 
 | Clause | PASS | FAIL | INCONCLUSIVE |
 |---|---|---|---|
-| Freed blocks | All 13 forms found in the blocks of the deleted file | The live file is not readable in the image, or some forms are found and others not | The blocks were erased or reused, a snapshot exists, or the live file was found only in part |
-| Swap | All 13 forms found from both kinds of page | Swapping was proven and any form is missing | Swapping was not proven |
+| Freed blocks | All 13 forms found in the blocks of the deleted file | The live file was found, and in the blocks of the deleted file some forms are found and others not | The live file was not found whole (wrong image, or encrypted image), the blocks were erased or reused, or a snapshot exists |
+| Swap | All 13 forms found from both kinds of page | The live file was found, swapping was proven and a form of the noise pages is missing | The live file was not found whole, swapping was not proven, or only forms of the zero-filled (sparse) pages are missing |
 | Unified log archive | All 13 forms found in the raw bytes of the archive | Any form is missing | The archive could not be collected or does not show all planted events |
 
 The row passes only with three PASS lines. An INCONCLUSIVE line is not a pass.
 
-**Known before the run: the swap clause is likely to FAIL.** The XNU source encrypts every swap segment with a random key that stays in kernel memory (see the facts below). A raw disk scan then sees ciphertext, whatever the scanner does. The code does not work around this: it reports FAIL, and the row has no pre-approved fallback, so the finding goes to maintainers.
+**Known before the run: the swap clause is likely to FAIL.** The XNU source encrypts every swap segment with a random key that stays in kernel memory (see the facts below). A raw disk scan then sees ciphertext, whatever the scanner does. The code does not work around this: when the live file is found and swapping was proven, it reports FAIL, and the row has no pre-approved fallback, so the finding goes to maintainers.
 
 ### Code in this folder
 
@@ -83,14 +83,14 @@ About 90 minutes, of which about 30 need a person. The minutes are estimates, no
 
 1. In the guest tool, create one macOS guest: 4 GB to 8 GB of memory, a disk of at least 80 GB in **raw** format (in UTM, untick the ASIF option), no shared folder. The host needs about 100 GB free for both guests.
 2. In the macOS setup assistant, leave **FileVault off** and skip the Apple Account. With FileVault on, `run.sh prepare` stops.
-3. In the guest's Terminal, install the compiler: `xcode-select --install`.
+3. In the guest's Terminal, install the compiler and `git`: `xcode-select --install`.
 
 **B. Prepare, then clone (anyone in the guest, about 10 minutes)**
 
 4. Fetch this folder without a shared folder, with the full commit hash of the version under test in place of `COMMIT`:
 
    ```bash
-   cd ~ && curl -fL -o kexat.tar.gz https://github.com/quiet-node/kexat/archive/COMMIT.tar.gz && tar -xzf kexat.tar.gz && cd kexat-COMMIT/experiments/QA-S-5
+   git clone https://github.com/quiet-node/kexat.git ~/kexat && git -C ~/kexat checkout --detach COMMIT && cd ~/kexat/experiments/QA-S-5
    ```
 
 5. Run `./run.sh prepare`. Expect `SELFTEST OK` and, last, `PREPARED`. If it stops, delete `~/kxspike-QA-S-5` before a second try.
@@ -99,7 +99,7 @@ About 90 minutes, of which about 30 need a person. The minutes are estimates, no
 **C. Target guest: the log (about 5 minutes)**
 
 7. Start the target, go to the same folder and run `./run.sh plant-log`. Expect `LOG_EVENTS 39` after about 15 seconds.
-8. Within 10 minutes, the owner runs `sudo ./admin-log.sh "$HOME/kxspike-QA-S-5"`. Expect one line that starts with `PASS log`, `FAIL log` or `INCONCLUSIVE log`. Copy the output of `~/kxspike-QA-S-5/log-scan.txt` into Raw outcome now: after step 10 this guest is not started again.
+8. Within 10 minutes, the owner runs `sudo ./admin-log.sh "$HOME/kxspike-QA-S-5"`. Expect one line that starts with `PASS log`, `FAIL log` or `INCONCLUSIVE log`. Copy the output of `~/kxspike-QA-S-5/log-scan.txt` into Raw outcome now, without the guest user's name: after step 10 this guest is not started again.
 
 **D. Target guest: swap and files (anyone in the guest, about 15 minutes)**
 
@@ -116,7 +116,7 @@ About 90 minutes, of which about 30 need a person. The minutes are estimates, no
     sudo ./admin-scan-image.sh "$HOME/kxspike-QA-S-5" disk4 LIVE FREED SWAP SNAPSHOTS CHECK
     ```
 
-14. Expect one verdict line for `freed` and one for `swap`. Copy `~/kxspike-QA-S-5/image-scan.txt` and `prepare.txt` into Raw outcome. They hold offsets, counts and form names, never a canary.
+14. Expect one verdict line for `freed` and one for `swap`. Copy `~/kxspike-QA-S-5/image-scan.txt` and `prepare.txt` into Raw outcome, without the guest user's name. They hold offsets, counts and form names, never a canary.
 
 **F. Clean up (owner, about 5 minutes)**
 
@@ -140,7 +140,7 @@ About 90 minutes, of which about 30 need a person. The minutes are estimates, no
 
 - **Swap.** If the swap clause fails because of encryption, maintainers decide what a swap scan can mean. Nothing in the records approves another method.
 - **Log text.** `admin-log.sh` also searches the text that `log show` prints. The criterion speaks of the raw scanner, so this search is information only. If raw bytes miss forms that the text shows, whether a decoded search may count is a question for maintainers. `log show` prints the two UTF-16 events as hex, so they are not expected there.
-- **Limits of the swap proof.** That noise pages were swapped follows from the amounts. That the sparse pages were swapped too is expected, not proven: a missing sparse form still counts as FAIL.
+- **Limits of the swap proof.** That noise pages were swapped follows from the amounts. That the sparse pages were swapped too is expected, not proven: when only sparse forms are missing, the clause is INCONCLUSIVE, and a PASS still needs both kinds.
 
 ## Result
 

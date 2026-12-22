@@ -53,9 +53,11 @@ build() { # source, output name, extra codesign arguments
     codesign -f -s - -i "$ID.$name" "$@" "$BIN/$name" || stop "cannot sign $name"
 }
 
-new_value() { # file. Hex only: two values share no text, so one is never taken for the other.
-    head -c 24 /dev/urandom | xxd -p | tr -d '\n' >"$1"
-    [ "$(wc -c <"$1")" -eq 48 ] || stop "cannot generate a value"
+# The prefix marks the value as a throwaway. It is shorter than the 16 characters probe.c looks for,
+# so every match holds random characters and one value is not taken for another.
+new_value() { # file
+    { printf 'CANARY-' && head -c 24 /dev/urandom | xxd -p | tr -d '\n'; } >"$1"
+    [ "$(wc -c <"$1")" -eq 55 ] || stop "cannot generate a value"
 }
 
 # Starts one child with one value in its environment and another through a pipe on standard input.

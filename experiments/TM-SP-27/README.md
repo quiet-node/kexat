@@ -39,7 +39,7 @@ SECURITY_ARCHITECTURE line 652:
 
 ## Method
 
-A small child program receives two random throwaway values, one in its environment and one through a pipe on standard input, and records that it holds both. A second program, the probe, then looks for them. The probe prints only visible or not, and where.
+A small child program receives two throwaway values (`CANARY-` and 48 random hex characters), one in its environment and one through a pipe on standard input, and records that it holds both. A second program, the probe, then looks for them. The probe prints only visible or not, and where.
 
 | Case | Child | Values it holds | What is read |
 |---|---|---|---|
@@ -55,7 +55,7 @@ A small child program receives two random throwaway values, one in its environme
 
 Verdicts, one per case, reader, route and value:
 
-- `OBSERVED VISIBLE`: at least 16 consecutive characters of the value were found.
+- `OBSERVED VISIBLE`: at least 16 consecutive characters of the value were found. The prefix `CANARY-` has 7, so it is never enough alone.
 - `OBSERVED NOT VISIBLE`: nothing was found, or the system refused the read, and every control passed.
 - `INCONCLUSIVE`: an error, a missing report, a skipped part or a failed control. It is never counted as not visible.
 
@@ -116,6 +116,7 @@ If `run.sh` is stopped early, its child programs end by themselves within one ho
 - The grandchild starts after its parent has read standard input to the end. A parent that leaves input unread passes the open stream on, and a parent that copies the value onward discloses it; neither is tested.
 - The crash part covers one kind of crash, a write to an invalid address. The search looks for text; a value that a report holds as numbers, for example in processor registers, is not found.
 - `nobody` is an ordinary unprivileged account. An administrator account can have more access to crash reports, so the run also records the access rules of the report and the members of the group `_analyticsusers`.
+- The sentence "Also confirms the gateway token exposure for T-101." stays open after this run. The gateway is a day-two item that is design only (ADR 0021), so no gateway and no token exist to test. The nearest case is the environment value of `plain` and `hardened`, read by the same user: T-101 places the token in shell environments. It is a stand-in for that one route and not a test of the token. A shell that loads the output of `kexat env`, the agent's model context and the gateway socket are not covered.
 - A result with SIP off would not apply to an ordinary Mac, so `run.sh` stops unless SIP is enabled.
 
 ## Result
