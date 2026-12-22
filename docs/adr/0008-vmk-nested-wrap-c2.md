@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F1: option C2 with every red-team change). Pending spikes F1/SP-1, F1/SP-3, SA/S-6; internal cryptography review (ADR 0042). Amended 2026-12-07 (REL-01, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment). External review gate superseded by ADR 0042 (2026-12-08, PD-46); the no-custom-cryptography rule stands. Amended 2026-12-08 (PD-47, see Amendment): access group barrier pending F1/SP-14. Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust core; the outer seal has no library in ADR 0045 yet. Amended 2026-12-11 (see Amendment): what the M0 outer-seal decision must record about verification by the core.
+Accepted 2026-12-07 (decision panel F1: option C2 with every red-team change). Pending spikes F1/SP-1, F1/SP-3, SA/S-6; internal cryptography review (ADR 0042). Amended 2026-12-07 (REL-01, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment). External review gate superseded by ADR 0042 (2026-12-08, PD-46); the no-custom-cryptography rule stands. Amended 2026-12-08 (PD-47, see Amendment): access group barrier pending F1/SP-14. Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust core; the outer seal has no library in ADR 0045 yet. Amended 2026-12-11 (see Amendment): what the M0 outer-seal decision must record about verification by the core. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 the key that opens the vault is held in a key file, with no Secure Enclave wrap and no per-unlock inner key rotation.
 
 ## Date
 
