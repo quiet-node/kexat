@@ -347,7 +347,7 @@ SA 5.4 lists the contents of `manifest.json` and `delta.json`, and no record lis
 | 13 | `canary_item_id` | Hex, 32 | Item id of the canary |
 | 14 | `segments` | Array, at most 4,096 objects | Closed segments, ascending by `segment_id`; a repeated id or one out of order is refused |
 
-Each object of `segments` holds `segment_id` (counter), `last_seq` (counter, the sequence number of its last entry), `log_head` (hex, 64, the head of that segment) and `file_sha256` (hex, 64, the SHA-256 of the age file), in that order. The limit of 4,096 is the one that the ADR 0016 amendment of 2026-12-22 (Proposed) sets for the verified segment heads. A manifest with 4,096 segments and every other field at its greatest length is 946,894 bytes, under the 1 MiB cap.
+Each object of `segments` holds `segment_id` (counter), `last_seq` (counter, the sequence number of its last entry), `log_head` (hex, 64, the head of that segment) and `file_sha256` (hex, 64, the SHA-256 of the age file), in that order. A segment that a restore flagged as a gap (state 2 of the ADR 0016 amendment of 2026-12-22, field 7, Proposed) stays listed in every later manifest with the same four values, `file_sha256` included, which the restore copies from the verified manifest into the segment row (SA 5.1). A later restore therefore flags the same gap again and still has the head and the last sequence number that the entry after the gap is checked against (Proposed). The limit of 4,096 is the one that the ADR 0016 amendment of 2026-12-22 (Proposed) sets for the verified segment heads. A manifest with 4,096 segments and every other field at its greatest length is 946,894 bytes, under the 1 MiB cap.
 
 The exact file-name fields that SA 5.4 asks for are fields 2 to 6; they are not repeated.
 

@@ -327,7 +327,7 @@ This ADR (amendment of 2026-12-07) requires "a canonical digest of every policy 
 | 4 | Core floor | The same form | u32 length, then 1 to 32 bytes |
 | 5 | Policy digest | Raw hash of Decision 4 (rule 8) | 32 bytes |
 | 6 | Latest policy-change log entry | Optional (rule 9): when present, its sequence number, u64, then its entry hash, 32 raw bytes | 1 byte, then 40 bytes when present |
-| 7 | Verified heads of closed log segments | List (rule 10), ascending by segment id; a repeated id is refused. Each element is the segment id, u64, the last sequence number, u64, the head hash, 32 raw bytes, and the state, u8: 1 present, 2 gap flagged by a restore, any other value refused (proposed) | u32 count, at most 4,096; then 49 bytes for each element |
+| 7 | Verified heads of closed log segments | List (rule 10), ascending by segment id; a repeated id or one out of order is refused. Each element is the segment id, u64, the last sequence number, u64, the head hash, 32 raw bytes, and the state, u8: 1 present, 2 gap flagged by a restore, any other value refused (proposed) | u32 count, at most 4,096; then 49 bytes for each element |
 
 **Which fields, and why.** The three coverage lists differ. An Accepted ADR outranks SA and SEC (AGENTS.md section 2), so this ADR's list is the base, and ADR 0014 (amendment of 2026-12-07), also Accepted, adds the segment heads.
 
