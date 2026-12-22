@@ -39,10 +39,10 @@ PLANNED = set(
     "kexat-statement kexat-store kexat-sys kexat-types kexat-wire".split()
 )
 
-# The only text that a source file of a local package may hold. kexat-sys leaves out the unsafe_code line.
+# The only text that a source file of a local package may hold. Only kexat-sys leaves out the unsafe_code line.
 EMPTY = b"//! Empty on purpose: F2/S-5 measures the dependency tree only.\n"
 NO_UNSAFE = b"#![forbid(unsafe_code)]\n"
-EMPTY_FILES = {"src/lib.rs": (EMPTY, EMPTY + NO_UNSAFE), "src/main.rs": (EMPTY + NO_UNSAFE + b"\nfn main() {}\n",)}
+EMPTY_FILES = {"src/lib.rs": EMPTY + NO_UNSAFE, "src/main.rs": EMPTY + NO_UNSAFE + b"\nfn main() {}\n"}
 
 EXECUTABLES = ("kexatd", "kexat-courier", "kexat-bridge", "kexat-parse", "kexat", "kexat-uninstall")
 
@@ -99,9 +99,11 @@ def odd_files(package):
     """Return the files of a local package, and the files Cargo builds for it, that are neither its Cargo.toml nor an empty source file."""
     folder = Path(package["manifest_path"]).parent
     texts = {folder / name: text for name, text in EMPTY_FILES.items()}
+    if package["name"] == "kexat-sys":
+        texts[folder / "src/lib.rs"] = EMPTY
     files = {path for path in folder.rglob("*") if path.is_symlink() or not path.is_dir()} - {folder / "Cargo.toml"}
     files |= {Path(target["src_path"]) for target in package["targets"]}
-    return sorted(str(path) for path in files if path not in texts or path.is_symlink() or path.read_bytes() not in texts[path])
+    return sorted(str(path) for path in files if path not in texts or path.is_symlink() or path.read_bytes() != texts[path])
 
 
 def check_direct(here, third):
