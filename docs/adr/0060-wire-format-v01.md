@@ -87,7 +87,7 @@ The payload is a flat list of fields, each `u16 tag || u32 len || bytes`, with n
 - There is no continuation: one request is one frame and one reply is one frame. An operation that moves more data than one frame uses several requests of its own kinds.
 - Frames carry no file descriptors in 0.1. Readers pass no ancillary buffer.
 
-**Protocol version.** Each channel (agent socket, owner socket, courier socket) has its own version number. All three are 1 in 0.1, and 1 is the only version supported. The reader checks `proto` on every frame, and refuses any other value with `client_outdated` and closes. A later version follows the range policy of SA 4.1 rule 4 on the agent and owner sockets; the courier socket always needs an exact match, since the core and the courier are installed together.
+**Protocol version.** Each channel (agent socket, owner socket, courier socket) has its own version number. All three are 1 in 0.1, and 1 is the only version supported. The reader checks `proto` on every frame, and refuses any other value; the one exception is the refusal frame below, which a client accepts with any `proto`. The side that serves requests answers a wrong value with `client_outdated` and closes; a client only closes. A later version follows the range policy of SA 4.1 rule 4 on the agent and owner sockets; the courier socket always needs an exact match, since the core and the courier are installed together.
 
 **Parts that never change.** In every later version, these stay as they are here, so that two programs of different versions can always tell each other so: the header layout, the kind `0x8000` with its payload, and the number of the code `client_outdated`.
 
@@ -96,14 +96,19 @@ The payload is a flat list of fields, each `u16 tag || u32 len || bytes`, with n
 **Decoder order.** The reader works in this order and stops at the first error:
 
 1. Read the 16 header bytes.
-2. Check `proto`.
+2. Check `proto`. A client skips this check when `kind` is `0x8000`.
 3. Check that `kind` is one this socket accepts in this direction. Each socket accepts only its own kinds.
 4. Check `length` against the cap of that kind, before any allocation.
 5. Check `op_id`.
 6. For each field: read tag and length, check the tag, its order and count, its cap and the bytes left, then read the value straight into its destination. A field that a table marks secret is read straight into the secret buffer type and never into another buffer.
 7. Check that every required field arrived and that no byte is left.
 
-These frame checks run inside step 1 of SA 4.4, after the uid check has admitted the peer, and end before step 2; the order of that section is unchanged. Each step has its own typed error inside the program. On the wire, step 2 gives `client_outdated` and every other step gives `invalid_request`, in a refusal frame, followed by a close. A check on the meaning of a frame that decoded in full gives an ordinary reply, and the connection stays open.
+These frame checks run inside step 1 of SA 4.4, after the uid check has admitted the peer, and end before step 2; the order of that section is unchanged. Each step has its own typed error inside the program. What the side that serves requests then puts on the wire is one of these:
+
+- **The stream ended, failed or passed its deadline** in step 1 or step 6: no frame, only a close.
+- **Any other error of steps 2 to 7:** a refusal frame, with `client_outdated` for step 2 and `invalid_request` for the rest, then a close.
+- **A hello that decoded in full and then fails a check of section 3:** a close in every case. `client_outdated` and `invalid_request` go in a refusal frame, and `owner_channel_busy` goes in the hello reply.
+- **Any other request that decoded in full and then fails a check on its meaning:** an ordinary reply with its code. On the agent and owner sockets the connection stays open; the courier exits after its one reply, whatever the code (section 4).
 
 **Operation id.** On the agent and owner sockets the hello has `op_id` 1 and each later request has the previous id plus 1; anything else is an error. A reply repeats the id of its request. The id matches a reply to its request and has no other use: it is not the single-use request id of the approval records.
 
@@ -158,8 +163,8 @@ Reserved for the records that own them, and refused until those records define t
 | 7 | `unsupported` | 18 | `version_conflict` (ADR 0059 item 24) |
 | 8 | `handover_not_enabled` | 19 | courier busy (name `courier_busy` recommended in SA 4.12) |
 | 9 | `upstream_error` | 20 | reply withheld (name `reply_withheld` recommended in SA 4.12) |
-| 10 | `bad_host` | 21 | private-address refusal (name `private_address` recommended here; its text is set in SA 4.12) |
-| | | 22 | `owner_channel_busy` (SA 4.1) |
+| 10 | `bad_host` | 21 | private-address refusal (name `private_address` recommended in SA 4.12) |
+| | | 22 | `owner_channel_busy` (SA 4.1, 4.12) |
 
 A new code takes the next free number, a number is never reused, and a reader that meets an unknown number treats the reply as malformed. Codes that only 0.2 can give (approvals, Touch ID) get numbers with 0.2.
 
@@ -172,7 +177,7 @@ Request, kind `0x0001`, `op_id` 1. The protocol version is in the header.
 | Tag | Field | Type | Rule |
 |---|---|---|---|
 | `0x0010` | build | `u32` | Build number of the client |
-| `0x0011` | client_kind | `u16` | 1 command line, 2 MCP server, 3 `kexat run`, 4 root step, 5 backup copier; any other value is refused |
+| `0x0011` | client_kind | `u16` | 1 command line, 2 MCP server, 3 `kexat run`, 4 root step, 5 backup copier; any other value is refused with `invalid_request` |
 | `0x0012` | session label | 1 to 64 bytes of ASCII 0x20 to 0x7E | Optional |
 
 Reply, kind `0x8001`:
@@ -192,7 +197,7 @@ Rules:
 - Any other first frame is refused with `invalid_request` and a close. A `proto` other than 1, or a build below the peer floor, is refused with `client_outdated` in a refusal frame and a close.
 - A second connection to `run/owner.sock` while one is live gets `owner_channel_busy` as its hello reply, with the peer fields and without build and lock_state, and a close (SA 4.1). The client shows the peer fields as reported, not as proof. With every other code the two peer fields are refused, and build and lock_state are required.
 - `client_kind` and the label are what the client says. They are used for display and the log, grant nothing and refuse nothing beyond their own format. The kinds that a connection may use depend on the socket and the peer's uid, never on `client_kind`.
-- A label that breaks the rule is refused, not repaired. `kexat` leaves the label out when the name it was given does not conform.
+- A label that breaks the rule is refused with `invalid_request`, not repaired. `kexat` leaves the label out when the name it was given does not conform.
 - The hello is answered in every lock state. After it, while the core is not `unlocked`, each request is decoded in full and then answered under the unchanged order of SA 4.4, which gives an agent `vault_locked`.
 - After a core restart the client connects again, sends a new hello and gets a new session (SA 4.1).
 
@@ -245,7 +250,7 @@ The core opens one connection for each job, and both sides check the peer's uid 
 | `0x0015` | header value | 0 to 64 KiB, repeatable, at most 100 | All names and values together at most 64 KiB |
 | `0x0016` | body | 0 to 1 MiB | Required with code 0 |
 
-**`update_check` reply, kind `0x8101`, cap 16 KiB.** The code is 0, `upstream_error` or the private-address refusal; `detail` is required with `upstream_error` and absent otherwise; with code 0 the body field `0x0016` of at most 8 KiB is required: the raw bytes, which the core treats as hostile (SA 6.23). Only status 200 gives code 0. Any other status, a redirect included, is `upstream_error` with reason 9, and a body over the cap is `upstream_error` with reason 10, never cut.
+**`update_check` reply, kind `0x8101`, cap 16 KiB.** The code is 0, `upstream_error`, `unscannable_response` (a `Content-Encoding` other than identity, ADR 0057), `forbidden_request` (the writer refused the path, which means a fault in the core) or the private-address refusal; `detail` is required with `upstream_error` and absent otherwise; the core treats every code other than 0 as a failed check for updates; with code 0 the body field `0x0016` of at most 8 KiB is required: the raw bytes, which the core treats as hostile (SA 6.23). Only status 200 gives code 0. Any other status, a redirect included, is `upstream_error` with reason 9, and a body over the cap is `upstream_error` with reason 10, never cut.
 
 **Reasons for `upstream_error`:** 1 name resolution, 2 connect, 3 TLS, 4 deadline, 5 closed early, 6 malformed response, 7 response head too large, 8 courier failed, 9 unexpected status, 10 body too large. The courier sends 1 to 7, and 9 and 10 for `update_check` only; it never sends 8, and a courier reply that carries 8 did not decode.
 
@@ -269,6 +274,7 @@ The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the 
 - A client that sends one malformed frame loses its connection. That is meant: a stream that is out of step cannot be trusted to find the next frame.
 - Two copies of the host travel in a job so that the courier can compare them. The cost is at most 253 bytes.
 - The agent learns only `invalid_request` for a malformed frame, not which rule failed. The exact rule is in the core's own typed error.
+- The reply-withheld code that `kexat` makes itself also covers a request that was never sent, because the client cannot tell. PRD PD-82 words the code as "sent"; the 0.1 text of SA 4.12 says "may have been sent". The cost is that an agent sometimes checks an outcome that never happened; the other choice, `vault_unavailable`, would not give the code that PD-82 requires after a core restart.
 - An agent whose path, headers or response head exceeds a cap cannot make that request through Kexat.
 - ADR 0044 still leaves JSON handling and the MCP layer open; `kexat` handles both outside the core.
 
