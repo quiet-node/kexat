@@ -40,7 +40,7 @@ for script in run.sh admin-install.sh admin-cleanup.sh; do
 done
 
 # ---- Commands: a few real ones, and stubs for all that would read or change the system ----
-for tool in awk cat chmod cmp cp date dirname env grep head ls mkdir rm tail tee; do
+for tool in awk cat chmod cmp cp date dirname env grep head ls mkdir tail tee; do
     ln -s "$(command -v "$tool")" "$tmp/bin/$tool" || exit 2
 done
 stub() { # PATH BODY
@@ -50,20 +50,21 @@ for name in sw_vers csrutil git shasum; do stub "$tmp/bin/$name" ':'; done
 for name in codesign chown; do stub "$tmp/bin/$name" 'echo "$0 $*" >> "$TMP/calls.txt"'; done
 stub "$tmp/bin/sysctl" 'if [ "$2" = kern.hv_vmm_present ]; then echo "${GUEST-1}"; fi'
 stub "$tmp/bin/id" 'if [ "$#" -eq 2 ]; then [ "${BREAKS:-}" != id ] && echo 450; else echo "${USER_ID:-501}"; fi'
+stub "$tmp/bin/rm" '[ "${BREAKS:-}" = rm ] || exec /bin/rm "$@"'
 stub "$tmp/bin/install" 'while [ "$#" -gt 2 ]; do shift; done; cp "$1" "$2"'
 stub "$tmp/bin/launchctl" 'case "$1" in
     print) [ -e "$TMP/state/loaded" ] && printf "\tstate = ${STATE:-running}\n\tpid = ${PID-77}\n" ;;
     bootstrap) [ "${BREAKS:-}" != bootstrap ] && : > "$TMP/state/loaded" ;;
-    bootout) rm "${TMP:?}/state/loaded" ;;
+    bootout) [ "${BREAKS:-}" = bootout ] || /bin/rm "${TMP:?}/state/loaded" ;;
 esac'
 # An account is a folder with one file for each attribute.
 stub "$tmp/bin/dscl" 'account="$TMP/state${3#/Users}"
 case "$2" in
     -list) printf "%b" "${ACCOUNTS-root 0\nspike 501\n}"; [ "${BREAKS:-}" != list ] ;;
-    -read) [ -d "$account" ] && if [ "$#" -eq 4 ]; then echo "$4: $(cat "$account/$4")"; fi ;;
+    -read) [ -d "$account" ] && if [ "$#" -eq 4 ] && [ "${BREAKS:-}" != "$4" ]; then echo "$4: $(cat "$account/$4")"; fi ;;
     -create) if [ "${BREAKS:-}" = "${4:-account}" ]; then exit 1; fi
         if [ "$#" -eq 3 ]; then mkdir "$account" && echo GUID-1 > "$account/GeneratedUID"; else echo "$5" > "$account/$4"; fi ;;
-    -delete) rm -R "${TMP:?}/state/_kxspike" ;;
+    -delete) [ "${BREAKS:-}" = delete ] || /bin/rm -R "${TMP:?}/state/_kxspike" ;;
 esac'
 stub "$tmp/bin/otool" 'echo "$2:"; for name in ${LINKED-libSystem}; do printf "\t/usr/lib/$name.dylib\n"; done'
 stub "$tmp/bin/nm" 'if [ "$1" = -u ]; then for name in ${IMPORTED-dladdr}; do echo "   U _$name"; done; else
@@ -78,10 +79,13 @@ if [ ! -d "$root" ]; then
 elif [ "${STAYS:-}" != half ]; then
     cp "$TMP/daemon.txt" "$root/out/findings.txt"
 fi'
-for name in rustc cc; do stub "$HOME/.cargo/bin/$name" 'env >> "$HOME/cargo-versions-env.txt"; echo "a stub"'; done
+# The next stubs run without the variables of the test, so ends() keeps the name of what breaks in a file.
+for name in rustc cc; do stub "$HOME/.cargo/bin/$name" '[ "$(cat "$HOME/cargo-breaks.txt")" != "${0##*/}" ] || exit 1
+env >> "$HOME/cargo-versions-env.txt"; echo "a stub"'; done
 cp "$HOME/.cargo/bin/cc" "$tmp/bin/cc"
 # The stub build notes its environment and gives a program that copies the findings of the control.
-stub "$HOME/.cargo/bin/cargo" 'env >> "$HOME/cargo-env.txt"
+stub "$HOME/.cargo/bin/cargo" '[ "$(cat "$HOME/cargo-breaks.txt")" != "${CARGO_TARGET_DIR##*/}" ] || exit 1
+env >> "$HOME/cargo-env.txt"
 case "${CARGO_HOME:-}" in "$HOME"/kexat-spike-*) if [ -d "$CARGO_HOME" ]; then ls -A "$CARGO_HOME" >> "$HOME/cargo-home.txt"; fi ;; esac
 mkdir -p "$CARGO_TARGET_DIR/release"
 printf "#!/bin/sh\ncp \"\$TMP/control.txt\" \"\$4\"\n" > "$CARGO_TARGET_DIR/release/kexat-spike-f5-sp-1"
@@ -128,6 +132,7 @@ ends() { # DESCRIPTION EXIT_STATUS WORDS [EDIT_OF_THE_GOOD_FINDINGS] [EDIT_OF_TH
     sed "${4:-}" "$tmp/good.txt" > "$tmp/daemon.txt"
     sed "${5:-}" "$tmp/good-control.txt" > "$tmp/control.txt"
     fresh
+    echo "${BREAKS:-}" > "$HOME/cargo-breaks.txt"
     start run.sh
     status=$?
     [ "$status" -eq "$2" ] && said "$3"
@@ -245,6 +250,23 @@ ends 'a header text in the file' 1 'FAIL: random_data:' 's/^encrypted.header_tex
 ends 'a byte statistic that is too high' 1 'FAIL: random_data:' 's/^encrypted.chi_square=.*/encrypted.chi_square=401/'
 ends 'a page that is not random' 1 'FAIL: random_data:' 's/^encrypted.worst_page=.*/encrypted.worst_page=501/'
 
+# ---- run.sh: the build, the other half of each loop, and the exact limits ----
+BREAKS=rustc ends 'no toolchain' 2 'STOP: the pinned Rust toolchain is missing'
+BREAKS=build-spike ends 'a failed spike build' 2 'STOP: the spike build failed'
+BREAKS=build-control ends 'a failed control build' 2 'STOP: the control build failed'
+ends 'a provider that is neither of the two' 1 'FAIL: provider:' 's/commoncrypto/other/'
+ends 'one FAIL beside an INCONCLUSIVE' 1 'INCONCLUSIVE: version:' 's/commoncrypto/other/; /^cipher_version=/d'
+ends 'an incomplete sort' 2 'INCONCLUSIVE: temp_store:' 's/^sort.complete=yes/sort.complete=no/'
+for name in sqlite3_open_v2 sqlite3_prepare_v2; do
+    ends "$name of another library" 1 "FAIL: symbols: $name" "s/^image.$name.own=yes/image.$name.own=no/"
+done
+ends 'no key and another error than 26' 2 'INCONCLUSIVE: random_data:' 's/^open.no_key=.*/open.no_key=sqlite:14/'
+ends 'a byte statistic that is too low' 1 'FAIL: random_data:' 's/^encrypted.chi_square=.*/encrypted.chi_square=149/'
+for fact in encrypted.size=19999999 encrypted.size=1000000001 plain.markers=59999 plain.markers=1000001 plain.chi_square=9999 plain.worst_page=999; do
+    ends "$fact, one outside its limit" 2 'INCONCLUSIVE: random_data:' "s/^${fact%=*}=.*/$fact/"
+done
+ends 'each of these values at its limit' 0 'Raw output: ' 's/^encrypted.size=.*/encrypted.size=20000000/; s/^plain.chi_square=.*/plain.chi_square=10000/; s/^plain.worst_page=.*/plain.worst_page=1000/; s/^encrypted.chi_square=.*/encrypted.chi_square=150/; s/^encrypted.worst_page=.*/encrypted.worst_page=500/'
+
 # ---- admin-install.sh ----
 program="$tmp/program"
 echo program > "$program"
@@ -281,6 +303,10 @@ ACCOUNTS='root 0\none 450\n' start admin-install.sh "$program" &&
 check 'admin-install.sh installs, with the first free number' $?
 [ "$(cat "$root/.accounts")" = 'F5/SP-1 _kxspike 451 GUID-1' ]
 check 'admin-install.sh writes a marker that names this spike and its account' $?
+fresh
+BREAKS=GeneratedUID start admin-install.sh "$program"
+[ "$?" -eq 2 ] && said 'STOP: the account has no GeneratedUID' && [ ! -e "$root/.accounts" ]
+check 'admin-install.sh stops when the account has no GeneratedUID' $?
 
 # ---- admin-cleanup.sh ----
 installed() { fresh && start admin-install.sh "$program"; }
@@ -307,6 +333,12 @@ refuses 'an install that stopped before its marker' 'delete the guest' admin-cle
 fresh
 BREAKS=UniqueID start admin-install.sh "$program"
 refuses 'an install that stopped before the account had its number' 'delete the guest' admin-cleanup.sh
+for left in 'bootout invalid.kexat.spike.sqlcipher' 'delete _kxspike' "rm $root" "rm $plist"; do
+    installed
+    BREAKS=${left%% *} start admin-cleanup.sh
+    [ "$?" -eq 1 ] && said "LEFT: ${left#* }" && ! said 'CLEAN: '
+    check "admin-cleanup.sh names what is left: ${left##*/}" $?
+done
 for path in "$root" "$plist"; do
     installed
     mv "$path" "$tmp/moved" && ln -s "$tmp/moved" "$path"
