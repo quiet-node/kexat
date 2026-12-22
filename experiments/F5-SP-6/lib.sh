@@ -1,0 +1,89 @@
+# shellcheck shell=bash
+# Throwaway spike code for F5/SP-6: shared by build.sh, run.sh and write-vectors.sh. It does nothing when started by itself.
+# Key material lives in shell variables and pipes only. It is never an argument of a program, and no here-document or here-string holds it, because bash 3.2 writes those to temporary files.
+
+set -u
+set +a +x
+umask 077
+ulimit -c 0
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+
+BIN="$HERE/target/bin"
+ID=invalid.kexat.spike.f5-sp-6
+# Every program that receives a key runs under this profile: it cannot open any file for writing except /dev/null.
+PROFILE='(version 1)(allow default)(deny file-write*)(allow file-write* (literal "/dev/null"))'
+SANDBOX=(/usr/bin/sandbox-exec -p "$PROFILE")
+# Not secret: written down here, so never a real recovery key.
+# shellcheck disable=SC2034 # used by the scripts that read this file
+SYNTHETIC_KEYS="00000000000000000000000000 00000000000000000000000001 0123456789ABCDEFGHJKMNPQRS ZZZZZZZZZZZZZZZZZZZZZZZZZZ"
+
+stop() { echo "INCONCLUSIVE | setup | $1" >&2; exit 2; }
+
+require_guest() {
+    [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || stop "not a guest: refusing to start"
+    [ "$(id -u)" != 0 ] || stop "run as the ordinary guest user, not as root"
+    sw_vers
+    csrutil status
+    xcode-select -p >/dev/null 2>&1 || stop "the Command Line Tools are missing"
+}
+
+# Sets OUT, a new directory in the guest user's home, and keeps temporary files inside it.
+new_output() {
+    OUT=$(mktemp -d "$HOME/$ID.XXXXXX") || stop "cannot create the output directory"
+    mkdir "$OUT/tmp" || stop "cannot create the temporary directory"
+    export TMPDIR="$OUT/tmp"
+    echo "Output directory: $OUT"
+}
+
+# Checks the built programs, sets PY, and proves that the sandbox blocks file writes before any key exists.
+prepare() {
+    [ -f "$HERE/target/bin.sha256" ] || stop "nothing is built: run build.sh first"
+    (cd "$BIN" && shasum -a 256 -c ../bin.sha256) || stop "the programs differ from what build.sh built"
+    cat "$HERE/target/versions.txt"
+    PY=$(xcrun -f python3) || stop "python3 is missing"
+    "$PY" --version
+    /usr/bin/touch "$OUT/control-outside" || stop "sandbox control: a write outside the sandbox failed"
+    "${SANDBOX[@]}" /usr/bin/true || stop "sandbox control: sandbox-exec does not start a program"
+    if "${SANDBOX[@]}" /usr/bin/touch "$OUT/control-inside" 2>/dev/null || [ -e "$OUT/control-inside" ]; then
+        stop "sandbox control: a write inside the sandbox was not blocked"
+    fi
+    echo "sandbox control: a write succeeds outside and is blocked inside"
+}
+
+# Runs the candidate for the published derivation script.
+derive() { # recovery key, label reading, identity or check
+    printf '%s\n' "$1" | "${SANDBOX[@]}" "$PY" -I -B "$HERE/derive-identity.py" --labels "$2" --emit "$3"
+}
+
+# Compares the script, the Rust side and the Go reference for one recovery key. Sets RECIPIENT.
+# Returns 0 when all agree, 1 when something differs or is not accepted, 2 when it could not be compared.
+derivation_agrees() { # recovery key, label reading
+    local crate reference status
+    RECIPIENT=
+    derive "$1" "$2" check >/dev/null || return 2
+
+    { printf '%s\n' "$1"; derive "$1" "$2" check | head -n 1; } | "${SANDBOX[@]}" "$BIN/rust-age" seed-check "$2"
+    status=$?
+    echo "  seed, script against Rust: exit $status"
+    [ "$status" = 0 ] || return $((status == 3 ? 1 : 2))
+
+    derive "$1" "$2" check | "${SANDBOX[@]}" "$BIN/encodecheck"
+    status=$?
+    echo "  Bech32 text, script against Go: exit $status"
+    [ "$status" = 0 ] || return $((status == 3 ? 1 : 2))
+
+    crate=$(derive "$1" "$2" identity | "${SANDBOX[@]}" "$BIN/rust-age" recipient)
+    status=$?
+    echo "  identity accepted by the crate: exit $status"
+    [ "$status" = 0 ] || return 1
+    reference=$(derive "$1" "$2" identity | "${SANDBOX[@]}" "$BIN/age-keygen" -y)
+    status=$?
+    echo "  identity accepted by the Go reference: exit $status"
+    [ "$status" = 0 ] || return 1
+    echo "  recipient SHA-256, crate: $(printf '%s' "$crate" | shasum -a 256)"
+    echo "  recipient SHA-256, Go:    $(printf '%s' "$reference" | shasum -a 256)"
+    case $crate in age1pq1*) ;; *) return 1 ;; esac
+    [ "$crate" = "$reference" ] || return 1
+    # shellcheck disable=SC2034 # used by the scripts that read this file
+    RECIPIENT=$crate
+}

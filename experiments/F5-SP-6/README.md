@@ -1,0 +1,162 @@
+# F5/SP-6: age hybrid end to end with the age crate in the core, cross-checked against the pinned Go reference binary (ADR 0045). Re-scoped: it first tested the bundled reference binary as the production encryptor
+
+Status: not run. The code and the method are ready; every field that only a run can fill is empty.
+
+## Purpose
+
+Kexat writes encrypted backups in the `age` file format (a public format for encrypted files). Each backup is locked to one key pair that is derived from the owner's recovery key (26 characters the owner writes down). The lock is a hybrid one: it combines a classic method (X25519) with a post-quantum one (ML-KEM-768), and age calls it `mlkem768x25519`. Kexat uses the Rust `age` crate. If Kexat is gone, the owner must still be able to open a backup with the original `age` program, written in Go, and a short published script. This experiment checks that the two programs understand each other's files and that both refuse damaged ones.
+
+- **Question it answers:** Can the Rust `age` crate write and read backups for one `mlkem768x25519` recipient, does the Go reference `age` 1.4.x read them and write files the crate reads, and does the way through the derivation script work?
+- **Why it matters:** It gates ADR 0015, ADR 0045, SA-D7, WP-8. If it fails, the work stops or takes the fallback of the row. Fallback cell: "The pinned Go reference binary runs as the age child as SA 3.10 and SA 4.11 describe, reading key material from a descriptor, with the same file format; this needs an ADR 0045 amendment. If the hybrid recipient itself fails, stop and escalate: ADR 0015 rejected the classic X25519 (B-2) and scrypt (B-3) recipients, so any other recipient needs a new ADR (ADR 0015 amendment of 2026-12-11, Proposed)"
+- **Qualified ID (the ID of record, with its slash):** F5/SP-6
+- **Aliases:** F2/S-7 (absorbed), TM/SP-18, TR/SP-18
+- **Row type:** Gate; guest
+- **Plan reference:** IMPLEMENTATION_PLAN section 2.4, row line 235 at the commit `e4e058b` of the plan used to prepare this run.
+
+### Pass criteria
+
+Copied exactly from the plan row, not widened or softened (AGENTS.md section 6; plan 2.1 "Outcome"):
+
+> Seed, identity and recipient match pinned vectors; the Go reference decrypts what the crate writes and the crate decrypts what the Go reference writes; tampered, truncated and misaddressed files fail; exactly one `mlkem768x25519` stanza after encrypt; the identity never touches disk; vectors committed and checked in CI
+
+The Method cell of the same row:
+
+> Recovery key to seed to `AGE-SECRET-KEY-PQ-` identity to `age1pq` recipient; encrypt 100 MB from a stream; decrypt with stock age 1.4.x (the Go reference binary) and with the published derivation script; files written by the Go reference decrypted by the crate; tampered, truncated and misaddressed files; header check. Whether the age crate supports the `mlkem768x25519` hybrid recipient is UNVERIFIED and is recorded here
+
+## Method
+
+The recovery key is random, made in the guest for this run and never shown. The derivation script turns it into the age identity (the private key text, `AGE-SECRET-KEY-PQ-1...`). The Rust side and the Go reference each turn the identity into the recipient (the public key text, `age1pq1...`). Files are then written by one side and read by both.
+
+| Clause of the pass criteria | Check in `run.sh` | What decides it |
+|---|---|---|
+| Seed, identity and recipient match pinned vectors | `derivation`, `control, seed comparison`, `pinned vectors` | The seed from the script equals the seed computed by the `hkdf` crate, and a wrong seed is refused. The Go library encodes the seed to the same Bech32 text (the key's text form with a checksum). Both sides accept the identity and give the same recipient. Then `vectors.tsv`, once it is committed; until then this line is INCONCLUSIVE. |
+| Each side decrypts what the other writes | `stream of 104857600 bytes` | Random data is piped in, so the writer does not know its length. The decrypted output must be byte for byte equal. Peak memory is printed as evidence, not judged. |
+| Tampered, truncated and misaddressed files fail | `tampered-...`, `truncated-...`, `misaddressed` | 14 kinds of damage and one file for another recipient, for both writers and both readers. Before each group, two controls must decrypt: the untouched file, and the other recipient's file with its own key. PASS needs the reader's own error and exit code. A crash, or the full plaintext coming out, is FAIL. |
+| Exactly one `mlkem768x25519` stanza | `header` | A stanza is one entry in the file header that locks the file key to one recipient. The entries are counted in the raw header and again with `age-inspect`. See open point 1. |
+| The identity never touches disk | `identity never on disk` | See below. |
+| Vectors committed and checked in CI | always INCONCLUSIVE | Not decidable here. See open point 4. |
+
+**How the identity check works.** The derivation script and every age program that receives a key run under a macOS sandbox profile that refuses to open any file for writing except `/dev/null`. Before any key exists, the script proves that a write inside the sandbox fails and the same write outside succeeds; otherwise nothing runs. Keys travel through pipes only, never as an argument or in the environment. At the end, `scan-disk.py` searches the output directory, this folder, the temporary directories and the shell history for both recovery keys and everything derived from them. It must find a planted canary text and no key. Limits: the check does not cover memory that macOS swaps out (`vm.swapusage` is printed), a file that was deleted before the scan, or the shell, which holds the recovery key in a variable.
+
+**A partial plaintext before the error is normal.** The age format is checked in pieces of 64 KiB. A reader can hand out checked pieces and find the damage later. The number of bytes released is recorded for each file, and they must equal the start of the real plaintext. A restore therefore must not use any output before the reader has ended without an error.
+
+Facts used, with their source:
+
+| Fact | Label |
+|---|---|
+| The Rust `age` crate 0.13.0 has public types for this recipient: `age::pq::Identity` and `age::pq::Recipient`. No cargo feature is needed. | VERIFIED (published source and changelog of the crate, 2026-12-22) |
+| `age::pq::Identity` can be made from its Bech32 text only. No public function takes the 32 raw bytes. | VERIFIED (published source, 2026-12-22) |
+| The crate adds one extra random stanza, with a type that ends in `-grease`, to every file that has no passphrase recipient. No public function turns it off. | VERIFIED (published source, `src/format.rs`, 2026-12-22) |
+| The Go reference is `filippo.io/age` v1.4.0. Its checksum in `go-reference/go.sum` is the one of the Go checksum database. | VERIFIED (sum.golang.org, 2026-12-22) |
+| The two implementations read each other's hybrid files. | UNVERIFIED until this spike has run |
+
+### Code in this folder
+
+- **Files:**
+  - `run.sh`: the entry command, all checks.
+  - `build.sh`: builds the Rust side and the Go tools in the guest and records their versions and checksums.
+  - `lib.sh`: the guest check, the sandbox and the derivation comparison, shared by the three scripts.
+  - `write-vectors.sh`: writes candidate vectors from four synthetic recovery keys, only when all implementations agree.
+  - `derive-identity.py`: a candidate for the published derivation script. The repository holds no such script yet.
+  - `mutate.py`: makes one damaged copy of a file.
+  - `scan-disk.py`: searches files for key material.
+  - `src/main.rs`, `Cargo.toml`, `Cargo.lock`: the Rust side, with `age` 0.13.0.
+  - `go-reference/`: `go.mod` and `go.sum` pin the stock Go tools `age`, `age-keygen` and `age-inspect`; `encodecheck/main.go` compares the script's Bech32 text with the Go library's.
+- **How to build and run it:** in this folder, in the guest only: `./build.sh`, then `./run.sh`. All three scripts refuse to start outside a guest. The build goes to `target/`. Each run writes to a new directory `~/invalid.kexat.spike.f5-sp-6.XXXXXX`, with the raw output in `raw.txt`.
+- **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
+
+### Environment
+
+The row names no macOS version, and it touches nothing the version matrix of plan 2.1 is about. Use the newest guest the host can run and record its version (PRD OQ-130). The row has no timing criterion; the memory and time figures of a guest are evidence only (PRD OQ-107).
+
+- **Date of the run:**
+- **macOS version and build:**
+- **Hardware model:**
+- **Keyboard:** not applicable
+- **Where it ran:** guest, as the plan row is marked (PD-98). Guest tool and version, and output of `csrutil status`:
+- **Account and spike identity used:** the guest's own user account. Spike identifier prefix `invalid.kexat.spike`. Role accounts, install root, socket paths, keychain identifier: none used.
+- **Guest created fresh and deleted after the run:**
+- **Secrets used:** generated throwaway values only
+- **Tests passed before any real secret was used:** not applicable, none used
+- **Toolchain versions:**
+
+### Steps
+
+Times are estimates. Step 1 needs a person; the others can be done by anyone at the guest's Terminal. No step uses `sudo`.
+
+1. A person, on the host's separate test account: create a fresh macOS guest with UTM, at least 8 GB of memory and 60 GB of disk, with network. In the guest run `xcode-select --install` and accept the dialog. This installs `git`, `python3` and the linker. (Guest creation time, then about 10 minutes.)
+2. In the guest: `git clone https://github.com/quiet-node/kexat.git ~/kexat`, then `git -C ~/kexat checkout <commit of this folder>`. Nothing is shared from the host. (1 minute.)
+3. In the guest, download the two toolchains: `mkdir -p ~/kexat-tools/download && cd ~/kexat-tools/download`, then `curl -fO https://static.rust-lang.org/dist/rust-1.100.1-aarch64-apple-darwin.tar.xz`, then `curl -fO https://dl.google.com/go/go1.27.5.darwin-arm64.tar.gz`. (5 minutes.)
+4. In the same directory, check them: `echo 'd3ef86b9c27587497485824d8d485146c6759041c6f343e81f962213b3ea6752  rust-1.100.1-aarch64-apple-darwin.tar.xz' | shasum -a 256 -c`, then `echo 'fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0  go1.27.5.darwin-arm64.tar.gz' | shasum -a 256 -c`. Each must print `OK`. If one does not, stop. (1 minute.)
+5. In the same directory, unpack them: `tar -xzf go1.27.5.darwin-arm64.tar.gz -C ~/kexat-tools`, then `tar -xJf rust-1.100.1-aarch64-apple-darwin.tar.xz`, then `./rust-1.100.1-aarch64-apple-darwin/install.sh --prefix="$HOME/kexat-tools/rust" --components=rustc,cargo,rust-std-aarch64-apple-darwin --disable-ldconfig`. (3 minutes.)
+6. `cd ~/kexat/experiments/F5-SP-6 && ./build.sh`. It ends with `Built. Next: run.sh`. (5 minutes.)
+7. `./run.sh`. The tester sees the macOS version, the versions of the programs, `sandbox control: a write succeeds outside and is blocked inside`, one line for each check, and a last line that counts PASS, FAIL and INCONCLUSIVE. Exit code 1 means at least one FAIL, 3 means no FAIL but at least one INCONCLUSIVE, 2 means the checks did not run to the end. With no committed vectors and the CI clause open, 3 is the best possible result of a first run. (About 5 minutes.)
+8. Copy `raw.txt` from the output directory into "Raw outcome" below, without the guest user's name. It holds no key.
+9. `./write-vectors.sh`. It prints the path of a `vectors.tsv` made from synthetic keys. Keep this file for open point 4. (1 minute.)
+10. The person of step 1: shut the guest down and delete it. This is the whole cleanup (PD-98).
+
+### Open points
+
+1. **The one-stanza rule and the Rust crate do not fit together as written.** The crate always adds a random `-grease` stanza, so a file it writes has two stanzas: one `mlkem768x25519` and one random. The pass criterion can be read as "one stanza of this type", which such a file meets, or as "one stanza in total", which it does not. The system architecture asks for exactly one stanza, of this type, so a check built from that text would refuse every backup the crate writes. `run.sh` prints both counts and says INCONCLUSIVE for this case. It waits on a ruling by the maintainers before the result is judged.
+2. **The bytes of the HKDF label.** ADR 0016 as accepted gives the label `backup-age-identity/v1`. Its amendment of 2026-12-13, still Proposed, ends each label with one zero byte, which gives a different key. The derivation checks run for both readings, called `raw` and `terminated`. The encrypted files use `raw`, the accepted text. The amendment must be decided before vectors are committed.
+3. **Text form of the key in the product.** The crate takes the identity as Bech32 text only. In this spike the derivation script writes that text, and both implementations check it. The product needs its own way: a direct dependency on `age-core` and `bech32`, which are not on the allowlist of ADR 0045, or a small encoder of its own. This waits on a decision by the maintainers.
+4. **Vectors in CI.** This needs a run, a decision on open point 2, a commit of `vectors.tsv` in this folder, and a separate change to the CI workflow. The secret scanner may also need an allowance for the synthetic identities.
+5. **The published script.** `derive-identity.py` needs Python 3, which macOS does not include without the Command Line Tools. Whether the published script stays in Python waits on the work package that writes it. The records also do not say whether lower-case letters are accepted; the candidate refuses them.
+6. **Wider list in the security documents.** The security architecture and the regression case also name the CCTV vectors (a public set of age test files, with bad ones). The pass criteria of the plan row do not, and this code does not run them.
+7. **Crates that `age` brings in.** `age` 0.13.0 pulls in many further crates (`Cargo.lock` lists them). Their audit is work for `cargo-vet` (ADR 0045), not for this spike.
+
+## Result
+
+What happened, first as observed, then as judged against the pass criteria.
+
+### Raw outcome
+
+The raw results of each step and of each attempt count the criteria ask for, as observed, before any judgment:
+
+### Outcome
+
+- **Result:**
+- **Fallback taken:**
+- **ADR amendment accepted by maintainers before the dependent work package starts:**
+- **Pre-approved by:**
+- **Cleanup done and verified:**
+
+## Impact
+
+What this result confirms or changes in the design, and where the records now say so.
+
+- **What it means for the design:**
+
+### Facts re-labelled
+
+UNVERIFIED facts that this spike resolves become VERIFIED with the date (AGENTS.md section 6):
+
+| Fact | Document and section | Was | Now | Date |
+|---|---|---|---|---|
+| | | | | |
+
+### Claims affected
+
+The claims in SEC section 11 that depend on this spike, and what happens to each (a claim is written only after the spike passes, AGENTS.md section 6):
+
+| Claim in SEC 11 | Effect of this result |
+|---|---|
+| "Backups are encrypted to a key derived from your recovery key; without it, a copied backup is unreadable." | |
+
+### Documents updated
+
+Tick each one changed in the same pull request, or write "none needed" with the reason (AGENTS.md section 5 step 5, section 6):
+
+- [ ] The spike's row in IMPLEMENTATION_PLAN section 2 (status no longer "not run"), and any other table that lists it
+- [ ] SA (section 14 and the affected section)
+- [ ] SEC, and SEC 11 first if a claim is narrowed (AGENTS.md section 6)
+- [ ] TM rows
+- [ ] ADRs: the dated amendment, if a fallback was taken (plan 2.1 "Outcome")
+- [ ] PRD, RISK_REGISTER, and PRD section 21 if the result is raised to maintainers
+
+### Regression owner
+
+For a passing gate, the named T2 or T3 regression case that keeps it passing, with its owner in TESTING_STRATEGY (plan 2.1 "Record per run", plan 2.7; TESTING_STRATEGY section 10):
+
+- **Regression case ID:** REG-AGE
+- **Owner:** Storage and backup

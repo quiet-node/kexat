@@ -1,0 +1,38 @@
+#!/bin/bash
+# F5/SP-6: builds the Rust side and the Go reference tools. Runs only in a disposable macOS guest.
+# Every download is checked: crates against Cargo.lock, Go modules against go.sum. All output stays in target/.
+HERE=$(cd "$(dirname "$0")" && pwd) || exit 2
+# shellcheck source=lib.sh
+. "$HERE/lib.sh"
+require_guest
+
+TOOLS="$HOME/kexat-tools"
+export PATH="$TOOLS/rust/bin:$TOOLS/go/bin:$PATH"
+case $(rustc --version) in "rustc 1.100.1 "*) ;; *) stop "Rust 1.100.1 is not in $TOOLS/rust" ;; esac
+export GOTOOLCHAIN=local
+[ "$(go env GOVERSION)" = go1.27.5 ] || stop "Go 1.27.5 is not in $TOOLS/go"
+
+TARGET="$HERE/target"
+mkdir -p "$BIN" || stop "cannot create $BIN"
+
+export CARGO_HOME="$TARGET/cargo-home" CARGO_TARGET_DIR="$TARGET/cargo"
+(cd "$HERE" && cargo build --locked --release) || stop "the Rust side does not build"
+cp "$TARGET/cargo/release/kexat-spike-f5-sp-6" "$BIN/rust-age" || stop "cannot copy the Rust program"
+
+export GOPATH="$TARGET/gopath" GOCACHE="$TARGET/gocache" GOMODCACHE="$TARGET/gomod"
+export GOPROXY=https://proxy.golang.org GOFLAGS="-mod=readonly -modcacherw" CGO_ENABLED=0
+(cd "$HERE/go-reference" && go build -o "$BIN/" ./encodecheck \
+    filippo.io/age/cmd/age filippo.io/age/cmd/age-keygen filippo.io/age/cmd/age-inspect) ||
+    stop "the Go reference does not build"
+
+{
+    rustc --version
+    cargo --version
+    grep -A 3 '^name = "age"$' "$HERE/Cargo.lock"
+    go version -m "$BIN/age" "$BIN/age-keygen" "$BIN/age-inspect" "$BIN/encodecheck"
+} >"$TARGET/versions.txt" || stop "cannot record the versions"
+grep -q 'filippo.io/age.*v1\.4\.0.*h1:1WiolPTPrUqRHJEnqIBkUs31omwmDJTLFwVln7MHorI=' "$TARGET/versions.txt" ||
+    stop "the Go tools do not carry the pinned age version and checksum"
+(cd "$BIN" && shasum -a 256 rust-age age age-keygen age-inspect encodecheck) >"$TARGET/bin.sha256" ||
+    stop "cannot record the checksums"
+echo "Built. Next: run.sh"
