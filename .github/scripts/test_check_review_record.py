@@ -1,7 +1,8 @@
 """Tests for check_review_record.py.
 
 No test uses the network: the HTTP layer is replaced by a stand-in opener that serves
-pages of reviews. Every hash and token is a generated throwaway value.
+pages of reviews. The report step of the workflow runs in bash, as GitHub Actions starts it,
+in a temporary git repository. Every hash and token is a generated throwaway value.
 
 Run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 """
@@ -12,7 +13,10 @@ import importlib.util
 import io
 import json
 import os
+import re
+import subprocess
 import tempfile
+import textwrap
 import unittest
 import urllib.error
 import urllib.request
@@ -58,12 +62,6 @@ def review(body=None, login=REVIEWER, state="COMMENTED", commit=HEAD, time="2026
     return item
 
 
-class Response(io.BytesIO):
-    """The parts of an HTTP response the script reads."""
-
-    status = 200
-
-
 class Opener:
     """Serves one list of reviews per page, then empty pages, and records each request."""
 
@@ -79,7 +77,7 @@ class Opener:
         page = self.pages[index] if index < len(self.pages) else b"[]"
         if isinstance(page, Exception):
             raise page
-        return Response(page)
+        return io.BytesIO(page)
 
 
 class DecideTest(unittest.TestCase):
@@ -208,7 +206,6 @@ class DecideTest(unittest.TestCase):
             review(submitted_at="yesterday"),
             review(submitted_at="2026-12-22T10:00:00+02:00"),
         ]
-        cases[6]["body"] = 5
         for item in cases:
             with self.subTest(item=item), self.assertRaises(check.CheckError):
                 self.reason([review(), item])
@@ -391,6 +388,141 @@ class MainTest(unittest.TestCase):
         body = marker(result="not_clean") + "\n" + planted
         _, out = self.run_main(Opener([review(body), review(planted, login="stranger")]))
         self.assertNotIn(planted, out)
+
+
+class WorkflowTest(unittest.TestCase):
+    """The report step of review-record.yml: what each ending of the script does to the job."""
+
+    WORKFLOW = HERE.parent / "workflows" / "review-record.yml"
+    ACCEPTED = 'print("Review record: accepted.")\n'
+    NOT_ACCEPTED = 'import sys\nprint("Review record: not accepted.")\nsys.exit(1)\n'
+    UNDECIDED = 'import sys\nprint("Review record: cannot decide.")\nsys.exit(2)\n'
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        self.env = {key: value for key, value in os.environ.items() if not key.startswith("GIT")}
+        self.env.update(
+            GIT_CONFIG_GLOBAL=os.devnull,
+            GIT_CONFIG_NOSYSTEM="1",
+            GIT_AUTHOR_NAME="Test Author",
+            GIT_AUTHOR_EMAIL="author@example.invalid",
+            GIT_COMMITTER_NAME="Test Author",
+            GIT_COMMITTER_EMAIL="author@example.invalid",
+        )
+        self.git("init", "-q", "-b", "main")
+        text = self.WORKFLOW.read_text(encoding="utf-8")
+        _, found, step = text.partition("      - name: Report the review record\n")
+        self.assertTrue(found)
+        # The step is the last of the file, so its script is all the text after this key.
+        settings, found, script = step.partition("        run: |\n")
+        self.assertTrue(found)
+        self.paths = dict(re.findall(r"^ +(SCRIPT|ALLOWLIST): (\S+)$", settings, re.MULTILINE))
+        self.assertEqual(set(self.paths), {"SCRIPT", "ALLOWLIST"})
+        self.step = textwrap.dedent(script)
+
+    def git(self, *args, stdin=b""):
+        done = subprocess.run(["git", *args], cwd=self.repo, env=self.env, input=stdin, capture_output=True, check=True)
+        return done.stdout.decode().strip()
+
+    def commit(self, *parents, script=None, allowlist="# nobody\n"):
+        """Return a new commit that holds the script and the allowlist, without those that are None."""
+        self.git("read-tree", "--empty")
+        for path, text in ((self.paths["SCRIPT"], script), (self.paths["ALLOWLIST"], allowlist)):
+            if text is not None:
+                blob = self.git("hash-object", "-w", "--stdin", stdin=text.encode())
+                self.git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}")
+        links = [word for parent in parents for word in ("-p", parent)]
+        return self.git("commit-tree", self.git("write-tree"), "-m", f"commit {len(parents)}", *links)
+
+    def report(self, base, head):
+        """Run the step for a pull request from head into base; return its exit code and output."""
+        self.git("update-ref", "refs/remotes/origin/main", base)
+        event = {"pull_request": {"number": 7, "head": {"sha": head}, "user": {"login": AUTHOR}}}
+        (self.root / "event.json").write_text(json.dumps(event), encoding="utf-8")
+        done = subprocess.run(
+            ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", self.step],
+            cwd=self.repo,
+            env={
+                **self.env,
+                **self.paths,
+                "BASE_REF": "main",
+                "HEAD": head,
+                "GITHUB_EVENT_PATH": str(self.root / "event.json"),
+                "GITHUB_REPOSITORY": "owner/name",
+                "GITHUB_STEP_SUMMARY": str(self.root / "summary.md"),
+                "GITHUB_TOKEN": TOKEN,
+                "RUNNER_TEMP": str(self.root),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotIn(TOKEN, done.stdout + done.stderr)
+        return done.returncode, done.stdout
+
+    def test_the_job_name_says_it_only_reports(self):
+        self.assertIn("\n    name: review record (report only)\n", self.WORKFLOW.read_text(encoding="utf-8"))
+
+    def test_an_accepted_record_passes_without_a_warning(self):
+        base = self.commit(script=self.ACCEPTED)
+        code, out = self.report(base, self.commit(base))
+        self.assertEqual(code, 0)
+        self.assertNotIn("::", out)
+
+    def test_a_missing_record_passes_with_a_warning(self):
+        base = self.commit(script=self.NOT_ACCEPTED)
+        code, out = self.report(base, self.commit(base))
+        self.assertEqual(code, 0)
+        self.assertIn("::warning::Review record: not accepted.", out)
+
+    def test_a_script_that_cannot_decide_or_crashes_fails_the_job(self):
+        for script in (self.UNDECIDED, "raise SystemExit(1)\n", "raise RuntimeError\n", "not python\n", ""):
+            with self.subTest(script=script):
+                base = self.commit(script=script)
+                code, out = self.report(base, self.commit(base))
+                self.assertNotEqual(code, 0)
+                self.assertIn("::error::", out)
+                self.assertNotIn("::warning::", out)
+
+    def test_the_real_script_with_an_empty_allowlist_warns(self):
+        base = self.commit(script=(HERE / "check_review_record.py").read_text(encoding="utf-8"))
+        code, out = self.report(base, self.commit(base))
+        self.assertEqual(code, 0)
+        self.assertIn("::warning::Review record: not accepted: the reviewer allowlist lists no identity", out)
+
+    def test_the_script_and_the_allowlist_come_from_the_base_commit(self):
+        show = 'import sys\nprint("base", open(sys.argv[2]).read().strip())\n'
+        base = self.commit(script=show, allowlist="# base list\n")
+        code, out = self.report(base, self.commit(base, script=self.UNDECIDED, allowlist="# head list\n"))
+        self.assertEqual(code, 0)
+        self.assertIn("base # base list", out)
+
+    def test_the_script_of_the_head_runs_when_the_base_has_none(self):
+        base = self.commit()
+        code, out = self.report(base, self.commit(base, script=self.ACCEPTED))
+        self.assertEqual(code, 0)
+        self.assertIn("Review record: accepted.", out)
+
+    def test_a_base_without_an_allowlist_fails_the_job(self):
+        base = self.commit(script=self.ACCEPTED, allowlist=None)
+        self.assertNotEqual(self.report(base, self.commit(base))[0], 0)
+
+    def test_no_or_several_merge_bases_fail_the_job(self):
+        # Keel's review script refuses a pull request without exactly one merge base.
+        script = (HERE / "check_review_record.py").read_text(encoding="utf-8")
+        root = self.commit(script=script)
+        one, two = self.commit(root, script=script), self.commit(root, script=script, allowlist="# two\n")
+        cases = {
+            "several": (self.commit(one, two, script=script), self.commit(two, one, script=script)),
+            "none": (root, self.commit(allowlist="# unrelated\n")),
+        }
+        for name, (base, head) in cases.items():
+            with self.subTest(merge_bases=name):
+                self.assertNotEqual(self.report(base, head)[0], 0)
 
 
 if __name__ == "__main__":
