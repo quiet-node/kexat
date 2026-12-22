@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks analyse.py on a small made-up dependency graph, as an ordinary user, in a temporary folder.
+"""Checks analyse.py on a small made-up dependency graph over the empty crates of this folder, as an ordinary user, in a temporary folder.
 
 It runs no Cargo command and needs no guest, no root and no network: python3 -I -B test_analyse.py
 """
@@ -9,6 +9,7 @@ import importlib.util
 import io
 import json
 import re
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -26,6 +27,7 @@ LOCAL = (
 ).split()
 BUILD_CODE = {"libsqlite3-sys": "custom-build", "i18n-embed-fl": "proc-macro"}
 EMPTY_CONFIG = '# comment\n\n[cargo-vet]\nversion = "0.10"\n'
+EMPTY_LIB = "//! Empty on purpose: F2/S-5 measures the dependency tree only.\n#![forbid(unsafe_code)]\n"
 AUDITS = '# comment\n\n[[audits.age]]\nwho = "nobody"\ncriteria = "safe-to-deploy"\nversion = "0.13.0"\n'
 
 
@@ -55,10 +57,23 @@ class Graph(unittest.TestCase):
         self.trees = {}
 
     def add(self, name, version, kind="lib", source=analyse.CRATES_IO):
+        # A planned crate is judged on its real folder.
+        folder = next(HERE.glob(f"[bc]*/{name}"), Path("/src", name)) if source is None else Path("/src", name)
         self.packages[name] = dict(
-            id=name, name=name, version=version, source=source, license="MIT", links=None,
-            manifest_path=f"/src/{name}/Cargo.toml", targets=[{"kind": ["lib"]}, {"kind": [kind]}], dependencies=[],
+            id=name, name=name, version=version, source=source, license="MIT", links=None, features={},
+            manifest_path=str(folder / "Cargo.toml"), dependencies=[],
+            targets=[{"kind": ["lib"], "src_path": str(path)} for path in folder.glob("src/*.rs")] + [{"kind": [kind], "src_path": str(folder / "src/lib.rs")}],
         )
+
+    def change(self, name, file):
+        """Move a planned crate to a copy of its folder, and return the path of a file in the copy."""
+        folder = self.out / name
+        shutil.copytree(Path(self.packages[name]["manifest_path"]).parent, folder)
+        self.packages[name]["manifest_path"] = str(folder / "Cargo.toml")
+        self.packages[name]["targets"] = [{"kind": ["lib"], "src_path": str(folder / "src/lib.rs")}]
+        path = folder / file
+        path.parent.mkdir(exist_ok=True)
+        return path
 
     def use(self, user, used, kind=None, where="mac"):
         self.edges.append((user, used, kind, where))
@@ -175,6 +190,32 @@ class Checks(Graph):
                 self.setUp()
                 next(d for d in self.packages["kexat-crypto"]["dependencies"] if d["name"] == "age")[field] = value
                 self.assertStatus(self.judge()["a1"], "FAIL", "declares age as")
+
+    def test_a_features_table_of_a_planned_crate(self):
+        self.packages["kexat-store"]["features"] = {"default": ["rusqlite/load_extension"]}
+        self.assertStatus(self.judge()["a1"], "FAIL", "kexat-store has a features table")
+
+    def test_a_listed_crate_that_is_not_an_ordinary_dependency(self):
+        for field, value in (("kind", "dev"), ("kind", "build"), ("target", "cfg(windows)")):
+            with self.subTest(value=value):
+                self.setUp()
+                next(d for d in self.packages["kexat-crypto"]["dependencies"] if d["name"] == "age")[field] = value
+                self.assertStatus(self.judge()["a1"], "FAIL", f"kexat-crypto uses age only for {value}")
+
+    def test_a_planned_crate_that_holds_more_than_its_empty_files(self):
+        for name, text in (("src/lib.rs", "pub fn copied() {}\n"), ("src/lib.rs", EMPTY_LIB + "mod copied;\n"), ("src/main.rs", EMPTY_LIB),
+                           ("build.rs", "fn main() {}\n"), ("src/bin/more.rs", "fn main() {}\n"), (".hidden", "")):
+            with self.subTest(name=name, text=text):
+                self.setUp()
+                self.change("kexat-wire", name).write_text(text, encoding="utf-8")
+                self.assertStatus(self.judge()["a1"], "FAIL", f"kexat-wire/{name} is not")
+
+    def test_a_planned_crate_that_takes_its_code_from_elsewhere(self):
+        self.packages["kexat-wire"]["targets"][0]["src_path"] = "/elsewhere/lib.rs"
+        self.assertStatus(self.judge()["a1"], "FAIL", "/elsewhere/lib.rs is not")
+        self.setUp()
+        self.change("kexat-wire", "linked").symlink_to("/")
+        self.assertStatus(self.judge()["a1"], "FAIL", "kexat-wire/linked is not")
 
     def test_a_client_crate_outside_the_courier(self):
         self.add("ureq", "3.0.0")

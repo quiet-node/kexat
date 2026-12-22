@@ -44,7 +44,7 @@ case "$me $*" in
         shift 4
         case "$1 $profile" in /usr/bin/touch* | "curl "*"deny network"*) exit 1 ;; esac
         SANDBOXED=$profile "$@" ;;
-    dirname* | mktemp* | date* | mkdir* | cp* | rm* | cat* | cmp* | grep*) PATH=/usr/bin:/bin exec "$me" "$@" ;;
+    dirname* | mktemp* | date* | mkdir* | cp* | rm* | cat* | cmp* | grep* | shasum*) PATH=/usr/bin:/bin exec "$me" "$@" ;;
 esac
 EOF
 chmod +x "$tmp/stub"
@@ -53,7 +53,7 @@ fresh() { # a new home folder with the stubs and a copy of the spike folder
     rm -rf "${home:?}"
     mkdir -p "$bin" "$spike"
     for name in sysctl id uname sw_vers csrutil cargo rustc cargo-deny cargo-vet python3 git cc curl sandbox-exec \
-        dirname mktemp date mkdir cp rm cat cmp grep; do
+        dirname mktemp date mkdir cp rm cat cmp grep shasum; do
         ln -s "$tmp/stub" "$bin/$name"
     done
     cp -R Cargo.toml Cargo.lock deny.toml analyse.py supply-chain "$spike"
@@ -156,6 +156,14 @@ for line in 'ignore = []' 'exceptions = []' 'skip = []' 'skip-tree = []' 'allow-
 done
 printf '[sources.allow-org]\ngithub = ["x"]\n' >>"$spike/deny.toml"
 gives 'deny.toml allows an organisation' INCONCLUSIVE d4
+for edit in 's/^\[graph\]$/&\nexclude = ["libsqlite3-sys"]/' 's/^\[bans.build\]$/&\nbypass = [{ crate = "cc", allow-globs = ["*"] }]/' \
+    's/^yanked = "deny"/yanked = "warn"/' 's/, "x86_64-unknown-linux-gnu"//' '/crate = "openssl"/d'; do
+    sed "$edit" deny.toml >"$spike/deny.toml"
+    run
+    ! cmp -s deny.toml "$spike/deny.toml" && [ "$(grep -c '^INCONCLUSIVE *d[1-4] ' <<<"$results")" = 4 ]
+    check "d1 to d4 are INCONCLUSIVE: deny.toml changed by $edit" $?
+    fresh
+done
 echo 'if [ "$me $1" = "cargo vet" ]; then echo "$*" >>"$HOME/vet.txt"; fi' >"$home/change"
 run
 grep -q -- "--store-path $home/F2-S-5-[^ ]*/supply-chain " "$home/vet.txt" && diff -r supply-chain "$home"/F2-S-5-*/supply-chain
