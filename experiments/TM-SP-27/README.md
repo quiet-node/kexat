@@ -91,7 +91,7 @@ Expected time: about 10 minutes, plus creating the guest and installing the tool
 3. Anyone in the guest: `git clone https://github.com/quiet-node/kexat.git ~/kexat`, then `git -C ~/kexat checkout <commit of this folder>`. Nothing is shared from the host. (1 minute.)
 4. Anyone in the guest: `cd ~/kexat/experiments/TM-SP-27 && ./run.sh`. The tester sees the macOS version, `System Integrity Protection status: enabled.`, then one line per check. The crash part waits up to 3 minutes for each report. (2 to 7 minutes.)
 5. The person as administrator, in a second Terminal window, when `run.sh` asks for it: type the command that `run.sh` prints. It has the form `sudo '<folder>/admin-other-user.sh' '<output directory>' | tee '<output directory>/other-user.txt'`. It must end with `other-user part complete`; a case whose probe failed shows as INCONCLUSIVE. (1 minute.) Leaving it out makes only the `nobody` lines INCONCLUSIVE.
-6. Anyone in the guest: press Return in the first window. `run.sh` prints the lines of the second part, ends its child programs and prints the path of `raw.txt`.
+6. Anyone in the guest: press Return in the first window. `run.sh` prints the lines of the second part and the path of `raw.txt`, then ends its child programs.
 7. Anyone in the guest: read `raw.txt` and copy it into "Raw outcome" below, without the guest user's name. It holds no value. The `.env` and `.stdin` files in its directory do hold the throwaway values. Copy no other file from there.
 8. A person: delete the guest. That removes the values, the crash reports and the programs, and is the whole cleanup.
 

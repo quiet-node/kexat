@@ -101,12 +101,12 @@ About 90 minutes, of which about 30 need a person. The minutes are estimates, no
 **C. Target guest: the log (about 5 minutes)**
 
 7. Start the target, go to the same folder and run `./run.sh plant-log`. Expect `LOG_EVENTS 39` after about 15 seconds. It runs once per guest: a second try is refused, also after a failed one, because the scan could not tell the two apart.
-8. Within 10 minutes, the owner runs `sudo ./admin-log.sh "$HOME/kxspike-QA-S-5"`. Expect one line that starts with `PASS log`, `FAIL log` or `INCONCLUSIVE log`. Copy `/private/var/db/kxspike-QA-S-5/log-scan.txt` into Raw outcome now, without the guest user's name: after step 10 this guest is not started again.
+8. Within 10 minutes, the owner runs `sudo ./admin-log.sh "$HOME/kxspike-QA-S-5"`. Expect one line that starts with `PASS log`, `FAIL log` or `INCONCLUSIVE log`. Copy `~/kxspike-QA-S-5/plant-log.txt` and `/private/var/db/kxspike-QA-S-5/log-scan.txt` into Raw outcome now, without the guest user's name: after step 10 this guest is not started again.
 
 **D. Target guest: swap and files (anyone in the guest, about 15 minutes)**
 
-9. Run `./run.sh plant-disk` and leave the window open. The guest becomes slow. Expect `SWAP_PROVEN 1`, then a line `HAND-OVER:` with five numbers. Write the five numbers down.
-10. At once, **force** the target off from the guest tool (in UTM, "Force shut down"). A normal shutdown may erase swap and the freed blocks. Do not start the target again: starting it changes the evidence.
+9. Run `./run.sh plant-disk` and leave the window open. The guest becomes slow. Expect `SWAP_PROVEN 1`, then a line `HAND-OVER:` with five numbers. Write the five numbers down. Before step 10, also take a screenshot of the whole output of this command on the host, which writes nothing to the target's disk: the swap amounts, the encrypted flag and the reason for a `SWAP_PROVEN 0` are kept nowhere else once the target is off. Copy its text into Raw outcome after step 10, without the guest user's name.
+10. Right after the screenshot, **force** the target off from the guest tool (in UTM, "Force shut down"). A normal shutdown may erase swap and the freed blocks. Do not start the target again: starting it changes the evidence.
 
 **E. Scanner guest: the image (owner, about 20 minutes)**
 
