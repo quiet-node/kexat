@@ -319,6 +319,13 @@ class FetchTest(unittest.TestCase):
             self.assertNotIn(TOKEN, str(caught.exception))
             self.assertNotIn(PLANTED, str(caught.exception))
 
+    def test_an_error_reply_is_closed(self):
+        # A reply left open makes Python 3.14 print the text of the reply in a later warning.
+        body = io.BytesIO()
+        with self.assertRaises(check.CheckError):
+            self.fetch(Opener(urllib.error.HTTPError("https://api.github.com/", 404, "Not Found", {}, body)))
+        self.assertTrue(body.closed)
+
     def test_every_request_has_a_timeout(self):
         opener = Opener()
         self.fetch(opener)
