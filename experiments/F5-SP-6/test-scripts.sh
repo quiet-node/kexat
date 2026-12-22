@@ -89,6 +89,12 @@ scanned() { # what is scanned, words of the last line, start time, path, record 
 scanned 'a folder that cannot be listed counts, although it is older' 'secret=0 unreadable=1$' "$later" "$scan/locked"
 scanned 'a file that cannot be read counts when it changed after the start' 'secret=0 unreadable=1$' 0 "$scan/plain"
 scanned 'a file that cannot be read does not count when it is older' 'secret=0 unreadable=0$' "$later" "$scan/plain"
+just_before=$(date +%s)
+mkdir "$tmp/backdated"
+echo "$scan_key" >"$tmp/backdated/key.txt"
+touch -t 202001010000 "$tmp/backdated/key.txt"
+chmod 000 "$tmp/backdated/key.txt"
+scanned 'a new file that cannot be read counts, although its modify date is old' 'secret=0 unreadable=1$' "$just_before" "$tmp/backdated"
 scanned 'a path given as a symbolic link is read' 'secret=1 unreadable=0$' "$later" "$tmp/linked/history"
 mkdir "$scan/unnamed"
 echo "$scan_key" >"$scan/unnamed/key.txt"
@@ -262,6 +268,8 @@ new_recovery_key() { echo >>\"\$COUNT\"; printf '%026d' \"\$(wc -l <\"\$COUNT\")
 # broken"
 part_works first_keys
 part_refuses 'a short recovery key' 'no recovery keys' first_keys 'new_recovery_key() { echo 0; }'
+part_refuses 'only the first recovery key is short' 'no recovery keys' first_keys "new_recovery_key() { echo \"\${KEY+0}${CANONICAL%?}\"; }"
+part_refuses 'only the second recovery key is short' 'no recovery keys' first_keys "new_recovery_key() { local key=\${KEY-0$CANONICAL}; echo \"\${key#?}\"; }"
 part_refuses 'two equal recovery keys' 'no recovery keys' first_keys "new_recovery_key() { echo $CANONICAL; }"
 part_refuses 'no large plaintext' 'cannot write the plaintext' first_keys 'head() { [ "$2" != 10 ]; }; SMALL_BYTES=11'
 part_refuses 'no small plaintext' 'cannot write the plaintext' first_keys 'head() { [ "$2" != 11 ]; }; SMALL_BYTES=11'
@@ -382,6 +390,9 @@ refusal FAIL rust 101 'thread main panicked'
 refusal FAIL go 1 'age: error: reading "-": failed to read "-": no identities found'
 refusal FAIL go 1 'age: error: failed to open input file "damaged.age": open damaged.age: no such file or directory'
 refusal FAIL go 2 'panic: stub'
+refusal FAIL rust 139 'refused: stub'
+refusal FAIL go 139 'age: error: stub'
+refusal FAIL rust 3 'other text'
 refusal INCONCLUSIVE rust 90 'refused: stub'
 refusal PASS rust 3 'refused: stub' 'full'
 refusal FAIL rust 3 'refused: stub' 'text'
@@ -506,13 +517,17 @@ for writer in rust go; do
     done
 done
 
+grep -qx 'BIG_BYTES=104857600' run.sh
+check "the large plaintext of run.sh has 104857600 bytes" $?
+
 rule seed_control check_seed_control 'KEY=key BIN=bin SANDBOX=(sandbox)
 derive() { echo "$*"; }
-sandbox() { cat >/dev/null; return "$CODE"; }
+sandbox() { echo "$(cat) for $*"; return "$CODE"; }
 check_seed_control'
 CODE=3 ruled seed_control 'PASS | ' 'the wrong seed is refused'
 CODE=0 ruled seed_control 'INCONCLUSIVE | ' 'the wrong seed is accepted'
 CODE=2 ruled seed_control 'INCONCLUSIVE | ' 'the seeds could not be compared'
+CODE=3 ruled seed_control 'key terminated check for bin/rust-age seed-check raw$' 'the wrong seed is made with the other label reading'
 
 # The recovery key of a stub vector starts with the exit code of derivation_agrees. write-vectors.sh writes two vectors for each synthetic key, tested above.
 rule vectors check_vectors 'SYNTHETIC_KEYS=${KEYS-0-a}
