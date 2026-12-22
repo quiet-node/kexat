@@ -41,6 +41,9 @@ done
 } >"$TARGET/versions.txt" || stop "cannot record the versions"
 grep -q 'filippo.io/age.*v1\.4\.0.*h1:1WiolPTPrUqRHJEnqIBkUs31omwmDJTLFwVln7MHorI=' "$TARGET/versions.txt" ||
     stop "the Go tools do not carry the pinned age version and checksum"
-(cd "$BIN" && shasum -a 256 "${PROGRAMS[@]}") >"$TARGET/bin.sha256" ||
+# run.sh trusts bin.sha256, so a partial list must never carry that name.
+rm -f "$TARGET/bin.sha256"
+(cd "$BIN" && shasum -a 256 "${PROGRAMS[@]}") >"$TARGET/bin.sha256.partial" ||
     stop "cannot record the checksums"
+mv "$TARGET/bin.sha256.partial" "$TARGET/bin.sha256" || stop "cannot record the checksums"
 echo "Built. Next: run.sh"

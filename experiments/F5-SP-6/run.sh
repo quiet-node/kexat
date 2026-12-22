@@ -18,7 +18,7 @@ FAILED=0
 UNDECIDED=0
 CALLS=0
 
-# Gives each call of an age program its own files, so that the disk scan at the end sees the output of every call.
+# Gives each encrypt and decrypt call its own error file, and each decrypt call its own plaintext file, so that the disk scan at the end sees them all.
 new_call() {
     CALLS=$((CALLS + 1))
     STDERR="$OUT/stderr.$CALLS.txt"
@@ -35,13 +35,13 @@ result() { # verdict, check, evidence
 }
 
 new_recovery_key() {
-    LC_ALL=C tr -dc '0-9A-HJKMNP-TV-Z' </dev/urandom | head -c 26
+    LC_ALL=C "${SANDBOX[@]}" tr -dc '0-9A-HJKMNP-TV-Z' </dev/urandom | "${SANDBOX[@]}" head -c 26
 }
 
 check_derivation() { # name, recovery key, label reading
     derivation_agrees "$2" "$3"
     case $? in
-        0) result PASS "derivation, $1, labels $3" "script, crate and Go reference agree on seed, identity and recipient" ;;
+        0) result PASS "derivation, $1, labels $3" "script and Rust side agree on the seed, script and Go library on its Bech32 text, crate and Go reference accept the identity and agree on the recipient" ;;
         1) result FAIL "derivation, $1, labels $3" "see the lines above" ;;
         *) result INCONCLUSIVE "derivation, $1, labels $3" "the comparison could not be made" ;;
     esac
@@ -49,7 +49,7 @@ check_derivation() { # name, recovery key, label reading
 
 # The seed comparison must notice a wrong seed.
 check_seed_control() {
-    { printf '%s\n' "$KEY"; derive "$KEY" terminated check | head -n 1; } |
+    { printf '%s\n' "$KEY"; derive "$KEY" terminated check; } |
         "${SANDBOX[@]}" "$BIN/rust-age" seed-check raw
     if [ $? = 3 ]; then
         result PASS "control, seed comparison" "a seed made with the other label reading is refused"
@@ -64,7 +64,8 @@ check_vectors() {
         result INCONCLUSIVE "pinned vectors" "no vectors.tsv is committed yet"
         return
     fi
-    while IFS=$'\t' read -r reading key seed identity recipient <&3; do
+    # The second test keeps a last line that has no line feed.
+    while IFS=$'\t' read -r reading key seed identity recipient <&3 || [ -n "$reading" ]; do
         case $reading in '#'*) continue ;; esac
         count=$((count + 1))
         derivation_agrees "$key" "$reading"
@@ -265,7 +266,7 @@ check_disk() {
     # 15 texts: the canary, and for each of two keys the key itself and three lines for each label reading.
     case $summary in
         "texts=15 "*" canary=1 secret=0 unreadable=0")
-            result PASS "identity never on disk" "the script and every age program that held a key were blocked from opening files for writing; $summary" ;;
+            result PASS "identity never on disk" "every program that read a key was blocked from opening files for writing; $summary" ;;
         "texts=15 "*" secret=0 "*) result INCONCLUSIVE "identity never on disk" "$summary" ;;
         "texts=15 "*) result FAIL "identity never on disk" "$summary" ;;
         *) result INCONCLUSIVE "identity never on disk" "the scan did not get all texts: $summary" ;;

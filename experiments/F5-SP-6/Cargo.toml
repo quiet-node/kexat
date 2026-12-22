@@ -9,7 +9,7 @@ publish = false
 [workspace]
 
 [dependencies]
-# The legacy recipients (classic X25519 and scrypt) are left out; `age::pq` needs no feature.
+# Without the default features the classic recipients (`age::x25519` and `age::tag`) are not built. `age::scrypt` is always built; this code does not use it. `age::pq` needs no feature.
 age = { version = "=0.13.0", default-features = false }
 hkdf = "=0.13.0"
 sha2 = "=0.11.0"

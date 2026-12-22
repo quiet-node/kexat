@@ -3,7 +3,9 @@
 
 Usage: scan-disk.py STARTED PATH... with one text per line on standard input. The first text is a canary that is known to be in one file. The other texts are key material and are never printed. A line of 64 hexadecimal digits is also searched as 32 raw bytes.
 
-Only regular files of the calling user are read. A file or directory that cannot be read counts as unreadable when it changed after STARTED (seconds since 1970); an older one cannot hold a key of this run.
+Only the content of regular files of the calling user is read; names and extended attributes are not searched. A PATH may be a symbolic link, but links below it are not followed. A PATH that does not exist is skipped.
+
+A directory that cannot be listed always counts as unreadable, because its own change time says nothing about the files below it. A regular file that cannot be read counts as unreadable when it changed after STARTED (seconds since 1970); an older one cannot hold a key of this run.
 """
 
 import mmap
@@ -18,25 +20,23 @@ def main():
     texts = [line.rstrip(b"\n") for line in sys.stdin.buffer]
     if len(texts) < 2 or any(len(text) < 20 for text in texts):
         sys.exit("scan-disk: the texts to look for are missing")
+    if not all(sys.argv[2:]):
+        sys.exit("scan-disk: a path is empty")
     canary, secrets = texts[0], texts[1:]
     secrets += [bytes.fromhex(text.decode()) for text in secrets if re.fullmatch(rb"[0-9a-f]{64}", text)]
     counts = {"files": 0, "canary": 0, "secret": 0, "unreadable": 0}
 
-    def unreadable(error):
-        if isinstance(error, NotADirectoryError):
-            # A path given as a file: scan() has read it already.
-            return
-        try:
-            recent = os.lstat(error.filename).st_ctime >= started
-        except FileNotFoundError:
-            return
-        except OSError:
-            recent = True
-        if recent:
-            counts["unreadable"] += 1
-            print("unreadable:", error.filename)
+    def unreadable(path):
+        counts["unreadable"] += 1
+        print("unreadable:", path)
+
+    def unlistable(error):
+        # A path that does not exist holds nothing, and scan() has handled a path given as a file.
+        if not isinstance(error, (FileNotFoundError, NotADirectoryError)):
+            unreadable(error.filename)
 
     def scan(path):
+        status = None
         try:
             status = os.lstat(path)
             if not stat.S_ISREG(status.st_mode) or status.st_uid != os.getuid() or status.st_size == 0:
@@ -48,16 +48,18 @@ def main():
                 if any(content.find(secret) != -1 for secret in secrets):
                     counts["secret"] += 1
                     print("key material found in:", path)
-        except OSError as error:
-            error.filename = path
-            unreadable(error)
+        except FileNotFoundError:
+            return
+        except OSError:
+            if status is None or status.st_ctime >= started:
+                unreadable(path)
         except ValueError:
             # The file became empty between the two calls.
             return
 
-    for root in sys.argv[2:]:
+    for root in map(os.path.realpath, sys.argv[2:]):
         scan(root)
-        for directory, _, names in os.walk(root, onerror=unreadable):
+        for directory, _, names in os.walk(root, onerror=unlistable):
             for name in names:
                 scan(os.path.join(directory, name))
     print("texts=%d" % len(texts), " ".join("%s=%d" % item for item in counts.items()))

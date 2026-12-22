@@ -12,7 +12,7 @@ export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
 BIN="$HERE/target/bin"
 ID=invalid.kexat.spike.f5-sp-6
-# Every program that receives a key runs under this profile: it cannot open any file for writing except /dev/null.
+# Every program that reads a key runs under this profile: it cannot open any file for writing except /dev/null. It can still write to a file that was open when it started, such as its error file.
 PROFILE='(version 1)(allow default)(deny file-write*)(allow file-write* (literal "/dev/null"))'
 SANDBOX=(/usr/bin/sandbox-exec -p "$PROFILE")
 # Not secret: written down here, so never a real recovery key. The output of run.sh names them by number, in this order.
@@ -57,14 +57,15 @@ derive() { # recovery key, label reading, identity or check
     printf '%s\n' "$1" | "${SANDBOX[@]}" "$PY" -I -B "$HERE/derive-identity.py" --labels "$2" --emit "$3"
 }
 
-# Compares the script, the Rust side and the Go reference for one recovery key. Sets RECIPIENT.
-# Returns 0 when all agree, 1 when something differs or is not accepted, 2 when it could not be compared.
+# Compares, for one recovery key: the seed between the script and the Rust side, the Bech32 text of the seed between the script and the Go library, and the recipient between the crate and the Go reference, which both must accept the identity. Sets RECIPIENT.
+# Returns 0 when all of this agrees, 1 when something differs or is not accepted, 2 when it could not be compared.
 derivation_agrees() { # recovery key, label reading
     local crate reference status
     RECIPIENT=
     derive "$1" "$2" check >/dev/null || return 2
 
-    { printf '%s\n' "$1"; derive "$1" "$2" check | head -n 1; } | "${SANDBOX[@]}" "$BIN/rust-age" seed-check "$2"
+    # seed-check reads two lines only: the recovery key and the seed, which is the first line of the check output.
+    { printf '%s\n' "$1"; derive "$1" "$2" check; } | "${SANDBOX[@]}" "$BIN/rust-age" seed-check "$2"
     status=$?
     echo "  seed, script against Rust: exit $status"
     [ "$status" = 0 ] || return $((status == 3 ? 1 : 2))
