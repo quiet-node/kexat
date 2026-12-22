@@ -53,7 +53,7 @@ starts() { # script, argument. The variables below change one part of the allowe
     if [ -n "${USED:-}" ]; then echo "$USED" >"$used"; fi
     if [ "${STAMP_TEXT-}" != none ]; then printf '%s' "${STAMP_TEXT-INTACT 1
 }" >"$tmp/stamp"; fi
-    env -u SSH_CONNECTION ${SSH:+"SSH_CONNECTION=$SSH"} HOME="$tmp" TERM_PROGRAM="${TERMINAL-Apple_Terminal}" \
+    env -u SSH_CONNECTION PATH="$tmp/bin" ${SSH:+"SSH_CONNECTION=$SSH"} HOME="$tmp" TERM_PROGRAM="${TERMINAL-Apple_Terminal}" \
         GUEST="${GUEST-1}" USER_ID="${USER_ID-501}" GROUPS_OF_USER="${GROUPS_OF_USER-staff admin}" SIP="${SIP-enabled}" \
         STAMP_OWNER="${STAMP_OWNER-0}" PERL="${PERL-/usr/bin/perl}" /bin/bash "$tmp/$1" "${2:-}" >"$tmp/said.txt" 2>&1
     grep -q STARTED "$tmp/said.txt"
@@ -262,14 +262,16 @@ check "a Finder delete that works is a failure" $?
 {
     echo 'number=450 ACCOUNT=_kxspike expected=/none'
     echo 'dscl() { return 1; }'
-    echo 'find() { echo "find: /Users/x/Library/Mail: Operation not permitted" >&2; if [ -n "$LEFT" ]; then echo "$LEFT"; fi; return 1; }'
+    echo 'find() { if [ -n "$CLOSED" ]; then echo "find: $CLOSED: Operation not permitted" >&2; fi; if [ -n "$LEFT" ]; then echo "$LEFT"; fi; return 1; }'
     echo 'set -euo pipefail'
     sed -n '/^failed=0/,$p' admin-cleanup.sh
 } >"$tmp/last-look.sh"
-LEFT='' /bin/bash "$tmp/last-look.sh" >"$tmp/said.txt" 2>/dev/null && grep -q '^CLEANUP DONE' "$tmp/said.txt" &&
-    grep -A1 '^NOT SEARCHED' "$tmp/said.txt" | grep -q '/Users/x/Library/Mail'
-check "admin-cleanup.sh names each folder that macOS did not let it search" $?
-! LEFT=/Users/x/left /bin/bash "$tmp/last-look.sh" >"$tmp/said.txt" 2>/dev/null && grep -q '^/Users/x/left' "$tmp/said.txt" &&
+! CLOSED=/Users/x/Library/Mail LEFT='' /bin/bash "$tmp/last-look.sh" >"$tmp/said.txt" 2>/dev/null &&
+    grep -A1 '^NOT SEARCHED' "$tmp/said.txt" | grep -q '/Users/x/Library/Mail' && ! grep -q '^CLEANUP DONE' "$tmp/said.txt"
+check "admin-cleanup.sh names each folder that macOS did not let it search, and does not report success" $?
+CLOSED='' LEFT='' /bin/bash "$tmp/last-look.sh" >"$tmp/said.txt" 2>/dev/null && grep -q '^CLEANUP DONE' "$tmp/said.txt"
+check "admin-cleanup.sh reports success after a full search that finds nothing" $?
+! CLOSED='' LEFT=/Users/x/left /bin/bash "$tmp/last-look.sh" >"$tmp/said.txt" 2>/dev/null && grep -q '^/Users/x/left' "$tmp/said.txt" &&
     ! grep -q '^CLEANUP DONE' "$tmp/said.txt"
 check "admin-cleanup.sh fails on a file of the role account that it finds" $?
 
