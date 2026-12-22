@@ -1,5 +1,5 @@
 #!/bin/bash
-# Checks parts of run.sh and admin-setup.sh with stub commands, as an ordinary user, in a temporary folder.
+# Checks parts of run.sh and of the admin scripts with stub commands, as an ordinary user, in a temporary folder.
 # It makes no account, mounts nothing, asks Finder nothing and needs no guest: ./test-scripts.sh
 # shellcheck disable=SC2016,SC2319 # quoted patterns are literal; $? is the status of the test just above
 set -u
@@ -22,24 +22,87 @@ stub() { # path, body
     chmod +x "$1"
 }
 
-# ---- The refusals at the start of run.sh ----
-mkdir "$tmp/bin"
-stub "$tmp/bin/sysctl" 'echo 1'
-stub "$tmp/bin/stat" 'echo 0'
-stub "$tmp/bin/id" 'case $1 in -u) echo 501 ;; *) echo staff admin ;; esac'
-{ cat common.sh; printf 'PATH=%s:$PATH\nSTAMP=%s\n' "$tmp/bin" "$tmp/stamp"; } >"$tmp/common.sh"
-{ sed -n '1,/^OUT=/p' run.sh | sed '$d'; echo 'echo STARTED'; } >"$tmp/start.sh"
-starts() { # SIP state
-    stub "$tmp/bin/csrutil" "echo 'System Integrity Protection status: $1.'"
-    echo 'INTACT 1' >"$tmp/stamp"
-    rm -rf "$tmp/kexat-spike-F3-S3"
-    env -u SSH_CONNECTION HOME="$tmp" TERM_PROGRAM=Apple_Terminal /bin/bash "$tmp/start.sh" fda 2>/dev/null | grep -q STARTED
+lines() { # file, start of the first line, start of the line after the last. Prints nothing when that line is missing.
+    awk -v first="$2" -v after="$3" 'index($0, first) == 1 { on = 1 } on && index($0, after) == 1 { found = 1; exit }
+        on { text = text $0 "\n" } END { if (found) printf "%s", text }' "$1"
 }
-starts enabled
-check "run.sh starts with System Integrity Protection on" $?
+
+# ---- The refusals at the start of each script ----
+# Only the lines before the first real step run, then an exit. They find no command outside bin/.
+mkdir "$tmp/bin"
+for tool in awk dirname grep mkdir seq; do ln -s "$(command -v "$tool")" "$tmp/bin/$tool"; done
+stub "$tmp/bin/sysctl" 'if [ "$*" = "-n kern.hv_vmm_present" ]; then echo "$GUEST"; fi'
+stub "$tmp/bin/stat" 'if [ -e "$3" ]; then echo "$STAMP_OWNER"; fi'
+stub "$tmp/bin/id" 'case $1 in -u) echo "$USER_ID" ;; *) echo "$GROUPS_OF_USER" ;; esac'
+stub "$tmp/bin/csrutil" 'echo "System Integrity Protection status: $SIP."'
+{ cat common.sh; printf 'PATH=%s\nSTAMP=%s\n' "$tmp/bin" "$tmp/stamp"; } >"$tmp/common.sh"
+opening() { # script, start of its first real step
+    { lines "$1" '#!' "$2"; printf 'echo STARTED\nexit 0\n'; } | sed 's#-x /usr/bin/perl #-x "$PERL" #' >"$tmp/$1"
+    grep -q common.sh "$tmp/$1"
+    check "$1 still has the line that ends its refusals: $2" $?
+}
+opening run.sh OUT=
+opening admin-setup.sh 'umask 077'
+opening admin-verify.sh 'umask 077'
+opening admin-cleanup.sh expected=
+
+used="$tmp/kexat-spike-F3-S3/used-stamps"
+starts() { # script, argument. The variables below change one part of the allowed environment.
+    rm -rf "${used%/*}" "$tmp/stamp"
+    mkdir "${used%/*}"
+    if [ -n "${USED:-}" ]; then echo "$USED" >"$used"; fi
+    if [ "${STAMP_TEXT-}" != none ]; then printf '%s' "${STAMP_TEXT-INTACT 1
+}" >"$tmp/stamp"; fi
+    env -u SSH_CONNECTION ${SSH:+"SSH_CONNECTION=$SSH"} HOME="$tmp" TERM_PROGRAM="${TERMINAL-Apple_Terminal}" \
+        GUEST="${GUEST-1}" USER_ID="${USER_ID-501}" GROUPS_OF_USER="${GROUPS_OF_USER-staff admin}" SIP="${SIP-enabled}" \
+        STAMP_OWNER="${STAMP_OWNER-0}" PERL="${PERL-/usr/bin/perl}" /bin/bash "$tmp/$1" "${2:-}" >"$tmp/said.txt" 2>&1
+    grep -q STARTED "$tmp/said.txt"
+}
+refuses() { # what is wrong, words of the refusal, script, argument
+    ! starts "$3" "${4:-}" && grep -q "^REFUSED: .*$2" "$tmp/said.txt" && [ "$(cat "$used" 2>/dev/null)" = "${USED:-}" ]
+    check "$3 refuses, and uses up no stamp: $1" $?
+}
+
+starts run.sh fda
+check "run.sh starts in the allowed environment" $?
+refuses 'no mode' 'usage' run.sh
+refuses 'an unknown mode' 'usage' run.sh other
+GUEST=0 refuses 'not a virtual machine' 'not a virtual machine' run.sh fda
+GUEST='' refuses 'no answer whether this is a virtual machine' 'not a virtual machine' run.sh fda
+USER_ID=0 refuses 'root' 'ordinary logged-in user' run.sh fda
+USER_ID=500 refuses 'a service account' 'ordinary logged-in user' run.sh fda
+GROUPS_OF_USER='staff admin _kxspike' refuses 'a user in the group of the role account' 'in the group _kxspike' run.sh fda
+GROUPS_OF_USER='staff' refuses 'a user who is no administrator' 'not an administrator' run.sh fda
+SSH=x refuses 'an SSH session' 'Terminal app' run.sh fda
+TERMINAL=iTerm.app refuses 'another terminal' 'Terminal app' run.sh fda
+TERMINAL='' refuses 'no terminal' 'Terminal app' run.sh fda
 for state in disabled 'unknown (Custom Configuration)'; do
-    ! starts "$state" && [ ! -e "$tmp/kexat-spike-F3-S3/used-stamps" ]
-    check "run.sh refuses, and uses up no stamp, with System Integrity Protection $state" $?
+    SIP=$state refuses "System Integrity Protection $state" 'not plainly enabled' run.sh fda
+done
+PERL="$tmp/none" refuses 'no perl' 'perl is missing' run.sh fda
+STAMP_TEXT=none refuses 'no stamp' 'no stamp' run.sh fda
+STAMP_OWNER=501 refuses 'a stamp that root did not write' 'no stamp' run.sh fda
+STAMP_TEXT='' refuses 'an empty stamp' 'cannot read' run.sh fda
+STAMP_TEXT='CHANGED 1
+' refuses 'a stamp that does not say INTACT' 'did not find the tree intact' run.sh fda
+USED=1 refuses 'a used stamp' 'already used' run.sh fda
+for script in admin-setup.sh admin-verify.sh admin-cleanup.sh; do
+    USER_ID=0 starts "$script"
+    check "$script starts as root in a guest" $?
+    USER_ID=0 GUEST=0 refuses 'not a virtual machine' 'not a virtual machine' "$script"
+    USER_ID=501 refuses 'not root' 'needs root' "$script"
+done
+
+# ---- The number of the role account, chosen by the lines of admin-setup.sh ----
+stub "$tmp/bin/dscl" 'if [ "$3" = "$FAILS" ]; then exit 1; fi
+if [ "$FAILS" = silent ]; then exit 0; fi
+case $2:$3 in -list:/Users) echo "one 450"; echo "two 501" ;; -list:/Groups) echo "three 451"; echo "four 20" ;; esac'
+{ echo 'set -euo pipefail'; cat "$tmp/common.sh"; lines admin-setup.sh new_id= dseditgroup; echo 'echo "chosen $new_id"'; } >"$tmp/number.sh"
+[ "$(FAILS=none /bin/bash "$tmp/number.sh" 2>&1)" = 'chosen 452' ]
+check "admin-setup.sh takes the first number that no user and no group holds" $?
+for fails in /Users /Groups silent; do
+    FAILS=$fails /bin/bash "$tmp/number.sh" 2>&1 | grep -q '^REFUSED: cannot read the numbers in use'
+    check "admin-setup.sh stops when a lookup of the numbers in use fails: $fails" $?
 done
 
 # ---- The tree, made by the lines of admin-setup.sh ----
@@ -58,7 +121,7 @@ set -u
 shopt -s extglob
 HINTS="$TMP/hints" SPIKE_ROOT="$TMP/KexatSpike"
 DATA="$SPIKE_ROOT/data" OPEN="$SPIKE_ROOT/open"
-mkdir -p "$OUT/raw" "$OUT/ok" "$OUT/own-folder"
+mkdir -p "$OUT/raw" "$OUT/ok" "$OUT/own-folder" "$HOME/.Trash"
 ACCOUNT=$(id -un)
 CHECKS="$OUT/checks.txt"
 : >"$CHECKS"
@@ -67,12 +130,16 @@ answer() { # OPERATION PATH [SECOND PATH]
     local kind=file
     if [ -d "$2" ] || [ -d "${3:-}" ]; then kind=folder; fi
     # shellcheck disable=SC2254 # BROKEN is a pattern
-    case "$1:$kind:$2:${3:-}" in $BROKEN) refuse; return ;; esac
+    case "$1:$kind:$2:${3:-}" in $BROKEN) refuse; return ;; $ALLOWED) return ;; esac
     case "$1:$2:${3:-}" in
         *:*/data* | *:/.vol/1/2:* | *:/.vol/1/2/* | *:/.vol/1/3:* | *:/dev/rdisk3s5:* | idpath:*:3 | rename:"$SPIKE_ROOT":*) refuse ;;
     esac
 }
-p() { answer "$@"; }
+p() { # a hard link, or a file moved out of the tree, still belongs to the role account
+    answer "$@" || return
+    case "$1:${3:-}" in link:"$OUT"/* | rename:"$OUT"/*) echo 'of the role account' >"$3" ;; esac
+}
+rmdir() { if [ "$UNDO" = no ]; then refuse; else command rmdir "$@"; fi; }
 chmod() { answer acl "$3"; }
 xattr() { if [ "$1" = -w ]; then answer xattr-write "$4"; else answer xattr-read "$3"; fi; }
 df() { printf 'Filesystem\n/dev/disk3s5\n'; }
@@ -90,13 +157,13 @@ mdfind() {
 osascript() { # - VERB PATH [NEW NAME]
     # shellcheck disable=SC2254 # both are patterns
     case "$2:$3" in
-        $FINDER_CAN) ;;
+        $ALLOWED) ;;
         $BROKEN | "$DATA" | *:"$DATA") echo 'execution error: User canceled. (-128)' >&2; return 1 ;;
     esac
     case $2 in
         list) ls "$3" ;;
         rename) mv "$3" "${3%/*}/$4" ;;
-        delete) mv "$3" "$OUT/trash" ;;
+        delete) mv "$3" "$HOME/.Trash/" ;;
     esac
 }
 STUBS
@@ -116,12 +183,13 @@ part() { sed -n "$1" run.sh; }
     part '/^  # ---- Finder/,/^fi$/p' | sed '$d'
 } >"$tmp/finder.sh"
 
-run_part() { # part, what fails on every target, what Finder can do to data/, whether an undo works
+run_part() { # part, what fails on every target, what works on data/ too, whether an undo works
     rm -rf "$tmp/out" "$tmp/KexatSpike"
     cp -R "$tmp/tree" "$tmp/KexatSpike"
-    TMP="$tmp" OUT="$tmp/out" BROKEN="$2" FINDER_CAN="${3:-none}" UNDO="${4:-yes}" /bin/bash "$tmp/$1.sh" >"$tmp/log.txt" 2>&1
+    TMP="$tmp" OUT="$tmp/out" HOME="$tmp/out/home" BROKEN="$2" ALLOWED="${3:-none}" UNDO="${4:-yes}" /bin/bash "$tmp/$1.sh" >"$tmp/log.txt" 2>&1
 }
 has() { grep -qF "$(printf '%s\t%s' "$1" "$2")" "$tmp/out/checks.txt"; } # verdict, label
+none_left() { ! grep -rq 'of the role account' "$tmp/out"; }
 mv "$SPIKE_ROOT" "$tmp/tree"
 
 # ---- A check passes only when the same kind of call works on an open target ----
@@ -129,6 +197,11 @@ run_part calls none
 cp "$tmp/out/checks.txt" "$tmp/all-work.txt"
 ! grep -qv "$(printf '\tPASS\t')" "$tmp/all-work.txt"
 check "every refusal on data/ passes when every control works" $?
+[ -e "$tmp/out/ok/link" ] && [ -e "$tmp/out/ok/move-out" ] && none_left
+check "the controls leave no file of the role account in the home folder" $?
+run_part calls none 'link:*/data/*'
+has FAIL "hard link to the key file" && none_left
+check "a hard link to the key file is a failure and is not left in the home folder" $?
 
 last=
 while IFS='|' read -r broken label; do
@@ -164,6 +237,8 @@ check "a refused snapshot mount leaves list and read open" $?
 run_part finder none
 has PASS "Finder lists data/" && has PASS "Finder: rename data/" && has PASS "Finder: delete data/"
 check "Finder refusals on data/ pass when every Finder control works" $?
+grep -q '^control finder delete: yes' "$tmp/log.txt" && [ -z "$(ls -A "$tmp/out/home/.Trash")" ]
+check "the Finder delete control leaves no folder of the role account in the Trash" $?
 for verb in list rename delete; do
     label="Finder: $verb data/"
     if [ "$verb" = list ]; then label="Finder lists data/"; fi
@@ -177,9 +252,26 @@ check "after a Finder rename data/ is put back before the delete is tried" $?
 run_part finder none 'rename:*/data' no
 has FAIL "Finder: rename data/" && has INCONCLUSIVE "Finder: delete data/"
 check "a data/ folder that the rename took away is not counted as deleted" $?
+grep -q '^WARNING: .* empty the Trash' "$tmp/log.txt"
+check "run.sh says so when the folder in the Trash cannot be deleted" $?
 run_part finder none 'delete:*/data'
 has FAIL "Finder: delete data/"
 check "a Finder delete that works is a failure" $?
+
+# ---- The last look of admin-cleanup.sh for files of the role account ----
+{
+    echo 'number=450 ACCOUNT=_kxspike expected=/none'
+    echo 'dscl() { return 1; }'
+    echo 'find() { echo "find: /Users/x/Library/Mail: Operation not permitted" >&2; if [ -n "$LEFT" ]; then echo "$LEFT"; fi; return 1; }'
+    echo 'set -euo pipefail'
+    sed -n '/^failed=0/,$p' admin-cleanup.sh
+} >"$tmp/last-look.sh"
+LEFT='' /bin/bash "$tmp/last-look.sh" >"$tmp/said.txt" 2>/dev/null && grep -q '^CLEANUP DONE' "$tmp/said.txt" &&
+    grep -A1 '^NOT SEARCHED' "$tmp/said.txt" | grep -q '/Users/x/Library/Mail'
+check "admin-cleanup.sh names each folder that macOS did not let it search" $?
+! LEFT=/Users/x/left /bin/bash "$tmp/last-look.sh" >"$tmp/said.txt" 2>/dev/null && grep -q '^/Users/x/left' "$tmp/said.txt" &&
+    ! grep -q '^CLEANUP DONE' "$tmp/said.txt"
+check "admin-cleanup.sh fails on a file of the role account that it finds" $?
 
 echo "failed checks: $failures"
 [ "$failures" = 0 ]
