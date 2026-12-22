@@ -73,7 +73,8 @@ stub "$tmp/bin/nm" 'if [ "$1" = -u ]; then for name in ${IMPORTED-dladdr}; do ec
 # Each wait of run.sh gives the daemon time: it writes findings that stop inside the last line, then all of it.
 stub "$tmp/bin/sleep" 'root="$TMP/Library/Application Support/KexatSpike"
 if [ ! -d "$root" ]; then
-    mkdir -p "$root/out" "$root/bin" && : > "$TMP/state/loaded"
+    mkdir -p "$root/out" "$root/bin"
+    [ "${STAYS:-}" = none ] || : > "$TMP/state/loaded"
     cp "$HOME"/kexat-spike-*/build-spike/release/kexat-spike-f5-sp-1 "$root/bin/"
     if [ "${BREAKS:-}" = program ]; then echo : >> "$root/bin/kexat-spike-f5-sp-1"; fi
     if [ "${STAYS:-}" != none ]; then
@@ -159,6 +160,8 @@ cmp -s "$tmp/said.txt" "$HOME"/kexat-spike-*/run.log
 check 'run.sh writes all that it prints to run.log' $?
 said 'compile_option=TEMP_STORE=3' && said 'compile_option=TEMP_STORE=2'
 check 'run.sh prints the findings of the daemon and of the control' $?
+said "$(printf '\t/usr/lib/libSystem.dylib')" && said 'launchd: state=running pid=77; findings: pid=77 ppid=1 uid=450; _kxspike: uid=450'
+check 'run.sh prints the linked libraries and the launchd state beside the findings' $?
 [ "$(grep -c '^build ' "$HOME/cargo-args.txt")" -eq 2 ] && ! grep -qvw -e --locked "$HOME/cargo-args.txt"
 check 'run.sh passes --locked to its two builds' $?
 for name in spike control; do
@@ -212,9 +215,9 @@ done
 check 'run.sh waits on while there are no findings' $?
 STAYS=half ends 'a last line that is never finished' 2 'STOP: the daemon wrote no complete findings in time'
 explains 'a last line that is never finished' 'the daemon wrote no complete findings in time' 'done='
-STAYS=none ends 'a daemon that writes no file' 2 'STOP: the daemon wrote no complete findings in time'
-logged "$(printf '\tpid = 77')" && [ "$(tail -n 1 "$HOME"/kexat-spike-*/run.log)" = 'STOP: the daemon wrote no complete findings in time' ]
-check 'run.log holds the launchd state before the STOP: a daemon that writes no file' $?
+STAYS=none ends 'a daemon that launchd never loaded' 2 'STOP: the daemon wrote no complete findings in time'
+! logged "$(printf '\tpid = 77')" && [ "$(tail -n 1 "$HOME"/kexat-spike-*/run.log)" = 'STOP: the daemon wrote no complete findings in time' ]
+check 'run.log ends with the STOP when launchctl fails: a daemon that launchd never loaded' $?
 BREAKS=findings ends 'findings that cannot be copied' 2 'STOP: cannot copy the findings'
 explains 'findings that cannot be copied' 'cannot copy the findings'
 ends 'an error line' 2 'STOP: INCONCLUSIVE: the daemon stopped at an error' 's/^done=yes/error.sort=sqlite:1/'
