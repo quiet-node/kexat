@@ -81,6 +81,8 @@ fn read_line(input: &mut impl BufRead) -> Result<Zeroizing<String>, Failure> {
 }
 
 /// Decodes canonical recovery key text into 17 big-endian bytes, the top 6 bits zero (SEC 5.5).
+///
+/// The shell scripts pass this form only: 26 upper-case symbols, no hyphens. Reading what an owner types is the part of `derive-identity.py`.
 fn recovery_key_bytes(text: &str) -> Result<Zeroizing<[u8; 17]>, Failure> {
     if text.len() != RECOVERY_KEY_SYMBOLS {
         return Err(Failure::Setup("recovery key: not 26 symbols".into()));
@@ -132,7 +134,7 @@ fn read_identity() -> Result<pq::Identity, Failure> {
     let text = read_line(&mut io::stdin().lock())?;
     let identity: pq::Identity = text
         .parse()
-        .map_err(|error| Failure::Setup(format!("identity: {error}")))?;
+        .map_err(|error| Failure::Refused(format!("identity: {error}")))?;
     if bool::from(
         identity
             .to_string()
@@ -142,7 +144,9 @@ fn read_identity() -> Result<pq::Identity, Failure> {
     ) {
         Ok(identity)
     } else {
-        Err(Failure::Setup("identity: the crate writes it differently".into()))
+        Err(Failure::Refused(
+            "identity: the crate writes it differently".into(),
+        ))
     }
 }
 
@@ -156,7 +160,7 @@ fn recipient() -> Result<(), Failure> {
 fn encrypt(recipient: &str) -> Result<(), Failure> {
     let recipient: pq::Recipient = recipient
         .parse()
-        .map_err(|error| Failure::Setup(format!("recipient: {error}")))?;
+        .map_err(|error| Failure::Refused(format!("recipient: {error}")))?;
     let encryptor = Encryptor::with_recipients(std::iter::once(&recipient as &dyn age::Recipient))
         .map_err(|error| Failure::Setup(format!("encryptor: {error}")))?;
     let output_error = |error: io::Error| Failure::Output(error.to_string());

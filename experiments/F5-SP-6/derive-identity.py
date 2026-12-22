@@ -13,7 +13,9 @@ import hashlib
 import hmac
 import sys
 
-CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+CROCKFORD = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+READ_AS = bytes.maketrans(b"OIL", b"011")
+TYPED_CAP = 64
 BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 SALT = b"recovery-salt/v1"
 INFO = {
@@ -24,13 +26,19 @@ INFO = {
 }
 
 
-def recovery_key_bytes(text):
-    """Decode 26 Crockford symbols into 17 big-endian bytes, the top 6 bits zero (SEC 5.5)."""
-    text = text.replace("O", "0").replace("I", "1").replace("L", "1")
-    if len(text) != 26 or any(symbol not in CROCKFORD for symbol in text):
+def recovery_key_bytes(typed):
+    """Decode a typed recovery key into 17 big-endian bytes, the top 6 bits zero (SEC 5.5).
+
+    The accepted forms are those of "Byte form of RK" in the ADR 0016 amendment of 2026-12-22 (Proposed): at most 64 bytes, ASCII hyphens dropped, letters in either case, O read as 0, I and L as 1, then exactly 26 symbols.
+    """
+    if len(typed) > TYPED_CAP:
+        sys.exit("derive-identity: the recovery key is longer than 64 bytes")
+    # The methods of bytes change ASCII letters only, so no other letter can turn into a valid symbol.
+    symbols = typed.replace(b"-", b"").upper().translate(READ_AS)
+    if len(symbols) != 26 or any(symbol not in CROCKFORD for symbol in symbols):
         sys.exit("derive-identity: the recovery key is not 26 valid symbols")
     number = 0
-    for symbol in text:
+    for symbol in symbols:
         number = number * 32 + CROCKFORD.index(symbol)
     return number.to_bytes(17, "big")
 
@@ -69,7 +77,8 @@ def main():
     arguments = parser.parse_args()
     if sys.stdout.isatty():
         sys.exit("derive-identity: refusing to show a key on a terminal; pipe the output into age")
-    key = recovery_key_bytes(sys.stdin.readline(64).rstrip("\n"))
+    # One byte over the cap is enough to see that a line is too long.
+    key = recovery_key_bytes(sys.stdin.buffer.readline(TYPED_CAP + 1).rstrip(b"\n"))
     seed = hkdf_sha256(key, SALT, INFO[arguments.labels])
     if arguments.emit == "identity":
         print(bech32("AGE-SECRET-KEY-PQ-", seed))

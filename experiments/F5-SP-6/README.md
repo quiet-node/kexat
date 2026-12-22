@@ -1,6 +1,6 @@
 # F5/SP-6: age hybrid end to end with the age crate in the core, cross-checked against the pinned Go reference binary (ADR 0045). Re-scoped: it first tested the bundled reference binary as the production encryptor
 
-Status: not run. The code and the method are ready; every field that only a run can fill is empty.
+Status: not run. The code and the method are ready; every field that only a run can fill says "empty until the run".
 
 ## Purpose
 
@@ -61,24 +61,27 @@ Facts used, with their source:
   - `mutate.py`: makes one damaged copy of a file.
   - `scan-disk.py`: searches files for key material.
   - `src/main.rs`, `Cargo.toml`, `Cargo.lock`: the Rust side, with `age` 0.13.0.
+  - `tests/exit_codes.rs`: checks the exit codes of the Rust side with generated identities; not part of a run.
   - `go-reference/`: `go.mod` and `go.sum` pin the stock Go tools `age`, `age-keygen` and `age-inspect`; `encodecheck/main.go` compares the script's Bech32 text with the Go library's.
-- **How to build and run it:** in this folder, in the guest only: `./build.sh`, then `./run.sh`. All three scripts refuse to start outside a guest. The build goes to `target/`. Each run writes to a new directory `~/invalid.kexat.spike.f5-sp-6.XXXXXX`, with the raw output in `raw.txt`.
+  - `test-scripts.sh`: checks `derive-identity.py` and parts of the shell scripts with stub programs, among them that each script refuses to start outside its allowed environment; needs no guest and no build, and is not part of a run.
+  - `.gitignore`: keeps `target/` and `__pycache__/` out of the repository.
+- **How to build and run it:** in this folder, in the guest only: `./build.sh`, then `./run.sh`. `build.sh`, `run.sh` and `write-vectors.sh` refuse to start outside a guest. The build goes to `target/`. Each run writes to a new directory `~/invalid.kexat.spike.f5-sp-6.XXXXXX`, with the raw output in `raw.txt`.
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
 
 ### Environment
 
 The row names no macOS version, and it touches nothing the version matrix of plan 2.1 is about. Use the newest guest the host can run and record its version (PRD OQ-130). The row has no timing criterion; the memory and time figures of a guest are evidence only (PRD OQ-107).
 
-- **Date of the run:**
-- **macOS version and build:**
-- **Hardware model:**
+- **Date of the run:** empty until the run
+- **macOS version and build:** empty until the run
+- **Hardware model:** empty until the run
 - **Keyboard:** not applicable
-- **Where it ran:** guest, as the plan row is marked (PD-98). Guest tool and version, and output of `csrutil status`:
+- **Where it ran:** guest, as the plan row is marked (PD-98). Guest tool and version, and output of `csrutil status`: empty until the run
 - **Account and spike identity used:** the guest's own user account. Spike identifier prefix `invalid.kexat.spike`; `build.sh` signs each of the five programs ad hoc as `invalid.kexat.spike.<program name>` (PD-47, PD-99). Role accounts, install root, socket paths, keychain identifier: none used.
-- **Guest created fresh and deleted after the run:**
+- **Guest created fresh and deleted after the run:** empty until the run
 - **Secrets used:** generated throwaway values only
 - **Tests passed before any real secret was used:** not applicable, none used
-- **Toolchain versions:**
+- **Toolchain versions:** Rust 1.100.1 and Go 1.27.5; `build.sh` accepts no other. Xcode and Swift: not applicable. Command Line Tools, their Python and the guest tool: empty until the run
 
 ### Steps
 
@@ -103,7 +106,7 @@ Times are estimates. Steps 1 and 12 and the host part of step 10 need the person
 2. **The bytes of the HKDF label.** ADR 0016 as accepted gives the label `backup-age-identity/v1`. Its amendment of 2026-12-13, still Proposed, ends each label with one zero byte, which gives a different key. The derivation checks run for both readings, called `raw` and `terminated`. The encrypted files use `raw`, the accepted text. The amendment must be decided before vectors are committed.
 3. **Text form of the key in the product.** The crate takes the identity as Bech32 text only. In this spike the derivation script writes that text, and both implementations check it. The product needs its own way: a direct dependency on `age-core` and `bech32`, which are not on the allowlist of ADR 0045, or a small encoder of its own. This waits on a decision by the maintainers.
 4. **Vectors in CI.** This needs a run, a decision on open point 2, a commit of `vectors.tsv` in this folder, and a separate change to the CI workflow. The secret scanner may also need an allowance for the synthetic identities.
-5. **The published script.** `derive-identity.py` needs Python 3, which macOS does not include without the Command Line Tools. Whether the published script stays in Python waits on the work package that writes it. The records also do not say whether lower-case letters are accepted; the candidate refuses them.
+5. **The published script.** `derive-identity.py` needs Python 3, which macOS does not include without the Command Line Tools. Whether the published script stays in Python waits on the work package that writes it. How it reads a typed key follows the item "Byte form of RK" of the ADR 0016 amendment of 2026-12-22, which is still Proposed: a text over 64 bytes is refused, hyphens are dropped, letters are read in either case, O is read as 0 and I and L as 1, and every other character and any count other than 26 symbols is refused. If that item changes, the script changes with it. The run itself uses keys in the plain form only: 26 upper-case symbols, no hyphens.
 6. **Wider list in the security documents.** The security architecture and the regression case also name the CCTV vectors (a public set of age test files, with bad ones). The pass criteria of the plan row do not, and this code does not run them.
 7. **Crates that `age` brings in.** `age` 0.13.0 pulls in many further crates (`Cargo.lock` lists them). Their audit is work for `cargo-vet` (ADR 0045), not for this spike.
 
@@ -115,19 +118,21 @@ What happened, first as observed, then as judged against the pass criteria.
 
 The raw results of each step and of each attempt count the criteria ask for, as observed, before any judgment:
 
+Empty until the run.
+
 ### Outcome
 
-- **Result:**
-- **Fallback taken:**
-- **ADR amendment accepted by maintainers before the dependent work package starts:**
-- **Pre-approved by:**
-- **Cleanup done and verified:**
+- **Result:** empty until the run
+- **Fallback taken:** empty until the run
+- **ADR amendment accepted by maintainers before the dependent work package starts:** empty until the run
+- **Pre-approved by:** empty until the run
+- **Cleanup done and verified:** empty until the run
 
 ## Impact
 
 What this result confirms or changes in the design, and where the records now say so.
 
-- **What it means for the design:**
+- **What it means for the design:** empty until the run
 
 ### Facts re-labelled
 
@@ -135,7 +140,7 @@ UNVERIFIED facts that this spike resolves become VERIFIED with the date (AGENTS.
 
 | Fact | Document and section | Was | Now | Date |
 |---|---|---|---|---|
-| | | | | |
+| The two implementations read each other's hybrid files. | This report, "Facts used" | UNVERIFIED | empty until the run | empty until the run |
 
 ### Claims affected
 
@@ -143,7 +148,7 @@ The claims in SEC section 11 that depend on this spike, and what happens to each
 
 | Claim in SEC 11 | Effect of this result |
 |---|---|
-| "Backups are encrypted to a key derived from your recovery key; without it, a copied backup is unreadable." | |
+| "Backups are encrypted to a key derived from your recovery key; without it, a copied backup is unreadable." | empty until the run |
 
 ### Documents updated
 

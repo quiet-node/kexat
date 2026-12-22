@@ -1,9 +1,11 @@
 # shellcheck shell=bash
 # Throwaway spike code for F5/SP-6: shared by build.sh, run.sh and write-vectors.sh. It does nothing when started by itself.
-# Key material lives in shell variables and pipes only. It is never an argument of a program, and no here-document or here-string holds it, because bash 3.2 writes those to temporary files.
+# Key material lives in shell variables and pipes only, except the synthetic vectors that write-vectors.sh writes to a file. It is never an argument of a program, and no here-document or here-string holds it, because bash 3.2 writes those to temporary files.
 
 set -u
 set +a +x
+# Every variable of these scripts that holds key material. A name that the caller exported would carry the key into the environment of each child program.
+unset -v KEY OTHER_KEY SYNTHETIC_KEYS key seed identity script_identity script_check synthetic
 umask 077
 ulimit -c 0
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -13,7 +15,7 @@ ID=invalid.kexat.spike.f5-sp-6
 # Every program that receives a key runs under this profile: it cannot open any file for writing except /dev/null.
 PROFILE='(version 1)(allow default)(deny file-write*)(allow file-write* (literal "/dev/null"))'
 SANDBOX=(/usr/bin/sandbox-exec -p "$PROFILE")
-# Not secret: written down here, so never a real recovery key.
+# Not secret: written down here, so never a real recovery key. The output of run.sh names them by number, in this order.
 # shellcheck disable=SC2034 # used by the scripts that read this file
 SYNTHETIC_KEYS="00000000000000000000000000 00000000000000000000000001 0123456789ABCDEFGHJKMNPQRS ZZZZZZZZZZZZZZZZZZZZZZZZZZ"
 
@@ -75,11 +77,23 @@ derivation_agrees() { # recovery key, label reading
     crate=$(derive "$1" "$2" identity | "${SANDBOX[@]}" "$BIN/rust-age" recipient)
     status=$?
     echo "  identity accepted by the crate: exit $status"
-    [ "$status" = 0 ] || return 1
+    case $status in
+        0) ;;
+        # The identity did not arrive, the recipient could not be written, or the program did not start (71 comes from sandbox-exec).
+        2 | 4 | 71 | 126 | 127) return 2 ;;
+        # 3 is a refusal. A crash on the identity counts as one.
+        *) return 1 ;;
+    esac
     reference=$(derive "$1" "$2" identity | "${SANDBOX[@]}" "$BIN/age-keygen" -y)
     status=$?
     echo "  identity accepted by the Go reference: exit $status"
-    [ "$status" = 0 ] || return 1
+    case $status in
+        0) ;;
+        # The program did not start.
+        71 | 126 | 127) return 2 ;;
+        # age-keygen has one code for all its errors, so each counts as a refusal.
+        *) return 1 ;;
+    esac
     echo "  recipient SHA-256, crate: $(printf '%s' "$crate" | shasum -a 256)"
     echo "  recipient SHA-256, Go:    $(printf '%s' "$reference" | shasum -a 256)"
     case $crate in age1pq1*) ;; *) return 1 ;; esac

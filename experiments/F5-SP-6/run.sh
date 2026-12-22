@@ -158,8 +158,10 @@ check_refused() { # check name, reader, recovery key, encrypted file, full plain
     elif [ "$released" != 0 ] && ! head -c "$released" "$5" | cmp -s - "$PLAIN"; then
         result FAIL "$1" "exit $status, and the $released bytes that came out are not the start of the plaintext"
     else
-        # Only the reader's own refusal counts: a crash, a signal or a setup error is not one.
+        # Only the reader's own refusal of the file counts: a crash, a signal, a setup error or a refused identity is not one.
         case "$2 $status $reason" in
+            "rust 3 refused: identity: "* | "go 1 age: error: reading "* | "go 1 age: error: failed to open input file "*)
+                result FAIL "$1" "the file was not tested: exit $status, $reason" ;;
             "rust 3 refused: "* | "go 1 age: error: "*)
                 result PASS "$1" "exit $status, $released bytes released before the error, $reason" ;;
             *) result FAIL "$1" "no clean refusal: exit $status, $reason" ;;
@@ -271,7 +273,7 @@ check_disk() {
 }
 
 main() {
-    local synthetic reading
+    local synthetic reading number
     STARTED=$(date +%s)
     require_guest
     sysctl hw.model
@@ -285,8 +287,10 @@ main() {
 
     check_seed_control
     for reading in raw terminated; do
+        number=0
         for synthetic in $SYNTHETIC_KEYS; do
-            check_derivation "synthetic key $synthetic" "$synthetic" "$reading"
+            number=$((number + 1))
+            check_derivation "synthetic key $number" "$synthetic" "$reading"
         done
         check_derivation "random key" "$KEY" "$reading"
     done
