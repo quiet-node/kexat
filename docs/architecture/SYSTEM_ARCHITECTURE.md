@@ -1244,7 +1244,7 @@ Amended 2026-12-08 (PD-45, ADR 0010 option 3). There is no device code, no slot 
 3. Stated costs, accepted (PD-45): any fingerprint change means a restore; the recovery key is typed on this Mac in that rare event (F1 RT-3 residual), reduced but not removed by the quiet phase.
 4. Against T-099 (a thief with the Mac and the login password adds a finger): the invalidated keys cannot be replaced without RK, which the thief does not have, so the thief cannot re-enrol. A T-099 case stays in F1/SP-13.
 
-0.1 (ADR 0059 items 2 and 3): 0.1 uses no Touch ID, so neither case arises. Proposed, not decided: a vault key file that is missing, or that the core refuses, would put the core in `degraded` with the reason "data missing", and restore would be offered (ADR 0008, amendment of 2026-12-22; PRD OQ-137).
+0.1 (ADR 0059 items 2 and 3): 0.1 uses no Touch ID, so neither case arises. A generation whose vault key file is missing is incomplete, so the core enters `degraded` with the reason "data missing" and offers restore (start-up rule of 5.3). Proposed, not decided: the same for a key file that is present but that the core refuses (ADR 0008, amendment of 2026-12-22; PRD OQ-137).
 
 ### 6.17 Update (F3 ruling, PD-04, PD-26)
 
