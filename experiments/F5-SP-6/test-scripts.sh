@@ -788,7 +788,8 @@ collects() { # what happens, files that are copied, last line of the scan, a lin
         rm -rf "$tmp/collect"
         mkdir "$tmp/collect"
         (cd "$tmp/collect" && HOME="$tmp/collect" "/bin/$shell" "$tmp/step9.sh") >"$tmp/said.txt" 2>&1
-        [ "$(cd "$tmp/collect/f5-sp-6-out" && find . -type f ! -name verdicts.txt | sort | tr '\n' ' ')" = "$2" ] &&
+        [ -d "$tmp/collect/f5-sp-6-out" ] &&
+            [ "$(cd "$tmp/collect/f5-sp-6-out" && find . -type f ! -name verdicts.txt | sort | tr '\n' ' ')" = "$2" ] &&
             ! grep -rqE "$account|$scan_key|^goroutine" "$tmp/collect"
         check "step 9 in $shell, $1: it copies ${2:-nothing}" $?
         [ "$(cat "$tmp/collect/f5-sp-6-out/verdicts.txt" 2>/dev/null | tr '\n' ',')" = 'PASS | first ,FAIL | second ,INCONCLUSIVE | setup | reason,' ]
@@ -803,6 +804,9 @@ EVIDENCE=$scan_key collects 'the last scan did not run' '' 'texts=2 files=9 unse
 EVIDENCE=$scan_key collects 'the last scan did not reach the output directory' '' "${last_line/canary=1/canary=0}" '' "$scan_key"
 collects 'raw.txt holds a crash trace' './stderr.1.txt ' "$last_line" 'goroutine 1 [running]:'
 collects 'the error file holds a crash trace' './raw.txt ' "$last_line" '' 'goroutine 1 [running]:'
+# The tester writes the reason for each file that is not copied, so the step names every condition of its test.
+grep '^9\. ' README.md | grep -qF 'did not get all 15 texts'
+check "step 9 names a scan that did not get all 15 texts as a reason for a file that is not copied" $?
 # A second try finds the folder of the first one. It starts in $HOME, as the tester does.
 way_back=$(grep '^9\. ' README.md | grep -oE '`[^`]*`' | tr -d '`' | grep -xF 'rm -r ~/f5-sp-6-out')
 again() { # shell, what is typed before the commands. Leaves the names of all files in the home folder in $left.
