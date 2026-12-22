@@ -649,7 +649,7 @@ Example, with illustrative counts:
 - Refuse a file that holds any such item: rejected, because most exports hold some, and the logins could then not be imported.
 - Never offer to delete the file: rejected, because the plaintext would stay on disk (risk R-110).
 
-**Security implications.** No guard is loosened: API keys stay blind with no override, a key never becomes a version of a visible record, the host stays fixed at save, and the header rule is checked once more than before. The core compares two length-capped fields with a fixed rule and parses no agent request header.
+**Security implications.** No guard is loosened: API keys stay blind with no override, a key never becomes a version of a visible record, the host stays fixed at save, and the header rule is checked once more than before. The core compares two length-capped fields with a fixed rule and parses no agent request header. Stated limit, a 0.1 exception to PD-10: the core cannot tell an import the owner started from one an agent sends (item 4), so an agent that sends an import row with the fingerprint of a record made by an earlier import learns that this record exists, whether it holds the value sent, and, for an API-key row, the record's host, header and prefix. A row that collides with a record no import made is shown as a conflict (item 26), so the agent then learns that a record for that host and username exists. It learns no value and no username it did not send.
 
 **Evidence.**
 
@@ -1075,7 +1075,7 @@ Proposed, pending PRD OQ-158; it takes effect only when maintainers accept it. I
 
 **Decision.**
 
-1. **One more input.** `set_value` takes exactly one of `value`, `generate` or `totp_uri`, always with `expected_version`. More than one, or none, is refused with `invalid_request`.
+1. **One more input.** `set_value` takes exactly one of `value` or `totp_uri`, always with `expected_version`. Both, or neither, is refused with `invalid_request`. This section does not add the `generate` input of SA 4.5: a generated value on an existing record stays open in PRD OQ-84.
 2. **Logins only.** `totp_uri` is accepted for a `login` record. For any other kind it is refused with `invalid_request`.
 3. **What a change keeps.** A new seed keeps the current password and username. A new password keeps the current username and seed. Each change appends one new version, and the earlier version is kept (item 5).
 4. **Replacing and restoring.** A seed that exists is replaced in the same way. A restore brings back the name, the password, the username and the seed of the restored version together.
@@ -1132,7 +1132,7 @@ Proposed, pending PRD OQ-160; it takes effect only when maintainers accept it, t
 - `kexat list` for agents: rejected, because one call would then show an agent every place the owner uses, against PD-10.
 - No `kexat list`: rejected, because the owner could then not see what the vault holds or find a deleted record (PRD OQ-159).
 
-**Security implications.** PD-10 stays the rule. This amendment adds one 0.1 exception to it: the username of a login whose password the agent receives in the same `reveal` reply. The other 0.1 exceptions proposed on this date are the kind, and the place in a look-up by `ref` (PRD OQ-157); that a deleted record exists, to an agent that holds its `ref` (PRD OQ-159); and the version number (PRD OQ-161). Agents get no list. The change notice of item 24 reaches an agent for the record it receives and not for every record, and it covers the value only. `kexat list` shows the owner the last change of each record; earlier changes are in `kexat log`. Stated limits: an agent can change the username of any login with no owner step (item 7), and the next agent is not told; one tricked agent can read the username with every website password at the places it asks for; the cached credential of item 19 covers `kexat list` as well; and a program that can read the owner's terminal can read what it shows.
+**Security implications.** PD-10 stays the rule. This amendment adds one 0.1 exception to it: the username of a login whose password the agent receives in the same `reveal` reply. The other 0.1 exceptions proposed on this date are the kind, and the place in a look-up by `ref` (PRD OQ-157); that a deleted record exists, to an agent that holds its `ref` (PRD OQ-159); the version number (PRD OQ-161); and what an import match or conflict shows, which is that a matching record exists, for a login with the username sent, whether an imported record holds the value sent and, for an imported API key, its host, header and prefix (PRD OQ-143). Agents get no list. The change notice of item 24 reaches an agent for the record it receives and not for every record, and it covers the value only. `kexat list` shows the owner the last change of each record; earlier changes are in `kexat log`. Stated limits: an agent can change the username of any login with no owner step (item 7), and the next agent is not told; one tricked agent can read the username with every website password at the places it asks for; the cached credential of item 19 covers `kexat list` as well; and a program that can read the owner's terminal can read what it shows.
 
 ## Amendment (2026-12-22): a version check for `edit_item` (Proposed)
 
