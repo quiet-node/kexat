@@ -275,6 +275,14 @@ class Checks(Graph):
                 self.change("kexat-wire", name).write_text(text, encoding="utf-8")
                 self.assertStatus(self.judge()["a1"], "FAIL", f"kexat-wire/{name} is not")
 
+    def test_only_kexat_sys_may_leave_out_the_unsafe_code_ban(self):
+        bare = EMPTY_LIB.replace("#![forbid(unsafe_code)]\n", "")
+        self.change("kexat-wire", "src/lib.rs").write_text(bare, encoding="utf-8")
+        self.assertStatus(self.judge()["a1"], "FAIL", "kexat-wire/src/lib.rs is not")
+        self.setUp()
+        self.change("kexat-sys", "src/lib.rs").write_text(EMPTY_LIB, encoding="utf-8")
+        self.assertStatus(self.judge()["a1"], "FAIL", "kexat-sys/src/lib.rs is not")
+
     def test_a_planned_crate_that_takes_its_code_from_elsewhere(self):
         self.packages["kexat-wire"]["targets"][0]["src_path"] = "/elsewhere/lib.rs"
         self.assertStatus(self.judge()["a1"], "FAIL", "/elsewhere/lib.rs is not")
