@@ -158,7 +158,7 @@ Proposed, pending PRD OQ-151; it takes effect only when maintainers accept it. T
 - **Who checks it (item 27).** The courier's request writer (ADR 0057) alone checks the path and query grammar and the headers, once per job, before it opens a connection. The injected header rule is one of these checks. A request that breaks one of these rules is refused, never repaired: an agent header on the dropped-header list is refused instead of dropped.
 - **Injected header rule at save (items 19 and 27).** As ADR 0059 was accepted, this rule is not checked when a record is saved. The ADR 0059 amendment pending PRD OQ-143 adds a check at save and keeps the one at send. `set_injection` is absent.
 - **Destination (items 9 and 27).** The host, port, scheme and private flag are fixed when the record is saved. An agent request that carries the private flag is refused with `invalid_request`.
-- **Gate (item 18).** SA/S-12 takes the place of SA/S-10 for 0.1.
+- **Gate (item 18).** SA/S-12 takes the place of SA/S-10 for 0.1. SA/S-30 gates the three request checks of item 27 (ADR 0059 amendment pending PRD OQ-146).
 
 The match against the recorded host, the ban on redirects, the scrubbing of replies and the size caps are not changed by this amendment. The request writer depends on the acceptance of ADR 0057. The text above stays in force for 0.2.
 

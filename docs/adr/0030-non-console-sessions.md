@@ -82,7 +82,7 @@ Proposed, pending PRD OQ-151; it takes effect only when maintainers accept it. I
 - **The setting is absent (items 10 and 19).** `enable_nonconsole_free` needs Touch ID and is not in 0.1, so the default stays off and cannot be changed.
 - **What is refused (item 10).** `kexat run`, `reveal` and the return of a visible website password are refused to a request whose audit session is not the console session. A TOTP code follows the same rule. So does the return of an `environment_value`, where the ADR 0059 amendment that adds this kind is accepted (PRD OQ-174), and the return of a login's username with its password (PRD OQ-160).
 - **What still works (item 10).** Blind uses through the courier work over Remote Login and are logged with the audit session id.
-- **Merged rows (item 22).** "Always logged" does not hold for two sorts of row (ADR 0014, byte-layout amendment of 2026-12-22, Proposed). In a merged row whose callers differ in the audit session id, the id is absent. The rows that only count (event types 24, 25 and 26) never carry it. PRD OQ-138 asks whether the id joins the merge key of uses, which would remove the first case for uses only.
+- **Merged rows (item 22).** "Always logged" does not hold for every row (ADR 0014, byte-layout amendment of 2026-12-22, Proposed). In a merged row whose callers differ in the audit session id, the id is absent. The rows that only count (event types 24, 25 and 26) and the rows with no caller never carry it. PRD OQ-138 asks whether the id joins the merge key of uses, which would remove the first case for uses only.
 - **Stated limit (item 10).** The audit session id is unproven until F1/SP-16 runs in 0.2, so this is a default and not a claim.
 
 The text above stays in force for 0.2.

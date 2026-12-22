@@ -75,7 +75,7 @@ Proposed, pending PRD OQ-151; it takes effect only when maintainers accept it. T
 
 - **Merging of uses (item 22).** As in the ADR 0014 amendment of the same date and subject: uses merge by secret, place, kind and minute across the vault, and a log byte cap per day collapses the rest into one counted row. The first use of each window is still committed to the log before it releases anything. PRD OQ-138 asks whether the audit session id joins the key.
 - **Counters and buckets (item 22).** They are durable across a restart. Each TOTP code costs a bucket token (ADR 0059, Consequences, M2).
-- **Backup cadence.** Item 21 sets it: every change is captured in a change delta within 60 seconds, and changes lead to a full snapshot at most once a day. Three kinds of snapshot are outside that limit: the one that follows an import, the first backup at setup and at restore, and the last snapshot that a restore takes of the vault it replaces (ADR 0059 amendment pending PRD OQ-173). The amendment of ADR 0059 pending PRD OQ-165 limits import snapshots.
+- **Backup cadence.** Item 21 sets it: every change to a record is captured in a change delta within 60 seconds, and changes lead to a full snapshot at most once a day. The daily limit covers only snapshots written because of changes. A snapshot that another rule requires, for example at setup, after an import, at a restore or around a schema migration, is written when that rule says and is not held back by the limit. The amendment of ADR 0059 pending PRD OQ-165 limits import snapshots.
 - **No Kexat window (items 13 and 19).** The notice of SA 5.5 past 2 GiB of log offers `clear_log_archive`, which is absent, so 0.1 has no such notice. `kexat status` shows the log size (PRD OQ-149).
 
-The use-rate buckets and the budget for refusal rows are unchanged. The text above stays in force for 0.2.
+The rates of the use-rate buckets and the budget for refusal rows are unchanged. The text above stays in force for 0.2.
