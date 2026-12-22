@@ -380,21 +380,48 @@ check "only sandboxed programs read a key" $?
 {
     printf 'set -u\nOUT=%s KEY=stub OTHER_KEY=stub PASSED=0 FAILED=0 UNDECIDED=0\n' "$tmp/out"
     echo 'derive() { :; }; sysctl() { :; }'
-    echo 'scan_disk() { cat >/dev/null; [ "$1" = "$OUT/unlistable.txt" ] && [ -n "$SUMMARY" ] && echo "$SUMMARY"; }'
+    echo 'scan_disk() { cat >/dev/null; [ "$1" = "$OUT/unlistable.txt" ] && echo "$SAID" && return "$CODE"; }'
     function_of run.sh result
     function_of run.sh check_disk
     echo check_disk
 } >"$tmp/disk.sh"
-disk() { # wanted verdict, last line of the scan that gets the record. Without that line the scan fails.
-    SUMMARY=$2 /bin/bash "$tmp/disk.sh" >"$tmp/said.txt" 2>&1
+disk() { # wanted verdict, output of the scan that gets the record, its exit code when it fails
+    SAID=$2 CODE=${3-0} /bin/bash "$tmp/disk.sh" >"$tmp/said.txt" 2>&1
     grep -q "^$1 | identity never on disk | " "$tmp/said.txt"
-    check "the disk check is $1: ${2:-the scan fails}" $?
+    check "the disk check is $1: ${2//$'\n'/, }${3:+, exit $3}" $?
 }
+found='key material found in: stub'
 disk PASS 'texts=15 files=9 unsearched=3 canary=1 secret=0 unreadable=0'
 disk INCONCLUSIVE 'texts=15 files=9 unsearched=3 canary=1 secret=0 unreadable=1'
 disk INCONCLUSIVE 'texts=15 files=9 unsearched=3 canary=0 secret=0 unreadable=0'
-disk FAIL 'texts=15 files=9 unsearched=3 canary=1 secret=1 unreadable=0'
-disk INCONCLUSIVE ''
+disk FAIL "$found"$'\n'"texts=15 files=9 unsearched=3 canary=1 secret=1 unreadable=0"
+disk FAIL "$found"$'\n'"texts=14 files=9 unsearched=3 canary=0 secret=1 unreadable=1"
+disk FAIL "$found" 1
+disk INCONCLUSIVE 'texts=15 files=9 unsearched=3 canary=1 secret=0 unreadable=0' 1
+
+# ---- The verdict rules of run.sh, with a stub for everything around the rule ----
+rule() { # name, functions of run.sh, stubs and the call
+    {
+        printf 'set -u\nHERE=%s OUT=%s PASSED=0 FAILED=0 UNDECIDED=0\n' "$tmp/rules" "$tmp/rules"
+        for name in result $2; do function_of run.sh "$name"; done
+        sed -n '/^error_line() /p; /^memory_line() /p' run.sh
+        printf '%s\n' "$3"
+    } >"$tmp/rule-$1.sh"
+}
+ruled() { # rule, start of the wanted line, what happens. The variables before the call make it happen.
+    /bin/bash "$tmp/rule-$1.sh" >"$tmp/said.txt" 2>&1
+    grep -q "^$2" "$tmp/said.txt"
+    check "$1, $3: $2" $?
+}
+mkdir "$tmp/rules"
+
+rule round_trips check_round_trips 'BIG_BYTES=9 RECIPIENT_1=one KEY=key
+encrypt() { STDERR=$OUT/stderr.$1.txt; echo "age: error: stub" >"$STDERR"; : >"$4"; [ "$1" != "${BROKEN-}" ]; }
+check_accepted() { echo "accepted $1 | $2 $3 ${4##*/} ${5##*/}"; }
+check_round_trips'
+for writer in rust go; do
+    BROKEN=$writer ruled round_trips "FAIL | stream of 9 bytes, written by $writer | .*age: error: stub.*/stderr.$writer.txt" 'an encrypt call fails, and the line names its error file'
+done
 
 # ---- raw.txt names the synthetic keys by number ----
 {
