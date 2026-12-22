@@ -8,8 +8,8 @@ Kexat admits very few third-party Rust crates, because every crate is code that 
 - **Why it matters:** The row gates ADR 0044, ADR 0045 and M1 (PD-100: the P0 part before M1 entry, the production part at M1 exit). No fallback is pre-approved. If it fails, the dependency comparison is run again with the measured numbers, and the work stops and goes to maintainers.
 - **Qualified ID (the ID of record, with its slash):** F2/S-5
 - **Aliases:** TR/SP-37 (dependency count part)
-- **Row type:** Gate, P0 then production
-- **Plan reference:** IMPLEMENTATION_PLAN section 2.4, row line 215 at the commit `e4e058b` of the plan used to prepare this folder. The run records the commit it used: `<short hash>`
+- **Row type:** Gate; P0 then production (plan 2.1 "Two kinds of gate"). This folder holds the P0 part
+- **Plan reference:** IMPLEMENTATION_PLAN section 2.4, row line 215 at the commit `e4e058b` of the plan used to prepare this folder. Commit used for the run, written down in step 5: `<short hash>`
 
 ### Pass criteria
 
@@ -23,26 +23,27 @@ The Method cell of the row, word for word:
 
 > P0: a throwaway workspace under `experiments/F2-S-5/` with the crate layout of section 3.2, declaring every runtime crate admitted at the time and the features this plan names, resolved with `Cargo.lock` only; run cargo-deny and cargo-vet; list every crate with a `build.rs` or a proc macro. Production: resolve the full Rust workspace with `Cargo.lock` only, plus the Swift app build; run cargo-deny and cargo-vet; list every crate with a `build.rs` or a proc macro
 
-The layout follows IMPLEMENTATION_PLAN sections 3.2 and 3.3 in full, not only the part that release 0.1 ships, because the row asks for the layout of section 3.2 and every runtime crate admitted at the time. Counts are printed per executable, so the 0.1 executables (plan 1.4: `kexatd`, the courier, `kexat`, `kexat-uninstall`) can be read on their own. Every source file is empty, so the result says nothing about how the crates behave when used.
+The layout follows IMPLEMENTATION_PLAN sections 3.2 and 3.3 in full, not only the part that release 0.1 ships, because the row asks for the layout of section 3.2 and every runtime crate admitted at the time. Counts are printed per executable, so the 0.1 executables (plan 1.4: `kexatd`, the courier, `kexat`, `kexat-uninstall`) can be read on their own. No source file holds more than a comment and, in an executable, an empty `main`, so the result says nothing about how the crates behave when used.
 
 How each part of the P0 criteria is checked. A check prints `PASS`, `FAIL` or `INCONCLUSIVE`; `NOTE` lines are the evidence.
 
 | Part of the criteria | Check | What the script decides, and what it leaves to people |
 |---|---|---|
-| Runtime crates only from the allowlist | a1, a2, a3 | a1 and a2 decide the direct crates: names, exact versions, features and source. a3 lists every resolved crate that is not on the list and stays INCONCLUSIVE on them (open point 4). |
+| Runtime crates only from the allowlist | a1, a2, a3 | a1 and a2 decide the direct crates: names, exact versions, features and source. a1 also fails when a local package is not one of the packages of plan 3.2, so copied third-party code cannot pass as a planned crate. a3 lists every resolved crate that is not on the list and stays INCONCLUSIVE on them (open point 4) |
 | HTTP and TLS client crates resolve into the courier only | b1, b2 | b1 stays INCONCLUSIVE while no client is declared (open point 1). b2 checks the "Must never link" lists of plan 3.3 for every executable |
-| Each pinned with reason, second reviewer and licence check | c1, c2 | c1 decides that every locked crate comes from crates.io with a checksum. c2 lists each declared licence; the reason, the reviewer and the sign-off are people's work |
-| `cargo-deny` and `cargo-vet` pass | d0 to d6 | d1 to d4 are the four `cargo-deny` checks, d6 is `cargo-vet`. d1 is INCONCLUSIVE when `cargo-deny` warns that it is "unable to check for yanked crates", because the tool still calls the check ok then. A result that rests on an exemption is INCONCLUSIVE, never PASS |
-| Every `build.rs` and proc macro audited | e1 | Lists, with the path of its source, every crate that has a build script, every proc macro, and every crate that runs at build time only because one of those uses it: each build dependency and each dependency of a proc macro, transitively. The audit is people's work |
-| No build-time code fetched from outside | f1, f2 | f1 builds the workspace with the network denied. f2 is people's work: build-time code that would fetch when it can, and copes when it cannot, still passes f1 |
-| Transitive crate count recorded | g1 | Records the counts. The row and the ADRs name no limit, so none is applied |
+| Each pinned with reason, second reviewer and licence check | c1, c2 | c1 decides that every locked crate names exactly the crates.io address as its source and has a checksum, and that the lock file and the graph hold the same crates. c2 lists each declared licence; the reason, the reviewer and the sign-off are people's work |
+| `cargo-deny` and `cargo-vet` pass | d0 to d6 | d1 to d4 are the four `cargo-deny` checks, d6 is `cargo-vet`. d1 is INCONCLUSIVE when `cargo-deny` warns that it is "unable to check for yanked crates", because the tool still calls the check ok then. A result that rests on an exemption is INCONCLUSIVE, never PASS: for d1 to d4, any entry under `ignore`, `exceptions`, `skip`, `skip-tree`, `allow-git`, `allow-org` or `clarify` in `deny.toml`; for d6, every line of the store that is more than an audit entry (a policy, another default requirement, own criteria, an exemption, an import, a trusted publisher or a wildcard audit), each printed as a NOTE |
+| Every `build.rs` and proc macro audited | e1 | Lists, with the path of its `Cargo.toml`, every crate, local ones included, that has a build script, every proc macro, and every crate that runs at build time only because one of those uses it: each build dependency and each dependency of a proc macro, transitively. Each line says whether that holds on macOS arm64 or on other platforms only. The macOS part comes from `cargo metadata --filter-platform`, which joins the features of build-time and run-time use, so it can name a few crates too many. The audit is people's work |
+| No build-time code fetched from outside | f1, f2 | f1 builds the workspace in a sandbox that denies the network and every file write outside the target folder. The sandbox limits nothing else: build-time code can still read files and ask another process to act for it. f2 is people's work: build-time code that would fetch when it can, and copes when it cannot, still passes f1 |
+| Transitive crate count recorded | g1 | Records the counts for all platforms, for macOS arm64 and, on macOS arm64, per executable. It is INCONCLUSIVE when the figures do not fit together. The row and the ADRs name no limit, so none is applied |
 
 Positive controls, so that an empty or green answer means something:
 
-- **`cargo-deny` (d0):** a second policy forbids `libc`, every licence and every registry. The tool must report the bans, licences and sources checks as FAILED under it, or d1 to d4 cannot pass. This control does not cover the advisories check.
-- **Client names (b1, b2):** the name filter must match known client crates and must not match known other crates, and the `kexatd` tree must show `libsqlite3-sys`.
+- **`cargo-deny` (d0):** a second policy forbids `libc`, every licence and every registry. The tool must report exactly the bans, licences and sources checks as FAILED under it, or d1 to d4 cannot pass. This control does not cover the advisories check.
+- **Trees (b1, b2, g1):** each saved tree must hold its own package and the direct dependencies of that package, or `analyse.py` stops and a0 is INCONCLUSIVE.
+- **Client names (b1):** the name filter must match known client crates and must not match known other crates. For b1 and b2 the `kexatd` tree must show `libsqlite3-sys`.
 - **Build-time code (e1):** the list must hold the build script of `libsqlite3-sys`, the proc macro `i18n-embed-fl`, and `cc`, which has no build script and runs only because the build script of `libsqlite3-sys` uses it.
-- **Network (f1):** a request to the crates.io index must succeed outside the sandbox and fail inside it.
+- **Network (f1):** a request to the crates.io index must succeed in the sandbox with the network allowed and fail with it denied, and a file write outside the target folder must fail.
 
 Third-party crates declared. Reasons are taken from the admitting record; the second reviewer is empty until a person fills it:
 
@@ -67,7 +68,7 @@ Choices of this folder that no record fixes:
 - **Internal crate edges:** they are read from the "Links" column of plan 3.3 and the crate contents of plan 3.2. The plan gives no edge list. The courier and the bridge host keep their executable in the same package as their library.
 - **Features:** the plan names only some of them. `serialize` of `rusqlite` is on because SA 5.4 and ADR 0013 use `sqlite3_serialize`. The two `dalek` crates carry their upstream default features, written out. No record names a feature of `age`.
 - **`deny.toml`:** the licence list is the one of ADR 0032 in SPDX identifiers (BSD as the 2-clause and 3-clause texts, Unicode as `Unicode-3.0` and `Unicode-DFS-2016`). Two versions of one crate, a yanked crate and any unmaintained or unsound crate fail the check. It looks at two targets: `aarch64-apple-darwin`, and `x86_64-unknown-linux-gnu` for the T1 tests. If a check fails, the policy is not loosened to make it pass: the failure is the result.
-- **`supply-chain/`:** the `cargo-vet` store is empty: no audit, no exemption, no import. `cargo-vet` therefore reports each crate that nobody has audited, by design. Auditing (`cargo vet certify`) and any exemption with its reason are people's work and are never added to turn the check green.
+- **`supply-chain/`:** the `cargo-vet` store is empty: no audit, no exemption, no import. The run uses a copy in the output directory. `cargo-vet` therefore reports each crate that nobody has audited, by design. Auditing (`cargo vet certify`) and any exemption with its reason are people's work and are never added to turn the check green.
 
 Open points:
 
@@ -82,21 +83,24 @@ Facts relied on:
 
 - Versions, features and licences of the direct crates: VERIFIED (crates.io, 2026-12-22).
 - Command lines, output words, exit codes and store format of `cargo-deny` 0.22.3 and `cargo-vet` 0.10.5: VERIFIED (their source and documentation at the release tag, 2026-12-22). Not yet seen in a run.
-- With `bundled-sqlcipher` and no OpenSSL variable set, `libsqlite3-sys` 0.41.0 builds SQLCipher on CommonCrypto: VERIFIED (its `build.rs`, 2026-12-22). The script clears those variables.
-- `sandbox-exec` exists and is marked deprecated: VERIFIED (manual page on macOS 27, 2026-12-22). That `(deny network*)` stops a build script on the guest's version: UNVERIFIED, which is why f1 has a control.
+- With `bundled-sqlcipher` and no OpenSSL variable set, `libsqlite3-sys` 0.41.0 builds SQLCipher on CommonCrypto: VERIFIED (its `build.rs`, 2026-12-22). The script clears every variable of the caller except `HOME`, sets `PATH` itself, and stops if one cannot be cleared.
+- `sandbox-exec` exists and is marked deprecated: VERIFIED (manual page on macOS 27, 2026-12-22). That `(deny network*)` and `(deny file-write*)` stop a build script on the guest's version: UNVERIFIED, which is why f1 has controls.
 - `kern.hv_vmm_present` is 1 in a macOS guest: UNVERIFIED on the guest's version. If it is not, the script stops.
 
 ### Code in this folder
 
 - **Files:**
-  - `run.sh`: the one command of the spike. It checks the guest and the tools, resolves the tree, runs the checks and prints the results.
-  - `analyse.py`: reads the saved Cargo output and prints checks a, b, c, d6, e and g. Standard library only.
+  - `run.sh`: the one command of the spike. It checks the guest and the tools, resolves the tree, runs the checks and the build, prints the results and saves them.
+  - `analyse.py`: reads the saved Cargo output and prints checks a, b, c, d6, e and g1, and notes marked x1 on what `kexat-crypto` resolves on Linux (plan 3.2). Standard library only.
+  - `test_analyse.py`: tests of `analyse.py` on made-up Cargo output.
+  - `test-scripts.sh`: tests of `run.sh` with stub commands in a temporary folder.
   - `Cargo.toml`, `Cargo.lock`: the throwaway workspace and its resolved versions. The workspace belongs to no other workspace.
   - `crates/`: the library crates of plan 3.2, all empty; the courier and the bridge host also hold their empty executable.
   - `bins/`: the empty executables `kexatd`, `kexat-parse`, `kexat` and `kexat-uninstall`.
   - `deny.toml`, `supply-chain/`: the `cargo-deny` policy and the `cargo-vet` store of this spike. They are not the product files of the same names, which live at the root of the repository from M1.
   - `.gitignore`: keeps build output out of the repository.
-- **How to build and run it:** in the guest, in this folder: `./run.sh`. It also builds; there is no separate build command. It writes only to a new directory `F2-S-5-<date>-<random>` in the home of the guest user.
+- **How to build and run it:** in the guest, in this folder: `./run.sh`. It also builds; there is no separate build command. It writes only to a new directory `F2-S-5-<date>-<time>-<random>` in the home of the guest user. It stops if this folder or a parent holds a Cargo config file (`.cargo/config` or `.cargo/config.toml`) or a `cargo-deny` exceptions file, because either could change the run unseen.
+- **How to test the scripts:** on any Mac, as an ordinary user, in this folder: `python3 -I -B test_analyse.py` and `./test-scripts.sh`. They need no guest, no network and no Rust tools.
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
 
 ### Environment
@@ -110,7 +114,7 @@ Facts relied on:
 - **Guest created fresh and deleted after the run:** `<yes, with both dates>`
 - **Secrets used:** none
 - **Tests passed before any real secret was used:** not applicable
-- **Toolchain versions:** required: Rust 1.100.1, `cargo-deny` 0.22.3, `cargo-vet` 0.10.5 (ADR 0054). `<versions printed by run.sh, plus rustup, python3, git and cc>`
+- **Toolchain versions:** required: Rust 1.100.1, `cargo-deny` 0.22.3, `cargo-vet` 0.10.5 (ADR 0054). `<versions of cargo, rustc, cargo-deny, cargo-vet, python3, git and cc printed by run.sh, plus rustup --version>`
 
 ### Steps
 
@@ -155,14 +159,14 @@ Times are estimates, not measurements. The guest needs network access to GitHub,
      git rev-parse HEAD
    ```
 
-6. In the guest, run the spike. Anyone in the guest, 10 to 20 minutes, most of it the build. See: the sections `environment`, `resolve`, `cargo-deny`, `cargo-vet`, `judge the graph`, `build with the network denied` and `summary`, then the path of `results.txt`.
+6. In the guest, run the spike. Anyone in the guest, 10 to 20 minutes, most of it the build. See: the sections `environment`, `resolve`, `cargo-deny`, `cargo-vet`, `judge the graph`, `build with the network denied` and `summary`, then the path of `results.txt`. The file is written at the end, so a run that stops early leaves none.
 
    ```bash
    . "$HOME/.cargo/env" && cd "$HOME/kexat/experiments/F2-S-5" && ./run.sh; echo "exit code $?"
    ```
 
    Exit code 0: every check is PASS. 1: at least one FAIL. 2: no FAIL and at least one INCONCLUSIVE. 3: the run did not start or stopped early. Code 0 cannot happen with this version of the folder, because checks c2, e1 and f2 always wait for people.
-7. Copy `results.txt` and the other text files at the top of the output directory out of the guest by the guest tool's own copy command or by selecting the text; leave `cargo-home/` and `target/` behind. Anyone in the guest, 5 minutes. See: the files on the host's test account.
+7. Copy `results.txt` and the other files at the top of the output directory out of the guest by the guest tool's own copy command or by selecting the text; leave its folders behind. Anyone in the guest, 5 minutes. See: the files on the host's test account.
 8. People complete the parts the script leaves open: read each build script, proc macro and other build-time crate listed under e1 (this also answers f2), fill the second reviewer for each crate, and rule on the open points. The time depends on the list and is not estimated.
 9. Shut the guest down and delete it with the guest tool. Person, 2 minutes. See: the guest is no longer listed. Deleting the guest is the whole cleanup (PD-98, [CLEANUP.md](../CLEANUP.md) section 1).
 

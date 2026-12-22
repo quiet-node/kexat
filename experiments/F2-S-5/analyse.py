@@ -9,6 +9,7 @@ starting with PASS, FAIL or INCONCLUSIVE, and evidence lines starting with NOTE.
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
@@ -29,6 +30,14 @@ ALLOWED = {
     "x25519-dalek": ("3.0.0", {"precomputed-tables", "zeroize"}),
     "zeroize": ("1.9.2", {"alloc"}),
 }
+
+# The packages of IMPLEMENTATION_PLAN 3.2. Any other local package is third-party code copied in.
+PLANNED = set(
+    "kexatd kexat kexat-parse kexat-uninstall "
+    "kexat-backup kexat-bridge kexat-core kexat-courier kexat-crypto kexat-egress kexat-import kexat-ipc "
+    "kexat-ipc-client kexat-ipc-server kexat-log kexat-mcp kexat-parsers kexat-policy kexat-ssh-rules "
+    "kexat-statement kexat-store kexat-sys kexat-types kexat-wire".split()
+)
 
 EXECUTABLES = ("kexatd", "kexat-courier", "kexat-bridge", "kexat-parse", "kexat", "kexat-uninstall")
 
@@ -53,16 +62,27 @@ CLIENT_NO = ("rustc_version", "subtle", "once_cell", "bitflags", "libsqlite3-sys
 
 
 def show(status, check, text):
+    """Print one line. Text can come from a crate, so nothing in it may start a new line."""
+    text = "".join(c if " " <= c <= "~" else "?" for c in text)
     print(f"{status:<13}{check:<4}{text}")
 
 
-def read_tree(path):
-    """Return the {(name, version)} set of a `cargo tree --prefix none` listing."""
+def read_tree(path, *packages):
+    """Return the {(name, version)} set of a `cargo tree --prefix none` listing.
+
+    The listing must hold each of the given packages and its direct dependencies.
+    """
     found = set()
     for line in path.read_text(encoding="utf-8").splitlines():
-        parts = line.split()
-        if len(parts) >= 2 and parts[1].startswith("v"):
-            found.add((parts[0], parts[1][1:]))
+        if line:
+            match = re.fullmatch(r"(\S+) v(\d\S*)( \(.*\))?", line)
+            if not match:
+                raise SystemExit(f"{path.name} holds a line that is not a crate")
+            found.add((match[1], match[2]))
+    wanted = {p["name"] for p in packages}
+    wanted |= {d["name"] for p in packages for d in p["dependencies"] if d["kind"] != "dev" and not d["target"]}
+    if not wanted or wanted - {name for name, _ in found}:
+        raise SystemExit(f"{path.name} does not hold every crate it must show")
     return found
 
 
@@ -77,6 +97,8 @@ def check_direct(members, third):
     for package in members:
         for dep in package["dependencies"]:
             if dep.get("path"):
+                if dep["name"] not in PLANNED:
+                    wrong.append(f"{package['name']} uses the local package {dep['name']}, which is not planned")
                 continue
             declared.setdefault(dep["name"], []).append(package["name"])
             want = ALLOWED.get(dep["name"])
@@ -87,9 +109,13 @@ def check_direct(members, third):
             if got != (f"={want[0]}", want[1], False) or dep["source"] != CRATES_IO:
                 wrong.append(f"{package['name']} declares {dep['name']} as {got} from {dep['source']}")
     wrong += [f"{name} is on the list and not declared" for name in sorted(set(ALLOWED) - set(declared))]
+    local = Counter(p["name"] for p in members + third if p["source"] is None)
+    for name in sorted(PLANNED | set(local)):
+        if local[name] != (name in PLANNED):
+            wrong.append(f"local package {name}: {local[name]} found, {int(name in PLANNED)} planned")
     for name in sorted(declared):
         show("NOTE", "a1", f"{name} declared by {', '.join(sorted(declared[name]))}")
-    show("FAIL" if wrong else "PASS", "a1", "; ".join(wrong) or "direct crates, pins and features equal the list")
+    show("FAIL" if wrong else "PASS", "a1", "; ".join(wrong) or "direct crates, pins, features and local packages equal the list")
 
     direct = {(name, version) for name, (version, _) in ALLOWED.items()}
     resolved = {(p["name"], p["version"]) for p in third}
@@ -98,6 +124,8 @@ def check_direct(members, third):
     show("NOTE", "a3", f"resolved crates that are not on the list: {names(resolved - direct)}")
     if resolved - direct:
         show("INCONCLUSIVE", "a3", "maintainers decide whether ADR 0044 admits these with their parent crate")
+    elif missing:
+        show("INCONCLUSIVE", "a3", "a listed pin is missing, so the resolved set is not trusted")
     else:
         show("PASS", "a3", "no transitive crate")
 
@@ -118,9 +146,9 @@ def check_clients(resolved, trees):
     elif not anywhere:
         show("INCONCLUSIVE", "b1", "no client crate is declared: the choice waits on ADR 0057 (Proposed)")
     elif clients["kexat-courier"] == anywhere:
-        show("PASS", "b1", "every client crate resolves into the courier only")
+        show("PASS", "b1", "every crate that the client name filter matches resolves into the courier only")
     else:
-        show("INCONCLUSIVE", "b1", f"client crates in the lock file but in no executable: {names(anywhere)}")
+        show("INCONCLUSIVE", "b1", f"client crates in the lock file, not all of them in the courier: {names(anywhere)}")
 
     broken = []
     for exe, banned in MUST_NOT_LINK.items():
@@ -136,46 +164,106 @@ def check_clients(resolved, trees):
         show("PASS", "b2", "no executable resolves a crate on its must-never-link list (plan 3.3)")
 
 
+def read_lock(text):
+    """Return the [[package]] blocks of a Cargo.lock as dictionaries of its one-line values."""
+    blocks = []
+    block = None
+    for line in text.splitlines():
+        if line.startswith("["):
+            block = {} if line == "[[package]]" else None
+            if block is not None:
+                blocks.append(block)
+        elif block is not None and " = " in line:
+            key, value = line.split(" = ", 1)
+            block[key] = value.strip('"')
+    return blocks
+
+
 def check_pins(third, lock_text):
     """The part of clause (c) that a program can see."""
-    blocks = [b for b in lock_text.split("[[package]]")[1:] if "\nsource = " in b]
-    bad = [b.split('"')[1] for b in blocks if CRATES_IO not in b or not re.search(r'\nchecksum = "[0-9a-f]{64}"', b)]
-    same = len(blocks) == len(third) > 0
+    blocks = read_lock(lock_text)
+    local = [b for b in blocks if "source" not in b]
+    remote = [b for b in blocks if "source" in b]
+    bad = [b for b in local if b.get("name") not in PLANNED]
+    bad += [b for b in remote if b["source"] != CRATES_IO or not re.fullmatch("[0-9a-f]{64}", b.get("checksum", ""))]
+    locked = sorted((b.get("name", ""), b.get("version", "")) for b in remote)
+    same = locked and locked == sorted((p["name"], p["version"]) for p in third)
     status = "FAIL" if bad else "PASS" if same else "INCONCLUSIVE"
-    show(status, "c1", f"{len(blocks)} locked crates, {len(third)} in the graph; without a crates.io checksum: {', '.join(bad) or 'none'}")
+    listed = ", ".join(b.get("name", "a block with no name") for b in bad) or "none"
+    match = "the same crates" if same else "NOT the same crates"
+    show(status, "c1", f"{len(remote)} locked crates, {len(third)} in the graph, {match}; not from crates.io with a checksum: {listed}")
     for package in sorted(third, key=lambda p: p["name"]):
         show("NOTE", "c2", f"{package['name']} {package['version']} licence {package['license'] or 'NOT DECLARED'}")
     show("INCONCLUSIVE", "c2", "reason, second reviewer and licence check are signed by people")
 
 
-def check_vet(path, third):
-    """The cargo-vet half of clause (d). An exemption is never a pass."""
-    try:
-        report = json.loads(path.read_text(encoding="utf-8"))
-        conclusion = report["conclusion"]
-    except (OSError, ValueError, KeyError, TypeError):
-        show("INCONCLUSIVE", "d6", "cargo vet gave no readable report: see vet.err")
-        return
-    if conclusion != "success":
-        failures = {(f["name"], f["version"]) for f in report.get("failures", []) if isinstance(f, dict)}
+def read_store(store):
+    """Return every cargo-vet store line that is more than an audit entry.
+
+    Such a line can exempt a crate, lower or remove the default requirement (safe-to-deploy), or
+    trust audits or publishers from elsewhere.
+    """
+    header = re.compile(r"\[audits\]|\[\[audits\.[A-Za-z0-9_-]+\]\]")
+    odd = []
+    for name in ("config.toml", "audits.toml", "imports.lock"):
+        try:
+            lines = (store / name).read_text(encoding="utf-8").splitlines()
+        except (OSError, ValueError):
+            odd.append(f"{name}: not readable")
+            continue
+        in_audits = False
+        for number, line in enumerate(map(str.strip, lines), 1):
+            if name == "config.toml":
+                plain = line in ("[cargo-vet]", 'version = "0.10"')
+            elif name == "audits.toml":
+                in_audits = in_audits or bool(header.fullmatch(line))
+                plain = bool(header.fullmatch(line)) or (in_audits and not line.startswith("["))
+            else:
+                plain = False
+            if line and not line.startswith("#") and not plain:
+                odd.append(f"{name} line {number}: {line}")
+    return odd
+
+
+def judge_vet(report, odd, third):
+    """Return the status and the text of check d6."""
+    conclusion = report["conclusion"]
+    if conclusion == "fail (violation)":
+        return "FAIL", f"cargo vet: a crate breaks a recorded violation: {', '.join(sorted(report['violations'])) or 'none named'}"
+    if conclusion == "fail (vetting)":
+        failures = {(f["name"], f["version"]) for f in report["failures"]}
         show("NOTE", "d6", f"unaudited: {names(failures)}")
-        show("FAIL", "d6", f"cargo vet: {conclusion}, {len(failures)} of {len(third)} crates unaudited")
-        return
-    groups = [report[key] for key in ("vetted_fully", "vetted_partially", "vetted_with_exemptions")]
-    exempt = {(p["name"], p["version"]) for p in groups[2]}
-    if sum(map(len, groups)) != len(third) or not third:
-        show("INCONCLUSIVE", "d6", "cargo vet did not cover the same number of crates as the graph")
-    elif exempt or groups[1]:
-        partial = {(p["name"], p["version"]) for p in groups[1]}
-        show("INCONCLUSIVE", "d6", f"rests on exemptions: {names(exempt)}; partly: {names(partial)}")
-    else:
-        show("PASS", "d6", f"cargo vet: all {len(third)} crates audited, no exemption")
+        return "FAIL", f"cargo vet: {len(failures)} of {len(third)} crates unaudited"
+    if conclusion != "success":
+        return "INCONCLUSIVE", f"cargo vet gave an unknown conclusion: {conclusion}"
+    keys = ("vetted_fully", "vetted_partially", "vetted_with_exemptions")
+    full, partial, exempt = ({(p["name"], p["version"]) for p in report[key]} for key in keys)
+    doubts = [f"{len(odd)} store lines above are more than audit entries"] if odd else []
+    if partial or exempt:
+        doubts.append(f"rests on exemptions: {names(exempt)}; partly: {names(partial)}")
+    if not third or {(p["name"], p["version"]) for p in third} - full - partial - exempt:
+        doubts.append("cargo vet did not cover every crate of the graph")
+    if doubts:
+        return "INCONCLUSIVE", f"cargo vet: success, but {'; '.join(doubts)}"
+    return "PASS", f"cargo vet: all {len(third)} crates audited as safe-to-deploy; the store holds only audit entries"
 
 
-def list_build_code(third, nodes, on_mac):
-    """Clause (e): find every crate that runs code at build time. The audit is done by people."""
-    label = {p["id"]: (p["name"], p["version"]) for p in third}
-    kinds = {p["id"]: {kind for target in p["targets"] for kind in target["kind"]} for p in third}
+def check_vet(path, third):
+    """The cargo-vet half of clause (d). The store that cargo vet used is beside its report."""
+    odd = read_store(path.parent / "supply-chain")
+    for line in odd:
+        show("NOTE", "d6", f"store {line}")
+    try:
+        status, text = judge_vet(json.loads(path.read_text(encoding="utf-8")), odd, third)
+    except (OSError, ValueError, LookupError, TypeError, AttributeError):
+        status, text = "INCONCLUSIVE", "cargo vet gave no readable report: see vet.err"
+    show(status, "d6", text)
+
+
+def find_build_code(packages, nodes):
+    """Return {(what, name, version)} for every crate that runs at build time in one graph."""
+    label = {p["id"]: (p["name"], p["version"]) for p in packages}
+    kinds = {p["id"]: {kind for target in p["targets"] for kind in target["kind"]} for p in packages}
     scripts = {i for i in kinds if "custom-build" in kinds[i]}
     macros = {i for i in kinds if "proc-macro" in kinds[i]}
 
@@ -188,29 +276,36 @@ def list_build_code(third, nodes, on_mac):
         if crate not in reached:
             reached.add(crate)
             queue += [pkg for pkg, how in uses[crate] if how & {None, "build"}]
+    groups = (("build script", scripts), ("proc macro", macros), ("used at build time", reached - macros))
+    return {(what, *label[i]) for what, found in groups for i in found}
 
-    sources = {p["id"]: p["manifest_path"] for p in third}
-    for what, found in (("build script", scripts), ("proc macro", macros), ("used at build time", reached - macros)):
-        for crate in sorted(found & set(label), key=label.get):
-            where = "macOS arm64 tree" if label[crate] in on_mac else "other platforms only"
-            show("NOTE", "e1", f"{what}: {label[crate][0]} {label[crate][1]} ({where}): {sources[crate]}")
-    groups = [{label[i] for i in found if i in label} for found in (scripts, macros, reached - macros)]
-    controls = ("libsqlite3-sys", "i18n-embed-fl", "cc")
-    seen = all(name in {n for n, _ in group} for name, group in zip(controls, groups))
-    text = "listed above; the audit of each is done by people" if seen else "a positive control was not found: the list is not trusted"
+
+def list_build_code(packages, nodes, mac_code):
+    """Clause (e): list every crate, local ones included, that runs code at build time. People audit it."""
+    found = find_build_code(packages, nodes)
+    sources = {(p["name"], p["version"]): p["manifest_path"] for p in packages}
+    for entry in sorted(found):
+        what, name, version = entry
+        where = "macOS arm64" if entry in mac_code else "other platforms only"
+        show("NOTE", "e1", f"{what}: {name} {version} ({where}): {sources[name, version]}")
+    seen = {entry[:2] for entry in found} & {entry[:2] for entry in mac_code}
+    controls = {("build script", "libsqlite3-sys"), ("proc macro", "i18n-embed-fl"), ("used at build time", "cc")}
+    text = "listed above; the audit of each is done by people" if controls <= seen else "a positive control was not found: the list is not trusted"
     show("INCONCLUSIVE", "e1", text)
-    return groups
+    return found
 
 
-def count(third, trees, on_mac, build_code):
+def count(third, trees, on_mac, code, mac_code):
     """Clause (g). The plan and the ADRs name no limit, so none is applied."""
     resolved = {(p["name"], p["version"]) for p in third}
-    for where, crates in (("all platforms", resolved), ("macOS arm64", on_mac)):
-        scripts, macros, helpers = (len(group & crates) for group in build_code)
-        show("NOTE", "g1", f"third-party crates, {where}: {len(crates)}; build scripts {scripts}, proc macros {macros}, used at build time {helpers}")
+    for where, crates, build_code in (("all platforms", resolved, code), ("macOS arm64", on_mac, mac_code)):
+        kinds = Counter(what for what, *crate in build_code if tuple(crate) in resolved)
+        show("NOTE", "g1", f"third-party crates, {where}: {len(crates)}; build scripts {kinds['build script']}, proc macros {kinds['proc macro']}, used at build time {kinds['used at build time']}")
     for exe in EXECUTABLES:
         show("NOTE", "g1", f"third-party crates, macOS arm64, {exe}: {len(trees[exe] & resolved)}")
-    sane = on_mac and on_mac <= resolved and len(trees["kexatd"] & resolved) >= len(ALLOWED)
+    in_trees = set().union(*trees.values())
+    direct = {(name, version) for name, (version, _) in ALLOWED.items()}
+    sane = direct <= in_trees & resolved <= on_mac <= resolved and mac_code and mac_code <= code
     show("PASS" if sane else "INCONCLUSIVE", "g1", "counts recorded" if sane else "the counts do not fit together")
 
 
@@ -228,24 +323,25 @@ def linux_note(tree, third):
 
 def main():
     out = Path(sys.argv[1])
-    metadata = json.loads((out / "metadata.json").read_text(encoding="utf-8"))
+    metadata, mac_metadata = (json.loads((out / name).read_text(encoding="utf-8")) for name in ("metadata.json", "metadata-macos.json"))
     member_ids = set(metadata["workspace_members"])
     members = [p for p in metadata["packages"] if p["id"] in member_ids]
     third = [p for p in metadata["packages"] if p["id"] not in member_ids]
-    resolved = {(p["name"], p["version"]) for p in third}
-    trees = {exe: read_tree(out / f"tree-{exe}.txt") for exe in EXECUTABLES}
-    for exe, tree in trees.items():
-        if exe not in {name for name, _ in tree}:
-            raise SystemExit(f"tree-{exe}.txt does not hold {exe}")
-    on_mac = read_tree(out / "tree-workspace.txt") - {(p["name"], p["version"]) for p in members}
+    package = {p["name"]: p for p in members}
+    trees = {exe: read_tree(out / f"tree-{exe}.txt", package[exe]) for exe in EXECUTABLES}
+    local = {(p["name"], p["version"]) for p in members}
+    workspace = read_tree(out / "tree-workspace.txt", *members)
+    linux = read_tree(out / "tree-kexat-crypto-linux.txt", package["kexat-crypto"])
+    # Metadata resolves features for every platform at once, so it can hold crates that the macOS tree does not.
+    mac_code = {e for e in find_build_code(mac_metadata["packages"], mac_metadata["resolve"]["nodes"]) if e[1:] in workspace}
 
     check_direct(members, third)
-    check_clients(resolved, trees)
+    check_clients({(p["name"], p["version"]) for p in third}, trees)
     check_pins(third, (out / "Cargo.lock").read_text(encoding="utf-8"))
     check_vet(out / "vet.json", third)
-    build_code = list_build_code(third, metadata["resolve"]["nodes"], on_mac)
-    count(third, trees, on_mac, build_code)
-    linux_note(read_tree(out / "tree-kexat-crypto-linux.txt"), third)
+    code = list_build_code(metadata["packages"], metadata["resolve"]["nodes"], mac_code)
+    count(third, trees, workspace - local, code, mac_code)
+    linux_note(linux, third)
 
 
 if __name__ == "__main__":
