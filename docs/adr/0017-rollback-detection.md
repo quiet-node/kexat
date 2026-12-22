@@ -160,14 +160,14 @@ Nothing else holds the vault. A name that does not verify under the current K_na
 **Who checks, and when.**
 
 - **At every start, before any request is served,** the core checks its mark and the names in its own backup directory. By design an agent can write neither; this is UNVERIFIED until TM/SP-01 and F3/S3 have run.
-- **After the owner logs in, and at every later pass,** the copier lists copy 1, and copy 2 if mounted, and sends the core the parsed name fields in capped frames (ADR 0059 item 12). The core recomputes every tag and does not trust the copier. This check never delays `unlocked`.
+- **After the owner logs in, and at every later pass,** the copier lists copy 1, and copy 2 if mounted, and sends the core the parsed name fields and the bytes of each supersession marker in capped frames (ADR 0059 item 12). The core recomputes every tag and does not trust the copier. This check never delays `unlocked`.
 - **A hold found during service takes effect at once.** The core moves from `unlocked` to `held` and starts no new work. The reply of a request the courier has already sent is withheld with the reply-withheld code of SA 4.12, because its outcome is unknown. An import stage that is not committed is dropped. A root restore that is already running continues.
 - **Deletion waits for the check.** The core orders no deletion in a copy until it has checked the names listed there in the same pass.
 - **Content swapped under a valid name.** The copier rewrites a copy that is missing or does not match from the core's own set (ADR 0059 item 21). In 0.1 this takes the place of the app's hash check and of the fresh snapshot.
 
 **While held.**
 
-- Every agent request gets `vault_locked`, also while a restore runs. The copier's messages are not agent requests and are still served (PRD OQ-165).
+- Every agent request gets `vault_locked`, also while a restore runs. A log entry for such a refusal carries the reason code 24, `vault_locked`, which this amendment adds to the table of the ADR 0014 amendment of 2026-12-22. The copier's messages are not agent requests and are still served (PRD OQ-165).
 - The core changes no record, writes no new backup and deletes no backup, in its own directory or in a copy, except as part of the restore that ends the hold. That restore writes the last snapshot of the vault in force, which goes only into the backup directory, and the first backup of the restored vault with its copy (ADR 0059 amendment of 2026-12-22 on restore, PRD OQ-173).
 - The copier still puts back an acknowledged copy that is missing or does not match, because that restores an existing backup and creates none.
 - A restore that is cancelled or fails before its commit returns the core to `held`, never to `unlocked`.
@@ -177,12 +177,12 @@ Nothing else holds the vault. A name that does not verify under the current K_na
 - The root step `restore` (ADR 0059 item 19), with the recovery key that opens the chosen backup, ends the hold. No command accepts the older vault as it is.
 - It offers the backups in the core's own backup directory as well as those in copy 1 and copy 2, so deleting the copies does not remove the exit while the core's own set is intact.
 - Choosing a backup below the mark, or below the highest name the core has verified in any of these places, needs the explicit confirmation of the amendment of 2026-12-11, given in that step. The warning shows the higher of the two.
-- **Epoch rule.** The restored vault takes an epoch one above the highest epoch among the chosen backup, the vault in force, the mark and any supersession marker the core has verified, leaving out any that cannot be read. A committed restore therefore always ends the hold.
+- **Epoch rule.** The restored vault takes an epoch one above the highest epoch among the chosen backup, the vault in force, the mark, every backup name on this Mac or in a backup folder whose tag the core has verified, and both epochs of every supersession marker it has verified, leaving out any that cannot be read. This rule is the answer proposed to PRD OQ-140. A committed restore therefore always ends the hold.
 
 **When the vault does not open.** In 0.1 the core goes from `locked` to `unlocking` by itself at every start. If the open fails, the core wipes the keys from memory, which is the relock that TM/SP-26 requires, and stays up in `degraded` with one of these reasons:
 
-- **Data missing:** the key file or another file of the generation is absent.
-- **Vault key or database damaged:** the key file is unreadable or has the wrong length, owner or mode, or the key does not open the database. The core does not claim to know whether the key or the database is at fault.
+- **Data missing:** the key file or another file of the generation is absent, the key file is refused by the checks of the ADR 0008 amendment of 2026-12-22, or its vault id differs from the one in the Vault row. For a refused key file the reason names the failed check.
+- **Vault key or database damaged:** the key file passes its checks, but the key does not open the database. The core does not claim to know whether the key or the database is at fault.
 - **Trust anchors do not match:** an anchor or its MAC fails.
 - **Build too old:** the build is below the core floor; the reason names the build to install.
 
@@ -195,8 +195,8 @@ The core never creates a new key file for an existing vault, never enters `unini
 
 **Names and markers.**
 
-- The tag of a backup name covers only the vault id and fields that the name itself carries, so `head8` and not the full log head. Otherwise a rolled-back vault, which does not know the newer log head, could not verify the newer name. The byte layout is set in ADR 0015 (ADR 0016 amendment on input encoding). This changes a MAC input, and the marker rule below changes a tagged body, so both need the review of ADR 0042 before they are built.
-- A restore supersedes two epochs when the chosen backup is of an earlier epoch than the vault in force. Before the commit, the core prepares one supersession marker for the epoch of the chosen backup and one for the epoch of the vault in force, where that vault opens and the two differ. Each is tagged under the K_name of the epoch it supersedes, and its body reads "epoch e superseded by epoch f at log count n", where f is the epoch of the vault that replaces it and need not be the next number.
+- The tag of a backup name covers only the vault id and fields that the name itself carries, so `head8` and not the full log head. Otherwise a rolled-back vault, which does not know the newer log head, could not verify the newer name. The byte layout, and the choice of `head8`, are those of the ADR 0015 amendment of 2026-12-22 on byte layouts (PRD OQ-133 (a)). This changes a MAC input, and the marker rule below changes a tagged body, so both need the review of ADR 0042 before they are built.
+- A restore supersedes two epochs when the chosen backup is of an earlier epoch than the vault in force. Before the commit, the core prepares one supersession marker for the epoch of the chosen backup and one for the epoch of the vault in force, where that vault opens and the two differ. Each is tagged under the K_name of the epoch it supersedes, and its body has the form of the byte-layout amendment of the same date, `epoch <e> superseded by <f> at log count <n>`, where `<f>` is the epoch of the vault that replaces it. That amendment requires `<f>` to be exactly one more than `<e>`; this rule changes that, in its table of body fields and in check (e) of its verifier, to any epoch greater than `<e>`. In the marker for the vault in force, `<n>` is the log count of that vault when the write hold began, because the new generation carries over none of its entries.
 - The prepared markers are stored with the new generation. None is written to the backup directory or to a copy before the commit, so a cancelled or crashed operation never holds the vault still in force. After the commit, or at the next start if the core stopped in between, the core writes them to the backup directory and the copier copies them from there. No report of the copier removes a stored marker. The prior generation is deleted only after the markers are stored.
 - If the vault in force does not open, no marker can be made for its epoch, and `restore` says so.
 

@@ -155,7 +155,7 @@ ADR 0059 item 24 (PRD OQ-118, OQ-119) proposes these 0.1 record rules. Delete se
 
 Proposed, pending PRD OQ-174; it takes effect only when maintainers accept it, together with the amendment of the same date to ADR 0059 on the record kind and the blind mark.
 
-- **New type.** The closed set of types gains `environment_value`: a value that a program must read itself, such as a token in an environment variable.
+- **New type.** The closed set of types gains `environment_value`: a value that a program must read itself, such as a token in an environment variable. In the policy digest of the ADR 0016 amendment of 2026-12-22 (Decision 4) its item type has the value 8 and its place kind the value 3, look-up only. This amendment adds both values to the tables there, and they need the review of ADR 0042.
 - **Fields.** Its fields are a name, a place and the value. The type has no injection header or prefix, no username and no authenticator seed.
 - **Value.** The value is sealed like every other secret (rule 2) and is visible to agent.
 - **Place.** The place serves only to find the record and is never a courier destination.
