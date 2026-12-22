@@ -82,7 +82,7 @@ The payload is a flat list of fields, each `u16 tag || u32 len || bytes`, with n
 
 - Depth is 1: a field never contains fields.
 - Tags never decrease. A tag appears once, unless its table marks it repeatable with a maximum count. A list of pairs is two repeatable tags, one for each column; the nth value of one belongs to the nth value of the other, and unequal counts are refused.
-- A frame rule is a rule of this section, or a rule that a table or the text of a kind states about a field's presence, order, count or length, a total for a group of fields, the size or value of an integer, or the byte range of an ASCII field, whether it holds for the field alone or depends on another field; the peer floor of the hello is not one. Breaking a frame rule is an error. Examples: an unknown tag, a tag out of order, a duplicate, a missing required field, a field under its least length or over its cap, a group of fields over its total, an integer field of the wrong size or outside its range, a field that the code forbids, a value that vault_state forbids, unequal counts in a list of pairs, a trailing byte, or a field that runs past the payload. Every other rule on a value, for example the form of a host or of a header line, or the peer floor, is checked after the decoder, as stated below and in section 3.
+- A frame rule is a rule of this section, or a rule that a table or the text of a kind states about a field's presence, order, count or length, a total for a group of fields, the size or value of an integer, or the byte range of an ASCII field, whether it holds for the field alone or depends on another field; the peer floor of the hello and the writer's rules of section 4 on header lines, in the headers field or injected, their number and length included, are not. Breaking a frame rule is an error. Examples: an unknown tag, a tag out of order, a duplicate, a missing required field, a field under its least length or over its cap, a group of fields over its total, an integer field of the wrong size or outside its range, a field that the code forbids, a value that vault_state forbids, unequal counts in a list of pairs, a trailing byte, or a field that runs past the payload. Every other rule on a value, for example the form of a host or of a header line, or the peer floor, is checked after the decoder, as stated below and in section 3.
 - Text fields hold bytes. A field that a table calls ASCII is refused if it holds a byte outside the stated range.
 - There is no continuation: one request is one frame and one reply is one frame. An operation that moves more data than one frame uses several requests of its own kinds.
 - Frames carry no file descriptors in 0.1. Readers pass no ancillary buffer.
@@ -221,7 +221,7 @@ Example, a command-line client of build 42 with the label `demo`: the header is 
 
 The core opens one connection for each job, and both sides check the peer's uid before any byte (SA 3.14, 4.3.1). The job is the first and only request frame, and there is no hello. The courier answers with one frame, wipes the value and exits. The `op_id` is always 1, since a connection carries one job, and any other value is an error. The courier learns no count of earlier jobs.
 
-**`send`, kind `0x0100`, cap 1 MiB + 128 KiB.** Every field is required unless marked optional. The type and cap of each row are frame rules of the courier's decoder; the last column names the check that follows it.
+**`send`, kind `0x0100`, cap 1 MiB + 128 KiB.** Every field is required unless marked optional. The type and cap of each row are frame rules of the courier's decoder; the last column names the other check of the value and the program that makes it.
 
 | Tag | Field | Type and cap | Filled from | Checked by |
 |---|---|---|---|---|
@@ -280,7 +280,7 @@ Rules for the reply:
 
 ### 5. Tests that come first
 
-The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the code: a byte vector for each kind of this ADR, one rejecting vector for each rule of the decoder, a field of the wrong length for each integer type among them, each cap tested at the cap and one byte over it, each least length above zero tested at that length and one byte under it, and a fuzz harness for each channel in the 24-hour gate: FZ-09 feeds raw hostile frames to the core's frame decoder on the agent and owner sockets and to the client's decoder of replies, and FZ-14 covers both directions of the courier socket.
+The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the code: a byte vector for each kind of this ADR, one rejecting vector for each rule of the decoder, a field of the wrong length for each integer type among them, each cap tested at the cap and one byte over it, each least length tested at that length and, above zero, one byte under it, and a fuzz harness for each channel in the 24-hour gate: FZ-09 feeds raw hostile frames to the core's frame decoder on the agent and owner sockets and to the client's decoder of replies, and FZ-14 covers both directions of the courier socket.
 
 ## Consequences and accepted compromises
 
