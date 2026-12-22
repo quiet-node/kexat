@@ -169,27 +169,42 @@ def load_manifest(mode, blob):
         raise CheckError(f"a Cargo.toml is larger than {MANIFEST_CAP_BYTES} bytes")
     try:
         return tomllib.loads(git("cat-file", "blob", blob).decode("utf-8"))
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError) as err:
+    except (ValueError, RecursionError) as err:
         raise CheckError(f"a Cargo.toml could not be parsed: {err}") from err
 
 
 def split_manifest(doc):
     """Split a parsed Cargo.toml into its harness tables and everything else."""
-    harness = {"lints": doc.get("lints"), "profile": doc.get("profile")}
+    harness = {"lints": doc.get("lints"), "profile": doc.get("profile"), "workspace.lints": None}
     rest = {key: value for key, value in doc.items() if key not in ("lints", "profile")}
-    workspace = doc.get("workspace")
-    if isinstance(workspace, dict):
+    if "workspace" in doc:
+        workspace = doc["workspace"]
+        # Cargo also reads a list by position, so lints can be set without the `lints` key.
+        if not isinstance(workspace, dict):
+            raise CheckError("a Cargo.toml has a workspace key that is not a table")
         harness["workspace.lints"] = workspace.get("lints")
         rest["workspace"] = {key: value for key, value in workspace.items() if key != "lints"}
     return harness, rest
+
+
+def canonical(value):
+    """Return a text form that is equal only for values of the same type and content.
+
+    Python compares `1` and `true` as equal. A date or time is tagged with null, which TOML
+    cannot write, so no string or list reads the same.
+    """
+    try:
+        return json.dumps(value, sort_keys=True, default=lambda other: [None, repr(other)])
+    except (ValueError, RecursionError) as err:
+        raise CheckError(f"a Cargo.toml could not be compared: {err}") from err
 
 
 def manifest_parts(old_mode, new_mode, old_blob, new_blob):
     """Say whether a changed Cargo.toml changes harness tables, other settings, or both."""
     old_harness, old_rest = split_manifest(load_manifest(old_mode, old_blob))
     new_harness, new_rest = split_manifest(load_manifest(new_mode, new_blob))
-    harness = old_harness != new_harness
-    rest = old_rest != new_rest
+    harness = canonical(old_harness) != canonical(new_harness)
+    rest = canonical(old_rest) != canonical(new_rest)
     if not harness and not rest:
         harness = True
     return harness, rest
