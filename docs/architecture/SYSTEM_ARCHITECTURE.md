@@ -24,6 +24,8 @@
 
 Kexat is a local, self-hosted secrets vault for one owner on one Apple silicon Mac (PD-27, DEP-01, DEP-02, E-1). AI agents are its primary users (NFR-02, AG-01). It is the agent vault only: the owner keeps their existing password manager for daily use (PD-49). Kexat is two parts (PD-59, ADR 0050): the vault (the core) stores and guards secrets, makes every decision, signs, and never contacts an outside server; the courier, a small separate process, is the only part of Kexat that goes online (PD-71). Agents use secrets through Kexat, mostly without receiving them, by three pathways (PD-60): the core signs SSH logins only for recorded server keys (FR-23); the agent writes a web request without the key and the courier adds an API key to it and sends it to the recorded host, which is the owner's record except for a record an agent created with the owner's starting-level setting on, whose host the agent recorded and which is frozen at creation, a labelled exception (PD-25, FR-22, FR-52, PD-88); and a Kexat Chrome extension fills website passwords (FR-20), runs signup with a vault-generated password (FR-26, FR-58) and serves passkeys whose private key stays in the vault (FR-21, PD-66). Website login, signup and passkeys are in the first release, built last, with the wide stated limit of PD-75: any program of the owner account can obtain a Free website login through the bridge, and an agent that controls the browser can read a filled password (PD-63, ADR 0052). Databases and other non-web connections are design-only; a database password is a labelled hand-over (PD-76, ADR 0053). Where a tool cannot work through a middleman, the owner may switch on a labelled hand-over (PD-11, FR-24). Every secret has one guard level, Free, Ask or Never (FR-04). Free works unattended, also with the screen locked (FR-08, FR-09). Ask needs a popup approved with a fresh Touch ID signature from a Secure Enclave key (PD-23, FR-11). Never is invisible to agents (PD-10, FR-16). There is no idle auto-lock: Kexat locks on restart, logout, crash and update (PD-52), and the owner can seal it with one click on the menu bar item, which needs Touch ID to undo and persists across a restart (PD-64, 6.21). There is no vendor server (NFR-03).
 
+**How to read the 0.1 notes.** The paragraphs of this document that start with "0.1", and section 4.5.1, state what the accepted records set for the 0.1 release. Where they also give the content of a record that is not accepted, or a recommended name, they mark it as Proposed or recommended, and it is not decided. The ADR amendments of 2026-12-22 for 0.1 are Proposed. Each states what it waits for: the maintainers' ruling, in most cases on a PRD section 21 question, and, where it touches cryptography, its ADR 0042 review. They would answer several points that these notes call open or not set, and would change some statements here; a note names the question where that matters most. Where a note says that no record sets a point, it means that no accepted record does.
+
 ### 1.2 Architectural goals, in priority order
 
 | Goal | Requirement basis |
@@ -205,6 +207,8 @@ Each component lists responsibility, account, launch mechanism, interfaces, stat
 | Failure behaviour | Whether the owner can `launchctl bootout` or disable it without admin rights is UNVERIFIED (F3/S13). If disabled, the app does not run: denial of service of Ask, unlock and backups only. The core shows "app not running" on next contact and the Kexat window explains. |
 | Requirements | PD-04 (unlock after login), PD-07 (popups need a running app), PD-18 (backups need the backup courier), PD-64 (the Seal is on the app's menu bar item) |
 
+0.1 (ADR 0059 items 13 and 21): there is no app and no app LaunchAgent. The only LaunchAgent is the one that runs `bin/kexat` as the backup copier (5.4, 11).
+
 ### 3.5 `kexat` binary: MCP shim and CLI
 
 | Field | Content |
@@ -217,6 +221,8 @@ Each component lists responsibility, account, launch mechanism, interfaces, stat
 | Trusts | Nothing. The core does not trust it either: it is "a Kexat binary", not "an honest agent" (R1 S6). |
 | Failure behaviour | Exit ends nothing in the core; a restarted shim under the same root rejoins the session (F4 6.6.2). A core restart or update is different: it ends every session and every grant (PD-04). The shim then reconnects with exponential backoff capped at 5 seconds, checks again with `getpeereid` that the peer is the core account (4.1), re-sends its hello (the first message, with `proto`) and registers a new session; it never carries a grant across, so an Ask secret needs a new approval. Until the new session is registered its calls return `vault_unavailable` (4.12; ADR 0007 amendment of 2026-12-11, Proposed). If refused as `client_outdated` it exits with a message telling the user to restart the agent session (4.1). If the core does not answer within the per-call deadline (4.1), or the socket connection fails, the shim itself returns `vault_unavailable` (4.12; for 0.1 `http_request` see the exception in 4.1) instead of hanging or passing a raw socket error to the agent (REL-07). |
 | Requirements | AG-01, AG-02, AG-11, AG-13, INT-01, FR-22, FR-24, FR-25, FR-44, NFR-01 |
+
+0.1 (ADR 0059 items 12, 13, 19 and 21): `kexat` also parses import files and `otpauth` URIs, runs the root steps (4.6) and runs as the backup copier. It holds a secret value for one call only, in the secret buffer type. After a core restart the shim registers a new session as above; there is no grant to lose and no owner unlock to wait for.
 
 ### 3.6 Native messaging host (the browser bridge, ADR 0052)
 
@@ -301,6 +307,8 @@ In the first release, built last (PD-63). Chrome first; other browsers, a Chrome
 | Former fallback (SA-D8) | Superseded: the signed manifest above, fetched through the courier, is now the only update-notice path (DP-3, PD-71). Spike F3/S6 is retired. A compromised courier can withhold or alter the manifest: an altered one fails the signature check and is discarded, and a withheld one meets the 45-day stale-manifest warning (ADR 0041 amendment of 2026-12-11). |
 | Floors | Section 4.1 and 6.17. |
 | Requirements | PD-24, PD-26, PD-71, PD-78, DEP-10, DEP-11, AC-38, AC-55, AC-56, AC-69, C-6 |
+
+0.1 (ADR 0059 items 2, 12, 19 and 23): the install checks FileVault and refuses when it is off. The core itself parses the update manifest, after its signature check, and there is no helper. There is no app, so the `notice` push and the Kexat window do not exist; no record sets how 0.1 shows an update notice or the 45-day warning to the owner (PRD OQ-149). The owner installs an update through `kexat update <file>` (4.6).
 
 ### 3.12 What each component is needed for (summary)
 
@@ -390,6 +398,8 @@ The core creates its listener sockets in `run/` (core account 0755) with node mo
 
 Pre-unlock checks use only the compiled-in floor (F1 RT-4). After unlock the core verifies every anchor (section 5.1, including the anchor MAC) before it accepts any approval or rewrites any slot. A core whose own build is below the core floor relocks with "install build N or later" (fail closed). "Same build" is the packaging rule (one `.pkg` installs everything); it is not the admission rule.
 
+0.1 (ADR 0059 items 12, 16, 19 and 20; PRD OQ-132): the core admits a peer by the uid that `getpeereid` returns, and then checks the build floor and protocol version the peer declares; an older client gets `client_outdated`. The declared values are a compatibility check for honest clients, not an admission control. The audit-token and code-signature rules of this section (SA-D5) return in 0.2 behind F1/SP-16. `run/agent.sock` serves the owner uid. `run/owner.sock` has no app peer: it serves only a peer with euid 0, and only for the root steps of 4.6. The courier channel keeps the uid checks on both sides. The fill, ssh-agent and gateway sockets do not exist.
+
 ### 4.2 Owner channel (`run/owner.sock`)
 
 The app opens the connection at launch and holds it open; the core pushes its messages on the same connection, because the core never connects into the owner session (F3 4.1). Only one admitted owner connection is live at a time; a second is refused with `owner_channel_busy` while one is live, and every core-to-app message goes to the live one (4.1, ADR 0007 amendment of 2026-12-11, Proposed). Messages (contract level; fields are length-prefixed frames with fixed caps, in the format decided at M0 (ADR 0044), which ADR 0060 (Proposed) sets for the root steps of 0.1 and not for the app messages of this table; file descriptors travel as `SCM_RIGHTS` ancillary data):
@@ -415,6 +425,8 @@ The app opens the connection at launch and holds it open; the core pushes its me
 | core to app | `owner_channel_busy{holder_pid, holder_path}` | Sent once to a second admitted owner connection while one is live, which is then closed (4.1; ADR 0007 amendment of 2026-12-11, Proposed). Values are as reported, not proof; reading the path from the audit token is UNVERIFIED (F1/SP-16). |
 | app to core | `status_request{}` / core to app `status{state, reason, events[]}` | Served even while `locked` or `degraded`, without the database: lock state, reason codes and the bounded ring of redacted operational events (section 10). |
 
+0.1 (ADR 0059 items 12, 19 and 20): the app messages of this section do not exist. The owner socket carries only the root steps of 4.6: setup, restore, update, `verify_backup`, the backup place and the write-limit values. No record sets their message names or fields. The backup copier runs as the owner, so it cannot use the owner socket, which serves only a peer with euid 0. No record sets the channel on which the core hands it a finished file and it acknowledges the copy; that needs a ruling (PRD OQ-165; 6.13, 0.1 note).
+
 ### 4.3 Helper pipe protocol (core to `kexat-parse`)
 
 - **Transport.** One Unix stream connection per helper process (launch shape in 3.2). Both directions use frames: `u32 length (big-endian) || u8 type || payload`. Payload is a flat list of fields `u16 tag || u32 len || bytes`. No nesting, no optional reordering, unknown tags refused. Caps: request frame 256 KiB (OpenSSH `AGENT_MAX_LEN`), import stream chunks 1 MiB, total import 64 MiB, response frames 64 KiB.
@@ -436,6 +448,8 @@ The app opens the connection at launch and holds it open; the core pushes its me
 
 - **Never sent to the helper:** the VMK or any subkey, secret values (except when an upstream response echoes one, fallback path only, and import plaintext produced by the helper itself), the recovery key, the backup identity. The `restore` job sees value payloads and the wrapped K_val only in their sealed form, as stored, never opened.
 
+0.1 (ADR 0059 item 12): there is no helper pipe. The agent's request fields are parsed in `kexat` and checked by the core's one decoder; backup file names, import files and `otpauth` URIs are parsed in `kexat`; the `restore` job is parsed in the core, where the age header parse, the decryption and the capped framing read up to the `.hmac` member run on unauthenticated bytes, and every other parse of the file waits for the `.hmac` check (PRD OQ-53, OQ-131); the header parse and the framing read are capped and join the F2/S-1 fuzz gate; and the `manifest` job is parsed in the core after its signature check.
+
 #### 4.3.1 Courier job protocol (core to courier, ADR 0050)
 
 - **Transport.** One Unix stream connection per job, opened by the core to the courier's socket (3.14); one fresh courier process per connection (PD-69). Both sides check `getpeereid` before any byte (3.14). Frame format recommended, not decided: the flat frames of 4.3 with their caps, set at M0. For 0.1 ADR 0060 (Proposed) sets the frame, the job and reply fields and their caps.
@@ -444,6 +458,8 @@ The app opens the connection at launch and holds it open; the core pushes its me
 - **Core-side decoder.** One decoder with a size cap, a depth cap and a typed error reads every reply, as for helper replies (ADR 0005). The core treats the reply as hostile and runs its own removal of `Set-Cookie` and upstream `Vault-*` headers and its own scrubbing over the decoded reply before any byte reaches the agent (4.9.4, ADR 0050); dropping that pass would loosen a guard.
 - **Never sent to the courier:** the VMK or any subkey, a handle or handle list, an item id beyond what the log needs, any value other than the current job's, the recovery key, the backup identity, and, for `update_check`, any vault data.
 - **A seal or a core restart while a job is in flight (PD-82).** At a seal the core hands out no further job; the job connection stays open, so the job finishes or hits its deadline (PD-64), and the core discards its reply unread, because its scrub pass needs the value the seal wiped. After a core restart the connection is gone and the courier wipes its value and exits. In both cases the agent gets the fixed code meaning "sent, reply withheld, outcome unknown" (4.12; in 0.1 the code says that the request may have been sent; ADR 0060, Proposed; PRD OQ-175), and the job is logged as sent with its outcome unknown. How the code reaches an agent whose core restarted is set with the shim design (ADR 0007 amendment of 2026-12-11); for 0.1 `kexat` makes it itself (ADR 0060, Proposed). Recommended, not ruled (PRD OQ-60): the core closes every job connection on logout and shutdown, and a logout withholds the reply the same way.
+
+0.1 (ADR 0059 item 2): there is no Seal, so the reply-withheld case arises only from a core restart.
 
 ### 4.4 Order of checks (every operation, every face)
 
@@ -462,6 +478,8 @@ From F4 6.3, extended. No step before 5 may depend on vault contents in a way th
 The order is unchanged in substance by ADR 0050 and ADR 0052: every check runs in the core, before any value leaves it, and the courier and the host only carry out an approved request.
 
 **Use-rate token buckets (REL-05, SA-D13).** Buckets are charged by operation kind, never by outcome, so step 2 stays independent of vault contents (PD-10): every `http_request`, SSH sign request, hand-over call (`kexat run`, `reveal`), fill, re-fill, signup and passkey request (ADR 0052) takes one token, whatever its target and whether it later succeeds, from two buckets: the session's (refill 2 per second, burst 100) and the vault's (refill 5 per second, burst 200). An empty bucket gives `rate_limited` with `retry_after_s`, not counted toward the cut-off, logged as a refusal. The numbers are derived from a log budget, not picked by feel: the vault-wide sustained rate of 5 a second is at most 432,000 entries a day, about 216 MB at 500 bytes an entry, and before aggregation; honest heavy use of 5,000 uses a day averages 0.06 a second and is never throttled, and the burst covers a parallel tool-call fan-out. Starting values for F5/SP-3 to confirm; raising them is the existing owner action `raise_write_limit`.
+
+0.1 (ADR 0059 items 2, 3, 9, 10, 12, 19 and 27; PRD OQ-116, OQ-117, OQ-121, OQ-122, OQ-124): the order stands, with these readings. Step 1 admits by uid, then refuses an honest older client with `client_outdated`. Step 2 applies the write limits of ADR 0059 items 6, 22 and 25, with the storage budget in place of L-3. Step 3 has no helper: `kexat` parses the agent's data and the core's one decoder checks the fixed fields (4.9.1). Step 4 answers `vault_locked` only while the core has not opened the vault or is `degraded` or `held` (7.1); there is no Seal. At step 5 there is no Never record and no imported place that waits for a confirmation; a deleted record is not visible except to a restore, and a host-only match on more than one record is refused with `ambiguous_secret`. At step 7 every record is Free, so there is no grant and no popup; in place of the hand-over switch the core checks the mark of the record and, for a hand-over or the return of a visible website password or, as item 10 recommends, of a current TOTP code, the Remote Login rule (4.5.1). `raise_write_limit` is absent.
 
 ### 4.5 Common envelope and MCP tools
 
@@ -496,6 +514,48 @@ The order is unchanged in substance by ADR 0050 and ADR 0052: every check runs i
 | `set_value` | `ref`; `value` (typed) or `generate: {length, charset}` | Generated: `changed` with version number. Typed: `queued` or `awaiting_owner` with `request_id`, then `changed` after a signed yes (6.6). | Never on Never (`nothing_available`). TM 11.1 limits. For an `api_key` record, a new value under 8 bytes is refused with `invalid_request`, but only after every check of steps 5 to 7 of 4.4 that applies has passed, never at step 3, and for a typed value before its popup opens, so a Never or unknown `ref` still gets `nothing_available` (Proposed, ADR 0020 amendment of 2026-12-22 on the exact forms). |
 | `reveal` | `ref` | `value`, `label_set: true` | Last resort; popup and switch warning say the value goes to the model provider. Prefer `kexat run --env`. |
 
+#### 4.5.1 The 0.1 contract (ADR 0059)
+
+0.1 (ADR 0059 items 3 to 5, 7, 9 to 12, 19, 21, 22, 24, 25, 27 and 28; PRD OQ-117 to OQ-124): this subsection is the normative tool contract of the 0.1 release. The table above stays the 0.2 contract. The envelope, the MCP server rules and the limits of `http_request` above apply unchanged where this subsection does not differ.
+
+**Rules for every call.**
+
+- **Names.** ADR 0059 sets what a call carries, not every field name. A field name of this subsection that neither ADR 0059 nor the table above uses is recommended and needs a ruling.
+- **Level.** Every record is Free, so no reply carries `level`, a grant or a pending request, and no call waits for the owner. Create, change, delete and restore take effect at once.
+- **Shared space.** Every agent sees and uses every record. The creator is a label, not a lock.
+- **`ref`.** A `ref` resolves to an immutable record id that is never reused after a delete.
+- **`version` and `expected_version`.** `version` is the number of the record's current version. No accepted record says where an agent learns it. That the reply of every call that writes the record carries it, and that `find_secrets` returns it, are both Proposed (PRD OQ-161): ADR 0051 lists the version number under owner reads, and FR-44 allows `find_secrets` only the name and guard level. Every `version` in a reply of the table below is Proposed on the same question. `set_value`, `delete_item` and `restore_version` require `expected_version`; when it is not the current version the call is refused with `version_conflict` and nothing is written. The same check on `edit_item` is Proposed (PRD OQ-161): ADR 0059 item 24 names only the other three calls.
+- **Changed values.** Each session's first reply shows "value changed `<time>` by `<label>`", in the field `value_changed`. The label is the session label as reported, not a proven identity. ADR 0059 item 24 says that `kexat list` shows it too. That command is not an agent call here, because agents get no list of secrets (PRD FR-44); who may run it is PRD OQ-160 (Proposed).
+- **Fields of `edit_item`.** The records differ. ADR 0059 item 19 makes `edit_item` of 6.20 an agent command, and 6.20 gives it name, username, notes and custom fields; ADR 0051 marks username, notes and custom fields as Owner only and lets only the owner change the name. This contract lists only `name` and, for a login, `username`, as Proposed; PRD OQ-161 settles it.
+- **Backup warning.** While copy 1 of the backup is older than 24 hours, every reply, a refusal included, carries a fixed staleness banner (item 21). Recommended, set by no record and in need of a ruling: the field name `backup_warning`, the text "The backup copy is more than 24 hours old. Tell the owner.", and a second `content` line that repeats it in an MCP result.
+- **Blind records.** An API key is always saved blind. A blind value is never returned and never handed over, with no switch: the call is refused with `handover_not_enabled`. A website password is returned to the agent and is visible to it (item 10); in an import the checklist shows the mark of each row (item 26). The mark is fixed at save, and no call changes it. The description of `create_secret` and the import checklist flag API keys with administrator scope (item 28).
+- **Remote Login.** A request whose audit session is not the console session is refused with `remote_session` when it is a hand-over (`kexat run` with `--env` or `--stdin`, `reveal`) or would return a visible website password; a refused create writes nothing. Item 10 recommends the same rule for a current TOTP code, and this contract follows it (PRD OQ-174). Blind use through the courier still works and is logged with the audit session id. No setting turns this off in 0.1. The rule is a default, not a claim (ADR 0030).
+- **TOTP.** `kexat` parses the `otpauth` URI and sends the core the seed with the algorithm, digits and period as separate fields; the core refuses parameters outside the accepted set of ADR 0045 (amendment, TOTP for 0.1) with `invalid_request`. After the save no reply carries the seed. No TOTP code is built before that amendment is accepted and its ADR 0042 review is recorded.
+- **Codes of every call.** `invalid_request`, `rate_limited`, `vault_busy`, `vault_locked`, `storage_error`, `client_outdated` and `vault_unavailable` can answer any call; the table lists the others.
+
+| Tool | Request fields | Success reply | Further codes |
+|---|---|---|---|
+| `find_secrets` | `place` (URL or host); `kind` optional (`login`, `api_key`) | `matches`: `{ref, name, version}` for every record at the place that is not deleted; `version` here is Proposed (PRD OQ-161) | `nothing_available`, `bad_host` |
+| `session` | none | Reported session label; vault state; `recent_refusals` | none |
+| `http_request` | As in 0.2, except that a request with a header on the dropped list of 4.9.1 is refused, not sent without it | As in 0.2 | `nothing_available`, `wrong_place`, `ambiguous_secret` (no `ref`, and more than one record covers the host), `unsupported`, `bad_host`, `forbidden_request` (a send-time check of the courier's writer, 4.9.1), `upstream_error`, `unscannable_response`, the courier-busy code, the reply-withheld code |
+| `create_secret` | `place`; `name`; `kind` (`login`, `api_key`); `username`; `password` or `generate: true`; `totp_uri`; for `api_key`: `value`, `header` and `prefix` | `changed` with `ref` and `version`; for a generated website password also `value`, returned only after the version is committed with a full fsync | `bad_host`, `agent_write_limit`, `storage_full`, `remote_session` |
+| `set_value` | `ref`; `value`; `expected_version` (item 24). No `generate`: ADR 0059 gives only these three fields and outranks the PRD, where FR-28 allows a generated value and OQ-84 is open | `changed` with `version` | `nothing_available`, `version_conflict`, `agent_write_limit`, `storage_full` |
+| `edit_item` | `ref`; the fields to change: `name` and, for a login, `username`; `expected_version` (all Proposed, PRD OQ-161) | `changed` with `version` | `nothing_available`, `version_conflict` (Proposed, PRD OQ-161), `agent_write_limit`, `storage_full` |
+| `delete_item` | `ref`; `expected_version` | `changed` with `ref` and `version`, the two values a later restore needs; every version is kept. No call lists deleted records (see the gap below the table) | `nothing_available`, `version_conflict`, `agent_write_limit`, `storage_full` |
+| `restore_version` | `ref`; `version` (the version to restore); `expected_version` | `changed` with the new `version`. The restored value is appended as a new version under the same id, host and mark. On a deleted record the same call also ends the deletion. | `nothing_available`, `version_conflict`, `agent_write_limit`, `storage_full` |
+| `reveal` | `ref`; `field` optional (`password`, the default, or `totp`) | `password`: `value`, `label_set: true`. `totp`: `totp_code`, the code of the current time step, never the seed. The call takes no time and no counter, and each code costs one token of the use-rate buckets (4.4). | `nothing_available`, `handover_not_enabled`, `remote_session`, `unsupported` (the record holds no seed), `clock_error` |
+| `write_headroom` | none | What is left of each write limit: `writes_day`, `writes_minute`, `writes_session`, `bytes_day`, `bytes_kept`, and `undo` for the undo budget that restores of rows from the last 24 hours use. Also `value_max`, the size limit of one value. These field names are recommended; no record sets them | none |
+| Hand-over (`kexat run` with `--env` or `--stdin`) | One `ref` per value handed over | The value, to the `kexat` process only, which gives it to the child program and never prints it (item 10; flow 6.11). The core commits the log entry first. | `nothing_available`, `handover_not_enabled`, `remote_session` |
+| Staged import (`kexat import`) | Each chunk: the import id and rows, each row an ordinary create request (items 15 and 26). Final message: the import id, bound to the hash of the parsed set the owner saw | After the final message: the summary of what the core committed, which `kexat` prints | `bad_host`, `import_too_large`, `storage_full` |
+
+**Not set for the last two rows.** No record gives the socket message names, whether the MCP server also offers the hand-over, the chunk size, the reply to a chunk, the field names of the summary, or the code for a final message whose hash does not match the staged set. A builder does not choose them; each needs a ruling (4.12).
+
+**Gap: finding a deleted record.** ADR 0059 item 5 keeps every deleted record restorable, but no record names a call that lists deleted records with their `ref` and `version`. As the contract stands, any caller that knew the `ref` before the delete, the deleting agent included, can restore the record: `version_conflict` tells a wrong `expected_version` from the right one, so the version number can be found by trying. A caller that did not keep the `ref` has no call that finds it. Whether such a call exists, and its form, needs a maintainers' ruling (PRD OQ-159, OQ-160); none is chosen here.
+
+**What a caller must not send.** The host, the injected header and its prefix are fixed when the record is saved. There is no call that changes them and no copy to a new host. A `header` or `prefix` is recorded as given and checked by the courier's writer at send time, not at save. A request that carries the private flag is refused with `invalid_request`.
+
+**Absent in 0.1.** `request_access`, `confirm_change`, `fill`, the signup tool, the `ssh` kind and the gateway token have no tool, no socket message and no code path. `create_secret` with `generate: true` is how an agent gets a password for a new account.
+
 ### 4.6 CLI
 
 Merged contract (normative; supersedes F4 6.10). Output is the JSON envelope on stdout with `message` as the human line; exit codes per 4.12; values never travel in argv; no flag writes to a path.
@@ -516,6 +576,42 @@ Merged contract (normative; supersedes F4 6.10). Output is the JSON envelope on 
 | `kexat reveal <ref>` | `reveal`, last resort, labelled |
 | `kexat why` | Recent refusals for this session |
 | `kexat mcp` | Starts the MCP shim on stdio |
+
+0.1 (ADR 0059 items 10, 14, 19, 23, 24, 26 and 28; PRD OQ-118, OQ-122, OQ-125 to OQ-127): the table below replaces the one above for the 0.1 release. The output rule and the exit codes stand. A secret value, and an `otpauth` URI, is read only from a prompt that does not echo or from standard input, never from argv.
+
+| 0.1 command | Equivalent (4.5.1) |
+|---|---|
+| `kexat find <place> [--kind K]` | `find_secrets` |
+| `kexat session` | `session` |
+| `kexat http <METHOD> <url> [-H 'Name: value'] [--data-stdin] [--ref R]` | `http_request` |
+| `kexat create <place> --name N --kind K [--username U] [--generate] [--totp] [--header H --prefix P]` | `create_secret`; `--totp` also reads the `otpauth` URI, on its own line after the value |
+| `kexat set-value <ref> --expected-version V` | `set_value` |
+| `kexat edit <ref> --expected-version V`, with the fields to change on standard input | `edit_item`; `--expected-version` is Proposed (PRD OQ-161) |
+| `kexat delete <ref> --expected-version V` | `delete_item` |
+| `kexat restore-version <ref> --version N --expected-version V` | `restore_version` |
+| `kexat run [--env NAME=<ref>]... [--stdin <ref>] -- <command...>` | Hand-over (4.5.1), for visible records only; a blind record gives `handover_not_enabled`. It hands over the password of a login, never its TOTP seed. |
+| `kexat reveal <ref> [--totp]` | `reveal`; `--totp` asks for the current code |
+| `kexat write-headroom` | `write_headroom` |
+| `kexat why` | Recent refusals for this session |
+| `kexat mcp` | Starts the MCP shim on stdio |
+| `kexat import [--format F] <file>`, or `-` for a pipe | Staged import (4.5.1): the import checklist, for the owner in a terminal, by absolute path. `F` is `bitwarden-json`, `1password-csv` or `csv`. The core gets the rows in capped chunks under one import id and commits them all on the final message, or writes nothing; over the import cap it answers `import_too_large`. |
+
+`kexat env`, `kexat request`, `kexat fill`, the signup command and `kexat confirm-change` are absent in 0.1. `kexat list`, which ADR 0059 item 24 names, is left out of the 0.1 table until PRD OQ-160 (Proposed) settles who may run it.
+
+**Root steps (0.1).** These commands are not agent calls and have no MCP tool. The owner runs each one from `zsh -f` as `/usr/bin/sudo "/Library/Application Support/Kexat/bin/kexat" <command>`, types the administrator password, and runs `/usr/bin/sudo -k` right after it. The core serves them only on the owner socket (`run/owner.sock`), only to a peer with euid 0.
+
+| Root command | Input | What it does and shows |
+|---|---|---|
+| `setup` | Terminal only: the recovery key typed back, and the backup folder | First setup. Shows the recovery key once, on the alternate screen of the terminal (6.2). It stops while automatic login is on, until the owner turns it off |
+| `restore` | Terminal only: the recovery key | Restores from a backup, then makes a new recovery key and shows it once under the rules of `setup` (PD-110). It stops at the first gap in the chain and names the records whose latest changes are lost |
+| `update <file>` | The package file, streamed to the core | The core hashes the package against the signed manifest and writes it to a core-owned directory; the owner opens only that copy (ADR 0059 item 23) |
+| `verify-backup` (name recommended) | Terminal only: the recovery key | `verify_backup` of the ADR 0059 item 19 table |
+| `backup-place` (name recommended) | The backup folder | Sets the backup place, stored root-owned |
+| `write-limits` (name recommended) | The limit values | Sets the write-limit values, stored root-owned |
+
+A root command answers with text in the owner's terminal, never with a value of a record. `vault_busy`, `storage_error` and `vault_unavailable` (4.12) can answer any of them. The refusals of the root steps that have no code, such as a wrong recovery key, are in the list of unset refusals in 4.12.
+
+Uninstall and remove-everything run only from the separate root tool `kexat-uninstall` (6.19, 0.1 note).
 
 ### 4.7 SSH agent
 
@@ -584,7 +680,7 @@ Under ADR 0050 the core runs every check and the courier (3.14) builds and sends
 
 Every outbound request is built from parts (F2 RT-4), the core checking the parts and the courier building the request from them and the record: scheme `https`, host and port from the owner record (never agent bytes), path and query from the helper after the core's grammar check, method from an allowlist (`TRACE` and `CONNECT` refused; proposed list, ADR 0020 amendment of 2026-12-22 on methods: exactly `GET`, `HEAD`, `POST`, `PUT`, `PATCH` and `DELETE`, in upper case), headers from a parsed model. Agent `Authorization`, `Proxy-Authorization`, `Cookie`, the recorded header, `Vault-*`, hop-by-hop, `Forwarded`, `X-Forwarded-*`, `Host`, `Content-Length`, `Transfer-Encoding` and `Expect` are dropped (proposed, ADR 0020 amendment of 2026-12-22 on header names: `Accept-Encoding` too, and the ten names that "hop-by-hop" means); framing is the core's own (F4 RT-15). `Accept-Encoding: identity`. Exactly one injected header as recorded (PD-25). Redirects never followed; a 3xx is returned with `redirect_location`. One fresh courier process and one fresh connection per request, with no connection reuse (PD-69); the earlier pooling of up to 4 connections per (session, secret) pair is gone, an accepted cost that SA/S-10 measures. No upstream connection is shared across sessions or secrets (F4 RT-15).
 
-0.1 (ADR 0059 item 27): with no parser helper, the core's one strict decoder checks the method allowlist and the body cap, each with a typed error, and parses no header bytes and not the path and query, carrying them as length-capped opaque fields. The courier's writer alone checks the dropped-header list and the injected header rule, at send time per job (ADR 0057 amendment), and the path and query grammar (ADR 0057, still Proposed as a dependency; ADR 0050). Host, port, scheme and the private-address flag are fixed together by the record; an agent cannot set the private flag in 0.1 (PRD OQ-124).
+0.1 (ADR 0059 item 27): with no parser helper, the core's one strict decoder checks the method allowlist and the body cap, each with a typed error, and parses no header bytes and not the path and query, carrying them as length-capped opaque fields. The courier's writer alone checks the dropped-header list and the injected header rule, at send time per job (ADR 0057 amendment), and the path and query grammar (ADR 0057, still Proposed as a dependency; ADR 0050). Host, port, scheme and the private-address flag are fixed together by the record; an agent cannot set the private flag in 0.1 (PRD OQ-124). Where the text above says a listed header is dropped, 0.1 refuses the job with a typed error: the header is not dropped and the job is not sent (ADR 0057 amendment of 2026-12-21).
 
 **Injected header rule (review SEC-07).** The recorded header name is `Authorization` or matches `^X-[A-Za-z0-9-]{1,48}$`, excluding `X-Forwarded-*`, `X-Real-IP` and `X-Original-*`, or is on the reviewed list of vendor API-key headers (SEC 4.8; its four entries and the exact refused names are in the ADR 0020 amendment of 2026-12-22 on header names, Proposed); framing and hop-by-hop headers, `Host`, `Cookie`, `Referer`, `User-Agent`, `Origin`, `Forwarded` and `Via` are refused. The prefix is printable ASCII with no control characters, at most 32 bytes. The rule applies to agent suggestions (`create_secret`) and to owner edits (`set_injection`, 6.20).
 
@@ -673,6 +769,74 @@ Merged vocabulary (normative; supersedes F4 6.9). Codes are fixed, vault-written
 | `signup_match` | refusal | "A record with this site and username already exists, so nothing was created and no password was generated." | 24 |
 
 `kexat` makes the reply-withheld code itself when an `http_request` ends without a valid reply after its whole frame was written (4.1). A refusal frame that decodes counts as a valid reply: its code, `client_outdated` or `invalid_request`, is reported as received, since the core refused the frame before step 2 of 4.4 and sent nothing (ADR 0060, Proposed). When `kexat` makes the code itself, it knows neither whether the checks of 4.4 passed nor whether the request was sent, so the code tells the agent nothing about the record.
+
+0.1 (ADR 0059 items 10, 11, 22, 24 to 26 and 28; PRD OQ-118 to OQ-120, OQ-122, OQ-123, OQ-126): the 0.1 release adds the codes of the first table and gives in the second table the 0.1 text or use of each code that differs in 0.1. `clock_error` follows the ADR 0045 amendment for TOTP and waits for it, as the TOTP call does (4.5.1). A code that neither table names keeps its text and exit code. There is no cut-off in 0.1, since there are no popups.
+
+| New 0.1 code | Kind | Message (exact text; placeholders in angle brackets) | Exit |
+|---|---|---|---|
+| `version_conflict` | refusal | "This record changed after you read it, so nothing was written. Read its current version, then decide whether your change still applies." | 25 |
+| `storage_full` | refusal | "Kexat's storage for records is full, so nothing was written. Saved secrets still work. Ask the owner." Given at the retained ceiling C; nothing is pruned. | 26 |
+| `import_too_large` | refusal | "This import has `<rows>` rows and `<bytes>` bytes. The limit now allows `<rows_left>` rows and `<bytes_left>` bytes. Nothing was imported." | 27 |
+| `remote_session` | refusal | "This session is not at the Mac's own screen, so Kexat does not hand over or show a value here. API keys used through Kexat still work." | 28 |
+| `clock_error` | refusal | "The clock of this Mac is out of range, so Kexat made no code. Ask the owner to check the date and time." | 29 |
+
+| Code | 0.1 text and use |
+|---|---|
+| `changed` | Also the status of a create, an edit, a delete and a restore |
+| `vault_locked` | "Kexat cannot open its vault now, so it refuses every request. If this does not stop, ask the owner to check Kexat at the Mac." |
+| `handover_not_enabled` | "This secret is blind: Kexat never returns its stored value and never hands it over. Use it with http_request." |
+| `ambiguous_secret` | "More than one record covers this host. Call again with the ref of the record to use." |
+| `unsupported` | "This secret cannot be used through Kexat this way." |
+| `agent_write_limit` | "A limit on agent changes has been reached, so nothing was written. Check write_headroom before you try again." Given for the limits on writes in 24 hours, per minute and per session, for the daily byte budget, for the undo budget and for the size of one value, which `write_headroom` gives as `value_max`. |
+| `storage_error` | Text unchanged; also given when the free-disk floor refuses a new write |
+| Reply withheld | The meaning names a restart only, since there is no Seal |
+
+These codes are never given in 0.1: `granted`, `confirmed`, `not_confirmed`, `pending_owner`, `awaiting_owner`, `queued`, `denied`, `no_answer`, `approvals_paused`, `touch_id_unavailable`, `approval_required`, `session_required`, `owner_away`, `invalid_token`, the website-fill codes and the signup match.
+
+**Every refusal ADR 0059 names.** The first table below gives the refusals that have a code in this section. The second lists every refusal that has none in any record.
+
+| Refusal (ADR 0059 item) | Code | Exit |
+|---|---|---|
+| Hand-over or `reveal` of a blind record (10, 28) | `handover_not_enabled` | 11 |
+| Client below the floor or outside the protocol range (12) | `client_outdated` | 19 |
+| Malformed or over-cap request (12), a request that carries the private flag (27), TOTP parameters outside the accepted set | `invalid_request` | 2 |
+| Method outside the allowlist, a field over its length cap or a body over its cap (27) | `invalid_request`: the item asks for a typed error and names no code; this is the existing code whose meaning fits | 2 |
+| Host the strict parser refuses at create or in an import row (26) | `bad_host` | 13 |
+| The three checks of the courier's writer (27) | `forbidden_request` | 13 |
+| Match by host alone on more than one record (24) | `ambiguous_secret` | 12 |
+| Write limits per minute, session and day, the byte budget and the undo budget (22, 25) | `agent_write_limit` | 16 |
+| Free-disk floor (22) | `storage_error` | 18 |
+| Stale `expected_version` (24) | `version_conflict`: the item fixes the name; the text and exit code are recommended here | 25 |
+| Retained ceiling C (22) | `storage_full` (recommended) | 26 (recommended) |
+| Import over its cap (26) | `import_too_large` (recommended) | 27 (recommended) |
+| Hand-over, `reveal` or return of a visible website password, or (recommended in item 10) of a current TOTP code, over Remote Login (10) | `remote_session` (recommended) | 28 (recommended) |
+| Clock out of range for a TOTP code (M2; ADR 0045 amendment, TOTP for 0.1) | `clock_error` (recommended) | 29 (recommended) |
+
+No ADR or PD row sets a name, a text or an exit code marked recommended, or the 0.1 texts of the table of changed codes above; they need a ruling.
+
+| Refusal with no code, text or exit code in any record | ADR 0059 item |
+|---|---|
+| FileVault is off at install | 2 |
+| Automatic login is on at setup | 20 |
+| Standard input or standard output of setup is not a TTY | 20 |
+| The recovery key typed back does not match | 16, 20 |
+| Wrong recovery key at restore or `verify-backup` | 16, 19 |
+| A peer on `run/owner.sock` whose euid is not 0 | 16, 20 |
+| A backup file whose `.hmac` member fails, or whose age header or ustar framing is malformed or over its cap | 12 |
+| Restore stops at the first gap and names the lost records | 21 |
+| Update manifest whose signature fails | 12 |
+| Update package whose hash does not match the manifest | 23 |
+| Password-protected Bitwarden export | 13 |
+| Import file in a format 0.1 does not read | 14 |
+| Import file that is malformed or over a parser cap | 13, 15 |
+| Import path that is a symlink, is not a regular file or has more than one link | 26 |
+| `-` given while standard input is not a pipe | 26 |
+| Import with an ambiguous column mapping | 26 |
+| Final import message whose hash does not match the staged set | 26 |
+| Import file that could not be deleted (a report, not a refusal) | 26 |
+| A secret value given in argv | 28 |
+
+Each of these stops the step it names, except the report. Its code, text and exit code need a maintainers' ruling through PRD section 21; none is chosen here.
 
 ---
 
@@ -772,6 +936,8 @@ Setup, restore, recovery-key re-issue, key rotation and schema migration create 
 6. Consequences: a crash during setup leaves no `CURRENT`, so the core returns to `uninitialized` and setup starts again with new secrets; a crash during any other operation leaves the previous generation, keys and backups in force; old-epoch backup files are deleted only after the commit. A fault-injection spike (SA/S-7) kills the core at every step of every staged operation and asserts the vault opens with exactly the old or exactly the new key set, and that no write acknowledged before the commit is missing after it (step 7).
 7. **Write hold (ADR 0016 amendment of 2026-12-11, Proposed).** For an operation run while unlocked (re-issue, rotation; a migration runs before `unlocked` is set, with agents refused as `vault_locked`, 5.7), from the checkpoint and export of step 1 to the rename of step 4 the core accepts no write to the committed generation, because the rename would discard it. Agent requests get `vault_busy` (4.12) and nothing is released (log-before-act needs a write); their refusal entries go to the bounded in-memory buffer of 5.5 and are appended after the window, with that buffer's stated limit. A guard-level raise is never held and never lost: the core enforces it in memory at once, cancels the operation, deletes the uncommitted generation, commits the raise and its log entry in the committed generation, and the Kexat window asks the owner to start the operation again. The Seal is never delayed (PD-82 (b), ADR 0048, ADR 0016 amendment of 2026-12-11): a seal applies at once, cancels the operation, deletes the uncommitted generation, and the operation is started again later; a restore with the recovery key is cancelled the same way. Stated and accepted limit: a window-driving agent, or a same-user process that reaches the menu bar item or holds the owner channel, can seal during each such operation and so deny it, and an owner restoring with the recovery key types it again each time (F1 RT-3). The lock on logout and `end_grants_and_sessions` (ADR 0048) are never held either: they cancel the operation, delete the uncommitted generation, then apply (a restart, crash or update ends the core, and step 6 applies). That a guard raise and `end_grants_and_sessions`, which need no Touch ID, let a window-driving agent cancel every re-issue stays PRD OQ-65, as do the form of the seal state and whether a completed restore or recovery clears it. Every other owner change is refused with a message to finish or cancel the operation first. Deadline: when the owner gives no input in the Kexat window for 15 minutes (starting value) during the hold, the core cancels the operation, deletes the uncommitted generation, ends the hold and logs the cancellation. A segment that reaches its close condition closes after the commit; backup courier acknowledgements and retention deletions are applied after it. Nothing is reported as done unless it is durable in the generation in force after the window. Stated cost: agents, Free included, are refused for the length of an owner-started re-issue or rotation, at most until the deadline; refusal entries beyond the buffer's bound are lost (5.5).
 
+0.1 (ADR 0059 items 2, 19 and 26): recovery-key re-issue does not exist and there is no Seal or logout lock. The vault key file takes the place of the slot files and is written and flushed with the generation before the `CURRENT` rename. An import commits in one transaction.
+
 #### 5.3.2 Per-unlock slot D rotation (SA-D10, REL-01)
 
 Slot D's inner key rotates at every unlock (6.3 step 6). That rewrite touches two stores, `slot_d.bin` and the `slot_epoch` anchor, inside the current generation, so it is not a generation switch; it is a two-phase write:
@@ -783,6 +949,8 @@ Slot D's inner key rotates at every unlock (6.3 step 6). That rewrite touches tw
 **Unlock rule.** A slot file is accepted if its epoch is `slot_epoch` or, when set, `pending_epoch`; anything lower than `slot_epoch` or higher than `pending_epoch` fails closed (rollback detection is kept). At that unlock the core completes or clears the pending state: if the file is at `pending_epoch` it runs step 3; if it is at `slot_epoch` it clears `pending_epoch`. A crash at any point therefore leaves a slot that opens.
 
 The same two-phase pattern covers the re-wrap of slot D during a Secure Enclave key rotation (6.3 step 9): the core sends `keys_durable` to the app only after step 3, and the app deletes old keys only after `keys_durable`. Fault injection at each of the three points is part of F1/SP-9 and SA/S-7.
+
+0.1 (ADR 0059 item 2): there is no slot D, no Secure Enclave key and no rotation at unlock; this subsection applies from 0.2.
 
 ### 5.4 Backup format
 
@@ -820,6 +988,8 @@ Changes to F5 6.6 are marked with their red-team item.
 
 **Backup courier queue bound (REL-11).** `tmp/` holds at most one pending snapshot (a new snapshot replaces an older queued one), plus the change deltas and closed segments the newest snapshot depends on that are not yet acknowledged, with a cap of 256 MiB. At the cap, or while the last snapshot has been unacknowledged for more than 2 hours, the core produces no new backup files and shows one notice. Orphaned `tmp/` files are deleted at core start.
 
+0.1 (ADR 0059 item 21; PRD OQ-128): the core keeps the full current retention set in a core-owned directory that agents cannot touch, and the copier rewrites from it any acknowledged copy that is missing or does not match. **Conflict that needs a ruling.** ADR 0059 item 21 says that every change is backed up within 60 seconds. The two stops above (ADR 0015) produce no new backup file at the cap, or after 2 hours without an acknowledgement, so while one of them holds a change is not backed up within 60 seconds. No record says which one holds in 0.1; it needs a maintainers' ruling (PRD OQ-165), and neither is chosen here. An acknowledgement still advances the high-water mark in `state/`, so while none arrives each new change delta still starts at the last acknowledged file. The staleness banner in every reply shows a copy 1 that is more than 24 hours old.
+
 ### 5.5 Audit log
 
 - **Chain:** entry hash = SHA-256(`log-entry/v1` ‖ previous hash ‖ fixed length-prefixed encoding of the fields). Never contains a value. Agent text is length-capped and marked untrusted; control and bidi characters are escaped on display (F1 RT-7).
@@ -834,6 +1004,8 @@ Changes to F5 6.6 are marked with their red-team item.
 - **What it proves and does not prove:** F5 6.4, unchanged. Not tamper-proof against root, the core account or a holder of the recovery key.
 - **Growth controls:** TM 11.1 limits on agent writes; use-rate token buckets (4.4); success aggregation and the refusal-row budget (above); a size notice in the Kexat window when the log passes 256 MiB (TM 11.2); a second notice past 2 GiB of local log that offers `clear_log_archive`. No entry is ever deleted without that owner action.
 
+0.1 (ADR 0059 items 19 and 22; PRD OQ-120): successful uses merge by (secret, place, kind, minute) across the vault; the session is not in the merge key (PRD OQ-138 asks whether to add the audit session id). A log byte cap per day collapses the rest into one counted row. `clear_log_archive` and the Kexat window's size notices do not exist.
+
 ### 5.6 Rollback detection
 
 F5 6.5 with these changes:
@@ -846,6 +1018,8 @@ F5 6.5 with these changes:
 - **Name valid but content swapped:** in the background after unlock, the core hashes the newest three files per destination through descriptors from the app and compares with the ciphertext SHA-256 it recorded; a mismatch is treated as a missing backup: warn and write a fresh snapshot at once (F5 RT-5). Only files already materialised locally are hashed (the app checks the cloud download status first); a cloud-evicted file is "not checked", never a mismatch, and is never downloaded at unlock (REL-15). A mismatch found later warns; it never relocks.
 - **New Mac:** rank candidates by parsed name, decrypt the top candidate, confirm its name equals its manifest fields, then use its K_name list to verify and re-rank the rest (F5 RT-13). The owner confirms date, log count and epoch (stated limit: a new Mac cannot know the newest backup).
 - **This Mac, keys lost (6.16; ADR 0017 amendment of 2026-12-11, Proposed):** the same ranking, plus the high-water mark in `state/` (5.3). The mark is the highest acknowledged (epoch, log count) pair, compared by epoch first and then log count, and only advances, except that the first acknowledged backup after a committed restore replaces it. When the chosen backup's authenticated pair is below the mark in that order (a lower epoch, or the same epoch and a lower log count), the app shows a plain warning that a newer backup existed, with the mark's date, log count and epoch, and continues only after an explicit owner confirmation, logged when the restore commits. An absent or unreadable mark is shown as "unknown", never as "nothing newer". Stated limits: root or the core account can change the mark; the mark warns and proves nothing.
+
+0.1 (ADR 0059 items 2, 12 and 19): there is no app to list folders and no helper to parse names, `accept_older_vault` does not exist, and the core opens the vault without the owner. How this check works in 0.1 is open in PRD OQ-139 and OQ-169. Their recommendation: the core checks its own mark and backup directory at every start; after login the backup copier sends the listing of the backup folders and the core checks it; the core reads a marker body only after its tag matches; and `held` is left only by a restore with the root install tool.
 
 ### 5.7 Schema and format migration (SA-D12, REL-03, OPE-02)
 
@@ -864,11 +1038,11 @@ Every format Kexat writes carries a version: database schema, backup manifest, d
 
 ---
 
-0.1 (ADR 0059 item 21; PRD OQ-128, OQ-129): there is no app to copy files, so the copier is the `kexat` binary run as a LaunchAgent in the owner's session. Its plist is root-owned in `/Library/LaunchAgents`, so an agent cannot edit it. It handles ciphertext only. The rules of 5.4 otherwise hold, with these changes.
+0.1 (ADR 0059 item 21; PRD OQ-128, OQ-129): there is no app to copy files, so the copier is the `kexat` binary run as a LaunchAgent in the owner's session. Its plist is root-owned in `/Library/LaunchAgents`, so an agent cannot edit it. It handles ciphertext only. The rules of 5.4 otherwise hold, with the changes below. For the crash loop of rule 7, 3 starts in 10 minutes that fail before `unlocked` put the core in `degraded` (ADR 0059 M3); there is no Touch ID request and no Kexat window. The migration from 0.1 to 0.2 is a full master-key rotation in a staged generation (ADR 0059 M6).
 
 - **Retention set kept by the core.** The core keeps the full current retention set in a core-owned directory that an agent cannot touch, and the copier rewrites any acknowledged copy that is missing or does not match the ciphertext SHA-256 the core records (5.1), so an agent deleting a copy costs only the time to copy it again.
 - **High-water mark.** A change delta always starts at the high-water mark kept in `state/` (the newest acknowledged file). At start, if the committed log count is above the mark, a delta is written at once. Restore stops at the first gap in the chain and names the records whose latest changes are lost, as lost values.
-- **Cadence.** Every change follows the agent cadence of the 5.4 table (a delta within 60 seconds, a full snapshot at most daily); an import makes one snapshot after its commit.
+- **Cadence.** Every change follows the agent cadence of the 5.4 table (a delta within 60 seconds, a full snapshot at most daily); an import makes one snapshot after its commit. Item 21 states this without exception, while the two stops of 5.4 (ADR 0015) would suspend it; which one holds in 0.1 needs a ruling (5.4, 0.1 note).
 - **Staleness alarm.** Every `kexat` command-line and MCP reply carries a fixed staleness banner while copy 1 is older than 24 hours. The copier also posts a macOS notification; whether a non-bundled binary can post one is UNVERIFIED and SA/S-14 records it.
 - **Stated limit.** Off-Mac copies can be deleted by any program running as the owner; only an unplugged drive survives that (PD-18). SA/S-14 gates the copier in a disposable guest and records the TCC prompts.
 
@@ -884,6 +1058,8 @@ Each flow is a numbered sequence. "Popup" means a PD-07 popup in the single queu
 4. Preinstall (root): `bootout` every Kexat LaunchDaemon and the LaunchAgent. Postinstall (root), idempotent: create or validate `_kexat`, `_kexat-parse` and the courier role account per the marker table (3.11, 3.14, F3 RT-7); create the install tree with the owners and modes in section 11; write the LaunchDaemon plists (core, helper, courier) and the LaunchAgent plist; once the website work ships, place the native messaging host and its Chrome manifest root-owned in the system-wide location (3.6, PD-78 (a)); re-chown `data/` and `run/`; `bootstrap` every Kexat LaunchDaemon; start the LaunchAgent for the console user per the 3.11 rule.
 5. The core starts. With no `CURRENT` and no committed generation it enters `uninitialized` (never because of a flag, F1 RT-4; start-up rule in 5.3). It binds the ssh-agent socket and serves nothing else but setup on `run/owner.sock`.
 6. The app starts in the owner's session and opens the setup screen.
+
+0.1 (ADR 0059 items 2, 13, 19, 20 and 21): the package creates two role accounts and installs no app and no helper; section 11 lists the files. The install refuses when FileVault is off. Setup is then the root step of 6.2, not a screen of the app.
 
 ### 6.2 First setup: five owner hand steps, plus a sixth only if automatic login is on and one more for owners who use website login
 
@@ -942,6 +1118,8 @@ Hand steps are bold. Everything else is done by Kexat or the agent (FR-32, D-16)
 9. The core decodes the courier's reply as hostile (4.3.1), removes `Set-Cookie` and any upstream `Vault-*` response header again, scrubs the remaining headers and the body again (4.9.4), truncates at `max_response_bytes`, and replies `{status, headers, body, scrubbed}` with any status code (PD-60).
 10. If the vault seals or the core restarts while the job is in flight, the agent gets the reply-withheld code instead and the job is logged as sent with its outcome unknown (4.3.1, PD-82). A courier crash or a deadline gives `upstream_error` with the outcome unknown (section 8).
 
+0.1 (ADR 0059 items 2, 3, 12, 24 and 27): the flow holds without the helper (4.9.1), the level check (every record is Free) and the Seal. A match by host alone on more than one record is refused with `ambiguous_secret`.
+
 ### 6.5 Ask approval (FR-10 to FR-15, FR-43, PD-02, PD-07, PD-23, AC-04 to AC-09, AC-41, AC-45)
 
 1. A data-plane call on an Ask secret with no grant gets `approval_required` at once. The agent calls `request_access{ref, purpose: use, reason}`.
@@ -952,6 +1130,8 @@ Hand steps are bold. Everything else is done by Kexat or the agent (FR-32, D-16)
 6. The core verifies against its stored bytes and the pinned key, checks state and expiry, moves the request to `consumed`, creates an in-memory grant for (session, secret, use) lasting until the earlier of session end and 3,600 seconds on the continuous clock (PD-02), resets the cut-off count, and logs the approval.
 7. The agent's next poll (or task) returns `granted` with `expires_at`. Its data-plane calls now pass step 7.
 8. Anything other than a signed yes (deny, close, 5 minutes, app gone, Touch ID unavailable) ends the request with the matching code and increments the cut-off count (6.12).
+
+0.1 (ADR 0059 item 3): this flow does not exist; there is no Ask level and no popup.
 
 ### 6.6 Agent-typed change (PD-08, FR-28, FR-30, FR-49, AC-24, AC-51, AC-52)
 
@@ -1016,12 +1196,16 @@ Passkey creation by an agent is flow 6.22.
 4. The core commits the log entry, sets the agent-exposed flag on the current version, and returns the value to the CLI over the agent socket.
 5. The CLI starts the child with the value only in its environment (or on its stdin with `--stdin`), wipes its copy, and waits; it exits with the child's status. The value goes to the program the agent started, not into the agent's replies. An agent that chooses the program can still read it (for example `kexat run --env K=<ref> -- printenv K`): a hand-over is a disclosure, which is why the item's agent-exposed flag is set at step 4. Whether other programs on the Mac can read a child's environment is UNVERIFIED (TM/SP-27), so `--stdin` is preferred. This is the wording of the claim in SECURITY_ARCHITECTURE 11.1, which wins over any other text (TM T-102, TM 15, IND-01, review SEC-04). MCP `reveal` and `kexat reveal` remain labelled last resorts.
 
+0.1 (ADR 0059 items 3, 10 and 28; PRD OQ-122): step 1 does not exist and step 3 needs no grant and no popup. The mark of the record decides in their place: a visible record is handed over, a blind one is refused with `handover_not_enabled`, and a request over Remote Login is refused with `remote_session` (4.5.1). Steps 4 and 5 hold.
+
 ### 6.12 Cut-off and resume (PD-07, FR-18, FR-19, SEC-12, AC-12, EC-24, EC-29)
 
 1. Every popup that ends without a yes increments the persisted count: deny, close, 5-minute timeout, Touch ID unavailable, app gone. A popup whose requester exits stays on screen marked "the requester has exited" until dismissed or expired; it still counts (F4 RT-11).
 2. At 3, the core sets `approvals_paused`, withdraws queued requests with `approvals_paused`, and raises the one alert, which names the sessions that asked (with their reported programs, including exited ones).
 3. Free continues. C-1 popups (agent-typed values, Ask passkey signatures and agent passkey creation with the starting-level setting off) are refused. The cut-off stops popups only: live Ask grants keep working until they end (PD-07, SEC 4.2). The alert points the owner to the two stops of ADR 0048 (accepted 2026-12-12 as amended, PD-93; `end_grants_and_sessions` stays proposed, the Seal is decided by PD-64): the Seal on the menu bar item, which stops all agent use, Free included, until the owner unseals with Touch ID (PD-64, 6.21), and `end_grants_and_sessions` on the owner channel (recommended in ADR 0048: the Kexat window only), which keeps Free working (OQ-49 closed by PD-64).
 4. The owner resumes in the Kexat window: owner action `resume_popups`, one Touch ID. Count resets.
+
+0.1 (ADR 0059 item 3): there are no popups, so there is no cut-off and `resume_popups` does not exist.
 
 ### 6.13 Backup (PD-18, FR-35, AC-32)
 
@@ -1031,6 +1215,8 @@ Passkey creation by an agent is flow 6.22.
 4. The app writes copy 1 (and copy 2 if mounted) by temporary name and rename, then acknowledges.
 5. The core applies retention and sends delete instructions for files it recognises by tag. It warns per PD-18.
 6. If the app is not running, backups queue and the Kexat window warns when it returns (F3 4.2).
+
+0.1 (ADR 0059 item 21): the copier LaunchAgent does the work of the app in steps 3, 4 and 6 (5.4, 5.7). Three points are set by no record and need a ruling: the channel between the core and the copier for the finished file and the acknowledgement (4.2, 0.1 note); who deletes the files in copy 1 and copy 2 that step 5 retires; and where the PD-18 warning of step 5 is shown, beyond the staleness banner in every reply and the copier's macOS notification (item 21). Whether the stop in step 1 holds in 0.1 needs a ruling (PRD OQ-165; 5.4, 0.1 note).
 
 ### 6.14 Restore on a new Mac (PD-19, FR-37, FR-38, DEP-09, AC-33 to AC-35)
 
@@ -1042,12 +1228,16 @@ Passkey creation by an agent is flow 6.22.
 6. New snapshot and segments written and test-restored with the new RK; supersession marker written; old-epoch files the app can reach are deleted only after the new backup passes; copy 2 marked stale until mounted.
 7. The agent repeats its setup steps on the new Mac (TM v1 item on agent reconnection after recovery, settled; TM 17).
 
+0.1 (ADR 0059 items 12, 16, 19 to 21; PD-110): the owner runs restore as the root step of 4.6 and types the recovery key there; there is no Touch ID enrolment and no app. For each file, the age header parse, the decryption and the capped framing read up to the `.hmac` member come first and run in the core on unauthenticated bytes (PRD OQ-53, OQ-131); the header parse and the framing read are capped and fuzzed. The core then verifies the `.hmac` member, and every other parse of the file waits for that check. Restore stops at the first gap in the chain and names the records whose latest changes are lost. Step 5 holds: the recovery key and K_auth rotate, and the new recovery key is shown once under the rules of setup.
+
 ### 6.15 Recovery key re-issue on a working Mac (PD-20, FR-33, FS-04)
 
 1. The owner starts "re-issue recovery key" in the Kexat window: owner action `reissue_recovery_key`, one Touch ID.
 2. Full rotation, as 6.14 step 5 but without a restore (F5 ruling, RT-2): new MK, K_db, K_val with reseal, K_name, RK, K_auth, recipient; slot D re-wrapped to the unlock public key (SA-D4); epoch raised.
 3. Quiet phase as in 6.2 step 4, with the override logged at once (ADR 0039 amendment of 2026-12-11, Proposed); the write hold of 5.3.1 step 7 applies until the commit. New RK displayed and typed back; new backup written and verified with it; supersession marker; reachable old-epoch files deleted; copy 2 marked stale and the owner asked to mount it (F5 RT-6). Re-issue may finish without copy 2 mounted (PD-37 e).
 4. The owner is told that copies outside Kexat's reach stay readable with the old key (F5 7.1 item 4).
+
+0.1 (ADR 0059 item 19): this flow does not exist; `reissue_recovery_key` is absent. Only a restore makes a new recovery key (PD-110).
 
 ### 6.16 Touch ID outage, fingerprint change and missing keys (PD-45, E-2, F1 RT-2, F1 RT-3)
 
@@ -1066,6 +1256,8 @@ Amended 2026-12-08 (PD-45, ADR 0010 option 3). There is no device code, no slot 
 3. Stated costs, accepted (PD-45): any fingerprint change means a restore; the recovery key is typed on this Mac in that rare event (F1 RT-3 residual), reduced but not removed by the quiet phase.
 4. Against T-099 (a thief with the Mac and the login password adds a finger): the invalidated keys cannot be replaced without RK, which the thief does not have, so the thief cannot re-enrol. A T-099 case stays in F1/SP-13.
 
+0.1 (ADR 0059 items 2 and 3): 0.1 uses no Touch ID, so neither case arises. A generation whose vault key file is missing is incomplete, so the core enters `degraded` with the reason "data missing" and offers restore (start-up rule of 5.3). Proposed, not decided: the same for a key file that is present but that the core refuses (ADR 0008, amendment of 2026-12-22; PRD OQ-137).
+
 ### 6.17 Update (F3 ruling, PD-04, PD-26)
 
 1. The core has the courier fetch the signed update manifest as a job with no secret (6.23, PD-71), verifies its signature over the raw bytes, has the helper parse it and pushes `notice{kind: update_available}` (3.11, ADR 0041 and its amendment of 2026-12-11). The app shows an informational notice: expected file name, size and SHA-256 checksum, and the instruction to check the downloaded file against the checksum before opening it (PD-47). Security releases are marked as such. The app opens the compiled-in download page. Proposed (ADR 0049, Proposed; unproven until F3/S15 passes): the owner then picks the downloaded file in the Kexat window, the core hashes its own copy against `file_sha256` and the app opens the Installer only on that verified copy (3.11).
@@ -1074,12 +1266,16 @@ Amended 2026-12-08 (PD-45, ADR 0010 option 3). There is no device code, no slot 
 4. Running shims and the app at or above the peer floor and inside the protocol range keep working: their build stays in the pinned hash set (4.1), and each shim reconnects and registers a new session with no grant from before the update (3.5). Older ones get `client_outdated` and exit; MCP clients may not restart a server on their own (F3 RT-2), so the message tells the agent's user to restart the session.
 5. Installing an older package: the older core reads the core floor after unlock, relocks with "install build N or later". Bad releases are rolled back by shipping a higher build.
 
+0.1 (ADR 0059 items 2, 12, 19 and 23; PRD OQ-125): the owner installs through the root step `kexat update <file>`: the core hashes the streamed package against the signed manifest and writes it to a core-owned directory, and the owner opens only that copy. The new core opens the vault on its own, without the owner. Step 3 has no Secure Enclave key move and step 4 has no app and no pinned hash set (4.1, 0.1 note). SA/S-15 gates this path.
+
 ### 6.18 Owner logout (PD-04, FR-40)
 
 1. The owner logs out. The owner's `loginwindow` exits; the console user changes.
 2. The core's next poll (at most 2 seconds) or the console-user notification finds that the pinned session `loginwindow` (3.1 item 5) no longer exists; a second check confirms (SA-D1).
 3. The core wipes MK and subkeys, ends grants, sessions and popups, closes helper jobs, sets `locked`. Agent processes that survive logout get `vault_locked`. What a logout does to a courier job in flight is open with PRD OQ-60; recommended: the core closes every job connection, so the courier wipes its value and exits, and the agent gets the reply-withheld code as after a seal (ADR 0050).
 4. At the next login, unlock as 6.3.
+
+0.1 (ADR 0059 item 2; PRD OQ-116): there is no logout lock; a logout does not lock the vault.
 
 ### 6.19 Uninstall (OPE-01, SA-D15)
 
@@ -1135,6 +1331,8 @@ The tightening kinds `seal` and `end_grants_and_sessions` need no Touch ID and a
 7. **End all grants and sessions (`end_grants_and_sessions`, ADR 0048).** On the owner channel only (recommended in ADR 0048: from the Kexat window, not the menu bar item), no Touch ID: the core ends every grant and session, withdraws every open request with reason `ended` (whether a withdrawn popup counts toward the cut-off follows PD-07 and ADR 0019 unchanged), and closes every agent-socket connection; the vault stays unsealed and Free keeps working. Agents see `vault_unavailable` until their shims have re-registered.
 8. Stated limit (T-011, T-079, T-132, T-133): a window-driving agent, or a same-user process that reaches the menu bar item or holds the owner connection, can seal or end grants without Touch ID: denial of service only, which the owner's Touch ID clears. No SEC 11 claim is made for either action.
 
+0.1 (ADR 0059 items 2 and 19, M7): there is no Seal and no `end_grants_and_sessions`. The owner can stop Kexat with `/usr/bin/sudo /bin/launchctl disable system/<label>` and `/usr/bin/sudo /bin/launchctl bootout system/<label>`, then `/usr/bin/sudo -k`. This is an available action, not a claimed control.
+
 ### 6.22 Passkey creation by an agent (ADR 0052, built last; PD-74, PD-68, PD-72, PD-89, C-1)
 
 1. On a site's registration page the page calls `navigator.credentials.create`; the extension's wrapper passes the request through the host to the core as flat frames. Passkey requests start in the page, not as a tool (PD-66).
@@ -1187,6 +1385,8 @@ The core is a single process. Each socket connection is served by its own thread
 
 **Liveness without self-kill (REL-07, SA-D14).** The actor updates a heartbeat every second. A thread that holds no locks serves `status_request` on `run/owner.sock` (4.2) from that heartbeat; if it is older than 15 seconds the app shows "Kexat not responding" with the reason class. The core does not kill itself: PD-04's lock on a restart is accepted for crashes, and a hang is not turned into one automatically. The owner restarts the core deliberately, by restarting the Mac or by running the command the Kexat window shows, `sudo launchctl kickstart -k system/<id>.kexatd` (one admin prompt); the core then starts `locked` and the owner unlocks with Touch ID (PD-04). Agents meanwhile get `vault_unavailable` from their own shim after the per-call deadline (4.1, with its exception for 0.1 `http_request`).
 
+0.1 (ADR 0059 items 2, 3 and 19, M3): the core goes from `locked` through `unlocking` to `unlocked` on its own at every start. Touch ID, a Seal and a logout do not move the state, because 0.1 has no Touch ID, no Seal and no logout lock. Of the two ways out of `held` in 5.6, `accept_older_vault` does not exist and a restore is a root step; how 0.1 enters and leaves `held` is open in PRD OQ-139 and OQ-169 (0.1 note of 5.6). A restore as a root step, or a fixed build, leads out of `degraded`.
+
 ### 7.2 Request lifecycle (popup requests)
 
 ```mermaid
@@ -1227,6 +1427,8 @@ stateDiagram-v2
 - **Touch ID absent entirely (PD-40, amending PD-05):** when the app reports no biometric hardware at all, an Ask request is refused at once with `touch_id_unavailable`: no popup, not counted (4.4 step 7). When Touch ID exists but is temporarily unavailable, PD-05 applies as written: the popup is shown, ends with `touch_id_unavailable` and counts.
 - **Activation delay and queue count (T-020):** every newly shown popup carries `waiting_count`, and the app starts the Touch ID evaluation only after the 1.5-second non-activation delay (3.3). The delay is part of display; the 5-minute clock (C-2) still starts at display.
 - **Screen locked (REL-14 b, PD-29):** an approval survives a screen lock and still ends at session end or after one hour (7.2 grant lifecycle). An Ask request made while the app reports `screen_locked` (`environment_report`, 4.2), from a session with no live grant for that secret, that would open a new request, is refused at once with `owner_away`: no popup, not counted (4.4 step 7). A request made before the lock keeps its popup and counting. The agent may ask again after the owner unlocks. Never and unknown secrets keep `nothing_available` (PD-10). This amends PD-07's counting for this case, EC-06 and AC-09.
+
+0.1 (ADR 0059 item 3): there is no popup queue and no request lifecycle (7.2).
 
 ### 7.4 Helper pool and sessions
 
@@ -1298,6 +1500,8 @@ stateDiagram-v2
 | Hostile or malformed frames from the host, or a fill result with no matching request id | Core decoder, request-id check | That message is refused with a typed error; no fill is delivered without its single-use request id; never a core trap | None needed; frames join the hostile-input corpus (SA/S-11) | ADR 0052 (h), ADR 0005 |
 | Host connection fails admission or the parent-process check | Peer admission (4.1), PD-78 (b) | Connection refused; recommended: the Kexat window shows a notice | None needed | PD-78 |
 | User-level native messaging manifest added beside the root-owned one | Not detected by Kexat (which manifest Chrome prefers is UNVERIFIED until SA/S-11) | Covered by the stated limit of PD-75 | Recorded by SA/S-11 | PD-78 (a), T-046 |
+
+0.1 (ADR 0059 items 2, 3, 12, 13 and 22): there is no app, Kexat window, helper, Touch ID, popup, Seal or logout lock, so the failures, notices and recovery steps above that name them do not apply. The free-disk floor refuses new writes before `ENOSPC`, and the `reserve` file is kept for restore only (item 22). Except for the backup warning, which is the staleness banner in every reply and the copier's macOS notification (item 21), no record sets where 0.1 shows the owner the notices that the window shows in 0.2 (PRD OQ-149).
 
 ---
 
@@ -1376,6 +1580,8 @@ Without log-delta files, a day of use with no change costs one daily snapshot in
   Builds keep their dSYMs archived by build UUID so a report the owner sends can be symbolicated. The PRD requirement for diagnostics is FR-51, decided as PD-41 (formerly OQ-43).
 - **Crash reports:** `RLIMIT_CORE` zero for core, helper and courier; macOS crash reports contain stack traces only. Panics in the core are treated as security bugs (F2 9, ADR 0005).
 
+0.1 (ADR 0059 item 13): there is no Kexat window. No record sets where 0.1 shows the owner what this section shows there (PRD OQ-149), except the backup warning: the staleness banner in every reply and the copier's macOS notification (item 21).
+
 ---
 
 ## 11. Deployment topology and file layout
@@ -1412,6 +1618,38 @@ Single Mac, three role accounts (core, helper, courier), owner session. Paths un
 | Kexat extension source tree, loaded unpacked into the agent's Chrome profile | owner | Not installed by the package; writable by programs of the owner account (PD-65 (b), stated limit) |
 
 Every binary: ad hoc signature (no Developer ID, PD-47), hardened runtime, secure timestamp where ad hoc signing allows it (UNVERIFIED), no `get-task-allow`, no DYLD or library-validation exceptions, same `CFBundleVersion` per release, arm64 only. The package is not notarized and carries a published SHA-256 checksum. Supported: Apple silicon with Touch ID (built in or Magic Keyboard with Touch ID), macOS 15 or later (E-1, decided as PD-30). Test matrix macOS 15, 26 and 27.
+
+0.1 (ADR 0059 items 2, 12, 13, 16, 17, 19 to 21 and 23; PRD OQ-116, OQ-124, OQ-125, OQ-128): there are two role accounts, the vault (`_kexat`) and the courier (`_kexat-courier`), and the owner session. The table below replaces the one above for 0.1. The platform floor in 0.1 is Apple silicon with macOS 15 or later: 0.1 does not use Touch ID, so a Mac without working Touch ID can run it, and the Touch ID part of the floor applies from 0.2 (ADR 0059 Consequences; ADR 0031 amendment of 2026-12-21). "Not set" means that no record gives the value.
+
+| Path | Owner | Group | Mode | Written by | What for |
+|---|---|---|---|---|---|
+| `/Library/Application Support/Kexat/` | root | wheel | 0755 | Package | Install root |
+| `…/bin/kexatd` | root | wheel | 0755 | Package | Core daemon |
+| `…/bin/kexat` | root | wheel | 0755 | Package | Command line and MCP server; run by the owner through `sudo` for the root steps (ADR 0059 item 19); run as the backup copier by the LaunchAgent below |
+| `…/bin/` courier binary (name set at M0) | root | wheel | 0755 | Package | Courier (3.14) |
+| `…/bin/kexat-uninstall` | root | wheel | 0755 | Package | Uninstall tool (6.19), run by the owner through `sudo` |
+| `…/.accounts` | root | wheel | 0644 | Package (postinstall) | `GeneratedUID` marker for the two role accounts (3.11) |
+| `/Library/LaunchDaemons/<id>.kexatd.plist` | root | wheel | 0644 | Package | Core job |
+| Courier LaunchDaemon plist under `/Library/LaunchDaemons/` (name set at M0) | root | wheel | 0644 | Package | Courier job (3.14) |
+| Copier LaunchAgent plist under `/Library/LaunchAgents/` | root | not set | not set; not writable by the owner account | Package | Starts `bin/kexat` as the backup copier in the owner's session (5.4); the only LaunchAgent the package installs |
+| `…/data/` | `_kexat` | not set | 0700 | Package (postinstall) creates it, core writes in it | Vault state (5.3); the root install step excludes it from Time Machine |
+| `…/data/CURRENT` | `_kexat` | not set | not set | Core | Names the committed generation (5.3) |
+| `…/data/g<n>/` | `_kexat` | not set | not set | Core | The committed generation: database, closed log segments, `floor.hint`, `owner.hint` and the vault key file of the next row |
+| Vault key file in `…/data/g<n>/` | `_kexat` | not set | 0600 | Core | Opens the vault without the owner; takes the place of `slot_d.bin` (5.3) |
+| `…/data/tmp/` | `_kexat` | not set | not set | Core | Finished backup ciphertext, never plaintext (5.3) |
+| `…/data/state/` | `_kexat` | not set | not set | Core | State files: crash-loop counter, last `degraded` reason, backup high-water mark (5.3) |
+| `…/data/reserve` | `_kexat` | not set | not set | Core | Reserve file, kept for restore only (ADR 0059 item 22) |
+| Backup retention directory | `_kexat` | not set | not set; agents cannot touch it | Core | The full current retention set, ciphertext only (5.4) |
+| Update directory, outside the generation directories | `_kexat` | not set | 0755 | Core | The copy of the update package that the core checked against the signed manifest; the owner opens only this copy (ADR 0059 item 23, ADR 0049) |
+| `…/run/` | `_kexat` | not set | 0755 | Package (postinstall) creates it, core writes in it | Socket directory |
+| `…/run/owner.sock` | `_kexat` | not set | 0600 | Core | Root steps only, served only to a peer with euid 0 (ADR 0059 items 16, 19, 20 and 23) |
+| `…/run/agent.sock` | `_kexat` | not set | 0600 plus ACL for the owner uid | Core | Agent socket (4.1) |
+| Courier socket (path set at M0) | `_kexat` | not set | 0600 (`SockPathOwner`, `SockPathMode`) | launchd | Courier job socket (3.14, 4.3.1) |
+| Copy 1 folder, copy 2 volume | owner | not set | not set | Copier | Ciphertext snapshots, change deltas, segments, markers |
+
+The backup place and the write-limit values are set only by the root install step, and the values it sets are stored root-owned (ADR 0059 item 19).
+
+Absent in 0.1: `Kexat.app`, its LaunchAgent and the Secure Enclave key references; `bin/kexat-parse`, `helper/`, `helper/parse.sock`, the helper's plist and its role account; the native messaging host, its Chrome manifest, the extension and the fill socket; `run/ssh/agent.sock` and `run/gateway.sock`; and `slot_d.bin`.
 
 ---
 
@@ -1735,7 +1973,7 @@ ADRs are in `docs/adr/NNNN-slug.md` (index: [docs/adr/README.md](../adr/README.m
 | 0001 | Core as a root-installed LaunchDaemon under a namespaced role account (`core-launchdaemon-role-account`) | accepted | F3 ruling, C-6, F3 RT-7 |
 | 0002 | Single release train: signed notarized .pkg, everything root-owned, app outside /Applications (`single-pkg-release-train`) | accepted (app location proposed, SA-D6); amended (DP-3, PD-47); amended 2026-12-11 (the courier and the browser bridge in the package) | F3 ruling, C-6, F3 RT-8 |
 | 0003 | Swift everywhere, no third-party build-time code, dependency allowlist (`swift-everywhere`) | superseded by 0044 (PD-50); earlier amendments: DP-3 Sparkle removed, DP-11 extension toolchain, DP-12 swift-crypto test-only | F2 ruling |
-| 0004 | Sandboxed parser helper under its own role account, launchd socket-activated, one process per job (`parser-helper-role-account`) | accepted (launch shape proposed, SA-D2, SA-D9); amended (DP-1 parsing scope and `restore` job, DP-3 `manifest` job, DP-9 packet-filter fallback); amended 2026-12-11 (code-signature evaluation in the IND-06 scope); amended 2026-12-11 (TLS and HTTP parsing leave the core for the courier, ADR 0050, accepted with it on 2026-12-12, pending SA/S-10); amended 2026-12-11, accepted with ADR 0050 and ADR 0052 on 2026-12-12 (the update check and website login inputs: no TLS client in the core, signup rules parsed in the helper, extension messages never parsed in the core); amended 2026-12-13, proposed with ADR 0057 and accepted only with it (the `http_resp` job removed) | F2 ruling, F3 ruling |
+| 0004 | Sandboxed parser helper under its own role account, launchd socket-activated, one process per job (`parser-helper-role-account`) | accepted (launch shape proposed, SA-D2, SA-D9); amended (DP-1 parsing scope and `restore` job, DP-3 `manifest` job, DP-9 packet-filter fallback); amended 2026-12-11 (code-signature evaluation in the IND-06 scope); amended 2026-12-11 (TLS and HTTP parsing leave the core for the courier, ADR 0050, accepted with it on 2026-12-12, pending SA/S-10); amended 2026-12-11, accepted with ADR 0050 and ADR 0052 on 2026-12-12 (the update check and website login inputs: no TLS client in the core, signup rules parsed in the helper, extension messages never parsed in the core); amended 2026-12-13, proposed with ADR 0057 and accepted only with it (the `http_resp` job removed); amended 2026-12-09 (PD-48, PD-50, PD-56); amended 2026-12-12 (ADR 0050 and ADR 0052 accepted); amended 2026-12-22, proposed with ADR 0057 and accepted only with it (the provider and the cut rule); superseded by ADR 0059 for 0.1 only (accepted 2026-12-21), returns in 0.2 | F2 ruling, F3 ruling |
 | 0005 | Non-trapping input handling in the core (`core-non-trapping-input`) | accepted | F2 RT-2 |
 | 0006 | XPC transport: three Mach services, one requirement per listener, privileged client pinning (`xpc-listeners`) | superseded by 0044 (PD-50) | F3, F4 RT-10 |
 | 0007 | Peer admission by build floor plus wire-protocol version (`peer-floor-protocol-version`) | accepted (shape proposed, SA-D5); amended 2026-12-11, proposed (pinned hash set for N-1 peers, shim reconnect, one live owner connection, pre-admission bound; pending OQ-63); amended 2026-12-11 (the fill listener returns: the native messaging host is an admitted peer on its own socket; the courier is never admitted on a core listener); amended 2026-12-22, proposed with ADR 0060 (the hello of 0.1: version, build, client kind and label, answered with build and the fields of the fixed lines, the state of the core among them) | F3 ruling, F4 ruling |
