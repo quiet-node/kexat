@@ -147,3 +147,50 @@ The content of this amendment is Proposed with ADR 0057 and is accepted only wit
 - The gaps listed under Consequences above stay open; this amendment closes only the pending `hmac` confirmation.
 
 **Revisit conditions.** A practical attack on HMAC-SHA-1 as a pseudorandom function; an audit finding in `sha1` or `hmac`; a request for HOTP with a stored counter, another period or digit count, or another algorithm; a seed issuer below 80 bits that the owner needs.
+
+## Amendment (2026-12-22): byte layout of the TOTP seed record for release 0.1 (Proposed)
+
+**Status of this amendment: Proposed.** Maintainers accept or reject it, after the ADR 0042 internal cryptography review of it is recorded with no blocking finding. It depends on the amendment of 2026-12-22 "TOTP for 0.1" above (the TOTP amendment below), also Proposed, and is not accepted before it. It changes no text above.
+
+**Context.** Item 7 of the TOTP amendment stores the seed and its three parameters in the record's authenticator seed field (ADR 0051) under the existing value seal, and gives no bytes for them. ADR 0051 names the field and gives no encoding either. The ADR 0016 amendment of 2026-12-13 (Proposed) does not cover it: an AEAD plaintext is not a covered input (its rule 1), so its rule 15 does not list this field. Two builds could therefore store the same seed in different bytes. This amendment fixes the bytes and nothing else.
+
+**Scope.** Release 0.1 (ADR 0059 item 11). The accepted algorithms, digit counts, periods and seed lengths are those of item 4 of the TOTP amendment, unchanged. HOTP with a stored counter is not offered in 0.1, so the record has no counter field. A later release that needs another field or value takes a new record version.
+
+**Decision.**
+
+1. **The record.** Construction: none of its own. It is plaintext inside the value seal of ADR 0013 (ChaCha20-Poly1305 under K_val), with the same associated data as every other payload (ADR 0013, amendment of 2026-12-22 on the byte layout of the value seal, Proposed). It adds no key, no label and no associated data. The integer widths and the length prefix follow rules 6 and 7 of the ADR 0016 amendment of 2026-12-13, by choice, so that Kexat has one way to write a number.
+
+    | # | Field | Encoding (rule n) | Width or cap | Allowed values |
+    |---|---|---|---|---|
+    | 1 | Record version | u8 format version (rule 6) | 1 byte | 1 |
+    | 2 | Algorithm | u8 closed enumeration (rule 6) | 1 byte | 1 = HMAC-SHA-1, 2 = HMAC-SHA-256, 3 = HMAC-SHA-512 |
+    | 3 | Digits | u8 (proposed choice, below) | 1 byte | 6, 7, 8 |
+    | 4 | Period, in seconds | u64 big-endian duration (rules 5 and 6) | 8 bytes | 30, 60 |
+    | 5 | Seed | u32 big-endian byte count, then the raw seed bytes after base32 decoding (rule 7) | 4 bytes, then 10 to 64 bytes | Any bytes |
+
+    The record is 15 bytes plus the seed: 25 to 79 bytes.
+
+    - **Proposed choices.** The field order, the algorithm numbers and the digit width are fixed by no other record. The algorithm value 0 is not assigned, so a zeroed byte is not a valid algorithm. The digit count is a u8 because it is one of a closed set of three values, not an open count.
+    - **Every parameter is present.** The record always states all three parameters, as item 4 of the TOTP amendment requires of the socket decoder. There is no "default" marker.
+    - **What is not stored.** The base32 text, the `otpauth` URI, and the issuer and account name that a URI can carry are not in the record. ADR 0051 names only the seed, and the TOTP amendment only the seed and its three parameters.
+
+2. **Encoding.** The core builds the record from the seed and the three explicit parameters of the socket frame (ADR 0059 item 12). It checks every value against the table first and refuses a value outside it with a typed error, so no invalid record is sealed. One set of values has exactly one encoding.
+
+3. **Decoding: reject, do not repair.** The core decodes the record after the value seal has verified. It is given the exact bytes of the authenticator seed field and refuses, with a typed error and no code computed: a record version other than 1; an algorithm, digit count or period outside the table; a seed length under 10 or over 64, checked before any seed byte is read; fewer bytes than the length states; and any byte after the seed. It applies no default, rounds nothing and tries no other version. The error never carries a byte of the record. The record and the seed stay in the secret buffer type (item 8 of the TOTP amendment).
+
+4. **Place in the payload.** A website login's payload can also hold a password, a username, notes and custom fields (ADR 0051). How those fields are joined is not recorded and is left to an amendment of ADR 0051 (ADR 0013, amendment of 2026-12-22, item 5). Whatever form it takes, it hands this record over as one delimited byte string.
+
+5. **The HMAC input, restated.** The HMAC key is the raw seed bytes of field 5, without the length prefix. The HMAC message is the time step T as exactly 8 bytes, most significant byte first, with T = floor(unix time / period) and T0 = 0 (items 2 and 5 of the TOTP amendment). RFC 4226 and RFC 6238 define this input, not Kexat, so it carries no label (ADR 0016 amendment of 2026-12-13, rule 1).
+
+**Evidence.**
+
+- RFC 4226 section 5.1: C is the "8-byte counter value, the moving factor"; section 5.2: HOTP(K,C) = Truncate(HMAC-SHA-1(K,C)), and "The Key (K), the Counter (C), and Data values are hashed high-order byte first." VERIFIED (https://www.rfc-editor.org/rfc/rfc4226.txt , fetched 2026-12-22).
+- RFC 6238 section 4.2: "TOTP = HOTP(K, T)" and "T = (Current Unix time - T0) / X, where the default floor function is used in the computation"; section 4.1: the default T0 is 0. VERIFIED (https://www.rfc-editor.org/rfc/rfc6238.txt , fetched 2026-12-22).
+
+**Consequences.**
+
+- **Reading of item 7 of the TOTP amendment.** Its "no new storage layout" is read as: no new table, column, file or seal. The bytes inside the field, which it leaves unstated, are the ones above.
+- **Dependents at acceptance.** The authenticator seed row of ADR 0051 (fields per type) gains a pointer to this record. The record version joins the format versions of IMPLEMENTATION_PLAN 6.2, and the layout is published in the format document under `docs/format/`. The ADR index entry of this ADR is updated.
+- **Vectors needed, not written here.** They wait for M1, beside the TOTP vectors of item 9 of the TOTP amendment, with throwaway seeds: one record for each algorithm, digit count and period, and seeds of 10 and 64 bytes. Refusal cases: record version 0 and 2; algorithm 0 and 4; digits 5 and 9; period 0, 31 and 2^64-1; seed length 9 and 65; a length one more and one less than the bytes present; an empty input. The decoder joins the fuzz gate as every decoder does (AGENTS.md section 7.3).
+- **What stays open.** The serialization of a payload with several fields (item 4), and the value-seal nonce rule (PRD OQ-109), which this record inherits.
+- No guard changes, and no security claim is added (SEC 11 unchanged).
