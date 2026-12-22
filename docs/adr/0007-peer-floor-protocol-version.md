@@ -100,7 +100,7 @@ ADR 0059 item 12 (PRD OQ-132) proposes that in 0.1 the core admits a peer on its
 Proposed with ADR 0060 and accepted only with it. It sets how the version and floor checks of this ADR travel in release 0.1:
 
 - **Protocol version.** It is a field in the header of every frame, not only of the first message. Each channel has its own number, 1 in 0.1, and 1 is the only version supported, since no earlier release exists. Any other version is refused with `client_outdated` and a close. The range policy (the current and the previous version) applies from the first version bump.
-- **Build.** The client states its build in the hello, the first frame of a connection, and the core answers with its own build and lock state. A build below the peer floor is refused with `client_outdated` and a close.
+- **Build.** The client states its build in the hello, the first frame of a connection, and the core answers with its own build and the fields of the fixed lines, the state of the core among them (ADR 0060). A build below the peer floor is refused with `client_outdated` and a close.
 - **Second owner connection.** The `owner_channel_busy` refusal of the amendment of 2026-12-11 is the hello reply, with the peer's process id and, when it could be read, its path.
 - **Core restart.** `kexat` itself makes the reply-withheld code of PRD PD-82 when an `http_request` ends without a valid reply after its whole frame was written.
 - **Fixed for good.** The frame header, the refusal frame and the number of `client_outdated` never change in later versions, so an old client and a new core can always tell each other so.
