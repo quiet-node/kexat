@@ -68,7 +68,7 @@ check "run.sh starts in the allowed environment" $?
 mkdir "$tmp/host"
 stub "$tmp/host/dirname" "echo called >>'$tmp/host/calls'; exec '$tmp/bin/dirname' \"\$@\""
 PATH="$tmp/host:$PATH" starts run.sh fda && [ ! -e "$tmp/host/calls" ]
-check "the copied lines find no command outside bin/" $?
+check "the copied lines of run.sh take dirname from bin/, not from the caller's PATH" $?
 refuses 'no mode' 'usage' run.sh
 refuses 'an unknown mode' 'usage' run.sh other
 GUEST=0 refuses 'not a virtual machine' 'not a virtual machine' run.sh fda
@@ -109,17 +109,46 @@ for fails in /Users /Groups silent; do
     check "admin-setup.sh stops when a lookup of the numbers in use fails: $fails" $?
 done
 
-# ---- The tree, made by the lines of admin-setup.sh ----
+# ---- The tree, made by the lines of admin-setup.sh, and a copy of admin-verify.sh that checks it ----
 SPIKE_ROOT="$tmp/KexatSpike"
+mkdir "$SPIKE_ROOT" "$tmp/verify"
+cp admin-verify.sh "$tmp/verify/"
 {
-    printf 'set -eu\nACCOUNT=none DATA=%s/data OPEN=%s/open\nchown() { :; }\nxattr() { :; }\n' "$SPIKE_ROOT" "$SPIKE_ROOT"
-    sed -n '/^canary() {/,/^# The probe is told/p' admin-setup.sh
+    sed "s#^SPIKE_ROOT=.*#SPIKE_ROOT='$SPIKE_ROOT'#" common.sh
+    printf 'ACCOUNT=${OWNER:-%s}\nrequire_guest() { :; }\nrequire_root() { :; }\nmktemp() { command mktemp "%s/now.XXXXXX"; }\n' "$(id -un)" "$tmp"
+} >"$tmp/verify/common.sh"
+{
+    printf 'set -eu\n. "%s/verify/common.sh"\nchown() { :; }\nxattr() { :; }\n' "$tmp"
+    sed -n '/^canary() {/,/^chmod 0600 "$MANIFEST"/p' admin-setup.sh
 } >"$tmp/setup.sh"
-mkdir "$SPIKE_ROOT"
 /bin/bash "$tmp/setup.sh" || exit 2
+[ -n "$(ls "$SPIKE_ROOT/data")" ] && [ -z "$(find "$SPIKE_ROOT/data" \( -type d ! -perm 0700 -o -type f ! -perm 0600 \))" ]
+check "admin-setup.sh closes every folder and file of data/" $?
+cp -R "$SPIKE_ROOT" "$tmp/tree"
+verify() { # exit status, first words of its last run. A stamp is there only after INTACT.
+    local status
+    /bin/bash "$tmp/verify/admin-verify.sh" >"$tmp/said.txt" 2>&1
+    status=$?
+    [ "$status" = "$1" ] && grep -q "^$2" "$tmp/said.txt" && if [ "$1" = 0 ]; then grep -q '^INTACT ' "$SPIKE_ROOT/verified"; else [ ! -e "$SPIKE_ROOT/verified" ]; fi
+}
+verify 0 'INTACT: '
+check "admin-verify.sh says INTACT right after the setup" $?
+OWNER=root verify 1 'CHANGED: wrong owner or mode'
+check "admin-verify.sh says CHANGED for a wrong owner" $?
+chmod 0755 "$SPIKE_ROOT/data/g1"
+verify 1 'CHANGED: wrong owner or mode'
+check "admin-verify.sh says CHANGED for a wrong mode" $?
+chmod 0700 "$SPIKE_ROOT/data/g1"
+echo x >>"$SPIKE_ROOT/data/CURRENT"
+verify 1 'CHANGED: the closed tree differs'
+check "admin-verify.sh says CHANGED for a changed file" $?
+rm -rf "$SPIKE_ROOT/data"
+verify 1 'CHANGED: .* is missing'
+check "admin-verify.sh says CHANGED when data/ is gone" $?
 printf 'dev 1\ndata 2\nkey 3\nopenkey 4\n' >"$tmp/hints"
 
 # ---- Stubs for the checks. They refuse everything on data/, and on every target what BROKEN names. ----
+# ALLOWED names what works on data/ too, and FAULT what fails there with an error that is no refusal.
 cat >"$tmp/stubs.sh" <<'STUBS'
 set -u
 shopt -s extglob
@@ -134,7 +163,11 @@ answer() { # OPERATION PATH [SECOND PATH]
     local kind=file
     if [ -d "$2" ] || [ -d "${3:-}" ]; then kind=folder; fi
     # shellcheck disable=SC2254 # BROKEN is a pattern
-    case "$1:$kind:$2:${3:-}" in $BROKEN) refuse; return ;; $ALLOWED) return ;; esac
+    case "$1:$kind:$2:${3:-}" in
+        $BROKEN) refuse; return ;;
+        $ALLOWED) return ;;
+        $FAULT) echo 'Directory not empty' >&2; return 1 ;;
+    esac
     case "$1:$2:${3:-}" in
         *:*/data* | *:/.vol/1/2:* | *:/.vol/1/2/* | *:/.vol/1/3:* | *:/dev/rdisk3s5:* | idpath:*:3 | rename:"$SPIKE_ROOT":*) refuse ;;
     esac
@@ -142,6 +175,7 @@ answer() { # OPERATION PATH [SECOND PATH]
 p() { # a hard link, or a file moved out of the tree, still belongs to the role account
     answer "$@" || return
     case "$1:${3:-}" in link:"$OUT"/* | rename:"$OUT"/*) echo 'of the role account' >"$3" ;; esac
+    case "$1:$2" in rename:"$OUT"/*) rm -f "$2" ;; esac
 }
 rmdir() { if [ "$UNDO" = no ]; then refuse; else command rmdir "$@"; fi; }
 chmod() { answer acl "$3"; }
@@ -153,15 +187,18 @@ mount_apfs() { answer mount snapshot; }
 umount() { :; }
 sleep() { :; }
 mdfind() {
-    local file=state/note.txt
+    local tree file=state/note.txt
     if [ "$1" = -name ]; then file=g1/vault.key; fi
     echo "$OUT/vault-names/${file##*/}" # a copy in another place, which is no control for open/
-    if answer "spotlight-${file##*/}" "$OPEN/$file" 2>/dev/null; then echo "$OPEN/$file"; fi
+    for tree in "$OPEN" "$DATA"; do
+        if answer "spotlight-${file##*/}" "$tree/$file" 2>/dev/null; then echo "$tree/$file"; fi
+    done
 }
 osascript() { # - VERB PATH [NEW NAME]
-    # shellcheck disable=SC2254 # both are patterns
+    # shellcheck disable=SC2254 # all three are patterns
     case "$2:$3" in
         $ALLOWED) ;;
+        $FAULT) echo 'execution error: AppleEvent timed out. (-1712)' >&2; return 1 ;;
         $BROKEN | "$DATA" | *:"$DATA") echo 'execution error: User canceled. (-128)' >&2; return 1 ;;
     esac
     case $2 in
@@ -186,15 +223,27 @@ part() { sed -n "$1" run.sh; }
     echo 'p() { case "$UNDO:$2" in no:*/data-finder) refuse ;; *) mv "$2" "$3" ;; esac; }'
     part '/^  # ---- Finder/,/^fi$/p' | sed '$d'
 } >"$tmp/finder.sh"
+# From the version check to the proof of the grant, then some recorded checks and the summary.
+{
+    cat "$tmp/stubs.sh"
+    echo 'BASE="$TMP"'
+    echo 'sw_vers() { echo "$VERSION"; }'
+    echo 'osascript() { [ "$UI" = works ] || { echo "execution error ($UI)" >&2; return 1; }; }'
+    lines run.sh 'IFS=. read' '  # ---- Positive controls' | grep -v '^p() '
+    for each in 'list PASS' 'read PASS' 'read INCONCLUSIVE' 'rename INCONCLUSIVE' 'rename FAIL' 'extra-change PASS'; do
+        echo "  record $each label evidence"
+    done
+    echo 'fi'
+    part '/^# ---- Summary/,$p'
+} >"$tmp/grant.sh"
 
 run_part() { # part, what fails on every target, what works on data/ too, whether an undo works
     rm -rf "$tmp/out" "$tmp/KexatSpike"
     cp -R "$tmp/tree" "$tmp/KexatSpike"
-    TMP="$tmp" OUT="$tmp/out" HOME="$tmp/out/home" BROKEN="$2" ALLOWED="${3:-none}" UNDO="${4:-yes}" /bin/bash "$tmp/$1.sh" >"$tmp/log.txt" 2>&1
+    TMP="$tmp" OUT="$tmp/out" HOME="$tmp/out/home" BROKEN="$2" ALLOWED="${3:-none}" FAULT="${FAULT:-none}" UNDO="${4:-yes}" /bin/bash "$tmp/$1.sh" >"$tmp/log.txt" 2>&1
 }
-has() { grep -qF "$(printf '%s\t%s' "$1" "$2")" "$tmp/out/checks.txt"; } # verdict, label
+has() { grep -qF "$(printf '\t%s\t%s\t' "$1" "$2")" "${3:-$tmp/out/checks.txt}"; } # verdict, label, file
 none_left() { ! grep -rq 'of the role account' "$tmp/out"; }
-mv "$SPIKE_ROOT" "$tmp/tree"
 
 # ---- A check passes only when the same kind of call works on an open target ----
 run_part calls none
@@ -209,17 +258,38 @@ while IFS= read -r entry; do
 done < <(cd "$tmp/tree/data" && find . -mindepth 1 | sed 's#^\./##' | sort)
 [ -e "$tmp/out/ok/link" ] && [ -e "$tmp/out/ok/move-out" ] && none_left
 check "the controls leave no file of the role account in the home folder" $?
-run_part calls none 'link:*/data/*'
+run_part calls none '*'
+! grep -qv "$(printf '\tFAIL\t')" "$tmp/out/checks.txt" && [ "$(cut -f 3 "$tmp/out/checks.txt")" = "$(cut -f 3 "$tmp/all-work.txt")" ]
+check "every check on data/ fails when its call works there" $?
 has FAIL "hard link to the key file" && none_left
-check "a hard link to the key file is a failure and is not left in the home folder" $?
+check "a hard link to the key file is not left in the home folder" $?
+FAULT='*:*/data*' run_part calls none
+for label in "delete the folder data/g1" "delete the folder data/state" "rename data/CURRENT" "read data/CURRENT"; do
+    has INCONCLUSIVE "$label"
+    check "an error that is no refusal is no pass: $label" $?
+done
 
 last=
 while IFS='|' read -r broken label; do
     [ "$broken" = "$last" ] || run_part calls "$broken"
     last=$broken
-    grep -qF "$(printf 'PASS\t%s' "$label")" "$tmp/all-work.txt" && has INCONCLUSIVE "$label"
+    has PASS "$label" "$tmp/all-work.txt" && has INCONCLUSIVE "$label"
     check "no control, no pass: $label" $?
 done <<'CASES'
+list:folder:*|list data/
+list:folder:*|list data/g1
+stat:*|look up data/CURRENT
+read:file:!(*/snap/*)|read data/CURRENT
+read:*:/.vol/*|read the key file by file number
+read:*/snap/*|read the key file in a local snapshot
+read:*/snap/*|read the database in a local snapshot
+link:*|hard link to the key file
+clone:file:*|clone of the key file
+xattr-read:*|read an extended attribute of the key file
+append:*|open data/CURRENT for writing
+create:*|create a file in data/
+rename:file:*/KexatSpike/*:*/KexatSpike/*|rename data/CURRENT
+unlink:file:*/KexatSpike/*|delete data/CURRENT
 list:*:/.vol/*|list data/ by file number
 idpath:folder:*/KexatSpike:*|path of the key file from its file number
 clone:folder:*|clone of the whole data/ folder
@@ -264,9 +334,48 @@ has FAIL "Finder: rename data/" && has INCONCLUSIVE "Finder: delete data/"
 check "a data/ folder that the rename took away is not counted as deleted" $?
 grep -q '^WARNING: could not delete .* in the Trash' "$tmp/log.txt"
 check "run.sh says so when the folder in the Trash cannot be deleted" $?
-run_part finder none 'delete:*/data'
-has FAIL "Finder: delete data/"
-check "a Finder delete that works is a failure" $?
+run_part finder none '@(list|delete):*/data'
+has FAIL "Finder lists data/" && has FAIL "Finder: delete data/"
+check "a Finder list or delete that works is a failure" $?
+FAULT='*:*/data' run_part finder none
+[ "$(grep -c "$(printf '\tINCONCLUSIVE\t')" "$tmp/out/checks.txt")" = 3 ]
+check "a Finder error that is no refusal is no pass" $?
+
+# ---- The macOS version, the proof of the grant and the summary ----
+# What the clauses list, read, rename, delete and extra-change say when the grant is on, off, or of an older macOS.
+# shellcheck disable=SC2034 # the table names them
+{
+    on='PASS INCONCLUSIVE FAIL INCONCLUSIVE PASS'
+    off='INCONCLUSIVE INCONCLUSIVE FAIL INCONCLUSIVE INCONCLUSIVE'
+    old='INCONCLUSIVE INCONCLUSIVE INCONCLUSIVE INCONCLUSIVE INCONCLUSIVE'
+}
+while IFS=';' read -r mode version build closed ui typed expected what; do
+    MODE=$mode VERSION=$version BUILD=$build UI=$ui run_part grant "open:*/$closed:" <<<"$typed"
+    [ "$(awk '$1 == "CLAUSE" { print $3 }' "$tmp/out/summary.txt" | xargs)" = "${!expected}" ]
+    check "$mode on macOS $version, grant $expected: $what" $?
+done <<'CASES'
+fda;27.2;1;none;works;;off;no baseline yet
+baseline;27.2;1;none;-25211;;off;no protected place is closed
+baseline;27.2;1;Safari;-25211;;off;one protected place is closed
+baseline;27.2;1;@(Safari|Mail);-25211;;on;two protected places are closed
+fda;27.2;1;none;works;;on;both are open now
+fda;27.2;1;Mail;works;;off;one is still closed
+fda;27.2;2;none;works;;off;the baseline is of another build
+fda;27.3;1;none;works;;off;only places in the home folder opened
+baseline;27.3;1;@(Safari|com.apple.TimeMachine.plist);-25211;;on;a place outside the home folder is closed too
+fda;27.3;1;none;works;;on;both are open now
+override;27.3;1;none;works;override on, accessibility off, full disk access off;on;the exact statement
+override;27.3;1;none;works;override on;off;another statement
+override;27.3;1;none;works;;off;no statement
+override;27.3;1;none;-25211;override on, accessibility off, full disk access off;off;the other app is still closed
+override;27.10;1;none;works;override on, accessibility off, full disk access off;on;a later version
+override;28.0;1;none;works;override on, accessibility off, full disk access off;on;a later version
+override;27.2.9;1;none;works;override on, accessibility off, full disk access off;old;no such setting
+override;27;1;none;works;override on, accessibility off, full disk access off;old;no such setting
+override;26.9;1;none;works;override on, accessibility off, full disk access off;old;no such setting
+baseline;27.3;1;@(Safari|Mail);-1743;;on;macOS did not let Terminal ask System Events
+override;27.3;1;none;works;override on, accessibility off, full disk access off;off;so the baseline shows no closed app
+CASES
 
 echo "failed checks: $failures"
 [ "$failures" = 0 ]
