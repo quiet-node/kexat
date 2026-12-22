@@ -99,7 +99,7 @@ FLOOR = (
     # Files that define or evidence a gate (ADR 0047 item 6).
     ("docs/product/PRD.md", 0, True),
     ("docs/architecture/IMPLEMENTATION_PLAN.md", 0, True),
-    ("docs/security/SECURITY_ARCHITECTURE.md", 0, True),
+    ("docs/security/THREAT_MODEL.md", 0, True),
     ("docs/spikes/report.md", 0, True),
     # Spike code and reports (ADR 0047, amendment of 2026-12-14).
     ("experiments/F1-SP-14/README.md", 2, True),
@@ -140,6 +140,9 @@ FLOOR = (
     # so docs/adr/ is S3 as a whole; no per-file list can miss a new ADR.
     ("docs/adr/README.md", S3, True),
     ("docs/adr/0001-example.md", S3, True),
+    # These two documents define cryptographic constructions.
+    ("docs/architecture/SYSTEM_ARCHITECTURE.md", S3, True),
+    ("docs/security/SECURITY_ARCHITECTURE.md", S3, True),
     ("docs/format/labels.md", S3, True),
     ("docs/runbooks/release.md", S3, True),
     # Derived at least S2 (AGENTS.md section 8: parsers, socket code, logging;
