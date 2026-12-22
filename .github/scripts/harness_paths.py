@@ -175,7 +175,7 @@ def load_manifest(mode, blob):
 
 def split_manifest(doc):
     """Split a parsed Cargo.toml into its harness tables and everything else."""
-    harness = {"lints": doc.get("lints"), "profile": doc.get("profile")}
+    harness = {"lints": doc.get("lints"), "profile": doc.get("profile"), "workspace.lints": None}
     rest = {key: value for key, value in doc.items() if key not in ("lints", "profile")}
     workspace = doc.get("workspace")
     if isinstance(workspace, dict):

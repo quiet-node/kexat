@@ -146,6 +146,7 @@ WS_LINT = ROOT_CARGO.replace('"forbid"', '"allow"')
 WS_MEMBERS = ROOT_CARGO.replace('["crates/core"]', '["crates/core", "crates/x"]')
 WS_PROFILE = ROOT_CARGO.replace("overflow-checks = true", "overflow-checks = false")
 DOTTED_PROFILE = "profile.dev.overflow-checks = false\n\n" + ROOT_CARGO
+PACKAGE_WS = '[package]\nname = "x"\nversion = "0.0.0"\n\n[workspace]\n'
 LOOK_ALIKE = ".gіthub/workflows/x.yml"
 
 CASES = [
@@ -184,6 +185,20 @@ CASES = [
     ("[workspace.lints] change only", {"Cargo.toml": WS_LINT}, 0),
     ("[workspace.lints] and members change together",
      {"Cargo.toml": WS_LINT.replace('["crates/core"]', '["crates/core", "crates/x"]')}, 1),
+    ("new package with an empty [workspace], with src", {"x/Cargo.toml": PACKAGE_WS, **SRC}, 0),
+    ("new workspace with members only, with src",
+     {"x/Cargo.toml": '[workspace]\nmembers = ["crates/*"]\n', **SRC}, 0),
+    ("crate gains an empty [workspace], with src", {"crates/core/Cargo.toml": CRATE_CARGO + "\n[workspace]\n", **SRC}, 0),
+    ("new package with [workspace.lints], with src",
+     {"x/Cargo.toml": PACKAGE_WS + '[workspace.lints.rust]\nunsafe_code = "forbid"\n', **SRC}, 1),
+    ("new package with an empty [workspace.lints], with src",
+     {"x/Cargo.toml": PACKAGE_WS + "[workspace.lints]\n", **SRC}, 1),
+    ("new package with [workspace] and [lints], with src",
+     {"x/Cargo.toml": PACKAGE_WS + '[lints.rust]\nunsafe_code = "forbid"\n', **SRC}, 1),
+    ("new package with [workspace] and [profile.*], with src",
+     {"x/Cargo.toml": PACKAGE_WS + "[profile.release]\ndebug = true\n", **SRC}, 1),
+    ("[workspace] deleted with its lints, with src",
+     {"Cargo.toml": "[profile.release]\noverflow-checks = true\n", **SRC}, 1),
     ("[profile.*] change and src", {"Cargo.toml": WS_PROFILE, **SRC}, 1),
     ("profile set by a dotted key, with src", {"Cargo.toml": DOTTED_PROFILE, **SRC}, 1),
     ("Cargo.toml inside .github with src", {".github/fixture/Cargo.toml": CRATE_CARGO, **SRC}, 1),
