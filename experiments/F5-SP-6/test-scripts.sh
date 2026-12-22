@@ -81,8 +81,8 @@ ln -s "$tmp/linked/target.txt" "$tmp/linked/history"
 chmod 311 "$scan/locked"
 chmod 000 "$scan/plain/closed.txt"
 later=$(($(date +%s) + 3600))
-scanned() { # what is scanned, words of the last line, start time, path
-    printf 'synthetic-canary-0123456789\n%s\n' "$scan_key" | "$python" -I -B scan-disk.py "$3" "$4" >"$tmp/said.txt" 2>&1
+scanned() { # what is scanned, words of the last line, start time, path, record of an earlier scan
+    printf 'synthetic-canary-0123456789\n%s\n' "$scan_key" | "$python" -I -B scan-disk.py "$3" "${5-/dev/null}" "$4" >"$tmp/said.txt" 2>&1
     tail -n 1 "$tmp/said.txt" | grep -q "$2"
     check "scan-disk.py: $1" $?
 }
@@ -92,7 +92,14 @@ scanned 'a file that cannot be read does not count when it is older' 'secret=0 u
 scanned 'a path given as a symbolic link is read' 'secret=1 unreadable=0$' "$later" "$tmp/linked/history"
 scanned 'a missing path is skipped' 'files=0 canary=0 secret=0 unreadable=0$' 0 "$tmp/missing"
 scanned 'an empty path stops the scan' '^scan-disk: a path is empty$' 0 ''
-chmod 700 "$scan/locked"
+scanned 'the record of an earlier scan holds a folder and a file' 'secret=0 unreadable=2$' 0 "$scan"
+cp "$tmp/said.txt" "$tmp/record.txt"
+scanned 'a folder in the record is counted apart' 'unsearched=1 canary=0 secret=0 unreadable=0$' "$later" "$scan" "$tmp/record.txt"
+scanned 'a file in the record still counts' 'secret=0 unreadable=1$' 0 "$scan/plain" "$tmp/record.txt"
+mkdir -m 311 "$scan/plain/new"
+scanned 'a folder that is not in the record counts' 'unsearched=1 canary=0 secret=0 unreadable=1$' "$later" "$scan" "$tmp/record.txt"
+scanned 'a missing record stops the scan' '^FileNotFoundError' 0 "$scan/plain" "$tmp/missing"
+chmod 700 "$scan/locked" "$scan/plain/new"
 
 # ---- The refusals at the start of each script ----
 # Only the lines before the first real step run, then an exit. They find no command outside bin/.
@@ -187,8 +194,12 @@ part_refuses 'no program directory' 'cannot create .*/bin' toolchains 'mkdir() {
 { lines run.sh 'main() {' '    KEY=$(new_recovery_key)'; printf '}\nmain\n'; } | part main 'require_guest() { :; }
 sysctl() { :; }
 prepare() { :; }
+scan_disk() { cat >/dev/null; [ "$1" = /dev/null ] && echo "unreadable folder: stub"; }
 # broken'
 part_works main
+grep -qx 'unreadable folder: stub' "$tmp/said.txt" && grep -qx 'unreadable folder: stub' "$tmp/out/unlistable.txt"
+check "run.sh records and prints the folders it cannot list before the first recovery key" $?
+part_refuses 'the disk scan before the first recovery key fails' 'the first disk scan failed' main 'scan_disk() { return 1; }'
 part_refuses 'not in a guest' 'stub guest' main 'require_guest() { stop "stub guest"; }'
 part_refuses 'the programs are not ready' 'stub prepare' main 'prepare() { stop "stub prepare"; }'
 
@@ -202,17 +213,18 @@ part_works vectors
 part_refuses 'the programs are not ready' 'stub prepare' vectors 'prepare() { stop "stub prepare"; }'
 part_refuses 'no output file' 'cannot write the vectors' vectors 'OUT=/nonexistent'
 part_refuses 'the implementations disagree' 'the implementations do not agree' vectors 'derivation_agrees() { return 1; }'
-part_refuses 'the derivation script fails' 'the derivation script failed' vectors 'derive() { return 1; }'
+part_refuses 'the derivation script gives no identity' 'the derivation script failed' vectors 'derive() { [ "$3" != identity ]; }'
+part_refuses 'the derivation script gives no seed' 'the derivation script failed' vectors 'derive() { [ "$3" != check ]; }'
 part_refuses 'a vector is not written' 'cannot write the vectors' vectors 'printf() { case $1 in "%s"*) return 1 ;; esac; }'
 
 rm -f "$tmp/out/"*
 /bin/bash "$tmp/vectors.sh" >/dev/null 2>&1
 [ "$(ls "$tmp/out")" = vectors.tsv ] && [ "$(grep -c "$CANONICAL" "$tmp/out/vectors.tsv")" = 2 ]
-check "write-vectors.sh leaves only vectors.tsv, with every vector" $?
+check "write-vectors.sh leaves vectors.tsv with every vector, and no partial file" $?
 rm -f "$tmp/out/"*
 part_refuses 'a later vector fails' 'the implementations do not agree' vectors 'derivation_agrees() { [ "$2" = raw ]; }'
 [ -z "$(ls "$tmp/out")" ]
-check "write-vectors.sh leaves no file when a later vector fails" $?
+check "write-vectors.sh leaves no vectors file when a later vector fails" $?
 
 lines run.sh '    KEY=$(new_recovery_key)' '    check_seed_control' | part first_keys "BIG_BYTES=10 SMALL_BYTES=10 COUNT=$tmp/count
 new_recovery_key() { echo >>\"\$COUNT\"; printf '%026d' \"\$(wc -l <\"\$COUNT\")\"; }
@@ -331,22 +343,58 @@ pinned 'PASS | pinned vectors | 2 vectors match' recipient
 pinned 'FAIL | pinned vectors | 1 of 2 vectors do not match, 0 could not be compared' other
 
 # ---- No program outside the sandbox reads a key ----
-# The stub sandbox starts the real program. A direct call of one of these programs reaches a function that notes its name.
+# Each program is a stub that notes its name when it starts outside the stub sandbox. The list of noted programs must be the one below: none of those reads a key. No other program is found by its name; one that is called by its full path is not noticed.
+noted="$tmp/noted"
+mkdir "$noted" "$tmp/noted-out"
+noting() { # name, body
+    stub "$noted/$1" "[ -n \"\${INSIDE-}\" ] || echo $1 >>$tmp/outside.txt
+$2"
+}
+for tool in cat getconf head shasum sysctl tail tr xxd; do noting "$tool" "exec $(command -v "$tool") \"\$@\""; done
+noting rust-age '/bin/cat >/dev/null; if [ "$1" = recipient ]; then echo age1pq1same; fi'
+noting encodecheck '/bin/cat >/dev/null'
+noting age-keygen '/bin/cat >/dev/null; echo age1pq1same'
+noting python '/bin/cat >/dev/null
+case "$*" in
+    *scan-disk.py*) echo "texts=15 files=1 canary=1 secret=0 unreadable=0" ;;
+    *) for last; do :; done; echo "$last" ;;
+esac'
+stub "$noted/sandbox" 'INSIDE=1; export INSIDE; exec "$@"'
+printf 'raw\tkey\tcheck\tidentity\tage1pq1same\n' >"$tmp/pinned/vectors.tsv"
 {
-    printf 'set -u\nHERE=. BIN=bin SANDBOX=(sandbox) KEY=stub PASSED=0 FAILED=0 UNDECIDED=0\n'
-    printf 'for name in awk cat cut grep head sed tail tr; do eval "$name() { echo $name >>%s; command $name \\"\\$@\\"; }"; done\n' "$tmp/outside.txt"
-    echo 'derive() { echo "$3"; }'
-    echo 'sandbox() { case $1 in bin/*) command cat >/dev/null; echo age1pq1same ;; *) command "$@" ;; esac; }'
-    function_of run.sh result
-    function_of run.sh new_recovery_key
-    function_of run.sh check_seed_control
-    function_of lib.sh derivation_agrees
-    echo 'made=$(new_recovery_key); check_seed_control; derivation_agrees stub raw && [ "${#made}" = 26 ] && echo ENDED'
+    printf 'set -u\nHERE=%s BIN=%s PY=%s OUT=%s SANDBOX=(%s)\n' "$tmp/pinned" "$noted" "$noted/python" "$tmp/noted-out" "$noted/sandbox"
+    echo 'KEY=stub OTHER_KEY=stub SYNTHETIC_KEYS=stub READING=raw STARTED=0 CALLS=0 PASSED=0 FAILED=0 UNDECIDED=0'
+    for name in derive derivation_agrees; do function_of lib.sh "$name"; done
+    for name in result new_call new_recovery_key check_seed_control check_vectors decrypt scan_disk check_disk; do function_of run.sh "$name"; done
+    echo 'made=$(new_recovery_key); check_seed_control; check_vectors; decrypt rust stub stub; status=$?; check_disk'
+    lines write-vectors.sh 'for reading in' 'mv "$OUT/'
+    echo '[ "${#made}" = 26 ] && [ "$status" = 0 ] && [ "$FAILED" = 0 ] && echo ENDED'
 } >"$tmp/outside.sh"
 : >"$tmp/outside.txt"
-/bin/bash "$tmp/outside.sh" >"$tmp/said.txt" 2>&1
-grep -q '^ENDED$' "$tmp/said.txt" && [ ! -s "$tmp/outside.txt" ]
+PATH="$noted" /bin/bash "$tmp/outside.sh" >"$tmp/said.txt" 2>&1 </dev/null
+grep -q '^ENDED$' "$tmp/said.txt" && ! grep -q 'not found' "$tmp/said.txt" &&
+    [ "$(sort "$tmp/outside.txt" | uniq -c | awk '{ printf "%s %s, ", $1, $2 }')" = '1 cat, 2 getconf, 1 head, 6 shasum, 1 sysctl, 1 tail, 1 xxd, ' ]
 check "only sandboxed programs read a key" $?
+
+# ---- The verdict of the disk check ----
+{
+    printf 'set -u\nOUT=%s KEY=stub OTHER_KEY=stub PASSED=0 FAILED=0 UNDECIDED=0\n' "$tmp/out"
+    echo 'derive() { :; }; sysctl() { :; }'
+    echo 'scan_disk() { cat >/dev/null; [ "$1" = "$OUT/unlistable.txt" ] && [ -n "$SUMMARY" ] && echo "$SUMMARY"; }'
+    function_of run.sh result
+    function_of run.sh check_disk
+    echo check_disk
+} >"$tmp/disk.sh"
+disk() { # wanted verdict, last line of the scan that gets the record. Without that line the scan fails.
+    SUMMARY=$2 /bin/bash "$tmp/disk.sh" >"$tmp/said.txt" 2>&1
+    grep -q "^$1 | identity never on disk | " "$tmp/said.txt"
+    check "the disk check is $1: ${2:-the scan fails}" $?
+}
+disk PASS 'texts=15 files=9 unsearched=3 canary=1 secret=0 unreadable=0'
+disk INCONCLUSIVE 'texts=15 files=9 unsearched=3 canary=1 secret=0 unreadable=1'
+disk INCONCLUSIVE 'texts=15 files=9 unsearched=3 canary=0 secret=0 unreadable=0'
+disk FAIL 'texts=15 files=9 unsearched=3 canary=1 secret=1 unreadable=0'
+disk INCONCLUSIVE ''
 
 # ---- raw.txt names the synthetic keys by number ----
 {
