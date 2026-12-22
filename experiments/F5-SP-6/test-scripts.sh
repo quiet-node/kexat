@@ -311,16 +311,17 @@ CRATE=other verdict FAIL 'the recipient is of another type'
 
 {
     printf 'set -u\nPASSED=0 FAILED=0 UNDECIDED=0 STDERR=%s PLAIN=%s\n' "$tmp/stderr.txt" "$tmp/plain.txt"
-    echo 'decrypt() { echo "$SAID" >"$STDERR"; : >"$PLAIN"; return "$CODE"; }'
+    echo 'decrypt() { echo "$SAID" >"$STDERR"; printf %s "$RELEASED" >"$PLAIN"; return "$CODE"; }'
     function_of run.sh result
     sed -n '/^error_line() /p' run.sh
     function_of run.sh check_refused
-    echo "check_refused stub \"\$READER\" key file $tmp/lib.sh"
+    echo "check_refused stub \"\$READER\" key file $tmp/full.txt"
 } >"$tmp/refused.sh"
-refusal() { # wanted verdict, reader, exit code, error text
-    READER=$2 CODE=$3 SAID=$4 /bin/bash "$tmp/refused.sh" >"$tmp/said.txt" 2>&1
+printf 'full text' >"$tmp/full.txt"
+refusal() { # wanted verdict, reader, exit code, error text, plaintext that comes out
+    READER=$2 CODE=$3 SAID=$4 RELEASED=${5-} /bin/bash "$tmp/refused.sh" >"$tmp/said.txt" 2>&1
     grep -q "^$1 | stub | " "$tmp/said.txt"
-    check "a bad file is $1: $2, exit $3, $4" $?
+    check "a bad file is $1: $2, exit $3, $4${5:+, with the output: $5}" $?
 }
 refusal PASS rust 3 'refused: No matching keys found'
 refusal PASS go 1 'age: error: no identity matched any of the recipients'
@@ -330,7 +331,13 @@ refusal FAIL rust 101 'thread main panicked'
 refusal FAIL go 1 'age: error: reading "-": failed to read "-": no identities found'
 refusal FAIL go 1 'age: error: failed to open input file "damaged.age": open damaged.age: no such file or directory'
 refusal FAIL go 2 'panic: stub'
-refusal INCONCLUSIVE rust 90 ''
+refusal INCONCLUSIVE rust 90 'refused: stub'
+refusal PASS rust 3 'refused: stub' 'full'
+refusal FAIL rust 3 'refused: stub' 'text'
+refusal FAIL rust 3 'refused: stub' 'full text'
+refusal FAIL rust 3 'refused: stub' 'full text and more'
+refusal FAIL rust 0 'no error text' 'full text'
+refusal FAIL rust 0 'no error text'
 
 # ---- The last pinned vector counts without a line feed at the end of the file ----
 {
@@ -385,9 +392,9 @@ check "only sandboxed programs read a key" $?
 
 # ---- The verdict of the disk check ----
 {
-    printf 'set -u\nOUT=%s KEY=stub OTHER_KEY=stub PASSED=0 FAILED=0 UNDECIDED=0\n' "$tmp/out"
-    echo 'derive() { :; }; sysctl() { :; }'
-    echo 'scan_disk() { cat >/dev/null; [ "$1" = "$OUT/unlistable.txt" ] && echo "$SAID" && return "$CODE"; }'
+    printf 'set -u\nOUT=%s KEY=first OTHER_KEY=second PASSED=0 FAILED=0 UNDECIDED=0\n' "$tmp/out"
+    echo 'derive() { echo "$*"; [ "$3" != check ] || echo "$* line 2"; }; sysctl() { :; }'
+    echo 'scan_disk() { cat >"$OUT/texts.txt"; [ "$1" = "$OUT/unlistable.txt" ] && echo "$SAID" && return "$CODE"; }'
     function_of run.sh result
     function_of run.sh check_disk
     echo check_disk
@@ -399,6 +406,15 @@ disk() { # wanted verdict, output of the scan that gets the record, its exit cod
 }
 found='key material found in: stub'
 disk PASS 'texts=15 files=9 unsearched=3 canary=1 secret=0 unreadable=0'
+{
+    cat "$tmp/out/canary.txt"
+    for key in first second; do
+        echo "$key"
+        for reading in raw terminated; do printf "$key $reading %s\n" identity check 'check line 2'; done
+    done
+} | cmp -s - "$tmp/out/texts.txt"
+check "the disk check looks for the canary and, for both keys, the key, the seeds and the identities" $?
+disk INCONCLUSIVE 'texts=14 files=9 unsearched=3 canary=1 secret=0 unreadable=0'
 disk INCONCLUSIVE 'texts=15 files=9 unsearched=3 canary=1 secret=0 unreadable=1'
 disk INCONCLUSIVE 'texts=15 files=9 unsearched=3 canary=0 secret=0 unreadable=0'
 disk FAIL "$found"$'\n'"texts=15 files=9 unsearched=3 canary=1 secret=1 unreadable=0"
@@ -409,7 +425,7 @@ disk INCONCLUSIVE 'texts=15 files=9 unsearched=3 canary=1 secret=0 unreadable=0'
 # ---- The verdict rules of run.sh, with a stub for everything around the rule ----
 rule() { # name, functions of run.sh, stubs and the call
     {
-        printf 'set -u\nHERE=%s OUT=%s PASSED=0 FAILED=0 UNDECIDED=0\n' "$tmp/rules" "$tmp/rules"
+        printf 'set -u\nHERE=%s OUT=%s PASSED=0 FAILED=0 UNDECIDED=0\n' "$tmp/rules" "$tmp/rules/out"
         for name in result $2; do function_of run.sh "$name"; done
         sed -n '/^error_line() /p; /^memory_line() /p' run.sh
         printf '%s\n' "$3"
@@ -420,7 +436,7 @@ ruled() { # rule, start of the wanted line, what happens. The variables before t
     grep -q "^$2" "$tmp/said.txt"
     check "$1, $3: $2" $?
 }
-mkdir "$tmp/rules"
+mkdir -p "$tmp/rules/out"
 
 rule round_trips check_round_trips 'BIG_BYTES=9 RECIPIENT_1=one KEY=key
 encrypt() { STDERR=$OUT/stderr.$1.txt; echo "age: error: stub" >"$STDERR"; : >"$4"; [ "$1" != "${BROKEN-}" ]; }
@@ -428,6 +444,131 @@ check_accepted() { echo "accepted $1 | $2 $3 ${4##*/} ${5##*/}"; }
 check_round_trips'
 for writer in rust go; do
     BROKEN=$writer ruled round_trips "FAIL | stream of 9 bytes, written by $writer | .*age: error: stub.*/stderr.$writer.txt" 'an encrypt call fails, and the line names its error file'
+    for reader in rust go; do
+        ruled round_trips "accepted stream of 9 bytes, written by $writer, read by $reader | $reader key big.$writer.age big.plain$" 'each file is read by each reader'
+    done
+done
+
+rule seed_control check_seed_control 'KEY=key BIN=bin SANDBOX=(sandbox)
+derive() { echo "$*"; }
+sandbox() { cat >/dev/null; return "$CODE"; }
+check_seed_control'
+CODE=3 ruled seed_control 'PASS | ' 'the wrong seed is refused'
+CODE=0 ruled seed_control 'INCONCLUSIVE | ' 'the wrong seed is accepted'
+CODE=2 ruled seed_control 'INCONCLUSIVE | ' 'the seeds could not be compared'
+
+# The recovery key of a stub vector is the exit code of derivation_agrees.
+rule vectors check_vectors 'rm -f "$HERE/vectors.tsv"
+[ -z "${VECTORS-}" ] || printf "$VECTORS" >"$HERE/vectors.tsv"
+derivation_agrees() { RECIPIENT=recipient; return "$1"; }
+derive() { echo "$3"; [ "$3" != "${BROKEN-}" ]; }
+check_vectors'
+good='raw\t0\tcheck\tidentity\trecipient\n'
+ruled vectors 'INCONCLUSIVE | pinned vectors | no vectors.tsv' 'there is no file'
+VECTORS='# comment\n' ruled vectors 'INCONCLUSIVE | pinned vectors | vectors.tsv holds no vector' 'the file holds a comment only'
+VECTORS="# comment\n$good" ruled vectors 'PASS | pinned vectors | 1 vectors match' 'all agree'
+VECTORS="raw\t0\tother\tidentity\trecipient\n$good" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'a seed differs'
+VECTORS="raw\t0\tcheck\tother\trecipient\n$good" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'an identity differs'
+VECTORS="raw\t1\tcheck\tidentity\trecipient\n$good" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'the implementations disagree'
+VECTORS="raw\t2\tcheck\tidentity\trecipient\n$good" ruled vectors 'INCONCLUSIVE | pinned vectors | 1 of 2' 'a vector could not be compared'
+VECTORS='raw\t1\t\t\t\nraw\t2\t\t\t\n' ruled vectors 'FAIL | pinned vectors | 1 of 2' 'one vector differs and one could not be compared'
+BROKEN=identity VECTORS=$good ruled vectors 'INCONCLUSIVE | pinned vectors | 1 of 1' 'the script gives no identity'
+BROKEN=check VECTORS=$good ruled vectors 'INCONCLUSIVE | pinned vectors | 1 of 1' 'the script gives no seed'
+
+rule decrypt 'new_call decrypt' 'CALLS=0 BIN=$HERE READING=raw SANDBOX=(/usr/bin/env)
+derive() { echo stub; [ "${BROKEN-}" != script ]; }
+cat() { command cat; [ "${BROKEN-}" != output ]; }
+decrypt rust key file
+echo "exit $?"'
+stub "$tmp/rules/rust-age" 'cat >/dev/null; exit "${CODE-0}"'
+ruled decrypt 'exit 0$' 'the reader accepts the file'
+CODE=3 ruled decrypt 'exit 3$' 'the reader refuses the file'
+BROKEN=script ruled decrypt 'exit 90$' 'the derivation script fails'
+BROKEN=output ruled decrypt 'exit 90$' 'the plaintext cannot be written'
+
+# The number is what check_accepted returns: 0 lets the bad files that follow a control be tested.
+rule accepted check_accepted 'PLAIN=$OUT/plain.txt STDERR=$OUT/stderr.txt
+decrypt() { echo "refused: stub" >"$STDERR"; printf %s "$RELEASED" >"$PLAIN"; return "${CODE-0}"; }
+printf "full text" >"$OUT/full.txt"
+line=$(check_accepted stub rust key file "$OUT/full.txt")
+echo "$? $line"'
+RELEASED='full text' ruled accepted '0 PASS | ' 'the plaintext is equal'
+RELEASED='full' ruled accepted '1 FAIL | ' 'the plaintext is short'
+RELEASED='full test' ruled accepted '1 FAIL | ' 'the plaintext differs'
+CODE=3 RELEASED='full text' ruled accepted '1 FAIL | ' 'the reader ends with an error'
+CODE=90 RELEASED='full text' ruled accepted '1 INCONCLUSIVE | ' 'the pipe fails'
+
+rule bad_files check_bad_files "$(lines run.sh DAMAGES= PASSED=)"'
+KEY=key OTHER_KEY=other-key RECIPIENT_1=one RECIPIENT_2=two PY=py
+encrypt() { STDERR=$OUT/stderr.txt; echo "age: error: stub" >"$STDERR"; echo "$1 $2" >"$4"; [ "$1 $2" != "${BROKEN-}" ]; }
+check_accepted() { echo "accepted $1 | $2 $3 ${4##*/} ${5##*/}"; [ "$1" != "${BROKEN-}" ]; }
+check_refused() { echo "refused $1 | $2 $3 ${4##*/} ${5##*/}"; }
+py() { case ${BROKEN-} in "$4 fails") return 2 ;; "$4 unchanged") cp "$5" "$6" ;; *) echo "$4" >"$6" ;; esac; }
+check_bad_files'
+bad_files() { # how many bad files are tested, start of a wanted line, what happens
+    ruled bad_files "$2" "$3"
+    [ "$(grep '^refused ' "$tmp/said.txt" | sort -u | wc -l)" -eq "$1" ]
+    check "bad_files, $3: $1 bad files are tested" $?
+}
+pair='written by go, read by rust'
+bad_files 60 "refused misaddressed, $pair | rust key other.go.age small.plain$" 'nothing is wrong'
+bad_files 60 "refused truncated-one-byte, $pair | rust key damaged.age small.plain$" 'nothing is wrong'
+bad_files 60 "accepted control, untouched file, $pair | rust key small.go.age small.plain$" 'nothing is wrong'
+bad_files 60 "accepted control, other recipient's own key, $pair | rust other-key other.go.age small.plain$" 'nothing is wrong'
+BROKEN='go one' bad_files 30 'INCONCLUSIVE | bad files, written by go | ' 'the file is not written'
+BROKEN='go two' bad_files 30 'INCONCLUSIVE | bad files, written by go | ' 'the file for the other recipient is not written'
+BROKEN="control, untouched file, $pair" bad_files 45 "INCONCLUSIVE | bad files, $pair | " 'the first control fails'
+BROKEN="control, other recipient's own key, $pair" bad_files 45 "INCONCLUSIVE | bad files, $pair | " 'the second control fails'
+BROKEN='tampered-nonce fails' bad_files 56 "INCONCLUSIVE | tampered-nonce, $pair | " 'a damaged copy is not made'
+BROKEN='tampered-nonce unchanged' bad_files 56 "INCONCLUSIVE | tampered-nonce, $pair | " 'a damaged copy is equal to the file'
+
+rule header check_header "BIN=$tmp/rules PY=$python"'
+{ for type in $TYPES; do echo "-> $type argument"; done; echo "--- mac"; echo "-> other data"; } >"$OUT/big.stub.age"
+json=
+for type in ${INSPECT-$TYPES}; do json="$json${json:+, }\"$type\""; done
+echo "{\"stanza_types\": [$json]}" >"$HERE/age-inspect.json"
+check_header stub'
+stub "$tmp/rules/age-inspect" 'cat "$0.json"'
+TYPES=mlkem768x25519 ruled header 'PASS | ' 'one stanza'
+TYPES='mlkem768x25519 x-grease' ruled header 'INCONCLUSIVE | ' 'one stanza and a grease stanza'
+TYPES='' ruled header 'FAIL | ' 'no stanza'
+TYPES=x-grease ruled header 'FAIL | ' 'a grease stanza only'
+TYPES='mlkem768x25519 mlkem768x25519' ruled header 'FAIL | ' 'two stanzas'
+TYPES='mlkem768x25519 X25519' ruled header 'FAIL | ' 'a stanza of another type'
+TYPES=mlkem768x25519 INSPECT='mlkem768x25519 X25519' ruled header 'INCONCLUSIVE | ' 'age-inspect lists another stanza'
+TYPES=mlkem768x25519 INSPECT='"' ruled header 'INCONCLUSIVE | ' 'the output of age-inspect cannot be read'
+
+rule scan_disk scan_disk 'STARTED=7 PY=python SANDBOX=(echo) HOME=/home
+getconf() { echo "$1"; }
+scan_disk record'
+ruled scan_disk "python -I -B $tmp/rules/scan-disk.py 7 record $tmp/rules/out $tmp/rules DARWIN_USER_TEMP_DIR DARWIN_USER_CACHE_DIR /private/tmp /private/var/tmp /home/.bash_history /home/.zsh_history /home/.zsh_sessions$" 'it gets the start time, the record and every place'
+
+# ---- main calls every check and turns the verdicts into the exit code ----
+checks=$(sed -n 's/^\(check_[a-z_]*\)() {.*/\1/p' run.sh)
+rule main 'new_recovery_key main' "$(for name in $checks; do echo "$name() { echo \"called $name \${1-}\"; }"; done)"'
+check_disk() { echo "called check_disk"; result "$VERDICT" stub stub; }
+BIG_BYTES=9 SMALL_BYTES=9 READING=raw SYNTHETIC_KEYS=stub SANDBOX=(/usr/bin/env)
+stop() { exit 2; }
+require_guest() { :; }
+new_output() { :; }
+sysctl() { :; }
+prepare() { [ "$VERDICT" != none ] || stop; }
+date() { echo 1000; }
+scan_disk() { cat >/dev/null; echo "started at $STARTED"; }
+derivation_agrees() { RECIPIENT=stub; }
+('"$(sed -n '/^require_guest >/,$p' run.sh)"')
+echo "exit $?"'
+VERDICT=none ruled main 'exit 2$' 'the setup stops'
+VERDICT=FAIL ruled main 'exit 1$' 'a check fails'
+VERDICT=INCONCLUSIVE ruled main 'Checks: 0 PASS, 0 FAIL, 2 INCONCLUSIVE' 'a check is undecided'
+VERDICT=PASS ruled main 'Checks: 1 PASS, 0 FAIL, 1 INCONCLUSIVE' 'a check passes'
+VERDICT=PASS ruled main 'exit 3$' 'only the CI clause is open'
+VERDICT=PASS ruled main 'INCONCLUSIVE | vectors committed and checked in CI | ' 'the CI clause is never decided here'
+VERDICT=PASS ruled main 'started at 1000$' 'the start time is the time of the start'
+# check_accepted and check_refused are called by other checks, tested above.
+for name in $checks 'check_header rust' 'check_header go'; do
+    case $name in check_accepted | check_refused) continue ;; esac
+    VERDICT=PASS ruled main "called $name" 'it calls the check'
 done
 
 # ---- raw.txt names the synthetic keys by number ----
