@@ -137,8 +137,9 @@ judge_temp_store() {
 judge_symbols() {
     local name
     # Positive controls: each source of evidence must show something it has to show.
+    name=$(fact "$F" image.control_write)
     if ! grep -q libSystem "$OUT/otool.txt" || ! grep -q '_dladdr$' "$OUT/undefined.txt" ||
-        ! is "$F" image.control_write.own no || [ "$(fact "$F" image.control_write)" = unknown ]; then
+        ! is "$F" image.control_write.own no || [ -z "$name" ] || [ "$name" = unknown ]; then
         verdict INCONCLUSIVE symbols 'a positive control of otool, nm or dladdr failed'
         return
     fi
