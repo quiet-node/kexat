@@ -192,6 +192,9 @@ fresh
 unset USER
 refuses 'USER is not set' 'USER is not set' run.sh
 export USER=spike
+unset HOME
+refuses 'HOME is not set' 'HOME is not set' run.sh
+export HOME="$tmp/home"
 
 # ---- run.sh: the wait, and the verdicts ----
 eval "$(grep '^ended() ' run.sh)"
