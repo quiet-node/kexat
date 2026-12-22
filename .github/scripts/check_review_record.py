@@ -192,6 +192,8 @@ def fetch(path, cap, name, token, opener):
         with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
             data = response.read(cap + 1)
     except urllib.error.HTTPError as err:
+        # The error holds the open reply.
+        err.close()
         raise CheckError(f"GitHub answered the request for {name} with HTTP status {err.code}") from None
     # urllib raises a plain ValueError for a malformed redirect address.
     except (OSError, ValueError, http.client.HTTPException) as err:
