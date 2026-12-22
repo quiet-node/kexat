@@ -129,12 +129,22 @@ decrypt() { # reader, recovery key, encrypted file. The plaintext goes to PLAIN.
 error_line() { grep -m 1 -E '^(setup|refused|output|age: error): ' "$STDERR" || echo "no error text"; }
 memory_line() { awk '/maximum resident set size/ { print "peak memory " $1 " bytes" }' "$STDERR"; }
 
+# 71 comes from sandbox-exec, 126 and 127 from time or the shell: none of them started the reader. Neither reader ends with one of these codes, and a reader that wrote plaintext did start.
+never_started() { # exit status of the reader
+    case $1 in
+        71 | 126 | 127) [ ! -s "$PLAIN" ] ;;
+        *) return 1 ;;
+    esac
+}
+
 check_accepted() { # check name, reader, recovery key, encrypted file, expected plaintext
     local status
     decrypt "$2" "$3" "$4"
     status=$?
     if [ "$status" = 90 ]; then
         result INCONCLUSIVE "$1" "the pipe around the reader failed, error file $STDERR"
+    elif never_started "$status"; then
+        result INCONCLUSIVE "$1" "the reader did not start: exit $status, error file $STDERR"
     elif [ "$status" != 0 ]; then
         result FAIL "$1" "exit $status, $(error_line), error file $STDERR"
     elif cmp -s "$5" "$PLAIN"; then
@@ -154,6 +164,8 @@ check_refused() { # check name, reader, recovery key, encrypted file, full plain
     reason=$(error_line)
     if [ "$status" = 90 ]; then
         result INCONCLUSIVE "$1" "the pipe around the reader failed, error file $STDERR"
+    elif never_started "$status"; then
+        result INCONCLUSIVE "$1" "the reader did not start: exit $status, error file $STDERR"
     elif [ "$released" -ge "$(wc -c <"$5")" ]; then
         result FAIL "$1" "exit $status, but $released bytes came out, error file $STDERR"
     elif [ "$released" != 0 ] && ! head -c "$released" "$5" | cmp -s - "$PLAIN"; then
