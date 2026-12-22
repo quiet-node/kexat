@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. Admits no dependency. No new security claim; in SEC 11.3.1 one stated limit is reworded, since the reply-withheld code of 0.1 says that the request may have been sent (PRD OQ-175, open).
+Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. The fields of the fixed lines rest on the Proposed amendments pending PRD OQ-149, OQ-165 and OQ-169. Admits no dependency. No new security claim; in SEC 11.3.1 one stated limit is reworded, since the reply-withheld code of 0.1 says that the request may have been sent (PRD OQ-175, open).
 
 ## Date
 
@@ -45,11 +45,11 @@ This ADR fixes three things: the frame, the hello, and the courier job with its 
 Guards of AGENTS.md section 3 rule 3 that touch these bytes, one by one:
 
 - **Peer admission and floors:** unchanged. The uid check runs first, on both sides, before any byte of a frame is read or sent. The build, protocol version and client kind in the hello are what the peer declares; they refuse an honest older client and admit nobody (ADR 0059 item 12).
-- **Refusal indistinguishability (PD-10):** kept. A refusal in the PD-10 set is one reply frame with the same kind, length, fields and code for every cause, and carries no detail. Decoder errors are decided from the frame alone, before any vault lookup, so they reveal nothing about the vault.
+- **Refusal indistinguishability (PD-10):** kept. A refusal in the PD-10 set is one reply frame with the same kind, length, fields and code for every cause, and carries no detail. The fields of the fixed lines depend on the state of the vault and its backups alone, never on the request or its cause. Decoder errors are decided from the frame alone, before any vault lookup, so they reveal nothing about the vault.
 - **Single-use request ids:** untouched. The operation id is a different thing: it only matches a reply to its request.
 - **Write limits and token buckets, header allowlist, egress limits:** untouched; this ADR only carries their inputs. The frame has no field that turns a check off.
 - **The courier's rules:** kept. The recorded host travels beside the request's host, so the courier can make the comparison of SA 3.14. The secret has one field, and its header name and prefix come from the record. The reply is scrubbed by the courier and again by the core. One connection carries one job. No field names a vault object.
-- **The lock on restart, logout, crash and update, the Seal, the approval statement, Touch ID binding, passkey user verification, popup text:** not touched. A hello is answered while the core is locked. On the agent socket it says only `locked` or `unlocked`, which `vault_locked` already shows to any agent; the reason behind a locked core (degraded, uninitialized, a held rollback) stays with the owner's root steps.
+- **The lock on restart, logout, crash and update, the Seal, the approval statement, Touch ID binding, passkey user verification, popup text:** not touched. A hello is answered while the core is locked. Every reply also carries the state of the core, its reason and the flags of the fixed lines (section 2), so an agent learns them; ADR 0059 and the ADR 0017 amendment pending PRD OQ-169 already put those lines in every `kexat` reply. They carry no vault content, and no reason names a record, a file name or a path.
 - **Fail closed:** every deviation from this format ends the connection or the job. Nothing is repaired, defaulted or skipped.
 
 Operational effects:
@@ -145,7 +145,19 @@ Reserved for the records that own them, and refused until those records define t
 | `0x0001` | code | `u16` | Required. 0 means the operation succeeded |
 | `0x0002` | detail | `u16` | Optional, only where the next paragraph allows it |
 | `0x0003` | retry_after_s | `u32` | Present with `rate_limited` and with no other code |
-| `0x0004` | backup_stale | `u8`, 0 or 1 | Required in every reply on the agent and owner sockets, absent on the courier socket. 1 tells `kexat` to show the staleness banner of ADR 0059. It depends on the age of the backup alone, never on the request or its outcome, and is 1 when the core does not know the age |
+| `0x0004` | backup_stale | `u8`, 0 or 1 | 1 tells `kexat` to show the staleness banner, under the conditions of the ADR 0059 amendment pending PRD OQ-165. 0 while vault_state is not 6, because the line of vault_state takes the banner's place |
+| `0x0005` | notice | `u8`, 0 or 1 | 1 while a notice for the owner is open, under the ADR 0059 amendment pending PRD OQ-149. It never says which notice |
+| `0x0006` | vault_state | `u16`, 1 to 6 | A state of SA 7.1: 1 uninitialized, 2 degraded, 3 locked, 4 unlocking, 5 held, 6 unlocked |
+| `0x0007` | state_reason | `u16`, 0 to 11 | The reason for `held` or `degraded`, from the list below; 0 in every other state |
+| `0x0008` | state_detail | `u32` | The one number that a reason may need, from the list below; 0 otherwise |
+| `0x0009` | backup_failed | `u16`, 0 to 4 | The reason that the failed-backup line of the amendment pending PRD OQ-165 names: 1 the last attempt to write a backup file failed, 2 it was paused or postponed, 3 free space is below the floor, 4 an accepted change has had no finished backup file for more than 10 minutes. 0 when none is true. When several are true, the smallest number is sent |
+| `0x000A` | check_pending | `u8`, 0 or 1 | 1 while vault_state is 6 and the check of copy 1 has not finished since the last start (ADR 0017 amendment pending PRD OQ-169) |
+
+**The fields of the fixed lines.** Tags `0x0004` to `0x000A` tell `kexat` which fixed lines to show with its reply. All seven are required in every reply on the agent and owner sockets except the refusal frame, those to the backup copier included, and none is allowed on the courier socket. They are the same for every request at a given moment, whatever its outcome, and their sizes never vary. The core sends numbers and `kexat` holds the texts. When `kexat` makes a code itself or receives a refusal frame, it shows the lines of the last reply on that connection, and none if there was no reply.
+
+- **State reasons.** For `held` (ADR 0017 amendment pending PRD OQ-169): 1 the committed vault is below the high-water mark, 2 a newer backup name, 3 a supersession marker; when several are true, the smallest number is sent. For `degraded` (that amendment and SA 5.7): 4 data missing, 5 vault key or database damaged, 6 trust anchors do not match, 7 build too old, 8 migration failed, 9 cannot back up before upgrading, 10 this build cannot open your vault, 11 a cause that no record names.
+- **State detail.** With reason 4 it is the check that the key file failed (ADR 0008 amendment of 2026-12-22), 0 when no key file was refused: 1 the open or a read failed, 2 not a regular file, 3 wrong owner, 4 wrong permission bits, 5 link count, 6 access control list, 7 too short, 8 magic, 9 format version, 10 length, 11 all-zero vault id, 12 a vault id that differs from the Vault row. With reasons 7, 8 and 10 it is the build number to install, 0 when the core cannot name one.
+- **Pending questions.** The amendments that define these lines are Proposed. If one of the questions is ruled differently, this table changes with it before this ADR is accepted. If the reason for a state is not to reach an agent, the core sends on `run/agent.sock` vault_state 6 when it is unlocked and 3 in every other state, with state_reason and state_detail 0.
 
 `detail` is allowed with two codes only. With `invalid_request` it is the tag of the field that failed, and it is set only by checks that run before step 5 of SA 4.4, which read no vault content. With `upstream_error` it is a reason from the table in section 4. A reply whose code is not 0 carries only the common fields, unless the record that owns the call says otherwise for a code outside the PD-10 set. No reply carries free error text: `kexat` turns the code into the fixed text of SA 4.12.
 
@@ -185,9 +197,8 @@ Reply, kind `0x8001`:
 | Tag | Field | Type | Rule |
 |---|---|---|---|
 | `0x0001` | code | `u16` | 0, or `owner_channel_busy` on `run/owner.sock` |
-| `0x0004` | backup_stale | `u8` | As in section 2 |
+| `0x0004` to `0x000A` | the fields of the fixed lines | | As in section 2; vault_state is the state of the core |
 | `0x0010` | build | `u32` | Build number of the core |
-| `0x0011` | lock_state | `u16` | A state of SA 7.1: 1 uninitialized, 2 degraded, 3 locked, 4 unlocking, 5 held, 6 unlocked. On `run/agent.sock` the core sends 6 when it is unlocked and 3 in every other state |
 | `0x0012` | peer_pid | `u32` | Only with `owner_channel_busy`: the process id of the live connection's peer |
 | `0x0013` | peer_path | 1 to 1,024 bytes | Only with `owner_channel_busy`, and left out when the core could not read it: the executable path of that peer |
 
@@ -195,10 +206,10 @@ Rules:
 
 - The whole hello must arrive within the 2-second pre-admission deadline of SA 4.1. A connection past it is closed without a reply.
 - Any other first frame is refused with `invalid_request` and a close. A `proto` other than 1, or a build below the peer floor, is refused with `client_outdated` in a refusal frame and a close.
-- A second connection to `run/owner.sock` while one is live gets `owner_channel_busy` as its hello reply, with the peer fields and without build and lock_state, and a close (SA 4.1). The client shows the peer fields as reported, not as proof. With every other code the two peer fields are refused, and build and lock_state are required.
+- A second connection to `run/owner.sock` while one is live gets `owner_channel_busy` as its hello reply, with the peer fields and without build, and a close (SA 4.1). The client shows the peer fields as reported, not as proof. With every other code the two peer fields are refused, and build is required.
 - `client_kind` and the label are what the client says. They are used for display and the log, grant nothing and refuse nothing beyond their own format. The kinds that a connection may use depend on the socket and the peer's uid, never on `client_kind`.
 - A label that breaks the rule is refused with `invalid_request`, not repaired. `kexat` leaves the label out when the name it was given does not conform.
-- The hello is answered in every lock state. After it, while the core is not `unlocked`, each request is decoded in full and then answered under the unchanged order of SA 4.4, which gives an agent `vault_locked`.
+- The hello is answered in every lock state. After it, while the core is not `unlocked`, each request is decoded in full and then answered under the unchanged order of SA 4.4, which gives an agent `vault_locked`. The messages of the backup copier are not agent requests: the core answers them in every state, as the ADR 0059 amendment pending PRD OQ-165 sets. The root steps of `run/owner.sock` that run before unlock are served as their own records set.
 - The checks of the hello run in this order: the fields, the peer floor, then the live owner connection. So a build below the floor gets `client_outdated` even while another owner step is connected.
 - After a core restart the client connects again, sends a new hello and gets a new session (SA 4.1).
 

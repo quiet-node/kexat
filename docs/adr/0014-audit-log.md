@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5); aggregation reading of FR-31 accepted 2026-12-07 (PD-36). Pending spike F5/SP-3. Amended 2026-12-07 (REL-05, REL-06, REL-12, REL-18; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-50, PD-53, see Amendment): no hourly log-delta files. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the log entry hash for release 0.1. Amended 2026-12-22 (see Amendment, two reason codes for ADR 0060; its content is Proposed): the refusals `private_address` and `owner_channel_busy` get reason codes 24 and 25.
+Accepted 2026-12-07 (decision panel F5); aggregation reading of FR-31 accepted 2026-12-07 (PD-36). Pending spike F5/SP-3. Amended 2026-12-07 (REL-05, REL-06, REL-12, REL-18; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-50, PD-53, see Amendment): no hourly log-delta files. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the log entry hash for release 0.1. Amended 2026-12-22 (see Amendment, two reason codes for ADR 0060; its content is Proposed): the refusals `private_address` and `owner_channel_busy` get reason codes 25 and 26.
 
 ## Date
 
@@ -235,8 +235,8 @@ None is written here. They wait for M1 and belong to spike F5/SP-10.
 
 The content of this amendment is Proposed with ADR 0060 and is accepted only with it. It extends the list "Reason code" of the amendment "byte layout of the log entry hash for release 0.1" and needs that amendment.
 
-- **Added.** 24 `private_address` (every address of the recorded host is private and the record does not allow that) and 25 `owner_channel_busy` (a second connection to the owner socket while one is live). The core sends both, SA 4.12 classes both as refusals, and every refusal is logged (SA 4.12), so each needs a reason code. The statement of that list that the other codes of SA 4.12 are not refusals or are never sent by the core does not hold for these two.
+- **Added.** 25 `private_address` (every address of the recorded host is private and the record does not allow that) and 26 `owner_channel_busy` (a second connection to the owner socket while one is live). The core sends both, SA 4.12 classes both as refusals, and every refusal is logged (SA 4.12), so each needs a reason code. The statement of that list that the other codes of SA 4.12 are not refusals or are never sent by the core does not hold for these two.
 - **Event type.** `private_address` is logged as type 12. `owner_channel_busy` answers a hello, before any request, so it is logged as type 21.
 - **Not a wire number.** These are the numbers of the log. The numbers on the wire are those of ADR 0060 and differ.
-- **Not changed.** Every published number, the layout, the constant shape of a refusal entry and the budget for refusal rows (SA 5.5). Reason codes 1 to 23 keep their meaning, and a value outside 0 to 25 is refused with a typed error.
+- **Not changed.** Every published number, the layout, the constant shape of a refusal entry and the budget for refusal rows (SA 5.5). Reason codes 1 to 23 keep their meaning, 24 is `vault_locked` (ADR 0017 amendment pending PRD OQ-169, Proposed), and a value outside 0 to 26 is refused with a typed error.
 - **No security claim changes.** Neither code tells a Never record from an empty place: `private_address` comes only after every check of SA 4.4, and `owner_channel_busy` reads no vault content.
