@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5, SA-D7). Pending spike F5/SP-4 and internal cryptography review (ADR 0042); F5/SP-5 retired (PD-53); F5/SP-6 applies to the age binary only and no longer gates the design (amendment of 2026-12-09). Amended 2026-12-07 (REL-04, REL-06, REL-11, REL-15, REL-16, SEC-06; DP-10, DP-1; PD-31, PD-37; see Amendments). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-08 (PD-47, see Amendment): age binary check has no Team ID. Amended 2026-12-09 (PD-50, PD-51, PD-53, see Amendment): the `age` crate in the core replaces the age child; backup cuts. Amended 2026-12-11 (see Amendment): one statement of the cadence; where restore decryption runs raised as PRD OQ-53. Amended 2026-12-11 (see Amendment; its content is Proposed): F5/SP-6 re-scoped for the `age` crate stays a Gate. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layouts of the backup MACs and file-name tags for release 0.1. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 a `kexat` LaunchAgent, not the app, copies the finished ciphertext, and every change follows the agent cadence; the age construction and manifest rules are unchanged.
+Accepted 2026-12-07 (decision panel F5, SA-D7). Pending spike F5/SP-4 and internal cryptography review (ADR 0042); F5/SP-5 retired (PD-53); F5/SP-6 applies to the age binary only and no longer gates the design (amendment of 2026-12-09). Amended 2026-12-07 (REL-04, REL-06, REL-11, REL-15, REL-16, SEC-06; DP-10, DP-1; PD-31, PD-37; see Amendments). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-08 (PD-47, see Amendment): age binary check has no Team ID. Amended 2026-12-09 (PD-50, PD-51, PD-53, see Amendment): the `age` crate in the core replaces the age child; backup cuts. Amended 2026-12-11 (see Amendment): one statement of the cadence; where restore decryption runs raised as PRD OQ-53. Amended 2026-12-11 (see Amendment; its content is Proposed): F5/SP-6 re-scoped for the `age` crate stays a Gate. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layouts of the backup MACs and file-name tags for release 0.1. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 a `kexat` LaunchAgent, not the app, copies the finished ciphertext, and every change follows the agent cadence; the age construction and manifest rules are unchanged. Amended 2026-12-22 (see Amendment, the backup queue bound does not apply in 0.1; Proposed, pending PRD OQ-165): no size or time stop on the core's backup files in 0.1.
 
 ## Date
 
@@ -415,3 +415,17 @@ None is written here; they wait for M1 and belong to spike F5/SP-10.
 - **Written once, per epoch.** SA 5.4 says that a segment file is never rewritten, and SA 6.14 step 6 writes new segment files when a restore rotates the keys. Read together, a segment is written once for each epoch, under the K_auth and K_name of that epoch. That is why `segment.json` records the epoch.
 - **No security claim changes.** This amendment adds none to SEC 11.
 - **Still open.** The choice of item 10, the list of conflict suffixes (item 11), and the order in which restore follows deltas that extend the same file (SA 5.4). Whether restore decryption may run in the core stays with PRD OQ-53.
+
+## Amendment (2026-12-22): the backup queue bound does not apply in 0.1 (Proposed)
+
+Proposed, pending PRD OQ-165; it takes effect only when maintainers accept it, together with the ADR 0059 amendment of the same date and OQ number, which holds the full rules. It applies to 0.1 only. The text above stays as written and in force for 0.2.
+
+- **No size or time stop.** The courier queue bound (REL-11, amendment of 2026-12-07) does not apply: neither its 256 MiB cap nor its stop after 2 hours without an acknowledgement. The cap covers only the queue in `tmp/`. It never covered the retention set, and 0.1 puts no such cap on either.
+- **What bounds the disk instead.** The free-disk floor of the ADR 0059 amendment refuses new writes; it never stops, skips or deletes a backup of a change that was accepted.
+- **`tmp/` is replaced** by the backup directory `/Library/Application Support/Kexat/backups/`, and the deletion of orphaned `tmp/` files by the rule for `backups/staged/`.
+- **Access.** In the amendment of 2026-12-21, "cannot touch" reads "can read but cannot change".
+- **The copier acts on the core's answer** to the names it finds in a copy, not on acknowledged files.
+- **"The newest acknowledged file"**, as the high-water mark and the start of a delta, reads "the newest file finished in the backup directory, read back from there and equal to its recorded SHA-256".
+- **Warning for copy 1.** The banner of the ADR 0059 amendment, at 24 hours, takes the place of the 2-hour warning.
+- **Imports.** An import makes a full snapshot at most twice in any 24 hours; a further import is backed up by a change delta within 60 seconds.
+- **Unchanged.** The pre-encryption check, the pipeline self-test, the retention rules and deletion guards (REL-16), the age construction, and the manifest and name rules.
