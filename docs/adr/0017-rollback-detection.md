@@ -66,7 +66,7 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 
 **Status of this amendment: Proposed.**
 
-It waits for maintainers to accept it and for the internal cryptography review of ADR 0042. Until then the text above stands. It fixes the bytes that enter HMAC-SHA256, which SA 5.4 already names for the tag, and adds no primitive, mode or MAC construction (AGENTS.md section 3 rule 1). The choices that wait for a ruling are PRD OQ-133 (g), OQ-139 and OQ-140.
+It waits for maintainers to accept it and for the internal cryptography review of ADR 0042. Until then the text above stands. It fixes the bytes that enter HMAC-SHA256, which SA 5.4 already names for the tag, and adds no primitive, mode or MAC construction (AGENTS.md section 3 rule 1). The choices that wait for a ruling are PRD OQ-133 (g) and (h), OQ-139 and OQ-140.
 
 ### Context
 
