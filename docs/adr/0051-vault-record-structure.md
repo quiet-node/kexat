@@ -181,7 +181,7 @@ Proposed, pending PRD OQ-157; it takes effect only when maintainers accept it, t
 
 Proposed, pending PRD OQ-159; it takes effect only when maintainers accept it, together with the amendment of the same date to ADR 0059 on a delete whose reply was lost. It applies to 0.1 only.
 
-- **Rule 5, an added exception.** An agent that names a deleted record by its `ref` in a delete or a restore may learn that the record exists and is deleted, and its version number. The reply to a delete that is repeated with the right version number states both; `version_conflict` shows only that the record exists, and the number can then be found by trying.
+- **Rule 5, an added exception.** An agent that names a deleted record by its `ref` in a delete or a restore may learn that the record exists and is deleted, and its version number. The reply to a delete that is repeated with the right version number states both; `version_conflict` shows that the record exists, a look-up that does not find it then shows that it is deleted, and the number can be found by trying.
 - **Unchanged.** No reply about a deleted record carries its name, place, type, username or value. A look-up never shows a deleted record, by place or by `ref`.
 
 ## Amendment (2026-12-22): the username of a website login in 0.1 (Proposed)
