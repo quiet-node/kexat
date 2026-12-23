@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-21, by the owner's decision in chat on that date, on every item of this ADR and every row OQ-115 to OQ-132. Splits the first release into a 0.1 release, with no Mac app, no Touch ID and no Secure Enclave, and a 0.2 release that brings them back. The decision rows it changes were raised to maintainers as PRD section 21 rows OQ-115 to OQ-132, which are closed in PRD section 21 ("Closed on 2026-12-21") with PD-108 to PD-111. The dated amendments of 2026-12-21 in the accepted ADRs, the SA, SEC, TM, risk register and plan updates, and the PRD notes that call this ADR proposed or pending now read as accepted. Code that depends on 0.1 is built under the milestones of IMPLEMENTATION_PLAN, after the gates of item 18, and the ADR 0045 amendment for TOTP lands first, as its own pull request (item 11). Amended 2026-12-22 (see the amendments of that date; each Proposed, pending the PRD question it names: OQ-143 to OQ-150, OQ-152, OQ-153, OQ-155, OQ-157 to OQ-168, OQ-170 and OQ-172 to OQ-174): how 0.1 backs up, imports, restores, logs, serves agents and is tested. Amended 2026-12-23 (see the amendment "the injected header rule is checked at save and at send"; Proposed, for maintainers with PRD OQ-143): the injected header rule is checked at save and at send. Amended 2026-12-23 (see the amendment "two stricter checks in SA/S-21 and SA/S-30"; Proposed, pending PRD OQ-146): SA/S-21 also searches the `kexat` process, and SA/S-30 also tests header names in mixed and lower case.
+Accepted 2026-12-21, by the owner's decision in chat on that date, on every item of this ADR and every row OQ-115 to OQ-132. Splits the first release into a 0.1 release, with no Mac app, no Touch ID and no Secure Enclave, and a 0.2 release that brings them back. The decision rows it changes were raised to maintainers as PRD section 21 rows OQ-115 to OQ-132, which are closed in PRD section 21 ("Closed on 2026-12-21") with PD-108 to PD-111. The dated amendments of 2026-12-21 in the accepted ADRs, the SA, SEC, TM, risk register and plan updates, and the PRD notes that call this ADR proposed or pending now read as accepted. Code that depends on 0.1 is built under the milestones of IMPLEMENTATION_PLAN, after the gates of item 18, and the ADR 0045 amendment for TOTP lands first, as its own pull request (item 11). Amended 2026-12-22 (see the amendments of that date; each Proposed, pending the PRD question it names: OQ-143 to OQ-150, OQ-152, OQ-153, OQ-155, OQ-157 to OQ-168, OQ-170 and OQ-172 to OQ-174): how 0.1 backs up, imports, restores, logs, serves agents and is tested. Amended 2026-12-23 (see the amendment "the injected header rule is checked at save and at send"; Proposed, for maintainers with PRD OQ-143): the injected header rule is checked at save and at send. Amended 2026-12-23 (see the amendment "two stricter checks in SA/S-21 and SA/S-30"; Proposed, pending PRD OQ-146): SA/S-21 also searches the `kexat` process, and SA/S-30 also tests header names in mixed and lower case. Amended 2026-12-23 (see the amendment "the Swift app build of F2/S-5 waits for 0.2"; Accepted 2026-12-23 by the owner's decision in chat on that date): the Swift app build of the F2/S-5 production part waits for 0.2, and the Rust part of that production part still gates 0.1 in full.
 
 ## Date
 
@@ -1284,3 +1284,20 @@ Proposed, pending PRD OQ-146; it takes effect with the amendment "0.1 versions o
 **Security implications.** Both changes make a gate stricter. No guard is loosened and no security claim is added.
 
 **Revisit conditions.** 0.2 brings back the parser helper, and F2/S-2 dumps it as written.
+
+## Amendment (2026-12-23): the Swift app build of F2/S-5 waits for 0.2 (Accepted)
+
+Accepted 2026-12-23 by the owner's decision in chat on that date. It applies to 0.1 only.
+
+**Context.** The production part of F2/S-5 (IMPLEMENTATION_PLAN section 2.4) resolves the full Rust workspace with `Cargo.lock` only, plus the Swift app build. 0.1 has no Swift app (item 13), so the Swift app build cannot run for 0.1. The amendment "M1 entry items that name app-only parts" of 2026-12-22 (Proposed, pending PRD OQ-148) defers only the F2/S-5 production check that the Swift app has no third-party package, and names no record for the build.
+
+**Decision.** For 0.1:
+
+- **The Swift app build of the F2/S-5 production part waits for 0.2,** where it gates unchanged, as an entry condition of the first 0.2 milestone that builds the Swift app.
+- **The Rust part of the production part still gates 0.1 in full:** the full Rust workspace resolved with `Cargo.lock` only, cargo-deny and cargo-vet, and the list of every crate with a `build.rs` or a proc macro, with the pass criteria of the row unchanged.
+- **The P0 part gates 0.1 as written.**
+- **The Swift package check** is not decided here: it stays with the amendment of 2026-12-22, pending PRD OQ-148.
+
+**Security implications.** No guard is loosened for any part that 0.1 builds: the step removed builds an app that 0.1 does not have, and the dependency checks on the Rust code that 0.1 ships still run in full. No security claim is added.
+
+**Revisit conditions.** 0.1 gains a Swift app, or 0.2 planning starts.
