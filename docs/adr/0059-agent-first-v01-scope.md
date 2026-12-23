@@ -1290,7 +1290,7 @@ Proposed with the ADR 0036 amendment of 2026-12-22 (one core binary for every id
 
 ## Amendment (2026-12-23): two stricter checks in SA/S-21 and SA/S-30 (Proposed)
 
-Proposed, pending PRD OQ-146; it takes effect with the amendment "0.1 versions of the gates that name parts 0.1 does not have" of 2026-12-22, whose table it corrects for two rows. It applies to 0.1 only. The CTO session decided it as an engineering matter on 2026-12-23 (AGENTS.md section 8).
+Proposed, pending PRD OQ-146; it takes effect with the amendment "0.1 versions of the gates that name parts 0.1 does not have" of 2026-12-22, whose table it corrects for two rows. It applies to 0.1 only, and maintainers rule on it together with PRD OQ-146.
 
 **Context.** In 0.1 the `kexat` process parses the import and holds secret values (items 12 and 13), work the parser helper does in 0.2. The table of 2026-12-22 lists the helper as left out of SA/S-21 and names no actor in its place, so the `kexat` process, which holds those values in 0.1, is not searched for the canary. SA/S-30 tests the dropped-header list in the case written and in mixed case but not in lower case, and tests the injected header rule only in the case written, while item 27 compares header names without regard to ASCII case.
 
