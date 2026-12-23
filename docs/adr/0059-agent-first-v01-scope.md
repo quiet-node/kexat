@@ -742,7 +742,7 @@ Proposed, pending PRD OQ-144; it takes effect only when maintainers accept it. I
 
 **Security implications.** No guard is loosened and no security claim is added.
 
-**Consequences.** Criteria that state rules still open in PRD section 21 (OQ-143, OQ-146, OQ-149, OQ-150, OQ-152, OQ-157 to OQ-161, OQ-165, OQ-167 to OQ-171, OQ-173 and OQ-174) follow the ruling on that question; if a ruling differs, the criterion changes in the same pull request.
+**Consequences.** Criteria that state rules still open in PRD section 21 (OQ-143, OQ-146, OQ-149, OQ-150, OQ-152, OQ-157 to OQ-162, OQ-165, OQ-167 to OQ-171, OQ-173 and OQ-174) follow the ruling on that question; if a ruling differs, the criterion changes in the same pull request.
 
 **Revisit conditions.** 0.2 planning starts, or a part listed as absent is added to 0.1.
 
@@ -1303,11 +1303,10 @@ Proposed, pending PRD OQ-146; it takes effect with the amendment "0.1 versions o
 
 **Revisit conditions.** 0.2 brings back the parser helper, and F2/S-2 dumps it as written.
 
-## Amendment (2026-12-23): two amendments of 2026-12-22 accepted
+## Amendment (2026-12-23): how clients check the core in 0.1, accepted
 
-- By the CTO session's rulings of 2026-12-23 under PRD PD-112 (PRD PD-127 and PD-128), which take effect with its approval comment that names the head commit of the pull request that adds this section, these amendments of 2026-12-22 are accepted, each with its text unchanged: "how clients check the core in 0.1" (PRD OQ-155) and "both update spikes stop the release" (PRD OQ-162). Where each says that it is Proposed or takes effect only when maintainers accept it, and where the Status above lists its question as pending, read: accepted.
-- Each adds a guard or removes a fallback and loosens nothing. Neither changes a security claim of SEC section 11, a spike pass criterion or a PRD requirement.
-- The amendment that makes SA/S-18 the 0.1 row for F3/S15 keeps its status: it stays Proposed, pending PRD OQ-146, and until it is accepted F3/S15 is the gate in its place, with no fallback for 0.1.
+- By the CTO session's ruling of 2026-12-23 under PRD PD-112 (PRD PD-126), which takes effect with its approval comment that names the head commit of the pull request that adds this section, the amendment of 2026-12-22 "how clients check the core in 0.1" (PRD OQ-155) is accepted with its text unchanged. Where it says that it is Proposed or takes effect only when maintainers accept it, and where the Status above lists its question as pending, read: accepted.
+- It adds a guard and loosens nothing. It changes no security claim of SEC section 11, no spike pass criterion and no PRD requirement.
 - No other amendment changes status.
 
 ## Amendment (2026-12-23): the Swift app build of F2/S-5 waits for 0.2 (Accepted)
