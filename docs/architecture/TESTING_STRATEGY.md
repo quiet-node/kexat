@@ -530,7 +530,7 @@ The core measures expiry with `mach_continuous_time`; the wall clock is used onl
 | Grant of 59 minutes then a simulated sleep gap of 2 minutes | T1 (injected clock) | Grant expired at wake (AC-41) |
 | Popup open across a sleep gap | T1, MS-06 | Expires on schedule; `no answer` at 5 minutes of continuous time |
 | Real sleep over one hour, lid closed, on wake the grant is gone and a new popup is needed | T3 (MS-06) | As above on real hardware; decides the claim |
-| Wall clock set forward 25 hours then back 25 hours while running | T1, T2 | Grants and popups unaffected; log order intact by sequence number; retention pass deletes nothing that day when the wall clock is behind the newest snapshot or far ahead of the continuous clock (REL-16) |
+| Wall clock set forward 25 hours then back 25 hours while running | T1, T2 | Grants and popups unaffected; log order intact by sequence number; retention pass deletes nothing that day when the wall clock is behind the newest snapshot or far ahead of the continuous clock (REL-16); with the ADR 0041 amendment of 2026-12-23 (Proposed, PRD PD-121), while the clock is 25 hours back a genuine manifest issued less than 1 hour before is refused with the fixed check-by-hand text and one issued earlier is accepted |
 | Time zone and DST change; leap day; clock set years back | T1 | Retention days correct; no negative durations; no unlock failure |
 | NTP step during an in-flight courier request deadline | T2 | The core and the courier use the continuous clock; the request neither expires early nor hangs |
 | Backup staleness warning (7 days) across clock jumps | T1 | Based on recorded backup times and the retention rules, with no spurious or missing warning |
