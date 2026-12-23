@@ -161,15 +161,18 @@ cp admin-verify.sh "$tmp/verify/"
     printf 'ACCOUNT=${OWNER:-%s}\nrequire_guest() { :; }\nrequire_root() { :; }\nmktemp() { command mktemp "%s/now.XXXXXX"; }\n' "$(id -un)" "$tmp"
 } >"$tmp/verify/common.sh"
 {
-    printf 'set -eu\n. "%s/verify/common.sh"\numask 077\nchown() { :; }\nxattr() { :; }\n' "$tmp"
-    # The mode of the install root right after the script makes it, before anything is written in it.
-    lines admin-setup.sh '# Closed to every other' 'ls -lde ' | awk -v note="stat -f %Lp \"\$SPIKE_ROOT\" >'$tmp/first-mode'" '{ print } !done && /^mkdir / { print note; done = 1 }'
+    # The mode of the install root is noted right after the script makes it, at each chown and xattr call, and
+    # just before the script opens it, so opening it any earlier shows.
+    note="stat -f %Lp \"\$SPIKE_ROOT\" >>'$tmp/root-modes'"
+    printf 'set -eu\n. "%s/verify/common.sh"\numask 077\nchown() { %s; }\nxattr() { %s; }\n' "$tmp" "$note" "$note"
+    lines admin-setup.sh '# Closed to every other' 'ls -lde ' | awk -v note="$note" -v last="echo opened >>'$tmp/root-modes'" '
+        /^chmod 0755 "\$SPIKE_ROOT"$/ { print note; print last } { print } !done && /^mkdir / { print note; done = 1 }'
 } >"$tmp/setup.sh"
 /bin/bash "$tmp/setup.sh" || exit 2
 [ -n "$(ls "$SPIKE_ROOT/data")" ] && [ -z "$(find "$SPIKE_ROOT/data" \( -type d ! -perm 0700 -o -type f ! -perm 0600 \))" ]
 check "admin-setup.sh closes every folder and file of data/" $?
-[ "$(cat "$tmp/first-mode")" = 700 ]
-check "admin-setup.sh makes the install root closed to every other user" $?
+[ "$(sed -n '$p' "$tmp/root-modes")" = opened ] && [ "$(sed '$d' "$tmp/root-modes" | sort -u)" = 700 ] && [ "$(wc -l <"$tmp/root-modes")" -gt 3 ]
+check "admin-setup.sh keeps the install root closed to every other user until its last change" $?
 # Each file of both trees, the victims included, holds one marked throwaway line of its own (AGENTS.md section 3 rule 4).
 files=$(find "$SPIKE_ROOT/data" "$SPIKE_ROOT/open" -type f | wc -l)
 [ "$files" -gt 80 ] &&
@@ -188,6 +191,11 @@ inode() { ls -di "$1" | awk '{ print $1 }'; }
 [ "$(cat "$SPIKE_ROOT/hints")" = "$(printf 'dev %s\ndata %s\nkey %s\nopenkey %s' "$(stat -f %d "$SPIKE_ROOT/data")" \
     "$(inode "$SPIKE_ROOT/data")" "$(inode "$SPIKE_ROOT/data/g1/vault.key")" "$(inode "$SPIKE_ROOT/open/g1/vault.key")")" ]
 check "admin-setup.sh writes the volume and the file numbers of data/, its key file and the open key file into hints" $?
+# The manifest holds the SHA-256 of the whole content of each file, worked out here apart from common.sh.
+[ -z "$(find "$SPIKE_ROOT/data" -type f | while IFS= read -r file; do
+    grep -qxF "$(shasum -a 256 <"$file")" "$SPIKE_ROOT/.manifest" || echo "$file"
+done)" ]
+check "admin-setup.sh writes the SHA-256 of the whole content of each file of data/ into the manifest" $?
 cp -R "$SPIKE_ROOT" "$tmp/tree"
 verify() { # exit status, first words of its last run. A stamp is there only after INTACT.
     local status
@@ -208,7 +216,7 @@ verify 1 'CHANGED: wrong owner or mode'
 check "admin-verify.sh says CHANGED for a wrong mode of a file" $?
 chmod 0600 "$SPIKE_ROOT/data/CURRENT"
 # The last random character changed, the same number of bytes in the same file, with its time put back: only the
-# content hash in the manifest differs, and only a hash of the whole content sees it.
+# content hash in the manifest differs.
 while IFS= read -r file; do
     cp -p "$file" "$tmp/saved"
     content=$(cat "$tmp/saved")
@@ -546,18 +554,23 @@ mkdir -p "$tmp/probe/folder/one" "$tmp/probe/folder/two" "$tmp/probe/empty" "$tm
 printf 'THROWAWAY kxspikef3s3canary %064d\n' 0 >"$tmp/probe/marked"
 printf 'other\n' >"$tmp/probe/plain"
 printf 'THROWAWAY other\n' >"$tmp/probe/unmarked"
-printf 'other\n' | tee "$tmp/probe/closed/inside" "$tmp/probe/locked/kept" >"$tmp/probe/readonly"
+printf 'other\n' | tee "$tmp/probe/closed/inside" "$tmp/probe/locked/kept" "$tmp/probe/noaccess" >"$tmp/probe/readonly"
+mkdir "$tmp/probe/unlisted"
 ln -s marked "$tmp/probe/pointer"
 # A file only its owner may read, a folder nobody may enter, and one whose entries nobody may change.
 chmod 0400 "$tmp/probe/readonly"
 chmod 0000 "$tmp/probe/closed"
 chmod 0500 "$tmp/probe/locked"
+# A file nobody may open, and a folder that may be entered but not listed: only the operation itself is refused.
+chmod 0000 "$tmp/probe/noaccess"
+chmod 0300 "$tmp/probe/unlisted"
 probe() { # status, answer, operation and its arguments. Run in the probe folder.
     local status said
     said=$(cd "$tmp/probe" && /usr/bin/perl "$probe_pl" "${@:3}" 2>&1)
     status=$?
     [ "$status" = "$1" ] && [ "$said" = "$2" ]
-    check "probe.pl ${*:3}: $2" $?
+    local call=${*:3}
+    check "probe.pl ${call:-(no operation)}: $2" $?
 }
 while IFS=';' read -r status answer call; do
     read -ra words <<<"$call"
@@ -565,6 +578,7 @@ while IFS=';' read -r status answer call; do
 done <<'CASES'
 1;list: No such file or directory (errno 2);list none
 1;list: Permission denied (errno 13);list closed
+1;list: Permission denied (errno 13);list unlisted
 0;found, 93 bytes;stat marked
 0;found, 6 bytes;stat pointer
 1;stat: No such file or directory (errno 2);stat none
@@ -575,16 +589,20 @@ done <<'CASES'
 1;open: No such file or directory (errno 2);open none
 1;open: Permission denied (errno 13);open closed
 1;open: Permission denied (errno 13);open closed/inside
+1;open: Permission denied (errno 13);open noaccess
+1;open: Permission denied (errno 13);open unlisted
 0;read 93 bytes, throwaway marker seen;read marked
 0;read 6 bytes, throwaway marker not seen;read plain
 0;read 16 bytes, throwaway marker not seen;read unmarked
 0;read 6 bytes, throwaway marker not seen;read readonly
 1;read: Permission denied (errno 13);read closed/inside
+1;read: Permission denied (errno 13);read noaccess
 1;read: Is a directory (errno 21);read folder
 1;read: No such file or directory (errno 2);read none
 0;opened for writing;append plain
 1;append: No such file or directory (errno 2);append none
 1;append: Permission denied (errno 13);append readonly
+1;append: Permission denied (errno 13);append noaccess
 0;created, then removed;create new
 1;create: File exists (errno 17);create plain
 1;create: Permission denied (errno 13);create locked/new
@@ -610,7 +628,7 @@ probe 2 'unknown operation'
 said=$(cd "$tmp/probe" && /usr/bin/perl "$probe_pl" list folder)
 [ "$said" = 'opened, 2 entries: one two' ] || [ "$said" = 'opened, 2 entries: two one' ]
 check "probe.pl list folder: the count and every name of its entries" $?
-chmod 0700 "$tmp/probe/closed" "$tmp/probe/locked"
+chmod 0700 "$tmp/probe/closed" "$tmp/probe/locked" "$tmp/probe/unlisted"
 [ ! -e "$tmp/probe/new" ] && [ ! -e "$tmp/probe/moved" ] && [ ! -e "$tmp/probe/empty" ] && [ "$(cat "$tmp/probe/plain")" = other ] &&
     [ "$(ls -A "$tmp/probe/locked" | xargs)" = 'kept sub' ] && [ "$(ls -A "$tmp/probe/closed")" = inside ] &&
     [ ! -e "$tmp/probe/moved-out" ] && cmp -s "$tmp/probe/plain" "$tmp/probe/cloned"
