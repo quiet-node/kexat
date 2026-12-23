@@ -161,21 +161,26 @@ cp admin-verify.sh "$tmp/verify/"
     printf 'ACCOUNT=${OWNER:-%s}\nrequire_guest() { :; }\nrequire_root() { :; }\nmktemp() { command mktemp "%s/now.XXXXXX"; }\n' "$(id -un)" "$tmp"
 } >"$tmp/verify/common.sh"
 {
-    printf 'set -eu\n. "%s/verify/common.sh"\numask 077\nchown() { :; }\nxattr() { :; }\nmodes=%s/root-modes\n' "$tmp" "$tmp"
+    printf 'set -eu\n. "%s/verify/common.sh"\numask 077\nnew_id=452\nchown() { :; }\nxattr() { :; }\nmodes=%s/root-modes\n' "$tmp" "$tmp"
     # Before each command once the install root exists, functions included, its mode and the command's first line.
     cat <<'TRACE'
 set -T
 nl=$'\n'
 trap '[ ! -d "$SPIKE_ROOT" ] || printf "%s %s\n" "$(stat -f %Lp "$SPIKE_ROOT")" "${BASH_COMMAND%%"$nl"*}" >>"$modes"' DEBUG
 TRACE
-    lines admin-setup.sh '# Closed to every other' 'ls -lde '
+    # To the end of the script; only the final listing, which names a folder of macOS only, does not run.
+    sed -n '/^# Closed to every other/,$p' admin-setup.sh | sed 's/^ls -lde /: &/'
 } >"$tmp/setup.sh"
-/bin/bash "$tmp/setup.sh" || exit 2
+/bin/bash "$tmp/setup.sh" >/dev/null || exit 2
 [ -n "$(ls "$SPIKE_ROOT/data")" ] && [ -z "$(find "$SPIKE_ROOT/data" \( -type d ! -perm 0700 -o -type f ! -perm 0600 \))" ]
 check "admin-setup.sh closes every folder and file of data/" $?
-# Every command after the mkdir ran with the root at 0700, and the one that opens it is the last.
-[ "$(sed -n '$p' "$tmp/root-modes")" = '700 chmod 0755 "$SPIKE_ROOT"' ] && [ -z "$(grep -v '^700 ' "$tmp/root-modes")" ] &&
-    [ "$(wc -l <"$tmp/root-modes")" -gt 100 ]
+# Every command after the mkdir ran with the root at 0700, and the one that opens it is the last change: after it
+# come only the final listing and the closing line, run to the end of the script.
+opening='700 chmod 0755 "$SPIKE_ROOT"'
+after=$(sed "1,/^$opening\$/d" "$tmp/root-modes")
+[ "$(grep -cxF "$opening" "$tmp/root-modes")" = 1 ] && [ -z "$(sed "/^$opening\$/,\$d" "$tmp/root-modes" | grep -v '^700 ')" ] &&
+    [ "$(sed "/^$opening\$/,\$d" "$tmp/root-modes" | wc -l)" -gt 100 ] &&
+    [ "$after" = "$(printf '%s\n' '755 : ls -lde "/Library/Application Support" "$SPIKE_ROOT" "$DATA" "$OPEN"' '755 echo "SETUP DONE: $ACCOUNT has id $new_id. Next: admin-verify.sh"')" ]
 check "admin-setup.sh keeps the install root closed to every other user until its last change" $?
 # Each file of both trees, the victims included, holds one marked throwaway line of its own (AGENTS.md section 3 rule 4).
 files=$(find "$SPIKE_ROOT/data" "$SPIKE_ROOT/open" -type f | wc -l)
