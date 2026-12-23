@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5, findings RT-3, RT-5). Amended 2026-12-11 (see Amendment; its content is Proposed): high-water mark for a restore on this Mac. Amended 2026-12-22 (see Amendment, "high-water mark for a restore on this Mac" accepted): the amendment of 2026-12-11 is accepted (PRD PD-121); where the earlier entry calls its content Proposed, read: accepted on 2026-12-22.
+Accepted 2026-12-07 (decision panel F5, findings RT-3, RT-5). Amended 2026-12-11 (see Amendment; its content is Proposed): high-water mark for a restore on this Mac. Amended 2026-12-22 (see Amendment, "high-water mark for a restore on this Mac" accepted): the amendment of 2026-12-11 is accepted (PRD PD-124); where the earlier entry calls its content Proposed, read: accepted on 2026-12-22.
 
 ## Date
 
@@ -64,6 +64,6 @@ The content of this amendment is **Proposed** (2026-12-11) and waits for maintai
 
 ## Amendment (2026-12-22): "high-water mark for a restore on this Mac" accepted
 
-- The maintainers accepted the amendment of 2026-12-11 "high-water mark for a restore on this Mac" above (PRD PD-121). The acceptance takes effect with the maintainers' approval of the pull request that adds this section. Where that amendment calls its content Proposed, read: accepted on 2026-12-22. Its text is unchanged.
+- The maintainers accepted the amendment of 2026-12-11 "high-water mark for a restore on this Mac" above (PRD PD-124). The acceptance takes effect with the maintainers' approval of the pull request that adds this section. Where that amendment calls its content Proposed, read: accepted on 2026-12-22. Its text is unchanged.
 - The acceptance adds a guard and removes none: an unauthenticated signal still never blocks a restore, and an absent or unreadable mark still means "unknown".
 - The amendment describes the restore on this Mac after the Touch ID keys are lost, a flow of the app. Release 0.1 (ADR 0059) has no Mac app and no Touch ID keys; what of this amendment applies in 0.1 is as ADR 0059 states, and this acceptance adds nothing to the 0.1 scope and removes nothing from it.
