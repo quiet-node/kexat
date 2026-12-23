@@ -32,7 +32,7 @@ Walk this list before opening a pull request that touches `docs/adr/` or that ne
 
 ## Repository text (PD-58)
 
-- Roles are "the owner" and "maintainers" only, plus "the CTO session" where it decided the record (ADR 0047); no personal names?
+- Roles are "the owner" and "maintainers" only, plus "the CTO session" wherever the records name that role, for example where it decided a record, merged or gave a ruling (ADR 0047); no personal names?
 - No working notes and no review-round records in any file?
 - No em dashes (section 3 rule 7)? One paragraph per line, not hard-wrapped (harness guidance, no record source)?
 - Does every commit use `git commit -s` and carry a cryptographic signature (PD-97 (c)), with a message of one title line plus the `Signed-off-by` trailer and no attribution footer?
