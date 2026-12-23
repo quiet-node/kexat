@@ -446,7 +446,7 @@ Proposed; it needs the review of ADR 0042 and takes effect only when maintainers
 | 1 | Limit kind | u8 (rule 6), from the table below | 1 byte |
 | 2 | Value | u64 (rule 6), in the unit of its kind | 8 bytes |
 
-**Limit kinds (proposed choice).** No record numbers them. The numbers follow the order in which ADR 0059 names the limits: item 6, item 22, item 25 and its import-limits amendment (pending PRD OQ-168). 0 is assigned to nothing, and a kind outside the table is refused and no digest is built.
+**Limit kinds (proposed choice).** No record numbers them. The numbers follow the order in which ADR 0059 names the limits: item 6, item 22, item 25, then its import-limits amendment (pending PRD OQ-168). The import kinds come last, so that if import leaves 0.1 they drop off and no other kind is renumbered. 0 is assigned to nothing, and a kind outside the table is refused and no digest is built.
 
 | Kind | Limit | Unit | Source |
 |---|---|---|---|
@@ -456,9 +456,9 @@ Proposed; it needs the review of ADR 0042 and takes effect only when maintainers
 | 4 | Retained ceiling C | Bytes | ADR 0059 item 22 |
 | 5 | Log bytes each day | Bytes | ADR 0059 item 22 |
 | 6 | Free-disk floor | Bytes | ADR 0059 item 22 |
-| 7 | Writes in any minute | Writes | ADR 0059 item 25 |
-| 8 | Share of one session | Writes | ADR 0059 item 25 |
-| 9 | Undo budget | Restores and undeletes | ADR 0059 item 25 |
+| 7 | Undo budget | Restores and undeletes | ADR 0059 item 25 |
+| 8 | Writes in any minute | Writes | ADR 0059 item 25 |
+| 9 | Share of one session | Writes | ADR 0059 item 25 |
 | 10 | Import rows for each import | Rows | ADR 0059, import limits |
 | 11 | Import bytes for each import | Bytes | The same |
 | 12 | Import rows in any 24 hours | Rows | The same |
@@ -467,9 +467,9 @@ Proposed; it needs the review of ADR 0042 and takes effect only when maintainers
 | 15 | Import rows compared in any 24 hours | Rows | The same |
 | 16 | Bytes of the comparison for the checklist | Bytes | The same |
 
-- **Why a list of kinds and values (proposed choice).** Which limits exist is not settled: the import limits are pending PRD OQ-168, the numbers of items 6, 22 and 25 (PRD OQ-120) are set during the build from measured use and F5/SP-3, and no record says which of them the root step stores. A list in which each element names its kind holds for each answer. A limit that a ruling removes is never an element and its number is not reused; a limit that a ruling adds takes the next free number by an amendment of this ADR before any digest is built with it; a changed number changes only the value. The window, the scope and the meaning of each limit belong to ADR 0059 and ADR 0028; the digest records only the stored value.
+- **Why a list of kinds and values (proposed choice).** Which limits exist is not settled: the import limits are pending PRD OQ-168, the numbers of items 6, 22 and 25 (PRD OQ-120) are set during the build from measured use and F5/SP-3, and no record says which of them the root step stores. A list in which each element names its kind holds for each answer. Before the first release, a limit that a ruling removes is never an element and its number is not reused, and a limit that a ruling adds takes the next free number by an amendment of this ADR; a changed number changes only the value. After the first release, adding or removing a kind, or raising the count cap, takes `policy-digest/v2`. The window, the scope and the meaning of each limit belong to ADR 0059 and ADR 0028; the digest records only the stored value.
 - **Absent values.** A place that is not stored is the presence byte 0x00, and a limit kind that is not stored is not an element. The digest therefore holds whatever the row holds, and the rules of the ADR 0059 amendment pending PRD OQ-166 for a missing value (every agent write refused, nothing copied) apply unchanged. A stored value that has the form above but fails a check of that amendment or of ADR 0059 item 22, such as a relative path, is encoded as stored.
-- **Values that cannot be encoded.** A stored path that is empty, is not valid UTF-8 (rule 11) or is over 1,024 bytes, and a stored limit value that is not an unsigned integer that fits a u64 (rule 6), are refused and no digest is built, as for every other field of Decision 4. The core checks every value before it stores it (ADR 0059 amendment pending PRD OQ-166), so such a value comes only from a write outside the core, and the check at unlock then fails closed. This is stricter than the sentence "Reads and uses keep working" of that amendment for this one case, and the maintainers decide it with PRD OQ-166.
+- **Values that cannot be encoded.** A stored path that is empty, is not valid UTF-8 (rule 11) or is over 1,024 bytes, and a stored limit value that is not an unsigned integer that fits a u64 (rule 6), are refused and no digest is built, as for every other field of Decision 4, so the check at unlock fails closed. Three facts bound this case. The core checks every value before it stores it (ADR 0059 amendment pending PRD OQ-166, "Checks before storing"), and the SQLCipher page HMACs catch damage on disk (SEC 5.1; the amendment of 2026-12-07 above); older pages written back still verify, but they hold values the core once checked. So only a write by someone who holds the database key gives this state. The vault then does not unlock. The way out is a restore from a backup. No repair path rebuilds the digest around the damaged row, because a digest rebuilt that way would also accept any other row changed in the same write. This narrows two sentences of that ADR 0059 amendment for this case: "Reads and uses keep working" and "Repair" (the owner sets the value again with the root install step). The maintainers decide it with PRD OQ-166.
 - **Path cap (proposed choice).** 1,024 bytes. The ADR 0059 amendment pending PRD OQ-166 asks for a length cap and no record gives one. The core checks the cap and the absolute form when it stores a place, and the digest checks only the cap.
 - **Two copies.** Copy 2 is optional ("where set", ADR 0059 amendment pending PRD OQ-166). Copy 1 is optional in the encoding as well, because a stored row can lack it, a case that the rules for a missing value already cover.
 - **Sizes.** The policy digest input with no items, no place and no limit is 27 bytes. Fields 3 to 5 add at most 2,206 bytes. Decision 5 is otherwise unchanged: the digest is still 32 bytes, so the anchor input keeps its sizes.
@@ -488,7 +488,7 @@ Proposed; it needs the review of ADR 0042 and takes effect only when maintainers
 
 **Consequences.**
 
-- **Vectors needed, not written here.** They wait for M1 (spike F5/SP-10) and are checked against a second implementation (ADR 0042), with throwaway values. Both places absent; copy 1 alone; both present; no limits; all 16 limits; the same place in copy 1 and in copy 2, against copy 1 alone; two limits given in the wrong order; refusals for limit kinds 0 and 17, a repeated kind, a path of 1,025 bytes, an empty path, a path that is not valid UTF-8, and a list count over 16.
+- **Vectors needed, not written here.** They wait for M1 (spike F5/SP-10) and are checked against a second implementation (ADR 0042), with throwaway values. Both places absent; copy 1 alone; both present; no limits; all 16 limits; the same place in copy 1 and in copy 2, against copy 1 alone; two limits given in the wrong order; a path of exactly 1,024 bytes; copy 2 present with copy 1 absent; a relative path, encoded as stored; a limit value of 0 and one of 2^64 minus 1; refusals for limit kinds 0 and 17, a repeated kind, a path of 1,025 bytes, an empty path, a path that is not valid UTF-8, and a limit value that is negative or not an integer. No vector tests the count cap of 16 on its own: with every kind unique and in the table, a list cannot pass it.
 - **Dependents at acceptance.** SA 5.1 (the policy rows of 0.1 include the two values); the F5/SP-10 row of IMPLEMENTATION_PLAN section 2; and entry 1 of "Work owed before build", which this amendment closes when it is accepted.
 - **Review.** It needs its own review under ADR 0042 before build (entry 1 of "Work owed before build").
 - No guard is loosened: the digest covers more, and nothing it covered is left out. No security claim is added (SEC 11 unchanged).
