@@ -2,7 +2,7 @@
 
 This procedure undoes what a spike leaves on the owner's Mac outside the separate test account, and proves it is undone, before the next spike starts. It exists because spikes run on the project's only Mac, which is also the owner's daily machine (PD-46; RISK_REGISTER R-54), and because no record gives a cleanup step for spike state: the product uninstall tool `kexat-uninstall` (SA 6.19, ADR 0034) is built much later and removes the product identity, not the spike identity. The rules in [README.md](README.md) and [AGENTS.md](../AGENTS.md) sections 3, 6 and 9 apply in full; this file adds no rule that loosens them.
 
-**This procedure is not usable yet.** Every command below uses shell variables for the spike identity (section 3.1). PD-99 fixes the prefix `invalid.kexat.spike`, the role accounts `_kxspike`, `_kxspike-parse` and `_kxspike-courier` and the install root `/Library/Application Support/KexatSpike/`; the account names and the install root do not carry the prefix, so the checks of section 3.1 that require it change through review before the steps that use them are run (rule 3). The socket paths, the keychain identifier and the receipt identifier are open as PRD OQ-103. Until maintainers fix them, and each spike report gives the values of its run, the variables have no value and no command below may be run.
+**This procedure is not usable yet.** Every command below uses shell variables for the spike identity (section 3.1). PD-99 fixes the prefix `invalid.kexat.spike`, the role accounts `_kxspike`, `_kxspike-parse` and `_kxspike-courier` and the install root `/Library/Application Support/KexatSpike/`; the account names and the install root do not carry the prefix, so the checks of section 3.1 that require it change through review before the steps that use them are run (rule 3). The socket paths, the keychain identifier and the receipt identifier are fixed in IMPLEMENTATION_PLAN 2.1 "Identity values" (PRD OQ-103, ruled 2026-12-23). Until the checks are reviewed and each spike report gives the values of its run, the variables have no value and no command below may be run.
 
 ## 1. Principle
 
@@ -51,12 +51,12 @@ Rows are from IMPLEMENTATION_PLAN sections 2.3 (Wave 1) and 2.4 (Wave 2); sectio
 
 Every command below works in the owner's Terminal shell (`zsh`) and in `/bin/sh`; the functions of this section were tested in both on macOS 27.0.1. In each Terminal session used for cleanup, set the variables and paste the functions once; each account's session sets them for itself. Every command expands a variable as `"${NAME:?}"`, so the shell refuses to run it if the variable is empty or unset.
 
-Identity variables, set once per session from the fixed values (PD-99; the rest open as PRD OQ-103) and the spike report:
+Identity variables, set once per session from the fixed values (PD-99; plan 2.1 "Identity values") and the spike report:
 
 ```sh
 SPIKE_PREFIX=''        # spike-only reverse-DNS prefix (plan 2.1 "Identity")
 SPIKE_ROOT=''          # spike install root, absolute path, from the spike report
-SPIKE_KEYCHAIN_ID=''   # spike-only keychain identifier, from the spike report
+SPIKE_KEYCHAIN_ID=''   # spike-only keychain identifier (plan 2.1 "Identity values")
 ```
 
 Per-item variables, each set by hand to one value copied from the spike report and from the listing just before the command, never from a pattern: `LABEL` (a launchd label), `USER_UID` (the UID of a logged-in user), `PID` (a process number), `ACCOUNT` and `ACCOUNT_GUID` (a role account's name and the `GeneratedUID` that the report and the `.accounts` marker record for it), `GROUP` and `GROUP_GID` (a group's name and the group ID the report records), `PKG_ID` (a package receipt identifier), `TARGET` (one absolute file or directory path), `ANCHOR` (a packet-filter anchor), `TOKEN` (a packet-filter enable token), `PF_REFS_BEFORE` and `PF_CONF_BEFORE` (the files that hold the packet-filter references and the copy of `/etc/pf.conf` saved before the spike, 4.12), `CA_NAME`, `CERT_FILE` and `SHA1` (the test certificate authority's common name, certificate file and SHA-1 hash), `CA_KEYCHAIN` (the keychain the report says holds the test certificate authority), `REMOTE_LOGIN_BEFORE` (the output of `sudo systemsetup -getremotelogin` recorded before the spike), and `BUNDLE_ID` (a spike app's bundle identifier).
@@ -392,6 +392,7 @@ Commands and flags are checked against the manual pages of macOS 27.0.1 (build 2
 ### 4.3 User LaunchAgents and disabled overrides (test account)
 
 - A user LaunchAgent written in the test account (F1/SP-16): list with `spike_list ls -l "$HOME/Library/LaunchAgents"` and `spike_list launchctl print "gui/$(id -u)"`; remove with `spike_id_check "${LABEL:?}" && launchctl bootout "gui/$(id -u)/${SPIKE_ID_OK:?}"`, then `spike_target_check "${TARGET:?}" && rm -- "${SPIKE_TARGET_OK:?}"`. No root needed.
+- The spike folder of a row that runs in the test account without root (plan 2.1 "Identity values"): list with `spike_list ls -laR "$HOME/invalid.kexat.spike"` and `spike_list find "$HOME" -type s -print`; remove with `TARGET="$HOME/invalid.kexat.spike"`, then `spike_target_check "${TARGET:?}" && rm -R -- "${SPIKE_TARGET_OK:?}"`. Its sockets go with it.
 - Disabled overrides (F3/S13): list with `spike_list launchctl print-disabled "gui/$(id -u)"` and `spike_list launchctl print-disabled system`. Each entry reads `"LABEL" => disabled` or `"LABEL" => enabled` (output observed on 2026-12-13). Only a `=> disabled` line for a spike label is a finding; `=> enabled` lines stay recorded after `enable`, here and in the disabled-services section of `launchctl print system`, and `spike_list` drops them. A disabled state persists across boots (`man launchctl`). Undo with `spike_id_check "${LABEL:?}" && launchctl enable "gui/$(id -u)/${SPIKE_ID_OK:?}"` or, in the administrator account, `spike_id_check "${LABEL:?}" && sudo launchctl enable "system/${SPIKE_ID_OK:?}"`.
 
 ### 4.4 Processes (administrator)
@@ -435,7 +436,7 @@ Commands and flags are checked against the manual pages of macOS 27.0.1 (build 2
 
 ### 4.9 Installer receipts (administrator)
 
-- List: `spike_list pkgutil --pkgs`, then `pkgutil --pkg-info "${PKG_ID:?}"`. The records do not give the receipt identifier; it comes from the spike report.
+- List: `spike_list pkgutil --pkgs`, then `pkgutil --pkg-info "${PKG_ID:?}"`. The receipt identifier is fixed in plan 2.1 "Identity values"; the spike report confirms it.
 - Remove: `spike_id_check "${PKG_ID:?}" && sudo pkgutil --forget "${SPIKE_ID_OK:?}"`. "Discard all receipt data about package-id, but do not touch the installed files" (`man pkgutil`), so it runs after 4.7.
 - Verify: `spike_list pkgutil --pkgs` prints `none:`.
 
@@ -515,7 +516,7 @@ Record in the spike report, in the field "Cleanup done and verified": yes or no,
 
 ## 7. Limits of this procedure
 
-- It cannot be used until the open spike identity values are fixed (the socket paths, the keychain identifier and the receipt identifier, PRD OQ-103) and the checks are reviewed for the role-account names and the install root of PD-99, which do not carry the prefix, so the prefix alone cannot find them.
+- It cannot be used until the checks are reviewed for the role-account names and the install root of PD-99, which do not carry the prefix, so the prefix alone cannot find them.
 - It cannot prove that Secure Enclave keys, keychain items or copied key blobs are unusable after deletion, that the hidden role accounts were never reachable from other accounts, or that the global LaunchAgent did not run in the owner's daily account during a spike (PRD OQ-104; the role accounts and the global LaunchAgent exist only in a guest, PD-98).
 - It names no exact step for state whose place the records do not give: the DP-9 packet-filter rule, the Chrome policy and the user-level manifest, the F2/S-2 memory dumps, the Time Machine exclusion kind, Open Anyway approvals, and test software installed for spikes (PRD OQ-105; the packet-filter rule, the Time Machine exclusion and the Open Anyway approvals exist only in a guest, PD-98). For these, the spike report's record of what was created is the only source.
 - On the host it needs no administrator account: the test account is a Standard account and no spike uses `sudo` there (PD-98). Its root steps are kept for any row that a ruling under PRD OQ-106 runs otherwise, and then need a Terminal with no agent running (RISK_REGISTER R-73).
