@@ -1294,7 +1294,8 @@ Accepted 2026-12-23 by the owner's decision in chat on that date. It applies to 
 **Decision.** For 0.1:
 
 - **The Swift app build of the F2/S-5 production part waits for 0.2,** where it gates unchanged, as an entry condition of the first 0.2 milestone that builds the Swift app.
-- **The Rust part of the production part still gates 0.1 in full:** the full Rust workspace resolved with `Cargo.lock` only, cargo-deny and cargo-vet, and the list of every crate with a `build.rs` or a proc macro, with the pass criteria of the row unchanged.
+- **The Rust part of the production part still gates 0.1 in full, at M1 exit (PD-100):** the full Rust workspace resolved with `Cargo.lock` only, cargo-deny and cargo-vet, and the list of every crate with a `build.rs` or a proc macro. Every production pass criterion of the row other than the Swift app's stays unchanged for 0.1, among them that the release build of the Rust binaries works offline from vendored sources and the criteria added with ADR 0057 (Proposed) for a cryptography provider with a build script.
+- **Nothing else is deferred.** Every 0.1 test on macOS stays.
 - **The P0 part gates 0.1 as written.**
 - **The Swift package check** is not decided here: it stays with the amendment of 2026-12-22, pending PRD OQ-148.
 
