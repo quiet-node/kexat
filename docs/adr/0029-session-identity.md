@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (F4 decision panel, F4 RT-13). Amended 2026-12-09 (PD-50, PD-52, see Amendment). Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): no approval popup and no per-session approval in 0.1, because every record is Free; session identity stays reported attribution and the root process rule is unchanged.
+Accepted 2026-12-07 (F4 decision panel, F4 RT-13). Amended 2026-12-09 (PD-50, PD-52, see Amendment). Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): no approval popup and no per-session approval in 0.1, because every record is Free; session identity stays reported attribution and the root process rule is unchanged. Amended 2026-12-22 (see Amendment, the session label in the hello; its content is Proposed): the label is an optional, capped, display-only field.
 
 ## Date
 
@@ -60,3 +60,7 @@ Identify sessions by the root process rules above and present all agent identity
 ## Amendment (2026-12-21): agent-first 0.1 scope (ADR 0059, Proposed)
 
 ADR 0059 item 3 (PRD OQ-117) proposes that 0.1 has no approval popup and no per-session approval of PD-52, because every record is Free. Session identity stays reported attribution, never a safety property, and the root process rule is unchanged. The original decision stays in force for 0.2, and for 0.1 too until ADR 0059 is accepted and OQ-117 is ruled.
+
+## Amendment (2026-12-22): the session label in the hello (ADR 0060, Proposed)
+
+Proposed with ADR 0060 and accepted only with it. In release 0.1 a client may state a session label in the hello: 1 to 64 bytes of printable ASCII, refused and not repaired if it breaks that rule. The label and the client kind are reported attribution, for display and the log only. They grant nothing. Sessions are still identified by the root process rule of this ADR, so several connections of one client belong to one session, and no safety property depends on the label.
