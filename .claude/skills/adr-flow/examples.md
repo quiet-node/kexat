@@ -13,7 +13,7 @@ Right:
 1. Stop. Write down which ADR and which sentence the code would contradict.
 2. Search the ADR index, the risk register and PRD section 21 for an open question on it.
 3. Write `docs/adr/NNNN-slug.md` (next free number) with status Proposed, or add a dated Amendment section to the existing ADR with the original text left in place.
-4. In the same pull request, update the dependents the change touches (SA, SEC, TM rows, risk register, PRD).
+4. In the same pull request, update the dependents the change touches (SA, SEC, TM rows, risk register, PRD). If one pull request would exceed the Keel review diff limit (300000 bytes of diff or 150 files), the dependents may instead land in linked pull requests merged back to back right after the ADR pull request, with the CTO session's ruling for that split recorded as a plain comment on the ticket (PD-113).
 5. Keep working on other items. The code that depends on the change merges only after the ADR is Accepted.
 
 ## Shape of a new ADR
@@ -67,10 +67,10 @@ If a new ADR replaces the old one instead, set the old Status to "Superseded by 
 
 ## A question no document answers
 
-Do not start a list of open questions in the new document. Raise it through PRD section 21, which is the only register. The CTO session decides a decision row (PD-nn) that is an engineering matter under the merge rule of AGENTS.md section 8 (PD-112); maintainers decide every other one. An escalation (E-nn) and a PRD requirement are decided by maintainers, never by an agent.
+Do not start a list of open questions in the new document. Raise it through PRD section 21, which is the only register. An ADR, a decision row (PD-nn) or a ruling that falls, or may fall, under the maintainer-approval cases of AGENTS.md section 8, an escalation (E-nn) or a PRD requirement is decided by maintainers, never by an agent. An ADR, a decision row or a ruling that is an engineering matter and falls under none of those cases is decided by the CTO session, and by no other agent session.
 
 ## Repository text (PD-58)
 
 Wrong: "Thanks to <a person's name> for the review in round 2."
 
-Right: "the owner approves each grant with Touch ID" and "maintainers accept or reject the ADR". No names, no notes about how the work was done, no review rounds in the file.
+Right: "the owner approves each grant with Touch ID", "maintainers decide the escalation" and "Accepted <date> by the CTO session". No names, no notes about how the work was done, no review rounds in the file.

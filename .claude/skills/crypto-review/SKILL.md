@@ -16,13 +16,13 @@ No seat of a Keel round decides whether a change touches cryptography, so this s
 - A session that wrote, committed or pushed no part of the change starts one fresh agent with the Agent tool, `subagent_type: general-purpose`, `model: opus` and `effort: high` (AGENTS.md section 11). The agent is read-only, runs no `gh` command and never pushes.
 - The agent reads the change at the pull request's head commit, fills every field of the record template or of the statement template below from what it read and ran, and returns it. A field with nothing to report says `None.` and why.
 - The session writes the record or statement to a file outside the repository, checks that no line of it contains `keel-review` or `keel-defect` (so it cannot be read as a Keel round marker: `grep -n -E 'keel-(review|defect)' <file>` prints nothing), and posts it with `gh pr comment <n> --repo quiet-node/kexat --body-file <file>`. Review records live on the pull request, never in the repository (PD-58).
-- A change that touches cryptography is S3: it also needs maintainer sign-off in the cases of the merge rule (AGENTS.md section 8), and it does not merge without the record. A pull request this skill runs on merges only with a record or statement on its head commit; after any later commit, write the record or statement again on the new head. While the latest record lists an open blocking finding, it does not merge until a new record shows the finding closed or the maintainers rule on it (ADR 0047 amendment of 2026-12-20).
+- A change that touches cryptography is S3: it also needs sign-off of the recorded result, by the maintainers when the record lists an open blocking finding or the CTO session wrote, or may have written, any part of the change, and by the CTO session otherwise ("A change that is unsure to fall under one of these cases counts as falling under it", AGENTS.md section 8), and maintainer approval in the other cases of the merge rule (AGENTS.md section 8; ADR 0042 amendments of 2026-12-22), and it does not merge without the record. A pull request this skill runs on merges only with a record or statement on its head commit; after any later commit, write the record or statement again on the new head. While the latest record lists an open blocking finding, it does not merge until a new record shows the finding closed or the maintainers rule on it (ADR 0047 amendment of 2026-12-20).
 - The record or statement is a plain comment under the owner login that agent sessions also use, so no session other than one running the `crypto-review` skill posts a comment headed `## Cryptography review record` or `## Cryptography decision`, and before merging the CTO session confirms that the record or statement on the head commit came from a `crypto-review` session it started (ADR 0058, Consequences, "One account", and its amendment "merges by the CTO session").
 
 The record template has two parts:
 
-- **Accepted rules:** ADR 0042's Decision and its amendment of 2026-12-09 (accepted), with AGENTS.md section 3 rule 1. These bind.
-- **Proposed rules:** the ADR 0042 amendment of 2026-12-11. Its content is Proposed and waits for maintainers; it is recorded here and is not binding until they accept it. No field of this part may be cited as a passed gate.
+- **Accepted rules:** ADR 0042's Decision and its amendments of 2026-12-09 and 2026-12-22 (accepted), with AGENTS.md section 3 rule 1. These bind.
+- **Proposed rules:** the ADR 0042 amendment of 2026-12-11. Its content is Proposed; it is recorded here and is not binding until it is accepted (AGENTS.md section 5 step 6). No field of this part may be cited as a passed gate.
 
 Whatever this record says, the project is not independently audited (ADR 0042, SEC 11.2), and this record makes no claim.
 
@@ -37,7 +37,7 @@ Base: `<base, all 40 characters>`
 Date: <YYYY-MM-DD>
 Reviewer: a fresh agent (Opus, high effort) that did not author the change.
 
-### Accepted rules (ADR 0042 Decision and amendment of 2026-12-09; AGENTS.md section 3 rule 1)
+### Accepted rules (ADR 0042 Decision and amendments of 2026-12-09 and 2026-12-22; AGENTS.md section 3 rule 1)
 - Compositions and primitives touched: <each, by its SEC 5.7 name, with `<path>:<line>`>.
 - Constructions: <only the ADR 0045 set and the modes of ADRs 0008, 0011, 0013, 0015, 0016 | not: which, where>. No invented primitive, mode, KDF, padding scheme or MAC: <confirmed | finding>.
 - HKDF labels: <each new derivation and its registered label (ADR 0016) | none added | unregistered: finding>.
@@ -45,14 +45,14 @@ Reviewer: a fresh agent (Opus, high effort) that did not author the change.
 - Library choice (amendment of 2026-12-09): <what was reviewed about the ADR 0045 crates used, and the result>.
 - Internal adversarial review: <for each composition touched, what was tried against it and what happened>.
 - Blocking findings: <none | each finding>. A blocking internal finding blocks build and release (ADR 0042).
+- Sign-off of the recorded result (amendments of 2026-12-22): <left for the maintainers: open blocking finding | no open blocking finding: left for the CTO session, or for the maintainers when the CTO session wrote, or may have written, any part of the change>.
 
-### Proposed rules (ADR 0042 amendment of 2026-12-11, Proposed, not binding until maintainers accept it)
+### Proposed rules (ADR 0042 amendment of 2026-12-11, Proposed, not binding until it is accepted)
 - Blocking categories checked: key or plaintext recovery: <result>; forgery of an approval, a MAC, a tag, a marker or a wrapped value: <result>; bypass of a guard of AGENTS.md section 3 rule 3: <result>; nonce or key reuse where the construction forbids it: <result>.
 - How each blocking finding closes: <by a design change or by a test that shows it cannot happen, recorded here | none open>.
 - Reviewer independence: the reviewer is not the author, and for agent-written work runs in a model session that shares no context with the authoring session: <yes | no: why>.
 - Composition specification (exact byte layout: inputs, order, lengths, labels, AAD, nonce rule): <path for each composition touched | missing>.
 - Second implementation written only from that specification, test-only, matched byte for byte by the product code (TESTING_STRATEGY DF-08): <path | missing: the vectors are self-consistency checks only>.
-- Maintainer sign-off of the recorded result: left for maintainers.
 
 The project is not independently audited (ADR 0042, SEC 11.2). This record changes no claim.
 ```
