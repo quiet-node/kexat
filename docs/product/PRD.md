@@ -1052,7 +1052,7 @@ This section is the single register of open questions. It holds every open produ
 
 | Former question | Topic | Outcome |
 |---|---|---|
-| OQ-103 | Spike identity values that PD-99 does not fix | Decided as an engineering matter by the CTO session (PD-112): the socket paths, the keychain identifier `invalid.kexat.spike.keychain` and the package receipt identifier `invalid.kexat.spike.pkg`, fixed in IMPLEMENTATION_PLAN 2.1 "Identity values" |
+| OQ-103 | Spike identity values that PD-99 does not fix | Decided as an engineering matter by the CTO session (PD-112): the socket paths, the keychain identifier and the package receipt identifier are fixed in IMPLEMENTATION_PLAN 2.1 "Identity values", which alone states them |
 
 ### Closed on 2026-12-22
 
