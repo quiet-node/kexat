@@ -22,7 +22,7 @@ No seat of a Keel round decides whether a change touches cryptography, so this s
 The record template has two parts:
 
 - **Accepted rules:** ADR 0042's Decision and its amendments of 2026-12-09 and 2026-12-22 (accepted), with AGENTS.md section 3 rule 1. These bind.
-- **Proposed rules:** the ADR 0042 amendment of 2026-12-11. Its content is Proposed; it is recorded here and is not binding until it is accepted (AGENTS.md section 5 step 6). No field of this part may be cited as a passed gate.
+- **Rules of the amendment of 2026-12-11:** the ADR 0042 amendment of 2026-12-11. They bind only when the Status section of ADR 0042 and its amendments record that amendment as accepted (AGENTS.md section 5 step 6). Read that status in the ADR itself, and treat any doubt as not accepted. Until it is accepted, no field of this part may be cited as a passed gate.
 
 Whatever this record says, the project is not independently audited (ADR 0042, SEC 11.2), and this record makes no claim.
 
@@ -47,7 +47,7 @@ Reviewer: a fresh agent (Opus, high effort) that did not author the change.
 - Blocking findings: <none | each finding>. A blocking internal finding blocks build and release (ADR 0042).
 - Sign-off of the recorded result (amendments of 2026-12-22): <left for the maintainers: open blocking finding | no open blocking finding: left for the CTO session, or for the maintainers when the CTO session wrote, or may have written, any part of the change>.
 
-### Proposed rules (ADR 0042 amendment of 2026-12-11, Proposed, not binding until it is accepted)
+### Rules of the ADR 0042 amendment of 2026-12-11 (they bind only when ADR 0042 records that amendment as accepted)
 - Blocking categories checked: key or plaintext recovery: <result>; forgery of an approval, a MAC, a tag, a marker or a wrapped value: <result>; bypass of a guard of AGENTS.md section 3 rule 3: <result>; nonce or key reuse where the construction forbids it: <result>.
 - How each blocking finding closes: <by a design change or by a test that shows it cannot happen, recorded here | none open>.
 - Reviewer independence: the reviewer is not the author, and for agent-written work runs in a model session that shares no context with the authoring session: <yes | no: why>.
