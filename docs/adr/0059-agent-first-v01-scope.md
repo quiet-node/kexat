@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-21, by the owner's decision in chat on that date, on every item of this ADR and every row OQ-115 to OQ-132. Splits the first release into a 0.1 release, with no Mac app, no Touch ID and no Secure Enclave, and a 0.2 release that brings them back. The decision rows it changes were raised to maintainers as PRD section 21 rows OQ-115 to OQ-132, which are closed in PRD section 21 ("Closed on 2026-12-21") with PD-108 to PD-111. The dated amendments of 2026-12-21 in the accepted ADRs, the SA, SEC, TM, risk register and plan updates, and the PRD notes that call this ADR proposed or pending now read as accepted. Code that depends on 0.1 is built under the milestones of IMPLEMENTATION_PLAN, after the gates of item 18, and the ADR 0045 amendment for TOTP lands first, as its own pull request (item 11). Amended 2026-12-22 (see the amendments of that date; each Proposed, pending the PRD question it names: OQ-143 to OQ-150, OQ-152, OQ-153, OQ-155, OQ-157 to OQ-168, OQ-170 and OQ-172 to OQ-174): how 0.1 backs up, imports, restores, logs, serves agents and is tested. Amended 2026-12-22 (see Amendment, the install identity files in 0.1; Proposed with the ADR 0036 amendment of 2026-12-22 and accepted only with it): FZ-11 also covers `.identity` in 0.1, and `kexat` checks `.accounts` and its folders as that amendment sets. Amended 2026-12-23 (see the amendment "the injected header rule is checked at save and at send"; Proposed, for maintainers with PRD OQ-143): the injected header rule is checked at save and at send.
+Accepted 2026-12-21, by the owner's decision in chat on that date, on every item of this ADR and every row OQ-115 to OQ-132. Splits the first release into a 0.1 release, with no Mac app, no Touch ID and no Secure Enclave, and a 0.2 release that brings them back. The decision rows it changes were raised to maintainers as PRD section 21 rows OQ-115 to OQ-132, which are closed in PRD section 21 ("Closed on 2026-12-21") with PD-108 to PD-111. The dated amendments of 2026-12-21 in the accepted ADRs, the SA, SEC, TM, risk register and plan updates, and the PRD notes that call this ADR proposed or pending now read as accepted. Code that depends on 0.1 is built under the milestones of IMPLEMENTATION_PLAN, after the gates of item 18, and the ADR 0045 amendment for TOTP lands first, as its own pull request (item 11). Amended 2026-12-22 (see the amendments of that date; each Proposed, pending the PRD question it names: OQ-143 to OQ-150, OQ-152, OQ-153, OQ-155, OQ-157 to OQ-168, OQ-170 and OQ-172 to OQ-174): how 0.1 backs up, imports, restores, logs, serves agents and is tested. Amended 2026-12-22 (see Amendment, the install identity files in 0.1; Proposed with the ADR 0036 amendment of 2026-12-22 and accepted only with it): FZ-11 also covers `.identity` in 0.1, and `kexat` checks `.accounts` and its folders as that amendment sets. Amended 2026-12-23 (see the amendment "the injected header rule is checked at save and at send"; Proposed, for maintainers with PRD OQ-143): the injected header rule is checked at save and at send. Amended 2026-12-23 (see the amendment "two stricter checks in SA/S-21 and SA/S-30"; Proposed, pending PRD OQ-146): SA/S-21 also searches the `kexat` process, and SA/S-30 also tests header names in mixed and lower case. Amended 2026-12-23 (see the amendment "the Swift app build of F2/S-5 waits for 0.2"; Accepted 2026-12-23 by the owner's decision in chat on that date): the Swift app build of the F2/S-5 production part waits for 0.2, and the Rust part of that production part still gates 0.1 in full.
 
 ## Date
 
@@ -1287,3 +1287,36 @@ Proposed with the ADR 0036 amendment of 2026-12-22 (one core binary for every id
 **Consequences.** One more fuzz target in the 0.1 release run.
 
 **Revisit conditions.** The ADR 0036 amendment is rejected or drops `.identity`.
+
+## Amendment (2026-12-23): two stricter checks in SA/S-21 and SA/S-30 (Proposed)
+
+Proposed, pending PRD OQ-146; it takes effect with the amendment "0.1 versions of the gates that name parts 0.1 does not have" of 2026-12-22, whose table it corrects for two rows. It applies to 0.1 only, and maintainers rule on it together with PRD OQ-146.
+
+**Context.** In 0.1 the `kexat` process parses the import and holds secret values (items 12 and 13), work the parser helper does in 0.2. The table of 2026-12-22 lists the helper as left out of SA/S-21 and names no actor in its place, so the `kexat` process, which holds those values in 0.1, is not searched for the canary. SA/S-30 tests the dropped-header list in the case written and in mixed case but not in lower case, and tests the injected header rule only in the case written, while item 27 compares header names without regard to ASCII case.
+
+**Decision.**
+
+- **SA/S-21.** The helper is not a left-out cell but an actor change: the `kexat` process takes its place, both the owner-user instance (import, TOTP, `reveal`, `kexat run`, the return of a value marked visible to agent) and the root instance (setup, restore). The row runs each of these operations, and each `kexat` instance that ran one is dumped after it finishes and before the instance exits, beside the core's and the courier's memory. The pass reads: canary absent from the core and `kexat` after the operation finishes, and from the courier after its job ends, with the same list of sinks. The cell left out is now: SSH signing; the website and signup fills and the bridge host; the owner's lock.
+- **SA/S-30.** Each name on the dropped-header list of SA 4.9.1, a name of each listed family (`Vault-*`, `X-Forwarded-*`) and each of the ten hop-by-hop names included, and each injected header name that the rule of ADR 0020 (amendment of 2026-12-07) excludes or refuses, a name of each excluded family (`X-Forwarded-*`, `X-Original-*`) included, is given in the case written, in mixed case and in lower case. The pass does not change: each is refused with a typed error, with 0 connections opened and 0 bytes sent.
+
+**Security implications.** Both changes make a gate stricter. No guard is loosened and no security claim is added.
+
+**Revisit conditions.** 0.2 brings back the parser helper, and F2/S-2 dumps it as written.
+
+## Amendment (2026-12-23): the Swift app build of F2/S-5 waits for 0.2 (Accepted)
+
+Accepted 2026-12-23 by the owner's decision in chat on that date. It applies to 0.1 only.
+
+**Context.** The production part of F2/S-5 (IMPLEMENTATION_PLAN section 2.4) resolves the full Rust workspace with `Cargo.lock` only, plus the Swift app build. 0.1 has no Swift app (item 13), so the Swift app build cannot run for 0.1. The amendment "M1 entry items that name app-only parts" of 2026-12-22 (Proposed, pending PRD OQ-148) defers only the F2/S-5 production check that the Swift app has no third-party package, and names no record for the build.
+
+**Decision.** For 0.1:
+
+- **The Swift app build of the F2/S-5 production part waits for 0.2,** where it gates unchanged, as an entry condition of the first 0.2 milestone that builds the Swift app.
+- **The Rust part of the production part still gates 0.1 in full, at M1 exit (PD-100):** the full Rust workspace resolved with `Cargo.lock` only, cargo-deny and cargo-vet, and the list of every crate with a `build.rs` or a proc macro. Every production pass criterion of the row other than the Swift app's stays unchanged for 0.1, among them that the release build of the Rust binaries works offline from vendored sources and the criteria added with ADR 0057 (Proposed) for a cryptography provider with a build script.
+- **Nothing else is deferred.** Every 0.1 test on macOS stays.
+- **The P0 part gates 0.1 as written.**
+- **The Swift package check** is not decided here: it stays with the amendment of 2026-12-22, pending PRD OQ-148.
+
+**Security implications.** No guard is loosened for any part that 0.1 builds: the step removed builds an app that 0.1 does not have, and the dependency checks on the Rust code that 0.1 ships still run in full. No security claim is added.
+
+**Revisit conditions.** 0.1 gains a Swift app, or 0.2 planning starts.
