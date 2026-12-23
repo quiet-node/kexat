@@ -138,7 +138,7 @@ A cap is the largest allowed `length`. A reply has the kind of its request with 
 
 Reserved for the records that own them, and refused until those records define them: `0x0020` to `0x003F` for the hand-over of `kexat run` and the staged import, `0x0040` to `0x005F` for the backup copier, and `0x0080` to `0x00FF` for the root steps on the owner socket. No kind may have a cap above 1 MiB + 128 KiB. A number is used once across all channels and is never reused. A call that its own record drops or renames loses or keeps its number here by an amendment; this table does not decide which calls 0.1 has.
 
-This ADR marks one field as secret: the value `0x0019` of the courier's `send` job (section 4). The record that owns each other call that carries a secret, `create_secret`, `set_value`, `edit_item`, `reveal`, a root step with a recovery key and the hand-over of `kexat run`, marks its own secret fields, and the decoder reads each such field straight into the secret buffer type (AGENTS.md section 7.2).
+This ADR marks one field as secret: the value `0x0019` of the courier's `send` job (section 4). The record that owns each other call that carries a secret, `create_secret`, `set_value`, `edit_item`, `reveal`, a root step with a recovery key, the hand-over of `kexat run`, the staged import and any other call that carries a secret, marks its own secret fields, and the decoder reads each such field straight into the secret buffer type (AGENTS.md section 7.2).
 
 **Fields common to every reply except the refusal frame.** Tags `0x0001` to `0x000F` are kept for these; the fields of a kind start at `0x0010`.
 
@@ -227,7 +227,7 @@ The core opens one connection for each job, and both sides check the peer's uid 
 
 | Tag | Field | Type and cap | Filled from | Checked by |
 |---|---|---|---|---|
-| `0x0010` | recorded host | ASCII 0x21 to 0x7E, 1 to 253 bytes | The record | Core, its length when the record is saved (ADR 0016 amendment of 2026-12-22); courier, equal to `0x0011` byte for byte (SA 3.14) |
+| `0x0010` | recorded host | ASCII 0x21 to 0x7E, 1 to 253 bytes | The record | Core, the strict host parser when the record is created or imported (`bad_host`, SA 4.5.1) and its length when the record is saved (ADR 0016 amendment of 2026-12-22); courier, equal to `0x0011` byte for byte (SA 3.14) |
 | `0x0011` | request host | ASCII 0x21 to 0x7E, 1 to 253 bytes | The agent's request, after the core compared it with the record | Core, equal to the recorded host byte for byte before the job; courier, equal to `0x0010` byte for byte, and the `Host` value rule of the writer (ADR 0057) |
 | `0x0012` | port | `u16`, 1 to 65535 | The record | None beyond the frame rules: the core copies the record's port, and the courier dials it |
 | `0x0013` | recorded as private | `u8`, 0 or 1 | The record; never the request | Courier, in its private-address check of every resolved address (ADR 0050, SA 4.9.3 step 1) |
@@ -236,7 +236,7 @@ The core opens one connection for each job, and both sides check the peer's uid 
 | `0x0016` | headers | 0 to 32 KiB, opaque to the core | The request | Courier's writer: the form of the field and its limit of 100 lines, each name and value (ADR 0057), the dropped-header list, and no `Range` or `If-Range` (the list below) |
 | `0x0017` | injected header name | 1 to 64 bytes | The record | Core, its length of 1 to 64 bytes and valid UTF-8 when the record is saved (ADR 0016 amendment of 2026-12-22), the injected header rule at save under the ADR 0059 amendment of 2026-12-23 on the injected header rule (Proposed), and the frame cap before the job; courier's writer, the injected header rule, the token rule of ADR 0057 and the injected header line of at most 8,192 bytes |
 | `0x0018` | injected prefix | 0 to 64 bytes | The record | Core, its length of 0 to 32 bytes and valid UTF-8 when the record is saved (ADR 0016 amendment of 2026-12-22), the injected header rule at save under the ADR 0059 amendment of 2026-12-23 on the injected header rule (Proposed), and the frame cap before the job; courier's writer, the injected header rule, its limit of 32 bytes included, and the injected header line of at most 8,192 bytes |
-| `0x0019` | secret value | 1 byte to 64 KiB, secret | The record | Courier's writer, inside the secret buffer: the value rule of ADR 0057 on the prefix followed by the value, and the injected header line of at most 8,192 bytes |
+| `0x0019` | secret value | 1 byte to 64 KiB, secret | The record | Core, at most 64 KiB when the value is saved (ADR 0028), and for an `api_key` at least 8 bytes when it is saved and again before the job (ADR 0020 amendment of 2026-12-22 on the exact forms the scrubber searches for, pending PRD OQ-154); courier's writer, inside the secret buffer: the value rule of ADR 0057 on the prefix followed by the value, and the injected header line of at most 8,192 bytes |
 | `0x001A` | body | 0 to 1 MiB, optional | The request | Core, length only; courier, none beyond the frame rules |
 | `0x001B` | total time left | `u32`, 1 to 55,000 ms | The core | None beyond the frame rules; the courier keeps it as its total deadline |
 | `0x001C` | idle limit | `u32`, 1 to 20,000 ms | The core | None beyond the frame rules; the courier keeps it as its idle deadline |
