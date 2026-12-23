@@ -1,0 +1,20 @@
+# Throwaway workspace of spike F2/S-5. Its own [workspace] table keeps Cargo from joining it to any other workspace.
+[workspace]
+resolver = "3"
+members = ["bins/*", "crates/*"]
+
+# The crates admitted by ADR 0044 and ADR 0045, each pinned exactly, with the features named here and nowhere else.
+[workspace.dependencies]
+age = { version = "=0.13.0", default-features = false }
+chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["alloc", "zeroize"] }
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["fast", "zeroize"] }
+getrandom = { version = "=0.4.4", default-features = false }
+hkdf = { version = "=0.13.0", default-features = false }
+hpke = { version = "=0.15.3", default-features = false, features = ["chacha", "getrandom", "x25519"] }
+libc = { version = "=0.2.192", default-features = false }
+p256 = { version = "=0.14.0", default-features = false, features = ["ecdsa"] }
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled-sqlcipher", "serialize"] }
+sha2 = { version = "=0.11.3", default-features = false, features = ["zeroize"] }
+subtle = { version = "=2.6.1", default-features = false }
+x25519-dalek = { version = "=3.0.0", default-features = false, features = ["precomputed-tables", "zeroize"] }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }

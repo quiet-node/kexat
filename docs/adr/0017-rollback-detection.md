@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5, findings RT-3, RT-5). Amended 2026-12-11 (see Amendment; its content is Proposed): high-water mark for a restore on this Mac. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the supersession marker tag and body for release 0.1. Amended 2026-12-22 (see Amendment, rollback detection and failed opens in 0.1; Proposed, pending PRD OQ-169): in 0.1 an older vault stops serving until a restore; its rules on backup names and markers apply to every release.
+Accepted 2026-12-07 (decision panel F5, findings RT-3, RT-5). Amended 2026-12-11 (see Amendment; its content is Proposed): high-water mark for a restore on this Mac. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the supersession marker tag and body for release 0.1. Amended 2026-12-22 (see Amendment, rollback detection and failed opens in 0.1; Proposed, pending PRD OQ-169): in 0.1 an older vault stops serving until a restore; its rules on backup names and markers apply to every release. Amended 2026-12-22 (see Amendment, the epoch of a restored vault, and the marker rules that follow from it; Proposed, pending PRD OQ-140 and OQ-169): a marker's new epoch counts only within a bound, so a planted marker cannot block a restore; it applies to every release.
 
 ## Date
 
@@ -221,3 +221,47 @@ The core never creates a new key file for an existing vault, never enters `unini
 - An agent cannot write `data/state/` or the backup directory. UNVERIFIED (TM/SP-01, F3/S3).
 - The copier can list copy 1 and copy 2. UNVERIFIED (no spike row tests listing; SA/S-14 is to record it).
 - A backup is never acknowledged for a log count that a power cut can still take back. UNVERIFIED (RISK_REGISTER R-63). If it is false, a power cut can hold a healthy vault.
+
+## Amendment (2026-12-22): the epoch of a restored vault, and the marker rules that follow from it (Proposed)
+
+Proposed, pending PRD OQ-140 and PRD OQ-169; it takes effect only when maintainers accept it, together with the two other amendments of this date, and it needs the review of ADR 0042 before any part is built. It replaces the "Epoch rule" of the amendment "rollback detection and failed opens in 0.1" and completes the byte-layout amendment for the marker body that the "Names and markers" rule there already changed. It applies to every release. It adds no construction, no label and no field.
+
+**Why the epoch rule changes.** That rule counts both epochs of every verified marker. A marker for an earlier epoch is checked under a retired K_name, and a retired K_name is inside every old copy of the database and every old backup (byte-layout amendment, "Why the epoch picks the key"). Whoever opens one of those can write a marker that verifies and states any new epoch, the largest u64 included. One such file would leave no epoch above it, and would stop the only exit from `held`.
+
+**The epoch of the restored vault.**
+
+1. **Base.** B is the highest of three epochs: that of the chosen backup, that of the vault in force where it opens, and that of the core's own high-water mark where it can be read.
+2. **Names add nothing.** A name's tag is checked by the epoch that the name states, as a marker's is: under the current K_name for the epoch of the vault whose keys are used, under its retired K_names for a lower epoch, and not at all for a higher one. The keys are those of the chosen backup or of the vault in force. A name that verifies therefore never states an epoch above B. The same holds for the old epoch of a marker.
+3. **New epoch of a marker.** The `<f>` of a marker that verifies counts only when it is at most B + 1,024 and is not the largest u64. The bound is a proposed choice, far above the number of restores that one vault sees. Any other `<f>` is left out and logged. Leaving it out does not change the other effects of the marker.
+4. **Result.** The restored vault takes one more than the highest of B and every `<f>` that counts. The core computes the bound and the result with checked arithmetic; a bound past the largest u64 is read as the largest u64.
+5. **Largest u64.** Only a B that is itself the largest u64 has no epoch above it. The core then refuses the restore with a typed error that names the source of B, before it writes anything. Files in a backup folder cannot cause this, unless the owner chooses such a backup; the owner can then choose another. The mark and the vault in force reach that value only by damage, by a writer with the rights of root or of the core account, or by the restore named under "Stated limit" below.
+
+**What follows.**
+
+- One restore raises the epoch by at most 1,025 above B, so planted markers cannot bring it near the largest u64.
+- A committed restore still ends the hold: its epoch is above the mark, and its K_name is new, so no older name and no older marker verifies under it.
+- **Stated limit.** A restore of a backup whose epoch is at most 1,025 below the largest u64 can give the restored vault the largest u64 itself. That vault works, but every later restore over it and every later rotation of it is refused, a rotation that answers an exposed key included. No vault gets near that value by its own rotations. A backup that states such an epoch must still pass its check under K_auth (ADR 0015), so only a holder of the vault's keys can make one.
+- **Stated cost.** The restored vault can share an epoch number with a vault that this Mac no longer holds, for either of two causes. The first is a genuine marker whose `<f>` is left out by step 3. The second is a genuine later marker that the keys in use cannot check, because it is tagged under a K_name that neither the chosen backup nor the vault in force holds. Example: the chosen backup is of epoch 1, the vault in force does not open and the mark cannot be read, so B is 1. The marker from 1 to 2 verifies, the marker from 2 to 3 does not, and the restore makes a second epoch 3. The effect is the same for both causes: the two vaults have different keys, so their K_names differ, and neither verifies the names or the markers of the other for that epoch.
+- **Records that change on acceptance.** Three records still state the rule that a new epoch is exactly one above the old one. SA section 5.4, in the "Names" bullet (line 951 at commit 67eb1f2), gives the marker body as "epoch e superseded by e+1 at log count n". The table of SEC section 5.3, "What each event rotates", gives "+1" in the Epoch column for "Re-enrolment (a restore from backup on this Mac, PD-45)" and for "Restore on a new Mac" (lines 328 and 331 at that commit). Both change in the pull request that accepts this amendment, to the form and the result above; the "+1" of the other rows of that table stays. The third record is the Decision of ADR 0016 (line 47 at commit e0cf330), which gives "epoch +1" in the full rotation on recovery and on recovery-key re-issue. ADR 0016 changes by a dated amendment, not by an edit of the Decision, in the pull request that accepts this amendment; that amendment states which of the two cases, recovery and recovery-key re-issue, the result above governs, and the "+1" of any case it leaves out stays.
+
+**The marker body and its checks.** These lines replace the parts of the byte-layout amendment that assume a new epoch exactly one above the old one.
+
+- **Form.** The sentence is `epoch <e> superseded by <f> at log count <n>`. `<f>` is decimal in the same form as `<e>`, greater than `<e>` and at most the largest u64. The fixed text, the cap of 95 bytes and the tag input do not change.
+- **Writer.** `<f>` is the epoch of the vault that replaces the old one: the result above for a restore, and one more than `<e>`, with checked addition, for any other rotation. Where `<e>` is the largest u64, the rotation is refused with a typed error, before anything is written.
+- **Verifier, check (e).** `<e>` equals the epoch in the name, `<f>` is greater than `<e>`, and the sentence rebuilt from the three numbers equals the received bytes. The bound of step 3 is not part of this check. It decides only whether `<f>` counts for the epoch of a restored vault, so a marker for the live epoch still holds the vault whatever its `<f>` is.
+- **Meaning of n.** In the marker for the epoch of the chosen backup, and in the marker of a rotation without a restore, `<n>` stays the log count of the newest entry under the old epoch that the new generation carries over. In the marker for the vault in force, where its epoch differs from that of the chosen backup, it is the log count of that vault when the write hold began, because the new generation is built from the chosen backup and not from that vault. No rule compares it with anything.
+
+**Test vectors needed.** None is written here; they belong to spike F5/SP-10 with those of the byte-layout amendment. The refusal case "a new epoch that is not one more" there becomes "a new epoch equal to the old one, and one below it".
+
+- Accepted by the verifier: `<f>` one above `<e>`, `<f>` several above `<e>`, and `<f>` at the largest u64.
+- Epoch of a restore: no marker; a marker under a retired K_name with `<f>` at B + 1,024 (counts), at B + 1,025 (left out) and at the largest u64 (left out, and the restore still commits); a name that states an epoch above B, tagged under a retired K_name (does not verify).
+- The largest values: B one below the largest u64 gives the largest u64, also with a marker whose `<f>` is the largest u64; B at the largest u64 is refused with the typed error and nothing is written, for a restore and for a rotation.
+- `<n>` of both markers after a restore from an earlier epoch, and after a restore from a later epoch than that of the vault in force.
+
+**Options considered.**
+
+- Count every verified marker with no bound: rejected, because one planted file then blocks every restore.
+- Count no marker: rejected. After the whole `data/` directory is rolled back, a genuine marker is often the only sign on this Mac of the later epoch, and ignoring it would give two vaults the same epoch number in the ordinary case.
+- Count markers only under a current K_name: rejected, because it leaves out genuine markers of earlier rotations, and the current K_name of the chosen backup can itself be a retired one.
+
+**Security implications.** No guard is loosened: what holds the vault, and what ends the hold, do not change. No security claim is added (SEC 11 unchanged).

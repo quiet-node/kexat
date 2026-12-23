@@ -1,0 +1,10 @@
+[package]
+name = "kexat-import"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# The AES, PBKDF2 and Argon2 crates this crate needs are not admitted (ADR 0045), so none is declared.
+[dependencies]
+kexat-types = { path = "../kexat-types" }
+kexat-wire = { path = "../kexat-wire" }

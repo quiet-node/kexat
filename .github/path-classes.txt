@@ -143,6 +143,13 @@ S2 - /Fixtures/compat/
 # archive once the report is written (ADR 0047, amendment of 2026-12-14).
 # Spike identity only (PD-99).
 S2 maintainer /experiments/
+# Spikes whose code touches cryptography are S3: the cryptography records of
+# F2/S-5 and F5/SP-6 found it, F5/SP-1 holds SQLCipher keys, and QA/S-1 makes
+# a Secure Enclave signing key (ADR 0047).
+S3 maintainer /experiments/F2-S-5/
+S3 maintainer /experiments/F5-SP-6/
+S3 maintainer /experiments/F5-SP-1/
+S3 maintainer /experiments/QA-S-1/
 
 # Former spike code location, replaced by experiments/ (ADR 0047, amendment
 # of 2026-12-14); the former report location /docs/spikes/ is listed with the
