@@ -208,3 +208,55 @@ Proposed, pending PRD OQ-161; it takes effect only when maintainers accept it, t
 - **What is open.** No record says how several fields of one version payload are joined into bytes. The ADR 0013 amendment of 2026-12-22 on the byte layout of the value seal (item 5) and the ADR 0045 amendment of 2026-12-22 on the seed record (item 4) leave this to an amendment of this ADR.
 - **What the name changes.** With the name in each version, the payload of every type has more than one field, an API key included. The serialization must therefore cover every type, and the name is one of its fields.
 - **Order of work.** That amendment gives the serialization a version of its own, gets the review of ADR 0042 and is accepted before the first payload is stored, the canary item of setup included. Until then no code stores a version payload.
+
+## Amendment (2026-12-23): serialization of the version payload in 0.1 (Proposed)
+
+Proposed, pending PRD OQ-161, and for the fields they concern also OQ-160 (the username) and OQ-174 (`environment_value`); it needs the review of ADR 0042 and takes effect only when maintainers accept it, together with the two amendments of 2026-12-22 on the name in each version and on the open payload serialization. It applies to 0.1 only. It writes entry 2 of "Work owed before build" of ADR 0016 (amendment of 2026-12-22 on the policy digest with the root settings). It adds no label, no key and no construction, and it does not touch the nonce rule (PRD OQ-109).
+
+**What it is.** The version payload is the plaintext of the value seal (ADR 0013, amendment of 2026-12-22 on its byte layout, item 5). An AEAD plaintext is not a covered input (ADR 0016 amendment of 2026-12-13, rule 1), so it carries no label. Its fields use the byte forms of rules 5 to 11 of that amendment ("rule n" below), so that one encoder writes both (proposed choice). The seal authenticates the whole payload under the associated data of ADR 0013, which binds it to its vault, item and version.
+
+**Payload, version 1.**
+
+| # | Field | Encoding (rule n) | Width or cap |
+|---|---|---|---|
+| 1 | Payload version, value 1 | u8 format version (rule 6) | 1 byte |
+| 2 | Item type | u8 (rule 6), the values of ADR 0016 (Decision 4 of its byte-layout amendment, and Part 2 of its amendment pending PRD OQ-174): 1 `api_key`, 3 `login`, 8 `environment_value` | 1 byte |
+| 3 | Name | Text (rules 7 and 11) | u32 length, then 0 to 65,536 bytes |
+| 4 onward | The fields of the type, below | | |
+
+**Fields of each type.**
+
+| Type | # | Field | Encoding (rule n) | Width or cap |
+|---|---|---|---|---|
+| 1 `api_key` | 4 | Value | Byte string, length-prefixed (rules 7 and 8) | u32 length, then 1 to 65,536 bytes |
+| 3 `login` | 4 | Password | Byte string, length-prefixed (rules 7 and 8) | u32 length, then 1 to 65,536 bytes |
+| 3 `login` | 5 | Username | Optional (rule 9): when present, text (rules 7 and 11) | 1 byte; then a u32 length and 0 to 65,536 bytes when present |
+| 3 `login` | 6 | Authenticator seed | Optional (rule 9): when present, the seed record of ADR 0045 (amendment of 2026-12-22 on the TOTP seed record), length-prefixed (rules 7 and 8) | 1 byte; then a u32 length and 25 to 79 bytes when present |
+| 8 `environment_value` | 4 | Value | Byte string, length-prefixed (rules 7 and 8) | u32 length, then 1 to 65,536 bytes |
+
+- **Fields (from the records).** The name is in every version (amendment of 2026-12-22 on the name in each version). The value of an `api_key` and of an `environment_value`, and the password, username and seed of a `login`, are the fields this ADR's fields table marks "sealed" for those types; ADR 0059 (amendment of 2026-12-22 on the mark, pending PRD OQ-174) gives 0.1 these three kinds only. The seed is accepted for a `login` only (ADR 0059, amendment pending PRD OQ-158). The fields table also marks notes and custom fields "sealed" for every item. Version 1 has no field for them (proposed choice): an import in 0.1 leaves them out (ADR 0059, amendment pending PRD OQ-143), and no record gives 0.1 another way to set them. This narrows item 5 of the ADR 0013 byte-layout amendment, under which the plaintext holds every field marked "sealed", for 0.1 only, and maintainers decide it with this amendment. If a ruling gives them to 0.1, they take a new payload version.
+- **The item type in the payload (proposed choice).** The type is a record field, and the associated data of the seal does not hold it. With the type inside the payload, a changed type field of the row makes the reader refuse the payload rather than read it under another type's fields. The reader compares it with the type of the row before it reads field 3.
+- **A login with no seed.** Field 6 is the presence byte 0x00, as ADR 0045 (amendment of 2026-12-22 on the seed record, item 4) asks. An empty byte string never stands for it.
+- **A login with no username.** Field 5 is the presence byte 0x00. Whether a login may be saved without a username, or with an empty one, is a rule of saving and is not set here; both forms are distinct in the bytes (rules 9 and 10).
+- **Caps (proposed choice).** 65,536 bytes for each field other than the seed: the limit for each value of ADR 0028 (L-1) and the field cap of the import parser (ADR 0059, import limits). No record caps a name or a username. Whether a name may be empty, and the shortest API key of 8 bytes (ADR 0020), are rules of saving; the payload checks only the caps above. The largest payload is 196,707 bytes, under the 1 MiB cap of the seal (ADR 0013).
+- **Version.** The payload version joins the format versions of IMPLEMENTATION_PLAN 6.2. A field added later, for 0.2 or for notes, takes a new payload version; no field of version 1 is reserved for it.
+
+**Decoding: reject, do not repair.** The core decodes the payload only after the seal has verified, and holds it in the secret buffer type (AGENTS.md section 7.2). It refuses, with a typed error that carries no byte of the payload: a payload version other than 1; an item type other than 1, 3 or 8, or one that differs from the row's; a length over its cap or past the end of the payload, checked before the bytes are read; a value or password of 0 bytes; a presence byte other than 0x00 or 0x01; text that is not valid UTF-8; a seed record that the decoder of ADR 0045 refuses; and any byte after the last field of the type. It applies no default and tries no other version.
+
+**Options considered.**
+
+- A self-describing form with a tag before each field: rejected, because it allows fields in any order and repeated or unknown tags that the decoder must then refuse, and 0.1 has a fixed field set for each type.
+- One layout for every type, with every field optional: rejected, because it allows payloads that no type has, such as an `api_key` with a username.
+- A label at the start: rejected, because the payload is not a covered input and a label would be a new registry entry with no use the seal does not already give.
+
+**Evidence.**
+
+- The field set of each 0.1 type: this ADR, its fields table and its amendments of 2026-12-22; ADR 0059, amendments of 2026-12-22 on the mark, on import and on an authenticator seed for a login that exists; ADR 0045, amendment of 2026-12-22 on the TOTP seed record. VERIFIED by reading the records, 2026-12-23.
+- The caps of 65,536 bytes: ADR 0028 (L-1) and ADR 0059, amendment of 2026-12-22 on import limits (64 KiB per field). VERIFIED by reading the records, 2026-12-23.
+
+**Consequences.**
+
+- **Vectors needed, not written here.** They wait for M1 (spike F5/SP-10) and are checked against a second implementation (ADR 0042), with throwaway values. One payload of each type; a `login` with and without a username and with and without a seed; an empty username against an absent one; an empty name; each field at its cap. Refusals: payload version 0 and 2; item type 0, 2 and 9, and a type that differs from the row's; a value of 0 bytes; each cap plus one; a length one byte short and one byte long; a presence byte 0x02; a name that is not valid UTF-8; a seed record of 24 bytes; and a byte after the last field.
+- **Dependents at acceptance.** ADR 0013 (item 5 of its byte-layout amendment points here) and ADR 0045 (item 4 of its seed-record amendment); IMPLEMENTATION_PLAN 6.2 (the payload version) and the F5/SP-10 row of IMPLEMENTATION_PLAN section 2; and entry 2 of "Work owed before build" of ADR 0016, which this amendment closes when it is accepted.
+- **What stays open.** The item type and the plaintext of the canary item of setup, which ADR 0013 (item 5) also leaves to an amendment of this ADR, are not set here.
+- No guard is loosened, and no security claim is added (SEC 11 unchanged).
