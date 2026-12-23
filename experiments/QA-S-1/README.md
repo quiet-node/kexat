@@ -52,7 +52,7 @@ A restored guest remembers nothing of the job before, so what is fresh comes fro
 **What this run cannot decide**
 
 - **Hosted runners.** Testing them needs a workflow file, which is a harness path outside this folder. Until that is done, the local virtual machine stands, as the criteria say.
-- **A package of our own.** `pkgbuild` needs a package identifier, and the spike receipt identifier is open (PRD OQ-103). This run installs a package that its own maker signed and identified. An unsigned package with our own install scripts waits on OQ-103.
+- **A package of our own.** `pkgbuild` needs a package identifier, and the spike receipt identifier is fixed in plan 2.1 "Identity values" (PRD OQ-103). This run installs a package that its own maker signed and identified. An unsigned package with our own install scripts is a later run.
 - **Permissions set by a script.** A person grants the permission once and the snapshot carries it. A configuration profile cannot do it without device management, and editing the permission database needs System Integrity Protection off, which no record allows. Accessibility and screen recording belong to QA/S-4. Whether a grant to an ad hoc signed program survives a rebuild is UNVERIFIED.
 - **Jobs with no person.** Logging in, logging out and restoring are done by hand here. Automating them is not tested.
 - **Other macOS versions.** The T2 matrix is macOS 15, 26 and 27. This run uses the newest guest the host can run; the row stays open until it is rerun on the named versions (OQ-130). No timing is measured (OQ-107).
