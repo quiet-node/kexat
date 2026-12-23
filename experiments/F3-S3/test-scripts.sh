@@ -1,5 +1,6 @@
 #!/bin/bash
-# Checks parts of run.sh and of the admin scripts with stub commands, as an ordinary user, in a temporary folder.
+# Checks parts of run.sh and of the admin scripts with stub commands, as an ordinary user, in a temporary folder,
+# and runs probe.pl for real on files of that folder: it creates, renames, links, clones and deletes only there.
 # It makes no account, mounts nothing, asks Finder nothing and needs no guest: ./test-scripts.sh
 # shellcheck disable=SC2016,SC2319 # quoted patterns are literal; $? is the status of the test just above
 set -u
@@ -153,7 +154,7 @@ CASES
 
 # ---- The tree, made by the lines of admin-setup.sh, and a copy of admin-verify.sh that checks it ----
 SPIKE_ROOT="$tmp/KexatSpike"
-mkdir "$SPIKE_ROOT" "$tmp/verify"
+mkdir "$tmp/verify"
 cp admin-verify.sh "$tmp/verify/"
 {
     sed "s#^SPIKE_ROOT=.*#SPIKE_ROOT='$SPIKE_ROOT'#" common.sh
@@ -161,11 +162,14 @@ cp admin-verify.sh "$tmp/verify/"
 } >"$tmp/verify/common.sh"
 {
     printf 'set -eu\n. "%s/verify/common.sh"\numask 077\nchown() { :; }\nxattr() { :; }\n' "$tmp"
-    lines admin-setup.sh 'canary() {' 'ls -lde '
+    # The mode of the install root right after the script makes it, before anything is written in it.
+    lines admin-setup.sh '# Closed to every other' 'ls -lde ' | awk -v note="stat -f %Lp \"\$SPIKE_ROOT\" >'$tmp/first-mode'" '{ print } !done && /^mkdir / { print note; done = 1 }'
 } >"$tmp/setup.sh"
 /bin/bash "$tmp/setup.sh" || exit 2
 [ -n "$(ls "$SPIKE_ROOT/data")" ] && [ -z "$(find "$SPIKE_ROOT/data" \( -type d ! -perm 0700 -o -type f ! -perm 0600 \))" ]
 check "admin-setup.sh closes every folder and file of data/" $?
+[ "$(cat "$tmp/first-mode")" = 700 ]
+check "admin-setup.sh makes the install root closed to every other user" $?
 # Each file of both trees, the victims included, holds one marked throwaway line of its own (AGENTS.md section 3 rule 4).
 files=$(find "$SPIKE_ROOT/data" "$SPIKE_ROOT/open" -type f | wc -l)
 [ "$files" -gt 80 ] &&
@@ -203,13 +207,16 @@ chmod 0644 "$SPIKE_ROOT/data/CURRENT"
 verify 1 'CHANGED: wrong owner or mode'
 check "admin-verify.sh says CHANGED for a wrong mode of a file" $?
 chmod 0600 "$SPIKE_ROOT/data/CURRENT"
-# The same number of bytes in the same file, with its time put back: only the content hash in the manifest differs.
+# The last random character changed, the same number of bytes in the same file, with its time put back: only the
+# content hash in the manifest differs, and only a hash of the whole content sees it.
 while IFS= read -r file; do
     cp -p "$file" "$tmp/saved"
-    tr 0-9a-f a-f0-9 <"$tmp/saved" >"$file"
+    content=$(cat "$tmp/saved")
+    if [ "${content: -1}" = 0 ]; then last=1; else last=0; fi
+    printf '%s%s\n' "${content%?}" "$last" >"$file"
     touch -r "$tmp/saved" "$file"
     verify 1 'CHANGED: the closed tree differs'
-    check "admin-verify.sh says CHANGED for other content of the same size and time: ${file#"$SPIKE_ROOT/"}" $?
+    check "admin-verify.sh says CHANGED for another last character of the same size and time: ${file#"$SPIKE_ROOT/"}" $?
     cat "$tmp/saved" >"$file"
     touch -r "$tmp/saved" "$file"
 done < <(find "$SPIKE_ROOT/data" -type f | sort)
@@ -535,9 +542,16 @@ grant override 27.3 1 none works 'override on, accessibility off, full disk acce
 
 # ---- probe.pl, on files of a temporary folder ----
 probe_pl="$PWD/probe.pl"
-mkdir -p "$tmp/probe/folder/one" "$tmp/probe/empty"
+mkdir -p "$tmp/probe/folder/one" "$tmp/probe/folder/two" "$tmp/probe/empty" "$tmp/probe/closed" "$tmp/probe/locked/sub"
 printf 'THROWAWAY kxspikef3s3canary %064d\n' 0 >"$tmp/probe/marked"
 printf 'other\n' >"$tmp/probe/plain"
+printf 'THROWAWAY other\n' >"$tmp/probe/unmarked"
+printf 'other\n' | tee "$tmp/probe/closed/inside" "$tmp/probe/locked/kept" >"$tmp/probe/readonly"
+ln -s marked "$tmp/probe/pointer"
+# A file only its owner may read, a folder nobody may enter, and one whose entries nobody may change.
+chmod 0400 "$tmp/probe/readonly"
+chmod 0000 "$tmp/probe/closed"
+chmod 0500 "$tmp/probe/locked"
 probe() { # status, answer, operation and its arguments. Run in the probe folder.
     local status said
     said=$(cd "$tmp/probe" && /usr/bin/perl "$probe_pl" "${@:3}" 2>&1)
@@ -549,40 +563,65 @@ while IFS=';' read -r status answer call; do
     read -ra words <<<"$call"
     probe "$status" "$answer" "${words[@]}"
 done <<'CASES'
-0;opened, 1 entries: one;list folder
 1;list: No such file or directory (errno 2);list none
+1;list: Permission denied (errno 13);list closed
 0;found, 93 bytes;stat marked
+0;found, 6 bytes;stat pointer
 1;stat: No such file or directory (errno 2);stat none
+1;stat: Permission denied (errno 13);stat closed/inside
 0;opened;open marked
+0;opened;open readonly
 0;opened;open folder
 1;open: No such file or directory (errno 2);open none
+1;open: Permission denied (errno 13);open closed
+1;open: Permission denied (errno 13);open closed/inside
 0;read 93 bytes, throwaway marker seen;read marked
 0;read 6 bytes, throwaway marker not seen;read plain
+0;read 16 bytes, throwaway marker not seen;read unmarked
+0;read 6 bytes, throwaway marker not seen;read readonly
+1;read: Permission denied (errno 13);read closed/inside
 1;read: Is a directory (errno 21);read folder
 1;read: No such file or directory (errno 2);read none
 0;opened for writing;append plain
 1;append: No such file or directory (errno 2);append none
+1;append: Permission denied (errno 13);append readonly
 0;created, then removed;create new
 1;create: File exists (errno 17);create plain
+1;create: Permission denied (errno 13);create locked/new
+1;create: Permission denied (errno 13);create closed/new
 0;hard link made;link plain linked
 1;link: File exists (errno 17);link plain linked
+1;link: Permission denied (errno 13);link plain locked/link
 0;renamed;rename linked moved
 1;rename: No such file or directory (errno 2);rename none other
+1;rename: Permission denied (errno 13);rename locked/kept moved-out
 0;deleted;unlink moved
 1;unlink: No such file or directory (errno 2);unlink none
+1;unlink: Permission denied (errno 13);unlink locked/kept
 0;folder deleted;rmdir empty
 1;rmdir: No such file or directory (errno 2);rmdir none
+1;rmdir: Permission denied (errno 13);rmdir locked/sub
 0;cloned;clone plain cloned
 1;clone: No such file or directory (errno 2);clone none other
+1;clone: Permission denied (errno 13);clone plain locked/clone
 2;unknown operation;other plain
 CASES
 probe 2 'unknown operation'
+said=$(cd "$tmp/probe" && /usr/bin/perl "$probe_pl" list folder)
+[ "$said" = 'opened, 2 entries: one two' ] || [ "$said" = 'opened, 2 entries: two one' ]
+check "probe.pl list folder: the count and every name of its entries" $?
+chmod 0700 "$tmp/probe/closed" "$tmp/probe/locked"
 [ ! -e "$tmp/probe/new" ] && [ ! -e "$tmp/probe/moved" ] && [ ! -e "$tmp/probe/empty" ] && [ "$(cat "$tmp/probe/plain")" = other ] &&
-    cmp -s "$tmp/probe/plain" "$tmp/probe/cloned"
+    [ "$(ls -A "$tmp/probe/locked" | xargs)" = 'kept sub' ] && [ "$(ls -A "$tmp/probe/closed")" = inside ] &&
+    [ ! -e "$tmp/probe/moved-out" ] && cmp -s "$tmp/probe/plain" "$tmp/probe/cloned"
 check "probe.pl removes the file it creates, writes nothing and changes only what it is asked to" $?
 said=$(cd "$tmp/probe" && /usr/bin/perl "$probe_pl" idpath . "$(inode "$tmp/probe/marked")" 2>&1)
-[[ $said == 'path returned: /'*/marked ]]
+[ $? = 0 ] && [[ $said == 'path returned: /'*/marked ]]
 check "probe.pl idpath returns the path of a file number" $?
+probe 1 'idpath: No such file or directory (errno 2)' idpath none 1
+said=$(cd "$tmp/probe" && /usr/bin/perl "$probe_pl" idpath . 4294967000 2>&1)
+[ $? = 1 ] && [[ $said == 'idpath: '*' (errno '*')' ]]
+check "probe.pl idpath fails with the system error for a file number that no file has" $?
 
 # The account and the install root are those of the spike identity (PD-99).
 grep -qx 'ACCOUNT=_kxspike' common.sh && grep -qx 'SPIKE_ROOT="/Library/Application Support/KexatSpike"' common.sh

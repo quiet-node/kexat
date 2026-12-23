@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The T2 test tier installs Kexat, loads its background services and logs an owner out and in, so each of its jobs needs a Mac that can be thrown away afterwards. Such a Mac is a guest: a macOS virtual machine that runs on the owner's Mac. This experiment asks whether a guest can do every step those tests need, so that T2 can rely on one.
+The T2 test tier installs Kexat, loads its background services and logs an owner out and in, so each of its jobs needs a Mac that can be thrown away afterwards. T2 runs on GitHub-hosted runners for the jobs they can do; the other place is a guest: a macOS virtual machine that runs on the owner's Mac. This experiment asks whether such a local guest can do every step those tests need, so that T2 can rely on one.
 
 - **Question it answers:** Can a disposable macOS virtual machine on the owner's Mac do everything the T2 test tier needs: create accounts, install, reboot, log out and in, keep privacy permissions, start each job from a clean image, and run beside a second guest?
 - **Why it matters:** It gates M1 CI, every T2 suite and ADR 0036. T2 is the tier that tests the installer, launchd and socket admission in a virtual machine. If the row fails, the self-hosted design of TESTING_STRATEGY section 2 stands, as the row's Fallback cell says, and an item the local guest itself cannot do is raised to maintainers.
