@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5); aggregation reading of FR-31 accepted 2026-12-07 (PD-36). Pending spike F5/SP-3. Amended 2026-12-07 (REL-05, REL-06, REL-12, REL-18; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-50, PD-53, see Amendment): no hourly log-delta files. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the log entry hash for release 0.1. Amended 2026-12-22 (see Amendment, older ADRs read for release 0.1; Proposed, pending PRD OQ-151 and, for each part that rests on another pending amendment, the acceptance of that amendment): the 0.1 merge rule, no separate clearing of closed segments, and where the owner reads the log. Amended 2026-12-22 (see Amendment, event type 32 is a policy change; Proposed, pending PRD OQ-166): the write-limit and backup-place entry moves the anchor MAC.
+Accepted 2026-12-07 (decision panel F5); aggregation reading of FR-31 accepted 2026-12-07 (PD-36). Pending spike F5/SP-3. Amended 2026-12-07 (REL-05, REL-06, REL-12, REL-18; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-50, PD-53, see Amendment): no hourly log-delta files. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the log entry hash for release 0.1. Amended 2026-12-22 (see Amendment, older ADRs read for release 0.1; Proposed, pending PRD OQ-151 and, for each part that rests on another pending amendment, the acceptance of that amendment): the 0.1 merge rule, no separate clearing of closed segments, and where the owner reads the log. Amended 2026-12-22 (see Amendment, event type 32 is a policy change; Proposed, pending PRD OQ-166): the write-limit and backup-place entry moves the anchor MAC. Amended 2026-12-22 (see Amendment, four reason codes, two of them for ADR 0060; its content is Proposed): the refusals `private_address`, `owner_channel_busy`, `remote_session` and `clock_error` get reason codes 25 to 28.
 
 ## Date
 
@@ -250,3 +250,13 @@ Proposed, pending PRD OQ-166; it is accepted only with part 1 of the ADR 0016 am
 - **Class.** Event type 32, "Backup place or write-limit value set by a root step", has the class "Yes" under "Policy change" in the event table.
 - **Closed list.** The list under "Two classes of event" becomes 5, 6, 9, 10, 31, 32, 37 and 38, and no other.
 - **Reason.** Both values are policy rows under the policy digest once PRD OQ-166 is accepted. A committed change of either must therefore bring a new anchor MAC, and the writer and the start check must read the same list.
+
+## Amendment (2026-12-22): four reason codes for refusals of release 0.1, two of them for ADR 0060 (Proposed)
+
+The content of this amendment is Proposed with ADR 0060 and is accepted only with it. It extends the list "Reason code" of the amendment "byte layout of the log entry hash for release 0.1" and needs that amendment.
+
+- **Added.** 25 `private_address` (every address of the recorded host is private and the record does not allow that) and 26 `owner_channel_busy` (a second connection to the owner socket while one is live), both of ADR 0060; 27 `remote_session` (a hand-over or the return of a visible value over Remote Login) and 28 `clock_error` (the clock is out of range for a TOTP code), both named in SA 4.12. The core sends all four, SA 4.12 classes them as refusals, and every refusal is logged (SA 4.12), so each needs a reason code. The statement of that list that the other codes of SA 4.12 are not refusals or are never sent by the core does not hold for these four.
+- **Event type.** `private_address` is logged as type 12. `owner_channel_busy` answers a hello, before any request, so it is logged as type 21. `remote_session` and `clock_error` are logged as the type of the refused request.
+- **Not a wire number.** These are the numbers of the log. The numbers on the wire are those of ADR 0060 and differ.
+- **Not changed.** Every published number, the layout, the constant shape of a refusal entry and the budget for refusal rows (SA 5.5). Reason codes 1 to 23 keep their meaning, 24 is `vault_locked` (ADR 0017 amendment pending PRD OQ-169, Proposed), and a value outside 0 to 28 is refused with a typed error.
+- **No security claim changes.** Neither code of ADR 0060 tells a Never record from an empty place: `private_address` comes only after every check of SA 4.4, and `owner_channel_busy` reads no vault content. For `remote_session` and `clock_error` this amendment only gives the log a number; SA 4.5.1 sets when `remote_session` is given and SA 4.12 sets when `clock_error` is given.
