@@ -1052,7 +1052,7 @@ Each question below is decided by the PD row named, which takes effect with the 
 |---|---|---|
 | OQ-46 | Contributor licence agreement | Decided: a CLA is required before the first outside contribution merges, accepted once by a comment and recorded by a bot; contributors keep their copyright; the DCO sign-off stays (PD-122) |
 | OQ-52 | Quiet phase beyond setup | Decided: accepted, with the amendments of 2026-12-11 of ADR 0039, ADR 0017 and ADR 0042 (PD-124) |
-| OQ-54 | Update-manifest key lifecycle | Decided: one compiled-in key with no successor, expiry or revocation; a manifest issued more than 24 hours ahead of the Mac's wall clock refused, and the accepted mark kept per key; the key held in a protected GitHub Actions release environment with signing in CI and one spare encrypted copy in the owner's password manager (PD-121) |
+| OQ-54 | Update-manifest key lifecycle | Decided: one compiled-in key with no successor, expiry or revocation; a manifest issued more than 24 hours ahead of the Mac's wall clock refused, and the accepted mark tied to the compiled-in key; the key held in a protected GitHub Actions release environment with signing in CI and one spare encrypted copy in the owner's password manager (PD-121) |
 
 ### Closed on 2026-12-22
 
