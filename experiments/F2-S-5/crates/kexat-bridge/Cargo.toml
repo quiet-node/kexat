@@ -1,0 +1,11 @@
+[package]
+name = "kexat-bridge"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+kexat-ipc = { path = "../kexat-ipc" }
+kexat-sys = { path = "../kexat-sys" }
+kexat-types = { path = "../kexat-types" }
+kexat-wire = { path = "../kexat-wire" }

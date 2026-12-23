@@ -1,0 +1,12 @@
+[package]
+name = "kexat-parse"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+kexat-import = { path = "../../crates/kexat-import" }
+kexat-parsers = { path = "../../crates/kexat-parsers" }
+kexat-sys = { path = "../../crates/kexat-sys" }
+kexat-types = { path = "../../crates/kexat-types" }
+kexat-wire = { path = "../../crates/kexat-wire" }

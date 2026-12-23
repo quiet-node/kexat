@@ -65,7 +65,7 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 ### When a spike fails (section 6, 2.1)
 
 - "If a spike fails, stop the dependent work and follow the named fallback only if the ADR or PD row pre-approved it (for example the FND-01 root session watcher, FND-02 fallback (a) in the ADR 0004 amendment, the `SA/S-3` fallback egress). Anything else is an ADR." (section 6)
-- Each row ends as "**pass**, **fail with the named fallback taken** (the ADR named in the row gets a dated amendment, accepted by maintainers through the ADR flow, before the dependent work package starts), or **fail, stop and escalate**." (2.1)
+- Each row ends as "**pass**, **fail with the named fallback taken** (the ADR named in the row gets a dated amendment, accepted through the ADR flow by the maintainers or, for an engineering matter, the CTO session (PD-112), before the dependent work package starts), or **fail, stop and escalate**." (2.1)
 - "A spike result contradicts the design" is a stop-and-ask trigger (section 9). Use the `adr-flow` skill.
 - "Every fallback taken is reflected in SA, SEC and the ADRs before the dependent work package starts. The Build agent never builds against a fallback that is not yet in the documents." (2.7)
 

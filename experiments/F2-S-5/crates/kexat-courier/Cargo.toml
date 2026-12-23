@@ -1,0 +1,13 @@
+[package]
+name = "kexat-courier"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# The HTTP and TLS client waits on ADR 0057 (Proposed), so none is declared.
+[dependencies]
+kexat-egress = { path = "../kexat-egress" }
+kexat-ipc = { path = "../kexat-ipc" }
+kexat-sys = { path = "../kexat-sys" }
+kexat-types = { path = "../kexat-types" }
+kexat-wire = { path = "../kexat-wire" }

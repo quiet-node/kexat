@@ -1,0 +1,16 @@
+# Throwaway spike F5/SP-1. Product code must not import it (IMPLEMENTATION_PLAN 2.1).
+
+[package]
+name = "kexat-spike-f5-sp-1"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Newest pair whose SQLCipher source is inside libsqlite3-sys itself; the README
+# explains the version difference with ADR 0013. No OpenSSL feature is enabled.
+[dependencies]
+libc = "=0.2.191"
+rusqlite = { version = "=0.40.2", default-features = false, features = ["bundled-sqlcipher"] }
+
+# Stands alone: never a member of a product workspace.
+[workspace]

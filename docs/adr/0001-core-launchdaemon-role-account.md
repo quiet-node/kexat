@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F3, finding F3 RT-7, PD-24). Final unless spikes F3/S1, F3/S3 or F3/S5 fail. Amended 2026-12-08 (PD-47, see Amendment): ad hoc signed, not notarized; no Team ID in the spawn constraint. Amended 2026-12-09 (PD-50, PD-56, see Amendment): Rust core `kexatd` reached over Unix sockets, no Mach services; role account `_kexat`.
+Accepted 2026-12-07 (decision panel F3, finding F3 RT-7, PD-24). Final unless spikes F3/S1, F3/S3 or F3/S5 fail. Amended 2026-12-08 (PD-47, see Amendment): ad hoc signed, not notarized; no Team ID in the spawn constraint. Amended 2026-12-09 (PD-50, PD-56, see Amendment): Rust core `kexatd` reached over Unix sockets, no Mach services; role account `_kexat`. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): 0.1 has two role accounts, `_kexat` and `_kexat-courier`, and no parser helper account; the core unlocks by itself from a key file at every start.
 
 ## Date
 

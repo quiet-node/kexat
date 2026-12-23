@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-21, by the owner's decision in chat on that date, on every item of this ADR and every row OQ-115 to OQ-132. Splits the first release into a 0.1 release, with no Mac app, no Touch ID and no Secure Enclave, and a 0.2 release that brings them back. The decision rows it changes were raised to maintainers as PRD section 21 rows OQ-115 to OQ-132, which are closed in PRD section 21 ("Closed on 2026-12-21") with PD-108 to PD-111. The dated amendments of 2026-12-21 in the accepted ADRs, the SA, SEC, TM, risk register and plan updates, and the PRD notes that call this ADR proposed or pending now read as accepted. Code that depends on 0.1 is built under the milestones of IMPLEMENTATION_PLAN, after the gates of item 18, and the ADR 0045 amendment for TOTP lands first, as its own pull request (item 11).
+Accepted 2026-12-21, by the owner's decision in chat on that date, on every item of this ADR and every row OQ-115 to OQ-132. Splits the first release into a 0.1 release, with no Mac app, no Touch ID and no Secure Enclave, and a 0.2 release that brings them back. The decision rows it changes were raised to maintainers as PRD section 21 rows OQ-115 to OQ-132, which are closed in PRD section 21 ("Closed on 2026-12-21") with PD-108 to PD-111. The dated amendments of 2026-12-21 in the accepted ADRs, the SA, SEC, TM, risk register and plan updates, and the PRD notes that call this ADR proposed or pending now read as accepted. Code that depends on 0.1 is built under the milestones of IMPLEMENTATION_PLAN, after the gates of item 18, and the ADR 0045 amendment for TOTP lands first, as its own pull request (item 11). Amended 2026-12-22 (see the amendments of that date; each Proposed, pending the PRD question it names: OQ-143 to OQ-150, OQ-152, OQ-153, OQ-155, OQ-157 to OQ-168, OQ-170 and OQ-172 to OQ-174): how 0.1 backs up, imports, restores, logs, serves agents and is tested.
 
 ## Date
 
@@ -223,3 +223,1018 @@ By the owner's decision in chat on 2026-12-21, every item above is adopted as wr
 - Measured agent use shows the raised write limit is too low or too high: an amendment sets the number.
 - Maintainers later reverse any ruling of 2026-12-21: this ADR is amended or superseded.
 - 0.2 planning starts: a new ADR or an amendment sets its milestones.
+
+## Amendment (2026-12-22): how the 0.1 backup copier gets files and reports copies, and no size stop (Proposed)
+
+Proposed, pending PRD OQ-165; it takes effect only when maintainers accept it. It applies to 0.1 only. It completes item 21 and changes it in four places: agents can read, but not change, the directory that holds the core's retention set; the copier acts on the core's answer and not on acknowledged files; a third import within 24 hours is backed up by a change delta instead of a snapshot; and a copy whose bytes the sync service moved to the cloud is checked by name and size only. It also sets the free-disk floor of item 22 and adds a reading of item 18 for F5/SP-4. Where the text above differs from this section, this section holds.
+
+**Context.** Item 21 has the copier compare each copy with a hash that the core records and act on acknowledged files, but names no way for the copier to get either. The owner socket serves only a peer with euid 0, and `data/` is closed to the owner account. The core admits peers by uid (item 12), so any program of the owner account can send whatever the copier can send, a false acknowledgement included. The queue bound of ADR 0015 (REL-11, amendment of 2026-12-07) stops new backup files at 256 MiB or after 2 hours without an acknowledgement, and SA 8 stops change deltas at 500 MiB of free disk. Both were written for a queue that the Mac app empties, and 0.1 has no app.
+
+**Decision.** In 0.1:
+
+*The directory and the messages*
+
+- **Backup directory.** The core keeps the full retention set of item 21 in one directory beside `data/`, `/Library/Application Support/Kexat/backups/`. It holds finished ciphertext and supersession markers, and a marker is written there only after the commit it belongs to. It replaces `tmp/` and the `backup_write` message of SA 5.4 and SA 4.2, and "cannot touch" in item 21 reads "can read but cannot change".
+- **Access.** The root install step creates the directory, owned by the core account with mode 0700, and excludes it from Time Machine. Setup and restore add one access control entry that lets the enrolled owner uid list and read it and that new files and subdirectories inherit. Only the core account and root can write it, and no other account can read it, except that the account confirmed for an unfinished setup or restore can read the check file of that operation (amendment pending PRD OQ-170). A change of the owner account moves the entry as the amendment pending PRD OQ-170 sets. Remove-everything deletes the directory.
+- **Writing a file.** The core creates each file inside this directory under a temporary name, then does `F_FULLFSYNC`, the rename and a directory fsync.
+- **Copier messages.** The copier uses `run/agent.sock` for four messages: ask for the backup place, send the names in a copy, receive the core's answer to them, and report. They are not agent requests, not MCP tools and not owner actions. They carry the backup place, the names, sizes and hashes of backup files, and the bytes of each supersession marker, at most 96 for each marker, and never the name or value of a record. Every message has a size cap, and anything malformed gets a typed error.
+- **When they are served.** The core serves them in every state, `held` (PRD OQ-169) and an unfinished setup or restore included, except that it answers "nothing to do" while it cannot read the place. While a setup or restore is unfinished, an account that is not yet bound on this Mac is answered only for the check file of that operation, as the amendment pending PRD OQ-170 sets; the account already bound is answered as before.
+
+*What the copier does*
+
+- **When a pass runs.** The copier starts a pass at login, within 60 seconds of a change in the backup directory, and at least once an hour. Copy 2 gets a pass when its drive is mounted.
+- **A pass.** The copier sends the parsed fields of the backup file names it finds in the copy (item 12), with the file sizes and the bytes of each supersession marker, because the tag of a marker covers them (ADR 0017, byte-layout amendment of 2026-12-22). The core recomputes every name tag and answers with two lists: the files to hold, in copy order, each with its size and ciphertext SHA-256, and the names to delete. The copy order is the newest snapshot, the segments and change deltas that belong to it, then the rest. The last snapshot that a restore takes of the vault it replaces is not in the list (PRD OQ-173).
+- **Copying.** The copier copies each file that is missing or differs from the backup directory to a temporary name in the copy, flushes it and renames it.
+- **Comparing.** A file whose bytes are not on this Mac because the sync service moved them to the cloud counts as present when its name and size match; it is neither read nor downloaded. Any other file is hashed when its size or modification time has changed since the copier last hashed it, and at least once a day.
+- **Deleting in a copy.** The core puts a name on the delete list only when its tag verifies under the current or a retired K_name, the retention rules of SA 5.4 no longer keep it, and the names of the same pass gave no reason to hold the vault. Names of an earlier epoch are kept for the time that the amendment pending PRD OQ-173 sets, and are listed after it only once the new backup has passed its restore test. The core counts the cap of 3 clock-sensitive deletions per copy per day. The copier deletes only after the newest snapshot and everything that belongs to it are present in that copy. Apart from the check file `kexat-setup-check.age`, a name that verifies under no known K_name is never deleted.
+- **While the vault is held.** The delete list is empty. The copier still puts back a copy that is missing or differs, because that restores an existing backup and creates none.
+- **Unfinished setup or restore.** The first backup of a setup or restore is written to `backups/staged/` and moved up, by rename, only after the commit. In a copy it has the one fixed name `kexat-setup-check.age`, which the next attempt overwrites and the copier removes once a pass has found the committed backup present. When the operation is cancelled before the commit, the core deletes the file it wrote there for that operation. At a start, only after the vault has opened and its K_name is loaded, the core moves up a file in `staged/` whose name tag verifies under the K_name in force and deletes any other file there. While the vault has not opened, `degraded` included, a start moves and deletes nothing in `staged/`, because the file there can be the only backup of a committed vault. It deletes nothing else in `backups/` for the reason that the database does not list it.
+
+*The report and the two fixed lines*
+
+- **Report.** After each pass the copier reports which copy it was and the newest file for which that file, its snapshot and everything between them are present. The core accepts only copy 1 or copy 2 and a name in its own backup record.
+- **The report is untrusted.** It drives the staleness banner and the copy status text, which says "reported", and nothing else. It never deletes a file or a generation, never moves the high-water mark, never sets where a delta starts, and never stops, delays or skips a backup.
+- **Where the report is kept.** The core keeps the last report of each copy in memory only, with the time of the clock interface of SA 3.13. A restart of the core or a change of the backup place clears it.
+- **Staleness banner for copy 1.** While the vault is `unlocked`, every `kexat` CLI and MCP reply carries it when any of these is true:
+  - no report has arrived since the core started or the place was set;
+  - the last report is more than 24 hours old;
+  - a change to a record that is more than 24 hours old is in no file that the last report covers.
+- **Failed-backup line.** Every `kexat` CLI and MCP reply carries a second line, beside the banner where both apply, while any of these is true:
+  - the core's last attempt to write a backup file failed, was paused or was postponed;
+  - free space is below the floor;
+  - an accepted change has had no finished backup file for more than 10 minutes.
+- **Text.** Both are fixed texts. The failed-backup line says that backups on this Mac need the owner's attention and names the reason from a fixed list.
+- **Copy 2.** When copy 2 is set up, its status is shown in the same way after 7 days.
+- **"Acknowledged" in 0.1.** Where item 21, SA 5.3, SA 5.3.1 step 5, SA 5.6, SA 5.7 and the ADR 0017 amendment of 2026-12-11 make the high-water mark, the start of a delta or the deletion of a pre-migration generation depend on an acknowledged backup file, 0.1 reads "finished in the backup directory, read back from there and equal to its recorded SHA-256". The other conditions there stand. A pre-migration generation can therefore go before the new backup has left this Mac; until a pass has run, a loss of the Mac then costs the changes since the last copied file.
+
+*Space*
+
+- **No size or time stop.** The 256 MiB cap and the 2-hour stop of REL-11 do not apply. The state of the copier or of a copy never stops, delays or skips a backup file. The size of the retention set is bounded by the retention rules of SA 5.4, with the 30 days for earlier epochs of the amendment pending PRD OQ-173, and by the ceiling C, the daily byte budget and the daily log byte cap of item 22.
+- **Free-disk floor.** The floor of item 22 is 2 GiB of free space, or the size of the last two full snapshots together when that is larger. Below it the core refuses every new write, an import included, with a fixed code. Uses keep working until SA 8 refuses them on a full disk.
+- **Backups below the floor.** The core still writes the change delta for every change it has accepted; the low-disk pauses of SA 8 do not apply to change deltas. A full snapshot that would leave less than 500 MiB free is postponed until space returns, and deltas keep extending the last snapshot. The `reserve` file stays for restore only.
+- **No deletion to make room.** Low disk space never deletes a backup file. A file is removed only under the retention rules and deletion guards of SA 5.4, and only after the file that replaces it is finished and flushed to disk.
+- **When a file cannot be written.** The core keeps the files it has, tries again and shows the failed-backup line.
+- **Import snapshots.** An import makes a full snapshot after it commits at most twice in any 24 hours. A further import is backed up by a change delta within 60 seconds, as any other change. An import that writes nothing makes no backup file.
+- **Stated size.** The backup directory uses the space of the full retention set on this Mac: 32 snapshots, one more while it is written, the change deltas, and the closed log segments, which are kept for the life of the vault. For 30 days after a restore it also holds every backup of earlier epochs (amendment pending PRD OQ-173), and the install screen says so. Each snapshot also carries the open log segment. The install screen of item 22 states the size for the cloud folder and for this Mac.
+
+*Root steps*
+
+- **`verify_backup` and restore.** The root `kexat` process, which the owner started, opens the chosen files in the backup place for reading only, with `O_NOFOLLOW | O_NONBLOCK`, requires regular files within the size cap, uses their names only to rank them (ADR 0015, byte-layout amendment of 2026-12-22), and streams them to the core over `run/owner.sock` in capped frames, in the shape of item 23. It writes nothing in the folder and takes no file from the copier.
+- **Source of `verify_backup`.** It never reads the backup directory, so it proves what the backup place holds. It shows the date of the newest backup it verified and whether the core has finished a newer one. A restore may also read the backup directory, as the amendment pending PRD OQ-169 sets.
+
+**Gates.**
+
+- F5/SP-4 is not split or softened: it stays as written and gates 0.2. The 100 MB copy to each cloud folder and the external drive, its read-back and its restore verification, and the check that the core cannot write either cloud folder, are cases of SA/S-22, the 0.1 row for F5/SP-4 (amendment pending PRD OQ-146).
+- F5/SP-3, through its 0.1 row SA/S-23, sets C, the daily byte budget and the daily log byte cap for this directory as well as for the cloud footprint, and confirms or raises the floor.
+- SA/S-14 gains these cases and loses none:
+  - every folder prompt, those of the root `kexat` process started from a terminal included, and what a process of the owner account can do to the copier and the files, are recorded;
+  - the owner uid can read but not change the backup directory, and another account can do neither;
+  - a false report changes only the banner and the status text;
+  - a killed or disabled copier does not stop new backup files, and the copier catches up when it runs again;
+  - the copier completes the check of a restore that starts from `held`;
+  - a file moved to the cloud is not downloaded by a pass;
+  - a failed local backup shows the failed-backup line while the copier keeps reporting;
+  - with the copier stopped and more than 256 MiB of finished backup files, new changes still get a delta within 60 seconds;
+  - with free space below the floor, a new write is refused, accepted changes have their delta, no backup file is deleted and the failed-backup line shows.
+
+**Stated limits.**
+
+- A program of the owner account can stop the copier and send a false report, so the banner shows an honest failure, not an attack. A copy off this Mac can then be old, altered or missing with no warning, and a copy altered at the same size and then moved to the cloud is not noticed by a pass. The core still holds the full retention set, so data is lost only if this Mac is lost too.
+- Only `verify_backup` proves what the backup place held, and only for the moment it ran.
+- Any program of the owner account can read the backup ciphertext on this Mac at any time, with its file names, sizes and dates, also when the owner's only other copy is on an unplugged drive; the recovery key protects the contents.
+- A program of the owner account can fill the disk and so make Kexat refuse new writes (T-084). It cannot by that make Kexat accept a change and leave it out of the backups without the failed-backup line.
+- If the disk fills completely after a change is accepted and before its delta is written, that change has no backup until space returns.
+
+**Options considered.**
+
+- Passing open descriptors over the agent socket: rejected, because it adds messages and FFI to the core, and any program of the owner account could request the same descriptors.
+- The core hashing a copy that the copier hands back: rejected as a control on staleness, because the copy can be deleted right after the check.
+- A copier that runs as root: rejected, because it would write into a folder that programs of the owner account control.
+- No copier in 0.1: rejected, because losing the Mac would then lose the vault unless the owner copied files by hand.
+- A larger size cap: rejected, because it still stops backups when reached.
+- Refusing writes at 256 MiB: rejected, because honest use reaches it within days.
+- Deleting older backups to stay under a cap: rejected, because an agent could push out the good copies that PD-18 keeps for 30 days.
+
+**Evidence.**
+
+- VERIFIED 2026-12-22: `getpeereid` returns only the effective uid and gid of the peer (macOS 27 manual page getpeereid(3)).
+- VERIFIED 2026-12-22: a process may signal another process of the same uid (macOS 27 manual page kill(2)).
+- VERIFIED 2026-12-22: in a directory of mode 0700 with one inheritable read entry, a file created there carries the entry while its mode stays 0600, and a file created elsewhere and renamed in does not (chmod(1), and a test on macOS 27).
+- VERIFIED 2026-12-22: the Rust standard library has no stable interface for descriptor passing (standard library documentation, `unix_socket_ancillary_data`).
+- VERIFIED 2026-12-22: macOS defines the flag `SF_DATALESS` for a file whose bytes are not local (`sys/stat.h`). That iCloud Drive and Dropbox both set it is UNVERIFIED.
+- UNVERIFIED until SA/S-14: what the copier and a root process started from a terminal can read and write in iCloud Drive and Dropbox folders, and with which prompts.
+- UNVERIFIED until SA/S-22: that the core account cannot write either cloud folder.
+- UNVERIFIED until F5/SP-3: the size of the retention set, which SA 9.3 estimates at about 1.5 to 2.5 GiB plus closed segments.
+
+**Revisit conditions.** SA/S-14 fails one of these cases; F5/SP-3 shows a retention set too large for a consumer Mac or cloud folder; 0.2 brings back the app as the copier.
+
+## Amendment (2026-12-22): where the backup place and the write-limit values are kept (Proposed)
+
+Proposed, pending PRD OQ-166; it takes effect only when maintainers accept it. It applies to 0.1 only. It replaces the words "stored root-owned" in item 19 and in its `change_backup_place` and `raise_write_limit` rows; the sentences that repeat them in the amendments of ADR 0028 and ADR 0037 are read the same way. Who may set the values does not change: only the root install step.
+
+**Context.** The root install step sets both values through the core on `run/owner.sock` (Consequences), item 1 leaves storage unchanged, and SA 5.1 keeps both in the Vault row of the core's database. The core does not run as root and cannot write a root-owned file, and no record names one.
+
+**Decision.** In 0.1 the backup place (copy 1 and, where set, copy 2) and the write-limit values, the import limits of the amendment pending PRD OQ-168 included, are kept in the Vault row of the core's encrypted database (SA 5.1), and nowhere else.
+
+- **Writer.** Only the core writes them, and only on a request from a peer with euid 0 on `run/owner.sock`. No message on any other socket sets them.
+- **Checks before storing.** A place is an absolute path in valid UTF-8 under a length cap, which the core stores as text and never opens. The limits must satisfy item 22. A value that fails gets a typed error and changes nothing. A change and its log entry are committed in one transaction.
+- **Readers.** The core reads the row. The backup copier never opens the database: it asks the core for the place before each pass, with the copier message of the amendment pending PRD OQ-165. It takes the place from no file, argument or environment variable. If the core does not answer, it copies nothing.
+- **At setup.** Setup does not finish until both are stored. The write limits start at the values built into the release.
+- **Limits missing or malformed.** If a write-limit value is absent, cannot be decoded or fails the check above, the core refuses every agent write with `agent_write_limit`, restores of a version, undeletes and imports included. It never falls back to a built-in value or to no limit. Reads and uses keep working.
+- **Place missing or malformed.** If the place of copy 1 is absent or fails the check, nothing is copied, the core keeps its own retention set (item 21), and the staleness banner shows.
+- **Repair.** In both cases the owner sets the value again with the root install step. A database that fails its integrity check does not open, as before.
+- **Restore, the place.** The place in a backup is not used, because the folder may not exist on the new Mac: the root restore step asks the owner for it.
+- **Restore, the limits.** The write-limit values come from the backup only after it passes the check under K_auth (SA 6.14 step 4). They pass the check above and are shown to the owner with the date, log count and epoch before the owner confirms. If they fail, the restore uses the values built into the release and says so. Both settings are written into the new generation before its one commit point (SA 5.3.1), as the amendment pending PRD OQ-173 sets.
+- **Rollback of single pages.** Both count as policy rows for the anchor MAC of ADR 0016, so a replay of older database pages that hold them fails closed at the next start. The ADR 0016 amendment of 2026-12-22 (Decision 4) leaves them out of the policy digest because it reads them as stored root-owned, and the ADR 0014 amendment of the same date does not class their event type, 32, as a policy change. This amendment changes both: the two values join the policy digest, and type 32 is a policy change. The byte layout of the added fields is not written yet. It is added to ADR 0016 as a dated amendment, with the review of ADR 0042, before any part of this amendment is built. No new label or construction is added. A rollback of the whole `data/` directory is not caught by this MAC: the core then reads the earlier place and limits (ADR 0017 amendment of 2026-12-22, stated limits).
+
+**Security implications.** A program of the owner account can change neither value: it is not a peer with euid 0, and it cannot write `data/`. The limits stated for the root install step in item 19 apply unchanged.
+
+**Stated limits.**
+
+- Any program of the owner account can learn the path of the backup folder.
+- Settings travel in full snapshots and not in change deltas, so restored limits can be older than the restored records.
+- Root or the core account can change the values or roll back the whole database. In 0.1 the anchor MAC detects only a writer that cannot read the key file (SEC 5.8, T-025).
+
+**Options considered.**
+
+- A root-owned file read by the core and the copier: rejected, because it adds a file format, a second decoder and a second source of truth, is not in the backups, and protects only against a compromised core account, which enforces the limits in any case.
+- The limits in the database and the place in a root-owned file: rejected, because it needs two sets of failure rules.
+
+**Evidence.**
+
+- VERIFIED 2026-12-22: `getpeereid` returns the effective user id that the peer had when it called `connect` (macOS 27.0.1 manual page getpeereid(3)).
+- UNVERIFIED until TM/SP-01 passes: that a program of the owner account cannot read or write the core's data directory.
+
+**Revisit conditions.** TM/SP-01 fails; the copier stops using `run/agent.sock`; 0.2 gives the owner a way to set these values with Touch ID.
+
+## Amendment (2026-12-22): the first backup check at setup (Proposed)
+
+Proposed, pending PRD OQ-167; it takes effect only when maintainers accept it. It applies to 0.1 only. It completes items 16, 20 and 21 and removes no check: setup still finishes only when the first backup restores (PD-53 (c), FR-36, AC-31, ADR 0015).
+
+**Context.** SA 6.2 step 8 has the app write the first backup and read it back while the core holds the typed recovery key. 0.1 has no app, and item 16 has the owner type the recovery key back before picking the backup folder.
+
+**Decision.**
+
+- **First half: the key opens the backup.** When the owner types the recovery key back, the core writes the first backup into the `staged/` part of its backup directory (item 21 and its amendment pending PRD OQ-165), opens that file again, decrypts it with the typed key and runs every check of SA 6.2 step 8, the canary item included. It then wipes the recovery key and everything derived from it for this check, before the owner is asked for the folder.
+- **Second half: the folder holds that backup.** The owner then picks the backup folder. The copier, running in the owner's session, writes the file there under the fixed name `kexat-setup-check.age`. The root `kexat setup` process then opens that one file for reading only, with `O_NOFOLLOW | O_NONBLOCK`, requires a regular file of the expected size, and streams its bytes to the core over `run/owner.sock`; it never creates or writes anything in that folder.
+- **The comparison.** The core computes the SHA-256 of those bytes and requires it to equal the SHA-256 of the file that passed the first half. It accepts no hash and no success message from the copier in place of the bytes, and does not decrypt them.
+- **Commit.** The core commits the vault (SA 5.3.1) only after both halves pass.
+- **A folder that fails.** If the second half fails, for example because the folder is unavailable or macOS denies access, setup stays unfinished and says so. The owner can pick another folder without typing the recovery key again.
+- **Setup that ends before the commit.** Nothing is kept in force. `kexat setup` tells the owner that the recovery key they wrote down is void and that the next setup shows a new one. When the process is killed and cannot say so, the next `kexat setup` says it before it shows a new key.
+- **Restore.** The amendment pending PRD OQ-173 sets how a 0.1 restore checks the first backup under its new recovery key.
+
+**Stated limits.** The second half shows that the file was readable in the chosen folder at that moment, not that a sync service uploaded it (PD-53 (a)). A program running as the owner can delete or replace the file right after the check.
+
+**Options considered.**
+
+- The folder first and the recovery key last, with the core decrypting the bytes read back: rejected, because the key would stay in memory while a macOS prompt waits, and the core would decrypt a file that any program of the owner account can change.
+- The core keeping the recovery key until a folder works: rejected, for the same two reasons.
+- A root process that writes the file: rejected, because a symbolic link can lead a root writer elsewhere, and its success would not show that the copier can write there.
+- Checking only the core's own copy: rejected, because setup would then finish with an unusable backup folder, against AC-31.
+
+**Evidence.**
+
+- VERIFIED 2026-12-22: `O_NOFOLLOW` fails only when the last part of the path is a symbolic link (macOS 27.0.1 manual page open(2)).
+- UNVERIFIED until SA/S-14: which macOS folder prompts appear, for the copier and for a root process started from a terminal, and what happens after a deny. If macOS refuses the root process that read, this check needs another reader and a further amendment.
+
+**Revisit conditions.** SA/S-14 shows that the copier cannot write, or the root process cannot read, the chosen folder; 0.2 brings back the app.
+
+## Amendment (2026-12-22): import limits (Proposed)
+
+Proposed, pending PRD OQ-168; it takes effect only when maintainers accept it. It applies to 0.1 only. It gives the import cap of item 26 its values and clears two phrases of item 15 and one of item 14; no value of items 6, 22 and 25 changes.
+
+**Decision.**
+
+- **Item 15, wording.** "Each sent as an ordinary create request" describes the form of a row, not a separate write. Each row the owner checked is a flat record frame read by the core's one strict capped decoder, under the same field checks as a create request. The rows travel and commit as item 26 sets out: one opening message, capped chunks of rows, and one final message that commits every row in one transaction or none. Where the fingerprint rule of item 26 applies, a row is skipped or becomes a new version instead of a new record. The sentence in ADR 0044 that repeats item 15 is read the same way.
+- **Item 15, rows for the checklist.** "Only the records the owner checked" holds for the commit. To show matches and conflicts, `kexat` first sends the core every row that import can save, through the same decoder and under the same field checks, with one difference: an API-key row may still lack its exact host, its header name and prefix, or the field that holds the key, because the owner confirms these only in the checklist, and a login row may lack its exact host, because item 26 shows such a row. The core compares each row, answers, and keeps none of them. The rule on what a blind record needs (amendment pending PRD OQ-143) applies in full at the commit.
+- **Item 14, before the owner chooses.** "Nothing is written until the owner chooses Import" means that nothing from the file is stored: no record, name, username or value. The counter of rows compared and its log entry, both below, are written earlier and hold no name, host, username or value. AC-80 says the same, and the criterion of SA/S-13 that nothing is written to the core until the owner chooses Import is read the same way, as is every other text that repeats item 14 or the words "before anything is written" of item 26.
+- **Which limit applies.** An import counts only against the import limits below and the retained ceiling C of item 22. It does not count against the 24-hour write limit of item 6, the daily byte budget of item 22, or the per-minute cap and per-session share of item 25. No other write uses the import limits. The limit of 64 KiB per value (L-1, ADR 0028) and the free-disk floor of item 22 apply to an import as to any write.
+- **ADR 0028.** Its sentence that imports never count holds as written only for 0.2.
+- **Starting values.**
+
+| Limit, vault-wide | Rows | Bytes |
+|---|---|---|
+| Per import | 2,000 | 4 MiB |
+| In any 24 hours | 4,000 | 8 MiB |
+| Kept in total from imports | none | 16 MiB |
+
+- **Counting.** For the limits of this table, bytes are counted as item 22 counts them. The limits of this table for any 24 hours and for the total count only rows that are written, so repeating the same import uses neither. Rows compared have the separate limit below, which a repeated import does use.
+- **Rows compared.** In any 24 hours the core compares at most 12,000 import rows with its records, vault-wide. The rows are compared twice: every row of the file that import can save, for the checklist, and then the rows the owner checked, at the commit. The first comparison keeps no row in the core and is not bound by the limits of the table. It has its own limit of 16 MiB, the size of the largest file the parser accepts, counted over the contents of the fields of its rows. So 12,000 allows one full import from the largest file the parser accepts (10,000 rows for the checklist and 2,000 at the commit), or two full imports from a file of 4,000 rows; a second import from a larger file may have to wait up to 24 hours. A row counts each time the core compares it, whether it is then written, skipped, shown as a conflict or dropped. The first message of each comparison states its number of rows, at least one, and its bytes. If the bytes would pass 16 MiB in the first comparison, or the rows or bytes would pass a per-import limit of the table in the second, the core refuses the comparison before it compares or counts a row. Otherwise the core adds the number of rows to a durable counter before it compares the first row, so a closed connection or a restart gives nothing back. An opening refused with `vault_busy` adds nothing to the counter and gets no entry of type 40, below; like every refusal of an import, it is logged as event type 20, "Refused: import", with its reason code. A row beyond the stated number, or one that takes the comparison past its stated bytes, is refused without being compared, and the comparison ends. If the number of rows would pass the limit, none of the rows is compared, and the reply says nothing about a match.
+- **Log.** Each comparison is logged as event type 40, "Import rows compared", in the transaction that adds its rows to the counter. The entry is therefore written before the core compares a row, whether or not a commit follows. Its item, version, place and reason fields are empty, and it does not state the number of rows. Identical entries within one minute merge into one counted log row, and these rows count toward the daily log byte cap of item 22. The entries of types 6 and 7 for what an import writes are unchanged. This amendment adds type 40 to the table of the ADR 0014 amendment of 2026-12-22; it is not a policy change.
+- **Total from imports.** The 16 MiB is set aside inside C, and the 365-day rule of item 22 is computed on C less that amount, so imports cannot use the space kept for other writes.
+- **Refusal.** An import over any limit is refused whole before anything from the file is stored, with the limit reached, the count sent and the count allowed. The offer to delete the export file comes only after the commit (amendment pending PRD OQ-143).
+- **Staging.** The core holds one unfinished import at a time, in memory only, with values in the secret buffer type. It drops the import when the connection closes, 60 seconds after the opening message, when the vault becomes `held` (amendment pending PRD OQ-169), or at restart. A second import meanwhile gets `vault_busy`. The comparison for the checklist takes the same single place and ends on the same conditions, but the core drops each of its rows as soon as it has compared it, and the place is free again once the core has answered the last of the stated rows.
+- **File caps of item 15.** The parser in `kexat` accepts at most 16 MiB, 10,000 records, 64 KiB per field and a nesting depth of 16. A file may hold more rows than one import allows; the owner checks which rows to import.
+- **Changing the values.** The import limits are set only by the root install step and kept as the amendment pending PRD OQ-166 sets. Their counters are durable across restart. The numbers are provisional until F5/SP-3 has run through its 0.1 row SA/S-23 (amendment pending PRD OQ-146); an amendment of this ADR records any change.
+
+**Stated limit.** The core cannot tell an import the owner started from import messages an agent sends (item 4). An agent can therefore add up to these limits on top of the 24-hour write limit, bounded in total by the 16 MiB. It can also block the owner's import: for as long as it keeps opening imports of its own, for up to 24 hours after it has used up the 24-hour limit, or, once the total is used up, until the owner raises the total by the root step. Deleting the records frees nothing. Using up the limit on rows compared blocks the owner's import in the same way, for up to 24 hours. An agent can also use import rows to test guesses: whether a login exists for a host and username, and whether a record holds a value, an API key included (amendment pending PRD OQ-143). A guess that is not committed uses no write, so only the limit on rows compared bounds it, at 12,000 guesses in any 24 hours. The log shows that rows were compared, not how many or which; past the daily log byte cap only the counted row of item 22 is left, which does not name comparisons.
+
+**Options considered.**
+
+- Counting an import against the ordinary write limits: rejected, because a normal import would need those limits raised to thousands for every agent, every day.
+- Counting a compared row as a written row: rejected, because one import of 2,000 rows would then use up the 4,000 rows of a day on its checklist and its commit.
+- Limits per import and per day with no total: rejected, because repeated imports could fill the vault for good.
+- Import as a root step: rejected, because the parser of a hostile file would then run as root or need a second process.
+
+**Evidence.**
+
+- SA 9.3 assumes a vault of 2,000 items and 1.5 KiB per version, which gives about 3 MiB. Both figures are UNVERIFIED until F5/SP-3.
+- VERIFIED 2026-12-22: Bitwarden accepts up to 40,000 items in one import file and adds nothing to the vault when an import is rejected (https://bitwarden.com/help/import-data/).
+
+**Revisit conditions.** F5/SP-3 measures sizes that do not fit these values; SA/S-13 shows that a genuine export exceeds a file cap.
+
+## Amendment (2026-12-22): where the owner uid comes from (Proposed)
+
+Proposed, pending PRD OQ-170; it takes effect only when maintainers accept it. It applies to 0.1 only and adds to items 12, 16, 19 and 20; the binding at Touch ID enrolment (SA 6.2 step 5) stays as written for 0.2.
+
+**Context.** Item 12 admits a peer by its uid alone, so the core must know the owner uid. The design binds it at Touch ID enrolment, which 0.1 does not have, and the peer of setup and restore has euid 0, so the socket does not show the owner's uid.
+
+**Decision.**
+
+1. **Source.** `kexat setup` and restore take the owner uid only from `SUDO_UID`, which `/usr/bin/sudo` sets to the uid of the account that ran it. There is no fallback to the console user, the owner of the terminal, `getlogin()`, `SUDO_USER`, an argument of `kexat` or a value in a backup. When the account that will use the vault is a Standard account (the layout that ADR 0001 recommends as an option), an administrator account runs the step and names that account's uid on the sudo command line: `/usr/bin/sudo -k SUDO_UID=<uid> "/Library/Application Support/Kexat/bin/kexat" setup`, where `<uid>` is what `/usr/bin/id -u <account name>` prints; restore takes the same form. `kexat` cannot tell such a value from the one sudo sets, so points 2 and 3 apply to it unchanged. The daily account is never given administrator rights for this step.
+2. **Refusals.** The step stops, with nothing written, if `SUDO_UID` is missing, is not a plain decimal uid, is 0, belongs to no account on this Mac, or is the uid of a Kexat role account. The core itself also refuses 0 and the uid of a Kexat role account.
+3. **Confirmation by the owner.** Before anything is written, the step shows the account's short name and uid on `/dev/tty`, says that every program of that account will be able to use the vault, and continues only after the owner types yes there. Any other answer, or no terminal, stops it. No flag skips this step.
+4. **Binding.** `kexat` sends the uid to the core in the setup or restore request on `run/owner.sock`. The core writes it to the trust anchor (ADR 0016) and to `owner.hint` when that operation commits. Before the first binding the core admits no peer other than euid 0, and that only on `run/owner.sock`, with the one exception of point 5.
+5. **The copier before the commit.** The first backup is copied to the owner's folder before a setup or restore commits (PRD OQ-167, OQ-173), so the copier must reach the core before the uid is bound. From the owner's yes until the commit or the end of the operation, the core admits the confirmed uid on `run/agent.sock` for the copier's messages only (PRD OQ-165), answers them only for the check file of that operation, and lets that uid read that file. Every other request of that uid is refused, unless it is also the uid bound on this Mac, whose requests are answered as the state of the vault and the write hold require. If the operation ends without a commit, the core removes this access and closes the connections it admitted under it.
+6. **Change.** Setup is served only while the core is `uninitialized` (SA 5.3). On a Mac that already has a vault, damaged or not, `kexat setup` stops, writes nothing and leaves the owner uid as it is. Only a restore can change the owner uid of an existing vault, by the same rules. Before the question of point 3, the core gives `kexat` the uid bound on this Mac: from the trust anchor when the vault is open, otherwise from `owner.hint` of the generation that `CURRENT` names. That value is only shown; it is never used as the new owner uid. If it differs from the new uid, the step shows both accounts, the old one by its number alone if no account has that number. If a vault exists but its owner uid cannot be read, the step says that the earlier account is unknown. In each case it then asks.
+7. **A different account at the commit.** When a restore commits a different uid, the core closes every connection admitted under the old uid, sets the socket ACLs to the new uid, and replaces the old uid's read entry on the backup directory and on every file in it, before it admits anyone. No other root step changes the owner uid, so any administrator account may run those.
+8. **Account lookup.** The short name comes from one `getpwuid_r` call in the reviewed FFI crate of AGENTS.md section 7.1. No crate is added.
+
+**Options considered.** The console user is absent or wrong in a remote session or with fast user switching. The owner of the terminal is root, because sudo runs the command in a new terminal. `getlogin()` returns the login name of the session, which can be another account than the one that ran sudo. An account name that the owner always types is as safe, because it would be shown and confirmed in the same way, but it adds a step for every owner and an input to parse, and the sudo command line already covers a Standard daily account.
+
+**Security and operational implications.** No guard is loosened: item 12 and the check against the trust anchor stay as they are, and a missing or unusable value fails closed. Stated limits: a program that can pass a root step (item 19) can choose the uid and answer the question. A sudo policy that does not let the administrator set a variable on the command line refuses the form for a Standard account; nothing is then written, and the step is not available for that account until the policy allows it. Admission goes by the account number alone: if the owner's account is deleted and a new account gets the same number, programs of the new account can use the vault, and Kexat does not detect it. The owner guide therefore says to run remove-everything before deleting the account that the vault belongs to, and to restore from a backup under the new account if the vault is to be kept.
+
+**Evidence.**
+
+- `SUDO_UID` is "Set to the user-ID of the user who invoked sudo". VERIFIED (local `man sudo`, sudo 1.9.17p2, macOS 27.0.1, 2026-12-22).
+- sudo overwrites a `SUDO_UID` already present in the caller's environment. A value given on the sudo command line replaces it for a caller allowed to run every command. VERIFIED (Apple `apple-oss-distributions/sudo`, tag `sudo-114.100.11`, `plugins/sudoers/env.c` and `plugins/sudoers/sudoers.c`, read 2026-12-22).
+- sudo runs the command in a new pseudo-terminal owned by the target user by default. VERIFIED (same source, `plugins/sudoers/defaults.c` and `src/exec_pty.c`; local `man sudoers`, `use_pty`; 2026-12-22).
+- The console user call reports only the primary console and returns nothing when no user is logged in. VERIFIED (macOS SDK header `SCDynamicStoreCopySpecific.h`, 2026-12-22).
+- `getlogin()` returns the name set for the login session, also for processes that have since taken another user ID. VERIFIED (local `man 2 getlogin`, macOS 27.0.1, 2026-12-22).
+- The value that `kexat setup` receives under `/usr/bin/sudo` on a supported macOS: UNVERIFIED until the installer tests run it in a guest.
+- That `/usr/bin/sudo -k SUDO_UID=<uid> <command>` gives the named uid to the command on a supported macOS with Apple's sudoers file: UNVERIFIED until the installer tests run it in a guest. If it does not, the Standard account case returns to maintainers; the daily account is not raised to administrator instead.
+
+**Consequences.** Tests cover each refusal of point 2, a declined question, no terminal, a planted `SUDO_UID` in the caller's environment, a uid named on the sudo command line for a Standard account, a remote session with a terminal, a second administrator account, setup on a Mac that already has a vault, an agent request of the confirmed account before the commit, a cancelled restore for another account, and a restore under a different uid: with the old uid readable, with it unreadable, with its account deleted, and with a connection of the old account open.
+
+**Revisit conditions.** The return of Touch ID enrolment in 0.2; support for more than one owner account; a macOS release that changes or removes sudo.
+
+## Amendment (2026-12-22): sudo's cached credential in 0.1 (Proposed)
+
+Proposed, pending PRD OQ-172; it takes effect only when maintainers accept it. It changes the documented command form of items 19, 20 and 23 and of M7, and it replaces the stated limit on sudo's cached credential in item 19 and in Security and operational implications. The sudoers policy is still not changed.
+
+1. **Command form.** Every documented root step, the uninstall tool and the two M7 commands included, is run with `-k` before the command: `/usr/bin/sudo -k "/Library/Application Support/Kexat/bin/kexat" ...`. sudo then ignores any cached credential, asks for the administrator password and caches nothing. Without `-k`, sudo caches the credential when the password is accepted, so it can be used while the step is still running, and a `/usr/bin/sudo -k` afterwards comes too late for that time.
+2. **Where it applies.** Wherever ADR 0034, ADR 0049 or this ADR writes a 0.1 root step as `/usr/bin/sudo` followed by the command, this form applies. For setup and restore on a Standard account, `SUDO_UID=<uid>` stands between `-k` and the command (amendment of 2026-12-22 on the owner uid, PRD OQ-170); no other step takes it.
+3. **The rest of the form stays.** Absolute paths, from `zsh -f`, followed by `/usr/bin/sudo -k`, which removes a credential that an earlier sudo command left in the same terminal session.
+4. **Stated limit.** A cached credential is not tied to a Kexat step. While one is valid, by default for 5 minutes after the last sudo use in that terminal session, a program in the same terminal session can run any command as root with no password, read the vault key file and so read every secret at once. The form of point 1 keeps Kexat's own steps from creating such a credential. It does nothing about one that the owner creates by using sudo for something else, and it holds only when the owner types the command as documented; Kexat does not enforce it. A sudoers policy that the owner or an administrator has changed can cache for longer, share the credential between terminals or ask for no password.
+
+**Options rejected.**
+
+- Correcting the stated limit only: it leaves the window open during and just after every Kexat step.
+- Setting `timestamp_timeout=0` in `/etc/sudoers.d`: it changes every use of sudo on the owner's Mac, and a faulty file there can break sudo.
+
+**Evidence.**
+
+- With a command, `-k` "will cause sudo to ignore the user's cached credentials. As a result, sudo will prompt for a password (if one is required by the security policy) and will not update the user's cached credentials." VERIFIED (local `man sudo`, sudo 1.9.17p2, macOS 27.0.1, 2026-12-22).
+- The built-in cache time is 5 minutes with one record per terminal; the supplied `files/sudoers` changes neither and lets members of `admin` run any command; the credential is written at authentication, before the command starts, and is neither read nor written when `-k` is given with a command. VERIFIED (Apple's published sudo source, https://github.com/apple-oss-distributions/sudo, tags `sudo-113` (sudo 1.9.13p2) and `sudo-114.100.11` (sudo 1.9.17p2), 2026-12-22).
+- The same behaviour observed by running it on a supported macOS: UNVERIFIED; no sudo command was run for this amendment.
+
+## Amendment (2026-12-22): restore over a live vault in 0.1 (Proposed)
+
+Proposed, pending PRD OQ-173; it takes effect only when maintainers accept it. It extends items 16, 19 and 21 and the ruling on restore (PD-110), for 0.1 only.
+
+**Context.** The root install step can run a restore while a working vault is in force (item 19). SA 5.3.1 step 5 assumes that a restore has no usable prior generation, and its step 7 does not say that the write hold covers a restore. The prior generation holds the 0.1 key file (item 2), so keeping it keeps a readable master key beside its database, and deleting it with nothing kept makes the restore of a wrong or old backup permanent. "Backup directory", "copier" and "check file" have the meaning of the amendment of 2026-12-22 on the backup copier (PRD OQ-165).
+
+**Decision.** A restore runs in this order. On a Mac with no vault in force, the parts about that vault are skipped.
+
+1. **Check and confirm.** The owner chooses a backup in copy 1, copy 2 or the core's own backup directory and types the recovery key that opens it. The core checks the chosen backup in full (SA 6.14 step 4). `kexat` shows its date, log count and epoch beside those of the vault in force, shows the write limits the restored vault will use, says that the vault in force will be replaced, and continues only after the owner confirms. Record names that a restore prints are marked as untrusted text and follow the display rule of item 26.
+2. **Wrong recovery key.** A key that does not open the chosen backup changes nothing. The owner can type it again or choose another backup, as often as needed.
+3. **Space.** Before the write hold starts, the core checks that the disk has room for the last snapshot, the new generation and its first backup. If it does not, the restore stops, changes nothing and states the space it needs. If the disk fills during a later step before the commit, the restore ends as a cancelled one.
+4. **Write hold.** From the owner's confirmation to the `CURRENT` rename, the core accepts no write to the generation in force and refuses every agent request with `vault_busy`, or with `vault_locked` when the vault is `held` or `degraded` (ADR 0017 amendment of 2026-12-22), before any step that reads vault contents. The copier's messages are still served. Refusals go to the bounded in-memory buffer of SA 5.5 and are logged after the hold. The hold also ends, with the uncommitted generation deleted, the prior one still in force and the core back in the state it had before the restore, when the owner cancels, when the owner's `kexat` process disconnects, or after 15 minutes with no owner input. This rule does not depend on the ADR 0016 amendment of 2026-12-11 on the write hold.
+5. **Last snapshot.** The core writes one snapshot of the generation in force through the normal backup path, with its pre-encryption check, encrypted to that vault's own recipient, and flushes it into the backup directory. It stays there only: the core does not list it for the copier. If the vault in force opens but this snapshot cannot be produced, the restore stops and changes nothing. If the vault in force does not open or fails its integrity check, `kexat` says that no last snapshot can be made and continues only after a second confirmation. If the restore ends without a commit, the snapshot stays as an ordinary backup of the vault still in force.
+6. **Which recovery key opens it.** `kexat` tells the owner to keep the current paper recovery key until the date of point 10, because only that key opens the last snapshot. If the recovery key typed for the restore is not the one of the vault in force, `kexat` says so and asks for confirmation.
+7. **Build and first backup.** The new generation is built and verified as SA 5.3.1 and SA 6.14 set out, with the epoch that the epoch rule of the ADR 0017 amendment of 2026-12-22 gives (PRD OQ-169). Its first backup is checked in the two halves of the amendment of 2026-12-22 on the first backup check (PRD OQ-167), with one difference:
+   - The first half is required: the restore commits only after the new recovery key, typed back by the owner, has opened the new backup in the backup directory.
+   - The second half, the check file in the owner's backup folder, is tried before the commit. If it fails, the owner chooses another folder or confirms that the restore goes on without it. The staleness banner of item 21 then shows until a copy exists. The chosen place and the write limits are written into the new generation before the commit; a place that failed this half is stored as well, so the copier keeps trying it. A folder that cannot be written therefore never keeps a vault `held` or `degraded`.
+8. **Commit and deletion of the prior generation.** After the last directory fsync of the commit, with the supersession markers already stored in the new generation (ADR 0017 amendment of 2026-12-22), the core opens the new generation and verifies its anchors, then closes and deletes the prior generation, its key file first, at once. If that verification fails, the core deletes neither generation and enters `degraded`. If the core stops before the deletion, it completes this step at the next start, the verification included.
+9. **A crash.** Before the commit, the prior generation, its key and its backups stay in force in full, and the next start deletes the uncommitted generation. It deletes that generation's first backup as the `staged/` rule of the amendment pending PRD OQ-165 sets, only once the vault in force has opened. After the commit, the restored vault is in force, and the next start completes point 8 and writes the markers.
+10. **Earlier backups stay for 30 days.** The restore itself deletes no backup file. Every backup of an earlier epoch, the last snapshot included, stays where it is, in the backup directory and in the copies, until 30 days after the latest committed restore; `kexat` prints that date. The core then deletes those it can reach whose name tag verifies under a retired K_name, only after the new backup has passed its check and under the deletion guards of SA 5.4, and in copy 2 at its next mount. Log segments that the restored vault's own chain needs are kept. So that the core can recognise these files, the new generation records as retired the K_name of the chosen backup and every retired K_name that backup records and, when the vault in force opens, the K_name of that vault and every retired K_name it records. If the vault in force does not open, the files of an epoch whose K_name only it held are not recognised. Apart from the check file, the files in `staged/` and a remove-everything, a file that verifies under no known K_name is never deleted by Kexat; the owner can delete it by hand. PD-19, FR-38 and AC-35 require this deletion and set no time for it.
+11. **No effect on the rollback check.** The last snapshot never advances the high-water mark and never counts as a newer backup than the restored vault.
+
+Undoing a restore is another restore: the owner chooses the last snapshot and types the recovery key it was made under.
+
+**Options rejected.**
+
+- Deleting the prior generation and the earlier backups with nothing kept: the restore of a wrong backup could not be undone.
+- Keeping the prior generation until the first new backup is acknowledged, or for a fixed time: its key file would stay readable beside its database.
+- Requiring the copy in the owner's folder before the commit: a held or damaged vault would stay closed for as long as the folder cannot be written.
+
+**Stated limits.**
+
+- Deletion is not a secure erase: root or a local APFS snapshot can still hold the prior generation and its key file. If the verification of point 8 fails, both stay on disk until a later restore commits.
+- For 30 days after a restore, and longer for any copy that survives elsewhere, the earlier recovery key opens the earlier backups. Any program of the owner account can read those files, so a person who has that key and such a program can read the values in them. An owner who restores because the earlier key was seen by someone else has to change the secrets themselves.
+- If the vault in force does not open, there is no last snapshot, and a change that is in no backup is lost.
+- If the restore goes on without a copy in the owner's folder, the loss of this Mac loses the restored vault's changes until a copy exists.
+- That the commit order holds across a real power cut is UNVERIFIED (RISK_REGISTER R-63).
+
+**Security implications.** No guard is loosened: the write hold and the confirmations only add refusals, and only a root step with the recovery key can run a restore (item 19). No security claim is added.
+
+**Evidence.**
+
+- `rename(2)` guarantees that an instance of the new name always exists, also when the system crashes during the call. VERIFIED (man page, macOS 27.0.1, 2026-12-22).
+- `unlink(2)` delays the removal of a file until every open reference to it is closed, so the core closes the prior generation before it deletes it. VERIFIED (man page, macOS 27.0.1, 2026-12-22).
+- `F_FULLFSYNC` asks the drive to flush its buffers and is implemented on APFS. VERIFIED (`man 2 fcntl`, macOS 27.0.1, 2026-12-22).
+
+**Consequences.** Tests cover a wrong recovery key, a full disk before the hold and during the build, a cancel and a disconnect in each point, a crash before and after the commit, a restore from `held` with the owner's folder unwritable, a restore from the backup directory alone, an undo from the last snapshot, a second restore within the 30 days, and the deletion after them.
+
+**Revisit conditions.** 0.2 replaces the key file with the Secure Enclave wraps; the 30 days and the hold are then reviewed with the restore screens.
+
+## Amendment (2026-12-22): the mark follows the record kind (Proposed)
+
+Proposed, pending PRD OQ-174; it takes effect only when maintainers accept it. It applies to 0.1 only, except that the record type stays after it (Consequences), and adds to items 10, 26 and 28; where it differs from them, this section holds.
+
+**Context.** Item 10 fixes the mark of an API key and of a website password, but does not say who sets a mark or what happens when none is given. It also lets a visible value go to a tool that reads it from an environment variable, while a token such as `GITHUB_TOKEN` is an API key and so always blind. The same token can be sent by the courier in one header or read by a program from its environment.
+
+**Decision.**
+
+1. **The kind sets the mark.** The core derives the mark from the record's kind when the record is saved. The saver, an agent or the owner, chooses the kind and never the mark. The kind, like the mark, never changes.
+
+   | Kind | Mark | Use in 0.1 |
+   |---|---|---|
+   | `api_key` | Blind, always | The courier only, at the host fixed at save |
+   | `login` | Visible to agent, always | Returned, `reveal`, `kexat run` |
+   | `environment_value` (new) | Visible to agent, always | Returned, `reveal`, `kexat run`; never the courier |
+
+   These are the only kinds of a 0.1 record that carry a mark. The Remote Login rule of item 10 applies to an `environment_value` as it does to a website password: its return, `reveal` and `kexat run` are refused to a request whose audit session is not the console session.
+
+2. **No default.** The core refuses with `invalid_request` a save that names no kind or an unknown kind, and any request that carries a mark.
+3. **Environment tokens.**
+   - `environment_value` is for a value that a program must read itself: a token for `gh`, a key that signs requests, a database password. A token that the courier can send in its one recorded header is saved as `api_key`.
+   - If a service is needed both ways, two separate tokens are used, one of each kind. Kexat does not detect one token saved under both kinds, and its blind record then protects nothing, because agents can read the other copy.
+   - The place of an `environment_value` record serves only to find it and is never a courier destination. An `environment_value` does not count as covering a host when a courier request is matched by host alone (item 24).
+4. **Warning before the value is entered.** Before `kexat` reads a value from the no-echo prompt or from standard input, for a new record or for a new value of an existing one, and the record is visible to agent, it prints the record's name, place and kind and states that every agent can read the value. The name and the place are marked as untrusted text, since an agent may have written them, and follow the display rule of item 26: control and bidirectional characters stripped, widths capped. The statement is fixed text on a line of its own after them. At the prompt the owner can stop before typing. For an `environment_value` it also advises a separate token with the narrowest scope and an expiry date. Stated limit: a request that does not come through the `kexat` command, for example over MCP, shows the owner no warning.
+5. **Import.** A row that looks like an API key under item 26 is saved as `api_key`, with no override. Every other row that import can save is saved as `login`. Import never creates an `environment_value`. A custom field is imported only as the value of an `api_key` record, when it is the one field that holds the key; no other custom field is imported. The checklist shows the kind beside the mark. Stated limit: a key kept in the password field of a website entry is not detected and is shown as visible; the owner leaves that row unchecked and saves the key by hand as `api_key`. A token that a program reads from its environment, such as `GITHUB_TOKEN`, is also left unchecked, and a new token is saved as `environment_value`.
+6. **TOTP.** A TOTP seed has no mark of its own and is never returned, whatever the mark of its record (PD-109). Its current code follows the rule for a visible value, the Remote Login rule of item 10 included.
+
+**Evidence.**
+
+- VERIFIED 2026-12-22: `gh` takes its token from the environment variables `GH_TOKEN` and `GITHUB_TOKEN` (GitHub CLI manual, "gh environment", https://cli.github.com/manual/gh_help_environment).
+- VERIFIED 2026-12-22: the GitHub REST API at `api.github.com` takes a personal access token in the `Authorization` header (GitHub Docs, https://docs.github.com/en/rest/authentication/authenticating-to-the-rest-api).
+- UNVERIFIED: whether another program can read a child's environment (TM/SP-27).
+
+**Options considered.**
+
+- Every token always blind: rejected, because a token for a tool that reads it from its environment would then have no correct place: it would stay outside Kexat or be saved as a website login.
+- A mark chosen by the saver for any kind: rejected, because an API key could then be saved visible.
+- Such a token stored as a website login: rejected, because the record would misstate what it holds.
+
+**Security implications.** The rule that API keys are always blind (OQ-122) now reads as a rule on records of kind `api_key`. A blind record cannot become visible: its kind is fixed and its value is never returned. Hand-over stays refused for blind records with no switch, and the courier's rules do not change. Stated limits: Kexat does not detect a key saved under a visible kind, and such a key has no blind protection; every agent, and any program of the owner's account, can read an `environment_value`.
+
+**Consequences.** The closed set of record types in ADR 0051 gains one value, by an amendment there. The value stays in the set after 0.1, and the migration to 0.2 keeps every such record with all its versions. No type is removed.
+
+**Revisit conditions.** The base-URL gateway of ADR 0021 or a database pathway under ADR 0053 is built, so that such tools no longer need the value.
+
+## Amendment (2026-12-22): import only usable records, and an honest offer to delete (Proposed)
+
+Proposed, pending PRD OQ-143; it takes effect only when maintainers accept it. It applies to 0.1 only and changes items 3, 9, 10, 14, 26 and 27; the text above stays as written, and where it differs from this section, this section holds.
+
+**Context.** In 0.1 a blind value is never returned to an agent or to the owner (items 10 and 28), and a record's host and injected header are fixed at save (item 9). A blind record saved with no exact host or no injected header can therefore never be used, read or corrected in 0.1. Item 26 saves every secure note blind and does not ask for the header of an imported API key. PD-12 and FR-45 import cards, notes and identities at Never and visible only to the owner, and 0.1 has neither (items 3 and 4). Item 14 offers to delete the export file without naming what was left out.
+
+**Decision.**
+
+1. **What a blind record needs.**
+   - The core refuses to save a blind record, by a create or by an import, unless it has an exact `https` host and an injected header name and prefix that pass the injected header allowlist and prefix rule of ADR 0020 (amendment of 2026-12-07), its reviewed vendor list included. Names are compared without regard to ASCII case. The prefix may be empty.
+   - The refusal is a typed error, and in an import it refuses the whole import.
+   - The courier's check at send (item 27) stays and applies the same rule. For this rule only, the statements of item 27, of the ADR 0057 amendment of 2026-12-21 and of the ADR 0016 amendment of 2026-12-22 (Decision 4) that it is not checked at record save, and that of item 27 that it runs once, in the courier, no longer hold.
+   - The check covers form only: Kexat cannot tell whether the service accepts the host or the header.
+   - An authenticator seed is outside this rule, since its use is the current code (item 11).
+2. **What import creates.**
+   - Import creates records only from login rows and API-key rows. A row that looks like an API key under item 26 is saved as `api_key`, with no override. Every other row that import can save is saved as `login`. Import never creates an `environment_value` (the kind proposed under PRD OQ-174). A custom field is imported only as the value of an `api_key` record, when it is the one field that holds the key; no other custom field is imported.
+   - Secure notes, cards, identities, SSH keys and every other item type, an unknown type included, are skipped. An unknown type is not an error, and malformed data still refuses the whole file (item 15). This replaces the saving of a note or secure-note type in item 26; its other tests for an API key stay.
+   - PD-12, FR-45, EC-18, AC-30 and AC-49 do not apply in 0.1 and stay as written for the release that brings Never and owner-only records.
+3. **The API-key step.**
+   - An API-key row cannot be checked until the owner has confirmed or entered three things: the exact `https` host the key is sent to, the header name and the prefix.
+   - Kexat shows the host found in the file and states that a service's API often has a different host from its website. It may suggest `Authorization` with the prefix `Bearer ` and never applies a suggestion without the owner's confirmation.
+   - If the row does not show which single field holds the key, a custom field included, the owner picks it.
+   - What the owner enters is part of the set shown and of its hash (item 26). The fingerprint is computed from the row as exported, before these entries.
+4. **A row imported before.**
+   - A row whose fingerprint matches a record made by an earlier import keeps that record's host, header, prefix and mark. For an API-key row the checklist shows the host, header and prefix of that record, and the row cannot be checked until the owner has confirmed them, because an agent can send an import too (amendment pending PRD OQ-168). If they are wrong, the owner leaves the row unchecked and saves the key by hand as a new record.
+   - For a login row the core compares the exact host in the file with the host of the matched record before it compares any value. If they differ, or the row has no exact host, the row is a conflict: the checklist shows both hosts, the row is unchecked, and it is never added as a version. Otherwise a record that an agent imported earlier with the same export item id could make the owner's password usable at a host the agent chose. The owner saves such a login by hand as a new record.
+   - If the row is now an API-key row and the record is not an API key, or the reverse, it is a conflict, shown unchecked, and is never added as a version.
+   - Only records that are not deleted count for this match. A row whose earlier record was deleted is offered as a new record, so it is never reported as already held. If that deleted record is restored later, a row that matches both records is a conflict, shown unchecked.
+   - A wrong host or header is corrected by saving the key again as a new record and deleting the old one.
+5. **Parts left out.**
+   - From a login row Kexat takes the name, the host, the username, the password and the authenticator seed. A seed whose algorithm, digits, period or length is outside the 0.1 set is left out, the login is imported without it, and the checklist says so (PRD OQ-142 (b)).
+   - From an API-key row it takes the name and the one field that holds the key, with the host, header and prefix of step 3.
+   - Everything else is left out: notes, other custom fields, further web addresses, passkeys, password history, attachments and, for an API-key row, the username, any website password that is not the key, and any authenticator seed.
+   - If a login row has more than one exact `https` host, the first in the file is used and shown.
+6. **What the owner sees before Import.**
+   - The checklist lists each skipped item by name and type, marks each row that has parts left out with the kinds of those parts, and shows the counts, never the values. The display rules of item 26 apply.
+   - For a format that does not carry some items or parts, the checklist says that Kexat cannot list them.
+   - `kexat` never sends a skipped item or a left-out part to the core, and never stores or logs it.
+7. **The offer to delete.** The offer comes only after the commit. Before it, Kexat prints:
+   - from what the core committed: how many items were imported and how many of these are API keys;
+   - from the parsed file: how many were not imported, grouped by reason, with rows left unchecked and conflicts included; how many were skipped because Kexat already holds the same value; and how many imported items had parts left out.
+
+   It then states that these items and parts were not saved from this file; that Kexat never shows an API key or an authenticator seed again, so the owner should keep them in the password manager too; that the owner should check that everything listed is still there; that a deleted file does not go to the Trash, while a backup such as Time Machine may still hold a copy; and that programs running as the owner can read the file until it is deleted. The default answer keeps the file. With standard input the same summary is printed and there is still no offer.
+
+Example, with illustrative counts:
+
+    Imported 41 of 58 items, 6 of them API keys.
+    Not imported: 17 (9 secure notes, 2 cards, 6 left unchecked).
+    Imported with parts left out: 5.
+    These were not saved from this file. Check that they are still in your password manager.
+    Kexat never shows an API key or an authenticator seed again. Keep those in your password manager too.
+    A deleted file does not go to the Trash. A backup such as Time Machine may still hold a copy.
+    Until it is deleted, programs running as you can read it.
+    Delete the export file? [y/N]
+
+**Options considered.**
+
+- Import notes and cards as visible to agent: rejected, because every agent could read them.
+- Import notes blind with a warning: rejected, because nobody could use or read them in 0.1.
+- Refuse a file that holds any such item: rejected, because most exports hold some, and the logins could then not be imported.
+- Never offer to delete the file: rejected, because the plaintext would stay on disk (risk R-110).
+
+**Security implications.** No guard is loosened: API keys stay blind with no override, a key never becomes a version of a visible record, the host stays fixed at save, and the header rule is checked once more than before. The core compares two length-capped fields with a fixed rule and parses no agent request header. Stated limit, a 0.1 exception to PD-10: the core cannot tell an import the owner started from one an agent sends (item 4), so an agent that sends an import row with the fingerprint of a record made by an earlier import learns that this record exists, its host, whether it holds the value sent (for a login, only when the host sent is the same), and, for an API-key row, the record's header and prefix. A row that collides with a record no import made is shown as a conflict (item 26), so the agent then learns that a record for that host and username exists. It learns no value and no username it did not send. The number of such guesses is limited by the amendment pending PRD OQ-168.
+
+**Evidence.**
+
+- VERIFIED 2026-12-22: Bitwarden's JSON export has secure note, card and identity types besides logins (https://bitwarden.com/help/condition-bitwarden-import/).
+- VERIFIED in source 2026-12-22: a passkey sits inside a login in that export (bitwarden/clients, `login.export.ts`). The fields of a real export are UNVERIFIED until SA/S-13.
+- VERIFIED 2026-12-22: 1Password's CSV export holds only Login and Password items and omits custom fields (https://support.1password.com/export/).
+- VERIFIED 2026-12-22: GitHub's REST API is served from `api.github.com`, not from the website host (https://docs.github.com/en/rest/using-the-rest-api/getting-started-with-the-rest-api).
+- VERIFIED 2026-12-22: `unlink` removes the directory entry and does not place the file in the Trash (macOS manual page unlink(2), and a test on macOS 27).
+
+**Consequences and accepted compromises.**
+
+- Skipped items and left-out parts stay only in the owner's password manager (PD-49), and a key kept in a note is added by hand.
+- The owner confirms the host and header of each API key.
+- A login that item 26 treats as an API key and that has no header is not imported.
+- A key whose header is outside the ADR 0020 allowlist, that goes in the web address or that signs requests cannot be saved as an API key.
+- A key saved with a host or header the service does not accept is unusable and unreadable, and is saved again from the owner's own copy.
+- The counts describe the export file, not the whole password manager.
+
+**Revisit conditions.** 0.2 gives the owner a way to read a stored value, or a later release adds a use for notes.
+
+## Amendment (2026-12-22): acceptance criteria for 0.1 (Proposed)
+
+Proposed, pending PRD OQ-144; it takes effect only when maintainers accept it. It changes no item of the Decision and no guard.
+
+**Context.** PRD section 17 was written for the release with the Mac app and Touch ID, which is now 0.2. Some of its criteria demand what items 2 to 6, 14 and 19 changed: AC-42 requires Touch ID after every start, and AC-30 refuses the plain export files that 0.1 reads. Several items of this ADR have no criterion at all.
+
+**Decision.**
+
+- **New criteria.** AC-71 to AC-96 of PRD section 17, "Release 0.1", are the acceptance criteria written for 0.1. A 0.1 release needs every one of them, and every older criterion that the table below lists as applying.
+- **Old criteria.** AC-01 to AC-70 stay as written for 0.2. None is edited or removed.
+- **Parts that do not exist.** In an older criterion that applies, a clause about the Mac app, Touch ID, a popup, the Seal, Ask or Never is not tested in 0.1. Every other clause is.
+- **Claims.** A 0.1 security claim whose condition names a replaced criterion takes the criterion that replaces it. For the `kexat run` claim of SEC 11.3.1 that is AC-74 in place of AC-19.
+- **Setup time.** 0.1 claims no setup time. NFR-01 and AC-28 time the agent's part of a setup that ends in the Kexat window; in 0.1 the owner runs setup in a terminal (item 20), and no record gives a basis for another number.
+- **Import.** AC-30 and AC-49 are replaced in 0.1 by AC-80 and AC-81. Import creates records only from logins and API keys, and lists cards, notes, identities, SSH keys and passkeys as not imported (PRD OQ-143).
+- **Signup.** Website signup is later, but the refusal of PD-73 is kept where 0.1 can hold it: a create that has Kexat generate the password for a site and username that a Free record already holds is refused (AC-85). The Never part and the pending record of AC-64 need parts that 0.1 does not have.
+- **Numbers.** Storage and import numbers in AC-77 and AC-81 are final after SA/S-23, and the courier numbers of AC-68 come from SA/S-12.
+
+| Effect in 0.1 | Criteria |
+|---|---|
+| Apply | AC-02, AC-03, AC-15, AC-16, AC-17, AC-34, AC-35, AC-37, AC-38, AC-57, AC-58, AC-59, AC-65 (the password generator, items 10 and 12), AC-68 |
+| Apply, read for 0.1 | AC-24 (the owner sees in the log that the record changed, and the earlier version can be restored; a blind value is never shown); AC-25 (the event kinds 0.1 has); AC-33 ("guard level and label" is the mark); AC-36 (AC-02 and AC-15 only); AC-40 (the log part); AC-48 (a look-up returns only the fields the amendments of this ADR name, and an unknown `ref`, a deleted `ref` and an empty place get the same answer; the Never clause is 0.2); AC-55 ("the app" is the package); AC-56 (the vault key file included); AC-61 (through `kexat doctor`, AC-96); AC-67 (the restart of the core) |
+| Replaced | AC-42 by AC-71; AC-23, AC-26 and AC-50 by AC-72; AC-13 and AC-14 by AC-73; AC-19, AC-51 and AC-70 by AC-74; AC-52 by AC-76 (history) and AC-77 (limits); AC-27 and AC-31 by AC-78; AC-29 and AC-54 by AC-79; AC-30 and AC-49 by AC-80 and AC-81; AC-32 by AC-82; AC-60 by AC-83; AC-64 by AC-85 (the Free part) |
+| Wait for 0.2 | AC-01, AC-04 to AC-12, AC-28, AC-39, AC-41, AC-43, AC-44, AC-45, AC-53, AC-62, AC-63 |
+| Later | AC-18, AC-20, AC-21, AC-22, AC-46, AC-47, AC-66, AC-69 |
+
+**Options considered.**
+
+- A map with no new criteria: rejected, because nothing would then test the automatic unlock, agent writes, the terminal import or the root steps.
+- Rewriting AC-01 to AC-70 for 0.1: rejected, because the 0.2 criteria would be lost.
+- A setup time for 0.1: rejected, because no measurement or record supports one.
+
+**Evidence.** VERIFIED 2026-12-22 against PRD section 17: AC-70 is the highest criterion in use. UNVERIFIED until the spikes run: that each new criterion passes on macOS 15, 26 and 27.
+
+**Security implications.** No guard is loosened and no security claim is added.
+
+**Consequences.** Criteria that state rules still open in PRD section 21 (OQ-143, OQ-146, OQ-149, OQ-150, OQ-152, OQ-157 to OQ-162, OQ-165, OQ-167 to OQ-171, OQ-173 and OQ-174) follow the ruling on that question; if a ruling differs, the criterion changes in the same pull request.
+
+**Revisit conditions.** 0.2 planning starts, or a part listed as absent is added to 0.1.
+
+## Amendment (2026-12-22): what an open spike row blocks (Proposed)
+
+Proposed, pending PRD OQ-145; it takes effect only when maintainers accept it. It completes the "Guest version" ruling of 2026-12-21 (item 18, OQ-130). No pass criterion changes.
+
+**Context.** That ruling keeps a spike row open when it was run on a guest older than the macOS version the row names. It does not say what an open row blocks, and IMPLEMENTATION_PLAN 2.1 has no such outcome. The one row affected today is F3/S3 (alias TM/SP-01), which names macOS 27.3. The rows that name macOS 15, 26 and 27, SA/S-10 included, name no version newer than the project's Mac runs.
+
+**Decision.**
+
+- **An open row is not a pass.** An open Gate row blocks everything that a row not yet run blocks: the work it gates, the milestone entry and exit criteria that need it resolved, the release, and every claim that depends on it.
+- **A result on an older guest is recorded and opens no gate.** If any pass criterion fails there, the row has failed, and its fallback or stop applies at once, without waiting for the named version.
+- **Named version.** A row that names a point release is met on that release or on a later release of the same major version that still has the feature the row tests. The report records the exact version and build.
+
+**Options considered.**
+
+- Starting the build while the row is open: rejected, because the vault layout and the key file would then rest on an unproven base.
+- Holding back only the claim: rejected, because 0.1 could then ship without the check that the "Open check on the key file" ruling requires.
+
+**Evidence.** macOS 27.3 was released on 2026-12-14 and 27.3.1 on 2026-12-21: VERIFIED (support.apple.com/en-us/100100, 2026-12-22). The System & App Protection Override setting that F3/S3 tests is introduced in 27.3, so an older guest cannot run that part: VERIFIED (Apple, macOS 27.3 release notes, 2026-12-22). Whether a Mac on 27.0.1 can make a 27.3 or later guest is UNVERIFIED.
+
+**Consequences.** The 0.1 build waits until F3/S3 is resolved on macOS 27.3 or a later macOS 27 release. If the project's Mac cannot make such a guest, the owner updates the Mac first.
+
+**Security implications.** No guard is loosened and no security claim is added.
+
+## Amendment (2026-12-22): 0.1 versions of the gates that name parts 0.1 does not have (Proposed)
+
+Proposed, pending PRD OQ-146; it takes effect only when maintainers accept it. It amends item 18 and the build gate ruling (OQ-129, PD-108 (c)) for 0.1 only.
+
+**Context.** Item 18 keeps fourteen rows as 0.1 gates with their criteria unchanged, by name or by its rule that a gate that guards work 0.1 still builds stays a gate. Each has at least one cell that needs a part 0.1 does not have or that states a property 0.1 does not claim, so 0.1 cannot pass the row as written. Item 18 already solves this for SA/S-10, F3/S7, SA/S-5 and F5/SP-8 with the new rows SA/S-12 to SA/S-15.
+
+**Decision.**
+
+- **The source rows are not split or softened.** Each row in the first column below stays as written and gates 0.2 only. For 0.1 its place is taken by the new row beside it, which runs in a disposable guest and gates the same work.
+- **What a new row keeps.** Every method step and pass criterion of its source row, word for word, except the cells the table leaves out. The new row names each cell left out and the reason. No other cell is left out without an amendment of this ADR.
+- **Why a cell may be left out.** Only because it needs a part absent from 0.1 (the app, Touch ID or the Secure Enclave, the device slot, approvals and grants, the Seal, the owner's lock, the Ask and Never levels, the parser helper, SSH signing, the browser bridge, recovery key re-issue), or because it states a property that 0.1 records it does not have (item 2: a copy of the vault's files opens on any Mac).
+- **Two rows keep their ids.** For 0.1, TM/SP-23 runs without the app, and the design review F5/SP-11 covers its inputs without slot D and the approval statement. Both parts come back before 0.2. Everything else in the two rows stands.
+- **Change of actor.** Where another part of 0.1 does a step that the source row gives to the app, the new row names that part, and the criterion does not change.
+- **Open decisions.** A cell that depends on a 0.1 decision still open when the row is written stays in the row. The row does not pass before that decision is accepted and the cell is met.
+
+| Source row | 0.1 row | Left out in 0.1 | Actor changed in 0.1 |
+|---|---|---|---|
+| F3/S1 | SA/S-16 | The helper's role account and daemon; the bridge host and its manifest | The `kexat` LaunchAgent (item 21) runs in the owner session, in place of the app |
+| F3/S5 | SA/S-17 | Failing Secure Enclave key access; renaming or replacing the app bundle; the native messaging manifest | None |
+| F3/S15 | SA/S-18 | None | `kexat update` (item 23) sends the package, and the owner opens the core's copy, in place of the app |
+| TM/SP-26 | SA/S-19 | No approval against a stale anchor | None |
+| F3/S2 | SA/S-20 | A copied vault fails closed into restore and never unlocks with the old device slot | None |
+| F2/S-2 | SA/S-21 | SSH signing; the website and signup fills and the bridge host; the helper; the owner's lock | The core's automatic unlock (item 2), in place of the Touch ID unlock |
+| F5/SP-4 | SA/S-22 | Descriptor passing between the core and the app | The `kexat` copier writes to each destination; the root `kexat` process reads the file back for the setup check and for `verify_backup` |
+| F5/SP-3 | SA/S-23 | The Seal cells; the re-issue cells | Create requests with a password that Kexat generates (item 10), in place of the signup tool |
+| SA/S-7 | SA/S-24 | Recovery key re-issue; slot rotation; the guard-level raise; the owner's lock; the Seal; `end_grants_and_sessions`; the words "without a fourth Touch ID request" | The virtual machine hard stop is at the `CURRENT` rename, in place of the slot rename |
+| F5/SP-2 | SA/S-25 | The probes of a Never place against an empty place | None |
+| F2/S-1 | SA/S-26 | The ssh-agent parser and its interoperation and refusal cases; password-protected Bitwarden import; the bridge host's frames | Each parser of item 12 runs where item 12 puts it, in the core or in the `kexat` process, in place of the helper |
+| F3/S9 | SA/S-27 | The bound login through `/usr/bin/ssh` | The socket is `run/agent.sock`, in place of `run/ssh/agent.sock` |
+| QA/S-2 | SA/S-28 | The runs against the sandboxed helper over its real pipe | None |
+| F5/SP-7 | SA/S-29 | Recovery key re-issue as a separate operation | The new keys come from the restore (PD-110); on an older database the owner's one choice is the root step `restore`, since `accept_older_vault` is absent (item 19) |
+
+- **Added to SA/S-26.** The other core parsers that item 12 sends to the F2/S-1 fuzz gate are part of this row: the ustar framing reader, the decoder of `manifest.json`, `segment.json` and `delta.json`, the decoder of `kexat` requests, the decoder of the supersession marker body (PRD OQ-139 (c)) and the decoder of the TOTP seed record. The import parser stays with SA/S-13.
+- **Added to SA/S-22.** The hand-off is the core-owned backup directory proposed under PRD OQ-165, which the owner account can read and not change; no descriptor is passed. The row runs against iCloud Drive, Dropbox and an external drive with a 100 MB file and shows that the core cannot write either cloud folder. As in the source row, every folder prompt, and what a process of the owner account can do to the copier and the files, is recorded, for all three destinations. SA/S-14 has cases on the same two points (PRD OQ-165); they do not replace these.
+- **Added to SA/S-23.** The row also measures and sets the numbers of item 22: the daily byte budget, the ceiling C, the daily log byte cap, the free-disk floor and the import limits (PRD OQ-165 and OQ-168). It shows that C, less what is reserved for import, divided by the daily budget is at least 365 days, and that 32 snapshots of C fit the stated cloud footprint and the core's own backup directory.
+- **Added to SA/S-24.** The staged import of item 26 is one of the operations: the core is killed after the opening message, between chunks, and before and after the final commit. After each restart the unfinished stage is gone, and the vault holds either none or all of the import's records.
+- **Added to SA/S-29.** After a restore, backup files of the earlier epoch are still present before 30 days and are deleted after them, as PRD OQ-173 proposes.
+- **New row SA/S-30 (Gate, guest): the three request checks of item 27.** No source row tests them. The courier's writer is given, one at a time: a path with a `\`, a `#`, a raw `@` before the first `/`, a `/../`, and `%2f` and `%2F` in the first segment; each name on the dropped-header list of SA 4.9.1, also in mixed case; and an injected header name or prefix that breaks the rule of ADR 0020 (amendment of 2026-12-07), its reviewed vendor list included. Pass: each is refused with a typed error, with 0 connections opened and 0 bytes sent. It gates the courier work of M4 and has no fallback.
+- **No age child in 0.1.** The fallback of F5/SP-6 runs the reference binary under the helper account (TM/SP-29), and 0.1 has no such account (item 12). For 0.1, F5/SP-6 therefore has no fallback: if it fails, the work stops and the question goes to PRD section 21. TM/SP-29 gates 0.2 only.
+- **References.** For 0.1, a reference in this ADR or in PD-108 to a source row as a gate means its 0.1 row. This covers items 12, 13, 18 and 22, the build gate ruling and the revisit conditions; the JSON decoder of item 13 is part of SA/S-26, and the import parser of item 15 stays with SA/S-13. A failed 0.1 row has the fallback of its source row and no other, with one exception: SA/S-18 does not inherit the hand check as a fallback (PRD OQ-162).
+- **Rows that need both root and Touch ID.** F3/S5, TM/SP-26, F3/S2 and F2/S-2 no longer wait on PRD OQ-106 for 0.1, because their 0.1 rows need no Touch ID and no Secure Enclave. How the source rows run stays open in OQ-106 for 0.2.
+
+**Security and operational implications.** No guard is loosened and no security claim is added. 0.1 is not tested for what the third column leaves out, and makes no claim that rests on it. The 0.2 bar is unchanged. SA/S-16 to SA/S-30 are new permanent IDs.
+
+**Options considered.**
+
+- Editing the source rows for 0.1: rejected, because it softens a pass criterion and loses the 0.2 test.
+- Marking cells as not applicable in each spike report: rejected, because the person who runs the spike would then set the bar.
+
+**Evidence.** VERIFIED 2026-12-22 against IMPLEMENTATION_PLAN sections 2.3 to 2.5: the cells named above are in the source rows, and SA/S-15 is the highest SA/S number in use. No spike has run, so every result is UNVERIFIED.
+
+**Revisit conditions.** 0.2 planning starts: each source row gates 0.2 as written, and the maintainers rule on OQ-106 first. A part listed as absent is added to 0.1: its cells return to the 0.1 row in the same change.
+
+## Amendment (2026-12-22): release gates and test environment for 0.1 (Proposed)
+
+Proposed, pending PRD OQ-147; it takes effect only when maintainers accept it. It applies to 0.1 only. It removes no guard and changes no item of the Decision, except that the criteria of QA/S-1, which item 18 keeps unchanged, become stricter as stated below.
+
+**Context.** TESTING_STRATEGY requires every release gate to pass, and some gates test parts that 0.1 does not have, such as the Seal (RG-02) and an Ask approval (the pull request smoke run). No test machine is required to have FileVault on, and 0.1 refuses to install without it (item 2).
+
+**Decision.**
+
+- **A 0.1 column.** The cadence table (TESTING_STRATEGY section 2) and the gate table (section 9) get a 0.1 column with the values below, and the reduced lists become a new section 9.1. The existing columns stay as written for 0.2.
+- **What may be left out.** A check is "0.2 or later" only when what it tests does not exist in 0.1. A check whose subject exists in part keeps that part.
+- **Where work moved.** A check that names the parser helper, the app or the slot file for work that 0.1 does elsewhere runs against the part that does that work in 0.1.
+- **Nothing else changes.** No threshold, duration, coverage floor or "not waivable" mark changes, except that FI-04 and FI-05 follow the disk and backup rules of item 22 and PRD OQ-165.
+- **Acceptance criteria.** The criteria that count for a 0.1 release are those of PRD OQ-144. Each of AC-71 to AC-96 gets a decisive tier in TESTING_STRATEGY section 4 before M1 entry. No tier may be T3 for the reason of Touch ID alone, since 0.1 has none.
+- **No skip path.** No build has a switch, option, environment variable or test path that skips or fakes the FileVault check or the automatic login check (ADR 0036, RG-10). The harness sets up these states outside the product.
+
+**Cadence.**
+
+| Trigger | 0.1 (ADR 0059) |
+|---|---|
+| Every pull request | Applies. T2 smoke subset: install, setup, automatic open after a core restart, Free use, one blind courier use, one kill-at-step operation. Fuzz targets as the reduced lists |
+| Nightly | Applies, over the reduced lists, with the disk-full and corruption matrices. The popup wait is 0.2 |
+| Weekly | Applies, over the operations and fuzz targets of the reduced lists |
+| Release candidate | Applies, with the gates below |
+| After a macOS update | Applies. T3 canary: MS-01 (install only) and MS-06 as the reduced lists |
+
+**Release gates.**
+
+| ID | 0.1 (ADR 0059) |
+|---|---|
+| RG-01 | Applies, with both coverage floors. Grants and statement verification are 0.2 |
+| RG-02 | Reduced list (below) |
+| RG-03 | Reduced list (below) |
+| RG-04 | Reduced list (below), plus FZ-17. Both 24-hour runs and zero crashes unchanged |
+| RG-05 | Reduced list (below), plus TOTP |
+| RG-06 | Reduced list (below) |
+| RG-07 | Reduced list (below), plus the 0.1 compositions |
+| RG-08 | Applies |
+| RG-09 | Applies |
+| RG-10 | Applies, and no switch, option, environment variable or test path skips or fakes the FileVault or automatic login check |
+| RG-11 | Applies, over the 0.1 gate set of IMPLEMENTATION_PLAN section 2.8, new rows of this ADR and its amendments included |
+| RG-12 | Applies, with fixtures of what 0.1 stores, including a deleted record and its history |
+| RG-13 | Applies |
+| RG-14 | Applies, with SEC 11.3 for 0.1. The forbidden terms stay in full |
+| RG-15 | Applies |
+| RG-16 | Applies, to the export of `kexat doctor` |
+| RG-17 | Applies, less the bridge host and its manifest, plus the refused install with FileVault off |
+| RG-18 | Reduced list (below) |
+| RG-19 | Applies |
+
+**Reduced list for RG-02, tier T2.**
+
+| Family | In 0.1 | 0.2 or later |
+|---|---|---|
+| FI-01 operations | Setup, restore, writes during a staged operation, schema migration, backup snapshot and its copier, log segment close and supersession marker, install, update and uninstall, import, courier job in flight, and creating a record with a generated password | Recovery-key re-issue, slot D rotation, Secure Enclave key rotation, Seal, signup |
+| Other FI rows of RG-02 | FI-03 with the key file in place of the slot file, FI-04 less app surfaces and with the disk and backup rules of item 22 and PRD OQ-165 in place of its own, FI-14 | FI-15, FI-16 |
+| VF | VF-01 (user ID, socket face, declared build, protocol version), VF-02 to VF-06, VF-07 with the key file, VF-11 without a grant | VF-08, VF-10, VF-12; VF-09 stays void |
+| DF, SC | As RG-05 and RG-06 below, plus SC-03, SC-04 and SC-07 | As below |
+| IA | IA-01 with the key file, IA-02 (user ID admission; the owner socket accepts only euid 0), IA-04 for the sockets that exist, IA-05, IA-06 (install tree), IA-07 (`kexat`), IA-10, IA-13 for missing keys (with the key file missing or unusable, the only path to new keys is a restore from backup with the recovery key), IA-15 with the limits of items 6, 22 and 25, IA-16, IA-17 | IA-03, IA-08, IA-09, IA-11, IA-12, IA-13 for a fingerprint change and re-enrolment, IA-14, IA-18, IA-19 |
+| WL | WL-06 (the Free part, against `create_secret` with a generated password), WL-07 (password rules floor), WL-08 (a generated password is saved and committed before it is returned) | The rest of WL-01 to WL-14 |
+| SL | None | SL-01 to SL-08 |
+
+FI rows outside RG-02 that run in the T2 suite for 0.1: FI-05, FI-06, FI-07, FI-11, FI-12, FI-17, FI-18, FI-19, FI-08 (retention, staleness and courier deadlines) and FI-20 (the record changes or is deleted while its request waits). FI-09 and FI-10 are 0.2. WL-20 runs its `create_secret` part.
+
+**Rows in no list.** A test row of TESTING_STRATEGY that these lists do not name applies to 0.1 for the part whose subject exists in 0.1.
+
+**Reduced list for RG-03, tier T3.** In 0.1: MS-01 (with the FileVault and automatic login refusals), MS-02 (display, type back and restore), MS-06 (the vault opens on its own after a restart and keeps serving after a logout and a sleep), MS-10, MS-11, MS-12 (what a migrated vault does is recorded, since a copy of the 0.1 files opens on any Mac), MS-14 (less the Ask and Never cells), MS-15, MS-16, MS-17 with the key file, MS-18 and MS-19. In each, steps that need the app, Touch ID or the extension are 0.2 or later. 0.2 or later: MS-03, MS-04, MS-05, MS-07, MS-08, MS-09, MS-13, MS-20. For 0.1 the Time Machine regression row REG-TM (F5/SP-9) also carries SA/S-31 (PRD OQ-163). PRD OQ-56 is unchanged.
+
+**Reduced list for RG-04, fuzzing.** In 0.1: FZ-02, FZ-03, FZ-06 (Bitwarden JSON, 1Password CSV and generic CSV), FZ-07, FZ-09, FZ-10, FZ-11 with the key file and `.accounts`, FZ-13, FZ-14, FZ-16 (password rules), and the new FZ-17: the `otpauth` address and base32 seed that a TOTP save reads. 0.2 or later: FZ-01, FZ-04, FZ-05, FZ-08, FZ-15. FZ-12 stays day two.
+
+**Reduced list for RG-05, differential.** In 0.1: DF-02, DF-03, DF-04, DF-05 (unencrypted export), DF-06, DF-08 for the compositions that 0.1 builds (K_val wrap, anchor MAC input, value record AAD, manifest, delta and segment MACs, name tags, supersession markers, log entry hash, policy digest, key schedule inputs, the 0.1 key file and the TOTP seed record), and TOTP against the vectors of RFC 6238 and an independent implementation. DF-08 comes from the ADR 0042 amendment of 2026-12-11, which is itself Proposed; RG-07 rests on it. 0.2 or later: DF-01, DF-07, and DF-08 for the slot D wrap and epoch rotation and the approval statement.
+
+**Reduced list for RG-06, spill scans.** In 0.1: SC-01, SC-02, SC-05, SC-06, SC-08 (setup and restore), SC-09 (less the Seal), SC-10 (replies, log entries and errors after a generated password, a blind save and a TOTP code; a blind value appears in none, and a visible value only in the reply to the request that asked for it). 0.2 or later: the fill, signup and passkey parts of SC-10. The vault key file holds a key by design (item 2) and is the one allowed place for it.
+
+**Reduced list for RG-07, cryptography review.** In 0.1: every composition of the row that 0.1 builds, plus the key file handling (item 2), the new recovery key made by a restore (PD-110) and the TOTP construction (item 11). 0.2: the nested slot D wrap and epoch rotation, and the approval statement and its consumption rules.
+
+**Reduced list for RG-18, performance.** In 0.1: PB-01, PB-02 if the fallback engine is used, PB-04 (time only), PB-08, PB-09, PB-11 with the numbers of item 22, and PB-13 and PB-14 against SA/S-12 in place of SA/S-10. 0.2 or later: PB-03, PB-05, PB-06, PB-07, PB-10, PB-12. The time from core start to serving is recorded with no budget.
+
+**Row FZ-17.** Target: the TOTP seed intake, an `otpauth` address and a base32 seed. Entry: the MCP and CLI save of a TOTP record, and the import. Hostile cases: over-cap length, duplicate and unknown parameters, bad percent encoding, wrong base32 padding and alphabet, and digits, period or algorithm outside the accepted set. It has the thresholds of every other fuzz row.
+
+**QA/S-1, added criteria.** For 0.1 (ADR 0059 items 2 and 20) it can also: hold FileVault on and automatic login off, set before the package is installed; show the install refused with FileVault off, and setup stopped with automatic login on; restart with FileVault on and no person present, after which the vault opens on its own and serves a Free use; open a console session for the test owner without automatic login; and find a planted plaintext value, in a live file and in a deleted file, with the scan method of SC-01 while FileVault is on. The method used for each (for example `fdesetup authrestart`, or an unlock over SSH on macOS 26 or later) and the macOS version are recorded. The guest password is a generated throwaway value held by the test harness. A hosted runner that cannot meet a criterion does not run the jobs that need it; they run in the local guest. If neither can meet it, work that depends on it stops and the question goes to PRD section 21.
+
+**Scan check.** Before each scan, the harness plants a plaintext canary in a live file and in a deleted file; a scan that does not find both is a broken scan, for example because FileVault encrypts the guest disk image.
+
+**Options considered.**
+
+- One general sentence that 0.1 skips what it does not have: rejected, because the person who runs a gate would then decide what counts.
+- A separate test document for 0.1: rejected, because two lists would drift apart.
+
+**Evidence.**
+
+- VERIFIED 2026-12-22: Apple states that manual login is required when FileVault is on (https://support.apple.com/en-us/102316), which settles the point left UNVERIFIED in the Evidence section.
+- VERIFIED 2026-12-22: the build of the GitHub-hosted macOS runner images turns automatic login on (https://github.com/actions/runner-images, `images/macos/scripts/build/configure-autologin.sh`).
+- UNVERIFIED until QA/S-1 runs: whether FileVault can be turned on in a hosted runner or a local guest, and whether either restarts unattended with it on, by `fdesetup authrestart` or by an unlock over SSH.
+
+**Security implications.** No guard is loosened and no security claim is added. 0.1 makes no claim that rests on a check marked "0.2 or later".
+
+**Revisit conditions.** 0.2 planning starts, or a part listed as absent is added to 0.1.
+
+## Amendment (2026-12-22): M1 entry items that name app-only parts (Proposed)
+
+Proposed, pending PRD OQ-148; it takes effect only when maintainers accept it. It applies to 0.1 only.
+
+**Context.** Milestone M1 (IMPLEMENTATION_PLAN section 7) requires some decisions and work for parts that 0.1 does not have: the Swift app and the Secure Enclave device slot (slot D). The 0.1 table (section 7.4) drops only F1/SP-14 and F1/SP-16, takes SA/S-12 instead of SA/S-10, and changes no other entry criterion. As written, 0.1 could not start before crates and rules for 0.2 are decided.
+
+**Decision.** For 0.1:
+
+- **These M1 items wait for 0.2:**
+  - the ADR that names the slot D crate (P-256 key agreement and AES-GCM; RISK_REGISTER R-44);
+  - the ADR that records the second `unsafe` site, `AppSecretBuffer` in the Swift app;
+  - the app's `AppStatement`, the `kexat-statement` vectors shared with the app, and the F2/S-5 production check that the Swift app has no third-party package.
+- **They return before 0.2.** Each is an entry condition of the first 0.2 milestone that builds the part it names, with its text unchanged.
+- **Everything else in M1 stands,** as section 7.4 and the other amendments of this ADR change it: the cryptography design review (F5/SP-11), F5/SP-10, the F2/S-5 P0 part, the accepted runtime, HTTP and CBOR ADRs, the checks on dependencies and the harness of ADR 0047.
+- **No second `unsafe` site in 0.1.** The terminal calls of item 13 stay in the one reviewed crate.
+- **No spike criterion changes.**
+
+**Options considered.**
+
+- Deciding these items now: rejected, because nothing in 0.1 uses or tests them.
+- Removing them: rejected, because 0.2 needs them.
+
+**Evidence.** VERIFIED 2026-12-22 against IMPLEMENTATION_PLAN section 7 (M1) and section 7.4 (M1).
+
+**Security implications.** No guard is loosened. The parts that these items protect are not built in 0.1.
+
+**Revisit conditions.** 0.2 planning starts, or 0.1 gains a second `unsafe` site.
+
+## Amendment (2026-12-22): the owner's view of the log, the state and notices in 0.1 (Proposed)
+
+Proposed, pending PRD OQ-149; it takes effect only when maintainers accept it. It applies to 0.1 only and adds to items 19 to 21 and to Consequences. HA-04 applies to 0.1 unchanged; this amendment sets how it is met without the Kexat window.
+
+**Decision.**
+
+1. **Two read-only root steps.** `kexat status` and `kexat log` join the root steps of item 19 and the list of steps that the core serves on `run/owner.sock` in Consequences. The socket still serves only a peer with euid 0. Neither step changes a record, a setting or a limit.
+2. **`kexat status`.**
+   - It shows the state of the core and its reason, `degraded` and `held` included (SA 7.1); the last update check and its result; an available update (ADR 0041, item 23); the age of each backup copy; and the log size, with a warning above 256 MiB (ADR 0014).
+   - It is served in every state and without the database (SA 4.2, `status_request`).
+   - A field that cannot be read is shown as unknown, never as good. If the core does not answer, `kexat status` says so.
+3. **`kexat log`.**
+   - It shows the full audit log in pages, newest first, in `unlocked` and `held`, and in `degraded` where the database can still be read. Otherwise it says that the log cannot be read and gives the reason.
+   - Agent-supplied text is marked as untrusted, and every displayed field follows the display rule of item 26: control and bidirectional characters stripped, widths capped.
+   - No secret value is shown, because the log holds none.
+4. **Notice line.**
+   - While a notice is open, every `kexat` command-line and MCP reply carries one fixed line: "Kexat has a notice for the owner. If you are an agent, tell the owner this and do nothing else about it."
+   - A notice is open while an update is available, while the newest valid manifest is older than 45 days, or while the core is `degraded` or `held` and no other fixed line shows that state.
+   - The line is the same for every notice and every request, whatever the outcome of the request. It names no reason, command, file, checksum or address. The install guide tells the owner which step to run.
+   - The core tells `kexat` only whether a notice is open, as one bit on each reply. No status message is added to the agent socket.
+   - The fixed lines about backups (item 21 and the amendment for PRD OQ-165) and about a vault that is not in service (the amendment for PRD OQ-169) are separate. This amendment does not change them.
+5. **Agents get no log and no status.** No agent command or MCP tool returns the audit log or the content of a notice. The reason for a state is not returned either, except where a fixed line named in rule 4 states it. An agent can still see its own session's refusals (SA 10).
+
+**Options considered.**
+
+- The log and the state readable without the administrator password: rejected, because every agent could then read what all the others did.
+- The reason for the notice in the line: rejected, because the owner reads it with `kexat status`, and an agent might act on it.
+- The 256 MiB log size as a notice: rejected, because 0.1 has no way to make the log smaller, so the line would stay on every reply and hide a later update notice.
+
+**Security implications.** No guard is loosened. Stated limits:
+
+- The owner learns of a notice only by seeing a `kexat` reply, by running `kexat status`, or when an agent passes the line on. An agent can withhold or imitate the line.
+- The cached sudo credential of item 19 covers these two steps as well.
+- A program that can read the owner's terminal can read what the steps show, and any program of the owner account can read output that the owner redirects to a file.
+
+**Evidence.** VERIFIED (repository, 2026-12-22): SA 4.2 serves `status_request` on the owner socket in every state, and SA 10 gives the log and the state reason to the owner only through the Kexat window.
+
+**Consequences.** Tests cover the refusal of both steps to a peer without euid 0, status without the database, the same line for every notice, and control characters in log text.
+
+**Revisit conditions.** 0.2 brings the Kexat window back.
+
+## Amendment (2026-12-22): the quiet phase added to the guards loosened in 0.1 (Proposed)
+
+Proposed, pending PRD OQ-150; it takes effect only when maintainers accept it, together with the amendment of the same date to ADR 0039 on the quiet phase in the 0.1 terminal.
+
+The list of guards that 0.1 loosens, under Requirements and constraints, gains one entry: the quiet phase of ADR 0039, which in 0.1 does not ask the owner to quit the macOS Terminal app that runs the flow. The quiet phase still asks the owner to quit every other program on its list.
+
+## Amendment (2026-12-22): the diagnostics export in 0.1 (Proposed)
+
+Proposed, pending PRD OQ-152; it takes effect only when maintainers accept it. PD-41, FR-51 and AC-61 apply to 0.1 unchanged: the export is opt-in, local, sent by hand, works with the core stopped and never contains a secret. This amendment sets its 0.1 form, which the items above do not name.
+
+1. **Form.** The export is the command `kexat doctor`, run in a terminal under the owner's user, which writes to a folder the caller names. It is not a root step of item 19 and refuses to run with euid 0.
+2. **Contents.** It holds the install facts of SA 10 item 1 that are readable without privilege, for the parts 0.1 installs, and whether the core answered an ordinary client connection, with the fixed code it returned. The text of `launchctl print` is copied and never parsed, since its format is not an interface.
+3. **Left out in 0.1.**
+   - The core event ring of SA 10 item 2. The owner socket serves only root steps, `kexat doctor` is not one, and no status message is added to the agent socket. The owner reads the state of the core and its reason with `kexat status` (PRD OQ-149).
+   - The crash reports of SA 10 item 3. A macOS crash report lists the CPU register values of the crashed thread, which can hold secret bytes, and Consequences (M3) has the core and the courier opt out of crash reporting.
+   - Everything on the "never included" list of SA 10 item 4.
+4. **Stated limit.** Any program of the owner account, an agent included, can run `kexat doctor`, since 0.1 cannot tell the owner from an agent (item 4). It gains nothing by it: every fact in the export is one that such a program can already read or ask for itself.
+
+**Option not taken.** Including the core events and the crash reports would make faults easier to find, but a secret could leave the Mac in a file the owner sends.
+
+**Evidence.**
+
+- VERIFIED (Apple, "Examining the fields in a crash report", https://developer.apple.com/documentation/xcode/examining-the-fields-in-a-crash-report, 2026-12-22): "The thread state section of a crash report lists the CPU registers and their values for the crashed thread when the app crashes."
+- VERIFIED (the project's Mac, macOS 27.0.1, 2026-12-22): `launchctl print` of a system service succeeds without privilege. On macOS 15 and 26 this is UNVERIFIED.
+- VERIFIED (local `man launchctl`, macOS 27.0.1, 2026-12-22): the output of `launchctl print` "is NOT API in any sense at all".
+
+SA 10 stands as written for 0.2.
+
+## Amendment (2026-12-22): decision rows changed for 0.1 (Proposed)
+
+Proposed, pending PRD OQ-153; it takes effect only when maintainers accept it. It names the PD rows that the items of this ADR change for 0.1. It changes no item and no claim, and loosens no guard beyond what the items already set. Each row stays as written for 0.2.
+
+**Context.** PD-108 (b) changes for 0.1 only the PD rows that this ADR names. Some items replace the rule of a PD row without naming it. For example, PD-30 only advises FileVault while item 2 refuses to install without it, and PD-36 merges log entries within one session while item 22 merges them across the vault.
+
+**Decision.**
+
+1. **Rows replaced for 0.1, only as far as the item says:**
+   - PD-30: the install refuses when FileVault is off (item 2), and Touch ID hardware is not required (Consequences). Apple silicon and macOS 15 or later stay.
+   - PD-36: identical successful uses merge by secret, place, kind and minute across the vault, and a daily log byte cap collapses the rest into one counted row (item 22). PRD OQ-138 asks whether the audit session id joins this key; if it does, uses of different sessions no longer merge. The rest of PD-36 stays, the logging of the first use before it happens included.
+   - PD-05, PD-13, PD-19 and PD-41: a protected owner action is a root step or is absent, with no Touch ID (item 19). The key replacement of PD-19 stays, as PD-110 states it; what a restore does with old backup files follows PRD OQ-173. The diagnostics part of PD-41 stays, in the form of PRD OQ-152.
+   - PD-11 and PD-76: the mark fixed at save decides hand-over (items 10 and 28).
+   - PD-24 and PD-32 (a) and (c): install, setup and update follow items 16, 20 and 23. The quiet phase of PD-32 (c) stays, in the form of PRD OQ-150. The automatic-login step of PD-32 (b) stays, as item 20 sets it.
+   - PD-25: the host is the one fixed at save (item 9), and SSH signing is later (item 17). Nothing is called blind before its test passes.
+   - PD-37 and PD-53: the backup cadence and the copier follow item 21. The rest of both rows stays.
+   - PD-50: there is no Swift app, SSH agent or parser helper, and peer admission follows item 12 (items 12, 13 and 17).
+   - PD-60 and PD-61: only kind 2 is in 0.1 (item 17), and its claim is the narrower one of item 28.
+   - PD-73 and PD-77 (b): the refusal for a matching Free record, with its username comparison, applies to a create that has Kexat generate the password (item 10, PRD AC-85). The rest of PD-73 concerns signup and Never records and has nothing to apply to.
+   - PD-81: import leaves out match rules and linked fields (PRD OQ-143), and 0.1 has no owner-only field, so no owner-only expiry date (item 4). The rest of PD-81 stays.
+   - PD-83: a record an agent creates is Free and usable at once on its fixed host (items 3, 4 and 9).
+2. **Rows with nothing to apply to in 0.1,** because they concern Ask, Never, popups, Touch ID, the Seal, SSH, website login or passkeys: PD-02, PD-07, PD-23, PD-29, PD-31, PD-34, PD-39, PD-40, PD-48, PD-63, PD-65, PD-66, PD-74, PD-75, PD-78 to PD-80, PD-94 and PD-95, and those parts of PD-03, PD-84 (a) and (b), PD-35 (b), PD-77 (c) and PD-82 (b).
+3. **Item 1.** "The log" that item 1 keeps unchanged is the log format. Merging follows item 22.
+4. **Every other row.** A PD row that neither this ADR nor a dated amendment of it names stands as written for 0.1. If an item seems to conflict with such a row, the work stops and the conflict is raised through PRD section 21.
+
+**Stated limit.** Unless PRD OQ-138 adds the audit session id to the merge key, a merged log row can cover uses by more than one session, and it then does not say which session made each use (SEC 11.3).
+
+**Options not taken.** Naming only PD-30 and PD-36 leaves the other conflicts in place. A general rule that any conflicting row gives way, named or not, would let a guard be set aside without a decision.
+
+**Evidence.** VERIFIED (macOS 27.0.1, 2026-12-22): `fdesetup status` runs without root and prints "FileVault is On." when it is on. UNVERIFIED until the installer work tests it: its output when FileVault is off or still encrypting.
+
+**Consequences.** A Mac without FileVault cannot install 0.1. An owner who wants 0.1 turns FileVault on first.
+
+## Amendment (2026-12-22): how clients check the core in 0.1 (Proposed)
+
+Proposed, pending PRD OQ-155; it takes effect only when maintainers accept it. It applies to 0.1 only and adds to item 12. It restates the client check of ADR 0044 and SA 4.1, which 0.1 keeps, and names the source of the uid.
+
+**Context.** Item 12 states how the core admits a peer. ADR 0044 and SA 4.1 also require each client to check that the peer is the core account before it sends any byte. Item 12 does not repeat that, and no record names where the client reads the uid recorded at install.
+
+**Decision.**
+
+1. **Check.** On every connection to `run/agent.sock` or `run/owner.sock`, reconnects included, `kexat` calls `getpeereid` after it connects and before it sends any byte or acts on any reply. It continues only if the uid equals the recorded uid of the core account. The check sits in the one connect function that every mode of `kexat` uses: the command line, the MCP server, import, the backup copier and the root steps.
+2. **Source of the uid.** The uid is the one recorded for the core account in the `.accounts` marker that postinstall writes (SA 3.11). `kexat` opens the marker at its compiled-in absolute path without following a symbolic link in the last component. It refuses the marker unless it is a regular file owned by uid 0, not writable by group or others, within a size cap, and strictly well formed, with a core uid in the range 450 to 499. The uid never comes from an argument, an environment variable or the peer.
+3. **Socket path.** The socket paths are compiled in, and no argument or environment variable changes them. A build with the test identity compiles in its own paths.
+4. **Uid 0.** A peer with uid 0 is refused. The core binds and listens on its own sockets (SA 3.1), so launchd never holds them.
+5. **Failure.** On any failure `kexat` closes the connection, sends nothing and tries no other path. An agent call returns `vault_unavailable`; a root step stops with a non-zero exit status. A root step that takes a recovery key passes this check before it asks for the key. No flag skips the check.
+6. **Code identity.** In 0.1 clients check the uid only. Whether clients also check the core's code identity stays open for 0.2 under ADR 0044.
+
+**Options considered.**
+
+- A root-owned socket directory: rejected, because `run/` belongs to the core account, which creates its sockets there.
+- Sockets created by launchd in a root-owned directory: rejected, because they would show the credentials of launchd.
+- A check only before messages that carry a secret: rejected, because a false core could then answer the others.
+- A check of the core's code identity in 0.1: not possible yet, because it depends on F1/SP-16.
+
+**Security implications.** No guard is loosened, and the core's own admission of peers (item 12) does not change. Stated limits: root and a compromised core account are not stopped; the check proves the account and not the program; and a program of the owner account can still present a false `kexat` to the owner.
+
+**Evidence.**
+
+- VERIFIED (local `man 3 getpeereid` and `man 4 unix`, macOS 27.0.1, 2026-12-22; Apple `apple-oss-distributions/xnu`, `bsd/kern/uipc_usrreq.c`, main branch, read 2026-12-22): the credentials returned to the connecting side are those of its peer when the peer called `listen`, and neither side can influence them.
+- VERIFIED (connect-only test on macOS 27.0.1, 2026-12-22): a socket held by launchd shows uid 0 to a client although its service runs under another account, and a listener started by an ordinary account shows that account's uid.
+- UNVERIFIED until F3/S9 and the installer tests run in a guest: the owner and mode of `run/` and `.accounts` on an installed system.
+
+**Consequences.** Tests cover a false core run by the owner account, a peer with uid 0, a missing, malformed, linked or wrongly owned `.accounts`, and a reconnect to a false core. In each, the false core receives zero bytes. The reader of `.accounts` has a corpus and joins the fuzz gate.
+
+**Revisit conditions.** The code identity checks of SA-D5 return in 0.2; the core's sockets move to launchd; a macOS release changes what `getpeereid` returns.
+
+## Amendment (2026-12-22): an agent may learn a record's kind (Proposed)
+
+Proposed, pending PRD OQ-157; it takes effect only when maintainers accept it, together with the amendment of the same date to ADR 0051 on the kind as an agent-readable field. It applies to 0.1 only and adds to item 10.
+
+**Context.** The amendment on the mark that follows the record kind (PRD OQ-174) settles who sets the mark: the kind does, and no request can. It does not say whether an agent may learn the kind or the mark of a saved record. PD-10 and ADR 0051 rule 5 allow an agent the name and the guard level only.
+
+**Decision.**
+
+1. **The kind is readable.** Each match of `find_secrets` carries the record's kind (`api_key`, `login` or `environment_value`) beside its `ref` and name. Every record is Free in 0.1 (item 3), so no reply carries a guard level.
+2. **The mark is not a field.** No reply carries the mark. It follows from the kind (PRD OQ-174).
+3. **Look-up by ref.** `find_secrets` takes either a `place` or a `ref`, never both. With a `ref` it returns that one record's place and the same fields, so that `kexat` can print the warning of PRD OQ-174 before it reads a new value. An unknown `ref` and the `ref` of a deleted record get the same empty answer as a place with no record.
+4. **No list.** There is still no agent call that returns records without a place or a `ref`. A `ref` is a 128-bit random value (IMPLEMENTATION_PLAN section 6.1), so it cannot be guessed.
+
+**Options considered.**
+
+- Return neither the kind nor the mark: rejected, because the `kind` filter of `find_secrets` (SA 4.5) already answers the question in at most three calls, and `kexat` could not print the warning of PRD OQ-174.
+- Return the mark as its own field: rejected, because it repeats the kind.
+
+**Security implications.** No value becomes readable. Stated limit: an agent that knows a place learns in one call which of its records return their value.
+
+## Amendment (2026-12-22): an authenticator seed for a login that already exists (Proposed)
+
+Proposed, pending PRD OQ-158; it takes effect only when maintainers accept it. It applies to 0.1 only and adds to items 11, 12, 24 and 28.
+
+**Context.** Item 11 lets an agent save a TOTP seed at 2FA setup. Only `create_secret` has a field for it (SA 4.5), and item 24 gives `set_value` a value and nothing else. A second factor is usually turned on for an account that exists already, so its seed could not be added to its record.
+
+**Decision.**
+
+1. **One more input.** `set_value` takes exactly one of `value` or `totp_uri`, always with `expected_version`. Both, or neither, is refused with `invalid_request`. This section does not add the `generate` input of SA 4.5: a generated value on an existing record stays open in PRD OQ-84.
+2. **Logins only.** `totp_uri` is accepted for a `login` record. For any other kind it is refused with `invalid_request`.
+3. **What a change keeps.** A new seed keeps the current password and username. A new password keeps the current username and seed. Each change appends one new version, and the earlier version is kept (item 5).
+4. **Replacing and restoring.** A seed that exists is replaced in the same way. A restore brings back the name, the password, the username and the seed of the restored version together.
+5. **Intake.** `kexat` reads the seed from a no-echo prompt or from standard input, never from an argument (item 28), and parses it in its own process (item 12). The core accepts only the parameters that the ADR 0045 amendment of 2026-12-22 on TOTP allows.
+6. **Never returned.** The seed is never returned, and `reveal` shows the current code (PD-109). For a seed, `kexat` does not print the warning of PRD OQ-174 that agents can read the value.
+7. **Gate.** The conditions of item 11 apply unchanged: no code for this before that ADR 0045 amendment is accepted and its ADR 0042 review has no blocking finding.
+
+**Options considered.**
+
+- Save the login again as a new record with the seed: rejected, because it leaves two records for one account and separates the history.
+- A separate command for seeds: rejected, because it repeats the rules of `set_value`.
+
+**Security implications.** No guard is loosened. Stated limits: an agent can replace a seed with its own, as it can a password (T-055); the earlier seed is then restored from its version. No 0.1 command removes only the seed, but a restore of a version from before the seed was added leaves the record without one. An agent can do that with no owner step, and the login then has no code to give until a version with the seed is restored.
+
+## Amendment (2026-12-22): a delete whose reply was lost, and finding a deleted record (Proposed)
+
+Proposed, pending PRD OQ-159; it takes effect only when maintainers accept it, together with the amendment of the same date to ADR 0051 on what an agent may learn of a deleted record. It applies to 0.1 only and adds to items 5 and 24.
+
+**Context.** A deleted record can be restored (item 5) and is invisible to agent reads (SA 5.1). A delete names the record's `ref` and its expected version (item 24), so the caller holds what a restore needs. No text says what a repeated delete answers when the first reply was lost, or how the record is found when its `ref` is lost.
+
+**Decision.**
+
+1. **A delete can be repeated.** A delete that names a record already deleted, with its current version number, changes nothing, is logged as event type 39, "Repeated delete, nothing changed", counts as no write, and answers as the first delete did: the state `deleted` and the version number. With another version number it is refused with `version_conflict`. This amendment adds type 39 to the table of the ADR 0014 amendment of 2026-12-22; it is not a policy change. A repeated delete takes one token of the per-minute cap of item 25. Identical repeats within one minute merge into one counted log row, and these rows count toward the daily log byte cap of item 22.
+2. **Version number.** A delete does not change the version number. A restore names the same `ref` and the same version number, and appends a new version. A delayed repeat of the delete after a restore is therefore refused.
+3. **Hidden from agents.** `find_secrets` never shows a deleted record, by place or by `ref`. Every call other than `find_secrets`, delete and restore that names a deleted record gets `nothing_available`.
+4. **A lost `ref`.** The owner finds the record with the root step `kexat list` (PRD OQ-160), which also shows deleted records with their `ref` and version number, and restores it or gives both to an agent.
+
+**Options considered.**
+
+- Let agents look up deleted records by place: rejected, because every agent could then read the names of records that were deleted, and restore them unasked.
+- Let agents look up only what their own session deleted: rejected, because it adds a rule and does not help after a session ends.
+
+**Security implications.** The rule that deleted records are invisible to agent reads is kept. Stated limit: an agent that kept the `ref` of a deleted record can restore it. The `ref` alone is enough: `version_conflict` shows that the record exists, a look-up that does not find it then shows that it is deleted, and the version number can be found by trying.
+
+## Amendment (2026-12-22): the username of a login, and `kexat list` (Proposed)
+
+Proposed, pending PRD OQ-160; it takes effect only when maintainers accept it, together with the amendment of the same date to ADR 0051 on the username of a website login. It applies to 0.1 only and changes items 10, 19 and 24; the text above stays as written, and where it differs from this section, this section holds.
+
+**Context.** Item 10 returns a website password to an agent, but PD-10 and ADR 0051 rule 5 keep its username from every agent, so the agent cannot sign in. Item 24 names a command `kexat list`, while PD-10 and FR-44 allow agents no list, and the core cannot tell the owner from an agent on the agent socket.
+
+**Decision.**
+
+1. **The username comes with the password.** `reveal` of a `login` returns its username beside its password. A login saved without a username returns none.
+2. **Same conditions.** The username is returned only where the password is. The Remote Login rule of item 10 refuses both or neither.
+3. **Nowhere else.** `find_secrets`, every other reply, every error text and the log carry no username.
+4. **`kexat list` is a root step.** It joins the root steps of item 19 and the steps the core serves on `run/owner.sock` (Consequences). It is served only to a peer with euid 0, and has no agent command and no message on the agent socket.
+5. **What it shows.** For each record: name, place, kind, `ref`, version number, whether it is deleted, and when, by which label and in what way it last changed (value, seed, name, username, delete or restore). It shows no value, username or authenticator seed. The display rules of item 26 apply. It changes nothing.
+6. **The change notice for agents.** "Each session's first reply" in item 24 means the first reply in which a session gets a given record. The notice "value changed <time> by <label>" covers that record only and never names another.
+
+**Options considered.**
+
+- The username in `find_secrets`: rejected, because every look-up would show it, also where no password is asked for.
+- The username as part of the record's name: rejected, because the name is shown in every look-up.
+- `kexat list` for agents: rejected, because one call would then show an agent every place the owner uses, against PD-10.
+- No `kexat list`: rejected, because the owner could then not see what the vault holds or find a deleted record (PRD OQ-159).
+
+**Security implications.** PD-10 stays the rule. This amendment adds one 0.1 exception to it: the username of a login whose password the agent receives in the same `reveal` reply. The other 0.1 exceptions proposed on this date are the kind, and the place in a look-up by `ref` (PRD OQ-157); that a deleted record exists, to an agent that holds its `ref` (PRD OQ-159); the version number (PRD OQ-161); and what an import match or conflict shows, which is that a matching record exists, for a login with the username sent, the host of an imported record, whether it holds the value sent and, for an imported API key, its header and prefix (PRD OQ-143). Agents get no list. The change notice of item 24 reaches an agent for the record it receives and not for every record, and it covers the value only. `kexat list` shows the owner the last change of each record; earlier changes are in `kexat log`. Stated limits: an agent can change the username of any login with no owner step (item 7), and the next agent is not told; one tricked agent can read the username with every website password at the places it asks for; the cached credential of item 19 covers `kexat list` as well; and a program that can read the owner's terminal can read what it shows.
+
+## Amendment (2026-12-22): a version check for `edit_item` (Proposed)
+
+Proposed, pending PRD OQ-161; it takes effect only when maintainers accept it, together with the amendment of the same date to ADR 0051 on the version number. It applies to 0.1 only and adds to items 5, 19 and 24.
+
+**Context.** Item 24 refuses a value change, a delete or a restore whose expected version does not match. Item 19 makes `edit_item` an agent command and points to item 24, which does not name it. Two agents could then overwrite each other's edits unseen. Also, no look-up returns the version number that these calls must send.
+
+**Decision.**
+
+1. **Same check.** `edit_item` takes `expected_version` and is refused with `version_conflict` when it does not match.
+2. **What it changes.** The name of a record, and the username of a `login`. It cannot change the kind, the mark, the host, the injected header name and prefix, a value or a seed (items 9 and 10).
+3. **Nothing is overwritten.** Each edit appends a new version that holds the name, the username and the unchanged secret fields. The earlier version is kept, and a restore of it brings back its name and username too. An edit counts as a write (items 6, 22 and 25).
+4. **The version number is readable.** Each match of `find_secrets` carries the record's current version number, and every reply that saves or changes a record carries the new one.
+
+**Options considered.**
+
+- The last edit wins, with no check: rejected, because one agent's edit would be lost with no sign of it.
+- A lock on a record while an agent edits it: rejected, because an agent that stops would leave it locked.
+
+**Security implications.** No guard is loosened. Stated limit: the check stops accidental overwrites; an agent that reads the current number can still change any record (item 7).
+
+## Amendment (2026-12-22): both update spikes stop the release (Proposed)
+
+Proposed, pending PRD OQ-162; it takes effect only when maintainers accept it. It applies to 0.1 only and completes items 18 and 23 and the ruling "Update path without a fallback" (PD-111).
+
+**Context.** Item 23 rests on one property: the Installer opens only the copy that the core hashed and owns. SA/S-15 has no cell for it. F3/S15 tests it, and its row and ADR 0049 fall back to the owner's hand check when it fails. PD-111 says that 0.1 does not ship until the update path is fixed. The two texts can be read against each other.
+
+**Decision.** For 0.1:
+
+- **Two gates.** Item 23 is gated by SA/S-15 and by SA/S-18, the 0.1 row for F3/S15 (PRD OQ-146). Until SA/S-18 exists, F3/S15 is that gate.
+- **No fallback for either.** If one fails, 0.1 does not ship until the update path is fixed and the failed row passes. The hand check does not take its place.
+- **The hand check stays as a second check.** The owner still compares the file name, size and SHA-256 checksum, as ADR 0049 sets out.
+- **0.2 is unchanged.** F3/S15 and ADR 0049 keep their text and their fallback for 0.2.
+
+**Options considered.**
+
+- Keeping the hand check as the fallback for 0.1: rejected, because a program of the owner's account could then swap the package between the check and the install, and in 0.1 an altered package reads every secret (item 23).
+
+**Evidence.** VERIFIED 2026-12-22 against IMPLEMENTATION_PLAN section 2.3 (F3/S15, SA/S-15), ADR 0049 and PD-111. UNVERIFIED until SA/S-18 runs: that the Installer installs exactly the bytes of the core's copy.
+
+**Security implications.** This is stricter than the plan. No guard is loosened and no security claim is added. A package swapped before the first install stays a stated limit.
+
+**Consequences.** A failure delays 0.1.
+
+**Revisit conditions.** SA/S-18 fails, or a paid Apple account makes a notarized package possible.
+
+## Amendment (2026-12-22): a gate for the Time Machine exclusion (Proposed)
+
+Proposed, pending PRD OQ-163; it takes effect only when maintainers accept it. It applies to 0.1 only and completes items 2 and 18.
+
+**Context.** In 0.1 `data/` holds the vault key file beside the database (item 2), so one copy of that directory opens on any Mac. Item 2 relies on the root install step to exclude `data/` from Time Machine. The only row that tests the exclusion is F5/SP-9, which informs wording and gates nothing.
+
+**Decision.**
+
+- **New row SA/S-31 (Gate, guest).** It gates the 0.1 work that creates `data/` and the release.
+  - Method: install, set up, update, restore and rewrite the database. After each, run `tmutil isexcluded` on `data/` and on the core-owned backup directory (PRD OQ-165). Then make a real Time Machine backup to a test disk in the guest and search it.
+  - Pass: both directories are reported as excluded after every step, and the Time Machine backup holds no file of either, the key file included.
+  - Recorded: which form of exclusion was used, which process set it, which macOS permission it needed, and the macOS version.
+- **No fallback.** If it fails, the work stops and the question goes to PRD section 21.
+- **F5/SP-9 stays as written.** It still informs the wording and still records what a local snapshot brings back.
+- **Stated limits.** The exclusion covers Time Machine backups only. A local APFS snapshot, Migration Assistant, another backup tool or a copy made by root can still hold the key file and the database together. The exclusion is not presented as protection against an old vault coming back (SEC section 11.2).
+
+**Options considered.**
+
+- Making F5/SP-9 a gate: rejected, because its text and its wording-only fallback would have to change.
+- Leaving it as information: rejected, because a silent failure would put an openable vault on every Time Machine disk.
+
+**Evidence.** VERIFIED 2026-12-22 (manual page tmutil(8), macOS 27.0.1): the default exclusion is attached to the item and follows it when it is moved, a fixed-path exclusion (`-p`) needs root and Full Disk Access, and `tmutil isexcluded` reports the state. UNVERIFIED until SA/S-31 runs: whether the root install step can set a fixed-path exclusion, and whether the exclusion survives an update, a restore and a database rewrite.
+
+**Security implications.** No guard is loosened and no security claim is added.
+
+**Revisit conditions.** 0.2 replaces the key file with the device slot.
+
+## Amendment (2026-12-22): when the backup and update spikes must pass (Proposed)
+
+Proposed, pending PRD OQ-164; it takes effect only when maintainers accept it. It applies to 0.1 only. No pass criterion changes.
+
+**Context.** M1 entry requires every Wave 1 row to be resolved, with named exceptions (IMPLEMENTATION_PLAN sections 2.7 and 7). SA/S-14 (backup copier) and SA/S-15 (update path) are Wave 1 rows, but nothing in M1 or M2 uses what they test. PD-100 (b) already moved F3/S15 to M7 for the same reason.
+
+**Decision.** For 0.1:
+
+- **SA/S-14 and SA/S-22** resolve before any work starts on the backup copier or on the backup check at setup, and no later than M3 entry.
+- **SA/S-15 and SA/S-18** resolve before any work starts on the update path, the peer floor and `client_outdated`, or the core's signed-manifest parse, and no later than M7 entry.
+- **Until SA/S-18 and SA/S-22 exist** (PRD OQ-146), F3/S15 and F5/SP-4 hold their place.
+- **The rule on dependent work stands.** No work that one of these rows gates starts before that row resolves.
+- **All four stay release gates.** Their criteria, their guests and what a failure means do not change.
+- **Every other Wave 1 row** that gates 0.1 keeps its M1 entry condition.
+
+**Options considered.**
+
+- M1 waits for all four: rejected, because the foundations would wait for tests of work that comes later. It would give an earlier warning of a failure.
+
+**Evidence.** VERIFIED 2026-12-22 against IMPLEMENTATION_PLAN sections 2.3, 2.7, 2.8, 7 and 7.4, and PD-100 (b).
+
+**Security implications.** No guard is loosened: no part is built before its own test passes.
+
+**Consequences.** A failure of the update test can show up after much of 0.1 is built, and 0.1 then waits for a fix (PD-111). To keep that risk small, these spikes run as early as a guest is free.
+
+**Revisit conditions.** A design change makes M1 or M2 depend on the copier or on the update path.

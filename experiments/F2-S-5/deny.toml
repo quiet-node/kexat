@@ -1,0 +1,75 @@
+# cargo-deny policy of spike F2/S-5 only. The product policy is the root deny.toml, which is written at M1.
+
+[graph]
+# The product target, and the Linux runner that runs the T1 tests.
+targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"]
+all-features = false
+no-default-features = false
+
+[advisories]
+unmaintained = "all"
+unsound = "all"
+yanked = "deny"
+ignore = []
+
+[licenses]
+# ADR 0032: MIT, BSD, ISC, Apache-2.0, MPL-2.0, CC0, Unicode, zlib, written here as SPDX identifiers.
+allow = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+]
+unused-allowed-license = "allow"
+exceptions = []
+
+[licenses.private]
+ignore = true
+
+[bans]
+# ADR 0044 asks cargo-deny for duplicate and banned crates.
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    # HTTP and TLS clients: none is admitted until ADR 0057 is accepted.
+    { crate = "aws-lc-rs" },
+    { crate = "aws-lc-sys" },
+    { crate = "curl" },
+    { crate = "hyper" },
+    { crate = "native-tls" },
+    { crate = "openssl" },
+    { crate = "openssl-sys" },
+    { crate = "reqwest" },
+    { crate = "ring" },
+    { crate = "rustls" },
+    { crate = "security-framework" },
+    { crate = "ureq" },
+    # Async runtimes: none (ADR 0055).
+    { crate = "async-std" },
+    { crate = "smol" },
+    { crate = "tokio" },
+    # CBOR libraries: none (ADR 0056).
+    { crate = "ciborium" },
+    { crate = "minicbor" },
+    { crate = "serde_cbor" },
+]
+skip = []
+skip-tree = []
+
+[bans.build]
+# A prebuilt native executable inside a crate that runs at build time, or in its dependencies, fails the check.
+executables = "deny"
+include-dependencies = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

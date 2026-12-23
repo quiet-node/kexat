@@ -1,0 +1,9 @@
+[package]
+name = "kexat-ssh-rules"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+kexat-types = { path = "../kexat-types" }
+kexat-wire = { path = "../kexat-wire" }
