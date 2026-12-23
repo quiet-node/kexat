@@ -1,0 +1,303 @@
+# ADR 0060: Wire format for release 0.1: one flat frame, the hello, and the courier job and reply
+
+## Status
+
+Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. The fields of the fixed lines rest on the Proposed amendments pending PRD OQ-149, OQ-165 and OQ-169. Admits no dependency. No new security claim; in SEC 11.3.1 one stated limit is reworded, since the reply-withheld code of 0.1 says that the request may have been sent (PRD OQ-175, open).
+
+## Date
+
+2026-12-22
+
+## Context and problem
+
+Release 0.1 (ADR 0059) has three programs that talk over local Unix sockets: `kexat` (the command and the MCP server), the core `kexatd`, and the courier. ADR 0059 item 12 fixes the principle: the core reads only flat, length-prefixed, fixed-field frames, through one decoder with a size cap, a depth cap and a typed error. No record says which bytes make a frame, what each side says first, or which fields a courier job and its reply carry. Without that, the three programs cannot be built apart and still fit together, and no fuzz harness or test vector can be written before the code.
+
+This ADR fixes three things: the frame, the hello, and the courier job with its reply. It gives each call listed in section 2 a number and a size cap. The hand-over of `kexat run`, the staged import, the backup copier and the root steps get only a reserved range of numbers there, and the record that owns each of them sets its numbers and caps. This ADR does not list the fields of the single agent calls, the root steps, the staged import or the backup messages: each belongs to the record that owns the call, and each uses the frame of this ADR.
+
+## Requirements and constraints
+
+- One decoder per boundary with a size cap, a depth cap and a typed error; reject, never repair; no panic on hostile input; cap before allocation (AGENTS.md section 7.1 and 7.3; ADR 0005; ADR 0059 item 12).
+- No CBOR library (ADR 0056), no async runtime (ADR 0055), no new crate (ADR 0044), no parser of agent-supplied structured data in the core (AGENTS.md section 7.3; ADR 0059 item 27).
+- Headers reach the core as one length-capped opaque field, and path and query as another; the courier's request writer alone checks their content (ADR 0059 item 27, ADR 0057).
+- An agent request carries a body of at most 1 MiB (SA 4.9.1), and a value is at most 64 KiB (PRD PD-38, ADR 0028).
+- Secret bytes live only in the secret buffer type (AGENTS.md section 7.2).
+- Peer admission by uid on both sides, and the client's own check of the core account uid before it sends any byte (ADR 0059 item 12; SA 4.1), stay as they are.
+- Refusals that PD-10 makes indistinguishable have the same bytes on the wire.
+- A session is identified by the root process rule of ADR 0029; no safety property depends on a session label.
+- The courier's rules (AGENTS.md section 3 rule 3): the destination only from the record, or for the update check the one compiled-in address; the secret only in its one recorded header; no redirects; the reply scrubbed; one fresh process per job; no reach into the vault.
+
+## Options considered
+
+1. **One flat frame with a 16-byte header on every channel (chosen).** Length, protocol version, kind and operation id in a fixed header, then a flat list of tagged fields, with a cap for each kind.
+2. **Reuse the helper frame of SA 4.3 unchanged.** `u32 length || u8 type || payload`, with one cap for all requests.
+3. **CBOR or JSON messages.**
+4. **Several requests in flight on one connection (pipelining).**
+
+## Trade-off analysis
+
+- Option 2 has no version in the frame and no id to match a reply to its request. Its single request cap of 256 KiB, set by the ssh-agent limit, cannot carry a 1 MiB request body. Option 1 keeps its field encoding and changes only the header and the caps.
+- Option 3 needs either a crate that the allowlist does not hold, or a hand-written nested parser in the core. Both are ruled out (ADR 0056, AGENTS.md section 7.3), and nesting buys nothing here: every message is a short flat list.
+- Option 4 saves connections, but the core would need reordering, a queue for each connection and a rule for a half-read frame behind a slow one. A client that wants parallel calls opens more connections instead, which the thread model of ADR 0055 already serves.
+- A cap for each kind is stricter than one cap for each socket: a 4 KiB call cannot make the core allocate 1 MiB.
+
+## Security and operational implications
+
+Guards of AGENTS.md section 3 rule 3 that touch these bytes, one by one:
+
+- **Peer admission and floors:** unchanged. The uid check runs first, on both sides, before any byte of a frame is read or sent. The build, protocol version and client kind in the hello are what the peer declares; they refuse an honest older client and admit nobody (ADR 0059 item 12).
+- **Refusal indistinguishability (PD-10):** kept. A refusal in the PD-10 set is one reply frame with the same kind, length, fields and code for every cause, and carries no detail. The fields of the fixed lines depend on the state of the core, its backups, its update check and the free disk space, never on the request or its cause. Decoder errors are decided from the frame alone, before any vault lookup, so they reveal nothing about the vault.
+- **Single-use request ids:** untouched. The operation id is a different thing: it only matches a reply to its request.
+- **Write limits and token buckets, header allowlist, egress limits:** untouched; this ADR only carries their inputs. The frame has no field that turns a check off.
+- **The courier's rules:** kept. The recorded host travels beside the request's host, so the courier can make the comparison of SA 3.14. The secret has one field, and its header name and prefix come from the record. The reply is scrubbed by the courier and again by the core. One connection carries one job. No field names a vault object.
+- **The lock on restart, logout, crash and update, the Seal, the approval statement, Touch ID binding, passkey user verification, popup text:** not touched. A hello is answered while the core is locked. Every reply also carries the state of the core, its reason and the flags of the fixed lines (section 2), so an agent learns them; ADR 0059 and the ADR 0017 amendment pending PRD OQ-169 already put those lines in every `kexat` reply. They carry no vault content, and no reason names a record, a file name or a path.
+- **Fail closed:** every deviation from this format ends the connection or the job. Nothing is repaired, defaulted or skipped.
+
+Operational effects:
+
+- The worst case for buffered agent requests is 32 connections (SA 3.2) times the largest agent request cap of 1,114,112 bytes, about 34 MiB for each socket.
+- Kernel socket buffers hold secret bytes while a frame that carries one is in transit. That sink exists for any socket format; it is listed with the unavoidable sinks that F2/S-2 owns.
+
+## Evidence
+
+- VERIFIED (repository, 2026-12-22): the principle, admission and the split of request checks (ADR 0059 items 12 and 27); the open items this ADR answers (ADR 0044, Security and operational implications and Consequences; ADR 0050, Decision); the helper frame and its caps (SA 4.3); the courier job's contents and its core-side decoder rule (SA 4.3.1); the body cap (SA 4.9.1); the connection cap (SA 3.2); the pre-admission deadline (SA 4.1, itself Proposed) and the call deadlines (SA 4.1); the value cap (PRD PD-38).
+- VERIFIED (RFC 9112 section 3, rfc-editor.org, read 2026-12-22): it recommends that senders and recipients support request lines of at least 8000 octets. This is the basis of the 8 KiB cap on path and query.
+- Computed from the tables below: the fields of a `send` job other than the body, all at their caps, add up to under 108,000 bytes with their tags and lengths, which fits the 128 KiB (131,072 bytes) that the job cap leaves beside a 1 MiB body.
+- UNVERIFIED: that a refusal frame written just before the core closes a connection always reaches the client on macOS. The design does not rely on it: a client that gets no frame reports `vault_unavailable`, or the reply-withheld code for an `http_request` whose whole frame it has written (section 1).
+- UNVERIFIED: that the caps are large enough for real use. They are starting values; F2/S-6 records any request or reply that exceeds one.
+
+## Decision
+
+### 1. The frame
+
+Every message on `run/agent.sock`, `run/owner.sock` and the courier's socket is one frame: a 16-byte header, then the payload. All integers are unsigned and big-endian.
+
+| Offset | Size | Field | Meaning |
+|---|---|---|---|
+| 0 | 4 | `length` | Payload length in bytes, header not counted |
+| 4 | 2 | `proto` | Protocol version of this channel |
+| 6 | 2 | `kind` | Message kind; the high bit `0x8000` marks a reply |
+| 8 | 8 | `op_id` | Operation id |
+
+The payload is a flat list of fields, each `u16 tag || u32 len || bytes`, with no padding. Rules:
+
+- Depth is 1: a field never contains fields.
+- Tags never decrease. A tag appears once, unless its table marks it repeatable with a maximum count. A list of pairs is two repeatable tags, one for each column; the nth value of one belongs to the nth value of the other, and unequal counts are refused.
+- A frame rule is a rule of this section, or a rule that a table or the text of a kind states about a field's presence, order, count or length, a total for a group of fields, the size or value of an integer, or the byte range of an ASCII field, whether it holds for the field alone or depends on another field; the peer floor of the hello and the writer's rules of section 4 on header lines, in the headers field or injected, their number and length included, are not. Breaking a frame rule is an error. Examples: an unknown tag, a tag out of order, a duplicate, a missing required field, a field under its least length or over its cap, a group of fields over its total, an integer field of the wrong size or outside its range, a field that the code forbids, a value that vault_state forbids, unequal counts in a list of pairs, a trailing byte, or a field that runs past the payload. Every other rule on a value, for example the form of a host or of a header line, or the peer floor, is checked after the decoder, as stated below and in section 3.
+- Text fields hold bytes. A field that a table calls ASCII is refused if it holds a byte outside the stated range.
+- There is no continuation: one request is one frame and one reply is one frame. An operation that moves more data than one frame uses several requests of its own kinds.
+- Frames carry no file descriptors in 0.1. Readers pass no ancillary buffer.
+
+**Protocol version.** Each channel (agent socket, owner socket, courier socket) has its own version number. All three are 1 in 0.1, and 1 is the only version supported. The reader checks `proto` on every frame, and refuses any other value; the one exception is the refusal frame below, which a client accepts with any `proto`. The side that serves requests answers a wrong value with `client_outdated` and closes; a client only closes. A later version follows the range policy of SA 4.1 rule 4 on the agent and owner sockets; the courier socket always needs an exact match, since the core and the courier are installed together.
+
+**Parts that never change.** In every later version, these stay as they are here, so that two programs of different versions can always tell each other so: the header layout, the kind `0x8000` with its payload, and the numbers of the two codes it may carry, `client_outdated` and `invalid_request`.
+
+**Refusal frame, kind `0x8000`.** It answers a frame that the decoder refused, or a hello that decoded and was then refused with `client_outdated` or `invalid_request`. Its payload is exactly one field, tag `0x0001`, the `u16` code, which is `client_outdated` or `invalid_request`; any other number, 0 included, is outside its range, so the frame does not decode. Its cap is 8 bytes and its length is always exactly 8; any other length is an error at step 4 below, before any allocation. It carries the sender's own `proto` and the `op_id` it received. A stream that ends or times out before a frame is complete gets no frame, only a close. The sender closes the connection after it. A client accepts this kind with any `proto`.
+
+**Decoder order.** The reader works in this order and stops at the first error:
+
+1. Read the 16 header bytes.
+2. Check `proto`. A client skips this check when `kind` is `0x8000`.
+3. Check that `kind` is one this socket accepts in this direction. Each socket accepts only its own kinds. On the agent and owner sockets the core accepts only the hello as the first frame and never accepts it later.
+4. Check `length` against the cap of that kind, before any allocation. For the kind `0x8000`, `length` must be exactly 8.
+5. Check `op_id`.
+6. For each field: read tag and length, and check every frame rule on that field alone, or on a total for a group of fields, that the kind, the tag and the length settle, before any byte of the value is read: for example the tag, its order and count, the least length, the cap, the exact size of an integer field, a group total and the bytes left. No frame rule on a length depends on the value of another field. Then read the value straight into its destination and check every frame rule on that value alone, given the kind and the socket, for example the range of an integer or the byte range of an ASCII field. A field that a table marks secret is read straight into the secret buffer type and never into another buffer.
+7. After the last field, check every frame rule that depends on another field, for example a field that the code requires or forbids, a value that vault_state bounds, and equal counts in a list of pairs; then check that every required field arrived and that no byte is left.
+
+These frame checks run inside step 1 of SA 4.4, after the uid check has admitted the peer, and end before step 2; the order of that section is unchanged. They check the header and every frame rule. The checks of the hello that follow the decoder (section 3), the peer floor among them, also run in step 1. The other checks of a field's value run in the later steps of that section: its form and canonical encoding at step 3, for example a malformed host, and what it refers to from step 5 on; the courier's writer alone checks the content of the headers and of the path and query (section 4). Each step has its own typed error inside the program. What the side that serves requests then puts on the wire is one of these:
+
+- **The stream ended, failed or passed its deadline** in step 1 or step 6: no frame, only a close.
+- **Any other error of steps 2 to 7:** a refusal frame, with `client_outdated` for step 2 and `invalid_request` for the rest, then a close.
+- **A hello that decoded in full and then fails a check of section 3:** a close in every case. `client_outdated` and `invalid_request` go in a refusal frame, and `owner_channel_busy` goes in the hello reply.
+- **Any other request that decoded in full and then fails a check on its meaning,** such as a method that is not on the allowlist: an ordinary reply with its code. On the agent and owner sockets the connection stays open; the courier exits after its one reply, whatever the code (section 4).
+
+**Operation id.** On the agent and owner sockets the hello has `op_id` 1 and each later request has the previous id plus 1; anything else is an error. A reply repeats the id of its request. The id matches a reply to its request and has no other use: it is not the single-use request id of the approval records.
+
+**One request at a time.** A connection has one request open. The core reads the next frame only after it has written the reply. A client that wants parallel calls opens more connections, each with its own hello, within the caps of SA 3.2 and 4.1; they belong to one session by the root process rule of ADR 0029. Closing a connection does not undo an operation that was already committed or a request that was already sent.
+
+**Deadlines.** Once the first byte of a frame is read, the rest must arrive within 10 seconds; a frame must be written within 10 seconds. A miss closes the connection. There is no limit on idle time between requests. The time a request takes between its frame and its reply follows SA 4.1.
+
+**The client's side.** A client decodes replies with the same rules. It accepts only the reply kind of its open request or a refusal frame, each with the `op_id` of that request. Anything else, a close or a missed deadline is `vault_unavailable`, a code the client makes itself and that never travels. `http_request` is the exception: once the client has written the whole request frame, a close, a missed deadline or an answer that does not decode or does not match the open request is the reply-withheld code (number 20), which the client then makes itself. This is how the code of PRD PD-82 reaches an agent whose core restarted. In these cases the client cannot tell whether the request was sent, so it errs toward "may have been sent", and an agent does not blindly resend. A refusal frame that decodes is a valid answer to `http_request` too: the client reports its code as received, because the core sends that frame only for a frame it did not accept, so the request never reached step 2 of SA 4.4 and nothing was sent. When a write fails, the client reads once for a refusal frame before it reports `vault_unavailable`.
+
+### 2. Kinds and caps on the agent socket
+
+A cap is the largest allowed `length`. A reply has the kind of its request with the high bit set. The core never sends a reply over its cap; the record that owns a call says how it stays below it.
+
+| Kind | Call | Request cap | Reply cap |
+|---|---|---|---|
+| `0x0001` | hello | 256 B | 2 KiB |
+| `0x0010` | `find_secrets` | 4 KiB | 256 KiB |
+| `0x0011` | `session` | 4 KiB | 64 KiB |
+| `0x0012` | `http_request` | 1 MiB + 64 KiB | 1 MiB + 128 KiB |
+| `0x0013` | `create_secret` | 256 KiB | 128 KiB |
+| `0x0014` | `set_value` | 128 KiB | 4 KiB |
+| `0x0015` | `edit_item` | 128 KiB | 4 KiB |
+| `0x0016` | `delete_item` | 4 KiB | 4 KiB |
+| `0x0017` | `restore_version` | 4 KiB | 4 KiB |
+| `0x0018` | `reveal` | 4 KiB | 128 KiB |
+| `0x0019` | `write_headroom` | 4 KiB | 4 KiB |
+
+Reserved for the records that own them, and refused until those records define them: `0x0020` to `0x003F` for the hand-over of `kexat run` and the staged import, `0x0040` to `0x005F` for the backup copier, and `0x0080` to `0x00FF` for the root steps on the owner socket. No kind may have a cap above 1 MiB + 128 KiB. A number is used once across all channels and is never reused. A call that its own record drops or renames loses or keeps its number here by an amendment; this table does not decide which calls 0.1 has.
+
+**Fields common to every reply except the refusal frame.** Tags `0x0001` to `0x000F` are kept for these; the fields of a kind start at `0x0010`.
+
+| Tag | Field | Type | Rule |
+|---|---|---|---|
+| `0x0001` | code | `u16` | Required. 0 means the operation succeeded |
+| `0x0002` | detail | `u16` | Optional, only where the paragraph on `detail` below allows it |
+| `0x0003` | retry_after_s | `u32` | Present with `rate_limited` and with no other code |
+| `0x0004` | backup_stale | `u8`, 0 or 1 | 1 tells `kexat` to show the staleness banner, under the conditions of the ADR 0059 amendment pending PRD OQ-165. 0 while vault_state is not 6, because the line of vault_state takes the banner's place |
+| `0x0005` | notice | `u8`, 0 or 1 | 1 while a notice for the owner is open, under the ADR 0059 amendment pending PRD OQ-149. It never says which notice |
+| `0x0006` | vault_state | `u16`, 1 to 6 | A state of SA 7.1: 1 uninitialized, 2 degraded, 3 locked, 4 unlocking, 5 held, 6 unlocked |
+| `0x0007` | state_reason | `u16`, 0 to 12 | The reason for `held` or `degraded`, from the list below; 0 in every other state |
+| `0x0008` | state_detail | `u32` | The one number that a reason may need, from the list below; 0 otherwise |
+| `0x0009` | backup_failed | `u16`, 0 to 4 | The reason that the failed-backup line of the amendment pending PRD OQ-165 names: 1 the last attempt to write a backup file failed, 2 it was paused or postponed, 3 free space is below the floor, 4 an accepted change has had no finished backup file for more than 10 minutes. 0 when none is true. When several are true, the smallest number is sent |
+| `0x000A` | check_pending | `u8`, 0 or 1 | 1 while vault_state is 6 and the check of copy 1 has not finished since the last start (ADR 0017 amendment pending PRD OQ-169) |
+| `0x000B` | copy2_stale | `u8`, 0 or 1 | 1 while copy 2 is set up and its status line is due after 7 days, under the ADR 0059 amendment pending PRD OQ-165. 0 while vault_state is not 6 |
+
+**The fields of the fixed lines.** Tags `0x0004` to `0x000B` tell `kexat` which fixed lines to show with its reply. All eight are required in every reply on the agent and owner sockets except the refusal frame, those to the backup copier included, and none is allowed on the courier socket. They are the same for every request at a given moment, whatever its outcome, and their sizes never vary. The core sends numbers and `kexat` holds the texts. When `kexat` makes a code itself or receives a refusal frame, it shows the lines of the last reply on that connection, and none if there was no reply.
+
+- **State reasons.** For `held` (ADR 0017 amendment pending PRD OQ-169): 1 the committed vault is below the high-water mark, 2 a newer backup name, 3 a supersession marker; when several are true, the smallest number is sent. For `degraded` (that amendment, SA 5.7 and SA 7.1): 4 data missing, 5 vault key or database damaged, 6 trust anchors do not match, 7 build too old, 8 migration failed, 9 cannot back up before upgrading, 10 this build cannot open your vault, 11 the SQLCipher runtime guard failed, 12 a cause that no record names.
+- **State detail.** With reason 4 it is the check that the key file failed (ADR 0008 amendment of 2026-12-22), 0 when the file is absent or no key file was refused: 1 the open or a read of a file that is present failed, a symbolic link included, 2 not a regular file, 3 wrong owner, 4 wrong permission bits, 5 link count, 6 access control list, 7 too short, 8 magic, 9 format version, 10 length, 11 all-zero vault id, 12 a vault id that differs from the Vault row. With reasons 7, 8 and 10 it is the build number to install, 0 when the core cannot name one.
+- **Pending questions.** The amendments that define these lines are Proposed. If one of the questions is ruled differently, this table changes with it before this ADR is accepted. If the reason for a state is not to reach an agent, the core sends on `run/agent.sock` vault_state 6 when it is unlocked and 3 in every other state, with state_reason and state_detail 0.
+
+`detail` is allowed with two codes only. With `invalid_request` it is the tag of the field that failed, and it is set only by checks that run before step 5 of SA 4.4, which read no vault content. With `upstream_error` it is a reason from the table in section 4. A reply whose code is not 0 carries only the common fields, unless the record that owns the call says otherwise for a code outside the PD-10 set. So a field that SA 4.5.1 adds to the reply of a kind, such as `value_changed`, is sent only in a reply with code 0, and the change notice goes in the first such reply in which a session gets the record (ADR 0059 amendment of 2026-12-22 pending PRD OQ-160, item 6). No reply carries free error text: `kexat` turns the code into the fixed text of SA 4.12.
+
+**Code numbers.** SA 4.12 owns the names and texts; this table owns the numbers. They are not exit codes, which are not unique.
+
+| Number | Code | Number | Code |
+|---|---|---|---|
+| 0 | success | 11 | `invalid_token` |
+| 1 | `client_outdated` | 12 | `forbidden_request` |
+| 2 | `invalid_request` | 13 | `unscannable_response` |
+| 3 | `vault_locked` | 14 | `rate_limited` |
+| 4 | `nothing_available` | 15 | `agent_write_limit` |
+| 5 | `wrong_place` | 16 | `vault_busy` |
+| 6 | `ambiguous_secret` | 17 | `storage_error` |
+| 7 | `unsupported` | 18 | `version_conflict` (ADR 0059 item 24) |
+| 8 | `handover_not_enabled` | 19 | courier busy (name `courier_busy` recommended in SA 4.12) |
+| 9 | `upstream_error` | 20 | reply withheld (name `reply_withheld` recommended in SA 4.12) |
+| 10 | `bad_host` | 21 | private-address refusal (name `private_address` recommended in SA 4.12) |
+| | | 22 | `owner_channel_busy` (SA 4.1, 4.12) |
+| | | 23 | signup match (name `signup_match` recommended in SA 4.12; PRD AC-85) |
+
+A new code takes the next free number, a number is never reused, and a reader that meets an unknown number treats the reply as malformed. Codes that only 0.2 can give (approvals, Touch ID) get numbers with 0.2; `invalid_token` keeps 11, though 0.1 never gives it. Four more names that SA 4.12 recommends for 0.1 take 24 `storage_full`, 25 `import_too_large`, 26 `remote_session` and 27 `clock_error`; the free-disk floor answers 17.
+
+### 3. The hello
+
+The hello is the first frame on every connection to `run/agent.sock` and `run/owner.sock`, and appears only once. Before it sends the hello, the client checks the uid of the socket's peer against the core account uid recorded at install and sends nothing if they differ (SA 4.1). Where the client reads that uid from is for the record that owns the check. The core checks the client's uid before it reads.
+
+Request, kind `0x0001`, `op_id` 1. The protocol version is in the header.
+
+| Tag | Field | Type | Rule |
+|---|---|---|---|
+| `0x0010` | build | `u32` | Required. Build number of the client |
+| `0x0011` | client_kind | `u16` | Required. 1 command line, 2 MCP server, 3 `kexat run`, 4 root step, 5 backup copier; any other value is refused with `invalid_request` |
+| `0x0012` | session label | 1 to 64 bytes of ASCII 0x20 to 0x7E | Optional |
+
+Reply, kind `0x8001`:
+
+| Tag | Field | Type | Rule |
+|---|---|---|---|
+| `0x0001` | code | `u16` | 0, or `owner_channel_busy` on `run/owner.sock` |
+| `0x0004` to `0x000B` | the fields of the fixed lines | | As in section 2; vault_state is the state of the core |
+| `0x0010` | build | `u32` | Build number of the core |
+| `0x0012` | peer_pid | `u32` | Only with `owner_channel_busy`: the process id of the live connection's peer |
+| `0x0013` | peer_path | 1 to 1,024 bytes | Only with `owner_channel_busy`, and left out when the core could not read it: the executable path of that peer |
+
+Rules:
+
+- The whole hello must arrive within the 2-second pre-admission deadline of SA 4.1. A connection past it is closed without a reply.
+- Any other first frame fails step 3 of the decoder order, so it gets a refusal frame with `invalid_request` and a close. A `proto` other than 1, or a build below the peer floor, is refused with `client_outdated` in a refusal frame and a close.
+- A second connection to `run/owner.sock` while one is live gets `owner_channel_busy` as its hello reply, with the peer fields and without build, and a close (SA 4.1). The client shows the peer fields as reported, not as proof. With every other code the two peer fields are refused, and build is required.
+- `client_kind` and the label are what the client says. They are used for display and the log, grant nothing and refuse nothing beyond their own format. The kinds that a connection may use depend on the socket and the peer's uid, never on `client_kind`.
+- A label that breaks the rule is refused with `invalid_request`, not repaired. `kexat` leaves the label out when the name it was given does not conform.
+- The hello is answered in every lock state. After it, while the core is not `unlocked`, each request is decoded in full and then answered under the unchanged order of SA 4.4, which gives an agent `vault_locked`. The messages of the backup copier are not agent requests: the core answers them in every state, as the ADR 0059 amendment pending PRD OQ-165 sets. The root steps of `run/owner.sock` that run before unlock are served as their own records set.
+- The checks of the hello run in this order: the fields, the peer floor, then the live owner connection. So a build below the floor gets `client_outdated` even while another owner step is connected.
+- After a core restart the client connects again, sends a new hello and gets a new session (SA 4.1).
+
+Example, a command-line client of build 42 with the label `demo`: the header is `0000001c 0001 0001 0000000000000001`, and the payload of 28 bytes is `0010 00000004 0000002a`, `0011 00000002 0001`, `0012 00000004 64656d6f`.
+
+### 4. The courier job and its reply
+
+The core opens one connection for each job, and both sides check the peer's uid before any byte (SA 3.14, 4.3.1). The job is the first and only request frame, and there is no hello. The courier answers with one frame, wipes the value and exits. The `op_id` is always 1, since a connection carries one job, and any other value is an error. The courier learns no count of earlier jobs.
+
+**`send`, kind `0x0100`, cap 1 MiB + 128 KiB.** Every field is required unless marked optional. The type and cap of each row are frame rules of the courier's decoder; the last column names the other check of the value and the program that makes it.
+
+| Tag | Field | Type and cap | Filled from | Checked by |
+|---|---|---|---|---|
+| `0x0010` | recorded host | ASCII 0x21 to 0x7E, 1 to 253 bytes | The record | Core, its length when the record is saved (ADR 0016 amendment of 2026-12-22); courier compares it with the next field, byte for byte |
+| `0x0011` | request host | ASCII 0x21 to 0x7E, 1 to 253 bytes | The agent's request, after the core compared it with the record | Core, then courier |
+| `0x0012` | port | `u16`, 1 to 65535 | The record | Core |
+| `0x0013` | recorded as private | `u8`, 0 or 1 | The record; never the request | Courier, in its private-address check of every resolved address (ADR 0050, SA 4.9.3 step 1) |
+| `0x0014` | method | ASCII 0x21 to 0x7E, 1 to 32 bytes | The request | Core, against the method allowlist |
+| `0x0015` | path and query | 1 to 8,192 bytes, opaque to the core | The request | Courier's writer |
+| `0x0016` | headers | 0 to 32 KiB, opaque to the core | The request | Courier's writer |
+| `0x0017` | injected header name | 1 to 64 bytes | The record | Core, its length of at most 64 bytes when the record is saved (ADR 0016 amendment of 2026-12-22) and the frame cap before the job; courier's writer, the injected header rule |
+| `0x0018` | injected prefix | 0 to 64 bytes | The record | Core, its length of at most 32 bytes when the record is saved (ADR 0016 amendment of 2026-12-22) and the frame cap before the job; courier's writer, the injected header rule |
+| `0x0019` | secret value | 1 byte to 64 KiB, secret | The record | Courier's writer, inside the secret buffer |
+| `0x001A` | body | 0 to 1 MiB, optional | The request | Core, length only |
+| `0x001B` | total time left | `u32`, 1 to 55,000 ms | The core | Courier |
+| `0x001C` | idle limit | `u32`, 1 to 20,000 ms | The core | Courier |
+| `0x001D` | response cap | `u32`, in 0.1 exactly 1 MiB for `send` and exactly 8 KiB for `update_check` | The core | Courier |
+
+- The scheme is always `https` and has no field, so no job can ask for anything else.
+- The headers field is zero or more lines, each `name: value` followed by CRLF, with exactly one space after the colon, at most 100 lines, and nothing after the last CRLF. The courier's writer splits it, and applies the checks of ADR 0057 and ADR 0059 item 27: header names and values, the dropped-header list, the path grammar, and the injected header rule. They include the two refusals of ADR 0057 for every job: an injected header line of more than 8,192 bytes, CRLF included, and an agent header named `Range` or `If-Range`. A failed check is `forbidden_request`, before name resolution, with no detail, so the reply carries no length.
+- The secret goes only into the header named by `0x0017`, after the prefix of `0x0018`.
+- Before it writes a `send` job, the core checks the recorded header name and prefix against their frame caps: 1 to 64 bytes for the name and 0 to 64 bytes for the prefix. If one is out of range, it writes no job and the call ends as `forbidden_request`, with no detail. The core already checks their lengths when the record is saved, at most 64 bytes for the name and at most 32 bytes for the prefix, and that they are valid UTF-8 (ADR 0016 amendment of 2026-12-22), so a recorded name or prefix out of range at this point means a fault in the core. The frame caps are transport limits and not part of the injected header rule of SA 4.9.1, so ADR 0059 item 27 still holds: the core does not check the form of the name and prefix, and the courier's writer checks that rule at send time, its prefix limit of 32 bytes included, with a break of it as `forbidden_request`. If the ADR 0059 amendment pending PRD OQ-143 is accepted, the core also checks that rule when a blind record is saved, and the writer's check at send stays. A job that still breaks a frame cap means a fault in the core: the courier's decoder answers with the refusal frame, and the agent gets `upstream_error` with reason 8.
+- A missing body means that the request has no body. A body of length 0 means an empty body.
+- The two hosts must be equal. If they differ, the courier opens no connection and answers with an ordinary reply whose code is `invalid_request`. The core compared them first, so this means a fault in the core: the agent gets `upstream_error` with reason 8.
+- Times are the time left when the core writes the job, since the two programs share no deadline value. The core keeps its own deadline and ends the job if the courier does not.
+- The response cap is the courier's cap of SA 4.9.1, not the agent's `max_response_bytes`, which the core applies itself after its own scrub (ADR 0057).
+
+**`update_check`, kind `0x0101`, cap 16 KiB.** The job uses the tags above for request host, port, path and query, total time left, idle limit and response cap, and no other field. The core fills host, port and path from the one address compiled into it (PRD PD-71), so the courier holds no destination of its own. The method is always `GET`, there are no agent headers and no secret, and nothing in the job comes from an agent or the vault. The response cap is 8 KiB.
+
+**`send` reply, kind `0x8100`, cap 1 MiB + 128 KiB.** With a code other than 0 it holds only the common fields.
+
+| Tag | Field | Type and cap | Rule |
+|---|---|---|---|
+| `0x0001` | code | `u16` | 0, `upstream_error`, `unscannable_response`, `forbidden_request`, `invalid_request` (the two hosts differ) or the private-address refusal |
+| `0x0002` | detail | `u16` | Required with `upstream_error`, absent otherwise |
+| `0x0010` | status | `u16`, 200 to 999, never 206 | Required with code 0 |
+| `0x0011` | truncated | `u8`, 0 or 1 | Required with code 0 |
+| `0x0012` | scrubbed | `u8`, 0 or 1 | Required with code 0 |
+| `0x0013` | redirect location | 1 to 8,192 bytes | Optional, only with a status of 300 to 399 |
+| `0x0014` | header name | 1 byte to 64 KiB, repeatable, at most 100 | Optional; same count as `0x0015` |
+| `0x0015` | header value | 0 to 64 KiB, repeatable, at most 100 | Optional; all names and values together at most 64 KiB |
+| `0x0016` | body | 0 to 1 MiB | Required with code 0 |
+
+**`update_check` reply, kind `0x8101`, cap 16 KiB.** The code is 0, `upstream_error`, `unscannable_response` (a `Content-Encoding` other than identity, ADR 0057), `forbidden_request` (the writer refused the path, which means a fault in the core) or the private-address refusal; `detail` is required with `upstream_error` and absent otherwise; the core treats every code other than 0 as a failed check for updates; with code 0 the body field `0x0016` of at most 8 KiB is required: the raw bytes, which the core treats as hostile (SA 6.23). The reply carries no other field. Only status 200 gives code 0. Any other status, a redirect included, is `upstream_error` with reason 9, and a body over the cap is `upstream_error` with reason 10, never cut.
+
+**Reasons for `upstream_error`:** 1 name resolution, 2 connect, 3 TLS, 4 deadline, 5 closed early, 6 malformed response (a status below 200 that is not a skipped interim response included), 7 response head too large, 8 courier failed, 9 unexpected status, 10 body too large. A `send` reply may carry 1 to 7, and an `update_check` reply 1 to 7, 9 or 10. A courier reply with any other reason, 8 included, did not decode.
+
+The two deadlines end differently. At the idle deadline the courier closes the upstream connection, wipes the value, sends reason 4 and exits. At the total deadline it exits without a reply (ADR 0057), so the core makes reason 4 itself when a job ends without a reply at or after the core's own total deadline. The core accepts only the reply kind of the job it sent, with `op_id` 1, and makes reason 8 for every other end without such a reply that decodes: a crash, a refusal frame, a reply of another kind or with another `op_id`, or a reply that did not decode. This rule is for the courier socket only; what a client makes of a refusal frame is in section 1.
+
+Rules for the reply:
+
+- The caps of the reply apply after the courier's scrub. A marker makes a reply longer only when it replaces fewer than its 8 bytes, which the 8-byte minimum for an API key rules out once the ADR 0020 amendment of 2026-12-22 on the exact forms (Proposed, PRD OQ-154) is accepted. When the courier stops reading a `send` body at its 1 MiB cap, a body of exactly 1 MiB included, it follows the cut rule of ADR 0057 (PRD OQ-112): it scrubs all the bytes it holds, then drops the constant 49,152 bytes of decoded body, without condition and without setting `scrubbed`, and marks the reply `truncated`. The cut below does not rely on that: a body that is over 1 MiB after the scrub is cut to 1 MiB and marked `truncated` too; this is safe because every whole form of the value is already replaced. An `update_check` body is never cut. Headers or a redirect location over their caps give `upstream_error` with reason 7.
+- A `send` reply from the server that is a byte range (status 206, or a `Content-Range` header) is refused, as ADR 0057 requires; the code recommended here is `unscannable_response`, because a slice can hold a part of the value that no scrub finds. For `update_check`, a `Content-Range` header with status 200 gives the same code, and status 206 gives reason 9 like any other status.
+- The redirect location is scrubbed like a header. The courier never follows it.
+- The core decodes the reply as hostile input. It then removes `Set-Cookie` and `Vault-*` headers, scrubs again, headers as the line `name: value`, and only then cuts the body to the agent's `max_response_bytes` (SA 4.3.1, 4.9.4).
+- A bad reply ends that job only. It never ends the core.
+
+### 5. Tests that come first
+
+The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the code: a byte vector for each kind of this ADR, one rejecting vector for each rule of the decoder, a field of the wrong length for each integer type among them, each cap tested at the cap and one byte over it, each least length tested at that length and, above zero, one byte under it, a header name of 65 bytes and a prefix of 33 bytes, each refused when the record is saved, a recorded header name of 0 and of 65 bytes and a recorded prefix of 65 bytes, each given to the core's job builder as a record that did not pass the save check and ending as `forbidden_request` with no job written, a prefix of 33 bytes, handed to the courier in a job that the test builds without the core and refused by the writer with `forbidden_request`, and a fuzz harness for each channel in the 24-hour gate: FZ-09 feeds raw hostile frames to the core's frame decoder on the agent and owner sockets and to the client's decoder of replies, and FZ-14 covers both directions of the courier socket.
+
+## Consequences and accepted compromises
+
+- One decoder with one table for each kind serves every channel; the table is the only thing that differs.
+- The helper frame of SA 4.3 is not changed. 0.1 has no parser helper; whether the helper takes this frame in 0.2 is decided then.
+- A client that sends one malformed frame loses its connection. That is meant: a stream that is out of step cannot be trusted to find the next frame.
+- Two copies of the host travel in a job so that the courier can compare them. The cost is at most 253 bytes.
+- The agent learns only `invalid_request` for a malformed frame, not which rule failed. The exact rule is in the core's own typed error.
+- The reply-withheld code that `kexat` makes itself also covers a request that was never sent, because the client cannot tell. PRD PD-82 and the PRD texts that follow it (OQ-175 lists them) word the code as "sent"; the 0.1 text of SA 4.12 says "may have been sent". Whether they take the 0.1 wording is raised as PRD OQ-175, and they stay as they are until it is ruled. The cost is that an agent sometimes checks an outcome that never happened; the other choice, `vault_unavailable`, would not give the code that PD-82 requires after a core restart.
+- An agent whose path, headers or response head exceeds a cap cannot make that request through Kexat.
+- ADR 0044 still leaves JSON handling and the MCP layer open; `kexat` handles both outside the core.
+
+## Revisit conditions
+
+- F2/S-6 records a real request or reply that exceeds a cap.
+- 0.2 adds the app, whose messages are pushed by the core and may carry file descriptors (SA 4.2): this ADR has neither.
+- ADR 0057 is rejected, or changes who checks the header lines or how the response is cut.
+- A call needs more than one frame for one reply.
+- F2/S-1 finds a crash or a hang that comes from the format rather than from a mistake in the code.
