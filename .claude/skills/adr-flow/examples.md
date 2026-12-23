@@ -13,7 +13,7 @@ Right:
 1. Stop. Write down which ADR and which sentence the code would contradict.
 2. Search the ADR index, the risk register and PRD section 21 for an open question on it.
 3. Write `docs/adr/NNNN-slug.md` (next free number) with status Proposed, or add a dated Amendment section to the existing ADR with the original text left in place.
-4. In the same pull request, update the dependents the change touches (SA, SEC, TM rows, risk register, PRD).
+4. In the same pull request, update the dependents the change touches (SA, SEC, TM rows, risk register, PRD). If one pull request would exceed the Keel review diff limit (300000 bytes of diff or 150 files), the dependents may instead land in linked pull requests merged back to back right after the ADR pull request, with the CTO session's ruling for that split recorded as a plain comment on the ticket (PD-113).
 5. Keep working on other items. The code that depends on the change merges only after the ADR is Accepted.
 
 ## Shape of a new ADR

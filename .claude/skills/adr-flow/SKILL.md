@@ -72,7 +72,7 @@ Accepted, Proposed, Pending, Amended, and "Superseded by NNNN" are defined in th
 | "The index says Accepted, so it is." | Section 2: an ADR's own Status section wins over any index or summary. |
 | "I will list the open questions in this new doc." | Section 5: open questions stay in PRD section 21 only. |
 | "The PD row is clearly wrong, I will change it." | Section 5 step 6: a PD row under the maintainer-approval cases of section 8 (unsure counts as under them), an escalation or a PRD requirement is raised to maintainers, never decided by an agent; any other PD row is decided by the CTO session, and by no other agent session. |
-| "I will update the dependents in a follow-up." | Section 5 step 5: in the same pull request. |
+| "I will update the dependents in a follow-up." | Section 5 step 5: in the same pull request or, when one pull request would exceed the Keel review diff limit, in linked pull requests merged back to back right after the ADR pull request, with the CTO session's ruling for that split recorded as a plain comment on the ticket (PD-113). |
 | "The ADR is Proposed, so I can promise it in the UI text." | Section 2: do not treat a Proposed ADR as confirmed in user-facing text. |
 | "I remember how the Apple API works." | Section 2: recalled facts are UNVERIFIED until checked against a fresh primary source or a spike result. |
 
@@ -90,7 +90,7 @@ Accepted, Proposed, Pending, Amended, and "Superseded by NNNN" are defined in th
 ## Verification
 
 - The ADR has every section of the MADR list, in that order, and the status is Proposed.
-- Every dependent named in section 5 step 5 that the decision touches is updated in the same pull request, and `docs/adr/README.md` matches the ADR's own Status.
+- Every dependent named in section 5 step 5 that the decision touches is updated in the same pull request or, when one pull request would exceed the Keel review diff limit, in linked pull requests merged back to back right after the ADR pull request, with the CTO session's ruling for that split recorded as a plain comment on the ticket (PD-113), and `docs/adr/README.md` matches the ADR's own Status.
 - Every citation in the text resolves: grep the ADR number, the PD row, the section number.
 - Every external fact in Evidence is labelled VERIFIED (source and date) or UNVERIFIED.
 - Run [checklist.md](checklist.md).

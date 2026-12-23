@@ -24,6 +24,7 @@ Walk this list before opening a pull request that touches `docs/adr/` or that ne
 
 ## Dependents (same pull request)
 
+- Are the dependents in the same pull request, or, where one pull request would exceed the Keel review diff limit, in linked pull requests merged back to back right after the ADR pull request, with the CTO session's ruling for that split recorded as a plain comment on the ticket (PD-113)?
 - SA section 14 and the affected section updated?
 - SEC updated, and SEC 11 if a claim changes, with TM synced?
 - TM rows, the risk register and (if a requirement changes) the PRD updated?
