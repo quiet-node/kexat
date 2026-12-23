@@ -565,11 +565,10 @@ chmod 0500 "$tmp/probe/locked"
 chmod 0000 "$tmp/probe/noaccess"
 chmod 0300 "$tmp/probe/unlisted"
 probe() { # status, answer, operation and its arguments. Run in the probe folder.
-    local status said
+    local status said call=${*:3}
     said=$(cd "$tmp/probe" && /usr/bin/perl "$probe_pl" "${@:3}" 2>&1)
     status=$?
     [ "$status" = "$1" ] && [ "$said" = "$2" ]
-    local call=${*:3}
     check "probe.pl ${call:-(no operation)}: $2" $?
 }
 while IFS=';' read -r status answer call; do
