@@ -2,7 +2,7 @@
 
 ## Outside contributions
 
-Outside contributions are not accepted yet. A contributor licence agreement (CLA) is required before the first outside contribution merges, beside the DCO sign-off (PD-122 in [the product requirements](docs/product/PRD.md)), and no outside pull request can be accepted until the CLA text and its check exist.
+Outside contributions are not accepted yet. The contribution terms are an open question for the maintainers (the contributor licence question, recorded as OQ-46 in [the product requirements](docs/product/PRD.md)), and no outside pull request can be accepted before it is settled.
 
 Issues are welcome. To report a security problem, follow [SECURITY.md](SECURITY.md) and do not open a public issue.
 
