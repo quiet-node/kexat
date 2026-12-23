@@ -161,17 +161,21 @@ cp admin-verify.sh "$tmp/verify/"
     printf 'ACCOUNT=${OWNER:-%s}\nrequire_guest() { :; }\nrequire_root() { :; }\nmktemp() { command mktemp "%s/now.XXXXXX"; }\n' "$(id -un)" "$tmp"
 } >"$tmp/verify/common.sh"
 {
-    # The mode of the install root is noted right after the script makes it, at each chown and xattr call, and
-    # just before the script opens it, so opening it any earlier shows.
-    note="stat -f %Lp \"\$SPIKE_ROOT\" >>'$tmp/root-modes'"
-    printf 'set -eu\n. "%s/verify/common.sh"\numask 077\nchown() { %s; }\nxattr() { %s; }\n' "$tmp" "$note" "$note"
-    lines admin-setup.sh '# Closed to every other' 'ls -lde ' | awk -v note="$note" -v last="echo opened >>'$tmp/root-modes'" '
-        /^chmod 0755 "\$SPIKE_ROOT"$/ { print note; print last } { print } !done && /^mkdir / { print note; done = 1 }'
+    printf 'set -eu\n. "%s/verify/common.sh"\numask 077\nchown() { :; }\nxattr() { :; }\nmodes=%s/root-modes\n' "$tmp" "$tmp"
+    # Before each command once the install root exists, functions included, its mode and the command's first line.
+    cat <<'TRACE'
+set -T
+nl=$'\n'
+trap '[ ! -d "$SPIKE_ROOT" ] || printf "%s %s\n" "$(stat -f %Lp "$SPIKE_ROOT")" "${BASH_COMMAND%%"$nl"*}" >>"$modes"' DEBUG
+TRACE
+    lines admin-setup.sh '# Closed to every other' 'ls -lde '
 } >"$tmp/setup.sh"
 /bin/bash "$tmp/setup.sh" || exit 2
 [ -n "$(ls "$SPIKE_ROOT/data")" ] && [ -z "$(find "$SPIKE_ROOT/data" \( -type d ! -perm 0700 -o -type f ! -perm 0600 \))" ]
 check "admin-setup.sh closes every folder and file of data/" $?
-[ "$(sed -n '$p' "$tmp/root-modes")" = opened ] && [ "$(sed '$d' "$tmp/root-modes" | sort -u)" = 700 ] && [ "$(wc -l <"$tmp/root-modes")" -gt 3 ]
+# Every command after the mkdir ran with the root at 0700, and the one that opens it is the last.
+[ "$(sed -n '$p' "$tmp/root-modes")" = '700 chmod 0755 "$SPIKE_ROOT"' ] && [ -z "$(grep -v '^700 ' "$tmp/root-modes")" ] &&
+    [ "$(wc -l <"$tmp/root-modes")" -gt 100 ]
 check "admin-setup.sh keeps the install root closed to every other user until its last change" $?
 # Each file of both trees, the victims included, holds one marked throwaway line of its own (AGENTS.md section 3 rule 4).
 files=$(find "$SPIKE_ROOT/data" "$SPIKE_ROOT/open" -type f | wc -l)
@@ -196,6 +200,10 @@ check "admin-setup.sh writes the volume and the file numbers of data/, its key f
     grep -qxF "$(shasum -a 256 <"$file")" "$SPIKE_ROOT/.manifest" || echo "$file"
 done)" ]
 check "admin-setup.sh writes the SHA-256 of the whole content of each file of data/ into the manifest" $?
+awk 'BEGIN { for (i = 0; i < 2000; i++) print "THROWAWAY line " i }' >"$tmp/many-lines"
+mkdir "$tmp/many" && cp "$tmp/many-lines" "$tmp/many/file"
+(. "$tmp/verify/common.sh" && DATA="$tmp/many" && manifest) | grep -qxF "$(shasum -a 256 <"$tmp/many-lines")"
+check "manifest() of common.sh hashes the whole content of a file of many lines, larger than one read block" $?
 cp -R "$SPIKE_ROOT" "$tmp/tree"
 verify() { # exit status, first words of its last run. A stamp is there only after INTACT.
     local status
