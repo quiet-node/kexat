@@ -95,7 +95,7 @@ else
   fi
 fi
 
-# 3. A package that its own maker signed and identified (the spike receipt identifier is open, PRD OQ-103).
+# 3. A package that its own maker signed and identified (the spike receipt identifier is in plan 2.1 "Identity values").
 say "$SUM  $PKG, copied to $COPY"
 if ! signature=$(pkgutil --check-signature "$COPY" 2>&1); then
   result INCONCLUSIVE "package" "not installed, the signature check failed: $signature"
