@@ -221,3 +221,5 @@ The design review of 2026-12-07 covered application security (SEC-01 to SEC-11),
 | `TM/SP-23`, `TM/SP-26` to `TM/SP-29` | R-01, R-24, R-36; R-32 only with a store listing (PD-70) |
 | No gating spike: the Seal (`F1/SP-12` and `SA/S-7` record and test it), signup and the "start as Free" setting (`TR/SP-33` informs) | R-64, R-83, R-84, R-85 |
 | No gating spike, set by ADR 0059: the one shared Free level and the recovery key shown in a terminal, and the stated limits of the setup, update, record, entry and key-minting paths | R-102, R-106, R-107, R-109, R-111, R-112, R-113 |
+
+**0.1 rows (proposed, ADR 0059 amendments of 2026-12-22 and 2026-12-23, pending PRD OQ-146).** For 0.1, where a risk row above names a source spike, the 0.1 row that takes its place in IMPLEMENTATION_PLAN section 2 carries that risk: `SA/S-16` for `F3/S1`, `SA/S-17` for `F3/S5`, `SA/S-19` for `TM/SP-26`, `SA/S-20` for `F3/S2`, `SA/S-21` for `F2/S-2`, `SA/S-23` for `F5/SP-3`, `SA/S-24` for `SA/S-7`, `SA/S-25` for `F5/SP-2`, `SA/S-26` for `F2/S-1`, `SA/S-27` for `F3/S9`, `SA/S-28` for `QA/S-2` and `SA/S-29` for `F5/SP-7`; each source spike gates 0.2 only.
