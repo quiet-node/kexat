@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Why this experiment exists, in words a reader new to the project can follow.
+The T2 test tier installs Kexat, loads its background services and logs an owner out and in, so each of its jobs needs a Mac that can be thrown away afterwards. T2 runs on GitHub-hosted runners for the jobs they can do; the other place is a guest: a macOS virtual machine that runs on the owner's Mac. This experiment asks whether such a local guest can do every step those tests need, so that T2 can rely on one.
 
 - **Question it answers:** Can a disposable macOS virtual machine on the owner's Mac do everything the T2 test tier needs: create accounts, install, reboot, log out and in, keep privacy permissions, start each job from a clean image, and run beside a second guest?
 - **Why it matters:** It gates M1 CI, every T2 suite and ADR 0036. T2 is the tier that tests the installer, launchd and socket admission in a virtual machine. If the row fails, the self-hosted design of TESTING_STRATEGY section 2 stands, as the row's Fallback cell says, and an item the local guest itself cannot do is raised to maintainers.
@@ -152,7 +152,7 @@ Do every guest step as the first account, except where step 11 names another. A 
 
 **Guest: hardware features** (about 20 minutes with the tools download)
 
-13. Administrator step, done by the owner in person: `xcode-select --install`. The command returns at once: wait until the install window reports that it is done. Then run `swiftc --version | tee ~/invalid.kexat.spike.qa-s-1/swiftc-version.txt` and `/bin/bash run.sh hardware`. Step 16 brings the version out; record it in this report, under "Toolchain versions". A `FAIL` means that the guest has a feature that ADR 0036 assumes is absent: raise it to maintainers. Also record whether UTM's settings for the guest offer a switch for either feature.
+13. Administrator step, done by the owner in person: `xcode-select --install`. The command returns at once: wait until the install window reports that it is done. Then run `swiftc --version | tee ~/invalid.kexat.spike.qa-s-1/swiftc-version.txt` and `/bin/bash run.sh hardware`. Step 16 brings the version out; record it in this report, under "Toolchain versions". A `FAIL` means that the guest has a feature that ADR 0036 assumes is absent: raise it to maintainers. A `PASS` means only that the interfaces the probe calls report no Touch ID and no Secure Enclave access; it does not prove that no access exists. Also record whether UTM's settings for the guest offer a switch for either feature.
 
 **Host: two guests at once** (about 15 minutes; last, because it changes both guests)
 

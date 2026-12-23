@@ -59,7 +59,7 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 
 - "Record the result (date, macOS versions, hardware, exact steps, raw outcome, pass or fail) in the spike's own entry, its report `experiments/<row-id>/README.md` written from the report template `experiments/TEMPLATE.md` (added by that move), then update the table that lists it. UNVERIFIED facts that the spike resolves are re-labelled VERIFIED with the date." (section 6)
 - "Record per run. macOS version and build, hardware model, keyboard (built-in Touch ID or Magic Keyboard with Touch ID), toolchain versions (Rust, Xcode and Swift, Go where used), exact commands, raw results. One report per row in `experiments/<row-id>/README.md`, written from the report template `experiments/TEMPLATE.md` (added by the move of the spike folders into `experiments/`, ticket #51). Each passing gate becomes a permanent T2 or T3 regression case with an owner (OPE-04 item 4, OPE-10; owned by TESTING_STRATEGY)." (2.1)
-- "ADR 0047 widens that list to every file that defines or evidences a gate: also `docs/product/`, `docs/architecture/`, `docs/security/`, `experiments/`, `Vectors/`, `vendor/`, `third_party/` and `Packaging/`." (AGENTS.md section 8, Merge rule)
+- A pull request that records a result merges by the merge rule of AGENTS.md section 8, including its maintainer-approval cases.
 - No secret in a report: "No secrets in logs, tests, fixtures, errors, crash reports, commits or chat" (section 3 rule 4).
 
 ### When a spike fails (section 6, 2.1)
