@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-21, by the owner's decision in chat on that date, on every item of this ADR and every row OQ-115 to OQ-132. Splits the first release into a 0.1 release, with no Mac app, no Touch ID and no Secure Enclave, and a 0.2 release that brings them back. The decision rows it changes were raised to maintainers as PRD section 21 rows OQ-115 to OQ-132, which are closed in PRD section 21 ("Closed on 2026-12-21") with PD-108 to PD-111. The dated amendments of 2026-12-21 in the accepted ADRs, the SA, SEC, TM, risk register and plan updates, and the PRD notes that call this ADR proposed or pending now read as accepted. Code that depends on 0.1 is built under the milestones of IMPLEMENTATION_PLAN, after the gates of item 18, and the ADR 0045 amendment for TOTP lands first, as its own pull request (item 11). Amended 2026-12-22 (see the amendments of that date; each Proposed, pending the PRD question it names: OQ-143 to OQ-150, OQ-152, OQ-153, OQ-155, OQ-157 to OQ-168, OQ-170 and OQ-172 to OQ-174): how 0.1 backs up, imports, restores, logs, serves agents and is tested. Amended 2026-12-23 (see Amendment, Proposed, pending PRD OQ-146): SA/S-21 also searches the `kexat` process, SA/S-30 also tests header names in mixed and lower case.
+Accepted 2026-12-21, by the owner's decision in chat on that date, on every item of this ADR and every row OQ-115 to OQ-132. Splits the first release into a 0.1 release, with no Mac app, no Touch ID and no Secure Enclave, and a 0.2 release that brings them back. The decision rows it changes were raised to maintainers as PRD section 21 rows OQ-115 to OQ-132, which are closed in PRD section 21 ("Closed on 2026-12-21") with PD-108 to PD-111. The dated amendments of 2026-12-21 in the accepted ADRs, the SA, SEC, TM, risk register and plan updates, and the PRD notes that call this ADR proposed or pending now read as accepted. Code that depends on 0.1 is built under the milestones of IMPLEMENTATION_PLAN, after the gates of item 18, and the ADR 0045 amendment for TOTP lands first, as its own pull request (item 11). Amended 2026-12-22 (see the amendments of that date; each Proposed, pending the PRD question it names: OQ-143 to OQ-150, OQ-152, OQ-153, OQ-155, OQ-157 to OQ-168, OQ-170 and OQ-172 to OQ-174): how 0.1 backs up, imports, restores, logs, serves agents and is tested. Amended 2026-12-23 (see the amendment "the injected header rule is checked at save and at send"; Proposed, for maintainers with PRD OQ-143): the injected header rule is checked at save and at send. Amended 2026-12-23 (see the amendment "two stricter checks in SA/S-21 and SA/S-30"; Proposed, pending PRD OQ-146): SA/S-21 also searches the `kexat` process, and SA/S-30 also tests header names in mixed and lower case.
 
 ## Date
 
@@ -675,6 +675,37 @@ Example, with illustrative counts:
 - The counts describe the export file, not the whole password manager.
 
 **Revisit conditions.** 0.2 gives the owner a way to read a stored value, or a later release adds a use for notes.
+
+## Amendment (2026-12-23): the injected header rule is checked at save and at send (Proposed)
+
+Proposed 2026-12-23. Its check at save overlaps Decision 1 of the amendment pending PRD OQ-143, which covers a blind record saved by a create as well as by an import, so it falls under the maintainer-approval cases of AGENTS.md section 8 and is decided by maintainers with that question, not as an engineering matter; it takes effect only when accepted. It applies to 0.1 only and changes item 27; the text above stays as written, and where it differs from this section, this section holds. Its ruling and that on PRD OQ-143 are given together, so the records give one answer on the check at save.
+
+**Context.** Item 27 says that the injected header rule of SA 4.9.1 is not checked at record save and runs once, in the courier. The amendment pending PRD OQ-143 (Decision 1) adds a check at save for a blind record. The records therefore give two answers until that question is ruled. As item 27 stands, a record whose header name or prefix breaks the rule is saved, every `http_request` that uses it is then refused with `forbidden_request`, and in 0.1 that header can never be corrected (item 9) nor the value read (item 10). SA 4.9.1 already applies the rule to `create_secret` in 0.2.
+
+**Decision.**
+
+1. **At save.** When `create_secret` saves a record that carries an injected header name and prefix, the core checks both against the injected header rule of SA 4.9.1, with the injected header allowlist and the reviewed vendor list of ADR 0020 (amendment of 2026-12-07, and the amendment of 2026-12-22 on header names), besides the check of their lengths and of valid UTF-8 (ADR 0016 amendment of 2026-12-22, Decision 4). Names are compared without regard to ASCII case. The prefix may be empty. A `create_secret` whose header name or prefix breaks the rule saves nothing and is refused with `invalid_request`. An import is outside this amendment: under item 26 an imported record carries no injected header, and the amendment pending PRD OQ-143 sets its own check at save.
+2. **At send.** The courier's writer still checks the same rule on every job, before it opens a connection, and that check is the one relied on: the save check adds a guard and replaces none.
+3. **What no longer holds.** For this rule only, the statements of item 27, of the ADR 0057 amendment of 2026-12-21, of the ADR 0016 amendment of 2026-12-22 (Decision 4) and of the ADR 0020 amendment of 2026-12-22 on older ADRs read for release 0.1 that it is not checked at record save, those of item 27, of the ADR 0057 amendment of 2026-12-21 and of the ADR 0004 and ADR 0050 amendments of 2026-12-21 that it runs once, in the courier, or at send time only, and that of the ADR 0020 amendment of 2026-12-22 on older ADRs read for release 0.1 that the writer alone checks it, no longer hold. The other checks of item 27, the path and query grammar, the dropped-header list and the header names and values, stay with the courier's writer at send time only.
+4. **Unchanged.** The core's check of the recorded name and prefix against their frame caps before it writes a `send` job (ADR 0060 section 4) stays as it is.
+5. The check covers form only: Kexat cannot tell whether the service accepts the header.
+
+**Options considered.**
+
+- Check at send only, as item 27 says: rejected, because a broken record is saved and can be neither used nor corrected in 0.1.
+- Check at save only: rejected, because the courier would then rely on the core for a rule of its own (AGENTS.md section 3 rule 3).
+- Check at save and at send (chosen).
+
+**Security implications.** No guard is loosened: the courier's check at send stays as it is, and the save check adds a refusal. The core compares two length-capped fields of the record with a fixed rule and parses no agent request header and not the path and query, so no parser of agent-supplied structured data runs in the core (AGENTS.md section 7.3). The refusal depends only on the bytes the caller sent, reads no vault content and is outside the PD-10 set. No SEC 11 claim changes.
+
+**Evidence.** VERIFIED (repository, 2026-12-23): item 27; the amendment pending PRD OQ-143, Decision 1; the injected header rule and its scope in SA 4.9.1; the ADR 0016 amendment of 2026-12-22, Decision 4; ADR 0060 section 4.
+
+**Consequences and accepted compromises.**
+
+- A caller learns at save, not at first use, that a header name or prefix is outside the rule.
+- The rule is written in two programs, the core and the courier, which ship in one build. One set of test cases drives both (TESTING_STRATEGY section 6.8), so a difference between them fails a test.
+
+**Revisit conditions.** PRD OQ-143 is ruled; the injected header rule of SA 4.9.1 changes; a later release brings `set_injection`.
 
 ## Amendment (2026-12-22): acceptance criteria for 0.1 (Proposed)
 
