@@ -1238,3 +1238,18 @@ Proposed, pending PRD OQ-164; it takes effect only when maintainers accept it. I
 **Consequences.** A failure of the update test can show up after much of 0.1 is built, and 0.1 then waits for a fix (PD-111). To keep that risk small, these spikes run as early as a guest is free.
 
 **Revisit conditions.** A design change makes M1 or M2 depend on the copier or on the update path.
+
+## Amendment (2026-12-23): two stricter checks in SA/S-21 and SA/S-30 (Proposed)
+
+Proposed, pending PRD OQ-146; it takes effect with the amendment "0.1 versions of the gates that name parts 0.1 does not have" of 2026-12-22, whose table it corrects for two rows. It applies to 0.1 only. The CTO session decided it as an engineering matter on 2026-12-23 (AGENTS.md section 8).
+
+**Context.** In 0.1 the `kexat` process parses the import and holds secret values (items 12 and 13), work the parser helper does in 0.2. The table of 2026-12-22 lists the helper as left out of SA/S-21, so no 0.1 process that holds those values is searched for the canary. SA/S-30 tests the dropped-header list in mixed case but tests the injected header rule only in the case written.
+
+**Decision.**
+
+- **SA/S-21.** The helper is not a left-out cell but an actor change: the `kexat` process takes its place, both the owner-user instance (import, reveal, TOTP) and the root instance (setup, restore). Its memory is dumped beside the core's and the courier's, and the pass reads: canary absent from the core and `kexat` after the operation finishes, and from the courier after its job ends, with the same list of sinks. The cell left out is now: SSH signing; the website and signup fills and the bridge host; the owner's lock.
+- **SA/S-30.** Each injected header name or prefix that the rule of ADR 0020 (amendment of 2026-12-07) excludes or refuses, its reviewed vendor list included, is also given in mixed case and in lower case. The pass does not change: each is refused with a typed error, with 0 connections opened and 0 bytes sent.
+
+**Security implications.** Both changes make a gate stricter. No guard is loosened and no security claim is added.
+
+**Revisit conditions.** 0.2 brings back the parser helper, and F2/S-2 dumps it as written.
