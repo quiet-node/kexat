@@ -6,7 +6,7 @@ Walk this list before opening a pull request that touches `docs/adr/` or that ne
 
 - Did I stop instead of implementing the difference, and record which document it contradicts?
 - Did I search the ADR index, the risk register and PRD section 21, in case the question is already open with an owner?
-- Is the thing I want to change a PD row, an escalation (E-nn) or a PRD requirement? If it is an escalation, a PRD requirement or a case of the maintainer-approval list of AGENTS.md section 8, it goes to maintainers through PRD section 21 and I do not decide it; the CTO session decides a PD row that is an engineering matter (PD-112).
+- Is the thing I want to change an escalation (E-nn), a PRD requirement, or an ADR, a PD row or a ruling that falls, or may fall, under the maintainer-approval cases of section 8? If yes, it goes to maintainers through PRD section 21 and I do not decide it. If no, and it is an engineering matter, the CTO session decides it, and no other agent session does.
 - When two documents disagree, did I apply the order: ADRs, then the PRD, then SA, SEC, TM, the plan, the testing strategy, the risk register and the research?
 
 ## The ADR file
@@ -24,6 +24,7 @@ Walk this list before opening a pull request that touches `docs/adr/` or that ne
 
 ## Dependents (same pull request)
 
+- Are the dependents in the same pull request, or, where one pull request would exceed the Keel review diff limit, in linked pull requests merged back to back right after the ADR pull request, with the CTO session's ruling for that split recorded as a plain comment on the ticket (PD-113)?
 - SA section 14 and the affected section updated?
 - SEC updated, and SEC 11 if a claim changes, with TM synced?
 - TM rows, the risk register and (if a requirement changes) the PRD updated?
@@ -31,7 +32,7 @@ Walk this list before opening a pull request that touches `docs/adr/` or that ne
 
 ## Repository text (PD-58)
 
-- Roles are "the owner" and "maintainers" only; no personal names?
+- Roles are "the owner" and "maintainers" only, plus "the CTO session" wherever the records name that role, for example where it decided a record, merged or gave a ruling (ADR 0047); no personal names?
 - No working notes and no review-round records in any file?
 - No em dashes (section 3 rule 7)? One paragraph per line, not hard-wrapped (harness guidance, no record source)?
 - Does every commit use `git commit -s` and carry a cryptographic signature (PD-97 (c)), with a message of one title line plus the `Signed-off-by` trailer and no attribution footer?
