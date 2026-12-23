@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-21, by the owner's decision in chat on that date, on every item of this ADR and every row OQ-115 to OQ-132. Splits the first release into a 0.1 release, with no Mac app, no Touch ID and no Secure Enclave, and a 0.2 release that brings them back. The decision rows it changes were raised to maintainers as PRD section 21 rows OQ-115 to OQ-132, which are closed in PRD section 21 ("Closed on 2026-12-21") with PD-108 to PD-111. The dated amendments of 2026-12-21 in the accepted ADRs, the SA, SEC, TM, risk register and plan updates, and the PRD notes that call this ADR proposed or pending now read as accepted. Code that depends on 0.1 is built under the milestones of IMPLEMENTATION_PLAN, after the gates of item 18, and the ADR 0045 amendment for TOTP lands first, as its own pull request (item 11). Amended 2026-12-22 (see the amendments of that date; each Proposed, pending the PRD question it names: OQ-143 to OQ-150, OQ-152, OQ-153, OQ-155, OQ-157 to OQ-168, OQ-170 and OQ-172 to OQ-174): how 0.1 backs up, imports, restores, logs, serves agents and is tested. Amended 2026-12-23 (see Amendment, Proposed, pending PRD OQ-146): SA/S-21 also searches the `kexat` process, and SA/S-30 also tests header names in mixed and lower case.
+Accepted 2026-12-21, by the owner's decision in chat on that date, on every item of this ADR and every row OQ-115 to OQ-132. Splits the first release into a 0.1 release, with no Mac app, no Touch ID and no Secure Enclave, and a 0.2 release that brings them back. The decision rows it changes were raised to maintainers as PRD section 21 rows OQ-115 to OQ-132, which are closed in PRD section 21 ("Closed on 2026-12-21") with PD-108 to PD-111. The dated amendments of 2026-12-21 in the accepted ADRs, the SA, SEC, TM, risk register and plan updates, and the PRD notes that call this ADR proposed or pending now read as accepted. Code that depends on 0.1 is built under the milestones of IMPLEMENTATION_PLAN, after the gates of item 18, and the ADR 0045 amendment for TOTP lands first, as its own pull request (item 11). Amended 2026-12-22 (see the amendments of that date; each Proposed, pending the PRD question it names: OQ-143 to OQ-150, OQ-152, OQ-153, OQ-155, OQ-157 to OQ-168, OQ-170 and OQ-172 to OQ-174): how 0.1 backs up, imports, restores, logs, serves agents and is tested. Amended 2026-12-23 (see Amendment, Proposed, pending PRD OQ-146): SA/S-21 also searches the `kexat` process, SA/S-30 also tests header names in mixed and lower case, and the Swift app build of F2/S-5 waits for 0.2.
 
 ## Date
 
@@ -1239,7 +1239,7 @@ Proposed, pending PRD OQ-164; it takes effect only when maintainers accept it. I
 
 **Revisit conditions.** A design change makes M1 or M2 depend on the copier or on the update path.
 
-## Amendment (2026-12-23): two stricter checks in SA/S-21 and SA/S-30 (Proposed)
+## Amendment (2026-12-23): two stricter checks in SA/S-21 and SA/S-30, and the F2/S-5 Swift app build (Proposed)
 
 Proposed, pending PRD OQ-146; it takes effect with the amendment "0.1 versions of the gates that name parts 0.1 does not have" of 2026-12-22, whose table it corrects for two rows. It applies to 0.1 only. The CTO session decided it as an engineering matter on 2026-12-23 (AGENTS.md section 8).
 
@@ -1250,6 +1250,8 @@ Proposed, pending PRD OQ-146; it takes effect with the amendment "0.1 versions o
 - **SA/S-21.** The helper is not a left-out cell but an actor change: the `kexat` process takes its place, both the owner-user instance (import, TOTP, `reveal`, `kexat run`, the return of a value marked visible to agent) and the root instance (setup, restore). The row runs each of these operations, and each `kexat` instance that ran one is dumped after it finishes and before the instance exits, beside the core's and the courier's memory. The pass reads: canary absent from the core and `kexat` after the operation finishes, and from the courier after its job ends, with the same list of sinks. The cell left out is now: SSH signing; the website and signup fills and the bridge host; the owner's lock.
 - **SA/S-30.** Each name on the dropped-header list of SA 4.9.1, a name of each listed family (`Vault-*`, `X-Forwarded-*`) and each of the ten hop-by-hop names included, and each injected header name that the rule of ADR 0020 (amendment of 2026-12-07) excludes or refuses, a name of each excluded family (`X-Forwarded-*`, `X-Original-*`) included, is given in the case written, in mixed case and in lower case. The pass does not change: each is refused with a typed error, with 0 connections opened and 0 bytes sent.
 
-**Security implications.** Both changes make a gate stricter. No guard is loosened and no security claim is added.
+- **F2/S-5.** The M1 section of this ADR defers the F2/S-5 production check that the Swift app has no third-party package; the Swift app build of the F2/S-5 production part is deferred to 0.2 with it, because 0.1 has no Swift app (item 13), and it still gates 0.2 unchanged.
+
+**Security implications.** The SA/S-21 and SA/S-30 changes make a gate stricter; the F2/S-5 change removes only a step that has no app to build in 0.1. No guard is loosened and no security claim is added.
 
 **Revisit conditions.** 0.2 brings back the parser helper, and F2/S-2 dumps it as written.
