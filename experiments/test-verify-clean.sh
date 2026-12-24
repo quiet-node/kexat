@@ -1,10 +1,12 @@
 #!/bin/sh
 # Test of the cleanup guide. It runs verify-clean.sh with stand-ins for the macOS
 # commands it calls, and checks that the table of CLEANUP.md, its steps, the row
-# numbers in verify-clean.sh and the evidence field of TEMPLATE.md belong together.
-# Whether the table names every place, and whether a step works, is for a reader.
-# It needs only a POSIX shell with mktemp, no root, and changes nothing outside its
-# temporary folder. On a Mac verify-clean.sh still lists the names in the real
+# numbers in verify-clean.sh and the evidence field of TEMPLATE.md belong together,
+# that the repaired faults of the guide stay repaired, and that the command of step
+# 4.21 finds a private name wherever a push would publish it.
+# Whether the table names every place, and whether a step works on a Mac, is for a
+# reader. It needs only a POSIX shell with mktemp and git, no root, and changes
+# nothing outside its temporary folder. On a Mac verify-clean.sh still lists the names in the real
 # /Library folders, so a spike file that was left there makes the first case fail.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -17,7 +19,7 @@ stub() {
     chmod +x "$work/bin/$1"
 }
 stub launchctl <<'EOF'
-echo "nothing here"
+echo '    "invalid.kexat.spike.daemon" => enabled'
 EOF
 stub pkgutil <<'EOF'
 echo "com.apple.pkg.Core"
@@ -61,6 +63,57 @@ expect "a running program with the prefix" "7 1 someone /tmp/invalid.kexat.spike
 expect "the prefix far to the right in a long command line" "7 1 someone $long/invalid.kexat.spike.app" 1
 expect "a running program that names the script" "7 1 someone /tmp/invalid.kexat.spike.app --note /verify-clean.sh -p" 1
 expect "a program in the install root that names the script" "7 1 someone $work/KexatSpike/tool verify-clean.sh" 1
+expect "a running program whose command line ends like an enabled job" "7 1 someone /tmp/invalid.kexat.spike.app => enabled" 1
+expect "a running program with a byte that is no text before the prefix" "7 1 someone /tmp/$(printf '\377')invalid.kexat.spike.app" 1
+
+# Prints the section of the file $1 whose heading starts with $2.
+part() {
+    awk -v start="$2" '/^##/ { on = index($0, start) == 1 } on' "$1"
+}
+
+# Reads a text; $1 is a finding number of #254, $2 the words the text must hold.
+says() {
+    grep -qF -- "$2" || echo "finding $1 is back: \"$2\" is missing"
+}
+
+# Prints each repaired finding of #254 that is back in the guide in folder $1, as far
+# as fixed words show it, and each spike name that README.md and section 5 do not share.
+repair_faults() {
+    guide="$1/CLEANUP.md"
+    for row in 1 2 3 4 6 8 9 10 11 12 13 14 15 16 17 18 19 21; do
+        grep -qE "^\\| $row \\|[^|]*\\| H, G(, C)? \\|" "$guide" ||
+            echo "finding 1, 5 or 8 is back: row $row must name host and guest runs"
+    done
+    part "$guide" '## 2. ' | says 2 'The report is public, so it holds no account name, home path, computer name, address or device name.'
+    says 2 'never its name' < "$1/TEMPLATE.md"
+    part "$guide" '### 4.1 ' | says 3 'Before the guest is deleted, sign out of every online account in it'
+    part "$guide" '### 4.4 ' | says 3 'pbcopy < /dev/null'
+    for row in SA/S-14 SA/S-22; do part "$guide" '## 3. ' | says 4 "$row"; done
+    for row in F4/S5 SA/S-11; do part "$guide" '## 3. ' | says 6 "$row"; done
+    says 7 'with no row left out and no "not applicable"' < "$1/TEMPLATE.md"
+    for file in CLEANUP.md TEMPLATE.md; do
+        if grep -q 'OQ-105' "$1/$file"; then echo "finding 9 or 10 is back: $file calls a point of PD-133 open"; fi
+    done
+    part "$guide" '### 4.11 ' | says 10 'together with its data (PD-133)'
+    part "$guide" '### 4.10 ' | says 11 'rm -R -- "<path>"'
+    if part "$guide" '## 5. ' | grep -qi 'administrator'; then
+        echo "finding 12 is back: the end check asks for an administrator"
+    fi
+    part "$guide" '## 5. ' | says 12 'run the read-only check script in the test account'
+    part "$guide" '### 4.6 ' | says 13 'before any app copy is removed'
+    says 14 'GitHub-hosted runners (PD-131)' < "$1/TEMPLATE.md"
+    part "$guide" '### 4.20 ' | says 14 'artifacts'
+    if part "$1/README.md" '## Not decided yet' | grep -q 'OQ-103'; then
+        echo "finding 15 is back: README.md calls the fixed identity values open"
+    fi
+    for name in invalid.kexat.spike _kxspike _kxspike-parse _kxspike-courier; do
+        part "$guide" '## 5. ' | grep -qE -- "-[pa] $name( |\$)" || echo "section 5 does not pass $name"
+        grep -qF -- "\`$name\`" "$1/README.md" || echo "README.md does not name $name"
+    done
+    root='/Library/Application Support/KexatSpike'
+    part "$guide" '## 5. ' | grep -qF -- "-r '$root'" || echo "section 5 does not pass the install root"
+    grep -qF -- "\`$root/\`" "$1/README.md" || echo "README.md does not name the install root"
+}
 
 # Prints each fault of the guide in folder $1. The table rows must be numbered from
 # 1 without a gap and have six filled cells; each row must have the step of the same
@@ -103,9 +156,9 @@ guide_faults() {
 # $1 is a label, $2 a sed script that breaks the file $3 of a copy of the guide.
 expect_fault() {
     mkdir -p "$work/guide"
-    cp "$here/CLEANUP.md" "$here/TEMPLATE.md" "$here/verify-clean.sh" "$work/guide/"
+    cp "$here/CLEANUP.md" "$here/TEMPLATE.md" "$here/README.md" "$here/verify-clean.sh" "$work/guide/"
     sed "$2" "$here/$3" > "$work/guide/$3"
-    if [ -n "$(guide_faults "$work/guide" 2>&1)" ]; then
+    if [ -n "$(guide_faults "$work/guide" 2>&1; repair_faults "$work/guide" 2>&1)" ]; then
         echo "ok: a guide with $1 is refused"
     else
         echo "FAILED: a guide with $1 is accepted"
@@ -113,9 +166,9 @@ expect_fault() {
     fi
 }
 
-faults="$(guide_faults "$here" 2>&1)"
+faults="$(guide_faults "$here" 2>&1; repair_faults "$here" 2>&1)"
 if [ -z "$faults" ]; then
-    echo "ok: rows, steps, script and template belong together"
+    echo "ok: rows, steps, script and template belong together, and no repaired fault is back"
     expect_fault "a missing row" '/^| 7 |/d' CLEANUP.md
     expect_fault "a missing last row" '/^| 21 |/d' CLEANUP.md
     expect_fault "an empty cell" 's/^\(| 9 |.*|\)[^|]*|$/\1 |/' CLEANUP.md
@@ -124,9 +177,69 @@ if [ -z "$faults" ]; then
     expect_fault "a missing check" '/^### 4\.8 /,/^### 4\.9 /{/Check\./d;}' CLEANUP.md
     expect_fault "a row number that does not exist" 's/(row 13)/(row 99)/' verify-clean.sh
     expect_fault "a template that asks for no rows" '/^One line for each row/d' TEMPLATE.md
+    expect_fault "keychain items of guest runs left out" '/^| 6 |/s/ H, G / H /' CLEANUP.md
+    expect_fault "the clipboard left out" 's/pbcopy//' CLEANUP.md
+    expect_fault "app folders removed with a plain rm" 's/rm -R /rm /' CLEANUP.md
+    expect_fault "an open question about dumps" 's/PD-133/OQ-105/' CLEANUP.md
+    expect_fault "an end check by the administrator" 's/check script in the test account/check script as the administrator/' CLEANUP.md
+    expect_fault "a template that allows \"not applicable\"" 's/ and no "not applicable"//' TEMPLATE.md
+    expect_fault "another role account in the README" 's/_kxspike-courier/_kxspike-other/' README.md
 else
     echo "FAILED: the parts of the guide do not belong together"
     printf '%s\n' "$faults" | sed 's/^/    /'
     failures=1
 fi
+
+# Runs the command of step 4.21 in a clone of a small repository. $1 is a label, $2
+# changes the clone, $3 says whether the output must show a line with a private name.
+leak_command="$(part "$here/CLEANUP.md" '### 4.21 ' | sed -n 's/^ *\({ git .*private-names.txt\)$/\1/p' |
+    sed 's/<file with the title and text>/..\/pr.txt/')"
+leaks="$work/leaks"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
+# Commits everything in the current folder; $1 is the message, $2 the author, $3 the committer.
+save() {
+    git add -A
+    GIT_AUTHOR_NAME="${2:-Public}" GIT_AUTHOR_EMAIL=public@example.invalid \
+        GIT_COMMITTER_NAME="${3:-Public}" GIT_COMMITTER_EMAIL=public@example.invalid \
+        git commit -q --allow-empty -m "$1"
+}
+
+expect_leak() {
+    rm -rf "$leaks"
+    mkdir -p "$leaks/public"
+    printf '%s\n' 'José Privatename' secretacct > "$leaks/private-names.txt"
+    echo "title and text" > "$leaks/pr.txt"
+    hits="$(
+        cd "$leaks/public" && git init -q -b main && save "docs: start" &&
+            git clone -q "$leaks/public" "$leaks/clone" 2>/dev/null &&
+            cd "$leaks/clone" && git checkout -q -b docs/1-report && eval "$2" >&2 &&
+            { HOME="$leaks" sh -c "$leak_command" 2>&1 || true; }
+    )" || hits='the command could not be run'
+    case "$hits" in
+        *Privatename* | *[Ss]ecret[Aa]cct*) shown=yes ;;
+        '') shown=no ;;
+        *) shown=hidden ;;
+    esac
+    if [ "$shown" = "$3" ]; then
+        echo "ok: step 4.21 with $1"
+    else
+        echo "FAILED: step 4.21 with $1: private name shown: $shown, expected: $3"
+        printf '%s\n' "$hits" | sed 's/^/    /'
+        failures=1
+    fi
+}
+expect_leak "no private name" 'echo clean > report.md; save "docs: report"' no
+expect_leak "a name in a file" 'echo "ran as SecretAcct" > report.md; save "docs: report"' yes
+expect_leak "a name that a later commit removes" \
+    'echo secretacct > report.md; save "docs: report"; echo clean > report.md; save "docs: clean"' yes
+expect_leak "a name in a commit message" 'save "docs: run as secretacct"' yes
+expect_leak "a name as the author" 'save "docs: report" secretacct' yes
+expect_leak "a name as the committer" 'save "docs: report" Public secretacct' yes
+expect_leak "a name after a picture" \
+    'printf "PNG\\000\\001data\\n" > a.png; echo secretacct > report.md; save "docs: report"' yes
+expect_leak "a name inside a picture" 'printf "PNG\\000\\001 secretacct\\n" > a.png; save "docs: report"' yes
+expect_leak "a name with an accent as a file name" 'echo x > "José Privatename.txt"; save "docs: report"' yes
+expect_leak "a name in the branch name" 'git checkout -q -b docs/2-secretacct' yes
+expect_leak "a name in the pull request text" 'echo "run by secretacct" > ../pr.txt' yes
 exit "$failures"
