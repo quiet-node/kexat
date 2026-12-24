@@ -422,11 +422,25 @@ jobs:
             echo "No .github/scripts/check_path_classes.py in this checkout."
           fi
 
+  # The script test of the spike folder F5-SP-6 on macOS, the system its scripts are written for (ADR 0054, amendment "stub script tests of the spike folders"). It is not a spike run: stub programs stand in for the programs under test, it uses no administrator rights and it gives no result for a spike row. That amendment names the folders and the image programs this job may use; another folder or program needs it changed first. The job has no path filter, so it reports a result on every pull request and never skips. /bin/bash is the bash of macOS, which the scripts name in their first line.
+  spike-script-tests:
+    name: spike script tests
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Print the bash version
+        run: /bin/bash -c 'echo "bash $BASH_VERSION"'
+      - name: Test the scripts of F5-SP-6
+        run: /bin/bash experiments/F5-SP-6/test-scripts.sh
+
   # The one check the branch ruleset on main requires (ADR 0047 item 1, PD-97; see the header). It always runs and passes only when every job it needs succeeded, so a failed, cancelled or skipped job fails it. The length test stops an empty result list from passing.
   required:
     name: required
     if: always()
-    needs: [range, harness-paths, commits, secrets, text-lint, pr-body, gate-evidence, workflows, script-tests]
+    needs: [range, harness-paths, commits, secrets, text-lint, pr-body, gate-evidence, workflows, script-tests, spike-script-tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -435,4 +449,4 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 9 and all(. == "success")' <<< "$RESULTS"
+          jq -e 'length == 10 and all(. == "success")' <<< "$RESULTS"
