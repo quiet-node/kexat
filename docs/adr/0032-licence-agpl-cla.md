@@ -93,7 +93,7 @@ The content of this amendment is Proposed with the ADR 0013 amendment of 2026-12
 
 ## Amendment (2026-12-24): the exception for `sqlcipher-src` names one version (ADR 0013)
 
-The maintainers accepted this amendment on 2026-12-24, together with the ADR 0013 amendment of the same date "conditions and checks for the SQLCipher pin". The acceptance takes effect when the pull request that adds both merges.
+The maintainers accepted this amendment on 2026-12-24, together with the ADR 0013 amendment of the same date "conditions and checks for the SQLCipher pin". The acceptance takes effect when the pull request that adds both merges. It does not cover the sentence below that is marked Proposed.
 
-- **One version.** The exception for `blessing` and WTFPL covers `sqlcipher-src` 421.0.0. Another version needs its own amendment. Version 422.0.0, which the lockfile lists for a WebAssembly dependency, is never built and is not covered.
+- **One version.** The exception for `blessing` and WTFPL covers `sqlcipher-src` 421.0.0. Another version needs its own amendment. Version 422.0.0, which the lockfile lists for a WebAssembly dependency, is never built and is not covered by this exception. Proposed, and in force only once the maintainers accept this sentence: it needs no amendment of this ADR and passes the licence check only through its own entry on the list of packages that are never built, which the maintainers approve with its licences (ADR 0013, the amendment named above, item 6).
 - **Files with a licence of their own.** The package holds two BLAKE2 files of LibTomCrypt, `blake2b.c` and `blake2s.c`, under CC0, the OpenSSL licence or Apache-2.0, at the user's option (VERIFIED from the headers in the package of version 421.0.0, 2026-12-24). They are not compiled. CC0 and Apache-2.0 are on the list already, so the exception stays at two licences.
