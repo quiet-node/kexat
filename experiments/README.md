@@ -10,7 +10,7 @@ This directory holds all of Kexat's experiment work: the Phase 0 experiments tha
 experiments/
   README.md          this file: what the directory is and the rules for it
   TEMPLATE.md        the report template
-  CLEANUP.md         how to undo and verify what a spike leaves on the owner's Mac
+  CLEANUP.md         how to undo and verify what a spike leaves on the owner's Mac or outside its guest
   verify-clean.sh    read-only check used by CLEANUP.md section 6
   F1-SP-14/          one folder per spike row whose work has started, named by its qualified ID
     README.md        the report: purpose, method, result and impact
@@ -48,7 +48,7 @@ Each rule below is the source's own rule, with its citation. Where a rule is a c
 - Generated throwaway secrets only until the tests pass; then a few low-value real secrets; then important ones (PD-46 (b); ADR 0042; AGENTS.md section 4). Once a real vault exists on that Mac, spikes on the host run only in the test account (plan 2.2 item 1).
 - No code, install or experiment runs on a real Mac outside an approved spike. Phase 0 allows only the rows of plan section 2 (AGENTS.md section 4; plan 2.2 item 1).
 - A timing measured in a guest is recorded as a guest value and never meets a timing criterion. The report of a guest row that PRD PD-134 (b) lists records its timing part as open until it is measured on the owner's Mac in the test account; the other rows and bounds with a timing question are open in PRD OQ-107.
-- After every host spike, the owner runs and verifies the test-account steps of the cleanup in [CLEANUP.md](CLEANUP.md) before the next spike starts; a guest is cleaned by deleting it (PD-98). This is a convention set by this directory against the risk of RISK_REGISTER R-54, not a rule of a record.
+- After every host spike, the owner runs and verifies the test-account steps of the cleanup in [CLEANUP.md](CLEANUP.md) before the next spike starts; deleting a guest cleans up what is inside it (PD-98), and what the run left outside it, for example in a cloud service or on an external drive, is removed by the last item of section 4.14 there. This is a convention set by this directory against the risk of RISK_REGISTER R-54, not a rule of a record.
 
 PD-98 (2026-12-13, ADR 0042 amendment of 2026-12-13) settles where spike rows run, which PD-46 (a), ADR 0042, AGENTS.md sections 4 and 6 and plan 2.2 items 1 and 4 had worded differently. Every rule in this file (spike identity, ad hoc signing, the order of secrets, never near a production vault) applies inside a guest too. The guest tool is installed for, and guests are created, run and deleted only from, the host's separate test account; nothing of a spike runs in the owner's daily account. Any administrator step is performed by the owner in person; no agent uses `sudo` or enters an administrator password.
 

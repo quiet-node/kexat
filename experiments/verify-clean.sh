@@ -195,7 +195,7 @@ manual "keychain items under the spike keychain identifier (checklist item 5)"
 manual "Secure Enclave keys and copied key blobs (checklist item 6)"
 manual "test certificate authority in system, admin and user trust (checklist item 7)"
 manual "settings without a spike name (checklist item 8)"
-manual "MCP registrations, the unpacked extension and cloud folders (checklist item 9)"
+manual "MCP registrations, the unpacked extension, and what is left in online accounts, on external drives and of a guest (checklist item 9)"
 manual "no test software was installed on the host for the spike (checklist item 10)"
 
 if [ "$found" -ne 0 ]; then

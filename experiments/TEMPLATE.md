@@ -1,6 +1,6 @@
 # <Qualified row ID>: <goal of the row>
 
-Copy this file to `experiments/<qualified-id with the slash written as a hyphen>/README.md` (for example `experiments/F1-SP-16/README.md`), one report per row (IMPLEMENTATION_PLAN 2.1 "Record per run"). The report sits beside the spike's code in the same folder, named as the ADR 0047 amendment of 2026-12-14 sets out. Fill every field. Write "none" or "not applicable" where a field has nothing to say; never leave a field out. Use generated throwaway values only and never write a secret, a key, a code or a token in a report (AGENTS.md section 3 rule 4). No working notes and no personal names (PD-58). Delete this paragraph.
+Copy this file to `experiments/<qualified-id with the slash written as a hyphen>/README.md` (for example `experiments/F1-SP-16/README.md`), one report per row (IMPLEMENTATION_PLAN 2.1 "Record per run"). The report sits beside the spike's code in the same folder, named as the ADR 0047 amendment of 2026-12-14 sets out. Fill every field. Write "none" or "not applicable" where a field has nothing to say; never leave a field out. Use generated throwaway values only and never write a secret, a key, a code or a token in a report (AGENTS.md section 3 rule 4). No working notes and no personal names (PD-58), and no name of the test account, the owner's account or an online account, also not in a path or in command output: write a placeholder. Delete this paragraph.
 
 ## Purpose
 
@@ -36,7 +36,7 @@ What was done, in enough detail that a maintainer can repeat the run.
 - **Hardware model:** `<model>`
 - **Keyboard:** `<built-in Touch ID or Magic Keyboard with Touch ID, or not applicable>`
 - **Where it ran:** `<host (the separate test account on the owner's Mac) or guest (a disposable local macOS guest, with the guest tool and its version and the output of csrutil status), as the plan row is marked (PD-98)>`
-- **Account and spike identity used:** `<test account name and type (a Standard account on the host, PD-98), spike identifier prefix, role accounts, install root, socket paths, keychain identifier; ad hoc signed (PD-47)>`
+- **Account and spike identity used:** `<account type, not its name (a Standard account on the host, PD-98); spike identifier prefix, role accounts, install root, socket paths, keychain identifier; ad hoc signed (PD-47)>`
 - **Guest created fresh and deleted after the run:** `<yes, with both dates, for a guest run (PD-98); not applicable on the host, where no backup is required (PD-98)>`
 - **Secrets used:** `<generated throwaway values only, or which low-value real secrets (PD-46 (b)); never the values>`
 - **Tests passed before any real secret was used:** `<yes or no, with the date; real secrets only after yes (PD-46 (b), ADR 0042); not applicable if none used>`
@@ -66,7 +66,7 @@ The raw results of each step and of each attempt count the criteria ask for (for
 - **Fallback taken:** `<none, or the fallback from the row's Fallback cell>`
 - **ADR amendment accepted (by the maintainers or, for an engineering matter, the CTO session) before the dependent work package starts:** `<not applicable, or the ADR, amendment date and acceptance (plan 2.1 "Outcome"; plan 2.7)>`
 - **Pre-approved by:** `<the ADR or PD row that pre-approved the fallback; if none, the fallback is not taken and the work stops (AGENTS.md section 6); write the ADR or PRD section 21 entry raised instead>`
-- **Cleanup done and verified:** `<yes or no, the date, and the evidence that experiments/CLEANUP.md section 6 asks for; required for every spike that ran on the host; for a guest run, the date the guest was deleted, which is its cleanup (PD-98); not applicable only if nothing ran on the host or in a guest>`
+- **Cleanup done and verified:** `<yes or no, the date, what the spike created and each setting's value before it (experiments/CLEANUP.md section 1), and the evidence that experiments/CLEANUP.md section 6 asks for; required for every spike that ran on the host; for a guest run, the date the guest was deleted (PD-98) and the evidence for item 9 of that section: each place outside the guest that the spike wrote to, a cloud service, another online account, an external drive, or the test account (a folder shared with the guest or any other file of the run), with how it was checked, or "none"; not applicable only if nothing ran on the host or in a guest>`
 
 ## Impact
 
