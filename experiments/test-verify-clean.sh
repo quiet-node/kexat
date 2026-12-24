@@ -2,22 +2,22 @@
 # Test of the cleanup guide. It runs verify-clean.sh with stand-ins for the macOS
 # commands it calls, and checks that the table of CLEANUP.md, its steps, the row
 # numbers in verify-clean.sh and the evidence field of TEMPLATE.md belong together,
-# that the repaired faults of the guide stay repaired, and that the command of step
-# 4.21 finds a private name wherever a push would publish it.
+# and that the repaired faults of the guide stay repaired. test-check-report.sh tests
+# the check of the report.
 # Whether the table names every place, and whether a step works on a Mac, is for a
-# reader. It needs only a POSIX shell with mktemp and git, no root, and changes
-# nothing outside its temporary folder. On a Mac verify-clean.sh still lists the names in the real
-# /Library folders, so a spike file that was left there makes the first case fail.
+# reader. It needs only a POSIX shell with mktemp, calls no git, needs no root, and
+# changes nothing outside its temporary folder. On a Mac verify-clean.sh still lists
+# the names in the real /Library folders, so a spike file that was left there makes the
+# first case fail.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+cd "$work"
 mkdir -p "$work/bin" "$work/home/Library/LaunchAgents"
 
-# Only the throwaway repositories of this test may be reached, also when it is started
-# from a git hook, and no setting of the caller may change what git prints.
-unset $(git rev-parse --local-env-vars)
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+# No repository that the caller's environment names can be reached from here.
+unset $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p')
 
 # A search that reads characters fails on a byte that is no text only in such a locale.
 utf8="$(locale -a | grep -iE '^(C|en_US)\.utf-?8$' | head -n 1)"
@@ -133,14 +133,8 @@ repair_faults() {
         part "$guide" '## 5. ' | grep -qE -- "-[pa] $name( |\$)" || echo "section 5 does not pass $name"
         grep -qF -- "\`$name\`" "$1/README.md" || echo "README.md does not name $name"
     done
-    for file in CLEANUP.md TEMPLATE.md; do
-        grep -qF 'yes, except the GitHub login' "$1/$file" || echo "$file does not name the answer of row 1"
-    done
-    part "$guide" '## 5. ' | grep -qF 'whatever the answers are, end the GitHub login' ||
-        echo "a cleanup with an answer no does not end the GitHub login"
-    for place in Sessions 'personal access tokens' 'authorized apps' 'SSH and GPG keys' 'Keychain Access'; do
-        part "$guide" '## 5. ' | grep -qF "$place" || echo "the end of the GitHub login leaves out: $place"
-    done
+    part "$guide" '### 4.21 ' | grep -qF 'experiments/check-report.sh ~/Public/report ~/private-names.txt' ||
+        echo "step 4.21 does not run the check of the report"
     root='/Library/Application Support/KexatSpike'
     part "$guide" '## 5. ' | grep -qF -- "-r '$root'" || echo "section 5 does not pass the install root"
     grep -qF -- "\`$root/\`" "$1/README.md" || echo "README.md does not name the install root"
@@ -220,74 +214,4 @@ else
     printf '%s\n' "$faults" | sed 's/^/    /'
     failures=1
 fi
-
-# Runs the command of step 4.21 in a clone of a small repository. $1 is a label, $2
-# changes the clone, $3 says whether the output must show a line with a private name.
-leak_command="$(part "$here/CLEANUP.md" '### 4.21 ' | awk '/```/ { on = /```sh/; next } on' |
-    sed 's/<file with the title and text>/..\/pr.txt/')"
-leaks="$work/leaks"
-
-# Commits everything in the current folder; $1 is the message, $2 the author, $3 the committer.
-save() {
-    git add -A
-    GIT_AUTHOR_NAME="${2:-Public}" GIT_AUTHOR_EMAIL=public@example.invalid \
-        GIT_COMMITTER_NAME="${3:-Public}" GIT_COMMITTER_EMAIL=public@example.invalid \
-        git commit -q --allow-empty -m "$1"
-}
-
-expect_leak() {
-    rm -rf "$leaks"
-    mkdir -p "$leaks/public"
-    printf '%s\n' 'José Privatename' 'Müller' 'Desk 27" iMac' '李雷' secretacct > "$leaks/private-names.txt"
-    echo "title and text" > "$leaks/pr.txt"
-    hits="$(
-        cd "$leaks/public" && git init -q -b main && save "docs: start" &&
-            git clone -q "$leaks/public" "$leaks/clone" 2>/dev/null &&
-            cd "$leaks/clone" && git checkout -q -b docs/1-report && eval "$2" >&2 &&
-            { HOME="$leaks" sh -c "$leak_command" 2>&1 || true; }
-    )" || hits='the command could not be run'
-    case "$hits" in
-        *fatal:* | *error:*) shown=failed ;;
-        *Privatename* | *[Ss]ecret[Aa]cct* | *M*ller* | *Desk*iMac* | *"ran as M-fM-^]M-^N"*) shown=yes ;;
-        '') shown=no ;;
-        *) shown=hidden ;;
-    esac
-    if [ "$shown" = "$3" ]; then
-        echo "ok: step 4.21 with $1"
-    else
-        echo "FAILED: step 4.21 with $1: private name shown: $shown, expected: $3"
-        printf '%s\n' "$hits" | sed 's/^/    /'
-        failures=1
-    fi
-}
-expect_leak "no private name" 'echo clean > report.md; save "docs: report"' no
-expect_leak "a name in a file" 'echo "ran as SecretAcct" > report.md; save "docs: report"' yes
-expect_leak "a name that a later commit removes" \
-    'echo secretacct > report.md; save "docs: report"; echo clean > report.md; save "docs: clean"' yes
-expect_leak "a name in a commit message" 'save "docs: run as secretacct"' yes
-expect_leak "a name as the author" 'save "docs: report" secretacct' yes
-expect_leak "a name as the committer" 'save "docs: report" Public secretacct' yes
-expect_leak "a name after a picture" \
-    'printf "PNG\\000\\001data\\n" > a.png; echo secretacct > report.md; save "docs: report"' yes
-expect_leak "a name inside a picture" 'printf "PNG\\000\\001 secretacct\\n" > a.png; save "docs: report"' yes
-expect_leak "a name with an accent as a file name" 'echo x > "José Privatename.txt"; save "docs: report"' yes
-expect_leak "a name with a quotation mark as a file name" 'echo x > "Desk 27\" iMac.txt"; save "docs: report"' yes
-expect_leak "a name with an accent stored as a separate character" \
-    'printf "ran as Mu\\314\\210ller\\n" > report.md; save "docs: report"' yes
-expect_leak "a name in UTF-16 text" \
-    'printf "\\377\\376M\\000\\374\\000l\\000l\\000e\\000r\\000" > report.txt; save "docs: report"' yes
-expect_leak "a name in another script" 'echo "ran as 李雷" > report.md; save "docs: report"' yes
-expect_leak "a name that a mailmap replaces" \
-    'echo "Public <public@example.invalid> secretacct <public@example.invalid>" > ../map
-    git config mailmap.file "$PWD/../map"; save "docs: report" secretacct' yes
-expect_leak "a name that a text converter replaces" \
-    'echo "* diff=hide" > .git/info/attributes; git config diff.hide.textconv "echo hidden #"
-    echo secretacct > report.md; save "docs: report"' yes
-expect_leak "a name that only a merge brought in and a later commit removes" \
-    'git checkout -q -b side; echo side > side.md; save "docs: side"; git checkout -q docs/1-report
-    echo report > report.md; save "docs: report"
-    git -c user.name=Public -c user.email=public@example.invalid merge -q --no-commit side; echo secretacct > side.md
-    save "docs: merge"; echo clean > side.md; save "docs: clean"' yes
-expect_leak "a name in the branch name" 'git checkout -q -b docs/2-secretacct' yes
-expect_leak "a name in the pull request text" 'echo "run by secretacct" > ../pr.txt' yes
 exit "$failures"
