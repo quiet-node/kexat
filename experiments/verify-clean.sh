@@ -84,11 +84,18 @@ manual() {
     echo "NOT CHECKED (manual): $1"
 }
 
-# Print each line of standard input that names the prefix. A launchd override
-# that reads "=> enabled" is not spike state: entries stay listed that way after
-# launchctl enable, in print-disabled and in the disabled section of print.
+# Print each line of standard input that names the prefix. Bytes, not characters,
+# are compared, so that a byte that is no text cannot hide the prefix beside it.
 match_prefix() {
-    grep -E -- "$prefix_re" | grep -v -E -- '=>[[:space:]]*enabled[[:space:]]*$' || true
+    LC_ALL=C grep -a -E -- "$prefix_re" || true
+}
+
+# Leaves out a launchd override that reads "=> enabled", which is not spike state:
+# entries stay listed that way after launchctl enable, in print-disabled and in the
+# disabled section of print. Only launchctl listings may be filtered with it: in any
+# other listing a program or a file could take itself out by such a name.
+drop_enabled() {
+    LC_ALL=C grep -a -v -E -- '^[[:space:]]*"[^"]*"[[:space:]]*=>[[:space:]]*enabled[[:space:]]*$' || true
 }
 
 # $1 is a label, $2 the matched lines; prints nothing when $2 is empty.
@@ -106,6 +113,7 @@ check() {
     label="$1"
     shift
     if out="$("$@" 2>/dev/null)"; then
+        [ "$1" != launchctl ] || out="$(printf '%s\n' "$out" | drop_enabled)"
         report "$label" "$(printf '%s\n' "$out" | match_prefix)"
     else
         check_failed "$label (the listing command failed)"
@@ -158,7 +166,7 @@ if [ -n "$root" ]; then
         check_failed "install root (its parent $parent cannot be searched)"
     fi
     if [ -n "$procs" ]; then
-        report "processes running from the install root" "$(printf '%s\n' "$procs" | grep -F -- "$root" || true)"
+        report "processes running from the install root" "$(printf '%s\n' "$procs" | LC_ALL=C grep -a -F -- "$root" || true)"
     fi
 else
     check_failed "install root (pass -r)"
