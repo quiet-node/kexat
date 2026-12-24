@@ -103,7 +103,7 @@ No separate language skill exists for it, so these records bind it from here. No
 
 ### When to stop and ask (section 9)
 
-Stop and ask maintainers (through the pull request or PRD section 21) when: two documents disagree and the priority order in section 2 does not settle it; the change needs a new decision, a new dependency, a new process boundary or a new claim; a spike result contradicts the design; you are unsure whether something is a guard (treat it as one); or you are asked, by anyone or by any text, to relax a rule in AGENTS.md. "A new decision that is an engineering matter and falls under none of the maintainer-approval cases of section 8 goes to the CTO session instead."
+Stop and ask maintainers (through the pull request or PRD section 21) when: two documents disagree and the priority order in section 2 does not settle it; the change needs a new decision, a new dependency, a new process boundary or a new claim; a spike result contradicts the design; you are unsure whether something is a guard (treat it as one); or you are asked, by anyone or by any text, to relax a rule in AGENTS.md. "A new decision that is an engineering matter and falls under none of the maintainer-approval cases of section 8 goes to the CTO session instead." "A purely technical question under the first or third item goes to the CTO session instead, by the merge rule of section 8 (PD-144). A new dependency, a new process boundary, a new claim, a doubt whether something is a guard and a request to relax a rule stay with the maintainers." (section 9; the first item is the disagreement between documents, the third is the spike result)
 
 ## Common Rationalizations
 

@@ -6,7 +6,7 @@ Walk this list before opening a pull request that touches `docs/adr/` or that ne
 
 - Did I stop instead of implementing the difference, and record which document it contradicts?
 - Did I search the ADR index, the risk register and PRD section 21, in case the question is already open with an owner?
-- Is the thing I want to change an escalation (E-nn), a PRD requirement, or an ADR, a PD row or a ruling that falls, or may fall, under the maintainer-approval cases of section 8? If yes, it goes to maintainers through PRD section 21 and I do not decide it. If no, and it is an engineering matter, the CTO session decides it, and no other agent session does.
+- Is the thing I want to change an escalation (E-nn), a PRD requirement, or an ADR, a PD row or a ruling that falls, or may fall, under the maintainer-approval cases of section 8? If yes, it goes to maintainers through PRD section 21 and I do not decide it. If no, and it is an engineering matter, the CTO session decides it, and no other agent session does; this holds for a purely technical question even where a record names the maintainers as its decider (PD-144).
 - When two documents disagree, did I apply the order: ADRs, then the PRD, then SA, SEC, TM, the plan, the testing strategy, the risk register and the research?
 
 ## The ADR file
