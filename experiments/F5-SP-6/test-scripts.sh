@@ -305,6 +305,12 @@ grep -v '^#' vectors.tsv >"$tmp/committed.txt"
 check "vectors.tsv holds one vector for each synthetic key, in the order of lib.sh" $?
 /bin/bash "$tmp/committed.sh" <"$tmp/committed.txt" 2>&1 | cmp -s - "$tmp/committed.txt"
 check "derive-identity.py gives the seed and the identity checksum of every committed vector" $?
+# A recipient has 1216 key bytes, which are 1946 symbols, and 6 symbols of checksum after its 7-character prefix.
+well_formed() { awk -F '\t' 'NF != 4 || length($4) != 1959 || $4 !~ /^age1pq1[02-9ac-hj-np-z]+$/ { bad = 1 } END { exit bad || NR != 4 }'; }
+well_formed <"$tmp/committed.txt"
+check "every committed vector has four columns and a well-formed recipient" $?
+! sed '1s/$/	extra/' "$tmp/committed.txt" | well_formed && ! sed '4s/.$//' "$tmp/committed.txt" | well_formed && ! sed '2s/age1pq1./age1pq1b/' "$tmp/committed.txt" | well_formed
+check "a fifth column, a short recipient and a wrong symbol are refused" $?
 ! grep -qi 'AGE-SECRET-KEY' vectors.tsv
 check "vectors.tsv holds no identity text" $?
 
