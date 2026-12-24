@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (PD-28). The lawyer check is dropped and no CLA text is adopted now (PD-55, 2026-12-09, see Amendment): contributions carry the DCO sign-off, and the CLA question is PRD OQ-46. Amended 2026-12-07 (DP-3, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): fork caveat reworded. Amended 2026-12-09 (PD-50, PD-55, see Amendment).
+Accepted (PD-28). The lawyer check is dropped and no CLA text is adopted now (PD-55, 2026-12-09, see Amendment): contributions carry the DCO sign-off, and the CLA question is PRD OQ-46. Amended 2026-12-07 (DP-3, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): fork caveat reworded. Amended 2026-12-09 (PD-50, PD-55, see Amendment). Amended 2026-12-23 (PD-122, see Amendment, a CLA before the first outside contribution; Proposed until the maintainers accept it with the pull request that adds it): a CLA, accepted once by a comment and recorded by a bot, is required before the first outside contribution merges; the DCO sign-off stays.
 
 ## Date
 
@@ -72,3 +72,13 @@ Read with ADR 0043. The caveat that builds from source or forks need their own A
 - **No CLA adopted now (PD-55).** No CLA text is adopted now: the Apache Individual CLA names the Apache Software Foundation and cannot be used unmodified. Contributions use the Developer Certificate of Origin (DCO) sign-off (`git commit -s`) on every commit for now. Which standard, reusable CLA text to adopt, if any, before accepting outside contributions is PRD OQ-46 (CLA text). The release gate above reads as AC-58 now states it: the AGPL-3.0 licence is in place and no outside contribution is accepted without a DCO sign-off on every commit; if a CLA is adopted under OQ-46, no outside contribution is accepted without a signed CLA.
 - **Paid licence.** A DCO sign-off certifies the contributor's right to submit the code under the project licence; it grants the project no right to relicense that code. The plan in PD-28 to also sell the code under a paid licence therefore rests on the answer to OQ-46 and waits for it (PD-55).
 - **Licences in use (PD-50).** The core is Rust and the app is a small Swift macOS app (ADR 0044). The runtime crates on the ADR 0044 allowlist are checked against the licence allowlist above by cargo-deny in CI; every allowlist entry carries a licence check (ADR 0044); crate licences are not listed here. The swift-crypto test-only allowance (DP-12) no longer applies, because the cryptography in the core and its tests uses the Rust set of ADR 0045. The pinned Go age binary stays a test-only cross-check (ADR 0045) and its BSD-3-Clause licence is unchanged.
+
+## Amendment (2026-12-23, PD-122): a CLA before the first outside contribution
+
+The content of this amendment is **Proposed** (2026-12-23). It changes the "No CLA adopted now" item of the amendment of 2026-12-09 and takes effect only when the maintainers accept it with their approval of the pull request that adds it (PRD PD-122, answering PRD OQ-46). Until then that item stands.
+
+- **Rule.** A contributor licence agreement (CLA) is required before the first outside contribution merges. Until its text and its check exist, no outside contribution merges.
+- **How it is accepted.** The contributor accepts the CLA once, by a comment on their pull request, and a bot records the acceptance. No bot is chosen here.
+- **What it grants.** Contributors keep their copyright and grant the project a licence broad enough to also offer their contribution under paid and closed licences, with no payment owed. The option of a paid licence (PD-28) stays open; it no longer waits for a CLA choice.
+- **DCO.** The DCO sign-off on every commit stays (PD-55, AC-58). The release gate above reads: the AGPL-3.0 licence is in place, and no outside contribution is accepted without a DCO sign-off on every commit and the contributor's recorded acceptance of the CLA.
+- **Later work.** The CLA text and its check are later work under their own ticket. The bot is a CI tool, so an amendment of ADR 0054 admits it before it runs, and it runs no pull request code with write access or secrets.
