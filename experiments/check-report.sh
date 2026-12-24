@@ -19,10 +19,12 @@
 # name to read; 4 no fault, and no names file was given.
 
 # Starts again without the caller's environment, which can change what a command does.
-if [ "${1:-}" != --clean ]; then
-    exec env -i PATH="$PATH" LC_ALL=C sh "$0" --clean "$@"
-fi
-shift
+# The mark of the second start holds the process number, which exec keeps, so a caller
+# cannot give it in advance.
+case "${1:-}" in
+    "--clean-$$") shift ;;
+    *) exec env -i PATH="$PATH" LC_ALL=C sh "$0" "--clean-$$" "$@" ;;
+esac
 set -u
 
 part='[A-Za-z0-9_-][A-Za-z0-9._-]*'
