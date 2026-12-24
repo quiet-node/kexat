@@ -361,7 +361,9 @@ rust_labels_match() { # file
     salt=$(bytes_of derive-identity.py SALT) && info=$(bytes_of derive-identity.py INFO)
     [ -n "$salt" ] && [ "$info" = "${info%'\0'}"'\0' ] && [ "$(bytes_of "$1" SALT)" = "$salt" ] &&
         [ "$(bytes_of "$1" INFO)" = "$info" ] && [ "$(bytes_of "$1" INFO_UNTERMINATED)" = "${info%'\0'}" ] &&
-        grep -qF '["seed-check"] => seed_check(INFO),' "$1" && grep -qF '["seed-check", "unterminated"] => seed_check(INFO_UNTERMINATED),' "$1"
+        grep -qF '["seed-check"] => seed_check(INFO),' "$1" && grep -qF '["seed-check", "unterminated"] => seed_check(INFO_UNTERMINATED),' "$1" &&
+        [ "$(grep -c INFO "$1")" = 4 ] && [ "$(grep -c 'expand(' "$1")" = 1 ] && grep -qF '        .expand(info, &mut seed[..])' "$1" &&
+        [ "$(grep -c SALT "$1")" = 2 ] && grep -qF '    Hkdf::<Sha256>::new(Some(SALT), &recovery_key[..])' "$1"
 }
 grep -ohE '"\$BIN/rust-age" [a-z-]+( [a-z]+)?' lib.sh run.sh | sed 's/^[^ ]* //' | sort -u >"$tmp/calls.txt"
 rust_arguments_match() { # file. Each pattern in full, so that no arm takes an argument the scripts do not give; then the words against the calls.
@@ -378,7 +380,7 @@ check "the Rust program has the salt and the label of derive-identity.py, and th
 rust_arguments_match src/main.rs && [ -s "$tmp/calls.txt" ]
 check "the Rust program takes the arguments that lib.sh and run.sh give it, and no other" $?
 missed=
-for fault in 's/v1\\0"/v1"/' 's|recovery-salt/v1|recovery-salt/v2|' 's/identity\/v1";/identity\/v1\\0";/' 's/seed_check(INFO)/seed_check(INFO_UNTERMINATED)/'; do
+for fault in 's/v1\\0"/v1"/' 's|recovery-salt/v1|recovery-salt/v2|' 's/identity\/v1";/identity\/v1\\0";/' 's/seed_check(INFO)/seed_check(INFO_UNTERMINATED)/' 's/expand(info, /expand(INFO_UNTERMINATED, /' 's/expand(info, /expand(b"other", /' 's/Some(SALT)/None/' 's/let mut seed = /let info = INFO; &/'; do
     sed "$fault" src/main.rs >"$tmp/faulty.rs"
     ! cmp -s src/main.rs "$tmp/faulty.rs" && ! rust_labels_match "$tmp/faulty.rs" || missed="$missed $fault"
 done
@@ -661,7 +663,7 @@ CODE=3 ruled seed_control 'key check for bin/rust-age seed-check unterminated$' 
 # The recovery key of a stub vector starts with the exit code of derivation_agrees.
 rule vectors check_vectors 'SYNTHETIC_KEYS=${KEYS-0-a}
 rm -f "$HERE/vectors.tsv"
-[ -z "${VECTORS-}" ] || printf "$VECTORS" >"$HERE/vectors.tsv"
+[ -z "${VECTORS+set}" ] || printf "$VECTORS" >"$HERE/vectors.tsv"
 derivation_agrees() { RECIPIENT=recipient; return "${1%%-*}"; }
 vector_of() { [ -z "${BROKEN-}" ] && printf "%s\tseed\tdigest\t%s\n" "$1" "$RECIPIENT"; }
 check_vectors'
@@ -673,6 +675,7 @@ other_set() { # how many vectors are repeated or not expected, how many are miss
     ruled vectors "INCONCLUSIVE | pinned vectors | repeated or not expected: $1, missing: $2 of $3\$" "$4"
 }
 ruled vectors 'INCONCLUSIVE | pinned vectors | no vectors.tsv' 'there is no file'
+VECTORS='' ruled vectors 'INCONCLUSIVE | pinned vectors | vectors.tsv holds no vector' 'the file is empty'
 VECTORS='# comment\n' ruled vectors 'INCONCLUSIVE | pinned vectors | vectors.tsv holds no vector' 'the file holds a comment only'
 VECTORS="# comment\n$first" ruled vectors 'PASS | pinned vectors | 1 vectors match' 'all agree'
 KEYS='0-a 0-b' VECTORS="$second$first" ruled vectors 'PASS | pinned vectors | 2 vectors match' 'two keys have two vectors, in any order'
@@ -686,6 +689,10 @@ VECTORS="$(vector 0-a other)$second" ruled vectors 'FAIL | pinned vectors | 1 of
 VECTORS="$(vector 0-a seed other)$second" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'an identity checksum differs'
 VECTORS="$(vector 0-a seed digest other)$second" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'a recipient differs'
 VECTORS="$(vector 0-a seed digest 'recipient\tmore')$second" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'a vector has a column too many'
+for byte in 0 001 015 377; do
+    VECTORS=$(vector 0-a "se\\${byte}ed") ruled vectors 'FAIL | pinned vectors | vectors.tsv holds a byte' "a line holds byte $byte (octal)"
+done
+VECTORS="# com\0ment\n$first" ruled vectors 'FAIL | pinned vectors | vectors.tsv holds a byte' 'a comment line holds a zero byte'
 VECTORS="$(vector 1-a)$second" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'the implementations disagree'
 VECTORS="$(vector 2-a)$second" ruled vectors 'INCONCLUSIVE | pinned vectors | 1 of 2' 'a vector could not be compared'
 VECTORS="$(vector 1-a)$(vector 2-a)" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'one vector differs and one could not be compared'

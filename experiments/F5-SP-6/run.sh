@@ -63,6 +63,11 @@ check_vectors() {
         result INCONCLUSIVE "pinned vectors" "no vectors.tsv is there"
         return
     fi
+    # read drops zero bytes without a word, so a line that holds one could match.
+    if [ "$(LC_ALL=C tr -d '\t\n -~' <"$HERE/vectors.tsv" | wc -c)" -ne 0 ]; then
+        result FAIL "pinned vectors" "vectors.tsv holds a byte that is not a tab, a line feed or printable ASCII"
+        return
+    fi
     # There is one vector for each synthetic key.
     for key in $SYNTHETIC_KEYS; do wanted=$((wanted + 1)); done
     # The second test keeps a last line that has no line feed.
