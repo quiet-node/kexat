@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5). Pending spikes F5/SP-1, F5/SP-2, F5/SP-3. Amended 2026-12-09 (PD-50, PD-51, see Amendment): SQLCipher through `rusqlite` `bundled-sqlcipher`; seal with the `chacha20poly1305` crate. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the value seal for release 0.1. Amended 2026-12-22 (see Amendment, value-seal nonce rule; Proposed): recommends XChaCha20-Poly1305 with a random 24-byte nonce for PRD OQ-109 and changes nothing until the maintainers rule.
+Accepted 2026-12-07 (decision panel F5). Pending spikes F5/SP-1, F5/SP-2, F5/SP-3. Amended 2026-12-09 (PD-50, PD-51, see Amendment): SQLCipher through `rusqlite` `bundled-sqlcipher`; seal with the `chacha20poly1305` crate. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the value seal for release 0.1. Amended 2026-12-22 (see Amendment, value-seal nonce rule; Proposed): recommends XChaCha20-Poly1305 with a random 24-byte nonce for PRD OQ-109 and changes nothing until the maintainers rule. Amended 2026-12-24 (see Amendment, the SQLCipher version and its source crate; Proposed): SQLCipher 4.21.0 from `sqlcipher-src` `=421.0.0` with `libsqlite3-sys` `=0.41.0` and `rusqlite` `=0.44.0`, compared byte for byte with the signed release before the allowlist entry merges; CommonCrypto only.
 
 ## Date
 
@@ -231,3 +231,52 @@ For the two wraps that seal once per key, either nonce size meets the uniqueness
 - If (b) is accepted: 12 more bytes per version and one more ChaCha-sized block computation per seal and open; the vault depends on a construction without an RFC; a broken random source still breaks the seal, as it does today.
 - No claim changes: SEC section 11 carries no text that depends on this choice being made.
 - Revisit if the review finds a flaw in the draft's proof argument, if the crate drops or gates `XChaCha20Poly1305`, if an RFC for an extended-nonce AEAD is published, or if the K_val wrap or K_e comes to seal more than once per key.
+
+## Amendment (2026-12-24): the SQLCipher version and its source crate (Proposed)
+
+**Status of this amendment: Proposed.** The maintainers rule on it, because it changes the dependency allowlist. Nothing below is admitted to the allowlist, built or pinned until it is accepted.
+
+**Context.** The Decision asks for SQLCipher 4.21.x, and the amendment of 2026-12-09 takes the C source from `libsqlite3-sys` and leaves open which version that is. The last `libsqlite3-sys` release that carries the SQLCipher source itself is 0.38.2, with SQLCipher 4.14.0. From 0.39.0 the source comes from a separate crate, `sqlcipher-src`, which is not on the allowlist. Spike F5/SP-1 cannot pass or fail its version check until the expected version and its source are settled. ADR 0027 also left open how its control on the SQLCipher source is met when the source arrives inside a pinned crate.
+
+**Options considered.**
+
+1. Admit `sqlcipher-src` and pin the newest set that `libsqlite3-sys` has released: SQLCipher 4.21.0. It meets the 4.21.x Decision and has no open advisory. The cost is one more crate, published by a third party.
+2. Stay on `libsqlite3-sys` 0.38.2 with SQLCipher 4.14.0 and change the Decision to that version. Refused: 0.38.2 is in the affected range of RUSTSEC-2026-0459, so the advisory check of ADR 0044 would fail, and its SQLite 3.51.3 lacks the fixes of 3.53.2 and 3.54.0.
+3. Take `sqlcipher-src` 419.0.6 through `libsqlite3-sys` 0.39.x. Refused: 419.0.6 is in the affected range of RUSTSEC-2026-0502, and it is not SQLCipher 4.21.x.
+4. Take SQLCipher 4.22.0 (`sqlcipher-src` 422.0.0). Not possible today: no released `libsqlite3-sys` accepts it, because each release requires one exact version of `sqlcipher-src`.
+
+**Decision.**
+
+1. **Pins.** The core and the storage spikes use exactly this set, each with its lockfile hash. A build of `rusqlite` 0.44.0 needs Rust 1.89.0 or later.
+
+| Component | Pin | SHA-256 of the published crate file |
+|---|---|---|
+| `rusqlite`, feature `bundled-sqlcipher` | `=0.44.0` | `18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9` |
+| `libsqlite3-sys` | `=0.41.0` | `7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa` |
+| `sqlcipher-src` | `=421.0.0` | `dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899` |
+| SQLCipher (C source in `sqlcipher-src`) | 4.21.0 community, on SQLite 3.54.1 | `sqlcipher.c`: `db565bf8e296879ea1056b77e2ea57a36c3272c0c17f93bbc893614628984c7b` |
+
+2. **Comparison with the official release (hard condition).** Zetetic makes SQLCipher; `sqlcipher-src` is published by one crates.io owner who is not affiliated with Zetetic. So the crate is not trusted as a source by itself. Before the allowlist entry for `sqlcipher-src` merges, the amalgamation is generated from the signed tag `v4.21.0` of the official repository (commit `367f8d64f4252a7c1dd478a56ebe4b31c66b1867`), after its signature is checked against the key Zetetic publishes, on a machine that holds no signing credentials. The generated `sqlite3.c`, `sqlite3.h` and `sqlite3ext.h` are compared byte for byte with the crate's `sqlcipher.c`, `sqlite3.h` and `sqlite3ext.h`. Any difference blocks the pin and goes to the maintainers. CI repeats the comparison, and it runs again at every change of the pin. This is how the control of ADR 0027 (F2 RT-12) is met for a source that arrives inside a crate. The crate's own `SHA256SUMS` file does not replace it, because the same publisher writes both.
+3. **CommonCrypto only.** On macOS the only allowed provider is CommonCrypto.
+   - The build starts from an environment that holds only the variables Kexat's own build sets. It stops if `OPENSSL_DIR`, `OPENSSL_LIB_DIR` or `OPENSSL_INCLUDE_DIR` is set, plain or with the target prefix (for example `AARCH64_APPLE_DARWIN_OPENSSL_DIR`), because they switch the build to OpenSSL, also on macOS.
+   - It stops if `LIBSQLITE3_SYS_USE_PKG_CONFIG` is set, because that links a library found on the machine in place of the pinned source.
+   - `LIBSQLITE3_FLAGS` has one exact value, recorded with the build. It serves `SQLITE_TEMP_STORE=3` (amendment of 2026-12-09) and never names a crypto provider.
+   - The features `bundled-sqlcipher-vendored-openssl`, `loadable_extension` and `load_extension` stay off.
+   - The checks of `cipher_version` and `cipher_provider` at every open stay. They refuse to start on a mismatch.
+4. **Licences.** The licence check of ADR 0044 covers every licence in the package, compiled or not: MIT, BSD-3-Clause (SQLCipher), `blessing` (SQLite) and WTFPL (LibTomCrypt, in the package but not compiled: the build script of `libsqlite3-sys` compiles only `sqlcipher.c`). `blessing` and WTFPL are not on the list of ADR 0032. Accepting this amendment allows these two for `sqlcipher-src` only; the list itself does not change.
+5. **What is always compiled in.** The `libsqlite3-sys` build script always enables extension loading, FTS3, FTS5 and R-Tree, and no feature turns them off. The design of Kexat uses none of them. In this build each new connection starts with the C interface for loading extensions on and the SQL function `load_extension()` off. Flaws in these modules therefore count as flaws in a compiled part of the core when an advisory is judged.
+
+**Evidence.** All read on 2026-12-24 unless a date is given. Files were read, not built or run.
+
+- VERIFIED (crates.io API and the published crate files, whose SHA-256 matched the API values): the versions and hashes of the table; `rusqlite` 0.44.0 and `libsqlite3-sys` 0.41.0, both of 2026-12-10, are the newest releases; `libsqlite3-sys` 0.41.0 requires `sqlcipher-src` `=421.0.0`; `sqlcipher-src` 421.0.0, of 2026-12-01, has one owner, no build script and no dependencies, and 422.0.0, of 2026-12-16, is its newest release; none of these versions is yanked.
+- VERIFIED (`sqlcipher.c` in the crate): SQLCipher 4.21.0 community, SQLite 3.54.1; the default state of extension loading in item 5.
+- VERIFIED (`build.rs` of `libsqlite3-sys` 0.41.0): the provider choice and every variable of item 3; the modules of item 5; `SQLITE_TEMP_STORE=2` is still passed before the value of `LIBSQLITE3_FLAGS`.
+- VERIFIED (GitHub API of the official repository): the tag `v4.21.0` is signed, and GitHub reports the signature as valid. VERIFIED (scripts of the crate's repository at the commit named in the package): the publisher states the same tag and commit as its source, checks the tag's signature, and copies the generated files without a change. This is the publisher's own statement; item 2 is the check.
+- VERIFIED (2026-12-22, line by line): seven source files of the tag, the crypto provider files among them, match the packaged amalgamation.
+- VERIFIED (RustSec database): RUSTSEC-2026-0459 affects `libsqlite3-sys` 0.6.0 to 0.38.2; RUSTSEC-2026-0502 affects `sqlcipher-src` 419.0.3 to 419.0.6; neither affects the pins.
+- VERIFIED (https://www.sqlite.org/cves.html): no entry is open for SQLite 3.54.1. Several flaws fixed in 3.54.0 were in FTS3, FTS5 and R-Tree. VERIFIED (SQLCipher changelog): 4.22.0 moves to SQLite 3.55.0 and labels no change as a security fix.
+- UNVERIFIED: that the whole packaged source equals the signed tag (item 2); that the three crates build and work together, and what `cipher_version` and `cipher_provider` report (F5/SP-1); which `SQLITE_TEMP_STORE` value the compiler keeps (F5/SP-2 and the build check of 2026-12-09).
+
+**Consequences and accepted compromises.** The version check of F5/SP-1 has a settled expectation: 4.21.0, provider CommonCrypto. The spike's own pin and the allowlist files change in later pull requests, after acceptance and after item 2 passes. The allowlist grows by one crate that carries only source text, and its publisher joins the parties that the comparison must check. SQLCipher stays the only C compiled at build time in the core's binaries. SQLCipher 4.22.0 and SQLite 3.55.0 wait for a `libsqlite3-sys` release. The Decision on SQLCipher 5.x is unchanged. No claim of SEC section 11 changes.
+
+**Revisit conditions.** A `libsqlite3-sys` release that requires a newer `sqlcipher-src`; an advisory on any of the three crates, SQLCipher or SQLite; a difference found by item 2; a change of the crate's owner or of how it is published; a failure of F5/SP-1.
