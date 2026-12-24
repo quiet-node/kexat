@@ -490,7 +490,7 @@ Proposed. It changes one step of the pre-encryption self-check of the amendment 
    - **What waits.** No agent request and no write waits for the comparison: under WAL a reader and the writer do not block each other. They share the processor and the disk with it.
    - **What grows with the vault.** The comparison reads the whole live database once more and the whole image once, so the read transaction stays open longer than today, and longer the larger the vault is. During that time a checkpoint cannot finish and the WAL file grows with every write. No record sets a limit for this. `F5/SP-3` measures it, and `SA/S-23` for 0.1; this section states no time.
 3. **Order.** The integrity check and the comparison come first. The manifest hash is computed after them over the same buffer that goes into the archive, and that buffer is not written to again. What was compared is then what is hashed and encrypted.
-4. **A failed check.** The core writes no backup, discards the image and keeps the older files, and the failed-backup notice shows (the failed-backup line in 0.1). The core does not repair the image. It then runs the integrity check on the open database, because the cause decides the state:
+4. **A failed check.** This point holds for every step of the pre-encryption check, the image's own integrity check as much as the comparison. The core writes no backup, discards the image and keeps the older files, and the failed-backup notice shows (the failed-backup line in 0.1). The core does not repair the image. It then runs the integrity check on the open database, because the cause decides the state:
 
    | Open database | Meaning | State | Row of SA 8 |
    |---|---|---|---|
