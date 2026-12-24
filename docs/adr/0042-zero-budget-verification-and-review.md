@@ -138,7 +138,7 @@ Accepted by the maintainers (PRD PD-130, PD-133 and PD-134); it takes effect wit
 
 - **Hardware checks that one Mac cannot do.** A 0.1 release candidate may ship with a cell of the closed list of PRD PD-130 (b) unmet, under the conditions of PD-130 (a): the cell is recorded "not met: hardware", never as passed or waived, and the release notes name it. No gate becomes waivable.
 - **Test programs.** Test software installed on the owner's Mac for a spike is removed, together with its data, when the result of that spike is recorded (PRD PD-133). The rest of PRD OQ-105 stays open.
-- **Timing measured in a guest.** Where the amendment on spikes with no backup calls the validity of a timing measured in a guest unverified, read with PRD PD-134: a guest value is recorded for trend only and never meets a timing criterion, and the timing part of a row waits for the owner's Mac. PRD OQ-107 is closed.
+- **Timing measured in a guest.** Where the amendment on spikes with no backup calls the validity of a timing measured in a guest unverified, read with PRD PD-134: a guest value is recorded for trend only and never meets a timing criterion, and the timing part of a row waits for the owner's Mac. PRD OQ-107 stays open for the rows that gate 0.2 only.
 - **Unchanged.** Zero budget, one Mac, where spikes run (PRD PD-98), and the internal cryptography review.
 
 **Evidence.** The owner's decision in chat on 2026-12-24 (PRD PD-130, PD-133 and PD-134). UNVERIFIED in the repository, since the chat is not in it.
