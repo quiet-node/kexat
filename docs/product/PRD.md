@@ -1059,7 +1059,7 @@ Each question below is decided by the PD row named, which takes effect as that r
 | Former question | Topic | Outcome |
 |---|---|---|
 | OQ-181 | The label bytes of the backup identity seed | Decided: the info ends with one zero byte, 23 bytes in total, and RK is a 17-byte big-endian number (PD-137) |
-| OQ-182 | Vectors for the backup format | Decided in part: four synthetic vectors of the backup key, with no identity text; the script tests check the seed and the SHA-256, and the run of `F5/SP-6` confirms the recipient (PD-138). The CCTV vectors in CI and the scanner allowance stay open as OQ-182 |
+| OQ-182 | Vectors for the backup format | Decided in part: four synthetic vectors of the backup key, with no identity text; the script tests check the seed and the SHA-256, and the recipient stays UNVERIFIED until the run of `F5/SP-6` confirms it (PD-138). The CCTV vectors in CI and the scanner allowance stay open as OQ-182 |
 | OQ-185 | The published derivation script | Decided: one Python 3 file, standard library only, one fixed label, a typed key that is not echoed, and a refusal to run without `python3 -I` (PD-139) |
 
 ### Closed on 2026-12-23
