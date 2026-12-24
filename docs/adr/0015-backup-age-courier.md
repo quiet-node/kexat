@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5, SA-D7). Pending spike F5/SP-4 and internal cryptography review (ADR 0042); F5/SP-5 retired (PD-53); F5/SP-6 applies to the age binary only and no longer gates the design (amendment of 2026-12-09). Amended 2026-12-07 (REL-04, REL-06, REL-11, REL-15, REL-16, SEC-06; DP-10, DP-1; PD-31, PD-37; see Amendments). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-08 (PD-47, see Amendment): age binary check has no Team ID. Amended 2026-12-09 (PD-50, PD-51, PD-53, see Amendment): the `age` crate in the core replaces the age child; backup cuts. Amended 2026-12-11 (see Amendment): one statement of the cadence; where restore decryption runs raised as PRD OQ-53. Amended 2026-12-11 (see Amendment; its content is Proposed): F5/SP-6 re-scoped for the `age` crate stays a Gate. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layouts of the backup MACs and file-name tags for release 0.1. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 a `kexat` LaunchAgent, not the app, copies the finished ciphertext, and every change follows the agent cadence; the age construction and manifest rules are unchanged. Amended 2026-12-22 (see Amendment, the backup queue bound does not apply in 0.1; Proposed, pending PRD OQ-165): no size or time stop on the core's backup files in 0.1.
+Accepted 2026-12-07 (decision panel F5, SA-D7). Pending spike F5/SP-4 and internal cryptography review (ADR 0042); F5/SP-5 retired (PD-53); F5/SP-6 applies to the age binary only and no longer gates the design (amendment of 2026-12-09). Amended 2026-12-07 (REL-04, REL-06, REL-11, REL-15, REL-16, SEC-06; DP-10, DP-1; PD-31, PD-37; see Amendments). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-08 (PD-47, see Amendment): age binary check has no Team ID. Amended 2026-12-09 (PD-50, PD-51, PD-53, see Amendment): the `age` crate in the core replaces the age child; backup cuts. Amended 2026-12-11 (see Amendment): one statement of the cadence; where restore decryption runs raised as PRD OQ-53. Amended 2026-12-11 (see Amendment; its content is Proposed): F5/SP-6 re-scoped for the `age` crate stays a Gate. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layouts of the backup MACs and file-name tags for release 0.1. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 a `kexat` LaunchAgent, not the app, copies the finished ciphertext, and every change follows the agent cadence; the age construction and manifest rules are unchanged. Amended 2026-12-22 (see Amendment, the backup queue bound does not apply in 0.1; Proposed, pending PRD OQ-165): no size or time stop on the core's backup files in 0.1. Amended 2026-12-24 (see Amendment, form of the published derivation script; accepted 2026-12-24 by the CTO session, PRD PD-139): one Python 3 file with the standard library only.
 
 ## Date
 
@@ -429,3 +429,35 @@ Proposed, pending PRD OQ-165; it takes effect only when maintainers accept it, t
 - **Warning for copy 1.** The banner of the ADR 0059 amendment, at 24 hours, takes the place of the 2-hour warning.
 - **Imports.** An import makes a full snapshot at most twice in any 24 hours; a further import is backed up by a change delta within 60 seconds.
 - **Unchanged.** The pre-encryption check, the pipeline self-test, the retention rules and deletion guards (REL-16), the age construction, and the manifest and name rules.
+
+## Amendment (2026-12-24): form of the published derivation script
+
+Accepted 2026-12-24 by the CTO session under PRD PD-112 (PRD PD-139), with its approval comment that names the head commit of the pull request that adds this section. It answers PRD OQ-185.
+
+**Decision.** The published derivation script of this ADR is one Python 3 file for Python 3.9 or later, with no import outside the standard library. It derives the seed with the input bytes of the ADR 0016 amendment of 2026-12-24 and offers no other label. PRD PD-139 states how it takes the key and what it refuses. The script is still piped into `age -d -i -`, and the identity is never written to a file.
+
+**Command.** The published command is `python3 -I <script> | age -d -i - <file>`. Where the text above says that the script is piped into `age -d -i -`, it means this command. The option `-I` (isolated mode) keeps the script's own folder, the folders of `PYTHONPATH` and the user's site folder out of the places where Python looks for modules. Only the typed option does this. The check inside the script is a reminder for an owner who forgets the option: it imports only the built-in module `sys` first, and when `sys.flags.isolated` is not set it stops before any other import and before it reads the key. It then exits with a non-zero status, prints one fixed line that shows the right command to standard error, and prints nothing to standard output, so `age` gets no input from a refused run.
+
+**Limit of the command.** Without `-I`, Python runs startup modules before the first line of the script: a `sitecustomize` module or a replaced `encodings` package on `PYTHONPATH`, or a `usercustomize` module or a `.pth` file in the user's site folder. Such a file can read the typed key, and the check inside the script cannot stop it. With `-I`, none of these is loaded. The option does not help against a changed script, a changed Python installation or a hostile computer. The system-wide site folder belongs to the Python installation, and `-I` still loads it.
+
+**Reason.** An owner who recovers without Kexat may sit at any computer. One Python file runs on macOS and Linux, is short enough to read before a key is typed into it, and gets SHA-256 and HMAC from the standard library, so it adds no cryptographic code of its own beyond the two HMAC calls that RFC 5869 defines for this length. `age` has to be downloaded in any case. An owner is likely to run the script from a downloads folder, and there a file named `hmac.py` would replace the module of the standard library and read the typed key; isolated mode keeps that file out.
+
+**Options considered.**
+
+- A script in Perl: rejected, because Apple says that future versions of macOS will not include scripting language runtimes by default, so its one advantage may end.
+- A script in Swift: rejected, because it needs the same Command Line Tools on macOS and a compile step.
+- The `openssl` program of macOS: rejected, because it has no command for this derivation and its HMAC takes the key as an argument, which other processes can read.
+- A small program built by the project: rejected, because the owner would again depend on the project's builds.
+
+**Evidence.**
+
+- Scripting language runtimes in macOS: macOS Catalina 10.15 release notes, developer.apple.com. VERIFIED 2026-12-24.
+- The LibreSSL `openssl` source has no `kdf` command: https://github.com/libressl/openbsd . VERIFIED 2026-12-24. The versions that macOS 15, 26 and 27 ship: UNVERIFIED.
+- `getpass` of Python warns and then reads with echo when echo cannot be switched off, so the script has to turn that warning into an error: https://docs.python.org/3.9/library/getpass.html . VERIFIED 2026-12-24.
+- `-I` leaves out the script's folder, the user's site folder and all `PYTHON*` environment variables: https://docs.python.org/3.9/using/cmdline.html . VERIFIED 2026-12-24. A planted `hmac.py` beside the script and one on `PYTHONPATH` are loaded without `-I` and not with it; so are a `sitecustomize.py` and an `encodings` package on `PYTHONPATH`, and a `usercustomize.py` and a `.pth` file in the user's site folder, all of which run before the script's own check; and `sys.path` still holds the system-wide site folder with it: VERIFIED 2026-12-24 by runs with Python 3.14.4 on Linux; on macOS UNVERIFIED until the tests of the published script run.
+- `age` 1.3.0 is the release that brought post-quantum recipients: https://github.com/FiloSottile/age/releases . VERIFIED 2026-12-24.
+- That the Command Line Tools of each supported macOS bring Python 3.9 or later: UNVERIFIED; the tests of the published script settle it.
+
+**Consequences.** On a new Mac the owner needs one download from Apple besides `age`, and the published instructions say so. The script is written later, with its own tests; this section adds no code. No guard changes, and no security claim is added (SEC 11 unchanged).
+
+**Revisit conditions.** Apple's Command Line Tools stop bringing Python 3, or `age` changes how it reads an identity from standard input.
