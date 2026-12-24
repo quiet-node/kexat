@@ -6,7 +6,7 @@ SHA-256 again from the recovery key with the Python standard library and compare
 The recipient is not checked beyond its form: the spike F5/SP-6 confirms its value.
 
 This code is a cross-check of public test values only. It is not constant-time and must never be
-given a real recovery key: it takes the four synthetic keys below and no other.
+given a real recovery key: it takes the five synthetic keys below and no other.
 
 Run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 """
@@ -25,6 +25,7 @@ SYNTHETIC_KEYS = (
     "00000000000000000000000001",
     "0123456789ABCDEFGHJKMNPQRS",
     "ZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+    "TVWXYZ0123456789ABCDEFGHJK",
 )
 
 # ADR 0016, amendment of 2026-12-24: the salt has no zero byte, the info ends with one.
@@ -121,7 +122,7 @@ class CommittedVectors(unittest.TestCase):
 
 
 class RefusedFiles(unittest.TestCase):
-    """A file with any fault is refused. Each case starts from four right lines."""
+    """A file with any fault is refused. Each case starts from five right lines."""
 
     def check(self, lines, ending="\n"):
         with tempfile.TemporaryDirectory() as folder:
@@ -140,7 +141,7 @@ class RefusedFiles(unittest.TestCase):
         self.assertEqual(problems(VECTORS.with_name("no-such-vectors.tsv")), ["the file cannot be read"])
 
     def test_each_missing_line(self):
-        for i in range(4):
+        for i in range(len(self.right)):
             with self.subTest(line=i):
                 self.assertTrue(self.check(self.right[:i] + self.right[i + 1 :]))
 
@@ -152,7 +153,7 @@ class RefusedFiles(unittest.TestCase):
             with self.subTest(extra=extra[:26]):
                 self.assertTrue(self.check([*self.right, extra]))
 
-    def test_key_outside_the_four_or_out_of_order(self):
+    def test_key_outside_the_five_or_out_of_order(self):
         for lines in (
             ["0" * 25 + "2" + self.right[0][26:], *self.right[1:]],
             [self.right[1], self.right[0], *self.right[2:]],
