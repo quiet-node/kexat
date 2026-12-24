@@ -466,6 +466,8 @@ Commands and flags are checked against the manual pages of macOS 27.0.1 (build 2
 
 ### 4.14 Owner-account state in the test account
 
+No plan row named here is marked `host`: in a guest, deleting the guest replaces these steps. They are kept for a row that a later ruling puts on the host; the clients and Chrome are test software, so such a row also needs the removal procedure that section 1 asks for.
+
 - MCP client registrations of the spike (F4/S1, F3/S11; SA 6.19 step 3): remove each with the client's own remove command and record it. The records do not give each client's configuration path.
 - The unpacked spike extension (F4/S5, SA/S-11): remove it by hand in Chrome, as the product does (SA 6.19 step 3). A user-level native messaging manifest written by SA/S-11 item 7: remove it with `spike_target_check "${TARGET:?}" && rm -- "${SPIKE_TARGET_OK:?}"` (the path is open, PRD OQ-105).
 - Backup files written to iCloud Drive, Dropbox or an external drive (F5/SP-4): delete the spike folders by their recorded paths; cloud copies sync off the Mac, so check the cloud service's own deleted-items view.
