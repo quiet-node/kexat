@@ -153,7 +153,13 @@ expect_call "a CDPATH that holds another folder of the same name" 3 case/report 
 unset CDPATH
 PERL5OPT=-Mno_such_module GREP_OPTIONS=--invert-match IFS=/ ENV="$work/none" BASH_ENV="$work/none" LC_ALL=en_US.UTF-8 \
     expect_call "an environment that changes what commands do" 3 case/report case/names.txt
+expect_call "the mark of the clean start, given by the caller" 2 --clean case/report case/names.txt
 expect "the folder for the calls below, restored" 0 :
+cp -R case/report ./--clean
+expect_call "a folder with the name of the mark" 4 --clean
+mkdir "two  words"
+cp -R case/report case/names.txt "two  words/"
+expect_call "paths with spaces" 0 "two  words/report" "two  words/names.txt"
 
 # The checksum: the same for a true copy, another one for every change.
 checksum() {

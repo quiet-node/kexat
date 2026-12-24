@@ -138,6 +138,8 @@ repair_faults() {
         echo "step 4.21 does not run the check of the report"
     part "$guide" '### 4.21 ' | grep -qF 'git log --format=raw origin/main..HEAD' ||
         echo "step 4.21 does not read the raw commits"
+    part "$guide" '### 4.21 ' | grep -qF 'is corrected before the push' ||
+        echo "step 4.21 does not correct a commit before it is public"
     part "$guide" '### 4.21 ' | grep -qF 'for each encoded block, check' ||
         echo "step 4.21 does not have encoded data checked"
     part "$guide" '## 5. ' | tail -n 1 | grep -q 'has merged or is closed.*delete the private note' ||
@@ -217,6 +219,7 @@ if [ -z "$faults" ]; then
     expect_fault "a template that allows \"not applicable\"" 's/ and no "not applicable"//' TEMPLATE.md
     expect_fault "a report that is not checked" 's/check-report\.sh ~/cat ~/' CLEANUP.md
     expect_fault "commits that nobody reads" 's/git log --format=raw/git log --oneline/' CLEANUP.md
+    expect_fault "a commit corrected after it is public" 's/corrected before the push/corrected later/' CLEANUP.md
     expect_fault "encoded data that nobody checks" 's/for each encoded block, check/look/' CLEANUP.md
     expect_fault "a private note deleted before the merge" 's/when the pull request has merged or is closed/when the report is written/' CLEANUP.md
     expect_fault "another role account in the README" 's/_kxspike-courier/_kxspike-other/' README.md
