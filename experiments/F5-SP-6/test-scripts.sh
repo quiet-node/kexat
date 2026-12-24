@@ -319,6 +319,27 @@ well_formed <"$tmp/committed.txt"
 check "every committed vector has four columns and a well-formed recipient" $?
 ! sed '1s/$/	extra/' "$tmp/committed.txt" | well_formed && ! sed '4s/.$//' "$tmp/committed.txt" | well_formed && ! sed '2s/age1pq1./age1pq1b/' "$tmp/committed.txt" | well_formed
 check "a fifth column, a short recipient and a wrong symbol are refused" $?
+cat >"$tmp/recipients.py" <<'PY'
+import runpy, sys
+bech32 = runpy.run_path("derive-identity.py")["bech32"]
+for line in sys.stdin:
+    recipient = line.rstrip("\n").split("\t")[3]
+    number = 0
+    for symbol in recipient[7:-6]:
+        number = number << 5 | "qpzry9x8gf2tvdw0s3jn54khce6mua7l".index(symbol)
+    if bech32("age1pq", (number >> 2).to_bytes(1216, "big")).lower() != recipient:
+        sys.exit("a recipient does not carry its checksum")
+PY
+recipients_intact() { "$python" -I -B "$tmp/recipients.py" 2>/dev/null; }
+recipients_intact <"$tmp/committed.txt"
+check "the recipient of every committed vector carries its Bech32 checksum" $?
+damaged=
+for line in 1 2 3 4; do
+    awk -v line="$line" 'NR == line { at = length($0) - 900; $0 = substr($0, 1, at - 1) (substr($0, at, 1) == "q" ? "p" : "q") substr($0, at + 1) } 1' "$tmp/committed.txt" >"$tmp/damaged.txt"
+    well_formed <"$tmp/damaged.txt" && ! cmp -s "$tmp/committed.txt" "$tmp/damaged.txt" && ! recipients_intact <"$tmp/damaged.txt" || damaged="$damaged $line"
+done
+[ -z "$damaged" ]
+check "one changed symbol in the recipient of any vector is refused$damaged" $?
 ! grep -qi 'AGE-SECRET-KEY' vectors.tsv
 check "vectors.tsv holds no identity text" $?
 grep -E '^ +(echo|printf) .# ' write-vectors.sh | sed -e 's/$/ || exit/' >"$tmp/header.sh"
@@ -338,8 +359,14 @@ rust_labels_match() { # file
         grep -qF '["seed-check"] => seed_check(INFO),' "$1" && grep -qF '["seed-check", "unterminated"] => seed_check(INFO_UNTERMINATED),' "$1"
 }
 grep -ohE '"\$BIN/rust-age" [a-z-]+( [a-z]+)?' lib.sh run.sh | sed 's/^[^ ]* //' | sort -u >"$tmp/calls.txt"
-rust_arguments_match() { # file
-    sed -nE 's/^ *\[(".*)\] => .*/\1/p' "$1" | sed -E -e 's/, [a-z]+$//' -e 's/[",]//g' | sort -u | cmp -s - "$tmp/calls.txt"
+rust_arguments_match() { # file. Each pattern in full, so that no arm takes an argument the scripts do not give; then the words against the calls.
+    [ "$(sed -nE '/ args\.as_slice\(\) \{$/,/^    \};$/s/^        ([^ ].*) => .*/\1/p' "$1")" = '["seed-check"]
+["seed-check", "unterminated"]
+["recipient"]
+["encrypt", recipient]
+["decrypt", file]
+_' ] &&
+        sed -nE 's/^ *\[(".*)\] => .*/\1/p' "$1" | sed -E -e 's/, [a-z]+$//' -e 's/[",]//g' | sort -u | cmp -s - "$tmp/calls.txt"
 }
 rust_labels_match src/main.rs
 check "the Rust program has the salt and the label of derive-identity.py, and the wrong label only for the negative control" $?
@@ -350,12 +377,19 @@ for fault in 's/v1\\0"/v1"/' 's|recovery-salt/v1|recovery-salt/v2|' 's/identity\
     sed "$fault" src/main.rs >"$tmp/faulty.rs"
     ! cmp -s src/main.rs "$tmp/faulty.rs" && ! rust_labels_match "$tmp/faulty.rs" || missed="$missed $fault"
 done
-for fault in 's/"unterminated"\]/"bare"]/' 's/\["recipient"\]/["public"]/'; do
-    sed "$fault" src/main.rs >"$tmp/faulty.rs"
+for fault in 's/"unterminated"\]/"bare"]/' 's/\["recipient"\]/["public"]/' 's/^( *)\["recipient"\]/\1["seed-check", mode] => seed_check(mode.as_bytes()), &/' 's/^( *)_ => /\1[mode] => seed_check(mode.as_bytes()), &/'; do
+    sed -E "$fault" src/main.rs >"$tmp/faulty.rs"
     ! cmp -s src/main.rs "$tmp/faulty.rs" && ! rust_arguments_match "$tmp/faulty.rs" || missed="$missed $fault"
 done
 [ -z "$missed" ]
 check "a changed label, salt or argument in the Rust program is noticed$missed" $?
+# The person of the README runs the tests of the Rust program after the checks. The command must use what build.sh used, and nothing new.
+sed -nE 's/^8\. .*`(PATH=[^`]*)`.*/\1/p' README.md >"$tmp/rust-tests.sh"
+mkdir -p "$tmp/guest-home/kexat-tools/rust/bin"
+stub "$tmp/guest-home/kexat-tools/rust/bin/cargo" 'echo "${PATH%%:*} $CARGO_HOME $CARGO_TARGET_DIR $*"'
+[ "$(cd "$tmp" && HOME="$tmp/guest-home" /bin/bash rust-tests.sh)" = "$tmp/guest-home/kexat-tools/rust/bin $tmp/target/cargo-home $tmp/target/cargo test --locked --offline --release --test exit_codes" ] &&
+    grep -qxF 'export CARGO_HOME="$TARGET/cargo-home" CARGO_TARGET_DIR="$TARGET/cargo"' build.sh && ! grep -q 'dev-dependencies' Cargo.toml
+check "the README tests the Rust program with the toolchain, lock file and crates of build.sh, offline" $?
 
 # ---- No inherited variable carries a key to a child program ----
 for name in KEY OTHER_KEY SYNTHETIC_KEYS key keys synthetic identity script_check vector expected; do
