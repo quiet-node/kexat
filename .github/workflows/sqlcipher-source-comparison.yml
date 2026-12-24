@@ -1,0 +1,145 @@
+# Compares the SQLCipher source in the crate sqlcipher-src with the source that the signed SQLCipher release generates (ticket #228; ADR 0013, amendment "the SQLCipher version and its source crate", item 2).
+#
+# Started by hand only, and only on the word of the CTO session. The maintainers agreed on 2026-12-24 to one run on a GitHub-hosted runner. A second or a changed run needs a new decision. The result is recorded on ticket #228.
+#
+# This workflow runs the source generator of another project. So: the tag's signature, its commit and the crate's hash are checked before any file of either is unpacked or run; the token only reads and is not kept by the checkout; there is no secret, no cache and no artifact; nothing is installed; no output reaches a build of Kexat. The image programs used here are admitted for this workflow only by the amendment of ADR 0054 "programs for the SQLCipher source comparison".
+#
+# A difference is a failed comparison. Do not change an option, a file or this workflow to make one disappear.
+name: SQLCipher source comparison
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_URL: https://github.com/sqlcipher/sqlcipher.git
+  RELEASE_TAG: v4.21.0
+  # ADR 0013 records these: the tag object, its commit, and the full fingerprints of the signing subkey and of the primary key it belongs to.
+  TAG_OBJECT: 790c984da6e0afdb1ee4e7f3cd318b219c5263b9
+  RELEASE_COMMIT: 367f8d64f4252a7c1dd478a56ebe4b31c66b1867
+  SIGNING_KEY: A4EA79E649E745B92117A56F0CB99EE267FD0322
+  PRIMARY_KEY: D83F5F9EB811D6E6B4A0D9C5D1FA3A2A97ED25C2
+  CRATE_URL: https://static.crates.io/crates/sqlcipher-src/sqlcipher-src-421.0.0%2Bsqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2.crate
+  CRATE_SHA256: dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899
+  CRATE_FILES: "440"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  compare:
+    name: compare
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Record the image and the tools
+        run: |
+          echo "image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+          uname -srm
+          for tool in git gpg make cc curl tar gzip sha256sum; do
+            "$tool" --version | sed -n 1p
+          done
+          # Recorded, never run: the release's own Tcl interpreter is used (ADR 0054).
+          echo "tclsh on the image: $(command -v tclsh || echo none)"
+
+      # Fetches the tag without checking out a file. The key file is only a copy of the public key: its trust is the fingerprint above.
+      - name: Check the signature of the release tag
+        run: |
+          mkdir "$RUNNER_TEMP/compare"
+          cd "$RUNNER_TEMP/compare"
+          mkdir -m 700 gnupg
+          export GNUPGHOME="$PWD/gnupg"
+          gpg --batch --quiet --import "$GITHUB_WORKSPACE/.github/sqlcipher-release-key.asc"
+          git init --quiet --bare release.git
+          git -C release.git fetch --quiet --depth 1 --no-tags "$RELEASE_URL" "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+          tag_object="$(git -C release.git rev-parse --verify "refs/tags/$RELEASE_TAG")"
+          commit="$(git -C release.git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")"
+          echo "tag object: $tag_object"
+          echo "commit: $commit"
+          [ "$tag_object" = "$TAG_OBJECT" ] || { echo "::error::The tag is not the recorded tag object."; exit 1; }
+          [ "$commit" = "$RELEASE_COMMIT" ] || { echo "::error::The tag does not point to the recorded commit."; exit 1; }
+          git -C release.git verify-tag --raw "$RELEASE_TAG" 2> signature.txt || { sed 's/^/| /' signature.txt; echo "::error::The signature of the tag is not good."; exit 1; }
+          sed 's/^/| /' signature.txt
+          # VALIDSIG names the key that signed in its first field and the primary key in its last.
+          awk -v signer="$SIGNING_KEY" -v primary="$PRIMARY_KEY" '
+            $1 != "[GNUPG:]" { next }
+            $2 == "GOODSIG" { good++ }
+            $2 == "VALIDSIG" { valid++; if ($3 != signer || $NF != primary) bad = 1 }
+            $2 ~ /^(BADSIG|ERRSIG|EXPSIG|EXPKEYSIG|REVKEYSIG)$/ { bad = 1 }
+            END { exit !(good == 1 && valid == 1 && !bad) }
+          ' signature.txt || { echo "::error::The tag is not signed by the recorded key."; exit 1; }
+
+      - name: Check the hash of the crate file
+        run: |
+          cd "$RUNNER_TEMP/compare"
+          curl --fail --silent --show-error --location --proto '=https' --max-time 120 --output package.crate "$CRATE_URL"
+          echo "$CRATE_SHA256  package.crate" | sha256sum --check --strict
+
+      # Runs code of the release, so it starts from an empty environment and its output cannot be read as a workflow command.
+      - name: Generate the source from the release
+        run: |
+          cd "$RUNNER_TEMP/compare"
+          mkdir release home
+          git -C release.git archive "$RELEASE_COMMIT" | tar -x -C release
+          cd release
+          run() {
+            echo "+ $*"
+            env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP/compare/home" LC_ALL=C CCACHE=none "$@" 2>&1 | sed 's/^/| /'
+          }
+          # configure tries ./jimsh0 before any Tcl shell of the image, and --disable-tcl stops its search for one.
+          run cc -o jimsh0 autosetup/jimsh0.c
+          run ./configure --disable-tcl
+          grep -E '^(CC|B\.cc|B\.tclsh|CFLAGS\.jimsh|OPT_FEATURE_FLAGS) *=' Makefile | sed 's/^/| /'
+          grep -qxF 'B.tclsh = $(JIMSH)' Makefile || { echo "::error::The release's own Tcl interpreter is not the one that generates the source."; exit 1; }
+          run make sqlite3.c
+
+      # The crate is unpacked only now, after a second hash check, so that nothing the generator did can have changed it.
+      - name: List every file of the crate
+        run: |
+          cd "$RUNNER_TEMP/compare"
+          echo "$CRATE_SHA256  package.crate" | sha256sum --check --strict
+          mkdir crate
+          tar -xzf package.crate -C crate --strip-components=1 --no-same-owner
+          cd crate
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
+          files="$(find . -type f | wc -l)"
+          others="$(find . ! -type f ! -type d | wc -l)"
+          echo "files: $files, links and special files: $others"
+          [ "$files" = "$CRATE_FILES" ] && [ "$others" = 0 ] || { echo "::error::The crate does not hold exactly $CRATE_FILES plain files."; exit 1; }
+
+      - name: Check which C file the crate hands to the build
+        run: |
+          cd "$RUNNER_TEMP/compare/crate"
+          grep -nE 'SOURCE_FILE|HEADER_FILE|source_dir|CARGO_MANIFEST_DIR' src/lib.rs | sed 's/^/| /'
+          grep -qxF 'pub const SOURCE_FILE: &str = "sqlcipher.c";' src/lib.rs || { echo "::error::SOURCE_FILE is not sqlcipher.c."; exit 1; }
+          grep -qxF '    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/sqlcipher"))' src/lib.rs || { echo "::error::source_dir() is not the sqlcipher folder of the crate."; exit 1; }
+
+      - name: Compare byte for byte
+        run: |
+          cd "$RUNNER_TEMP/compare"
+          failed=0
+          compare() {
+            sha256sum "release/$1" "crate/sqlcipher/$2"
+            if cmp "release/$1" "crate/sqlcipher/$2"; then
+              echo "IDENTICAL: $1 of the release and sqlcipher/$2 of the crate"
+              return
+            fi
+            failed=1
+            echo "::error::DIFFERENT: $1 of the release and sqlcipher/$2 of the crate"
+            diff --text "release/$1" "crate/sqlcipher/$2" > difference.txt || true
+            echo "The difference has $(wc -l < difference.txt) lines; at most the first 400 follow, each cut at 300 bytes."
+            sed -n 1,400p difference.txt | cut -b 1-300 | sed 's/^/| /'
+          }
+          compare sqlite3.c sqlcipher.c
+          compare sqlite3.h sqlite3.h
+          compare sqlite3ext.h sqlite3ext.h
+          [ "$failed" = 0 ] || { echo "::error::The comparison failed. Report the raw difference on ticket #228."; exit 1; }
+          echo "Every compared file is identical."
