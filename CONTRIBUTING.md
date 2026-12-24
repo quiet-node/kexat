@@ -2,7 +2,7 @@
 
 ## Outside contributions
 
-Outside contributions are not accepted yet. The contribution terms are an open question for the maintainers (the contributor licence question, recorded as OQ-46 in [the product requirements](docs/product/PRD.md)), and no outside pull request can be accepted before it is settled.
+Outside contributions are not accepted yet. A contributor licence agreement (CLA) is required before the first outside contribution merges, beside the DCO sign-off on every commit (PD-122 in [the product requirements](docs/product/PRD.md), which answers OQ-46, and the ADR 0032 amendment of 2026-12-23). The contributor accepts it once, by a comment on their pull request. The CLA text and its check are later work, and no outside contribution merges until both exist.
 
 Issues are welcome. To report a security problem, follow [SECURITY.md](SECURITY.md) and do not open a public issue.
 
@@ -18,4 +18,4 @@ Issues are welcome. To report a security problem, follow [SECURITY.md](SECURITY.
 
 ## Licence
 
-Contributions are licensed under the [AGPL-3.0](LICENSE).
+Contributions are licensed under the [AGPL-3.0](LICENSE). Under the CLA (PD-122), an outside contributor keeps their copyright and grants a licence broad enough for paid and closed licences, with no payment owed.
