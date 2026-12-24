@@ -97,7 +97,7 @@ The exact commands, in order, with the working directory of each:
 - **Host:** macOS 27 or later, because UTM offers snapshots of macOS guests only from macOS 27. 24 GB of memory is enough for two guests with 8 GB each.
 - **Disk:** about 80 GB free (estimate, UNVERIFIED). The restore image alone is 25.7 GB.
 - **Guest tools:** Command Line Tools, for step 13 only.
-- **Guests:** at most two installed at any time (PD-98). Clean up any other spike guest first: do rows 1 to 4 of [CLEANUP.md](../CLEANUP.md) section 3 for it, then delete it (row 5).
+- **Guests:** at most two installed at any time (PD-98). Finish the cleanup of any other spike before the private note of this run is written: every row of [CLEANUP.md](../CLEANUP.md) section 3 that names its run, then section 5.
 
 **Host: make the guest** (test account; about 60 minutes, mostly waiting)
 
@@ -162,7 +162,7 @@ Do every guest step as the first account, except where step 11 names another. A 
 14. Shut down the guest. In UTM settings, Network, turn on "Regenerate MAC addresses on clone". Clone `qa-s-1` as `qa-s-1-b`. Start both. If the host refuses the second one, record its exact message: the criterion says "if the host allows".
 15. In both guests, run `/bin/bash run.sh pair` within a minute of each other and click in both windows while they sample. Answer in both. In the report, compare the two sampling windows: they must overlap. Record both machine lines too; UTM copies the machine identifier into a clone, and Apple says that two running machines should not share one.
 
-**Bring the output out, then clean up** (about 10 minutes)
+**Bring the output out, then clean up** (about 10 minutes for the output and the deletion; the other rows are not estimated)
 
 16. Administrator step, done by the owner in person: in the guest `qa-s-1`, turn on Remote Login in System Settings, General, Sharing. Then, from the test account on the host: `scp -r '<user>@<guest address>:invalid.kexat.spike.qa-s-1' '<user>@<guest address>:/Library/Application Support/KexatSpike/qa-s-1-admin.txt' .`. Copy the `pair` output of `qa-s-1-b` the same way, with the same administrator step in that guest. Read the files before any part goes into this report. Copy the three numbers of the `role account` lines of `qa-s-1-admin.txt` into "Account and spike identity used" (PD-99).
 17. Clean up: rows 1 to 4 of [CLEANUP.md](../CLEANUP.md) section 3 first, then delete both guests (row 5), then the other rows that name a guest run, and last its section 5. Deleting the guests removes only what the run made inside them. For row 5, delete both guests in UTM, with their data. Check that UTM lists neither and that `~/Library/Containers/com.utmapp.UTM/Data/Documents` in the test account holds no `qa-s-1` file. Turn the MAC address setting back to its earlier value. The paper with the two passwords is destroyed in row 17.
