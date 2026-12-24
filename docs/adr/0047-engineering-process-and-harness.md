@@ -451,9 +451,10 @@ Accepted by the maintainers (PRD PD-129); it takes effect when the pull request 
 ### The rule
 
 - **One decision on the substance.** For a change under the cases that need maintainer approval, the maintainers decide the substance once, in chat, in plain words. The CTO session then merges the text that carries exactly that decision. An approval of the exact head commit is no longer needed.
-- **Comment before the merge.** The CTO session posts a plain comment on the pull request that names the head commit, the decision and its date, and states that the text matches the decision and goes no further. A later commit needs a new comment, not a new decision, as long as the text still carries exactly the decision. The comment carries none of the headings that AGENTS.md section 10 reserves for the `crypto-review` skill and no text that contains `keel-review`.
+- **Comment before the merge.** The CTO session posts a plain comment on the pull request that names the head commit, the decision and its date, and states that the text matches the decision and goes no further. A later commit needs a new comment, not a new decision, as long as the text still carries exactly the decision; the sign-off of a cryptography record is the one exception, stated below. The comment carries none of the headings that AGENTS.md section 10 reserves for the `crypto-review` skill and no text that contains `keel-review`.
 - **Beyond the decision, or in doubt.** If the text goes beyond the decision, or there is doubt whether it matches, the CTO session asks the maintainers before it merges.
 - **Sign-off of cryptography.** The CTO session signs off a cryptography record that lists no open blocking finding also when the change carries rulings that the CTO session gave. It does not sign off a change whose text it wrote or committed itself, in whole or in part: that stays with the maintainers. In the amendment "sign-off of cryptography the CTO session wrote", "wrote any part of the change" is read that way.
+- **Sign-off that stays with the maintainers.** Where the sign-off of a cryptography record stays with the maintainers, they give it on that record, after it exists and for the head commit that merges; a decision given earlier on the substance does not stand in for it, and a new record needs a new sign-off.
 
 ### Read with this amendment
 
