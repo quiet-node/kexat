@@ -5,15 +5,30 @@
 # Usage: check-report.sh <report folder> <names file>    in the test account
 #        check-report.sh <report folder>                 on the copy outside it
 #
-# Only what a search can read in full may leave: plain files and folders, paths of
-# A-Z a-z 0-9 . _ - and contents of printable ASCII, tab and line feed. The names, one
-# on each line of the names file, are then searched without regard to letter case,
-# spaces, punctuation and line breaks. The checksum covers every path and content.
+# Allowed are only pull-request.txt and, in the folder of a spike, README.md and the
+# file kinds listed below: no name that starts with a dot, no link and no file that can
+# be run, so that no Git hook, setting or agent instruction comes along. Contents are
+# printable ASCII, tab and line feed.
+#
+# The search covers plain text: the names, one on each line of the names file, are
+# found without regard to letter case, spaces, punctuation and line breaks. It decodes
+# nothing, so a name inside hex or base64 is not found; CLEANUP.md has a rule for that.
+# The checksum covers every path and content.
 #
 # Exit status: 0 no fault and no name; 1 a fault; 2 wrong usage; 3 no fault, but a
 # name to read; 4 no fault, and no names file was given.
+
+# Starts again without the caller's environment, which can change what a command does.
+if [ "${1:-}" != --clean ]; then
+    exec env -i PATH="$PATH" LC_ALL=C sh "$0" --clean "$@"
+fi
+shift
 set -u
-export LC_ALL=C
+
+part='[A-Za-z0-9_-][A-Za-z0-9._-]*'
+kinds='txt|csv|tsv|json|log|sh|py|pl|rs|toml|lock|c|swift|go|mod|sum|plist'
+folders="\./experiments(/$part)*"
+files="\./pull-request\.txt|\./experiments/$part(/$part)*/(README\.md|$part\.($kinds))"
 
 usage() {
     echo "usage: check-report.sh <report folder> [<names file>]" >&2
@@ -21,11 +36,11 @@ usage() {
 }
 [ $# -eq 1 ] || { [ $# -eq 2 ] && [ -n "$2" ]; } || usage
 [ -d "$1" ] || usage
+case "$1" in /*) report="$1" ;; *) report="$PWD/$1" ;; esac
 names=""
 if [ $# -eq 2 ]; then
     case "$2" in /*) names="$2" ;; *) names="$PWD/$2" ;; esac
 fi
-cd -- "$1" || usage
 
 # Prints $1, the faults, and ends, unless there are none.
 stop_on() {
@@ -34,6 +49,7 @@ stop_on() {
     echo "STOP: this folder must not leave the test account."
     exit 1
 }
+cd "$report" || stop_on "the report folder cannot be opened"
 
 # Succeeds if standard input holds nothing but printable ASCII, tab and line feed.
 plain() {
@@ -41,21 +57,26 @@ plain() {
 }
 
 checksum() {
-    find . -type f | sort | while IFS= read -r file; do shasum -a 256 < "$file" && echo "$file"; done |
-        shasum -a 256 | cut -d ' ' -f 1
+    find . | sort | while IFS= read -r path; do
+        printf '%s\n' "$path"
+        [ ! -f "$path" ] || shasum -a 256 < "$path"
+    done | shasum -a 256 | cut -d ' ' -f 1
 }
 
+before="$(checksum 2>&1)"
 # Every message of a command that fails is a fault too.
 stop_on "$({
     find . ! -name . -name '*[!A-Za-z0-9._-]*' | sed 's/^/not a plain path: /'
     find . ! -type f ! -type d | sed 's/^/not a file or folder: /'
+    find . -type d ! -name . | grep -vxE "$folders" | sed 's/^/not allowed in a report: /'
+    find . -type f | grep -vxE "$files" | sed 's/^/not allowed in a report: /'
+    find . -type f \( -perm -100 -o -perm -010 -o -perm -001 \) | sed 's/^/can be run: /'
     [ -s pull-request.txt ] || echo "pull-request.txt is missing or empty"
 } 2>&1)"
 stop_on "$(find . -type f 2>&1 | while IFS= read -r file; do
     plain < "$file" || echo "not plain ASCII text: $file"
     [ -z "$names" ] || ! [ "$file" -ef "$names" ] || echo "the names file is in the report folder: $file"
 done 2>&1)"
-before="$(checksum 2>&1)"
 [ "${#before}" -eq 64 ] || stop_on "no checksum: $before"
 
 hits=""
@@ -100,6 +121,7 @@ if [ -n "$hits" ]; then
     echo "READ: each line above holds a private name or an ordinary word that contains it."
 fi
 echo "checksum: $before"
+echo "Read the files as well. Only plain text was searched: check where each block of hex, base64 or other encoded data comes from."
 [ -z "$hits" ] || exit 3
 [ -n "$names" ] || { echo "No names file was given: private names were not searched."; exit 4; }
-echo "No fault and no private name found. Read the files as well."
+echo "No fault, and no private name in plain text."

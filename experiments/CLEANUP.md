@@ -183,8 +183,8 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 
 ### 4.21 The report
 
-- **Remove.** Take every secret, and every name that section 2 keeps private, out of the report, the raw output and the pull request text. What was public once cannot be taken back. Describe a picture or any other file that is not plain text in words; the file itself is not published.
-- **Check.** This is the last check, made on the final text. Put everything that the pull request takes from the test account into the folder `~/Public/report`: each file at its path in the repository, and `pull-request.txt` with the branch name, the commit title, and the title and text of the pull request. Run this from the root of the clone:
+- **Remove.** Take every secret, and every name that section 2 keeps private, out of the report, the raw output and the pull request text. What was public once cannot be taken back. Describe a picture or any other file that is not plain text in words; the file itself is not published. A report holds no encoded copy (hex, base64 or another code) of an environment, a home path or a user record.
+- **Check.** This is the last check, made on the final text. Put everything that the pull request takes from the test account into the folder `~/Public/report`: the files of the spike's own folder at their path in the repository, which the script limits to `README.md` and plain text and code files that cannot be run (`chmod a-x <file>`), and `pull-request.txt` with the branch name, the commit title, and the title and text of the pull request. Run this from the root of the clone:
 
   ```sh
   experiments/check-report.sh ~/Public/report ~/private-names.txt
@@ -192,13 +192,13 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 
   | Exit status | Meaning | Accepted |
   |---|---|---|
-  | 0 | Plain text only, and no private name | Yes |
-  | 1 | A fault: a file, path or names file that the search cannot read in full | No: correct it. A `.DS_Store` file, which Finder adds, is deleted |
+  | 0 | Allowed files only, and no private name in plain text | Yes |
+  | 1 | A fault: a file, path or names file that is not allowed or cannot be read in full | No: correct it. A `.DS_Store` file, which Finder adds, is deleted |
   | 2 | The command was typed wrong | No |
   | 3 | A private name was found | Only if each line shown is an ordinary word and not the name |
 
-  Then read the files, and note the checksum that the script printed.
-- **Publish.** Outside the test account, copy the folder from `/Users/<test account>/Public/report`, which the other accounts of the Mac can read (Apple, "Share files with others who use your Mac", read on 2026-12-24; not tried on the project's Mac). Open or run nothing in it. Run `experiments/check-report.sh <copy>` there, from a clone of `main`: exit status 4 and the same checksum mean that the copy is what was checked; otherwise start this step again. The pull request is opened there, from these files. Whatever is added later, a comment included, uses only what is already public or goes through this step again. A C run has no private names, so there only the reading applies. The reviewers of the pull request look for the same.
+  Then read the files, because the script decodes nothing: for each encoded block, check in the run where it came from, and take it out if that is not certain. Note the checksum that the script printed.
+- **Publish.** Outside the test account, copy the folder from `/Users/<test account>/Public/report`, which the other accounts of the Mac can read (Apple, "Share files with others who use your Mac", read on 2026-12-24; not tried on the project's Mac). Open or run nothing in it. Run `experiments/check-report.sh <copy>` there, from a clone of `main`: exit status 4 and the same checksum mean that the copy is what was checked; otherwise start this step again. The pull request is opened there: the commit takes these files, and other files, such as the table that lists the spike, are changed there from what the report says. Before every push, read the full raw commits with `git log --format=raw origin/main..HEAD`, header lines included: they hold only text from `pull-request.txt`, a signature, and the public name and address that commits on `main` already show, no account name and no computer name. Whatever is added later, a comment included, uses only what is already public or goes through this step again. A C run has no private names, so there only the reading applies. The reviewers of the pull request look for the same.
 
 ## 5. The end check
 
@@ -220,4 +220,5 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 4. Fill in "Cleanup done and verified" in the report: one line for each row of section 3 that names the place of the run. The answer is **yes** when the row's check held, **nothing there** when the check held and there was nothing to remove, and **no** otherwise. Where a row says that no check is possible, write that. "Not applicable" is not an answer.
 5. Fill in the line of row 21. Then carry out step 4.21 on that final text.
 6. If one answer is **no**, the next spike does not start, and the matter goes to maintainers (rule 8).
-7. When the copy has the right checksum, delete `~/Public/report`. When every answer is accepted, delete the private note with its files too; after a **no** it stays until maintainers have settled the matter. Empty the Trash and log out of the test account: switching to another user is not enough, because its programs keep running.
+7. When the copy has the right checksum, delete `~/Public/report`, empty the Trash and log out of the test account: switching to another user is not enough, because its programs keep running.
+8. Last of all, when the pull request has merged or is closed and maintainers have settled every **no**, delete the private note with its files in the test account, empty the Trash and log out again. Until then steps 4.21 and 5 can still need them. The next spike starts only after this, because it writes the same files.
