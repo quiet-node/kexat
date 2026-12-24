@@ -184,21 +184,21 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 ### 4.21 The report
 
 - **Remove.** Take every secret, and every name that section 2 keeps private, out of the report, the raw output and the pull request text. What was public once cannot be taken back. Describe a picture or any other file that is not plain text in words; the file itself is not published. A report holds no encoded copy (hex, base64 or another code) of an environment, a home path or a user record.
-- **Check.** This is the last check, made on the final text. Put everything that the pull request takes from the test account into the folder `~/Public/report`: the files of the spike's own folder at their path in the repository, which the script limits to `README.md` and plain text and code files that cannot be run (`chmod a-x <file>`), and `pull-request.txt` with the branch name, the commit title, and the title and text of the pull request. Run this from the root of the clone:
+- **Check.** This is the last check, made on the final text. Put everything that the pull request takes from the test account into the folder `~/Public/report`: the files of the spike's own folder at their path in the repository, which the script limits to `README.md` and plain text and code files that cannot be run (`chmod a-x <file>`), and `pull-request.txt` with the branch name, the commit title, and the title and text of the pull request. The run can have changed what this check relies on: after `git fetch origin main`, `git diff origin/main -- experiments/check-report.sh` prints nothing, and `~/private-names.txt` holds every name of section 2. Then run this from the root of the clone, with the name of the spike's folder, such as `F1-SP-1`, for `<spike>`:
 
   ```sh
-  experiments/check-report.sh ~/Public/report ~/private-names.txt
+  experiments/check-report.sh <spike> ~/Public/report ~/private-names.txt
   ```
 
   | Exit status | Meaning | Accepted |
   |---|---|---|
-  | 0 | Allowed files only, and no private name in plain text | Yes |
+  | 0 | Allowed files only, and no private name in plain text | Yes, if a checksum was printed |
   | 1 | A fault: a file, path or names file that is not allowed or cannot be read in full | No: correct it. A `.DS_Store` file, which Finder adds, is deleted |
   | 2 | The command was typed wrong | No |
   | 3 | A private name was found | Only if each line shown is an ordinary word and not the name |
 
   Then read the files, because the script decodes nothing: for each encoded block, check in the run where it came from, and take it out if that is not certain. Note the checksum that the script printed.
-- **Publish.** Outside the test account, copy the folder from `/Users/<test account>/Public/report`, which the other accounts of the Mac can read (Apple, "Share files with others who use your Mac", read on 2026-12-24; not tried on the project's Mac). Open or run nothing in it. Run `experiments/check-report.sh <copy>` there, from a clone of `main`: exit status 4 and the same checksum mean that the copy is what was checked; otherwise start this step again. The pull request is opened there: the commit takes these files, and other files, such as the table that lists the spike, are changed there from what the report says. Before every push, whoever pushes reads the full raw commits with `git log --format=raw origin/main..HEAD`: the author and committer lines, the title and the trailers hold no name, e-mail address or computer name except the public name and address that commits on `main` already show. Anything else is corrected before the push, because after it the commit is public. Whatever is added later, a comment included, uses only what is already public or goes through this step again. A C run has no private names, so there only the reading applies. The reviewers of the pull request look for the same.
+- **Publish.** Outside the test account, copy the folder from `/Users/<test account>/Public/report`, which the other accounts of the Mac can read (Apple, "Share files with others who use your Mac", read on 2026-12-24; not tried on the project's Mac). Open or run nothing in it. Run `experiments/check-report.sh <spike> <copy>` there, from a clone of `main`: exit status 4 and the same checksum mean that the copy is what was checked; otherwise start this step again. The pull request is opened there: the commit takes these files, and other files, such as the table that lists the spike, are changed there from what the report says. Before every push, whoever pushes reads the full raw commits with `git log --format=raw origin/main..HEAD`: the author and committer lines, the title and the trailers hold no name, e-mail address or computer name except the public name and address that commits on `main` already show. Anything else is corrected before the push, because after it the commit is public. Whatever is added later, a comment included, uses only what is already public or goes through this step again. A C run has no private names, so there only the reading applies. The reviewers of the pull request look for the same.
 
 ## 5. The end check
 

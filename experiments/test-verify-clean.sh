@@ -134,8 +134,10 @@ repair_faults() {
         part "$guide" '## 5. ' | grep -qE -- "-[pa] $name( |\$)" || echo "section 5 does not pass $name"
         grep -qF -- "\`$name\`" "$1/README.md" || echo "README.md does not name $name"
     done
-    part "$guide" '### 4.21 ' | grep -qF 'experiments/check-report.sh ~/Public/report ~/private-names.txt' ||
+    part "$guide" '### 4.21 ' | grep -qF 'experiments/check-report.sh <spike> ~/Public/report ~/private-names.txt' ||
         echo "step 4.21 does not run the check of the report"
+    part "$guide" '### 4.21 ' | grep -qF '`git diff origin/main -- experiments/check-report.sh` prints nothing' ||
+        echo "step 4.21 does not look whether the run changed the check"
     part "$guide" '### 4.21 ' | grep -qF 'git log --format=raw origin/main..HEAD' ||
         echo "step 4.21 does not read the raw commits"
     part "$guide" '### 4.21 ' | grep -qF 'is corrected before the push' ||
@@ -217,7 +219,8 @@ if [ -z "$faults" ]; then
     expect_fault "an open question about dumps" 's/PD-133/OQ-105/' CLEANUP.md
     expect_fault "an end check by the administrator" 's/check script in the test account/check script as the administrator/' CLEANUP.md
     expect_fault "a template that allows \"not applicable\"" 's/ and no "not applicable"//' TEMPLATE.md
-    expect_fault "a report that is not checked" 's/check-report\.sh ~/cat ~/' CLEANUP.md
+    expect_fault "a check that the run can have changed" 's/git diff origin/git log origin/' CLEANUP.md
+    expect_fault "a report that is not checked" 's/check-report\.sh <spike> ~/cat ~/' CLEANUP.md
     expect_fault "commits that nobody reads" 's/git log --format=raw/git log --oneline/' CLEANUP.md
     expect_fault "a commit corrected after it is public" 's/corrected before the push/corrected later/' CLEANUP.md
     expect_fault "encoded data that nobody checks" 's/for each encoded block, check/look/' CLEANUP.md

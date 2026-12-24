@@ -23,7 +23,7 @@ expect() {
     printf '%s\n' secretacct 'Jose Privatename' 'Desk 27" iMac' 192.168.64.7 > case/names.txt
     status=0
     (cd case && eval "$3") || { echo "FAILED: $1: the case cannot be set up"; failures=1; return; }
-    "$here/check-report.sh" case/report case/names.txt > out.txt 2>&1 || status=$?
+    "$here/check-report.sh" F1-SP-1 case/report case/names.txt > out.txt 2>&1 || status=$?
     if [ "$status" -eq "$2" ] && grep -qF -- "${4:-}" out.txt; then
         echo "ok: $1"
     else
@@ -62,6 +62,11 @@ expect "agent settings in the folder of a spike" 1 'mkdir $dir/.claude; echo x >
 expect "git attributes in the folder of a spike" 1 'echo x > $dir/.gitattributes' 'not allowed in a report'
 expect "agent instructions in the folder of a spike" 1 'echo x > $dir/CLAUDE.md' 'not allowed in a report: ./experiments/F1-SP-1/CLAUDE.md'
 expect "agent instructions in other letter case" 1 'echo x > $dir/agents.MD' 'not allowed in a report'
+expect "the folder of another spike" 1 'mkdir report/experiments/TM-SP-27; echo x > report/experiments/TM-SP-27/a.sh' 'not allowed in a report: ./experiments/TM-SP-27/a.sh'
+expect "an empty folder of another spike" 1 'mkdir report/experiments/TM-SP-27' 'not allowed in a report: ./experiments/TM-SP-27'
+expect "a folder that only starts with the name of the spike" 1 'mkdir ${dir}0; echo x > ${dir}0/a.txt' 'not allowed in a report: ./experiments/F1-SP-10/a.txt'
+expect "a spike folder without a report" 1 'rm $report; echo x > $dir/a.txt' 'experiments/F1-SP-1/README.md is missing or empty'
+expect "an empty report" 1 ': > $report' 'experiments/F1-SP-1/README.md is missing or empty'
 expect "a file without a kind" 1 'echo x > $dir/Makefile' 'not allowed in a report'
 expect "a hidden text file" 1 'echo x > $dir/.a.txt' 'not allowed in a report'
 expect "an empty hidden folder" 1 'mkdir $dir/.git' 'not allowed in a report'
@@ -69,6 +74,7 @@ expect "a path whose line break hides a refused file" 1 'mkdir -p "$dir/a.txt
 ./experiments/b"; echo x > "$dir/a.txt
 ./experiments/b/c.txt"' 'not a plain path'
 expect "a file that its owner can run" 1 'echo x > $dir/run.sh; chmod 744 $dir/run.sh' 'can be run: ./experiments/F1-SP-1/run.sh'
+expect "a file that its group can run" 1 'echo x > $dir/run.sh; chmod 654 $dir/run.sh' 'can be run: ./experiments/F1-SP-1/run.sh'
 expect "a file that others can run" 1 'echo x > $dir/run.sh; chmod 645 $dir/run.sh' 'can be run'
 expect "the file kinds of a report" 0 'mkdir $dir/raw_1; for kind in txt csv tsv json log sh py pl rs toml lock c swift go mod sum plist; do echo x > $dir/raw_1/a.$kind; done'
 
@@ -122,10 +128,11 @@ expect "a names file inside the report folder" 1 'mv names.txt $dir/n.txt; ln -s
 expect "a names file with a second link inside the report folder" 1 'ln names.txt $dir/n.txt' 'names file is in the report folder'
 
 # $1 is a label, $2 the exit status that must follow, the rest the arguments.
+script="$here/check-report.sh"
 expect_call() {
     label="$1" wanted="$2" status=0
     shift 2
-    "$here/check-report.sh" "$@" > out.txt 2>&1 || status=$?
+    "$script" F1-SP-1 "$@" > out.txt 2>&1 || status=$?
     if [ "$status" -eq "$wanted" ]; then
         echo "ok: $label"
     else
@@ -134,8 +141,21 @@ expect_call() {
     fi
 }
 expect "the folder for the calls below" 0 :
-expect_call "no argument" 2
-expect_call "three arguments" 2 case/report case/names.txt x
+expect_call "no folder" 2
+expect_call "an argument too many" 2 case/report case/names.txt x
+for spike in "" "case/report" . .. '*' F1/SP-1 F1.SP-1 f1-sp-1 check-report.sh; do
+    status=0
+    "$script" "$spike" case/report case/names.txt > out.txt 2>&1 || status=$?
+    [ "$status" -eq 2 ] || { echo "FAILED: '$spike' as the spike: exit status $status, expected 2"; failures=1; }
+done
+status=0
+"$script" F2-S-5 case/report case/names.txt > out.txt 2>&1 || status=$?
+if [ "$status" -eq 1 ] && grep -qF 'not allowed in a report: ./experiments/F1-SP-1/README.md' out.txt; then
+    echo "ok: the folder of a spike that was not named"
+else
+    echo "FAILED: the folder of a spike that was not named: exit status $status"
+    failures=1
+fi
 expect_call "an empty names argument" 2 case/report ""
 expect_call "a folder that does not exist" 2 case/none case/names.txt
 expect_call "a file as the folder" 2 case/names.txt case/names.txt
@@ -153,7 +173,14 @@ expect_call "a CDPATH that holds another folder of the same name" 3 case/report 
 unset CDPATH
 PERL5OPT=-Mno_such_module GREP_OPTIONS=--invert-match IFS=/ ENV="$work/none" BASH_ENV="$work/none" LC_ALL=en_US.UTF-8 \
     expect_call "an environment that changes what commands do" 3 case/report case/names.txt
-expect_call "the mark of the clean start, given by the caller" 2 --clean case/report case/names.txt
+expect_call "the mark of the clean start without the process number" 2 --clean case/report case/names.txt
+for path in "" . case/report "$work/case/report"; do
+    expect "the folder for the call below, with a program" 1 \
+        "printf '#!/bin/sh\necho x > \"$work/ran\"\n' > report/find; cp report/find report/env; cp report/find report/sh; chmod +x report/find report/env report/sh"
+    (cd case/report && PATH="$path:$PATH" "$script" F1-SP-1 . > "$work/out.txt" 2>&1) || :
+    PATH="$path:$PATH" expect_call "a PATH that starts with '$path'" 1 case/report case/names.txt
+    [ ! -e ran ] || { echo "FAILED: a program of the report folder ran"; failures=1; rm ran; }
+done
 expect "the folder for the calls below, restored" 0 :
 cp -R case/report ./--clean
 expect_call "a folder with the name of the mark" 4 --clean
@@ -163,7 +190,7 @@ expect_call "paths with spaces" 0 "two  words/report" "two  words/names.txt"
 
 # The checksum: the same for a true copy, another one for every change.
 checksum() {
-    "$here/check-report.sh" "$@" 2>&1 | sed -n 's/^checksum: \([0-9a-f]\{64\}\)$/\1/p'
+    "$script" F1-SP-1 "$@" 2>&1 | sed -n 's/^checksum: \([0-9a-f]\{64\}\)$/\1/p'
 }
 first="$(checksum case/report case/names.txt)"
 cp -R case/report copy
@@ -200,10 +227,16 @@ rm "copy/experiments/F1-SP-1/README.md"
 same "the checksum after a removed file" !=
 
 mkdir bin
+# The script looks for commands only in the system's folders. This copy of it looks for
+# them in bin first, where the cases below put stand-ins.
+script="$work/check-with-bin.sh"
+sed "s|PATH=/usr/bin|PATH='$work/bin':/usr/bin|" "$here/check-report.sh" > "$script"
+chmod +x "$script"
+grep -qF "$work/bin" "$script" || { echo "FAILED: the stand-ins are not used"; failures=1; }
 { echo '#!/bin/sh'; echo 'command -p find "$@" | sort -r'; } > bin/find
 chmod +x bin/find
 cp case/report/experiments/F1-SP-1/README.md copy/experiments/F1-SP-1/
-if [ "$(PATH="$work/bin:$PATH" checksum copy)" = "$first" ]; then
+if [ "$(checksum copy)" = "$first" ]; then
     echo "ok: the checksum on a disk that lists files in another order"
 else
     echo "FAILED: the checksum depends on the order of the files on the disk"
@@ -215,7 +248,7 @@ rm bin/find
 # names, changes a file first.
 { echo '#!/bin/sh'; echo "echo x >> '$work/case/report/pull-request.txt'"; echo 'command -p awk "$@"'; } > bin/awk
 chmod +x bin/awk
-PATH="$work/bin:$PATH" expect_call "a folder that changes during the check" 1 case/report case/names.txt
+expect_call "a folder that changes during the check" 1 case/report case/names.txt
 
 # A command that fails must stop the check. $1 is a label, $2 the command, $3 the text
 # in its arguments or input name that makes the stand-in fail, $4 words of the output.
@@ -223,7 +256,7 @@ expect_broken() {
     expect "the folder for: $1" 0 :
     { echo '#!/bin/sh'; echo "case \"\$*\" in $3) echo '$2: broken' >&2; exit 2 ;; esac"; echo "command -p $2 \"\$@\""; } > "bin/$2"
     chmod +x "bin/$2"
-    PATH="$work/bin:$PATH" expect_call "$1" 1 case/report case/names.txt
+    expect_call "$1" 1 case/report case/names.txt
     grep -qF -- "$4" out.txt || { echo "FAILED: $1: not \"$4\""; failures=1; }
     rm "bin/$2"
 }
@@ -237,5 +270,5 @@ expect "the folder for the call below" 0 :
 { echo '#!/bin/sh'; echo "[ -e '$work/done' ] || { : > '$work/done'; printf '\303\251\n' >> '$work/case/report/pull-request.txt'; }"
   echo 'command -p shasum "$@"'; } > bin/shasum
 chmod +x bin/shasum
-PATH="$work/bin:$PATH" expect_call "a folder that changes while the first checksum is taken" 1 case/report case/names.txt
+expect_call "a folder that changes while the first checksum is taken" 1 case/report case/names.txt
 exit "$failures"

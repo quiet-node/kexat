@@ -2,10 +2,14 @@
 # Checks the folder with a spike's report before it leaves the test account
 # (CLEANUP.md step 4.21). Read only.
 #
-# Usage: check-report.sh <report folder> <names file>    in the test account
-#        check-report.sh <report folder>                 on the copy outside it
+# Usage: check-report.sh <spike> <report folder> <names file>    in the test account
+#        check-report.sh <spike> <report folder>                 on the copy outside it
 #
-# Allowed are only pull-request.txt and, in the folder of a spike, README.md and the
+# It protects a careful person from mistakes and from what a spike left behind. It does
+# not stop a caller who sets out to skip it: such a caller can copy the files without it.
+#
+# <spike> is the name of the spike's folder, such as F1-SP-1. Allowed are only
+# pull-request.txt and, in experiments/<spike>, README.md, which must be there, and the
 # file kinds listed below: no name that starts with a dot, no link and no file that can
 # be run, so that no Git hook, setting or agent instruction comes along. Contents are
 # printable ASCII, tab and line feed.
@@ -18,26 +22,31 @@
 # Exit status: 0 no fault and no name; 1 a fault; 2 wrong usage; 3 no fault, but a
 # name to read; 4 no fault, and no names file was given.
 
-# Starts again without the caller's environment, which can change what a command does.
-# The mark of the second start holds the process number, which exec keeps, so a caller
-# cannot give it in advance.
+# Starts again without the caller's environment, which can change what a command does,
+# and with the system's folders as PATH, so that no other program is run. The mark of
+# the second start holds the process number, which exec keeps, so that nobody skips the
+# clean start by mistake.
 case "${1:-}" in
     "--clean-$$") shift ;;
-    *) exec env -i PATH="$PATH" LC_ALL=C sh "$0" "--clean-$$" "$@" ;;
+    *) exec /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C /bin/sh "$0" "--clean-$$" "$@" ;;
 esac
 set -u
 
-part='[A-Za-z0-9_-][A-Za-z0-9._-]*'
-kinds='txt|csv|tsv|json|log|sh|py|pl|rs|toml|lock|c|swift|go|mod|sum|plist'
-folders="\./experiments(/$part)*"
-files="\./pull-request\.txt|\./experiments/$part(/$part)*/(README\.md|$part\.($kinds))"
-
 usage() {
-    echo "usage: check-report.sh <report folder> [<names file>]" >&2
+    echo "usage: check-report.sh <spike> <report folder> [<names file>]" >&2
     exit 2
 }
-[ $# -eq 1 ] || { [ $# -eq 2 ] && [ -n "$2" ]; } || usage
+[ $# -eq 2 ] || { [ $# -eq 3 ] && [ -n "$3" ]; } || usage
+case "$1" in "" | *[!A-Z0-9-]*) usage ;; esac
+spike="experiments/$1"
+shift
 [ -d "$1" ] || usage
+
+part='[A-Za-z0-9_-][A-Za-z0-9._-]*'
+kinds='txt|csv|tsv|json|log|sh|py|pl|rs|toml|lock|c|swift|go|mod|sum|plist'
+folders="\./experiments|\./$spike(/$part)*"
+files="\./pull-request\.txt|\./$spike(/$part)*/(README\.md|$part\.($kinds))"
+
 case "$1" in /*) report="$1" ;; *) report="$PWD/$1" ;; esac
 names=""
 if [ $# -eq 2 ]; then
@@ -74,6 +83,7 @@ stop_on "$({
     find . -type f | grep -vxE "$files" | sed 's/^/not allowed in a report: /'
     find . -type f \( -perm -100 -o -perm -010 -o -perm -001 \) | sed 's/^/can be run: /'
     [ -s pull-request.txt ] || echo "pull-request.txt is missing or empty"
+    [ -s "$spike/README.md" ] || echo "$spike/README.md is missing or empty"
 } 2>&1)"
 stop_on "$(find . -type f 2>&1 | while IFS= read -r file; do
     plain < "$file" || echo "not plain ASCII text: $file"
