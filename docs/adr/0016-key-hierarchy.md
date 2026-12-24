@@ -552,10 +552,10 @@ Proposed; it needs the review of ADR 0042. It is accepted only together with the
 
 **Item type 9, `canary`.** It joins the item table of Decision 4 (field 2 of the item element). Its element has the fields and widths of every other item element.
 
-- **One allowed form (proposed choice).** Status 1 (active), guard level 1 (Free), mark 1 (blind), no injected header and an empty place list. The element is always 25 bytes.
-- **Refused, with no digest built.** An item of type 9 with any other status, guard level or mark, with an injected header or with a place; and a second item of type 9. The first item type past the table is now 10. If PRD OQ-174 is ruled against item type 8, then 8 is refused as well and type 9 keeps its number.
+- **One allowed form (proposed choice).** Status 1 (active), guard level 1 (Free), mark 1 (blind), no injected header and an empty place list. The element is always 25 bytes: 16 for the item id, one each for the type, the status, the guard level, the mark and the absent header, and 4 for the count of places. Neither PRD OQ-168 nor PRD OQ-174 changes the width of these fields.
+- **Refused, with no digest built.** An item of type 9 with any other status, guard level or mark, with an injected header or with a place; and a second item of type 9. The first item type past the table is now 10. If PRD OQ-174 is ruled against item type 8, then 8 is refused as well and type 9 keeps its number, as in the ADR 0051 amendment of this date.
 - **No item of type 9.** The digest is still built, so that the vector with no items stays as it is. The check of ADR 0051 finds a canary that was never written. One that is removed later changes the digest, and the anchor MAC then fails.
-- **The count.** The canary counts toward the cap of 1,048,576 items.
+- **The count.** The canary counts toward the cap on items of Decision 4.
 - **Policy-change types.** Unchanged. The canary's row never changes after setup writes it, and setup computes the first anchor MAC after it wrote the row, so no log entry goes with it and field 6 of the anchor MAC does not move.
 
 **The label.** This is a third pending change of the input of `policy-digest/v1`, beside those of PRD OQ-174 and PRD OQ-168. By the rule of the amendment of 2026-12-23 ("The label keeps its name"), type 9 goes under that label only if this amendment is accepted before that one or with it. If it is accepted later, it takes `policy-digest/v2` or higher. Recommended: accept it before or with that one.
@@ -576,4 +576,4 @@ Proposed; it needs the review of ADR 0042. It is accepted only together with the
 **Consequences.**
 
 - **Vectors needed, not written here (F5/SP-10).** A vault with the canary alone; the canary with one item of another type, given in the wrong order. Refusals: item type 10, in place of the type 9 that the amendment of 2026-12-22 on the root settings names; the canary with each other status, guard level and mark, with a header, and with a place; and two items of type 9.
-- **Dependents at acceptance.** SA 5.1 (the item types, and the policy rows of 0.1); the F5/SP-10 row of IMPLEMENTATION_PLAN section 2; and the format document under `docs/format/`.
+- **Dependents at acceptance.** SA 5.1 (the item types, and the policy rows of 0.1); IMPLEMENTATION_PLAN 6.1 (the item types); the F5/SP-10 row of IMPLEMENTATION_PLAN section 2; and the format document under `docs/format/`.
