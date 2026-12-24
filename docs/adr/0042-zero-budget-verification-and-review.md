@@ -137,8 +137,8 @@ Accepted by the maintainers (PRD PD-129) with the ADR 0047 amendment "approval o
 Accepted by the maintainers (PRD PD-130, PD-133 and PD-134); it takes effect with the merge of the pull request that adds it. Everything above stays as written and is read with this amendment. The rows hold the full wording.
 
 - **Hardware checks that one Mac cannot do.** A 0.1 release candidate may ship with a cell of the closed list of PRD PD-130 (b) unmet, under the conditions of PD-130 (a): the cell is recorded "not met: hardware", never as passed or waived, and the release notes name it. No gate becomes waivable.
-- **Test programs.** Test software installed on the owner's Mac for a spike is removed, together with its data, when the result of that spike is recorded (PRD PD-133). The rest of PRD OQ-105 stays open.
-- **Timing measured in a guest.** Where the amendment on spikes with no backup calls the validity of a timing measured in a guest unverified, read with PRD PD-134: a guest value is recorded for trend only and never meets a timing criterion, and the timing part of a row waits for the owner's Mac. PRD OQ-107 stays open for the rows that gate 0.2 only.
+- **Test programs.** Test software installed on the owner's Mac for a spike is removed, together with its data, when the result of that spike is recorded (PRD PD-133). Memory dumps that a spike makes stay inside the disposable guest and are deleted with it, as PRD PD-133 sets out. The rest of PRD OQ-105 stays open.
+- **Timing measured in a guest.** Where the amendment on spikes with no backup calls the validity of a timing measured in a guest unverified, read with PRD PD-134: a guest value is recorded for trend only and never meets a timing criterion, and the timing part of a row waits for the owner's Mac. PRD OQ-107 stays open for the rows and bounds that PRD PD-134 (f) names.
 - **Unchanged.** Zero budget, one Mac, where spikes run (PRD PD-98), and the internal cryptography review.
 
 **Evidence.** The owner's decision in chat on 2026-12-24 (PRD PD-130, PD-133 and PD-134). UNVERIFIED in the repository, since the chat is not in it.
