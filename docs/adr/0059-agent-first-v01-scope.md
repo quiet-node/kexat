@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-21, by the owner's decision in chat on that date, on every item of this ADR and every row OQ-115 to OQ-132. Splits the first release into a 0.1 release, with no Mac app, no Touch ID and no Secure Enclave, and a 0.2 release that brings them back. The decision rows it changes were raised to maintainers as PRD section 21 rows OQ-115 to OQ-132, which are closed in PRD section 21 ("Closed on 2026-12-21") with PD-108 to PD-111. The dated amendments of 2026-12-21 in the accepted ADRs, the SA, SEC, TM, risk register and plan updates, and the PRD notes that call this ADR proposed or pending now read as accepted. Code that depends on 0.1 is built under the milestones of IMPLEMENTATION_PLAN, after the gates of item 18, and the ADR 0045 amendment for TOTP lands first, as its own pull request (item 11). Amended 2026-12-22 (see the amendments of that date; each Proposed, pending the PRD question it names: OQ-143 to OQ-150, OQ-152, OQ-153, OQ-157 to OQ-168, OQ-170 and OQ-172 to OQ-174): how 0.1 backs up, imports, restores, logs, serves agents and is tested. Amended 2026-12-22 (see Amendment, the install identity files in 0.1; Proposed with the ADR 0036 amendment of 2026-12-22 and accepted only with it): FZ-11 also covers `.identity` in 0.1, and `kexat` checks `.accounts` and its folders as that amendment sets. Amended 2026-12-23 (see the amendment "the injected header rule is checked at save and at send"; Proposed, for maintainers with PRD OQ-143): the injected header rule is checked at save and at send. Amended 2026-12-23 (see the amendment "two stricter checks in SA/S-21 and SA/S-30"; Proposed, pending PRD OQ-146): SA/S-21 also searches the `kexat` process, and SA/S-30 also tests header names in mixed and lower case. Amended 2026-12-23 (see the amendment "the Swift app build of F2/S-5 waits for 0.2"; Accepted 2026-12-23 by the owner's decision in chat on that date): the Swift app build of the F2/S-5 production part waits for 0.2, and the Rust part of that production part still gates 0.1 in full. Amended 2026-12-23 (see the amendment "the import set hash"; Proposed, pending PRD OQ-142 (a)): the hash that binds a 0.1 import to the set shown is SHA-256 under the label `import-set/v1` over a fixed layout of the rows sent. Amended 2026-12-23 (see the amendment "how clients check the core in 0.1, accepted"; accepted 2026-12-23 by the CTO session's ruling under PRD PD-112, PRD PD-126): the amendment of 2026-12-22 on how clients check the core in 0.1 (PRD OQ-155) is accepted with its text unchanged.
+Accepted 2026-12-21, by the owner's decision in chat on that date, on every item of this ADR and every row OQ-115 to OQ-132. Splits the first release into a 0.1 release, with no Mac app, no Touch ID and no Secure Enclave, and a 0.2 release that brings them back. The decision rows it changes were raised to maintainers as PRD section 21 rows OQ-115 to OQ-132, which are closed in PRD section 21 ("Closed on 2026-12-21") with PD-108 to PD-111. The dated amendments of 2026-12-21 in the accepted ADRs, the SA, SEC, TM, risk register and plan updates, and the PRD notes that call this ADR proposed or pending now read as accepted. Code that depends on 0.1 is built under the milestones of IMPLEMENTATION_PLAN, after the gates of item 18, and the ADR 0045 amendment for TOTP lands first, as its own pull request (item 11). Amended 2026-12-22 (see the amendments of that date; each Proposed, pending the PRD question it names: OQ-143 to OQ-150, OQ-152, OQ-153, OQ-157 to OQ-168, OQ-170 and OQ-172 to OQ-174): how 0.1 backs up, imports, restores, logs, serves agents and is tested. Amended 2026-12-22 (see Amendment, the install identity files in 0.1; Proposed with the ADR 0036 amendment of 2026-12-22 and accepted only with it): FZ-11 also covers `.identity` in 0.1, and `kexat` checks `.accounts` and its folders as that amendment sets. Amended 2026-12-23 (see the amendment "the injected header rule is checked at save and at send"; Proposed, for maintainers with PRD OQ-143): the injected header rule is checked at save and at send. Amended 2026-12-23 (see the amendment "two stricter checks in SA/S-21 and SA/S-30"; Proposed, pending PRD OQ-146): SA/S-21 also searches the `kexat` process, and SA/S-30 also tests header names in mixed and lower case. Amended 2026-12-23 (see the amendment "the Swift app build of F2/S-5 waits for 0.2"; Accepted 2026-12-23 by the owner's decision in chat on that date): the Swift app build of the F2/S-5 production part waits for 0.2, and the Rust part of that production part still gates 0.1 in full. Amended 2026-12-23 (see the amendment "the import set hash"; Proposed, pending PRD OQ-142 (a)): the hash that binds a 0.1 import to the set shown is SHA-256 under the label `import-set/v1` over a fixed layout of the rows sent. Amended 2026-12-23 (see the amendment "how clients check the core in 0.1, accepted"; accepted 2026-12-23 by the CTO session's ruling under PRD PD-112, PRD PD-126): the amendment of 2026-12-22 on how clients check the core in 0.1 (PRD OQ-155) is accepted with its text unchanged. Amended 2026-12-24 (see the amendment "what 0.1 may leave untested, and where its long and timed tests run"; accepted by the maintainers, PRD PD-130 to PD-132 and PD-134): a 0.1 candidate may ship with a published list of hardware checks that could not be done; the 24-hour fuzz gate and T2 on macOS 27 run on GitHub-hosted runners; building may start while a timing part is open, and nothing ships until it is measured on the owner's Mac.
 
 ## Date
 
@@ -757,13 +757,13 @@ Proposed, pending PRD OQ-145; it takes effect only when maintainers accept it. I
 
 **Decision.**
 
-- **An open row is not a pass.** An open Gate row blocks everything that a row not yet run blocks: the work it gates, the milestone entry and exit criteria that need it resolved, the release, and every claim that depends on it.
+- **An open row is not a pass.** An open Gate row blocks everything that a row not yet run blocks: the work it gates, the milestone entry and exit criteria that need it resolved, the release, and every claim that depends on it. Exception (PRD PD-134 of 2026-12-24): a timing part that stays open because it was measured only in a guest does not block the work that the row gates; it blocks the release and every statement that rests on it.
 - **A result on an older guest is recorded and opens no gate.** If any pass criterion fails there, the row has failed, and its fallback or stop applies at once, without waiting for the named version.
 - **Named version.** A row that names a point release is met on that release or on a later release of the same major version that still has the feature the row tests. The report records the exact version and build.
 
 **Options considered.**
 
-- Starting the build while the row is open: rejected, because the vault layout and the key file would then rest on an unproven base.
+- Starting the build while the row is open: rejected, because the vault layout and the key file would then rest on an unproven base. PRD PD-134 decides otherwise for timing parts only, on which neither rests.
 - Holding back only the claim: rejected, because 0.1 could then ship without the check that the "Open check on the key file" ruling requires.
 
 **Evidence.** macOS 27.3 was released on 2026-12-14 and 27.3.1 on 2026-12-21: VERIFIED (support.apple.com/en-us/100100, 2026-12-22). The System & App Protection Override setting that F3/S3 tests is introduced in 27.3, so an older guest cannot run that part: VERIFIED (Apple, macOS 27.3 release notes, 2026-12-22). Whether a Mac on 27.0.1 can make a 27.3 or later guest is UNVERIFIED.
@@ -857,20 +857,20 @@ Proposed, pending PRD OQ-147; it takes effect only when maintainers accept it. I
 | RG-01 | Applies, with both coverage floors. Grants and statement verification are 0.2 |
 | RG-02 | Reduced list (below) |
 | RG-03 | Reduced list (below) |
-| RG-04 | Reduced list (below), plus FZ-17. Both 24-hour runs and zero crashes unchanged |
+| RG-04 | Reduced list (below), plus FZ-17. Both 24-hour runs and zero crashes unchanged; host and schedule as PRD PD-131 says |
 | RG-05 | Reduced list (below), plus TOTP |
 | RG-06 | Reduced list (below) |
 | RG-07 | Reduced list (below), plus the 0.1 compositions |
 | RG-08 | Applies |
 | RG-09 | Applies |
 | RG-10 | Applies, and no switch, option, environment variable or test path skips or fakes the FileVault or automatic login check |
-| RG-11 | Applies, over the 0.1 gate set of IMPLEMENTATION_PLAN section 2.8, new rows of this ADR and its amendments included |
+| RG-11 | Applies, over the 0.1 gate set of IMPLEMENTATION_PLAN section 2.8, new rows of this ADR and its amendments included; the timing part on other macOS versions as PRD PD-130 (b) says |
 | RG-12 | Applies, with fixtures of what 0.1 stores, including a deleted record and its history |
 | RG-13 | Applies |
 | RG-14 | Applies, with SEC 11.3 for 0.1. The forbidden terms stay in full |
 | RG-15 | Applies |
 | RG-16 | Applies, to the export of `kexat doctor` |
-| RG-17 | Applies, less the bridge host and its manifest, plus the refused install with FileVault off |
+| RG-17 | Applies, less the bridge host and its manifest, plus the refused install with FileVault off; the clean-Mac part as PRD PD-130 (b) says |
 | RG-18 | Reduced list (below) |
 | RG-19 | Applies |
 
@@ -890,7 +890,7 @@ FI rows outside RG-02 that run in the T2 suite for 0.1: FI-05, FI-06, FI-07, FI-
 
 **Rows in no list.** A test row of TESTING_STRATEGY that these lists do not name applies to 0.1 for the part whose subject exists in 0.1.
 
-**Reduced list for RG-03, tier T3.** In 0.1: MS-01 (with the FileVault and automatic login refusals), MS-02 (display, type back and restore), MS-06 (the vault opens on its own after a restart and keeps serving after a logout and a sleep), MS-10, MS-11, MS-12 (what a migrated vault does is recorded, since a copy of the 0.1 files opens on any Mac), MS-14 (less the Ask and Never cells), MS-15, MS-16, MS-17 with the key file, MS-18 and MS-19. In each, steps that need the app, Touch ID or the extension are 0.2 or later. 0.2 or later: MS-03, MS-04, MS-05, MS-07, MS-08, MS-09, MS-13, MS-20. For 0.1 the Time Machine regression row REG-TM (F5/SP-9) also carries SA/S-31 (PRD OQ-163). PRD OQ-56 is unchanged.
+**Reduced list for RG-03, tier T3.** In 0.1: MS-01 (with the FileVault and automatic login refusals), MS-02 (display, type back and restore), MS-06 (the vault opens on its own after a restart and keeps serving after a logout and a sleep), MS-10, MS-11, MS-12 (what a migrated vault does is recorded, since a copy of the 0.1 files opens on any Mac), MS-14 (less the Ask and Never cells), MS-15, MS-16, MS-17 with the key file, MS-18 and MS-19. In each, steps that need the app, Touch ID or the extension are 0.2 or later. 0.2 or later: MS-03, MS-04, MS-05, MS-07, MS-08, MS-09, MS-13, MS-20. For 0.1 the Time Machine regression row REG-TM (F5/SP-9) also carries SA/S-31 (PRD OQ-163). PRD PD-130 lists the cells of this row that a 0.1 candidate may ship with unmet, and the conditions.
 
 **Reduced list for RG-04, fuzzing.** In 0.1: FZ-02, FZ-03, FZ-06 (Bitwarden JSON, 1Password CSV and generic CSV), FZ-07, FZ-09, FZ-10, FZ-11 with the key file and `.accounts`, FZ-13, FZ-14, FZ-16 (password rules), and the new FZ-17: the `otpauth` address and base32 seed that a TOTP save reads. 0.2 or later: FZ-01, FZ-04, FZ-05, FZ-08, FZ-15. FZ-12 stays day two.
 
@@ -904,7 +904,7 @@ FI rows outside RG-02 that run in the T2 suite for 0.1: FI-05, FI-06, FI-07, FI-
 
 **Row FZ-17.** Target: the TOTP seed intake, an `otpauth` address and a base32 seed. Entry: the MCP and CLI save of a TOTP record, and the import. Hostile cases: over-cap length, duplicate and unknown parameters, bad percent encoding, wrong base32 padding and alphabet, and digits, period or algorithm outside the accepted set. It has the thresholds of every other fuzz row.
 
-**QA/S-1, added criteria.** For 0.1 (ADR 0059 items 2 and 20) it can also: hold FileVault on and automatic login off, set before the package is installed; show the install refused with FileVault off, and setup stopped with automatic login on; restart with FileVault on and no person present, after which the vault opens on its own and serves a Free use; open a console session for the test owner without automatic login; and find a planted plaintext value, in a live file and in a deleted file, with the scan method of SC-01 while FileVault is on. The method used for each (for example `fdesetup authrestart`, or an unlock over SSH on macOS 26 or later) and the macOS version are recorded. The guest password is a generated throwaway value held by the test harness. A hosted runner that cannot meet a criterion does not run the jobs that need it; they run in the local guest. If neither can meet it, work that depends on it stops and the question goes to PRD section 21.
+**QA/S-1, added criteria.** For 0.1 (ADR 0059 items 2 and 20) it can also: hold FileVault on and automatic login off, set before the package is installed; show the install refused with FileVault off, and setup stopped with automatic login on; restart with FileVault on and no person present, after which the vault opens on its own and serves a Free use; open a console session for the test owner without automatic login; and find a planted plaintext value, in a live file and in a deleted file, with the scan method of SC-01 while FileVault is on. The method used for each (for example `fdesetup authrestart`, or an unlock over SSH on macOS 26 or later) and the macOS version are recorded. The guest password is a generated throwaway value held by the test harness. A hosted runner that cannot meet a criterion does not run the jobs that need it; they run in the local guest. If neither can meet it, work that depends on it stops and the question goes to PRD section 21. Two kinds of job have no local fallback: the 24-hour fuzz runs (PRD PD-131) and the macOS 27 leg of T2 (PRD PD-132). What a hosted runner cannot run for them goes back to the owner as a new question in PRD section 21.
 
 **Scan check.** Before each scan, the harness plants a plaintext canary in a live file and in a deleted file; a scan that does not find both is a broken scan, for example because FileVault encrypts the guest disk image.
 
@@ -1385,3 +1385,17 @@ Proposed 2026-12-23, pending PRD OQ-142 (a); it takes effect only when maintaine
 - The digest is over stored bytes, so two values that differ only in a control character that the display strips look the same on screen but give different digests; the display rules of item 26 stay the owner's defence there.
 
 **Revisit conditions.** PRD OQ-142 (a) is ruled otherwise; the fields of an import row change; the frame of ADR 0060 gains nested fields.
+
+## Amendment (2026-12-24, PD-130 to PD-132 and PD-134): what 0.1 may leave untested, and where its long and timed tests run
+
+Accepted by the maintainers (PRD PD-130, PD-131, PD-132 and PD-134); it takes effect with the merge of the pull request that adds it. Everything above stays as written and is read with this amendment. The rows hold the full wording; this amendment says how they meet the 0.1 scope.
+
+- **Hardware checks that one Mac cannot do.** A 0.1 candidate may ship with a cell of the closed list of PRD PD-130 (b) unmet, recorded "not met: hardware" and named in the release notes. The rest of RG-11 is not on the list: for 0.1, the criteria of its gate spikes other than timing pass on a guest of each macOS version that the row names, or the row stays open and blocks the release.
+- **24-hour fuzz gate.** For 0.1 as for later releases, both runs of RG-04 run on GitHub-hosted runners in chained jobs, with no unbroken 24-hour run (PRD PD-131; ADR 0054, amendment of 2026-12-24).
+- **T2 on macOS 27.** The macOS 27 leg runs on the hosted runner labelled `xcode-27` (PRD PD-132; ADR 0054, amendment of 2026-12-24).
+- **Timing measured in a guest.** A guest value never meets a timing criterion. A row with one is recorded in two parts, and its open timing part blocks the release and every statement that rests on it, not the build (PRD PD-134). Whether the other rules on open spike rows are accepted stays with PRD OQ-145.
+- **Unchanged.** No threshold, duration, coverage floor or "not waivable" mark changes, and no item of the Decision changes. The list of scripts, fuzz targets and performance budgets for 0.1 stays with PRD OQ-147.
+
+**Security implications.** No guard is loosened and no security claim is added. The check that refusals take equal time (F4/S2) is measured on one Mac model with one macOS version only, and the release notes say so.
+
+**Evidence.** The owner's decision in chat on 2026-12-24 (PRD PD-130 to PD-132 and PD-134). UNVERIFIED in the repository, since the chat is not in it.
