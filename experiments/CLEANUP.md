@@ -2,16 +2,16 @@
 
 This procedure undoes what a spike leaves on the owner's Mac, outside the separate test account and, for spike state and test software, inside it, and proves it is undone, before the next spike starts. It exists because spikes run on the project's only Mac, which is also the owner's daily machine (PD-46; RISK_REGISTER R-54), and because no record gives a cleanup step for spike state: the product uninstall tool `kexat-uninstall` (SA 6.19, ADR 0034) is built much later and removes the product identity, not the spike identity. The rules in [README.md](README.md) and [AGENTS.md](../AGENTS.md) sections 3, 6 and 9 apply in full; this file adds no rule that loosens them.
 
-**This procedure is not usable yet.** Every command below uses shell variables for the spike identity (section 3.1). PD-99 fixes the prefix `invalid.kexat.spike`, the role accounts `_kxspike`, `_kxspike-parse` and `_kxspike-courier` and the install root `/Library/Application Support/KexatSpike/`; the account names and the install root do not carry the prefix, so the checks of section 3.1 that require it change through review before the steps that use them are run (rule 3). The socket paths, the keychain identifier and the receipt identifier are fixed in IMPLEMENTATION_PLAN 2.1 "Identity values" (PRD OQ-103, ruled 2026-12-23). Until the checks are reviewed and each spike report gives the values of its run, the variables have no value and no command below may be run.
+**This procedure is not usable yet.** Every command below uses shell variables for the spike identity (section 3.1). PD-99 fixes the prefix `invalid.kexat.spike`, the role accounts `_kxspike`, `_kxspike-parse` and `_kxspike-courier` and the install root `/Library/Application Support/KexatSpike/`; the account names and the install root do not carry the prefix, so the checks of section 3.1 that require it change through review before the steps that use them are run (rule 3). The socket paths, the keychain identifier and the receipt identifier are fixed in IMPLEMENTATION_PLAN 2.1 "Identity values" (PRD OQ-103, ruled 2026-12-23). Until the checks are reviewed and each spike report gives the values of its run, the variables have no value and no command below may be run. The commands of 4.15 use none of these values and only read, apart from their own folder, so this does not hold them back.
 
 ## 1. Principle
 
 - Every spike report records what the spike created outside the test account: each launchd job, account, group, file and directory path, package receipt, keychain item, key, setting and permission, with its exact name. The table in section 2 is a floor taken from the records, not the full list; the report of each run is the authority for what that run created.
-- The report also records all test software (IMPLEMENTATION_PLAN 2.2 item 5) that was installed on the host for the spike, the test account included: its name and version, where it was installed, where its data lives and which test accounts it was signed in to. It is removed with its data when the result of the spike is recorded and does not stay installed between spikes (PRD PD-133).
+- The report also records all test software (IMPLEMENTATION_PLAN 2.2 item 5) that was installed on the host for the spike, the test account included: its name and version, where it was installed, where its data lives and which services it was signed in to, without any account name. It is removed with its data when the result of the spike is recorded and does not stay installed between spikes (PRD PD-133).
 - Cleanup runs after every spike that touched system state, left spike state in the test account or installed test software on the host, and the clean state (section 6) is verified and recorded in the spike report before the next spike starts.
 - Settings that carry no spike name (section 5) are recorded as "value before" when the spike starts and restored to that value at cleanup.
 - No backup exists, and none is required before a spike (PD-98). When cleanup cannot reach the clean state on the host, the next spike does not start and the matter goes to maintainers (rule 8).
-- **Host and guest (PD-98).** Every spike row that needs root or any state outside the test account's home runs only in a disposable local macOS guest, created fresh, run and deleted only from the test account (nothing of a spike runs in the owner's daily account), and deleting the guest is that guest's cleanup. On the host only non-root state in the test account remains, installed test software included, so on the host only the test-account steps apply: 4.1, 4.3, 4.10, the user trust settings of 4.13, 4.14, the per-user readings of section 5 and the items of section 6 that cover them. The steps that need root or an administrator (4.2, 4.4 to 4.9, 4.11, 4.12, the system keychain and admin trust settings of 4.13, the system-wide settings of section 5 and the items of section 6 that cover them) cover state that now exists only in a guest, where deleting the guest replaces them; they are kept for any row that a ruling under PRD OQ-106 runs otherwise.
+- **Host and guest (PD-98).** Every spike row that needs root or any state outside the test account's home runs only in a disposable local macOS guest, created fresh, run and deleted only from the test account (nothing of a spike runs in the owner's daily account), and deleting the guest is that guest's cleanup. On the host only non-root state in the test account remains, installed test software included, so on the host only the test-account steps apply: 4.1, 4.3, 4.10, the user trust settings of 4.13, 4.14, 4.15, the per-user readings of section 5 and the items of section 6 that cover them. The steps that need root or an administrator (4.2, 4.4 to 4.9, 4.11, 4.12, the system keychain and admin trust settings of 4.13, the system-wide settings of section 5 and the items of section 6 that cover them) cover state that now exists only in a guest, where deleting the guest replaces them; they are kept for any row that a ruling under PRD OQ-106 runs otherwise.
 
 ## 2. What the records say spikes create
 
@@ -50,7 +50,7 @@ Rows are from IMPLEMENTATION_PLAN sections 2.3 (Wave 1) and 2.4 (Wave 2); sectio
 
 ### 3.1 Shell, variables and checks
 
-Every command below works in the owner's Terminal shell (`zsh`) and in `/bin/sh`; the functions of this section, except the two for test software, were tested in both on macOS 27.0.1. In each Terminal session used for cleanup, set the variables and paste the functions once; each account's session sets them for itself. Every command expands a variable as `"${NAME:?}"`, so the shell refuses to run it if the variable is empty or unset.
+Every command below works in the owner's Terminal shell (`zsh`) and in `/bin/sh`; the functions of this section were tested in both on macOS 27.0.1. In each Terminal session used for cleanup, set the variables and paste the functions once; each account's session sets them for itself. Every command expands a variable as `"${NAME:?}"`, so the shell refuses to run it if the variable is empty or unset.
 
 Identity variables, set once per session from the fixed values (PD-99; plan 2.1 "Identity values") and the spike report:
 
@@ -58,12 +58,11 @@ Identity variables, set once per session from the fixed values (PD-99; plan 2.1 
 SPIKE_PREFIX=''        # spike-only reverse-DNS prefix (plan 2.1 "Identity")
 SPIKE_ROOT=''          # spike install root, absolute path, from the spike report
 SPIKE_KEYCHAIN_ID=''   # spike-only keychain identifier (plan 2.1 "Identity values")
-TEST_ACCOUNT=''        # short name of the separate test account, from the spike report
 ```
 
-Per-item variables, each set by hand to one value copied from the spike report and from the listing just before the command, never from a pattern: `LABEL` (a launchd label), `USER_UID` (the UID of a logged-in user), `PID` (a process number), `ACCOUNT` and `ACCOUNT_GUID` (a role account's name and the `GeneratedUID` that the report and the `.accounts` marker record for it), `GROUP` and `GROUP_GID` (a group's name and the group ID the report records), `PKG_ID` (a package receipt identifier), `TARGET` (one absolute file or directory path), `ANCHOR` (a packet-filter anchor), `TOKEN` (a packet-filter enable token), `PF_REFS_BEFORE` and `PF_CONF_BEFORE` (the files that hold the packet-filter references and the copy of `/etc/pf.conf` saved before the spike, 4.12), `CA_NAME`, `CERT_FILE` and `SHA1` (the test certificate authority's common name, certificate file and SHA-1 hash), `CA_KEYCHAIN` (the keychain the report says holds the test certificate authority), `REMOTE_LOGIN_BEFORE` (the output of `sudo systemsetup -getremotelogin` recorded before the spike), `BUNDLE_ID` (a spike app's bundle identifier), and `SOFTWARE_PLACE` (one place of test software, exactly as `spike_software_list` prints it).
+Per-item variables, each set by hand to one value copied from the spike report and from the listing just before the command, never from a pattern: `LABEL` (a launchd label), `USER_UID` (the UID of a logged-in user), `PID` (a process number), `ACCOUNT` and `ACCOUNT_GUID` (a role account's name and the `GeneratedUID` that the report and the `.accounts` marker record for it), `GROUP` and `GROUP_GID` (a group's name and the group ID the report records), `PKG_ID` (a package receipt identifier), `TARGET` (one absolute file or directory path), `ANCHOR` (a packet-filter anchor), `TOKEN` (a packet-filter enable token), `PF_REFS_BEFORE` and `PF_CONF_BEFORE` (the files that hold the packet-filter references and the copy of `/etc/pf.conf` saved before the spike, 4.12), `CA_NAME`, `CERT_FILE` and `SHA1` (the test certificate authority's common name, certificate file and SHA-1 hash), `CA_KEYCHAIN` (the keychain the report says holds the test certificate authority), `REMOTE_LOGIN_BEFORE` (the output of `sudo systemsetup -getremotelogin` recorded before the spike), and `BUNDLE_ID` (a spike app's bundle identifier).
 
-Output variables, set only by the functions below and only on success: `SPIKE_PREFIX_OK` and `SPIKE_RE` (by `spike_prefix_check`), `SPIKE_ID_OK`, `SPIKE_TARGET_OK`, `SPIKE_ROOT_REAL`, `SPIKE_ACCOUNT_OK` and `SPIKE_ACCOUNT_UID`, `SPIKE_GROUP_OK`, `SPIKE_PID_OK`, `SPIKE_TOKEN_OK`, `SPIKE_CERT_OK` and `SPIKE_CERT_KEYCHAIN`, `SPIKE_CERT_FILE_OK`, and `SPIKE_SOFTWARE_OK`. Each function clears its outputs first, so a refusal never leaves an older value behind.
+Output variables, set only by the functions below and only on success: `SPIKE_PREFIX_OK` and `SPIKE_RE` (by `spike_prefix_check`), `SPIKE_ID_OK`, `SPIKE_TARGET_OK`, `SPIKE_ROOT_REAL`, `SPIKE_ACCOUNT_OK` and `SPIKE_ACCOUNT_UID`, `SPIKE_GROUP_OK`, `SPIKE_PID_OK`, `SPIKE_TOKEN_OK`, `SPIKE_CERT_OK` and `SPIKE_CERT_KEYCHAIN`, and `SPIKE_CERT_FILE_OK`. Each function clears its outputs first, so a refusal never leaves an older value behind.
 
 Functions, pasted once per session:
 
@@ -324,118 +323,9 @@ spike_cert_file_check() {
     SPIKE_CERT_FILE_OK="$1"
     echo "cert-file-ok: $SPIKE_CERT_FILE_OK"
 }
-
-_spike_software_places() {
-    cat <<'PLACES'
-Applications/Bitwarden.app
-Applications/Google Chrome.app
-Applications/LM Studio.app
-.local/bin/claude
-.local/share/claude
-.claude
-.claude.json
-.local/bin/codex
-.local/bin/codex-code-mode-host
-.codex
-.lmstudio
-.opencode
-.config/opencode
-.local/share/opencode
-.local/state/opencode
-Library/Application Support/Google/Chrome
-Library/Caches/Google/Chrome
-Library/Application Support/Bitwarden
-Library/Application Support/Bitwarden CLI
-Library/Containers/com.bitwarden.desktop
-PLACES
-}
-
-_spike_software_home() {
-    [ -n "${TEST_ACCOUNT:-}" ] || { echo "REFUSE: set TEST_ACCOUNT"; return 1; }
-    _me="$(id -un)" && _myuid="$(id -u)" && _mygroups="$(id -Gn)" || { echo "CANNOT READ: id"; return 2; }
-    [ "$_me" = "$TEST_ACCOUNT" ] || { echo "REFUSE: this is the account $_me"; return 1; }
-    [ "$_myuid" != 0 ] || { echo "REFUSE: root"; return 1; }
-    case " $_mygroups " in
-        *' admin '*) echo "REFUSE: $_me is an administrator, the test account is not"; return 1 ;;
-    esac
-    _home="$(/bin/realpath "/Users/$TEST_ACCOUNT")" || { echo "CANNOT READ: /Users/$TEST_ACCOUNT"; return 2; }
-    [ "$_home" = "/Users/$TEST_ACCOUNT" ] || { echo "REFUSE: $_home"; return 1; }
-}
-
-_spike_software_launcher() {
-    case "$1" in
-        .local/bin/claude) _data="$_home/.local/share/claude" ;;
-        .local/bin/codex | .local/bin/codex-code-mode-host) _data="$_home/.codex" ;;
-        *) echo "REFUSE: $_home/$1 is a symbolic link"; return 1 ;;
-    esac
-    _to="$(readlink "$_home/$1")" || { echo "CANNOT READ: $_home/$1"; return 2; }
-    case "$_to/" in
-        */../*) echo "REFUSE: $_home/$1 points to $_to"; return 1 ;;
-        "$_data"/?*) return 0 ;;
-        *) echo "REFUSE: $_home/$1 points to $_to"; return 1 ;;
-    esac
-}
-
-_spike_software_state() {
-    _sdir="$_home"
-    _rest="$1"
-    while :; do
-        [ -x "$_sdir" ] && [ -r "$_sdir" ] || { echo "CANNOT READ: $_sdir"; return 2; }
-        _part="${_rest%%/*}"
-        [ -e "$_sdir/$_part" ] || [ -L "$_sdir/$_part" ] || return 3
-        if [ "$_part" = "$_rest" ]; then
-            [ -L "$_sdir/$_part" ] || return 0
-            _spike_software_launcher "$1"
-            return
-        fi
-        [ ! -L "$_sdir/$_part" ] || { echo "REFUSE: $_sdir/$_part is a symbolic link"; return 1; }
-        [ -d "$_sdir/$_part" ] || { echo "REFUSE: $_sdir/$_part is not a directory"; return 1; }
-        _sdir="$_sdir/$_part"
-        _rest="${_rest#*/}"
-    done
-}
-
-spike_software_list() {
-    _spike_ready && _spike_software_home || { echo "LISTING FAILED: test software"; return 2; }
-    _spike_software_places | {
-        _res=0
-        while IFS= read -r _place; do
-            _spike_software_state "$_place"
-            case $? in
-                0) echo "$_place"; [ "$_res" -eq 2 ] || _res=1 ;;
-                3) ;;
-                *) _res=2 ;;
-            esac
-        done
-        case "$_res" in
-            0) echo "none: test software" ;;
-            2) echo "LISTING FAILED: test software" ;;
-        esac
-        return "$_res"
-    }
-}
-
-spike_software_check() {
-    unset SPIKE_SOFTWARE_OK
-    _spike_ready || return
-    _hit="$(_spike_software_places | while IFS= read -r _place; do
-        if [ "$_place" = "${1:-}" ]; then echo yes; fi
-    done)"
-    [ "$_hit" = yes ] || { echo "REFUSE: not a listed place: ${1:-}"; return 1; }
-    _spike_software_home || return
-    _spike_software_state "$1"
-    case $? in
-        0) ;;
-        1) return 1 ;;
-        3) echo "ABSENT: $_home/$1"; return 3 ;;
-        *) return 2 ;;
-    esac
-    SPIKE_SOFTWARE_OK="$_home/$1"
-    echo "software-ok: $SPIKE_SOFTWARE_OK"
-}
 ```
 
-What they do. Each check prints a line that starts with `REFUSE`, `CANNOT READ`, `ABSENT` or an `-ok` word, and returns 0 only on success. The two listing functions, `spike_list` and `spike_software_list`, print what they found and return 1, or print a `none:` line and return 0, or print `LISTING FAILED` and return 2, with a `REFUSE` or `CANNOT READ` line before it where one gives the reason; a return of 2 never means that nothing was found.
+What they do. Each prints one line that starts with `REFUSE`, `CANNOT READ`, `ABSENT`, `LISTING FAILED` or an `-ok` word, and returns 0 only on success.
 
 - `spike_prefix_check` accepts only a prefix of at least five letters, digits, dots and hyphens that contains a dot, does not start or end with a dot or start with a hyphen, has no empty label, and is not `com.apple` or under it in any letter case. Only then it sets `SPIKE_PREFIX_OK` and `SPIKE_RE`, a pattern that matches the prefix only as a whole identifier or followed by a dot, so `com.example` never matches `com.example2`, `com.example-x` or `org.com.example`. `experiments/verify-clean.sh` applies the same rule. Every other function refuses to run until `spike_prefix_check` has succeeded for the current `SPIKE_PREFIX`.
 - `spike_list COMMAND ...` runs one listing command and checks its own exit status, and the status of the filter, before reading the output. If either fails it prints `LISTING FAILED` and returns 2; otherwise it prints the lines that hold the prefix (return 1) or `none:` with the command (return 0). It drops launchd override lines that end `=> enabled`, which are not spike state (4.3).
@@ -448,7 +338,6 @@ What they do. Each check prints a line that starts with `REFUSE`, `CANNOT READ`,
 - `spike_token_check` accepts `TOKEN` only if it is a number that does not appear in the references saved before the spike (`PF_REFS_BEFORE`) and does appear in the current `sudo pfctl -s References` (`man pfctl`: "pid/name of enabler, token, timestamp"), so it never releases an enable reference that existed before the spike. It sets `SPIKE_TOKEN_OK`. The exact text of the references listing is UNVERIFIED until it is recorded.
 - `spike_cert_check KEYCHAIN` requires a `CA_NAME` that is the spike prefix or begins with the prefix and a dot or a space, and a 40-digit hexadecimal `SHA1`. It lists every certificate in the keychain with `security find-certificate -a -Z` (`man security`: `-a` finds all, `-Z` prints the SHA-256 and SHA-1 hashes; `find-certificate` has no option that searches by hash), requires that exactly one certificate has that SHA-1, that its `alis` attribute (the common name in the output observed on 2026-12-13) equals `CA_NAME`, and that no other certificate in the keychain has that name, prints what it found, and sets `SPIKE_CERT_OK` and `SPIKE_CERT_KEYCHAIN`.
 - `spike_cert_file_check FILE` needs a successful `spike_cert_check` and accepts the certificate file only if it holds one certificate whose SHA-1 (computed with `base64 -d` and `shasum -a 1`, `man base64`, `man shasum`, over the DER bytes) equals `SPIKE_CERT_OK`. It sets `SPIKE_CERT_FILE_OK`.
-- `spike_software_list` and `spike_software_check PLACE` are for test software of IMPLEMENTATION_PLAN 2.2 item 5, which does not carry the spike prefix (rule 3). Both work only in the account that `TEST_ACCOUNT` names, never as root and never in an administrator account, so the owner's own copy of a program in the daily account is out of their reach. Both read one fixed list, `_spike_software_places`, of places below the home folder of the test account, and refuse a place that is reached through a symbolic link or is itself one, because removing a link leaves the data it points to. The only links they accept are the launchers `.local/bin/claude`, `.local/bin/codex` and `.local/bin/codex-code-mode-host`, and only when the link text is an absolute path, without a `..` part, below the listed data folder of the same program (`.local/share/claude` or `.codex`). The first prints each listed place that exists (return 1), or `none:` (return 0), or `LISTING FAILED` when the prefix check or the account is refused, a folder cannot be read or a place is refused (return 2). The second accepts only a place that is on the list, letter for letter, and exists, and sets `SPIKE_SOFTWARE_OK`; it returns 3 with `ABSENT` when the place does not exist. The list changes only through review. These two functions were tested in `bash` and `dash` on Linux on 2026-12-24 with a stand-in home folder, with a link in place of each listed place among the cases; their behaviour in `zsh` and on macOS is UNVERIFIED until a run there records it.
 
 **Run `spike_prefix_check` first in every session, and do not continue unless it prints `prefix-ok`.**
 
@@ -460,24 +349,24 @@ What they do. Each check prints a line that starts with `REFUSE`, `CANNOT READ`,
 
 1. **The owner runs every command that needs root, in person, typed or pasted by them.** No agent runs a cleanup command. Run cleanup in a Terminal window where no agent program is running, because RISK_REGISTER R-73 (open) records that agents may watch or inject keystrokes in Terminal, where `sudo` asks for the administrator password. On the host no step needs root: the test account is a Standard account and no spike uses `sudo` there (PD-98).
 2. **List, read, then remove.** Every destructive command is preceded by the listing command of the same step, and removes only items that the listing printed and the spike report names. Copy each value into its per-item variable by hand; never pipe a listing into a removal command.
-3. **Anchor to the spike identity.** Match labels, receipts and identifiers with `spike_list` and `spike_id_check`, accounts with `spike_account_check`, groups with `spike_group_check`, and paths with `spike_target_check`, `spike_owned_check` or `spike_root_check`. No pattern may be able to match the product identity, another product, or an Apple or system account. Remove files by explicit path, never with a glob. This procedure removes only identifiers that carry the spike prefix; if maintainers fix an identity value without it, the checks change through review first. PD-99 fixes the role-account names and the install root without it. The one exception is test software in the test account (4.14, PRD PD-133), which carries its vendor's names: it is matched only with `spike_software_check`, against a fixed list of places, and never by a pattern.
+3. **Anchor to the spike identity.** Match labels, receipts and identifiers with `spike_list` and `spike_id_check`, accounts with `spike_account_check`, groups with `spike_group_check`, and paths with `spike_target_check`, `spike_owned_check` or `spike_root_check`. No pattern may be able to match the product identity, another product, or an Apple or system account. Remove files by explicit path, never with a glob. This procedure removes only identifiers that carry the spike prefix; if maintainers fix an identity value without it, the checks change through review first. PD-99 fixes the role-account names and the install root without it. Test software, which has its vendor's names, is removed by hand under 4.15 and by no command of this file.
 4. **Never select by UID range alone.** UID 450 to 499 is used for listing and verification only. An account is deleted only by its exact name, after its UID and `GeneratedUID` match the spike report and the `.accounts` marker (SA 3.11).
 5. **Never touch a production vault** (AGENTS.md section 6). No cleanup command names the product install root, a product label, a product role account or a production vault path. Once a real vault exists, spikes still run in the test account (plan 2.2 item 1), so product state may show in a listing: leave it untouched; this procedure never removes it.
 6. **No global resets.** These commands reach state that is not the spike's and are never used in cleanup: `sfltool resetbtm`, `tccutil reset` without a bundle identifier, `spctl --reset-default` and any command that turns Gatekeeper off (SA 6.1 tells the owner never to turn it off), `pfctl -F all` or a flush without `-a`, `pfctl -d` when packet filtering was on before the spike, `bioutil -p` and `bioutil -d`, `launchctl bootout` of a whole domain, and `dscl` or `sysadminctl` deletion of any account the spike report does not name.
 7. **No secrets.** Never use `security ... -g` or `-w`, which print secret values, and never paste a secret into a report, a commit or chat (AGENTS.md section 3 rule 4).
-8. **Stop and escalate** if a listing shows anything unexpected: an item the spike report does not name, a name close to the product identity, an account in UID 450 to 499 the report does not explain, a `LISTING FAILED` line that a correct account and `sudo` do not clear, or a command that fails. Stop, record what was seen, and raise it to maintainers (AGENTS.md section 9). Do not guess and do not start the next spike.
+8. **Stop and escalate** if a listing shows anything unexpected: an item the spike report does not name (in 4.15: an entry left without an explanation), a name close to the product identity, an account in UID 450 to 499 the report does not explain, a `LISTING FAILED` line that a correct account and `sudo` do not clear, or a command that fails. Stop, record what was seen, and raise it to maintainers (AGENTS.md section 9). Do not guess and do not start the next spike.
 
 ### 3.3 Which account runs each step
 
 Paths with `~`, the `gui/$(id -u)` domain, the `security` keychain commands and the user trust settings act on whichever account types them, so a step run in the wrong account shows nothing and looks clean.
 
-- **In the test account, as that user:** 4.1 (keys and keychain items, first), 4.3, 4.10 (its downloads), 4.13 (user trust settings), 4.14, and the per-user readings of section 5 (`bioutil -r`, `bioutil -c`, the per-user privacy answers).
+- **In the test account, as that user:** 4.1 (keys and keychain items, first), 4.3, 4.10 (its downloads), 4.13 (user trust settings), 4.14, 4.15, and the per-user readings of section 5 (`bioutil -r`, `bioutil -c`, the per-user privacy answers).
 - **In an administrator account, with `sudo`, in a Terminal with no agent running (rule 1):** 4.2, 4.4 to 4.9, 4.11, 4.12, 4.13 (system keychain and admin trust settings) and the system-wide settings of section 5. The test account is a Standard account (PD-98); these steps cover state that exists only in a guest (section 1).
 - **`experiments/verify-clean.sh`:** run once in the test account and once in the account used for the root steps.
 
 ### 3.4 Order
 
-The steps run in the order of section 4, because later steps need what earlier ones leave: delete the Secure Enclave keys with the spike app while its bundle is still in the install root (4.1); stop launchd jobs (4.2, 4.3); stop remaining processes (4.4); record accounts, groups and the `.accounts` marker (4.5); list and remove files owned by the role accounts (4.6); remove the install root and system-wide files (4.7); remove group memberships, then delete accounts and groups (4.8); forget receipts (4.9); then the downloads, Gatekeeper, sandbox, packet-filter, trust and owner-account steps (4.10 to 4.14) and the settings of section 5; then the clean-state check of section 6.
+The steps run in the order of section 4, because later steps need what earlier ones leave: delete the Secure Enclave keys with the spike app while its bundle is still in the install root (4.1); stop launchd jobs (4.2, 4.3); stop remaining processes (4.4); record accounts, groups and the `.accounts` marker (4.5); list and remove files owned by the role accounts (4.6); remove the install root and system-wide files (4.7); remove group memberships, then delete accounts and groups (4.8); forget receipts (4.9); then the downloads, Gatekeeper, sandbox, packet-filter, trust, owner-account and test software steps (4.10 to 4.15) and the settings of section 5; then the clean-state check of section 6.
 
 ## 4. Removal and verification per kind of state
 
@@ -580,13 +469,73 @@ Commands and flags are checked against the manual pages of macOS 27.0.1 (build 2
 - MCP client registrations of the spike (F4/S1, F3/S11; SA 6.19 step 3): remove each with the client's own remove command and record it. The records do not give each client's configuration path.
 - The unpacked spike extension (F4/S5, SA/S-11): remove it by hand in Chrome, as the product does (SA 6.19 step 3). A user-level native messaging manifest written by SA/S-11 item 7: remove it with `spike_target_check "${TARGET:?}" && rm -- "${SPIKE_TARGET_OK:?}"` (the path is open, PRD OQ-105).
 - Backup files written to iCloud Drive, Dropbox or an external drive (F5/SP-4): delete the spike folders by their recorded paths; cloud copies sync off the Mac, so check the cloud service's own deleted-items view.
-- Test software installed on the host for the spike (section 1, PRD PD-133), one program at a time, in the test account:
-  - Before the installation: the list covers Claude Code and Codex from the vendor's own install script, OpenCode from its install script, LM Studio, the stable channel of Chrome, and Bitwarden's desktop app. Another channel or build (Chrome Beta, Dev, Canary or for Testing, Chromium), another program, or an installation through a package manager such as Homebrew or npm needs its places added to the list, through review, before it is installed.
-  - Before the removal: sign it out of its test accounts and quit it, with its background services. Where the report records a launchd job, a login item or a keychain item that the program itself created, remove it with the program's own command or by hand in System Settings or Keychain Access, and record it; no command of this file removes it.
-  - List: `spike_software_list`. Compare what it prints with the places the report records. A place that is printed and is not in the report, or that is in the report and is not on the list of `_spike_software_places`, stops the cleanup (rule 8); a missing place is added to the list through review, never removed by another command. A place refused as a symbolic link stops the cleanup too: the data it points to is still there. `rm -R` removes a link inside a listed place and not what it points to, so data that the report records outside the listed places is a missing place as well.
-  - Remove, for each place that the listing printed and the report names: `spike_software_check "${SOFTWARE_PLACE:?}" && rm -R -- "${SPIKE_SOFTWARE_OK:?}"`. A line that an installer added to a shell start-up file, such as `~/.zshrc`, is removed by hand to the state the report recorded before the installation.
-  - Verify: `spike_software_list` prints `none: test software` and returns 0, and no process, launchd job, login item or keychain item that the report records for the program is left.
-  - Where the list comes from (read on 2026-12-24): the setup page of Claude Code for its launcher, versions and settings; the install script and the configuration page of Codex; the install script, the configuration page and the troubleshooting page of OpenCode; the model import page of LM Studio for `.lmstudio`; Chromium's `docs/user_data_dir.md` for Chrome's profile and cache; and Bitwarden's data storage page, which names one macOS folder for the direct download, one for the Mac App Store build and one for its command-line program; all three are listed. Whether macOS lets a terminal remove a folder below `Library/Containers` is UNVERIFIED; if it refuses, the cleanup is not done until the folder is gone. The names of the three app bundles, that each app can be installed in the test account's own `Applications` folder, and that a program writes nowhere else are UNVERIFIED until a run records them. OpenCode's documentation names a cache folder without its path, and no place is listed for the iCloud and Dropbox accounts, whose folders the backup item above covers; a Dropbox app needs its places added to the list first.
+- Test software installed on the host for the spike: 4.15.
+
+### 4.15 Test software in the test account
+
+Test software (IMPLEMENTATION_PLAN 2.2 item 5) carries its vendor's names and not the spike prefix, and no record lists every place it writes to. So no function of this file removes it: a person removes it by hand, and two listings, one from before the installation and one from after the removal, show what is left (PRD PD-133). Every step runs in the test account, without `sudo` and without an administrator. A program whose installer asks for an administrator, or that by its vendor's pages keeps anything outside the home folder other than temporary files of this account, is not installed on the host; its row runs in a guest (PD-98). iCloud, whose files could not be told apart from those of macOS, is not covered here: no plan row that writes to it is a host row.
+
+**Take a listing.** Set `LIST` to `idle`, `before` or `after`, and run this a few minutes after logging in, with no program open but Terminal. It only reads, apart from its own folder `spike-listings`, and it holds names and paths (of files, launchd jobs, running programs and keychain items), never the content of a file or the value of a keychain item. The listings stay in the test account.
+
+```sh
+LISTS="$HOME/spike-listings"
+mkdir -p "$LISTS"
+USER_TMP="$(getconf DARWIN_USER_TEMP_DIR)"
+{
+    find "$HOME" "$(dirname "${USER_TMP:?}")" -path "$LISTS" -prune -o -print
+    find /Users/Shared /Library/Caches /private/tmp /private/var/tmp -user "$(id -u)"
+} 2> "$LISTS/${LIST:?}.errors" | LC_ALL=C sort > "$LISTS/$LIST.paths"
+{
+    launchctl list | awk '{ sub(/(\.[0-9]+)+$/, "", $3); print "job", $3 }'
+    ps -x -o comm= | grep -v -E '^/(System|usr/libexec)/' | sed 's/^/program /'
+    security dump-keychain | grep -E '0x0000000[17] |"labl"|"svce"|"srvr"'
+} | LC_ALL=C sort > "$LISTS/$LIST.items"
+wc -l "$LISTS/$LIST".*
+```
+
+A listing counts only if `.paths` is not empty, `.items` holds `job`, `program` and keychain lines, and no command printed an error on the screen.
+
+**Compare two listings.** Set `OLD` and `NEW` to `idle` and `before`, or to `before` and `after`. To keep the output readable, it names a new folder once and not everything below it; the full result is in `new-before.paths` or `new-after.paths`.
+
+```sh
+cd "$HOME/spike-listings"
+LC_ALL=C comm -13 "${OLD:?}.paths" "${NEW:?}.paths" > "new-$NEW.paths"
+LC_ALL=C awk 'NR == FNR { new[$0]; next } { up = $0; sub(/\/[^\/]*$/, "", up) } !(up in new)' "new-$NEW.paths" "new-$NEW.paths"
+LC_ALL=C comm -13 "$OLD.items" "$NEW.items"
+LC_ALL=C comm -13 "$OLD.errors" "$NEW.errors"
+find "$HOME" -path "$HOME/Library" -prune -o ! -type d -cnewer "$OLD.paths" -print | LC_ALL=C sort | LC_ALL=C comm -12 - "$OLD.paths"
+```
+
+The last command prints the files outside `~/Library` that were there before and have changed since, such as a shell start-up file to which an installer added a line.
+
+**Before the installation.**
+
+1. Take the listing `idle`, use Finder and Terminal for some minutes, log out and in, and take the listing `before`. Compare the two: what is new is what macOS makes by itself in this account.
+2. Write down the search words of each program: every distinctive word of its name, its vendor and its bundle identifier, alone and in each spelling, for example `claude`, `anthropic`, `lmstudio`, `lm-studio` and `lm studio`, but not a common word such as `code`. Search `before.paths` and `before.items` for each with `grep -i -F`. A person looks at every hit before anything is installed. What an earlier spike left is removed, and then the listing `before` is taken again; a hit that belongs to macOS or to a checkout of this repository is written in the report.
+3. Record in the report, for each program, its name and version, the vendor's installation and removal pages, the search words, and every place, launchd job, login item and keychain item that the pages name. If the report covers several programs, the listing `before` is from before the first installation and `after` from after the last removal.
+
+**Cleanup.**
+
+1. Sign each program out of its test accounts, quit it, and end every server or helper it started. Remove it by the vendor's removal page, then remove the places the report records, in Finder or in Terminal with one full path written out per command, never with a pattern. Remove its login items in System Settings and its keychain items in Keychain Access. Empty the Trash.
+2. Log out and in, so that anything that still starts by itself, or that outlived the logout, shows as a `job` or `program` line; take the listing `after`, and compare it with `before`.
+3. Open every old file that the comparison names as changed, and undo what a program added. Remove every other entry that is left, end every program that still runs, or explain the entry in the report. Then repeat from step 2 until nothing is left without an explanation.
+4. Search the whole of `after.paths` and `after.items` for the search words. A hit counts as the test software's, unless the report already named it before the installation.
+
+**What counts as explained.** One line in the report with the path (written with `~` for the home folder and without any account name) or the name of the job, program or keychain item, and one of these reasons:
+
+- The spike or this cleanup made it, and the line names the step that removes it or the reason it stays.
+- macOS made it: no part of it holds a search word, and either a part of it begins with `com.apple.`, or the comparison of `idle` and `before` shows an entry in the same folder whose name differs only in digits or random characters. That something else is new in the same folder is not a reason.
+- Another program that belongs to macOS made it, and the line names that program and how this was found out.
+
+A changed old file is explained only after a person has opened it and found nothing that the program wrote in it. Commands that a person typed, in the shell history, are not the program's. Entries of one folder with the same reason may share a line that gives their number. A folder that stays is explained only after everything below it in `new-after.paths` has been read. Any other entry counts as the test software's. The report names only the entries that need a line.
+
+**Folders that Terminal may not read.** `find` writes them to `.errors`, and the comparison does not see into them. Open each in Finder and look for the same names; the report gets one line per folder with what was seen, or with "not covered" if Finder does not open it either. A folder that is in `after.errors` and not in `before.errors` is a new entry.
+
+**If something stays unexplained**, or there is no `before` listing, the cleanup is not done and the next spike does not start. The last resort is that the owner, in person, deletes the test account with its home folder. That also deletes the guests, the spike keys and every listing in it, so the report is saved first, and entries outside the home folder are removed first, because they do not go with the account. No agent deletes an account.
+
+**What this does not show:** changes inside files that were there before in `~/Library` or outside the home folder, such as a value in an existing preferences file; any place outside the home folder that the listing does not name, such as `crontab` entries, a mounted disk or a cloud copy (4.14); launchd jobs that are switched off or not loaded, unless their file is new; a running program that carries another name, or whose file is in `/System` or `/usr/libexec`, such as a script run by an interpreter there; macOS's own records about a program, such as privacy answers (section 5); keychain items that `security dump-keychain` does not list; and anything a program wrote and removed again. That the commands give these results on macOS is UNVERIFIED until a run records it; the comparison was tried on Linux on 2026-12-24 with a stand-in home folder and stand-ins for the macOS commands.
+
+When the report is recorded, delete the folder `spike-listings` by hand.
 
 ## 5. Settings that carry no spike name
 
@@ -630,16 +579,16 @@ Run in this order after the steps above, each in the account section 3.3 names. 
 7. No test CA is in system or admin trust (administrator account) or in user trust (test account) (4.13).
 8. Every setting of section 5 equals its value before the spike.
 9. The test account's MCP registrations, extension and cloud folders from the spike are removed (4.14).
-10. No test software that the report lists, and none of its data, is left on the host (test account, 4.14, PRD PD-133): `spike_software_list` prints `none: test software` and returns 0, and every other item that the report records for the program is gone.
+10. No test software that the report lists, and none of its data, is left on the host (test account, 4.15, PRD PD-133): in the comparison of the listings `before` and `after`, every entry has its line in the report, the search for the search words finds nothing of the program, and every folder that could not be listed has its line.
 
-Record in the spike report, in the field "Cleanup done and verified": yes or no, the date, and the evidence: the exact commands run with their output (no secret values, rule 7), the exit status of each `experiments/verify-clean.sh` run, each section 5 value before and after, and any item that could not be removed with the reason. If the answer is no, the next spike does not start; the item is raised to maintainers (rule 8), and no backup exists to restore from (PD-98).
+Record in the spike report, in the field "Cleanup done and verified": yes or no, the date, and the evidence: the exact commands run with their output (no secret values, rule 7; for 4.15 only the lines that section asks for, never the output of its commands), the exit status of each `experiments/verify-clean.sh` run, each section 5 value before and after, and any item that could not be removed with the reason. If the answer is no, the next spike does not start; the item is raised to maintainers (rule 8), and no backup exists to restore from (PD-98).
 
 ## 7. Limits of this procedure
 
-- It cannot be used until the checks are reviewed for the role-account names and the install root of PD-99, which do not carry the prefix, so the prefix alone cannot find them.
+- Apart from 4.15, it cannot be used until the checks are reviewed for the role-account names and the install root of PD-99, which do not carry the prefix, so the prefix alone cannot find them.
 - It cannot prove that Secure Enclave keys, keychain items or copied key blobs are unusable after deletion, that the hidden role accounts were never reachable from other accounts, or that the global LaunchAgent did not run in the owner's daily account during a spike (PRD OQ-104; the role accounts and the global LaunchAgent exist only in a guest, PD-98).
 - It names no exact step for state whose place the records do not give: the DP-9 packet-filter rule, the Chrome policy and the user-level manifest, the Time Machine exclusion kind, and Open Anyway approvals. PRD OQ-105 holds the open question for the Chrome policy and the user-level manifest only; for the packet-filter rule, the Time Machine exclusion and the Open Anyway approvals the records name no step, and they exist only in a guest (PD-98). For these, the spike report's record of what was created is the only source.
-- For test software it removes only the places on the list of `_spike_software_places` (4.14); it cannot find a place that neither the list nor the report names.
+- For test software it has no removal command, and its comparison does not see everything; 4.15 names what it does not show.
 - On the host it needs no administrator account: the test account is a Standard account and no spike uses `sudo` there (PD-98). Its root steps are kept for any row that a ruling under PRD OQ-106 runs otherwise, and then need a Terminal with no agent running (RISK_REGISTER R-73).
 - It covers spikes run in the test account on the owner's Mac. A spike run in a guest is undone by deleting the guest (PD-98, RISK_REGISTER R-54), which this procedure does not cover.
 - It does not undo a macOS update (F1/SP-9) or remove unified log entries that spike processes wrote.
