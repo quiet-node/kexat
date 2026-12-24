@@ -81,6 +81,7 @@ expect "a program in the install root with a byte that is no text" "7 1 someone 
 none="1 0 root /sbin/launchd"
 expect "a disabled job" "$none" 1 '    "invalid.kexat.spike.daemon" => disabled'
 expect "a running job whose line ends like an enabled one" "$none" 1 '7 0 invalid.kexat.spike.daemon => enabled'
+expect "a running job whose line ends in an enabled override" "$none" 1 '7 0 x "invalid.kexat.spike.daemon" => enabled'
 expect "a running job with a byte that is no text" "$none" 1 "7 0 $(printf '\377')invalid.kexat.spike.daemon"
 expect "an installer receipt named like an enabled job" "$none" 1 '' '"invalid.kexat.spike" => enabled'
 agent="$work/home/Library/LaunchAgents/\"invalid.kexat.spike\" => enabled"
