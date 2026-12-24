@@ -5,11 +5,12 @@
 # and that the repaired faults of the guide stay repaired. test-check-report.sh tests
 # the check of the report.
 # Whether the table names every place, and whether a step works on a Mac, is for a
-# reader. It needs only a POSIX shell with mktemp, calls no git, needs no root, and
-# changes nothing outside its temporary folder. On a Mac verify-clean.sh still lists
+# reader. It needs a POSIX shell with mktemp, and the command locale with C.UTF-8 or
+# en_US.UTF-8; it calls no git, needs no root, and changes nothing outside its temporary folder. On a Mac verify-clean.sh still lists
 # the names in the real /Library folders, so a spike file that was left there makes the
 # first case fail.
 set -eu
+unset CDPATH
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -135,6 +136,12 @@ repair_faults() {
     done
     part "$guide" '### 4.21 ' | grep -qF 'experiments/check-report.sh ~/Public/report ~/private-names.txt' ||
         echo "step 4.21 does not run the check of the report"
+    part "$guide" '### 4.21 ' | grep -qF 'git log --format=raw origin/main..HEAD' ||
+        echo "step 4.21 does not read the raw commits"
+    part "$guide" '### 4.21 ' | grep -qF 'for each encoded block, check' ||
+        echo "step 4.21 does not have encoded data checked"
+    part "$guide" '## 5. ' | tail -n 1 | grep -q 'has merged or is closed.*delete the private note' ||
+        echo "the private note is not deleted as the last step"
     root='/Library/Application Support/KexatSpike'
     part "$guide" '## 5. ' | grep -qF -- "-r '$root'" || echo "section 5 does not pass the install root"
     grep -qF -- "\`$root/\`" "$1/README.md" || echo "README.md does not name the install root"
@@ -209,6 +216,9 @@ if [ -z "$faults" ]; then
     expect_fault "an end check by the administrator" 's/check script in the test account/check script as the administrator/' CLEANUP.md
     expect_fault "a template that allows \"not applicable\"" 's/ and no "not applicable"//' TEMPLATE.md
     expect_fault "a report that is not checked" 's/check-report\.sh ~/cat ~/' CLEANUP.md
+    expect_fault "commits that nobody reads" 's/git log --format=raw/git log --oneline/' CLEANUP.md
+    expect_fault "encoded data that nobody checks" 's/for each encoded block, check/look/' CLEANUP.md
+    expect_fault "a private note deleted before the merge" 's/when the pull request has merged or is closed/when the report is written/' CLEANUP.md
     expect_fault "another role account in the README" 's/_kxspike-courier/_kxspike-other/' README.md
 else
     echo "FAILED: the parts of the guide do not belong together"
