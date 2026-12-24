@@ -72,6 +72,14 @@ no_key 'a carriage return' "$CANONICAL\\r"
 no_key 'an en dash' '0123456789\342\200\223ABCDEFGHJKMNPQRS'
 no_key 'a dotless i' '\304\261123456789ABCDEFGHJKMNPQRS'
 no_key 'a long s' '0123456789ABCDEFGHJKMNPQR\305\277'
+# No committed vector holds T, V, W, X or Y, so their values are checked here, each as the last symbol of a key.
+"$python" -I -B - <<'END'
+import runpy
+read = runpy.run_path("derive-identity.py")["recovery_key_bytes"]
+values = {b"S": 25, b"T": 26, b"V": 27, b"W": 28, b"X": 29, b"Y": 30, b"Z": 31}
+raise SystemExit(any(read(b"0" * 25 + symbol) != value.to_bytes(17, "big") for symbol, value in values.items()))
+END
+check "derive-identity.py gives S to Z the values of Crockford base32" $?
 
 # ---- What scan-disk.py counts as unreadable ----
 # A start time in the future makes every file older than the run.

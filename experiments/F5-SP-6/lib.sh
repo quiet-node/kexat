@@ -105,7 +105,7 @@ derivation_agrees() { # recovery key
     RECIPIENT=$crate
 }
 
-# Prints one line of vectors.tsv: the recovery key, the seed, the SHA-256 of the identity text without a line feed, and RECIPIENT as derivation_agrees set it. The identity text itself stays out of the file (PRD PD-138).
+# Prints one line of vectors.tsv: the recovery key, the seed, the SHA-256 of the identity text (upper case, without a line feed), and RECIPIENT as derivation_agrees set it. The identity text itself stays out of the file (PRD PD-138).
 vector_of() { # synthetic recovery key
     local identity script_check digest
     identity=$(derive "$1" identity) || return 1
