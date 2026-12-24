@@ -348,7 +348,7 @@ The statement format is ADR 0011 (fixed CBOR array, 17 positions, `format` 1; fi
 ### 5.5 Randomness, encoding and comparison rules
 
 - Constant-time comparison for MACs, tags and tokens.
-- Crockford base32 decoding for RK per ADR 0016 (O to 0; I and L to 1; reject U and any other character; exactly 26 symbols; top 6 bits zero).
+- Crockford base32 decoding for RK per ADR 0016, amendment of 2026-12-24 (refuse a text over 64 bytes; drop hyphens; either case; O to 0; I and L to 1; reject U, the space and any other character; exactly 26 symbols; top 6 bits zero).
 - Every derivation from MK includes the vault id (NFR-06). Derivations from the recovery key (backup identity seed, K_auth, K_bk) use the constant salt `recovery-salt/v1` and omit it on purpose, because a new Mac must derive them from the recovery key alone (SA 5.1, 5.2; IND-13).
 
 ### 5.6 What is not done
