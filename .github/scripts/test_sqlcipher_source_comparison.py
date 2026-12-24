@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/sqlcipher-source-comparison.yml"
 KEY_FILE = ".github/sqlcipher-release-key.gpg"
-PROGRAMS = ("bash", "git", "gpg", "gpgconf", "make", "cc", "curl", "tar", "gzip", "sha256sum", "awk", "diff", "cmp")
+PROGRAMS = ("bash", "git", "gpg", "gpg-agent", "gpgconf", "make", "cc", "curl", "tar", "gzip", "sha256sum", "awk", "diff", "cmp")
 TIMEOUT_SECONDS = 60
 
 SIGNATURE = "Check the signature of the release tag"
@@ -29,7 +29,7 @@ HASHES = "Hash the generated files"
 DIFFERENCE = "Show the raw difference"
 CRATE_HASH = "Check the hash of the crate file"
 FILE_LIST = "List every file of the crate"
-C_FILE = "Check which C file the crate hands to the build"
+BUILD_FILES = "Check which files the crate hands to the build"
 DECISION = "Compare the source files"
 
 NOT_SIGNED = "::error::The recorded key did not sign this tag while it was valid."
@@ -46,6 +46,7 @@ SOURCES = {"sqlite3.c": "int a;\n" * 1000, "sqlite3.h": "int h;\n", "sqlite3ext.
 CRATE_NAMES = {"sqlite3.c": "sqlcipher.c", "sqlite3.h": "sqlite3.h", "sqlite3ext.h": "sqlite3ext.h"}
 OUTPUTS = {"sqlite3.c": "sqlite3_c", "sqlite3.h": "sqlite3_h", "sqlite3ext.h": "sqlite3ext_h"}
 LIB = """pub const SOURCE_FILE: &str = "sqlcipher.c";
+pub const HEADER_FILE: &str = "sqlite3.h";
 pub fn source_dir() -> &'static Path {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/sqlcipher"))
 }
@@ -289,10 +290,13 @@ class SourceComparisonTest(unittest.TestCase):
         self.assertIn("persist-credentials: false", code)
         self.assertNotRegex(code, r"secrets|inputs|github\.token|sudo|apt")
         self.assertIn("    name: generate\n    if: github.ref == 'refs/heads/main'\n", code)
+        # Only the step that decides nothing may fail without stopping its job.
+        self.assertEqual(code.count("continue-on-error:"), 1)
+        self.assertIn(f"      - name: {DIFFERENCE}\n        continue-on-error: true\n", code)
 
     def test_deciding_job_takes_three_hashes_and_no_release_file(self):
         self.assertEqual([name for name, _ in self.jobs["generate"]][1:], [SIGNATURE, GENERATE, HASHES, DIFFERENCE])
-        self.assertEqual([name for name, _ in self.jobs["compare"]][1:], [CRATE_HASH, FILE_LIST, C_FILE, DECISION])
+        self.assertEqual([name for name, _ in self.jobs["compare"]][1:], [CRATE_HASH, FILE_LIST, BUILD_FILES, DECISION])
         _, compare = self.text.split("\n  compare:\n")
         self.assertIn("    needs: generate\n", compare)
         self.assertNotRegex(compare, r"RELEASE_|checkout|configure|make |cc ")
@@ -309,7 +313,7 @@ class SourceComparisonTest(unittest.TestCase):
         self.assertEqual(outputs, {OUTPUTS[name]: sha256(text.encode()) for name, text in SOURCES.items()})
         self.assertEqual(output.count("none, byte for byte"), 3)
         self.assertIn("| ^M::error::forged", output)
-        for tool in ("bash", "git", "gpg", "make", "cc", "as", "ld", "curl", "tar", "gzip", "sha256sum", "awk", "cmp", "diff", "find", "sed", "sort", "xargs"):
+        for tool in ("bash", "git", "gpg", "gpg-agent", "gpgconf", "make", "cc", "as", "ld", "curl", "tar", "gzip", "sha256sum", "awk", "cmp", "diff", "find", "sed", "sort", "xargs"):
             self.assertRegex(output, rf"(?m)^{tool}: .*\d")
         self.assertEqual(output.count("--version\n| 0.0\n"), 2)
 
@@ -350,17 +354,25 @@ class SourceComparisonTest(unittest.TestCase):
         both = self.key.export() + other.export()
         # The key file holds the other key too, so only its fingerprint can refuse it.
         self.assert_signature_refused(self.new_release(other), {"KEY_FILE_SHA256": sha256(both)}, key_file=both)
-        for recorded in ("SIGNING_KEY", "PRIMARY_KEY"):
-            with self.subTest(recorded):
-                self.assert_signature_refused(self.release, {recorded: "0" * 40})
-
-    def test_signature_refuses_a_revoked_key(self):
+        # Each recorded fingerprint alone refuses a valid key of the file that is not the recorded one.
+        self.assert_signature_refused(
+            self.release, {"KEY_FILE_SHA256": sha256(both), "PRIMARY_KEY": other.primary}, key_file=both
+        )
         key = self.new_key()
         release = self.new_release(key)
-        revocation = self.folder() / "revocation"
-        revocation.write_text(key.revocation(), encoding="utf-8")
-        key.gpg("--import", revocation)
-        self.assert_signature_refused(release, key=key, message="REVKEYSIG")
+        key.gpg("--quick-add-key", key.primary, "ed25519", "sign", "2036-01-01")
+        second = (set(key.fingerprints()) - {key.primary, key.signer}).pop()
+        self.assert_signature_refused(release, {"SIGNING_KEY": second}, key=key)
+
+    def test_signature_refuses_a_revoked_key(self):
+        for ends, reported in (({}, "REVKEYSIG"), ({"primary_ends": "2023-01-01", "subkey_ends": "2023-01-01"}, "EXPKEYSIG")):
+            with self.subTest(reported):
+                key = self.new_key(**ends)
+                release = self.new_release(key, signed="20210601")
+                revocation = self.folder() / "revocation"
+                revocation.write_text(key.revocation(), encoding="utf-8")
+                key.gpg("--import", revocation)
+                self.assert_signature_refused(release, key=key, message=reported)
 
     def test_signature_refuses_an_unsigned_tag(self):
         self.assert_signature_refused(self.new_release(None))
@@ -408,9 +420,9 @@ class SourceComparisonTest(unittest.TestCase):
             self.assertEqual(failed, FILE_LIST, output)
 
     def test_compare_refuses_another_source_file_or_folder(self):
-        for lib in (LIB.replace("sqlcipher.c", "other.c"), LIB.replace('"/sqlcipher"', '"/other"')):
+        for lib in (LIB.replace("sqlcipher.c", "other.c"), LIB.replace("sqlite3.h", "other.h"), LIB.replace('"/sqlcipher"', '"/other"')):
             failed, output = self.decide(self.new_crate(lib=lib + "// SOURCE_FILE ##[add-mask]forged\r::error::forged\n"))
-            self.assertEqual(failed, C_FILE, output)
+            self.assertEqual(failed, BUILD_FILES, output)
             self.assertIn("##\\[add-mask]forged^M::error::forged", output)
 
 

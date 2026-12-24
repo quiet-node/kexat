@@ -53,7 +53,7 @@ jobs:
         run: |
           echo "image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
           uname -srm
-          for tool in bash git gpg make cc as ld curl tar gzip sha256sum awk cat cmp cut diff env find grep sed sort wc xargs; do
+          for tool in bash git gpg gpg-agent gpgconf make cc as ld curl tar gzip sha256sum awk cat cmp cut diff env find grep sed sort wc xargs; do
             echo "$tool: $("$tool" --version 2>&1 < /dev/null | sed -n 1p)"
           done
           # Recorded, never run: the release's own Tcl interpreter is used (ADR 0054).
@@ -69,14 +69,17 @@ jobs:
           key_file="$GITHUB_WORKSPACE/.github/sqlcipher-release-key.gpg"
           echo "$KEY_FILE_SHA256  $key_file" | sha256sum --check --strict
           gpg --batch --quiet --import "$key_file"
-          # One line for each key: fingerprint, creation time, expiry time.
+          # One line for each key: fingerprint, creation time, expiry time. A revoked key gets no expiry time and is refused below: for a key that is revoked and expired, gpg reports only the expiry with the signature.
           gpg --batch --with-colons --with-subkey-fingerprint --list-keys | awk -F: '
-            $1 == "pub" || $1 == "sub" { created = $6; expires = $7 }
+            $1 == "pub" || $1 == "sub" { created = $6; expires = ($2 == "r" ? "" : $7) }
             $1 == "fpr" { print $10, created, expires }
           ' > keys.txt
           cat -v keys.txt | sed "$MARK"
           git init --quiet --bare release.git
-          git -C release.git fetch --quiet --depth 1 --no-tags "$RELEASE_URL" "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG" 2>&1 | cat -v | sed "$MARK"
+          for pause in 5 20 0; do
+            git -C release.git fetch --quiet --depth 1 --no-tags "$RELEASE_URL" "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG" 2>&1 | cat -v | sed "$MARK" && break
+            sleep "$pause"
+          done
           tag_object="$(git -C release.git rev-parse --verify "refs/tags/$RELEASE_TAG")"
           commit="$(git -C release.git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")"
           echo "tag object: $tag_object"
@@ -128,11 +131,12 @@ jobs:
             echo "sqlite3ext_h=$(sha256sum < sqlite3ext.h | cut -c 1-64)"
           } >> "$GITHUB_OUTPUT"
 
-      # For the record only, because it runs after the generator: the whole difference of each pair, if there is one. The next job decides.
+      # For the record only, because it runs after the generator: the whole difference of each pair, if there is one. The next job decides, so a failure here, for example of the download, does not stop it.
       - name: Show the raw difference
+        continue-on-error: true
         run: |
           cd "$RUNNER_TEMP/compare"
-          curl --fail --silent --show-error --location --proto '=https' --max-time 120 --output package.crate "$CRATE_URL"
+          curl --fail --silent --show-error --location --proto '=https' --max-time 120 --retry 3 --retry-all-errors --output package.crate "$CRATE_URL"
           echo "$CRATE_SHA256  package.crate" | sha256sum --check --strict
           mkdir crate
           tar -xzf package.crate -C crate --strip-components=1 --no-same-owner
@@ -168,7 +172,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/compare"
           cd "$RUNNER_TEMP/compare"
-          curl --fail --silent --show-error --location --proto '=https' --max-time 120 --output package.crate "$CRATE_URL"
+          curl --fail --silent --show-error --location --proto '=https' --max-time 120 --retry 3 --retry-all-errors --output package.crate "$CRATE_URL"
           echo "$CRATE_SHA256  package.crate" | sha256sum --check --strict
 
       - name: List every file of the crate
@@ -183,11 +187,12 @@ jobs:
           echo "files: $files, links and special files: $others"
           [ "$files" = "$CRATE_FILES" ] && [ "$others" = 0 ] || { echo "::error::The crate does not hold exactly $CRATE_FILES plain files."; exit 1; }
 
-      - name: Check which C file the crate hands to the build
+      - name: Check which files the crate hands to the build
         run: |
           cd "$RUNNER_TEMP/compare/crate"
           grep -nE 'SOURCE_FILE|HEADER_FILE|source_dir|CARGO_MANIFEST_DIR' src/lib.rs | cat -v | sed "$MARK"
           grep -qxF 'pub const SOURCE_FILE: &str = "sqlcipher.c";' src/lib.rs || { echo "::error::SOURCE_FILE is not sqlcipher.c."; exit 1; }
+          grep -qxF 'pub const HEADER_FILE: &str = "sqlite3.h";' src/lib.rs || { echo "::error::HEADER_FILE is not sqlite3.h."; exit 1; }
           grep -qxF '    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/sqlcipher"))' src/lib.rs || { echo "::error::source_dir() is not the sqlcipher folder of the crate."; exit 1; }
 
       # Two files with the same SHA-256 are the same byte for byte.
