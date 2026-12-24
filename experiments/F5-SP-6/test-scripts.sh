@@ -264,6 +264,8 @@ part_refuses 'the implementations disagree' 'the implementations do not agree' v
 part_refuses 'the derivation script gives no identity' 'cannot make a vector' vectors 'derive() { [ "$2" != identity ]; }'
 part_refuses 'the derivation script gives no seed' 'cannot make a vector' vectors 'derive() { [ "$2" != check ]; }'
 part_refuses 'the identity text gets no checksum' 'cannot make a vector' vectors 'SANDBOX=(false)'
+part_refuses 'the checksum of the identity text is empty' 'cannot make a vector' vectors 'SANDBOX=(true)'
+part_refuses 'the checksum of the identity text is too short' 'cannot make a vector' vectors 'SANDBOX=(echo)'
 part_refuses 'a vector is not written' 'cannot write the vectors' vectors 'printf() { [ "$BASH_SUBSHELL" != 0 ] || case $1 in "%s"*) return 1 ;; esac; }'
 
 rm -f "$tmp/out/"*

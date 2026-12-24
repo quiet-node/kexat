@@ -109,5 +109,5 @@ fn a_committed_seed_matches_only_the_terminated_label() {
         );
         vectors += 1;
     }
-    assert!(vectors > 0);
+    assert_eq!(vectors, 5, "one vector for each synthetic key of lib.sh");
 }

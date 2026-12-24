@@ -111,6 +111,9 @@ vector_of() { # synthetic recovery key
     identity=$(derive "$1" identity) || return 1
     script_check=$(derive "$1" check) || return 1
     digest=$(printf '%s' "$identity" | "${SANDBOX[@]}" shasum -a 256) || return 1
+    digest=${digest%% *}
+    # shasum that ends without an error but prints no checksum makes no vector.
+    [ "${#digest}" = 64 ] || return 1
     # The first line of the check output is the seed.
-    printf '%s\t%s\t%s\t%s\n' "$1" "${script_check%%$'\n'*}" "${digest%% *}" "$RECIPIENT"
+    printf '%s\t%s\t%s\t%s\n' "$1" "${script_check%%$'\n'*}" "$digest" "$RECIPIENT"
 }
