@@ -31,7 +31,7 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 
 - "Spike names are always qualified (`F1/SP-1`, `F2/S-6`, `SA/S-1`, `TM/SP-10`) because IDs collide across documents. `TR/SP-nn` means a test from TECHNICAL_RESEARCH. `QA/S-n` means a QA spike from TESTING_STRATEGY section 13.3." (section 2)
 - "Do not renumber spikes and never reuse a retired or replaced ID. New spikes get a new ID and a line in IMPLEMENTATION_PLAN section 2." (section 6)
-- Order: "design-changing gates run first" as AGENTS.md section 6 lists them (`F1/SP-1`, `F1/SP-14`, `F1/SP-16`, `TM/SP-01`, `SA/S-1`, `SA/S-2` and `F2/S-3`, `F2/S-6`, `SA/S-10`; `SA/S-9` is void for the first release; `SA/S-11` gates only the website login, signup and passkey work). Read that bullet for the full wording. "Check the risk register before picking a work package." (section 6)
+- Order: "design-changing gates run first" as AGENTS.md section 6 lists them (`F1/SP-14`, `F1/SP-1`, `F1/SP-16`, `TM/SP-01`, `SA/S-1`, `SA/S-2` and `F2/S-3`, `F2/S-6`, `SA/S-10`; `SA/S-9` is void for the first release; `SA/S-11` gates only the website login, signup and passkey work). Read that bullet for the full wording. "Check the risk register before picking a work package." (section 6)
 - "If `F1/SP-14` or `F1/SP-16` fails, stop and raise it with maintainers through PRD section 21." (section 6)
 
 ### Pass criteria are never softened (section 6, IMPLEMENTATION_PLAN 2.1)
