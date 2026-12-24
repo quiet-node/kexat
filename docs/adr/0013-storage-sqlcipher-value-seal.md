@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5). Pending spikes F5/SP-1, F5/SP-2, F5/SP-3. Amended 2026-12-09 (PD-50, PD-51, see Amendment): SQLCipher through `rusqlite` `bundled-sqlcipher`; seal with the `chacha20poly1305` crate. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the value seal for release 0.1. Amended 2026-12-22 (see Amendment, value-seal nonce rule; Proposed): recommends XChaCha20-Poly1305 with a random 24-byte nonce for PRD OQ-109 and changes nothing until the maintainers rule. Amended 2026-12-24 (see Amendment, the SQLCipher version and its source crate; accepted 2026-12-24): SQLCipher 4.21.0 from `sqlcipher-src` `=421.0.0` with `libsqlite3-sys` `=0.41.0` and `rusqlite` `=0.44.0`, compared byte for byte with the signed release before the allowlist entry merges; CommonCrypto only. Amended 2026-12-24 (see Amendment, conditions and checks for the SQLCipher pin; accepted 2026-12-24): a second lookup of the releases, the first connections, the signing key, the link proof, replaced packages and the content of `vendor/`, the packages that are never built, and a known-answer file from another build of SQLCipher.
+Accepted 2026-12-07 (decision panel F5). Pending spikes F5/SP-1, F5/SP-2, F5/SP-3. Amended 2026-12-09 (PD-50, PD-51, see Amendment): SQLCipher through `rusqlite` `bundled-sqlcipher`; seal with the `chacha20poly1305` crate. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the value seal for release 0.1. Amended 2026-12-22 (see Amendment, value-seal nonce rule; Proposed): recommends XChaCha20-Poly1305 with a random 24-byte nonce for PRD OQ-109 and changes nothing until the maintainers rule. Amended 2026-12-24 (see Amendment, the SQLCipher version and its source crate; accepted 2026-12-24): SQLCipher 4.21.0 from `sqlcipher-src` `=421.0.0` with `libsqlite3-sys` `=0.41.0` and `rusqlite` `=0.44.0`, compared byte for byte with the signed release before the allowlist entry merges; CommonCrypto only. Amended 2026-12-24 (see Amendment, conditions and checks for the SQLCipher pin; accepted 2026-12-24): a second lookup of the releases, the first connections, the signing key, the link proof, replaced packages and the content of `vendor/`, the packages that are never built, and a known-answer file from another build of SQLCipher. Amended 2026-12-24 (see Amendment, two corrections to the comparison of `vendor/`; Proposed): the version that the recorded hash of `sqlcipher-src` belongs to, and the full list of names that Cargo leaves out.
 
 ## Date
 
@@ -374,3 +374,28 @@ Ticket [#221](https://github.com/quiet-node/kexat/issues/221) carries the checks
 **Consequences and accepted compromises.** The build differs from the default of `libsqlite3-sys` by one more flag. The core gets one rule on its first use of SQLite, and checks for it. No package of either workspace can be patched or replaced through Cargo or taken from a git repository; a need for that goes through the ADR flow. This includes the vendored patch that ADR 0057 (Proposed) mentions. Every CI build check and every release run downloads the published crate files once more, for the comparison only. The allowlist check uses three lists, and the list of packages that are never built must follow each change of the pins. A release of `libsqlite3-sys` before the admission that takes a 4.x version of SQLCipher newer than 4.21.0 moves the pins and repeats the check of item 2. No outcome of item 3 gets weaker, and no claim of SEC section 11 changes.
 
 **Revisit conditions.** A new release of `libsqlite3-sys` or SQLCipher; a new, renewed or revoked signing key of Zetetic; a build that fails with both initialization flags.
+
+## Amendment (2026-12-24): two corrections to the comparison of `vendor/` (Proposed)
+
+**Status of this amendment: Proposed.** It corrects item 5 of the amendment "conditions and checks for the SQLCipher pin" above and one line of its Evidence. Their text is unchanged; where it differs from this amendment, this amendment applies once it is accepted.
+
+**Context.** Read to the letter, item 5 stops two builds that are in order. It asks that the crate file of `sqlcipher-src` has the hash that item 1 records. Item 1 records it for version 421.0.0 only, while the lockfile also lists version 422.0.0, which item 6 of that amendment expects and which is never built. It also names the `.git` folder among the names that Cargo leaves out, but not a plain file of that name.
+
+**Decision.**
+
+1. **The recorded hashes belong to one version each.** The hashes that item 1 records apply to `rusqlite` 0.44.0, `libsqlite3-sys` 0.41.0 and `sqlcipher-src` 421.0.0. For these three, the SHA-256 of the published crate file equals both the recorded hash and the one in the reviewed lockfile. For every other package, `sqlcipher-src` 422.0.0 included, it equals the one in the reviewed lockfile.
+2. **The names that Cargo leaves out.** A vendored copy may lack files named `.gitignore`, `.gitattributes` and `.cargo-ok`, and files and folders named `.git` with everything in them, at any level of the package. Only the vendored side may lack them: such a file or folder that is in `vendor/` and not in the crate file is a failure, and one that both sides have is compared like any other.
+
+Everything else in item 5 stays: what may be in `vendor/`, the comparison of every other file, the added `.cargo-checksum.json`, and when the comparison runs.
+
+**What passes now that failed before.** By point 1, the vendored copy of `sqlcipher-src` 422.0.0, when it equals the crate file whose hash the reviewed lockfile holds. It still needs its entry on the list of packages that are never built, which the maintainers approve (item 6 of the amendment above). By point 2, the copy of a package whose crate file holds a plain file named `.git`, which Cargo does not copy. No changed, added or otherwise missing file passes.
+
+**Evidence.** Read on 2026-12-24. Files were read, not run.
+
+- VERIFIED (source of Cargo at commit `3acc79c0c841844675bc53a605922dbfc441e750`, the one that Rust 1.100.1 contains and `rust-toolchain.toml` pins): the function `vendor_this` in the vendoring code leaves out each path that has a component `.git` and each file named `.gitignore` or `.gitattributes`; the function that unpacks a crate file skips each file named `.cargo-ok`.
+- VERIFIED (source of Cargo, releases 1.89.0 and 1.92.0): older releases leave out the names of the first group only at the top of a package. A copy made with one of them holds more files than point 2 requires, and those are compared.
+- UNVERIFIED: that a vendored copy made with the pinned Cargo shows only these differences. No copy has been made yet.
+
+**Consequences and accepted compromises.** A file with one of the four names can be missing from `vendor/` without a failure. Cargo makes no copy of it, so no build reads it from there.
+
+**Revisit conditions.** A change of the pinned Rust version, because the names come from the source of Cargo.
