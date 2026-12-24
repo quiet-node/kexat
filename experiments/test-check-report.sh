@@ -221,7 +221,7 @@ PATH="$work/bin:$PATH" expect_call "a folder that changes during the check" 1 ca
 # in its arguments or input name that makes the stand-in fail, $4 words of the output.
 expect_broken() {
     expect "the folder for: $1" 0 :
-    { echo '#!/bin/sh'; echo "case \"\$*\" in $3) exit 2 ;; esac"; echo "command -p $2 \"\$@\""; } > "bin/$2"
+    { echo '#!/bin/sh'; echo "case \"\$*\" in $3) echo '$2: broken' >&2; exit 2 ;; esac"; echo "command -p $2 \"\$@\""; } > "bin/$2"
     chmod +x "bin/$2"
     PATH="$work/bin:$PATH" expect_call "$1" 1 case/report case/names.txt
     grep -qF -- "$4" out.txt || { echo "FAILED: $1: not \"$4\""; failures=1; }
@@ -230,6 +230,7 @@ expect_broken() {
 expect_broken "a search of a path that fails" awk "*'place=path '*" 'the search failed'
 expect_broken "a search of a text that fails" awk "*place=./*" 'the search failed'
 expect_broken "a checksum that fails" shasum '*' 'no checksum'
+expect_broken "a look at the file kinds that fails" grep '*-vxE*' 'grep: broken'
 
 # A change while the first checksum is taken: the text that is then not plain is found.
 expect "the folder for the call below" 0 :
