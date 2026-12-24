@@ -40,7 +40,7 @@ verdicts() { # name of a check, or nothing for every check. Prints how many verd
 # ---- How derive-identity.py reads a typed key (ADR 0016 amendment of 2026-12-24) ----
 derived() { # text, as printf reads it
     # shellcheck disable=SC2059 # the text holds escapes
-    printf "$1\n" | "$python" -I -B derive-identity.py --emit check 2>/dev/null
+    printf "$1\n" | "$python" -I -S -B derive-identity.py --emit check 2>/dev/null
 }
 CANONICAL=0123456789ABCDEFGHJKMNPQRS
 same_key() { # what is typed, text, canonical key
@@ -296,10 +296,12 @@ part_works recipients
 part_refuses 'no first recipient' 'no recipient' recipients 'derivation_agrees() { [ "$1" != 1 ]; }'
 part_refuses 'no second recipient' 'no second recipient' recipients 'derivation_agrees() { [ "$1" != 2 ]; }'
 
-# ---- The synthetic keys are four different ones ----
+# ---- The synthetic keys are five different ones that hold every symbol ----
 HERE=. /bin/bash -c '. ./lib.sh; for key in $SYNTHETIC_KEYS; do echo "$key"; done' >"$tmp/said.txt"
-[ "$(wc -l <"$tmp/said.txt")" -eq 4 ] && [ "$(sort -u "$tmp/said.txt" | grep -cxE '[0-9A-HJKMNP-TV-Z]{26}')" = 4 ]
-check "lib.sh holds four different synthetic keys" $?
+[ "$(wc -l <"$tmp/said.txt")" -eq 5 ] && [ "$(sort -u "$tmp/said.txt" | grep -cxE '[0-9A-HJKMNP-TV-Z]{26}')" = 5 ]
+check "lib.sh holds five different synthetic keys" $?
+[ "$(fold -w 1 <"$tmp/said.txt" | grep -xE '[0-9A-HJKMNP-TV-Z]' | sort -u | wc -l)" -eq 32 ]
+check "the synthetic keys together hold all 32 symbols" $?
 
 # ---- The committed vectors ----
 # The derivation script gives the seed and the identity of each vector. Whether the recipient is right is for run.sh to show, with the age crate and the Go reference.
@@ -308,13 +310,16 @@ check "lib.sh holds four different synthetic keys" $?
     for name in derive vector_of; do function_of lib.sh "$name"; done
     echo 'while IFS=$'"'\\t'"' read -r key seed digest RECIPIENT; do vector_of "$key" || echo "no vector"; done'
 } >"$tmp/committed.sh"
+{ printf 'HERE=here PY=echo SANDBOX=(/usr/bin/env)\n'; function_of lib.sh derive; echo 'derive key check'; } | /bin/bash >"$tmp/command.txt"
+[ "$(cat "$tmp/command.txt")" = '-I -S -B here/derive-identity.py --emit check' ]
+check "lib.sh runs derive-identity.py with -I and -S" $?
 grep -v '^#' vectors.tsv >"$tmp/committed.txt"
 [ "$(cut -f 1 "$tmp/committed.txt")" = "$(cat "$tmp/said.txt")" ]
 check "vectors.tsv holds one vector for each synthetic key, in the order of lib.sh" $?
 /bin/bash "$tmp/committed.sh" <"$tmp/committed.txt" 2>&1 | cmp -s - "$tmp/committed.txt"
 check "derive-identity.py gives the seed and the identity checksum of every committed vector" $?
 # A recipient has 1216 key bytes, which are 1946 symbols, and 6 symbols of checksum after its 7-character prefix.
-well_formed() { awk -F '\t' 'NF != 4 || length($4) != 1959 || $4 !~ /^age1pq1[02-9ac-hj-np-z]+$/ { bad = 1 } END { exit bad || NR != 4 }'; }
+well_formed() { awk -F '\t' 'NF != 4 || length($4) != 1959 || $4 !~ /^age1pq1[02-9ac-hj-np-z]+$/ { bad = 1 } END { exit bad || NR != 5 }'; }
 well_formed <"$tmp/committed.txt"
 check "every committed vector has four columns and a well-formed recipient" $?
 ! sed '1s/$/	extra/' "$tmp/committed.txt" | well_formed && ! sed '4s/.$//' "$tmp/committed.txt" | well_formed && ! sed '2s/age1pq1./age1pq1b/' "$tmp/committed.txt" | well_formed
@@ -764,8 +769,8 @@ done
     printf '}\nmain\n'
 } >"$tmp/names.sh"
 SCRIPT=0 SEED=0 ENCODE=0 ACCEPT=0 KEYGEN=0 CRATE=age1pq1same /bin/bash "$tmp/names.sh" >"$tmp/said.txt" 2>&1
-[ "$(grep -c '^PASS | derivation, ' "$tmp/said.txt")" = 5 ] &&
-    [ "$(grep -c '^PASS | derivation, synthetic key [1-4] | ' "$tmp/said.txt")" = 4 ] &&
+[ "$(grep -c '^PASS | derivation, ' "$tmp/said.txt")" = 6 ] &&
+    [ "$(grep -c '^PASS | derivation, synthetic key [1-5] | ' "$tmp/said.txt")" = 5 ] &&
     ! grep -qE '[0-9A-HJKMNP-TV-Z]{26}' "$tmp/said.txt"
 check "run.sh prints no recovery key in the derivation checks" $?
 

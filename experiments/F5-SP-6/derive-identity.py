@@ -3,9 +3,9 @@
 
 Reads the recovery key as one line on standard input and writes the age identity to standard output, for example:
 
-    python3 -I derive-identity.py --emit identity | age -d -i - backup.age
+    python3 -I -S derive-identity.py --emit identity | age -d -i - backup.age
 
-It uses the Python standard library only and writes no file. The option -I keeps a planted module, such as an hmac.py beside this script, away from the key. The published script refuses to run without it (PRD PD-139); this candidate does not check it, and run.sh always gives it.
+It uses the Python standard library only and writes no file. The option -I keeps a planted module, such as an hmac.py beside this script, away from the key, and -S keeps out startup files in the site folders of Python. The published script refuses to run without both (PRD PD-143); this candidate does not check them, and run.sh always gives them.
 """
 
 import argparse
