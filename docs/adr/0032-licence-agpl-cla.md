@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (PD-28). The lawyer check is dropped and no CLA text is adopted now (PD-55, 2026-12-09, see Amendment): contributions carry the DCO sign-off, and the CLA question is PRD OQ-46. Amended 2026-12-07 (DP-3, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): fork caveat reworded. Amended 2026-12-09 (PD-50, PD-55, see Amendment). Amended 2026-12-23 (PD-122, see Amendment, a CLA before the first outside contribution; Proposed until the maintainers accept it with the pull request that adds it): a CLA, accepted once by a comment and recorded by a bot, is required before the first outside contribution merges; the DCO sign-off stays. Amended 2026-12-24 (see Amendment, two licences allowed for one crate; Proposed with the ADR 0013 amendment of 2026-12-24): `blessing` and WTFPL are allowed for the crate `sqlcipher-src` only.
+Accepted (PD-28). The lawyer check is dropped and no CLA text is adopted now (PD-55, 2026-12-09, see Amendment): contributions carry the DCO sign-off, and the CLA question is PRD OQ-46. Amended 2026-12-07 (DP-3, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): fork caveat reworded. Amended 2026-12-09 (PD-50, PD-55, see Amendment). Amended 2026-12-23 (PD-122, see Amendment, a CLA before the first outside contribution; Proposed until the maintainers accept it with the pull request that adds it): a CLA, accepted once by a comment and recorded by a bot, is required before the first outside contribution merges; the DCO sign-off stays. Amended 2026-12-24 (see Amendment, two licences allowed for one crate; accepted 2026-12-24 with the ADR 0013 amendment "the SQLCipher version and its source crate"): `blessing` and WTFPL are allowed for the crate `sqlcipher-src` only. Amended 2026-12-24 (see Amendment, the exception for `sqlcipher-src` names one version; accepted 2026-12-24 with the ADR 0013 amendment "conditions and checks for the SQLCipher pin"): the exception covers version 421.0.0 only.
 
 ## Date
 
@@ -90,3 +90,10 @@ The content of this amendment is Proposed with the ADR 0013 amendment of 2026-12
 - **Exception.** The licences `blessing` (the public-domain notice of SQLite) and WTFPL (LibTomCrypt) are allowed for the crate `sqlcipher-src` only. The licence check names the crate and the two licences, so any other package under them still fails.
 - **Why.** The crate that carries the SQLCipher source declares `MIT AND BSD-3-Clause AND blessing AND WTFPL` (VERIFIED from the package of version 421.0.0, 2026-12-24). MIT and BSD-3-Clause are on the list already. LibTomCrypt is in the package but is not compiled.
 - **Not changed.** The list of allowed dependency licences for every other dependency.
+
+## Amendment (2026-12-24): the exception for `sqlcipher-src` names one version (ADR 0013)
+
+The maintainers accepted this amendment on 2026-12-24, together with the ADR 0013 amendment of the same date "conditions and checks for the SQLCipher pin". The acceptance takes effect when the pull request that adds both merges.
+
+- **One version.** The exception for `blessing` and WTFPL covers `sqlcipher-src` 421.0.0. Another version needs its own amendment. Version 422.0.0, which the lockfile lists for a WebAssembly dependency, is never built and is not covered by this exception. By the maintainers' decision of 2026-12-24 a package that is never built, this version included, needs no amendment of this ADR and passes the licence check only through its own entry on the list of packages that are never built, which the maintainers approve with its licences (ADR 0013, the amendment named above, item 6).
+- **Files with a licence of their own.** The package holds two BLAKE2 files of LibTomCrypt, `blake2b.c` and `blake2s.c`, under CC0, the OpenSSL licence or Apache-2.0, at the user's option (VERIFIED from the headers in the package of version 421.0.0, 2026-12-24). They are not compiled. CC0 and Apache-2.0 are on the list already, so the exception stays at two licences.
