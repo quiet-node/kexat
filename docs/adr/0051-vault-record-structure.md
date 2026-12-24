@@ -312,7 +312,7 @@ Proposed; it needs the review of ADR 0042. It is accepted only together with the
 
 There is no field 4. The payload is public: every vault has the same one, and it is no secret. The value seal does not need a secret plaintext, and the stored form still differs from vault to vault, because the key, the nonce and the identifiers differ.
 
-**The rows (proposed choice).** A vault holds exactly one item of type 9, with one version, number 1, which is its current version. The table gives the one allowed value of each stored field. The payload is sealed as any other version is (ADR 0013). Setup writes both rows before it computes the first anchor MAC, so that MAC covers the item row. The canary is never changed, deleted or given a second version. A rotation seals the same 24 bytes again under the new value key and keeps both identifiers, as for every other version.
+**The rows (proposed choice).** A vault holds exactly one item of type 9, with one version, number 1, which is its current version. The table gives the one allowed value of each stored field. The payload is sealed as any other version is (ADR 0013). Setup writes both rows before it computes the first anchor MAC. Through the policy digest that MAC covers the canary's item id, type, status, guard level, mark, injected header and places (ADR 0016). It covers no other field of the item row and nothing of the version row. The canary check below compares those with the values of the table. The canary is never changed, deleted or given a second version. A rotation seals the same 24 bytes again under the new value key and keeps both identifiers, as for every other version.
 
 | Row | Field (SA 5.1; ADR 0059 items 3, 10 and 26) | Allowed value |
 |---|---|---|

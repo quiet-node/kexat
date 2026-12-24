@@ -563,7 +563,7 @@ Proposed; it needs the review of ADR 0042. It is accepted only together with the
 **"Work owed before build", brought up to date.** The list stays the one list, and its table is read with these changes:
 
 - **Entry 2 is written.** The serialization is in the ADR 0051 amendment of 2026-12-23, and the item type and plaintext of the canary are in the ADR 0051 amendment of this date. Both are Proposed. The entry closes when both are accepted, each after its review under ADR 0042.
-- **Entry 3, two more owners of vectors.** It also covers the vectors of the ADR 0051 amendment of this date, and those that ADR 0014 needs for its reason codes 25 to 28 (its amendment of 2026-12-22 on four reason codes, Proposed with ADR 0060), which that amendment does not list: one refusal entry for each of the four codes, with the event type that the amendment gives it (12 for code 25, 21 for code 26, and the type of the refused request for 27 and 28), and a refusal of code 29, which is then the one past the last.
+- **Entry 3, more vectors and one more owner.** It also covers the vectors of the ADR 0051 amendment of this date, and those that ADR 0014 needs for its reason codes 25 to 28 (its amendment of 2026-12-22 on four reason codes, Proposed with ADR 0060), which that amendment does not list: one refusal entry for each of the four codes, with the event type that the amendment gives it (12 for code 25, 21 for code 26, and the type of the refused request for 27 and 28), and a refusal of code 29, which is then the one past the last.
 - **Entry 6, the lists that name each composition.** When the import set hash is accepted, four lists gain it: SEC 5.7, the DF-08 and RG-07 rows of TESTING_STRATEGY, and the F5/SP-11 (design pass) row of IMPLEMENTATION_PLAN section 2, which says what the design review receives. When the version payload is accepted, the same four gain that, as the ADR 0051 amendment of 2026-12-23 already says. Neither is in those lists today, so without this step no gate would ask for a second implementation or a review of them.
 - **The sentence on ticket #36.** It says that the layouts and the vectors are written there. The layouts are written in the amendments that the table names. The vectors are written in spike F5/SP-10, not under that ticket, except the vectors that a decision of its own brings forward (PRD PD-138).
 
@@ -571,7 +571,7 @@ Proposed; it needs the review of ADR 0042. It is accepted only together with the
 
 **Security implications.** No guard is loosened: the digest covers one more row, and nothing that it covered is left out. No security claim is added (SEC 11 unchanged).
 
-**Evidence.** The refusal of item type 9, the coverage of every item row, and the three lists without the two compositions: this ADR, SEC 5.7 and TESTING_STRATEGY DF-08 and RG-07. VERIFIED by reading the records, 2026-12-24.
+**Evidence.** The refusal of item type 9, the coverage of every item row, and the four lists without the two compositions: this ADR, SEC 5.7, TESTING_STRATEGY DF-08 and RG-07, and the F5/SP-11 (design pass) row of IMPLEMENTATION_PLAN section 2. VERIFIED by reading the records, 2026-12-24.
 
 **Consequences.**
 
