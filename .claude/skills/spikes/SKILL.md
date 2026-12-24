@@ -9,7 +9,7 @@ description: "Kexat Phase 0 spikes. Use before planning, running, recording or c
 
 A spike is a short, throwaway experiment with written pass criteria that settles a design question before the work that depends on it. The rules below are quoted or closely paraphrased from [AGENTS.md](../../../AGENTS.md) section 6 and section 4, and from [IMPLEMENTATION_PLAN](../../../docs/architecture/IMPLEMENTATION_PLAN.md) sections 2.1, 2.2 and 2.7. The record wins over this file; never restate a rule more loosely than its source.
 
-"[IMPLEMENTATION_PLAN section 2] is the single spike list: it holds each spike's pass criteria, fallback and schedule." "A **Gate** spike must pass before the work that depends on it starts." (AGENTS.md section 6) The state of each spike is in the spike table of IMPLEMENTATION_PLAN section 2, not in this file.
+"[IMPLEMENTATION_PLAN section 2] is the single spike list: it holds each spike's pass criteria, fallback and schedule." "A **Gate** spike must pass before the work that depends on it starts, with one exception: in the rows that PD-134 (b) lists, an open timing part does not block that work; it blocks the release and every statement that rests on it (PD-134 (c))." (AGENTS.md section 6) The state of each spike is in the spike table of IMPLEMENTATION_PLAN section 2, not in this file.
 
 ## When to Use
 
@@ -94,7 +94,7 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 - An unqualified spike id.
 - A real high-value secret used before throwaway generated ones, or a secret in a report.
 - A claim in text whose spike has not passed.
-- Work started that a Gate spike gates, before the spike resolved.
+- Work started that a Gate spike gates, before the spike resolved (an open timing part of a row that PD-134 (b) lists is the one exception).
 - A fallback taken that no ADR or PD row pre-approved.
 
 ## Verification
