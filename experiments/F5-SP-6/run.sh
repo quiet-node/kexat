@@ -310,8 +310,10 @@ check_disk() {
     fi
     # 9 texts: the canary, and for each of two keys the key itself and the three lines that the derivation script prints for it.
     case $summary in
-        "texts=9 "*" canary=1 secret=0 unreadable=0")
+        "texts=9 "*" unsearched=0 canary=1 secret=0 unreadable=0")
             result PASS "identity never on disk" "every program that read a key, but not the shell that runs them, was blocked from opening files for writing; $summary" ;;
+        "texts=9 "*" canary=1 secret=0 unreadable=0")
+            result INCONCLUSIVE "identity never on disk" "some folders were not searched, the lines \"unreadable folder:\" above name them; $summary" ;;
         "texts=9 "*) result INCONCLUSIVE "identity never on disk" "$summary" ;;
         *) result INCONCLUSIVE "identity never on disk" "the scan did not get all texts: $summary" ;;
     esac

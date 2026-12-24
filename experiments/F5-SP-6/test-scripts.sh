@@ -551,7 +551,7 @@ noting encodecheck '/bin/cat >/dev/null'
 noting age-keygen '/bin/cat >/dev/null; echo age1pq1same'
 noting python '/bin/cat >/dev/null
 case "$*" in
-    *scan-disk.py*) echo "texts=9 files=1 canary=1 secret=0 unreadable=0" ;;
+    *scan-disk.py*) echo "texts=9 files=1 unsearched=0 canary=1 secret=0 unreadable=0" ;;
     *) for last; do :; done; echo "$last" ;;
 esac'
 stub "$noted/sandbox" 'INSIDE=1; export INSIDE; exec "$@"'
@@ -587,7 +587,7 @@ disk() { # wanted verdict, output of the scan that gets the record, its exit cod
     check "the disk check is $1: ${2//$'\n'/, }${3:+, exit $3}" $?
 }
 found='key material found in: stub'
-disk PASS 'texts=9 files=9 unsearched=3 canary=1 secret=0 unreadable=0'
+disk PASS 'texts=9 files=9 unsearched=0 canary=1 secret=0 unreadable=0'
 {
     cat "$tmp/out/canary.txt"
     for key in first second; do
@@ -596,13 +596,36 @@ disk PASS 'texts=9 files=9 unsearched=3 canary=1 secret=0 unreadable=0'
     done
 } | cmp -s - "$tmp/out/texts.txt"
 check "the disk check looks for the canary and, for both keys, the key, the seed and the identity" $?
-disk INCONCLUSIVE 'texts=8 files=9 unsearched=3 canary=1 secret=0 unreadable=0'
-disk INCONCLUSIVE 'texts=9 files=9 unsearched=3 canary=1 secret=0 unreadable=1'
-disk INCONCLUSIVE 'texts=9 files=9 unsearched=3 canary=0 secret=0 unreadable=0'
+disk INCONCLUSIVE 'texts=8 files=9 unsearched=0 canary=1 secret=0 unreadable=0'
+disk INCONCLUSIVE 'texts=9 files=9 unsearched=0 canary=1 secret=0 unreadable=1'
+disk INCONCLUSIVE 'texts=9 files=9 unsearched=0 canary=0 secret=0 unreadable=0'
+disk INCONCLUSIVE 'texts=9 files=9 unsearched=3 canary=1 secret=0 unreadable=0'
+grep -q 'lines "unreadable folder:" above name them' "$tmp/said.txt"
+check "the disk check says where the folders that could not be searched are named" $?
+# The same function with the real scanner, on a tree with one closed folder.
+mkdir -p "$tmp/closed/out" "$tmp/closed/files/shut"
+chmod 000 "$tmp/closed/files/shut"
+{
+    printf 'set -u\nOUT=%s KEY=synthetic-first-key-0000 OTHER_KEY=synthetic-second-key-0000 PASSED=0 FAILED=0 UNDECIDED=0\n' "$tmp/closed/out"
+    echo 'derive() { echo "$1 $2 line 1"; [ "$2" != check ] || echo "$1 $2 line 2"; }; sysctl() { :; }'
+    printf 'scan_disk() { %s -I -B scan-disk.py 0 "$1" "$OUT" %s; }\n' "$python" "$tmp/closed/files"
+    function_of run.sh result
+    function_of run.sh check_disk
+    echo 'printf "%s\n" synthetic-text-number-one synthetic-text-number-two | scan_disk /dev/null >"$OUT/unlistable.txt"; check_disk'
+} >"$tmp/closed.sh"
+/bin/bash "$tmp/closed.sh" >"$tmp/said.txt" 2>&1
+grep -q "^unreadable folder: .*$tmp/closed/files/shut" "$tmp/said.txt" && grep -q '^INCONCLUSIVE | identity never on disk | .*unsearched=1 canary=1 secret=0 unreadable=0$' "$tmp/said.txt"
+check "one closed folder makes the disk check INCONCLUSIVE, and the output names it" $?
+echo synthetic-first-key-0000 >"$tmp/closed/files/leak.txt"
+/bin/bash "$tmp/closed.sh" >"$tmp/said.txt" 2>&1
+grep -q '^FAIL | identity never on disk | .*unsearched=1 canary=1 secret=1 unreadable=0$' "$tmp/said.txt" && ! grep -q '^INCONCLUSIVE' "$tmp/said.txt"
+check "a key in another place is a FAIL although one folder is closed" $?
+chmod 700 "$tmp/closed/files/shut"
+disk INCONCLUSIVE 'texts=9 files=9 unsearched=10 canary=1 secret=0 unreadable=0'
 disk FAIL "$found"$'\n'"texts=9 files=9 unsearched=3 canary=1 secret=1 unreadable=0"
 disk FAIL "$found"$'\n'"texts=8 files=9 unsearched=3 canary=0 secret=1 unreadable=1"
 disk FAIL "$found" 1
-disk INCONCLUSIVE 'texts=9 files=9 unsearched=3 canary=1 secret=0 unreadable=0' 1
+disk INCONCLUSIVE 'texts=9 files=9 unsearched=0 canary=1 secret=0 unreadable=0' 1
 
 # ---- The verdict rules of run.sh, with a stub for everything around the rule ----
 rule() { # name, functions of run.sh, stubs and the call
