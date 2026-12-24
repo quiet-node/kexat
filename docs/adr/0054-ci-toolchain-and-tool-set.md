@@ -308,7 +308,7 @@ A spike folder can hold a script test, `experiments/<row-id>/test-scripts.sh`. I
 
 - **Folders.** `F5-SP-6` first. `F5-SP-1`, `QA-S-1`, `QA-S-5` and `TM-SP-27` follow once the job for `F5-SP-6` has been green on `main`.
 - **Not covered.** `F3-S3`, because its test also runs the spike's own probe, `probe.pl`, for real; and `F2-S-5`, because two of its tests start the real `sandbox-exec`. Each needs its own look at PRD PD-98 and its own amendment. The same holds for every folder not named here, and for a test of a named folder that comes to do either.
-- **Not a spike run.** The job starts only `test-scripts.sh`. The scripts `run.sh` and `admin-*.sh` run only as that test runs them, in parts or as copies, never as the spike does. The job compiles nothing, uses no administrator rights and gives no result for a spike row. PRD PD-98 still decides where a spike runs.
+- **Not a spike run.** The job starts only `test-scripts.sh`. The scripts `run.sh` and `admin-*.sh` run only as that test runs them, in parts or as copies, never as the spike does. The job compiles nothing and gives no result for a spike row. PRD PD-98 still decides where a spike runs.
 
 ### Image programs admitted for this job only
 
@@ -323,7 +323,7 @@ Item 1 admits the POSIX shell utilities as a group, and `mktemp` by name. The te
 | `xxd` | `F5-SP-6`, `TM-SP-27` | Turns bytes into hexadecimal text and back |
 | `time` with its macOS option `-l` | `F5-SP-6` | Starts a stub program the way `run.sh` starts the real one |
 | `sysctl` | `F5-SP-6` | Reads the swap use of the runner, once; it sets nothing |
-| `perl` | `QA-S-1` | Runs the one-line copy program of `admin-setup.sh`, which first takes the user and group numbers it is given: with the numbers of the test's own user, and with a user or a group number that is not its own. The second kind must fail and copy nothing, since the job has no administrator rights |
+| `perl` | `QA-S-1` | Runs the one-line copy program of `admin-setup.sh`, which first takes the user and group numbers it is given: with the numbers of the test's own user, and with a user or a group number that is not its own. The second kind must fail and copy nothing, since the test does not run as root |
 | `openssl` | `QA-S-1` | `openssl rand` only: a random value for an account that a stub pretends to make |
 | `uuidgen` | `QA-S-1` | A random marker that the test and `run.sh` write to a temporary file |
 | `seq` | `QA-S-1` | A list of numbers |
@@ -332,6 +332,7 @@ Item 1 admits the POSIX shell utilities as a group, and `mktemp` by name. The te
 
 - **Runner.** The label `macos-26` of item 11, a standard GitHub-hosted runner, never a larger one, with a time limit of at most 15 minutes.
 - **Reach.** A read-only token, no secret, no artifact and no cache. The job installs nothing and uses no action other than the pinned `actions/checkout`, which does not keep its credentials.
+- **No root.** The test runs as the runner's own user, which is not root. The runner does not enforce this: it gives every job `sudo` without a password. So it is a rule for the job: neither the job nor any script that it starts calls `sudo` or gets root rights in another way.
 - **No silent gap.** A test that cannot run on the runner fails the job or is named in its output. It is never left out without a word.
 - **Versions.** The job prints the version of `bash`; GitHub records the image build in the log of each run (item 1). It asserts no version of the programs above: a program that behaves differently after a change of the image makes a test fail or shows a fault of a script, and no result of a spike rests on this job.
 - **Always reported.** The job is one of the jobs that the required aggregator counts (ADR 0047), so it runs or reports success on every pull request, and a skipped job still fails.
@@ -341,4 +342,5 @@ Item 1 admits the POSIX shell utilities as a group, and `mktemp` by name. The te
 - **The programs.** VERIFIED 2026-12-24 by recording every program that the five tests started on a Linux server (`strace`, `execve` calls) and by reading the five tests, and the scripts they run, for programs that Linux does not have. The uses in the table were checked against the arguments of each recorded start. Commands that exist only as stubs in the tests are not listed. Whether the same list is complete on macOS is UNVERIFIED until the job has run.
 - **The image.** The software list of `macos-26`, image version 20261215.0569.1, macOS 26.7.3, names Bash 3.2.57, Perl 5.44.0, Python 3.15.3 and OpenSSL 4.1.1: VERIFIED 2026-12-24 (`actions/runner-images`, `images/macos/macos-26-arm64-Readme.md`). It does not name `zsh`, `xxd`, `shasum`, `uuidgen`, `seq`, `sysctl` or `time`; that macOS brings them, and that its `time` takes `-l`, is UNVERIFIED, and a missing one fails the job.
 - **Cost.** "Use of the standard GitHub-hosted runners is free and unlimited on public repositories." VERIFIED 2026-12-24 (https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+- **Root rights.** "The Linux and macOS virtual machines both run using passwordless `sudo`." VERIFIED 2026-12-24 (https://docs.github.com/en/actions/reference/runners/github-hosted-runners). None of the five tests started `sudo` in the recorded runs on Linux, and none of the scripts in the five folders calls it: some name it in a comment, in a message or in a command line they print for a person, and the test of `QA-S-1` replaces it by a function that refuses. VERIFIED 2026-12-24 by the same record and by reading the scripts.
 - **What the tests do.** The test of `F3-S3` says that it runs `probe.pl` for real, and the test of `F2-S-5` calls `/usr/bin/sandbox-exec` in two checks: VERIFIED 2026-12-24 by reading both files.
