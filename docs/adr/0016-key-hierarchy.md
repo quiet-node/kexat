@@ -437,7 +437,7 @@ Proposed; it needs the review of ADR 0042 and takes effect only when maintainers
 | 2 | Items | As Decision 4 | As Decision 4 |
 | 3 | Backup place, copy 1 | Optional (rule 9): when present, the path as stored, text (rules 7 and 11) | 1 byte; then a u32 length and 1 to 1,024 bytes when present |
 | 4 | Backup place, copy 2 | The same form | The same |
-| 5 | Write limits | List (rule 10), ascending by limit kind; a repeated kind is refused | u32 count, 0 to 16; then 9 bytes for each element |
+| 5 | Write limits | List (rule 10), ascending by limit kind, whatever the order in which the rows are read; a repeated kind is refused | u32 count, 0 to 16; then 9 bytes for each element |
 
 **Each write-limit element.**
 
@@ -488,7 +488,7 @@ Proposed; it needs the review of ADR 0042 and takes effect only when maintainers
 
 **Consequences.**
 
-- **Vectors needed, not written here.** They wait for M1 (spike F5/SP-10) and are checked against a second implementation (ADR 0042), with throwaway values. Both places absent; copy 1 alone; both present; no limits; all 16 limits; the same place in copy 1 and in copy 2, against copy 1 alone; two limits given in the wrong order; a path of exactly 1,024 bytes; copy 2 present with copy 1 absent; a relative path, encoded as stored; a limit value of 0 and one of 2^64 minus 1; refusals for limit kinds 0 and 17, a repeated kind, a path of 1,025 bytes, an empty path, a path that is not valid UTF-8, and a limit value that is negative or not an integer. No vector tests the count cap of 16 on its own: with every kind unique and in the table, a list cannot pass it.
-- **Dependents at acceptance.** SA 5.1 (the policy rows of 0.1 include the two values); the F5/SP-10 row of IMPLEMENTATION_PLAN section 2; and entry 1 of "Work owed before build", which this amendment closes when it is accepted.
+- **Vectors needed, not written here.** They wait for M1 (spike F5/SP-10) and are checked against a second implementation (ADR 0042), with throwaway values. Both places absent; copy 1 alone; both present; no limits; all 16 limits; the same place in copy 1 and in copy 2, against copy 1 alone; the same two limits read in either order, which give the same digest; a path of exactly 1,024 bytes; copy 2 present with copy 1 absent; a relative path, encoded as stored; a limit value of 0 and one of 2^64 minus 1; refusals for limit kinds 0 and 17, a repeated kind, a path of 1,025 bytes, an empty path, a path that is not valid UTF-8, and a limit value that is negative or not an integer. No vector tests the count cap of 16 on its own: with every kind unique and in the table, a list cannot pass it.
+- **Dependents at acceptance.** SA 5.1 (the policy rows of 0.1 include the two values); ADR 0059 (its amendment pending PRD OQ-166 gains a dated pointer: the byte layout, which it calls not written yet, is the one above, and a stored place or limit that this layout refuses gives no digest, so the vault does not unlock, where that amendment lets reads go on); the F5/SP-10 row of IMPLEMENTATION_PLAN section 2; and entry 1 of "Work owed before build", which this amendment closes when it is accepted.
 - **Review.** It needs its own review under ADR 0042 before build (entry 1 of "Work owed before build").
 - No guard is loosened: the digest covers more, and nothing it covered is left out. No security claim is added (SEC 11 unchanged).
