@@ -196,7 +196,7 @@ manual "Secure Enclave keys and copied key blobs (checklist item 6)"
 manual "test certificate authority in system, admin and user trust (checklist item 7)"
 manual "settings without a spike name (checklist item 8)"
 manual "MCP registrations, the unpacked extension and cloud folders (checklist item 9)"
-manual "test software installed on the host for the spike, and its data (checklist item 10)"
+manual "no test software was installed on the host for the spike (checklist item 10)"
 
 if [ "$found" -ne 0 ]; then
     exit 1

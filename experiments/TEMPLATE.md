@@ -36,7 +36,7 @@ What was done, in enough detail that a maintainer can repeat the run.
 - **Hardware model:** `<model>`
 - **Keyboard:** `<built-in Touch ID or Magic Keyboard with Touch ID, or not applicable>`
 - **Where it ran:** `<host (the separate test account on the owner's Mac) or guest (a disposable local macOS guest, with the guest tool and its version and the output of csrutil status), as the plan row is marked (PD-98)>`
-- **Account and spike identity used:** `<account type, not its name (a Standard account on the host, PD-98); spike identifier prefix, role accounts, install root, socket paths, keychain identifier; ad hoc signed (PD-47)>`
+- **Account and spike identity used:** `<test account name and type (a Standard account on the host, PD-98), spike identifier prefix, role accounts, install root, socket paths, keychain identifier; ad hoc signed (PD-47)>`
 - **Guest created fresh and deleted after the run:** `<yes, with both dates, for a guest run (PD-98); not applicable on the host, where no backup is required (PD-98)>`
 - **Secrets used:** `<generated throwaway values only, or which low-value real secrets (PD-46 (b)); never the values>`
 - **Tests passed before any real secret was used:** `<yes or no, with the date; real secrets only after yes (PD-46 (b), ADR 0042); not applicable if none used>`
