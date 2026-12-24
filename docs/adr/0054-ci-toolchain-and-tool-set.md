@@ -304,7 +304,7 @@ Accepted 2026-12-21 by the maintainers (PRD PD-107), with the ADR 0058 amendment
 
 Proposed 2026-12-24. It is accepted under PRD PD-112 with the CTO session's approval comment that names the head commit of the pull request that adds this section, and has no effect before that. Everything above stays as written and is read with this amendment.
 
-A spike folder can hold a script test, `experiments/<row-id>/test-scripts.sh`. It runs the scripts of its own folder, or parts of them, as an ordinary user on files in a temporary folder, with stub programs in place of the programs that would change or measure the system. The scripts are written for macOS, and no CI job runs these tests today, so a fault in them would first show when the spike runs. This amendment allows a CI job for five of them.
+A spike folder can hold a script test, `experiments/<row-id>/test-scripts.sh`. It runs the scripts of its own folder, or parts of them, as an ordinary user on files in a temporary folder, with stub programs in place of the programs that would change the system and of most that would measure it. The programs that run for real are listed below. The scripts are written for macOS, and no CI job runs these tests today, so a fault in them would first show when the spike runs. This amendment allows a CI job for five of them.
 
 - **Folders.** `F5-SP-6` first. `F5-SP-1`, `QA-S-1`, `QA-S-5` and `TM-SP-27` follow once the job for `F5-SP-6` has been green on `main`.
 - **Not covered.** `F3-S3`, because its test also runs the spike's own probe, `probe.pl`, for real; and `F2-S-5`, because two of its tests start the real `sandbox-exec`. Each needs its own look at PRD PD-98 and its own amendment. The same holds for every folder not named here, and for a test of a named folder that comes to do either.
@@ -317,15 +317,15 @@ Item 1 admits the POSIX shell utilities as a group, and `mktemp` by name. The te
 | Image program | Folder | Used for |
 |---|---|---|
 | `bash` | All five | Runs `test-scripts.sh` and the scripts, or parts of scripts, that it tests |
-| `zsh` | `F5-SP-6` | Runs the collecting commands of the folder's instructions once more in the login shell of macOS |
-| `python3`, standard library only | `F5-SP-6` | Runs the folder's `derive-identity.py` and `scan-disk.py` on synthetic values and temporary files, and short checks written in the test |
-| `shasum` | `F5-SP-6`, `QA-S-1` | SHA-256 of test values and test files |
+| `zsh` | `F5-SP-6` | Runs the collecting commands of step 9 of the folder's `README.md`, which the test also runs in `bash` |
+| `python3`, standard library only | `F5-SP-6` | Runs the folder's `derive-identity.py` and `scan-disk.py` on synthetic values and temporary files; the one-line program in `run.sh` that reads the JSON output of a stub `age-inspect`; and short programs written in the test |
+| `shasum` | `F5-SP-6`, `QA-S-1` | SHA-256 of test values and test files, in the test and in the scripts it runs |
 | `xxd` | `F5-SP-6`, `TM-SP-27` | Turns bytes into hexadecimal text and back |
 | `time` with its macOS option `-l` | `F5-SP-6` | Starts a stub program the way `run.sh` starts the real one |
 | `sysctl` | `F5-SP-6` | Reads the swap use of the runner, once; it sets nothing |
-| `perl` | `QA-S-1` | Copies a test file with the user and group numbers of the test's own user |
+| `perl` | `QA-S-1` | Runs the one-line copy program of `admin-setup.sh`, which first takes the user and group numbers it is given: with the numbers of the test's own user, and with a user or a group number that is not its own. The second kind must fail and copy nothing, since the job has no administrator rights |
 | `openssl` | `QA-S-1` | `openssl rand` only: a random value for an account that a stub pretends to make |
-| `uuidgen` | `QA-S-1` | A random marker in a test file |
+| `uuidgen` | `QA-S-1` | A random marker that the test and `run.sh` write to a temporary file |
 | `seq` | `QA-S-1` | A list of numbers |
 
 ### Conditions of the job
@@ -333,12 +333,12 @@ Item 1 admits the POSIX shell utilities as a group, and `mktemp` by name. The te
 - **Runner.** The label `macos-26` of item 11, a standard GitHub-hosted runner, never a larger one, with a time limit of at most 15 minutes.
 - **Reach.** A read-only token, no secret, no artifact and no cache. The job installs nothing and uses no action other than the pinned `actions/checkout`, which does not keep its credentials.
 - **No silent gap.** A test that cannot run on the runner fails the job or is named in its output. It is never left out without a word.
-- **Versions.** The job prints the versions of macOS and `bash`. It asserts no version of the programs above: a program that behaves differently after a change of the image makes a test fail or shows a fault of a script, and no result of a spike rests on this job.
+- **Versions.** The job prints the version of `bash`; GitHub records the image build in the log of each run (item 1). It asserts no version of the programs above: a program that behaves differently after a change of the image makes a test fail or shows a fault of a script, and no result of a spike rests on this job.
 - **Always reported.** The job is one of the jobs that the required aggregator counts (ADR 0047), so it runs or reports success on every pull request, and a skipped job still fails.
 
 ### Evidence
 
-- **The programs.** VERIFIED 2026-12-24 by recording every program that the five tests started on a Linux server (`strace`, `execve` calls) and by reading the five tests for programs that Linux does not have. Commands that exist only as stubs in the tests are not listed. Whether the same list is complete on macOS is UNVERIFIED until the job has run.
-- **The image.** The software list of `macos-26`, image version 20261215.0569.1, macOS 26.7.3, names Bash 3.2.57, Perl 5.44.0, Python 3.15.3 and OpenSSL 4.1.1: VERIFIED 2026-12-24 (`actions/runner-images`, `images/macos/macos-26-arm64-Readme.md`). It does not name `zsh`, `xxd`, `shasum`, `uuidgen`, `seq` or `sysctl`; that macOS brings them is UNVERIFIED, and a missing one fails the job.
+- **The programs.** VERIFIED 2026-12-24 by recording every program that the five tests started on a Linux server (`strace`, `execve` calls) and by reading the five tests, and the scripts they run, for programs that Linux does not have. The uses in the table were checked against the arguments of each recorded start. Commands that exist only as stubs in the tests are not listed. Whether the same list is complete on macOS is UNVERIFIED until the job has run.
+- **The image.** The software list of `macos-26`, image version 20261215.0569.1, macOS 26.7.3, names Bash 3.2.57, Perl 5.44.0, Python 3.15.3 and OpenSSL 4.1.1: VERIFIED 2026-12-24 (`actions/runner-images`, `images/macos/macos-26-arm64-Readme.md`). It does not name `zsh`, `xxd`, `shasum`, `uuidgen`, `seq`, `sysctl` or `time`; that macOS brings them, and that its `time` takes `-l`, is UNVERIFIED, and a missing one fails the job.
 - **Cost.** "Use of the standard GitHub-hosted runners is free and unlimited on public repositories." VERIFIED 2026-12-24 (https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
 - **What the tests do.** The test of `F3-S3` says that it runs `probe.pl` for real, and the test of `F2-S-5` calls `/usr/bin/sandbox-exec` in two checks: VERIFIED 2026-12-24 by reading both files.
