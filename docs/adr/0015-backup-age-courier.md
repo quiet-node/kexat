@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5, SA-D7). Pending spike F5/SP-4 and internal cryptography review (ADR 0042); F5/SP-5 retired (PD-53); F5/SP-6 applies to the age binary only and no longer gates the design (amendment of 2026-12-09). Amended 2026-12-07 (REL-04, REL-06, REL-11, REL-15, REL-16, SEC-06; DP-10, DP-1; PD-31, PD-37; see Amendments). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-08 (PD-47, see Amendment): age binary check has no Team ID. Amended 2026-12-09 (PD-50, PD-51, PD-53, see Amendment): the `age` crate in the core replaces the age child; backup cuts. Amended 2026-12-11 (see Amendment): one statement of the cadence; where restore decryption runs raised as PRD OQ-53. Amended 2026-12-11 (see Amendment; its content is Proposed): F5/SP-6 re-scoped for the `age` crate stays a Gate. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layouts of the backup MACs and file-name tags for release 0.1. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 a `kexat` LaunchAgent, not the app, copies the finished ciphertext, and every change follows the agent cadence; the age construction and manifest rules are unchanged. Amended 2026-12-22 (see Amendment, the backup queue bound does not apply in 0.1; Proposed, pending PRD OQ-165): no size or time stop on the core's backup files in 0.1. Amended 2026-12-24 (see Amendment, form of the published derivation script; accepted 2026-12-24 by the CTO session, PRD PD-139): one Python 3 file with the standard library only.
+Accepted 2026-12-07 (decision panel F5, SA-D7). Pending spike F5/SP-4 and internal cryptography review (ADR 0042); F5/SP-5 retired (PD-53); F5/SP-6 applies to the age binary only and no longer gates the design (amendment of 2026-12-09). Amended 2026-12-07 (REL-04, REL-06, REL-11, REL-15, REL-16, SEC-06; DP-10, DP-1; PD-31, PD-37; see Amendments). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-08 (PD-47, see Amendment): age binary check has no Team ID. Amended 2026-12-09 (PD-50, PD-51, PD-53, see Amendment): the `age` crate in the core replaces the age child; backup cuts. Amended 2026-12-11 (see Amendment): one statement of the cadence; where restore decryption runs raised as PRD OQ-53. Amended 2026-12-11 (see Amendment; its content is Proposed): F5/SP-6 re-scoped for the `age` crate stays a Gate. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layouts of the backup MACs and file-name tags for release 0.1. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 a `kexat` LaunchAgent, not the app, copies the finished ciphertext, and every change follows the agent cadence; the age construction and manifest rules are unchanged. Amended 2026-12-22 (see Amendment, the backup queue bound does not apply in 0.1; Proposed, pending PRD OQ-165): no size or time stop on the core's backup files in 0.1. Amended 2026-12-24 (see Amendment, form of the published derivation script; accepted 2026-12-24 by the CTO session, PRD PD-139): one Python 3 file with the standard library only. Amended 2026-12-24 (see Amendment, the snapshot image is compared with the live database by content; Proposed): the row counts of the pre-encryption self-check give way to a comparison of every table, row and column.
 
 ## Date
 
@@ -461,3 +461,70 @@ Accepted 2026-12-24 by the CTO session under PRD PD-112 (PRD PD-139), with its a
 **Consequences.** On a new Mac the owner needs one download from Apple besides `age`, and the published instructions say so. The script is written later, with its own tests; this section adds no code. No guard changes, and no security claim is added (SEC 11 unchanged).
 
 **Revisit conditions.** Apple's Command Line Tools stop bringing Python 3, or `age` changes how it reads an identity from standard input.
+
+## Amendment (2026-12-24): the snapshot image is compared with the live database by content (Proposed)
+
+Proposed. It changes one step of the pre-encryption self-check of the amendment of 2026-12-07 (REL-04): the row counts of items, versions and places give way to a comparison of the whole content. The other steps stay: the integrity check, the manifest hash and the wrapped K_val bytes. The file format, the manifest, the cadence and the retention do not change.
+
+**Context and problem.** `vault.sqlite` is a plain export. The page MACs that protect `vault.db` do not go with it, and SQLite's integrity check looks at the structure of a file, not at the meaning of a stored blob. If one byte of a sealed value changes while the image is built, the row counts stay equal, the integrity check passes, and the manifest then records the hash of the damaged image. The fault shows only when that value is opened after a restore, perhaps after every good backup has expired. A change delta has no such gap, because SA 5.4 already compares each of its rows byte for byte.
+
+**Requirements and constraints.** No value is unsealed. No construction, label or dependency is added to ADRs 0016 and 0045. An agent's request never waits for a backup (SA 7.1). The snapshot stays one consistent state, and no read transaction is open while age encrypts (SA 6.13 step 2, REL-08).
+
+**Options considered.**
+
+- **Row counts, as today.** Cheap, and blind to a changed row.
+- **A digest of each side.** It needs a canonical encoding of every row and, if keyed, a registered label. Both sides are in the same process at the same moment, so a digest saves no reading and only adds an encoding that can itself be wrong.
+- **Unseal every value in the image.** It finds damage in sealed values only, puts every secret in memory at each backup, and says nothing about the unsealed columns.
+- **Compare the two databases row by row (chosen).** One pass over both sides, two rows in memory at a time, and the first difference is the answer.
+
+**Decision.**
+
+1. **What is compared.** The core opens the serialised image read-only and walks it beside the live database.
+   - **Schema.** The two sets of schema objects (tables, indexes, views, triggers) must be the same, each compared by type, name, table name and SQL text. The root page number is not compared, because an export may place a table on another page.
+   - **Rows.** Every table is read on both sides in the order of its primary key, then of its other columns, with binary collation; a table without a primary key is ordered by all its columns. Each column is compared by storage class and stored bytes. Sealed values are compared as they are stored and never unsealed.
+   - **Header numbers.** `user_version` and `application_id` lie outside every table and are compared too. The export does not copy them, so the core sets them on the image if the schema uses them.
+   - **Any difference fails the check**, whichever side it is on: a table or other schema object that only one side has, a row that only one side has, or a column whose storage class or bytes differ.
+   - **Nothing is left out.** No table is exempt, SQLite's own sequence table included. An exemption needs an amendment that names the table and the reason.
+   - **What an error may say.** The name of the schema object and the kind of difference, never a key, a row or a value.
+2. **One state on both sides.** The export, the serialisation and the comparison run inside one read transaction on one read connection of the pool (SA 7.1), on a thread that is neither the actor (ADR 0055) nor the writer. SQLite keeps the view of an open read transaction fixed, so a change committed meanwhile is on neither side; it is in the next backup. The transaction ends when the comparison ends, before age starts.
+   - **What waits.** No agent request and no write waits for the comparison: under WAL a reader and the writer do not block each other. They share the processor and the disk with it.
+   - **What grows with the vault.** The comparison reads the whole live database once more and the whole image once, so the read transaction stays open longer than today, and longer the larger the vault is. During that time a checkpoint cannot finish and the WAL file grows with every write. No record sets a limit for this. `F5/SP-3` measures it, and `SA/S-23` for 0.1; this section states no time.
+3. **Order.** The integrity check and the comparison come first. The manifest hash is computed after them over the same buffer that goes into the archive, and that buffer is not written to again. What was compared is then what is hashed and encrypted.
+4. **A failed check.** The core writes no backup, discards the image and keeps the older files, and the failed-backup notice shows (the failed-backup line in 0.1). The core does not repair the image. It then runs the integrity check on the open database, because the cause decides the state:
+
+   | Open database | Meaning | State | Row of SA 8 |
+   |---|---|---|---|
+   | Cannot be read, or fails its integrity check (or its canary check, once PRD OQ-173 puts that step in force) | The vault itself is damaged | `degraded`, "database damaged", also before a migration | Corrupted database |
+   | Passes | The fault is in the export or in memory | Not `degraded`; before a migration, the migration does not start and the state is `degraded`, "cannot back up before upgrading" (SA 5.7 rule 3) | Backup pipeline regression |
+
+   In the second case the core tries again at the next backup trigger, with a new export: that is the rule SA 8 already has for a failed age encryption. The first backup of setup has no older files and no vault in force; there a failure leaves setup unfinished, as SA 6.2 step 8 says.
+5. **The canary (ADR 0051, amendment of 2026-12-24).** Its step before each backup runs on the open database. An image equal to that database holds the same canary, so no second canary check runs on the image. Where that amendment says that a failed canary has the outcome of every other failed pre-encryption check, it means the first row of the table above.
+
+**What the check finds and what it does not.**
+
+- **Finds:** any difference between the image and the live database as the core reads it, in a sealed value, any other column, a row or the schema, made while the image was exported, serialised or held in memory until the comparison read it.
+- **Does not find damage that the live database already holds.** The export copies it faithfully and both sides agree. The page MACs, the integrity check and the canary look at the live database; none of them opens every sealed value.
+- **Does not cover what follows it.** A change to the buffer between the comparison and the hash goes unseen. A change after the hash is found at a restore, by the manifest hash. For the encrypted file, the core checks the header (SA 4.11) and records the SHA-256 and size of the ciphertext, 0.1 reads the finished file back against that SHA-256, and the pipeline self-test runs a synthetic snapshot through the same code. None of these decrypts the real file: the core does not hold the recovery key. That a given file decrypts to the compared image is proved only by a restore or by the owner's `verify_backup` drill. This limit exists today and stays.
+
+**Security and operational implications.** No new input, no new secret in memory and no new copy of the database: the comparison reads the buffer that the snapshot already holds, so the memory budget of SA 9.2 stands. The K_db copy in the read connection is held for longer, for the length of the comparison; how a Seal reaches a read connection is already owed by the storage work (ADR 0055). No guard changes, and no security claim is added (SEC 11 unchanged).
+
+**Tests owed before the code.** Each case changes the image only, after the export, and must be refused with no file written, the older files kept, the notice shown and no `degraded`:
+
+- one byte of a sealed value, with every row count equal;
+- one byte of an unsealed column, and a value whose storage class differs while its text reads the same;
+- a row removed, a row added, and both at once in one table, so that the count stays equal;
+- a table removed, a table added, an index removed, and a changed `user_version`.
+
+Further cases: an unchanged image passes while another thread commits writes during the comparison; a damaged open database gives "database damaged", also before a migration; an image that differs before a migration gives "cannot back up before upgrading"; the next trigger after a failure writes a good backup; and no error or log entry holds a key or a value.
+
+**Evidence.**
+
+- `sqlcipher_export` recreates the tables and indexes, copies the rows table by table with `INSERT INTO ... SELECT *`, copies the sequence table, then the entries of views, triggers and virtual tables; it sets neither `user_version` nor `application_id`: `src/sqlcipher.c` of SQLCipher 4.21.0, https://github.com/sqlcipher/sqlcipher/blob/v4.21.0/src/sqlcipher.c . VERIFIED 2026-12-24 by reading, not by a run.
+- In WAL mode a reader and a writer do not block each other, a read transaction sees one point in time, and a checkpoint cannot run to completion past a reader that is still open: https://www.sqlite.org/wal.html . VERIFIED 2026-12-24.
+- `sqlite3_deserialize` opens a buffer in place, with a read-only flag, and the image must not be in WAL mode: https://www.sqlite.org/c3ref/deserialize.html . VERIFIED 2026-12-24.
+- `integrity_check` tests the format and the consistency of the file (record format, page use, indexes, constraints): https://www.sqlite.org/pragma.html#pragma_integrity_check . VERIFIED 2026-12-24. That it returns `ok` after one byte of a stored blob was changed: VERIFIED 2026-12-24 by a run with SQLite 3.46.1 on Linux.
+- That the export into the attached in-memory database, its serialisation and the comparison can share one open read transaction with SQLCipher through `rusqlite`: UNVERIFIED. The two measuring rows check it. If it does not hold, this section returns for another way to hold one state, and no code rests on it before that.
+
+**Consequences.** Every snapshot costs one more full read of the live database and one of the image. A build that writes a wrong image is caught at its first snapshot, not at a restore. The row count comparison of a migration (SA 5.7 rule 4, ADR 0035) and the check of a change delta stay as they are.
+
+**Revisit conditions.** The measurement shows that the open read transaction lets the WAL grow past what the free-disk rules allow, or the snapshot stops being a plain export of the whole database.
