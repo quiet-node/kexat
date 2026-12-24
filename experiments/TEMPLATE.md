@@ -62,6 +62,7 @@ The raw results of each step and of each attempt count the criteria ask for (for
 ### Outcome
 
 - **Result:** `<pass, fail with the named fallback taken, or fail, stop and escalate (plan 2.1 "Outcome")>`
+- **Timing part:** `<not applicable, open until measured on the owner's Mac in the test account, or the measured result (PRD PD-134); while it is open, the Result covers the other criteria only>`
 - **Fallback taken:** `<none, or the fallback from the row's Fallback cell>`
 - **ADR amendment accepted (by the maintainers or, for an engineering matter, the CTO session) before the dependent work package starts:** `<not applicable, or the ADR, amendment date and acceptance (plan 2.1 "Outcome"; plan 2.7)>`
 - **Pre-approved by:** `<the ADR or PD row that pre-approved the fallback; if none, the fallback is not taken and the work stops (AGENTS.md section 6); write the ADR or PRD section 21 entry raised instead>`
