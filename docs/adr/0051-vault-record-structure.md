@@ -314,17 +314,18 @@ There is no field 4. The payload is public: every vault has the same one, and it
 
 **The rows (proposed choice).** A vault holds exactly one item of type 9, with one version, number 1, which is its current version. The table gives the one allowed value of each stored field. The payload is sealed as any other version is (ADR 0013). Setup writes both rows before it computes the first anchor MAC. Through the policy digest that MAC covers the canary's item id, type, status, guard level, mark, injected header and places (ADR 0016). It covers no other field of the item row and nothing of the version row. The canary check below compares those with the values of the table. The canary is never changed, deleted or given a second version. A rotation seals the same 24 bytes again under the new value key and keeps both identifiers, as for every other version.
 
-| Row | Field (SA 5.1; ADR 0059 items 3, 10 and 26) | Allowed value |
+| Row | Field (SA 5.1; the field table of this ADR; ADR 0059 items 3, 10 and 26) | Allowed value |
 |---|---|---|
 | Item | Item id | A random identifier like any other |
 | Item | Type | 9 |
 | Item | Name | `kexat setup canary`, as in the payload |
 | Item | Status | Active |
 | Item | Guard level | Free |
-| Item | Mark | Blind |
+| Item | Mark, the 0.1 form of the hand-over switch | Blind |
+| Item | Owner-only flag | Not set |
 | Item | Current version id | The id of the one version |
 | Item | Created by | Owner, because setup is an owner action |
-| Item | Injected header and prefix, expiry date, import fingerprint | Absent |
+| Item | Injected header and prefix, fill match mode, expiry date, import fingerprint | Absent |
 | Version | Version id | A random identifier like any other |
 | Version | Item id | The id of the canary item |
 | Version | Number | 1 |
@@ -333,9 +334,10 @@ There is no field 4. The payload is public: every vault has the same one, and it
 | Version | State | Current |
 | Version | Creating session | Absent |
 | Version | Agent-exposed flag and its log entry | Not set, and absent |
+| Version | Sealed payload | The stored form of ADR 0013 for the 24 bytes above, which is 53 bytes long. Its bytes differ from vault to vault, so step 2 of the check compares only the length; steps 3 and 4 check the content |
 | Place | Any row that carries the canary's item id | None exists |
 
-A field that 0.1 stores and this table does not name is absent in the canary's rows. The amendment that adds a stored field also gives its value here.
+The table names every field that these records give the two rows. An amendment that adds a stored field to one of them also gives its value for the canary.
 
 **Encoder and decoder.** The encoder takes no input for this type: it writes the 24 bytes above. When the row's type or field 2 is 9, the decoder accepts exactly these 24 bytes in a row of type 9 and refuses everything else with a typed error. The list of accepted item types of the serialization amendment becomes 1, 3, 8 and 9, and every other refusal there stands.
 
@@ -387,7 +389,7 @@ If the filter on the type ever failed, the item would still have no place and no
 
 **Consequences.**
 
-- **Vectors needed, not written here.** They wait for M1 (spike F5/SP-10) and are checked against a second implementation (ADR 0042). The payload; one sealed canary with a fixed key, nonce and identifiers. Refusals by the decoder: the payload in a row of type 1; the payload of an `api_key` in a row of type 9; one byte of the name changed; the payload one byte short and one byte long; payload version 0 and 2. Refusals by the canary check: no item of type 9, and two; a manifest that names another item; a second version; a place for the canary; each field of the item row and of the version row with one allowed value, given another value in turn (a number other than 1 and a current version id that is not that of the version included); a wrong value key. Refusals of a change delta, one for each form that "Change deltas" lists, among them an item row with the canary's item id under type 3. In the refusal vectors of the serialization amendment, for the decoder and the encoder, item type 9 becomes item type 10.
+- **Vectors needed, not written here.** They wait for M1 (spike F5/SP-10) and are checked against a second implementation (ADR 0042). The payload; one sealed canary with a fixed key, nonce and identifiers. Refusals by the decoder: the payload in a row of type 1; the payload of an `api_key` in a row of type 9; one byte of the name changed; the payload one byte short and one byte long; payload version 0 and 2. Refusals by the canary check: no item of type 9, and two; a manifest that names another item; a second version; a place for the canary; each field of the item row and of the version row with one allowed value, given another value in turn (a number other than 1 and a current version id that is not that of the version included); a sealed payload one byte short and one byte long; a wrong value key; and, each sealed with the right key and identifiers and run through the whole check, 24 bytes with one byte of the name changed and a valid `api_key` payload. Refusals of a change delta, one for each form that "Change deltas" lists, among them an item row with the canary's item id under type 3. Each of these deltas holds a valid row of another item ahead of the refused row, and the expected result is a typed error with no row of the delta applied. In the refusal vectors of the serialization amendment, for the decoder and the encoder, item type 9 becomes item type 10.
 - **Tests, not vectors.** Each agent request that takes an id, sent with the canary's item id, with its version id and with an id that was never issued, gives the same reply and the same shape of log entry. Search, list and the list of deleted records of a new vault are empty. A create, a signup and an import row that give the canary's type are each refused as one with an unknown kind, and the vault still holds exactly one item of type 9. A create, a signup and an import under the name `kexat setup canary` each succeed and do not match the canary. Setup writes no "record created" entry for the canary and leaves every write limit and undo budget unspent. No owner command of 0.1 lists it. A canary that fails the check gives the stated outcome in each place that runs it:
     - setup stays unfinished;
     - restore refuses the chosen snapshot and builds nothing;
