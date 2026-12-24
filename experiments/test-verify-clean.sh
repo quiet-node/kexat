@@ -12,7 +12,16 @@ set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-mkdir "$work/bin" "$work/home"
+mkdir -p "$work/bin" "$work/home/Library/LaunchAgents"
+
+# Only the throwaway repositories of this test may be reached, also when it is started
+# from a git hook, and no setting of the caller may change what git prints.
+unset $(git rev-parse --local-env-vars)
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
+# A search that reads characters fails on a byte that is no text only in such a locale.
+utf8="$(locale -a | grep -iE '^(C|en_US)\.utf-?8$' | head -n 1)"
+[ -n "$utf8" ] || { echo "FAILED: this test needs the locale C.UTF-8 or en_US.UTF-8"; exit 1; }
 
 stub() {
     { echo '#!/bin/sh'; cat; } > "$work/bin/$1"
@@ -20,9 +29,11 @@ stub() {
 }
 stub launchctl <<'EOF'
 echo '    "invalid.kexat.spike.daemon" => enabled'
+echo "$LAUNCHD_LINE"
 EOF
 stub pkgutil <<'EOF'
 echo "com.apple.pkg.Core"
+echo "$RECEIPT_LINE"
 EOF
 stub dscl <<'EOF'
 case "$*" in *-list*) echo "root 0" ;; *) exit 1 ;; esac
@@ -41,11 +52,12 @@ done
 EOF
 
 failures=0
-# $1 is a label, $2 the listing of ps, $3 the exit status that must follow.
+# $1 is a label, $2 the listing of ps, $3 the exit status that must follow, $4 a line
+# that launchctl lists too, $5 an installer receipt.
 expect() {
     printf '%s\n' "$2" > "$work/ps.txt"
     status=0
-    PS_LISTING="$work/ps.txt" HOME="$work/home" PATH="$work/bin:$PATH" \
+    LC_ALL="$utf8" LAUNCHD_LINE="${4:-}" RECEIPT_LINE="${5:-}" PS_LISTING="$work/ps.txt" HOME="$work/home" PATH="$work/bin:$PATH" \
         "$here/verify-clean.sh" -p invalid.kexat.spike -r "$work/KexatSpike" \
         -a _kxspike -a _kxspike-parse -a _kxspike-courier > "$work/out.txt" 2>&1 || status=$?
     if [ "$status" -eq "$3" ]; then
@@ -65,6 +77,16 @@ expect "a running program that names the script" "7 1 someone /tmp/invalid.kexat
 expect "a program in the install root that names the script" "7 1 someone $work/KexatSpike/tool verify-clean.sh" 1
 expect "a running program whose command line ends like an enabled job" "7 1 someone /tmp/invalid.kexat.spike.app => enabled" 1
 expect "a running program with a byte that is no text before the prefix" "7 1 someone /tmp/$(printf '\377')invalid.kexat.spike.app" 1
+expect "a program in the install root with a byte that is no text" "7 1 someone $work/KexatSpike/$(printf '\377')tool" 1
+none="1 0 root /sbin/launchd"
+expect "a disabled job" "$none" 1 '    "invalid.kexat.spike.daemon" => disabled'
+expect "a running job whose line ends like an enabled one" "$none" 1 '7 0 invalid.kexat.spike.daemon => enabled'
+expect "a running job with a byte that is no text" "$none" 1 "7 0 $(printf '\377')invalid.kexat.spike.daemon"
+expect "an installer receipt named like an enabled job" "$none" 1 '' '"invalid.kexat.spike" => enabled'
+agent="$work/home/Library/LaunchAgents/\"invalid.kexat.spike\" => enabled"
+echo x > "$agent"
+expect "a file named like an enabled job" "$none" 1
+rm "$agent"
 
 # Prints the section of the file $1 whose heading starts with $2.
 part() {
@@ -109,6 +131,14 @@ repair_faults() {
     for name in invalid.kexat.spike _kxspike _kxspike-parse _kxspike-courier; do
         part "$guide" '## 5. ' | grep -qE -- "-[pa] $name( |\$)" || echo "section 5 does not pass $name"
         grep -qF -- "\`$name\`" "$1/README.md" || echo "README.md does not name $name"
+    done
+    for file in CLEANUP.md TEMPLATE.md; do
+        grep -qF 'yes, except the GitHub login' "$1/$file" || echo "$file does not name the answer of row 1"
+    done
+    part "$guide" '## 5. ' | grep -qF 'whatever the answers are, end the GitHub login' ||
+        echo "a cleanup with an answer no does not end the GitHub login"
+    for place in Sessions 'personal access tokens' 'authorized apps' 'SSH and GPG keys' 'Keychain Access'; do
+        part "$guide" '## 5. ' | grep -qF "$place" || echo "the end of the GitHub login leaves out: $place"
     done
     root='/Library/Application Support/KexatSpike'
     part "$guide" '## 5. ' | grep -qF -- "-r '$root'" || echo "section 5 does not pass the install root"
@@ -192,10 +222,9 @@ fi
 
 # Runs the command of step 4.21 in a clone of a small repository. $1 is a label, $2
 # changes the clone, $3 says whether the output must show a line with a private name.
-leak_command="$(part "$here/CLEANUP.md" '### 4.21 ' | sed -n 's/^ *\({ git .*private-names.txt\)$/\1/p' |
+leak_command="$(part "$here/CLEANUP.md" '### 4.21 ' | awk '/```/ { on = /```sh/; next } on' |
     sed 's/<file with the title and text>/..\/pr.txt/')"
 leaks="$work/leaks"
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 # Commits everything in the current folder; $1 is the message, $2 the author, $3 the committer.
 save() {
@@ -208,7 +237,7 @@ save() {
 expect_leak() {
     rm -rf "$leaks"
     mkdir -p "$leaks/public"
-    printf '%s\n' 'José Privatename' secretacct > "$leaks/private-names.txt"
+    printf '%s\n' 'José Privatename' 'Müller' 'Desk 27" iMac' '李雷' secretacct > "$leaks/private-names.txt"
     echo "title and text" > "$leaks/pr.txt"
     hits="$(
         cd "$leaks/public" && git init -q -b main && save "docs: start" &&
@@ -217,7 +246,8 @@ expect_leak() {
             { HOME="$leaks" sh -c "$leak_command" 2>&1 || true; }
     )" || hits='the command could not be run'
     case "$hits" in
-        *Privatename* | *[Ss]ecret[Aa]cct*) shown=yes ;;
+        *fatal:* | *error:*) shown=failed ;;
+        *Privatename* | *[Ss]ecret[Aa]cct* | *M*ller* | *Desk*iMac* | *"ran as M-fM-^]M-^N"*) shown=yes ;;
         '') shown=no ;;
         *) shown=hidden ;;
     esac
@@ -240,6 +270,23 @@ expect_leak "a name after a picture" \
     'printf "PNG\\000\\001data\\n" > a.png; echo secretacct > report.md; save "docs: report"' yes
 expect_leak "a name inside a picture" 'printf "PNG\\000\\001 secretacct\\n" > a.png; save "docs: report"' yes
 expect_leak "a name with an accent as a file name" 'echo x > "José Privatename.txt"; save "docs: report"' yes
+expect_leak "a name with a quotation mark as a file name" 'echo x > "Desk 27\" iMac.txt"; save "docs: report"' yes
+expect_leak "a name with an accent stored as a separate character" \
+    'printf "ran as Mu\\314\\210ller\\n" > report.md; save "docs: report"' yes
+expect_leak "a name in UTF-16 text" \
+    'printf "\\377\\376M\\000\\374\\000l\\000l\\000e\\000r\\000" > report.txt; save "docs: report"' yes
+expect_leak "a name in another script" 'echo "ran as 李雷" > report.md; save "docs: report"' yes
+expect_leak "a name that a mailmap replaces" \
+    'echo "Public <public@example.invalid> secretacct <public@example.invalid>" > ../map
+    git config mailmap.file "$PWD/../map"; save "docs: report" secretacct' yes
+expect_leak "a name that a text converter replaces" \
+    'echo "* diff=hide" > .git/info/attributes; git config diff.hide.textconv "echo hidden #"
+    echo secretacct > report.md; save "docs: report"' yes
+expect_leak "a name that only a merge brought in and a later commit removes" \
+    'git checkout -q -b side; echo side > side.md; save "docs: side"; git checkout -q docs/1-report
+    echo report > report.md; save "docs: report"
+    git -c user.name=Public -c user.email=public@example.invalid merge -q --no-commit side; echo secretacct > side.md
+    save "docs: merge"; echo clean > side.md; save "docs: clean"' yes
 expect_leak "a name in the branch name" 'git checkout -q -b docs/2-secretacct' yes
 expect_leak "a name in the pull request text" 'echo "run by secretacct" > ../pr.txt' yes
 exit "$failures"
