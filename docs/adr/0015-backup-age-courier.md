@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5, SA-D7). Pending spike F5/SP-4 and internal cryptography review (ADR 0042); F5/SP-5 retired (PD-53); F5/SP-6 applies to the age binary only and no longer gates the design (amendment of 2026-12-09). Amended 2026-12-07 (REL-04, REL-06, REL-11, REL-15, REL-16, SEC-06; DP-10, DP-1; PD-31, PD-37; see Amendments). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-08 (PD-47, see Amendment): age binary check has no Team ID. Amended 2026-12-09 (PD-50, PD-51, PD-53, see Amendment): the `age` crate in the core replaces the age child; backup cuts. Amended 2026-12-11 (see Amendment): one statement of the cadence; where restore decryption runs raised as PRD OQ-53. Amended 2026-12-11 (see Amendment; its content is Proposed): F5/SP-6 re-scoped for the `age` crate stays a Gate. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layouts of the backup MACs and file-name tags for release 0.1. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 a `kexat` LaunchAgent, not the app, copies the finished ciphertext, and every change follows the agent cadence; the age construction and manifest rules are unchanged. Amended 2026-12-22 (see Amendment, the backup queue bound does not apply in 0.1; Proposed, pending PRD OQ-165): no size or time stop on the core's backup files in 0.1. Amended 2026-12-24 (see Amendment, form of the published derivation script; accepted 2026-12-24 by the CTO session, PRD PD-139): one Python 3 file with the standard library only.
+Accepted 2026-12-07 (decision panel F5, SA-D7). Pending spike F5/SP-4 and internal cryptography review (ADR 0042); F5/SP-5 retired (PD-53); F5/SP-6 applies to the age binary only and no longer gates the design (amendment of 2026-12-09). Amended 2026-12-07 (REL-04, REL-06, REL-11, REL-15, REL-16, SEC-06; DP-10, DP-1; PD-31, PD-37; see Amendments). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-08 (PD-47, see Amendment): age binary check has no Team ID. Amended 2026-12-09 (PD-50, PD-51, PD-53, see Amendment): the `age` crate in the core replaces the age child; backup cuts. Amended 2026-12-11 (see Amendment): one statement of the cadence; where restore decryption runs raised as PRD OQ-53. Amended 2026-12-11 (see Amendment; its content is Proposed): F5/SP-6 re-scoped for the `age` crate stays a Gate. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layouts of the backup MACs and file-name tags for release 0.1. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 a `kexat` LaunchAgent, not the app, copies the finished ciphertext, and every change follows the agent cadence; the age construction and manifest rules are unchanged. Amended 2026-12-22 (see Amendment, the backup queue bound does not apply in 0.1; Proposed, pending PRD OQ-165): no size or time stop on the core's backup files in 0.1. Amended 2026-12-24 (see Amendment, form of the published derivation script; accepted 2026-12-24 by the CTO session, PRD PD-139): one Python 3 file with the standard library only. Amended 2026-12-24 (see Amendment, command and limits of the published derivation script; accepted 2026-12-24 by the CTO session, PRD PD-143): the command is `python3 -I -S`, and stock `age` opens the archive but not the secret values in it, which narrows "readable without our product".
 
 ## Date
 
@@ -461,3 +461,48 @@ Accepted 2026-12-24 by the CTO session under PRD PD-112 (PRD PD-139), with its a
 **Consequences.** On a new Mac the owner needs one download from Apple besides `age`, and the published instructions say so. The script is written later, with its own tests; this section adds no code. No guard changes, and no security claim is added (SEC 11 unchanged).
 
 **Revisit conditions.** Apple's Command Line Tools stop bringing Python 3, or `age` changes how it reads an identity from standard input.
+
+## Amendment (2026-12-24): command and limits of the published derivation script
+
+Accepted 2026-12-24 by the CTO session under PRD PD-112 (PRD PD-143), with its approval comment that names the head commit of the pull request that adds this section. It changes the command of the amendment "form of the published derivation script" of the same day and corrects two statements of this ADR.
+
+**What opens without Kexat.** The trade-off analysis above says that a stock `age` can decrypt a backup and that this satisfies "readable without our product". That is true of the archive only. The secret values in `vault.sqlite` and `delta.sqlite` stay sealed under K_val. K_val is stored in the manifest, wrapped under K_bk, and K_bk is a second derivation from the recovery key (ADR 0016) that the published script does not make. Someone with the recovery key, the script and `age` can read the manifest, the item names and the other fields stored outside the sealed values, and the log entries, and can see that the recovery key fits the backup. They cannot read a password, a key or any other sealed value. Every statement in this ADR about reading or decrypting a backup without Kexat is read with this limit. Whether a restore without Kexat must also give the secret values is the owner's question PRD OQ-186; nothing here decides it.
+
+**Command.** The published command is `python3 -I -S <script> | age -d -i - <file>`. It replaces `python3 -I <script> | age -d -i - <file>` wherever this ADR states that form. The option `-S` stops Python from loading its `site` module at the start, so that no `.pth` file, `sitecustomize` module or `usercustomize` module of any site folder runs, the system-wide one included. With `-I` alone, a startup file that an installed package left in the system-wide site folder runs before the script and can read the typed key. The two options do not help against a changed script, or against anyone who can change the Python installation itself or the program that `python3` resolves to: they still see the key.
+
+**The check inside the script.** The script imports only the built-in module `sys` first. When `sys.flags.isolated` or `sys.flags.no_site` is not set, it stops before any other import and before it asks for the key. What this check keeps out and what only the typed options keep out differ:
+
+| Planted file | Kept out by |
+|---|---|
+| A module that the script would import, for example `hmac.py`, beside the script or in a folder on `PYTHONPATH` | The check: the script stops before it imports the module. The typed `-I` as well |
+| A startup file on `PYTHONPATH` (`sitecustomize`, a replaced `encodings` package) or in the user's site folder (`usercustomize`, `.pth`) | Only the typed options: the file runs before the first line of the script |
+| A startup file in the system-wide site folder | Only the typed `-S` |
+
+For startup files the check is a reminder and no more: such a file has already run when the check stops the script.
+
+**Further limits, which the published instructions state.**
+
+- `python3` and `age` are found through `PATH`. A program of that name in an earlier folder runs instead and sees the key or the opened backup.
+- The script protects nothing if the script itself was changed. The instructions say where its checksum is published and how to compare it before the key is typed.
+- Python cannot reliably wipe the typed key from memory.
+- A key that is written into a shell command, for example with `echo`, can stay in the shell's history. The instructions tell the owner to type the key at the prompt of the script.
+- `age -d` without the option `-o` writes the opened archive to standard output. The instructions show where to put it and say that the opened archive is not encrypted.
+- The recovery key has no checksum. A wrong symbol that is still a valid one gives another valid identity, and `age` then reports only that no identity matches. The instructions tell the owner to check the typed key against the paper in that case.
+
+**Code in the script.** Besides the two HMAC calls, the script holds an encoder for Bech32 with its checksum, because `age` reads an identity only in that form and the Python standard library has no encoder for it. Bech32 is a public text encoding (BIP 173) and not a cryptographic construction. PRD OQ-184 asks how the product itself makes this text; it stays open.
+
+**Options considered.**
+
+- To keep `-I` alone: rejected, because `-S` costs one option and closes the system-wide site folder, and the script needs nothing from any site folder.
+- To rely on the check without the typed options: rejected, because startup files run before the check.
+
+**Evidence.**
+
+- With `-I`, a `.pth` file in the site folder of the Python installation runs before the script; with `-I -S` it does not run, `sys.path` holds no site folder, and the standard library modules that the derivation needs still load: VERIFIED 2026-12-24 by runs with Python 3.14.4 on Linux; on macOS UNVERIFIED until the tests of the published script run.
+- A `sitecustomize` module and a replaced `encodings` package on `PYTHONPATH`, and a `usercustomize` module and a `.pth` file in the user's site folder, each run before the script with neither option and do not run with `-I -S`. With `-S` alone the replaced `encodings` package still runs, so both options are needed: VERIFIED 2026-12-24 by runs with Python 3.14.4 on Linux; on macOS UNVERIFIED until the tests of the published script run.
+- The meaning of `-I`, `-S`, `sys.flags.isolated` and `sys.flags.no_site`: https://docs.python.org/3/using/cmdline.html and https://docs.python.org/3/library/site.html and https://docs.python.org/3/library/sys.html : VERIFIED 2026-12-24 in the Python 3 documentation. `-S` is not implied by `-I`.
+- The archive members and the sealing of values: [SYSTEM_ARCHITECTURE 5.1 and 5.4](../architecture/SYSTEM_ARCHITECTURE.md).
+
+**Consequences.** The release test of the published script gains the cases of [TESTING_STRATEGY 7.6](../architecture/TESTING_STRATEGY.md). No product code changes. No guard is weakened, and no security claim is added (SEC 11 unchanged).
+
+**Revisit conditions.** The owner answers PRD OQ-186, or the wrap of K_val under K_bk gets an accepted layout.
