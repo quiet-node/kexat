@@ -87,11 +87,14 @@ The four `extra-change` checks (open for writing, create, write an attribute, re
 - **Where it ran:** a disposable local macOS guest (PD-98). Guest tool, its version and the output of `csrutil status`: empty until the run. System Integrity Protection must be enabled, as on an owner's Mac; `run.sh` refuses to start otherwise.
 - **Account and spike identity used:** the ordinary login user of the guest, an administrator account. Prefix `invalid.kexat.spike` (used only as an extended attribute name), role account `_kxspike` with a free number from 450 to 499 (the number chosen: empty until the run), install root `/Library/Application Support/KexatSpike/`. No socket path, keychain identifier or package receipt is used (PRD OQ-103). Nothing is signed, because nothing is built.
 - **Guest created fresh and deleted after the run:** empty until the run
+- **State of the Mac noted before the run:** empty until the run
 - **Secrets used:** generated throwaway values only: the file contents, made in the guest from `/dev/urandom`, marked THROWAWAY and never printed, and the password of the guest's administrator account (step 1), which the person keeps on paper until the guest is deleted and which is not in this report
 - **Tests passed before any real secret was used:** not applicable, no real secret is used
 - **Toolchain versions:** none. The guest needs only tools that ship with macOS: `/bin/bash`, `/usr/bin/perl`, `/usr/bin/osascript`, `/usr/bin/tmutil`, `/sbin/mount_apfs`, `/usr/bin/hdiutil`, `/usr/bin/csrutil`, `/usr/bin/mdfind`, `/usr/bin/shasum`, `/usr/bin/xattr`, `/usr/bin/sw_vers`, `/usr/sbin/sysctl`, `/usr/bin/dscl`, `/usr/sbin/dseditgroup`, `/usr/bin/uuidgen`, and the usual Unix tools of `/bin`, `/sbin`, `/usr/bin` and `/usr/sbin`. No Command Line Tools and no Python.
 
 ### Steps
+
+**Before step 1,** the owner writes the private note that [CLEANUP.md](../CLEANUP.md) section 2 describes. The checks after the run compare with it.
 
 The exact commands, in order, with the working directory of each:
 
@@ -129,7 +132,7 @@ The exact commands, in order, with the working directory of each:
 
    If macOS does not let Terminal control one of the two apps, the line `control of another app:` (System Events) or `control finder list: no` (Finder) shows an error with `(-1743)`. The grant can still be `proven`, but without System Events step 11 stays `unproven`, and without Finder its three checks stay INCONCLUSIVE. Go back: in System Settings, Privacy & Security, Automation, turn on System Events and Finder under Terminal, do step 6 for a fresh stamp, then repeat this step.
 
-6. **Person, 1 minute, window A.** Check the tree again. The tester must see `INTACT`. If it prints `CHANGED`, stop: copy the files as step 13 says, only then delete the guest, and start again at step 1.
+6. **Person, 1 minute, window A.** Check the tree again. The tester must see `INTACT`. If it prints `CHANGED`, stop: copy the files as step 13 says, only then do rows 1 to 5 as step 14 says, and start again at step 1 with the same private note.
 
    ```bash
    cd "$HOME/kexat-src/experiments/F3-S3"
@@ -170,7 +173,7 @@ The exact commands, in order, with the working directory of each:
    ```
 
    Read the files, check that the screen text of every script is there, and copy them into "Raw outcome". Do not delete the guest before that is done.
-14. **Person, 2 minutes.** Delete the guest. That is the whole cleanup of a guest run (PD-98), so each guest is used for one run of these steps only. Then destroy the paper with its password.
+14. **Person, 2 minutes for the deletion; the other rows are not estimated.** Clean up: rows 1 to 4 of [CLEANUP.md](../CLEANUP.md) section 3 first, then delete the guest (row 5), then the other rows that name a guest run, and last its section 5. Deleting the guest removes only what the run made inside it. Each guest is used for one run of these steps only. The paper with its password is destroyed in row 17.
 
 **How to judge the runs**
 
@@ -180,7 +183,7 @@ The exact commands, in order, with the working directory of each:
 | `fda` and `override` both show PASS for all four clauses, and `admin-verify.sh` printed `INTACT` after each | The criterion is met on that macOS version only |
 | Anything else: an INCONCLUSIVE clause (a refused snapshot mount included), an unproven grant, a missing run, `CHANGED` | The row stays open |
 
-After any FAIL copy the files as step 13 says, then use a new guest for the next run, because the tree may have changed. The baseline record is in the old guest, so do steps 1 to 5 again in the new one, then step 6 for a fresh stamp, before you go on with the next run.
+After any FAIL copy the files as step 13 says, then do rows 1 to 5 as step 14 says, and use a new guest for the next run with the same private note, because the tree may have changed. The baseline record is in the old guest, so do steps 1 to 5 again in the new one, then step 6 for a fresh stamp, before you go on with the next run.
 
 **Facts this method relies on**
 
@@ -220,7 +223,7 @@ Empty until the run.
 - **Fallback taken:** empty until the run
 - **ADR amendment accepted (by the maintainers or, for an engineering matter, the CTO session) before the dependent work package starts:** empty until the run
 - **Pre-approved by:** empty until the run
-- **Cleanup done and verified:** empty until the run
+- **Cleanup done and verified:** empty until the run; then the answer, the exit status of `verify-clean.sh` and the table with one line per row, as [TEMPLATE.md](../TEMPLATE.md) asks under "Cleanup done and verified"
 
 ## Impact
 
