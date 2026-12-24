@@ -184,7 +184,15 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 ### 4.21 The report
 
 - **Remove.** Take every secret, and every name that section 2 keeps private, out of the report, the raw output and the pull request text. What was public once cannot be taken back. Describe a picture or any other file that is not plain text in words; the file itself is not published. A report holds no encoded copy (hex, base64 or another code) of an environment, a home path or a user record.
-- **Check.** This is the last check, made on the final text. Put everything that the pull request takes from the test account into the folder `~/Public/report`: the files of the spike's own folder at their path in the repository, which the script limits to `README.md` and plain text and code files that cannot be run (`chmod a-x <file>`), and `pull-request.txt` with the branch name, the commit title, and the title and text of the pull request. The run can have changed what this check relies on: after `git fetch origin main`, `git diff origin/main -- experiments/check-report.sh` prints nothing, and `~/private-names.txt` holds every name of section 2. Then run this from the root of the clone, with the name of the spike's folder, such as `F1-SP-1`, for `<spike>`:
+- **Check.** This is the last check, made on the final text. Put everything that the pull request takes from the test account into the folder `~/Public/report`: the files of the spike's own folder at their path in the repository, which the script limits to `README.md` and plain text and code files that cannot be run (`chmod a-x <file>`), and `pull-request.txt` with the branch name, the commit title, and the title and text of the pull request. `~/private-names.txt` holds every name of section 2. The run can have changed the check script, so first compare it with `main` from the root of the clone; only exit status 0 is accepted:
+
+  ```sh
+  git fetch origin main && git cat-file blob origin/main:experiments/check-report.sh | cmp - experiments/check-report.sh; echo "exit status $?"
+  ```
+
+  With any other result, do not run the script: bring a clone that is behind `main` up to date and compare again, or stop and raise it (rule 8). This comparison and the same one in section 5 catch a script that a run changed or left behind by accident. They do not hold against a program that sets out to deceive the owner inside the test account, because it could also change git, the shell or the settings of the clone. The run on the copy outside that account repeats the check of the files and the checksum, but not the search for names, and nothing repeats the end check.
+
+  Then run this from the root of the clone, with the name of the spike's folder, such as `F1-SP-1`, for `<spike>`:
 
   ```sh
   experiments/check-report.sh <spike> ~/Public/report ~/private-names.txt
@@ -202,7 +210,13 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 
 ## 5. The end check
 
-1. After a host run or a guest run, run the read-only check script in the test account, from the root of the clone:
+1. After a host run or a guest run, run the read-only check script in the test account, from the root of the clone. First compare it with `main`, as step 4.21 explains; only exit status 0 is accepted:
+
+   ```sh
+   git fetch origin main && git cat-file blob origin/main:experiments/verify-clean.sh | cmp - experiments/verify-clean.sh; echo "exit status $?"
+   ```
+
+   Then run it:
 
    ```sh
    experiments/verify-clean.sh -p invalid.kexat.spike -r '/Library/Application Support/KexatSpike' -a _kxspike -a _kxspike-parse -a _kxspike-courier

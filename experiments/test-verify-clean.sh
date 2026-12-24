@@ -136,8 +136,18 @@ repair_faults() {
     done
     part "$guide" '### 4.21 ' | grep -qF 'experiments/check-report.sh <spike> ~/Public/report ~/private-names.txt' ||
         echo "step 4.21 does not run the check of the report"
-    part "$guide" '### 4.21 ' | grep -qF '`git diff origin/main -- experiments/check-report.sh` prints nothing' ||
-        echo "step 4.21 does not look whether the run changed the check"
+    # Each check script is compared with main, by the same command, before it is run.
+    for place in '### 4.21 :check-report.sh' '## 5. :verify-clean.sh'; do
+        script="experiments/${place##*:}"
+        part "$guide" "${place%:*}" | awk -v script="$script" '
+            index($0, "git fetch origin main && git cat-file blob origin/main:" script " | cmp - " script "; echo \"exit status $?\"") { compared = 1 }
+            /only exit status 0 is accepted/ { accepted = 1 }
+            index($0, script " ") && /^ *experiments/ { exit }
+            END { exit !(compared && accepted) }' ||
+            echo "$script is run without a look whether the run changed it"
+    done
+    grep -qF 'do not hold against a program that sets out to deceive' "$guide" ||
+        echo "the guide does not state the limit of the comparisons"
     part "$guide" '### 4.21 ' | grep -qF 'git log --format=raw origin/main..HEAD' ||
         echo "step 4.21 does not read the raw commits"
     part "$guide" '### 4.21 ' | grep -qF 'is corrected before the push' ||
@@ -219,7 +229,10 @@ if [ -z "$faults" ]; then
     expect_fault "an open question about dumps" 's/PD-133/OQ-105/' CLEANUP.md
     expect_fault "an end check by the administrator" 's/check script in the test account/check script as the administrator/' CLEANUP.md
     expect_fault "a template that allows \"not applicable\"" 's/ and no "not applicable"//' TEMPLATE.md
-    expect_fault "a check that the run can have changed" 's/git diff origin/git log origin/' CLEANUP.md
+    expect_fault "a check of the report that the run can have changed" 's/cat-file blob origin\/main:experiments\/check-report/log origin\/main:experiments\/check-report/' CLEANUP.md
+    expect_fault "an end check that the run can have changed" 's/cat-file blob origin\/main:experiments\/verify-clean/log origin\/main:experiments\/verify-clean/' CLEANUP.md
+    expect_fault "a comparison with any result" 's/only exit status 0 is accepted/look at the exit status/' CLEANUP.md
+    expect_fault "a comparison without its limit" 's/do not hold against a program/hold against a program/' CLEANUP.md
     expect_fault "a report that is not checked" 's/check-report\.sh <spike> ~/cat ~/' CLEANUP.md
     expect_fault "commits that nobody reads" 's/git log --format=raw/git log --oneline/' CLEANUP.md
     expect_fault "a commit corrected after it is public" 's/corrected before the push/corrected later/' CLEANUP.md

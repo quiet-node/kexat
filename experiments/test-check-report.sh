@@ -67,6 +67,10 @@ expect "an empty folder of another spike" 1 'mkdir report/experiments/TM-SP-27' 
 expect "a folder that only starts with the name of the spike" 1 'mkdir ${dir}0; echo x > ${dir}0/a.txt' 'not allowed in a report: ./experiments/F1-SP-10/a.txt'
 expect "a spike folder without a report" 1 'rm $report; echo x > $dir/a.txt' 'experiments/F1-SP-1/README.md is missing or empty'
 expect "an empty report" 1 ': > $report' 'experiments/F1-SP-1/README.md is missing or empty'
+expect "an empty folder as the report" 1 'rm $report; mkdir $report' 'experiments/F1-SP-1/README.md is missing or empty'
+expect "a folder with a file as the report" 1 'rm $report; mkdir $report; echo x > $report/a.txt' 'experiments/F1-SP-1/README.md is missing or empty'
+expect "a link as the report" 1 'mv $report $dir/a.txt; ln -s a.txt $report' 'not a file or folder: ./experiments/F1-SP-1/README.md'
+expect "a file as the folder of the spike" 1 'rm -r $dir; echo x > $dir' 'not allowed in a report: ./experiments/F1-SP-1'
 expect "a file without a kind" 1 'echo x > $dir/Makefile' 'not allowed in a report'
 expect "a hidden text file" 1 'echo x > $dir/.a.txt' 'not allowed in a report'
 expect "an empty hidden folder" 1 'mkdir $dir/.git' 'not allowed in a report'
@@ -87,6 +91,8 @@ expect "an escape character" 1 'printf "\033[0m" >> $report' README.md
 expect "a delete character" 1 'printf "\177" >> $report' README.md
 expect "no pull request text" 1 'rm report/pull-request.txt' pull-request.txt
 expect "an empty pull request text" 1 ': > report/pull-request.txt' pull-request.txt
+expect "a folder as the pull request text" 1 'rm report/pull-request.txt; mkdir report/pull-request.txt; echo x > report/pull-request.txt/a.txt' 'not allowed in a report: ./pull-request.txt'
+expect "a link as the pull request text" 1 'mv report/pull-request.txt $dir/a.txt; ln -s experiments/F1-SP-1/a.txt report/pull-request.txt' 'not a file or folder: ./pull-request.txt'
 if [ "$(id -u)" -ne 0 ]; then
     expect "a file that cannot be read" 1 'chmod 000 $report' 'not plain ASCII text: ./experiments/F1-SP-1/README.md'
     expect "a folder that cannot be read" 1 'chmod 000 report/experiments'
@@ -124,6 +130,7 @@ expect "a name without a letter or digit" 1 'echo "--" >> names.txt' 'names file
 expect "an empty names file" 1 ': > names.txt' 'names file'
 expect "no names file" 1 'rm names.txt' 'names file'
 expect "a folder as the names file" 1 'rm names.txt; mkdir names.txt' 'names file'
+expect "a pipe as the names file" 1 'rm names.txt; mkfifo names.txt' 'names file'
 expect "a names file inside the report folder" 1 'mv names.txt $dir/n.txt; ln -s $dir/n.txt names.txt' 'names file is in the report folder'
 expect "a names file with a second link inside the report folder" 1 'ln names.txt $dir/n.txt' 'names file is in the report folder'
 
@@ -142,6 +149,7 @@ expect_call() {
 }
 expect "the folder for the calls below" 0 :
 expect_call "no folder" 2
+expect_call "a file as the report folder" 2 case/names.txt case/names.txt
 expect_call "an argument too many" 2 case/report case/names.txt x
 for spike in "" "case/report" . .. '*' F1/SP-1 F1.SP-1 f1-sp-1 check-report.sh; do
     status=0

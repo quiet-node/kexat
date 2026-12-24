@@ -82,8 +82,9 @@ stop_on "$({
     find . -type d ! -name . | grep -vxE "$folders" | sed 's/^/not allowed in a report: /'
     find . -type f | grep -vxE "$files" | sed 's/^/not allowed in a report: /'
     find . -type f \( -perm -100 -o -perm -010 -o -perm -001 \) | sed 's/^/can be run: /'
-    [ -s pull-request.txt ] || echo "pull-request.txt is missing or empty"
-    [ -s "$spike/README.md" ] || echo "$spike/README.md is missing or empty"
+    for file in pull-request.txt "$spike/README.md"; do
+        { [ -f "$file" ] && [ -s "$file" ]; } || echo "$file is missing or empty"
+    done
 } 2>&1)"
 stop_on "$(find . -type f 2>&1 | while IFS= read -r file; do
     plain < "$file" || echo "not plain ASCII text: $file"
