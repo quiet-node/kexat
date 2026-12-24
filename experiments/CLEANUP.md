@@ -2,7 +2,7 @@
 
 This guide removes what a spike leaves behind and checks that it is gone. It exists because spikes run on the project's only Mac, which is also the owner's daily machine (PD-46, RISK_REGISTER R-54): a key, permission or program that stays there is a security risk. It covers a run on the host, a run in a guest and a run on GitHub's machines. The rules of [README.md](README.md) and [AGENTS.md](../AGENTS.md) sections 3, 6 and 9 apply in full.
 
-**How to use it.** Write the private note of section 2 before the run. After the run, go through the table of section 3 from top to bottom. For each row that names the place of the run, carry out the step with the same number in section 4: first **Remove**, then **Check**. End with section 5. The order matters: accounts are signed out before the guest is deleted, and keys are deleted while the app that made them still exists.
+**How to use it.** Write the private note of section 2 before the run. After the run, go through the table of section 3 from top to bottom, with row 21 last of all, in section 5. For each row that names the place of the run, carry out the step with the same number in section 4: first **Remove**, then **Check**. End with section 5. The order matters: accounts are signed out before the guest is deleted, and keys are deleted while the app that made them still exists.
 
 **Words.** The *host* is the separate test account on the owner's Mac, a Standard account in which no spike uses `sudo`. A *guest* is a disposable macOS guest that is run from that account (PD-98). A *C run* is a run on GitHub-hosted runners (PD-131).
 
@@ -19,15 +19,23 @@ This guide removes what a spike leaves behind and checks that it is gone. It exi
 
 ## 2. The private note
 
-The report is public, so it holds no account name, home path, computer name, address or device name. Those go in a private note, which the owner keeps outside the repository and deletes in section 5. In the report, write `<test account>`, `~` or `<guest>` in their place.
+The report is public, so it holds no account name, home path, computer name, address or device name. Those go in a private note: a text and the files `~/private-names.txt`, `~/state-before.txt` and `~/state-after.txt`, which the owner keeps outside the repository and deletes in section 5. In the report, write `<test account>`, `~` or `<guest>` in their place.
 
 **Before the run,** write down the state that a later check compares with:
 
 - the entries of every list in System Settings, Privacy & Security, and of Login Items & Extensions;
 - the settings of row 13;
-- the names that `ls -A` shows in `~`, `/Applications`, `~/Applications`, `~/Library/Application Support`, `~/Library/LaunchAgents` and `~/Library/Keychains`.
+- the items that Keychain Access lists in the login keychain;
+- every private name, one on each line of `~/private-names.txt` and with no empty line: what `id -un`, `id -F`, `hostname`, `scutil --get ComputerName` and `scutil --get LocalHostName` print, the names of the other accounts of the Mac, and the names of its devices (phone, watch, keyboard, drives);
+- the files, installer receipts and trust settings of the Mac, saved by this command:
 
-**During the run,** write down each thing as it is made: every key and the app that made it, every copied key blob, captured ciphertext, app copy, command-line program, library and safety copy of a keychain file with its full path, the account name and computer name of every guest, every online account, cloud folder, drive, guest and shared folder that was used, and every setting that was changed.
+  ```sh
+  { find ~ /Applications /Library /Users/Shared -maxdepth 3 -print; pkgutil --pkgs; security dump-trust-settings; security dump-trust-settings -d; security dump-trust-settings -s; } 2>&1 | sort > ~/state-before.txt
+  ```
+
+**The comparison,** which several checks ask for, is the same command written to `~/state-after.txt`, then `diff ~/state-before.txt ~/state-after.txt`. A line that starts with `>` is new since the run began. Each new line is either made by macOS or by a program that was there before, or it belongs to the run and is removed in its row. A message that a folder may not be read is in both files; open such a folder in Finder and look (rule 4).
+
+**During the run,** write down each thing as it is made: every key and the app that made it, every copied key blob, captured ciphertext, app copy, command-line program, library, disk image, guest copy, snapshot and safety copy of a keychain file with its full path, every online account, cloud folder, drive, guest and shared folder that was used, and every setting that was changed. Add to `~/private-names.txt` the account name and computer name of every guest, and every email address, user name, network address and device name that the run used.
 
 ## 3. What a spike can leave, who removes it and who checks it
 
@@ -88,7 +96,13 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 ### 4.5 The guest
 
 - **Remove.** Do rows 1 to 4 first. A guest that holds a memory dump is deleted once the report is written. Delete the guest in the guest tool together with its data, then every clone, snapshot, saved state and copied disk image (QA/S-5 makes one), and empty the Trash.
-- **Check.** The guest tool lists no guest. `find ~ -name '*.utm' -print` and `find ~ -size +5G -print` show no guest and no disk image. A restore image belongs to row 16.
+- **Check.** The guest tool lists no guest. No path of a guest, copy, snapshot or disk image in the private note exists any more. Two searches show no guest and no disk image of the run, whatever its size: `find ~ /Users/Shared -size +1G -print`, and
+
+  ```sh
+  find ~ /Users/Shared \( -iname '*.utm' -o -iname '*.dmg' -o -iname '*.img' -o -iname '*.iso' -o -iname '*.raw' -o -iname '*.qcow2' -o -iname '*.vmdk' -o -iname '*.asif' -o -iname '*.sparseimage' -o -iname '*.sparsebundle' \) -print
+  ```
+
+  A restore image belongs to row 16.
 
 ### 4.6 Keys and keychain items
 
@@ -119,13 +133,13 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 
 ### 4.11 Test software
 
-- **Remove.** When the result of the spike is recorded, remove all test software that was installed for it, together with its data (PD-133): agent programs, Chrome, Bitwarden, cloud clients. Sign out first (row 1). Then remove the app, its folders in `~/Library`, its hidden folders in the home and its updater in `~/Library/LaunchAgents`. An entry that a spike made in a program that was there before (for example an MCP server entry) is removed with that program's own command. An app in `/Applications` can need an administrator (rule 2). After a guest run there is nothing to remove unless something was installed on the host by mistake.
-- **Check.** `ls -A ~ ~/Applications /Applications ~/Library/LaunchAgents ~/Library/Application\ Support` shows no test software that the private note does not list as there before.
+- **Remove.** When the result of the spike is recorded, remove all test software that was installed for it, together with its data (PD-133): agent programs, Chrome, Bitwarden, cloud clients. Sign out first (row 1). Then remove the app, its entries in Keychain Access, and every part of it that the comparison (section 2) shows: folders in `~/Library`, hidden folders in the home, and background programs in the `LaunchAgents`, `LaunchDaemons` and `PrivilegedHelperTools` folders. An entry that a spike made in a program that was there before (for example an MCP server entry) is removed with that program's own command. A part in `/Applications` or `/Library` can need an administrator (rule 2). After a guest run there is nothing to remove unless something was installed on the host by mistake.
+- **Check.** The comparison shows no app, folder, background program or receipt of test software, and Keychain Access lists no item that the private note does not name.
 
 ### 4.12 Certificates, identities and trust
 
 - **Remove.** None may stay on the host. Delete a certificate that the plan row used, with its key, in Keychain Access. If the check finds one that the plan row does not name, write it down and raise it (rule 8) before it is deleted: spikes are ad hoc signed, and the test certificate authority is never in system trust on a production Mac (plan 2.2 item 5).
-- **Check.** `security find-identity -p codesigning` lists no identity, `security dump-trust-settings` lists no test certificate (on a clean account it ends with an error that says "No Trust Settings were found", which is the good result here), and Keychain Access shows none in the login and System keychains.
+- **Check.** `security find-identity -p codesigning` lists no identity, the comparison shows no new trust setting of the account, the administrator (`-d`) or the system (`-s`), and Keychain Access shows no test certificate in the login and System keychains. On a clean Mac the first two print an error that says "No Trust Settings were found", which is the good result here. Read the listing of `security dump-trust-settings -d` itself as well: a test certificate from an earlier run is in both files of the comparison.
 
 ### 4.13 Settings
 
@@ -135,12 +149,12 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 ### 4.14 Other files in the home
 
 - **Remove.** Delete the build output, results and screenshots of the run once the report holds what it needs, its downloads (with any disk image still open), the settings and data folders of the spike apps in `~/Library`, the lines of the guest and test servers in the list of known SSH hosts (`ssh-keygen -R <address>`, then delete the copy `known_hosts.old` that it leaves beside the list), and the commands of the run in the shell history. Clear and close the Terminal windows that showed a guest password. Then empty the Trash. The clone of this repository can stay if `git status --short --ignored` prints nothing in it but the report of the run.
-- **Check.** `find ~ -iname '*kexat*' -print` shows nothing but that clone and crash reports (row 18), and Desktop, Documents, Downloads and the Trash hold nothing of the run.
+- **Check.** The comparison, run again now, leaves no line that belongs to the run, `find ~ -iname '*kexat*' -print` shows nothing but that clone and crash reports (row 18), and Desktop, Documents, Downloads and the Trash hold nothing of the run.
 
 ### 4.15 Files outside the home
 
 - **Remove.** Delete what the run left in `/Users/Shared` and in the temporary folders. A `test-scripts.sh` that was stopped early leaves its folder in the temporary folder of the account that ran it, so look there too.
-- **Check.** `find /Users/Shared /private/tmp /private/var/tmp "$TMPDIR" "$(getconf DARWIN_USER_CACHE_DIR)" -user "$(id -un)" -print` shows nothing of the run. macOS and other programs keep files there as well, so read the list. A folder of another user that `find` may not read can stay unread.
+- **Check.** `find /Applications /Library /Users/Shared /private/tmp /private/var -user "$(id -un)" -print` shows nothing of the run. This covers the temporary, cache and data folders that macOS keeps for the account under `/private/var/folders`. macOS and other programs keep files there as well, so read the list. A folder of another user that `find` may not read can stay unread.
 
 ### 4.16 Tools
 
@@ -170,7 +184,13 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 ### 4.21 The report
 
 - **Remove.** Before anything is pushed, take out of the report, the raw output, the screenshots and the pull request text every secret and every name that section 2 keeps private. What was public once cannot be taken back.
-- **Check.** Before the push, `grep -rniF -- '<name>' experiments/<row-id>/` for each of these: the names that `id -un` and `hostname -s` print in the test account, and the account name and computer name of every guest in the private note. Every hit is an ordinary word and not the name. Then read the files and look at each picture. A C run has no such names, so there only the reading applies. The reviewers of the pull request look for the same.
+- **Check.** This is the last check, made on the final text, with the evidence of the other rows filled in and everything committed. Save the title and text of the pull request in a file, and run this in the clone that the push is made from:
+
+  ```sh
+  { git log -p -m --text origin/main..HEAD; cat "<file with the title and text>"; } | grep -niF -f ~/private-names.txt
+  ```
+
+  It reads every commit that would become public, with its message, not only the last state of the files. Each hit is an ordinary word or the public sign-off line, and not a private name. If one is a private name, take it out and build the branch again from `origin/main`, since a later commit does not remove it from an earlier one. Then read the files and look at each picture. Do the same before every later push and before every comment about the run. A C run has no such names, so there only the reading applies. The reviewers of the pull request look for the same.
 
 ## 5. The end check
 
@@ -190,5 +210,6 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 2. Read the lists of Privacy & Security once more: a search of the steps above can have added a permission for Terminal. Take it away (row 8).
 3. A `FOUND` line for a system job, a role account, a group, an installer receipt or the install root means that a guest-only step ran on the host. This guide has no removal step for that: stop and raise it (rule 8). An account that the script lists under `REVIEW` and that nobody can explain is treated the same way.
 4. Fill in "Cleanup done and verified" in the report: one line for each row of section 3 that names the place of the run. The answer is **yes** when the row's check held, **nothing there** when the check held and there was nothing to remove, and **no** otherwise. Where a row says that no check is possible, write that. "Not applicable" is not an answer.
-5. If one answer is **no**, the next spike does not start, and the matter goes to maintainers (rule 8).
-6. When every answer is accepted, delete the private note, empty the Trash, and log out of the test account. Switching to another user is not enough: its programs keep running.
+5. Fill in the line of row 21 and commit. Then carry out step 4.21 on that final text, as the last thing before the push. If it finds a private name, take the name out as the step says and carry it out again.
+6. If one answer is **no**, the next spike does not start, and the matter goes to maintainers (rule 8).
+7. When every answer is accepted, delete the two state files, empty the Trash, and log out of the test account. The rest of the private note stays until the pull request of the report has merged, because each later push is searched with it; then delete it and empty the Trash again. Log out each time. Switching to another user is not enough: its programs keep running.

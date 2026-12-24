@@ -126,10 +126,11 @@ check_dir() {
 uid="$(id -u)"
 
 # Taken once, before any grep of the prefix runs, so the listing holds no such
-# grep. This script's own command line holds the prefix and is dropped by name.
-# -ww keeps ps from cutting a long command line at the width of the terminal.
-if procs="$(ps -axwwo pid,user,command 2>/dev/null)"; then
-    procs="$(printf '%s\n' "$procs" | grep -v -F -- 'verify-clean.sh' || true)"
+# grep. This script's own command line holds the prefix: the script and its child
+# processes are dropped by number, never by name, since any program can put a name
+# in its command line. -ww keeps ps from cutting a long line at the terminal width.
+if procs="$(ps -axwwo pid,ppid,user,command 2>/dev/null)" &&
+    procs="$(printf '%s\n' "$procs" | LC_ALL=C awk -v self="$$" '$1 != self && $2 != self')"; then
     report "processes" "$(printf '%s\n' "$procs" | match_prefix)"
 else
     procs=''
@@ -188,7 +189,7 @@ END_OF_ACCOUNTS
     fi
 fi
 
-manual "state that only a guest may hold and that needs root to see: files of role accounts, packet-filter rules, jobs of other logged-in users (CLEANUP.md section 3)"
+manual "state that only a guest may hold and that needs root to see: files of role accounts, packet-filter rules, jobs of other logged-in users (row 5)"
 manual "keychain items and Secure Enclave keys (row 6)"
 manual "copied key blobs (row 7)"
 manual "privacy permissions (row 8)"
