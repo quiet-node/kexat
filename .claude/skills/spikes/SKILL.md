@@ -9,7 +9,7 @@ description: "Kexat Phase 0 spikes. Use before planning, running, recording or c
 
 A spike is a short, throwaway experiment with written pass criteria that settles a design question before the work that depends on it. The rules below are quoted or closely paraphrased from [AGENTS.md](../../../AGENTS.md) section 6 and section 4, and from [IMPLEMENTATION_PLAN](../../../docs/architecture/IMPLEMENTATION_PLAN.md) sections 2.1, 2.2 and 2.7. The record wins over this file; never restate a rule more loosely than its source.
 
-"[IMPLEMENTATION_PLAN section 2] is the single spike list: it holds each spike's pass criteria, fallback and schedule." "A **Gate** spike must pass before the work that depends on it starts." (AGENTS.md section 6) The state of each spike is in the spike table of IMPLEMENTATION_PLAN section 2, not in this file.
+"[IMPLEMENTATION_PLAN section 2] is the single spike list: it holds each spike's pass criteria, fallback and schedule." "A **Gate** spike must pass before the work that depends on it starts, with one exception: in the rows that PD-134 (b) lists, an open timing part does not block that work; it blocks the release and every statement that rests on it, and if guest values already show that one courier launch per request is too slow, the work stops as SA/S-12 says (PD-134 (c))." (AGENTS.md section 6) The state of each spike is in the spike table of IMPLEMENTATION_PLAN section 2, not in this file.
 
 ## When to Use
 
@@ -31,7 +31,7 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 
 - "Spike names are always qualified (`F1/SP-1`, `F2/S-6`, `SA/S-1`, `TM/SP-10`) because IDs collide across documents. `TR/SP-nn` means a test from TECHNICAL_RESEARCH. `QA/S-n` means a QA spike from TESTING_STRATEGY section 13.3." (section 2)
 - "Do not renumber spikes and never reuse a retired or replaced ID. New spikes get a new ID and a line in IMPLEMENTATION_PLAN section 2." (section 6)
-- Order: "design-changing gates run first" as AGENTS.md section 6 lists them (`F1/SP-1`, `F1/SP-14`, `F1/SP-16`, `TM/SP-01`, `SA/S-1`, `SA/S-2` and `F2/S-3`, `F2/S-6`, `SA/S-10`; `SA/S-9` is void for the first release; `SA/S-11` gates only the website login, signup and passkey work). Read that bullet for the full wording. "Check the risk register before picking a work package." (section 6)
+- Order: "design-changing gates run first" as AGENTS.md section 6 lists them (`F1/SP-14`, `F1/SP-1`, `F1/SP-16`, `TM/SP-01`, `SA/S-1`, `SA/S-2` and `F2/S-3`, `F2/S-6`, `SA/S-10`; `SA/S-9` is void for the first release; `SA/S-11` gates only the website login, signup and passkey work). Read that bullet for the full wording. "Check the risk register before picking a work package." (section 6)
 - "If `F1/SP-14` or `F1/SP-16` fails, stop and raise it with maintainers through PRD section 21." (section 6)
 
 ### Pass criteria are never softened (section 6, IMPLEMENTATION_PLAN 2.1)
@@ -94,7 +94,7 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 - An unqualified spike id.
 - A real high-value secret used before throwaway generated ones, or a secret in a report.
 - A claim in text whose spike has not passed.
-- Work started that a Gate spike gates, before the spike resolved.
+- Work started that a Gate spike gates, before the spike resolved (an open timing part of a row that PD-134 (b) lists is the one exception, and it ends where PD-134 (c) says that the work stops).
 - A fallback taken that no ADR or PD row pre-approved.
 
 ## Verification
