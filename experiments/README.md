@@ -10,8 +10,9 @@ This directory holds all of Kexat's experiment work: the Phase 0 experiments tha
 experiments/
   README.md          this file: what the directory is and the rules for it
   TEMPLATE.md        the report template
-  CLEANUP.md         how to undo and verify what a spike leaves on the owner's Mac
-  verify-clean.sh    read-only check used by CLEANUP.md section 6
+  CLEANUP.md         what a spike can leave behind, and how to remove and check it
+  verify-clean.sh    read-only check used by CLEANUP.md section 5
+  test-verify-clean.sh  test of that check, with stand-ins for the macOS commands
   F1-SP-14/          one folder per spike row whose work has started, named by its qualified ID
     README.md        the report: purpose, method, result and impact
     ...              the spike's code
@@ -47,7 +48,7 @@ Each rule below is the source's own rule, with its citation. Where a rule is a c
 - A spike never touches a production vault (AGENTS.md section 6). Apple Development certificates are used only on Macs that hold no production vault (plan 2.1; AGENTS.md section 4).
 - Generated throwaway secrets only until the tests pass; then a few low-value real secrets; then important ones (PD-46 (b); ADR 0042; AGENTS.md section 4). Once a real vault exists on that Mac, spikes on the host run only in the test account (plan 2.2 item 1).
 - No code, install or experiment runs on a real Mac outside an approved spike. Phase 0 allows only the rows of plan section 2 (AGENTS.md section 4; plan 2.2 item 1).
-- After every host spike, the owner runs and verifies the test-account steps of the cleanup in [CLEANUP.md](CLEANUP.md) before the next spike starts; a guest is cleaned by deleting it (PD-98). This is a convention set by this directory against the risk of RISK_REGISTER R-54, not a rule of a record.
+- After every spike, the steps of [CLEANUP.md](CLEANUP.md) for the place where it ran are carried out and checked before the next spike starts. On the Mac the owner does this. Deleting a guest removes what the run made inside it (PD-98), but not what it left on the host, in online accounts or on a drive. Where a spike report describes its cleanup differently, CLEANUP.md wins. Test software is removed with its data when the result is recorded (PD-133). Apart from PD-98 and PD-133, this is a convention set by this directory against the risk of RISK_REGISTER R-54, not a rule of a record.
 
 PD-98 (2026-12-13, ADR 0042 amendment of 2026-12-13) settles where spike rows run, which PD-46 (a), ADR 0042, AGENTS.md sections 4 and 6 and plan 2.2 items 1 and 4 had worded differently. Every rule in this file (spike identity, ad hoc signing, the order of secrets, never near a production vault) applies inside a guest too. The guest tool is installed for, and guests are created, run and deleted only from, the host's separate test account; nothing of a spike runs in the owner's daily account. Any administrator step is performed by the owner in person; no agent uses `sudo` or enters an administrator password.
 
@@ -73,7 +74,6 @@ PD-98 (2026-12-13, ADR 0042 amendment of 2026-12-13) settles where spike rows ru
 
 Each item below is open; where a PRD section 21 question covers it, the question is named. This list adds no question and decides none.
 
-- **The rest of the spike identity.** PD-99 fixes the prefix, the role accounts and the install root. The socket paths, the keychain identifier and the package receipt identifier are fixed in plan 2.1 "Identity values" (PRD OQ-103, ruled 2026-12-23).
 - **Rows that need both Touch ID or the Secure Enclave and root.** They do not run until maintainers rule on each (PRD OQ-106).
 - **Timing in a guest.** Whether a timing measured in a guest can meet a timing criterion is open (PRD OQ-107); meanwhile a guest timing is recorded as a guest value and meets no timing criterion.
 - **The script that builds `experiments/` targets under the spike identity.** Named as spike tooling in plan 2.2 item 6; no record fixes its name, place or content. A script under `scripts/` is a harness path (ADR 0047 item 7), so it arrives in its own pull request.
