@@ -208,6 +208,7 @@ if [ -z "$faults" ]; then
     expect_fault "an open question about dumps" 's/PD-133/OQ-105/' CLEANUP.md
     expect_fault "an end check by the administrator" 's/check script in the test account/check script as the administrator/' CLEANUP.md
     expect_fault "a template that allows \"not applicable\"" 's/ and no "not applicable"//' TEMPLATE.md
+    expect_fault "a report that is not checked" 's/check-report\.sh ~/cat ~/' CLEANUP.md
     expect_fault "another role account in the README" 's/_kxspike-courier/_kxspike-other/' README.md
 else
     echo "FAILED: the parts of the guide do not belong together"

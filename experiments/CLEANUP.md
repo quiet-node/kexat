@@ -8,7 +8,7 @@ This guide removes what a spike leaves behind and checks that it is gone. It exi
 
 ## 1. Rules
 
-1. **The owner does the cleanup in the test account,** in a Terminal window in which no agent program runs. No agent runs a cleanup command. The rows for GitHub and for the report (20 and 21) are the exception: the author of the report does them, except the search for private names in row 21, which needs the private note.
+1. **The owner does the cleanup in the test account,** in a Terminal window in which no agent program runs. No agent runs a cleanup command. The rows for GitHub and for the report (20 and 21) are the exception: the author of the report does them, except the check of row 21, which needs the private note.
 2. **An administrator step is done by the owner in person** (PD-98), in the System Settings or Finder window that asks for it, never with `sudo`. The steps say where one can be needed.
 3. **List, read, then remove.** Remove only what the listing showed and the spike made. Remove by exact path or exact name, never with a wildcard, and never by sending a listing into a removal command.
 4. **An empty result counts only when the listing itself worked, in the right account.** Check first with `id -un` that this is the test account: in another account the listings show nothing and look clean. Where a command says that it may not read a folder, open that folder in Finder and look.
@@ -26,7 +26,7 @@ The report is public, so it holds no account name, home path, computer name, add
 - the entries of every list in System Settings, Privacy & Security, and of Login Items & Extensions;
 - the settings of row 13;
 - the items that Keychain Access lists in the login keychain;
-- every private name, one on each line of `~/private-names.txt` and with no empty line: what `id -un`, `id -F`, `hostname`, `scutil --get ComputerName` and `scutil --get LocalHostName` print, the names of the other accounts of the Mac, and the names of its devices (phone, watch, keyboard, drives). Write each name as the Mac shows it: the search of step 4.21 also finds it with other accents, quotation marks, spaces or hyphens. A name with no two plain letters or digits in a row is found only exactly as written, so add each other way to write it on its own line;
+- every private name, one on each line of `~/private-names.txt` and with no empty line: what `id -un`, `id -F`, `hostname`, `scutil --get ComputerName` and `scutil --get LocalHostName` print, the names of the other accounts of the Mac, and the names of its devices (phone, watch, keyboard, drives). Write them in plain ASCII, and a name with an accent as it is spelled without it. Of a name with several words or an accent, add the longest plain part on its own line too, because raw output can write the rest as codes;
 - the files, installer receipts and trust settings of the Mac, saved by this command:
 
   ```sh
@@ -75,8 +75,8 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 
 ### 4.1 Online accounts
 
-- **Remove.** Before the guest is deleted, sign out of every online account in it; on a host run, sign out in the test account. That includes a GitHub login and iCloud. Then, at each service, delete the test items, keys and conversations of the run, end its sessions, and remove the guest or the Mac's test account from the list of devices, also when the sign-out worked. Two logins stay until later: the website of row 2 is signed out right after that row, and the GitHub login of the test account, which rows 20 and 21 need, is ended last, by item 8 of section 5. On each remote SSH host, remove the key line that the run added.
-- **Check.** The service lists no device, session or key of the run. While only the GitHub login for the report is still open, the line of row 1 says "yes, except the GitHub login", which is an accepted answer. What the service keeps internally cannot be checked.
+- **Remove.** Before the guest is deleted, sign out of every online account in it; on a host run, sign out in the test account. That includes a GitHub login and iCloud. Then, at each service, delete the test items, keys and conversations of the run, end its sessions, and remove the guest or the Mac's test account from the list of devices, also when the sign-out worked. Only the website of row 2 is signed out later, right after that row. The report needs no GitHub login in the test account (step 4.21). On each remote SSH host, remove the key line that the run added.
+- **Check.** The service lists no device, session or key of the run. What the service keeps internally cannot be checked.
 
 ### 4.2 Cloud copies
 
@@ -106,7 +106,7 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 
 ### 4.6 Keys and keychain items
 
-- **Remove.** Delete the keys with the delete function of the spike app that made them, before any app copy is removed, since another build may not be able to see them. If several builds made keys, use each of them. Then list and delete what the spike wrote to the login keychain, with `KEYCHAIN_ID` set to the keychain identifier of plan 2.1 "Identity values": `security find-generic-password -s "${KEYCHAIN_ID:?}"`, then `security delete-generic-password -s "${KEYCHAIN_ID:?}"`, and the same with `find-internet-password` and `delete-internet-password`, until nothing is found. Delete any login of the run that Keychain Access or Passwords saved on the host; a guest run can leave one too. Only the GitHub login for the report stays until item 8 of section 5.
+- **Remove.** Delete the keys with the delete function of the spike app that made them, before any app copy is removed, since another build may not be able to see them. If several builds made keys, use each of them. Then list and delete what the spike wrote to the login keychain, with `KEYCHAIN_ID` set to the keychain identifier of plan 2.1 "Identity values": `security find-generic-password -s "${KEYCHAIN_ID:?}"`, then `security delete-generic-password -s "${KEYCHAIN_ID:?}"`, and the same with `find-internet-password` and `delete-internet-password`, until nothing is found. Delete any login of the run that Keychain Access or Passwords saved on the host; a guest run can leave one too.
 - **Check.** `ls -A ~/Library/Keychains` shows no file of the run, compared with the private note, the lookup function of the same app finds no key, and both `find` commands exit with status 44 (item not found, observed on 2026-12-13). If the app is already gone, this check cannot be made, and the answer for this row is no. If no spike app ran on the host, as in most guest runs, the lookup does not apply.
 - **Limits.** `security` finding nothing is no proof: whether it sees every kind of keychain item is UNVERIFIED, and no tool is known that lists every Secure Enclave key. Whether a deleted key or a copied key blob can still be used is open (PRD OQ-104).
 - **F1/SP-8.** This row damages the keychain of the test account on purpose. Put the keychain files back from the safety copies that the run made, then delete the copies. The keychain cannot be shown to be sound afterwards, so the answer for this row is no, and rule 8 applies.
@@ -178,23 +178,27 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 
 ### 4.20 GitHub
 
-- **Remove.** Delete the artifacts and caches of the run once no later job of the chain needs them (`gh cache list --limit 1000`, `gh cache delete <id>`, and the run page for artifacts), and any test package or draft release. The run log stays, because the report links to it. If a log, artifact or cache holds a secret, delete it at once and raise it (rule 8). If it holds an input that made a job fail or the corpus of a failed job, save that privately first, then do the same (PD-131).
+- **Remove.** Outside the test account, delete the artifacts and caches of the run once no later job of the chain needs them (`gh cache list --limit 1000`, `gh cache delete <id>`, and the run page for artifacts), and any test package or draft release. The run log stays, because the report links to it. If a log, artifact or cache holds a secret, delete it at once and raise it (rule 8). If it holds an input that made a job fail or the corpus of a failed job, save that privately first, then do the same (PD-131).
 - **Check.** The run page lists no artifact, `gh cache list --limit 1000` shows no cache of the run, and the release page shows no test package. A public attestation cannot be removed; the report names it.
 
 ### 4.21 The report
 
-- **Remove.** Before anything is pushed, take out of the report, the raw output, the screenshots and the pull request text every secret and every name that section 2 keeps private. What was public once cannot be taken back.
-- **Check.** This is the last check, made on the final text, with the evidence of the other rows filled in and everything committed. Save the title and text of the pull request in a file, and run this in the clone that the push is made from:
+- **Remove.** Take every secret, and every name that section 2 keeps private, out of the report, the raw output and the pull request text. What was public once cannot be taken back. Describe a picture or any other file that is not plain text in words; the file itself is not published.
+- **Check.** This is the last check, made on the final text. Put everything that the pull request takes from the test account into the folder `~/Public/report`: each file at its path in the repository, and `pull-request.txt` with the branch name, the commit title, and the title and text of the pull request. Run this from the root of the clone:
 
   ```sh
-  names="$(LC_ALL=C sed -E '/[A-Za-z0-9]{2}/s/[^A-Za-z0-9]+/.{0,8}/g' ~/private-names.txt)"
-  { git --no-replace-objects rev-list --objects origin/main..HEAD | cut -d ' ' -f 1 | git --no-replace-objects cat-file --batch
-    git branch --show-current
-    cat "<file with the title and text>"
-  } | LC_ALL=C tr -d '\000' | LC_ALL=C grep -aiE -- "$names" | cat -v
+  experiments/check-report.sh ~/Public/report ~/private-names.txt
   ```
 
-  It reads what Git stores for every commit that would become public: message, author, committer, file names and whole files, not only their last state, and then the branch name and the text. The first line turns each run of other characters in a name into "up to eight bytes of any kind", so that the way a name is stored cannot hide it. An error message means that the search did not run in full, and that is no "yes". Each hit is an ordinary word, or an author, committer or sign-off line that holds only the public name and address, and not a private name. If one is a private name, take it out and build the branch again from `origin/main`, since a later commit does not remove it from an earlier one. Then read the files and look at each picture. Commit no archive, PDF or other compressed file, because the search cannot look inside it. Do the same before every later push and before every comment about the run. A C run has no such names, so there only the reading applies. The reviewers of the pull request look for the same.
+  | Exit status | Meaning | Accepted |
+  |---|---|---|
+  | 0 | Plain text only, and no private name | Yes |
+  | 1 | A fault: a file, path or names file that the search cannot read in full | No: correct it. A `.DS_Store` file, which Finder adds, is deleted |
+  | 2 | The command was typed wrong | No |
+  | 3 | A private name was found | Only if each line shown is an ordinary word and not the name |
+
+  Then read the files, and note the checksum that the script printed.
+- **Publish.** Outside the test account, copy the folder from `/Users/<test account>/Public/report`, which the other accounts of the Mac can read (Apple, "Share files with others who use your Mac", read on 2026-12-24; not tried on the project's Mac). Open or run nothing in it. Run `experiments/check-report.sh <copy>` there, from a clone of `main`: exit status 4 and the same checksum mean that the copy is what was checked; otherwise start this step again. The pull request is opened there, from these files. Whatever is added later, a comment included, uses only what is already public or goes through this step again. A C run has no private names, so there only the reading applies. The reviewers of the pull request look for the same.
 
 ## 5. The end check
 
@@ -213,14 +217,7 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 
 2. Read the lists of Privacy & Security once more: a search of the steps above can have added a permission for Terminal. Take it away (row 8).
 3. A `FOUND` line for a system job, a role account, a group, an installer receipt or the install root means that a guest-only step ran on the host. This guide has no removal step for that: stop and raise it (rule 8). An account that the script lists under `REVIEW` and that nobody can explain is treated the same way.
-4. Fill in "Cleanup done and verified" in the report: one line for each row of section 3 that names the place of the run. The answer is **yes** when the row's check held, **nothing there** when the check held and there was nothing to remove, and **no** otherwise. Row 1 has one more answer that is accepted: **yes, except the GitHub login** (step 4.1). Where a row says that no check is possible, write that. "Not applicable" is not an answer.
-5. Fill in the line of row 21 and commit. Then carry out step 4.21 on that final text, as the last thing before the push. If it finds a private name, take the name out as the step says and carry it out again.
+4. Fill in "Cleanup done and verified" in the report: one line for each row of section 3 that names the place of the run. The answer is **yes** when the row's check held, **nothing there** when the check held and there was nothing to remove, and **no** otherwise. Where a row says that no check is possible, write that. "Not applicable" is not an answer.
+5. Fill in the line of row 21. Then carry out step 4.21 on that final text.
 6. If one answer is **no**, the next spike does not start, and the matter goes to maintainers (rule 8).
-7. Log out of the test account. Switching to another user is not enough: its programs keep running. When every answer is accepted, delete the two state files first and empty the Trash; after a **no** they stay until maintainers have settled the matter. The rest of the private note and the GitHub login stay for now, because each later push needs both.
-8. When the pull request of the report has merged or is closed, whatever the answers are, end the GitHub login of the test account:
-   - In the test account, run `gh auth logout` if `gh` was used, sign out of GitHub in the browser, delete each GitHub entry in Keychain Access, and delete each SSH or GPG key that was made for GitHub. `gh auth logout` removes only the local copy of a token; the token itself stays valid.
-   - In the GitHub settings, end or delete what the test account used, and nothing else: its entry under Sessions, its personal access tokens (fine-grained and classic), its SSH and GPG keys, and its authorized apps (OAuth and GitHub Apps). Revoking an app, for example GitHub CLI, deletes its tokens on every machine, so the owner signs in again on the others.
-   - Check that those lists of the GitHub settings show nothing that the test account used, that Keychain Access finds nothing for "github", and that `gh auth status`, if `gh` is installed, names no account.
-   - Delete the private note, empty the Trash, and log out of the test account.
-
-The cleanup is done only after item 8. The next spike does not start before that, and not while an answer is **no**.
+7. When the copy has the right checksum, delete `~/Public/report`. When every answer is accepted, delete the private note with its files too; after a **no** it stays until maintainers have settled the matter. Empty the Trash and log out of the test account: switching to another user is not enough, because its programs keep running.

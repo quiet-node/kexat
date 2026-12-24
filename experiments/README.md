@@ -13,6 +13,8 @@ experiments/
   CLEANUP.md         what a spike can leave behind, and how to remove and check it
   verify-clean.sh    read-only check used by CLEANUP.md section 5
   test-verify-clean.sh  test of that check, with stand-ins for the macOS commands
+  check-report.sh    read-only check of a report before it leaves the test account (CLEANUP.md step 4.21)
+  test-check-report.sh  test of that check
   F1-SP-14/          one folder per spike row whose work has started, named by its qualified ID
     README.md        the report: purpose, method, result and impact
     ...              the spike's code
@@ -24,7 +26,7 @@ A spike folder is created when work on its row starts, never before. GitHub show
 
 1. **Planned.** The spike has a row in IMPLEMENTATION_PLAN section 2 with its pass criteria. Nothing runs without a row (AGENTS.md section 4).
 2. **Built and run.** Its code goes in its own folder here and runs under the rules below.
-3. **Reported.** The report is written in the same folder as `README.md`, from [TEMPLATE.md](TEMPLATE.md): why the spike exists (purpose), what was done (method), what happened (result), and what it confirms or changes in the design (impact).
+3. **Reported.** The report is written in the same folder as `README.md`, from [TEMPLATE.md](TEMPLATE.md): why the spike exists (purpose), what was done (method), what happened (result), and what it confirms or changes in the design (impact). Everything published from the test account is plain ASCII text, at paths of plain letters, digits, `.`, `_` and `-`, so that it can be searched for private names; the pull request is opened outside the test account (CLEANUP.md step 4.21; a convention of this directory).
 4. **Recorded.** The plan row's status changes from "not run", and every record the result touches is updated in the same pull request (AGENTS.md section 5 step 5, section 6).
 5. **Archived.** The code stays in its folder beside the report, frozen as the record of what was run (ADR 0047, amendment of 2026-12-14). Product code never imports it. A later run of the same row, for example on a new macOS version, is recorded in the same report (IMPLEMENTATION_PLAN section 2.1, "Record per run").
 

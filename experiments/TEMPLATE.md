@@ -74,7 +74,7 @@ One line for each row of the table in experiments/CLEANUP.md section 3 that name
 
 | Row | Answer | Evidence |
 |---|---|---|
-| `<number and place>` | `<yes, nothing there, no, or no check possible; in row 1 also "yes, except the GitHub login", which is accepted>` | `<the check that was made and what it showed; what stays, and why; no account name, home path or secret>` |
+| `<number and place>` | `<yes, nothing there, no, or no check possible>` | `<the check that was made and what it showed; what stays, and why; no account name, home path or secret>` |
 
 ## Impact
 
