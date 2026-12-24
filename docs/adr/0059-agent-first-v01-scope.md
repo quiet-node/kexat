@@ -1406,8 +1406,8 @@ Proposed; it takes effect only when the maintainers accept it. It corrects one s
 
 **Context.** The ruling says that after a restore an old copy of the key file can no longer forge a backup that passes the check. That holds only for a restore done with the new recovery key. The check key and the backup recipient are derived from the recovery key, so a restore done with the old recovery key uses the old ones.
 
-**Decision.** The effect is stated as follows. After a restore, whoever holds the old K_auth and the old backup recipient, for example from an old copy of the key file and the database, can no longer forge a backup that passes a restore done with the new recovery key. They can still forge one that passes a restore done with the old recovery key.
+**Decision.** The effect is stated as follows. After a restore, whoever holds the old K_auth and the old backup recipient, for example from an old copy of the key file together with the database of the same time, can no longer forge a backup that passes a restore done with the new recovery key. They can still forge one that passes a restore done with the old recovery key.
 
 **Security implications.** No guard, key or step changes, and no claim of SEC section 11 changes. The limit ends for the owner when no restore is ever done with the old recovery key again. What the restore tells the owner about that key is open as PRD OQ-173.
 
-**Evidence.** SA 6.14 step 5 (what a restore replaces), ADR 0016 (K_auth and the recipient are derived from the recovery key), THREAT_MODEL T-064 and T-065. Read in the repository on 2026-12-24.
+**Evidence.** SA 6.14 step 5 (what a restore replaces), ADR 0016 (K_auth and the recipient are derived from the recovery key), THREAT_MODEL T-064 and T-065. VERIFIED 2026-12-24 by reading these records.
