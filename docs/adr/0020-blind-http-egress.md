@@ -249,4 +249,4 @@ Proposed until the CTO session accepts it under PRD PD-112, with an approval com
 
 **Security implications.** No guard is loosened and no security claim is added.
 
-**Evidence.** The text of PRD PD-134 and of the two earlier amendments named here. No outside fact is used.
+**Evidence.** The text of PRD PD-134, of the amendment of 2026-12-22 named here and of the amendment of 2026-12-24 on the timing case of F4/S2. No outside fact is used.
