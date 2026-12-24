@@ -345,6 +345,8 @@ Applications/LM Studio.app
 Library/Application Support/Google/Chrome
 Library/Caches/Google/Chrome
 Library/Application Support/Bitwarden
+Library/Application Support/Bitwarden CLI
+Library/Containers/com.bitwarden.desktop
 PLACES
 }
 
@@ -360,6 +362,20 @@ _spike_software_home() {
     [ "$_home" = "/Users/$TEST_ACCOUNT" ] || { echo "REFUSE: $_home"; return 1; }
 }
 
+_spike_software_launcher() {
+    case "$1" in
+        .local/bin/claude) _data="$_home/.local/share/claude" ;;
+        .local/bin/codex | .local/bin/codex-code-mode-host) _data="$_home/.codex" ;;
+        *) echo "REFUSE: $_home/$1 is a symbolic link"; return 1 ;;
+    esac
+    _to="$(readlink "$_home/$1")" || { echo "CANNOT READ: $_home/$1"; return 2; }
+    case "$_to/" in
+        */../*) echo "REFUSE: $_home/$1 points to $_to"; return 1 ;;
+        "$_data"/?*) return 0 ;;
+        *) echo "REFUSE: $_home/$1 points to $_to"; return 1 ;;
+    esac
+}
+
 _spike_software_state() {
     _sdir="$_home"
     _rest="$1"
@@ -367,7 +383,11 @@ _spike_software_state() {
         [ -x "$_sdir" ] && [ -r "$_sdir" ] || { echo "CANNOT READ: $_sdir"; return 2; }
         _part="${_rest%%/*}"
         [ -e "$_sdir/$_part" ] || [ -L "$_sdir/$_part" ] || return 3
-        [ "$_part" != "$_rest" ] || return 0
+        if [ "$_part" = "$_rest" ]; then
+            [ -L "$_sdir/$_part" ] || return 0
+            _spike_software_launcher "$1"
+            return
+        fi
         [ ! -L "$_sdir/$_part" ] || { echo "REFUSE: $_sdir/$_part is a symbolic link"; return 1; }
         [ -d "$_sdir/$_part" ] || { echo "REFUSE: $_sdir/$_part is not a directory"; return 1; }
         _sdir="$_sdir/$_part"
@@ -376,7 +396,7 @@ _spike_software_state() {
 }
 
 spike_software_list() {
-    _spike_software_home || return
+    _spike_ready && _spike_software_home || { echo "LISTING FAILED: test software"; return 2; }
     _spike_software_places | {
         _res=0
         while IFS= read -r _place; do
@@ -397,6 +417,7 @@ spike_software_list() {
 
 spike_software_check() {
     unset SPIKE_SOFTWARE_OK
+    _spike_ready || return
     _hit="$(_spike_software_places | while IFS= read -r _place; do
         if [ "$_place" = "${1:-}" ]; then echo yes; fi
     done)"
@@ -414,7 +435,7 @@ spike_software_check() {
 }
 ```
 
-What they do. Each prints one line that starts with `REFUSE`, `CANNOT READ`, `ABSENT`, `LISTING FAILED` or an `-ok` word, and returns 0 only on success.
+What they do. Each check prints a line that starts with `REFUSE`, `CANNOT READ`, `ABSENT` or an `-ok` word, and returns 0 only on success. The two listing functions, `spike_list` and `spike_software_list`, print what they found and return 1, or print a `none:` line and return 0, or print `LISTING FAILED` and return 2, with a `REFUSE` or `CANNOT READ` line before it where one gives the reason; a return of 2 never means that nothing was found.
 
 - `spike_prefix_check` accepts only a prefix of at least five letters, digits, dots and hyphens that contains a dot, does not start or end with a dot or start with a hyphen, has no empty label, and is not `com.apple` or under it in any letter case. Only then it sets `SPIKE_PREFIX_OK` and `SPIKE_RE`, a pattern that matches the prefix only as a whole identifier or followed by a dot, so `com.example` never matches `com.example2`, `com.example-x` or `org.com.example`. `experiments/verify-clean.sh` applies the same rule. Every other function refuses to run until `spike_prefix_check` has succeeded for the current `SPIKE_PREFIX`.
 - `spike_list COMMAND ...` runs one listing command and checks its own exit status, and the status of the filter, before reading the output. If either fails it prints `LISTING FAILED` and returns 2; otherwise it prints the lines that hold the prefix (return 1) or `none:` with the command (return 0). It drops launchd override lines that end `=> enabled`, which are not spike state (4.3).
@@ -427,7 +448,7 @@ What they do. Each prints one line that starts with `REFUSE`, `CANNOT READ`, `AB
 - `spike_token_check` accepts `TOKEN` only if it is a number that does not appear in the references saved before the spike (`PF_REFS_BEFORE`) and does appear in the current `sudo pfctl -s References` (`man pfctl`: "pid/name of enabler, token, timestamp"), so it never releases an enable reference that existed before the spike. It sets `SPIKE_TOKEN_OK`. The exact text of the references listing is UNVERIFIED until it is recorded.
 - `spike_cert_check KEYCHAIN` requires a `CA_NAME` that is the spike prefix or begins with the prefix and a dot or a space, and a 40-digit hexadecimal `SHA1`. It lists every certificate in the keychain with `security find-certificate -a -Z` (`man security`: `-a` finds all, `-Z` prints the SHA-256 and SHA-1 hashes; `find-certificate` has no option that searches by hash), requires that exactly one certificate has that SHA-1, that its `alis` attribute (the common name in the output observed on 2026-12-13) equals `CA_NAME`, and that no other certificate in the keychain has that name, prints what it found, and sets `SPIKE_CERT_OK` and `SPIKE_CERT_KEYCHAIN`.
 - `spike_cert_file_check FILE` needs a successful `spike_cert_check` and accepts the certificate file only if it holds one certificate whose SHA-1 (computed with `base64 -d` and `shasum -a 1`, `man base64`, `man shasum`, over the DER bytes) equals `SPIKE_CERT_OK`. It sets `SPIKE_CERT_FILE_OK`.
-- `spike_software_list` and `spike_software_check PLACE` are for test software of IMPLEMENTATION_PLAN 2.2 item 5, which does not carry the spike prefix (rule 3). Both work only in the account that `TEST_ACCOUNT` names, never as root and never in an administrator account, so the owner's own copy of a program in the daily account is out of their reach. Both read one fixed list, `_spike_software_places`, of places below the home folder of the test account, and refuse a place that is reached through a symbolic link. The first prints each listed place that exists (return 1), or `none:` (return 0), or `LISTING FAILED` when a folder cannot be read or a place is refused (return 2). The second accepts only a place that is on the list, letter for letter, and exists, and sets `SPIKE_SOFTWARE_OK`; it returns 3 with `ABSENT` when the place does not exist. The list changes only through review. These two functions were tested in `bash` and `dash` on Linux on 2026-12-24 with a stand-in home folder; their behaviour in `zsh` and on macOS is UNVERIFIED until a run there records it.
+- `spike_software_list` and `spike_software_check PLACE` are for test software of IMPLEMENTATION_PLAN 2.2 item 5, which does not carry the spike prefix (rule 3). Both work only in the account that `TEST_ACCOUNT` names, never as root and never in an administrator account, so the owner's own copy of a program in the daily account is out of their reach. Both read one fixed list, `_spike_software_places`, of places below the home folder of the test account, and refuse a place that is reached through a symbolic link or is itself one, because removing a link leaves the data it points to. The only links they accept are the launchers `.local/bin/claude`, `.local/bin/codex` and `.local/bin/codex-code-mode-host`, and only when the link text is an absolute path, without a `..` part, below the listed data folder of the same program (`.local/share/claude` or `.codex`). The first prints each listed place that exists (return 1), or `none:` (return 0), or `LISTING FAILED` when the prefix check or the account is refused, a folder cannot be read or a place is refused (return 2). The second accepts only a place that is on the list, letter for letter, and exists, and sets `SPIKE_SOFTWARE_OK`; it returns 3 with `ABSENT` when the place does not exist. The list changes only through review. These two functions were tested in `bash` and `dash` on Linux on 2026-12-24 with a stand-in home folder, with a link in place of each listed place among the cases; their behaviour in `zsh` and on macOS is UNVERIFIED until a run there records it.
 
 **Run `spike_prefix_check` first in every session, and do not continue unless it prints `prefix-ok`.**
 
@@ -560,11 +581,12 @@ Commands and flags are checked against the manual pages of macOS 27.0.1 (build 2
 - The unpacked spike extension (F4/S5, SA/S-11): remove it by hand in Chrome, as the product does (SA 6.19 step 3). A user-level native messaging manifest written by SA/S-11 item 7: remove it with `spike_target_check "${TARGET:?}" && rm -- "${SPIKE_TARGET_OK:?}"` (the path is open, PRD OQ-105).
 - Backup files written to iCloud Drive, Dropbox or an external drive (F5/SP-4): delete the spike folders by their recorded paths; cloud copies sync off the Mac, so check the cloud service's own deleted-items view.
 - Test software installed on the host for the spike (section 1, PRD PD-133), one program at a time, in the test account:
-  - Before: sign it out of its test accounts and quit it, with its background services. Where the report records a launchd job, a login item or a keychain item that the program itself created, remove it with the program's own command or by hand in System Settings or Keychain Access, and record it; no command of this file removes it.
-  - List: `spike_software_list`. Compare what it prints with the places the report records. A place that is printed and is not in the report, or that is in the report and is not on the list of `_spike_software_places`, stops the cleanup (rule 8); a missing place is added to the list through review, never removed by another command.
+  - Before the installation: the list covers Claude Code and Codex from the vendor's own install script, OpenCode from its install script, LM Studio, the stable channel of Chrome, and Bitwarden's desktop app. Another channel or build (Chrome Beta, Dev, Canary or for Testing, Chromium), another program, or an installation through a package manager such as Homebrew or npm needs its places added to the list, through review, before it is installed.
+  - Before the removal: sign it out of its test accounts and quit it, with its background services. Where the report records a launchd job, a login item or a keychain item that the program itself created, remove it with the program's own command or by hand in System Settings or Keychain Access, and record it; no command of this file removes it.
+  - List: `spike_software_list`. Compare what it prints with the places the report records. A place that is printed and is not in the report, or that is in the report and is not on the list of `_spike_software_places`, stops the cleanup (rule 8); a missing place is added to the list through review, never removed by another command. A place refused as a symbolic link stops the cleanup too: the data it points to is still there. `rm -R` removes a link inside a listed place and not what it points to, so data that the report records outside the listed places is a missing place as well.
   - Remove, for each place that the listing printed and the report names: `spike_software_check "${SOFTWARE_PLACE:?}" && rm -R -- "${SPIKE_SOFTWARE_OK:?}"`. A line that an installer added to a shell start-up file, such as `~/.zshrc`, is removed by hand to the state the report recorded before the installation.
   - Verify: `spike_software_list` prints `none: test software` and returns 0, and no process, launchd job, login item or keychain item that the report records for the program is left.
-  - Where the list comes from (read on 2026-12-24): the setup page of Claude Code for its launcher, versions and settings; the install script and the configuration page of Codex; the install script, the configuration page and the troubleshooting page of OpenCode; the model import page of LM Studio for `.lmstudio`; Chromium's `docs/user_data_dir.md` for Chrome's profile and cache; and Bitwarden's data storage page. The names of the three app bundles, that each app can be installed in the test account's own `Applications` folder, and that a program writes nowhere else are UNVERIFIED until a run records them. OpenCode's documentation names a cache folder without its path, and no place is listed for the iCloud and Dropbox accounts, whose folders the backup item above covers; a Dropbox app needs its places added to the list first.
+  - Where the list comes from (read on 2026-12-24): the setup page of Claude Code for its launcher, versions and settings; the install script and the configuration page of Codex; the install script, the configuration page and the troubleshooting page of OpenCode; the model import page of LM Studio for `.lmstudio`; Chromium's `docs/user_data_dir.md` for Chrome's profile and cache; and Bitwarden's data storage page, which names one macOS folder for the direct download, one for the Mac App Store build and one for its command-line program; all three are listed. Whether macOS lets a terminal remove a folder below `Library/Containers` is UNVERIFIED; if it refuses, the cleanup is not done until the folder is gone. The names of the three app bundles, that each app can be installed in the test account's own `Applications` folder, and that a program writes nowhere else are UNVERIFIED until a run records them. OpenCode's documentation names a cache folder without its path, and no place is listed for the iCloud and Dropbox accounts, whose folders the backup item above covers; a Dropbox app needs its places added to the list first.
 
 ## 5. Settings that carry no spike name
 
