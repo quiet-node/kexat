@@ -45,7 +45,7 @@ The report is public, so it holds no account name, home path, computer name, add
 | 8 | Privacy permissions | H, G | every host row; the guest tool | Owner | Owner, against the private note |
 | 9 | Running processes, launchd jobs, login items | H, G | every host row; the guest tool | Owner | Owner, with `verify-clean.sh` and by eye |
 | 10 | Every copy of a spike app or command-line program | H, G | every host row; a guest row whose program is built on the host | Owner | Owner, with a search |
-| 11 | Test software of plan 2.2 item 5, with its data | H, G | none on the host by plan; in a guest run only by mistake | Owner | Owner, against the private note |
+| 11 | Test software of plan 2.2 item 5, with its data | H, G | no host row of the plan names it; in a guest run only by mistake | Owner | Owner, against the private note |
 | 12 | Test certificates, signing identities, trust settings | H, G | F1/SP-1; in any other run only by mistake | Owner | Owner, with `security` and Keychain Access |
 | 13 | Settings: fingerprints, Touch ID, Watch unlock, sleep, keyboard, Remote Login, debugging | H, G | F1/SP-2, F1/SP-4, F1/SP-10 | Owner | Owner, against the private note |
 | 14 | Other files in the home of the test account, and its Trash | H, G | every row | Owner | Owner, with a search and by eye |
