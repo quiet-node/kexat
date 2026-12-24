@@ -62,11 +62,11 @@ The raw results of each step and of each attempt count the criteria ask for (for
 ### Outcome
 
 - **Result:** `<pass, fail with the named fallback taken, or fail, stop and escalate (plan 2.1 "Outcome")>`
-- **Timing part:** `<not applicable, open until measured on the owner's Mac in the test account, or the measured result (PRD PD-134); while it is open, the Result covers the other criteria only>`
+- **Timing part:** `<not applicable, open until measured on the owner's Mac in the test account, or the measured result (PRD PD-134). "Open" beside a Result that covers the other criteria only is allowed for a guest row that PRD PD-134 (b) lists and for no other row: any other row whose timing criterion is not met is not recorded as pass, and its guest timing is written as a guest value (PRD OQ-107)>`
 - **Fallback taken:** `<none, or the fallback from the row's Fallback cell>`
 - **ADR amendment accepted (by the maintainers or, for an engineering matter, the CTO session) before the dependent work package starts:** `<not applicable, or the ADR, amendment date and acceptance (plan 2.1 "Outcome"; plan 2.7)>`
 - **Pre-approved by:** `<the ADR or PD row that pre-approved the fallback; if none, the fallback is not taken and the work stops (AGENTS.md section 6); write the ADR or PRD section 21 entry raised instead>`
-- **Cleanup done and verified:** `<yes or no, the date, and the evidence that experiments/CLEANUP.md section 6 asks for; not applicable only if the spike changed nothing outside the test account; for a guest run, deleting the guest is its cleanup (PD-98)>`
+- **Cleanup done and verified:** `<yes or no, the date, and the evidence that experiments/CLEANUP.md section 6 asks for; not applicable only if the spike changed nothing outside the test account and installed no test software on the host (PRD PD-133); for a guest run, deleting the guest is its cleanup (PD-98)>`
 
 ## Impact
 

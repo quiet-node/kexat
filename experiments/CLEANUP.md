@@ -7,6 +7,7 @@ This procedure undoes what a spike leaves on the owner's Mac outside the separat
 ## 1. Principle
 
 - Every spike report records what the spike created outside the test account: each launchd job, account, group, file and directory path, package receipt, keychain item, key, setting and permission, with its exact name. The table in section 2 is a floor taken from the records, not the full list; the report of each run is the authority for what that run created.
+- The report also records all test software (IMPLEMENTATION_PLAN 2.2 item 5) that was installed on the host for the spike, the test account included: its name and version, where it was installed, where its data lives and which test accounts it was signed in to. It is removed with its data when the result of the spike is recorded and does not stay installed between spikes (PRD PD-133).
 - Cleanup runs after every spike that touched system state, and the clean state (section 6) is verified and recorded in the spike report before the next spike starts.
 - Settings that carry no spike name (section 5) are recorded as "value before" when the spike starts and restored to that value at cleanup.
 - No backup exists, and none is required before a spike (PD-98). When cleanup cannot reach the clean state on the host, the next spike does not start and the matter goes to maintainers (rule 8).
@@ -468,6 +469,7 @@ Commands and flags are checked against the manual pages of macOS 27.0.1 (build 2
 - MCP client registrations of the spike (F4/S1, F3/S11; SA 6.19 step 3): remove each with the client's own remove command and record it. The records do not give each client's configuration path.
 - The unpacked spike extension (F4/S5, SA/S-11): remove it by hand in Chrome, as the product does (SA 6.19 step 3). A user-level native messaging manifest written by SA/S-11 item 7: remove it with `spike_target_check "${TARGET:?}" && rm -- "${SPIKE_TARGET_OK:?}"` (the path is open, PRD OQ-105).
 - Backup files written to iCloud Drive, Dropbox or an external drive (F5/SP-4): delete the spike folders by their recorded paths; cloud copies sync off the Mac, so check the cloud service's own deleted-items view.
+- Test software installed on the host for the spike (section 1, PRD PD-133): sign it out of its test accounts, remove it, and delete its data at the places the report records. The records give no step per program, so the report states the exact steps used.
 
 ## 5. Settings that carry no spike name
 
@@ -511,6 +513,7 @@ Run in this order after the steps above, each in the account section 3.3 names. 
 7. No test CA is in system or admin trust (administrator account) or in user trust (test account) (4.13).
 8. Every setting of section 5 equals its value before the spike.
 9. The test account's MCP registrations, extension and cloud folders from the spike are removed (4.14).
+10. No test software that the report lists, and none of its data, is left on the host (4.14, PRD PD-133).
 
 Record in the spike report, in the field "Cleanup done and verified": yes or no, the date, and the evidence: the exact commands run with their output (no secret values, rule 7), the exit status of each `experiments/verify-clean.sh` run, each section 5 value before and after, and any item that could not be removed with the reason. If the answer is no, the next spike does not start; the item is raised to maintainers (rule 8), and no backup exists to restore from (PD-98).
 
