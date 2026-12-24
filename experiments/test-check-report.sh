@@ -154,4 +154,6 @@ rm bin/find
 chmod +x bin/awk
 CHANGED="$work/case/report/pull-request.txt" PATH="$work/bin:$PATH" \
     expect_call "a folder that changes during the check" 1 case/report case/names.txt
+printf '#!/bin/sh\nexit 2\n' > bin/awk
+PATH="$work/bin:$PATH" expect_call "a search for names that fails" 1 case/report case/names.txt
 exit "$failures"

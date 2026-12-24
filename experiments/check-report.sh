@@ -87,10 +87,11 @@ if [ -n "$names" ]; then
         }'
     hits="$({
         find . ! -name . | while IFS= read -r path; do
-            printf '%s\n' "$path" | NAMES="$list" awk -v place="path $path" "$search" || echo "awk failed"
-            [ -d "$path" ] || NAMES="$list" awk -v place="$path" "$search" < "$path" || echo "awk failed"
+            printf '%s\n' "$path" | NAMES="$list" awk -v place="path $path" "$search" || echo "the search failed: $path"
+            [ -d "$path" ] || NAMES="$list" awk -v place="$path" "$search" < "$path" || echo "the search failed: $path"
         done
     } 2>&1)"
+    case "$hits" in *"the search failed"*) stop_on "$hits" ;; esac
 fi
 [ "$(checksum 2>&1)" = "$before" ] || stop_on "the folder changed during the check"
 
