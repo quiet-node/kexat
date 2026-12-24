@@ -1,6 +1,8 @@
 #!/bin/sh
-# Test of verify-clean.sh with stand-ins for the macOS commands it calls. It runs on
-# any system with a POSIX shell, reads no real state and needs no root.
+# Test of verify-clean.sh with stand-ins for the macOS commands it calls. It needs
+# only a POSIX shell with mktemp, no root, and changes nothing outside its temporary
+# folder. On a Mac verify-clean.sh still lists the names in the real /Library
+# folders, so a spike file that was left there makes the first case fail.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$(mktemp -d)"

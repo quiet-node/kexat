@@ -8,7 +8,7 @@ This guide removes what a spike leaves behind and checks that it is gone. It exi
 
 ## 1. Rules
 
-1. **The owner does the cleanup in the test account,** in a Terminal window in which no agent program runs. No agent runs a cleanup command. The rows for GitHub and for the report (20 and 21) are the exception: the author of the report does them.
+1. **The owner does the cleanup in the test account,** in a Terminal window in which no agent program runs. No agent runs a cleanup command. The rows for GitHub and for the report (20 and 21) are the exception: the author of the report does them, except the search for private names in row 21, which needs the private note.
 2. **An administrator step is done by the owner in person** (PD-98), in the System Settings or Finder window that asks for it, never with `sudo`. The steps say where one can be needed.
 3. **List, read, then remove.** Remove only what the listing showed and the spike made. Remove by exact path or exact name, never with a wildcard, and never by sending a listing into a removal command.
 4. **An empty result counts only when the listing itself worked, in the right account.** Check first with `id -un` that this is the test account: in another account the listings show nothing and look clean. Where a command says that it may not read a folder, open that folder in Finder and look.
@@ -27,7 +27,7 @@ The report is public, so it holds no account name, home path, computer name, add
 - the settings of row 13;
 - the names that `ls -A` shows in `~`, `/Applications`, `~/Applications`, `~/Library/Application Support`, `~/Library/LaunchAgents` and `~/Library/Keychains`.
 
-**During the run,** write down each thing as it is made: every key and the app that made it, every copied key blob, captured ciphertext, app copy, command-line program and library with its full path, every online account, cloud folder, drive, guest and shared folder that was used, and every setting that was changed.
+**During the run,** write down each thing as it is made: every key and the app that made it, every copied key blob, captured ciphertext, app copy, command-line program, library and safety copy of a keychain file with its full path, the account name and computer name of every guest, every online account, cloud folder, drive, guest and shared folder that was used, and every setting that was changed.
 
 ## 3. What a spike can leave, who removes it and who checks it
 
@@ -46,7 +46,7 @@ The report is public, so it holds no account name, home path, computer name, add
 | 9 | Running processes, launchd jobs, login items | H, G | every host row; the guest tool | Owner | Owner, with `verify-clean.sh` and by eye |
 | 10 | Every copy of a spike app or command-line program | H, G | every host row; a guest row whose program is built on the host | Owner | Owner, with a search |
 | 11 | Test software of plan 2.2 item 5, with its data | H, G | none on the host by plan; in a guest run only by mistake | Owner | Owner, against the private note |
-| 12 | Test certificates, signing identities, trust settings | H, G | none on the host by plan; only by mistake | Owner | Owner, with `security` and Keychain Access |
+| 12 | Test certificates, signing identities, trust settings | H, G | F1/SP-1; in any other run only by mistake | Owner | Owner, with `security` and Keychain Access |
 | 13 | Settings: fingerprints, Touch ID, Watch unlock, sleep, keyboard, Remote Login, debugging | H, G | F1/SP-2, F1/SP-4, F1/SP-10 | Owner | Owner, against the private note |
 | 14 | Other files in the home of the test account, and its Trash | H, G | every row | Owner | Owner, with a search and by eye |
 | 15 | Files of the test account outside its home | H, G | every row | Owner | Owner, with a search |
@@ -55,7 +55,7 @@ The report is public, so it holds no account name, home path, computer name, add
 | 18 | System records: crash reports, system log, network records | H, G | every row | Owner for crash reports of the account; the rest ages out | Owner for these crash reports; no check for the rest |
 | 19 | Content of deleted files: disk blocks, swap, local snapshots, a backup of the Mac | H, G | every row | Nobody | No check is possible |
 | 20 | GitHub: run logs, artifacts, caches, test packages, attestations | C, G | F2/S-1, SA/S-26, TM/SP-23 | Author of the report | Author of the report, on the run and release pages |
-| 21 | The public report, its raw output and pull request | H, G, C | every row | Author of the report, before publishing | Author of the report, then the reviewers of the pull request |
+| 21 | The public report, its raw output and pull request | H, G, C | every row | Author of the report, before publishing | Owner, with a search for the private names; then the reviewers of the pull request |
 
 **What is not in the table.** Everything else that a run makes inside a guest goes with row 5: role accounts, daemons, the install root, packet-filter rules, installer receipts, the root-owned background job of the backup copier (SA/S-14), the core-owned backup directory and its copier (SA/S-22), and any memory dump. None of these may exist on the host; section 5 looks there for the accounts, daemons, receipts and install root. Rows that are blocked under PRD OQ-106 (for example F4/S5, SA/S-11 and F2/S-2) do not run, so they leave nothing; this table is checked against such a row when a ruling lets it run. F5/SP-11 leaves only a review record.
 
@@ -67,13 +67,13 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 
 ### 4.1 Online accounts
 
-- **Remove.** Before the guest is deleted, sign out of every online account in it; on a host run, sign out in the test account. That includes a GitHub login and iCloud. Then, at each service, delete the test items, keys and conversations of the run, end its sessions, and remove the guest or the Mac's test account from the list of devices, also when the sign-out worked. On each remote SSH host, remove the key line that the run added.
+- **Remove.** Before the guest is deleted, sign out of every online account in it; on a host run, sign out in the test account. That includes a GitHub login and iCloud. Then, at each service, delete the test items, keys and conversations of the run, end its sessions, and remove the guest or the Mac's test account from the list of devices, also when the sign-out worked. A login that a later row still needs (the website in row 2, GitHub in rows 20 and 21) is ended right after that row. On each remote SSH host, remove the key line that the run added.
 - **Check.** The service lists no device, session or key of the run. What the service keeps internally cannot be checked.
 
 ### 4.2 Cloud copies
 
 - **Remove.** Delete the spike folders on the website of the service, then delete them from its deleted items. Deleting the guest does not remove them.
-- **Check.** The website shows neither the folders nor a deleted or older version of them.
+- **Check.** The website shows neither the folders nor a deleted or older version of them. Then sign out of it.
 
 ### 4.3 External drive
 
@@ -82,20 +82,20 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 
 ### 4.4 Shared folder and clipboard
 
-- **Remove.** Remove the shared folder from the settings of the guest, then delete the folder on the host. Empty the clipboard with `pbcopy < /dev/null`, after the last copy from a guest.
+- **Remove.** First copy the results that the report needs from the guest to the host, never a memory dump (PD-133). Then remove the shared folder from the settings of the guest, then delete the folder on the host. Empty the clipboard with `pbcopy < /dev/null`.
 - **Check.** The folder is gone, and `pbpaste` prints nothing.
 
 ### 4.5 The guest
 
-- **Remove.** Do rows 1 to 4 first. Copy the results that the report needs to the host, never a memory dump (PD-133). A guest that holds a memory dump is deleted once the report is written. Delete the guest in the guest tool together with its data, then every clone, snapshot, saved state and copied disk image (QA/S-5 makes one), and empty the Trash.
+- **Remove.** Do rows 1 to 4 first. A guest that holds a memory dump is deleted once the report is written. Delete the guest in the guest tool together with its data, then every clone, snapshot, saved state and copied disk image (QA/S-5 makes one), and empty the Trash.
 - **Check.** The guest tool lists no guest. `find ~ -name '*.utm' -print` and `find ~ -size +5G -print` show no guest and no disk image. A restore image belongs to row 16.
 
 ### 4.6 Keys and keychain items
 
 - **Remove.** Delete the keys with the delete function of the spike app that made them, before any app copy is removed, since another build may not be able to see them. If several builds made keys, use each of them. Then list and delete what the spike wrote to the login keychain, with `KEYCHAIN_ID` set to the keychain identifier of plan 2.1 "Identity values": `security find-generic-password -s "${KEYCHAIN_ID:?}"`, then `security delete-generic-password -s "${KEYCHAIN_ID:?}"`, and the same with `find-internet-password` and `delete-internet-password`, until nothing is found. Delete any login of the run that Keychain Access or Passwords saved on the host; a guest run can leave one too.
-- **Check.** The lookup function of the same app finds no key, and both `find` commands exit with status 44 (item not found, observed on 2026-12-13). If the app is already gone, this check cannot be made, and the answer for this row is no. If no spike app ran on the host, as in most guest runs, only the `find` commands and Keychain Access apply.
+- **Check.** `ls -A ~/Library/Keychains` shows no file of the run, compared with the private note, the lookup function of the same app finds no key, and both `find` commands exit with status 44 (item not found, observed on 2026-12-13). If the app is already gone, this check cannot be made, and the answer for this row is no. If no spike app ran on the host, as in most guest runs, the lookup does not apply.
 - **Limits.** `security` finding nothing is no proof: whether it sees every kind of keychain item is UNVERIFIED, and no tool is known that lists every Secure Enclave key. Whether a deleted key or a copied key blob can still be used is open (PRD OQ-104).
-- **F1/SP-8.** This row damages the keychain of the test account on purpose. Delete the safety copies it made. The keychain cannot be shown to be sound afterwards, so the answer for this row is no, and rule 8 applies.
+- **F1/SP-8.** This row damages the keychain of the test account on purpose. Put the keychain files back from the safety copies that the run made, then delete the copies. The keychain cannot be shown to be sound afterwards, so the answer for this row is no, and rule 8 applies.
 
 ### 4.7 Key blobs and captured ciphertext
 
@@ -114,8 +114,8 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 
 ### 4.10 Spike apps and programs
 
-- **Remove.** Do rows 6 to 9 first. Delete every copy: the genuine build, updated and older ones, the second app, unsigned ones, command-line programs, and the copies in the build folder of Xcode (`~/Library/Developer/Xcode/DerivedData`). An app is a folder: `rm -R -- "<path>"`.
-- **Check.** `find ~ /Applications /Users/Shared -name '*.app' -prune -print` shows no spike app, and no command-line program is left at a path of the private note.
+- **Remove.** Do rows 6 to 9 first. Delete every copy: the genuine build, updated and older ones, the second app, unsigned ones, command-line programs, libraries (`.dylib`), and the copies in the build folder of Xcode (`~/Library/Developer/Xcode/DerivedData`). An app is a folder: `rm -R -- "<path>"`.
+- **Check.** `find ~ /Applications /Users/Shared -name '*.app' -prune -print` shows no spike app, and no command-line program or library is left at a path of the private note.
 
 ### 4.11 Test software
 
@@ -124,8 +124,8 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 
 ### 4.12 Certificates, identities and trust
 
-- **Remove.** None belongs on the host: spikes are ad hoc signed, and the test certificate authority is never in system trust on a production Mac (plan 2.2 item 5). If the check finds one, write it down and raise it (rule 8), then delete the certificate and its key in Keychain Access.
-- **Check.** `security find-identity -p codesigning` lists no identity, `security dump-trust-settings` lists no test certificate, and Keychain Access shows none in the login and System keychains.
+- **Remove.** None may stay on the host. Delete a certificate that the plan row used, with its key, in Keychain Access. If the check finds one that the plan row does not name, write it down and raise it (rule 8) before it is deleted: spikes are ad hoc signed, and the test certificate authority is never in system trust on a production Mac (plan 2.2 item 5).
+- **Check.** `security find-identity -p codesigning` lists no identity, `security dump-trust-settings` lists no test certificate (on a clean account it ends with an error that says "No Trust Settings were found", which is the good result here), and Keychain Access shows none in the login and System keychains.
 
 ### 4.13 Settings
 
@@ -134,7 +134,7 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 
 ### 4.14 Other files in the home
 
-- **Remove.** Delete the build output, results and screenshots of the run once the report holds what it needs, its downloads (with any disk image still open), the settings and data folders of the spike apps in `~/Library`, the lines of the guest and test servers in the list of known SSH hosts (`ssh-keygen -R <address>`), and the commands of the run in the shell history. Clear and close the Terminal windows that showed a guest password. Then empty the Trash. The clone of this repository can stay if `git status --short --ignored` prints nothing in it.
+- **Remove.** Delete the build output, results and screenshots of the run once the report holds what it needs, its downloads (with any disk image still open), the settings and data folders of the spike apps in `~/Library`, the lines of the guest and test servers in the list of known SSH hosts (`ssh-keygen -R <address>`, then delete the copy `known_hosts.old` that it leaves beside the list), and the commands of the run in the shell history. Clear and close the Terminal windows that showed a guest password. Then empty the Trash. The clone of this repository can stay if `git status --short --ignored` prints nothing in it but the report of the run.
 - **Check.** `find ~ -iname '*kexat*' -print` shows nothing but that clone and crash reports (row 18), and Desktop, Documents, Downloads and the Trash hold nothing of the run.
 
 ### 4.15 Files outside the home
@@ -164,13 +164,13 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 
 ### 4.20 GitHub
 
-- **Remove.** Delete the artifacts and caches of the run once no later job of the chain needs them (`gh cache list`, `gh cache delete <id>`, and the run page for artifacts), and any test package or draft release. The run log stays, because the report links to it. If a log, artifact or cache holds a secret, delete it at once and raise it (rule 8). If it holds an input that made a job fail or the corpus of a failed job, save that privately first, then do the same (PD-131).
-- **Check.** The run page lists no artifact, `gh cache list` shows no cache of the run, and the release page shows no test package. A public attestation cannot be removed; the report names it.
+- **Remove.** Delete the artifacts and caches of the run once no later job of the chain needs them (`gh cache list --limit 1000`, `gh cache delete <id>`, and the run page for artifacts), and any test package or draft release. The run log stays, because the report links to it. If a log, artifact or cache holds a secret, delete it at once and raise it (rule 8). If it holds an input that made a job fail or the corpus of a failed job, save that privately first, then do the same (PD-131).
+- **Check.** The run page lists no artifact, `gh cache list --limit 1000` shows no cache of the run, and the release page shows no test package. A public attestation cannot be removed; the report names it.
 
 ### 4.21 The report
 
 - **Remove.** Before anything is pushed, take out of the report, the raw output, the screenshots and the pull request text every secret and every name that section 2 keeps private. What was public once cannot be taken back.
-- **Check.** Before the push, `grep -rnF -e "$(id -un)" -e "$(hostname -s)" experiments/<row-id>/`, run in the account that made the files, prints nothing; then read the files and look at each picture. The reviewers of the pull request look for the same.
+- **Check.** Before the push, `grep -rniF -- '<name>' experiments/<row-id>/` for each of these: the names that `id -un` and `hostname -s` print in the test account, and the account name and computer name of every guest in the private note. Every hit is an ordinary word and not the name. Then read the files and look at each picture. A C run has no such names, so there only the reading applies. The reviewers of the pull request look for the same.
 
 ## 5. The end check
 
