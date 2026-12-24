@@ -321,6 +321,41 @@ check "every committed vector has four columns and a well-formed recipient" $?
 check "a fifth column, a short recipient and a wrong symbol are refused" $?
 ! grep -qi 'AGE-SECRET-KEY' vectors.tsv
 check "vectors.tsv holds no identity text" $?
+grep -E '^ +(echo|printf) .# ' write-vectors.sh | sed -e 's/$/ || exit/' >"$tmp/header.sh"
+[ -s "$tmp/header.sh" ] && [ "$(/bin/bash "$tmp/header.sh")" = "$(grep '^#' vectors.tsv)" ]
+check "write-vectors.sh writes the comment lines of the committed vectors.tsv" $?
+
+# ---- The Rust program ----
+# Only the guest compiles it. Here its text is compared with derive-identity.py and with the calls in lib.sh and run.sh.
+bytes_of() { # file, name of a constant. Prints its text, with a zero byte as \0 in both languages.
+    sed -nE "s/^(const )?$2(: &\[u8\])? = b\"(.*)\";?\$/\3/p" "$1" | sed 's/\\x00/\\0/g'
+}
+rust_labels_match() { # file
+    local salt info
+    salt=$(bytes_of derive-identity.py SALT) && info=$(bytes_of derive-identity.py INFO)
+    [ -n "$salt" ] && [ "$info" = "${info%'\0'}"'\0' ] && [ "$(bytes_of "$1" SALT)" = "$salt" ] &&
+        [ "$(bytes_of "$1" INFO)" = "$info" ] && [ "$(bytes_of "$1" INFO_UNTERMINATED)" = "${info%'\0'}" ] &&
+        grep -qF '["seed-check"] => seed_check(INFO),' "$1" && grep -qF '["seed-check", "unterminated"] => seed_check(INFO_UNTERMINATED),' "$1"
+}
+grep -ohE '"\$BIN/rust-age" [a-z-]+( [a-z]+)?' lib.sh run.sh | sed 's/^[^ ]* //' | sort -u >"$tmp/calls.txt"
+rust_arguments_match() { # file
+    sed -nE 's/^ *\[(".*)\] => .*/\1/p' "$1" | sed -E -e 's/, [a-z]+$//' -e 's/[",]//g' | sort -u | cmp -s - "$tmp/calls.txt"
+}
+rust_labels_match src/main.rs
+check "the Rust program has the salt and the label of derive-identity.py, and the wrong label only for the negative control" $?
+rust_arguments_match src/main.rs && [ -s "$tmp/calls.txt" ]
+check "the Rust program takes the arguments that lib.sh and run.sh give it, and no other" $?
+missed=
+for fault in 's/v1\\0"/v1"/' 's|recovery-salt/v1|recovery-salt/v2|' 's/identity\/v1";/identity\/v1\\0";/' 's/seed_check(INFO)/seed_check(INFO_UNTERMINATED)/'; do
+    sed "$fault" src/main.rs >"$tmp/faulty.rs"
+    ! cmp -s src/main.rs "$tmp/faulty.rs" && ! rust_labels_match "$tmp/faulty.rs" || missed="$missed $fault"
+done
+for fault in 's/"unterminated"\]/"bare"]/' 's/\["recipient"\]/["public"]/'; do
+    sed "$fault" src/main.rs >"$tmp/faulty.rs"
+    ! cmp -s src/main.rs "$tmp/faulty.rs" && ! rust_arguments_match "$tmp/faulty.rs" || missed="$missed $fault"
+done
+[ -z "$missed" ]
+check "a changed label, salt or argument in the Rust program is noticed$missed" $?
 
 # ---- No inherited variable carries a key to a child program ----
 for name in KEY OTHER_KEY SYNTHETIC_KEYS key keys synthetic identity script_check vector expected; do
