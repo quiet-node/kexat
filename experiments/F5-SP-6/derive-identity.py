@@ -3,7 +3,7 @@
 
 Reads the recovery key as one line on standard input and writes the age identity to standard output, for example:
 
-    python3 derive-identity.py --labels raw --emit identity | age -d -i - backup.age
+    python3 derive-identity.py --emit identity | age -d -i - backup.age
 
 It uses the Python standard library only and writes no file.
 """
@@ -18,18 +18,14 @@ READ_AS = bytes.maketrans(b"OIL", b"011")
 TYPED_CAP = 64
 BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 SALT = b"recovery-salt/v1"
-INFO = {
-    # ADR 0016 as accepted: the label is its ASCII bytes.
-    "raw": b"backup-age-identity/v1",
-    # ADR 0016 amendment of 2026-12-13 (Proposed), rule 3: the label ends with one zero byte.
-    "terminated": b"backup-age-identity/v1\x00",
-}
+# ADR 0016 amendment of 2026-12-24: the label and then one zero byte.
+INFO = b"backup-age-identity/v1\x00"
 
 
 def recovery_key_bytes(typed):
     """Decode a typed recovery key into 17 big-endian bytes, the top 6 bits zero (SEC 5.5).
 
-    The accepted forms are those of "Byte form of RK" in the ADR 0016 amendment of 2026-12-22 (Proposed): at most 64 bytes, ASCII hyphens dropped, letters in either case, O read as 0, I and L as 1, then exactly 26 symbols.
+    The accepted forms are those of the ADR 0016 amendment of 2026-12-24: at most 64 bytes, ASCII hyphens dropped, letters in either case, O read as 0, I and L as 1, then exactly 26 symbols.
     """
     if len(typed) > TYPED_CAP:
         sys.exit("derive-identity: the recovery key is longer than 64 bytes")
@@ -72,14 +68,13 @@ def bech32(prefix, data):
 
 def main():
     parser = argparse.ArgumentParser(description="Derive the backup identity from a recovery key.")
-    parser.add_argument("--labels", choices=sorted(INFO), required=True)
     parser.add_argument("--emit", choices=("identity", "check"), required=True)
     arguments = parser.parse_args()
     if sys.stdout.isatty():
         sys.exit("derive-identity: refusing to show a key on a terminal; pipe the output into age")
     # One byte over the cap is enough to see that a line is too long.
     key = recovery_key_bytes(sys.stdin.buffer.readline(TYPED_CAP + 1).rstrip(b"\n"))
-    seed = hkdf_sha256(key, SALT, INFO[arguments.labels])
+    seed = hkdf_sha256(key, SALT, INFO)
     if arguments.emit == "identity":
         print(bech32("AGE-SECRET-KEY-PQ-", seed))
     else:

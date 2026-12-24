@@ -23,10 +23,10 @@ const LINE_CAP: u64 = 256;
 const BLOCK: usize = 64 * 1024;
 
 const SALT: &[u8] = b"recovery-salt/v1";
-/// ADR 0016 as accepted: the label is its ASCII bytes.
-const INFO_RAW: &[u8] = b"backup-age-identity/v1";
-/// ADR 0016 amendment of 2026-12-13 (Proposed), rule 3: the label ends with one zero byte.
-const INFO_TERMINATED: &[u8] = b"backup-age-identity/v1\0";
+/// ADR 0016 amendment of 2026-12-24: the label and then one zero byte.
+const INFO: &[u8] = b"backup-age-identity/v1\0";
+/// The label without its zero byte. It gives the wrong seed of the negative control in run.sh.
+const INFO_UNTERMINATED: &[u8] = b"backup-age-identity/v1";
 
 enum Failure {
     /// The check could not be made: wrong usage, unreadable input, missing file.
@@ -41,13 +41,13 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args.as_slice() {
-        ["seed-check", "raw"] => seed_check(INFO_RAW),
-        ["seed-check", "terminated"] => seed_check(INFO_TERMINATED),
+        ["seed-check"] => seed_check(INFO),
+        ["seed-check", "unterminated"] => seed_check(INFO_UNTERMINATED),
         ["recipient"] => recipient(),
         ["encrypt", recipient] => encrypt(recipient),
         ["decrypt", file] => decrypt(file),
         _ => Err(Failure::Setup(
-            "usage: seed-check raw|terminated, recipient, encrypt RECIPIENT, decrypt FILE".into(),
+            "usage: seed-check [unterminated], recipient, encrypt RECIPIENT, decrypt FILE".into(),
         )),
     };
     match result {

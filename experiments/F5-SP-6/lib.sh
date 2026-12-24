@@ -5,7 +5,7 @@
 set -u
 set +a +x
 # Every variable of these scripts that holds key material. A name that the caller exported would carry the key into the environment of each child program.
-unset -v KEY OTHER_KEY SYNTHETIC_KEYS key seed identity script_identity script_check synthetic pairs
+unset -v KEY OTHER_KEY SYNTHETIC_KEYS key keys synthetic identity script_check vector expected
 umask 077
 ulimit -c 0
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -53,30 +53,30 @@ prepare() {
 }
 
 # Runs the candidate for the published derivation script.
-derive() { # recovery key, label reading, identity or check
-    printf '%s\n' "$1" | "${SANDBOX[@]}" "$PY" -I -B "$HERE/derive-identity.py" --labels "$2" --emit "$3"
+derive() { # recovery key, identity or check
+    printf '%s\n' "$1" | "${SANDBOX[@]}" "$PY" -I -B "$HERE/derive-identity.py" --emit "$2"
 }
 
 # Compares, for one recovery key: the seed between the script and the Rust side, the Bech32 text of the seed between the script and the Go library, and the recipient between the crate and the Go reference, which both must accept the identity. Sets RECIPIENT.
 # Returns 0 when all of this agrees, 1 when something differs or is not accepted, 2 when it could not be compared.
-derivation_agrees() { # recovery key, label reading
+derivation_agrees() { # recovery key
     local identity crate reference status
     RECIPIENT=
-    derive "$1" "$2" check >/dev/null || return 2
+    derive "$1" check >/dev/null || return 2
 
     # seed-check reads two lines only: the recovery key and the seed, which is the first line of the check output.
-    { printf '%s\n' "$1"; derive "$1" "$2" check; } | "${SANDBOX[@]}" "$BIN/rust-age" seed-check "$2"
+    { printf '%s\n' "$1"; derive "$1" check; } | "${SANDBOX[@]}" "$BIN/rust-age" seed-check
     status=$?
     echo "  seed, script against Rust: exit $status"
     [ "$status" = 0 ] || return $((status == 3 ? 1 : 2))
 
-    derive "$1" "$2" check | "${SANDBOX[@]}" "$BIN/encodecheck"
+    derive "$1" check | "${SANDBOX[@]}" "$BIN/encodecheck"
     status=$?
     echo "  Bech32 text, script against Go: exit $status"
     [ "$status" = 0 ] || return $((status == 3 ? 1 : 2))
 
     # Without an identity age-keygen ends as it does when it refuses one.
-    identity=$(derive "$1" "$2" identity) || return 2
+    identity=$(derive "$1" identity) || return 2
     crate=$(printf '%s\n' "$identity" | "${SANDBOX[@]}" "$BIN/rust-age" recipient)
     status=$?
     echo "  identity accepted by the crate: exit $status"
@@ -103,4 +103,14 @@ derivation_agrees() { # recovery key, label reading
     [ "$crate" = "$reference" ] || return 1
     # shellcheck disable=SC2034 # used by the scripts that read this file
     RECIPIENT=$crate
+}
+
+# Prints one line of vectors.tsv: the recovery key, the seed, the SHA-256 of the identity text without a line feed, and RECIPIENT as derivation_agrees set it. The identity text itself stays out of the file (PRD PD-138).
+vector_of() { # synthetic recovery key
+    local identity script_check digest
+    identity=$(derive "$1" identity) || return 1
+    script_check=$(derive "$1" check) || return 1
+    digest=$(printf '%s' "$identity" | "${SANDBOX[@]}" shasum -a 256) || return 1
+    # The first line of the check output is the seed.
+    printf '%s\t%s\t%s\t%s\n' "$1" "${script_check%%$'\n'*}" "${digest%% *}" "$RECIPIENT"
 }
