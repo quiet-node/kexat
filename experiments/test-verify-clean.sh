@@ -2,8 +2,8 @@
 # Test of the cleanup guide. It runs verify-clean.sh with stand-ins for the macOS
 # commands it calls, and checks that the table of CLEANUP.md, its steps, the row
 # numbers in verify-clean.sh and the evidence field of TEMPLATE.md belong together,
-# and that the repaired faults of the guide stay repaired. test-check-report.sh tests
-# the check of the report.
+# that the repaired faults of the guide stay repaired, and that the older reports send
+# their reader through the guide. test-check-report.sh tests the check of the report.
 # Whether the table names every place, and whether a step works on a Mac, is for a
 # reader. It needs a POSIX shell with mktemp, and the command locale with C.UTF-8 or
 # en_US.UTF-8; it calls no git, needs no root, and changes nothing outside its temporary folder. On a Mac verify-clean.sh still lists
@@ -199,12 +199,46 @@ guide_faults() {
         echo "TEMPLATE.md does not ask for one line for each row of the table"
 }
 
+# The reports that were written before the guide had its order (#256).
+reports='F2-S-5 F3-S3 F5-SP-1 F5-SP-6 QA-S-1 QA-S-5 TM-SP-27'
+
+# Prints each place where a report in folder $1 does not send its reader through the
+# guide: the private note before step 1, the order of the last step, a guest deleted
+# before rows 1 to 4, and what the reader fills in.
+report_faults() {
+    for spike in $reports; do
+        report="$1/$spike/README.md"
+        part "$report" '### Steps' | awk -v spike="$spike" '
+            /^1\. / { started = 1 }
+            /^\*\*Before step 1,\*\* the owner writes the private note that \[CLEANUP\.md\]\(\.\.\/CLEANUP\.md\) section 2 describes\./ && !started { note = 1 }
+            /^[0-9]+\. / { last = $0 }
+            END {
+                if (!note) print spike ": no private note before step 1"
+                if (last !~ /rows 1 to 4 of \[CLEANUP\.md\]\(\.\.\/CLEANUP\.md\) section 3 first, then .*\(row 5\), then the other rows that name a guest run, and last its section 5\./)
+                    print spike ": the last step does not give the order of the guide"
+            }'
+        grep -iE 'delete (the|both|any)( [a-z]+)* guests?' "$report" | grep -v 'not delete' |
+            grep -vq 'rows 1 to 4 of' && echo "$spike: a guest is deleted before rows 1 to 4"
+        grep -qiE '(whole|is the) cleanup' "$report" && echo "$spike: the deletion of the guest is called the cleanup"
+        grep -q '^- \*\*State of the Mac noted before the run:\*\*' "$report" || echo "$spike: no line for the state of the Mac"
+        grep '^- \*\*Cleanup done and verified:\*\*' "$report" |
+            grep -q 'the answer, the exit status of .*verify-clean\.sh.* and the table with one line per row, as .*TEMPLATE\.md.* asks' ||
+            echo "$spike: the cleanup field does not ask what TEMPLATE.md asks"
+    done
+    [ "$(grep -c 'do rows 1 to 5 as step 14 says' "$1/F3-S3/README.md")" -eq 2 ] ||
+        echo "F3-S3: a changed tree or a failed run does not lead to rows 1 to 5"
+}
+
 # $1 is a label, $2 a sed script that breaks the file $3 of a copy of the guide.
 expect_fault() {
     mkdir -p "$work/guide"
     cp "$here/CLEANUP.md" "$here/TEMPLATE.md" "$here/README.md" "$here/verify-clean.sh" "$work/guide/"
+    for spike in $reports; do
+        mkdir -p "$work/guide/$spike"
+        cp "$here/$spike/README.md" "$work/guide/$spike/"
+    done
     sed "$2" "$here/$3" > "$work/guide/$3"
-    if [ -n "$(guide_faults "$work/guide" 2>&1; repair_faults "$work/guide" 2>&1)" ]; then
+    if [ -n "$(guide_faults "$work/guide" 2>&1; repair_faults "$work/guide" 2>&1; report_faults "$work/guide" 2>&1)" ]; then
         echo "ok: a guide with $1 is refused"
     else
         echo "FAILED: a guide with $1 is accepted"
@@ -212,9 +246,9 @@ expect_fault() {
     fi
 }
 
-faults="$(guide_faults "$here" 2>&1; repair_faults "$here" 2>&1)"
+faults="$(guide_faults "$here" 2>&1; repair_faults "$here" 2>&1; report_faults "$here" 2>&1)"
 if [ -z "$faults" ]; then
-    echo "ok: rows, steps, script and template belong together, and no repaired fault is back"
+    echo "ok: rows, steps, script, template and reports belong together, and no repaired fault is back"
     expect_fault "a missing row" '/^| 7 |/d' CLEANUP.md
     expect_fault "a missing last row" '/^| 21 |/d' CLEANUP.md
     expect_fault "an empty cell" 's/^\(| 9 |.*|\)[^|]*|$/\1 |/' CLEANUP.md
@@ -239,6 +273,17 @@ if [ -z "$faults" ]; then
     expect_fault "encoded data that nobody checks" 's/for each encoded block, check/look/' CLEANUP.md
     expect_fault "a private note deleted before the merge" 's/when the pull request has merged or is closed/when the report is written/' CLEANUP.md
     expect_fault "another role account in the README" 's/_kxspike-courier/_kxspike-other/' README.md
+    for spike in $reports; do
+        expect_fault "a last step of $spike that only deletes the guest" 's/^\([0-9]*\. .*\)rows 1 to 4 of .* its section 5\./\1the guest is deleted./' "$spike/README.md"
+    done
+    expect_fault "a report without the private note" '/^\*\*Before step 1,/d' F5-SP-1/README.md
+    expect_fault "a report with the private note after step 1" '/^\*\*Before step 1,/{h;d;};/^1\. /G' F5-SP-1/README.md
+    expect_fault "a last step without the rows after the deletion" 's/, then the other rows that name a guest run//' TM-SP-27/README.md
+    expect_fault "a report that deletes an older guest at once" 's/^- \*\*Guests:\*\* .*/- Delete any other spike guest first./' QA-S-1/README.md
+    expect_fault "a report that calls the deletion the cleanup" 's/removes only what the run made inside it/is the whole cleanup/' F5-SP-6/README.md
+    expect_fault "a failed run that only takes a new guest" '/^After any FAIL/s/do rows 1 to 5 as step 14 says, and //' F3-S3/README.md
+    expect_fault "a report without the state of the Mac" '/State of the Mac noted/d' QA-S-5/README.md
+    expect_fault "a cleanup field that asks for a yes" 's/^\(- \*\*Cleanup done and verified:\*\*\).*/\1 yes/' F3-S3/README.md
 else
     echo "FAILED: the parts of the guide do not belong together"
     printf '%s\n' "$faults" | sed 's/^/    /'

@@ -97,7 +97,7 @@ The exact commands, in order, with the working directory of each:
 - **Host:** macOS 27 or later, because UTM offers snapshots of macOS guests only from macOS 27. 24 GB of memory is enough for two guests with 8 GB each.
 - **Disk:** about 80 GB free (estimate, UNVERIFIED). The restore image alone is 25.7 GB.
 - **Guest tools:** Command Line Tools, for step 13 only.
-- **Guests:** at most two installed at any time (PD-98). Delete any other spike guest first.
+- **Guests:** at most two installed at any time (PD-98). Clean up any other spike guest first: do rows 1 to 4 of [CLEANUP.md](../CLEANUP.md) section 3 for it, then delete it (row 5).
 
 **Host: make the guest** (test account; about 60 minutes, mostly waiting)
 
