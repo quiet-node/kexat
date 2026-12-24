@@ -124,7 +124,8 @@ refuses() { # WHAT_IS_WRONG WORDS_OF_THE_MESSAGE SCRIPT [ARGUMENT]
     printf '%s\n' pid=77 ppid=1 uid=450 sqlite_tmpdir_set=yes image.own=program
     for name in sqlite3_open_v2 sqlite3_prepare_v2 sqlite3_step; do printf '%s\n' "image.$name.own=yes" "image.$name=program"; done
     printf '%s\n' image.control_write.own=no image.control_write=system observer.open_file_seen=yes observer.tmp_change_seen=yes \
-        cipher_version='4.21.0 community' cipher_provider=commoncrypto compile_option=TEMP_STORE=3 \
+        cipher_version='4.21.0 community' cipher_provider=commoncrypto compile_option=EXTRA_INIT_MUTEXED=sqlcipher_extra_init \
+        compile_option=OMIT_LOAD_EXTENSION compile_option=TEMP_STORE=3 \
         sort.complete=yes sort.files_opened=0 sort.tmp_changed=no table.complete=yes table.files_opened=0 table.tmp_changed=no \
         encrypted.size=26000000 encrypted.header_texts=0 encrypted.markers=0 encrypted.chi_square=255 encrypted.worst_page=340 \
         plain.header_texts=1 plain.markers=60000 plain.chi_square=90000000 plain.worst_page=20000 \
@@ -176,6 +177,12 @@ for name in spike control; do
 done
 [ "$(grep -c '^CARGO_TARGET_DIR=' "$HOME/cargo-env.txt")" -eq 2 ] && ! grep -q OPENSSL "$HOME/cargo-env.txt"
 check 'run.sh passes no OpenSSL variable of the shell to its two builds' $?
+flags='-USQLITE_ENABLE_LOAD_EXTENSION -DSQLITE_OMIT_LOAD_EXTENSION -USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -DSQLITE_EXTRA_INIT_MUTEXED=sqlcipher_extra_init'
+printf '%s\n' "LIBSQLITE3_FLAGS=-USQLITE_TEMP_STORE -DSQLITE_TEMP_STORE=3 $flags" "LIBSQLITE3_FLAGS=$flags" > "$tmp/flags.txt"
+grep '^LIBSQLITE3_FLAGS=' "$HOME/cargo-env.txt" | cmp -s - "$tmp/flags.txt"
+check 'run.sh gives the spike build the flags of ADR 0013, and the control build the same without TEMP_STORE' $?
+logged "$(head -n 1 "$tmp/flags.txt")"
+check 'run.sh records the flags of the spike build' $?
 [ "$(grep -c "^CARGO_HOME=$HOME/kexat-spike-F5-SP-1-[^/]*/cargo-home\$" "$HOME/cargo-env.txt")" -eq 2 ] && cmp -s "$HOME/cargo-home.txt" /dev/null
 check 'run.sh builds with a new, empty CARGO_HOME in its output folder' $?
 [ "$(grep -c "^CARGO_HOME=$HOME/kexat-spike-F5-SP-1-[^/]*/cargo-home\$" "$HOME/cargo-versions-env.txt")" -eq 2 ] && ! grep -q -e OPENSSL -e '^TMP=' "$HOME/cargo-versions-env.txt"
@@ -261,7 +268,15 @@ explains 'another installed program' 'INCONCLUSIVE: the installed program is not
 LINKED='' ends 'no library list' 2 'INCONCLUSIVE: provider:'
 LINKED='libSystem libcrypto' ends 'libcrypto linked' 1 'FAIL: provider:'
 LINKED='libSystem libssl' ends 'libssl linked' 1 'FAIL: provider:'
-ends 'no TEMP_STORE option' 2 'INCONCLUSIVE: temp_store:' '/^compile_option=/d'
+# A build without the flags of ADR 0013 is not judged, whichever of the two builds it is.
+for edit in '/^compile_option=EXTRA_INIT_MUTEXED/d' 's/^\(compile_option=EXTRA_INIT_MUTEXED\)=.*/\1=other/' '/^compile_option=OMIT_LOAD_EXTENSION/d' \
+    's/^compile_option=OMIT_LOAD_EXTENSION/&_NOT/' 's/^image.own=.*/compile_option=ENABLE_LOAD_EXTENSION/' \
+    's/^image.own=.*/compile_option=ENABLE_FTS3/' 's/^image.own=.*/compile_option=ENABLE_FTS3_PARENTHESIS/' \
+    's/^image.own=.*/compile_option=ENABLE_FTS5/' 's/^image.own=.*/compile_option=ENABLE_RTREE/'; do
+    ends "the spike build changed by $edit" 2 'STOP: INCONCLUSIVE: a build does not have the flags of ADR 0013' "$edit"
+    ends "the control build changed by $edit" 2 'STOP: INCONCLUSIVE: a build does not have the flags of ADR 0013' '' "$edit"
+done
+ends 'no TEMP_STORE option' 2 'INCONCLUSIVE: temp_store:' '/^compile_option=TEMP_STORE/d'
 ends 'a temporary folder changed by the table' 1 'FAIL: temp_store:' 's/^table.tmp_changed=no/table.tmp_changed=yes/'
 ends 'a file opened by the sort beside a failed self-test' 1 'FAIL: temp_store:' 's/^sort.files_opened=0/sort.files_opened=1/; s/^observer.open_file_seen=yes/observer.open_file_seen=no/'
 ends 'no file count' 2 'INCONCLUSIVE: temp_store:' '/^table.files_opened=/d'

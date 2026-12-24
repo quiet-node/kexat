@@ -11,6 +11,8 @@ ACCOUNT='_kxspike'
 NAME='kexat-spike-f5-sp-1'
 ROWS=60000           # the same number as ROWS in src/main.rs
 WAIT_SECONDS=1800
+# The value of LIBSQLITE3_FLAGS that ADR 0013 records for the core, without its setting of TEMP_STORE.
+FLAGS='-USQLITE_ENABLE_LOAD_EXTENSION -DSQLITE_OMIT_LOAD_EXTENSION -USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -DSQLITE_EXTRA_INIT_MUTEXED=sqlcipher_extra_init'
 HERE=$(cd "$(dirname "$0")" && pwd -P) || exit 2
 cd "$HERE" || exit 2 # rustup picks the toolchain from the working directory
 
@@ -80,6 +82,15 @@ build() { # TARGET_DIR [NAME=VALUE]
     clean CARGO_TARGET_DIR="$target" "$@" \
         cargo build --release --locked --manifest-path "$HERE/Cargo.toml" &&
         codesign --force -s - -i "$LABEL" "$target/release/$NAME"
+}
+
+# True when the options that the program reports are those of the flags in FLAGS.
+flagged() { # FILE
+    local options
+    options=$(fact "$1" compile_option)
+    grep -qx 'EXTRA_INIT_MUTEXED=sqlcipher_extra_init' <<< "$options" &&
+        grep -qx 'OMIT_LOAD_EXTENSION' <<< "$options" &&
+        ! grep -q -e '^ENABLE_LOAD_EXTENSION' -e '^ENABLE_FTS3' -e '^ENABLE_FTS5' -e '^ENABLE_RTREE' <<< "$options"
 }
 
 judge_version() {
@@ -221,6 +232,7 @@ die_with_evidence() {
 main() {
     local built="$OUT/build-spike/release/$NAME" control="$OUT/build-control/release/$NAME"
     local installed="$ROOT/bin/$NAME" waited=0 pid state uid
+    local spike_flags="LIBSQLITE3_FLAGS=-USQLITE_TEMP_STORE -DSQLITE_TEMP_STORE=3 $FLAGS"
     F="$OUT/findings-daemon.txt"
     C="$OUT/findings-control.txt"
 
@@ -234,9 +246,9 @@ main() {
     clean cc --version | head -1
 
     echo '== Build'
-    build "$OUT/build-spike" 'LIBSQLITE3_FLAGS=-USQLITE_TEMP_STORE -DSQLITE_TEMP_STORE=3' ||
-        die 'the spike build failed'
-    build "$OUT/build-control" || die 'the control build failed'
+    echo "$spike_flags"
+    build "$OUT/build-spike" "$spike_flags" || die 'the spike build failed'
+    build "$OUT/build-control" "LIBSQLITE3_FLAGS=$FLAGS" || die 'the control build failed'
 
     echo '== Control run: the same source built with SQLITE_TEMP_STORE=2, in this account'
     mkdir "$OUT/control-data" "$OUT/control-tmp" || die 'cannot create the control folders'
@@ -273,6 +285,7 @@ main() {
         die_with_evidence 'INCONCLUSIVE: the findings are not from the running daemon'
     fi
     cmp "$built" "$installed" || die_with_evidence 'INCONCLUSIVE: the installed program is not this build'
+    flagged "$F" && flagged "$C" || die_with_evidence 'INCONCLUSIVE: a build does not have the flags of ADR 0013'
 
     echo '== Pass criteria, clause by clause'
     judge_version
