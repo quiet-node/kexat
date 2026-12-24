@@ -153,7 +153,7 @@ Proposed with ADR 0060 and accepted only with it. For release 0.1 it answers the
 
 The content of this amendment is Proposed with the ADR 0013 amendment of 2026-12-24 and is accepted only with it.
 
-- **Allowlist.** The allowlist gains one crate, `sqlcipher-src`, pinned at `=421.0.0`. It is a build dependency of `libsqlite3-sys` that carries only the C source of SQLCipher. `rusqlite` is pinned at `=0.44.0` and `libsqlite3-sys` at `=0.41.0`.
-- **Condition.** The entry merges only after the byte-for-byte comparison with the signed SQLCipher release that the ADR 0013 amendment sets has passed.
-- **Licence check.** It covers every licence in the package. `blessing` and WTFPL are allowed for this crate only.
+- **Allowlist.** The allowlist gains one crate, `sqlcipher-src`, pinned at `=421.0.0`. It is a build dependency of `libsqlite3-sys`. It carries the C source of SQLCipher and of LibTomCrypt (the second is not compiled) and a small Rust library that runs inside the build script of `libsqlite3-sys` and names the file to compile. That library is third-party build-time code and is audited as such, like a `build.rs`. `rusqlite` is pinned at `=0.44.0` and `libsqlite3-sys` at `=0.41.0`.
+- **Condition.** The entry merges only after the check of the whole crate that the ADR 0013 amendment sets (item 2) has passed: the byte-for-byte comparison with the signed SQLCipher release, the path of the compiled file, and the reviewed list of every other file.
+- **Licence check.** It covers every licence in the package. `blessing` and WTFPL are allowed for this crate only (ADR 0032 amendment of 2026-12-24).
 - **Unchanged.** The rest of the dependency rule: written reason, second reviewer, `cargo-deny`, `cargo-vet`, the audit of every `build.rs`, and offline builds from vendored sources.

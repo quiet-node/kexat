@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (PD-28). The lawyer check is dropped and no CLA text is adopted now (PD-55, 2026-12-09, see Amendment): contributions carry the DCO sign-off, and the CLA question is PRD OQ-46. Amended 2026-12-07 (DP-3, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): fork caveat reworded. Amended 2026-12-09 (PD-50, PD-55, see Amendment). Amended 2026-12-23 (PD-122, see Amendment, a CLA before the first outside contribution; Proposed until the maintainers accept it with the pull request that adds it): a CLA, accepted once by a comment and recorded by a bot, is required before the first outside contribution merges; the DCO sign-off stays.
+Accepted (PD-28). The lawyer check is dropped and no CLA text is adopted now (PD-55, 2026-12-09, see Amendment): contributions carry the DCO sign-off, and the CLA question is PRD OQ-46. Amended 2026-12-07 (DP-3, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): fork caveat reworded. Amended 2026-12-09 (PD-50, PD-55, see Amendment). Amended 2026-12-23 (PD-122, see Amendment, a CLA before the first outside contribution; Proposed until the maintainers accept it with the pull request that adds it): a CLA, accepted once by a comment and recorded by a bot, is required before the first outside contribution merges; the DCO sign-off stays. Amended 2026-12-24 (see Amendment, two licences allowed for one crate; Proposed with the ADR 0013 amendment of 2026-12-24): `blessing` and WTFPL are allowed for the crate `sqlcipher-src` only.
 
 ## Date
 
@@ -82,3 +82,11 @@ The content of this amendment is **Proposed** (2026-12-23). It changes the "No C
 - **What it grants.** Contributors keep their copyright and grant the project a licence broad enough to also offer their contribution under paid and closed licences, with no payment owed. The option of a paid licence (PD-28) stays open; it no longer waits for a CLA choice.
 - **DCO.** The DCO sign-off on every commit stays (PD-55, AC-58). The release gate above reads: the AGPL-3.0 licence is in place, and no outside contribution is accepted without a DCO sign-off on every commit and the contributor's recorded acceptance of the CLA.
 - **Later work.** The CLA text and its check are later work under their own ticket. The bot is a CI tool, so an amendment of ADR 0054 admits it before it runs, and it runs no pull request code with write access or secrets.
+
+## Amendment (2026-12-24): two licences allowed for one crate (ADR 0013)
+
+The content of this amendment is Proposed with the ADR 0013 amendment of 2026-12-24 and is accepted only with it.
+
+- **Exception.** The licences `blessing` (the public-domain notice of SQLite) and WTFPL (LibTomCrypt) are allowed for the crate `sqlcipher-src` only. The licence check names the crate and the two licences, so any other package under them still fails.
+- **Why.** The crate that carries the SQLCipher source declares `MIT AND BSD-3-Clause AND blessing AND WTFPL` (VERIFIED from the package of version 421.0.0, 2026-12-24). MIT and BSD-3-Clause are on the list already. LibTomCrypt is in the package but is not compiled.
+- **Not changed.** The list of allowed dependency licences for every other dependency.
