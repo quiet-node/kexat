@@ -543,7 +543,7 @@ noting() { # name, body
     stub "$noted/$1" "[ -n \"\${INSIDE-}\" ] || echo $1 >>$tmp/outside.txt
 $2"
 }
-for tool in cat getconf head shasum sysctl tail tr xxd; do noting "$tool" "exec $(command -v "$tool") \"\$@\""; done
+for tool in cat getconf head shasum sysctl tail tr wc xxd; do noting "$tool" "exec $(command -v "$tool") \"\$@\""; done
 noting rust-age '/bin/cat >/dev/null; if [ "$1" = recipient ]; then echo age1pq1same; fi'
 noting encodecheck '/bin/cat >/dev/null'
 noting age-keygen '/bin/cat >/dev/null; echo age1pq1same'
@@ -567,7 +567,7 @@ printf 'stub\tcheck\t%s\tage1pq1same\n' "${digest%% *}" >"$tmp/pinned/vectors.ts
 : >"$tmp/outside.txt"
 PATH="$noted" /bin/bash "$tmp/outside.sh" >"$tmp/said.txt" 2>&1 </dev/null
 grep -q '^ENDED$' "$tmp/said.txt" && ! grep -q 'not found' "$tmp/said.txt" &&
-    [ "$(sort "$tmp/outside.txt" | uniq -c | awk '{ printf "%s %s, ", $1, $2 }')" = '1 cat, 2 getconf, 1 head, 4 shasum, 1 sysctl, 1 tail, 1 xxd, ' ]
+    [ "$(sort "$tmp/outside.txt" | uniq -c | awk '{ printf "%s %s, ", $1, $2 }')" = '1 cat, 2 getconf, 1 head, 4 shasum, 1 sysctl, 1 tail, 1 tr, 1 wc, 1 xxd, ' ]
 check "only sandboxed programs read a key" $?
 
 # ---- The verdict of the disk check ----
@@ -666,6 +666,7 @@ rm -f "$HERE/vectors.tsv"
 [ -z "${VECTORS+set}" ] || printf "$VECTORS" >"$HERE/vectors.tsv"
 derivation_agrees() { RECIPIENT=recipient; return "${1%%-*}"; }
 vector_of() { [ -z "${BROKEN-}" ] && printf "%s\tseed\tdigest\t%s\n" "$1" "$RECIPIENT"; }
+[ -z "${MISSING-}" ] || eval "$MISSING() { return 127; }"
 check_vectors'
 vector() { # key, seed, identity checksum, recipient. Prints the line with its tabs as printf reads them.
     printf '%s\\t%s\\t%s\\t%s\\n' "$1" "${2-seed}" "${3-digest}" "${4-recipient}"
@@ -690,9 +691,12 @@ VECTORS="$(vector 0-a seed other)$second" ruled vectors 'FAIL | pinned vectors |
 VECTORS="$(vector 0-a seed digest other)$second" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'a recipient differs'
 VECTORS="$(vector 0-a seed digest 'recipient\tmore')$second" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'a vector has a column too many'
 for byte in 0 001 015 377; do
-    VECTORS=$(vector 0-a "se\\${byte}ed") ruled vectors 'FAIL | pinned vectors | vectors.tsv holds a byte' "a line holds byte $byte (octal)"
+    VECTORS=$(vector 0-a "se\\${byte}ed") ruled vectors 'FAIL | pinned vectors | vectors.tsv cannot be read, or holds a byte' "a line holds byte $byte (octal)"
 done
-VECTORS="# com\0ment\n$first" ruled vectors 'FAIL | pinned vectors | vectors.tsv holds a byte' 'a comment line holds a zero byte'
+for tool in tr wc; do
+    VECTORS=$first$second MISSING=$tool KEYS='0-a 0-b' ruled vectors 'FAIL | pinned vectors | vectors.tsv cannot be read, or holds a byte' "$tool does not run"
+done
+VECTORS="# com\0ment\n$first" ruled vectors 'FAIL | pinned vectors | vectors.tsv cannot be read, or holds a byte' 'a comment line holds a zero byte'
 VECTORS="$(vector 1-a)$second" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'the implementations disagree'
 VECTORS="$(vector 2-a)$second" ruled vectors 'INCONCLUSIVE | pinned vectors | 1 of 2' 'a vector could not be compared'
 VECTORS="$(vector 1-a)$(vector 2-a)" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'one vector differs and one could not be compared'

@@ -58,14 +58,14 @@ check_seed_control() {
 
 check_vectors() {
     local vector key expected status
-    local keys=" $SYNTHETIC_KEYS " count=0 wrong=0 undecided=0 unexpected=0 wanted=0 missing
+    local keys=" $SYNTHETIC_KEYS " count=0 wrong=0 undecided=0 unexpected=0 wanted=0 missing other
     if [ ! -f "$HERE/vectors.tsv" ]; then
         result INCONCLUSIVE "pinned vectors" "no vectors.tsv is there"
         return
     fi
     # read drops zero bytes without a word, so a line that holds one could match.
-    if [ "$(LC_ALL=C tr -d '\t\n -~' <"$HERE/vectors.tsv" | wc -c)" -ne 0 ]; then
-        result FAIL "pinned vectors" "vectors.tsv holds a byte that is not a tab, a line feed or printable ASCII"
+    if ! other=$(set -o pipefail; LC_ALL=C tr -d '\t\n -~' <"$HERE/vectors.tsv" | wc -c) || [ "$other" -ne 0 ]; then
+        result FAIL "pinned vectors" "vectors.tsv cannot be read, or holds a byte that is not a tab, a line feed or printable ASCII"
         return
     fi
     # There is one vector for each synthetic key.
