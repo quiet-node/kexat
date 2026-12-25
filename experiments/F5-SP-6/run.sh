@@ -6,8 +6,6 @@ HERE=$(cd "$(dirname "$0")" && pwd) || exit 2
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
 
-# The label reading used for the encrypted files: the text of ADR 0016 as accepted.
-READING=raw
 BIG_BYTES=104857600
 SMALL_BYTES=200000 # three full chunks of 65536 bytes and a short one
 DAMAGES="tampered-stanza-argument tampered-stanza-body tampered-stanza-added tampered-header-mac tampered-nonce
@@ -38,56 +36,56 @@ new_recovery_key() {
     LC_ALL=C "${SANDBOX[@]}" tr -dc '0-9A-HJKMNP-TV-Z' </dev/urandom | "${SANDBOX[@]}" head -c 26
 }
 
-check_derivation() { # name, recovery key, label reading
-    derivation_agrees "$2" "$3"
+check_derivation() { # name, recovery key
+    derivation_agrees "$2"
     case $? in
-        0) result PASS "derivation, $1, labels $3" "script and Rust side agree on the seed, script and Go library on its Bech32 text, crate and Go reference accept the identity and agree on the recipient" ;;
-        1) result FAIL "derivation, $1, labels $3" "see the lines above" ;;
-        *) result INCONCLUSIVE "derivation, $1, labels $3" "the comparison could not be made" ;;
+        0) result PASS "derivation, $1" "script and Rust side agree on the seed, script and Go library on its Bech32 text, crate and Go reference accept the identity and agree on the recipient" ;;
+        1) result FAIL "derivation, $1" "see the lines above" ;;
+        *) result INCONCLUSIVE "derivation, $1" "the comparison could not be made" ;;
     esac
 }
 
 # The seed comparison must notice a wrong seed.
 check_seed_control() {
-    { printf '%s\n' "$KEY"; derive "$KEY" terminated check; } |
-        "${SANDBOX[@]}" "$BIN/rust-age" seed-check raw
+    { printf '%s\n' "$KEY"; derive "$KEY" check; } |
+        "${SANDBOX[@]}" "$BIN/rust-age" seed-check unterminated
     if [ $? = 3 ]; then
-        result PASS "control, seed comparison" "a seed made with the other label reading is refused"
+        result PASS "control, seed comparison" "a seed is refused when the other side leaves out the zero byte after the label"
     else
         result INCONCLUSIVE "control, seed comparison" "a wrong seed was not refused, so the seed checks prove nothing"
     fi
 }
 
 check_vectors() {
-    local reading key seed identity recipient status script_identity script_check
-    local pairs=" " count=0 wrong=0 undecided=0 unexpected=0 wanted=0 missing
+    local vector key expected status
+    local keys=" $SYNTHETIC_KEYS " count=0 wrong=0 undecided=0 unexpected=0 wanted=0 missing other
     if [ ! -f "$HERE/vectors.tsv" ]; then
-        result INCONCLUSIVE "pinned vectors" "no vectors.tsv is committed yet"
+        result INCONCLUSIVE "pinned vectors" "no vectors.tsv is there"
         return
     fi
-    # write-vectors.sh writes one vector for each synthetic key and each of the two label readings.
-    for key in $SYNTHETIC_KEYS; do
-        pairs="${pairs}raw:$key terminated:$key "
-        wanted=$((wanted + 2))
-    done
+    # read drops zero bytes without a word, so a line that holds one could match. The test is negated so that a count that is no number fails too.
+    if ! other=$(set -o pipefail; LC_ALL=C "${SANDBOX[@]}" tr -d '\t\n -~' <"$HERE/vectors.tsv" | wc -c) || ! [ "$other" -eq 0 ]; then
+        result FAIL "pinned vectors" "vectors.tsv cannot be read, or holds a byte that is not a tab, a line feed or printable ASCII"
+        return
+    fi
+    # There is one vector for each synthetic key.
+    for key in $SYNTHETIC_KEYS; do wanted=$((wanted + 1)); done
     # The second test keeps a last line that has no line feed.
-    while IFS=$'\t' read -r reading key seed identity recipient <&3 || [ -n "$reading" ]; do
-        case $reading in '#'*) continue ;; esac
+    while IFS= read -r vector <&3 || [ -n "$vector" ]; do
+        case $vector in '#'*) continue ;; esac
         count=$((count + 1))
-        # Each pair is taken off the list once, so a second vector for it is not expected.
-        case $pairs in
-            *" $reading:$key "*) pairs=${pairs/" $reading:$key "/ } ;;
+        key=${vector%%$'\t'*}
+        # Each key is taken off the list once, so a second vector for it is not expected.
+        case $keys in
+            *" $key "*) keys=${keys/" $key "/ } ;;
             *) unexpected=$((unexpected + 1)) ;;
         esac
-        derivation_agrees "$key" "$reading"
+        derivation_agrees "$key"
         status=$?
         if [ "$status" = 0 ]; then
-            # The first line of the check output is the seed.
-            if ! script_identity=$(derive "$key" "$reading" identity) ||
-                ! script_check=$(derive "$key" "$reading" check); then
+            if ! expected=$(vector_of "$key"); then
                 status=2
-            elif [ "$RECIPIENT" != "$recipient" ] || [ "$script_identity" != "$identity" ] ||
-                [ "${script_check%%$'\n'*}" != "$seed" ]; then
+            elif [ "$vector" != "$expected" ]; then
                 status=1
             fi
         fi
@@ -137,7 +135,7 @@ decrypt() { # reader, recovery key, encrypted file. The plaintext goes to PLAIN.
         rust) command=("$BIN/rust-age" decrypt "$3") ;;
         go) command=("$BIN/age" -d -i - "$3") ;;
     esac
-    derive "$2" "$READING" identity |
+    derive "$2" identity |
         /usr/bin/time -l "${SANDBOX[@]}" "${command[@]}" 2>"$STDERR" |
         cat >"$PLAIN"
     status=("${PIPESTATUS[@]}")
@@ -279,13 +277,13 @@ check_header() { # writer
 
 # Searches every place for the texts on standard input.
 scan_disk() { # output of an earlier scan, or /dev/null
-    "${SANDBOX[@]}" "$PY" -I -B "$HERE/scan-disk.py" "$STARTED" "$1" "$OUT" "$HERE" \
+    "${SANDBOX[@]}" "$PY" -I -S -B "$HERE/scan-disk.py" "$STARTED" "$1" "$OUT" "$HERE" \
         "$(getconf DARWIN_USER_TEMP_DIR)" "$(getconf DARWIN_USER_CACHE_DIR)" /private/tmp /private/var/tmp \
         "$HOME/.bash_history" "$HOME/.zsh_history" "$HOME/.zsh_sessions"
 }
 
 check_disk() {
-    local canary report status summary key reading
+    local canary report status summary key
     canary="kxspike-canary-$(head -c 12 /dev/urandom | xxd -p)"
     printf '%s\n' "$canary" >"$OUT/canary.txt"
     sysctl vm.swapusage
@@ -293,10 +291,8 @@ check_disk() {
         printf '%s\n' "$canary"
         for key in "$KEY" "$OTHER_KEY"; do
             printf '%s\n' "$key"
-            for reading in raw terminated; do
-                derive "$key" "$reading" identity
-                derive "$key" "$reading" check
-            done
+            derive "$key" identity
+            derive "$key" check
         done
     } | scan_disk "$OUT/unlistable.txt")
     status=$?
@@ -312,17 +308,19 @@ check_disk() {
         result INCONCLUSIVE "identity never on disk" "the scan failed"
         return
     fi
-    # 15 texts: the canary, and for each of two keys the key itself and three lines for each label reading.
+    # 9 texts: the canary, and for each of two keys the key itself and the three lines that the derivation script prints for it.
     case $summary in
-        "texts=15 "*" canary=1 secret=0 unreadable=0")
+        "texts=9 "*" unsearched=0 canary=1 secret=0 unreadable=0")
             result PASS "identity never on disk" "every program that read a key, but not the shell that runs them, was blocked from opening files for writing; $summary" ;;
-        "texts=15 "*) result INCONCLUSIVE "identity never on disk" "$summary" ;;
+        "texts=9 "*" canary=1 secret=0 unreadable=0")
+            result INCONCLUSIVE "identity never on disk" "some folders were not searched, the lines \"unreadable folder:\" above name them; $summary" ;;
+        "texts=9 "*) result INCONCLUSIVE "identity never on disk" "$summary" ;;
         *) result INCONCLUSIVE "identity never on disk" "the scan did not get all texts: $summary" ;;
     esac
 }
 
 main() {
-    local synthetic reading number
+    local synthetic number
     STARTED=$(date +%s)
     require_guest
     sysctl hw.model
@@ -339,19 +337,17 @@ main() {
     head -c "$SMALL_BYTES" /dev/urandom >"$OUT/small.plain" || stop "cannot write the plaintext"
 
     check_seed_control
-    for reading in raw terminated; do
-        number=0
-        for synthetic in $SYNTHETIC_KEYS; do
-            number=$((number + 1))
-            check_derivation "synthetic key $number" "$synthetic" "$reading"
-        done
-        check_derivation "random key" "$KEY" "$reading"
+    number=0
+    for synthetic in $SYNTHETIC_KEYS; do
+        number=$((number + 1))
+        check_derivation "synthetic key $number" "$synthetic"
     done
+    check_derivation "random key" "$KEY"
     check_vectors
 
-    derivation_agrees "$OTHER_KEY" "$READING" || stop "no second recipient"
+    derivation_agrees "$OTHER_KEY" || stop "no second recipient"
     RECIPIENT_2=$RECIPIENT
-    derivation_agrees "$KEY" "$READING" || stop "no recipient"
+    derivation_agrees "$KEY" || stop "no recipient"
     RECIPIENT_1=$RECIPIENT
 
     check_round_trips
@@ -359,9 +355,9 @@ main() {
     check_header go
     check_bad_files
     check_disk
-    result INCONCLUSIVE "vectors committed and checked in CI" "not decided here: it needs a commit and a CI change"
+    result INCONCLUSIVE "vectors committed and checked in CI" "not decided here: this script does not see CI"
 
-    echo "Checks: $PASSED PASS, $FAILED FAIL, $UNDECIDED INCONCLUSIVE. Label reading for the files: $READING."
+    echo "Checks: $PASSED PASS, $FAILED FAIL, $UNDECIDED INCONCLUSIVE."
     [ "$FAILED" = 0 ] || return 1
     [ "$UNDECIDED" = 0 ] || return 3
 }

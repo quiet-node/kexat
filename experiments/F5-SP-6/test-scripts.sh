@@ -1,6 +1,7 @@
 #!/bin/bash
 # Checks derive-identity.py, scan-disk.py and parts of the shell scripts with stub programs, as an ordinary user, in a temporary folder.
 # It builds nothing, calls no Go tool and needs no guest: ./test-scripts.sh
+# Where it may run: experiments/README.md (PRD PD-98 and PD-152).
 # Every key here is synthetic.
 # shellcheck disable=SC2016,SC2319 # quoted patterns are literal; $? is the status of the test just above
 set -u
@@ -37,10 +38,10 @@ verdicts() { # name of a check, or nothing for every check. Prints how many verd
     awk -F ' [|] ' -v name="${1-}" '$1 ~ /^([0-9]+ )?(PASS|FAIL|INCONCLUSIVE)$/ && (name == "" || $2 == name) { count++ } END { print count + 0 }' "$tmp/said.txt"
 }
 
-# ---- How derive-identity.py reads a typed key (ADR 0016 amendment of 2026-12-22, Proposed) ----
+# ---- How derive-identity.py reads a typed key (ADR 0016 amendment of 2026-12-24) ----
 derived() { # text, as printf reads it
     # shellcheck disable=SC2059 # the text holds escapes
-    printf "$1\n" | "$python" -I -B derive-identity.py --labels raw --emit check 2>/dev/null
+    printf "$1\n" | "$python" -I -S -B derive-identity.py --emit check 2>/dev/null
 }
 CANONICAL=0123456789ABCDEFGHJKMNPQRS
 same_key() { # what is typed, text, canonical key
@@ -72,6 +73,14 @@ no_key 'a carriage return' "$CANONICAL\\r"
 no_key 'an en dash' '0123456789\342\200\223ABCDEFGHJKMNPQRS'
 no_key 'a dotless i' '\304\261123456789ABCDEFGHJKMNPQRS'
 no_key 'a long s' '0123456789ABCDEFGHJKMNPQR\305\277'
+# Only the fifth committed vector holds T, V, W, X and Y, so each value from S to Z is also checked here on its own, as the last symbol of a key.
+"$python" -I -B - <<'END'
+import runpy
+read = runpy.run_path("derive-identity.py")["recovery_key_bytes"]
+values = {b"S": 25, b"T": 26, b"V": 27, b"W": 28, b"X": 29, b"Y": 30, b"Z": 31}
+raise SystemExit(any(read(b"0" * 25 + symbol) != value.to_bytes(17, "big") for symbol, value in values.items()))
+END
+check "derive-identity.py gives S to Z the values of Crockford base32" $?
 
 # ---- What scan-disk.py counts as unreadable ----
 # A start time in the future makes every file older than the run.
@@ -86,7 +95,7 @@ chmod 311 "$scan/locked"
 chmod 000 "$scan/plain/closed.txt"
 later=$(($(date +%s) + 3600))
 scanned() { # what is scanned, words of the last line, start time, path, record of an earlier scan
-    printf 'synthetic-canary-0123456789\n%s\n' "$scan_key" | "$python" -I -B scan-disk.py "$3" "${5-/dev/null}" "$4" >"$tmp/said.txt" 2>&1
+    printf 'synthetic-canary-0123456789\n%s\n' "$scan_key" | "$python" -I -S -B scan-disk.py "$3" "${5-/dev/null}" "$4" >"$tmp/said.txt" 2>&1
     tail -n 1 "$tmp/said.txt" | grep -q "$2"
     check "scan-disk.py: $1" $?
 }
@@ -108,7 +117,7 @@ chmod 700 "$scan/unnamed"
 rm -r "$scan/unnamed"
 scan_key=1234567890123456789 scanned 'a text of 19 characters stops the scan' '^scan-disk: the texts to look for are missing$' 0 "$scan/plain"
 scan_key=12345678901234567890 scanned 'a text of 20 characters is enough' '^texts=2 ' 0 "$scan/plain"
-echo synthetic-canary-0123456789 | "$python" -I -B scan-disk.py 0 /dev/null "$scan/plain" 2>&1 | grep -q '^scan-disk: the texts to look for are missing$'
+echo synthetic-canary-0123456789 | "$python" -I -S -B scan-disk.py 0 /dev/null "$scan/plain" 2>&1 | grep -q '^scan-disk: the texts to look for are missing$'
 check "scan-disk.py: a canary without any key stops the scan" $?
 scanned 'a missing path is skipped' 'files=0 unsearched=0 canary=0 secret=0 unreadable=0$' 0 "$tmp/missing"
 scanned 'an empty path stops the scan' '^scan-disk: a path is empty$' 0 ''
@@ -121,7 +130,7 @@ scanned 'a folder that is not in the record counts' 'unsearched=1 canary=0 secre
 scanned 'a missing record stops the scan' '^FileNotFoundError' 0 "$scan/plain" "$tmp/missing"
 chmod 700 "$scan/locked" "$scan/plain/new"
 # The scan ends right after its first file, as a signal would end it: nothing is written at the exit.
-printf 'synthetic-canary-0123456789\n%s\n' "$scan_key" | "$python" -I -B -c 'import os, runpy, sys
+printf 'synthetic-canary-0123456789\n%s\n' "$scan_key" | "$python" -I -S -B -c 'import os, runpy, sys
 os.walk = lambda *_, **__: os._exit(9)
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")' scan-disk.py 0 /dev/null "$tmp/linked/target.txt" >"$tmp/said.txt" 2>&1
@@ -134,7 +143,7 @@ echo nothing >"$tmp/two/first/plain.txt"
 echo "$throwaway_seed" >"$tmp/two/second/text"
 printf %s "$throwaway_seed" | xxd -r -p >"$tmp/two/second/raw"
 printf 'synthetic-canary-0123456789\n%s\n' "$throwaway_seed" |
-    "$python" -I -B scan-disk.py 0 /dev/null "$tmp/two/first" "$tmp/two/second" >"$tmp/said.txt" 2>&1
+    "$python" -I -S -B scan-disk.py 0 /dev/null "$tmp/two/first" "$tmp/two/second" >"$tmp/said.txt" 2>&1
 for form in text raw; do
     grep -q "^key material found in: .*/two/second/$form\$" "$tmp/said.txt"
     check "scan-disk.py: a seed in the second folder is found, form $form" $?
@@ -243,28 +252,35 @@ part_refuses 'the disk scan before the first recovery key fails' 'the first disk
 part_refuses 'not in a guest' 'stub guest' main 'require_guest() { stop "stub guest"; }'
 part_refuses 'the programs are not ready' 'stub prepare' main 'prepare() { stop "stub prepare"; }'
 
-lines write-vectors.sh new_output 'echo "Vectors:' | part vectors "SYNTHETIC_KEYS=$CANONICAL RECIPIENT=stub
+{ function_of lib.sh vector_of; lines write-vectors.sh new_output 'echo "Vectors:'; } | part vectors "SYNTHETIC_KEYS='$CANONICAL second' RECIPIENT=stub SANDBOX=(/usr/bin/env)
 new_output() { :; }
 prepare() { :; }
 derivation_agrees() { :; }
-derive() { case \$3 in identity) echo \"identity of \$1 \$2\" ;; check) printf 'seed of %s %s\\nsecond line\\n' \"\$1\" \"\$2\" ;; esac; }
+derive() { case \$2 in identity) echo \"identity of \$1\" ;; check) printf 'seed of %s\\nsecond line\\n' \"\$1\" ;; esac; }
 # broken"
 part_works vectors
 part_refuses 'the programs are not ready' 'stub prepare' vectors 'prepare() { stop "stub prepare"; }'
 part_refuses 'no output file' 'cannot write the vectors' vectors 'OUT=/nonexistent'
 part_refuses 'the implementations disagree' 'the implementations do not agree' vectors 'derivation_agrees() { return 1; }'
-part_refuses 'the derivation script gives no identity' 'the derivation script failed' vectors 'derive() { [ "$3" != identity ]; }'
-part_refuses 'the derivation script gives no seed' 'the derivation script failed' vectors 'derive() { [ "$3" != check ]; }'
-part_refuses 'a vector is not written' 'cannot write the vectors' vectors 'printf() { case $1 in "%s"*) return 1 ;; esac; }'
+part_refuses 'the derivation script gives no identity' 'cannot make a vector' vectors 'derive() { [ "$2" != identity ]; }'
+part_refuses 'the derivation script gives no seed' 'cannot make a vector' vectors 'derive() { [ "$2" != check ]; }'
+part_refuses 'the identity text gets no checksum' 'cannot make a vector' vectors 'SANDBOX=(false)'
+part_refuses 'the checksum of the identity text is empty' 'cannot make a vector' vectors 'SANDBOX=(true)'
+part_refuses 'the checksum of the identity text is too short' 'cannot make a vector' vectors 'SANDBOX=(echo)'
+for symbol in g A; do
+    part_refuses "the checksum of the identity text holds the symbol $symbol" 'cannot make a vector' vectors "SANDBOX=(echo $(printf '%063d' 0)$symbol)"
+done
+part_refuses 'a vector is not written' 'cannot write the vectors' vectors 'printf() { [ "$BASH_SUBSHELL" != 0 ] || case $1 in "%s"*) return 1 ;; esac; }'
 
 rm -f "$tmp/out/"*
 /bin/bash "$tmp/vectors.sh" >/dev/null 2>&1
-[ "$(ls "$tmp/out")" = vectors.tsv ] && [ "$(grep -v '^#' "$tmp/out/vectors.tsv")" = "$(for reading in raw terminated; do
-    printf '%s\t%s\tseed of %s %s\tidentity of %s %s\tstub\n' "$reading" "$CANONICAL" "$CANONICAL" "$reading" "$CANONICAL" "$reading"
+[ "$(ls "$tmp/out")" = vectors.tsv ] && [ "$(grep -v '^#' "$tmp/out/vectors.tsv")" = "$(for key in "$CANONICAL" second; do
+    digest=$(printf 'identity of %s' "$key" | shasum -a 256)
+    printf '%s\tseed of %s\t%s\tstub\n' "$key" "$key" "${digest%% *}"
 done)" ]
-check "write-vectors.sh leaves vectors.tsv with all five columns of every vector, and no partial file" $?
+check "write-vectors.sh leaves vectors.tsv with all four columns of every vector, and no partial file" $?
 rm -f "$tmp/out/"*
-part_refuses 'a later vector fails' 'the implementations do not agree' vectors 'derivation_agrees() { [ "$2" = raw ]; }'
+part_refuses 'a later vector fails' 'the implementations do not agree' vectors 'derivation_agrees() { [ "$1" != second ]; }'
 [ -z "$(ls "$tmp/out")" ]
 check "write-vectors.sh leaves no vectors file when a later vector fails" $?
 
@@ -279,20 +295,143 @@ part_refuses 'two equal recovery keys' 'no recovery keys' first_keys "new_recove
 part_refuses 'no large plaintext' 'cannot write the plaintext' first_keys 'head() { [ "$2" != 10 ]; }; SMALL_BYTES=11'
 part_refuses 'no small plaintext' 'cannot write the plaintext' first_keys 'head() { [ "$2" != 11 ]; }; SMALL_BYTES=11'
 
-lines run.sh '    derivation_agrees "$OTHER_KEY"' '    check_round_trips' | part recipients "KEY=1 OTHER_KEY=2 READING=raw RECIPIENT=
+lines run.sh '    derivation_agrees "$OTHER_KEY"' '    check_round_trips' | part recipients "KEY=1 OTHER_KEY=2 RECIPIENT=
 derivation_agrees() { :; }
 # broken"
 part_works recipients
 part_refuses 'no first recipient' 'no recipient' recipients 'derivation_agrees() { [ "$1" != 1 ]; }'
 part_refuses 'no second recipient' 'no second recipient' recipients 'derivation_agrees() { [ "$1" != 2 ]; }'
 
-# ---- The synthetic keys are four different ones ----
+# ---- The synthetic keys are five different ones that hold every symbol ----
 HERE=. /bin/bash -c '. ./lib.sh; for key in $SYNTHETIC_KEYS; do echo "$key"; done' >"$tmp/said.txt"
-[ "$(wc -l <"$tmp/said.txt")" -eq 4 ] && [ "$(sort -u "$tmp/said.txt" | grep -cxE '[0-9A-HJKMNP-TV-Z]{26}')" = 4 ]
-check "lib.sh holds four different synthetic keys" $?
+[ "$(wc -l <"$tmp/said.txt")" -eq 5 ] && [ "$(sort -u "$tmp/said.txt" | grep -cxE '[0-9A-HJKMNP-TV-Z]{26}')" = 5 ]
+check "lib.sh holds five different synthetic keys" $?
+[ "$(fold -w 1 <"$tmp/said.txt" | grep -xE '[0-9A-HJKMNP-TV-Z]' | sort -u | wc -l)" -eq 32 ]
+check "the synthetic keys together hold all 32 symbols" $?
+
+# ---- The committed vectors ----
+# The derivation script gives the seed and the identity of each vector. Whether the recipient is right is for run.sh to show, with the age crate and the Go reference.
+{
+    printf 'set -u\nHERE=. PY=%s SANDBOX=(/usr/bin/env)\n' "$python"
+    for name in derive vector_of; do function_of lib.sh "$name"; done
+    echo 'while IFS=$'"'\\t'"' read -r key seed digest RECIPIENT; do vector_of "$key" || echo "no vector"; done'
+} >"$tmp/committed.sh"
+{ printf 'HERE=here PY=echo SANDBOX=(/usr/bin/env)\n'; function_of lib.sh derive; echo 'derive key check'; } | /bin/bash >"$tmp/command.txt"
+[ "$(cat "$tmp/command.txt")" = '-I -S -B here/derive-identity.py --emit check' ]
+check "lib.sh runs derive-identity.py with -I and -S" $?
+grep -v '^#' vectors.tsv >"$tmp/committed.txt"
+[ "$(cut -f 1 "$tmp/committed.txt")" = "$(cat "$tmp/said.txt")" ]
+check "vectors.tsv holds one vector for each synthetic key, in the order of lib.sh" $?
+/bin/bash "$tmp/committed.sh" <"$tmp/committed.txt" 2>&1 | cmp -s - "$tmp/committed.txt"
+check "derive-identity.py gives the seed and the identity checksum of every committed vector" $?
+# A recipient has 1216 key bytes, which are 1946 symbols, and 6 symbols of checksum after its 7-character prefix.
+well_formed() { awk -F '\t' 'NF != 4 || length($4) != 1959 || $4 !~ /^age1pq1[02-9ac-hj-np-z]+$/ { bad = 1 } END { exit bad || NR != 5 }'; }
+well_formed <"$tmp/committed.txt"
+check "every committed vector has four columns and a well-formed recipient" $?
+! sed '1s/$/	extra/' "$tmp/committed.txt" | well_formed && ! sed '4s/.$//' "$tmp/committed.txt" | well_formed && ! sed '2s/age1pq1./age1pq1b/' "$tmp/committed.txt" | well_formed
+check "a fifth column, a short recipient and a wrong symbol are refused" $?
+cat >"$tmp/recipients.py" <<'PY'
+import runpy, sys
+bech32 = runpy.run_path("derive-identity.py")["bech32"]
+for line in sys.stdin:
+    recipient = line.rstrip("\n").split("\t")[3]
+    number = 0
+    for symbol in recipient[7:-6]:
+        number = number << 5 | "qpzry9x8gf2tvdw0s3jn54khce6mua7l".index(symbol)
+    if bech32("age1pq", (number >> 2).to_bytes(1216, "big")).lower() != recipient:
+        sys.exit("a recipient does not carry its checksum")
+PY
+recipients_intact() { "$python" -I -B "$tmp/recipients.py" 2>/dev/null; }
+recipients_intact <"$tmp/committed.txt"
+check "the recipient of every committed vector carries its Bech32 checksum" $?
+damaged=
+for line in 1 2 3 4 5; do
+    awk -v line="$line" 'NR == line { at = length($0) - 900; $0 = substr($0, 1, at - 1) (substr($0, at, 1) == "q" ? "p" : "q") substr($0, at + 1) } 1' "$tmp/committed.txt" >"$tmp/damaged.txt"
+    well_formed <"$tmp/damaged.txt" && ! cmp -s "$tmp/committed.txt" "$tmp/damaged.txt" && ! recipients_intact <"$tmp/damaged.txt" || damaged="$damaged $line"
+done
+[ -z "$damaged" ]
+check "one changed symbol in the recipient of any vector is refused$damaged" $?
+! grep -qi 'AGE-SECRET-KEY' vectors.tsv
+check "vectors.tsv holds no identity text" $?
+grep -E '^ +(echo|printf) .# ' write-vectors.sh | sed -e 's/$/ || exit/' >"$tmp/header.sh"
+[ -s "$tmp/header.sh" ] && [ "$(/bin/bash "$tmp/header.sh")" = "$(grep '^#' vectors.tsv)" ]
+check "write-vectors.sh writes the comment lines of the committed vectors.tsv" $?
+
+# ---- The Rust program ----
+# Only the guest compiles it. Here its text is compared with derive-identity.py and with the calls in lib.sh and run.sh.
+bytes_of() { # file, name of a constant. Prints its text, with a zero byte as \0 in both languages.
+    sed -nE "s/^(const )?$2(: &\[u8\])? = b\"(.*)\";?\$/\3/p" "$1" | sed 's/\\x00/\\0/g'
+}
+# The derivation in full: a second binding of the label, the key or the seed anywhere in it would change what is compared.
+cat >"$tmp/seed-check.txt" <<'RUST'
+fn seed_check(info: &[u8]) -> Result<(), Failure> {
+    let mut input = io::stdin().lock();
+    let recovery_key = recovery_key_bytes(&read_line(&mut input)?)?;
+    let other = read_line(&mut input)?;
+    if other.len() != 64 {
+        return Err(Failure::Setup("the second line is not a 32-byte seed".into()));
+    }
+
+    let mut seed = Zeroizing::new([0u8; 32]);
+    Hkdf::<Sha256>::new(Some(SALT), &recovery_key[..])
+        .expand(info, &mut seed[..])
+        .map_err(|_| Failure::Setup("HKDF refused the output length".into()))?;
+    let mut hex = Zeroizing::new(String::with_capacity(64));
+    for byte in seed.iter() {
+        for digit in [byte >> 4, byte & 15] {
+            hex.push(char::from_digit(u32::from(digit), 16).unwrap_or('?'));
+        }
+    }
+    if bool::from(hex.as_bytes().ct_eq(other.as_bytes())) {
+        Ok(())
+    } else {
+        Err(Failure::Refused("the two seeds differ".into()))
+    }
+}
+RUST
+rust_labels_match() { # file
+    local salt info
+    salt=$(bytes_of derive-identity.py SALT) && info=$(bytes_of derive-identity.py INFO)
+    [ -n "$salt" ] && [ "$info" = "${info%'\0'}"'\0' ] && [ "$(bytes_of "$1" SALT)" = "$salt" ] &&
+        [ "$(bytes_of "$1" INFO)" = "$info" ] && [ "$(bytes_of "$1" INFO_UNTERMINATED)" = "${info%'\0'}" ] &&
+        grep -qF '["seed-check"] => seed_check(INFO),' "$1" && grep -qF '["seed-check", "unterminated"] => seed_check(INFO_UNTERMINATED),' "$1" &&
+        [ "$(grep -c INFO "$1")" = 4 ] && [ "$(grep -c SALT "$1")" = 2 ] && sed -n '/^fn seed_check(/,/^}$/p' "$1" | cmp -s - "$tmp/seed-check.txt"
+}
+grep -ohE '"\$BIN/rust-age" [a-z-]+( [a-z]+)?' lib.sh run.sh | sed 's/^[^ ]* //' | sort -u >"$tmp/calls.txt"
+rust_arguments_match() { # file. Each pattern in full, so that no arm takes an argument the scripts do not give; then the words against the calls.
+    [ "$(sed -nE '/ args\.as_slice\(\) \{$/,/^    \};$/s/^        ([^ ].*) => .*/\1/p' "$1")" = '["seed-check"]
+["seed-check", "unterminated"]
+["recipient"]
+["encrypt", recipient]
+["decrypt", file]
+_' ] &&
+        sed -nE 's/^ *\[(".*)\] => .*/\1/p' "$1" | sed -E -e 's/, [a-z]+$//' -e 's/[",]//g' | sort -u | cmp -s - "$tmp/calls.txt"
+}
+rust_labels_match src/main.rs
+check "the Rust program has the salt, the label and the derivation written here, and the wrong label only for the negative control" $?
+rust_arguments_match src/main.rs && [ -s "$tmp/calls.txt" ]
+check "the Rust program takes the arguments that lib.sh and run.sh give it, and no other" $?
+missed=
+for fault in 's/v1\\0"/v1"/' 's|recovery-salt/v1|recovery-salt/v2|' 's/identity\/v1";/identity\/v1\\0";/' 's/seed_check(INFO)/seed_check(INFO_UNTERMINATED)/' 's/expand(info, /expand(INFO_UNTERMINATED, /' 's/expand(info, /expand(b"other", /' 's/Some(SALT)/None/' 's/let mut seed = /let info = INFO; &/' 's/let mut seed = /let info: \&[u8] = b"other"; &/' 's/let mut seed = /let recovery_key = [0u8; 17]; &/' 's/let mut hex = /seed[0] = 0; &/'; do
+    sed "$fault" src/main.rs >"$tmp/faulty.rs"
+    ! cmp -s src/main.rs "$tmp/faulty.rs" && ! rust_labels_match "$tmp/faulty.rs" || missed="$missed $fault"
+done
+for fault in 's/"unterminated"\]/"bare"]/' 's/\["recipient"\]/["public"]/' 's/^( *)\["recipient"\]/\1["seed-check", mode] => seed_check(mode.as_bytes()), &/' 's/^( *)_ => /\1[mode] => seed_check(mode.as_bytes()), &/'; do
+    sed -E "$fault" src/main.rs >"$tmp/faulty.rs"
+    ! cmp -s src/main.rs "$tmp/faulty.rs" && ! rust_arguments_match "$tmp/faulty.rs" || missed="$missed $fault"
+done
+[ -z "$missed" ]
+check "a changed label, salt or argument in the Rust program is noticed$missed" $?
+# The person of the README runs the tests of the Rust program after the checks. The command must use what build.sh used, and nothing new.
+sed -nE 's/^8\. .*`(PATH=[^`]*)`.*/\1/p' README.md >"$tmp/rust-tests.sh"
+mkdir -p "$tmp/guest-home/kexat-tools/rust/bin"
+stub "$tmp/guest-home/kexat-tools/rust/bin/cargo" 'echo "${PATH%%:*} $CARGO_HOME $CARGO_TARGET_DIR $*"'
+[ "$(cd "$tmp" && HOME="$tmp/guest-home" /bin/bash rust-tests.sh)" = "$tmp/guest-home/kexat-tools/rust/bin $tmp/target/cargo-home $tmp/target/cargo test --locked --offline --release --test exit_codes" ] &&
+    grep -qxF 'export CARGO_HOME="$TARGET/cargo-home" CARGO_TARGET_DIR="$TARGET/cargo"' build.sh && ! grep -q 'dev-dependencies' Cargo.toml
+check "the README tests the Rust program with the toolchain, lock file and crates of build.sh, offline" $?
 
 # ---- No inherited variable carries a key to a child program ----
-for name in KEY OTHER_KEY SYNTHETIC_KEYS key seed identity script_identity script_check synthetic pairs; do
+for name in KEY OTHER_KEY SYNTHETIC_KEYS key keys synthetic identity script_check vector expected; do
     for scope in '' local; do
         env "$name=inherited" HERE=. NAME="$name" SCOPE="$scope" /bin/bash -c '. ./lib.sh
             hold() { if [ -n "$SCOPE" ]; then local "$NAME"; fi; eval "$NAME=synthetic-text"; /usr/bin/env; }; hold' >"$tmp/said.txt" 2>&1
@@ -308,7 +447,7 @@ HERE=. BIN=bin SANDBOX=(sandbox) PASSED=0 FAILED=0 UNDECIDED=0
 derive() {
     echo >>"$DERIVED"
     [ "$(wc -l <"$DERIVED")" -ne "${BROKEN-0}" ] || return 1
-    if [ "$3" = check ] && [ "$SCRIPT" != 0 ]; then return "$SCRIPT"; fi
+    if [ "$2" = check ] && [ "$SCRIPT" != 0 ]; then return "$SCRIPT"; fi
     echo "SECRET-$1"
 }
 sandbox() { # Without its whole input each program ends as the real one does.
@@ -333,13 +472,13 @@ STUBS
     function_of run.sh check_derivation
 } >>"$tmp/verdicts.sh"
 cp "$tmp/verdicts.sh" "$tmp/one.sh"
-echo 'check_derivation stub 0123 raw' >>"$tmp/one.sh"
+echo 'check_derivation stub 0123' >>"$tmp/one.sh"
 export DERIVED="$tmp/derived.txt" # one line for each call of the derivation script
 verdict() { # wanted verdict, what happens. The variables below are the exit codes.
     : >"$DERIVED"
     SCRIPT="${SCRIPT-0}" SEED="${SEED-0}" ENCODE="${ENCODE-0}" ACCEPT="${ACCEPT-0}" KEYGEN="${KEYGEN-0}" CRATE="${CRATE-age1pq1same}" \
         /bin/bash "$tmp/one.sh" >"$tmp/said.txt" 2>&1
-    grep -q "^$1 | derivation, stub, labels raw | " "$tmp/said.txt" && ! grep -q SECRET "$tmp/said.txt" && [ "$(verdicts)" = 1 ]
+    grep -q "^$1 | derivation, stub | " "$tmp/said.txt" && ! grep -q SECRET "$tmp/said.txt" && [ "$(verdicts)" = 1 ]
     check "derivation is $1: $2" $?
 }
 verdict PASS 'all agree'
@@ -413,15 +552,15 @@ refusal FAIL rust 71 'refused: stub' 'text'
 
 # ---- The last pinned vector counts without a line feed at the end of the file ----
 {
-    printf 'set -u\nHERE=%s SYNTHETIC_KEYS=key PASSED=0 FAILED=0 UNDECIDED=0\n' "$tmp/pinned"
-    echo 'derivation_agrees() { RECIPIENT=recipient; }; derive() { echo "$3"; }'
+    printf 'set -u\nHERE=%s PASSED=0 FAILED=0 UNDECIDED=0\nSYNTHETIC_KEYS="one two"\n' "$tmp/pinned"
+    echo 'derivation_agrees() { RECIPIENT=recipient; }; vector_of() { printf "%s\tseed\tdigest\t%s\n" "$1" "$RECIPIENT"; }'
     function_of run.sh result
     function_of run.sh check_vectors
     echo check_vectors
 } >"$tmp/pinned.sh"
 mkdir "$tmp/pinned"
 pinned() { # wanted result, recipient of the last vector
-    printf 'raw\tkey\tcheck\tidentity\trecipient\nterminated\tkey\tcheck\tidentity\t%s' "$2" >"$tmp/pinned/vectors.tsv"
+    printf 'one\tseed\tdigest\trecipient\ntwo\tseed\tdigest\t%s' "$2" >"$tmp/pinned/vectors.tsv"
     [ "$(/bin/bash "$tmp/pinned.sh" 2>&1)" = "$1" ]
     check "a last vector without a line feed: $1" $?
 }
@@ -436,36 +575,37 @@ noting() { # name, body
     stub "$noted/$1" "[ -n \"\${INSIDE-}\" ] || echo $1 >>$tmp/outside.txt
 $2"
 }
-for tool in cat getconf head shasum sysctl tail tr xxd; do noting "$tool" "exec $(command -v "$tool") \"\$@\""; done
+for tool in cat getconf head shasum sysctl tail tr wc xxd; do noting "$tool" "exec $(command -v "$tool") \"\$@\""; done
 noting rust-age '/bin/cat >/dev/null; if [ "$1" = recipient ]; then echo age1pq1same; fi'
 noting encodecheck '/bin/cat >/dev/null'
 noting age-keygen '/bin/cat >/dev/null; echo age1pq1same'
 noting python '/bin/cat >/dev/null
 case "$*" in
-    *scan-disk.py*) echo "texts=15 files=1 canary=1 secret=0 unreadable=0" ;;
+    *scan-disk.py*) echo "texts=9 files=1 unsearched=0 canary=1 secret=0 unreadable=0" ;;
     *) for last; do :; done; echo "$last" ;;
 esac'
 stub "$noted/sandbox" 'INSIDE=1; export INSIDE; exec "$@"'
-printf 'raw\tkey\tcheck\tidentity\tage1pq1same\n' >"$tmp/pinned/vectors.tsv"
+digest=$(printf identity | shasum -a 256) # the stub script prints the word identity as the identity, and the word check as the seed
+printf 'stub\tcheck\t%s\tage1pq1same\n' "${digest%% *}" >"$tmp/pinned/vectors.tsv"
 {
     printf 'set -u\nHERE=%s BIN=%s PY=%s OUT=%s SANDBOX=(%s)\n' "$tmp/pinned" "$noted" "$noted/python" "$tmp/noted-out" "$noted/sandbox"
-    echo 'KEY=stub OTHER_KEY=stub SYNTHETIC_KEYS=stub READING=raw STARTED=0 CALLS=0 PASSED=0 FAILED=0 UNDECIDED=0'
-    for name in derive derivation_agrees; do function_of lib.sh "$name"; done
+    echo 'KEY=stub OTHER_KEY=stub SYNTHETIC_KEYS=stub STARTED=0 CALLS=0 PASSED=0 FAILED=0 UNDECIDED=0'
+    for name in derive derivation_agrees vector_of; do function_of lib.sh "$name"; done
     for name in result new_call new_recovery_key check_seed_control check_vectors decrypt scan_disk check_disk; do function_of run.sh "$name"; done
     echo 'made=$(new_recovery_key); check_seed_control; check_vectors; decrypt rust stub stub; status=$?; check_disk'
-    lines write-vectors.sh 'for reading in' 'mv "$OUT/'
-    echo '[ "${#made}" = 26 ] && [ "$status" = 0 ] && [ "$FAILED" = 0 ] && echo ENDED'
+    lines write-vectors.sh 'for key in' 'mv "$OUT/'
+    echo '[ "${#made}" = 26 ] && [ "$status" = 0 ] && [ "$FAILED" = 0 ] && [ "$PASSED" = 2 ] && echo ENDED'
 } >"$tmp/outside.sh"
 : >"$tmp/outside.txt"
 PATH="$noted" /bin/bash "$tmp/outside.sh" >"$tmp/said.txt" 2>&1 </dev/null
 grep -q '^ENDED$' "$tmp/said.txt" && ! grep -q 'not found' "$tmp/said.txt" &&
-    [ "$(sort "$tmp/outside.txt" | uniq -c | awk '{ printf "%s %s, ", $1, $2 }')" = '1 cat, 2 getconf, 1 head, 6 shasum, 1 sysctl, 1 tail, 1 xxd, ' ]
+    [ "$(sort "$tmp/outside.txt" | uniq -c | awk '{ printf "%s %s, ", $1, $2 }')" = '1 cat, 2 getconf, 1 head, 4 shasum, 1 sysctl, 1 tail, 1 wc, 1 xxd, ' ]
 check "only sandboxed programs read a key" $?
 
 # ---- The verdict of the disk check ----
 {
     printf 'set -u\nOUT=%s KEY=first OTHER_KEY=second PASSED=0 FAILED=0 UNDECIDED=0\n' "$tmp/out"
-    echo 'derive() { echo "$*"; [ "$3" != check ] || echo "$* line 2"; }; sysctl() { :; }'
+    echo 'derive() { echo "$*"; [ "$2" != check ] || echo "$* line 2"; }; sysctl() { :; }'
     echo 'scan_disk() { cat >"$OUT/texts.txt"; [ "$1" = "$OUT/unlistable.txt" ] && echo "$SAID" && return "$CODE"; }'
     function_of run.sh result
     function_of run.sh check_disk
@@ -477,22 +617,45 @@ disk() { # wanted verdict, output of the scan that gets the record, its exit cod
     check "the disk check is $1: ${2//$'\n'/, }${3:+, exit $3}" $?
 }
 found='key material found in: stub'
-disk PASS 'texts=15 files=9 unsearched=3 canary=1 secret=0 unreadable=0'
+disk PASS 'texts=9 files=9 unsearched=0 canary=1 secret=0 unreadable=0'
 {
     cat "$tmp/out/canary.txt"
     for key in first second; do
         echo "$key"
-        for reading in raw terminated; do printf "$key $reading %s\n" identity check 'check line 2'; done
+        printf "$key %s\n" identity check 'check line 2'
     done
 } | cmp -s - "$tmp/out/texts.txt"
-check "the disk check looks for the canary and, for both keys, the key, the seeds and the identities" $?
-disk INCONCLUSIVE 'texts=14 files=9 unsearched=3 canary=1 secret=0 unreadable=0'
-disk INCONCLUSIVE 'texts=15 files=9 unsearched=3 canary=1 secret=0 unreadable=1'
-disk INCONCLUSIVE 'texts=15 files=9 unsearched=3 canary=0 secret=0 unreadable=0'
-disk FAIL "$found"$'\n'"texts=15 files=9 unsearched=3 canary=1 secret=1 unreadable=0"
-disk FAIL "$found"$'\n'"texts=14 files=9 unsearched=3 canary=0 secret=1 unreadable=1"
+check "the disk check looks for the canary and, for both keys, the key, the seed and the identity" $?
+disk INCONCLUSIVE 'texts=8 files=9 unsearched=0 canary=1 secret=0 unreadable=0'
+disk INCONCLUSIVE 'texts=9 files=9 unsearched=0 canary=1 secret=0 unreadable=1'
+disk INCONCLUSIVE 'texts=9 files=9 unsearched=0 canary=0 secret=0 unreadable=0'
+disk INCONCLUSIVE 'texts=9 files=9 unsearched=3 canary=1 secret=0 unreadable=0'
+grep -q 'lines "unreadable folder:" above name them' "$tmp/said.txt"
+check "the disk check says where the folders that could not be searched are named" $?
+# The same function with the real scanner, on a tree with one closed folder.
+mkdir -p "$tmp/closed/out" "$tmp/closed/files/shut"
+chmod 000 "$tmp/closed/files/shut"
+{
+    printf 'set -u\nOUT=%s KEY=synthetic-first-key-0000 OTHER_KEY=synthetic-second-key-0000 PASSED=0 FAILED=0 UNDECIDED=0\n' "$tmp/closed/out"
+    echo 'derive() { echo "$1 $2 line 1"; [ "$2" != check ] || echo "$1 $2 line 2"; }; sysctl() { :; }'
+    printf 'scan_disk() { %s -I -S -B scan-disk.py 0 "$1" "$OUT" %s; }\n' "$python" "$tmp/closed/files"
+    function_of run.sh result
+    function_of run.sh check_disk
+    echo 'printf "%s\n" synthetic-text-number-one synthetic-text-number-two | scan_disk /dev/null >"$OUT/unlistable.txt"; check_disk'
+} >"$tmp/closed.sh"
+/bin/bash "$tmp/closed.sh" >"$tmp/said.txt" 2>&1
+grep -q "^unreadable folder: .*$tmp/closed/files/shut" "$tmp/said.txt" && grep -q '^INCONCLUSIVE | identity never on disk | .*unsearched=1 canary=1 secret=0 unreadable=0$' "$tmp/said.txt"
+check "one closed folder makes the disk check INCONCLUSIVE, and the output names it" $?
+echo synthetic-first-key-0000 >"$tmp/closed/files/leak.txt"
+/bin/bash "$tmp/closed.sh" >"$tmp/said.txt" 2>&1
+grep -q '^FAIL | identity never on disk | .*unsearched=1 canary=1 secret=1 unreadable=0$' "$tmp/said.txt" && ! grep -q '^INCONCLUSIVE' "$tmp/said.txt"
+check "a key in another place is a FAIL although one folder is closed" $?
+chmod 700 "$tmp/closed/files/shut"
+disk INCONCLUSIVE 'texts=9 files=9 unsearched=10 canary=1 secret=0 unreadable=0'
+disk FAIL "$found"$'\n'"texts=9 files=9 unsearched=3 canary=1 secret=1 unreadable=0"
+disk FAIL "$found"$'\n'"texts=8 files=9 unsearched=3 canary=0 secret=1 unreadable=1"
 disk FAIL "$found" 1
-disk INCONCLUSIVE 'texts=15 files=9 unsearched=3 canary=1 secret=0 unreadable=0' 1
+disk INCONCLUSIVE 'texts=9 files=9 unsearched=0 canary=1 secret=0 unreadable=0' 1
 
 # ---- The verdict rules of run.sh, with a stub for everything around the rule ----
 rule() { # name, functions of run.sh, stubs and the call
@@ -550,43 +713,54 @@ check_seed_control'
 CODE=3 ruled seed_control 'PASS | ' 'the wrong seed is refused'
 CODE=0 ruled seed_control 'INCONCLUSIVE | ' 'the wrong seed is accepted'
 CODE=2 ruled seed_control 'INCONCLUSIVE | ' 'the seeds could not be compared'
-CODE=3 ruled seed_control 'key terminated check for bin/rust-age seed-check raw$' 'the wrong seed is made with the other label reading'
+CODE=3 ruled seed_control 'key check for bin/rust-age seed-check unterminated$' 'the Rust side makes the wrong seed from the label without its zero byte'
 
-# The recovery key of a stub vector starts with the exit code of derivation_agrees. write-vectors.sh writes two vectors for each synthetic key, tested above.
-rule vectors check_vectors 'SYNTHETIC_KEYS=${KEYS-0-a}
+# The recovery key of a stub vector starts with the exit code of derivation_agrees.
+rule vectors check_vectors 'SYNTHETIC_KEYS=${KEYS-0-a} SANDBOX=(sandbox)
+sandbox() { "$@"; }
 rm -f "$HERE/vectors.tsv"
-[ -z "${VECTORS-}" ] || printf "$VECTORS" >"$HERE/vectors.tsv"
+[ -z "${VECTORS+set}" ] || printf "$VECTORS" >"$HERE/vectors.tsv"
 derivation_agrees() { RECIPIENT=recipient; return "${1%%-*}"; }
-derive() { echo "$3"; [ "$3" != "${BROKEN-}" ]; }
+vector_of() { [ -z "${BROKEN-}" ] && printf "%s\tseed\tdigest\t%s\n" "$1" "$RECIPIENT"; }
+[ -z "${MISSING-}" ] || eval "$MISSING() { return 127; }"
+[ -z "${SILENT-}" ] || eval "$SILENT() { cat >/dev/null; }"
 check_vectors'
-vector() { # label reading, key, seed. Prints the line with its tabs as printf reads them.
-    printf '%s\\t%s\\t%s\\tidentity\\trecipient\\n' "$1" "$2" "${3-check}"
+vector() { # key, seed, identity checksum, recipient. Prints the line with its tabs as printf reads them.
+    printf '%s\\t%s\\t%s\\t%s\\n' "$1" "${2-seed}" "${3-digest}" "${4-recipient}"
 }
-raw_a=$(vector raw 0-a) end_a=$(vector terminated 0-a) raw_b=$(vector raw 0-b) end_b=$(vector terminated 0-b)
+first=$(vector 0-a) second=$(vector 0-b)
 other_set() { # how many vectors are repeated or not expected, how many are missing, of how many, what happens
     ruled vectors "INCONCLUSIVE | pinned vectors | repeated or not expected: $1, missing: $2 of $3\$" "$4"
 }
 ruled vectors 'INCONCLUSIVE | pinned vectors | no vectors.tsv' 'there is no file'
+VECTORS='' ruled vectors 'INCONCLUSIVE | pinned vectors | vectors.tsv holds no vector' 'the file is empty'
 VECTORS='# comment\n' ruled vectors 'INCONCLUSIVE | pinned vectors | vectors.tsv holds no vector' 'the file holds a comment only'
-VECTORS="# comment\n$raw_a$end_a" ruled vectors 'PASS | pinned vectors | 2 vectors match' 'all agree'
-KEYS='0-a 0-b' VECTORS="$end_b$raw_a$raw_b$end_a" ruled vectors 'PASS | pinned vectors | 4 vectors match' 'two keys have four vectors, in any order'
-VECTORS=$raw_a other_set 0 1 2 'a vector is missing'
-VECTORS="$raw_a$end_a$raw_a" other_set 1 0 2 'there is a vector too many'
-KEYS='0-a 0-b' VECTORS="$raw_a$end_a" other_set 0 2 4 'the vectors of one key are missing'
-KEYS='0-a 0-b' VECTORS="$raw_a$raw_a$raw_a$raw_a" other_set 3 3 4 'one vector stands there four times'
-KEYS='0-a 0-b' VECTORS="$raw_a$end_a$raw_b$raw_b" other_set 1 1 4 'one vector stands in the place of another reading'
-VECTORS="$raw_a$end_b" other_set 1 1 2 'a key is not a synthetic one'
-VECTORS="$raw_a$(vector other 0-a)" other_set 1 1 2 'a label reading is unknown'
-VECTORS="$raw_a$(vector terminated '0-*')" other_set 1 1 2 'a key is a pattern that fits a synthetic one'
-VECTORS="$(vector raw 0-a other)$end_a" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'a seed differs'
-VECTORS="raw\t0-a\tcheck\tother\trecipient\n$end_a" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'an identity differs'
-VECTORS="$(vector raw 1-a)$end_a" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'the implementations disagree'
-VECTORS="$(vector raw 2-a)$end_a" ruled vectors 'INCONCLUSIVE | pinned vectors | 1 of 2' 'a vector could not be compared'
-VECTORS='raw\t1\t\t\t\nraw\t2\t\t\t\n' ruled vectors 'FAIL | pinned vectors | 1 of 2' 'one vector differs and one could not be compared'
-BROKEN=identity VECTORS=$raw_a ruled vectors 'INCONCLUSIVE | pinned vectors | 1 of 1' 'the script gives no identity'
-BROKEN=check VECTORS=$raw_a ruled vectors 'INCONCLUSIVE | pinned vectors | 1 of 1' 'the script gives no seed'
+VECTORS="# comment\n$first" ruled vectors 'PASS | pinned vectors | 1 vectors match' 'all agree'
+KEYS='0-a 0-b' VECTORS="$second$first" ruled vectors 'PASS | pinned vectors | 2 vectors match' 'two keys have two vectors, in any order'
+KEYS='0-a 0-b' VECTORS=$first other_set 0 1 2 'a vector is missing'
+VECTORS="$first$first" other_set 1 0 1 'there is a vector too many'
+KEYS='0-a 0-b 0-c' VECTORS="$first$first$first" other_set 2 2 3 'one vector stands there three times'
+KEYS='0-a 0-b' VECTORS="$first$first" other_set 1 1 2 'one vector stands in the place of another'
+VECTORS=$second other_set 1 1 1 'a key is not a synthetic one'
+VECTORS=$(vector '0-*') other_set 1 1 1 'a key is a pattern that fits a synthetic one'
+VECTORS="$(vector 0-a other)$second" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'a seed differs'
+VECTORS="$(vector 0-a seed other)$second" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'an identity checksum differs'
+VECTORS="$(vector 0-a seed digest other)$second" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'a recipient differs'
+VECTORS="$(vector 0-a seed digest 'recipient\tmore')$second" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'a vector has a column too many'
+for byte in 0 001 015 377; do
+    VECTORS=$(vector 0-a "se\\${byte}ed") ruled vectors 'FAIL | pinned vectors | vectors.tsv cannot be read, or holds a byte' "a line holds byte $byte (octal)"
+done
+for tool in tr wc; do
+    VECTORS=$first$second MISSING=$tool KEYS='0-a 0-b' ruled vectors 'FAIL | pinned vectors | vectors.tsv cannot be read, or holds a byte' "$tool does not run"
+done
+VECTORS=$first SILENT=wc ruled vectors 'FAIL | pinned vectors | vectors.tsv cannot be read, or holds a byte' 'wc ends without an error but prints no number'
+VECTORS="# com\0ment\n$first" ruled vectors 'FAIL | pinned vectors | vectors.tsv cannot be read, or holds a byte' 'a comment line holds a zero byte'
+VECTORS="$(vector 1-a)$second" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'the implementations disagree'
+VECTORS="$(vector 2-a)$second" ruled vectors 'INCONCLUSIVE | pinned vectors | 1 of 2' 'a vector could not be compared'
+VECTORS="$(vector 1-a)$(vector 2-a)" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'one vector differs and one could not be compared'
+BROKEN=1 VECTORS=$first ruled vectors 'INCONCLUSIVE | pinned vectors | 1 of 1' 'the script gives no vector to compare with'
 
-rule decrypt 'new_call decrypt' 'CALLS=0 BIN=$HERE READING=raw SANDBOX=(/usr/bin/env)
+rule decrypt 'new_call decrypt' 'CALLS=0 BIN=$HERE SANDBOX=(/usr/bin/env)
 derive() { echo stub; [ "${BROKEN-}" != script ]; }
 cat() { command cat; [ "${BROKEN-}" != output ]; }
 decrypt rust key file
@@ -617,7 +791,7 @@ ruled new_call 'two stderr.2.txt plain.2.out$' 'the second call has its own file
 # Each program is a stub that prints its name and its arguments.
 mkdir "$tmp/rules/bin"
 for program in rust-age age; do stub "$tmp/rules/bin/$program" 'cat >/dev/null; echo "${0##*/} $*"'; done
-rule programs 'new_call encrypt decrypt' 'CALLS=0 BIN=$HERE/bin READING=raw SANDBOX=(/usr/bin/env)
+rule programs 'new_call encrypt decrypt' 'CALLS=0 BIN=$HERE/bin SANDBOX=(/usr/bin/env)
 derive() { echo stub; }
 echo text >"$OUT/full.txt"
 for side in rust go; do
@@ -692,13 +866,13 @@ TYPES=mlkem768x25519 CODE=1 ruled header 'INCONCLUSIVE | ' 'age-inspect lists th
 rule scan_disk scan_disk 'STARTED=7 PY=python SANDBOX=(echo) HOME=/home
 getconf() { echo "$1"; }
 scan_disk record'
-ruled scan_disk "python -I -B $tmp/rules/scan-disk.py 7 record $tmp/rules/out $tmp/rules DARWIN_USER_TEMP_DIR DARWIN_USER_CACHE_DIR /private/tmp /private/var/tmp /home/.bash_history /home/.zsh_history /home/.zsh_sessions$" 'it gets the start time, the record and every place'
+ruled scan_disk "python -I -S -B $tmp/rules/scan-disk.py 7 record $tmp/rules/out $tmp/rules DARWIN_USER_TEMP_DIR DARWIN_USER_CACHE_DIR /private/tmp /private/var/tmp /home/.bash_history /home/.zsh_history /home/.zsh_sessions$" 'it runs with -I and -S, and gets the start time, the record and every place'
 
 # ---- main calls every check and turns the verdicts into the exit code ----
 checks=$(sed -n 's/^\(check_[a-z_]*\)() {.*/\1/p' run.sh)
 rule main 'new_recovery_key main' "$(for name in $checks; do echo "$name() { echo \"called $name \${1-}\"; }"; done)"'
 check_disk() { echo "called check_disk"; result "$VERDICT" stub stub; }
-BIG_BYTES=9 SMALL_BYTES=9 READING=raw SYNTHETIC_KEYS=stub SANDBOX=(/usr/bin/env)
+BIG_BYTES=9 SMALL_BYTES=9 SYNTHETIC_KEYS=stub SANDBOX=(/usr/bin/env)
 stop() { exit 2; }
 require_guest() { :; }
 new_output() { :; }
@@ -729,12 +903,12 @@ done
     cat "$tmp/verdicts.sh"
     sed -n '/^SYNTHETIC_KEYS=/p' lib.sh
     printf 'KEY=%s\nmain() {\n' 7777777777777777777777777W
-    lines run.sh '    for reading in raw terminated; do' '    check_vectors'
+    lines run.sh '    number=0' '    check_vectors'
     printf '}\nmain\n'
 } >"$tmp/names.sh"
 SCRIPT=0 SEED=0 ENCODE=0 ACCEPT=0 KEYGEN=0 CRATE=age1pq1same /bin/bash "$tmp/names.sh" >"$tmp/said.txt" 2>&1
-[ "$(grep -c '^PASS | derivation, ' "$tmp/said.txt")" = 10 ] &&
-    [ "$(grep -c '^PASS | derivation, synthetic key [1-4], ' "$tmp/said.txt")" = 8 ] &&
+[ "$(grep -c '^PASS | derivation, ' "$tmp/said.txt")" = 6 ] &&
+    [ "$(grep -c '^PASS | derivation, synthetic key [1-5] | ' "$tmp/said.txt")" = 5 ] &&
     ! grep -qE '[0-9A-HJKMNP-TV-Z]{26}' "$tmp/said.txt"
 check "run.sh prints no recovery key in the derivation checks" $?
 
@@ -810,16 +984,16 @@ real_scan() { # how many texts, path. Prints the lines of scan-disk.py.
         echo synthetic-canary-0123456789
         echo "$scan_key"
         for ((turn = 3; turn <= $1; turn++)); do echo "synthetic-text-$turn-0123456789"; done
-    } | "$python" -I -B scan-disk.py 0 /dev/null "$2"
+    } | "$python" -I -S -B scan-disk.py 0 /dev/null "$2"
 }
-last_line=$(real_scan 15 "$tmp/scanned/canary.txt" | tail -n 1)
+last_line=$(real_scan 9 "$tmp/scanned/canary.txt" | tail -n 1)
 first_scan_line=$(real_scan 2 "$tmp/scanned/canary.txt" | tail -n 1)
-short_scan_line=$(real_scan 15 "$tmp/scanned/empty" | tail -n 1)
-found_in_raw=$(real_scan 15 "$tmp/scanned/key" | grep '^key material found in: .*/raw\.txt$')
-found_in_error_file=$(real_scan 15 "$tmp/scanned/key" | grep '^key material found in: .*/stderr\.1\.txt$')
-unreadable_error_file=$(real_scan 15 "$tmp/scanned/locked" | grep "^unreadable file: '.*/stderr\.1\.txt'\$")
+short_scan_line=$(real_scan 9 "$tmp/scanned/empty" | tail -n 1)
+found_in_raw=$(real_scan 9 "$tmp/scanned/key" | grep '^key material found in: .*/raw\.txt$')
+found_in_error_file=$(real_scan 9 "$tmp/scanned/key" | grep '^key material found in: .*/stderr\.1\.txt$')
+unreadable_error_file=$(real_scan 9 "$tmp/scanned/locked" | grep "^unreadable file: '.*/stderr\.1\.txt'\$")
 chmod 600 "$tmp/scanned/locked/stderr.1.txt"
-[ "${last_line%% *}" = texts=15 ] && [ "${last_line##* canary=1 }" = 'secret=0 unreadable=0' ] && [ "${first_scan_line%% *}" = texts=2 ] &&
+[ "${last_line%% *}" = texts=9 ] && [ "${last_line##* canary=1 }" = 'secret=0 unreadable=0' ] && [ "${first_scan_line%% *}" = texts=2 ] &&
     [ "${short_scan_line##* canary=0 }" = 'secret=0 unreadable=0' ] && [ -n "$found_in_raw" ] && [ -n "$found_in_error_file" ] && [ -n "$unreadable_error_file" ]
 check "scan-disk.py prints the lines that the step 9 cases use" $?
 collects() { # what happens, files that are copied, last line of the scan, a line in raw.txt, a line in the named error file
@@ -855,8 +1029,8 @@ collects 'raw.txt holds a crash trace' './stderr.1.txt ' "$last_line" 'goroutine
 collects 'the error file holds a crash trace' './raw.txt ' "$last_line" '' 'goroutine 1 [running]:'
 collects 'raw.txt holds a runtime stack trace' './stderr.1.txt ' "$last_line" 'runtime stack:'
 collects 'the error file holds a runtime stack trace' './raw.txt ' "$last_line" '' 'runtime stack:'
-# The tester writes the reason for each file that is not copied. Each of the four reasons of step 9 is checked by one fixed phrase, except the first, which has one phrase for each of its two cases: the scan did not reach the end, or did not get all 15 texts; a key was found in the file or it could not be read; a Go crash trace; a missing error file.
-for phrase in 'did not search the output directory to the end' 'did not get all 15 texts' 'the scan found a key in the file or could not read it' \
+# The tester writes the reason for each file that is not copied. Each of the four reasons of step 9 is checked by one fixed phrase, except the first, which has one phrase for each of its two cases: the scan did not reach the end, or did not get all 9 texts; a key was found in the file or it could not be read; a Go crash trace; a missing error file.
+for phrase in 'did not search the output directory to the end' 'did not get all 9 texts' 'the scan found a key in the file or could not read it' \
     'the file holds the crash trace of a Go program' 'the error file is missing, and `No such file or directory` stands above the line'; do
     grep '^9\. ' README.md | grep -qF "$phrase"
     check "step 9 names a reason for a file that is not copied: $phrase" $?

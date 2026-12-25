@@ -42,7 +42,7 @@ Which code these rules bind: "Sections 7.1 to 7.4 bind the Rust core: `kexatd`, 
 - "**Cap everything before allocating:** total bytes, nesting depth, element counts, string lengths, loop iterations, decompression ratio. Reject over-cap input with a typed error." (7.3)
 - "**Return typed errors; never panic instead.** Parsers are total functions: every input yields a value or a defined error, with no crash and no unbounded time or memory." (7.3)
 - "Reject, do not repair: refuse non-canonical encodings, duplicate keys, trailing bytes, unknown critical fields, non-identity content encodings, and invalid UTF-8 where text is required." (7.3)
-- "Hand-written parsers of agent- or upstream-supplied structured data run in the parser helper, never in the core (ADR 0004 amendment, DP-1). TLS and HTTP framing never run in the core: they run in the courier (ADR 0050), whose client choice is open until M0 (ADR 0020). Before adding any other parser to the core, ask." (7.3)
+- "Hand-written parsers of agent- or upstream-supplied structured data run in the parser helper, never in the core (ADR 0004 amendment, DP-1). TLS and HTTP framing never run in the core: they run in the courier (ADR 0050), whose HTTP and TLS client is not settled: ADR 0057 proposes one, and that ADR is only Proposed (ADR 0020). Before adding any other parser to the core, ask." (7.3)
 - "Every parser has a corpus including hostile cases and joins the 24-hour cargo-fuzz gate (`F2/S-1`) with zero core, zero helper, zero courier and zero bridge host crashes." (7.3)
 - "Refusals that PD-10 requires to be indistinguishable keep fixed-length replies and constant-shape log entries; do not add distinguishing text, timing or side effects." (7.3)
 

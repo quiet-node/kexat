@@ -1,6 +1,6 @@
 //! Throwaway spike code for F5/SP-6: the exit codes that `lib.sh` and `run.sh` turn into verdicts.
 //!
-//! Every identity here is generated for the test. None is printed.
+//! Every identity here is generated for the test, and every recovery key is a public synthetic one of `vectors.tsv`. None is printed.
 
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
@@ -88,4 +88,36 @@ fn a_missing_file_is_not_a_refusal() {
         &format!("{}\n", identity.to_string().expose_secret()),
     );
     assert_eq!(output.status.code(), NOT_CHECKED);
+}
+
+/// The committed vectors hold the seed of the label with its zero byte. The negative control of `run.sh` needs the other label to be refused.
+#[test]
+fn a_committed_seed_matches_only_the_terminated_label() {
+    let mut keys = Vec::new();
+    for line in include_str!("../vectors.tsv").lines() {
+        if line.starts_with('#') {
+            continue;
+        }
+        let mut columns = line.split('\t');
+        let key = columns.next().expect("a recovery key");
+        let seed = columns.next().expect("a seed");
+        let input = format!("{key}\n{seed}\n");
+        assert_eq!(run(&["seed-check"], &input).status.code(), DONE);
+        assert_eq!(
+            run(&["seed-check", "unterminated"], &input).status.code(),
+            REFUSED
+        );
+        keys.push(key);
+    }
+    assert_eq!(
+        keys,
+        [
+            "00000000000000000000000000",
+            "00000000000000000000000001",
+            "0123456789ABCDEFGHJKMNPQRS",
+            "ZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+            "TVWXYZ0123456789ABCDEFGHJK",
+        ],
+        "one vector for each synthetic key of lib.sh"
+    );
 }

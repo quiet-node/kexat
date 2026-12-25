@@ -2,6 +2,7 @@
 # Checks run.sh and admin-other-user.sh, as an ordinary user, in a temporary folder. It runs parts of them, and copies of them that find
 # only stub programs and a few harmless system tools, and whose folders lie in the temporary folder.
 # It does not build or start probe.c or target.c and needs no guest: ./test-scripts.sh
+# Where it may run: experiments/README.md (PRD PD-98 and PD-152).
 # shellcheck disable=SC2016,SC2319 # quoted patterns are literal; $? is the status of the test just above
 set -u
 cd "$(dirname "$0")" || exit 2
