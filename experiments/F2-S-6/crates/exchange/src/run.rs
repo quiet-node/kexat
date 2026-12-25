@@ -446,10 +446,12 @@ impl Exchange<'_> {
                 return self.reply(&mut held, opened.end == Some(End::Clean));
             }
             drop(held);
-            self.write_upstream(upstream, &opened.to_write)?;
+            let written = self.write_upstream(upstream, &opened.to_write);
+            // This reason stands even when the alert that goes with it cannot be sent.
             if let Some(End::Broken(reason)) = opened.end {
                 return Err(reason.into());
             }
+            written?;
             let next = self
                 .timed(upstream)
                 .read(&mut buffer)
