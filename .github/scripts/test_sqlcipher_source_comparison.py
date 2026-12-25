@@ -43,7 +43,7 @@ FILE_LIST = "List every file of the crate"
 BUILD_FILES = "Check which files the crate hands to the build"
 DECISION = "Compare the source files"
 
-NOT_SIGNED = "::error::The recorded key did not sign this tag while it was valid."
+NOT_SIGNED = "::error::The recorded key did not sign this tag while it was valid, or gpg reports something that this check does not accept."
 FORGED = "\r::error::forged\\n::error::forged\\n x ##[add-mask]forged\\n"
 
 # Stand in for the release's Tcl interpreter, configure script and makefile. Each fails if the workflow calls it in another way or lets it see the files of the runner.
@@ -159,10 +159,13 @@ class Key:
             day="20221201", answers="key 1\nrevkey\ny\n0\n\ny\nsave\n",
         )
 
-    def signature(self, text, folder):
+    def signature(self, text, folder, digest="SHA512"):
         """Return the packet of a signature of the text by the signing subkey."""
         (folder / "text").write_text(text, encoding="utf-8")
-        self.gpg("--yes", "--local-user", f"{self.signer}!", "--output", folder / "signature", "--detach-sign", folder / "text", day="20250601")
+        self.gpg(
+            "--yes", "--digest-algo", digest, "--local-user", f"{self.signer}!",
+            "--output", folder / "signature", "--detach-sign", folder / "text", day="20250601",
+        )
         return (folder / "signature").read_bytes()
 
     def revocation(self):
@@ -499,7 +502,8 @@ class SourceComparisonTest(unittest.TestCase):
         key = self.new_key(primary_ends="2023-01-01", subkey_ends="2023-01-01")
         failed, output, _ = self.run_job("generate", self.new_release(key, signed="20210601"), key=key, last=SIGNATURE)
         self.assertIsNone(failed, output)
-        self.assertIn("EXPKEYSIG", output)
+        for keyword in ("EXPKEYSIG", "KEYEXPIRED"):
+            self.assertIn(f"| [GNUPG:] {keyword} ", output)
 
     def test_signature_passes_for_a_key_without_expiry_until_it_is_revoked(self):
         key = self.new_key(primary_ends="never", subkey_ends="never")
@@ -569,6 +573,49 @@ class SourceComparisonTest(unittest.TestCase):
             with self.subTest(reported):
                 self.assert_signature_refused(self.replace_tag(release, text, good, second), message=reported)
 
+    def test_signature_refuses_a_weak_digest(self):
+        release = self.new_release(self.key)
+        text = self.tag_text(release)
+        for digest, number, refused in (
+            ("SHA1", 2, True), ("SHA224", 11, True), ("SHA256", 8, False), ("SHA384", 9, False), ("SHA512", 10, False)
+        ):
+            with self.subTest(digest):
+                signature = self.key.signature(text, self.folder(), digest)
+                failed, output, _ = self.run_job("generate", self.replace_tag(release, text, signature), last=SIGNATURE)
+                self.assertRegex(output, rf"\| \[GNUPG:\] VALIDSIG .* {number} 00 {self.key.primary}\n")
+                self.assertEqual(failed, SIGNATURE if refused else None, output)
+                self.assertEqual(NOT_SIGNED in output, refused, output)
+
+    def test_signature_refuses_data_after_the_signature(self):
+        release = self.new_release(self.key)
+        text = self.tag_text(release)
+        good = self.key.signature(text, self.folder())
+        for name, packet, reported in (
+            ("user id", b"\xcd\x01" + b"x", ("GOODSIG", "UNEXPECTED")),
+            # Format, empty name, no date, one byte of data. Not every version of gpg checks the signature before such a packet.
+            ("literal data", b"\xcb\x07" + b"b" + b"\0" + b"\0\0\0\0" + b"x", ()),
+        ):
+            with self.subTest(name):
+                failed, output, _ = self.run_job("generate", self.replace_tag(release, text, good, packet), last=SIGNATURE)
+                self.assertEqual(failed, SIGNATURE, output)
+                self.assertIn(NOT_SIGNED, output)
+                for keyword in reported:
+                    self.assertIn(f"| [GNUPG:] {keyword} ", output)
+
+    def test_signature_refuses_a_keyword_outside_the_list(self):
+        others = ("", "MADE_UP", "MADE_UP_KEY_CONSIDERED", "KEY_CONSIDERED_MADE_UP", "BADSIG", "ERRSIG", "EXPSIG", "REVKEYSIG", "UNEXPECTED", "FAILURE")
+        for keyword in ("KEY_CONSIDERED", *others):
+            refused = keyword in others
+            with self.subTest(keyword):
+                programs = self.programs("generate")
+                (programs / "gpg").unlink()
+                (programs / "gpg").write_text(f'#!/bin/bash\n{shutil.which("gpg")} "$@" && echo "[GNUPG:] {keyword}"\n', encoding="utf-8")
+                (programs / "gpg").chmod(0o755)
+                failed, output, _ = self.run_job("generate", self.release, {"PATH": str(programs)}, last=SIGNATURE)
+                self.assertIn(f"\n| [GNUPG:] {keyword}\n", output)
+                self.assertEqual(failed, SIGNATURE if refused else None, output)
+                self.assertEqual(NOT_SIGNED in output, refused, output)
+
     def test_signature_refuses_a_signed_tag_of_another_version(self):
         release = self.new_release(self.key)
         text = self.tag_text(release).replace(f"\ntag {self.env['RELEASE_TAG']}\n", "\ntag v4.5.0\n")
@@ -591,7 +638,9 @@ class SourceComparisonTest(unittest.TestCase):
     # The job compare
 
     def test_compare_passes_for_identical_files(self):
-        others = {".made-up": "", "made-up.md": "made-up\n", "libtomcrypt/src/made_up.c": "int t;\n"}
+        others = {
+            ".made-up": "", "made-up.md": "made-up\n", "libtomcrypt/src/made_up.c": "int t;\n", "sqlcipher/made-up/made_up.c": "int s;\n"
+        }
         files = {"src/lib.rs": LIB, "src/libtomcrypt_sources.rs": LIST, "Cargo.toml": MANIFEST, **others}
         files.update({f"sqlcipher/{CRATE_NAMES[name]}": text for name, text in SOURCES.items()})
         failed, output = self.decide(self.new_crate(others=others))
