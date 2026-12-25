@@ -63,8 +63,8 @@ check_vectors() {
         result INCONCLUSIVE "pinned vectors" "no vectors.tsv is there"
         return
     fi
-    # read drops zero bytes without a word, so a line that holds one could match.
-    if ! other=$(set -o pipefail; LC_ALL=C "${SANDBOX[@]}" tr -d '\t\n -~' <"$HERE/vectors.tsv" | wc -c) || [ "$other" -ne 0 ]; then
+    # read drops zero bytes without a word, so a line that holds one could match. The test is negated so that a count that is no number fails too.
+    if ! other=$(set -o pipefail; LC_ALL=C "${SANDBOX[@]}" tr -d '\t\n -~' <"$HERE/vectors.tsv" | wc -c) || ! [ "$other" -eq 0 ]; then
         result FAIL "pinned vectors" "vectors.tsv cannot be read, or holds a byte that is not a tab, a line feed or printable ASCII"
         return
     fi
