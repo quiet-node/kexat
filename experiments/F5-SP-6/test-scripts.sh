@@ -267,6 +267,9 @@ part_refuses 'the derivation script gives no seed' 'cannot make a vector' vector
 part_refuses 'the identity text gets no checksum' 'cannot make a vector' vectors 'SANDBOX=(false)'
 part_refuses 'the checksum of the identity text is empty' 'cannot make a vector' vectors 'SANDBOX=(true)'
 part_refuses 'the checksum of the identity text is too short' 'cannot make a vector' vectors 'SANDBOX=(echo)'
+for symbol in g A; do
+    part_refuses "the checksum of the identity text holds the symbol $symbol" 'cannot make a vector' vectors "SANDBOX=(echo $(printf '%063d' 0)$symbol)"
+done
 part_refuses 'a vector is not written' 'cannot write the vectors' vectors 'printf() { [ "$BASH_SUBSHELL" != 0 ] || case $1 in "%s"*) return 1 ;; esac; }'
 
 rm -f "$tmp/out/"*
@@ -720,6 +723,7 @@ rm -f "$HERE/vectors.tsv"
 derivation_agrees() { RECIPIENT=recipient; return "${1%%-*}"; }
 vector_of() { [ -z "${BROKEN-}" ] && printf "%s\tseed\tdigest\t%s\n" "$1" "$RECIPIENT"; }
 [ -z "${MISSING-}" ] || eval "$MISSING() { return 127; }"
+[ -z "${SILENT-}" ] || eval "$SILENT() { cat >/dev/null; }"
 check_vectors'
 vector() { # key, seed, identity checksum, recipient. Prints the line with its tabs as printf reads them.
     printf '%s\\t%s\\t%s\\t%s\\n' "$1" "${2-seed}" "${3-digest}" "${4-recipient}"
@@ -749,6 +753,7 @@ done
 for tool in tr wc; do
     VECTORS=$first$second MISSING=$tool KEYS='0-a 0-b' ruled vectors 'FAIL | pinned vectors | vectors.tsv cannot be read, or holds a byte' "$tool does not run"
 done
+VECTORS=$first SILENT=wc ruled vectors 'FAIL | pinned vectors | vectors.tsv cannot be read, or holds a byte' 'wc ends without an error but prints no number'
 VECTORS="# com\0ment\n$first" ruled vectors 'FAIL | pinned vectors | vectors.tsv cannot be read, or holds a byte' 'a comment line holds a zero byte'
 VECTORS="$(vector 1-a)$second" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'the implementations disagree'
 VECTORS="$(vector 2-a)$second" ruled vectors 'INCONCLUSIVE | pinned vectors | 1 of 2' 'a vector could not be compared'
