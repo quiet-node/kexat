@@ -106,18 +106,19 @@ done
 # The job files, in the format of crates/job-file.
 mkdir "$tmp/jobs" || exit 2
 open_script part.sh "CALL=send_job one a.test b.test 443 01" genuine
-[ "$(cat "$tmp/jobs/one")" = "0010 612e74657374
-0011 622e74657374
-0012 01bb
-0013 01
-0014 474554
-0015 2f
-0016
-0017 582d5370696b652d4b6579
-0018
-0019 @VALUE
-001b 0000d6d8
-001c 00004e20" ]
+# Each space is shown as =, because two of the lines end with one.
+[ "$(tr ' ' = <"$tmp/jobs/one")" = "0010=612e74657374
+0011=622e74657374
+0012=01bb
+0013=01
+0014=474554
+0015=2f
+0016=
+0017=582d5370696b652d4b6579
+0018=
+0019=@VALUE
+001b=0000d6d8
+001c=00004e20" ]
 check "admin-run.sh writes a job with a value" $?
 open_script part.sh "CALL=update_job two a.test 18083" genuine
 [ "$(cat "$tmp/jobs/two")" = "0011 612e74657374
