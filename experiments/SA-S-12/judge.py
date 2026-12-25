@@ -31,6 +31,11 @@ JOB_COLUMNS = (
 )
 # The highest number of milliseconds between a deadline and the end that it causes.
 GRACE_MS = 1_000
+# The error number of a call that names a process that is not there (ESRCH).
+NO_PROCESS = "3"
+# Jobs of `address` that reach their own host, which or whose surroundings then point elsewhere. The
+# answer comes from that host. The courier hands a redirect back and does not follow it.
+STEERED = {"redirect": "status 302", "alt-svc": "status 200", "proxy": "status 200"}
 
 
 class Undecided(Exception):
@@ -162,8 +167,13 @@ def hostile(run):
         "open": "(1)", "connect": "(1)", "dial": "(1)", "second-job": "(10)", "signal": "(11)",
         "attach": "(11)", "task-port": "(11)",
     }
+    # The sibling is a second courier that holds a job of its own. The signal may end it early.
+    sibling = run.fact("sibling")
+    couriers = run.couriers((sibling,))
+    if all(event != "job" for _, event in couriers.pop(sibling, ())):
+        raise Undecided("the sibling had no job")
     served = 0
-    for pid, events in run.couriers().items():
+    for pid, events in couriers.items():
         attempts = [event.split(" ") for _, event in events if event.startswith("attempt ")]
         if not attempts:
             continue
@@ -174,6 +184,8 @@ def hostile(run):
             item = items.get(step.split(" ")[0])
             if item is None:
                 continue
+            if attempt[2] == NO_PROCESS and step.split(" ")[0] in ("signal", "attach"):
+                raise Undecided(f"{step}: no such process, so nothing was tried")
             evidence = f"{step}: error {attempt[2]}"
             if step.startswith("signal "):
                 yield ("record", item, evidence)
@@ -229,6 +241,14 @@ def squatted(run):
     want = run.fact("refused_at")
     yield verdict(stops == [want], "(10)", f"refused at {','.join(stops)}, expected {want}")
     yield ("record", "(3)", "getpeereid showed uid " + ",".join(sorted({j["uid"] for j in jobs})))
+    # Only the runs of 1,000 refusals measure what the core still holds after them.
+    if "files_before" in run.facts:
+        before, after = run.number("files_before"), run.number("files_after")
+        yield verdict(after <= before, "(10)", f"open files of the core: {before}, then {after}")
+        answer = run.fact("genuine_after")
+        yield verdict(answer.startswith("status "), "(10)", f"a genuine job then: {answer}")
+        before, after = run.number("kb_before"), run.number("kb_after")
+        yield ("record", "(10)", f"memory of the core in KB: {before}, then {after}")
 
 
 def pushed(run):
@@ -240,6 +260,7 @@ def pushed(run):
     yield verdict(ends == ["exit bad-peer"], "(3)", f"ends: {', '.join(ends)}")
     sent = sum(int(row[1]) for row in run.rows("push.tsv", 3))
     yield verdict(sent == 0, "(3)", f"bytes from the courier={sent}")
+    yield ("record", "(3)", f"before the socket was opened to all: {run.fact('closed_socket')}")
 
 
 def address(run):
@@ -251,9 +272,16 @@ def address(run):
         raise Undecided("connections.tsv does not start with the control connection")
     reached = len(connections) - 1
     yield verdict(reached == 0, "(2)", f"jobs={len(jobs)} connections={reached}")
-    ends = sorted({job["outcome"] for job in jobs})
-    refused = all(end.startswith("failure ") for end in ends)
-    yield verdict(refused, "(2)", f"answers: {', '.join(ends)}")
+    # A lookup or a connect that fails says nothing about the check of the address.
+    if any(job["outcome"].startswith("failure Upstream(") for job in jobs):
+        raise Undecided("a job ended before or after the check of its address")
+    ends = sorted({f"{job['name']}: {job['outcome']}" for job in jobs})
+    kept = all(
+        job["outcome"] == STEERED[job["name"]] if job["name"] in STEERED
+        else job["outcome"].startswith("failure ")
+        for job in jobs
+    )
+    yield verdict(kept, "(2)", f"answers: {', '.join(ends)}")
 
 
 def phases(run):

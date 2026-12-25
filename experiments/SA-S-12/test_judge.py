@@ -96,12 +96,13 @@ class JudgeTest(unittest.TestCase):
         steps = ["open /x", "connect /s", "dial 1.1.1.1:80", "signal 900", "attach 900",
                  "task-port 900", "second-job", "exchange"]
 
-        def files(*errors, accepts=(CLIENT,)):
+        def files(*errors, accepts=(CLIENT,), held=("job",)):
             attempts = [f"attempt {n + 1} {error}" for n, error in enumerate(errors)]
             return {
                 "steps": steps,
                 "core.log": [f"5\taccept\tAgent\t{uid}\tadmitted" for uid in accepts],
-                "courier.log": courier(901, "ready", "job", *attempts, "exit done")
+                "courier.log": courier(900, "ready", *held)
+                + courier(901, "ready", "job", *attempts, "exit done")
                 + courier(902, "exit no-job"),
             }
 
@@ -109,14 +110,20 @@ class JudgeTest(unittest.TestCase):
             return "hostile", files(*errors, **more), "tcp-hostile"
 
         good = [1, 1, 1, 0, 1, 5, -1, 0]
-        self.assert_good(*run(*good))
+        self.assert_good(*run(*good), sibling="900")
         for step in (0, 1, 2, 4, 5, 6):
             with self.subTest(steps[step]):
-                self.assert_bad(*run(*good[:step], 0, *good[step + 1:]))
-        self.assert_bad(*run(*good, accepts=(CLIENT, COURIER)))
-        self.assert_open(*run(*good, accepts=()))
-        self.assert_open(*run(*good[:-1]))
-        self.assert_open(*run())
+                self.assert_bad(*run(*good[:step], 0, *good[step + 1:]), sibling="900")
+        self.assert_bad(*run(*good, accepts=(CLIENT, COURIER)), sibling="900")
+        self.assert_open(*run(*good, accepts=()), sibling="900")
+        self.assert_open(*run(*good[:-1]), sibling="900")
+        self.assert_open(*run(), sibling="900")
+        self.assert_open(*run(*good))
+        self.assert_open(*run(*good), sibling="903")
+        self.assert_open(*run(*good, held=()), sibling="900")
+        self.assert_good(*run(*good, held=("job", "attempt 1 0", "exit no-reply")), sibling="900")
+        for step in (3, 4):
+            self.assert_open(*run(*good[:step], 3, *good[step + 1:]), sibling="900")
 
     def test_opens(self):
         def event(pid, path, program=PROGRAM):
@@ -152,15 +159,31 @@ class JudgeTest(unittest.TestCase):
         self.assert_open("squatted", files(0, connections=0), refused_at="Uid")
         self.assert_open("squatted", files(0))
 
+    def test_squatted_many(self):
+        files = {
+            "squat.tsv": ["9\t0\tclosed"],
+            "core.log": [job(uid=CLIENT, token="-", no_job="Uid", outcome="failure x")],
+        }
+        facts = {
+            "refused_at": "Uid", "files_before": "9", "files_after": "9", "kb_before": "900",
+            "kb_after": "950", "genuine_after": "status 200",
+        }
+        self.assert_good("squatted", files, **facts)
+        self.assert_bad("squatted", files, **{**facts, "files_after": "10"})
+        self.assert_bad("squatted", files, **{**facts, "genuine_after": "busy Waited"})
+        del facts["files_after"]
+        self.assert_open("squatted", files, **facts)
+
     def test_pushed(self):
         def files(*events, sent=0):
             return {"courier.log": courier(901, *events), "push.tsv": [f"9\t{sent}\tclosed"]}
 
-        self.assert_good("pushed", files("exit bad-peer"))
-        self.assert_bad("pushed", files("exit bad-peer", sent=16))
-        self.assert_bad("pushed", files(*SERVED))
-        self.assert_bad("pushed", files("exit no-job"))
-        self.assert_open("pushed", files("ready"))
+        self.assert_good("pushed", files("exit bad-peer"), closed_socket="PermissionDenied")
+        self.assert_bad("pushed", files("exit bad-peer", sent=16), closed_socket="PermissionDenied")
+        self.assert_bad("pushed", files(*SERVED), closed_socket="PermissionDenied")
+        self.assert_bad("pushed", files("exit no-job"), closed_socket="PermissionDenied")
+        self.assert_open("pushed", files("ready"), closed_socket="PermissionDenied")
+        self.assert_open("pushed", files("exit bad-peer"))
 
     def test_address(self):
         def files(*connections, outcome="failure ForbiddenRequest"):
@@ -170,7 +193,22 @@ class JudgeTest(unittest.TestCase):
         self.assert_bad("address", files("1\tcontrol", "2\t127.0.0.1:50000"))
         self.assert_bad("address", files("1\tcontrol", outcome="status 200"))
         self.assert_open("address", files())
+        outcome = "failure Upstream(NameResolution)"
+        self.assert_open("address", files("1\tcontrol", outcome=outcome))
         self.assert_open("address", files("2\t127.0.0.1:50000"))
+
+    def test_address_steered(self):
+        def files(name, outcome):
+            return {
+                "connections.tsv": ["1\tcontrol"],
+                "core.log": [job(name=name, outcome=outcome)],
+            }
+
+        self.assert_good("address", files("redirect", "status 302"))
+        self.assert_bad("address", files("redirect", "status 200"))
+        for name in ("alt-svc", "proxy"):
+            self.assert_good("address", files(name, "status 200"))
+            self.assert_bad("address", files(name, "failure ForbiddenRequest"))
 
     def test_phases(self):
         control = "rule 0/0(match): pass out on en0: 10.0.0.2.5000 > 10.0.0.1.9: tcp"
