@@ -59,7 +59,7 @@ What was done, in enough detail that a maintainer can repeat the run.
   - `crates/jobframe`: the frames of ADR 0060 sections 1 and 4 and the `ready` frame, with the checks in the decoder order of section 1.
   - `crates/test-channel`: one line per event of the courier, for the scripts that judge a run. An event has no place for a value, a host, a path or a length.
   - `bins/spike-core`: the stand-in for the vault's core. So far it holds the courier slots (the cap, the share of each session, the ordered wait with its limit and the slot kept for the update check) and the hand-off of a job, which checks the other end first.
-  - Not written yet: the courier, the rest of the spike core (its sockets, its files and its phases), the spike agent, the sandbox profile and the scripts that install, run, judge and clean up.
+  - Not written yet: the courier, the rest of the spike core (its sockets, its files and its phases), the spike agent, the sandbox profile and the scripts that install, run and judge.
 - **How to build and run it:** in this folder, `cargo test --locked` builds the crates and runs their tests, on Linux and macOS. The parts that call macOS are not compiled on Linux, and no test covers them. `<the run command>`
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
 
