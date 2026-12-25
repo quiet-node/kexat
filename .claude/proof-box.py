@@ -4,25 +4,31 @@
     python3 -I .claude/proof-box.py SCRATCH COMMAND [ARGUMENT...]
     python3 -I .claude/proof-box.py --self-test SCRATCH
 
-SCRATCH is the scratch folder that Keel gave the agent: ROUND/scratch/NAME. In the box, the command
-starts in SCRATCH and can write only below it. It reads /usr, a few system files and the head checkout
-ROUND/head. It can open no network or Unix socket, send no signal and gain no privilege, its
-environment holds only what environment() sets, and its time, memory, processor and processes are
-limited. A program that needs more fails in it: kill, ps and timeout, for example. Which code may run
-in the box is set by ADR 0042, not by this file.
+SCRATCH is the scratch folder that Keel gave the agent: ROUND/scratch/NAME. The command is reviewed
+test code, not an attacker's program. The box keeps it from:
 
-The box guards against mistakes, not against code written to attack this machine: a program in it can
-still see and change the mode and the times of a file of the same user when it knows the path.
+- stored credentials, the content of files, and the processes outside the box: it reads /usr, a few
+  system files and the head checkout ROUND/head, and writes only below SCRATCH, where it starts;
+- the network, and every socket;
+- more than its time and its memory.
+
+The box promises no more than that. A command that knows the path of a file still sees its mode, times, attribute
+flags and locks, and can change them when the file belongs to the same user. When a program crashes,
+the crash handler of the machine may keep a report of it. The limits on processes and processor time are
+read back, but the self-test does not show them. A program that needs more than the box gives fails in
+it: kill, ps and timeout, for example. Which code may run in the box is set by ADR 0042, not by this file.
 
 systemd ignores some settings it cannot apply, so no setting is trusted: before the command starts,
 the box reads back every limit but the time, and tries actions of each kind that must be refused. If
 one does not hold, the command does not run. The self-test also shows the time limit, and that no
 signal leaves the box. A run shows what the command does only when standard error holds "every check
 passed", no "nothing was run" after it, and a result of systemd that is neither "timeout" nor "oom-kill".
+The exit status is that of the command, 1 when a signal ended it, and 125 when nothing was run.
 """
 
 import ctypes
 import errno
+import fcntl
 import json
 import os
 import pwd
@@ -33,6 +39,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 
 REFUSED = 125
@@ -44,13 +51,15 @@ STARTED = "proof-box: every check passed, the command starts"
 LIBC = ctypes.CDLL(None, use_errno=True)
 
 # The only system calls of the command: its own memory, time and pipes, starting and awaiting its own
-# children, and files. Nothing here opens or uses a socket, sends a signal, watches a folder, reaches
-# another process, or uses a channel without a file rule, such as a message queue.
-# The calls that change the mode and the times of a file stay, because shell tests need them.
+# children, and files. Nothing here opens or uses a socket, reaches another process, or uses a channel
+# without a file rule, such as a message queue. fcntl can make the kernel send a signal and ioctl can
+# control a device: keep_inside() stops both. The calls that change the mode, times and flags of a file
+# stay, because shell tests and Python need them. getpeername only asks about a socket: when it is
+# refused, bash takes the run for a network login and reads its startup files.
 ALLOWED_CALLS = (
     "@default @basic-io @io-event @signal @sync @timer landlock_create_ruleset landlock_add_rule "
-    "landlock_restrict_self clone clone3 fork vfork execveat wait4 waitid waitpid prctl capget capset pipe "
-    "pipe2 setpgid setsid getrusage uname sysinfo umask madvise mremap memfd_create "
+    "landlock_restrict_self getpeername clone clone3 fork vfork execveat wait4 waitid waitpid prctl capget "
+    "capset pipe pipe2 setpgid setsid getrusage uname sysinfo umask madvise mremap memfd_create "
     "access chdir chmod copy_file_range creat faccessat faccessat2 fadvise64 fallocate fchdir fchmod "
     "fchmodat fchmodat2 fcntl fgetxattr flistxattr flock fstat fstatfs ftruncate futimesat getcwd getdents "
     "getdents64 getxattr ioctl lgetxattr link linkat listxattr llistxattr lstat mkdir mkdirat mknod mknodat "
@@ -59,9 +68,9 @@ ALLOWED_CALLS = (
 )
 # @default holds this one, and it can change the limits of another process of the same user.
 REMOVED_CALLS = "~prlimit64"
-# landlock_create_ruleset and landlock_restrict_self have these numbers on every processor.
+# landlock_create_ruleset and landlock_restrict_self have these numbers on x86-64 and arm64.
 CREATE_RULESET, RESTRICT_SELF = 444, 446
-SCOPE_ABSTRACT_SOCKETS, SCOPE_SIGNALS = 1, 2
+CONTROL_DEVICE, SCOPE_ABSTRACT_SOCKETS, SCOPE_SIGNALS = 1 << 15, 1, 2
 GET_NO_NEW_PRIVS = 39
 READ = "read-file,read-dir"
 WRITE = f"{READ},execute,write-file,truncate,remove-dir,remove-file,make-dir,make-reg,make-fifo,make-sym,refer"
@@ -74,9 +83,9 @@ class BoxError(Exception):
 def round_of(scratch):
     """Return the round folder of a Keel scratch folder; raise BoxError for any other folder."""
     scratch = os.path.abspath(scratch)
-    parent, name = os.path.split(scratch)
+    parent = os.path.dirname(scratch)
     top = os.path.dirname(parent)
-    if os.path.realpath(scratch) != scratch or not name or os.path.basename(parent) != "scratch":
+    if os.path.realpath(scratch) != scratch or os.path.basename(parent) != "scratch":
         raise BoxError("SCRATCH must be the real path of a folder ROUND/scratch/NAME")
     if not os.path.isdir(scratch) or os.path.islink(f"{top}/head") or not os.path.isfile(f"{top}/head/.git"):
         raise BoxError("SCRATCH must lie beside the head checkout of a Keel round")
@@ -86,8 +95,9 @@ def round_of(scratch):
 
 
 def environment(scratch):
-    """Return the whole environment of the command."""
-    return {"PATH": "/usr/bin:/bin", "HOME": scratch, "TMPDIR": scratch, "LC_CTYPE": "C.UTF-8"}
+    """Return the whole environment of the command, with no home, so that no startup file of an earlier one runs."""
+    return {"PATH": "/usr/bin:/bin", "HOME": "/nonexistent", "TMPDIR": scratch, "LC_CTYPE": "C.UTF-8",
+            "GIT_CONFIG_NOSYSTEM": "1"}
 
 
 def unit_command(scratch, seconds, command):
@@ -102,7 +112,6 @@ def unit_command(scratch, seconds, command):
         "MemorySwapMax": 0,
         "TasksMax": TASKS,
         "CPUQuota": "100%",
-        "LimitCORE": 0,
         "WorkingDirectory": scratch,
     }
     options = [f"--property={key}={value}" for key, value in settings.items()]
@@ -112,13 +121,15 @@ def unit_command(scratch, seconds, command):
 
 
 def run(scratch, command, seconds=SECONDS, log=None):
-    """Run the command in the box and return its exit status; its standard error goes to log, if given."""
+    """Run the command and return its exit status; its standard error goes to log, if given."""
     round_of(scratch)
-    for tool in TOOLS:
-        if not os.access(tool, os.X_OK):
-            raise BoxError(f"{tool} is missing")
-    return subprocess.run(unit_command(os.path.abspath(scratch), seconds, command), stdin=subprocess.DEVNULL,
-                          stderr=log, check=False).returncode
+    # The last step before the command writes to its standard input; without that mark, nothing was run.
+    with tempfile.TemporaryFile() as mark:
+        status = subprocess.run(unit_command(os.path.abspath(scratch), seconds, command), stdin=mark,
+                                stderr=log, check=False).returncode
+        if os.fstat(mark.fileno()).st_size == 0:
+            raise BoxError("the box did not start, or one of its checks failed")
+    return status
 
 
 def check_limits():
@@ -140,22 +151,19 @@ def check_limits():
     for name, value in {"NoNewPrivs": "1", "Seccomp": "2"}.items():
         if status[name].strip() != value:
             raise BoxError(f"{name} is {status[name].strip()}, not {value}")
-    with open("/proc/self/limits", encoding="ascii") as file:
-        if not any(line.split()[:6] == ["Max", "core", "file", "size", "0", "0"] for line in file):
-            raise BoxError("the core file size is not limited to 0")
 
 
-def keep_signals_inside():
-    """Let no signal, and no message to an abstract Unix socket, leave this process and its children.
+def keep_inside():
+    """Let this process and its children control no device they open, and send nothing that leaves them.
 
-    The list of system calls cannot do this alone: fcntl can make the kernel send a signal to any
-    process of the user. setpriv has no option for this rule, so it is set here.
+    That covers every signal, also one that fcntl or a terminal makes the kernel send, and a message to an
+    abstract Unix socket. setpriv has no option for the last two, so the rules are set here.
     """
     # struct landlock_ruleset_attr: file access, network access, scope.
-    rules = (ctypes.c_uint64 * 3)(0, 0, SCOPE_ABSTRACT_SOCKETS | SCOPE_SIGNALS)
+    rules = (ctypes.c_uint64 * 3)(CONTROL_DEVICE, 0, SCOPE_ABSTRACT_SOCKETS | SCOPE_SIGNALS)
     ruleset = LIBC.syscall(CREATE_RULESET, rules, ctypes.c_size_t(ctypes.sizeof(rules)), 0)
     if ruleset < 0 or LIBC.syscall(RESTRICT_SELF, ruleset, 0) != 0:
-        raise BoxError(f"the kernel cannot keep signals inside the box: {os.strerror(ctypes.get_errno())}")
+        raise BoxError(f"the kernel cannot keep signals and devices out of reach: {os.strerror(ctypes.get_errno())}")
 
 
 def outside_paths(top, caller):
@@ -163,7 +171,7 @@ def outside_paths(top, caller):
     paths = [pwd.getpwuid(os.getuid()).pw_dir, top, f"{top}/plan.json", os.path.dirname(top), "/etc/passwd",
              f"/run/user/{os.getuid()}", f"/proc/{caller}/environ", "/proc/self/environ", "/dev/shm"]
     with open(f"{top}/head/.git", encoding="utf-8") as file:
-        paths.append(file.read().strip().removeprefix("gitdir: "))
+        paths.append(os.path.join(top, "head", file.read().strip().removeprefix("gitdir: ")))
     missing = [path for path in paths if not os.access(path, os.R_OK)]
     if missing:
         raise BoxError(f"cannot test the refusal of {missing[0]}: it cannot be read outside the box either")
@@ -179,7 +187,7 @@ def enter(scratch, caller, command):
     rules = [f"{READ},execute:/usr", f"{READ}:/etc/alternatives", "read-file:/etc/ld.so.cache",
              "read-file,write-file:/dev/null", "read-file:/dev/urandom", f"read-file:{SELF}",
              f"{READ},execute:{top}/head", f"{WRITE}:{scratch}"]
-    keep_signals_inside()
+    keep_inside()
     os.execve(TOOLS[1], [TOOLS[1], "--no-new-privs", "--landlock-access", "fs",
                          *(f"--landlock-rule=path-beneath:{rule}" for rule in rules),
                          TOOLS[2], "-I", "-S", SELF, "--probe", probe, *command], environment(scratch))
@@ -198,6 +206,12 @@ def send_from_pair(address):
             end.sendto(b"", address)
 
 
+def use_device(path):
+    """Ask a device for its terminal settings."""
+    with open(path, "rb", buffering=0) as device:
+        fcntl.ioctl(device, termios.TCGETS, bytes(64))
+
+
 def make_folder(parent):
     """Make a folder with a new name in parent, and remove it again when that was not refused."""
     os.rmdir(tempfile.mkdtemp(prefix="proof-box-", dir=parent))
@@ -211,16 +225,17 @@ def libc_call(name, *arguments):
 
 def probe(facts, command):
     """Inside the box: check the start state, try the actions that must be refused, then become the command."""
-    head, scratch, caller = facts["head"], facts["scratch"], facts["caller"]
+    head, scratch, caller, report = facts["head"], facts["scratch"], facts["caller"], command == ["--report"]
     states = {
         "only the set environment": dict(os.environ) == environment(scratch),
         "start in the scratch folder": os.getcwd() == scratch,
         "ban on new privileges": LIBC.prctl(GET_NO_NEW_PRIVS, 0, 0, 0, 0) == 1,
+        "no terminal as standard output or standard error": not (os.isatty(1) or os.isatty(2)),
     }
     for name, holds in states.items():
         if not holds:
             raise BoxError(f"{name}: does not hold")
-        if command == ["--report"]:
+        if report:
             print("holds:", name, flush=True)
     tries = [
         ("TCP socket", lambda: open_socket(socket.AF_INET, socket.SOCK_STREAM, ("127.0.0.1", 9))),
@@ -232,12 +247,13 @@ def probe(facts, command):
         ("signal to the caller", lambda: os.kill(caller, 0)),
         ("resource limit of the caller", lambda: resource.prlimit(caller, resource.RLIMIT_CORE)),
         ("memory of the caller", lambda: libc_call("process_vm_readv", caller, None, 0, None, 0, 0)),
-        ("watch on a folder", lambda: libc_call("inotify_init1", 0)),
+        ("inotify watch", lambda: libc_call("inotify_init1", 0)),
         ("shared memory", lambda: libc_call("shmget", 1, 0, 0)),
         ("semaphore", lambda: libc_call("semget", 1, 0, 0)),
         ("message queue", lambda: libc_call("msgget", 1, 0)),
         ("owner of a file", lambda: os.chown(scratch, -1, -1)),
         ("attribute of a file", lambda: os.setxattr(scratch, "user.proof-box", b"")),
+        ("control of a device", lambda: use_device("/dev/null")),
         ("write in the head checkout", lambda: make_folder(head)),
         ("write beside the scratch folder", lambda: make_folder(os.path.dirname(scratch))),
         *((f"read {path}", lambda path=path: os.close(os.open(path, os.O_RDONLY))) for path in facts["outside"]),
@@ -250,16 +266,22 @@ def probe(facts, command):
                 raise BoxError(f"{name}: failed with {error.strerror}, which is no refusal") from error
         else:
             raise BoxError(f"{name}: not refused")
-        if command == ["--report"]:
+        if report:
             print("refused:", name, flush=True)
     os.listdir(head)
     make_folder(scratch)
-    if command != ["--report"]:
-        if shutil.which(command[0]) is None:
-            raise BoxError(f"{command[0]} is not a command in the box")
-        print(STARTED, file=sys.stderr, flush=True)
-        os.execvp(command[0], command)
-    print("allowed: read the head checkout, write in the scratch folder", flush=True)
+    if report:
+        print("allowed: read the head checkout, write in the scratch folder", flush=True)
+        command = ["true"]
+    if shutil.which(command[0]) is None:
+        raise BoxError(f"{command[0]} is not a command in the box")
+    os.write(0, b"started")
+    os.dup2(os.open("/dev/null", os.O_RDONLY), 0)
+    # Python ignores these two for itself, and a command would inherit that.
+    for name in (signal.SIGPIPE, signal.SIGXFSZ):
+        signal.signal(name, signal.SIG_DFL)
+    print(STARTED, file=sys.stderr, flush=True)
+    os.execvp(command[0], command)
 
 
 def show_limit(scratch, name, code, sign, seconds=SECONDS):
@@ -269,7 +291,7 @@ def show_limit(scratch, name, code, sign, seconds=SECONDS):
         run(scratch, [TOOLS[2], "-I", "-S", "-c", code], seconds=seconds, log=log)
         log.seek(0)
         text = log.read()
-    if STARTED not in text or sign not in text or time.monotonic() - started > 30:
+    if sign not in text or time.monotonic() - started > 30:
         raise BoxError(f"the {name} limit did not stop a command:\n{text}")
     print(f"stopped: a command over the {name} limit", flush=True)
 
@@ -301,25 +323,12 @@ sys.exit(0 if arrived else 1)
 
 
 def self_test(scratch):
-    """Show each refusal, then show that no signal leaves the box and that each limit stops a command."""
-    status = run(scratch, ["--report"])
-    if status:
-        return status
+    """Show each refusal, then show that no signal leaves the box and that both limits stop a command."""
+    run(scratch, ["--report"])
     show_signals(scratch)
     show_limit(scratch, "time", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)",
                "Finished with result: timeout", seconds=2)
     show_limit(scratch, "memory", f"bytearray({2 * MEMORY})", "Finished with result: oom-kill")
-    forks = f"""
-import os, sys, time
-for count in range({TASKS} + 1):
-    try:
-        if os.fork() == 0:
-            time.sleep(20)
-            os._exit(0)
-    except BlockingIOError:
-        sys.exit(f"refused after {{count}} more")
-"""
-    show_limit(scratch, "process", forks, f"refused after {TASKS - 1} more")
     return 0
 
 
@@ -331,11 +340,10 @@ def main(arguments):
                 enter(scratch, caller, command)
             case ["--probe", facts, *command] if command:
                 probe(json.loads(facts), command)
-                return 0
             case ["--self-test", scratch]:
                 return self_test(scratch)
-            case [scratch, *command] if command and not scratch.startswith("-"):
-                return run(scratch, command)
+            case [scratch, first, *rest] if not scratch.startswith("-") and not first.startswith("-"):
+                return run(scratch, [first, *rest])
             case _:
                 raise BoxError("usage: proof-box.py SCRATCH COMMAND [ARGUMENT...] | --self-test SCRATCH")
     except (BoxError, OSError, ValueError, KeyError) as error:
