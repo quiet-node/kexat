@@ -31,6 +31,12 @@ def courier(pid, *events, start=1_005):
     return [f"{start + n} {pid} {event}" for n, event in enumerate(("start", *events))]
 
 
+def asked(*lines):
+    """Returns the lines of agent.tsv for the job lines of core.log."""
+    jobs = [dict(zip(judge.JOB_COLUMNS, line.split("\t"))) for line in lines]
+    return [f"1\t2\tagent.sock\t{job['session']} {job['name']}\t{job['outcome']}" for job in jobs]
+
+
 SERVED = ("ready", "job", "sent", "wiped value", "reply", "exit done")
 
 
@@ -38,12 +44,19 @@ class JudgeTest(unittest.TestCase):
     """Judges folders written by the test."""
 
     def judge(self, check, files, build="tcp", **facts):
-        """Writes one run and returns its verdict lines without the first record."""
+        """Writes one run and returns its verdict lines.
+
+        Without an `agent.tsv` in `files`, the agent asked for exactly the jobs in `core.log`.
+        """
         facts = {
             "check": check, "build": build, "sha256": "0" * 64, "macos": "25A1",
             "core_uid": CORE, "courier_uid": COURIER, "client_uid": CLIENT, **facts,
         }
         files = {"run.tsv": [f"{key}\t{value}" for key, value in facts.items()], **files}
+        core = files.get("core.log")
+        if isinstance(core, list):
+            jobs = [line for line in core if line.split("\t")[1] == "job"]
+            files.setdefault("agent.tsv", asked(*jobs))
         with tempfile.TemporaryDirectory() as folder:
             for name, content in files.items():
                 if isinstance(content, list):
@@ -84,6 +97,28 @@ class JudgeTest(unittest.TestCase):
         self.assert_open("genuine", {"core.log": [job() + "\tmore"]})
         self.assert_open("genuine", {"run.tsv": ["check\tgenuine", "check\tgenuine"], **core})
         self.assert_open("genuine", {"run.tsv": ["check\tgenuine"], **core})
+
+    def test_every_request_has_a_job_line(self):
+        refused = job(uid=CLIENT, token="-", no_job="Uid", outcome="failure x")
+        load = [job(session="7"), job(1, session="8")]
+        update = job(2, session="0", name="version", asked=1_050, outcome="update 20")
+        steered = job(name="redirect", outcome="status 302")
+        for check, core, files, facts in (
+            ("genuine", [job()], {}, {}),
+            ("squatted", [refused], {"squat.tsv": ["9\t0\tclosed"]}, {"refused_at": "Uid"}),
+            ("address", [steered], {"connections.tsv": ["1\tcontrol"]}, {}),
+            ("update-under-load", [*load, update], {}, {"couriers": 3}),
+        ):
+            with self.subTest(check):
+                files = {"core.log": core, **files}
+                own = asked(*core)
+                self.assert_good(check, {**files, "agent.tsv": own}, **facts)
+                copies = ["1\t2\towner.sock\tbackup\tcopied", "1\t2\towner.sock\trestore\tcopied"]
+                self.assert_good(check, {**files, "agent.tsv": own + copies}, **facts)
+                self.assert_open(check, {**files, "agent.tsv": own + own[-1:]}, **facts)
+                self.assert_open(check, {**files, "agent.tsv": own[1:]}, **facts)
+                other = own[:-1] + ["1\t2\tagent.sock\t7 other\tbad-command"]
+                self.assert_open(check, {**files, "agent.tsv": other}, **facts)
 
     def test_genuine(self):
         self.assert_good("genuine", {"core.log": [job(uid=COURIER)]})
@@ -160,9 +195,10 @@ class JudgeTest(unittest.TestCase):
         self.assert_open("squatted", files(0))
 
     def test_squatted_many(self):
+        refused = {"uid": CLIENT, "token": "-", "no_job": "Uid", "outcome": "failure x"}
         files = {
-            "squat.tsv": ["9\t0\tclosed"],
-            "core.log": [job(uid=CLIENT, token="-", no_job="Uid", outcome="failure x")],
+            "squat.tsv": ["9\t0\tclosed"] * 1_000,
+            "core.log": [job(number, **refused) for number in range(1_000)],
         }
         facts = {
             "refused_at": "Uid", "files_before": "9", "files_after": "9", "kb_before": "900",
@@ -171,8 +207,10 @@ class JudgeTest(unittest.TestCase):
         self.assert_good("squatted", files, **facts)
         self.assert_bad("squatted", files, **{**facts, "files_after": "10"})
         self.assert_bad("squatted", files, **{**facts, "genuine_after": "busy Waited"})
-        del facts["files_after"]
-        self.assert_open("squatted", files, **facts)
+        for name in facts:
+            with self.subTest(missing=name):
+                missing = {key: value for key, value in facts.items() if key != name}
+                self.assert_open("squatted", files, **missing)
 
     def test_reused(self):
         def files(sent=(0, 90), **changes):
@@ -181,6 +219,8 @@ class JudgeTest(unittest.TestCase):
             return {
                 "squat.tsv": [f"9\t{number}\tclosed" for number in sent],
                 "core.log": [job(**first), second],
+                "other.tsv": asked(job(**first)),
+                "courier.tsv": asked(second),
             }
 
         facts = {
@@ -215,6 +255,10 @@ class JudgeTest(unittest.TestCase):
         self.assert_bad("pushed", files("exit no-job"), closed_socket="PermissionDenied")
         self.assert_open("pushed", files("ready"), closed_socket="PermissionDenied")
         self.assert_open("pushed", files("exit bad-peer"))
+        one = files("exit bad-peer")
+        for pushes in ([], one["push.tsv"] * 2):
+            run = {**one, "push.tsv": pushes}
+            self.assert_open("pushed", run, closed_socket="PermissionDenied")
 
     def test_address(self):
         def files(*connections, outcome="failure ForbiddenRequest"):
@@ -315,13 +359,13 @@ class JudgeTest(unittest.TestCase):
         files = {
             "direct.tsv": [f"{n}\tstatus 200" for n in range(1, 101)],
             "agent.tsv": [f"0\t{n + 7}\tagent.sock\t7 short\tstatus 200" for n in range(1, 101)],
-            "core.log": [job()],
+            "core.log": [job(n) for n in range(100)],
             "courier.log": courier(901, *SERVED),
         }
         lines = self.judge("latency", files)
         self.assertIn(("record", "(8)", "direct ms: n=100 p50=50 p95=95 max=100"), lines)
         self.assertIn(("record", "(8)", "added ms: p50=7 p95=7"), lines)
-        self.assertIn(("record", "(8)", "connect to ready ms: n=1 p50=10 p95=10 max=10"), lines)
+        self.assertIn(("record", "(8)", "connect to ready ms: n=100 p50=10 p95=10 max=10"), lines)
         self.assert_open("latency", {**files, "direct.tsv": ["3\tfailure x"]})
 
     def test_fair(self):

@@ -1,7 +1,7 @@
 //! Each peer against a planted other side.
 
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
@@ -90,6 +90,31 @@ fn a_planted_job_says_ready_and_counts_what_it_gets() {
     assert_eq!(lines[0][1..], ["3", "closed"]);
 }
 
+/// Keeps what each call wrote.
+#[derive(Default)]
+struct Calls(Vec<Vec<u8>>);
+
+impl Write for Calls {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.push(bytes.to_vec());
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_planted_job_writes_its_line_with_one_call_so_that_two_jobs_can_share_a_record() {
+    let (near, core) = UnixStream::pair().unwrap();
+    drop(core);
+    let mut out = Calls::default();
+    planted(near, &mut out).unwrap();
+    assert_eq!(out.0.len(), 1);
+    assert_eq!(columns(&out.0[0])[0][1..], ["0", "closed"]);
+}
+
 #[test]
 fn a_squatter_says_ready_and_counts_what_it_gets() {
     let run = folder("squat");
@@ -169,6 +194,7 @@ fn a_pushed_job_is_a_whole_one_and_the_answer_is_counted() {
             Job::UpdateCheck(_)
         ));
         socket.write_all(b"123").unwrap();
+        drop(socket);
         let (mut socket, _) = listener.accept().unwrap();
         socket.read_exact(&mut [0]).unwrap();
     });
