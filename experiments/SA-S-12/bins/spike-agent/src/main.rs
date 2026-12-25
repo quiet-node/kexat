@@ -1,14 +1,19 @@
 //! `spike-agent load <run folder> <plan file>`, `spike-agent squat <socket> <connections>`,
 //! `spike-agent push <socket> <update job file>` or
 //! `spike-agent direct <send job file> <value file> <event file>`. The records go to standard output.
+//!
+//! `spike-agent planted <record file>` is the program of a launchd job on the courier's socket. Its
+//! standard output is the socket, so the record is added to the file.
 
 #![forbid(unsafe_code)]
 
+use std::fs::File;
 use std::path::Path;
 use std::process::ExitCode;
 use std::{env, fs, io};
 
-use spike_agent::{direct, load, push, squat};
+use spike_agent::{direct, load, planted, push, squat};
+use spike_sys::take_launch_socket;
 use test_channel::TestChannel;
 
 fn main() -> ExitCode {
@@ -23,6 +28,8 @@ fn main() -> ExitCode {
             .parse()
             .map_err(|_| io::ErrorKind::InvalidInput.into())
             .and_then(|connections| squat(Path::new(socket), connections, out)),
+        ["planted", record] => take_launch_socket()
+            .and_then(|socket| planted(socket, &mut File::options().append(true).open(record)?)),
         ["push", socket, job] => {
             fs::read_to_string(job).and_then(|job| push(Path::new(socket), &job, out))
         }

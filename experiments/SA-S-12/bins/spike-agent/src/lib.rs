@@ -112,14 +112,24 @@ fn connect(socket: &Path, limit_ms: u64) -> io::Result<Timed<UnixStream>> {
 pub fn squat(path: &Path, connections: usize, out: &mut impl Write) -> io::Result<()> {
     let listener = UnixListener::bind(path)?;
     for socket in listener.incoming().take(connections) {
-        let socket = socket?;
-        socket.set_nonblocking(true)?;
-        let mut stream = Timed::new(socket, now_ms().saturating_add(PEER_MS));
-        // A core that has refused this account already closed its end. The count shows it.
-        let _ = write_ready(&mut stream);
-        count(stream, out)?;
+        planted(socket?, out)?;
     }
     Ok(())
+}
+
+/// Takes the place of the courier for one connection that launchd accepted, and writes the same
+/// line as [`squat`]. The core then sees launchd as the listener, and only the audit token shows
+/// the wrong account.
+///
+/// # Errors
+///
+/// Returns the error of `socket` or of `out`.
+pub fn planted(socket: UnixStream, out: &mut impl Write) -> io::Result<()> {
+    socket.set_nonblocking(true)?;
+    let mut stream = Timed::new(socket, now_ms().saturating_add(PEER_MS));
+    // A core that has refused this account already closed its end. The count shows it.
+    let _ = write_ready(&mut stream);
+    count(stream, out)
 }
 
 /// Sends the update job of the file text `job` to the courier's socket at `path` without waiting for

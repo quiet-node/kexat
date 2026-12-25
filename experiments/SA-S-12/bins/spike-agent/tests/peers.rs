@@ -9,7 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use jobframe::{Job, read_job, read_ready};
-use spike_agent::{direct, load, push, squat};
+use spike_agent::{direct, load, planted, push, squat};
 use test_channel::TestChannel;
 
 const UPDATE: &str = "\
@@ -71,6 +71,22 @@ fn a_line_that_is_no_request_stops_the_load_before_it_starts() {
     }
     assert!(agent.accept().is_err());
     fs::remove_dir_all(run).unwrap();
+}
+
+#[test]
+fn a_planted_job_says_ready_and_counts_what_it_gets() {
+    let (near, mut core) = UnixStream::pair().unwrap();
+    let job = thread::spawn(move || {
+        let mut out = Vec::new();
+        planted(near, &mut out).unwrap();
+        out
+    });
+    read_ready(&mut core).unwrap();
+    core.write_all(b"123").unwrap();
+    drop(core);
+    let lines = columns(&job.join().unwrap());
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0][1..], ["3", "closed"]);
 }
 
 #[test]
