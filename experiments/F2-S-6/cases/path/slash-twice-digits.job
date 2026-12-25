@@ -1,0 +1,18 @@
+# A path that is refused: slash encoded twice with encoded hex digits.
+# Recorded host: a127-0-0-1.test
+0010 613132372d302d302d312e74657374
+0011 613132372d302d302d312e74657374
+0012 @PORT
+# Recorded private: yes
+0013 01
+# GET /v1/a%25%32%66admin
+0014 474554
+0015 2f76312f6125323525333225363661646d696e
+0016 
+# Authorization: Bearer <value>
+0017 417574686f72697a6174696f6e
+0018 42656172657220
+0019 @VALUE
+# Total time 55000 ms, idle limit 20000 ms
+001b 0000d6d8
+001c 00004e20

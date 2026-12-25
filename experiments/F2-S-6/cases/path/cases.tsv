@@ -28,4 +28,8 @@ path-025	-	octet that is not UTF-8	not-utf-8.job	hold.steps	read	12	0	0	-	-	any	
 path-026	-	two dots between slashes encoded twice	dots-slash-twice.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
 path-027	-	two dots, one encoded, between a slash encoded twice and one encoded once	dots-slash-mixed.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
 path-028	-	two dots, one encoded, between a slash encoded once and one encoded twice	dots-slash-mixed-other.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
-path-029	-	path that is allowed	allowed.job	no-content.steps	read	0	0	1	allowed.request	-	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+path-029	-	two dots before an encoded question mark	dots-question.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-030	-	two dots before an encoded number sign	dots-fragment.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-031	-	two dots encoded twice with encoded hex digits	dots-twice-digits.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-032	-	slash encoded twice with encoded hex digits	slash-twice-digits.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-033	-	path that is allowed	allowed.job	no-content.steps	read	0	0	1	allowed.request	-	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done

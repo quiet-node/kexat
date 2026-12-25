@@ -293,16 +293,12 @@ fn is_unambiguous_path(path: &[u8]) -> bool {
             rest = after;
             continue;
         };
-        // An encoded slash may be encoded twice. No other octet may.
-        let twice = if octet == b'%' {
-            split_hex(after)
-        } else {
-            None
-        };
-        let (octet, after) = match twice {
-            Some((b'/', after)) => (b'/', after),
-            Some(_) => return false,
-            None => (octet, after),
+        // A slash may be encoded twice, in the one spelling `%252f`. No other octet may, and
+        // neither may a slash whose own hex digits are encoded.
+        let (octet, after) = match split_hex(after) {
+            Some((b'/', after)) if octet == b'%' => (b'/', after),
+            _ if octet == b'%' && starts_with_hex_once_decoded(after) => return false,
+            _ => (octet, after),
         };
         if octet == b'\\' || octet.is_ascii_control() || (octet == b'/' && in_first_segment) {
             return false;
@@ -313,9 +309,23 @@ fn is_unambiguous_path(path: &[u8]) -> bool {
     std::str::from_utf8(&decoded).is_ok_and(|path| !path.split('/').any(is_dot_segment))
 }
 
-/// `.` or `..`, alone or before the parameters of the segment.
+/// Whether the first two octets of `text`, each plain or percent-encoded, are hex digits.
+fn starts_with_hex_once_decoded(text: &[u8]) -> bool {
+    let mut rest = text;
+    for _ in 0..2 {
+        let next =
+            split_octet(rest).or_else(|| rest.split_first().map(|(&byte, after)| (byte, after)));
+        match next {
+            Some((octet, after)) if octet.is_ascii_hexdigit() => rest = after,
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// `.` or `..`, alone or before parameters, or before a `?` or a `#` that was sent encoded.
 fn is_dot_segment(segment: &str) -> bool {
-    let name = segment.split(';').next();
+    let name = segment.split([';', '?', '#']).next();
     matches!(name, Some("." | ".."))
 }
 
