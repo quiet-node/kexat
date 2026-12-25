@@ -525,7 +525,7 @@ Each program is provided by the image, is not pinned (item 1), and is admitted f
 
 ### The file that admits a lock file
 
-The file `.github/experiment-crates.toml` on `main` holds one entry for each admitted lock file, with these four fields and no other:
+The file `.github/experiment-crates.toml` on `main` holds one entry for each admitted lock file, with these four fields and no other. Each of the two folders holds one workspace, with its manifest and its lock file in the root of the folder, so `lock` has one of two values:
 
 ```toml
 [[admitted]]
@@ -536,10 +536,10 @@ record_sha256 = "<SHA-256 of that record>"
 ```
 
 - **Read from the current `main`.** The build job reads the entries from `main` as it is when the build starts, and prints the commit. It never takes them from the pull request or from its base branch. It reads the lock file and the record from the commit that it tests; the SHA-256 values of the entry tie both to what was reviewed.
-- **Admission only from `main`.** The file of entries in the commit under test can only reduce what is fetched and never admits anything. An entry that a pull request adds has no effect in its own run, and an entry that it removes no longer counts in its own run.
+- **Admission only from `main`.** The file of entries in the commit under test can only reduce what is fetched and never admits anything. An entry counts when it is on `main` and the pull request does not remove it. An entry that a pull request adds has no effect in its own run.
 - **Order.** The file is a harness path, so an entry has a pull request of its own and comes first (AGENTS.md section 12). The pull request with the lock file and the record is opened and fails, because it has no entry yet. The entry with the SHA-256 values of these two files then merges. The job is run again, finds the entry and builds. A lock file of the two folders merges only when an entry on `main` matches it. The review holds this until the build job is there.
-- **Change.** A new lock file or a new record needs a new entry in the same order. Several entries may name the same path, so the new entry stands beside the old one, and the old one is removed after the new files are on `main`.
-- **Retiring a workspace.** The entry goes first, in its own pull request, and the lock file right after it. Between the two merges the job fails on `main` and for every change that keeps the lock file. This is on purpose: the admission has ended and the lock file is still there.
+- **Change.** A new lock file or a new record needs a new entry in the same order. Several entries may name the same path, so the new entry stands beside the old one, and the old one is removed after the new files are on `main`. The configuration that a record holds lies in harness paths, so a pull request that changes it also replaces the entries of the records that name it, and the new records follow right after it. Until then the job fails on `main`.
+- **Retiring a workspace.** The entry goes first, in its own pull request, and the lock file right after it. Between the two merges the job fails on `main`. This is on purpose: the admission has ended and the lock file is still there.
 - **What an entry means.** It ties two files to a confirmed reading. It admits no package; only the tables of ADR 0044 do. The review of the entry compares every version and checksum in the lock file with the tables of ADR 0044, and the features in the manifests with its list. It also checks what no job can see: that the second reviewer has confirmed the reading, and that the first advisory check is recorded. The advisory check before a result is recorded belongs to the review of that result. When an advisory touches a listed package, the entry of every lock file that names the package is removed, which stops the builds of that lock file.
 
 ### What the jobs check
@@ -554,22 +554,24 @@ Both jobs, before the first `cargo` command, because even `cargo fetch` and `car
 
 Then the build job, for each workspace:
 
-4. **Sources.** Every package in the lock file has crates.io as its source and a checksum, or it is the repository's own, with its manifest in one of the two folders after symbolic links are resolved. This check also covers a lock file without an entry. A copy of an outside package in these folders is not the repository's own; the review finds it, not the script.
-5. **Entry.** An entry is valid for a lock file when its path and both SHA-256 values are those of the lock file and the record in the tested commit. The table below says what follows. A damaged entry, and a file of entries that is missing or cannot be read, count as no entry. More than one valid entry fails the job. The job also reads the file of entries in the tested commit, and fails when its form is wrong or when it holds more than one valid entry for a lock file, so that neither reaches `main`.
-6. **Record.** The lock file and the record name the same outside packages, with the same versions and checksums. The record holds everything that the script compares in one fixed form that the script reads.
+4. **Sources.** Every package in the lock file has crates.io as its source and a checksum, or it is the repository's own, with its manifest in one of the two folders after symbolic links are resolved. A copy of an outside package in these folders is not the repository's own; the review finds it, not the script.
+5. **Entry.** An entry is valid for a lock file when its path and both SHA-256 values are those of the lock file and the record in the tested commit. The table below says what follows. A damaged entry on `main` does not count, and neither does any entry when the file on `main` is missing or cannot be read. In the tested commit a missing file holds no entries. The job fails when the file there has a wrong form, holds two equal entries, or holds more than one valid entry for a lock file.
+6. **Record.** The lock file and the record name the same outside packages, with the same versions and checksums. The record holds everything that the script compares in one fixed form that the script reads, and it lists at least one build for the runner's target.
 
-| Lock file in the tested commit | Entries on `main` | Result for this workspace |
+| Lock file in the tested commit | Situation | Result for this workspace |
 |---|---|---|
-| There | No valid entry | Fails. Nothing is fetched and nothing is built |
-| There | A valid entry, which the pull request itself removes with no other valid entry left | Nothing is fetched and nothing is built. Passes when the pull request changes nothing under `experiments/`, which the job checks itself, and fails otherwise. The output says that nothing was built and that the entry is withdrawn |
-| There | One valid entry, which stays | Fetched, built and tested. The result decides |
-| Not there, because the tested change deletes it | An entry with the SHA-256 of the deleted file | Fails. The entry has to go first |
-| Not there | Anything else | Not built. Passes, and the output names the workspace as not tested, with the reason: no entry, or an entry that waits for its lock file |
+| There | One valid entry counts | Fetched, built and tested. The result decides |
+| There | More than one valid entry counts | Fails. Nothing is fetched and nothing is built |
+| There | No valid entry counts, and the pull request changes the file of entries and nothing under `experiments/` | Passes. Nothing is fetched and nothing is built, and the output says so with the reason |
+| There | No valid entry counts, in every other case | Fails. Nothing is fetched and nothing is built |
+| Not there | The tested change deletes it, and an entry on `main` has its path and SHA-256 | Fails. The entry has to go first |
+| Not there | Every other case | Passes. Not built, and the output names the workspace as not tested, with the reason: no entry, or an entry that waits for its lock file |
 
-What a change deletes or removes is seen as in the other checks of the harness: against the commit where a pull request left its base branch, or against the commit before a push.
+The job gives a result for both workspaces in every run, whatever a change deletes or moves. The table decides first: a workspace that is not built passes or fails by it alone, and the build job makes checks 2 to 4 and 6 to 9 only for a workspace that one valid entry admits. What a change deletes, changes or removes is seen as in the other checks of the harness: from the commit where a pull request left its base branch to its head commit, not to the merge commit, and for a push from the commit before it.
 
+- **Why the third row passes.** Entries are read from `main`, so a pull request that repairs or withdraws an entry could otherwise never pass: a mistyped SHA-256 on `main` would stop every later pull request for good, and a package that crates.io no longer serves, or that an advisory names, would have to be built once more to withdraw it. It hides nothing, because the fourth row applies on `main` and to every other pull request until a valid entry is back or the lock file is gone.
 - **Why the last row passes.** An entry reaches `main` before its lock file. If the job failed for that, every other pull request would fail in between, and so would the one that takes back an entry whose lock file never comes.
-- **Why the second row passes.** A package that crates.io no longer serves, or that an advisory names, must not have to be built once more to withdraw it. After the merge the first row applies until the lock file is deleted or replaced.
+- **Older commits.** A job that is run again tests the commit of its first run. When `main` has a new lock file since then and the old entry is gone, that run fails, and a run on a newer merge commit replaces it.
 
 Then, for each build of that workspace that the record lists for the runner's target, in this order:
 
@@ -577,7 +579,7 @@ Then, for each build of that workspace that the record lists for the runner's ta
 8. **Fetch.** `cargo fetch` runs with a new, empty Cargo home. The downloaded packages must be exactly those that the record puts in the groups "Compiled" and "Fetched, never compiled" for this build. The home must be empty because Cargo checks a package against its checksum when it downloads it, and takes a file that is already there without a new check.
 9. **Build and test.** Only then `cargo build` and `cargo test` run, offline and with a new, empty target folder outside the checkout, because Cargo does not compile again what an old folder holds as finished. Cargo's messages must name no package as compiled that the record does not put in that group, and a build with TLS must pass the check of prebuilt object files.
 
-**Tests of the checks.** Each check has tests with made-up files, one for each reason to refuse. For a lock file these are: no entry, another SHA-256, a missing or changed record, a damaged entry, two valid entries, a git source, another registry, a missing checksum, and a package, version or checksum that differs from the record. Each row of the table of check 5 has a test too, and so do two entries for one path of which one is valid. The tests start no `cargo` and fetch nothing. No entry reaches `main` before the checks and their tests are there.
+**Tests of the checks.** Each check has tests with made-up files, one for each reason to refuse. For a lock file these are: no entry, another SHA-256, a missing or changed record, a damaged entry, two valid entries, a git source, another registry, a missing checksum, a package, version or checksum that differs from the record, and a record without a build for the target. Each row of the table has a test, and each sentence of check 5 on a missing, damaged or wrong file of entries has one for `main` and one for the tested commit. Other tests cover two equal entries without a lock file, two entries for one path of which one is valid, an entry that the pull request adds, one that came to `main` after the merge commit was made, the comparison with the head commit and that for a push, and the reason that the output gives for a workspace that is not built. The tests start no `cargo` and fetch nothing. No entry reaches `main` before the checks and their tests are there.
 
 ### Conditions of the jobs
 
