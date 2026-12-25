@@ -12,8 +12,9 @@ Usage: run_experiment_tests.py scripts|crates BASE
 - `crates`: every folder directly in `experiments/` that holds a `Cargo.toml`, and every
   deeper one that holds a `Cargo.lock`, is tested with `cargo test --workspace --locked`,
   and once more with `--all-features` when a manifest in it declares features. It must hold
-  a `Cargo.lock`, and at least one test must pass each time. Finding none to run is printed
-  and is no failure.
+  a `Cargo.lock` that names only packages of this repository and packages of crates.io with
+  a checksum, and at least one test must pass each time. Finding none to run is printed and
+  is no failure.
 
 A new test is found by its name alone. The tests that do not run here are named in NOT_RUN
 with the reason, and each run prints them. A test or a crate folder that the base commit has
@@ -34,9 +35,11 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 MACOS = "it tests scripts written for macOS and calls macOS programs"
+NO_RECORD = "no record covers the build scripts and the procedural macros of its outside crates"
 NOT_RUN = {
     "experiments/F2-S-5/test-scripts.sh": MACOS,
     "experiments/F3-S3/test-scripts.sh": MACOS,
@@ -46,9 +49,9 @@ NOT_RUN = {
     "experiments/QA-S-5/test-scripts.sh": MACOS,
     "experiments/TM-SP-27/test-scripts.sh": MACOS,
     "experiments/F2-S-5/Cargo.toml": "its crates are empty and hold no test",
-    "experiments/F2-S-6/tls/Cargo.toml": "no record says what the build scripts of its outside crates do",
+    "experiments/F2-S-6/tls/Cargo.toml": NO_RECORD,
     "experiments/F5-SP-1/Cargo.toml": "it holds no test",
-    "experiments/F5-SP-6/Cargo.toml": "no record says what the build scripts of its outside crates do",
+    "experiments/F5-SP-6/Cargo.toml": NO_RECORD,
 }
 FOUND_BY = {
     "scripts": re.compile(r"experiments/(?:.*/)?(?:test-[^/]*\.sh|test_[^/]*\.py)", re.DOTALL),
@@ -62,6 +65,7 @@ SHELL_PASSED = re.compile(r"ok: ")
 PYTHON_PASSED = re.compile(r"(?:.*\.\.\. )?ok$")
 CRATE_PASSED = re.compile(r"test result: ok\. [1-9][0-9]* passed")
 FEATURES = re.compile(r"^\[features\]", re.MULTILINE)
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 
 
 def find(mode, commit):
@@ -76,11 +80,20 @@ def find(mode, commit):
     return sorted({re.sub(r"/Cargo\.lock$", "/Cargo.toml", path) for path in found})
 
 
+def check_sources(lock):
+    """Raise ValueError when a lock file names an outside package without a crates.io checksum."""
+    for package in tomllib.loads(lock.read_text(encoding="utf-8")).get("package", []):
+        # A package without a source is one of this repository.
+        if "source" in package and (package["source"] != CRATES_IO or "checksum" not in package):
+            raise ValueError(f"uses {package['name']}, which is no package of crates.io with a checksum.")
+
+
 def commands_for(path):
     """Return the commands of a test, their folder and the pattern of a passed check, or raise ValueError with what is wrong."""
     if path.name == "Cargo.toml":
         if not path.with_name("Cargo.lock").is_file():
             raise ValueError("has no Cargo.lock beside it.")
+        check_sources(path.with_name("Cargo.lock"))
         commands = [["cargo", "test", "--workspace", "--locked"]]
         if any(FEATURES.search(file.read_text(encoding="utf-8")) for file in path.parent.rglob("Cargo.toml")):
             commands.append([*commands[0], "--all-features"])

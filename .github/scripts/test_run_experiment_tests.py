@@ -240,6 +240,13 @@ cat result
 exit "$(cat status)"
 """
 
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+
+
+def locked(source=CRATES_IO):
+    """Return the entry of one outside package in a lock file, without a checksum."""
+    return f'[[package]]\nname = "part"\nversion = "1.0.0"\nsource = "{source}"\n'
+
 
 class CrateTests(ExperimentTests):
     """The mode `crates`."""
@@ -279,6 +286,39 @@ class CrateTests(ExperimentTests):
         status, output = self.run_check("crates")
         self.assertEqual(status, 1, output)
         self.assertIn("::error::experiments/F9-S-1/Cargo.toml has no Cargo.lock beside it.", output)
+        self.assertNotIn("cargo test", output)
+
+    def test_packages_of_the_repository_and_of_crates_io_with_a_checksum_are_accepted(self):
+        self.crate("F9-S-1")
+        own = '[[package]]\nname = "own"\nversion = "0.1.0"\n'
+        self.write("experiments/F9-S-1/Cargo.lock", f"version = 4\n\n{own}\n{locked()}checksum = \"00\"\n")
+        status, output = self.run_check("crates")
+        self.assertEqual(status, 0, output)
+
+    def test_a_package_from_elsewhere_or_without_a_checksum_fails_and_cargo_does_not_start(self):
+        locks = {
+            "git": locked("git+https://example.invalid/part?rev=00#00"),
+            "git with a checksum": locked("git+https://example.invalid/part") + 'checksum = "00"\n',
+            "other registry": locked("registry+https://example.invalid/index") + 'checksum = "00"\n',
+            "similar address": locked(CRATES_IO + ".example.invalid") + 'checksum = "00"\n',
+            "no checksum": locked(),
+            "second package": locked() + 'checksum = "00"\n\n' + locked("git+https://example.invalid/part"),
+        }
+        for name, lock in locks.items():
+            with self.subTest(name):
+                self.crate("F9-S-1")
+                self.write("experiments/F9-S-1/Cargo.lock", lock)
+                status, output = self.run_check("crates")
+                self.assertEqual(status, 1, output)
+                self.assertIn("::error::experiments/F9-S-1/Cargo.toml uses part, which is no package", output)
+                self.assertNotIn("cargo test", output)
+
+    def test_a_lock_file_that_cannot_be_read_fails_and_cargo_does_not_start(self):
+        self.crate("F9-S-1")
+        self.write("experiments/F9-S-1/Cargo.lock", "[[package")
+        status, output = self.run_check("crates")
+        self.assertEqual(status, 1, output)
+        self.assertIn("::error::experiments/F9-S-1/Cargo.toml ", output)
         self.assertNotIn("cargo test", output)
 
     def test_a_folder_without_a_single_test_fails(self):
