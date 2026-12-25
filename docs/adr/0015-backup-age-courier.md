@@ -474,11 +474,12 @@ Accepted 2026-12-24 by the CTO session under PRD PD-112 (PRD PD-143), with its a
 
 | Planted file | Kept out by |
 |---|---|
-| A module that the script would import, for example `hmac.py`, beside the script or in a folder on `PYTHONPATH` | The check: the script stops before it imports the module. The typed `-I` as well |
-| A startup file on `PYTHONPATH` (`sitecustomize`, a replaced `encodings` package) or in the user's site folder (`usercustomize`, `.pth`) | Only the typed options: the file runs before the first line of the script |
+| A module that the script would import and that Python has not already loaded at its own start, for example `hmac.py`, beside the script or in a folder on `PYTHONPATH` | The check: the script stops before it imports the module. The typed `-I` as well |
+| A module that Python loads at its own start, for example `encodings`, `codecs`, `os` or `stat`, in a folder on `PYTHONPATH` or in a library folder that `PYTHONHOME` names | Only the typed `-I`: the file runs before the first line of the script |
+| A startup file on `PYTHONPATH` (`sitecustomize`) or in the user's site folder (`usercustomize`, `.pth`) | Only the typed options: the file runs before the first line of the script |
 | A startup file in the system-wide site folder | Only the typed `-S` |
 
-For startup files the check is a reminder and no more: such a file has already run when the check stops the script.
+For the files of the last three rows the check is a reminder and no more: such a file has already run when the check stops the script, and it can also change what the check sees. Which modules Python loads at its own start, and whether it reads them from files, differs between Python versions, so nothing relies on the check for them.
 
 **Further limits, which the published instructions state.**
 
@@ -495,12 +496,13 @@ For startup files the check is a reminder and no more: such a file has already r
 **Options considered.**
 
 - To keep `-I` alone: rejected, because `-S` costs one option and closes the system-wide site folder, and the script needs nothing from any site folder.
-- To rely on the check without the typed options: rejected, because startup files run before the check.
+- To rely on the check without the typed options: rejected, because startup files, and the modules that Python loads at its own start, run before the check.
 
 **Evidence.**
 
 - With `-I`, a `.pth` file in the site folder of the Python installation runs before the script; with `-I -S` it does not run, `sys.path` holds no site folder, and the standard library modules that the derivation needs still load: VERIFIED 2026-12-24 by runs with Python 3.14.4 on Linux; on macOS UNVERIFIED until the tests of the published script run.
 - A `sitecustomize` module and a replaced `encodings` package on `PYTHONPATH`, and a `usercustomize` module and a `.pth` file in the user's site folder, each run before the script with neither option and do not run with `-I -S`. With `-S` alone the replaced `encodings` package still runs, so both options are needed: VERIFIED 2026-12-24 by runs with Python 3.14.4 on Linux; on macOS UNVERIFIED until the tests of the published script run.
+- With neither option, a `codecs.py`, `os.py` or `stat.py` on `PYTHONPATH`, and a `codecs.py` in a library folder that `PYTHONHOME` names, run before the first line of the script, and none of them runs with `-I -S`: VERIFIED 2026-12-25 by runs with Python 3.14.4 on Linux with `PYTHON_FROZEN_MODULES=off`. Without that setting this version takes these three modules from its own program and not from a file on `PYTHONPATH`. The same files beside the script do not run before the check. On macOS UNVERIFIED until the tests of the published script run.
 - The meaning of `-I`, `-S`, `sys.flags.isolated` and `sys.flags.no_site`: https://docs.python.org/3/using/cmdline.html and https://docs.python.org/3/library/site.html and https://docs.python.org/3/library/sys.html : VERIFIED 2026-12-24 in the Python 3 documentation. `-S` is not implied by `-I`.
 - The owner's decision in chat on 2026-12-24 (PRD PD-145): UNVERIFIED in the repository, since the chat is not in it.
 - The archive members and the sealing of values: [SYSTEM_ARCHITECTURE 5.1 and 5.4](../architecture/SYSTEM_ARCHITECTURE.md).
