@@ -325,6 +325,10 @@ if [ -z "$faults" ]; then
     expect_fault "a private note in another section" '/^\*\*Before step 1,/s/section 2/section 3/' F2-S-5/README.md
     expect_fault "an end check in another section" 's/and last its section 5/and last its section 4/' F5-SP-1/README.md
     expect_fault "another row for the guest" 's/^| 5 | The guest, /| 5 | The disk, /' CLEANUP.md
+    expect_fault "a run step after the cleanup step" '/^14\. /{p;s/^14\. .*/15. Start the run again in this guest./;}' F3-S3/README.md
+    expect_fault "a cleanup step that is not step 14" 's/^14\. /15. /' F3-S3/README.md
+    expect_fault "a run step 14a after the cleanup step" '/^14\. /{p;s/^14\. .*/14a. Start the run again in this guest./;}' F3-S3/README.md
+    expect_fault "a run step with a bracket after the cleanup step" '/^10\. /{p;s/^10\. .*/11) Start the run again in this guest./;}' F5-SP-1/README.md
     expect_fault "a failed run that only takes a new guest" '/^After any FAIL/s/do rows 1 to 5 as step 14 says, and //' F3-S3/README.md
     expect_fault "a report without the state of the Mac" '/State of the Mac noted/d' QA-S-5/README.md
     expect_fault "a cleanup field that asks for a yes" 's/^\(- \*\*Cleanup done and verified:\*\*\).*/\1 yes/' F3-S3/README.md
