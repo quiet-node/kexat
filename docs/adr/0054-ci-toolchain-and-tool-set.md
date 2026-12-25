@@ -525,18 +525,22 @@ Each program is provided by the image, is not pinned (item 1), and is admitted f
 
 ### The file that admits a lock file
 
-The file `.github/experiment-crates.toml` on `main` holds one entry for each admitted lock file, with these three fields and no other:
+The file `.github/experiment-crates.toml` on `main` holds one entry for each admitted lock file, with these four fields and no other:
 
 ```toml
-["experiments/<folder>/Cargo.lock"]
-sha256 = "<SHA-256 of that lock file>"
+[[admitted]]
+lock = "experiments/<folder>/Cargo.lock"
+lock_sha256 = "<SHA-256 of that lock file>"
 record = "experiments/<folder>/<record of the reading>.md"
 record_sha256 = "<SHA-256 of that record>"
 ```
 
-- **Read from the current `main`.** The build job reads this file and the record from `main` as it is when the build starts, and prints the commit. It never reads them from the pull request or from its base branch.
-- **Order.** The lock file and its record reach `main` first, and the job does not build that workspace yet. The review of that pull request compares every version and checksum with the tables of ADR 0044, and the features in the manifests with its list. The entry follows in a pull request of its own, because the file is a harness path (AGENTS.md section 12). A change of the lock file or of the record goes the same way again.
-- **What an entry means.** It ties two files to a confirmed reading. It admits no package; only the tables of ADR 0044 do. The review of the entry checks what no job can see: that the second reviewer has confirmed the reading, and that the first advisory check is recorded. The advisory check before a result is recorded belongs to the review of that result. When an advisory touches a listed package, the entry of every lock file that names the package is removed, which stops the builds.
+- **Read from the current `main`.** The build job reads the entries from `main` as it is when the build starts, and prints the commit. It never takes them from the pull request or from its base branch. It reads the lock file and the record from the commit that it tests; the SHA-256 values of the entry tie both to what was reviewed.
+- **Admission only from `main`.** The file of entries in the commit under test can only reduce what is fetched and never admits anything. An entry that a pull request adds has no effect in its own run, and an entry that it removes no longer counts in its own run.
+- **Order.** The file is a harness path, so an entry has a pull request of its own and comes first (AGENTS.md section 12). The pull request with the lock file and the record is opened and fails, because it has no entry yet. The entry with the SHA-256 values of these two files then merges. The job is run again, finds the entry and builds. A lock file of the two folders merges only when an entry on `main` matches it. The review holds this until the build job is there.
+- **Change.** A new lock file or a new record needs a new entry in the same order. Several entries may name the same path, so the new entry stands beside the old one, and the old one is removed after the new files are on `main`.
+- **Retiring a workspace.** The entry goes first, in its own pull request, and the lock file right after it. Between the two merges the job fails on `main` and for every change that keeps the lock file. This is on purpose: the admission has ended and the lock file is still there.
+- **What an entry means.** It ties two files to a confirmed reading. It admits no package; only the tables of ADR 0044 do. The review of the entry compares every version and checksum in the lock file with the tables of ADR 0044, and the features in the manifests with its list. It also checks what no job can see: that the second reviewer has confirmed the reading, and that the first advisory check is recorded. The advisory check before a result is recorded belongs to the review of that result. When an advisory touches a listed package, the entry of every lock file that names the package is removed, which stops the builds of that lock file.
 
 ### What the jobs check
 
@@ -551,8 +555,21 @@ Both jobs, before the first `cargo` command, because even `cargo fetch` and `car
 Then the build job, for each workspace:
 
 4. **Sources.** Every package in the lock file has crates.io as its source and a checksum, or it is the repository's own, with its manifest in one of the two folders after symbolic links are resolved. This check also covers a lock file without an entry. A copy of an outside package in these folders is not the repository's own; the review finds it, not the script.
-5. **Entry.** The SHA-256 of the lock file and of the record are those of the entry. Without a valid entry the workspace is not fetched and not built. A missing lock file, a damaged entry and a file of entries that cannot be read count as no valid entry. The job prints the workspace by name with the reason and does not fail for it, because an entry can only follow its lock file.
-6. **Record.** The lock file and the record name the same outside packages, with the same versions and checksums. The record holds everything that the script compares in one fixed form that the script reads. If a wrong record on `main` makes the job fail, a pull request that removes the lock file passes, because no valid entry is left; a corrected record and a new entry then follow.
+5. **Entry.** An entry is valid for a lock file when its path and both SHA-256 values are those of the lock file and the record in the tested commit. The table below says what follows. A damaged entry, and a file of entries that is missing or cannot be read, count as no entry. More than one valid entry fails the job. The job also reads the file of entries in the tested commit, and fails when its form is wrong or when it holds more than one valid entry for a lock file, so that neither reaches `main`.
+6. **Record.** The lock file and the record name the same outside packages, with the same versions and checksums. The record holds everything that the script compares in one fixed form that the script reads.
+
+| Lock file in the tested commit | Entries on `main` | Result for this workspace |
+|---|---|---|
+| There | No valid entry | Fails. Nothing is fetched and nothing is built |
+| There | A valid entry, which the pull request itself removes with no other valid entry left | Nothing is fetched and nothing is built. Passes when the pull request changes nothing under `experiments/`, which the job checks itself, and fails otherwise. The output says that nothing was built and that the entry is withdrawn |
+| There | One valid entry, which stays | Fetched, built and tested. The result decides |
+| Not there, because the tested change deletes it | An entry with the SHA-256 of the deleted file | Fails. The entry has to go first |
+| Not there | Anything else | Not built. Passes, and the output names the workspace as not tested, with the reason: no entry, or an entry that waits for its lock file |
+
+What a change deletes or removes is seen as in the other checks of the harness: against the commit where a pull request left its base branch, or against the commit before a push.
+
+- **Why the last row passes.** An entry reaches `main` before its lock file. If the job failed for that, every other pull request would fail in between, and so would the one that takes back an entry whose lock file never comes.
+- **Why the second row passes.** A package that crates.io no longer serves, or that an advisory names, must not have to be built once more to withdraw it. After the merge the first row applies until the lock file is deleted or replaced.
 
 Then, for each build of that workspace that the record lists for the runner's target, in this order:
 
@@ -560,7 +577,7 @@ Then, for each build of that workspace that the record lists for the runner's ta
 8. **Fetch.** `cargo fetch` runs with a new, empty Cargo home. The downloaded packages must be exactly those that the record puts in the groups "Compiled" and "Fetched, never compiled" for this build. The home must be empty because Cargo checks a package against its checksum when it downloads it, and takes a file that is already there without a new check.
 9. **Build and test.** Only then `cargo build` and `cargo test` run, offline and with a new, empty target folder outside the checkout, because Cargo does not compile again what an old folder holds as finished. Cargo's messages must name no package as compiled that the record does not put in that group, and a build with TLS must pass the check of prebuilt object files.
 
-**Tests of the checks.** Each check has tests with made-up files, one for each reason to refuse. For a lock file these are: no entry, another SHA-256, a missing or changed record, a damaged entry, a git source, another registry, a missing checksum, and a package, version or checksum that differs from the record. The tests start no `cargo` and fetch nothing. No entry reaches `main` before the checks and their tests are there.
+**Tests of the checks.** Each check has tests with made-up files, one for each reason to refuse. For a lock file these are: no entry, another SHA-256, a missing or changed record, a damaged entry, two valid entries, a git source, another registry, a missing checksum, and a package, version or checksum that differs from the record. Each row of the table of check 5 has a test too, and so do two entries for one path of which one is valid. The tests start no `cargo` and fetch nothing. No entry reaches `main` before the checks and their tests are there.
 
 ### Conditions of the jobs
 
@@ -579,6 +596,7 @@ Then, for each build of that workspace that the record lists for the runner's ta
   - Cargo reads configuration from the current folder, every parent folder and the Cargo home, and not from the folder that `--manifest-path` names. It prefers a file `.cargo/config` to `.cargo/config.toml`. The keys `[source]`, `[patch]` and `paths` replace sources or packages, and `resolver.lockfile-path` moves the lock file (`doc/book/src/reference/config.md`).
   - The lock file and, by default, the target folder lie in the root folder of the workspace, which Cargo also looks for in parent folders (`src/workspace/workspace.rs`). For a package of a registry Cargo does not compare the times of the source files, and it sends its message about a build script also when it did not run the script again (`src/compiler/fingerprint/mod.rs`, `src/compiler/custom_build.rs`).
   - A downloaded package is checked against its checksum, and a file that is already in the Cargo home is used as it is (`src/sources/registry/download.rs`).
+- **Running a job again.** A run that is started again uses the commit of the first run: VERIFIED 2026-12-25 (GitHub documentation, "Re-running workflows and jobs"). So it tests the same files, and it sees a new entry only because the job fetches `main` itself at its start.
 - **Toolchain choice.** `rustup` 1.29.3 takes the `rust-toolchain.toml` that is nearest to the current folder, and in the same folder a file `rust-toolchain` before it. A `+toolchain` argument, the variable `RUSTUP_TOOLCHAIN` and a `rustup override` for the same or a nearer folder come before both. VERIFIED 2026-12-25 (`rust-lang/rustup`, tag `1.29.3`, `doc/user-guide/src/overrides.md`).
 - **Programs.** `rustc` 1.100.1 links with `cc` and asks `xcrun` for the SDK on macOS: VERIFIED 2026-12-25 (`rust-lang/rust`, tag `1.100.1`, `compiler/rustc_codegen_ssa/src/back/link.rs`). `cc` 1.15.0 starts the C compiler, `ar`, `ranlib` and `xcrun`, and the build script of `aws-lc-sys` 0.48.0 runs a test program that it has compiled: VERIFIED 2026-12-25 in their repositories (`rust-lang/cc-rs`, tag `cc-v1.15.0`, `src/lib.rs`; `aws/aws-lc-rs`, tag `aws-lc-sys/v0.48.0`, `builder/cc_builder.rs`), not in the published packages, which the reading of ADR 0044 covers. Whether the table of programs is complete is UNVERIFIED until a job has run.
 - **Images.** The software list of `macos-26`, image version 20261215.0569.1, names Rustup 1.29.3, Rust 1.100.1, Python 3.15.3 and the Xcode Command Line Tools 26.6: VERIFIED 2026-12-25 (`actions/runner-images`, `images/macos/macos-26-arm64-Readme.md`). The list of `ubuntu-24.04`, image version 20261129.29.1, names `binutils` 2.42, the package of `ar`, `ranlib` and `readelf`: VERIFIED 2026-12-25 (the same repository, `images/ubuntu/Ubuntu2404-Readme.md`). That `macos-26` has `cc`, `ar`, `ranlib`, `otool` and `xcrun` from those tools is UNVERIFIED, and a missing one fails the job.
