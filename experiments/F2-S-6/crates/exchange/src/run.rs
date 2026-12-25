@@ -1,6 +1,7 @@
 //! One exchange: a job goes in, one request goes out, one reply goes back.
 //!
-//! Two threads share the work (ADR 0057). The exchange thread resolves, connects, sends and reads.
+//! Two threads share the work (ADR 0057). The exchange thread resolves, connects, sets up the link,
+//! sends and reads.
 //! The watcher reads the job connection. When the core closes it, or at the total deadline, the
 //! watcher wipes and ends the process, however long the exchange thread is stuck.
 
@@ -20,6 +21,7 @@ use test_channel::{Event, ExitReason, TestChannel};
 use zeroize::Zeroizing;
 
 use crate::address::is_public;
+use crate::link::{self, End, Link, Received, Stream};
 use crate::reply::assemble;
 use crate::request::{Injected, Request};
 use crate::response::{Decoder, Kind, Progress};
@@ -39,24 +41,36 @@ pub enum Outcome {
     NoReply,
 }
 
-/// Runs `job`, with the system's name lookup, and writes the reply to `socket`.
+/// Runs `job` over plain TCP, with the system's name lookup, and writes the reply to `socket`.
 ///
 /// `start_ms` is the time of [`now_ms`] at which the job's total time started. The process ends in
 /// this call, with no reply, when the core closes `socket` or sends more bytes on it, and at the
 /// total deadline. The call leaves `socket` in non-blocking mode.
 pub fn run(job: Job, socket: &UnixStream, start_ms: u64, channel: &TestChannel) -> Outcome {
-    run_with_resolver(job, socket, start_ms, channel, |host, port| {
-        Ok((host, port).to_socket_addrs()?.collect())
-    })
+    run_with(job, socket, start_ms, channel, system_lookup, link::plain)
 }
 
-/// [`run`] with another name lookup, so that a test can stall it or choose its answer.
-pub fn run_with_resolver(
+/// Asks the system for the addresses of `host`.
+///
+/// # Errors
+///
+/// The error of the lookup.
+pub fn system_lookup(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
+    Ok((host, port).to_socket_addrs()?.collect())
+}
+
+/// [`run`] with another name lookup and another link.
+///
+/// `resolve` gets the recorded host and port. `set_up` gets the recorded host and the connected
+/// socket, and does any handshake. It runs outside the lock, because it waits for the server and
+/// for the certificate check, and it never sees the value.
+pub fn run_with(
     job: Job,
     socket: &UnixStream,
     start_ms: u64,
     channel: &TestChannel,
     resolve: impl Fn(&str, u16) -> io::Result<Vec<SocketAddr>>,
+    set_up: impl Fn(&str, &mut dyn Stream) -> io::Result<Box<dyn Link>>,
 ) -> Outcome {
     let (plan, value) = Plan::from_job(job);
     let deadline_ms = start_ms.saturating_add(u64::from(plan.limits.total_ms));
@@ -70,6 +84,7 @@ pub fn run_with_resolver(
             value,
             scrubber: None,
             head: None,
+            link: None,
             decoder: Some(Decoder::new(plan.kind)),
         }),
         plan,
@@ -79,7 +94,7 @@ pub fn run_with_resolver(
             .set_nonblocking(true)
             .and_then(|()| thread::Builder::new().spawn_scoped(scope, || exchange.watch_core()));
         let result = match watcher {
-            Ok(_) => exchange.work(resolve),
+            Ok(_) => exchange.work(resolve, set_up),
             Err(_) => Err(Stop::NoReply),
         };
         let outcome = exchange.finish(result);
@@ -209,11 +224,17 @@ struct Held {
     value: Option<SecretBuffer>,
     scrubber: Option<Scrubber>,
     head: Option<SecretBuffer>,
+    /// Set once the link can carry the request.
+    link: Option<Box<dyn Link>>,
     /// Holds the response, which can echo the value, until the scrub.
     decoder: Option<Decoder>,
 }
 
 impl Held {
+    fn link(&mut self) -> Result<&mut Box<dyn Link>, Stop> {
+        self.link.as_mut().ok_or(Stop::NoReply)
+    }
+
     fn wipe_head(&mut self, channel: &TestChannel) {
         if let Some(mut head) = self.head.take() {
             head.wipe();
@@ -231,6 +252,7 @@ impl Held {
             channel.record(Event::WipedPatterns);
         }
         self.wipe_head(channel);
+        self.link = None;
     }
 }
 
@@ -280,10 +302,15 @@ impl Exchange<'_> {
     fn work(
         &self,
         resolve: impl Fn(&str, u16) -> io::Result<Vec<SocketAddr>>,
+        set_up: impl Fn(&str, &mut dyn Stream) -> io::Result<Box<dyn Link>>,
     ) -> Result<Reply, Stop> {
         self.prepare()?;
-        let addresses = self.addresses(resolve)?;
+        let host = self.host()?;
+        let addresses = self.addresses(host, resolve)?;
         let upstream = self.connect(&addresses)?;
+        let link = set_up(host, &mut Upstream(self, &upstream))
+            .map_err(|error| self.set_up_stop(&error))?;
+        self.held().link = Some(link);
         self.send(&upstream)?;
         self.receive(&upstream)
     }
@@ -302,16 +329,21 @@ impl Exchange<'_> {
         Ok(())
     }
 
+    /// The recorded host as a name lookup and a certificate have it: no brackets.
+    fn host(&self) -> Result<&str, Stop> {
+        let host = str::from_utf8(&self.plan.host).map_err(|_| Failure::ForbiddenRequest)?;
+        Ok(host
+            .strip_prefix('[')
+            .and_then(|host| host.strip_suffix(']'))
+            .unwrap_or(host))
+    }
+
     /// Resolves the name once and returns the addresses that this job may connect to.
     fn addresses(
         &self,
+        host: &str,
         resolve: impl Fn(&str, u16) -> io::Result<Vec<SocketAddr>>,
     ) -> Result<Vec<SocketAddr>, Stop> {
-        let host = str::from_utf8(&self.plan.host).map_err(|_| Failure::ForbiddenRequest)?;
-        let host = host
-            .strip_prefix('[')
-            .and_then(|host| host.strip_suffix(']'))
-            .unwrap_or(host);
         self.channel.record(Event::Resolve);
         let mut addresses =
             resolve(host, self.plan.port).map_err(|_| UpstreamReason::NameResolution)?;
@@ -350,28 +382,33 @@ impl Exchange<'_> {
 
     /// Sends the whole request.
     fn send(&self, upstream: &TcpStream) -> Result<(), Stop> {
-        let head = self.serialise_head()?;
+        let head = self.seal_head()?;
         self.write_upstream(upstream, &head)?;
         drop(head);
-        self.write_upstream(upstream, self.plan.body.as_deref().unwrap_or_default())?;
+        let body = self.plan.body.as_deref().unwrap_or_default();
+        for part in body.chunks(READ_SIZE) {
+            let sealed = self.held().link()?.seal(part)?;
+            self.write_upstream(upstream, &sealed)?;
+        }
         self.channel.record(Event::Sent);
         Ok(())
     }
 
-    /// Writes the request head into its secret buffer, hands it over and wipes the buffer.
-    ///
-    /// The returned copy stands for the TLS records that ADR 0057 hands over. Without TLS it is
-    /// plain text, so it is wiped when it is dropped.
-    fn serialise_head(&self) -> Result<Zeroizing<Vec<u8>>, Stop> {
-        let mut held = self.held();
+    /// Writes the request head into its secret buffer, hands it to the link and wipes the buffer.
+    fn seal_head(&self) -> Result<Zeroizing<Vec<u8>>, Stop> {
+        let mut guard = self.held();
+        let held = &mut *guard;
         let request = self.plan.request(held.value.as_ref()).check()?;
         let mut head = SecretBuffer::new(request.head_len()).map_err(|_| Stop::NoReply)?;
         let written = request.write_head(head.bytes_mut());
         let head = held.head.insert(head);
-        let handed_over = Zeroizing::new(head.bytes().to_vec());
+        let link = held.link.as_mut().ok_or(Stop::NoReply)?;
+        let sealed = match written {
+            Ok(_) => link.seal(head.bytes()).map_err(Stop::from),
+            Err(_) => Err(Stop::NoReply),
+        };
         held.wipe_head(self.channel);
-        written.map_err(|_| Stop::NoReply)?;
-        Ok(handed_over)
+        sealed
     }
 
     fn write_upstream(&self, upstream: &TcpStream, bytes: &[u8]) -> Result<(), Stop> {
@@ -391,29 +428,47 @@ impl Exchange<'_> {
 
     /// Reads the response to its end and turns it into the reply.
     fn receive(&self, upstream: &TcpStream) -> Result<Reply, Stop> {
-        // Like the copy of the head: without TLS this holds plain text outside the lock.
+        // Without TLS this holds plain text outside the lock.
         let mut buffer = Zeroizing::new(vec![0; READ_SIZE]);
+        // The link may hold a response that the server sent early.
+        let mut read = None;
         loop {
-            let read = self
+            let received = match read {
+                None => Received::Nothing,
+                Some(0) => Received::End,
+                Some(read) => Received::Bytes(buffer.get(..read).unwrap_or_default()),
+            };
+            let mut held = self.held();
+            let opened = held.link()?.open(received);
+            let decoder = held.decoder.as_mut().ok_or(Stop::NoReply)?;
+            let progress = decoder.feed(&opened.plain)?;
+            if progress == Progress::Done || opened.end == Some(End::Clean) {
+                return self.reply(&mut held, opened.end == Some(End::Clean));
+            }
+            drop(held);
+            self.write_upstream(upstream, &opened.to_write)?;
+            if let Some(End::Broken(reason)) = opened.end {
+                return Err(reason.into());
+            }
+            let next = self
                 .timed(upstream)
                 .read(&mut buffer)
                 .map_err(|error| self.upstream_stop(&error))?;
-            let mut held = self.held();
-            let decoder = held.decoder.as_mut().ok_or(Stop::NoReply)?;
-            let progress = decoder.feed(buffer.get(..read).unwrap_or_default())?;
-            if read != 0 && progress == Progress::More {
-                continue;
+            read = Some(next);
+        }
+    }
+
+    /// Closes the connection and turns the whole response into the reply.
+    fn reply(&self, held: &mut Held, is_clean: bool) -> Result<Reply, Stop> {
+        self.close_upstream();
+        let decoder = held.decoder.take().ok_or(Stop::NoReply)?;
+        let decoded = decoder.finish(is_clean)?;
+        match self.plan.kind {
+            Kind::Send { .. } => {
+                let scrubber = held.scrubber.as_ref().ok_or(Stop::NoReply)?;
+                Ok(Reply::Send(Ok(assemble(decoded, scrubber)?)))
             }
-            self.close_upstream();
-            let decoder = held.decoder.take().ok_or(Stop::NoReply)?;
-            let decoded = decoder.finish(true)?;
-            return match self.plan.kind {
-                Kind::Send { .. } => {
-                    let scrubber = held.scrubber.as_ref().ok_or(Stop::NoReply)?;
-                    Ok(Reply::Send(Ok(assemble(decoded, scrubber)?)))
-                }
-                Kind::UpdateCheck => Ok(Reply::Update(Ok(decoded.body))),
-            };
+            Kind::UpdateCheck => Ok(Reply::Update(Ok(decoded.body))),
         }
     }
 
@@ -465,5 +520,32 @@ impl Exchange<'_> {
         } else {
             Stop::NoReply
         }
+    }
+    /// A setup that failed without a time limit is a failed handshake, whatever broke it.
+    fn set_up_stop(&self, error: &io::Error) -> Stop {
+        if error.kind() == ErrorKind::TimedOut {
+            self.upstream_stop(error)
+        } else {
+            UpstreamReason::Tls.into()
+        }
+    }
+}
+
+/// The upstream socket for the setup of a link, with the deadlines of the exchange.
+struct Upstream<'a, 'b>(&'a Exchange<'b>, &'a TcpStream);
+
+impl Read for Upstream<'_, '_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.0.timed(self.1).read(buffer)
+    }
+}
+
+impl Write for Upstream<'_, '_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.timed(self.1).write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }

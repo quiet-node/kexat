@@ -18,7 +18,8 @@ use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
-use exchange::run::{run, run_with_resolver};
+use exchange::link::plain;
+use exchange::run::{run, run_with};
 use kit::names::{Answer, answer};
 use test_channel::{Event, TestChannel};
 
@@ -51,7 +52,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             if is_system {
                 run(job, socket, start_ms, channel)
             } else {
-                run_with_resolver(job, socket, start_ms, channel, resolve)
+                run_with(job, socket, start_ms, channel, resolve, plain)
             }
         },
     );
