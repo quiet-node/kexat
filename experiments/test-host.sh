@@ -1,5 +1,6 @@
 #!/bin/sh
-# Test of host.sh, on Linux: sh experiments/test-host.sh
+# Test of host.sh. CI starts it on a GitHub-hosted runner: sh experiments/test-host.sh
+# It is not run on a development machine (ADR 0042, amendment of 2026-12-25).
 # It runs a copy of host.sh whose PATH holds only stand-ins for the macOS commands and a
 # fixed list of ordinary tools, with a home in a temporary folder. It reaches no network,
 # no guest and no real account, needs no root and changes nothing outside that folder.
@@ -28,8 +29,11 @@ check() { # description, status of the test
 # ---- The copy ----
 # Two lines differ: the PATH, and where a disk image is mounted.
 sed -e "s#^PATH=.*#PATH=$work/bin#" -e 's#/\^\\/Volumes\\//#/\\/Volumes\\//#' "$here/host.sh" > scripts/host.sh
-[ "$(diff "$here/host.sh" scripts/host.sh | grep -c '^>')" = 2 ]
-check "the copy differs from host.sh in the two lines for the test" $?
+[ "$(diff "$here/host.sh" scripts/host.sh | grep -c '^>')" = 2 ] && [ "$(grep -c 'PATH=' scripts/host.sh)" = 1 ] &&
+    grep -qx "PATH=$work/bin" scripts/host.sh && ! grep -q 'command -p' scripts/host.sh
+check "the copy differs from host.sh in the two lines for the test, and finds commands only in bin/" $?
+# Otherwise the copy could reach the real commands of the machine.
+[ "$failures" -eq 0 ] || exit 1
 
 # ---- Ordinary tools, by name. host.sh finds no other command. ----
 for tool in awk cat cut dirname env grep gzip head ls mkdir sed sort tail tr uniq wc; do
@@ -118,7 +122,8 @@ stub DevToolsSecurity <<'EOF'
 echo "Developer mode is currently disabled."
 EOF
 stub curl <<'EOF'
-while [ "$1" != -o ]; do shift; done
+while [ $# -gt 0 ] && [ "$1" != -o ]; do shift; done
+[ $# -gt 1 ] || exit 2
 echo image > "$2"
 exit "${CURL-0}"
 EOF

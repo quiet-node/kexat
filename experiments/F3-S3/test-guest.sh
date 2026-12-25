@@ -1,5 +1,6 @@
 #!/bin/bash
-# Test of guest.sh, on Linux: bash experiments/F3-S3/test-guest.sh
+# Test of guest.sh. CI starts it on a GitHub-hosted runner: bash experiments/F3-S3/test-guest.sh
+# It is not run on a development machine (ADR 0042, amendment of 2026-12-25).
 # It runs a copy of guest.sh beside stand-ins for the scripts that guest.sh starts, with a
 # PATH that holds only stand-ins and a fixed list of ordinary tools, and a home in a
 # temporary folder. It needs no guest, no root and no network, and changes nothing outside
@@ -69,6 +70,15 @@ for clause in list read rename delete extra-change; do
     printf "CLAUSE %-12s %-12s (3 checks, 0 fail, 0 inconclusive)\n" "$clause" "$verdict"
 done
 echo "Raw output: $2"'
+
+# A hosted runner gives root rights without a password, so the copy must find only what is in bin/.
+found="$(. "$tmp/F3-S3/common.sh" && for tool in "$tmp"/bin/*; do
+    [ "$(command -v "${tool##*/}")" = "$tool" ] || echo "${tool##*/}"
+done)"
+[ -z "$found" ] && [ "$(grep -c '^\. \./common\.sh$' guest.sh)" = 1 ] &&
+    ! grep -v '^[[:space:]]*#' guest.sh | sed 's#/bin/bash##g' | grep -qE 'PATH=|command -p|/(usr|bin|sbin)/'
+check "the copy of guest.sh finds commands only in bin/" $?
+[ "$failures" -eq 0 ] || exit 1
 
 number=0
 new_home() {
