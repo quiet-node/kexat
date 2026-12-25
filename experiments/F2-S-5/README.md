@@ -101,7 +101,7 @@ Facts relied on:
   - `deny.toml`, `supply-chain/`: the `cargo-deny` policy and the `cargo-vet` store of this spike. They are not the product files of the same names, which live at the root of the repository from M1.
   - `.gitignore`: keeps build output out of the repository.
 - **How to build and run it:** in the guest, in this folder: `./run.sh`. It also builds; there is no separate build command. It writes only to a new directory `F2-S-5-<date>-<time>-<random>` in the home of the guest user. It stops if this folder or a parent holds a Cargo config file (`.cargo/config` or `.cargo/config.toml`) or a `cargo-deny` exceptions file, because either could change the run unseen.
-- **How to test the scripts:** on any Mac, as an ordinary user, in this folder: `python3 -I -B test_analyse.py` and `./test-scripts.sh`. They need no guest, no network and no Rust tools.
+- **How to test the scripts:** on macOS, with no root, in this folder: `python3 -I -B test_analyse.py` and `./test-scripts.sh`. They need no guest, no network and no Rust tools. [Where they may run](../README.md): PRD PD-98 and PD-152.
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
 
 ### Environment
@@ -113,11 +113,14 @@ Facts relied on:
 - **Where it ran:** guest (a disposable local macOS guest, PD-98). `<guest tool and version, output of csrutil status>`
 - **Account and spike identity used:** `<guest user name, and its type: Administrator if the last line of terminal.txt that step 6 printed names the group admin, otherwise Standard>`. The row installs nothing under the spike identity: no prefix, role account, install root, socket path or keychain identifier is used, so PRD OQ-103 does not block it.
 - **Guest created fresh and deleted after the run:** `<yes, with both dates>`
+- **State of the Mac noted before the run:** `<yes, with the date: the private note was written before the run>`
 - **Secrets used:** none
 - **Tests passed before any real secret was used:** not applicable
 - **Toolchain versions:** required: Rust 1.100.1, `cargo-deny` 0.22.3, `cargo-vet` 0.10.5 (ADR 0054). `<versions of cargo, rustc, cargo-deny, cargo-vet, python3, git, cc and rustup, from terminal.txt>`
 
 ### Steps
+
+**Before step 1,** the owner writes the private note that [CLEANUP.md](../CLEANUP.md) section 2 describes. The checks after the run compare with it.
 
 Times are estimates, not measurements. The guest needs network access to GitHub, crates.io and the Rust distribution server, and about 10 GB of free disk space. No step uses `sudo`.
 
@@ -169,7 +172,7 @@ Times are estimates, not measurements. The guest needs network access to GitHub,
    Exit code 0: every check is PASS. 1: at least one FAIL. 2: no FAIL and at least one INCONCLUSIVE. 3: the run did not start or stopped early. Code 0 cannot happen with this version of the folder, because checks c2, e1 and f2 always wait for people.
 7. Save what step 6 printed, because the versions of macOS and of the tools, and the exit code, stand in the Terminal only. In the same Terminal window press Command-A, then Command-C, then type `pbpaste > "$HOME/terminal.txt"`. Check with `grep -c -e '^== environment' -e '^exit code' -e '^rustup ' "$HOME/terminal.txt"`: it must print 3 or more, unless the run stopped before `== environment`. Copy `terminal.txt`, `results.txt` and the other files at the top of the output directory out of the guest by the guest tool's own copy command or by selecting the text; leave the folders of the output directory behind. Anyone in the guest, 5 minutes. See: the files on the host's test account. Do not go on to step 9 before they are there.
 8. People complete the parts the script leaves open: read each build script, proc macro and other build-time crate listed under e1 (this also answers f2), fill the second reviewer for each crate, and rule on the open points. The time depends on the list and is not estimated.
-9. Shut the guest down and delete it with the guest tool. Person, 2 minutes. See: the guest is no longer listed. Deleting the guest is the whole cleanup (PD-98, [CLEANUP.md](../CLEANUP.md) section 1).
+9. The owner cleans up: rows 1 to 4 of [CLEANUP.md](../CLEANUP.md) section 3 first, then shut the guest down and delete it (row 5), then the other rows that name a guest run, and last its section 5. Deleting the guest removes only what the run made inside it. The deletion takes 2 minutes; the other rows are not estimated. See: the guest tool no longer lists the guest, and each row has its answer.
 
 ## Result
 
@@ -185,7 +188,7 @@ Not run.
 - **Fallback taken:** `<none is pre-approved for this row>`
 - **ADR amendment accepted (by the maintainers or, for an engineering matter, the CTO session) before the dependent work package starts:** `<not applicable, or the ADR, amendment date and acceptance>`
 - **Pre-approved by:** `<not applicable, or the ADR or PRD section 21 entry raised>`
-- **Cleanup done and verified:** `<yes or no, and the date the guest was deleted>`
+- **Cleanup done and verified:** `<the answer, the exit status of verify-clean.sh and the table with one line per row, as experiments/TEMPLATE.md asks under "Cleanup done and verified">`
 
 ## Impact
 

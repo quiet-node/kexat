@@ -137,10 +137,10 @@ grant_check() {
   fi
   if ! grep -qx 'ui denied' "$BASE/baseline"; then echo "GRANT: the baseline did not show the app control refused"; return; fi
   if [ "$RC" -ne 0 ]; then echo "GRANT: app control is still refused"; return; fi
-  echo "Read System Settings, Privacy & Security, for Terminal. Type exactly: override on, accessibility off, full disk access off"
+  echo "Read System Settings, Privacy & Security, for Terminal. Type exactly: override on with Bypass System Protections and not Choose Apps, accessibility off, full disk access off"
   read -r answer
   printf 'tester statement: %s\n' "$answer" | tee "$OUT/statement.txt"
-  if [ "$answer" = "override on, accessibility off, full disk access off" ]; then GRANT=proven; fi
+  if [ "$answer" = "override on with Bypass System Protections and not Choose Apps, accessibility off, full disk access off" ]; then GRANT=proven; fi
 }
 
 if [ "$MODE" = override ] && [ "$has_override" = no ]; then
