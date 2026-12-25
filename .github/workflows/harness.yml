@@ -422,7 +422,7 @@ jobs:
             echo "No .github/scripts/check_path_classes.py in this checkout."
           fi
 
-  # The tests of the code under experiments/ (ADR 0042, amendment of 2026-12-25; ADR 0054). run_experiment_tests.py finds them by name, prints each one that it runs and each one that it does not run with the reason, and fails when one that the base commit has is gone. They run on Linux only: what builds only on macOS is neither compiled nor tested here. A green job is never the result of an experiment. Nothing here calls sudo, and there is no cache, because ADR 0054 item 4 allows one only for the fuzz corpus.
+  # The tests of the code under experiments/ (ADR 0042, amendment of 2026-12-25; ADR 0054). run_experiment_tests.py finds them by name, prints each one that it runs and each one that it does not run with the reason, and fails when one that was there where the branch left the base is gone. They run on Linux only: what builds only on macOS is neither compiled nor tested here. A green job is never the result of an experiment. Nothing here calls sudo, and there is no cache, because ADR 0054 item 4 allows one only for the fuzz corpus.
   experiment-tests:
     name: experiment-tests
     needs: range
@@ -435,6 +435,18 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Assert the python3 version
+        run: |
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
+          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
+          if sys.version_info[:2] < (major, minor):
+              print("::error::python3 is older than the minimum the harness scripts need.")
+              sys.exit(1)'
       - name: Test the experiment scripts
         run: python3 -I .github/scripts/run_experiment_tests.py scripts "$BASE"
       # With no name given, rustup installs the toolchain that rust-toolchain.toml pins. The step fails when another version answers.

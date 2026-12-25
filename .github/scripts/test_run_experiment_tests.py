@@ -13,6 +13,17 @@ from pathlib import Path
 
 CHECK = Path(__file__).resolve().with_name("run_experiment_tests.py")
 PASSES = '#!/bin/sh\necho "ok: a check"\n'
+PYTHON = """import unittest
+
+
+class Made(unittest.TestCase):
+    def test_made(self):
+        {}
+
+
+if __name__ == "__main__":
+    unittest.main()
+"""
 
 
 class ExperimentTests(unittest.TestCase):
@@ -116,19 +127,63 @@ class ScriptTests(ExperimentTests):
 
     def test_a_test_that_exists_for_macos_only_is_named_and_not_run(self):
         self.write("experiments/test-a.sh", PASSES)
-        self.write("experiments/F9-S-1/test-scripts.sh", '#!/bin/bash\ntouch "$0.ran"\n')
-        self.write("experiments/F9-S-1/test_judge.py", "raise SystemExit(1)\n")
+        self.write("experiments/F3-S3/test-scripts.sh", '#!/bin/bash\ntouch "$0.ran"\n')
         status, output = self.run_check("scripts")
         self.assertEqual(status, 0, output)
-        self.assertIn("not run: experiments/F9-S-1/test-scripts.sh: ", output)
-        self.assertIn("not run: experiments/F9-S-1/test_judge.py: ", output)
-        self.assertIn("1 passed, 0 failed, 2 not run", output)
-        self.assertFalse((self.root / "experiments/F9-S-1/test-scripts.sh.ran").exists())
+        self.assertIn("not run: experiments/F3-S3/test-scripts.sh: ", output)
+        self.assertIn("1 passed, 0 failed, 1 not run", output)
+        self.assertFalse((self.root / "experiments/F3-S3/test-scripts.sh.ran").exists())
+
+    def test_a_new_folder_with_the_same_file_name_runs(self):
+        self.write("experiments/F9-S-1/test-scripts.sh", PASSES)
+        status, output = self.run_check("scripts")
+        self.assertEqual(status, 0, output)
+        self.assertIn("passed: experiments/F9-S-1/test-scripts.sh\n", output)
+
+    def test_a_python_test_runs_alone_and_can_import_the_file_beside_it(self):
+        self.write("experiments/F9-S-1/judge.py", "import sys\nFOLDER = sys.path[0]\n")
+        body = "import judge, sys; self.assertTrue(judge.FOLDER.endswith('F9-S-1')); self.assertNotIn('judged', sys.modules)"
+        self.write("experiments/F9-S-1/test_judge.py", PYTHON.format(body))
+        self.write("experiments/F9-S-2/judge.py", "raise SystemExit('the other judge.py')\n")
+        self.write("experiments/F9-S-2/test_other.py", PYTHON.format("import sys; self.assertNotIn('judge', sys.modules)"))
+        status, output = self.run_check("scripts")
+        self.assertEqual(status, 0, output)
+        self.assertIn("passed: experiments/F9-S-1/test_judge.py\n", output)
+        self.assertIn("passed: experiments/F9-S-2/test_other.py\n", output)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_a_python_test_gets_no_outside_package_and_no_python_setting(self):
+        body = "import sys; self.assertEqual((sys.flags.no_site, sys.flags.ignore_environment), (1, 1))"
+        self.write("experiments/test_a.py", PYTHON.format(body))
+        status, output = self.run_check("scripts")
+        self.assertEqual(status, 0, output)
+
+    def test_a_python_test_that_fails_or_checks_nothing_fails(self):
+        cases = {
+            "fails": PYTHON.format("self.fail('wrong')"),
+            "skips all": PYTHON.format("self.skipTest('ok')"),
+            "holds no test": PYTHON.replace("test_made", "made"),
+            "starts nothing": PYTHON.format("pass").partition("if __name__")[0],
+        }
+        self.write("experiments/test-a.sh", PASSES)
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.write("experiments/F9-S-1/test_judge.py", text)
+                status, output = self.run_check("scripts")
+                self.assertEqual(status, 1, output)
+                self.assertIn("::error::experiments/F9-S-1/test_judge.py ", output)
+                self.assertIn("1 passed, 1 failed, 0 not run", output)
+
+    def test_a_python_test_that_skips_a_part_passes(self):
+        both = PYTHON.format("self.skipTest('no')\n\n    def test_more(self):\n        pass")
+        self.write("experiments/test_a.py", both)
+        status, output = self.run_check("scripts")
+        self.assertEqual(status, 0, output)
 
     def test_nothing_to_run_fails(self):
         self.write("experiments/README.md", "text\n")
         self.assertEqual(self.run_check("scripts")[0], 1)
-        self.write("experiments/F9-S-1/test-scripts.sh", PASSES)
+        self.write("experiments/F3-S3/test-scripts.sh", PASSES)
         status, output = self.run_check("scripts")
         self.assertEqual(status, 1, output)
         self.assertIn("::error::No test ran.", output)
@@ -137,7 +192,7 @@ class ScriptTests(ExperimentTests):
         self.assertEqual(self.run_check("scripts")[0], 1)
 
     def test_a_test_that_the_base_has_and_the_head_lacks_fails(self):
-        gone = ("test-b.sh", "F9-S-1/test-guest.sh", "F9-S-1/test-scripts.sh", "F9-S-1/test_judge.py")
+        gone = ("test-b.sh", "F9-S-1/test-guest.sh", "F3-S3/test-scripts.sh", "F9-S-1/test_judge.py")
         self.write("experiments/test-a.sh", PASSES)
         for name in gone:
             self.write(f"experiments/{name}", PASSES)
@@ -156,6 +211,27 @@ class ScriptTests(ExperimentTests):
         base = self.commit()
         self.write("experiments/test-a.sh", PASSES)
         self.assertEqual(self.run_check("scripts", base)[0], 0)
+
+    def test_a_test_that_landed_on_the_base_after_the_branch_left_it_is_not_gone(self):
+        self.write("experiments/test-a.sh", PASSES)
+        self.write("experiments/test-b.sh", PASSES)
+        self.commit()
+        self.git("branch", "base")
+        self.write("experiments/test-c.sh", PASSES)
+        self.commit()
+        self.git("branch", "work")
+        self.git("checkout", "-q", "base")
+        self.write("experiments/test-new.sh", PASSES)
+        base = self.commit()
+        self.git("checkout", "-q", "work")
+        status, output = self.run_check("scripts", base)
+        self.assertEqual(status, 0, output)
+        self.assertIn("3 passed, 0 failed, 0 not run", output)
+        (self.root / "experiments/test-b.sh").unlink()
+        status, output = self.run_check("scripts", base)
+        self.assertEqual(status, 1, output)
+        self.assertEqual(output.count("exists at the base commit but not"), 1)
+        self.assertIn("::error::experiments/test-b.sh exists", output)
 
 
 CARGO = """#!/bin/sh
@@ -230,6 +306,31 @@ class CrateTests(ExperimentTests):
         self.assertIn("not run: experiments/F5-SP-1/Cargo.toml: ", output)
         self.assertIn("not run: experiments/F5-SP-6/Cargo.toml: ", output)
         self.assertEqual(output.count("cargo test"), 1)
+
+    def test_a_workspace_deeper_in_a_folder_is_found_by_its_lock_file(self):
+        self.crate("F2-S-6")
+        self.crate("F2-S-6/tls")
+        self.crate("F9-S-1/part", status=101)
+        status, output = self.run_check("crates")
+        self.assertEqual(status, 1, output)
+        self.assertIn("passed: experiments/F2-S-6/Cargo.toml\n", output)
+        self.assertIn("not run: experiments/F2-S-6/tls/Cargo.toml: ", output)
+        self.assertIn("::error::experiments/F9-S-1/part/Cargo.toml ended with status 101.", output)
+
+    def test_a_workspace_with_features_is_tested_again_with_all_of_them(self):
+        self.crate("F9-S-1")
+        self.write("experiments/F9-S-1/bins/part/Cargo.toml", "[package]\n\n[features]\nhostile = []\n")
+        self.crate("F9-S-2")
+        status, output = self.run_check("crates")
+        self.assertEqual(status, 0, output)
+        self.assertEqual(output.count("cargo test --workspace --locked\n"), 2)
+        self.assertEqual(output.count("cargo test --workspace --locked --all-features\n"), 1)
+        fails = CARGO.replace("cat result", 'case "$*" in *--all-features) exit 101 ;; esac\ncat result')
+        self.write("stub/cargo", fails, 0o755)
+        status, output = self.run_check("crates")
+        self.assertEqual(status, 1, output)
+        self.assertIn("::error::experiments/F9-S-1/Cargo.toml ended with status 101.", output)
+        self.assertIn("passed: experiments/F9-S-2/Cargo.toml\n", output)
 
     def test_no_crate_to_test_is_printed_and_passes(self):
         self.write("experiments/README.md", "text\n")
