@@ -1,6 +1,7 @@
 #!/bin/bash
 # Checks parts of run.sh and admin-setup.sh with stub programs, as an ordinary user, in a temporary folder.
 # It makes no account, asks for no permission and needs no guest: ./test-scripts.sh
+# Where it may run: experiments/README.md (PRD PD-98 and PD-152).
 # shellcheck disable=SC2016,SC2319 # quoted text is literal; $? is the status of the test just above
 set -u
 cd "$(dirname "$0")" || exit 2

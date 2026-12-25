@@ -17,7 +17,7 @@ PROFILE='(version 1)(allow default)(deny file-write*)(allow file-write* (literal
 SANDBOX=(/usr/bin/sandbox-exec -p "$PROFILE")
 # Not secret: written down here, so never a real recovery key. The output of run.sh names them by number, in this order.
 # shellcheck disable=SC2034 # used by the scripts that read this file
-SYNTHETIC_KEYS="00000000000000000000000000 00000000000000000000000001 0123456789ABCDEFGHJKMNPQRS ZZZZZZZZZZZZZZZZZZZZZZZZZZ"
+SYNTHETIC_KEYS="00000000000000000000000000 00000000000000000000000001 0123456789ABCDEFGHJKMNPQRS ZZZZZZZZZZZZZZZZZZZZZZZZZZ TVWXYZ0123456789ABCDEFGHJK"
 
 stop() { echo "INCONCLUSIVE | setup | $1" >&2; exit 2; }
 
@@ -54,7 +54,7 @@ prepare() {
 
 # Runs the candidate for the published derivation script.
 derive() { # recovery key, identity or check
-    printf '%s\n' "$1" | "${SANDBOX[@]}" "$PY" -I -B "$HERE/derive-identity.py" --emit "$2"
+    printf '%s\n' "$1" | "${SANDBOX[@]}" "$PY" -I -S -B "$HERE/derive-identity.py" --emit "$2"
 }
 
 # Compares, for one recovery key: the seed between the script and the Rust side, the Bech32 text of the seed between the script and the Go library, and the recipient between the crate and the Go reference, which both must accept the identity. Sets RECIPIENT.
@@ -111,6 +111,10 @@ vector_of() { # synthetic recovery key
     identity=$(derive "$1" identity) || return 1
     script_check=$(derive "$1" check) || return 1
     digest=$(printf '%s' "$identity" | "${SANDBOX[@]}" shasum -a 256) || return 1
+    digest=${digest%% *}
+    # shasum that ends without an error but prints no checksum makes no vector. The digits are written out because a range such as a-f depends on the locale.
+    [ "${#digest}" = 64 ] || return 1
+    case $digest in *[!0123456789abcdef]*) return 1 ;; esac
     # The first line of the check output is the seed.
-    printf '%s\t%s\t%s\t%s\n' "$1" "${script_check%%$'\n'*}" "${digest%% *}" "$RECIPIENT"
+    printf '%s\t%s\t%s\t%s\n' "$1" "${script_check%%$'\n'*}" "$digest" "$RECIPIENT"
 }

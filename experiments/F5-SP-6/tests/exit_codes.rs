@@ -93,7 +93,7 @@ fn a_missing_file_is_not_a_refusal() {
 /// The committed vectors hold the seed of the label with its zero byte. The negative control of `run.sh` needs the other label to be refused.
 #[test]
 fn a_committed_seed_matches_only_the_terminated_label() {
-    let mut vectors = 0;
+    let mut keys = Vec::new();
     for line in include_str!("../vectors.tsv").lines() {
         if line.starts_with('#') {
             continue;
@@ -107,7 +107,17 @@ fn a_committed_seed_matches_only_the_terminated_label() {
             run(&["seed-check", "unterminated"], &input).status.code(),
             REFUSED
         );
-        vectors += 1;
+        keys.push(key);
     }
-    assert!(vectors > 0);
+    assert_eq!(
+        keys,
+        [
+            "00000000000000000000000000",
+            "00000000000000000000000001",
+            "0123456789ABCDEFGHJKMNPQRS",
+            "ZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+            "TVWXYZ0123456789ABCDEFGHJK",
+        ],
+        "one vector for each synthetic key of lib.sh"
+    );
 }
