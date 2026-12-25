@@ -1,7 +1,7 @@
 //! Only a peer that passes every check gets a job. Every other one gets 0 bytes, no copy of the
 //! value is made for it, and its socket and slot are free again.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::io::{self, ErrorKind, Read, Write};
 use std::num::NonZeroU32;
 use std::os::unix::net::UnixStream;
@@ -259,6 +259,70 @@ fn a_peer_that_closed_is_refused() {
         refused(&genuine(), b"", true, 5_000).0,
         NoJob::Ready(DecodeError::Stream(ErrorKind::UnexpectedEof))
     );
+}
+
+/// A courier that passes the token check and has ended when the core goes on.
+struct Dies {
+    peer: RefCell<Option<UnixStream>>,
+    asked: Cell<bool>,
+}
+
+impl PeerSource for Dies {
+    fn uid(&self, _: &UnixStream) -> io::Result<u32> {
+        Ok(0)
+    }
+
+    fn token(&self, _: &UnixStream) -> io::Result<PeerToken> {
+        // The first call comes before the `ready` frame.
+        if self.asked.replace(true) {
+            self.peer.take();
+        }
+        Ok(token_of(COURIER))
+    }
+}
+
+#[test]
+fn a_courier_that_dies_right_after_the_token_check_gets_no_job() {
+    let (core, mut peer) = UnixStream::pair().unwrap();
+    peer.write_all(&ready()).unwrap();
+    let courier = Dies {
+        peer: RefCell::new(Some(peer)),
+        asked: Cell::new(false),
+    };
+    let handed = hand_off(core, courier_uid(), now_ms() + 5_000, &courier, |_| {
+        panic!("a copy of the value was made")
+    });
+    assert_eq!(handed.outcome.err(), Some(NoJob::NotSilent));
+    assert_eq!(handed.checks.token, Some(token_of(COURIER)));
+}
+
+#[test]
+fn a_courier_that_dies_just_before_the_write_ends_the_hand_off() {
+    let (core, mut peer) = UnixStream::pair().unwrap();
+    peer.write_all(&ready()).unwrap();
+    let handed = hand_off(core, courier_uid(), now_ms() + 5_000, &genuine(), |total| {
+        drop(peer);
+        job(total)
+    });
+    assert!(matches!(handed.outcome, Err(NoJob::Write(_))));
+}
+
+/// The stand-in for launchd is a second descriptor of the courier's end that nobody reads.
+#[test]
+fn when_another_process_keeps_the_socket_of_a_dead_courier_only_the_deadline_ends_the_wait() {
+    let (core, mut peer) = UnixStream::pair().unwrap();
+    peer.write_all(&ready()).unwrap();
+    let kept = peer.try_clone().unwrap();
+    let start = now_ms();
+    let handed = hand_off(core, courier_uid(), start + 200, &genuine(), |total| {
+        drop(peer);
+        job(total)
+    });
+    let mut core = handed.outcome.ok().unwrap();
+    let error = core.read(&mut [0]).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::TimedOut);
+    assert!(now_ms() - start >= 200);
+    drop(kept);
 }
 
 #[test]
