@@ -1,8 +1,9 @@
 """Tests of .github/workflows/sqlcipher-source-comparison.yml.
 
 The step scripts of the workflow run as they are written there, on made-up data: a made-up
-key, release and crate in a temporary folder. Nothing is fetched from the network and no
-file of SQLCipher is read. A missing workflow, key file or program fails the tests.
+key, release and crate in a temporary folder. Nothing is fetched from the network. The only
+file of SQLCipher that is read is the public key file of its maker. A missing workflow, key
+file or program fails the tests.
 """
 
 import hashlib
@@ -20,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/sqlcipher-source-comparison.yml"
 KEY_FILE = ".github/sqlcipher-release-key.gpg"
-PROGRAMS = ("bash", "git", "gpg", "gpg-agent", "gpgconf", "make", "cc", "curl", "tar", "gzip", "sha256sum", "awk", "diff", "cmp")
+PROGRAMS = ("bash", "git", "gpg", "gpg-agent", "gpgconf", "gpg-connect-agent", "make", "cc", "curl", "tar", "gzip", "sha256sum", "awk", "diff", "cmp")
 TIMEOUT_SECONDS = 60
 
 SIGNATURE = "Check the signature of the release tag"
@@ -313,7 +314,7 @@ class SourceComparisonTest(unittest.TestCase):
         self.assertEqual(outputs, {OUTPUTS[name]: sha256(text.encode()) for name, text in SOURCES.items()})
         self.assertEqual(output.count("none, byte for byte"), 3)
         self.assertIn("| ^M::error::forged", output)
-        for tool in ("bash", "git", "gpg", "gpg-agent", "gpgconf", "make", "cc", "as", "ld", "curl", "tar", "gzip", "sha256sum", "awk", "cmp", "diff", "find", "sed", "sort", "xargs"):
+        for tool in ("bash", "git", "gpg", "gpg-agent", "gpgconf", "gpg-connect-agent", "make", "cc", "as", "ld", "curl", "tar", "gzip", "sha256sum", "awk", "cmp", "diff", "find", "mkdir", "sed", "sleep", "sort", "uname", "xargs"):
             self.assertRegex(output, rf"(?m)^{tool}: .*\d")
         self.assertEqual(output.count("--version\n| 0.0\n"), 2)
 
