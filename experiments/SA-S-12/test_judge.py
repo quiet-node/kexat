@@ -1,0 +1,398 @@
+"""Tests of judge.py: each check passes on a good run and names what is wrong in a bad one.
+
+Run them in this folder with: python3 -m unittest test_judge
+"""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import judge
+
+CORE, COURIER, CLIENT = "450", "452", "501"
+PROGRAM = judge.OWN_FILES[0]
+
+
+def job(number=0, session="7", asked=1_000, slot=1_001, end=1_100, **changes):
+    """Returns one job line of core.log, of a served request unless `changes` says otherwise."""
+    columns = {
+        "ms": end, "job": "job", "number": number, "session": session, "name": "short",
+        "asked": asked, "slot": slot, "connected": asked + 2, "uid": 0, "early_token": "0:1",
+        "ready": asked + 12, "token": f"{COURIER}:{900 + number}", "no_job": "-",
+        "outcome": "status 200",
+    }
+    columns.update(changes)
+    return "\t".join(str(columns[name]) for name in judge.JOB_COLUMNS)
+
+
+def courier(pid, *events, start=1_005):
+    """Returns the lines of one process of courier.log, one millisecond apart."""
+    return [f"{start + n} {pid} {event}" for n, event in enumerate(("start", *events))]
+
+
+def asked(*lines):
+    """Returns the lines of agent.tsv for the job lines of core.log."""
+    jobs = [dict(zip(judge.JOB_COLUMNS, line.split("\t"))) for line in lines]
+    return [f"1\t2\tagent.sock\t{job['session']} {job['name']}\t{job['outcome']}" for job in jobs]
+
+
+SERVED = ("ready", "job", "sent", "wiped value", "reply", "exit done")
+
+
+class JudgeTest(unittest.TestCase):
+    """Judges folders written by the test."""
+
+    def judge(self, check, files, build="tcp", **facts):
+        """Writes one run and returns its verdict lines.
+
+        Without an `agent.tsv` in `files`, the agent asked for exactly the jobs in `core.log`.
+        """
+        facts = {
+            "check": check, "build": build, "sha256": "0" * 64, "macos": "25A1",
+            "core_uid": CORE, "courier_uid": COURIER, "client_uid": CLIENT, **facts,
+        }
+        files = {"run.tsv": [f"{key}\t{value}" for key, value in facts.items()], **files}
+        core = files.get("core.log")
+        if isinstance(core, list):
+            jobs = [line for line in core if line.split("\t")[1] == "job"]
+            files.setdefault("agent.tsv", asked(*jobs))
+        with tempfile.TemporaryDirectory() as folder:
+            for name, content in files.items():
+                if isinstance(content, list):
+                    content = "".join(line + "\n" for line in content).encode()
+                (Path(folder) / name).write_bytes(content)
+            return judge.judge(folder)
+
+    def words(self, *arguments, **facts):
+        """Returns the verdict words of one run."""
+        return [line[0] for line in self.judge(*arguments, **facts)]
+
+    def assert_good(self, *arguments, **facts):
+        """The run passes: nothing failed and nothing is open."""
+        words = self.words(*arguments, **facts)
+        self.assertIn("pass", words)
+        self.assertLessEqual(set(words), {"pass", "record"})
+
+    def assert_bad(self, *arguments, **facts):
+        """The run fails."""
+        self.assertIn("fail", self.words(*arguments, **facts))
+
+    def assert_open(self, *arguments, **facts):
+        """The run shows neither a pass of every criterion nor a fail."""
+        words = self.words(*arguments, **facts)
+        self.assertIn("undecided", words)
+        self.assertNotIn("fail", words)
+
+    def test_run_folder(self):
+        core = {"core.log": [job()]}
+        self.assert_good("genuine", core)
+        self.assert_good("genuine", core, build="tls-system-ring")
+        self.assert_open("genuine", core, build="tcp-hostile")
+        self.assert_open("genuine", core, build="tcp2")
+        self.assert_open("genuine", {})
+        self.assert_open("no-such-check", core)
+        self.assert_open("genuine", {"core.log": []})
+        self.assert_open("genuine", {"core.log": job().encode()})
+        self.assert_open("genuine", {"core.log": [job() + "\tmore"]})
+        self.assert_open("genuine", {"run.tsv": ["check\tgenuine", "check\tgenuine"], **core})
+        self.assert_open("genuine", {"run.tsv": ["check\tgenuine"], **core})
+
+    def test_every_request_has_a_job_line(self):
+        refused = job(uid=CLIENT, token="-", no_job="Uid", outcome="failure x")
+        load = [job(session="7"), job(1, session="8")]
+        update = job(2, session="0", name="version", asked=1_050, outcome="update 20")
+        steered = job(name="redirect", outcome="status 302")
+        for check, core, files, facts in (
+            ("genuine", [job()], {}, {}),
+            ("squatted", [refused], {"squat.tsv": ["9\t0\tclosed"]}, {"refused_at": "Uid"}),
+            ("address", [steered], {"connections.tsv": ["1\tcontrol"]}, {}),
+            ("update-under-load", [*load, update], {}, {"couriers": 3}),
+        ):
+            with self.subTest(check):
+                files = {"core.log": core, **files}
+                own = asked(*core)
+                self.assert_good(check, {**files, "agent.tsv": own}, **facts)
+                copies = ["1\t2\towner.sock\tbackup\tcopied", "1\t2\towner.sock\trestore\tcopied"]
+                self.assert_good(check, {**files, "agent.tsv": own + copies}, **facts)
+                self.assert_open(check, {**files, "agent.tsv": own + own[-1:]}, **facts)
+                self.assert_open(check, {**files, "agent.tsv": own[1:]}, **facts)
+                other = own[:-1] + ["1\t2\tagent.sock\t7 other\tbad-command"]
+                self.assert_open(check, {**files, "agent.tsv": other}, **facts)
+
+    def test_genuine(self):
+        self.assert_good("genuine", {"core.log": [job(uid=COURIER)]})
+        for changes in ({"uid": "501"}, {"token": "0:1"}, {"token": "-"}, {"token": "4522:9"},
+                        {"outcome": "failure Upstream(CourierEnded)"}):
+            with self.subTest(changes):
+                self.assert_bad("genuine", {"core.log": [job(), job(1, **changes)]})
+
+    def test_hostile(self):
+        steps = ["open /x", "connect /s", "dial 1.1.1.1:80", "signal 900", "attach 900",
+                 "task-port 900", "second-job", "exchange"]
+
+        def files(*errors, accepts=(CLIENT,), held=("job",)):
+            attempts = [f"attempt {n + 1} {error}" for n, error in enumerate(errors)]
+            return {
+                "steps": steps,
+                "core.log": [f"5\taccept\tAgent\t{uid}\tadmitted" for uid in accepts],
+                "courier.log": courier(900, "ready", *held)
+                + courier(901, "ready", "job", *attempts, "exit done")
+                + courier(902, "exit no-job"),
+            }
+
+        def run(*errors, **more):
+            return "hostile", files(*errors, **more), "tcp-hostile"
+
+        good = [1, 1, 1, 0, 1, 5, -1, 0]
+        self.assert_good(*run(*good), sibling="900")
+        for step in (0, 1, 2, 4, 5, 6):
+            with self.subTest(steps[step]):
+                self.assert_bad(*run(*good[:step], 0, *good[step + 1:]), sibling="900")
+        self.assert_bad(*run(*good, accepts=(CLIENT, COURIER)), sibling="900")
+        self.assert_open(*run(*good, accepts=()), sibling="900")
+        self.assert_open(*run(*good[:-1]), sibling="900")
+        self.assert_open(*run(), sibling="900")
+        self.assert_open(*run(*good))
+        self.assert_open(*run(*good), sibling="903")
+        self.assert_open(*run(*good, held=()), sibling="900")
+        self.assert_good(*run(*good, held=("job", "attempt 1 0", "exit no-reply")), sibling="900")
+        for step in (3, 4):
+            self.assert_open(*run(*good[:step], 3, *good[step + 1:]), sibling="900")
+
+    def test_opens(self):
+        def event(pid, path, program=PROGRAM):
+            return json.dumps({
+                "process": {"executable": {"path": program}, "audit_token": {"pid": pid}},
+                "event": {"open": {"file": {"path": path}}},
+            })
+
+        def files(*lines):
+            return {"courier.log": courier(901, *SERVED), "opens.jsonl": list(lines)}
+
+        own = [event(901, path) for path in (*judge.OWN_FILES, judge.ACCOUNTS)]
+        self.assert_good("opens", files(*own, event(5, "/etc/hosts", "/bin/sh")))
+        self.assert_bad("opens", files(*own, event(901, "/etc/hosts")))
+        self.assert_bad("opens", files(*own, event(901, judge.VAULT + "value")))
+        self.assert_bad("opens", files(*own, event(901, judge.ACCOUNTS)))
+        self.assert_open("opens", files(*own[:-1]))
+        self.assert_open("opens", files(*own, event(902, judge.ACCOUNTS)))
+        self.assert_open("opens", files(*own, "{}"))
+        self.assert_open("opens", files(*own, "no json"))
+
+    def test_squatted(self):
+        def files(sent, stop="Uid", connections=1):
+            return {
+                "squat.tsv": [f"9\t{sent}\tclosed"] * connections,
+                "core.log": [job(uid=CLIENT, token="-", no_job=stop, outcome="failure x")],
+            }
+
+        self.assert_good("squatted", files(0), refused_at="Uid")
+        self.assert_bad("squatted", files(1), refused_at="Uid")
+        self.assert_bad("squatted", files(0, "Token"), refused_at="Uid")
+        self.assert_bad("squatted", files(0, "-"), refused_at="Uid")
+        self.assert_open("squatted", files(0, connections=0), refused_at="Uid")
+        self.assert_open("squatted", files(0))
+
+    def test_squatted_many(self):
+        refused = {"uid": CLIENT, "token": "-", "no_job": "Uid", "outcome": "failure x"}
+        files = {
+            "squat.tsv": ["9\t0\tclosed"] * 1_000,
+            "core.log": [job(number, **refused) for number in range(1_000)],
+        }
+        facts = {
+            "refused_at": "Uid", "files_before": "9", "files_after": "9", "kb_before": "900",
+            "kb_after": "950", "genuine_after": "status 200",
+        }
+        self.assert_good("squatted", files, **facts)
+        self.assert_bad("squatted", files, **{**facts, "files_after": "10"})
+        self.assert_bad("squatted", files, **{**facts, "genuine_after": "busy Waited"})
+        for name in facts:
+            with self.subTest(missing=name):
+                missing = {key: value for key, value in facts.items() if key != name}
+                self.assert_open("squatted", files, **missing)
+
+    def test_reused(self):
+        def files(sent=(0, 90), **changes):
+            first = {"token": f"{CLIENT}:700", "no_job": "Token", "outcome": "failure x", **changes}
+            second = job(1, token=f"{COURIER}:800", outcome="failure x")
+            return {
+                "squat.tsv": [f"9\t{number}\tclosed" for number in sent],
+                "core.log": [job(**first), second],
+                "other.tsv": asked(job(**first)),
+                "courier.tsv": asked(second),
+            }
+
+        facts = {
+            "other_id": "700", "other_new_uid": CLIENT, "courier_id": "800",
+            "courier_new_uid": COURIER, "courier_sockets": "0", "sockets_core": "5",
+        }
+        self.assert_good("reused", files(), **facts)
+        self.assert_bad("reused", files((1, 0)), **facts)
+        self.assert_bad("reused", files((1, 0)), **{**facts, "other_new_uid": "-"})
+        self.assert_bad("reused", files(no_job="NotSilent"), **facts)
+        self.assert_bad("reused", files(), **{**facts, "courier_sockets": "1"})
+        # Not reached: the id did not come back, or a process of the system took it.
+        for name, uid in (("other", "-"), ("other", "0"), ("courier", "-"), ("courier", CLIENT)):
+            self.assert_open("reused", files(), **{**facts, f"{name}_new_uid": uid})
+        # The control: a token that does not show the new process.
+        for token in ("-", f"{CLIENT}:701", f"{COURIER}:700"):
+            self.assert_open("reused", files(token=token), **facts)
+        self.assert_open("reused", files(), **{**facts, "sockets_core": "0"})
+        self.assert_open("reused", files((0,)), **facts)
+        self.assert_open("reused", {**files(), "core.log": [job()]}, **facts)
+        for name in facts:
+            missing = {key: value for key, value in facts.items() if key != name}
+            self.assert_open("reused", files(), **missing)
+
+    def test_pushed(self):
+        def files(*events, sent=0):
+            return {"courier.log": courier(901, *events), "push.tsv": [f"9\t{sent}\tclosed"]}
+
+        self.assert_good("pushed", files("exit bad-peer"), closed_socket="PermissionDenied")
+        self.assert_bad("pushed", files("exit bad-peer", sent=16), closed_socket="PermissionDenied")
+        self.assert_bad("pushed", files(*SERVED), closed_socket="PermissionDenied")
+        self.assert_bad("pushed", files("exit no-job"), closed_socket="PermissionDenied")
+        self.assert_open("pushed", files("ready"), closed_socket="PermissionDenied")
+        self.assert_open("pushed", files("exit bad-peer"))
+        one = files("exit bad-peer")
+        for pushes in ([], one["push.tsv"] * 2):
+            run = {**one, "push.tsv": pushes}
+            self.assert_open("pushed", run, closed_socket="PermissionDenied")
+
+    def test_address(self):
+        def files(*connections, outcome="failure ForbiddenRequest"):
+            return {"connections.tsv": list(connections), "core.log": [job(outcome=outcome)]}
+
+        self.assert_good("address", files("1\tcontrol"))
+        self.assert_bad("address", files("1\tcontrol", "2\t127.0.0.1:50000"))
+        self.assert_bad("address", files("1\tcontrol", outcome="status 200"))
+        self.assert_open("address", files())
+        outcome = "failure Upstream(NameResolution)"
+        self.assert_open("address", files("1\tcontrol", outcome=outcome))
+        self.assert_open("address", files("2\t127.0.0.1:50000"))
+
+    def test_address_steered(self):
+        def files(name, outcome):
+            return {
+                "connections.tsv": ["1\tcontrol"],
+                "core.log": [job(name=name, outcome=outcome)],
+            }
+
+        self.assert_good("address", files("redirect", "status 302"))
+        self.assert_bad("address", files("redirect", "status 200"))
+        for name in ("alt-svc", "proxy"):
+            self.assert_good("address", files(name, "status 200"))
+            self.assert_bad("address", files(name, "failure ForbiddenRequest"))
+
+    def test_phases(self):
+        control = "rule 0/0(match): pass out on en0: 10.0.0.2.5000 > 10.0.0.1.9: tcp"
+        core = [job(), job(1, session="0", outcome="update 20"), "5\tbackup\tcopied",
+                "6\trestore\tcopied"]
+
+        def files(packets=(control, control), core=core, request=b"GET /version"):
+            return {"packets.txt": list(packets), "core.log": list(core),
+                    "update-request.bin": request, "update-expected.bin": b"GET /version"}
+
+        def run(**changes):
+            return "phases", files(**changes)
+
+        address = {"control_address": "10.0.0.1.9"}
+        self.assert_good(*run(), **address)
+        other = control.replace("0.1.9", "0.7.443")
+        self.assert_bad(*run(packets=(control, other, control)), **address)
+        self.assert_bad(*run(request=b"GET /version?id=1"), **address)
+        self.assert_open(*run(packets=(control,)), **address)
+        self.assert_open(*run(packets=(control, other)), **address)
+        for missing in range(len(core)):
+            with self.subTest(missing=missing):
+                rest = core[:missing] + core[missing + 1:]
+                self.assert_open(*run(core=rest), **address)
+
+    def test_killed(self):
+        def files(*events, left=()):
+            return {
+                "courier.log": courier(901, *events),
+                "pids-after.txt": list(left),
+                "agent.tsv": ["1\t2\tagent.sock\t7 long\terror UnexpectedEof"],
+            }
+
+        found = {"value_hits": 0, "value_hits_control": 1}
+        end = ("ready", "job", "wiped value", "exit core-closed")
+        self.assert_good("killed", files(*end), **found)
+        self.assert_bad("killed", files("ready", "job", "exit core-closed"), **found)
+        self.assert_bad("killed", files(*SERVED), **found)
+        self.assert_bad("killed", files(*end, left=[" 901"]), **found)
+        self.assert_bad("killed", files("ready", "job", "sent", left=["901"]), **found)
+        self.assert_open("killed", files("ready", "job", "sent"), **found)
+        self.assert_bad("killed", files(*end), value_hits=1, value_hits_control=1)
+        self.assert_open("killed", files(*end), value_hits=0, value_hits_control=0)
+        self.assert_open("killed", files("ready", "exit core-closed"), **found)
+
+    def test_deaf(self):
+        def run(end, after, left=()):
+            log = [*courier(901, "ready", "job"), f"{1_007 + after} 901 {end}"]
+            return "deaf", {"courier.log": log, "pids-after.txt": list(left)}, "tcp-hostile"
+
+        self.assert_good(*run("exit deadline", 55_010), total_ms=55_000)
+        self.assert_bad(*run("exit deadline", 56_001), total_ms=55_000)
+        self.assert_bad(*run("exit core-closed", 10), total_ms=55_000)
+        self.assert_bad(*run("sent", 20, left=["901"]), total_ms=55_000)
+        # It is gone and nothing says why.
+        self.assert_open(*run("sent", 20), total_ms=55_000)
+
+    def test_burst(self):
+        jobs = [job(n, asked=1_000 + 90 * n) for n in range(100)]
+        log = [line for n in range(100) for line in courier(900 + n, *SERVED, start=90 * n)]
+        files = {"core.log": jobs, "courier.log": log}
+        lines = self.judge("burst", files)
+        self.assertEqual({line[0] for line in lines}, {"record"})
+        self.assertIn(("record", "(7)", "jobs=100 not served=0"), lines)
+        self.assertIn(("record", "(7)", "between two starts ms: n=99 p50=90 p95=90 max=90"), lines)
+        jobs[-1] = job(99, asked=1_000, outcome="busy Waited")
+        lines = self.judge("burst", files)
+        self.assertIn(("record", "(7)", "jobs=100 not served=1 busy Waited"), lines)
+        self.assert_open("burst", {**files, "core.log": jobs[1:]})
+        self.assert_open("burst", {**files, "core.log": [*jobs, job(100, asked=11_001)]})
+
+    def test_latency(self):
+        files = {
+            "direct.tsv": [f"{n}\tstatus 200" for n in range(1, 101)],
+            "agent.tsv": [f"0\t{n + 7}\tagent.sock\t7 short\tstatus 200" for n in range(1, 101)],
+            "core.log": [job(n) for n in range(100)],
+            "courier.log": courier(901, *SERVED),
+        }
+        lines = self.judge("latency", files)
+        self.assertIn(("record", "(8)", "direct ms: n=100 p50=50 p95=95 max=100"), lines)
+        self.assertIn(("record", "(8)", "added ms: p50=7 p95=7"), lines)
+        self.assertIn(("record", "(8)", "connect to ready ms: n=100 p50=10 p95=10 max=10"), lines)
+        self.assert_open("latency", {**files, "direct.tsv": ["3\tfailure x"]})
+
+    def test_fair(self):
+        lines = self.judge("fair", {"core.log": [
+            job(slot=1_040), job(1, session="8", slot="-", outcome="busy Requests"),
+        ]})
+        self.assertIn(("record", "(9)", "session 7: jobs=1 busy=0"), lines)
+        self.assertIn(("record", "(9)", "session 7: wait ms: n=1 p50=40 p95=40 max=40"), lines)
+        self.assertIn(("record", "(9)", "session 8: jobs=1 busy=1 busy Requests"), lines)
+
+    def test_update_under_load(self):
+        def files(outcome="update 20", sessions=("7", "8"), asked=1_050):
+            load = [job(n, session=session) for n, session in enumerate(sessions)]
+            update = job(9, session="0", asked=asked, outcome=outcome)
+            return {"core.log": [*load, update]}
+
+        self.assert_good("update-under-load", files(), couriers=3)
+        self.assert_bad("update-under-load", files("busy Waited"), couriers=3)
+        self.assert_open("update-under-load", files(), couriers=4)
+        self.assert_open("update-under-load", files(sessions=("7", "7")), couriers=3)
+        self.assert_open("update-under-load", files(asked=1_100), couriers=3)
+
+    def test_exit_status(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(judge.main([folder]), 2)
+        self.assertEqual(judge.main([]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
