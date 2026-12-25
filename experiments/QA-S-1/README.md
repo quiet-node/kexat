@@ -85,6 +85,8 @@ A restored guest remembers nothing of the job before, so what is fresh comes fro
 
 ### Steps
 
+**First,** the owner finishes the cleanup of any other spike: every row of [CLEANUP.md](../CLEANUP.md) section 3 that names its run, then section 5.
+
 **Before step 1,** the owner writes the private note that [CLEANUP.md](../CLEANUP.md) section 2 describes. The checks after the run compare with it.
 
 The exact commands, in order, with the working directory of each:
@@ -97,7 +99,7 @@ The exact commands, in order, with the working directory of each:
 - **Host:** macOS 27 or later, because UTM offers snapshots of macOS guests only from macOS 27. 24 GB of memory is enough for two guests with 8 GB each.
 - **Disk:** about 80 GB free (estimate, UNVERIFIED). The restore image alone is 25.7 GB.
 - **Guest tools:** Command Line Tools, for step 13 only.
-- **Guests:** at most two installed at any time (PD-98). Finish the cleanup of any other spike before the private note of this run is written: every row of [CLEANUP.md](../CLEANUP.md) section 3 that names its run, then section 5.
+- **Guests:** at most two installed at any time (PD-98).
 
 **Host: make the guest** (test account; about 60 minutes, mostly waiting)
 

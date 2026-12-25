@@ -208,31 +208,48 @@ link='\[CLEANUP\.md\]\(\.\./CLEANUP\.md\)'
 allowed="
 s:^\*\*Before step 1,\*\* the owner writes the private note that $link section 2 describes\.:<note>:
 s:rows 1 to 4 of $link section 3 first, then (shut the guest down and delete it|delete the guest|(shut the scanner down and )?delete both guests) \(row 5\), then the other rows that name a guest run, and last its section 5\.:<order>:
-s:Finish the cleanup of any other spike before the private note of this run is written\: every row of $link section 3 that names its run, then section 5\.:<other>:
+s:^\*\*First,\*\* the owner finishes the cleanup of any other spike\: every row of $link section 3 that names its run, then section 5\.:<other>:
 s:Do not delete the guest before that is done\.:<wait>:
 s:For row 5, delete both guests in UTM, with their data\.:<row 5>:
 /^- \*\*Cleanup done and verified:\*\*/s:the answer, the exit status of \`?verify-clean\.sh\`? and the table with one line per row, as (\[TEMPLATE\.md\]\(\.\./TEMPLATE\.md\)|experiments/TEMPLATE\.md) asks under \"Cleanup done and verified\":<field>:
 "
 
 # Prints each place where a report in folder $1 does not send its reader through the
-# guide as the wordings above do: the private note before step 1, the order of the guide
-# as the last step, and what the reader fills in. Any other link to the guide or the
-# template, and any other call to delete a guest, is a fault.
+# guide as the wordings above do, each in its place: the private note before step 1, the
+# order of the guide in the last step, and what the reader fills in. Any other line that
+# names the guide or the template or speaks of the cleanup is a fault, and so are the usual
+# ways to tell the reader to delete a guest.
 report_faults() {
     for spike in $reports; do
+        grep -E '<(note|order|other|wait|row 5|field)>' "$1/$spike/README.md" | sed "s/^/$spike: holds a mark of this test: /"
         sed -E "$allowed" "$1/$spike/README.md" > "$work/marked"
-        part "$work/marked" '### Steps' | awk -v spike="$spike" '
-            /^1\. / { started = 1 }
-            /^<note>/ && !started { note = 1 }
-            /^[0-9]+\. / { last = $0 }
+        case "$spike" in
+        F3-S3) places=' note:first wait:13 order:14' ;;
+        QA-S-1) places=' other:first note:first order:last row 5:last' ;;
+        *) places=' note:first order:last' ;;
+        esac
+        found="$(part "$work/marked" '### Steps' | awk -v spike="$spike" '
+            /^[0-9]+\. / { step++ }
+            {
+                while (match($0, /<(note|order|other|wait|row 5)>/)) {
+                    mark[++marks] = substr($0, RSTART + 1, RLENGTH - 2)
+                    place[marks] = step
+                    $0 = substr($0, RSTART + RLENGTH)
+                }
+            }
             END {
-                if (!note) print spike ": no private note before step 1"
-                if (last !~ /<order>/) print spike ": the last step does not give the order of the guide"
-                if (spike == "F3-S3" && last !~ /^14\. /) print spike ": the last step is not step 14, which other steps name"
-            }'
-        grep -oE '\([^)]*(CLEANUP|TEMPLATE)\.md[^)]*\)|[Dd]elete (it|them)[^a-z].*|[Dd]elete [^.;:]*guest.*' "$work/marked" |
-            sed "s/^/$spike: not one of the wordings the test knows: /"
-        grep -qiE '(whole|is the) cleanup' "$work/marked" && echo "$spike: the deletion of the guest is called the cleanup"
+                for (i = 1; i <= marks; i++) {
+                    where = place[i] ? place[i] : "first"
+                    if (place[i] == step && spike != "F3-S3") where = "last"
+                    printf " %s:%s", mark[i], where
+                }
+            }')"
+        [ "$found" = "$places" ] || echo "$spike: the wordings stand at$found, not at$places"
+        grep -E '(CLEANUP|TEMPLATE)\.md' "$work/marked" | sed "s/^/$spike: names the guide or the template in another way: /"
+        sed 's/admin-cleanup//g; s/^- \*\*Cleanup done and verified:\*\*//' "$work/marked" | grep -i cleanup |
+            sed "s/^/$spike: speaks of the cleanup in another way: /"
+        grep -oiE '(delete|remove|erase|discard) ((it|them)[^a-z]|(the|any|both|each|every|this|that)[^.;:]* guest).*' "$work/marked" |
+            sed "s/^/$spike: deletes a guest in another way: /"
         grep -q '^- \*\*State of the Mac noted before the run:\*\*' "$work/marked" || echo "$spike: no line for the state of the Mac"
         grep -q '<field>' "$work/marked" || echo "$spike: the cleanup field does not ask what TEMPLATE.md asks"
     done
@@ -294,9 +311,15 @@ if [ -z "$faults" ]; then
     expect_fault "a last step without the rows after the deletion" 's/, then the other rows that name a guest run//' TM-SP-27/README.md
     expect_fault "a report that deletes an older guest at once" 's/^- \*\*Guests:\*\* .*/- Delete any other spike guest first./' QA-S-1/README.md
     expect_fault "a report that calls the deletion the cleanup" 's/removes only what the run made inside it/is the whole cleanup/' F5-SP-6/README.md
-    expect_fault "a report that keeps another spike's leftovers" 's/Finish the cleanup of any other spike before .*/Do rows 1 to 4 for it, then delete it./' QA-S-1/README.md
+    expect_fault "a report that calls the deletion all the cleanup" 's/^1\. /1. Deleting the guest is all the cleanup you need. /' F5-SP-6/README.md
+    expect_fault "a report that keeps another spike's leftovers" 's/^\*\*First,\*\* .*/**First,** do rows 1 to 4 for any other spike, then delete its guest./' QA-S-1/README.md
+    expect_fault "another spike's cleanup after the new private note" '/^\*\*First,/{h;d;};/^\*\*Before step 1,/G' QA-S-1/README.md
     expect_fault "a deletion in the first step" 's/^1\. /1. Shut the guest down and delete it. /' F5-SP-6/README.md
+    expect_fault "an allowed deletion in the first step" 's/^1\. /1. For row 5, delete both guests in UTM, with their data. /' QA-S-5/README.md
+    expect_fault "a removal in the first step" 's/^1\. /1. Remove the guest now. /' F5-SP-6/README.md
     expect_fault "a deletion after the order of the guide" 's/do not repeat the run in this guest\./delete the guest (2 minutes)./' F5-SP-1/README.md
+    expect_fault "another form of the link to the guide" 's:^1\. :1. Follow [the guide][g], [g]\: ../CLEANUP.md. :' F5-SP-6/README.md
+    expect_fault "a mark of the test in place of the wording" 's/^\*\*Before step 1,.*/<note>/' F5-SP-6/README.md
     expect_fault "a link to the template that opens the guide" 's:(\.\./TEMPLATE\.md):(../CLEANUP.md):' TM-SP-27/README.md
     expect_fault "a link to the guide that opens the template" '/rows 1 to 4/s:(\.\./CLEANUP\.md):(../TEMPLATE.md):' QA-S-5/README.md
     expect_fault "a private note in another section" '/^\*\*Before step 1,/s/section 2/section 3/' F2-S-5/README.md
