@@ -69,7 +69,7 @@ What was done, in enough detail that a maintainer can repeat the run.
   - `judge.py`: reads the files of one run and prints one line per criterion that the check covers.
   - `test_judge.py`, `test-scripts.sh`: the tests of the judge and of the scripts, for Linux and macOS.
   - From `experiments/F2-S-6`: the exchange module, which the courier is built with, and `test-server`, which plays the servers.
-- **How to build and run it:** the steps are below. The tests need no guest, no root and no network once the crates are downloaded. In this folder:
+- **How to build and run it:** the steps are below. The tests need no guest, no root and no network once the crates are downloaded. Run them only where AGENTS.md sections 4 and 6 allow tests of spike code. In this folder:
 
   ```sh
   cargo test --locked
