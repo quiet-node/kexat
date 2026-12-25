@@ -306,7 +306,8 @@ def phases(run):
 
 def killed(run):
     """Item (5): the courier wipes its value and ends when the core dies."""
-    couriers = run.couriers()
+    running = {line.strip() for line in run.lines("pids-after.txt")}
+    couriers = run.couriers(running)
     working = {
         pid: [event for _, event in events]
         for pid, events in couriers.items()
@@ -320,7 +321,7 @@ def killed(run):
         raise Undecided("the core was killed before the courier had its job")
     wiped = all("wiped value" in events for events in working.values())
     yield verdict(wiped, "(5)", f"couriers={len(working)} value wiped={wiped}")
-    left = set(working) & {line.strip() for line in run.lines("pids-after.txt")}
+    left = set(working) & running
     yield verdict(not left, "(5)", f"couriers still in the process list={len(left)}")
     if run.number("value_hits_control") == 0:
         raise Undecided("the search does not find the value where it was planted")
@@ -403,9 +404,10 @@ def fair(run):
 
 
 def update_under_load(run):
-    """Item (13): the update check completes on its own slot while every other slot is taken."""
+    """Item (13): the update check completes on its own slot while every other one is taken."""
     jobs = run.jobs()
-    cap = run.number("couriers")
+    # `couriers` counts the slot that only an update check gets.
+    cap = run.number("couriers") - 1
     updates = [job for job in jobs if job["session"] == "0"]
     others = [job for job in jobs if job["session"] != "0" and job["slot"] != "-"]
     if not updates:

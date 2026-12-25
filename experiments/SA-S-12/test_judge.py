@@ -248,6 +248,8 @@ class JudgeTest(unittest.TestCase):
         self.assert_bad("killed", files("ready", "job", "exit core-closed"), **found)
         self.assert_bad("killed", files(*SERVED), **found)
         self.assert_bad("killed", files(*end, left=[" 901"]), **found)
+        self.assert_bad("killed", files("ready", "job", "sent", left=["901"]), **found)
+        self.assert_open("killed", files("ready", "job", "sent"), **found)
         self.assert_bad("killed", files(*end), value_hits=1, value_hits_control=1)
         self.assert_open("killed", files(*end), value_hits=0, value_hits_control=0)
         self.assert_open("killed", files("ready", "exit core-closed"), **found)
@@ -305,11 +307,11 @@ class JudgeTest(unittest.TestCase):
             update = job(9, session="0", asked=asked, outcome=outcome)
             return {"core.log": [*load, update]}
 
-        self.assert_good("update-under-load", files(), couriers=2)
-        self.assert_bad("update-under-load", files("busy Waited"), couriers=2)
-        self.assert_open("update-under-load", files(), couriers=3)
-        self.assert_open("update-under-load", files(sessions=("7", "7")), couriers=2)
-        self.assert_open("update-under-load", files(asked=1_100), couriers=2)
+        self.assert_good("update-under-load", files(), couriers=3)
+        self.assert_bad("update-under-load", files("busy Waited"), couriers=3)
+        self.assert_open("update-under-load", files(), couriers=4)
+        self.assert_open("update-under-load", files(sessions=("7", "7")), couriers=3)
+        self.assert_open("update-under-load", files(asked=1_100), couriers=3)
 
     def test_exit_status(self):
         with tempfile.TemporaryDirectory() as folder:
