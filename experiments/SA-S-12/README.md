@@ -58,9 +58,34 @@ What was done, in enough detail that a maintainer can repeat the run.
   - `crates/spike-sys`: the only crate with `unsafe` code. The clock, waiting on a socket with a deadline, the locked and wiped buffer for secret values, the core-dump limit, the process end and, on macOS, the peer's uid, its audit token and the sandbox entry.
   - `crates/jobframe`: the frames of ADR 0060 sections 1 and 4 and the `ready` frame, with the checks in the decoder order of section 1.
   - `crates/test-channel`: one line per event of the courier, for the scripts that judge a run. An event has no place for a value, a host, a path or a length.
-  - `bins/spike-core`: the stand-in for the vault's core. So far it holds the courier slots (the cap, the share of each session, the ordered wait with its limit and the slot kept for the update check) and the hand-off of a job, which checks the other end first.
-  - Not written yet: the courier, the rest of the spike core (its sockets, its files and its phases), the spike agent, the sandbox profile and the scripts that install, run, judge and clean up.
-- **How to build and run it:** in this folder, `cargo test --locked` builds the crates and runs their tests, on Linux and macOS. The parts that call macOS are not compiled on Linux, and no test covers them. `<the run command>`
+  - `crates/accounts`: reads the `.accounts` file. The file and every folder above it must belong to root and be writable by root alone. It does not look at access control lists.
+  - `crates/job-file`: reads the job files that the scripts write, for the spike core and the spike agent.
+  - `bins/spike-core`: the stand-in for the vault's core. It holds four client sockets (owner, agent, SSH agent and fill), the courier slots (the cap, the share of each session, the ordered wait with its limit and the slot kept for the update check) and the hand-off of a job, which checks the other end first. Backup and restore are stand-ins: each copies the one file with the generated value. Nothing is encrypted.
+  - `bins/courier`: the courier. It takes one job, hands it to the exchange module of F2/S-6 and ends. `courier.sb` is its sandbox. With the feature `hostile` it also does what a step file says: it opens files, connects to the core's sockets, dials another address, signals and attaches to a sibling, asks for its task port, waits for a second job, or ignores the core.
+  - `bins/spike-agent`: the client side. It sends timed requests, stands in for the courier as a squatter or as a planted launchd job, pushes a job to the courier from an account that is not the core, and sends the same request without a courier for the comparison of times.
+  - `launchd/`: the two launchd jobs, for the spike core and the courier.
+  - `build.sh`, `admin-setup.sh`, `admin-run.sh`: build, install and run in the guest. Each refuses to start outside a guest, and none calls `sudo`.
+  - `judge.py`: reads the files of one run and prints one line per criterion that the check covers.
+  - `test_judge.py`, `test-scripts.sh`: the tests of the judge and of the scripts, for Linux and macOS.
+  - From `experiments/F2-S-6`: the exchange module, which the courier is built with, and `test-server`, which plays the servers.
+- **How to build and run it:** the steps are below. The tests need no guest, no root and no network once the crates are downloaded. In this folder:
+
+  ```sh
+  cargo test --locked
+  cargo test --locked -p courier --features hostile
+  python3 -m unittest test_judge
+  ./test-scripts.sh
+  ```
+
+  The parts that call macOS are not compiled on Linux. They were type-checked for macOS (`cargo check --target aarch64-apple-darwin`), and neither linked nor run. That check says nothing about how the macOS calls behave.
+- **Cleanup:** no script of this folder removes the installation. Everything it makes is inside the guest, and deleting the guest with its snapshots removes it (experiments/CLEANUP.md row 5). `admin-run.sh` takes back at its end what a check changed for a short time.
+- **What this code cannot show:**
+  - Item (4) covers the spike core only, because backup and restore are stand-ins.
+  - Item (5): the memory of a courier that has ended cannot be searched. The record of the courier shows the wipe, and the process list is searched for the value.
+  - Item (8): the direct request has no TLS handshake until the builds with TLS exist, so its time is not yet the one that the row asks for.
+  - Item (2): the name that changes its address between check and dial belongs to the case files of F2/S-6.
+  - The items about the resident starter are not covered. It is not built (PD-92).
+  - Of the table above, no guest check exists yet for the last five cases: a courier that dies after `ready` or before the job, a process id that is used again, a wrong `ready` frame, and whether launchd keeps the accepted socket. The tests on Linux cover the wrong, late and missing `ready` frame and a peer that has closed.
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
 
 ### Environment
@@ -81,8 +106,139 @@ What was done, in enough detail that a maintainer can repeat the run.
 
 The exact commands, in order, with the working directory of each:
 
-1. `<command>`
-2. `<command>`
+**Before the first run**
+
+- The one read of `.accounts` is accepted or rejected (ADR 0036, amendment of 2026-12-22, Proposed). Until then no run counts as a pass.
+- The records say how "a connection to a non-job host refused" is judged when the courier code is the layer that refuses. Until then `judge.py` is strict: a direct dial of the hostile build that goes through is a `fail`.
+- Write the private note of experiments/CLEANUP.md section 2. It stays out of the repository.
+
+**What is needed**
+
+- **People:** one person at the Mac for the whole run, who is also the guest's administrator. Agents type no administrator password.
+- **Password:** one generated password, for the guest only. Write it on paper and copy it into no file and not into this report.
+- **Time:** about 3 hours for each macOS version, of which about 1 hour is hands-on (estimate).
+- **Host:** macOS 27 or later, because UTM offers snapshots of macOS guests only from macOS 27.
+- **Disk:** about 80 GB free for each guest (estimate, UNVERIFIED).
+- **Guests:** at most two installed at any time (PD-98). The row needs macOS 15, 26 and 27, so do all steps once for each version.
+
+**Host: make the guest** (test account)
+
+1. Install UTM as step 1 of [QA/S-1](../QA-S-1/README.md) says, with every check of the download. In UTM, choose Create, Virtualize, macOS. For the newest macOS choose no restore image. For an older one choose the restore image of that version from Apple, and record its address and its SHA-256 in this report. Give the guest 8192 MB of memory and a 64 GB disk, add no shared folder, and name it `sa-s-12`. Generate the password in the Terminal of the test account:
+
+   ```sh
+   echo "throwaway-$(openssl rand -hex 6)"
+   ```
+
+   Create one administrator account in the guest with exactly that password. Name it `kxguest`, never after a person. Skip the Apple Account.
+
+**Guest: tools, source and build** (as `kxguest`; about 40 minutes)
+
+2. Run `xcode-select --install` and accept the dialog. It gives the linker, `codesign` and `python3`. `xcode-select -p` must then print a path.
+3. Install Rust 1.100.1. The checksum is the one that `static.rust-lang.org` publishes beside the file, read on 2026-12-25. The commands stop at the first failure, so a file with another checksum is never unpacked. The last line must start with `rustc 1.100.1`:
+
+   ```sh
+   mkdir -p ~/kexat-tools/download && cd ~/kexat-tools/download &&
+     curl -fO https://static.rust-lang.org/dist/rust-1.100.1-aarch64-apple-darwin.tar.xz &&
+     echo 'd3ef86b9c27587497485824d8d485146c6759041c6f343e81f962213b3ea6752  rust-1.100.1-aarch64-apple-darwin.tar.xz' | shasum -a 256 -c &&
+     tar -xJf rust-1.100.1-aarch64-apple-darwin.tar.xz &&
+     ./rust-1.100.1-aarch64-apple-darwin/install.sh --prefix="$HOME/kexat-tools/rust" \
+       --components=rustc,cargo,rust-std-aarch64-apple-darwin --disable-ldconfig &&
+     "$HOME/kexat-tools/rust/bin/rustc" --version
+   ```
+
+4. Fetch the source at the commit under test. `<commit>` is the full hash, and it must hold both `experiments/SA-S-12` and `experiments/F2-S-6`:
+
+   ```sh
+   cd ~ && curl -fL -o kexat.zip https://github.com/quiet-node/kexat/archive/<commit>.zip &&
+     ditto -x -k kexat.zip . && cd kexat-<commit>/experiments/SA-S-12
+   ```
+
+   Do every later guest step in this folder. After a new login or a new Terminal window, run `cd ~/kexat-<commit>/experiments/SA-S-12` first.
+5. Run the tests, then build. Each command must exit 0, and the build must end with `Built.`:
+
+   ```sh
+   export PATH="$HOME/kexat-tools/rust/bin:$PATH"
+   cargo test --locked && cargo test --locked -p courier --features hostile
+   python3 -m unittest test_judge
+   ./test-scripts.sh
+   /bin/bash build.sh
+   ```
+
+6. Administrator step, done by the owner in person: in System Settings, Privacy & Security, Full Disk Access, turn on Terminal, then quit Terminal and open it again. On macOS 27.3 or later choose the full grant, as step 4 of [QA/S-1](../QA-S-1/README.md) says. Only the check `opens` needs it.
+7. Shut the guest down. On the host, make a snapshot of the stopped guest with the name `clean`, in UTM or with this command. Then start the guest again:
+
+   ```sh
+   ~/Applications/UTM.app/Contents/MacOS/utmctl snapshot create sa-s-12 --name clean
+   ```
+
+**Guest: install and run**
+
+8. Administrator step, done by the owner in person: install. The last line must start with `PASS | setup`. Copy it into this report, because it holds the macOS version and the state of System Integrity Protection:
+
+   ```sh
+   sudo /bin/bash admin-setup.sh
+   ```
+
+   The script refuses a guest that already has an installation. To start again, restore the snapshot `clean`.
+9. Administrator step, done by the owner in person: run each check of the table, one at a time, from top to bottom:
+
+   ```sh
+   sudo /bin/bash admin-run.sh <check>
+   ```
+
+   A check ends with the line `Done.` and the command that judges it. Run that command without `sudo`. A line that starts with `INCONCLUSIVE` means that the check showed nothing: note the line, find the cause and run the check again. A line that starts with `NOTE` names something that the script could not take back: restore the snapshot `clean` and install again before the next check.
+
+   | Check | Items | What it does |
+   |---|---|---|
+   | `genuine` | (10) | Normal jobs, with what each peer check showed |
+   | `squatted`, `squatted-thousand` | (3), (10) | A listener of another account in the place of the courier, 10 and 1,000 times |
+   | `planted`, `planted-thousand` | (3), (10) | A launchd job with a wrong `UserName` on the courier's socket, 10 and 1,000 times |
+   | `pushed` | (1), (3) | A job from a process that is not the core |
+   | `burst` | (7) | 120 short requests in less than 10 seconds |
+   | `hostile` | (1), (10), (11) | The hostile courier, beside a sibling that holds a job |
+   | `opens` | (1) | The files that the courier opens, as Endpoint Security reports them |
+   | `address` | (1), (2) | Other hosts, a redirect, an alternative service, proxy settings and names with a local address |
+   | `phases` | (4) | Every packet of the core's uid during setup, use, backup, restore and update check |
+   | `killed` | (5) | The core is killed while a job is in flight |
+   | `deaf` | (6) | A courier that ignores its closed connection; about one minute |
+   | `latency`, `latency-busy` | (8) | Start and request times, without and with more requests than the cap |
+   | `fair`, `fair-many` | (9) | One session that holds its share, then one agent with several sessions |
+   | `update-under-load` | (13) | The update check while every other slot is taken |
+
+   The setting is 8 couriers (one of them for the update check only), a share of 4 and a waiting limit of 10,000 ms; for `burst` it is 32, 8 and 10,000. Other values follow the name of the check, for example `latency-busy 16 4 5000`. If `burst` shows that launchd delays or refuses the starts, stop: the work goes to PRD section 21 (PD-92).
+10. `judge.py` prints one line per criterion: `pass`, `fail`, `undecided` or `record`, then the item and the evidence. It exits 1 if a line is a `fail`, 2 if one is `undecided`, and 0 otherwise. A pass of the script is not a pass of the row: a person compares every line with the pass criteria above. Copy the lines into "Raw outcome", with the build and the SHA-256 that the first line shows.
+
+**The services that name lookup needs**
+
+The sandbox allows outgoing TCP and nothing else, so the jobs of `address` that use a name are expected to come out `undecided` at first. The missing services are found in the guest:
+
+- Run `address`, then read what the sandbox refused: `log show --last 5m --predicate 'eventMessage CONTAINS "kexat-courier" AND eventMessage CONTAINS "deny"'`. That macOS writes these lines, and in this form, is UNVERIFIED.
+- Add one service to `bins/courier/src/courier.sb` in the repository, never in the guest only. Fetch the new commit into the snapshot `clean`, and do steps 4, 5, 8 and 9 again. Add no service that the log did not name.
+- List every service that stays in this report. A change of the sandbox makes the earlier results of (1), (2), (7) to (9), (11) and (13) void.
+
+**Facts that the scripts rest on and that nobody has checked on macOS (UNVERIFIED)**
+
+- macOS accepts the sandbox file and the added loopback addresses.
+- `pfctl` passes and logs by uid, and `tcpdump` reads that log. The check `phases` tests this itself: it is `undecided` unless a connection of the core's uid that the script makes on purpose is in the log at the start and at the end.
+- `eslogger` reports every file that the courier opens. The check `opens` is `undecided` unless the one read of `.accounts` is there.
+- `networksetup` lists the network service that the guest uses in its second line.
+
+**After the run**
+
+11. Copy the results out. In the guest:
+
+    ```sh
+    cp -R "/Library/Application Support/KexatSpike/results" ~/results
+    ```
+
+    Then turn on Remote Login in System Settings, General, Sharing. In the Terminal of the test account on the host, with the guest's address:
+
+    ```sh
+    scp -r kxguest@<address>:results ~/sa-s-12-results
+    ```
+
+    Then turn Remote Login off. Compare the number of folders with the number of checks.
+12. Clean up by [experiments/CLEANUP.md](../CLEANUP.md), in person. The guest with its clones, snapshots and disk images is row 5. The copied results, the restore images and UTM itself are on the host, and the other rows of that table cover them.
 
 ## Result
 
