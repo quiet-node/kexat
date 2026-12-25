@@ -1,0 +1,9 @@
+[package]
+name = "spike-core"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+jobframe = { path = "../../crates/jobframe" }
+spike-sys = { path = "../../crates/spike-sys" }
