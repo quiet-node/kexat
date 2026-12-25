@@ -560,7 +560,10 @@ CASES
 FAULT='*/Mail:' grant baseline 27.2 1 Safari -25211 '' off 'one protected place is closed and one is missing'
 grant baseline 27.2 1 '@(Safari|Mail)' -1719 '' on 'two protected places are closed'
 FAULT='*/Mail:' grant fda 27.2 1 none works '' off 'a place that was closed is missing now'
-grant override 27.3 1 none works 'override on with Bypass System Protections and not Choose Apps, accessibility off, full disk access off' on 'the baseline shows a closed app'
+full='override on with Bypass System Protections and not Choose Apps, accessibility off, full disk access off'
+grant override 27.3 1 none works "$full" on 'the baseline shows a closed app'
+[ "$(sed -n 's/^.*Type exactly: //p' "$tmp/log.txt")" = "$full" ]
+check "the prompt asks for the sentence that is accepted" $?
 
 # ---- probe.pl, on files of a temporary folder ----
 probe_pl="$PWD/probe.pl"
