@@ -58,7 +58,8 @@ jobs:
           echo "image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
           uname -srm
           for tool in sh bash git gpg gpg-agent gpgconf gpg-connect-agent make cc as ld curl tar gzip sha256sum awk cat cmp cp cut diff env find grep mkdir mv readlink rm sed sleep sort touch uname wc xargs; do
-            echo "$tool: $(readlink -f "$(command -v "$tool")"), $("$tool" --version 2>&1 < /dev/null | awk '/[0-9]\.[0-9]/ && !n++ { print } END { if (!n) print "prints no version, see its package" }')"
+            path="$(command -v "$tool")" || { echo "::error::The program $tool is missing."; exit 1; }
+            echo "$tool: $(readlink -f "$path"), $("$tool" --version 2>&1 < /dev/null | awk '/[0-9]\.[0-9]/ && !n++ { print } END { if (!n) print "prints no version, see its package" }')"
           done
           # Recorded, never run: the release's own Tcl interpreter is used (ADR 0054).
           echo "tclsh on the image: $(command -v tclsh || echo none)"
@@ -175,8 +176,9 @@ jobs:
         run: |
           echo "image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
           uname -srm
-          for tool in bash curl tar gzip sha256sum awk cat cut find grep mkdir readlink sed sort uname wc xargs; do
-            echo "$tool: $(readlink -f "$(command -v "$tool")"), $("$tool" --version 2>&1 < /dev/null | awk '/[0-9]\.[0-9]/ && !n++ { print } END { if (!n) print "prints no version, see its package" }')"
+          for tool in bash curl tar gzip sha256sum awk cat cut find grep mkdir od readlink sed sort tail uname wc xargs; do
+            path="$(command -v "$tool")" || { echo "::error::The program $tool is missing."; exit 1; }
+            echo "$tool: $(readlink -f "$path"), $("$tool" --version 2>&1 < /dev/null | awk '/[0-9]\.[0-9]/ && !n++ { print } END { if (!n) print "prints no version, see its package" }')"
           done
 
       - name: Check the hash of the crate file
@@ -186,9 +188,51 @@ jobs:
           curl --fail --silent --show-error --location --proto '=https' --max-time 120 --retry 3 --retry-all-errors --output package.crate "$CRATE_URL" 2>&1 | cat -v | sed "$MARK"
           echo "$CRATE_SHA256  package.crate" | sha256sum --check --strict
 
+      # tar unpacks the crate file here and cargo unpacks it for a build, each with its own code. So only a form that both read alike passes: plain files with the headers that GNU tar writes, and before such a header, for a name that is too long for it, one entry with the long name in one block. Every other kind of entry, another format and data after the end are refused, and so is a second gzip part, which cargo would not read. A second part in the older format of the program compress, which has no size at its end, could pass; cargo would then read fewer files than this job, but no other ones.
       - name: List every file of the crate
         run: |
           cd "$RUNNER_TEMP/compare"
+          # od prints one line for each block of 512 bytes, and each byte as a number that takes four characters. A gzip file ends with the size of its last part.
+          {
+            bytes="$(tail -c 4 package.crate | od -An -tu4)"
+            gzip -dc package.crate | od -An -v -tu1 -w512 | LC_ALL=C awk -v files="$CRATE_FILES" -v bytes="$bytes" '
+              function refuse() { refused = 1; print "refused at block " NR; exit }
+              # The characters from byte first to byte last, up to a zero byte.
+              function text(first, last,   i, result) {
+                for (i = first; i <= last && $i > 0; i++) result = result sprintf("%c", $i + 0)
+                return result
+              }
+              function octal(digits,   i, value) {
+                if (digits !~ /^[0-7]+$/) refuse()
+                for (i = 1; i <= length(digits); i++) value = value * 8 + substr(digits, i, 1)
+                return value
+              }
+              content { content--; next }
+              long { long = 0; name = text(1, 512); if (name == "" || size > 512 || length(name) != size - 1) refuse(); next }
+              !/[1-9]/ && name == "" { end = 1; next }
+              {
+                sum = 8 * 32
+                for (i = 1; i <= 512; i++) if (i < 149 || i > 156) sum += $i
+                size = octal(text(125, 136))
+                # The checksum, the format, and the bytes after the last field that this format uses.
+                if (end || octal(text(149, 156)) != sum || text(258, 265) != "ustar  " || substr($0, 4 * 345 + 1) ~ /[1-9]/) refuse()
+                if ($157 == 76 && name == "") { long = 1; next }
+                if ($157 != 48) refuse()
+                if (name == "") name = text(1, 100)
+                if (name !~ /^[A-Za-z0-9._+\/-]+$/) refuse()
+                # On a disk that ignores case, as on most Macs, one of two names that differ only in case would replace the other. An empty part, . or .. in a path would hide such a pair.
+                parts = split(name, part, "/"); path = name = ""
+                for (i = 1; i <= parts; i++) {
+                  if (part[i] ~ /^[.]?[.]?$/) refuse()
+                  path = path "/" part[i]
+                  if (tolower(path) in spelling && spelling[tolower(path)] != path) refuse()
+                  spelling[tolower(path)] = path
+                }
+                count++; content = int((size + 511) / 512)
+              }
+              END { print "files: " count ", bytes: " NR * 512; exit refused || !end || count != files || NR * 512 != bytes }
+            '
+          } 2>&1 | cat -v | sed "$MARK" || { echo "::error::The crate file is not a plain archive of exactly $CRATE_FILES files with ordinary names, so tar and cargo may read it differently."; exit 1; }
           mkdir crate
           tar -xzf package.crate -C crate --strip-components=1 --no-same-owner 2>&1 | cat -v | sed "$MARK"
           cd crate
@@ -197,17 +241,8 @@ jobs:
             cat ../files.txt
           } 2>&1 | cat -v | sed "$MARK"
           files="$(find . -type f -printf x 2>&1 | wc -c)"
-          others="$(find . ! -type f ! -type d -printf x 2>&1 | wc -c)"
-          # One entry for each file: a later entry of the same name replaces the file here, and cargo reads only the first part of a gzip file that has several.
-          entries="$(tar -tzf ../package.crate 2> /dev/null | wc -l)"
-          echo "files: $files, links and special files: $others, entries of the crate file: $entries"
-          [ "$files" = "$CRATE_FILES" ] && [ "$others" = 0 ] && [ "$entries" = "$CRATE_FILES" ] || { echo "::error::The crate does not hold exactly $CRATE_FILES plain files, each once."; exit 1; }
-          # On a Mac whose disk ignores case, one of two such names would replace the other.
-          awk '
-            { name = tolower(substr($0, 67)) }
-            name !~ /^[a-z0-9._\/-]+$/ || seen[name]++ { bad = 1 }
-            END { exit bad }
-          ' ../files.txt || { echo "::error::A file name of the crate holds an unusual character, or differs from another one only in case."; exit 1; }
+          echo "files: $files"
+          [ "$files" = "$CRATE_FILES" ] || { echo "::error::The crate holds two entries of one file."; exit 1; }
 
       - name: Check which files the crate hands to the build
         run: |
@@ -216,7 +251,7 @@ jobs:
             grep -xF "$file" files.txt || { echo "::error::The crate does not hold the recorded file: $file"; exit 1; }
           done
           echo "These are the files read for this pin: the crate offers sqlcipher/sqlcipher.c and sqlcipher/sqlite3.h to a build."
-          echo "It also offers files of LibTomCrypt. They are not compared: libsqlite3-sys 0.41.0 does not compile them (ADR 0013)."
+          echo "It also offers files of LibTomCrypt. They are not compared: libsqlite3-sys does not compile them (ADR 0013)."
 
       # Two files with the same SHA-256 are the same byte for byte.
       - name: Compare the source files
