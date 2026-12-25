@@ -344,7 +344,7 @@ Proposed with this ADR. It adds to the path grammar that the amendment of 2026-1
 
 ### The list
 
-The rules apply to the path: the part of the request-target before the first `?`. The writer decodes percent-encoded octets, in either case of the hex digits, only to check them; it sends the path as it came or refuses the job with a typed error, before name resolution, and never repairs a path. A segment ends at a `/`, plain or encoded, and its name ends at the first `;`, plain or encoded.
+The rules apply to the path: the part of the request-target before the first `?`. The writer decodes percent-encoded octets, in either case of the hex digits, only to check them; it sends the path as it came or refuses the job with a typed error, before name resolution, and never repairs a path. The agent gets that error as `forbidden_request`, the code that SA 4.5.1 and 4.12 already set for a refusal by the courier's writer, so a refused path never fails silently. A segment ends at a `/`, plain or encoded, and its name ends at the first `;`, plain or encoded.
 
 1. **Dot segments.** A segment whose name is `.` or `..`, anywhere in the path, the first and the last segment included.
 2. **Encoded dots.** The same with one or both dots written `%2e`, mixed with plain dots or not.
@@ -363,8 +363,8 @@ The refusals that stand beside these stay: a `#`, a raw `@` before the first `/`
 
 - **An encoded slash after the first segment** cannot be refused. The GitLab REST API needs it for a project path and a file path (`/api/v4/projects/diaspora%2Fdiaspora`), and the RabbitMQ management API needs it for the default virtual host (`/api/exchanges/%2F/my-new-exchange`).
 - **An encoded slash in the first segment** stays refused. The one case checked, a scoped package of the npm registry (`/@types%2fnode/latest`), gives the same answer when its slash is written plainly.
-- **Double encoding** is needed by Jenkins multibranch jobs: a branch `a/b` is stored as `a%2Fb`, and its URL holds `a%252Fb`. Hence the exception in rule 6. The alternative, to refuse `%252f` too, is one rule less but makes such a branch unreachable through Kexat, and it protects nothing that the records claim, since a path is no limit. With rule 4 applied to the exception, no mix of `%252f`, `%2f`, plain slashes and encoded dots builds a dot segment: `/a/b%252f%2e.%2Fc` is refused.
-- **A branch name with another escaped character**, such as `#`, gives `%2523` in Jenkins and is refused. That cost is accepted.
+- **Double encoding** is needed by Jenkins multibranch jobs: a branch `a/b` is stored as `a%2Fb`, and its URL holds `a%252Fb` (UNVERIFIED: it follows from the source and was not observed on a server, see the evidence below). Hence the exception in rule 6. The alternative, to refuse `%252f` too, is one rule less but makes such a branch unreachable through Kexat, and it protects nothing that the records claim, since a path is no limit. With rule 4 applied to the exception, no mix of `%252f`, `%2f`, plain slashes and encoded dots builds a dot segment: `/a/b%252f%2e.%2Fc` is refused.
+- **A branch name with another escaped character**, such as `#`, gives `%2523` in Jenkins and is refused (UNVERIFIED for the same reason). A request that the owner would expect to work then fails, for example one for a job of the branch `fix#12`. That cost is accepted.
 - **A path in another character set than UTF-8** is refused. No API that needs one was looked for; that none does is UNVERIFIED.
 
 ### What changes with acceptance
