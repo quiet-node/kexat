@@ -2,8 +2,10 @@
 # Checks the folder with a spike's report before it leaves the test account
 # (CLEANUP.md step 4.21). Read only.
 #
-# Usage: check-report.sh <spike> <report folder> <names file>    in the test account
-#        check-report.sh <spike> <report folder>                 on the copy outside it
+# Usage: check-report.sh <spike> <report folder> <names file>
+#        check-report.sh <spike> <report folder>                 no search for names
+# It runs only in the test account. Outside it, the copy is compared with the checksum
+# by the command in CLEANUP.md step 4.21.
 #
 # It protects a careful person from mistakes and from what a spike left behind. It does
 # not stop a caller who sets out to skip it: such a caller can copy the files without it.
@@ -67,6 +69,7 @@ plain() {
     [ "$(tr -d '\11\12\40-\176' | wc -c)" -eq 0 ]
 }
 
+# The command in CLEANUP.md step 4.21 must give the same value: change both together.
 checksum() {
     find . | sort | while IFS= read -r path; do
         printf '%s\n' "$path"

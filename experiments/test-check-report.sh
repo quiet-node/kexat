@@ -234,6 +234,36 @@ same "the checksum after the change is undone" =
 rm "copy/experiments/F1-SP-1/README.md"
 same "the checksum after a removed file" !=
 
+# The command of CLEANUP.md step 4.21 that compares the copy outside the test account. It
+# is taken from the guide, so that the guide and the checksum of the script stay in step.
+awk '/^- \*\*Publish\.\*\*/ { on = 1 } on && /^  ```$/ { exit } code { print } on && /^  ```sh$/ { code = 1 }' \
+    "$here/CLEANUP.md" | sed "s|<copy>|'$work/public'|; s|<checksum>|$first|" > compare.sh
+grep -qF "$first" compare.sh || { echo "FAILED: the guide has no command that takes the checksum"; failures=1; }
+# $1 is a label, $2 the word that must follow, $3 the commands that change the copy.
+expect_compare() {
+    [ ! -d public ] || chmod -R u+rwX public
+    rm -rf public
+    cp -R case/report public
+    (cd public && eval "$3") || { echo "FAILED: $1: the case cannot be set up"; failures=1; return; }
+    if [ "$(sh compare.sh 2>&1)" = "$2" ]; then
+        echo "ok: the command of the guide: $1"
+    else
+        echo "FAILED: the command of the guide: $1"
+        failures=1
+    fi
+}
+text=experiments/F1-SP-1/README.md
+expect_compare "a true copy" SAME :
+expect_compare "a changed file" DIFFERENT 'echo x >> $text'
+expect_compare "a renamed file" DIFFERENT 'mv $text ${text}2'
+expect_compare "a removed file" DIFFERENT 'rm $text'
+expect_compare "an added file" DIFFERENT 'echo x > experiments/F1-SP-1/new.txt'
+expect_compare "an added empty hidden file" DIFFERENT ': > .DS_Store'
+expect_compare "an added empty folder" DIFFERENT 'mkdir experiments/new'
+expect_compare "a link to the checked content in place of a file" DIFFERENT 'mv $text ../outside.md; ln -s "$work/outside.md" $text'
+expect_compare "a pipe in place of a file" DIFFERENT 'rm $text; mkfifo $text'
+expect_compare "a file that can be run" DIFFERENT 'chmod 744 $text'
+
 mkdir bin
 # The script looks for commands only in the system's folders. This copy of it looks for
 # them in bin first, where the cases below put stand-ins.

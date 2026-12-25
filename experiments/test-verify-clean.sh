@@ -136,6 +136,9 @@ repair_faults() {
     done
     part "$guide" '### 4.21 ' | grep -qF 'experiments/check-report.sh <spike> ~/Public/report ~/private-names.txt' ||
         echo "step 4.21 does not run the check of the report"
+    if part "$guide" '### 4.21 ' | sed -n '/^- \*\*Publish\.\*\*/,$p' | grep -q 'experiments/[a-z-]*\.sh'; then
+        echo "step 4.21 runs a check script outside the test account"
+    fi
     # Each check script is compared with main, by the same command, before it is run.
     for place in '### 4.21 :check-report.sh' '## 5. :verify-clean.sh'; do
         script="experiments/${place##*:}"
@@ -309,6 +312,7 @@ if [ -z "$faults" ]; then
     expect_fault "a comparison with any result" 's/only exit status 0 is accepted/look at the exit status/' CLEANUP.md
     expect_fault "a comparison without its limit" 's/do not hold against a program/hold against a program/' CLEANUP.md
     expect_fault "a report that is not checked" 's/check-report\.sh <spike> ~/cat ~/' CLEANUP.md
+    expect_fault "a check script that runs outside the test account" 's/^- \*\*Publish\.\*\* /&Run experiments\/check-report.sh there. /' CLEANUP.md
     expect_fault "commits that nobody reads" 's/git log --format=raw/git log --oneline/' CLEANUP.md
     expect_fault "a commit corrected after it is public" 's/corrected before the push/corrected later/' CLEANUP.md
     expect_fault "encoded data that nobody checks" 's/for each encoded block, check/look/' CLEANUP.md
