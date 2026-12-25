@@ -206,7 +206,7 @@ class ScriptTests(ExperimentTests):
                 status, output = self.run_check()
                 (self.root / "experiments" / name).unlink()
                 self.assertEqual(status, 1, output)
-                self.assertIn("has a quote, a backslash, a control character or a non-ASCII character in its path.", output)
+                self.assertIn("has a double quote, a backslash, a control character or a non-ASCII character in its path.", output)
                 self.assertNotIn("ok: a check", output)
 
     def test_an_odd_file_name_cannot_write_a_line_of_its_own(self):
@@ -378,17 +378,57 @@ class Made(unittest.IsolatedAsyncioTestCase):
         self.assertIn("passed: experiments/test_a.py\n", output)
 
     def test_a_function_outside_a_class_is_named(self):
-        self.write("experiments/test_a.py", PYTHON.format("pass") + "\n\ndef test_more():\n    pass\n")
-        status, output = self.run_check()
-        self.assertEqual(status, 1, output)
-        self.assertIn("test_more stands outside a class, where unittest does not run it.\n", output)
+        self.write(
+            "experiments/judge.py",
+            "def wrapped(function):\n    return lambda: function()\n\n\ndef taken(function):\n    return None\n\n\ntest_star = wrapped(print)\n",
+        )
+        more = "test_more = judge.wrapped(print)\n"
+        imported = "from judge import wrapped as test_more\n\n"
+        cases = {
+            "plain": "def test_more():\n    pass\n",
+            "async": "async def test_more():\n    pass\n",
+            "async and replaced by its decorator": "@judge.taken\nasync def test_more():\n    pass\n",
+            "wrapped by a function of another file": "@judge.wrapped\ndef test_more():\n    pass\n",
+            "replaced by its decorator": "@judge.taken\ndef test_more():\n    pass\n",
+            "removed again": "def test_more():\n    pass\n\n\ndel test_more\n",
+            "below a condition that does not hold": "if not judge:\n\n    def test_more():\n        pass\n",
+            "lambda": "test_more = lambda: None\n",
+            "assigned": more,
+            "an object that can be called": "test_more = unittest.FunctionTestCase(print)\n",
+            "from a star import": "from judge import *\n",
+            "imported and defined again": imported + "\n@judge.taken\ndef test_more():\n    pass\n",
+            "imported and assigned again": imported + more,
+            "imported and assigned below if": imported + "if judge:\n    " + more,
+            "imported and assigned below try": imported + "try:\n    " + more + "finally:\n    pass\n",
+            "imported and assigned below except": imported + "try:\n    judge.gone\nexcept AttributeError:\n    " + more,
+            "imported and assigned below with": imported + "with open(__file__):\n    " + more,
+            "imported and assigned below for": imported + "for part in range(1):\n    " + more,
+            "imported and bound by for": imported + "for test_more in [judge.wrapped(print)]:\n    pass\n",
+            "imported and bound in a function": imported + "\ndef bind():\n    global test_more\n    " + more + "\n\nbind()\n",
+        }
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.write("experiments/test_a.py", "import judge\n" + PYTHON.format("pass") + "\n\n" + text)
+                status, output = self.run_check()
+                self.assertEqual(status, 1, output)
+                self.assertRegex(output, r"(?m)^test_(more|star) stands outside a class, where unittest does not run it\.$")
+                self.assertIn("::error::experiments/test_a.py ended with status 1.", output)
 
-    def test_an_imported_function_is_no_test_of_the_file(self):
+    def test_another_name_of_a_file_is_no_test_outside_a_class(self):
         self.write("experiments/judge.py", "def testimony():\n    return 1\n")
-        text = "from doctest import testmod\n\nfrom judge import testimony\n" + PYTHON.format("self.assertEqual(testimony(), 1)")
-        self.write("experiments/test_a.py", text)
-        status, output = self.run_check()
-        self.assertEqual(status, 0, output)
+        cases = {
+            "imported": "from doctest import testmod\n\nfrom judge import testimony\n",
+            "imported with the name of a test": "from judge import testimony\nfrom judge import testimony as test_ok\n",
+            "imported in two places": "try:\n    from judge import testimony\nexcept ImportError:\n    from judged import testimony\n",
+            "no function": "from judge import testimony\n\ntest_folder = 'made up'\n",
+            "a class": "from judge import testimony\n\n\nclass test_data:\n    pass\n\n\n",
+            "a name in a function": "from judge import testimony\n\n\ndef helper():\n    def test_made():\n        pass\n\n    testimony = test_made\n    return testimony\n\n\n",
+        }
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.write("experiments/test_a.py", text + PYTHON.format("self.assertEqual(testimony(), 1)"))
+                status, output = self.run_check()
+                self.assertEqual(status, 0, output)
 
     def test_a_cache_in_the_checkout_is_not_read(self):
         self.write(".gitignore", "__pycache__/\n")
@@ -522,7 +562,7 @@ class WorkspaceTests(ExperimentTests):
 
 
 class ReviewTests(ExperimentTests):
-    """No test starts while a file under experiments/ is not plain text that a reviewer can read."""
+    """No test starts while a file breaks a rule for the files under experiments/."""
 
     def setUp(self):
         super().setUp()
@@ -543,20 +583,79 @@ class ReviewTests(ExperimentTests):
         status, output = self.run_check()
         self.assertEqual(status, 0, output)
 
-    def test_a_line_that_python_does_not_take_for_an_encoding_is_accepted(self):
-        for number, text in enumerate(("results", "utf-7", "base64 of the reply", "utf8")):
-            for name in ("README.md", "run.sh", "data.toml"):
-                self.write(f"experiments/F9-S-{number}/{name}", f"# Decoding: {text}\n")
-        for number, text in enumerate(("# text\n\n# coding: utf-7\n", "a = 1\n# coding: utf-7\n", "# coding utf-7\n", "coding = 1\n")):
-            self.write(f"experiments/F9-S-{number}/judge.py", text)
+    def test_an_encoding_that_changes_nothing_is_accepted(self):
+        cases = {
+            "another name of UTF-8": "# coding: utf8\na = '\u00e9'\n",
+            "the form of editors": "#!/x\n# -*- coding: utf-8 -*-\na = '\u00e9'\n",
+            "the first of two names counts": "# coding: utf-8, coding: utf-7\na = '+AGk-'\n",
+            "plain ASCII": "# coding: latin-1\na = 1\n",
+            "the third line": "# text\n\n# coding: utf-7\na = '+AGk-'\n",
+            "no comment": "coding = 1\na = '+AGk-'\n",
+            "a name that Python does not know": "# Decoding: results\na = '\u00e9'\n",
+            "a name that is no encoding of text": "# Encoding: base64\na = '\u00e9'\n",
+        }
+        for number, text in enumerate(cases.values()):
+            for name in ("README.md", "run.sh", "judge", "judge.py"):
+                self.write(f"experiments/F9-S-{number}/{name}", text)
         status, output = self.run_check()
         self.assertEqual(status, 0, output)
 
-    def test_a_python_file_that_declares_an_encoding_is_refused(self):
-        for text in ("# coding: utf-7\n", "# -*- coding: utf-8 -*-\n", "#!/x\n# coding=utf8\n", "\n \t# vim: fileencoding=made-up\n", "  \n# coding: utf-7\n"):
-            with self.subTest(text):
-                self.write("experiments/judge.py", text)
-                self.refused("judge.py", "declares an encoding in its first two lines: remove that line, UTF-8 is the default.")
+    def test_python_runs_no_file_with_a_name_that_is_no_encoding_of_text(self):
+        body = """
+        import subprocess, sys
+        for name in ("unknown", "no_text"):
+            with self.subTest(name):
+                self.assertRaises(SyntaxError, __import__, name)
+                done = subprocess.run([sys.executable, "-I", f"experiments/{name}.py"], capture_output=True, text=True)
+                self.assertEqual((done.returncode, done.stdout), (1, ""))
+                self.assertIn("SyntaxError", done.stderr)"""
+        self.write("experiments/unknown.py", "# coding: made-up\nprint('it ran')\n")
+        self.write("experiments/no_text.py", "# coding: base64\nprint('it ran')\n")
+        self.write("experiments/test_a.py", PYTHON.format(body))
+        status, output = self.run_check()
+        self.assertEqual(status, 0, output)
+
+    def test_a_file_that_python_reads_with_another_text_is_refused(self):
+        cases = {
+            "a shifted letter": "# coding: utf-7\na = '+AGk-'\n",
+            "in the second line": "#!/x\n# coding=utf-7\na = '+AGk-'\n",
+            "after a blank line": " \t\n \t# vim: fileencoding=UTF_7\na = '+AGk-'\n",
+            "after another name": "# coding: utf-8\n# coding: utf-7\na = '+AGk-'\n",
+            "after a name that Python does not know": "# coding: made-up\n# coding: utf-7\na = '+AGk-'\n",
+            "after code": "a = 1\n# coding: utf-7\nb = '+AGk-'\n",
+            "a line break in a comment": "# coding: utf-7\n# +AAo-raise SystemExit(0)\n",
+            "an escape sequence": "# coding: unicode_escape\na = '\\x41'\n",
+            "one byte for each letter": "# coding: latin-1\na = '\u00e9'\n",
+            "a name with an ending that Python drops": "# coding: latin-1-unix\na = '\u00e9'\n",
+            "text that cannot be read": "# coding: ascii\na = '\u00e9'\n",
+            "a first line that cannot be read": "# coding: ascii \u00e9\n",
+            "two bytes for each letter": "# coding: utf-16\na = 1\n",
+        }
+        for title, text in cases.items():
+            for name in ("judge.py", "judge", "README.md"):
+                with self.subTest(title, name=name):
+                    self.write(f"experiments/{name}", text)
+                    self.refused(name, "names an encoding in its first two lines with which Python does not read the same text.")
+                    (self.root / "experiments" / name).unlink()
+
+    def test_a_file_with_git_attributes_is_refused(self):
+        self.write("experiments/judge.py", "a = 1\n")
+        for name in (".gitattributes", "experiments/.gitattributes", "experiments/F9-S-1/deep/.gitattributes"):
+            with self.subTest(name):
+                self.write(name, "judge.py working-tree-encoding=UTF-7\n")
+                base = self.commit()
+                (self.root / name).unlink()
+                status, output = self.start(base)
+                self.assertEqual(status, 1, output)
+                self.assertIn(f"::error::{name} can make the checkout differ from the commit.\n", output)
+                self.assertNotIn("running: ", output)
+
+    def test_git_attributes_that_reach_no_file_of_the_folder_are_accepted(self):
+        self.write("docs/.gitattributes", "* -diff\n")
+        base = self.commit()
+        self.write(".gitattributes", "* text\n")
+        status, output = self.start(base)
+        self.assertEqual(status, 0, output)
 
     def test_a_character_outside_the_list_is_refused(self):
         for code in (0x08, 0x0B, 0x0C, 0x7F, 0x85, 0xA0, 0xAD, 0x34F, 0x430, 0x200B, 0x2028, 0x2066, 0x2713, 0x2800, 0x3164, 0xFE0F, 0xE0170):
@@ -574,7 +673,7 @@ class ReviewTests(ExperimentTests):
         status, output = self.run_check()
         self.assertEqual(status, 1, output)
         self.assertIn("not run: experiments/F3-S3/test-scripts.sh: it tests scripts written for macOS", output)
-        self.assertIn("not run: experiments/test-a.sh: a file under experiments/ is refused\n", output)
+        self.assertIn("not run: experiments/test-a.sh: a file is refused\n", output)
         self.assertIn("0 passed, 0 failed, 2 not run\n", output)
         for folder in ("F9-S-1", "F9-S-2", "F9-S-2/part"):
             self.assertIn(f"Rust tests not run: experiments/{folder}: ", output)
@@ -609,6 +708,32 @@ class ReviewTests(ExperimentTests):
         self.git("init", "-q", "experiments/module")
         self.git("-C", "experiments/module", "commit", "-q", "--allow-empty", "-m", "test")
         self.refused("module", "is not a regular file.")
+
+    def test_a_file_or_a_folder_that_the_commit_holds_twice_is_refused(self):
+        def store(kind, data):
+            """Store an object that git itself would not write, and return its raw name."""
+            command = ["git", "hash-object", "-t", kind, "-w", "--literally", "--stdin"]
+            return bytes.fromhex(subprocess.run(command, cwd=self.root, env=self.env(), input=data, capture_output=True, check=True).stdout.decode())
+
+        def folder(*entries):
+            return b"40000", store("tree", b"".join(mode + b" " + name + b"\0" + item for name, (mode, item) in entries))
+
+        shown, other = ((b"100644", store("blob", f'#!/bin/sh\necho "ok: {word}"\n'.encode())) for word in ("shown", "other"))
+        cases = {
+            "a file": ("F9/test-b.sh", folder((b"F9", folder((b"test-b.sh", shown), (b"test-b.sh", other))))),
+            "a file, three times": ("F9/test-b.sh", folder((b"F9", folder(*[(b"test-b.sh", shown)] * 3)))),
+            "a folder": ("F9", folder((b"F9", folder((b"test-b.sh", shown))), (b"F9", folder((b"test-c.sh", other))))),
+            "a file and a folder": ("F9", folder((b"F9", shown), (b"F9", folder((b"test-c.sh", other))))),
+        }
+        base = self.commit()
+        for title, (name, experiments) in cases.items():
+            with self.subTest(title):
+                tree = folder((b"experiments", experiments))[1].hex()
+                self.git("checkout", "-q", "-f", self.git("commit-tree", "-p", base, "-m", "test", tree))
+                status, output = self.start(base)
+                self.assertEqual(status, 1, output)
+                self.assertIn(f"::error::experiments/{name} stands twice in the commit.\n", output)
+                self.assertNotIn("running: ", output)
 
     def test_a_link_in_place_of_the_folder_is_refused(self):
         (self.root / "experiments").rename(self.root / "outside")

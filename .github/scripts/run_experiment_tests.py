@@ -4,10 +4,17 @@
 Usage: run_experiment_tests.py BASE
 
 Every file under `experiments/` must be a regular file of UTF-8 text that holds only the
-characters of PLAIN. Its path must be printable ASCII without a quote and a backslash. A `.py`
-file must not declare an encoding, since UTF-8 is the default of Python. While a file breaks one
-of these rules, no test starts and the run fails. The rules keep out links, compiled files and
-characters that a review does not show. They do not judge what a file does.
+characters of PLAIN. Its path must be printable ASCII without a double quote and a backslash,
+and the commit must hold no file and no folder there twice. When the first or the second line
+names an encoding, in the form that Python looks for there, Python must read the same text with
+it as with UTF-8. Each of the two lines counts, since `python3 -x` skips the first one. A name
+that Python does not know as an encoding of text is no failure, since Python does not run such a
+file. No `.gitattributes` may stand under `experiments/` or in the root of the repository, where
+it can make the checkout differ from the commit: a later use of one in the root needs a change
+of this file. While one of these rules is broken, no test starts and the run fails. Nothing else
+is checked before the tests start: the rules do not promise that a review sees everything, and
+they do not judge what a file does. The job limits the damage that a test can do: it has no
+secret, a token that can only read, no cache and no artifact.
 
 Every file there named `test-*.sh` or `test_*.py`, at any depth, is a test. Another `.sh`,
 `.bash` or `.py` file is a failure when its name, in any letter case, is `test` or `tests`,
@@ -18,11 +25,13 @@ shell starts it from the repository root. It must end with status 0, print at le
 that starts with `ok: ` and print none that starts with `FAILED: `. The `unittest` tests of a
 Python file run in a process of their own that can import the standard library and the files of
 its own folder. At least one must run and all must pass. A skipped test, one that is expected to
-fail, one that returns a value and a function of the file that is named like a test but stands
-outside a class are failures. Other code that `unittest` leaves out is not looked for, and a
-returned value is not noticed when the file turns off the warning of Python for it while its
-tests run. Finding no shell test to run is a failure. A test has no time limit of its own, only
-that of the job.
+fail and a test method that returns a value are failures. So is a function, or another object
+that can be called, whose name starts with `test` and stands outside every class and function. An
+imported one is no failure when an import names it and the file neither defines it nor assigns to
+it. Other code that `unittest` leaves out is not looked for. A returned value is not noticed in
+the function of a `FunctionTestCase`, nor when the file turns off the warning of Python for it
+while its tests run. Finding no shell test to run is a failure. A test has no time limit of its
+own, only that of the job.
 
 No Rust test runs. A folder is printed by name with the reason when it holds a lock file of
 Cargo, a manifest with a workspace table or a manifest that lies in no other folder with one, so
@@ -45,12 +54,14 @@ is no shell test to run or when a file is refused; 2 on a wrong call, another ma
 that git cannot compare.
 """
 
+import io
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import tokenize
 import tomllib
 from pathlib import Path
 
@@ -70,13 +81,11 @@ NO_CARGO = "no accepted record admits cargo and outside packages for this job (A
 NO_RESULT = "A green run is no spike result, no checked test vector and no evidence for the cryptography gate (ADR 0042)."
 SHELLS = {b"#!/bin/sh": "sh", b"#!/bin/bash": "bash"}
 REGULAR = (b"100644", b"100755")
+FOLDER = b"040000"
 # The line break, the tab, printable ASCII and the one other letter that the files use.
 PLAIN = r"\n\t -~\u00e9"
 NOT_PLAIN = re.compile(f"[^{PLAIN}]")
-# A comment in the first line, or in the second after a blank line or a comment, in the form in
-# which Python looks for the name of an encoding.
-CODING = re.compile(r"(?:[ \t]*(?:#.*)?\n)?[ \t]*#.*coding[:=][ \t]*[-\w.]", re.ASCII)
-REFUSED = "a file under experiments/ is refused"
+REFUSED = "a file is refused"
 # No outside package, no PYTHON* variable, no module from the repository root, no __pycache__
 # written to the checkout.
 PYTHON = ("python3", "-I", "-S", "-B")
@@ -86,9 +95,13 @@ PYTHON = ("python3", "-I", "-S", "-B")
 # so that no file in it replaces a module that this library has on the runner. A test method that
 # returns a value is an error: it is a coroutine or a generator, whose checks never start. The
 # filter for it is set after the file is loaded, so that a filter of the file does not come first.
+# Which names the file defines or imports is read from its source, since a decorator can put a
+# function of another file, or no function at all, in the place of a test.
 PYTHON_TEST = """
+import ast
 import importlib.util
 import inspect
+import symtable
 import sys
 import unittest
 import warnings
@@ -97,12 +110,25 @@ from pathlib import Path
 test, report = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
 sys.argv = [str(test)]
 sys.path.append(str(test.parent))
+source = test.read_bytes()
+functions, nodes = set(), [ast.parse(source)]
+for node in nodes:
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        functions.add(node.name)
+    elif not isinstance(node, ast.ClassDef):
+        nodes.extend(ast.iter_child_nodes(node))
+only_imported = {
+    name.get_name()
+    for name in symtable.symtable(source, str(test), "exec").get_symbols()
+    if name.is_imported() and not name.is_assigned() and not name.is_declared_global()
+}
 spec = importlib.util.spec_from_file_location(test.stem, test)
 module = sys.modules[test.stem] = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 warnings.filterwarnings("error", "It is deprecated to return a value", DeprecationWarning)
-for name, function in inspect.getmembers(module, inspect.isfunction):
-    if name.startswith("test") and function.__module__ == module.__name__:
+functions |= {name for name, value in vars(module).items() if callable(value) and not inspect.isclass(value)} - only_imported
+for name in sorted(functions):
+    if name.startswith("test"):
         sys.exit(f"{name} stands outside a class, where unittest does not run it.")
 result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromModule(module))
 if result.skipped or result.expectedFailures:
@@ -120,30 +146,59 @@ class NotRun(Exception):
 
 
 def files(commit):
-    """Return the path and the git mode of each file that a commit holds under `experiments/`."""
+    """Return the path and the git mode of each file that a commit holds under `experiments/`.
+
+    A `.gitattributes` in the root is one of them, since it can change what the others hold. The
+    mode is None for a file or a folder that the commit holds twice.
+    """
     entries = subprocess.run(
-        ["git", "ls-tree", "-r", "-z", commit, "--", "experiments"],
+        ["git", "ls-tree", "-r", "-t", "-z", commit, "--", "experiments", ".gitattributes"],
         stdout=subprocess.PIPE,
         check=True,
     ).stdout
-    parts = (entry.split(b"\t", 1) for entry in entries.split(b"\0") if entry)
-    return {os.fsdecode(path): details.split()[0] for details, path in parts}
+    modes = {}
+    for entry in entries.split(b"\0")[:-1]:
+        details, path = entry.split(b"\t", 1)
+        modes[path] = None if path in modes else details.split()[0]
+    return {os.fsdecode(path): mode for path, mode in modes.items() if mode != FOLDER}
 
 
 def check_file(path, mode):
     """Raise OSError or ValueError unless a file is a regular file of plain text with a plain path."""
+    if mode is None:
+        raise ValueError("stands twice in the commit.")
+    if ".gitattributes" in path.split("/"):
+        raise ValueError("can make the checkout differ from the commit.")
     if mode not in REGULAR:
         raise ValueError("is not a regular file.")
+    data = Path(path).read_bytes()
     try:
-        text = Path(path).read_bytes().decode()
+        text = data.decode()
     except UnicodeDecodeError:
         raise ValueError("is not UTF-8 text.") from None
     if other := NOT_PLAIN.search(text):
         raise ValueError(f"holds the character U+{ord(other[0]):04X}, which is not in the list PLAIN.")
-    if path.endswith(".py") and CODING.match(text):
-        raise ValueError("declares an encoding in its first two lines: remove that line, UTF-8 is the default.")
+    if not all(same_in_python(line, data, text) for line in data.split(b"\n", 2)[:2]):
+        raise ValueError("names an encoding in its first two lines with which Python does not read the same text.")
     if shown(path) != path:
-        raise ValueError("has a quote, a backslash, a control character or a non-ASCII character in its path.")
+        raise ValueError("has a double quote, a backslash, a control character or a non-ASCII character in its path.")
+
+
+def same_in_python(line, data, text):
+    """Tell whether Python reads this text from the data of a file when it obeys this line of it.
+
+    The answer is also True when Python does not run a file with such a line.
+    """
+    try:
+        encoding = tokenize.detect_encoding(io.BytesIO(line).readline)[0]
+        return data.decode(encoding) == text
+    except LookupError:
+        return True
+    except SyntaxError as error:
+        # An unknown name. Python 3.14 raises this also for a line that it cannot decode.
+        return isinstance(error.__context__, LookupError)
+    except ValueError:
+        return False
 
 
 def tests_in(paths):
