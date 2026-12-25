@@ -216,7 +216,8 @@ s:For row 5, delete both guests in UTM, with their data\.:<row 5>:
 
 # Prints each place where a report in folder $1 does not send its reader through the
 # guide as the wordings above do, each in its place: the private note before step 1, the
-# order of the guide in the last step, and what the reader fills in. Any other line that
+# order of the guide in the last step, and what the reader fills in. The steps are numbered
+# from 1 without a gap, and F3/S3, whose other steps name step 14, ends there. Any other line that
 # names the guide or the template or speaks of the cleanup is a fault, and so are the usual
 # ways to tell the reader to delete a guest.
 report_faults() {
@@ -224,12 +225,15 @@ report_faults() {
         grep -E '<(note|order|other|wait|row 5|field)>' "$1/$spike/README.md" | sed "s/^/$spike: holds a mark of this test: /"
         sed -E "$allowed" "$1/$spike/README.md" > "$work/marked"
         case "$spike" in
-        F3-S3) places=' note:first wait:13 order:14' ;;
+        F3-S3) places=' note:first wait:13 order:14 end:14' ;;
         QA-S-1) places=' other:first note:first order:last row 5:last' ;;
         *) places=' note:first order:last' ;;
         esac
         found="$(part "$work/marked" '### Steps' | awk -v spike="$spike" '
-            /^[0-9]+\. / { step++ }
+            /^[0-9]+[a-z]?[.)]/ {
+                step++
+                if ($1 != (step ".")) labels = labels " label:" $1
+            }
             {
                 while (match($0, /<(note|order|other|wait|row 5)>/)) {
                     mark[++marks] = substr($0, RSTART + 1, RLENGTH - 2)
@@ -243,6 +247,8 @@ report_faults() {
                     if (place[i] == step && spike != "F3-S3") where = "last"
                     printf " %s:%s", mark[i], where
                 }
+                if (spike == "F3-S3") printf " end:%s", step
+                printf "%s", labels
             }')"
         [ "$found" = "$places" ] || echo "$spike: the wordings stand at$found, not at$places"
         grep -E '(CLEANUP|TEMPLATE)\.md' "$work/marked" | sed "s/^/$spike: names the guide or the template in another way: /"
