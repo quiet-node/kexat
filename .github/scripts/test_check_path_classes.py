@@ -59,7 +59,6 @@ EXPECTED = [
     ("docs/architecture/IMPLEMENTATION_PLAN.md", 0, M),
     ("docs/security/SECURITY_ARCHITECTURE.md", 3, M),  # cryptographic design
     ("docs/security/THREAT_MODEL.md", 0, M),
-    ("docs/spikes/f1-sp-1.md", 0, M),
     ("docs/format/labels.md", 3, M),
     ("docs/runbooks/release.md", 3, M),
     ("docs/new-area/x.md", 3, M),  # unlisted docs directory fails closed
@@ -95,7 +94,6 @@ EXPECTED = [
     ("fuzz/fuzz_targets/helper_frame.rs", 2, N),
     ("tests/t2/install.rs", 2, N),
     ("Fixtures/compat/v1/vault.db", 2, N),
-    ("spikes/f1-sp-1/main.swift", 2, N),
     # Spike code and reports (ADR 0047, amendment of 2026-12-14).
     ("experiments/F1-SP-14/README.md", 2, M),
     ("experiments/F1-SP-14/main.swift", 2, M),
@@ -120,6 +118,8 @@ EXPECTED = [
     ("packaging/scripts/postinstall", 3, M),  # paths are case sensitive
     ("Fixtures/other/x", 3, M),
     (".gitattributes", 3, M),
+    ("spikes/f1-sp-1/main.swift", 3, M),  # former spike locations (ADR 0047)
+    ("docs/spikes/f1-sp-1.md", 3, M),
 ]
 
 

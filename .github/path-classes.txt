@@ -90,7 +90,6 @@ S0 maintainer /docs/architecture/
 S0 maintainer /docs/security/
 S3 maintainer /docs/architecture/SYSTEM_ARCHITECTURE.md
 S3 maintainer /docs/security/SECURITY_ARCHITECTURE.md
-S0 maintainer /docs/spikes/
 S3 maintainer /docs/format/
 S3 maintainer /docs/runbooks/
 
@@ -155,11 +154,6 @@ S3 maintainer /experiments/QA-S-1/
 # header (AGENTS.md section 8).
 S3 maintainer /experiments/SA-S-12/
 S3 maintainer /experiments/F2-S-6/
-
-# Former spike code location, replaced by experiments/ (ADR 0047, amendment
-# of 2026-12-14); the former report location /docs/spikes/ is listed with the
-# documents above. Both rules stay while files remain under them.
-S2 - /spikes/
 
 # Every entitlements file and every code-signing settings file, wherever it
 # lives, so a spike under /experiments/ keeps the class they have in /app/.

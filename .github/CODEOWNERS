@@ -2,7 +2,7 @@
 #
 # @quiet-node is listed on exactly the paths that define or evidence a gate
 # (ADR 0047, amendment "merges by the CTO session"): the harness paths,
-# docs/adr/, docs/product/, docs/architecture/, docs/security/, docs/spikes/,
+# docs/adr/, docs/product/, docs/architecture/, docs/security/,
 # experiments/, Vectors/, vendor/, third_party/, Packaging/, the dependency
 # allowlist files, and every path .github/path-classes.txt classes S3,
 # including every path it does not list. S2 paths outside that list are not
@@ -44,7 +44,6 @@
 /fuzz/
 /tests/
 /Fixtures/compat/
-/spikes/
 
 # Harness paths (ADR 0047 item 7). Every Cargo.toml is gated below.
 /AGENTS.md @quiet-node
@@ -62,7 +61,6 @@
 /docs/product/ @quiet-node
 /docs/architecture/ @quiet-node
 /docs/security/ @quiet-node
-/docs/spikes/ @quiet-node
 /docs/format/ @quiet-node
 /docs/runbooks/ @quiet-node
 /docs/adr/0047-engineering-process-and-harness.md @quiet-node
