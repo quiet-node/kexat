@@ -3,13 +3,16 @@
 
 Usage: run_experiment_tests.py BASE
 
-Every file under `experiments/` named `test-*.sh` or `test_*.py`, at any depth, is a test. A
-shell test is started from the repository root with the shell that its first line names, `sh`
-or `bash`, and must print at least one line that starts with `ok: `. The `unittest` tests of a
+Every file under `experiments/` must be a regular file that holds printable UTF-8 text, so that a
+reviewer can read all that a test may run. While one is not, no test starts and the run fails.
+
+Every file there named `test-*.sh` or `test_*.py`, at any depth, is a test, and a script named
+almost like that is a failure. A shell test is started from the repository root with the shell
+that its first line names, `sh` or `bash`. It must end with status 0, print at least one line
+that starts with `ok: ` and print none that starts with `FAILED: `. The `unittest` tests of a
 Python file run in a process of their own that sees the standard library and the folder of the
-file and nothing else. That process reports how many of them passed after the last one has
-ended; no report, or none that passed, is a failure. Finding no shell test to run is a failure,
-and so is a compiled Python file, because nobody can review what it does.
+file and nothing else. At least one must run, all must pass, and a skipped test or one that is
+expected to fail is a failure. Finding no shell test to run is a failure.
 
 No Rust test runs: every folder that holds a Cargo workspace is printed by name with the
 reason, so that a green run is not read as tested Rust code. This is no failure.
@@ -25,16 +28,19 @@ executed on a development machine (ADR 0042, amendment of 2026-12-25). That amen
 ADR 0054 say what a test may do and call. A green run is no spike result, no checked test
 vector and no evidence for the cryptography gate, and each run that gets to the tests prints that.
 
-Exit codes: 0 when every test passed; 1 when one failed or is gone, when there is no shell
-test to run or when a compiled Python file exists; 2 on a wrong call, another machine or commits that git cannot compare.
+Exit codes: 0 when every test passed; 1 when one failed, is gone or has a wrong name, when there
+is no shell test to run or when a file is not plain text; 2 on a wrong call, another machine or
+commits that git cannot compare.
 """
 
+import io
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import tokenize
 import tomllib
 from pathlib import Path
 
@@ -49,35 +55,26 @@ NOT_RUN = {
     "experiments/TM-SP-27/test-scripts.sh": MACOS,
 }
 TEST = re.compile(r"experiments/(?:.*/)?(?:test-[^/]*\.sh|test_[^/]*\.py)", re.DOTALL)
+ALMOST_TEST = re.compile(r"(?:tests?(?:[-_.].*)?|.*[-_]tests?)\.(?:sh|bash|py)", re.DOTALL | re.IGNORECASE)
 NO_CARGO = "no accepted record admits cargo and outside packages for this job (ADR 0054)"
 NO_RESULT = "A green run is no spike result, no checked test vector and no evidence for the cryptography gate (ADR 0042)."
 SHELLS = {b"#!/bin/sh": "sh", b"#!/bin/bash": "bash"}
-COMPILED = (".pyc", ".so")
+REGULAR = (b"100644", b"100755")
 # No outside package, no PYTHON* variable, no module from the repository root, no __pycache__
-# written to the checkout.
-PYTHON = ("python3", "-I", "-S", "-B")
-# Runs the tests of one file and then writes the number that passed to the report file, so
-# neither a line of the output nor an early end with status 0 counts as a pass. The file is
-# loaded by its path, since its name can also stand for a folder, and its folder comes after
-# the standard library, so that no file in it replaces a part of that library.
+# written to the checkout. A test method that returns a value is an error: it is a coroutine or a
+# generator, whose checks never start.
+RETURNS = "error:It is deprecated to return a value that is not None:DeprecationWarning"
+PYTHON = ("python3", "-I", "-S", "-B", "-W", RETURNS)
+# Runs the tests of one file and creates the report file after the last one, so neither a line
+# of the output nor an early end with status 0 counts as a pass. The file is loaded by its path,
+# since its name can also stand for a folder, and its folder comes after the standard library,
+# so that no file in it replaces a module that this library has on the runner.
 PYTHON_TEST = """
 import importlib.util
+import inspect
 import sys
 import unittest
 from pathlib import Path
-
-
-class Result(unittest.TextTestResult):
-    passed = 0
-
-    def addSuccess(self, test):
-        super().addSuccess(test)
-        self.passed += 1
-
-    def addSubTest(self, test, subtest, err):
-        super().addSubTest(test, subtest, err)
-        self.passed += err is None
-
 
 test, report = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
 sys.argv = [str(test)]
@@ -85,11 +82,16 @@ sys.path.append(str(test.parent))
 spec = importlib.util.spec_from_file_location(test.stem, test)
 module = sys.modules[test.stem] = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-suite = unittest.defaultTestLoader.loadTestsFromModule(module)
-result = unittest.TextTestRunner(verbosity=2, resultclass=Result).run(suite)
+if any(name.startswith("test") for name, _ in inspect.getmembers(module, inspect.isfunction)):
+    sys.exit("A test function stands outside a class, where unittest does not run it.")
+result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromModule(module))
+if result.skipped or result.expectedFailures:
+    sys.exit("A test was skipped or is expected to fail.")
+if not result.testsRun:
+    sys.exit("No test ran.")
 if not result.wasSuccessful():
     sys.exit(1)
-report.write_text(str(result.passed))
+report.touch()
 """
 
 
@@ -98,13 +100,34 @@ class NotRun(Exception):
 
 
 def files(commit):
-    """Return the paths of all files that a commit holds under `experiments/`."""
-    names = subprocess.run(
-        ["git", "ls-tree", "-r", "-z", "--name-only", commit, "--", "experiments"],
+    """Return the path and the git mode of each file that a commit holds under `experiments/`."""
+    entries = subprocess.run(
+        ["git", "ls-tree", "-r", "-z", commit, "--", "experiments"],
         stdout=subprocess.PIPE,
         check=True,
     ).stdout
-    return [os.fsdecode(name) for name in names.split(b"\0")]
+    parts = (entry.split(b"\t", 1) for entry in entries.split(b"\0") if entry)
+    return {os.fsdecode(path): details.split()[0] for details, path in parts}
+
+
+def check_file(path, mode):
+    """Raise OSError or ValueError unless a reviewer can read all that a file holds."""
+    if mode not in REGULAR:
+        raise ValueError("is not a regular file.")
+    data = Path(path).read_bytes()
+    try:
+        text = data.decode()
+    except UnicodeDecodeError:
+        raise ValueError("is not UTF-8 text.") from None
+    if not all(character.isprintable() or character in "\n\t" for character in text):
+        raise ValueError("holds a character that cannot be printed.")
+    try:
+        # Python reads a source file in the encoding that one of its first two lines names.
+        encoding = tokenize.detect_encoding(io.BytesIO(data).readline)[0]
+    except SyntaxError:
+        encoding = None
+    if encoding != "utf-8":
+        raise ValueError("names another encoding than UTF-8.")
 
 
 def tests_in(paths):
@@ -178,17 +201,17 @@ def run_test(path):
         raise ValueError("has a quote, a backslash, a control character or a non-ASCII character in its path.")
     print(f"running: {shown(path)}", flush=True)
     if path.endswith(".sh"):
-        passed = any(line.startswith("ok: ") for line in run([shell_of(path), path]))
+        lines = run([shell_of(path), path])
+        if any(line.startswith("FAILED: ") for line in lines):
+            raise ValueError("reports a check that failed.")
+        if not any(line.startswith("ok: ") for line in lines):
+            raise ValueError("reports no check that passed.")
     else:
         with tempfile.TemporaryDirectory() as folder:
             report = Path(folder, "passed")
-            # The prefix makes Python look for cached code there and not in the checkout.
-            run([*PYTHON, "-X", f"pycache_prefix={folder}", "-c", PYTHON_TEST, path, str(report)])
+            run([*PYTHON, "-c", PYTHON_TEST, path, str(report)])
             if not report.exists():
                 raise ValueError("ended before all of its tests had run.")
-            passed = report.read_text() != "0"
-    if not passed:
-        raise ValueError("reports no check that passed.")
 
 
 def main():
@@ -208,11 +231,21 @@ def main():
         return 2
     for path in gone:
         print(f"::error::{shown(path)} exists at the base commit but not at the checked-out commit.", flush=True)
-    compiled = [path for path in head if path.lower().endswith(COMPILED)]
-    for path in compiled:
-        print(f"::error::{shown(path)} is a compiled file, which nobody can review.", flush=True)
-    passed = failed = not_run = 0
     tests = tests_in(head)
+    misnamed = sorted(path for path in set(head) - set(tests) if ALMOST_TEST.fullmatch(os.path.basename(path)))
+    for path in misnamed:
+        print(f"::error::{shown(path)} is named almost like a test: a test is named test-*.sh or test_*.py.", flush=True)
+    refused = 0
+    for path, mode in head.items():
+        try:
+            check_file(path, mode)
+        except (OSError, ValueError) as error:
+            print(f"::error::{shown(path)} {error}")
+            refused += 1
+    if refused:
+        print("No test was started, because each file under experiments/ must be plain text that a reviewer can read.")
+        return 1
+    passed = failed = not_run = 0
     for path in tests:
         try:
             run_test(path)
@@ -232,7 +265,7 @@ def main():
     if not any(path.endswith(".sh") and path not in NOT_RUN for path in tests):
         print("::error::No script test was found.")
         return 1
-    return 1 if gone or compiled or failed else 0
+    return 1 if gone or misnamed or failed else 0
 
 
 if __name__ == "__main__":

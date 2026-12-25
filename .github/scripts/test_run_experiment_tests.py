@@ -3,10 +3,8 @@
 No file of the real experiments/ folder is started here.
 """
 
-import importlib.util
 import json
 import os
-import py_compile
 import subprocess
 import sys
 import tempfile
@@ -139,6 +137,26 @@ class ScriptTests(ExperimentTests):
         status, output = self.run_check()
         self.assertEqual(status, 1, output)
         self.assertIn("::error::experiments/test-a.sh reports no check that passed.", output)
+
+    def test_a_test_that_reports_a_failed_check_fails_whatever_its_status(self):
+        self.write("experiments/test-a.sh", '#!/bin/sh\necho "ok: one"\necho "FAILED: two"\n')
+        status, output = self.run_check()
+        self.assertEqual(status, 1, output)
+        self.assertIn("::error::experiments/test-a.sh reports a check that failed.", output)
+
+    def test_a_file_that_is_named_almost_like_a_test_fails(self):
+        self.write("experiments/test-a.sh", PASSES)
+        names = ("test_b.sh", "test-b.py", "Test-b.sh", "test-b.SH", "test.sh", "tests.py", "test-b.bash", "b-test.sh", "F9-S-1/b_test.py")
+        for name in names:
+            self.write(f"experiments/{name}", PASSES)
+        for name in ("testing.py", "latest.sh", "run.sh", "test-b.md"):
+            self.write(f"experiments/{name}", PASSES)
+        status, output = self.run_check()
+        self.assertEqual(status, 1, output)
+        for name in names:
+            self.assertIn(f"::error::experiments/{name} is named almost like a test", output)
+        self.assertEqual(output.count("::error::"), len(names), output)
+        self.assertIn("1 passed, 0 failed, 0 not run", output)
 
     def test_a_test_that_exists_for_macos_only_is_named_and_not_run(self):
         self.write("experiments/test-a.sh", PASSES)
@@ -287,11 +305,44 @@ class PythonTests(ExperimentTests):
                 self.assertIn("::error::experiments/F9-S-1/test_judge.py ", output)
                 self.assertIn("1 passed, 1 failed, 0 not run", output)
 
-    def test_a_python_test_that_skips_a_part_passes(self):
-        both = PYTHON.format("self.skipTest('no')\n\n    def test_more(self):\n        pass")
-        self.write("experiments/test_a.py", both)
+    def test_a_python_test_that_leaves_a_part_out_fails(self):
+        more = "\n\n    def test_more(self):\n        "
+        parts = "for part in range(2):\n            with self.subTest(part=part):\n                "
+        cases = {
+            "a skipped test": PYTHON.format("pass" + more + "self.skipTest('no')"),
+            "a skipped class": PYTHON.format("pass") + "\n\n@unittest.skip('no')\nclass More(Made):\n    pass\n",
+            "a skipped subtest": PYTHON.format(parts + "if part: self.skipTest('no')"),
+            "a passed subtest in a skipped test": PYTHON.format(parts + "pass\n        self.skipTest('no')"),
+            "a test that is expected to fail": PYTHON.format("pass\n\n    @unittest.expectedFailure" + more[1:] + "self.fail('no')"),
+        }
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.write("experiments/test_a.py", text.replace('\n\nif __name__ == "__main__":\n    unittest.main()\n', "\n"))
+                status, output = self.run_check()
+                self.assertEqual(status, 1, output)
+                self.assertIn("A test was skipped or is expected to fail.\n", output)
+                self.assertIn("::error::experiments/test_a.py ended with status 1.", output)
+
+    def test_a_python_test_that_never_starts_its_checks_fails(self):
+        cases = {
+            "a coroutine": PYTHON.format("self.fail('never seen')").replace("def", "async def"),
+            "a generator": PYTHON.format("yield self.fail('never seen')"),
+            "a function outside a class": PYTHON.format("pass") + "\n\ndef test_more():\n    raise ValueError('never seen')\n",
+        }
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.write("experiments/test_a.py", text.replace("    unittest.main()", "    pass"))
+                status, output = self.run_check()
+                self.assertEqual(status, 1, output)
+                self.assertIn("::error::experiments/test_a.py ended with status 1.", output)
+
+    def test_the_module_fixtures_of_a_python_test_run(self):
+        fixtures = "def setUpModule():\n    print('set up')\n\n\ndef tearDownModule():\n    print('torn down')\n\n\n"
+        self.write("experiments/test_a.py", fixtures + PYTHON.format("pass"))
         status, output = self.run_check()
         self.assertEqual(status, 0, output)
+        self.assertIn("set up\n", output)
+        self.assertIn("torn down\n", output)
 
     def test_a_python_test_that_ends_before_its_last_test_fails(self):
         more = "\n\n    def test_more(self):\n        self.fail('never seen')"
@@ -306,14 +357,6 @@ class PythonTests(ExperimentTests):
                 status, output = self.run_check()
                 self.assertEqual(status, 1, output)
                 self.assertIn("::error::experiments/test_a.py ended before all of its tests had run.", output)
-
-    def test_a_python_test_that_skips_some_subtests_passes(self):
-        parts = "for part in range(2):\n            with self.subTest(part=part):\n                "
-        for skipped, expected in (("part", 0), ("True", 1)):
-            with self.subTest(skipped=skipped):
-                self.write("experiments/test_a.py", PYTHON.format(f"{parts}if {skipped}: self.skipTest('no')"))
-                status, output = self.run_check()
-                self.assertEqual(status, expected, output)
 
     def test_no_other_file_runs_in_place_of_a_python_test(self):
         self.write("experiments/test_a.py", PYTHON.format("self.fail('the real one')"))
@@ -333,22 +376,6 @@ class PythonTests(ExperimentTests):
         self.write("experiments/test_a.py", PYTHON.format("import json"))
         status, output = self.run_check()
         self.assertEqual(status, 0, output)
-
-    def test_a_compiled_python_file_fails_and_a_cache_is_not_read(self):
-        self.write("experiments/judge.py", "print('compiled')\n")
-        source = self.root / "experiments/judge.py"
-        cache = importlib.util.cache_from_source(str(source))
-        py_compile.compile(str(source), cfile=cache, invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
-        self.write("experiments/judge.py", "print('source')\n")
-        self.write("experiments/test_a.py", PYTHON.format("import judge"))
-        for name in ("F9-S-1/judge.pyc", "F9-S-1/judge.abi3.so"):
-            self.write(f"experiments/{name}", "")
-        status, output = self.run_check()
-        self.assertEqual(status, 1, output)
-        self.assertIn("source\n", output)
-        self.assertNotIn("compiled\n", output)
-        for name in (Path(cache).relative_to(self.root), "experiments/F9-S-1/judge.pyc", "experiments/F9-S-1/judge.abi3.so"):
-            self.assertIn(f"::error::{name} is a compiled file", output)
 
     def test_a_python_test_without_a_main_part_runs(self):
         self.write("experiments/test_a.py", PYTHON.format("print('it ran')").partition("if __name__")[0])
@@ -425,6 +452,77 @@ class WorkspaceTests(ExperimentTests):
         status, output = self.run_check(base)
         self.assertEqual(status, 0, output)
         self.assertNotIn("Rust tests not run", output)
+
+
+class ReviewTests(ExperimentTests):
+    """No test starts while a file under experiments/ is not plain text that a reviewer can read."""
+
+    def setUp(self):
+        super().setUp()
+        self.write("experiments/test-a.sh", PASSES)
+
+    def refused(self, name, reason):
+        """Check that the run names the file with the reason and starts no test."""
+        status, output = self.run_check()
+        self.assertEqual(status, 1, output)
+        self.assertIn(f"::error::experiments/{name} {reason}", output)
+        self.assertNotIn("running: ", output)
+        self.assertNotIn("ok: a check", output)
+
+    def test_plain_text_is_accepted(self):
+        self.write("experiments/F9-S-1/README.md", "# Caf\u00e9 \u2713\n\n\ttext without an end of line")
+        self.write("experiments/F9-S-1/judge.py", "# -*- coding: utf-8 -*-\n")
+        self.write("experiments/F9-S-1/run", PASSES, 0o755)
+        self.write("experiments/F9-S-1/empty", "")
+        status, output = self.run_check()
+        self.assertEqual(status, 0, output)
+
+    def test_a_file_that_is_not_plain_text_is_refused(self):
+        cases = {
+            "bytes that are no UTF-8": (b"\xff\xfe", "is not UTF-8 text."),
+            "a zero byte": (b"PK\0", "holds a character that cannot be printed."),
+            "a carriage return": (b"echo no\recho yes\n", "holds a character that cannot be printed."),
+            "an escape sequence": (b"\x1b[2K\n", "holds a character that cannot be printed."),
+            "text that turns its direction": ("a = 1 # \u202e\n".encode(), "holds a character that cannot be printed."),
+            "a byte order mark": (b"\xef\xbb\xbfa = 1\n", "holds a character that cannot be printed."),
+            "source in another encoding": (b"#!/x\n# coding: utf-7\n# +AAo-a = 1\n", "names another encoding than UTF-8."),
+            "source in an unknown encoding": (b"# coding: made-up\n", "names another encoding than UTF-8."),
+        }
+        for title, (data, reason) in cases.items():
+            for name in ("judge.pyc", "F9-S-1/judge", "F3-S3/test-scripts.sh"):
+                with self.subTest(title, name=name):
+                    self.write(f"experiments/{name}", "")
+                    (self.root / "experiments" / name).write_bytes(data)
+                    self.refused(name, reason)
+                    (self.root / "experiments" / name).unlink()
+
+    def test_only_a_regular_file_is_accepted(self):
+        self.write("outside/judge.py", "")
+        self.write("outside/test_judge.py", PYTHON.format("pass"))
+        for name, target in (("test_judge.py", "../outside/test_judge.py"), ("judge.py", "../outside/judge.py"), ("judge", "../outside"), ("gone", "nowhere")):
+            with self.subTest(name):
+                link = self.root / "experiments" / name
+                link.symlink_to(target)
+                self.refused(name, "is not a regular file.")
+                link.unlink()
+        self.git("init", "-q", "experiments/module")
+        self.git("-C", "experiments/module", "commit", "-q", "--allow-empty", "-m", "test")
+        self.refused("module", "is not a regular file.")
+
+    def test_a_link_in_place_of_the_folder_is_refused(self):
+        (self.root / "experiments").rename(self.root / "outside")
+        (self.root / "experiments").symlink_to("outside")
+        status, output = self.run_check()
+        self.assertEqual(status, 1, output)
+        self.assertIn("::error::experiments is not a regular file.", output)
+
+    def test_every_refused_file_is_named_on_a_line_of_its_own(self):
+        self.write("experiments/b\n::stop-commands::x", "\0")
+        self.write("experiments/c", "\0")
+        status, output = self.run_check()
+        self.assertEqual(status, 1, output)
+        self.assertEqual(output.count("holds a character that cannot be printed.\n"), 2)
+        self.assertNotIn("\n::stop-commands::", output)
 
 
 class PlaceTests(ExperimentTests):
