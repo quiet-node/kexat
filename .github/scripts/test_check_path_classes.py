@@ -102,6 +102,13 @@ EXPECTED = [
     ("experiments/CLEANUP.md", 2, M),
     ("experiments/verify-clean.sh", 2, M),
     ("experiments/TEMPLATE.md", 2, M),
+    # Spike folders raised to S3 (ADR 0047, AGENTS.md section 8).
+    ("experiments/F2-S-5/README.md", 3, M),
+    ("experiments/F5-SP-6/README.md", 3, M),
+    ("experiments/F5-SP-1/README.md", 3, M),
+    ("experiments/QA-S-1/README.md", 3, M),
+    ("experiments/SA-S-12/bins/courier/src/main.rs", 3, M),
+    ("experiments/F2-S-6/crates/exchange/src/lib.rs", 3, M),
     ("vendor/zeroize/src/lib.rs", 2, M),
     ("third_party/age/cmd/age/age.go", 2, M),
     ("Cargo.lock", 2, N),
