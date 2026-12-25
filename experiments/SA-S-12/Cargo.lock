@@ -3,6 +3,21 @@
 version = 4
 
 [[package]]
+name = "accounts"
+version = "0.0.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "job-file"
+version = "0.0.0"
+dependencies = [
+ "jobframe",
+ "spike-sys",
+]
+
+[[package]]
 name = "jobframe"
 version = "0.0.0"
 dependencies = [
@@ -19,6 +34,8 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 name = "spike-core"
 version = "0.0.0"
 dependencies = [
+ "accounts",
+ "job-file",
  "jobframe",
  "spike-sys",
 ]

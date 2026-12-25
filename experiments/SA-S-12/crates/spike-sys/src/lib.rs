@@ -7,6 +7,7 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 
 mod clock;
+mod launch;
 #[cfg(target_os = "macos")]
 mod peer;
 mod process;
@@ -16,6 +17,7 @@ mod secret;
 mod wait;
 
 pub use clock::now_ms;
+pub use launch::take_launch_socket;
 #[cfg(target_os = "macos")]
 pub use peer::{PeerToken, peer_token, peer_uid};
 pub use process::{disable_core_dumps, exit_now};

@@ -5,9 +5,11 @@
 #![forbid(unsafe_code)]
 
 mod handoff;
+mod service;
 mod slots;
 
 #[cfg(target_os = "macos")]
 pub use handoff::Kernel;
 pub use handoff::{Checks, HandOff, NoJob, PeerSource, PeerToken, hand_off};
+pub use service::serve;
 pub use slots::{Busy, SessionId, Setting, Slot, Slots};

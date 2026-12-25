@@ -5,5 +5,9 @@ edition = "2024"
 publish = false
 
 [dependencies]
+job-file = { path = "../../crates/job-file" }
 jobframe = { path = "../../crates/jobframe" }
 spike-sys = { path = "../../crates/spike-sys" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+accounts = { path = "../../crates/accounts" }
