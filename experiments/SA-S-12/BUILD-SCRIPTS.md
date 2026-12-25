@@ -19,7 +19,7 @@ The other packages in `Cargo.lock` are the crates of the experiments. None of th
 
 - **Reads:** environment variables only, each by its name: `RUSTC`, `RUSTC_WRAPPER`, `LIBC_BUILD_VERBOSE`, `LIBC_CI`, six `CARGO_CFG_TARGET_*` and `CARGO_FEATURE_*` values that Cargo sets, the `CARGO_CFG_LIBC_UNSTABLE_*` and `RUST_LIBC_UNSTABLE_*` switches, and `WIND_RELEASE_ID` when the target is VxWorks. It opens no file and does not list the environment.
 - **Writes:** lines for Cargo on its standard output (`rerun-if-changed`, `rerun-if-env-changed`, `rustc-cfg`, `rustc-check-cfg`, `warning`). It writes no file.
-- **Starts:** the compiler, as `$RUSTC --version`, a second time with `--rustc` if the first answer comes from clippy. If `RUSTC_WRAPPER` is set, it starts that program with the compiler as its argument, so the variable decides which program runs. `emcc -dumpversion` starts only for an Emscripten target, and `freebsd-version` only for a FreeBSD target with `LIBC_CI` set. Neither applies to the Linux and macOS targets used here.
+- **Starts:** the compiler, as `$RUSTC --version`, and a second time if the first answer comes from clippy. If `RUSTC_WRAPPER` is set, it starts that program with the compiler as its argument (and `--rustc` the second time), so the variable decides which program runs. `emcc -dumpversion` starts only for an Emscripten target, and `freebsd-version` only for a FreeBSD target with `LIBC_CI` set and `CARGO_CFG_LIBC_UNSTABLE_FREEBSD_VERSION` not set. Neither applies to the Linux and macOS targets used here.
 - **Contacts:** nothing. It has no network code.
 
 ## Files that the source includes while it is compiled
@@ -28,4 +28,4 @@ A macro such as `include_str!` can read a file of the machine during compilation
 
 ## Result
 
-No finding. Second reader: not yet.
+No finding. A second reader read the same files on 2026-12-25, `build.rs` in full, with the same result.
