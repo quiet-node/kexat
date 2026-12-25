@@ -543,6 +543,14 @@ The CTO session records each decision it takes under this rule in one plain comm
 
 A comment carries none of the headings that AGENTS.md section 10 reserves for the `crypto-review` skill and no text that contains `keel-review`. The record does not replace the ADR flow: a change to an ADR, a PD row or a ruling in PRD section 21 still lands by pull request on the bar of the merge rule, with the approval comment that the amendment "engineering records approved by the CTO session" asks for.
 
+### Limits that the CTO session adds
+
+These three points come from the CTO session (2026-12-25), not from the owner's decision. They only tighten that decision, since each narrows what the CTO session may decide or how it may record it.
+
+- **A question that may touch cryptography.** A ruling of the CTO session on such a question, under this rule or as an engineering matter under PRD PD-112, is never given in a plain comment alone. It lands by a pull request that writes it into the record it concerns or into a PD row. That pull request gets a cryptography decision (AGENTS.md section 10) that covers the ruling itself, whatever the class of the pull request, and nothing rests on the ruling before it merges. This also holds for a ruling presented as a reading of the records, for a finding that a spike result does not contradict the design, and for a choice that a spike row leaves open, for example which TLS provider `F2/S-6` tries first. Any doubt counts as touching cryptography.
+- **A failure of `F1/SP-14` or `F1/SP-16`.** What follows from it stays with the maintainers (AGENTS.md section 6), whatever mechanism is proposed instead, one that the CTO session judges equally strong included.
+- **PRD OQ-109 (the value-seal nonce).** Its row says that no agent decides it. The CTO session is an agent session, so the question stays with the maintainers.
+
 ### Three questions decided with it
 
 The owner decided three open questions in the same decision, each as its record recommended: PRD OQ-113 (a class is raised only through the path table; ADR 0058, amendment of 2026-12-24 on that rule), PRD OQ-146 (the 0.1 versions of the spike gates) and part (2) of PRD OQ-107 (a guest result counts for the bounds of `F2/S-6` (55 seconds plus 1 second) and `SA/S-23` (one minute); both in the ADR 0059 amendment of 2026-12-24 that cites PD-144). Parts (1) and (3) of PRD OQ-107 stay open.
@@ -550,7 +558,7 @@ The owner decided three open questions in the same decision, each as its record 
 ### Read with this amendment
 
 - **Amendment "engineering records approved by the CTO session", bullet "Text that names the maintainers as the one who decides".** A decision named there also moves to the CTO session when it is none of the three kinds, if it is purely technical as defined above. The rest of the bullet stands: every other condition of the text stays, and a row about a guard stays with the maintainers when its answer would relax that guard.
-- **The same amendment, the stop-and-ask cases of AGENTS.md section 9.** A disagreement between documents that the priority order does not settle, and a spike result that contradicts the design, go to the CTO session when the question is purely technical. For these two only, being a case of section 9 does not by itself make the question fall under the section 8 case "settles a case section 9 sends to maintainers"; every other case still applies to it. A new dependency, a new process boundary, a new claim and a doubt whether something is a guard are still raised to the maintainers.
+- **The same amendment, the stop-and-ask cases of AGENTS.md section 9.** A disagreement between documents that the priority order does not settle, and a spike result that contradicts the design, go to the CTO session when the question is purely technical, a failure of `F1/SP-14` or `F1/SP-16` excepted. For these two only, being a case of section 9 does not by itself make the question fall under the section 8 case "settles a case section 9 sends to maintainers"; every other case still applies to it. A new dependency, a new process boundary, a new claim and a doubt whether something is a guard are still raised to the maintainers.
 - **The paragraph "Maintainers also keep every ruling the records give them".** It keeps product and money, the ruling to merge after a round that Keel ends `stopped`, and an open blocking cryptography finding with the maintainers. For any other ruling, the rule above applies.
 - **Text that calls PRD OQ-113 open.** Read: closed by PRD PD-144, with the rule of ADR 0058 kept.
 
@@ -564,7 +572,7 @@ The owner decided three open questions in the same decision, each as its record 
 
 ### Accepted compromises
 
-The CTO session itself judges whether a question is purely technical, and no check enforces that. The record of each decision makes the judgement visible, so that the maintainers can check it later and reverse it.
+The CTO session itself judges whether a question is purely technical and whether it may touch cryptography, and no check enforces either. The record of each decision makes the first judgement visible, so that the maintainers can check it later and reverse it; for the second, any doubt counts as touching cryptography.
 
 ### Evidence
 
