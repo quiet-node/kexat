@@ -545,7 +545,7 @@ A comment carries none of the headings that AGENTS.md section 10 reserves for th
 
 ### Three questions decided with it
 
-The owner decided three open questions in the same decision, each as its record recommended: PRD OQ-113 (a class is raised only through the path table; ADR 0058, amendment of 2026-12-24 on that rule), PRD OQ-146 (the 0.1 versions of the spike gates) and part (2) of PRD OQ-107 (a guest result counts for the bounds of `F2/S-6` (55 seconds plus 1 second) and `SA/S-23` (one minute); both in the ADR 0059 amendment of 2026-12-24 that cites PD-144).
+The owner decided three open questions in the same decision, each as its record recommended: PRD OQ-113 (a class is raised only through the path table; ADR 0058, amendment of 2026-12-24 on that rule), PRD OQ-146 (the 0.1 versions of the spike gates) and part (2) of PRD OQ-107 (a guest result counts for the bounds of `F2/S-6` (55 seconds plus 1 second) and `SA/S-23` (one minute); both in the ADR 0059 amendment of 2026-12-24 that cites PD-144). Parts (1) and (3) of PRD OQ-107 stay open.
 
 ### Read with this amendment
 
