@@ -90,6 +90,15 @@ class ScriptTests(ExperimentTests):
             self.assertIn(f"passed: experiments/{name}\n", output)
         self.assertIn("3 passed, 0 failed, 0 not run", output)
 
+    def test_every_run_says_what_a_green_run_does_not_show(self):
+        text = "A green run is no spike result, no checked test vector and no evidence for the cryptography gate (ADR 0042)."
+        for script, expected in ((PASSES, 0), ("#!/bin/sh\necho 'ok: a check'\nexit 1\n", 1)):
+            with self.subTest(expected=expected):
+                self.write("experiments/test-a.sh", script)
+                status, output = self.run_check()
+                self.assertEqual(status, expected, output)
+                self.assertEqual(output.splitlines().count(text), 1)
+
     def test_starts_a_test_with_the_shell_of_its_first_line(self):
         self.write("stub/sh", '#!/bin/bash\necho "ok: started by sh"\n', 0o755)
         self.write("stub/bash", '#!/bin/sh\necho "ok: started by bash"\n', 0o755)

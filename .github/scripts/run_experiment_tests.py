@@ -21,7 +21,8 @@ on the base branch is not taken for a removed one. One failed test does not stop
 
 This file runs only on a GitHub-hosted runner, because nothing under `experiments/` may be
 executed on a development machine (ADR 0042, amendment of 2026-12-25). That amendment and
-ADR 0054 say what a test may do and call. A green run is never the result of a spike.
+ADR 0054 say what a test may do and call. A green run is no spike result, no checked test
+vector and no evidence for the cryptography gate, and each run prints that.
 
 Exit codes: 0 when every test passed; 1 when one failed or is gone, or when none ran; 2 on a
 wrong call, another machine or a commit that git cannot read.
@@ -47,6 +48,7 @@ TEST = re.compile(r"experiments/(?:.*/)?(?:test-[^/]*\.sh|test_[^/]*\.py)", re.D
 # The top folder of a spike, or a deeper folder with a lock file of its own.
 WORKSPACE = re.compile(r"(experiments/[^/]+)/Cargo\.toml|(experiments/.+)/Cargo\.lock", re.DOTALL)
 NO_CARGO = "no accepted record admits cargo and outside packages for this job (ADR 0054)"
+NO_RESULT = "A green run is no spike result, no checked test vector and no evidence for the cryptography gate (ADR 0042)."
 SHELLS = {b"#!/bin/sh": "sh", b"#!/bin/bash": "bash"}
 # No outside package, no PYTHON* variable, no __pycache__ in the checkout. -I would also hide
 # the file that a test imports from its own folder.
@@ -148,6 +150,7 @@ def main():
     print(f"{passed} passed, {failed} failed, {not_run} not run")
     for folder in workspaces_in(head):
         print(f"Rust tests not run: {folder}: {NO_CARGO}")
+    print(NO_RESULT)
     if passed + failed == 0:
         print("::error::No test ran.")
         return 1
