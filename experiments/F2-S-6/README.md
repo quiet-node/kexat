@@ -43,7 +43,7 @@ A server that never reads a large request body has no case.
 A choice here holds for this experiment only.
 
 - `Host` carries the port only when it is not 443.
-- The path rules are applied as ADR 0057 words them. It does not name a path that ends in `/..` or dots written with percent signs, so neither is refused.
+- The path rules are those of ADR 0057, with the longer list of its amendment of 2026-12-25, which is Proposed. No pass criterion of the row names a path form, so the `path` cases carry no criterion. If the amendment changes before it is accepted, the check and these cases change with it.
 - The private ranges are a list in `crates/exchange/src/address.rs`. Addresses are tried in the order of the answer, with the time that is left.
 - The idle limit starts again with each read or write after the connection is made.
 - Refused as malformed: two `Content-Length` headers even when they are equal, control characters other than the tab in a header value or reason phrase, a line end without CR, and any response whose `Upgrade` header names `h2c`.
@@ -60,7 +60,7 @@ A choice here holds for this experiment only.
   - `crates/exchange`: the client. The request writer, the address check, the response decoder, the scrub, the reply, and the run of one job with its deadlines and wipes.
   - `crates/echo-forms`: for tests only. Generated values and each form in which a server can send a text back.
   - `crates/kit`: for tests only. The test servers for TCP and DNS, the driver that plays the core, the reader of the case files, the generated cases and the judge. Its programs are `run-cases`, `stand-in` (the courier's code without launchd, accounts and a sandbox), `test-server` and `dns-server`.
-  - `cases/`: the sets `writer`, `decode`, `stall` and `address`, each with its table `cases.tsv`. The columns are explained in `crates/kit/src/cases.rs`. No file holds a value: each run generates its own.
+  - `cases/`: the sets `writer`, `decode`, `stall`, `address` and `path`, each with its table `cases.tsv`. The columns are explained in `crates/kit/src/cases.rs`. No file holds a value: each run generates its own.
   - `../SA-S-12`: the frames, the locked buffer, the event log, the job files and the outer part of the courier come from there by path. Both folders must be at the same commit: `<short hash>`.
   - Not written yet: the TLS part, its test server and certificates, the recorder of connections and lookups, and the scripts that prepare the guest.
 - **How to build and run it:** in this folder.

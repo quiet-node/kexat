@@ -163,6 +163,60 @@ fn a_target_that_breaks_the_path_grammar_is_refused() {
     }
 }
 
+/// A server may decode the path once or twice before it resolves dot segments, so each of these can
+/// reach another resource than the one the path seems to name.
+#[test]
+fn a_path_that_a_server_may_read_as_another_one_is_refused() {
+    for target in [
+        "/.",
+        "/..",
+        "/a/.",
+        "/a/..",
+        "/a/..?b=c",
+        "/a/./b",
+        "/./a",
+        "/a/%2e%2e/b",
+        "/a/%2E%2E/b",
+        "/a/%2e%2E",
+        "/a/.%2e/b",
+        "/a/%2e./b",
+        "/a/%2e/b",
+        "/a/..;/b",
+        "/a/.;b=c/d",
+        "/a/%2e%2e;b/c",
+        "/a/..%3b/c",
+        "/a/..%3B",
+        "/a/b%2f..%2fc",
+        "/a/b%2F..",
+        "/a/..%2fb",
+        "/a/b%2f%2e%2e/c",
+        "/a/b%252f..%252fc",
+        "/a%252fb",
+        "/a%252Fb/c",
+        "/a/b%5cc",
+        "/a/..%5Cb",
+        "/a/%252e%252e/b",
+        "/a/b%255cc",
+        "/a/b%2500",
+        "/a/b%2541",
+        "/a/b%25252fc",
+        "/a/b%00",
+        "/a/b%00.txt",
+        "/a/b%0d%0aX-A:%201",
+        "/a/b%09",
+        "/a/b%1F",
+        "/a/b%7f",
+        "/a/%c0%ae%c0%ae/b",
+        "/a/b%c0%afc",
+        "/a/b%e0%80%af",
+        "/a/b%ff",
+        "/a/caf%e9",
+    ] {
+        let target = target.as_bytes();
+        assert!(is_refused(Request { target, ..GOOD }), "{target:?}");
+    }
+}
+
 #[test]
 fn a_target_inside_the_path_grammar_is_accepted() {
     for target in [
@@ -172,6 +226,15 @@ fn a_target_inside_the_path_grammar_is_accepted() {
         "/@me/a:b",
         "/a?u=https://b.example/?x",
         "/a..b/...",
+        "/.well-known/a",
+        "/a/..b/b../c;d=..",
+        "/a//b/",
+        "/a/%2F/b",
+        "/a/b%252Fc",
+        "/a/100%25",
+        "/a/100%25/b%25zz",
+        "/a/caf%C3%A9",
+        "/a?b=%2e%2e&c=%5c%0A%252e%ff",
     ] {
         let target = target.as_bytes();
         assert!(Request { target, ..GOOD }.check().is_ok(), "{target:?}");

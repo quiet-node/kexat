@@ -1,7 +1,8 @@
 //! The request writer: checks every part of a job, then writes the request head.
 //!
-//! The rules are those of ADR 0057 (the request writer, and the send-time checks of its amendment
-//! of 2026-12-21) and of SA 4.9.1. A part that breaks a rule refuses the job. Nothing is repaired,
+//! The rules are those of ADR 0057 (the request writer, the send-time checks of its amendment of
+//! 2026-12-21 and the path refusals of its proposed amendment of 2026-12-25) and of SA 4.9.1. A part
+//! that breaks a rule refuses the job. Nothing is repaired,
 //! and the error does not say which part or byte broke the rule.
 
 use std::io::{self, Write};
@@ -270,32 +271,65 @@ fn is_host(host: &[u8]) -> bool {
 fn is_target(target: &[u8]) -> bool {
     let question = target.iter().position(|&byte| byte == b'?');
     let (path, query) = target.split_at(question.unwrap_or(target.len()));
-    let Some(after_slash) = path.strip_prefix(b"/") else {
-        return false;
-    };
-    let first_segment = after_slash.split(|&byte| byte == b'/').next();
-    !after_slash.starts_with(b"/")
+    path.starts_with(b"/")
+        && !path.starts_with(b"//")
         && is_escaped_text(path, b"/:@")
         && is_escaped_text(query, b"/:@?")
-        && !target.windows(4).any(|part| part == b"/../")
-        && !first_segment.is_some_and(|segment| {
-            segment
-                .windows(3)
-                .any(|part| part.eq_ignore_ascii_case(b"%2f"))
-        })
+        && !query.windows(4).any(|part| part == b"/../")
+        && is_unambiguous_path(path)
+}
+
+/// Whether a server that decodes `path`, once or twice, still finds the resource that it names
+/// (ADR 0057, amendment of 2026-12-25). The decoded copy serves this check only: the path is
+/// sent as it came.
+fn is_unambiguous_path(path: &[u8]) -> bool {
+    let mut decoded = Vec::with_capacity(path.len());
+    let mut in_first_segment = true;
+    let mut rest = path;
+    while let Some((&byte, after)) = rest.split_first() {
+        let Some((octet, after)) = split_octet(rest) else {
+            in_first_segment &= byte != b'/' || decoded.is_empty();
+            decoded.push(byte);
+            rest = after;
+            continue;
+        };
+        // An encoded slash may be encoded twice. No other octet may.
+        let twice = if octet == b'%' {
+            split_hex(after)
+        } else {
+            None
+        };
+        let (octet, after) = match twice {
+            Some((b'/', after)) => (b'/', after),
+            Some(_) => return false,
+            None => (octet, after),
+        };
+        if octet == b'\\' || octet.is_ascii_control() || (octet == b'/' && in_first_segment) {
+            return false;
+        }
+        decoded.push(octet);
+        rest = after;
+    }
+    std::str::from_utf8(&decoded).is_ok_and(|path| !path.split('/').any(is_dot_segment))
+}
+
+/// `.` or `..`, alone or before the parameters of the segment.
+fn is_dot_segment(segment: &str) -> bool {
+    let name = segment.split(';').next();
+    matches!(name, Some("." | ".."))
+}
+
+/// The percent-encoded octet at the start of `text`, and the text after it.
+fn split_octet(text: &[u8]) -> Option<(u8, &[u8])> {
+    split_hex(text.strip_prefix(b"%")?)
 }
 
 /// Unreserved characters, sub-delimiters and percent-encoded octets of RFC 3986, and `extra`.
 fn is_escaped_text(text: &[u8], extra: &[u8]) -> bool {
     let mut rest = text;
     while let Some((&byte, after)) = rest.split_first() {
-        rest = if byte == b'%' {
-            match after {
-                [high, low, tail @ ..] if high.is_ascii_hexdigit() && low.is_ascii_hexdigit() => {
-                    tail
-                }
-                _ => return false,
-            }
+        rest = if let Some((_, after)) = split_octet(rest) {
+            after
         } else if byte.is_ascii_alphanumeric()
             || b"-._~!$&'()*+,;=".contains(&byte)
             || extra.contains(&byte)
@@ -306,4 +340,14 @@ fn is_escaped_text(text: &[u8], extra: &[u8]) -> bool {
         };
     }
     true
+}
+
+/// The octet that the two hex digits at the start of `text` stand for, and the text after them.
+fn split_hex(text: &[u8]) -> Option<(u8, &[u8])> {
+    let [high, low, after @ ..] = text else {
+        return None;
+    };
+    let digit = |&byte| char::from(byte).to_digit(16);
+    let octet = digit(high)? * 16 + digit(low)?;
+    Some((u8::try_from(octet).ok()?, after))
 }

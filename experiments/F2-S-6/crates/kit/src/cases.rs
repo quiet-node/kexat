@@ -4,7 +4,8 @@
 //! between its columns and their names in its first line. A line that starts with `#` is a note.
 //!
 //! - `id`: the set and three digits. A number is never used again.
-//! - `criterion`: the pass criterion of the row that the case belongs to.
+//! - `criterion`: the pass criterion of the row that the case belongs to, or `-` for a rule that no
+//!   criterion of the row names.
 //! - `what`: the case in a few words.
 //! - `job`: a file in the form of the `job-file` crate, where `@PORT` stands for the port of the
 //!   server in hex.
@@ -34,7 +35,7 @@ use crate::text::unescape;
 const COLUMNS: &str = "id\tcriterion\twhat\tjob\tserver\tcore\tcode\treason\tconnections\trequest\t\
                        reply\tend_ms\tevents";
 /// The sets that have a folder.
-const FILE_SETS: [&str; 4] = ["writer", "decode", "stall", "address"];
+const FILE_SETS: [&str; 5] = ["writer", "decode", "stall", "address", "path"];
 /// Length of the value of a case from a file.
 const VALUE_LEN: usize = 40;
 
@@ -42,7 +43,7 @@ const VALUE_LEN: usize = 40;
 pub struct Case {
     /// The set and three digits.
     pub id: String,
-    /// The pass criterion that the case belongs to.
+    /// The pass criterion that the case belongs to, or `-`.
     pub criterion: String,
     /// The case in a few words.
     pub what: String,

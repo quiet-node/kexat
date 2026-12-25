@@ -1,0 +1,6 @@
+GET /v1/a%2Fb/c%252Fd/..e//100%25/caf%C3%A9?f=%2e%2e%5c%0A HTTP/1.1\r\n
+Host: a127-0-0-1.test:@PORT\r\n
+Authorization: Bearer @VALUE\r\n
+Accept-Encoding: identity\r\n
+Connection: close\r\n
+\r\n

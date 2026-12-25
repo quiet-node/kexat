@@ -1,0 +1,28 @@
+# The path refusals of ADR 0057, the proposed ones included. No pass criterion of the row names them.
+id	criterion	what	job	server	core	code	reason	connections	request	reply	end_ms	events
+path-001	-	backslash	backslash.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-002	-	fragment	fragment.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-003	-	at sign before the first slash	at-sign.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-004	-	two dots between slashes	dots.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-005	-	two dots at the end	dots-last.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-006	-	one dot between slashes	dot.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-007	-	one dot at the end	dot-last.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-008	-	two encoded dots in lower case	dots-encoded-lower.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-009	-	two encoded dots in upper case	dots-encoded-upper.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-010	-	a plain and an encoded dot	dots-mixed.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-011	-	one encoded dot	dot-encoded.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-012	-	two dots with a parameter	dots-parameter.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-013	-	two dots with an encoded semicolon	dots-parameter-encoded.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-014	-	two dots between encoded slashes	dots-encoded-slash.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-015	-	encoded slash in the first segment in lower case	slash-first-lower.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-016	-	encoded slash in the first segment in upper case	slash-first-upper.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-017	-	slash encoded twice in the first segment	slash-first-twice.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-018	-	encoded backslash	backslash-encoded.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-019	-	two dots encoded twice	dots-twice.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-020	-	letter encoded twice	letter-twice.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-021	-	encoded NUL	nul-encoded.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-022	-	encoded CR and LF	line-end-encoded.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-023	-	encoded 0x7F	delete-encoded.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-024	-	dots in overlong UTF-8	overlong.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-025	-	octet that is not UTF-8	not-utf-8.job	hold.steps	read	12	0	0	-	-	any	wiped value,reply,exit done
+path-026	-	path that is allowed	allowed.job	no-content.steps	read	0	0	1	allowed.request	-	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
