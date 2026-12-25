@@ -165,6 +165,7 @@ fn a_courier_that_ends_or_stays_silent_gives_the_two_reasons_of_the_core() {
     // Without a courier socket there is nothing to connect to.
     let ended = "failure Upstream(CourierEnded)\n";
     assert_eq!(core.ask("agent.sock", "7 long\n"), ended);
+    assert_eq!(core.job_columns()[12], "Call(NotFound)");
 
     couriers(&core.0, 2, |mut socket| {
         write_ready(&mut socket).unwrap();

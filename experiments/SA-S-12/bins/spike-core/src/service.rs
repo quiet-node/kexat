@@ -259,8 +259,12 @@ impl<P: PeerSource> Core<P> {
     fn run(&self, file: JobFile, asked_ms: u64, trace: &mut Trace) -> Outcome {
         let deadline_ms = asked_ms.saturating_add(file.total_ms().into());
         let is_send = file.is_send();
-        let Ok(socket) = UnixStream::connect(self.root.join("courier/job.sock")) else {
-            return Outcome::CourierEnded;
+        let socket = match UnixStream::connect(self.root.join("courier/job.sock")) {
+            Ok(socket) => socket,
+            Err(error) => {
+                trace.stop = Some(NoJob::Call(error.kind()));
+                return Outcome::CourierEnded;
+            }
         };
         trace.connected_ms = Some(now_ms());
         let hand_off = hand_off(
