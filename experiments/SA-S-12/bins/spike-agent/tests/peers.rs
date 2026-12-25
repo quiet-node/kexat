@@ -1,14 +1,16 @@
 //! Each peer against a planted other side.
 
-use std::fs;
+use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
 
 use jobframe::{Job, read_job, read_ready};
-use spike_agent::{load, push, squat};
+use spike_agent::{direct, load, push, squat};
+use test_channel::TestChannel;
 
 const UPDATE: &str = "\
 0011 7570646174652e6578616d706c65
@@ -124,5 +126,50 @@ fn a_pushed_job_is_a_whole_one_and_the_answer_is_counted() {
     assert_eq!(lines[1][1], "0");
     let send = format!("{UPDATE}0019 @VALUE\n");
     assert!(push(&path, &send, &mut out).is_err());
+    fs::remove_dir_all(run).unwrap();
+}
+
+#[test]
+fn a_direct_request_reaches_the_server_and_gives_its_status() {
+    let run = folder("direct");
+    let events = run.join("events");
+    File::create(&events).unwrap();
+    let value = run.join("value");
+    fs::write(&value, "throwaway-direct").unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut head = String::new();
+        let mut lines = BufReader::new(socket.try_clone().unwrap());
+        while !head.ends_with("\r\n\r\n") {
+            assert_ne!(lines.read_line(&mut head).unwrap(), 0);
+        }
+        thread::sleep(Duration::from_millis(50));
+        socket
+            .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        head
+    });
+    // The host is 127.0.0.1, recorded as private, and the header is `X-Key`.
+    let job = format!(
+        "0010 3132372e302e302e31\n0011 3132372e302e302e31\n0012 {port:04x}\n0013 01\n\
+         0014 474554\n0015 2f\n0016 \n0017 582d4b6579\n0018 \n0019 @VALUE\n\
+         001b 00001388\n001c 000003e8\n"
+    );
+    let channel = TestChannel::open(&events).unwrap();
+    let mut out = Vec::new();
+    direct(&job, &value, &channel, &mut out).unwrap();
+    let head = server.join().unwrap();
+    assert!(
+        head.to_ascii_lowercase()
+            .contains("x-key: throwaway-direct")
+    );
+    let lines = columns(&out);
+    assert!(lines[0][0].parse::<u64>().unwrap() >= 50);
+    assert_eq!(lines[0][1], "status 204");
+    assert!(direct(UPDATE, &value, &channel, &mut out).is_err());
+    fs::write(&value, "").unwrap();
+    assert!(direct(&job, &value, &channel, &mut out).is_err());
     fs::remove_dir_all(run).unwrap();
 }

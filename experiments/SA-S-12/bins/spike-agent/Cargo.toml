@@ -5,6 +5,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
+exchange = { path = "../../../F2-S-6/crates/exchange" }
 job-file = { path = "../../crates/job-file" }
 jobframe = { path = "../../crates/jobframe" }
 spike-sys = { path = "../../crates/spike-sys" }
+test-channel = { path = "../../crates/test-channel" }

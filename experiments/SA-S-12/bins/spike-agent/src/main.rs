@@ -1,5 +1,6 @@
-//! `spike-agent load <run folder> <plan file>`, `spike-agent squat <socket> <connections>` or
-//! `spike-agent push <socket> <update job file>`. The records go to standard output.
+//! `spike-agent load <run folder> <plan file>`, `spike-agent squat <socket> <connections>`,
+//! `spike-agent push <socket> <update job file>` or
+//! `spike-agent direct <send job file> <value file> <event file>`. The records go to standard output.
 
 #![forbid(unsafe_code)]
 
@@ -7,7 +8,8 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::{env, fs, io};
 
-use spike_agent::{load, push, squat};
+use spike_agent::{direct, load, push, squat};
+use test_channel::TestChannel;
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
@@ -24,6 +26,10 @@ fn main() -> ExitCode {
         ["push", socket, job] => {
             fs::read_to_string(job).and_then(|job| push(Path::new(socket), &job, out))
         }
+        ["direct", job, value, events] => fs::read_to_string(job).and_then(|job| {
+            let channel = TestChannel::open(Path::new(events))?;
+            direct(&job, Path::new(value), &channel, out)
+        }),
         _ => Err(io::ErrorKind::InvalidInput.into()),
     };
     match done {

@@ -1,9 +1,11 @@
 //! The other side of each spike socket: agents and the owner that ask the core for work, a program
-//! that sits on the courier's socket, and a program that pushes a job to the courier.
+//! that sits on the courier's socket, a program that pushes a job to the courier, and one that makes
+//! a request itself, to compare its time.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
@@ -11,14 +13,17 @@ use std::thread;
 use std::time::Duration;
 
 use job_file::JobFile;
-use jobframe::{write_job, write_ready};
-use spike_sys::{Timed, now_ms};
+use jobframe::{read_send_reply, write_job, write_ready};
+use spike_sys::{SecretBuffer, Timed, now_ms};
+use test_channel::TestChannel;
 
 /// Longer than any job may take (SA 4.9.1), so that a missing answer of the core shows as such.
 const ANSWER_MS: u64 = 70_000;
 const ANSWER_CAP: u64 = 256;
 /// How long a planted peer listens for bytes that must not come. A choice of this spike.
 const PEER_MS: u64 = 5_000;
+/// The cap of the value field (ADR 0060 section 4).
+const VALUE_CAP: u64 = 64 * 1024;
 
 /// One line of a load plan.
 struct Request<'a> {
@@ -133,6 +138,63 @@ pub fn push(path: &Path, job: &str, out: &mut impl Write) -> io::Result<()> {
     // A courier that has refused this account already closed its end. The count shows it.
     let _ = write_job(&mut stream, &job);
     count(stream, out)
+}
+
+/// Makes the request of the send job `job` in this process, through the same exchange code as the
+/// courier but with no core, no launch and no queue, and writes the milliseconds it took and the
+/// answer. This is the direct request of item (8). The name lookup and the TLS handshake are new for
+/// each process, so one process makes one request.
+///
+/// # Errors
+///
+/// `InvalidData` for a file that is no send job or a value of no length, or the error of the value
+/// file, of the socket pair or of `out`.
+pub fn direct(
+    job: &str,
+    value: &Path,
+    channel: &TestChannel,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    let file = JobFile::read(job).map_err(|_| ErrorKind::InvalidData)?;
+    if !file.is_send() {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let total_ms = file.total_ms();
+    let job = file
+        .into_job(total_ms, || read_value(value))
+        .map_err(|_| ErrorKind::InvalidData)?;
+    let (near, far) = UnixStream::pair()?;
+    near.set_nonblocking(true)?;
+    let start_ms = now_ms();
+    let mut near = Timed::new(near, start_ms.saturating_add(ANSWER_MS));
+    let (end_ms, answer) = thread::scope(|scope| {
+        let reader = scope.spawn(move || {
+            let reply = read_send_reply(&mut near);
+            (now_ms(), reply)
+        });
+        // The answer that is read tells how it ended.
+        let _ = exchange::run::run(job, &far, start_ms, channel);
+        drop(far);
+        reader.join().map_err(|_| io::Error::from(ErrorKind::Other))
+    })?;
+    let took_ms = end_ms.saturating_sub(start_ms);
+    match answer {
+        Ok(Ok(response)) => writeln!(out, "{took_ms}\tstatus {}", response.status),
+        Ok(Err(failure)) => writeln!(out, "{took_ms}\tfailure {failure:?}"),
+        Err(_) => writeln!(out, "{took_ms}\terror"),
+    }
+}
+
+fn read_value(path: &Path) -> io::Result<SecretBuffer> {
+    let mut file = File::open(path)?;
+    let len = file.metadata()?.len();
+    if len == 0 || len > VALUE_CAP {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let len = usize::try_from(len).map_err(|_| ErrorKind::InvalidData)?;
+    let mut value = SecretBuffer::new(len)?;
+    file.read_exact(value.bytes_mut())?;
+    Ok(value)
 }
 
 /// Counts the bytes until the other side closes or the time is over.

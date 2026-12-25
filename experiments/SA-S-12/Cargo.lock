@@ -55,9 +55,11 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 name = "spike-agent"
 version = "0.0.0"
 dependencies = [
+ "exchange",
  "job-file",
  "jobframe",
  "spike-sys",
+ "test-channel",
 ]
 
 [[package]]
