@@ -322,6 +322,11 @@ if [ -z "$faults" ]; then
     expect_fault "another spike's cleanup after the new private note" '/^\*\*First,/{h;d;};/^\*\*Before step 1,/G' QA-S-1/README.md
     expect_fault "a deletion in the first step" 's/^1\. /1. Shut the guest down and delete it. /' F5-SP-6/README.md
     expect_fault "an allowed deletion in the first step" 's/^1\. /1. For row 5, delete both guests in UTM, with their data. /' QA-S-5/README.md
+    expect_fault "an allowed deletion before the steps" '1s/$/ For row 5, delete both guests in UTM, with their data./' QA-S-5/README.md
+    expect_fault "a deletion of \"your guest\"" 's/^1\. /1. Delete your guest now. /' F5-SP-6/README.md
+    expect_fault "a deletion of a VM" 's/^1\. /1. Then erase both VMs. /' QA-S-5/README.md
+    expect_fault "a deletion called the clean-up" 's/^1\. /1. Deleting the guest is all the clean-up you need. /' F5-SP-6/README.md
+    expect_fault "a deletion that cleans up" 's/^1\. /1. Deleting the guest cleans up. /' F5-SP-6/README.md
     expect_fault "a removal in the first step" 's/^1\. /1. Remove the guest now. /' F5-SP-6/README.md
     expect_fault "a deletion after the order of the guide" 's/do not repeat the run in this guest\./delete the guest (2 minutes)./' F5-SP-1/README.md
     expect_fault "another form of the link to the guide" 's:^1\. :1. Follow [the guide][g], [g]\: ../CLEANUP.md. :' F5-SP-6/README.md
