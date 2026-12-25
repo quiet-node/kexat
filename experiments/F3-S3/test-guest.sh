@@ -28,9 +28,11 @@ stub() { # path, body
 }
 
 mkdir "$tmp/bin" "$tmp/F3-S3"
-for tool in dirname grep gzip tar tee; do ln -s "$(command -v "$tool")" "$tmp/bin/$tool"; done
+for tool in dirname grep gzip tee; do ln -s "$(command -v "$tool")" "$tmp/bin/$tool"; done
 stub "$tmp/bin/sysctl" 'if [ "$*" = "-n kern.hv_vmm_present" ]; then echo "${GUEST-1}"; fi'
 stub "$tmp/bin/id" 'echo "${USER_ID-501}"'
+stub "$tmp/bin/tar" '[ -z "${TAR_FAILS-}" ] || { echo part; exit 1; }
+exec '"$(command -v tar)"' "$@"'
 # The administrator's right lasts from a command that ran with it until -k takes it back.
 stub "$tmp/bin/sudo" 'echo "ADMIN $*" >>"$CALLS"
 case "$*" in
@@ -56,6 +58,7 @@ esac'
 stub "$tmp/F3-S3/run.sh" 'PATH=/usr/bin:/bin
 echo "probe $1" >>"$CALLS"
 [ -z "${PROBE_STOPS-}" ] || { echo "REFUSED: SIP is off" >&2; exit 1; }
+[ -z "${PROBE_BREAKS-}" ] || { printf "read\t%s\tcat\texit 0\n" "$PROBE_BREAKS"; exit 130; }
 if [ "$1" = override ]; then read -r answer; echo "typed $answer" >>"$CALLS"; fi
 runs="$HOME/kexat-spike-F3-S3"
 mkdir -p "$runs"
@@ -227,6 +230,11 @@ for mode in baseline fda; do
     [ "$status" -eq 0 ]
     check "$mode can be repeated after an unproven grant" $?
 done
+new_home
+export_only GRANT=unproven baseline
+run fda
+refused 'baseline is unproven' && calls '' && run baseline && [ "$status" -eq 0 ]
+check "fda does not follow an unproven baseline, which can still be repeated" $?
 after baseline fda
 export_only GRANT=unproven override
 refused 'grant is unproven' && run override && [ "$status" -eq 0 ] && [ -s "$home/F3-S3-output.tar.gz" ]
@@ -252,9 +260,24 @@ for clause in list read rename delete extra-change; do
     finished && [ "$(tail -n 1 "$CALLS")" = check ] && tar -tzf "$home/F3-S3-output.tar.gz" | grep -q -- '-fda/summary.txt$'
     check "a FAIL of the clause $clause: last check, package, finished" $?
 done
+rm "$home/F3-S3-output.tar.gz"
 run fda
-[ "$status" -eq 1 ] && calls ''
-check "no run follows a FAIL" $?
+finished && calls ''
+check "no run follows a FAIL, and a missing package is made" $?
+after baseline
+export RESULT=FAIL
+export_only MISTYPED=1 fda
+unset RESULT
+finished && tar -tzf "$home/F3-S3-output.tar.gz" | grep -q -- '-fda/summary.txt$'
+check "a FAIL and a wrong password at the last check: package, finished" $?
+after baseline
+export_only PROBE_BREAKS=FAIL fda
+finished && run fda && [ "$status" -eq 1 ] && calls ''
+check "a FAIL of a probe that was broken off: package, finished" $?
+after baseline
+export_only PROBE_BREAKS=PASS fda
+refused 'did not finish' && run fda && [ "$status" -eq 0 ]
+check "a probe that was broken off without a FAIL can be repeated" $?
 after baseline
 export_only RESULT=INCONCLUSIVE fda
 [ "$status" -eq 0 ]
@@ -269,8 +292,15 @@ finished && ! grep -q '^probe' "$CALLS" && [ "$(tar -tzf "$home/F3-S3-output.tar
 check "CHANGED before the first probe: no probe, and the package holds what exists" $?
 rm "$home/F3-S3-output.tar.gz"
 run baseline
-refused 'guest is finished' && calls ''
-check "no run follows CHANGED, even without the package" $?
+finished && calls ''
+check "no run follows CHANGED, and a missing package is made" $?
+new_home
+export CHECK=changed
+export_only TAR_FAILS=1 baseline
+unset CHECK
+[ "$status" -eq 1 ] && ! grep -q '^PACKAGE: ' "$tmp/said.txt" && tail -n 1 "$tmp/said.txt" | grep -q '^REFUSED: .*by hand' &&
+    run baseline && [ "$status" -eq 1 ] && calls '' && tail -n 1 "$tmp/said.txt" | grep -q '^REFUSED: .*by hand'
+check "a package that is not whole is not reported as one" $?
 
 # ---- Checks and rights ----
 for state in refused silent; do
@@ -283,10 +313,20 @@ run baseline
 [ "$status" -eq 0 ] && [ "$(head -n 2 "$CALLS")" = "ADMIN /bin/bash ./admin-verify.sh
 check" ]
 check "the next call begins with a check" $?
+run fda
+run override
+[ -f "$home/kexat-screen/02-baseline-check.txt" ] && [ ! -s "$home/kexat-screen/02-baseline-check.txt" ] && [ "$status" -eq 0 ] &&
+    [ "$(tar -tzf "$home/F3-S3-output.tar.gz" | grep -c .)" -eq 18 ] && ! tar -tzf "$home/F3-S3-output.tar.gz" | grep -q '02-baseline-check'
+check "the empty text of a step that was broken off stays out of the package" $?
 new_home
 export_only SETUP_FAILS=1 baseline
-refused 'setup did not finish' && ! grep -qE 'check|probe' "$CALLS" && run baseline && refused 'setup did not finish' && calls ''
-check "nothing follows a setup that did not finish" $?
+finished && ! grep -qE 'check|probe' "$CALLS" && rm "$home/F3-S3-output.tar.gz" && run baseline && finished && calls ''
+check "a setup that did not finish: package, finished, and nothing follows" $?
+new_home
+: >"$home/kexat-screen/01-baseline-setup.txt"
+run baseline
+refused 'nothing to pack' && calls ''
+check "a setup that was broken off without a text leaves nothing to pack" $?
 after baseline
 export_only MISTYPED=1 fda
 refused 'did not print INTACT' && run fda && [ "$status" -eq 0 ] && [ "$(sed -n 2p "$CALLS")" = check ]

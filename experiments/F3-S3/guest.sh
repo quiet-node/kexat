@@ -36,7 +36,7 @@ screen="$HOME/kexat-screen"
 output=kexat-spike-F3-S3
 package="$HOME/F3-S3-output.tar.gz"
 [ -d "$screen" ] && [ ! -L "$screen" ] || die "$screen is missing: README.md step 2 makes it"
-if [ -e "$package" ] || [ -L "$package" ]; then die "$package exists: this guest is finished"; fi
+if [ -e "$package" ] || [ -L "$package" ]; then die "$package exists: this guest is finished. If no PACKAGE: line was printed, make the package by hand (README.md, step 13)"; fi
 
 # The screen texts are the record of what was done: NN-<mode>-<setup, check or probe>.txt.
 count=0
@@ -61,15 +61,8 @@ seen() {
 }
 
 whole='^CLAUSE extra-change +(PASS|FAIL|INCONCLUSIVE) '
-failed='^CLAUSE [a-z-]+ +FAIL '
-if seen '*-check' '^CHANGED: ' || seen '*-probe' "$failed"; then
-    die "an earlier step printed CHANGED or a FAIL: this guest is finished (README.md, step 13)"
-fi
-case "$mode:$last_mode" in
-    baseline: | baseline:baseline | fda:fda | override:override) ;;
-    fda:baseline | override:fda) seen "$last_mode-probe" "$whole" || die "the $last_mode run is not complete" ;;
-    *) die "$mode is not the next run: the last one was ${last_mode:-none}" ;;
-esac
+# The verdict of a clause, or the record of one check, which is all that a probe leaves when it is broken off.
+failed=$'^(CLAUSE [a-z-]+ +FAIL |[a-z-]+\tFAIL\t)'
 
 # Runs the command after $1 and saves its text in the next screen file, of the kind $1.
 # Sets "file" to that file and "status" to the exit status of the command.
@@ -86,15 +79,17 @@ step() {
     [ "${both[1]}" -eq 0 ] || die "the text of the $kind could not be saved in $file"
 }
 
-# Writes the package of README.md step 13, with the files of that step that exist.
+# Writes the package of README.md step 13, with the files of that step that exist and are not
+# empty: a step that was broken off can leave an empty one, and host.sh takes that for a loss.
 pack() {
     local list=() file
     cd "$HOME" || die "cannot open $HOME"
     for file in kexat-screen/*.txt "$output"/*/environment.txt "$output"/*/checks.txt "$output"/*/summary.txt "$output"/*-baseline/targets.txt; do
-        if [ -f "$file" ] && [ ! -L "$file" ]; then list+=("$file"); fi
+        if [ -s "$file" ] && [ -f "$file" ] && [ ! -L "$file" ]; then list+=("$file"); fi
     done
+    [ "${#list[@]}" -gt 0 ] || die "there is nothing to pack: no step has left a text"
     # Without this variable the tar of macOS can add a "._" file for each file.
-    COPYFILE_DISABLE=1 tar -czf - "${list[@]}" > "$package" || die "the package $package is not whole"
+    COPYFILE_DISABLE=1 tar -czf - "${list[@]}" > "$package" || die "the package $package is not whole: make it by hand (README.md, step 13)"
     echo "PACKAGE: $package, ${#list[@]} files. Fetch it from the host with host.sh results."
 }
 
@@ -108,13 +103,27 @@ finished() {
 check_installation() {
     step check sudo /bin/bash ./admin-verify.sh
     if grep -q '^CHANGED: ' "$file"; then finished "the check printed CHANGED"; fi
-    [ "$status" -eq 0 ] && grep -q '^INTACT: ' "$file" || die "the check did not print INTACT. Run guest.sh $mode again"
+    if [ "$status" -eq 0 ] && grep -q '^INTACT: ' "$file"; then return; fi
+    if seen '*-probe' "$failed"; then finished "a run printed a FAIL, and the check after it did not print INTACT"; fi
+    die "the check did not print INTACT. Run guest.sh $mode again"
 }
 
+# A step that was broken off after such a result has left no package yet.
+if seen '*-check' '^CHANGED: ' || seen '*-probe' "$failed"; then finished "an earlier step printed CHANGED or a FAIL"; fi
+case "$mode:$last_mode" in
+    baseline: | baseline:baseline | fda:fda | override:override) ;;
+    fda:baseline | override:fda) seen "$last_mode-probe" "$whole" || die "the $last_mode run is not complete" ;;
+    *) die "$mode is not the next run: the last one was ${last_mode:-none}" ;;
+esac
+# Without a proven baseline run.sh can prove no later grant, and the baseline could not be repeated.
+if [ "$mode:$last_mode" = fda:baseline ]; then
+    seen baseline-probe '^GRANT for mode baseline: proven' || die "the grant of the baseline is unproven: run guest.sh baseline again"
+fi
+
 if ! seen '*-setup' '^SETUP DONE: '; then
-    [ "$count" -eq 0 ] || die "the setup did not finish: README.md says what to do with this guest"
+    [ "$count" -eq 0 ] || finished "the setup did not finish"
     step setup sudo /bin/bash ./admin-setup.sh
-    [ "$status" -eq 0 ] && grep -q '^SETUP DONE: ' "$file" || die "the setup did not finish"
+    [ "$status" -eq 0 ] && grep -q '^SETUP DONE: ' "$file" || finished "the setup did not finish"
     last=""
 fi
 

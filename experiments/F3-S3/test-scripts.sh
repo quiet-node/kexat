@@ -663,15 +663,15 @@ check "common.sh names the role account and the install root of the spike identi
 calls=$(for file in *; do
     if [ "$file" != test-scripts.sh ] && [ "$file" != README.md ]; then grep -w sudo "$file" | sed "s#^#$file:#"; fi
 done | grep -v '^[^:]*:[[:space:]]*#')
-allowed=$(cat <<'EOF'
+# Not inside $( ): bash 3.2, which macOS ships, does not find the end of the single quote there.
+cat >"$tmp/allowed" <<'EOF'
 guest.sh:    step check sudo /bin/bash ./admin-verify.sh
 guest.sh:    step setup sudo /bin/bash ./admin-setup.sh
 guest.sh:sudo -k
 guest.sh:if sudo -n true 2> /dev/null; then die "sudo still works without a password: the probe must not run like this"; fi
 test-guest.sh:stub "$tmp/bin/sudo" 'echo "ADMIN $*" >>"$CALLS"
 EOF
-)
-[ "$calls" = "$allowed" ]
+[ "$calls" = "$(cat "$tmp/allowed")" ]
 check "no script of this folder calls sudo, except in the named lines of guest.sh" $?
 awk '$0 == "require_guest" && !guest { guest = NR } /^[[:space:]]*#/ { next } /sudo/ && !first { first = NR }
     END { exit !(guest && first && guest < first) }' guest.sh

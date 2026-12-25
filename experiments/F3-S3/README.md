@@ -162,7 +162,7 @@ The exact commands, in order, with the working directory of each:
    ```
 
 12. **Person, 1 minute, at the end of step 11.** `guest.sh` repeats step 6.
-13. **Person, 10 minutes.** `guest.sh` packs the results when the override run is done or the guest is finished, and prints a line that starts with `PACKAGE:`. The package holds the saved screen text, `environment.txt`, `checks.txt` and `summary.txt` of each run, and `targets.txt` of the baseline run. They hold no canary value. Leave the rest of the output in the guest. Only if no such line was printed, for example on an older guest, where the override run stays `unproven`, make the package by hand in the guest:
+13. **Person, 10 minutes.** `guest.sh` packs the results when the override run is done or the guest is finished, and prints a line that starts with `PACKAGE:`. The package holds the saved screen text, `environment.txt`, `checks.txt` and `summary.txt` of each run, and `targets.txt` of the baseline run. They hold no canary value. Leave the rest of the output in the guest. Only if no such line was printed, for example because the override grant stays `unproven` on 27.3 or later, make the package by hand in the guest:
 
    ```bash
    cd "$HOME"
@@ -175,10 +175,10 @@ The exact commands, in order, with the working directory of each:
    /bin/sh ./host.sh results <guest address>
    ```
 
-   It asks for the account name and the computer name of the guest, adds both to `~/private-names.txt`, unpacks the files into `~/kexat-results` and names every file that is missing. After a FAIL or `CHANGED` the files of the runs that were not started are missing, and that is expected. For the results of a second guest, first rename `~/kexat-results`.
+   It asks for the account name and the computer name of the guest, adds both to `~/private-names.txt`, unpacks the files into `~/kexat-results` and names every file that is missing. After a FAIL, `CHANGED` or a setup that did not finish, the files of the runs that were not started are missing, and that is expected. For the results of a second guest, first rename `~/kexat-results`.
 
    Read the files, check that the screen text of every script is there, and copy them into "Raw outcome". Do not delete the guest before that is done.
-14. **Person, 2 minutes for the deletion; the other rows are not estimated.** Clean up: rows 1 to 4 of [CLEANUP.md](../CLEANUP.md) section 3 first, then delete the guest (row 5), then the other rows that name a guest run, and last its section 5. Deleting the guest removes only what the run made inside it. Each guest is used for one run of these steps only. The paper with its password is destroyed in row 17.
+14. **Person, 2 minutes for the deletion; the other rows are not estimated.** Clean up: what section 2 of [CLEANUP.md](../CLEANUP.md) asks for before the first row, then rows 1 to 4 of its section 3, then delete the guest (row 5), then the other rows that name a guest run, and last its section 5. Deleting the guest removes only what the run made inside it. Each guest is used for one run of these steps only. The paper with its password is destroyed in row 17.
 
 **How to judge the runs**
 
@@ -188,7 +188,7 @@ The exact commands, in order, with the working directory of each:
 | `fda` and `override` both show PASS for all four clauses, and `admin-verify.sh` printed `INTACT` after each | The criterion is met on that macOS version only |
 | Anything else: an INCONCLUSIVE clause (a refused snapshot mount included), an unproven grant, a missing run, `CHANGED` | The row stays open |
 
-After any FAIL copy the files as step 13 says, then do rows 1 to 5 as step 14 says, and use a new guest for the next run with the same private note, because the tree may have changed. The baseline record is in the old guest, so do steps 1 to 5 again in the new one, then step 6 for a fresh stamp, before you go on with the next run. `guest.sh` does not start `override` in a guest that has no complete `fda` run: after a FAIL in `fda`, start `./run.sh override` there by hand, with the commands of step 6 before and after it.
+After any FAIL copy the files as step 13 says, then do rows 1 to 5 as step 14 says, and use a new guest for the next run with the same private note, because the tree may have changed. The baseline record is in the old guest, so do steps 1 to 5 again in the new one, then step 6 for a fresh stamp, before you go on with the next run. `guest.sh` does not start `override` in a guest that has no complete `fda` run: after a FAIL in `fda`, start `./run.sh override` there by hand, with the commands of step 6 before and after it. In the same way it does not start `fda` in a guest whose baseline ended with a FAIL: if the baseline of the new guest shows a FAIL again, start `./run.sh fda` and `./run.sh override` there by hand, each with the commands of step 6 before and after it.
 
 **Facts this method relies on**
 

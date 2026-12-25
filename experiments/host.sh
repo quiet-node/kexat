@@ -90,13 +90,12 @@ reading() {
     echo "exit status $?"
 }
 
-# Fails if the text $2 of the reading $1 shows that its command did not work. The trust
-# listings fail when there is nothing to list, and find fails on a folder it may not read;
-# what they print is judged where it is used.
+# Fails if the text $2 of the reading $1 shows that its command did not work. A trust
+# listing ends with status 1 when there is nothing to list, and says so. So does find after
+# a folder it may not read; split_find judges what it said.
 reading_worked() {
-    case "$1" in
-        trust*) grep -qE '^exit status (0|1)$' ;;
-        apps | outside-home) grep -qE '^exit status (0|1)$' ;;
+    case "$1:$2" in
+        trust*:*'No Trust Settings were found'* | apps:* | outside-home:*) grep -qE '^exit status (0|1)$' ;;
         *) grep -qx 'exit status 0' ;;
     esac <<EOF
 $2
@@ -117,6 +116,8 @@ plain_name() {
 # Adds the name $1 to the names file, once.
 add_line() {
     if [ -e "$names" ] && grep -qxF -- "$1" "$names"; then return 0; fi
+    # The owner adds names by hand, and the last line may have no line end.
+    if [ -s "$names" ] && [ -n "$(tail -c 1 "$names")" ]; then echo >> "$names"; fi
     printf '%s\n' "$1" >> "$names" || stop "cannot write $names"
 }
 
@@ -260,6 +261,8 @@ missing_files() {
             printf '%s\n' "$1" | grep -qE -- "-$mode/$file\.txt\$" || echo "$file.txt of the $mode run"
         done
     done
+    # One after the setup and one after the baseline run.
+    [ "$(printf '%s\n' "$1" | grep -cE '^kexat-screen/..-baseline-check\.txt$')" -ge 2 ] || echo "a second screen text of the baseline check"
     printf '%s\n' "$1" | grep -q -- '-baseline/targets\.txt$' || echo "targets.txt of the baseline run"
 }
 
@@ -277,12 +280,15 @@ fetch_results() {
     add_name "account name of the guest" "$guest_account"
     add_name "computer name of the guest" "$guest_computer"
     add_line "$1"
+    [ -z "$by_hand" ] || printf 'Add to %s by hand:%s\n' "$names" "$by_hand"
 
     mkdir "$results" || stop "$results cannot be made"
     echo "Type the password of the guest when scp asks for it."
     package="$results/F3-S3-output.tar.gz"
     scp "$guest_account@$1:F3-S3-output.tar.gz" "$package" && [ -f "$package" ] && [ ! -L "$package" ] ||
-        stop "the package did not arrive. Keep the guest. To try again, first run: rmdir \"$results\""
+        stop "the package did not arrive. Keep the guest. To try again, first rename the folder $results"
+    [ "$(gzip -dc < "$package" | head -c 20000001 | wc -c)" -le 20000000 ] ||
+        stop "the package holds more than 20 MB, far more than the results. Nothing was unpacked. Keep the guest"
 
     list="$(tar -tzf "$package")" && [ -n "$list" ] || stop "$package cannot be listed. Keep the guest"
     long="$(tar -tvzf "$package")" || stop "$package cannot be listed. Keep the guest"
@@ -302,7 +308,6 @@ fetch_results() {
         stop "the results in $results are not those of a whole run. Keep the guest until it is clear why"
     fi
     echo "The results are in $results, and every expected file is there."
-    [ -z "$by_hand" ] || printf 'Add to %s by hand:%s\n' "$names" "$by_hand"
     echo "Read them and copy them into the report before the guest is deleted."
 }
 
@@ -328,9 +333,20 @@ not_in() {
         awk 'new { if (!($0 in old)) print; next } $0 == "\001" { new = 1; next } { old[$0] }'
 }
 
+# Prints what find lists and says for the arguments, and then its exit status.
+search() {
+    find "$@" 2>&1
+    printf '\nexit status %s\n' "$?"
+}
+
+# Prints the messages of find in standard input.
+messages() {
+    grep '^find: '
+}
+
 # Splits the output $2 of find, with its messages, for row $1: sets "paths" to what it
-# listed, and notes each folder it could not read. Any other message is a failed listing. A
-# file that went away while find ran is nothing to report.
+# listed, and notes each folder it could not read. Any other message or exit status is a
+# failed listing. A file that went away while find ran is nothing to report.
 split_find() {
     paths="$(printf '%s\n' "$2" | grep '^/')"
     rest="$(printf '%s\n' "$2" | grep -v -e '^/' -e '^$' -e '^exit status [01]$' -e '^find: .*: No such file or directory$')"
@@ -372,6 +388,9 @@ new_since_before() {
 after() {
     needs_note
     state_is_whole "$state_before" || stop "the listing in $state_before is not whole"
+    case "$HOME/" in
+        "$here/"*) stop "the scripts are in $here itself: fetch them into a folder of their own (CLEANUP.md section 2)" ;;
+    esac
     [ -f "$here/verify-clean.sh" ] || stop "$here/verify-clean.sh is missing: fetch the scripts again (CLEANUP.md section 2)"
     n=1
     suffix=""
@@ -387,15 +406,15 @@ after() {
 
     # Row 4. The content of the clipboard is never shown.
     if clipboard="$(pbpaste 2>&1)"; then
-        if [ -z "$clipboard" ]; then note 4 clean "the clipboard is empty"
-        else note 4 FOUND "the clipboard is not empty. To empty it: pbcopy < /dev/null"; fi
+        if [ -z "$clipboard" ]; then note 4 clean "the clipboard holds no text"
+        else note 4 FOUND "the clipboard holds text. To empty it: pbcopy < /dev/null"; fi
     else note 4 FAILED "pbpaste failed"; fi
 
     # Row 5.
     note 5 clean "the two searches ran"
-    split_find 5 "$(find "$HOME" /Users/Shared -size +1G -print 2>&1)"
+    split_find 5 "$(search "$HOME" /Users/Shared -size +1G -print)"
     note_list 5 FOUND "larger than 1 GB" "$paths"
-    split_find 5 "$(find "$HOME" /Users/Shared \( -iname '*.utm' -o -iname '*.dmg' -o -iname '*.img' -o -iname '*.iso' -o -iname '*.raw' -o -iname '*.qcow2' -o -iname '*.vmdk' -o -iname '*.asif' -o -iname '*.sparseimage' -o -iname '*.sparsebundle' \) -print 2>&1)"
+    split_find 5 "$(search "$HOME" /Users/Shared \( -iname '*.utm' -o -iname '*.dmg' -o -iname '*.img' -o -iname '*.iso' -o -iname '*.raw' -o -iname '*.qcow2' -o -iname '*.vmdk' -o -iname '*.asif' -o -iname '*.sparseimage' -o -iname '*.sparsebundle' \) -print)"
     note_list 5 FOUND "guest or disk image" "$paths"
 
     # Row 6. Status 44 means that there is no such item. The values are never asked for.
@@ -416,6 +435,9 @@ after() {
         1) note 9 FOUND "verify-clean.sh ended with status 1; its text is below" ;;
         *) note 9 FAILED "verify-clean.sh did not end with status 1 or 3; its text is below" ;;
     esac
+    if printf '%s\n' "$checked" | grep -q '^REVIEW:'; then
+        note 9 READ "verify-clean.sh lists accounts that must be explained; its text is below"
+    fi
     if running="$(ps -axwwo pid,user,command 2>&1)" && printf '%s\n' "$running" | awk -v me="$$" '$1 == me { found = 1 } END { exit !found }'; then
         note 9 clean "the processes are listed below"
         running="$(printf '%s\n' "$running" | awk 'NR > 1 && $3 !~ /^\/(System|usr\/libexec|usr\/sbin)\//')"
@@ -423,7 +445,9 @@ after() {
 
     # Row 10. UTM is a tool and belongs to row 16.
     if new_since_before 10 apps; then
-        split_find 10 "$new"
+        # Every message counts, not only a new one: a folder that was closed before the run too
+        # was never searched (CLEANUP.md section 2).
+        split_find 10 "$(printf '%s\n' "$now" | messages; printf '%s\n' "$new" | grep '^/')"
         note_list 10 FOUND "new app" "$(printf '%s\n' "$paths" | grep -vxF -- "$utm_app")"
     fi
 
@@ -438,7 +462,7 @@ after() {
                 if (name ~ /^Applications(\/UTM\.app(\/Contents)?)?$/) next
             }
             { print }')"
-        split_find 14 "$(printf '%s\n' "$added" | grep -e '^/' -e '^find: ')"
+        split_find 14 "$(messages < "$state_after"; printf '%s\n' "$added" | grep '^/')"
         programs='/(LaunchAgents|LaunchDaemons|PrivilegedHelperTools)(/|$)|/Applications/'
         note_list 11 FOUND "new since the run began" "$(printf '%s\n' "$paths" | grep -E -- "$programs")"
         paths="$(printf '%s\n' "$paths" | grep -vE -- "$programs")"
@@ -469,8 +493,9 @@ after() {
     for name in fingerprints touch-id sleep debugging; do same_as_before 13 "$name"; done
 
     # Row 14, the names, and the list of known SSH hosts.
-    split_find 14 "$(find "$HOME" -iname '*kexat*' -print 2>&1)"
-    note_list 14 FOUND "name of the run" "$(printf '%s\n' "$paths" | grep -vF -e "$HOME/Library/Logs/DiagnosticReports/" -e "$here")"
+    split_find 14 "$(search "$HOME" -iname '*kexat*' -print)"
+    note_list 14 FOUND "name of the run" "$(printf '%s\n' "$paths" | HERE="$here" REPORTS="$HOME/Library/Logs/DiagnosticReports/" awk '
+        $0 != ENVIRON["HERE"] && index($0, ENVIRON["HERE"] "/") != 1 && index($0, ENVIRON["REPORTS"]) != 1')"
     addresses="$(grep -xE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' "$names")" ||
         note 14 READ "$names holds no address of a guest: look for it by hand in the list of known SSH hosts"
     for address in $addresses; do
@@ -482,12 +507,15 @@ after() {
             *) note 14 FAILED "ssh-keygen -F failed" ;;
         esac
     done
-    split_find 14 "$(find "$HOME" -name known_hosts.old -print 2>&1)"
+    split_find 14 "$(search "$HOME" -name known_hosts.old -print)"
     note_list 14 FOUND "old copy of the list of known SSH hosts" "$paths"
 
     # Row 15. macOS writes in /private/var for each account, so new files there are to be read.
     if new_since_before 15 outside-home; then
-        split_find 15 "$new"
+        # A folder of another user that was closed before the run too can stay unread
+        # (CLEANUP.md step 4.15). Every other message counts.
+        split_find 15 "$(printf '%s\n' "$now" | messages | grep -vE ': (Permission denied|Operation not permitted)$'
+            printf '%s\n' "$new" | grep -E -e '^/' -e '^find: .*: (Permission denied|Operation not permitted)$')"
         note_list 15 FOUND "new outside the home" "$(printf '%s\n' "$paths" | grep -v -e '^/private/var/' -e '^$')"
         note_list 15 READ "new outside the home" "$(printf '%s\n' "$paths" | grep '^/private/var/')"
     fi
@@ -496,7 +524,7 @@ after() {
     if [ -e "$utm_app" ]; then
         note 16 clean "stays, for the report: UTM $(defaults read "$utm_app/Contents/Info" CFBundleShortVersionString 2>&1) at $utm_app"
     fi
-    split_find 16 "$(find "$HOME" /Users/Shared -iname '*.ipsw' -print 2>&1)"
+    split_find 16 "$(search "$HOME" /Users/Shared -iname '*.ipsw' -print)"
     note_list 16 READ "restore image" "$paths"
 
     # Row 18.
@@ -524,7 +552,7 @@ rows() {
 1|Online accounts: logins, listed devices, stored items, keys, chat history; lines on remote SSH hosts|the services list no device, session or key of the run
 2|Cloud copies, with versions and deleted items|the websites show no folder of the run, deleted ones included
 3|External drive, with its trash|the drive holds no folder of the run
-4|Folder shared with a guest; the clipboard|the shared folder is gone
+4|Folder shared with a guest; the clipboard|the shared folder is gone, and Show Clipboard in the Edit menu of Finder shows no picture or file
 5|The guest, with its clones, snapshots, saved states and disk images|the guest tool lists no guest, and no path of the private note exists
 6|Secure Enclave keys and keychain items; a damaged keychain|the app that made keys finds none (does not apply if no spike app ran on the host)
 7|Copied key blobs, captured ciphertext|no path of the private note exists

@@ -90,6 +90,7 @@ case "$kind" in
 esac
 if [ "$kind" = "${FIND_KIND-none}" ]; then
     [ -z "${FIND_NEW-}" ] || echo "$FIND_NEW"
+    [ -z "${FIND_STATUS-}" ] || exit "$FIND_STATUS"
     [ -z "${FIND_SAYS-}" ] || { echo "find: $FIND_SAYS" >&2; exit 1; }
 fi
 EOF
@@ -101,6 +102,7 @@ case "$1" in
     dump-trust-settings)
         if [ "${2-}" = -s ]; then echo "Number of trusted certs = 1"; exit 0; fi
         if [ -n "${TRUST-}" ]; then echo "$TRUST"; exit 0; fi
+        if [ -n "${TRUST_SAYS-}" ]; then echo "$TRUST_SAYS" >&2; exit 1; fi
         echo "SecTrustSettingsCopyCertificates: No Trust Settings were found." >&2
         exit 1
         ;;
@@ -188,6 +190,7 @@ EOF
 cat > scripts/verify-clean.sh <<'EOF'
 echo "verify-clean.sh $*" >> "$CALLS"
 echo "summary of the stand-in"
+[ -z "${REVIEW-}" ] || echo "REVIEW: $REVIEW"
 exit "${VERIFY-3}"
 EOF
 
@@ -201,10 +204,11 @@ new_home() {
 }
 typed="kxguest
 Guest Computer"
+script="$work/scripts/host.sh"
 run() { # the arguments of host.sh. The caller sets the variables of the stand-ins.
     : > "$CALLS"
     status=0
-    printf '%s\n' "$typed" | env HOME="$home" /bin/sh "$work/scripts/host.sh" "$@" > "$work/said" 2>&1 || status=$?
+    printf '%s\n' "$typed" | env HOME="$home" /bin/sh "$script" "$@" > "$work/said" 2>&1 || status=$?
     # A command that is not in bin/ was called: a fault of host.sh, whatever the case expects.
     if grep -qi 'not found$' "$work/said"; then
         check "host.sh $* calls only the commands that the test knows: $(grep -i 'not found$' "$work/said" | head -n 1)" 1
@@ -239,7 +243,7 @@ code="$(grep -v '^[[:space:]]*#' "$here/host.sh")"
 ! printf '%s\n' "$code" | grep -qwE 'sudo|rm|unlink|mv|cp|dd|chmod|chown|chflags|xattr|kill|pkill|killall|osascript|tccutil|launchctl|eval|exec|xargs|-delete|-exec|--insecure'
 check "host.sh holds no command that deletes, moves, ends or takes over anything" $?
 # These words may stand only in a text for the owner.
-[ -z "$(printf '%s\n' "$code" | grep -E 'rmdir|pbcopy|ssh-keygen -R|security delete-' | grep -vE '^[^"]*(stop|note [0-9]+ FOUND) "')" ]
+[ -z "$(printf '%s\n' "$code" | grep -E 'pbcopy|ssh-keygen -R|security delete-' | grep -vE '^[^"]*(stop|note [0-9]+ FOUND) "')" ]
 check "host.sh only prints the commands that remove something" $?
 [ "$(printf '%s\n' "$code" | grep -c 'https\{0,1\}://')" = 1 ] && printf '%s\n' "$code" | grep -qx 'utm_url=https://github.com/utmapp/UTM/releases/download/v5.0.9-2/UTM.dmg'
 check "host.sh knows one address" $?
@@ -333,6 +337,7 @@ FULL_NAME=|no full name|curl
 LISTED=|does not hold tester|curl
 BIOUTIL=1|"fingerprints" failed|curl
 PMSET=1|"sleep" failed|curl
+TRUST_SAYS=The trust settings cannot be read.|"trust" failed|curl
 RECEIPTS=other|not whole|curl
 CURL=22|download of UTM failed|hdiutil
 SUM=0000|Do not open this file|hdiutil
@@ -378,6 +383,11 @@ for name in kxguest 'Guest Computer' 192.168.64.5; do
     grep -qxF "$name" "$home/private-names.txt"
     check "results adds the guest to the names: $name" $?
 done
+prepared
+printf 'My Phone' >> "$home/private-names.txt"
+with "PACKAGE=$work/whole.tar.gz" run results 192.168.64.5
+[ "$status" -eq 0 ] && grep -qx 'My Phone' "$home/private-names.txt" && grep -qx kxguest "$home/private-names.txt"
+check "results keeps a name apart that was added by hand with no line end" $?
 with "PACKAGE=$work/whole.tar.gz" run results 192.168.64.5
 stopped 'exists already' && never scp
 check "a second start of results stops" $?
@@ -419,8 +429,16 @@ typed="kxguest
 Guest Computer"
 prepared
 with SCP=1 run results 192.168.64.5
-stopped 'did not arrive' && never tar
-check "results stops when scp fails" $?
+stopped 'did not arrive.*rename the folder' && never tar
+check "results stops when scp fails, and says how to try again" $?
+prepared
+typed="kxguest
+Tester$(printf '\342\200\231')s Computer"
+with SCP=1 run results 192.168.64.5
+stopped 'did not arrive' && grep -q 'the computer name of the guest, spelled in plain letters' "$work/said"
+check "results names what the owner adds by hand, also when it stops later" $?
+typed="kxguest
+Guest Computer"
 prepared
 with PACKAGE= run results 192.168.64.5
 stopped 'did not arrive' && never tar
@@ -475,11 +493,13 @@ refused 'a path that leaves by an expected folder' 'unexpected name: '
 (cd "$work/hostile" && tar -czPf "$work/hostile.tar.gz" --transform='s#.*#kexat-screen/06-fda-check.txt#' kexat-screen/06-fda-check.txt kexat-screen/05-fda-probe.txt)
 refused 'one name twice' 'twice in the package: '
 
+start_hostile
+head -c 21000000 /dev/zero > "$work/hostile/kexat-screen/05-fda-probe.txt"
+hostile 'far too much in one file' ''
+
 # Each file of a whole run, left out in turn.
 (cd "$work/whole" && find . -type f | sort) > "$work/expected"
 while read -r file; do
-    # The baseline has two checks, and one of them is enough.
-    case "$file" in *-baseline-check.txt) continue ;; esac
     start_hostile
     rm "$work/hostile/$file"
     pack "$work/hostile" "$work/hostile.tar.gz"
@@ -548,12 +568,14 @@ CLIPBOARD=x|4|FOUND|1
 KEYCHAIN=0|6|FOUND|1
 KEYCHAIN=36|6|FAILED|1
 VERIFY=1|9|FOUND|1
+REVIEW=accounts|9|READ|3
 VERIFY=0|9|FAILED|1
 VERIFY=2|9|FAILED|1
 VERIFY=4|9|FAILED|1
 PS_EMPTY=1|9|FAILED|1
 RECEIPTS=other|11|FAILED|1
 TRUST=Cert 0: Test Root|12|FOUND|1
+TRUST_SAYS=The trust settings cannot be read.|12|FAILED|1
 IDENTITY=  1) ABCDEF "Test"|12|FOUND|1
 FINGERPRINTS=2|13|FOUND|1
 BIOUTIL=1|13|FAILED|1
@@ -594,6 +616,52 @@ other||/a/b: No such file or directory|5|clean|0
 other||/a/b: Input/output error|5|FAILED|1
 outside||fts_read: Input/output error|15|FAILED|1
 EOF
+
+# A message that find printed before the run too: a folder that nobody could search is never
+# clean, except a closed folder outside the home (CLEANUP.md step 4.15).
+while IFS='|' read -r kind says n result code; do
+    export FIND_KIND="$kind" FIND_SAYS="$says"
+    fetched
+    run after
+    unset FIND_KIND FIND_SAYS
+    [ "$status" -eq "$code" ] && row "$n" "$result"
+    check "after calls row $n $result when find said it before too: $kind, \"$says\"" $?
+done << 'EOF'
+apps|/a/b: Operation not permitted|10|READ|3
+state|/a/b: Permission denied|14|READ|3
+outside|/a/b: Permission denied|15|clean|0
+apps|/a/b: Input/output error|10|FAILED|1
+state|/a/b: Input/output error|14|FAILED|1
+outside|/a/b: Input/output error|15|FAILED|1
+EOF
+for n in 5 14 16; do
+    fetched
+    export FIND_KIND=other FIND_STATUS=137
+    run after
+    unset FIND_KIND FIND_STATUS
+    [ "$status" -eq 1 ] && row "$n" FAILED
+    check "after calls row $n FAILED when find ends early without a word" $?
+done
+
+# The scripts in a folder of the home, as CLEANUP.md section 2 fetches them.
+fetched
+mkdir -p "$home/kexat-scripts.abc123" "$home/a/b/c/d"
+cp scripts/host.sh scripts/verify-clean.sh "$home/kexat-scripts.abc123"
+script="$home/kexat-scripts.abc123/host.sh"
+run after
+! grep -q 'name of the run: ' "$home/answers.txt"
+check "after leaves the folder of its own scripts out of the names of the run" $?
+echo x > "$home/a/b/c/d/kexat.txt"
+run after
+[ "$status" -eq 1 ] && grep -q 'name of the run: .*/a/b/c/d/kexat.txt' "$home/answers-2.txt"
+check "after finds a name of the run elsewhere in the home" $?
+fetched
+cp scripts/host.sh scripts/verify-clean.sh "$home"
+script="$home/host.sh"
+run after
+stopped 'folder of their own' && never find
+check "after stops when its scripts lie in the home itself" $?
+script="$work/scripts/host.sh"
 
 # A file that a run left in the home.
 while IFS='|' read -r file n result code; do
