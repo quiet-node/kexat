@@ -332,7 +332,9 @@ For 0.1 the conditions are read as follows.
 
 ## Amendment (2026-12-25): the full list of path refusals (Proposed)
 
-Proposed with this ADR. It adds to the path grammar that the amendment of 2026-12-21 above and ADR 0059 item 27 name; that text stays, and every refusal it lists stays. Since ADR 0059 is accepted, item 27 takes the longer list only through a dated amendment of its own, accepted with this one.
+Proposed with this ADR. It adds to the path grammar that the amendment of 2026-12-21 above and ADR 0059 item 27 name; that text stays, and every refusal it lists stays. Since ADR 0059 is accepted, item 27 takes the longer list only through its own amendment of 2026-12-25, accepted with this one.
+
+**These refusals are hygiene, not a path limit.** They keep the path that a server resolves equal to the path in the job. They do not limit which path of the recorded host a job may reach: an agent may name any path there. No text may present them as a limit or as a protection of a path.
 
 ### What the path is today
 
@@ -361,13 +363,13 @@ The refusals that stand beside these stay: a `#`, a raw `@` before the first `/`
 
 - **An encoded slash after the first segment** cannot be refused. The GitLab REST API needs it for a project path and a file path (`/api/v4/projects/diaspora%2Fdiaspora`), and the RabbitMQ management API needs it for the default virtual host (`/api/exchanges/%2F/my-new-exchange`).
 - **An encoded slash in the first segment** stays refused. The one case checked, a scoped package of the npm registry (`/@types%2fnode/latest`), gives the same answer when its slash is written plainly.
-- **Double encoding** is needed by Jenkins multibranch jobs: a branch `a/b` is stored as `a%2Fb`, and its URL holds `a%252Fb`. Hence the exception in rule 6. It is the open point of this amendment. The alternative is to refuse `%252f` too, which is one rule less and makes such a branch unreachable through Kexat. The exception is recommended: with rule 4 applied to it, a doubly encoded slash can build no dot segment.
+- **Double encoding** is needed by Jenkins multibranch jobs: a branch `a/b` is stored as `a%2Fb`, and its URL holds `a%252Fb`. Hence the exception in rule 6. The alternative, to refuse `%252f` too, is one rule less but makes such a branch unreachable through Kexat, and it protects nothing that the records claim, since a path is no limit. With rule 4 applied to the exception, no mix of `%252f`, `%2f`, plain slashes and encoded dots builds a dot segment: `/a/b%252f%2e.%2Fc` is refused.
 - **A branch name with another escaped character**, such as `#`, gives `%2523` in Jenkins and is refused. That cost is accepted.
 - **A path in another character set than UTF-8** is refused. No API that needs one was looked for; that none does is UNVERIFIED.
 
 ### What changes with acceptance
 
-- ADR 0059 item 27 and SA 4.3 (the `fields` job) name this list; the method of SA/S-30 gives the writer each of its forms; the writer cases and the `fields` corpus of TESTING_STRATEGY gain them. These edits are not made here.
+- ADR 0059 item 27 takes this list through its amendment of 2026-12-25. SA 4.3 (the `fields` job), the method of SA/S-30, and the writer cases and the `fields` corpus of TESTING_STRATEGY name it, each marked as proposed until then.
 - No pass criterion changes. Criterion (3) of F2/S-6 covers every injection case of the request writer, and its method names no path form; the criterion of SA/S-30, a typed error with 0 connections opened and 0 bytes sent, fits the longer list as it is worded.
 - No guard is loosened: every path that is refused today stays refused. No new security claim (SEC 11 unchanged).
 
@@ -378,6 +380,8 @@ Read on 2026-12-25. Nothing was built or run; the npm check was two plain reques
 - Dot segments: RFC 3986 sections 3.3 and 5.2.4, https://www.rfc-editor.org/rfc/rfc3986 . The URL standard counts `.`, `%2e`, `..`, `.%2e`, `%2e.` and `%2e%2e`, without regard to case, as dot segments, and reads `\` as `/` in an `https` URL, https://url.spec.whatwg.org/ . VERIFIED.
 - Double decoding: RFC 3986 section 2.4 forbids decoding the same string more than once. VERIFIED.
 - Overlong UTF-8: RFC 3629 sections 3 and 10 forbid it and describe its use to pass `/../` through a check, https://www.rfc-editor.org/rfc/rfc3629 . VERIFIED.
-- Parameters: Apache Tomcat 10.1 removes path parameters, then decodes, then normalizes (`CoyoteAdapter.java`, `parsePathParameters` before `normalize`), so `/a/..;x/b` becomes `/a/../b`; its settings `encodedSolidusHandling` and `encodedReverseSolidusHandling` choose whether `%2f` and `%5c` are decoded or refused. VERIFIED by reading the source and the configuration page.
-- GitLab: `doc/api/rest/_index.md` of the GitLab repository. RabbitMQ: `deps/rabbitmq_management/priv/www/api/index.html` of the RabbitMQ server repository. Jenkins: `NameEncoder.java` of the branch API plugin, whose comment names the double encoding by Stapler. VERIFIED by reading; that a Jenkins URL then holds `%252F` follows from that comment and was not observed on a server.
+- Parameters: Apache Tomcat 10.1 removes path parameters, then decodes, then normalizes (`java/org/apache/catalina/connector/CoyoteAdapter.java` in https://github.com/apache/tomcat , branch `10.1.x`, `parsePathParameters` before `normalize`), so `/a/..;x/b` becomes `/a/../b`; its settings `encodedSolidusHandling` and `encodedReverseSolidusHandling` choose whether `%2f` and `%5c` are decoded or refused. VERIFIED, the source and https://tomcat.apache.org/tomcat-10.1-doc/config/http.html .
+- GitLab: the REST API page says that a `/` in a namespaced path, a file path, a branch or a tag name is written `%2F`, https://gitlab.com/gitlab-org/gitlab/-/blob/master/doc/api/rest/_index.md . VERIFIED.
+- RabbitMQ: the management API page says that the default virtual host `/` is written `%2F`, `deps/rabbitmq_management/priv/www/api/index.html` in https://github.com/rabbitmq/rabbitmq-server (branch `main`). VERIFIED.
+- Jenkins: `src/main/java/jenkins/branch/NameEncoder.java` in https://github.com/jenkinsci/branch-api-plugin (branch `master`) writes a `/` in a branch name as `%2F`, and its comment says that the name is encoded again by Stapler. VERIFIED. That the URL of such a job then holds `%252F` follows from that comment; it was not observed on a server and is UNVERIFIED.
 - npm: https://registry.npmjs.org/@types%2fnode/latest and https://registry.npmjs.org/@types/node/latest both answered 200 with the same 3,519 bytes. VERIFIED.
