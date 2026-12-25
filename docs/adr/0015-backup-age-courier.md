@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5, SA-D7). Pending spike F5/SP-4 and internal cryptography review (ADR 0042); F5/SP-5 retired (PD-53); F5/SP-6 applies to the age binary only and no longer gates the design (amendment of 2026-12-09). Amended 2026-12-07 (REL-04, REL-06, REL-11, REL-15, REL-16, SEC-06; DP-10, DP-1; PD-31, PD-37; see Amendments). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-08 (PD-47, see Amendment): age binary check has no Team ID. Amended 2026-12-09 (PD-50, PD-51, PD-53, see Amendment): the `age` crate in the core replaces the age child; backup cuts. Amended 2026-12-11 (see Amendment): one statement of the cadence; where restore decryption runs raised as PRD OQ-53. Amended 2026-12-11 (see Amendment; its content is Proposed): F5/SP-6 re-scoped for the `age` crate stays a Gate. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layouts of the backup MACs and file-name tags for release 0.1. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 a `kexat` LaunchAgent, not the app, copies the finished ciphertext, and every change follows the agent cadence; the age construction and manifest rules are unchanged. Amended 2026-12-22 (see Amendment, the backup queue bound does not apply in 0.1; Proposed, pending PRD OQ-165): no size or time stop on the core's backup files in 0.1. Amended 2026-12-24 (see Amendment, form of the published derivation script; accepted 2026-12-24 by the CTO session, PRD PD-139): one Python 3 file with the standard library only. Amended 2026-12-24 (see Amendment, command and limits of the published derivation script; accepted 2026-12-24 by the CTO session, PRD PD-143): the command is `python3 -I -S`, and stock `age` opens the archive and does not unseal the secret values in it, which narrows "readable without our product". Amended 2026-12-25 (see Amendment, release test and environment variables of the published derivation script; accepted 2026-12-25 by the CTO session, PRD PD-153): the release test checks the opened archive, three more start-up cases run on macOS, and one more limit is stated.
+Accepted 2026-12-07 (decision panel F5, SA-D7). Pending spike F5/SP-4 and internal cryptography review (ADR 0042); F5/SP-5 retired (PD-53); F5/SP-6 applies to the age binary only and no longer gates the design (amendment of 2026-12-09). Amended 2026-12-07 (REL-04, REL-06, REL-11, REL-15, REL-16, SEC-06; DP-10, DP-1; PD-31, PD-37; see Amendments). Amended 2026-12-08 (PD-46, see Amendment): external review gate superseded by ADR 0042. Amended 2026-12-08 (PD-47, see Amendment): age binary check has no Team ID. Amended 2026-12-09 (PD-50, PD-51, PD-53, see Amendment): the `age` crate in the core replaces the age child; backup cuts. Amended 2026-12-11 (see Amendment): one statement of the cadence; where restore decryption runs raised as PRD OQ-53. Amended 2026-12-11 (see Amendment; its content is Proposed): F5/SP-6 re-scoped for the `age` crate stays a Gate. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layouts of the backup MACs and file-name tags for release 0.1. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 a `kexat` LaunchAgent, not the app, copies the finished ciphertext, and every change follows the agent cadence; the age construction and manifest rules are unchanged. Amended 2026-12-22 (see Amendment, the backup queue bound does not apply in 0.1; Proposed, pending PRD OQ-165): no size or time stop on the core's backup files in 0.1. Amended 2026-12-24 (see Amendment, form of the published derivation script; accepted 2026-12-24 by the CTO session, PRD PD-139): one Python 3 file with the standard library only. Amended 2026-12-24 (see Amendment, command and limits of the published derivation script; accepted 2026-12-24 by the CTO session, PRD PD-143): the command is `python3 -I -S`, and stock `age` opens the archive and does not unseal the secret values in it, which narrows "readable without our product". Amended 2026-12-25 (see Amendment, release test and environment variables of the published derivation script; accepted 2026-12-25 by the CTO session, PRD PD-153): the release test checks the opened archive, three more start-up cases run on macOS, and one more limit is stated. Amended DATE (see Amendment, correction of the release test of the published derivation script; accepted DATE by the CTO session): the search also looks for the keys of the fixture, every variant of a control has its own copy, and seven points of the amendment of 2026-12-25 are settled.
 
 ## Date
 
@@ -549,3 +549,52 @@ This is a check of the archive. It unseals no value, it does not count as a rest
 **Consequences.** The published instructions gain one limit. The release test gains the two checks of the archive and the cases above, and release gate RG-12 names the checks. No product code changes, no guard is weakened, and no security claim is added or changed (SEC 11 unchanged).
 
 **Revisit conditions.** The archive gets other members or another format version, or a tested macOS version gives another result than Linux.
+
+## Amendment (DATE): correction of the release test of the published derivation script
+
+Accepted DATE by the CTO session under PRD PD-112, with its approval comment that names the head commit of the pull request that adds this section. It corrects and completes the amendment "release test and environment variables of the published derivation script" of 2026-12-25 (PRD PD-153) in seven points. The text of that amendment stays as it is and is read with this section. The command, the check inside the script and the way a backup is made do not change.
+
+**1. The search also looks for keys.** The amendment lists the secret values of the fixture only, so a key that lies in clear in an archive would pass. The list also holds these keys of the fixture:
+
+- the recovery key: as it is printed, as its 26 symbols without hyphens, and as the 17 bytes of RK (amendment "input bytes of the backup identity seed" of 2026-12-24 in [ADR 0016](0016-key-hierarchy.md));
+- the age identity: as its text, and as the 32 bytes of its seed;
+- K_val and K_bk: as their 32 bytes each.
+
+The length rule of the amendment, 32 generated characters or 32 bytes, does not apply to them, because their forms are fixed: the shortest one, the 17 bytes of RK, still gives two pieces of 16 bytes. They are searched in the same places and encodings as the secret values, and each of these forms gets its own planted copy, as every listed form does. The recovery key and K_val are throwaway values made for the fixture. No file holds the text of the age identity, not even for a fixture (PRD PD-138): the test computes it while it runs, and its output does not show it. The fixed start of that text is no secret, so the pieces that lie wholly in it are left out by name.
+
+**2. One copy for each variant of an encoding.** "One for each encoding" means one planted copy for each of these eleven: the piece as it is; UTF-16 in each of the two byte orders; hexadecimal in capital and in small letters; and base64 in each of the two alphabets at each of the three alignments. Such a copy holds exactly one piece of 16 bytes. The piece starts inside its value at an offset that is not a multiple of 16, and it lies in the copy at an odd offset. A whole value would not do: a search that skips offsets could still find another piece of it.
+
+For each planted copy, one named search has to find it, and a hit of another search does not count:
+
+| Planted copy | Search that has to find it |
+|---|---|
+| Member header, padding, bytes after the last member, value split over two database pages, unused page, each listed form, each variant of an encoding | The search of all bytes that `age` writes |
+| Database field | The search of the database fields |
+| Name in the JSON member, string in it | The search of the decoded JSON |
+| Bytes of the encrypted file, name of the encrypted file | The search of the encrypted file and its name |
+
+**3. Every sealed field is on the list.** The list of secret values covers every field that [ADR 0051](0051-vault-record-structure.md) marks as sealed for the item types in the fixture, a user name, notes and custom fields included. A sealed value that cannot be long enough to search for, such as a yes or no value, is named on the list with that reason.
+
+**4. `DEVELOPER_DIR` joins the examples.** On macOS, `/usr/bin/python3` runs the Python of the active developer folder, and the variable `DEVELOPER_DIR` chooses that folder. It can therefore start another program before `-I` and `-S` apply. The published instructions name it beside the other examples. The list stays incomplete, and the limit itself does not change.
+
+**5. Two controls rest on Proposed layouts.** The control for a segment uses field 6 of the log entry ([ADR 0014](0014-audit-log.md)), and the control of the decoded JSON uses the vault id, which for a segment stands in `segment.json` (amendment of 2026-12-22 of this ADR). Both layouts are Proposed. If one changes before it is accepted, its control finds nothing and the test fails, so the change is noticed; the control then moves to another text that the archive holds in clear.
+
+**6. Python 3.9.6 on Windows.** The amendment says that Python 3.9.6 reads the two launcher variables only on macOS. That is true for the file that its evidence names, and wrong for the program as a whole: on Windows it reads `__PYVENV_LAUNCHER__` too, also with `-I`. What the amendment says about macOS is right.
+
+**7. The control of the two variable runs.** The control for `PYTHONEXECUTABLE` and for `__PYVENV_LAUNCHER__` starts the `python3` of the prepared installation directly, so it does not notice a broken `pyvenv.cfg`, and the report would then say that a variable loads nothing. Instead, each control starts the `python3` in the same folder with the same `pyvenv.cfg` as its run, with `-I -S` and with neither variable set. The planted `hmac.py` has to leave its mark; otherwise the report says "not shown" for that variable, and the case fails.
+
+**Options considered.**
+
+- To leave the keys out, because nothing in the design writes them into an archive in clear: rejected. The test exists to find what the design does not intend, and the longer list costs little.
+- To store the text of the age identity beside the fixture: rejected (PRD PD-138).
+- To drop the segment controls until the layouts are accepted: rejected, because the search of a segment would then have no control.
+
+**Evidence.**
+
+- Python 3.9.6: `Python/initconfig.c` reads the two variables only on macOS, and `PC/getpathp.c` (line 507) reads `__PYVENV_LAUNCHER__` on Windows with no check of `-I`: VERIFIED 2026-12-25 in the source at tag `v3.9.6`, https://github.com/python/cpython .
+- The manual page of `xcode-select` says that `DEVELOPER_DIR` overrides the active developer folder, and it lists `/usr/bin/python3` among the programs that run the matching tool from that folder: VERIFIED 2026-12-25 in a published copy of the page, https://keith.github.io/xcode-man-pages/xcode-select.1.html . That the variable makes `/usr/bin/python3` start a planted program: UNVERIFIED, no run was made.
+- That a `python3` in a folder with a `pyvenv.cfg` loads the planted module on macOS with neither variable set: UNVERIFIED until the release test runs.
+
+**Consequences.** The release test searches for more values and has more controls, and no check of it becomes weaker. The published instructions gain one example. No product code changes, no guard is weakened, and no security claim is added or changed (SEC 11 unchanged).
+
+**Revisit conditions.** Those of the amendment of 2026-12-25, and the acceptance or a change of one of the two Proposed layouts.
