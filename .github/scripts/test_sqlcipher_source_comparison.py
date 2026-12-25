@@ -27,7 +27,7 @@ WORKFLOW = ROOT / ".github/workflows/sqlcipher-source-comparison.yml"
 KEY_FILE = ".github/sqlcipher-release-key.gpg"
 PROGRAMS = ("bash", "git", "gpg", "gpg-agent", "gpgconf", "gpg-connect-agent", "make", "cc", "curl", "tar", "gzip", "sha256sum", "awk", "diff", "cmp")
 TIMEOUT_SECONDS = 60
-# The programs whose versions each job must record: those that its steps name, and those that gpg, make and cc start.
+# The programs whose versions each job must record: those that its steps name, and those that gpg, make, cc and tar start.
 RECORDED = {
     "generate": "sh bash git gpg gpg-agent gpgconf gpg-connect-agent make cc as ld curl tar gzip sha256sum awk cat cmp cp cut diff env find grep mkdir mv readlink rm sed sleep sort touch uname wc xargs",
     "compare": "bash curl tar gzip sha256sum awk cat cut find grep mkdir readlink sed sort uname xargs",
@@ -591,14 +591,16 @@ class SourceComparisonTest(unittest.TestCase):
     # The job compare
 
     def test_compare_passes_for_identical_files(self):
-        failed, output = self.decide()
+        others = {".made-up": "", "made-up.md": "made-up\n", "libtomcrypt/src/made_up.c": "int t;\n"}
+        files = {"src/lib.rs": LIB, "src/libtomcrypt_sources.rs": LIST, "Cargo.toml": MANIFEST, **others}
+        files.update({f"sqlcipher/{CRATE_NAMES[name]}": text for name, text in SOURCES.items()})
+        failed, output = self.decide(self.new_crate(others=others))
         self.assertIsNone(failed, output)
+        listed = re.findall(r"^\| ([0-9a-f]{64})  \./(.+)$", output, re.MULTILINE)
+        self.assertEqual(listed, [(sha256(files[name].encode()), name) for name in sorted(files)])
         self.assertIn("the crate offers sqlcipher/sqlcipher.c and sqlcipher/sqlite3.h to a build.\n", output)
         self.assertIn("Every compared file is identical.", output)
-        for name, text in (("src/lib.rs", LIB), ("src/libtomcrypt_sources.rs", LIST), ("Cargo.toml", MANIFEST)):
-            self.assertIn(f"\n| {sha256(text.encode())}  ./{name}\n", output)
         for name, text in SOURCES.items():
-            self.assertIn(f"\n| {sha256(text.encode())}  ./sqlcipher/{CRATE_NAMES[name]}\n", output)
             self.assertIn(f"\nrelease {name}: {sha256(text.encode())}\n", output)
             self.assertIn(f"\ncrate sqlcipher/{CRATE_NAMES[name]}: {sha256(text.encode())}\n", output)
 
