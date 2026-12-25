@@ -149,7 +149,7 @@ The exact commands, in order, with the working directory of each:
    ```
 
 9. **Person, 1 minute, window A.** Repeat step 6.
-10. **Person, 2 minutes, only on macOS 27.3 or later.** Turn Full Disk Access for Terminal off. Turn System & App Protection Override on for Terminal, again the full grant, at any time and not "Ask First". Leave Accessibility off. Quit Terminal and open it again. Take a screenshot of all three settings on the host, as in step 7.
+10. **Person, 2 minutes, only on macOS 27.3 or later.** Turn Full Disk Access for Terminal off. Turn System & App Protection Override on for Terminal, again the full grant: choose "Bypass System Protections", not "Choose Apps", confirm each action it lists, then choose "Allow System & App Protection Override", enter the administrator password of the guest and choose "Modify Settings". If macOS offers "Ask First" or "At Any Time", this is the limited grant: go back. Leave Accessibility off. Quit Terminal and open it again. Take a screenshot of all three settings on the host, as in step 7.
 11. **Anyone, 5 minutes, window B.** Run the probe with Override. When it asks, read the three settings and type the sentence it shows only if it is true. On an older guest run it as well: it prints INCONCLUSIVE for every clause and that is recorded. A typing error gives `GRANT for mode override: unproven` with no line above it that starts with `GRANT:`. Then do step 6 for a fresh stamp and run this step again.
 
    ```bash
@@ -191,6 +191,7 @@ After any FAIL copy the files as step 13 says, then do rows 1 to 5 as step 14 sa
 |---|---|
 | macOS 27.3 splits "Device Control and Data Access" into "System & App Protection Override" and "Accessibility" | VERIFIED (macOS 27.3 release notes, developer.apple.com, 2026-12-22). That the setting is absent before 27.3 follows from this text and from "Starting in macOS 27.3" in Apple support article 149699; the script relies on the version number. |
 | A program with a full Override grant "can fully control your Mac and apps, which allows it to access all of your data"; from 27.3 Full Disk Access can be limited to chosen folders | VERIFIED (support.apple.com/en-us/149699, 2026-12-22) |
+| The full Override grant is "Bypass System Protections"; "Ask First" and "At Any Time" are offered only for apps picked with "Choose Apps" | VERIFIED as Apple's text, not tried on a Mac (support.apple.com/en-us/149699, published 2026-11-16, read 2026-12-25) |
 | On macOS 27 programs can no longer read the local privacy database directly, so it is not used as proof that Full Disk Access is on | VERIFIED (macOS 27 release notes, entry 90775556, 2026-12-22) |
 | `noowners` makes every object on the mounted volume look owned by the current user | VERIFIED (`man 8 mount`, macOS 27.0.1, 2026-12-22) |
 | In 2020 an ordinary user could read other users' files by mounting a local snapshot with `noowners`, and after Apple's fix this still worked from a terminal with Full Disk Access | VERIFIED as published by the finder of CVE-2020-9771 (theevilbit.github.io, 2026-12-22). UNVERIFIED for macOS 15, 26 and 27: this run tests it. |
