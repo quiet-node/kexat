@@ -8,7 +8,8 @@ shell test is started from the repository root with the shell that its first lin
 or `bash`, and must print at least one line that starts with `ok: `. The `unittest` tests of a
 Python file run in a process of their own that sees the standard library and the folder of the
 file and nothing else. That process reports how many of them passed after the last one has
-ended; no report, or none that passed, is a failure. Finding no shell test to run is a failure.
+ended; no report, or none that passed, is a failure. Finding no shell test to run is a failure,
+and so is a compiled Python file, because nobody can review what it does.
 
 No Rust test runs: every folder that holds a Cargo workspace is printed by name with the
 reason, so that a green run is not read as tested Rust code. This is no failure.
@@ -24,8 +25,8 @@ executed on a development machine (ADR 0042, amendment of 2026-12-25). That amen
 ADR 0054 say what a test may do and call. A green run is no spike result, no checked test
 vector and no evidence for the cryptography gate, and each run that gets to the tests prints that.
 
-Exit codes: 0 when every test passed; 1 when one failed or is gone, or when there is no shell
-test to run; 2 on a wrong call, another machine or commits that git cannot compare.
+Exit codes: 0 when every test passed; 1 when one failed or is gone, when there is no shell
+test to run or when a compiled Python file exists; 2 on a wrong call, another machine or commits that git cannot compare.
 """
 
 import json
@@ -51,12 +52,16 @@ TEST = re.compile(r"experiments/(?:.*/)?(?:test-[^/]*\.sh|test_[^/]*\.py)", re.D
 NO_CARGO = "no accepted record admits cargo and outside packages for this job (ADR 0054)"
 NO_RESULT = "A green run is no spike result, no checked test vector and no evidence for the cryptography gate (ADR 0042)."
 SHELLS = {b"#!/bin/sh": "sh", b"#!/bin/bash": "bash"}
-# No outside package, no PYTHON* variable, no __pycache__ in the checkout. -I would also hide
-# the file that a test imports from its own folder.
-PYTHON = ("python3", "-E", "-S", "-B", "-c")
+COMPILED = (".pyc", ".so")
+# No outside package, no PYTHON* variable, no module from the repository root, no __pycache__
+# written to the checkout.
+PYTHON = ("python3", "-I", "-S", "-B")
 # Runs the tests of one file and then writes the number that passed to the report file, so
-# neither a line of the output nor an early end with status 0 counts as a pass.
+# neither a line of the output nor an early end with status 0 counts as a pass. The file is
+# loaded by its path, since its name can also stand for a folder, and its folder comes after
+# the standard library, so that no file in it replaces a part of that library.
 PYTHON_TEST = """
+import importlib.util
 import sys
 import unittest
 from pathlib import Path
@@ -69,11 +74,18 @@ class Result(unittest.TextTestResult):
         super().addSuccess(test)
         self.passed += 1
 
+    def addSubTest(self, test, subtest, err):
+        super().addSubTest(test, subtest, err)
+        self.passed += err is None
 
-test, report = Path(sys.argv[1]), Path(sys.argv[2])
+
+test, report = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
 sys.argv = [str(test)]
-sys.path[0] = str(test.resolve().parent)
-suite = unittest.defaultTestLoader.loadTestsFromName(test.stem)
+sys.path.append(str(test.parent))
+spec = importlib.util.spec_from_file_location(test.stem, test)
+module = sys.modules[test.stem] = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+suite = unittest.defaultTestLoader.loadTestsFromModule(module)
 result = unittest.TextTestRunner(verbosity=2, resultclass=Result).run(suite)
 if not result.wasSuccessful():
     sys.exit(1)
@@ -104,7 +116,7 @@ def is_workspace(manifest):
     """Tell whether a `Cargo.toml` has a workspace table; one that cannot be read counts as one."""
     try:
         return "workspace" in tomllib.loads(Path(manifest).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return True
 
 
@@ -151,6 +163,8 @@ def run(command):
         for line in test.stdout:
             print(line, end="", flush=True)
             lines.append(line)
+    if lines and not lines[-1].endswith("\n"):
+        print()
     if test.returncode != 0:
         raise ValueError(f"ended with status {test.returncode}.")
     return lines
@@ -161,14 +175,15 @@ def run_test(path):
     if path in NOT_RUN:
         raise NotRun(NOT_RUN[path])
     if shown(path) != path:
-        raise ValueError("has a character in its path that is not plain ASCII text.")
+        raise ValueError("has a quote, a backslash, a control character or a non-ASCII character in its path.")
     print(f"running: {shown(path)}", flush=True)
     if path.endswith(".sh"):
         passed = any(line.startswith("ok: ") for line in run([shell_of(path), path]))
     else:
         with tempfile.TemporaryDirectory() as folder:
             report = Path(folder, "passed")
-            run([*PYTHON, PYTHON_TEST, path, str(report)])
+            # The prefix makes Python look for cached code there and not in the checkout.
+            run([*PYTHON, "-X", f"pycache_prefix={folder}", "-c", PYTHON_TEST, path, str(report)])
             if not report.exists():
                 raise ValueError("ended before all of its tests had run.")
             passed = report.read_text() != "0"
@@ -193,6 +208,9 @@ def main():
         return 2
     for path in gone:
         print(f"::error::{shown(path)} exists at the base commit but not at the checked-out commit.", flush=True)
+    compiled = [path for path in head if path.lower().endswith(COMPILED)]
+    for path in compiled:
+        print(f"::error::{shown(path)} is a compiled file, which nobody can review.", flush=True)
     passed = failed = not_run = 0
     tests = tests_in(head)
     for path in tests:
@@ -214,7 +232,7 @@ def main():
     if not any(path.endswith(".sh") and path not in NOT_RUN for path in tests):
         print("::error::No script test was found.")
         return 1
-    return 1 if gone or failed else 0
+    return 1 if gone or compiled or failed else 0
 
 
 if __name__ == "__main__":

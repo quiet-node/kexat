@@ -3,8 +3,10 @@
 No file of the real experiments/ folder is started here.
 """
 
+import importlib.util
 import json
 import os
+import py_compile
 import subprocess
 import sys
 import tempfile
@@ -162,6 +164,22 @@ class ScriptTests(ExperimentTests):
         self.assertEqual(status, 1, output)
         self.assertIn("::error::No script test was found.", output)
 
+    def test_a_failure_starts_a_line_of_its_own(self):
+        self.write("experiments/test-a.sh", "#!/bin/sh\nprintf 'no end of line'\nexit 1\n")
+        status, output = self.run_check()
+        self.assertEqual(status, 1, output)
+        self.assertIn("no end of line\n::error::experiments/test-a.sh ended with status 1.\n", output)
+
+    def test_a_path_that_is_not_plain_is_refused_with_the_reason(self):
+        for name in ('test-".sh', "test-\\.sh", "test-\x7f.sh", "test-\u00e9.sh"):
+            with self.subTest(name=name):
+                self.write(f"experiments/{name}", PASSES)
+                status, output = self.run_check()
+                (self.root / "experiments" / name).unlink()
+                self.assertEqual(status, 1, output)
+                self.assertIn("has a quote, a backslash, a control character or a non-ASCII character in its path.", output)
+                self.assertNotIn("ok: a check", output)
+
     def test_an_odd_file_name_cannot_write_a_line_of_its_own(self):
         odd = "experiments/F9\n::stop-commands::x\npassed: y/"
         names = [odd + "test-a.sh", odd + "test_b.py", os.fsdecode(b"experiments/\xff/test-c.sh")]
@@ -233,8 +251,8 @@ class PythonTests(ExperimentTests):
         self.write("experiments/test-shell.sh", PASSES)
 
     def test_a_python_test_runs_alone_and_can_import_the_file_beside_it(self):
-        self.write("experiments/F9-S-1/judge.py", "import sys\nFOLDER = sys.path[0]\n")
-        body = "import judge, sys; self.assertTrue(judge.FOLDER.endswith('F9-S-1')); self.assertNotIn('judged', sys.modules)"
+        self.write("experiments/F9-S-1/judge.py", "NAME = __file__\n")
+        body = "import judge, sys; self.assertTrue(judge.NAME.endswith('F9-S-1/judge.py')); self.assertNotIn('judged', sys.modules)"
         self.write("experiments/F9-S-1/test_judge.py", PYTHON.format(body))
         self.write("experiments/F9-S-2/judge.py", "raise SystemExit('the other judge.py')\n")
         self.write("experiments/F9-S-2/test_other.py", PYTHON.format("import sys; self.assertNotIn('judge', sys.modules)"))
@@ -245,7 +263,7 @@ class PythonTests(ExperimentTests):
         self.assertEqual(self.git("status", "--porcelain"), "")
 
     def test_a_python_test_gets_no_outside_package_and_no_python_setting(self):
-        body = "import sys; self.assertEqual((sys.flags.no_site, sys.flags.ignore_environment), (1, 1))"
+        body = "import sys; self.assertEqual((sys.flags.no_site, sys.flags.isolated), (1, 1))"
         self.write("experiments/test_a.py", PYTHON.format(body))
         status, output = self.run_check()
         self.assertEqual(status, 0, output)
@@ -289,6 +307,49 @@ class PythonTests(ExperimentTests):
                 self.assertEqual(status, 1, output)
                 self.assertIn("::error::experiments/test_a.py ended before all of its tests had run.", output)
 
+    def test_a_python_test_that_skips_some_subtests_passes(self):
+        parts = "for part in range(2):\n            with self.subTest(part=part):\n                "
+        for skipped, expected in (("part", 0), ("True", 1)):
+            with self.subTest(skipped=skipped):
+                self.write("experiments/test_a.py", PYTHON.format(f"{parts}if {skipped}: self.skipTest('no')"))
+                status, output = self.run_check()
+                self.assertEqual(status, expected, output)
+
+    def test_no_other_file_runs_in_place_of_a_python_test(self):
+        self.write("experiments/test_a.py", PYTHON.format("self.fail('the real one')"))
+        self.write("experiments/test_a/__init__.py", PYTHON.format("pass"))
+        self.write("experiments/test_b.c.py", PYTHON.format("self.fail('the real one')"))
+        self.write("experiments/test_b/__init__.py", "")
+        self.write("experiments/test_b/c.py", PYTHON.format("pass"))
+        status, output = self.run_check()
+        self.assertEqual(status, 1, output)
+        for name in ("test_a.py", "test_b.c.py"):
+            self.assertIn(f"::error::experiments/{name} ended with status 1.", output)
+
+    def test_no_file_of_the_checkout_replaces_the_standard_library(self):
+        for name in ("unittest", "pathlib", "importlib", "json"):
+            for folder in ("", "experiments/"):
+                self.write(f"{folder}{name}.py", "raise SystemExit('the wrong module')\n")
+        self.write("experiments/test_a.py", PYTHON.format("import json"))
+        status, output = self.run_check()
+        self.assertEqual(status, 0, output)
+
+    def test_a_compiled_python_file_fails_and_a_cache_is_not_read(self):
+        self.write("experiments/judge.py", "print('compiled')\n")
+        source = self.root / "experiments/judge.py"
+        cache = importlib.util.cache_from_source(str(source))
+        py_compile.compile(str(source), cfile=cache, invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+        self.write("experiments/judge.py", "print('source')\n")
+        self.write("experiments/test_a.py", PYTHON.format("import judge"))
+        for name in ("F9-S-1/judge.pyc", "F9-S-1/judge.abi3.so"):
+            self.write(f"experiments/{name}", "")
+        status, output = self.run_check()
+        self.assertEqual(status, 1, output)
+        self.assertIn("source\n", output)
+        self.assertNotIn("compiled\n", output)
+        for name in (Path(cache).relative_to(self.root), "experiments/F9-S-1/judge.pyc", "experiments/F9-S-1/judge.abi3.so"):
+            self.assertIn(f"::error::{name} is a compiled file", output)
+
     def test_a_python_test_without_a_main_part_runs(self):
         self.write("experiments/test_a.py", PYTHON.format("print('it ran')").partition("if __name__")[0])
         status, output = self.run_check()
@@ -330,6 +391,7 @@ class WorkspaceTests(ExperimentTests):
             ("own", "[package]\nname = 'own'\n[workspace]\n"),
             ("dotted", "workspace.members = []\n"),
             ("broken", "[workspace\n"),
+            ("deep", "a = " + "[" * 100000 + "\n"),
             ("part", "[package]\nversion.workspace = true\n"),
         ):
             self.write(f"experiments/F9-S-5/{folder}/Cargo.toml", text)
@@ -337,7 +399,7 @@ class WorkspaceTests(ExperimentTests):
         self.assertEqual(status, 0, output)
         reason = "no accepted record admits cargo and outside packages for this job (ADR 0054)"
         named = [line for line in output.splitlines() if line.startswith("Rust tests not run: ")]
-        parts = ("", "/broken", "/dotted", "/own", "/tool")
+        parts = ("", "/broken", "/deep", "/dotted", "/own", "/tool")
         folders = ("F9-S-1", "F9-S-2", "F9-S-3/fuzz", "F9-S-4/fuzz", *(f"F9-S-5{part}" for part in parts))
         self.assertEqual(named, [f"Rust tests not run: experiments/{folder}: {reason}" for folder in folders])
         self.assertFalse((self.root / "stub/cargo.ran").exists())
@@ -378,9 +440,9 @@ class PlaceTests(ExperimentTests):
     def test_a_wrong_call_is_a_usage_error(self):
         self.write("experiments/test-a.sh", PASSES)
         head = self.commit()
-        for args in ((), (head, head), ("--help",)):
+        for args in ((), (head, head), ("--independent",)):
             with self.subTest(args=args):
-                self.assertEqual(self.start(*args)[0], 2)
+                self.assertEqual(self.start(*args), (2, "usage: run_experiment_tests.py BASE\n"))
 
     def test_a_base_that_git_does_not_know_stops_the_run(self):
         self.write("experiments/test-a.sh", PASSES)
