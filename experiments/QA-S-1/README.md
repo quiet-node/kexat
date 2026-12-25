@@ -78,11 +78,16 @@ A restored guest remembers nothing of the job before, so what is fresh comes fro
 - **Where it ran:** a disposable local macOS guest (PD-98), made with UTM `v5.0.9-2` (step 1). Output of `csrutil status`: empty until the run; `run.sh` prints it and refuses to start unless System Integrity Protection is enabled
 - **Account and spike identity used:** on the host, the separate test account (Standard); in the guest, prefix `invalid.kexat.spike`, role accounts `_kxspike`, `_kxspike-parse`, `_kxspike-courier` with free numbers from 450 to 499 (the three numbers chosen: empty until the run), install root `/Library/Application Support/KexatSpike/` (PD-99). No socket path, keychain identifier or package receipt identifier is used. The ordinary guest account `kxspikeu` is a name of this run only. `run.sh` signs `hw-probe` ad hoc with the identifier `invalid.kexat.spike.qa-s-1.hw-probe`.
 - **Guest created fresh and deleted after the run:** empty until the run
+- **State of the Mac noted before the run:** empty until the run
 - **Secrets used:** generated throwaway values only: two random login passwords that start with `throwaway-`, one for the guest's administrator account (command in step 1) and one for `kxspikeu` (`admin-setup.sh`), and one Secure Enclave key that exists only inside the probe if the guest allows it. The person types the passwords and keeps them on paper until the guests are deleted; they are not in this report or in the output folder
 - **Tests passed before any real secret was used:** not applicable, no real secret is used
 - **Toolchain versions:** UTM `v5.0.9-2` on the host; its SHA-256 and the output of `codesign` and `spctl` (step 1): empty until the run. Swift from the Command Line Tools in the guest (step 13): empty until the run. Rust, Xcode and Go toolchains: none; the Go installer of step 9 is only the package under test, and its file name and SHA-256 are empty until the run
 
 ### Steps
+
+**First,** the owner finishes the cleanup of any other spike: every row of [CLEANUP.md](../CLEANUP.md) section 3 that names its run, then section 5.
+
+**Before step 1,** the owner writes the private note that [CLEANUP.md](../CLEANUP.md) section 2 describes. The checks after the run compare with it.
 
 The exact commands, in order, with the working directory of each:
 
@@ -94,7 +99,7 @@ The exact commands, in order, with the working directory of each:
 - **Host:** macOS 27 or later, because UTM offers snapshots of macOS guests only from macOS 27. 24 GB of memory is enough for two guests with 8 GB each.
 - **Disk:** about 80 GB free (estimate, UNVERIFIED). The restore image alone is 25.7 GB.
 - **Guest tools:** Command Line Tools, for step 13 only.
-- **Guests:** at most two installed at any time (PD-98). Delete any other spike guest first.
+- **Guests:** at most two installed at any time (PD-98).
 
 **Host: make the guest** (test account; about 60 minutes, mostly waiting)
 
@@ -159,10 +164,10 @@ Do every guest step as the first account, except where step 11 names another. A 
 14. Shut down the guest. In UTM settings, Network, turn on "Regenerate MAC addresses on clone". Clone `qa-s-1` as `qa-s-1-b`. Start both. If the host refuses the second one, record its exact message: the criterion says "if the host allows".
 15. In both guests, run `/bin/bash run.sh pair` within a minute of each other and click in both windows while they sample. Answer in both. In the report, compare the two sampling windows: they must overlap. Record both machine lines too; UTM copies the machine identifier into a clone, and Apple says that two running machines should not share one.
 
-**Bring the output out, then clean up** (about 10 minutes)
+**Bring the output out, then clean up** (about 10 minutes for the output and the deletion; the other rows are not estimated)
 
 16. Administrator step, done by the owner in person: in the guest `qa-s-1`, turn on Remote Login in System Settings, General, Sharing. Then, from the test account on the host: `scp -r '<user>@<guest address>:invalid.kexat.spike.qa-s-1' '<user>@<guest address>:/Library/Application Support/KexatSpike/qa-s-1-admin.txt' .`. Copy the `pair` output of `qa-s-1-b` the same way, with the same administrator step in that guest. Read the files before any part goes into this report. Copy the three numbers of the `role account` lines of `qa-s-1-admin.txt` into "Account and spike identity used" (PD-99).
-17. Delete both guests in UTM, with their data. Check that UTM lists neither and that `~/Library/Containers/com.utmapp.UTM/Data/Documents` in the test account holds no `qa-s-1` file. Turn the MAC address setting back to its earlier value. Deleting the guests is the cleanup (PD-98). Destroy the paper with the two passwords.
+17. Clean up: rows 1 to 4 of [CLEANUP.md](../CLEANUP.md) section 3 first, then delete both guests (row 5), then the other rows that name a guest run, and last its section 5. Deleting the guests removes only what the run made inside them. For row 5, delete both guests in UTM, with their data. Check that UTM lists neither and that `~/Library/Containers/com.utmapp.UTM/Data/Documents` in the test account holds no `qa-s-1` file. Turn the MAC address setting back to its earlier value. The paper with the two passwords is destroyed in row 17.
 
 **Facts this method relies on**
 
@@ -197,7 +202,7 @@ Empty until the run.
 - **Fallback taken:** empty until the run
 - **ADR amendment accepted (by the maintainers or, for an engineering matter, the CTO session) before the dependent work package starts:** empty until the run
 - **Pre-approved by:** empty until the run
-- **Cleanup done and verified:** empty until the run
+- **Cleanup done and verified:** empty until the run; then the answer, the exit status of `verify-clean.sh` and the table with one line per row, as [TEMPLATE.md](../TEMPLATE.md) asks under "Cleanup done and verified"
 
 ## Impact
 
