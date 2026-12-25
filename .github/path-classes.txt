@@ -150,6 +150,11 @@ S3 maintainer /experiments/F2-S-5/
 S3 maintainer /experiments/F5-SP-6/
 S3 maintainer /experiments/F5-SP-1/
 S3 maintainer /experiments/QA-S-1/
+# Spikes that hold a guard of the courier's job are S3 too: SA/S-12 admits the
+# peers of the job socket, and F2/S-6 sends the request with the injected
+# header (AGENTS.md section 8).
+S3 maintainer /experiments/SA-S-12/
+S3 maintainer /experiments/F2-S-6/
 
 # Former spike code location, replaced by experiments/ (ADR 0047, amendment
 # of 2026-12-14); the former report location /docs/spikes/ is listed with the
