@@ -1,0 +1,9 @@
+# Throwaway workspace of spike SA/S-12. Its own [workspace] table keeps Cargo from joining it to any other workspace.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+# Crates admitted by ADR 0044 and ADR 0045, each pinned exactly, with the features named here and nowhere else.
+[workspace.dependencies]
+libc = { version = "=0.2.192", default-features = false }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
