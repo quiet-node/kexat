@@ -264,7 +264,7 @@ missing_files() {
 
 fetch_results() {
     printf '%s\n' "$1" | awk -F . 'NR > 1 || NF != 4 { bad = 1 } { for (i = 1; i <= NF; i++) if ($i !~ /^(0|[1-9][0-9]?[0-9]?)$/ || $i > 255) bad = 1 } END { exit bad }' ||
-        stop "\"$1\" is not a plain IPv4 address, such as 192.168.64.5"
+        stop "the address is not a plain IPv4 address, such as 192.168.64.5"
     needs_note
     if [ -e "$results" ] || [ -L "$results" ]; then stop "$results exists already"; fi
 
