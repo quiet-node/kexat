@@ -364,7 +364,7 @@ jobs:
           fi
           python3 -I "$RUNNER_TEMP/check.py" "$HEAD"
 
-  # The tests of the check scripts, the local hook tests and the path-class validator (ADR 0047 item 1: each hook has tests, and they run in CI). These test the change itself, so they run from the checkout: on a pull request, the merge commit GitHub makes of the head and the base; on a push, the commit pushed. They run without -I so a test can import the script beside it. A test file that the base commit has and the head commit lacks fails the job, so deleting a test cannot pass silently.
+  # The tests of the check scripts, the local hook tests, the test of the spike cleanup check and the path-class validator (ADR 0047 item 1: each hook has tests, and they run in CI). These test the change itself, so they run from the checkout: on a pull request, the merge commit GitHub makes of the head and the base; on a push, the commit pushed. They run without -I so a test can import the script beside it. A test file that the base commit has and the head commit lacks fails the job, so deleting a test cannot pass silently.
   script-tests:
     name: script tests
     needs: range
@@ -414,6 +414,9 @@ jobs:
           else
             echo "No .claude/hooks/test-hooks.sh in this checkout."
           fi
+      # No "if" around it: a missing file fails the job.
+      - name: Test the spike cleanup check
+        run: sh experiments/test-verify-clean.sh
       - name: Validate the path-to-class table
         run: |
           if [ -f .github/scripts/check_path_classes.py ]; then
