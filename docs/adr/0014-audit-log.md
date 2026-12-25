@@ -263,15 +263,15 @@ The content of this amendment is Proposed with ADR 0060 and is accepted only wit
 
 ## Amendment (2026-12-24): a raised floor and a flagged gap in the log
 
-Accepted 2026-12-24 by the CTO session under PRD PD-112 (PRD PD-146), with its approval comment that names the head commit of the pull request that adds this section. It answers PRD OQ-135 for this ADR and applies to release 0.1. Everything above stays as written and is read with this amendment.
+Accepted 2026-12-24 by the CTO session under PRD PD-112 (PRD PD-146), with its approval comment that names the head commit of the pull request that adds this section. It answers PRD OQ-135 in part and applies to release 0.1. Everything above stays as written and is read with this amendment.
 
-**Decision.** Two rules of the amendment of 2026-12-22, "byte layout of the log entry hash for release 0.1", are accepted. Where that amendment says that one of them is Proposed or waits for PRD OQ-135, read: accepted.
+**Decision.** Two rules of the amendment of 2026-12-22, "byte layout of the log entry hash for release 0.1", are accepted. Where that amendment says that one of them is Proposed or waits for PRD OQ-135, read: accepted, as written here.
 
 - **A raised floor writes an entry.** Each raise of the stored peer floor or of the core floor writes its own log entry, of a type that counts as a policy change. A start that raises no floor writes none.
-- **Checks across a flagged gap.** The missing entries of a log segment that a restore flagged as a gap cannot be checked, and the verifier reports the gap. The first entry after the gap is still checked, against the head hash and the last sequence number that the trust anchors hold for the missing segment. A difference fails the check.
+- **Checks across a flagged gap.** The missing entries of a log segment that a restore flagged as a gap cannot be checked, so a check of the log that meets the gap never finds the log complete. The first entry after the gap is still checked, against the head hash and the last sequence number that the trust anchors hold for the missing segment. A difference fails the check.
 
-**What stays open.** The byte layout, the numbers of the event types (37 and 38 for the two raises among them) and every other part of that amendment stay Proposed. They wait for the review of ADR 0042 and for PRD OQ-133 (c) and (h), OQ-136 and OQ-138.
+**What stays open.** The byte layout, the numbers of the event types (37 and 38 for the two raises among them) and every other part of that amendment stay Proposed. They wait for the review of ADR 0042 and for PRD OQ-133 (c) and (h), OQ-136 and OQ-138. When, where and how the owner sees a flagged gap in 0.1 stays open (PRD OQ-135).
 
 **Consequences.** The log grows by one entry for each raise of a floor, which happens at most once for each floor and release, and after a restore that raises one.
 
-**Security implications.** Both rules add a record or a check. No guard is loosened and no security claim is added. The ADR 0016 amendment of the same date holds the rules for the trust anchors.
+**Security implications.** Both rules add a record or a check. No guard is loosened and no security claim is added. The ADR 0016 amendment of the same date holds the rules for the trust anchors, and by it the core verifies the open log segment before it serves any request in 0.1; where the text above says that the core walks the chain in the background at unlock, that no longer holds for that segment in 0.1.
