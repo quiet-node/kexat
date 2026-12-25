@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """Find the tests of the code under `experiments/` and run them on the Linux runner.
 
-Usage: run_experiment_tests.py BASE
+Usage, from the repository root: run_experiment_tests.py BASE
 
 Every file under `experiments/` must be a regular file of UTF-8 text that holds only the
 characters of PLAIN. Its path must be printable ASCII without a double quote and a backslash,
-and the commit must hold no file and no folder there twice. When the first or the second line
-names an encoding, in the form that Python looks for there, Python must read the same text with
-it as with UTF-8. Each of the two lines counts, since `python3 -x` skips the first one. A name
-that Python does not know as an encoding of text is no failure, since Python does not run such a
-file. No `.gitattributes` may stand under `experiments/` or in the root of the repository, where
-it can make the checkout differ from the commit: a later use of one in the root needs a change
-of this file. While one of these rules is broken, no test starts and the run fails. Nothing else
-is checked before the tests start: the rules do not promise that a review sees everything, and
-they do not judge what a file does. The job limits the damage that a test can do: it has no
-secret, a token that can only read, no cache and no artifact.
+and the commit must hold no file and no folder there twice. A folder whose name differs in one
+byte, such as `Experiments/`, is another one. When the first or the second line names an
+encoding, in the form that Python looks for there, Python must read the same text with it as
+with UTF-8. Each of the two lines counts, since `python3 -x` skips the first one. A name that
+Python does not know as an encoding of text is no failure: Python then refuses the file or reads
+it as UTF-8, unless a program sets up a codec or a locale for that name first. No
+`.gitattributes` may stand under `experiments/` or in the root of the repository, where it can
+make the checkout differ from the commit. While one of these rules is broken, no test starts and
+the run fails. The rules do not promise that a review sees everything, and they do not judge
+what a file does.
 
 Every file there named `test-*.sh` or `test_*.py`, at any depth, is a test. Another `.sh`,
 `.bash` or `.py` file is a failure when its name, in any letter case, is `test` or `tests`,
@@ -24,14 +24,17 @@ The first line of a shell test must be `#!/bin/sh` or `#!/bin/bash` and nothing 
 shell starts it from the repository root. It must end with status 0, print at least one line
 that starts with `ok: ` and print none that starts with `FAILED: `. The `unittest` tests of a
 Python file run in a process of their own that can import the standard library and the files of
-its own folder. At least one must run and all must pass. A skipped test, one that is expected to
-fail and a test method that returns a value are failures. So is a function, or another object
-that can be called, whose name starts with `test` and stands outside every class and function. An
-imported one is no failure when an import names it and the file neither defines it nor assigns to
-it. Other code that `unittest` leaves out is not looked for. A returned value is not noticed in
-the function of a `FunctionTestCase`, nor when the file turns off the warning of Python for it
-while its tests run. Finding no shell test to run is a failure. A test has no time limit of its
-own, only that of the job.
+its own folder; a file with the name of a module of that library is not found. At least one test
+must run and all must pass. A skipped test, one that is expected to fail and a test method that
+returns a value are failures. So is a function, or another object that can be called and is no
+class, whose name starts with `test` and stands outside every class and function. It is no
+failure when an import names it and the source has no definition, assignment, deletion,
+annotation or `global` statement for that name; a change of it in another way, for example
+through `globals()`, is not noticed. Other code that `unittest` leaves out, such as a function
+that gets its name only while the tests run, is not looked for. A returned value is not noticed
+in the function of a `FunctionTestCase`, nor when the file turns off the warning of Python for
+it while its tests run. Finding no shell test to run is a failure. A test has no time limit of
+its own, only that of the job.
 
 No Rust test runs. A folder is printed by name with the reason when it holds a lock file of
 Cargo, a manifest with a workspace table or a manifest that lies in no other folder with one, so
@@ -149,17 +152,16 @@ def files(commit):
     """Return the path and the git mode of each file that a commit holds under `experiments/`.
 
     A `.gitattributes` in the root is one of them, since it can change what the others hold. The
-    mode is None for a file or a folder that the commit holds twice.
+    mode is None for a file or a folder that the commit holds twice. The whole commit is listed
+    and the paths are picked here: when git looks for a path, it misses an entry that stands out
+    of order or that has a path of several folders as its name, and a checkout writes both.
     """
-    entries = subprocess.run(
-        ["git", "ls-tree", "-r", "-t", "-z", commit, "--", "experiments", ".gitattributes"],
-        stdout=subprocess.PIPE,
-        check=True,
-    ).stdout
+    entries = subprocess.run(["git", "ls-tree", "-r", "-t", "-z", "--full-tree", commit], stdout=subprocess.PIPE, check=True).stdout
     modes = {}
     for entry in entries.split(b"\0")[:-1]:
         details, path = entry.split(b"\t", 1)
-        modes[path] = None if path in modes else details.split()[0]
+        if path.split(b"/", 1)[0] in (b"experiments", b".gitattributes"):
+            modes[path] = None if path in modes else details.split()[0]
     return {os.fsdecode(path): mode for path, mode in modes.items() if mode != FOLDER}
 
 
@@ -187,7 +189,8 @@ def check_file(path, mode):
 def same_in_python(line, data, text):
     """Tell whether Python reads this text from the data of a file when it obeys this line of it.
 
-    The answer is also True when Python does not run a file with such a line.
+    The answer is also True for a name that Python does not know as an encoding of text, for the
+    reason that the docstring of this file gives.
     """
     try:
         encoding = tokenize.detect_encoding(io.BytesIO(line).readline)[0]
@@ -246,7 +249,10 @@ def shell_of(path):
 
 
 def run(command):
-    """Run a command, pass its output on and return its lines; raise ValueError on another status than 0."""
+    """Run a command, pass its output on and return its lines; raise ValueError on another status than 0.
+
+    A carriage return ends a line too.
+    """
     lines = []
     with subprocess.Popen(
         command,

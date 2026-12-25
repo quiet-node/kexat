@@ -54,6 +54,26 @@ class ExperimentTests(unittest.TestCase):
         self.git("commit", "-q", "--allow-empty", "-m", "test")
         return self.git("rev-parse", "HEAD")
 
+    def store(self, kind, data):
+        """Store an object, also one that git itself would not write, and return its raw name."""
+        command = ["git", "hash-object", "-t", kind, "-w", "--literally", "--stdin"]
+        return bytes.fromhex(subprocess.run(command, cwd=self.root, env=self.env(), input=data, capture_output=True, check=True).stdout.decode())
+
+    def file(self, text, mode=b"100644"):
+        """Store a file and return its mode and raw name, for an entry of a folder."""
+        return mode, self.store("blob", text.encode())
+
+    def folder(self, *entries):
+        """Store a folder with exactly these entries and return its mode and raw name."""
+        return b"40000", self.store("tree", b"".join(mode + b" " + name + b"\0" + item for name, (mode, item) in entries))
+
+    def check_out(self, base, *entries):
+        """Check out `base`, then a new commit on it whose root holds exactly these entries, and return that one."""
+        commit = self.git("commit-tree", "-p", base, "-m", "test", self.folder(*entries)[1].hex())
+        self.git("checkout", "-q", "-f", base)
+        self.git("checkout", "-q", "-f", commit)
+        return commit
+
     def write(self, path, text, mode=0o644):
         file = self.root / path
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -65,7 +85,7 @@ class ExperimentTests(unittest.TestCase):
         head = self.commit()
         return self.start(base or head, runner=runner)
 
-    def start(self, *args, runner="github-hosted"):
+    def start(self, *args, runner="github-hosted", folder=""):
         """Return the exit status and the output of one run; the stub folder comes first in PATH."""
         env = {**self.env(), "PATH": f"{self.root / 'stub'}:{os.environ['PATH']}"}
         env.pop("RUNNER_ENVIRONMENT", None)
@@ -73,7 +93,7 @@ class ExperimentTests(unittest.TestCase):
             env["RUNNER_ENVIRONMENT"] = runner
         done = subprocess.run(
             [sys.executable, "-I", str(CHECK), *args],
-            cwd=self.root,
+            cwd=self.root / folder,
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -116,7 +136,7 @@ class ScriptTests(ExperimentTests):
         self.assertIn("ok: started by bash\npassed: experiments/test-b.sh\n", output)
 
     def test_another_first_line_fails(self):
-        for first in ("#!/usr/bin/env python3", "#!/bin/zsh", "#!/bin/bash -e", 'echo "ok: no first line"', ""):
+        for first in ("#!/usr/bin/env python3", "#!/bin/zsh", "#!/bin/bash -e", "#!/bin/sh ", 'echo "ok: no first line"', ""):
             with self.subTest(first=first):
                 self.write("experiments/test-a.sh", first + "\n")
                 status, output = self.run_check()
@@ -404,6 +424,9 @@ class Made(unittest.IsolatedAsyncioTestCase):
             "imported and assigned below with": imported + "with open(__file__):\n    " + more,
             "imported and assigned below for": imported + "for part in range(1):\n    " + more,
             "imported and bound by for": imported + "for test_more in [judge.wrapped(print)]:\n    pass\n",
+            "imported and deleted": imported + "del test_more\n" + imported,
+            "imported and annotated": imported + "test_more: object\n",
+            "imported and named in a global statement": imported + "\ndef helper():\n    global test_more\n    return test_more\n",
             "imported and bound in a function": imported + "\ndef bind():\n    global test_more\n    " + more + "\n\nbind()\n",
         }
         for name, text in cases.items():
@@ -600,17 +623,19 @@ class ReviewTests(ExperimentTests):
         status, output = self.run_check()
         self.assertEqual(status, 0, output)
 
-    def test_python_runs_no_file_with_a_name_that_is_no_encoding_of_text(self):
+    def test_python_refuses_a_file_or_reads_utf_8_when_it_does_not_know_the_encoding(self):
         body = """
         import subprocess, sys
-        for name in ("unknown", "no_text"):
-            with self.subTest(name):
-                self.assertRaises(SyntaxError, __import__, name)
-                done = subprocess.run([sys.executable, "-I", f"experiments/{name}.py"], capture_output=True, text=True)
-                self.assertEqual((done.returncode, done.stdout), (1, ""))
-                self.assertIn("SyntaxError", done.stderr)"""
-        self.write("experiments/unknown.py", "# coding: made-up\nprint('it ran')\n")
-        self.write("experiments/no_text.py", "# coding: base64\nprint('it ran')\n")
+        for name in ("made-up", "base64"):
+            for before, options, runs in (("", [], False), ("", ["-x"], True), ("a = 1\\n", [], True)):
+                with self.subTest(name, before=before, options=options):
+                    file = "experiments/F9-S-1/" + name + str(len(before)) + ".py"
+                    done = subprocess.run([sys.executable, "-I", *options, file], capture_output=True, text=True)
+                    self.assertEqual((done.returncode, done.stdout), (0, "233\\n") if runs else (1, ""))
+                    self.assertEqual("SyntaxError" in done.stderr, not runs)"""
+        for name in ("made-up", "base64"):
+            for before in ("", "a = 1\n"):
+                self.write(f"experiments/F9-S-1/{name}{len(before)}.py", f"{before}# coding: {name}\nprint(ord('\u00e9'))\n")
         self.write("experiments/test_a.py", PYTHON.format(body))
         status, output = self.run_check()
         self.assertEqual(status, 0, output)
@@ -710,37 +735,81 @@ class ReviewTests(ExperimentTests):
         self.refused("module", "is not a regular file.")
 
     def test_a_file_or_a_folder_that_the_commit_holds_twice_is_refused(self):
-        def store(kind, data):
-            """Store an object that git itself would not write, and return its raw name."""
-            command = ["git", "hash-object", "-t", kind, "-w", "--literally", "--stdin"]
-            return bytes.fromhex(subprocess.run(command, cwd=self.root, env=self.env(), input=data, capture_output=True, check=True).stdout.decode())
-
-        def folder(*entries):
-            return b"40000", store("tree", b"".join(mode + b" " + name + b"\0" + item for name, (mode, item) in entries))
-
-        shown, other = ((b"100644", store("blob", f'#!/bin/sh\necho "ok: {word}"\n'.encode())) for word in ("shown", "other"))
+        shown, other = (self.file(f'#!/bin/sh\necho "ok: {word}"\n') for word in ("shown", "other"))
+        one, two = self.folder((b"test-b.sh", shown)), self.folder((b"test-c.sh", other))
         cases = {
-            "a file": ("F9/test-b.sh", folder((b"F9", folder((b"test-b.sh", shown), (b"test-b.sh", other))))),
-            "a file, three times": ("F9/test-b.sh", folder((b"F9", folder(*[(b"test-b.sh", shown)] * 3)))),
-            "a folder": ("F9", folder((b"F9", folder((b"test-b.sh", shown))), (b"F9", folder((b"test-c.sh", other))))),
-            "a file and a folder": ("F9", folder((b"F9", shown), (b"F9", folder((b"test-c.sh", other))))),
+            "a file": ("/F9/test-b.sh", [(b"experiments", self.folder((b"F9", self.folder((b"test-b.sh", shown), (b"test-b.sh", other)))))]),
+            "a file, three times": ("/F9/test-b.sh", [(b"experiments", self.folder((b"F9", self.folder(*[(b"test-b.sh", shown)] * 3))))]),
+            "a folder": ("/F9", [(b"experiments", self.folder((b"F9", one), (b"F9", two)))]),
+            "a file and a folder": ("/F9", [(b"experiments", self.folder((b"F9", shown), (b"F9", two)))]),
+            "the whole folder, with another one between": ("", [(b"experiments", one), (b"outside", two), (b"experiments", two)]),
+            "a file, once by its whole path": ("/test-b.sh", [(b"experiments", one), (b"experiments/test-b.sh", other)]),
+            "a folder, once by its whole path": ("/F9", [(b"experiments", self.folder((b"F9", one))), (b"experiments/F9", two)]),
         }
         base = self.commit()
-        for title, (name, experiments) in cases.items():
+        for title, (name, entries) in cases.items():
             with self.subTest(title):
-                tree = folder((b"experiments", experiments))[1].hex()
-                self.git("checkout", "-q", "-f", self.git("commit-tree", "-p", base, "-m", "test", tree))
+                self.check_out(base, *entries)
                 status, output = self.start(base)
                 self.assertEqual(status, 1, output)
-                self.assertIn(f"::error::experiments/{name} stands twice in the commit.\n", output)
+                self.assertIn(f"::error::experiments{name} stands twice in the commit.\n", output)
                 self.assertNotIn("running: ", output)
 
-    def test_a_link_in_place_of_the_folder_is_refused(self):
+    def test_a_file_is_checked_wherever_the_commit_holds_it(self):
+        experiments, attributes = self.folder((b"test-a.sh", self.file(PASSES))), self.file("* working-tree-encoding=UTF-7\n")
+        link = self.file("/etc/hostname", b"120000")
+        cases = {
+            "attributes after a later name": (".gitattributes can make", [(b"experiments", experiments), (b"outside", experiments), (b".gitattributes", attributes)]),
+            "attributes by their whole path": ("experiments/.gitattributes can make", [(b"experiments", experiments), (b"experiments/.gitattributes", attributes)]),
+            "a link by its whole path": ("experiments/judge.py is not a regular file.", [(b"experiments", experiments), (b"experiments/judge.py", link)]),
+            "a text by its whole path": ("experiments/judge.py holds the character U+0008", [(b"experiments", experiments), (b"experiments/judge.py", self.file("\b"))]),
+        }
+        base = self.commit()
+        for title, (refusal, entries) in cases.items():
+            with self.subTest(title):
+                self.check_out(base, *entries)
+                status, output = self.start(base)
+                self.assertEqual(status, 1, output)
+                self.assertIn(f"::error::{refusal}", output)
+                self.assertNotIn("running: ", output)
+
+    def test_a_test_is_found_wherever_the_commit_holds_it(self):
+        entries = [(b"experiments", self.folder((b"test-a.sh", self.file(PASSES)))), (b"experiments/F9/test-b.sh", self.file(PASSES))]
+        base = self.check_out(self.commit(), *entries)
+        status, output = self.start(base)
+        self.assertEqual(status, 0, output)
+        self.assertIn("passed: experiments/F9/test-b.sh\n", output)
+        self.check_out(base, entries[0])
+        status, output = self.start(base)
+        self.assertEqual(status, 1, output)
+        self.assertIn("::error::experiments/F9/test-b.sh exists at the base commit but not", output)
+
+    def test_a_folder_with_a_similar_name_is_another_one(self):
+        for name in ("Experiments", "experiments-old", "experiments ", "old/experiments"):
+            self.write(f"{name}/.gitattributes", "* text\n")
+            self.write(f"{name}/test-b.sh", "\0")
+        status, output = self.run_check()
+        self.assertEqual(status, 0, output)
+        self.assertIn("1 passed, 0 failed, 0 not run", output)
+
+    def test_anything_else_in_place_of_the_folder_fails(self):
         (self.root / "experiments").rename(self.root / "outside")
-        (self.root / "experiments").symlink_to("outside")
+        link = self.root / "experiments"
+        link.symlink_to("outside")
         status, output = self.run_check()
         self.assertEqual(status, 1, output)
         self.assertIn("::error::experiments is not a regular file.", output)
+        link.unlink()
+        self.git("init", "-q", "experiments")
+        self.git("-C", "experiments", "commit", "-q", "--allow-empty", "-m", "test")
+        status, output = self.run_check()
+        self.assertEqual(status, 1, output)
+        self.assertIn("::error::experiments is not a regular file.", output)
+        (self.root / "experiments").rename(self.root / "outside/module")
+        self.write("experiments", PASSES)
+        status, output = self.run_check()
+        self.assertEqual(status, 1, output)
+        self.assertIn("::error::No script test was found.", output)
 
     def test_every_refused_file_is_named_on_a_line_of_its_own(self):
         self.write("experiments/b\n::stop-commands::x", "\0")
@@ -767,6 +836,14 @@ class PlaceTests(ExperimentTests):
         for args in ((), (head, head), ("--independent",)):
             with self.subTest(args=args):
                 self.assertEqual(self.start(*args), (2, "usage: run_experiment_tests.py BASE\n"))
+
+    def test_a_start_from_another_folder_fails(self):
+        self.write("experiments/test-a.sh", PASSES)
+        self.write("other/experiments/test-b.sh", PASSES)
+        status, output = self.start(self.commit(), folder="other")
+        self.assertEqual(status, 1, output)
+        self.assertIn("::error::experiments/test-a.sh [Errno 2]", output)
+        self.assertNotIn("running: ", output)
 
     def test_a_base_that_git_does_not_know_stops_the_run(self):
         self.write("experiments/test-a.sh", PASSES)
