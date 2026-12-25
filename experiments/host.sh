@@ -371,7 +371,7 @@ new_since_before() {
 after() {
     needs_note
     state_is_whole "$state_before" || stop "the listing in $state_before is not whole"
-    [ -f "$here/verify-clean.sh" ] || stop "$here/verify-clean.sh is missing: fetch the scripts again (CLEANUP.md step 4.21)"
+    [ -f "$here/verify-clean.sh" ] || stop "$here/verify-clean.sh is missing: fetch the scripts again (CLEANUP.md section 2)"
     n=1
     suffix=""
     while [ -e "$HOME/state-after$suffix.txt" ] || [ -e "$HOME/answers$suffix.txt" ]; do
@@ -520,26 +520,26 @@ after() {
 # The rows of CLEANUP.md section 3, each with what only a person can check.
 rows() {
     cat << 'EOF'
-1|Online accounts|the services list no device, session or key of the run
-2|Cloud copies|the websites show no folder of the run, deleted ones included
+1|Online accounts: logins, listed devices, stored items, keys, chat history; lines on remote SSH hosts|the services list no device, session or key of the run
+2|Cloud copies, with versions and deleted items|the websites show no folder of the run, deleted ones included
 3|External drive, with its trash|the drive holds no folder of the run
 4|Folder shared with a guest; the clipboard|the shared folder is gone
 5|The guest, with its clones, snapshots, saved states and disk images|the guest tool lists no guest, and no path of the private note exists
-6|Secure Enclave keys and keychain items|the app that made keys finds none (does not apply if no spike app ran on the host)
+6|Secure Enclave keys and keychain items; a damaged keychain|the app that made keys finds none (does not apply if no spike app ran on the host)
 7|Copied key blobs, captured ciphertext|no path of the private note exists
 8|Privacy permissions|every list in Privacy & Security equals the private note
 9|Running processes, launchd jobs, login items|no process of the run in the list, and Login Items & Extensions equals the private note
 10|Every copy of a spike app or command-line program|no program or library is left at a path of the private note
-11|Test software, with its data|Keychain Access lists no item that the private note does not name
+11|Test software of plan 2.2 item 5, with its data|Keychain Access lists no item that the private note does not name
 12|Test certificates, signing identities, trust settings|Keychain Access shows no test certificate in the login and System keychains
-13|Settings|Touch ID & Password, Bluetooth and Sharing equal the private note
-14|Other files in the home, and the Trash|Desktop, Documents, Downloads and the Trash hold nothing of the run, and the shell history no command of it
-15|Files of the account outside its home|each new line belongs to macOS or to another program
-16|Tools|the report names each tool that stays, with its version, and any restore image
+13|Settings: fingerprints, Touch ID, Watch unlock, sleep, keyboard, Remote Login, debugging|Touch ID & Password, Bluetooth and Sharing equal the private note
+14|Other files in the home of the test account, and its Trash|Desktop, Documents, Downloads and the Trash hold nothing of the run, and the shell history no command of it
+15|Files of the test account outside its home|each new line belongs to macOS or to another program
+16|Tools: guest tool and its restore images, Rust, Go, Xcode|the report names each tool that stays, with its version, and any restore image
 17|Paper or photo with a guest password or a recovery key|each one is destroyed or deleted
-18|System records|no crash report of a spike app, the guest tool or test software is left
-19|Content of deleted files|no check is possible; write that
-20|GitHub|no artifact, cache or test package of the run is left
+18|System records: crash reports, system log, network records|no crash report of a spike app, the guest tool or test software is left
+19|Content of deleted files: disk blocks, swap, local snapshots, a backup of the Mac|no check is possible; write that
+20|GitHub: run logs, artifacts, caches, test packages, attestations|no artifact, cache or test package of the run is left
 21|The public report, its raw output and pull request|the last check of all: CLEANUP.md step 4.21
 EOF
 }
