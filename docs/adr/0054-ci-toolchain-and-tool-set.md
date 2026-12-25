@@ -492,7 +492,7 @@ Each program is provided by the image `ubuntu-24.04`, is not pinned (item 1), an
 
 ## Amendment (2026-12-25): `cargo` for the experiment crates of F2/S-6 and SA/S-12
 
-Proposed 2026-12-25. It is accepted under PRD PD-112 with the CTO session's approval comment that names the head commit of the pull request that adds this section, and has no effect before that. Everything above stays as written and is read with this amendment.
+Proposed 2026-12-25. It is accepted under PRD PD-112 with the CTO session's approval comment that names the head commit of the pull request that adds this section. It has no effect before that, and none before the ADR 0044 amendment that it builds on is accepted and on `main`. Everything above stays as written and is read with this amendment.
 
 ADR 0044 (amendment of 2026-12-25, "crates for the F2/S-6 and SA/S-12 experiments only") says which outside packages these two experiments may build and on what conditions. It leaves the hosted jobs to this ADR. This amendment admits the `cargo` commands and the image programs for them, names the file that admits a lock file, and sets what the jobs check. It admits no package. The conditions of that ADR 0044 amendment hold here in full and are not repeated; where the two texts differ, the stricter one holds. The jobs also stand under the ADR 0042 amendment of 2026-12-25 (PRD PD-152), and no run of them is a result for a spike row.
 
@@ -500,8 +500,8 @@ ADR 0044 (amendment of 2026-12-25, "crates for the F2/S-6 and SA/S-12 experiment
 
 The two jobs below are new. The Linux job of the amendment "tests of experiment code on Linux" stays as it is and starts no `cargo`.
 
-- **Lock-file job.** It writes the first lock file of a workspace, or a new one after its packages change, to the job's log. It commits nothing. It runs on `ubuntu-24.04` only, because Cargo resolves a lock file for all systems at once, and it is started by hand.
-- **Build job.** It fetches, builds and tests the workspaces in `experiments/F2-S-6/` and `experiments/SA-S-12/`: for `x86_64-unknown-linux-gnu` on `ubuntu-24.04`, and for `aarch64-apple-darwin` on `macos-26`. ADR 0044 admits hosted builds with outside packages for no other folder, so every other workspace under `experiments/` stays unbuilt.
+- **Lock-file job.** It writes the first lock file of a workspace in one of the two folders below, or a new one after its packages change, to the job's log. It commits nothing. It runs on `ubuntu-24.04` only, because Cargo resolves a lock file for all systems at once. It is started by hand, and whoever starts it names the workspace and the versions for `cargo update`.
+- **Build job.** It fetches, builds and tests the workspaces in `experiments/F2-S-6/` and `experiments/SA-S-12/`: for `x86_64-unknown-linux-gnu` on `ubuntu-24.04`, and for `aarch64-apple-darwin` on `macos-26`. ADR 0044 admits hosted builds with outside packages for no other folder, so every other workspace under `experiments/` stays unbuilt. `cargo test` starts every test of a workspace, so the review of a new or changed test checks that it meets every condition of that ADR 0042 amendment, the one on the macOS feature, service or device of the spike included.
 
 | Command | Job | Fixed options |
 |---|---|---|
@@ -514,7 +514,7 @@ Each command also has `--manifest-path` with the workspace's manifest and starts
 
 ### Image programs admitted for the build job only
 
-Each program is provided by the image, is not pinned (item 1), and is admitted for the use named here and no other. A build script that starts another program waits for an amendment that admits it.
+Each program is provided by the image, is not pinned (item 1), and is admitted for the use named here and no other. A build script that starts another program of the image waits for an amendment that admits it. The programs of the pinned toolchain, `rustc` for example, are not image programs.
 
 | Image program | System | Used for |
 |---|---|---|
@@ -534,46 +534,52 @@ record = "experiments/<folder>/<record of the reading>.md"
 record_sha256 = "<SHA-256 of that record>"
 ```
 
-- **Read from the current `main`.** The build job reads this file and the record from `main` as it is when the job starts, and prints the commit. It never reads them from the pull request or from its base branch.
-- **Order.** The lock file and its record reach `main` first, and the job does not build that workspace yet. The entry follows in a pull request of its own, because the file is a harness path (AGENTS.md section 12). A change of the lock file or of the record goes the same way again.
-- **What an entry means.** It ties two files to a confirmed reading. It admits no package; only the tables of ADR 0044 do. The review of the entry checks what no job can see: that the second reviewer has confirmed the reading, and that the first advisory check is recorded. The advisory check before a result is recorded belongs to the review of that result.
+- **Read from the current `main`.** The build job reads this file and the record from `main` as it is when the build starts, and prints the commit. It never reads them from the pull request or from its base branch.
+- **Order.** The lock file and its record reach `main` first, and the job does not build that workspace yet. The review of that pull request compares every version and checksum with the tables of ADR 0044, and the features in the manifests with its list. The entry follows in a pull request of its own, because the file is a harness path (AGENTS.md section 12). A change of the lock file or of the record goes the same way again.
+- **What an entry means.** It ties two files to a confirmed reading. It admits no package; only the tables of ADR 0044 do. The review of the entry checks what no job can see: that the second reviewer has confirmed the reading, and that the first advisory check is recorded. The advisory check before a result is recorded belongs to the review of that result. When an advisory touches a listed package, the entry of every lock file that names the package is removed, which stops the builds.
 
 ### What the jobs check
 
 A script of the harness makes these checks with `python3` and `git` (item 1). Except where a line says otherwise, a failed check fails the job, and nothing after it runs. No step before the fetch downloads a package.
 
-Before the first `cargo` command, because `cargo fetch` and `cargo generate-lockfile` can already start the compiler that a configuration key or a variable names:
+Both jobs, before the first `cargo` command, because even `cargo fetch` and `cargo generate-lockfile` can start a program that the configuration names and clone a git source that a manifest names:
 
 1. **Place.** The script stops when it does not run on a GitHub-hosted runner.
-2. **Configuration and environment.** The build job holds them to the lists in the record, as ADR 0044 says. The lock-file job has no record yet. It starts from an empty environment with only the variables that `rustup` and `cargo` need to find their programs and folders, and it stops if Cargo would read any configuration file but the repository's own, or if that one replaces a source.
-3. **Manifests, in the lock-file job.** It stops when a manifest of the workspace, or of a package that it takes from another folder, names a git source, another registry, `[patch]` or `[replace]`.
-4. **Sources, in the build job.** Every package in the lock file has crates.io as its source and a checksum, or it is the repository's own, with its manifest in one of the two folders. This check also covers a lock file without an entry.
-5. **Entry.** The SHA-256 of the lock file and of the record are those of the entry. Without a valid entry the workspace is not fetched and not built. The job prints it by name with the reason and does not fail for it, because an entry can only follow its lock file.
-6. **Record.** The lock file and the record name the same outside packages, with the same versions and checksums. The record holds this list in a fixed form that the script reads.
+2. **Toolchain and configuration.** The job stops when the root folder holds a file `rust-toolchain`, which `rustup` prefers to `rust-toolchain.toml`, or when `rust-toolchain.toml` names a `path`. It stops when Cargo would read any configuration file but the repository's own, or when that one replaces a source or a package, moves the lock file, sets an `[env]` table or names a program to run. Every `cargo` command starts from an empty environment. The lock-file job, which has no record yet, adds only the variables that `rustup` and `cargo` need to find their programs and folders.
+3. **Manifests.** The manifest that the command names has its own `[workspace]` table, so that Cargo uses the lock file beside it and not one in a parent folder. No manifest of the workspace, or of a package that it takes from another folder, names a git source, another registry, `[patch]` or `[replace]`.
 
-Then, for each workspace and each build, in this order:
+Then the build job, for each workspace:
 
-7. **Fetch.** `cargo fetch` runs with a new, empty Cargo home. The downloaded packages must be exactly those that the record names for this build. The home must be empty because Cargo checks a package against its checksum when it downloads it, and takes a file that is already there without a new check.
-8. **Build and test.** Only then `cargo build` and `cargo test` run, offline. Cargo's messages must name no package as compiled that the record does not put in that group, and a build with TLS must pass the check of prebuilt object files.
+4. **Sources.** Every package in the lock file has crates.io as its source and a checksum, or it is the repository's own, with its manifest in one of the two folders after symbolic links are resolved. This check also covers a lock file without an entry. A copy of an outside package in these folders is not the repository's own; the review finds it, not the script.
+5. **Entry.** The SHA-256 of the lock file and of the record are those of the entry. Without a valid entry the workspace is not fetched and not built. A missing lock file, a damaged entry and a file of entries that cannot be read count as no valid entry. The job prints the workspace by name with the reason and does not fail for it, because an entry can only follow its lock file.
+6. **Record.** The lock file and the record name the same outside packages, with the same versions and checksums. The record holds everything that the script compares in one fixed form that the script reads. If a wrong record on `main` makes the job fail, a pull request that removes the lock file passes, because no valid entry is left; a corrected record and a new entry then follow.
+
+Then, for each build of that workspace that the record lists for the runner's target, in this order:
+
+7. **Lists.** The command lines, the Cargo configuration and the environment are those that the record holds for this build (ADR 0044, "Every build").
+8. **Fetch.** `cargo fetch` runs with a new, empty Cargo home. The downloaded packages must be exactly those that the record puts in the groups "Compiled" and "Fetched, never compiled" for this build. The home must be empty because Cargo checks a package against its checksum when it downloads it, and takes a file that is already there without a new check.
+9. **Build and test.** Only then `cargo build` and `cargo test` run, offline and with a new, empty target folder outside the checkout, because Cargo does not compile again what an old folder holds as finished. Cargo's messages must name no package as compiled that the record does not put in that group, and a build with TLS must pass the check of prebuilt object files.
 
 **Tests of the checks.** Each check has tests with made-up files, one for each reason to refuse. For a lock file these are: no entry, another SHA-256, a missing or changed record, a damaged entry, a git source, another registry, a missing checksum, and a package, version or checksum that differs from the record. The tests start no `cargo` and fetch nothing. No entry reaches `main` before the checks and their tests are there.
 
 ### Conditions of the jobs
 
 - **Limits.** Each job runs on a standard GitHub-hosted runner with one of the two labels above and has a time limit of at most 30 minutes. Its token can at most read the repository. It names no secret, saves no credentials, and keeps no cache and no artifact. It uses no action other than the pinned `actions/checkout`, installs nothing but the pinned toolchain, and never uses `sudo`.
-- **What the limits and checks do not hold back.** They do not protect against a pull request that edits the workflow or the script, since a pull request runs its own version of both before anyone has reviewed it. A pull request that changes only a test or a build script of the experiment keeps a valid entry, and its code runs. `--offline` binds Cargo and not the programs that it starts, so such code can still reach the network. Cargo's messages show what was compiled only after build scripts have run. "What a pull request can change" above says what such a run can reach. The review and the merge hold the conditions, and a green run is no proof that they held.
-- **No silent gap.** The build job prints each workspace under `experiments/` that it builds, and each one that it does not build with the reason, so that a green job is not read as tested code.
+- **What the limits and checks do not hold back.** They do not protect against a pull request that edits the workflow or the script, since a pull request runs its own version of both before anyone has reviewed it. A pull request that changes only a manifest, the toolchain file, or a source file, test or build script of the experiment can keep a valid entry, and its code runs. `--offline` binds Cargo and not the programs that it starts, so such code can still reach the network. A lock file names no features, so when a changed manifest turns on a package that was fetched and never compiled, Cargo's messages show it only after its build script has run. "What a pull request can change" above says what such a run can reach. The review and the merge hold the conditions, and a green run is no proof that they held.
+- **No silent gap.** The build job prints each workspace under `experiments/` that it builds, and each one that it does not build with the reason, so that a green job is not read as tested code. It also prints what ADR 0044 asks each build to record, because it keeps no artifact.
 - **Always reported.** The build job is one of the jobs that the required aggregator counts (ADR 0047). It runs on every pull request, with no filter on the changed paths.
 
 ### Evidence
 
 - **Cargo.** VERIFIED 2026-12-25 in `rust-lang/cargo` at commit `3acc79c0c841844675bc53a605922dbfc441e750`, the version in Rust 1.100.1, by reading and not by a run:
   - `cargo fetch` chooses packages by target and not by feature, writes a lock file when there is none and `--locked` is not given, and starts `rustc` (`doc/book/src/commands/cargo-fetch.md`, `src/ops/cargo_fetch.rs`).
-  - `cargo generate-lockfile` takes the newest version that the requirements allow, for all features and all systems. It downloads no package. It starts `rustc` for its version when the workspace uses resolver 3 and names no `rust-version` (`src/ops/cargo_update.rs`, `src/ops/resolve.rs`, `doc/book/src/reference/resolver.md`). `cargo update` with `--precise` sets one package to one version (`doc/book/src/commands/cargo-update.md`).
+  - `cargo generate-lockfile` takes the newest version that the requirements allow, with resolver 3 one that fits the Rust version if there is one, for all features and all systems. It downloads no package of a registry. It starts `rustc` for its version when the workspace uses resolver 3 and names no `rust-version` (`src/ops/cargo_update.rs`, `src/ops/resolve.rs`, `doc/book/src/reference/resolver.md`). `cargo update` with `--precise` sets one package to one version (`doc/book/src/commands/cargo-update.md`).
+  - Cargo resolves the manifests first and compares the result with the lock file after that, so it clones a git source that a manifest names even with `--locked` (`src/ops/resolve.rs`, `src/ops/lockfile.rs`, `src/workspace/registry.rs`, `src/sources/git/source.rs`).
   - `--locked` stops when the lock file is missing or would change, and `--offline` keeps Cargo from the network (`doc/book/src/commands/cargo-build.md`).
-  - Cargo reads configuration from the current folder, every parent folder and the Cargo home, and not from the folder that `--manifest-path` names (`doc/book/src/reference/config.md`).
+  - Cargo reads configuration from the current folder, every parent folder and the Cargo home, and not from the folder that `--manifest-path` names. It prefers a file `.cargo/config` to `.cargo/config.toml`. The keys `[source]`, `[patch]` and `paths` replace sources or packages, and `resolver.lockfile-path` moves the lock file (`doc/book/src/reference/config.md`).
+  - The lock file and, by default, the target folder lie in the root folder of the workspace, which Cargo also looks for in parent folders (`src/workspace/workspace.rs`). For a package of a registry Cargo does not compare the times of the source files, and it sends its message about a build script also when it did not run the script again (`src/compiler/fingerprint/mod.rs`, `src/compiler/custom_build.rs`).
   - A downloaded package is checked against its checksum, and a file that is already in the Cargo home is used as it is (`src/sources/registry/download.rs`).
-- **Toolchain choice.** `rustup` 1.29.3 takes the `rust-toolchain.toml` that is nearest to the current folder; a `+toolchain` argument and the variable `RUSTUP_TOOLCHAIN` come before it. VERIFIED 2026-12-25 (`rust-lang/rustup`, tag `1.29.3`, `doc/user-guide/src/overrides.md`).
+- **Toolchain choice.** `rustup` 1.29.3 takes the `rust-toolchain.toml` that is nearest to the current folder, and in the same folder a file `rust-toolchain` before it. A `+toolchain` argument, the variable `RUSTUP_TOOLCHAIN` and a `rustup override` for the same or a nearer folder come before both. VERIFIED 2026-12-25 (`rust-lang/rustup`, tag `1.29.3`, `doc/user-guide/src/overrides.md`).
 - **Programs.** `rustc` 1.100.1 links with `cc` and asks `xcrun` for the SDK on macOS: VERIFIED 2026-12-25 (`rust-lang/rust`, tag `1.100.1`, `compiler/rustc_codegen_ssa/src/back/link.rs`). `cc` 1.15.0 starts the C compiler, `ar`, `ranlib` and `xcrun`, and the build script of `aws-lc-sys` 0.48.0 runs a test program that it has compiled: VERIFIED 2026-12-25 in their repositories (`rust-lang/cc-rs`, tag `cc-v1.15.0`, `src/lib.rs`; `aws/aws-lc-rs`, tag `aws-lc-sys/v0.48.0`, `builder/cc_builder.rs`), not in the published packages, which the reading of ADR 0044 covers. Whether the table of programs is complete is UNVERIFIED until a job has run.
 - **Images.** The software list of `macos-26`, image version 20261215.0569.1, names Rustup 1.29.3, Rust 1.100.1, Python 3.15.3 and the Xcode Command Line Tools 26.6: VERIFIED 2026-12-25 (`actions/runner-images`, `images/macos/macos-26-arm64-Readme.md`). The list of `ubuntu-24.04`, image version 20261129.29.1, names `binutils` 2.42, the package of `ar`, `ranlib` and `readelf`: VERIFIED 2026-12-25 (the same repository, `images/ubuntu/Ubuntu2404-Readme.md`). That `macos-26` has `cc`, `ar`, `ranlib`, `otool` and `xcrun` from those tools is UNVERIFIED, and a missing one fails the job.
-- **Time and cost.** That 30 minutes are enough is UNVERIFIED; no such job has run. Cost, token and root rights are as in the evidence of the two amendments named above.
+- **Time and cost.** That 30 minutes are enough is UNVERIFIED; no such job has run. The token is as in the evidence of the amendment "tests of experiment code on Linux", and cost and root rights are as in that of the amendment on stub script tests.
