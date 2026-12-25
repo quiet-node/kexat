@@ -22,7 +22,7 @@ use spike_sys::{SecretBuffer, Timed, now_ms};
 
 use crate::cases::{Case, Core, End};
 use crate::render;
-use crate::server::{Connection, serve};
+use crate::server::{Connection, Follow, serve};
 use crate::steps::Step;
 
 /// How long a new process may take to write its `ready` frame.
@@ -61,7 +61,8 @@ pub struct Observed {
     pub events: String,
 }
 
-/// Runs one case. The courier writes its events to `log`.
+/// Runs one case. The courier writes its events to `log`, and `follow` is the server's side of each
+/// connection.
 ///
 /// A case that has to reach its deadline gets at most `deadline_ms` of total time, so that a test
 /// need not wait for the 55 seconds of its job.
@@ -75,6 +76,7 @@ pub fn run(
     courier: &Courier,
     log: &Path,
     deadline_ms: u32,
+    follow: &impl Follow,
 ) -> Result<Observed, Box<dyn Error>> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     let port = listener.local_addr()?.port();
@@ -83,7 +85,7 @@ pub fn run(
         drop(listener);
         return talk(case, courier, log, deadline_ms, port);
     };
-    with_server(&listener, steps, || {
+    with_server(&listener, steps, follow, || {
         talk(case, courier, log, deadline_ms, port)
     })
 }
@@ -92,13 +94,14 @@ pub fn run(
 fn with_server(
     listener: &TcpListener,
     steps: &[Step],
+    follow: &impl Follow,
     talk: impl FnOnce() -> Result<Observed, Box<dyn Error>>,
 ) -> Result<Observed, Box<dyn Error>> {
     let stop = AtomicBool::new(false);
     let ended = Mutex::new(Vec::new());
     let (observed, served) = thread::scope(|scope| {
         let server = scope.spawn(|| {
-            serve(listener, steps, &stop, |connection| {
+            serve(listener, steps, &stop, follow, |connection| {
                 ended
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)

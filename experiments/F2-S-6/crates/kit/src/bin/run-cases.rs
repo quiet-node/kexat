@@ -15,6 +15,7 @@ use std::path::Path;
 use kit::cases;
 use kit::driver::{self, Courier};
 use kit::judge;
+use kit::server::plain;
 
 /// The build of the client. No result of this build counts as a pass of the row: it has no TLS.
 const BUILD: &str = "tcp";
@@ -38,7 +39,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut failed = 0_usize;
     for case in cases::all(Path::new(root))? {
         let log = out.join(format!("{}.events", case.id));
-        let observed = driver::run(&case, &courier, &log, DEADLINE_MS)
+        let observed = driver::run(&case, &courier, &log, DEADLINE_MS, &plain)
             .map_err(|error| format!("{}: {error}", case.id))?;
         let failures = judge::failures(&case.expected, &observed)?;
         failed += usize::from(!failures.is_empty());

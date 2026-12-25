@@ -1,4 +1,4 @@
-//! A plain TCP server that follows the same steps on every connection.
+//! A server that follows the same steps on every connection, over plain TCP or with a layer on top.
 
 use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -22,8 +22,23 @@ pub struct Connection {
     pub received: Vec<u8>,
 }
 
-/// Serves connections side by side until `stop` is set and every open one has ended. `on_end` hears
-/// of each one when it ends.
+/// Follows the steps on one accepted connection and appends every request byte to the last argument.
+/// [`plain`] is the one for plain TCP. A TLS server does its handshake first.
+pub trait Follow: Fn(&TcpStream, &[Step], &mut Vec<u8>) -> io::Result<()> + Sync {}
+
+impl<T: Fn(&TcpStream, &[Step], &mut Vec<u8>) -> io::Result<()> + Sync> Follow for T {}
+
+/// Follows the steps over plain TCP.
+///
+/// # Errors
+///
+/// Returns the error of the stream.
+pub fn plain(mut stream: &TcpStream, steps: &[Step], received: &mut Vec<u8>) -> io::Result<()> {
+    run(&mut stream, steps, received)
+}
+
+/// Serves connections side by side until `stop` is set and every open one has ended. `follow` talks
+/// on each one and `on_end` hears of it when it ends.
 ///
 /// A connection that was made before `stop` was set always counts, even if the client is gone.
 ///
@@ -34,6 +49,7 @@ pub fn serve(
     listener: &TcpListener,
     steps: &[Step],
     stop: &AtomicBool,
+    follow: &impl Follow,
     on_end: impl Fn(Connection) + Sync,
 ) -> io::Result<()> {
     listener.set_nonblocking(true)?;
@@ -51,7 +67,7 @@ pub fn serve(
                         on_end(Connection {
                             number,
                             client,
-                            received: received(&stream, steps),
+                            received: received(&stream, steps, follow),
                         });
                     });
                 }
@@ -67,13 +83,13 @@ pub fn serve(
     })
 }
 
-fn received(stream: &TcpStream, steps: &[Step]) -> Vec<u8> {
+fn received(stream: &TcpStream, steps: &[Step], follow: &impl Follow) -> Vec<u8> {
     let mut received = Vec::new();
     // On macOS an accepted socket is non-blocking like its listener. A client that goes away
     // early is part of many cases, so an error only ends the steps.
     let _ = stream
         .set_nonblocking(false)
-        .and_then(|()| run(stream, steps, &mut received));
+        .and_then(|()| follow(stream, steps, &mut received));
     received
 }
 
@@ -84,7 +100,7 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::AtomicBool;
 
-    use super::{Connection, serve};
+    use super::{Connection, plain, serve};
     use crate::steps::Step;
 
     #[test]
@@ -99,6 +115,7 @@ mod tests {
             &listener,
             &[Step::Hold],
             &AtomicBool::new(true),
+            &plain,
             |connection| {
                 ended.lock().unwrap().push(connection);
             },

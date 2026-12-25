@@ -16,7 +16,7 @@ use std::io::Write;
 use std::net::TcpListener;
 use std::sync::atomic::AtomicBool;
 
-use kit::server::{Connection, serve};
+use kit::server::{Connection, plain, serve};
 use kit::steps;
 use spike_sys::now_ms;
 
@@ -43,8 +43,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         (&log).write_all(line.as_bytes())
     };
     let listener = TcpListener::bind(address)?;
-    serve(&listener, &steps, &AtomicBool::new(false), |connection| {
-        write(connection).expect("the log can be written");
-    })?;
+    serve(
+        &listener,
+        &steps,
+        &AtomicBool::new(false),
+        &plain,
+        |connection| {
+            write(connection).expect("the log can be written");
+        },
+    )?;
     Ok(())
 }

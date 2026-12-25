@@ -8,9 +8,11 @@
 //! - `read-head` reads until the empty line after a request head.
 //! - `read-body` reads the body that `Content-Length` of that head announces.
 //! - `hold` reads and sends nothing until the other end closes.
+//! - `cut` ends the TCP connection for sending. Over TLS there is no close message before it, which
+//!   is what a break on the way looks like. It must be the last step.
 //!
-//! After the last step the server closes its sending side and reads until the other end closes, so
-//! it knows every byte that the client ever sent. Read the request before the first `text`, as
+//! After the last step the server closes its sending side, over TLS with a close message first, and
+//! reads until the other end closes, so it knows every byte that the client ever sent. Read the request before the first `text`, as
 //! a client that sends to a closing server can lose the reply.
 
 use std::io::{self, Read, Write};
@@ -36,19 +38,54 @@ pub enum Step {
     ReadBody,
     /// Reads until the other end closes.
     Hold,
+    /// Ends the TCP connection for sending, and nothing before it.
+    Cut,
+}
+
+/// One connection of a test server.
+pub trait Peer: Read + Write {
+    /// Ends the sending side in the way of the protocol that the peer speaks.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the socket.
+    fn close(&mut self) -> io::Result<()>;
+
+    /// Ends the sending side of the TCP connection and says nothing before it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the socket.
+    fn cut(&mut self) -> io::Result<()>;
+}
+
+impl Peer for &TcpStream {
+    fn close(&mut self) -> io::Result<()> {
+        self.cut()
+    }
+
+    fn cut(&mut self) -> io::Result<()> {
+        self.shutdown(Shutdown::Write)
+    }
 }
 
 /// Reads a step file.
 ///
 /// # Errors
 ///
-/// Returns the number of the first line that is no step, counted from 1.
+/// Returns the number of the first line that is no step, counted from 1. A line after `cut` is none.
 pub fn read(text: &str) -> Result<Vec<Step>, usize> {
-    text.lines()
-        .zip(1..)
-        .filter(|(line, _)| !line.starts_with('#'))
-        .map(|(line, number)| step(line).ok_or(number))
-        .collect()
+    let mut steps = Vec::new();
+    for (line, number) in text.lines().zip(1..) {
+        if line.starts_with('#') {
+            continue;
+        }
+        if steps.last() == Some(&Step::Cut) {
+            return Err(number);
+        }
+        steps.push(step(line).ok_or(number)?);
+    }
+    Ok(steps)
 }
 
 fn step(line: &str) -> Option<Step> {
@@ -66,6 +103,7 @@ fn step(line: &str) -> Option<Step> {
         ("read-head", "") => Step::ReadHead,
         ("read-body", "") => Step::ReadBody,
         ("hold", "") => Step::Hold,
+        ("cut", "") => Step::Cut,
         _ => return None,
     })
 }
@@ -75,7 +113,7 @@ fn step(line: &str) -> Option<Step> {
 /// # Errors
 ///
 /// Returns the error of the stream. A client that closes early ends the steps with an error too.
-pub fn run(mut stream: &TcpStream, steps: &[Step], received: &mut Vec<u8>) -> io::Result<()> {
+pub fn run(stream: &mut impl Peer, steps: &[Step], received: &mut Vec<u8>) -> io::Result<()> {
     for step in steps {
         match step {
             Step::Send(bytes) => stream.write_all(bytes)?,
@@ -92,13 +130,17 @@ pub fn run(mut stream: &TcpStream, steps: &[Step], received: &mut Vec<u8>) -> io
                 }
             }
             Step::Hold => read_to_end(stream, received)?,
+            Step::Cut => {
+                stream.cut()?;
+                return read_to_end(stream, received);
+            }
         }
     }
-    stream.shutdown(Shutdown::Write)?;
+    stream.close()?;
     read_to_end(stream, received)
 }
 
-fn read_to_end(stream: &TcpStream, received: &mut Vec<u8>) -> io::Result<()> {
+fn read_to_end(stream: &mut impl Peer, received: &mut Vec<u8>) -> io::Result<()> {
     loop {
         match read_more(stream, received) {
             Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
@@ -107,7 +149,7 @@ fn read_to_end(stream: &TcpStream, received: &mut Vec<u8>) -> io::Result<()> {
     }
 }
 
-fn read_more(mut stream: &TcpStream, received: &mut Vec<u8>) -> io::Result<()> {
+fn read_more(stream: &mut impl Peer, received: &mut Vec<u8>) -> io::Result<()> {
     let mut buffer = [0; 16 << 10];
     let bytes = match stream.read(&mut buffer)? {
         0 => return Err(io::ErrorKind::UnexpectedEof.into()),
@@ -141,16 +183,16 @@ fn request_len(received: &[u8]) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Read, Write};
+    use std::io::{self, Read, Write};
     use std::net::{Shutdown, TcpListener, TcpStream};
     use std::thread;
     use std::time::Duration;
 
-    use super::{Step, read, run};
+    use super::{Peer, Step, read, run};
 
     #[test]
     fn every_step_is_read() {
-        let text = "# A note\nread-head\nread-body\ntext a\\r\\n\nfill 3 .\nwait 20\nhold\n";
+        let text = "# A note\nread-head\nread-body\ntext a\\r\\n\nfill 3 .\nwait 20\nhold\ncut\n";
         let steps = vec![
             Step::ReadHead,
             Step::ReadBody,
@@ -158,6 +200,7 @@ mod tests {
             Step::Send(b"...".to_vec()),
             Step::Wait(Duration::from_millis(20)),
             Step::Hold,
+            Step::Cut,
         ];
         assert_eq!(read(text), Ok(steps));
     }
@@ -176,6 +219,7 @@ mod tests {
         ] {
             assert_eq!(read(&format!("hold\n{line}\nx\n")), Err(2), "{line}");
         }
+        assert_eq!(read("cut\n# A note\nhold\n"), Err(3));
     }
 
     fn talk(steps: &[Step], request: &[u8]) -> (Vec<u8>, Vec<u8>) {
@@ -185,7 +229,7 @@ mod tests {
         thread::scope(|scope| {
             let received = scope.spawn(move || {
                 let mut received = Vec::new();
-                run(&server, steps, &mut received).unwrap();
+                run(&mut &server, steps, &mut received).unwrap();
                 received
             });
             client.write_all(request).unwrap();
@@ -207,5 +251,51 @@ mod tests {
     fn a_server_that_holds_sends_nothing() {
         let sent = (b"abc".to_vec(), Vec::new());
         assert_eq!(talk(&[Step::Hold], b"abc"), sent);
+    }
+
+    /// Keeps what it is told and how it was ended.
+    struct Told(Vec<&'static str>);
+
+    impl Read for Told {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            self.0.push("read");
+            Ok(0)
+        }
+    }
+
+    impl Write for Told {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.push("write");
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Peer for Told {
+        fn close(&mut self) -> io::Result<()> {
+            self.0.push("close");
+            Ok(())
+        }
+
+        fn cut(&mut self) -> io::Result<()> {
+            self.0.push("cut");
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_cut_comes_in_place_of_the_close() {
+        let send = Step::Send(b"ok".to_vec());
+        for (steps, end) in [
+            (vec![send.clone()], "close"),
+            (vec![send, Step::Cut], "cut"),
+        ] {
+            let mut told = Told(Vec::new());
+            run(&mut told, &steps, &mut Vec::new()).unwrap();
+            assert_eq!(told.0, ["write", end, "read"]);
+        }
     }
 }
