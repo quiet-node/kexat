@@ -63,8 +63,8 @@ A choice here holds for this experiment only.
   - `cases/`: the sets `writer`, `decode`, `stall`, `address` and `path`, each with its table `cases.tsv`. The columns are explained in `crates/kit/src/cases.rs`. No file holds a value: each run generates its own.
   - `../SA-S-12`: the frames, the locked buffer, the event log, the job files and the outer part of the courier come from there by path. Both folders must be at the same commit: `<short hash>`.
   - Not written yet: the TLS part, its test server and certificates, the recorder of connections and lookups, and the scripts that prepare the guest.
-- **How to build and run it:** in this folder.
-  - `CARGO_PROFILE_TEST_OPT_LEVEL=2 cargo test --locked` builds the crates and runs their tests and every case, on Linux and macOS. The setting makes the search for the value fast enough. The tests shorten the 55 seconds of a stalled job to 1.5 seconds.
+- **How to build and run it:** in this folder, only on a GitHub-hosted runner or in the disposable macOS guest, and never on a development machine (PRD PD-152).
+  - `CARGO_PROFILE_TEST_OPT_LEVEL=2 cargo test --locked` builds the crates and runs their tests and every case. The setting makes the search for the value fast enough. The tests shorten the 55 seconds of a stalled job to 1.5 seconds.
   - `cargo build --release --locked`, then `mkdir out`, then `target/release/run-cases target/release/stand-in names "<system and build>" <run> cases out` runs every case with its full times and writes `out/results.tsv` and one event log per case. `names` answers each lookup inside the process. `system` asks the resolver of the system, which must then use `dns-server` for names that end in `.test`.
   - `<the run commands with the installed courier in the guest>`
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
