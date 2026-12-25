@@ -1,9 +1,11 @@
-"""Checks experiments/F5-SP-6/vectors.tsv, the committed vectors of the backup key (PRD PD-138).
+"""Checks experiments/F5-SP-6/vectors.tsv, the committed vectors of the backup key (PRD PD-138
+and PD-142).
 
-Each line of that file holds a synthetic recovery key, the seed of its age identity, the SHA-256 of
+Each vector of that file holds a synthetic recovery key, the seed of its age identity, the SHA-256 of
 the identity text and the age recipient, with tabs between them. The tests compute the seed and the
 SHA-256 again from the recovery key with the Python standard library and compare them.
-The recipient is not checked beyond its form: the spike F5/SP-6 confirms its value.
+Only the form of the recipient is checked: its prefix, alphabet and length, not its checksum and not
+its value. The value stays UNVERIFIED until a run of the spike F5/SP-6 confirms it.
 
 This code is a cross-check of public test values only. It is not constant-time and must never be
 given a real recovery key: it takes the five synthetic keys below and no other.
@@ -28,7 +30,8 @@ SYNTHETIC_KEYS = (
     "TVWXYZ0123456789ABCDEFGHJK",
 )
 
-# ADR 0016, amendment of 2026-12-24: the salt has no zero byte, the info ends with one.
+# ADR 0016, amendment of 2026-12-24: the info ends with a zero byte. One after the salt would give the
+# same output, since HMAC fills a short key with zero bytes, so no vector can tell the two apart.
 SALT = b"recovery-salt/v1"
 INFO = b"backup-age-identity/v1\x00"
 
@@ -147,6 +150,7 @@ class RefusedFiles(unittest.TestCase):
 
     def test_no_vector(self):
         self.assertTrue(self.check(["# comment"]))
+        self.assertTrue(self.check([], ending=""))
 
     def test_extra_line(self):
         for extra in (self.right[0], "", "0" * 25 + "2\tseed\tdigest\trecipient"):
