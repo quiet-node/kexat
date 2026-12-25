@@ -606,16 +606,15 @@ class ReviewTests(ExperimentTests):
         status, output = self.run_check()
         self.assertEqual(status, 0, output)
 
-    def test_an_encoding_that_changes_nothing_is_accepted(self):
+    def test_a_form_of_the_name_utf_8_is_accepted(self):
         cases = {
-            "another name of UTF-8": "# coding: utf8\na = '\u00e9'\n",
+            "plain": "# coding: utf-8\na = '\u00e9'\n",
+            "capital letters and an underscore": "# coding=UTF_8\na = '\u00e9'\n",
+            "an ending that Python drops": "# coding: utf-8-unix\na = '\u00e9'\n",
             "the form of editors": "#!/x\n# -*- coding: utf-8 -*-\na = '\u00e9'\n",
             "the first of two names counts": "# coding: utf-8, coding: utf-7\na = '+AGk-'\n",
-            "plain ASCII": "# coding: latin-1\na = 1\n",
             "the third line": "# text\n\n# coding: utf-7\na = '+AGk-'\n",
             "no comment": "coding = 1\na = '+AGk-'\n",
-            "a name that Python does not know": "# Decoding: results\na = '\u00e9'\n",
-            "a name that is no encoding of text": "# Encoding: base64\na = '\u00e9'\n",
         }
         for number, text in enumerate(cases.values()):
             for name in ("README.md", "run.sh", "judge", "judge.py"):
@@ -623,25 +622,14 @@ class ReviewTests(ExperimentTests):
         status, output = self.run_check()
         self.assertEqual(status, 0, output)
 
-    def test_python_refuses_a_file_or_reads_utf_8_when_it_does_not_know_the_encoding(self):
-        body = """
-        import subprocess, sys
-        for name in ("made-up", "base64"):
-            for before, options, runs in (("", [], False), ("", ["-x"], True), ("a = 1\\n", [], True)):
-                with self.subTest(name, before=before, options=options):
-                    file = "experiments/F9-S-1/" + name + str(len(before)) + ".py"
-                    done = subprocess.run([sys.executable, "-I", *options, file], capture_output=True, text=True)
-                    self.assertEqual((done.returncode, done.stdout), (0, "233\\n") if runs else (1, ""))
-                    self.assertEqual("SyntaxError" in done.stderr, not runs)"""
-        for name in ("made-up", "base64"):
-            for before in ("", "a = 1\n"):
-                self.write(f"experiments/F9-S-1/{name}{len(before)}.py", f"{before}# coding: {name}\nprint(ord('\u00e9'))\n")
-        self.write("experiments/test_a.py", PYTHON.format(body))
-        status, output = self.run_check()
-        self.assertEqual(status, 0, output)
-
-    def test_a_file_that_python_reads_with_another_text_is_refused(self):
+    def test_a_file_that_names_another_encoding_is_refused(self):
+        # Python decodes a started script in blocks. At the border of two blocks the decoder of idna
+        # gives a part of this text twice, so the hidden line stands in a string here, and for
+        # Python once more outside of it.
+        quotes, hidden = '"' * 3, "\nprint('hidden')\n"
+        stops = "#a.\n" * 2047 + "#a." + "." * len(f"{hidden}{quotes} #.")
         cases = {
+            "another text for a started script only": f"# coding: idna\n{stops}\na = {quotes}{hidden}{quotes} #.\n{quotes} #{quotes}\n",
             "a shifted letter": "# coding: utf-7\na = '+AGk-'\n",
             "in the second line": "#!/x\n# coding=utf-7\na = '+AGk-'\n",
             "after a blank line": " \t\n \t# vim: fileencoding=UTF_7\na = '+AGk-'\n",
@@ -655,12 +643,18 @@ class ReviewTests(ExperimentTests):
             "text that cannot be read": "# coding: ascii\na = '\u00e9'\n",
             "a first line that cannot be read": "# coding: ascii \u00e9\n",
             "two bytes for each letter": "# coding: utf-16\na = 1\n",
+            "the same text": "# coding: latin-1\na = 1\n",
+            "a name of UTF-8 that has a decoder of its own": "# coding: utf8\na = '\u00e9'\n",
+            "a name that Python does not know": "# Decoding: results\na = 1\n",
+            "a name that Python does not know in the second line": "#!/x\n# coding: made-up\na = 1\n",
+            "a name that is no encoding of text": "# Encoding: base64\na = 1\n",
+            "a name that no line can be read with": "# coding: undefined\na = 1\n",
         }
         for title, text in cases.items():
             for name in ("judge.py", "judge", "README.md"):
                 with self.subTest(title, name=name):
                     self.write(f"experiments/{name}", text)
-                    self.refused(name, "names an encoding in its first two lines with which Python does not read the same text.")
+                    self.refused(name, "names an encoding other than utf-8 in its first two lines.")
                     (self.root / "experiments" / name).unlink()
 
     def test_a_file_with_git_attributes_is_refused(self):
@@ -837,7 +831,7 @@ class PlaceTests(ExperimentTests):
             with self.subTest(args=args):
                 self.assertEqual(self.start(*args), (2, "usage: run_experiment_tests.py BASE\n"))
 
-    def test_a_start_from_another_folder_fails(self):
+    def test_the_commit_is_listed_from_its_root_in_another_folder(self):
         self.write("experiments/test-a.sh", PASSES)
         self.write("other/experiments/test-b.sh", PASSES)
         status, output = self.start(self.commit(), folder="other")
