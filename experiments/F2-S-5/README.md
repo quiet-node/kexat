@@ -101,7 +101,7 @@ Facts relied on:
   - `deny.toml`, `supply-chain/`: the `cargo-deny` policy and the `cargo-vet` store of this spike. They are not the product files of the same names, which live at the root of the repository from M1.
   - `.gitignore`: keeps build output out of the repository.
 - **How to build and run it:** in the guest, in this folder: `./run.sh`. It also builds; there is no separate build command. It writes only to a new directory `F2-S-5-<date>-<time>-<random>` in the home of the guest user. It stops if this folder or a parent holds a Cargo config file (`.cargo/config` or `.cargo/config.toml`) or a `cargo-deny` exceptions file, because either could change the run unseen.
-- **How to test the scripts:** on any Mac, as an ordinary user, in this folder: `python3 -I -B test_analyse.py` and `./test-scripts.sh`. They need no guest, no network and no Rust tools.
+- **How to test the scripts:** on macOS, with no root, in this folder: `python3 -I -B test_analyse.py` and `./test-scripts.sh`. They need no guest, no network and no Rust tools. [Where they may run](../README.md): PRD PD-98 and PD-152.
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
 
 ### Environment
