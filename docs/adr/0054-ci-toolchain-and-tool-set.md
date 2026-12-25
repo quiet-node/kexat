@@ -376,7 +376,7 @@ Item 1 admits the POSIX shell utilities as a group, and `mktemp` by name. The te
 | `xxd` | `F5-SP-6`, `TM-SP-27` | Turns bytes into hexadecimal text and back |
 | `time` with its macOS option `-l` | `F5-SP-6` | Starts a stub program the way `run.sh` starts the real one |
 | `sysctl` | `F5-SP-6` | Reads the swap use of the runner, once; it sets nothing |
-| `perl` | `QA-S-1` | Runs the one-line copy program of `admin-setup.sh`, which first takes the user and group numbers it is given: with the numbers of the test's own user, and with a user or a group number that is not its own. The second kind must fail and copy nothing, since the test does not run as root |
+| `perl` | `QA-S-1` | Runs the inline copy program of `admin-setup.sh`, which first takes the user and group numbers it is given: with the numbers of the test's own user, and with a user or a group number that is not its own. The second kind must fail and copy nothing, since the test does not run as root |
 | `openssl` | `QA-S-1` | `openssl rand` only: a random value for an account that a stub pretends to make |
 | `uuidgen` | `QA-S-1` | A random marker that the test and `run.sh` write to a temporary file |
 | `seq` | `QA-S-1` | A list of numbers |
