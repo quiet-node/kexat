@@ -325,7 +325,7 @@ impl<P: PeerSource> Core<P> {
 
     /// Writes one line with one call, so that lines of two threads never mix.
     fn record(&self, columns: fmt::Arguments<'_>) {
-        // A lost line makes the judging script fail the case. The service itself goes on.
+        // A lost line leaves the case undecided when it is judged. The service itself goes on.
         let _ = (&self.log).write(format!("{}\t{columns}\n", now_ms()).as_bytes());
     }
 }
