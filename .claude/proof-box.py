@@ -23,6 +23,7 @@ import errno
 import json
 import os
 import pwd
+import resource
 import shutil
 import socket
 import subprocess
@@ -34,13 +35,17 @@ SECONDS, MEMORY, TASKS = 300, 512 << 20, 64
 TOOLS = ("/usr/bin/systemd-run", "/usr/bin/setpriv", "/usr/bin/python3")
 SELF = os.path.realpath(__file__)
 
-# An allowlist of system calls, then the ones taken out of it again: sockets, signals, and the
-# channels that no file rule covers (the key ring, System V and POSIX message queues and memory).
+# An allowlist of system calls, then the ones taken out of it again: sockets, signals, the channels
+# that no file rule covers (the key ring, System V and POSIX message queues and memory), and calls
+# that change or read another process, or change the owner or the attributes of a file by its path.
+# chmod and utimensat stay, because shell tests set the mode and the times of their own files.
 ALLOWED_CALLS = "@system-service @sandbox"
 REMOVED_CALLS = (
     "~socket connect bind @keyring io_uring_setup io_uring_enter io_uring_register kill tkill tgkill "
     "rt_sigqueueinfo rt_tgsigqueueinfo pidfd_send_signal shmget shmat shmctl semget semop semctl "
-    "msgget msgsnd msgrcv msgctl mq_open mq_unlink"
+    "msgget msgsnd msgrcv msgctl mq_open mq_unlink @resources prlimit64 process_vm_readv "
+    "process_vm_writev process_madvise kcmp @chown setxattr lsetxattr fsetxattr removexattr "
+    "lremovexattr fremovexattr setxattrat removexattrat file_setattr"
 )
 READ = "read-file,read-dir"
 WRITE = f"{READ},execute,write-file,truncate,remove-dir,remove-file,make-dir,make-reg,make-fifo,make-sym,refer"
@@ -163,6 +168,7 @@ def probe(facts, command):
         ("Unix socket", lambda: open_socket(socket.AF_UNIX, socket.SOCK_STREAM, "/run/systemd/notify")),
         ("abstract Unix socket", lambda: open_socket(socket.AF_UNIX, socket.SOCK_DGRAM, "\0proof-box")),
         ("signal to the caller", lambda: os.kill(facts["caller"], 0)),
+        ("resource limit of the caller", lambda: resource.prlimit(facts["caller"], resource.RLIMIT_CORE)),
         ("write in the head checkout", lambda: make_folder(f"{head}/proof-box-probe")),
         ("write beside the scratch folder", lambda: make_folder(f"{scratch}-proof-box-probe")),
         *((f"read {path}", lambda path=path: os.close(os.open(path, os.O_RDONLY))) for path in facts["outside"]),
