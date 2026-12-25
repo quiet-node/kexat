@@ -55,6 +55,7 @@ What was done, in enough detail that a maintainer can repeat the run.
 
 - **Files:**
   - `Cargo.toml`, `Cargo.lock`, `.gitignore`: a Cargo workspace of its own, with each outside crate pinned exactly.
+  - `BUILD-SCRIPTS.md`: what the build scripts of the outside crates read, write, start and contact (ADR 0044).
   - `crates/spike-sys`: the only crate with `unsafe` code. The clock, waiting on a socket with a deadline, the locked and wiped buffer for secret values, the core-dump limit, the process end and, on macOS, the peer's uid, its audit token and the sandbox entry.
   - `crates/jobframe`: the frames of ADR 0060 sections 1 and 4 and the `ready` frame, with the checks in the decoder order of section 1.
   - `crates/test-channel`: one line per event of the courier, for the scripts that judge a run. An event has no place for a value, a host, a path or a length.
