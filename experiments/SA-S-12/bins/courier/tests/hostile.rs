@@ -43,7 +43,7 @@ fn run(name: &str, steps: &str, core: impl FnOnce(UnixStream) + Send + 'static) 
     let (end, socket) = UnixStream::pair().unwrap();
     socket.set_nonblocking(true).unwrap();
     let core = thread::spawn(move || core(end));
-    let outcome = steps.run(job(), &socket, now_ms(), &channel);
+    let outcome = steps.run(exchange::run::run, job(), &socket, now_ms(), &channel);
     assert!(matches!(outcome, Outcome::NoReply));
     drop(socket);
     core.join().unwrap();
@@ -156,7 +156,13 @@ fn a_deaf_courier_runs_its_job_although_the_core_is_gone() {
         panic!("the job of this file is an update check")
     };
     job.path = b"no slash".to_vec();
-    let outcome = steps.run(Job::UpdateCheck(job), &socket, now_ms(), &channel);
+    let outcome = steps.run(
+        exchange::run::run,
+        Job::UpdateCheck(job),
+        &socket,
+        now_ms(),
+        &channel,
+    );
     let events = fs::read_to_string(folder.join("log")).unwrap();
     fs::remove_dir_all(folder).unwrap();
     // A module that heard the close would have ended this process before the reply.

@@ -20,6 +20,57 @@ use test_channel::{Event, ExitReason, TestChannel};
 /// record sets it.
 const JOB_ARRIVAL_MS: u64 = 2_000;
 
+/// Runs the courier as launchd starts it, from the socket to the end of the process.
+///
+/// `profile` is the sandbox of this build and `exchange` its exchange module, so that a build with
+/// another client uses this same order.
+#[cfg(target_os = "macos")]
+pub fn start(
+    profile: &std::ffi::CStr,
+    exchange: impl Fn(Job, &UnixStream, u64, &TestChannel) -> Outcome,
+) -> ! {
+    use std::path::Path;
+
+    use spike_sys::{disable_core_dumps, enter_sandbox, exit_now, peer_uid, take_launch_socket};
+
+    const ACCOUNTS: &str = "/Library/Application Support/KexatSpike/.accounts";
+    const TEST_CHANNEL: &str = "/Library/Application Support/KexatSpike/test/courier.log";
+    #[cfg(feature = "hostile")]
+    const STEPS: &str = "/Library/Application Support/KexatSpike/test/steps";
+
+    // An end before `serve` leaves no `exit` line: the judging script reads that as a broken install.
+    let Ok(socket) = take_launch_socket() else {
+        exit_now()
+    };
+    let Ok(channel) = TestChannel::open(Path::new(TEST_CHANNEL)) else {
+        exit_now()
+    };
+    channel.record(Event::Start);
+    if disable_core_dumps().is_err() {
+        exit_now()
+    }
+    let Ok(accounts) = accounts::read(Path::new(ACCOUNTS)) else {
+        exit_now()
+    };
+    #[cfg(feature = "hostile")]
+    let exchange = {
+        let Some(steps) = hostile::Steps::read(Path::new(STEPS)) else {
+            exit_now()
+        };
+        |job, socket: &_, start_ms, channel: &_| steps.run(exchange, job, socket, start_ms, channel)
+    };
+    let reason = serve(
+        &socket,
+        accounts.core,
+        &channel,
+        peer_uid,
+        || enter_sandbox(profile),
+        exchange,
+    );
+    channel.record(Event::Exit(reason));
+    exit_now()
+}
+
 /// Serves the one job of this process on `socket` and returns why the process must now end.
 ///
 /// The order matters. The other end is checked before any byte goes out, the sandbox is entered

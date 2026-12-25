@@ -72,9 +72,11 @@ impl Steps {
             .map(Self)
     }
 
-    /// Does each step and records how it ended. Takes the place of the exchange module.
+    /// Does each step and records how it ended. Takes the place of `exchange`, which the steps
+    /// `exchange` and `deaf` still run.
     pub fn run(
         self,
+        exchange: impl Fn(Job, &UnixStream, u64, &TestChannel) -> Outcome,
         job: Job,
         socket: &UnixStream,
         start_ms: u64,
@@ -95,7 +97,7 @@ impl Steps {
                 Step::SecondJob => second_job(socket),
                 Step::Exchange => match job.take() {
                     Some(job) => {
-                        outcome = exchange::run::run(job, socket, start_ms, channel);
+                        outcome = exchange(job, socket, start_ms, channel);
                         Ok(())
                     }
                     None => Err(ErrorKind::NotFound.into()),
@@ -103,7 +105,7 @@ impl Steps {
                 Step::Deaf => match (job.take(), UnixStream::pair()) {
                     // The core's end stays open here for as long as the module runs.
                     (Some(job), Ok((module, _core))) => {
-                        outcome = exchange::run::run(job, &module, start_ms, channel);
+                        outcome = exchange(job, &module, start_ms, channel);
                         Ok(())
                     }
                     (None, _) => Err(ErrorKind::NotFound.into()),
