@@ -85,7 +85,12 @@ What was done, in enough detail that a maintainer can repeat the run.
   - Item (8): the direct request has no TLS handshake until the builds with TLS exist, so its time is not yet the one that the row asks for.
   - Item (2): the name that changes its address between check and dial belongs to the case files of F2/S-6.
   - The items about the resident starter are not covered. It is not built (PD-92).
-  - Of the table above, no guest check exists yet for the last five cases: a courier that dies after `ready` or before the job, a process id that is used again, a wrong `ready` frame, and whether launchd keeps the accepted socket. The tests on Linux cover the wrong, late and missing `ready` frame and a peer that has closed.
+  - Item (10): no guest check exists yet for the last five cases of the table above. The row's criterion is "the core identifies the courier end of every job connection by a check recorded in item (10) that a squatter fails, and 0 courier instances take a second job". Whether it asks for each case:
+    - A courier that dies after `ready`, before the token is read: no. A test on Linux covers a peer that has closed.
+    - The same, with its process id used again: yes, since the token could then name another process on a job connection. No test covers it. **It needs a guest check before the row can pass.**
+    - A courier that dies between the token check and the job: no. No test covers it.
+    - A missing, late, wrong or repeated `ready` frame: no. The frame is part of this spike's order, not of the row. Tests on Linux cover it.
+    - Whether launchd keeps the accepted socket: no. It is recorded because the first three cases depend on it.
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
 
 ### Environment
