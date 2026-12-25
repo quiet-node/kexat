@@ -10,7 +10,7 @@
 #
 # Owed, not built here: ADR 0047 item 1 puts a review-record check inside the required check. It is not built yet because the reviewer identity is not settled (ADR 0047 item 5); until it exists, the CTO session confirms by process that each round came from a session it started (ADR 0047, amendment "merges by the CTO session"). The maintainer-approval mechanism for removing or weakening gate evidence (ADR 0047 item 6) is owed too, with the agent-identity ticket, so the gate-evidence job fails on any finding until it exists.
 #
-# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047 item 7; required there for harness_paths.py, applied here to every check). A pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library.
+# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047 item 7; required there for harness_paths.py, applied here to every check). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. A pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library.
 #
 # Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time; untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
 #
@@ -364,7 +364,7 @@ jobs:
           fi
           python3 -I "$RUNNER_TEMP/check.py" "$HEAD"
 
-  # The tests of the check scripts, the local hook tests, the test of the spike cleanup check and the path-class validator (ADR 0047 item 1: each hook has tests, and they run in CI). These test the change itself, so they run from the checkout: on a pull request, the merge commit GitHub makes of the head and the base; on a push, the commit pushed. They run without -I so a test can import the script beside it. A test file that the base commit has and the head commit lacks fails the job, so deleting a test cannot pass silently.
+  # The tests of the check scripts, the local hook tests and the path-class validator (ADR 0047 item 1: each hook has tests, and they run in CI). These test the change itself, so they run from the checkout: on a pull request, the merge commit GitHub makes of the head and the base; on a push, the commit pushed. They run without -I so a test can import the script beside it. A test file that the base commit has and the head commit lacks fails the job, so deleting a test cannot pass silently.
   script-tests:
     name: script tests
     needs: range
@@ -422,7 +422,7 @@ jobs:
             echo "No .github/scripts/check_path_classes.py in this checkout."
           fi
 
-  # The script and Python tests of the code under experiments/ (ADR 0042, amendment of 2026-12-25; ADR 0054). run_experiment_tests.py finds them by name, prints each one that it runs and each one that it does not run with the reason, and fails when one that was there where the branch left the base is gone. No Rust test runs: the job starts no cargo and fetches no outside package, and it prints the name of each Cargo workspace it leaves out. A green job is never the result of an experiment. Nothing here calls sudo, and there is no cache, because ADR 0054 item 4 allows one only for the fuzz corpus.
+  # The script and Python tests of the code under experiments/ (ADR 0042, amendment of 2026-12-25; ADR 0054). run_experiment_tests.py finds them by name, prints each one that it runs and each one that it does not run with the reason, and fails when one that was there where the branch left the base is gone. No Rust test runs: the job starts no cargo and fetches no outside package, and it prints the name of each Cargo workspace it leaves out. A green job is never the result of an experiment. Nothing here calls sudo, and the job keeps no cache and no artifact. Like script-tests, it runs the pull request's own copy of the script, so the review of that file, not this job, holds back a change that hides a removed test (ADR 0054, amendment of 2026-12-25).
   experiment-tests:
     name: experiment-tests
     needs: range

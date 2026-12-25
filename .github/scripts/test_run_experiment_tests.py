@@ -3,12 +3,14 @@
 No file of the real experiments/ folder is started here.
 """
 
+import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 CHECK = Path(__file__).resolve().with_name("run_experiment_tests.py")
 PASSES = '#!/bin/sh\necho "ok: a check"\n'
@@ -34,12 +36,15 @@ class ExperimentTests(unittest.TestCase):
         self.root = Path(folder.name).resolve()
         self.git("init", "-q")
 
-    def git(self, *args):
-        """Run git without the user's configuration and return its output."""
+    def env(self):
+        """Return the environment without the user's configuration of git."""
         env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-        env.update({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+        return {**env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+    def git(self, *args):
+        """Run git and return its output."""
         name = ("-c", "user.name=Test", "-c", "user.email=test@example.invalid")
-        done = subprocess.run(["git", *name, *args], cwd=self.root, env=env, capture_output=True, text=True, check=True)
+        done = subprocess.run(["git", *name, *args], cwd=self.root, env=self.env(), capture_output=True, text=True, check=True)
         return done.stdout.strip()
 
     def commit(self):
@@ -61,7 +66,7 @@ class ExperimentTests(unittest.TestCase):
 
     def start(self, *args, runner="github-hosted"):
         """Return the exit status and the output of one run; the stub folder comes first in PATH."""
-        env = {**os.environ, "PATH": f"{self.root / 'stub'}:{os.environ['PATH']}"}
+        env = {**self.env(), "PATH": f"{self.root / 'stub'}:{os.environ['PATH']}"}
         env.pop("RUNNER_ENVIRONMENT", None)
         if runner:
             env["RUNNER_ENVIRONMENT"] = runner
@@ -78,7 +83,7 @@ class ExperimentTests(unittest.TestCase):
 
 
 class ScriptTests(ExperimentTests):
-    """The script and Python tests."""
+    """The script tests, and what holds for every test."""
 
     def test_runs_every_test_script_and_names_it(self):
         self.write("experiments/test-top.sh", PASSES)
@@ -138,7 +143,8 @@ class ScriptTests(ExperimentTests):
         self.write("experiments/F3-S3/test-scripts.sh", '#!/bin/bash\ntouch "$0.ran"\n')
         status, output = self.run_check()
         self.assertEqual(status, 0, output)
-        self.assertIn("not run: experiments/F3-S3/test-scripts.sh: ", output)
+        reason = "it tests scripts written for macOS and calls macOS programs"
+        self.assertIn(f"not run: experiments/F3-S3/test-scripts.sh: {reason}\n", output)
         self.assertIn("1 passed, 0 failed, 1 not run", output)
         self.assertFalse((self.root / "experiments/F3-S3/test-scripts.sh.ran").exists())
 
@@ -148,53 +154,30 @@ class ScriptTests(ExperimentTests):
         self.assertEqual(status, 0, output)
         self.assertIn("passed: experiments/F9-S-1/test-scripts.sh\n", output)
 
-    def test_a_python_test_runs_alone_and_can_import_the_file_beside_it(self):
-        self.write("experiments/F9-S-1/judge.py", "import sys\nFOLDER = sys.path[0]\n")
-        body = "import judge, sys; self.assertTrue(judge.FOLDER.endswith('F9-S-1')); self.assertNotIn('judged', sys.modules)"
-        self.write("experiments/F9-S-1/test_judge.py", PYTHON.format(body))
-        self.write("experiments/F9-S-2/judge.py", "raise SystemExit('the other judge.py')\n")
-        self.write("experiments/F9-S-2/test_other.py", PYTHON.format("import sys; self.assertNotIn('judge', sys.modules)"))
-        status, output = self.run_check()
-        self.assertEqual(status, 0, output)
-        self.assertIn("passed: experiments/F9-S-1/test_judge.py\n", output)
-        self.assertIn("passed: experiments/F9-S-2/test_other.py\n", output)
-        self.assertEqual(self.git("status", "--porcelain"), "")
-
-    def test_a_python_test_gets_no_outside_package_and_no_python_setting(self):
-        body = "import sys; self.assertEqual((sys.flags.no_site, sys.flags.ignore_environment), (1, 1))"
-        self.write("experiments/test_a.py", PYTHON.format(body))
-        status, output = self.run_check()
-        self.assertEqual(status, 0, output)
-
-    def test_a_python_test_that_fails_or_checks_nothing_fails(self):
-        cases = {
-            "fails": PYTHON.format("self.fail('wrong')"),
-            "skips all": PYTHON.format("self.skipTest('ok')"),
-            "holds no test": PYTHON.replace("test_made", "made"),
-            "starts nothing": PYTHON.format("pass").partition("if __name__")[0],
-        }
-        self.write("experiments/test-a.sh", PASSES)
-        for name, text in cases.items():
-            with self.subTest(name):
-                self.write("experiments/F9-S-1/test_judge.py", text)
-                status, output = self.run_check()
-                self.assertEqual(status, 1, output)
-                self.assertIn("::error::experiments/F9-S-1/test_judge.py ", output)
-                self.assertIn("1 passed, 1 failed, 0 not run", output)
-
-    def test_a_python_test_that_skips_a_part_passes(self):
-        both = PYTHON.format("self.skipTest('no')\n\n    def test_more(self):\n        pass")
-        self.write("experiments/test_a.py", both)
-        status, output = self.run_check()
-        self.assertEqual(status, 0, output)
-
     def test_nothing_to_run_fails(self):
         self.write("experiments/README.md", "text\n")
         self.assertEqual(self.run_check()[0], 1)
         self.write("experiments/F3-S3/test-scripts.sh", PASSES)
         status, output = self.run_check()
         self.assertEqual(status, 1, output)
-        self.assertIn("::error::No test ran.", output)
+        self.assertIn("::error::No script test was found.", output)
+
+    def test_an_odd_file_name_cannot_write_a_line_of_its_own(self):
+        odd = "experiments/F9\n::stop-commands::x\npassed: y/"
+        names = [odd + "test-a.sh", odd + "test_b.py", os.fsdecode(b"experiments/\xff/test-c.sh")]
+        self.write("experiments/test-a.sh", PASSES)
+        self.write(odd + "Cargo.lock", "")
+        for name in names:
+            self.write(name, "exit 1\n")
+        base = self.commit()
+        (self.root / names.pop()).unlink()
+        status, output = self.run_check(base)
+        self.assertEqual(status, 1, output)
+        self.assertNotIn("\n::stop-commands::", output)
+        self.assertNotIn("\npassed: y/", output)
+        for name in names:
+            self.assertIn(f"::error::{json.dumps(name)[1:-1]} ", output)
+        self.assertIn("::error::experiments/\\udcff/test-c.sh exists at the base commit but not", output)
 
     def test_a_missing_folder_fails(self):
         self.assertEqual(self.run_check()[0], 1)
@@ -242,6 +225,85 @@ class ScriptTests(ExperimentTests):
         self.assertIn("::error::experiments/test-b.sh exists", output)
 
 
+class PythonTests(ExperimentTests):
+    """The Python tests, beside one script test that passes."""
+
+    def setUp(self):
+        super().setUp()
+        self.write("experiments/test-shell.sh", PASSES)
+
+    def test_a_python_test_runs_alone_and_can_import_the_file_beside_it(self):
+        self.write("experiments/F9-S-1/judge.py", "import sys\nFOLDER = sys.path[0]\n")
+        body = "import judge, sys; self.assertTrue(judge.FOLDER.endswith('F9-S-1')); self.assertNotIn('judged', sys.modules)"
+        self.write("experiments/F9-S-1/test_judge.py", PYTHON.format(body))
+        self.write("experiments/F9-S-2/judge.py", "raise SystemExit('the other judge.py')\n")
+        self.write("experiments/F9-S-2/test_other.py", PYTHON.format("import sys; self.assertNotIn('judge', sys.modules)"))
+        status, output = self.run_check()
+        self.assertEqual(status, 0, output)
+        self.assertIn("passed: experiments/F9-S-1/test_judge.py\n", output)
+        self.assertIn("passed: experiments/F9-S-2/test_other.py\n", output)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_a_python_test_gets_no_outside_package_and_no_python_setting(self):
+        body = "import sys; self.assertEqual((sys.flags.no_site, sys.flags.ignore_environment), (1, 1))"
+        self.write("experiments/test_a.py", PYTHON.format(body))
+        status, output = self.run_check()
+        self.assertEqual(status, 0, output)
+
+    def test_a_python_test_that_fails_or_checks_nothing_fails(self):
+        cases = {
+            "fails": PYTHON.format("self.fail('wrong')"),
+            "skips all": PYTHON.format("self.skipTest('ok')"),
+            "holds no test": PYTHON.replace("test_made", "made"),
+            "holds no test and prints ok": "print('x ... ok')\nprint('ok')\n" + PYTHON.replace("test_made", "made"),
+            "skips all and prints ok": "print('x ... ok')\nprint('ok')\n" + PYTHON.format("self.skipTest('no')"),
+            "expects to fail": PYTHON.format("self.fail('no')").replace("    def", "    @unittest.expectedFailure\n    def"),
+            "passes one and fails one": PYTHON.format("pass\n\n    def test_more(self):\n        self.fail('no')"),
+            "cannot be imported": "import missing\n" + PYTHON.format("pass"),
+        }
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.write("experiments/F9-S-1/test_judge.py", text)
+                status, output = self.run_check()
+                self.assertEqual(status, 1, output)
+                self.assertIn("::error::experiments/F9-S-1/test_judge.py ", output)
+                self.assertIn("1 passed, 1 failed, 0 not run", output)
+
+    def test_a_python_test_that_skips_a_part_passes(self):
+        both = PYTHON.format("self.skipTest('no')\n\n    def test_more(self):\n        pass")
+        self.write("experiments/test_a.py", both)
+        status, output = self.run_check()
+        self.assertEqual(status, 0, output)
+
+    def test_a_python_test_that_ends_before_its_last_test_fails(self):
+        more = "\n\n    def test_more(self):\n        self.fail('never seen')"
+        cases = {
+            "in a test": PYTHON.format("pass" + more.replace("self.fail('never seen')", "import os; os._exit(0)")),
+            "on import": "raise SystemExit(0)\n" + PYTHON.format("pass"),
+            "at once on import": "import os\nos._exit(0)\n" + PYTHON.format("pass"),
+        }
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.write("experiments/test_a.py", text)
+                status, output = self.run_check()
+                self.assertEqual(status, 1, output)
+                self.assertIn("::error::experiments/test_a.py ended before all of its tests had run.", output)
+
+    def test_a_python_test_without_a_main_part_runs(self):
+        self.write("experiments/test_a.py", PYTHON.format("print('it ran')").partition("if __name__")[0])
+        status, output = self.run_check()
+        self.assertEqual(status, 0, output)
+        self.assertIn("it ran\n", output)
+
+    def test_a_python_test_alone_is_not_enough(self):
+        (self.root / "experiments/test-shell.sh").unlink()
+        self.write("experiments/test_a.py", PYTHON.format("pass"))
+        status, output = self.run_check()
+        self.assertEqual(status, 1, output)
+        self.assertIn("passed: experiments/test_a.py\n", output)
+        self.assertIn("::error::No script test was found.", output)
+
+
 class WorkspaceTests(ExperimentTests):
     """Rust tests do not run, and the output says so for each workspace."""
 
@@ -258,15 +320,34 @@ class WorkspaceTests(ExperimentTests):
             "F9-S-2/Cargo.toml",
             "F9-S-3/fuzz/Cargo.toml",
             "F9-S-3/fuzz/Cargo.lock",
+            "F9-S-4/fuzz/Cargo.toml",
+            "F9-S-4/fuzz/part/Cargo.toml",
+            "F9-S-5/Cargo.toml",
+            "F9-S-5/tool/Cargo.lock",
         ):
             self.write(f"experiments/{path}", "")
+        for folder, text in (
+            ("own", "[package]\nname = 'own'\n[workspace]\n"),
+            ("dotted", "workspace.members = []\n"),
+            ("broken", "[workspace\n"),
+            ("part", "[package]\nversion.workspace = true\n"),
+        ):
+            self.write(f"experiments/F9-S-5/{folder}/Cargo.toml", text)
         status, output = self.run_check()
         self.assertEqual(status, 0, output)
         reason = "no accepted record admits cargo and outside packages for this job (ADR 0054)"
         named = [line for line in output.splitlines() if line.startswith("Rust tests not run: ")]
-        folders = ("F9-S-1", "F9-S-2", "F9-S-3/fuzz")
+        parts = ("", "/broken", "/dotted", "/own", "/tool")
+        folders = ("F9-S-1", "F9-S-2", "F9-S-3/fuzz", "F9-S-4/fuzz", *(f"F9-S-5{part}" for part in parts))
         self.assertEqual(named, [f"Rust tests not run: experiments/{folder}: {reason}" for folder in folders])
         self.assertFalse((self.root / "stub/cargo.ran").exists())
+
+    def test_names_a_workspace_at_the_top_of_the_folder(self):
+        self.write("experiments/test-a.sh", PASSES)
+        self.write("experiments/Cargo.toml", "")
+        status, output = self.run_check()
+        self.assertEqual(status, 0, output)
+        self.assertIn("Rust tests not run: experiments: ", output)
 
     def test_a_workspace_alone_is_no_test(self):
         self.write("experiments/F9-S-1/Cargo.toml", "")
@@ -306,6 +387,14 @@ class PlaceTests(ExperimentTests):
         status, output = self.run_check("0" * 40)
         self.assertEqual(status, 2, output)
         self.assertNotIn("passed: ", output)
+
+    def test_a_machine_without_git_stops_the_run(self):
+        self.write("experiments/test-a.sh", PASSES)
+        head = self.commit()
+        with mock.patch.dict(os.environ, {"PATH": str(self.root / "nothing")}):
+            status, output = self.start(head)
+        self.assertEqual(status, 2, output)
+        self.assertIn("::error::git cannot compare the two commits.", output)
 
 
 if __name__ == "__main__":
