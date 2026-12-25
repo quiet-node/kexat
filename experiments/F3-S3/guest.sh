@@ -1,0 +1,141 @@
+#!/bin/bash
+# The guest side of the three runs of F3/S3 (README.md, "Steps"), started by the owner in
+# the Terminal window of the guest, in this folder, as the guest's own account.
+#
+# Usage: /bin/bash ./guest.sh baseline    setup, check, probe, check
+#        /bin/bash ./guest.sh fda         probe, check
+#        /bin/bash ./guest.sh override    probe, check, and the package for the host
+#
+# The privacy switches between the runs are the owner's (README.md). The setup and the
+# checks ask for the administrator password of the guest; before each probe that right is
+# given up again. The scripts it starts are unchanged, and so are the verdicts they print:
+# this one saves the text, keeps the order and stops when a result ends the use of the
+# guest. It deletes nothing and overwrites nothing.
+#
+# Exit status: 0 the step is done, 1 stopped or the guest is finished, 2 wrong usage.
+
+set -uC
+umask 077
+cd "$(dirname "$0")" || exit 1
+. ./common.sh
+
+case "$#:${1:-}" in
+    1:baseline | 1:fda | 1:override) mode="$1" ;;
+    *)
+        echo "usage: guest.sh baseline | fda | override" >&2
+        exit 2
+        ;;
+esac
+
+require_guest
+[ "$(id -u)" -ge 501 ] || die "run this as the guest's own account"
+[ -z "${SSH_CONNECTION:-}" ] || die "not over SSH: use the Terminal window of the guest"
+[ "${TERM_PROGRAM:-}" = Apple_Terminal ] || die "not in Terminal"
+
+screen="$HOME/kexat-screen"
+output=kexat-spike-F3-S3
+package="$HOME/F3-S3-output.tar.gz"
+[ -d "$screen" ] && [ ! -L "$screen" ] || die "$screen is missing: README.md step 2 makes it"
+if [ -e "$package" ] || [ -L "$package" ]; then die "$package exists: this guest is finished"; fi
+
+# The screen texts are the record of what was done: NN-<mode>-<setup, check or probe>.txt.
+count=0
+last=""
+last_mode=""
+for file in "$screen"/*; do
+    [ -e "$file" ] || [ -L "$file" ] || continue
+    count=$((count + 1))
+    last="${file##*/}"
+    [[ "$last" =~ ^$(printf '%02d' "$count")-(baseline|fda|override)-(setup|check|probe)\.txt$ ]] && [ -f "$file" ] && [ ! -L "$file" ] ||
+        die "$file is not the file number $count of this script"
+    last_mode="${BASH_REMATCH[1]}"
+done
+
+# Whether a file of the kind $1, a pattern, holds a line that matches $2.
+seen() {
+    local file
+    for file in "$screen"/*-$1.txt; do
+        if [ -f "$file" ] && grep -qE -- "$2" "$file"; then return 0; fi
+    done
+    return 1
+}
+
+whole='^CLAUSE extra-change +(PASS|FAIL|INCONCLUSIVE) '
+failed='^CLAUSE [a-z-]+ +FAIL '
+if seen '*-check' '^CHANGED: ' || seen '*-probe' "$failed"; then
+    die "an earlier step printed CHANGED or a FAIL: this guest is finished (README.md, step 13)"
+fi
+case "$mode:$last_mode" in
+    baseline: | baseline:baseline | fda:fda | override:override) ;;
+    fda:baseline | override:fda) seen "$last_mode-probe" "$whole" || die "the $last_mode run is not complete" ;;
+    *) die "$mode is not the next run: the last one was ${last_mode:-none}" ;;
+esac
+
+# Runs the command after $1 and saves its text in the next screen file, of the kind $1.
+# Sets "file" to that file and "status" to the exit status of the command.
+step() {
+    local kind="$1"
+    shift
+    count=$((count + 1))
+    [ "$count" -le 99 ] || die "too many screen files"
+    file="$screen/$(printf '%02d' "$count")-$mode-$kind.txt"
+    : > "$file" || die "cannot make $file"
+    "$@" 2>&1 | tee -a "$file"
+    local both=("${PIPESTATUS[@]}")
+    status="${both[0]}"
+    [ "${both[1]}" -eq 0 ] || die "the text of the $kind could not be saved in $file"
+}
+
+# Writes the package of README.md step 13, with the files of that step that exist.
+pack() {
+    local list=() file
+    cd "$HOME" || die "cannot open $HOME"
+    for file in kexat-screen/*.txt "$output"/*/environment.txt "$output"/*/checks.txt "$output"/*/summary.txt "$output"/*-baseline/targets.txt; do
+        if [ -f "$file" ] && [ ! -L "$file" ]; then list+=("$file"); fi
+    done
+    # Without this variable the tar of macOS can add a "._" file for each file.
+    COPYFILE_DISABLE=1 tar -czf - "${list[@]}" > "$package" || die "the package $package is not whole"
+    echo "PACKAGE: $package, ${#list[@]} files. Fetch it from the host with host.sh results."
+}
+
+finished() {
+    echo "GUEST FINISHED: $1. Start no further run in this guest."
+    pack
+    echo "Next: README.md step 13, then what its table says for this result."
+    exit 1
+}
+
+check_installation() {
+    step check sudo /bin/bash ./admin-verify.sh
+    if grep -q '^CHANGED: ' "$file"; then finished "the check printed CHANGED"; fi
+    [ "$status" -eq 0 ] && grep -q '^INTACT: ' "$file" || die "the check did not print INTACT. Run guest.sh $mode again"
+}
+
+if ! seen '*-setup' '^SETUP DONE: '; then
+    [ "$count" -eq 0 ] || die "the setup did not finish: README.md says what to do with this guest"
+    step setup sudo /bin/bash ./admin-setup.sh
+    [ "$status" -eq 0 ] && grep -q '^SETUP DONE: ' "$file" || die "the setup did not finish"
+    last=""
+fi
+
+# The probe needs an INTACT that no run has used: the last step must be a check that printed it.
+case "$last" in
+    *-check.txt) grep -q '^INTACT: ' "$screen/$last" || check_installation ;;
+    *) check_installation ;;
+esac
+
+# The probe runs without the administrator's right.
+sudo -k
+if sudo -n true 2> /dev/null; then die "sudo still works without a password: the probe must not run like this"; fi
+[ "$mode" != override ] || echo "Type the sentence that the script asks for."
+step probe /bin/bash ./run.sh "$mode"
+probe="$file"
+check_installation
+
+if grep -qE -- "$failed" "$probe"; then finished "the $mode run printed a FAIL"; fi
+grep -qE -- "$whole" "$probe" || die "the $mode run did not finish. See its text, then run guest.sh $mode again"
+if grep -q '^GRANT for mode .*: unproven' "$probe"; then
+    die "the grant is unproven. Follow README.md for this run, then run guest.sh $mode again"
+fi
+if [ "$mode" = override ]; then pack; fi
+echo "DONE: $mode. Next: the step after this run in README.md."
