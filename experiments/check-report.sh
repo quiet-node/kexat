@@ -4,8 +4,8 @@
 #
 # Usage: check-report.sh <spike> <report folder> <names file>
 #        check-report.sh <spike> <report folder>                 no search for names
-# It runs only in the test account. Outside it, the copy is compared with the checksum
-# by the command in CLEANUP.md step 4.21.
+# A report is checked with it only in the test account. Outside that account, the copy is
+# compared with the checksum by the command in CLEANUP.md step 4.21.
 #
 # It protects a careful person from mistakes and from what a spike left behind. It does
 # not stop a caller who sets out to skip it: such a caller can copy the files without it.
