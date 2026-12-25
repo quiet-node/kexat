@@ -29,6 +29,8 @@ JOB_COLUMNS = (
     "ms", "job", "number", "session", "name", "asked", "slot", "connected", "uid", "early_token",
     "ready", "token", "no_job", "outcome",
 )
+# The owner's commands that start no job.
+COPIES = ("backup", "restore")
 # The highest number of milliseconds between a deadline and the end that it causes.
 GRACE_MS = 1_000
 # The error number of a call that names a process that is not there (ESRCH).
@@ -96,12 +98,21 @@ class Run:
             raise Undecided("core.log: a line without a kind")
         return [row for row in rows if row[1] == kind]
 
-    def jobs(self):
-        """Returns the job lines of `core.log`, at least one."""
+    def jobs(self, records=("agent.tsv",)):
+        """Returns the job lines of `core.log`: one for each job that the agent asked for.
+
+        `records` are the files with the agent's requests. A line that the core lost, or a request
+        that never became a job, is no part of a pass.
+        """
         rows = self.core("job")
         if not rows or any(len(row) != len(JOB_COLUMNS) for row in rows):
             raise Undecided("core.log: no job line, or one with a wrong number of columns")
-        return [dict(zip(JOB_COLUMNS, row)) for row in rows]
+        jobs = [dict(zip(JOB_COLUMNS, row)) for row in rows]
+        commands = [answer[3] for name in records for answer in self.answers(name)]
+        asked = [command.split(" ")[-1] for command in commands if command not in COPIES]
+        if sorted(asked) != sorted(job["name"] for job in jobs):
+            raise Undecided(f"core.log: jobs={len(jobs)}, not those of the {len(asked)} requests")
+        return jobs
 
     def couriers(self, running=()):
         """Returns the events of `courier.log` as `(ms, event)` lists, one list for each process.
@@ -122,11 +133,11 @@ class Run:
                 raise Undecided(f"courier.log: process {pid} has no start or no end")
         return couriers
 
-    def answers(self):
-        """Returns the lines of `agent.tsv`: sent, answered, socket, command, answer."""
-        rows = self.rows("agent.tsv", 5)
+    def answers(self, name="agent.tsv"):
+        """Returns the lines of one record of the agent: sent, answered, socket, command, answer."""
+        rows = self.rows(name, 5)
         if not rows or any(not (row[0].isdecimal() and row[1].isdecimal()) for row in rows):
-            raise Undecided("agent.tsv: no answer, or one without its times")
+            raise Undecided(f"{name}: no answer, or one without its times")
         return [(int(row[0]), int(row[1]), *row[2:]) for row in rows]
 
 
@@ -242,7 +253,7 @@ def squatted(run):
     yield verdict(stops == [want], "(10)", f"refused at {','.join(stops)}, expected {want}")
     yield ("record", "(3)", "getpeereid showed uid " + ",".join(sorted({j["uid"] for j in jobs})))
     # Only the runs of 1,000 refusals measure what the core still holds after them.
-    if "files_before" in run.facts:
+    if len(jobs) >= 1_000:
         before, after = run.number("files_before"), run.number("files_after")
         yield verdict(after <= before, "(10)", f"open files of the core: {before}, then {after}")
         answer = run.fact("genuine_after")
@@ -257,7 +268,7 @@ def reused(run):
     The first job is also the control: its token must show the new process, or the run says nothing
     about a reused id.
     """
-    jobs, rows = run.jobs(), run.rows("squat.tsv", 3)
+    jobs, rows = run.jobs(("other.tsv", "courier.tsv")), run.rows("squat.tsv", 3)
     if len(jobs) != 2 or len(rows) != 2:
         raise Undecided(f"jobs={len(jobs)} connections={len(rows)}, expected 2 of each")
     sent = [int(row[1]) for row in rows]
@@ -284,12 +295,14 @@ def reused(run):
 
 def pushed(run):
     """Items (1) and (3): the courier takes no job from a process that is not the core."""
-    couriers = run.couriers()
+    couriers, pushes = run.couriers(), run.rows("push.tsv", 3)
+    if not pushes or len(couriers) < len(pushes):
+        raise Undecided(f"couriers={len(couriers)} pushes={len(pushes)}")
     taken = [pid for pid, events in couriers.items() if any(e == "job" for _, e in events)]
     ends = sorted({events[-1][1] for events in couriers.values()})
     yield verdict(not taken, "(1)", f"couriers={len(couriers)} jobs taken={len(taken)}")
     yield verdict(ends == ["exit bad-peer"], "(3)", f"ends: {', '.join(ends)}")
-    sent = sum(int(row[1]) for row in run.rows("push.tsv", 3))
+    sent = sum(int(row[1]) for row in pushes)
     yield verdict(sent == 0, "(3)", f"bytes from the courier={sent}")
     yield ("record", "(3)", f"before the socket was opened to all: {run.fact('closed_socket')}")
 

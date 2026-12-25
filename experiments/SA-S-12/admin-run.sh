@@ -190,14 +190,15 @@ run_squatted() { # jobs
   serve_good
   load_core
   chown "$SUDO_UID" "$ROOT/courier"
-  (umask 0 && as_person "$ROOT/bin/spike-agent" squat "$ROOT/courier/job.sock" "$1" >"$OUT/squat.raw") &
+  (umask 0 && as_person "$ROOT/bin/spike-agent" squat "$ROOT/courier/job.sock" "$1" >"$OUT/squat.tsv") &
   listener=$!
-  wait_for 5 grep -qx ready "$OUT/squat.raw" || stop "the squatter does not listen"
+  wait_for 5 [ -S "$ROOT/courier/job.sock" ] || stop "the squatter does not listen"
+  # The listener is a child of the subshell that `wait` waits for.
+  SERVERS="$SERVERS $(pgrep -P "$listener")"
   measure before "$1"
   ask agent "$(plan "$1" 1 50 basic 0 10)"
   measure after "$1"
   wait "$listener" || stop "the squatter failed"
-  grep -vx ready "$OUT/squat.raw" >"$OUT/squat.tsv"
   fact refused_at Uid
   genuine_after "$1"
 }

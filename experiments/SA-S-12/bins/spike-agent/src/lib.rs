@@ -268,5 +268,6 @@ fn count(mut stream: impl Read, out: &mut impl Write) -> io::Result<()> {
             Err(error) => break format!("{:?}", error.kind()),
         }
     };
-    writeln!(out, "{}\t{bytes}\t{end}", now_ms())
+    // One call, because two planted jobs can write to the same record.
+    out.write_all(format!("{}\t{bytes}\t{end}\n", now_ms()).as_bytes())
 }
