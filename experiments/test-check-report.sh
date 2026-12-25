@@ -1,7 +1,9 @@
 #!/bin/sh
 # Test of check-report.sh: which report folders it lets out of the test account.
 # It needs a POSIX shell with mktemp and shasum, calls no git, and changes nothing
-# outside its temporary folder.
+# outside its temporary folder. With the argument cksum it runs without shasum: a
+# stand-in made of cksum takes its place, which is enough to compare two folders. CI uses
+# that, because ADR 0054 does not admit shasum for this test.
 set -eu
 unset CDPATH
 # No repository that the caller's environment names can be reached from here.
@@ -11,6 +13,28 @@ work="$(mktemp -d)"
 trap 'chmod -R u+rwx "$work"; rm -rf "$work"' EXIT
 cd "$work"
 failures=0
+shasum='command -p shasum'
+checked="$here/check-report.sh"
+case "${1:-}" in
+'') ;;
+cksum)
+    shasum="$work/tools/shasum"
+    checked="$work/check-report.sh"
+    mkdir tools
+    cat > tools/shasum <<'END'
+#!/bin/sh
+[ "$*" = '-a 256' ] || { echo "shasum: $*" >&2; exit 2; }
+cksum | awk '{ printf "%032x%032x  -\n", $1, $2 }'
+END
+    sed "s|PATH=/usr/bin|PATH='$work/tools':/usr/bin|" "$here/check-report.sh" > "$checked"
+    chmod +x tools/shasum "$checked"
+    grep -qF "$work/tools" "$checked" || { echo "FAILED: the stand-in for shasum is not used"; failures=1; }
+    ;;
+*)
+    echo "usage: test-check-report.sh [cksum]" >&2
+    exit 2
+    ;;
+esac
 
 # $1 is a label, $2 the exit status that must follow, $3 the commands that change the
 # report folder or the names file, $4 words that the output must hold.
@@ -23,7 +47,7 @@ expect() {
     printf '%s\n' secretacct 'Jose Privatename' 'Desk 27" iMac' 192.168.64.7 > case/names.txt
     status=0
     (cd case && eval "$3") || { echo "FAILED: $1: the case cannot be set up"; failures=1; return; }
-    "$here/check-report.sh" F1-SP-1 case/report case/names.txt > out.txt 2>&1 || status=$?
+    "$checked" F1-SP-1 case/report case/names.txt > out.txt 2>&1 || status=$?
     if [ "$status" -eq "$2" ] && grep -qF -- "${4:-}" out.txt; then
         echo "ok: $1"
     else
@@ -52,6 +76,7 @@ expect "a symbolic link to a folder" 1 'ln -s .. $dir/link' 'not a file or folde
 expect "a pipe" 1 'mkfifo $dir/pipe' 'not a file or folder: ./experiments/F1-SP-1/pipe'
 
 # Places: only the folder of a spike and the pull request text.
+expect "a folder in place of the pull request text" 1 'rm report/pull-request.txt; mkdir report/pull-request.txt' 'pull-request.txt is missing or empty'
 expect "a git hook" 1 'mkdir -p report/.git/hooks; echo id > report/.git/hooks/pre-commit' 'not allowed in a report: ./.git/hooks/pre-commit'
 expect "an empty folder in another place" 1 'mkdir report/scripts' 'not allowed in a report: ./scripts'
 expect "a file beside the folders of the spikes" 1 'echo x > report/experiments/check-report.sh' 'not allowed in a report'
@@ -135,7 +160,7 @@ expect "a names file inside the report folder" 1 'mv names.txt $dir/n.txt; ln -s
 expect "a names file with a second link inside the report folder" 1 'ln names.txt $dir/n.txt' 'names file is in the report folder'
 
 # $1 is a label, $2 the exit status that must follow, the rest the arguments.
-script="$here/check-report.sh"
+script="$checked"
 expect_call() {
     label="$1" wanted="$2" status=0
     shift 2
@@ -238,7 +263,7 @@ mkdir bin
 # The script looks for commands only in the system's folders. This copy of it looks for
 # them in bin first, where the cases below put stand-ins.
 script="$work/check-with-bin.sh"
-sed "s|PATH=/usr/bin|PATH='$work/bin':/usr/bin|" "$here/check-report.sh" > "$script"
+sed "s|PATH=|PATH='$work/bin':|" "$checked" > "$script"
 chmod +x "$script"
 grep -qF "$work/bin" "$script" || { echo "FAILED: the stand-ins are not used"; failures=1; }
 { echo '#!/bin/sh'; echo 'command -p find "$@" | sort -r'; } > bin/find
@@ -262,7 +287,9 @@ expect_call "a folder that changes during the check" 1 case/report case/names.tx
 # in its arguments or input name that makes the stand-in fail, $4 words of the output.
 expect_broken() {
     expect "the folder for: $1" 0 :
-    { echo '#!/bin/sh'; echo "case \"\$*\" in $3) echo '$2: broken' >&2; exit 2 ;; esac"; echo "command -p $2 \"\$@\""; } > "bin/$2"
+    real="command -p $2"
+    [ "$2" != shasum ] || real="$shasum"
+    { echo '#!/bin/sh'; echo "case \"\$*\" in $3) echo '$2: broken' >&2; exit 2 ;; esac"; echo "$real \"\$@\""; } > "bin/$2"
     chmod +x "bin/$2"
     expect_call "$1" 1 case/report case/names.txt
     grep -qF -- "$4" out.txt || { echo "FAILED: $1: not \"$4\""; failures=1; }
@@ -276,7 +303,7 @@ expect_broken "a look at the file kinds that fails" grep '*-vxE*' 'grep: broken'
 # A change while the first checksum is taken: the text that is then not plain is found.
 expect "the folder for the call below" 0 :
 { echo '#!/bin/sh'; echo "[ -e '$work/done' ] || { : > '$work/done'; printf '\303\251\n' >> '$work/case/report/pull-request.txt'; }"
-  echo 'command -p shasum "$@"'; } > bin/shasum
+  echo "$shasum \"\$@\""; } > bin/shasum
 chmod +x bin/shasum
 expect_call "a folder that changes while the first checksum is taken" 1 case/report case/names.txt
 exit "$failures"
