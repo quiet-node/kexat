@@ -1,0 +1,10 @@
+[package]
+name = "spike-agent"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+job-file = { path = "../../crates/job-file" }
+jobframe = { path = "../../crates/jobframe" }
+spike-sys = { path = "../../crates/spike-sys" }

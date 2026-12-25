@@ -1,0 +1,36 @@
+//! `spike-agent load <run folder> <plan file>`, `spike-agent squat <socket> <connections>` or
+//! `spike-agent push <socket> <update job file>`. The records go to standard output.
+
+#![forbid(unsafe_code)]
+
+use std::path::Path;
+use std::process::ExitCode;
+use std::{env, fs, io};
+
+use spike_agent::{load, push, squat};
+
+fn main() -> ExitCode {
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let out = &mut io::stdout();
+    let done = match arguments[..] {
+        ["load", run, plan] => {
+            fs::read_to_string(plan).and_then(|plan| load(Path::new(run), &plan, out))
+        }
+        ["squat", socket, connections] => connections
+            .parse()
+            .map_err(|_| io::ErrorKind::InvalidInput.into())
+            .and_then(|connections| squat(Path::new(socket), connections, out)),
+        ["push", socket, job] => {
+            fs::read_to_string(job).and_then(|job| push(Path::new(socket), &job, out))
+        }
+        _ => Err(io::ErrorKind::InvalidInput.into()),
+    };
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("spike-agent: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
