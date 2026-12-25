@@ -227,11 +227,12 @@ Record by hand in the private note, before UTM starts for the first time:
 Add to $names, one on each line, in plain letters and with no empty line:
   - the names of your devices: phone, watch, keyboard, drives$by_hand
 
-The password of the new guest, for the paper. It is in no file and is not shown again:
-
-    $password
+The password of the new guest, for the paper. This script saves it nowhere and does not show it again:
 
 EOF
+    # Not in the text above: bash 3.2 puts such a text into a temporary file. printf is part
+    # of the shell, so the password is in no argument list either.
+    printf '    %s\n\n' "$password"
 }
 again="To start again, first delete by hand what this start made: $state_before, $settings_before, $names, and, if they are there, $utm_dmg and $utm_app"
 

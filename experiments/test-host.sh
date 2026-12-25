@@ -281,8 +281,15 @@ resident
 Daily Resident
 Resident" ]
 check "the names file holds the account first, then each name, and the longest part of a name of several words" $?
-grep -q 'throwaway-0123456789ab' "$work/said" && ! grep -rq '0123456789ab' "$home"
-check "the password of the guest is shown and is in no file" $?
+grep -q 'throwaway-0123456789ab' "$work/said" && ! grep -rq '0123456789ab' "$home" "$CALLS"
+check "the password of the guest is shown and is in no file and no argument list" $?
+[ "$(grep -E '[$][{]?password|password=' "$here/host.sh")" = "$(cat <<'EOF'
+    password="throwaway-$(openssl rand -hex 6)"
+    printf '%s\n' "$password" | grep -qE '^throwaway-[0-9a-f]{12}$' || stop "no password could be made"
+    printf '    %s\n\n' "$password"
+EOF
+)" ]
+check "the password is only made, checked and shown, each time by the shell itself" $?
 for word in 'Privacy & Security' 'Login Items & Extensions' 'Apple Watch' Bluetooth 'Remote Login' 'login keychain' 'names of your devices'; do
     grep -q "$word" "$work/said"
     check "before names what the owner records by hand: $word" $?
