@@ -251,10 +251,15 @@ report_faults() {
                 printf "%s", labels
             }')"
         [ "$found" = "$places" ] || echo "$spike: the wordings stand at$found, not at$places"
+        [ "$(grep -cE '<(note|order|other|wait|row 5)>' "$work/marked")" = \
+            "$(part "$work/marked" '### Steps' | grep -cE '<(note|order|other|wait|row 5)>')" ] ||
+            echo "$spike: a wording stands outside the steps"
         grep -E '(CLEANUP|TEMPLATE)\.md' "$work/marked" | sed "s/^/$spike: names the guide or the template in another way: /"
-        sed 's/admin-cleanup//g; s/^- \*\*Cleanup done and verified:\*\*//' "$work/marked" | grep -i cleanup |
+        sed 's/admin-cleanup//g; s/^- \*\*Cleanup done and verified:\*\*//; s/[Cc]leans* up: <order>//
+            s/^\*\*Bring the output out, then clean up\*\*//; s/^\*\*F\. Clean up (//' "$work/marked" |
+            grep -iE 'clean(s|ed|ing)?[- ]?up' |
             sed "s/^/$spike: speaks of the cleanup in another way: /"
-        grep -oiE '(delete|remove|erase|discard) ((it|them)[^a-z]|(the|any|both|each|every|this|that)[^.;:]* guest).*' "$work/marked" |
+        grep -oiE '(^|[^a-z])(delete|remove|erase|discard) ((it|them)|([^.;:]*[^a-z])?(guests?|vms?|virtual machines?))([^a-z].*|$)' "$work/marked" |
             sed "s/^/$spike: deletes a guest in another way: /"
         grep -q '^- \*\*State of the Mac noted before the run:\*\*' "$work/marked" || echo "$spike: no line for the state of the Mac"
         grep -q '<field>' "$work/marked" || echo "$spike: the cleanup field does not ask what TEMPLATE.md asks"
