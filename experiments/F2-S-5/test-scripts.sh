@@ -1,6 +1,7 @@
 #!/bin/bash
 # Checks run.sh with stub commands, as an ordinary user, in a temporary folder.
 # It runs no Cargo command and needs no guest, no root and no network: ./test-scripts.sh
+# Where it may run: experiments/README.md (PRD PD-98 and PD-152).
 # shellcheck disable=SC2016 # quoted text is the body of a stub
 # shellcheck disable=SC2319 # the status of the whole condition is meant
 set -u

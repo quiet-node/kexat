@@ -58,9 +58,14 @@ check_seed_control() {
 
 check_vectors() {
     local vector key expected status
-    local keys=" $SYNTHETIC_KEYS " count=0 wrong=0 undecided=0 unexpected=0 wanted=0 missing
+    local keys=" $SYNTHETIC_KEYS " count=0 wrong=0 undecided=0 unexpected=0 wanted=0 missing other
     if [ ! -f "$HERE/vectors.tsv" ]; then
         result INCONCLUSIVE "pinned vectors" "no vectors.tsv is there"
+        return
+    fi
+    # read drops zero bytes without a word, so a line that holds one could match.
+    if ! other=$(set -o pipefail; LC_ALL=C "${SANDBOX[@]}" tr -d '\t\n -~' <"$HERE/vectors.tsv" | wc -c) || [ "$other" -ne 0 ]; then
+        result FAIL "pinned vectors" "vectors.tsv cannot be read, or holds a byte that is not a tab, a line feed or printable ASCII"
         return
     fi
     # There is one vector for each synthetic key.
@@ -272,7 +277,7 @@ check_header() { # writer
 
 # Searches every place for the texts on standard input.
 scan_disk() { # output of an earlier scan, or /dev/null
-    "${SANDBOX[@]}" "$PY" -I -B "$HERE/scan-disk.py" "$STARTED" "$1" "$OUT" "$HERE" \
+    "${SANDBOX[@]}" "$PY" -I -S -B "$HERE/scan-disk.py" "$STARTED" "$1" "$OUT" "$HERE" \
         "$(getconf DARWIN_USER_TEMP_DIR)" "$(getconf DARWIN_USER_CACHE_DIR)" /private/tmp /private/var/tmp \
         "$HOME/.bash_history" "$HOME/.zsh_history" "$HOME/.zsh_sessions"
 }
@@ -305,8 +310,10 @@ check_disk() {
     fi
     # 9 texts: the canary, and for each of two keys the key itself and the three lines that the derivation script prints for it.
     case $summary in
-        "texts=9 "*" canary=1 secret=0 unreadable=0")
+        "texts=9 "*" unsearched=0 canary=1 secret=0 unreadable=0")
             result PASS "identity never on disk" "every program that read a key, but not the shell that runs them, was blocked from opening files for writing; $summary" ;;
+        "texts=9 "*" canary=1 secret=0 unreadable=0")
+            result INCONCLUSIVE "identity never on disk" "some folders were not searched, the lines \"unreadable folder:\" above name them; $summary" ;;
         "texts=9 "*) result INCONCLUSIVE "identity never on disk" "$summary" ;;
         *) result INCONCLUSIVE "identity never on disk" "the scan did not get all texts: $summary" ;;
     esac

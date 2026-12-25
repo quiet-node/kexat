@@ -1,6 +1,7 @@
 #!/bin/bash
 # Checks run.sh, admin-install.sh and admin-cleanup.sh with stub commands: /bin/bash test-scripts.sh
 # It runs as an ordinary user in a temporary folder and needs no guest, root, network or build.
+# Where it may run: experiments/README.md (PRD PD-98 and PD-152).
 # shellcheck disable=SC2016,SC2030,SC2031 # the text of a stub is literal; a setting before a call is for that call only
 set -u
 cd "$(dirname "$0")" || exit 2
