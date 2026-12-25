@@ -7,6 +7,7 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 
 mod clock;
+mod hostile;
 mod launch;
 #[cfg(target_os = "macos")]
 mod peer;
@@ -17,6 +18,9 @@ mod secret;
 mod wait;
 
 pub use clock::now_ms;
+pub use hostile::send_signal;
+#[cfg(target_os = "macos")]
+pub use hostile::{attach, task_port};
 pub use launch::take_launch_socket;
 #[cfg(target_os = "macos")]
 pub use peer::{PeerToken, peer_token, peer_uid};

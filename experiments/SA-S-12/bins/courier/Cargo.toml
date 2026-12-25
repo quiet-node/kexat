@@ -1,0 +1,23 @@
+[package]
+name = "courier"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "kexat-courier"
+path = "src/main.rs"
+
+# The build that tries what a courier must not be able to do. It keeps the name of the program, and the
+# judging script refuses a result of the wrong build.
+[features]
+hostile = []
+
+[dependencies]
+exchange = { path = "../../../F2-S-6/crates/exchange" }
+jobframe = { path = "../../crates/jobframe" }
+spike-sys = { path = "../../crates/spike-sys" }
+test-channel = { path = "../../crates/test-channel" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+accounts = { path = "../../crates/accounts" }

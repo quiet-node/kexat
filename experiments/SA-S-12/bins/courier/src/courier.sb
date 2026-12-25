@@ -1,0 +1,7 @@
+; Sandbox of the courier in spike SA/S-12 (ADR 0050, "Isolation of the courier"): outgoing TCP and
+; nothing else. The language of this file has no public documentation, so whether macOS takes it is
+; UNVERIFIED. The system services that name lookup needs are found in the guest, added here one by
+; one, and listed in the report.
+(version 1)
+(deny default)
+(allow network-outbound (remote tcp "*:*"))

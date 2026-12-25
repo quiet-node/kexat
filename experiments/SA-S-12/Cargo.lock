@@ -10,6 +10,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "courier"
+version = "0.0.0"
+dependencies = [
+ "accounts",
+ "exchange",
+ "jobframe",
+ "spike-sys",
+ "test-channel",
+]
+
+[[package]]
+name = "exchange"
+version = "0.0.0"
+dependencies = [
+ "jobframe",
+ "spike-sys",
+ "test-channel",
+ "zeroize",
+]
+
+[[package]]
 name = "job-file"
 version = "0.0.0"
 dependencies = [
