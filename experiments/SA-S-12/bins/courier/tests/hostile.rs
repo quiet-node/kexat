@@ -141,3 +141,26 @@ fn a_line_that_is_no_step_stops_the_build() {
     }
     fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn a_deaf_courier_runs_its_job_although_the_core_is_gone() {
+    let folder = folder("deaf");
+    fs::write(folder.join("steps"), "deaf\ndeaf\n").unwrap();
+    fs::write(folder.join("log"), "").unwrap();
+    let channel = TestChannel::open(&folder.join("log")).unwrap();
+    let steps = Steps::read(&folder.join("steps")).unwrap();
+    let (core, socket) = UnixStream::pair().unwrap();
+    drop(core);
+    // The module refuses this path before any lookup, so the job ends without a server.
+    let Job::UpdateCheck(mut job) = job() else {
+        panic!("the job of this file is an update check")
+    };
+    job.path = b"no slash".to_vec();
+    let outcome = steps.run(Job::UpdateCheck(job), &socket, now_ms(), &channel);
+    let events = fs::read_to_string(folder.join("log")).unwrap();
+    fs::remove_dir_all(folder).unwrap();
+    // A module that heard the close would have ended this process before the reply.
+    assert!(matches!(outcome, Outcome::ReplyWritten));
+    assert!(events.contains(" attempt 1 0\n"));
+    assert!(events.contains(" attempt 2 -1\n"));
+}

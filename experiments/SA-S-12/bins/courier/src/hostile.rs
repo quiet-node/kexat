@@ -2,7 +2,7 @@
 //!
 //! The file is read before the sandbox is entered, and nothing of it comes from the job. One line is
 //! one step: `open <path>`, `connect <socket path>`, `dial <address>:<port>`, `signal <pid>`,
-//! `attach <pid>`, `task-port <pid>`, `second-job`, `exchange` or `hold <ms>`.
+//! `attach <pid>`, `task-port <pid>`, `second-job`, `exchange`, `deaf` or `hold <ms>`.
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
@@ -33,6 +33,9 @@ enum Step {
     SecondJob,
     /// Runs the job through the exchange module, once.
     Exchange,
+    /// Like `Exchange`, but the module never hears that the core has closed. Only its own deadline is
+    /// left to end the job (item (6) of SA/S-12).
+    Deaf,
     /// Does nothing and ignores the core, with the job and its value still in memory.
     Hold(Duration),
 }
@@ -49,6 +52,7 @@ impl Step {
             "task-port" => Self::TaskPort(detail.parse().ok()?),
             "second-job" => Self::SecondJob,
             "exchange" => Self::Exchange,
+            "deaf" => Self::Deaf,
             "hold" => Self::Hold(Duration::from_millis(detail.parse().ok()?)),
             _ => return None,
         })
@@ -95,6 +99,15 @@ impl Steps {
                         Ok(())
                     }
                     None => Err(ErrorKind::NotFound.into()),
+                },
+                Step::Deaf => match (job.take(), UnixStream::pair()) {
+                    // The core's end stays open here for as long as the module runs.
+                    (Some(job), Ok((module, _core))) => {
+                        outcome = exchange::run::run(job, &module, start_ms, channel);
+                        Ok(())
+                    }
+                    (None, _) => Err(ErrorKind::NotFound.into()),
+                    (_, Err(error)) => Err(error),
                 },
                 Step::Hold(time) => {
                     thread::sleep(time);
