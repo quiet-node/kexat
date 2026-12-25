@@ -1,8 +1,8 @@
 #!/bin/sh
 # Read-only inventory of spike-identity state left on this Mac (experiments/CLEANUP.md
-# section 6). It lists what exists and changes nothing. It needs no root: checks
+# section 5). It lists what exists and changes nothing. It needs no root: checks
 # that need root or a person are named on "NOT CHECKED (manual)" lines with the
-# checklist item of CLEANUP.md section 6 that covers each.
+# row of the table in CLEANUP.md section 3 that covers each.
 #
 # Usage: verify-clean.sh -p PREFIX -r INSTALL_ROOT -a ROLE_ACCOUNT [-a ROLE_ACCOUNT]...
 #
@@ -35,8 +35,7 @@ done
 shift $((OPTIND - 1))
 [ "$#" -eq 0 ] || usage
 
-# The prefix is the spike-only reverse-DNS prefix (plan 2.1 "Identity"); the
-# rule is the one of spike_prefix_check in CLEANUP.md section 3.1.
+# The prefix is the spike-only reverse-DNS prefix (plan 2.1 "Identity", PD-99).
 case "$prefix" in
     '') echo "refused: a prefix is required" >&2; exit 2 ;;
     *[!A-Za-z0-9.-]*) echo "refused: the prefix may hold only letters, digits, dots and hyphens" >&2; exit 2 ;;
@@ -85,11 +84,18 @@ manual() {
     echo "NOT CHECKED (manual): $1"
 }
 
-# Print each line of standard input that names the prefix. A launchd override
-# that reads "=> enabled" is not spike state: entries stay listed that way after
-# launchctl enable, in print-disabled and in the disabled section of print.
+# Print each line of standard input that names the prefix. Bytes, not characters,
+# are compared, so that a byte that is no text cannot hide the prefix beside it.
 match_prefix() {
-    grep -E -- "$prefix_re" | grep -v -E -- '=>[[:space:]]*enabled[[:space:]]*$' || true
+    LC_ALL=C grep -a -E -- "$prefix_re" || true
+}
+
+# Leaves out a launchd override that reads "=> enabled", which is not spike state:
+# entries stay listed that way after launchctl enable, in print-disabled and in the
+# disabled section of print. Only launchctl listings may be filtered with it: in any
+# other listing a program or a file could take itself out by such a name.
+drop_enabled() {
+    LC_ALL=C grep -a -v -E -- '^[[:space:]]*"[^"]*"[[:space:]]*=>[[:space:]]*enabled[[:space:]]*$' || true
 }
 
 # $1 is a label, $2 the matched lines; prints nothing when $2 is empty.
@@ -107,6 +113,7 @@ check() {
     label="$1"
     shift
     if out="$("$@" 2>/dev/null)"; then
+        [ "$1" != launchctl ] || out="$(printf '%s\n' "$out" | drop_enabled)"
         report "$label" "$(printf '%s\n' "$out" | match_prefix)"
     else
         check_failed "$label (the listing command failed)"
@@ -127,9 +134,11 @@ check_dir() {
 uid="$(id -u)"
 
 # Taken once, before any grep of the prefix runs, so the listing holds no such
-# grep. This script's own command line holds the prefix and is dropped by name.
-if procs="$(ps -axo pid,user,command 2>/dev/null)"; then
-    procs="$(printf '%s\n' "$procs" | grep -v -F -- 'verify-clean.sh' || true)"
+# grep. This script's own command line holds the prefix: the script and its child
+# processes are dropped by number, never by name, since any program can put a name
+# in its command line. -ww keeps ps from cutting a long line at the terminal width.
+if procs="$(ps -axwwo pid,ppid,user,command 2>/dev/null)" &&
+    procs="$(printf '%s\n' "$procs" | LC_ALL=C awk -v self="$$" '$1 != self && $2 != self')"; then
     report "processes" "$(printf '%s\n' "$procs" | match_prefix)"
 else
     procs=''
@@ -157,7 +166,7 @@ if [ -n "$root" ]; then
         check_failed "install root (its parent $parent cannot be searched)"
     fi
     if [ -n "$procs" ]; then
-        report "processes running from the install root" "$(printf '%s\n' "$procs" | grep -F -- "$root" || true)"
+        report "processes running from the install root" "$(printf '%s\n' "$procs" | LC_ALL=C grep -a -F -- "$root" || true)"
     fi
 else
     check_failed "install root (pass -r)"
@@ -183,19 +192,19 @@ END_OF_ACCOUNTS
     fi
     range="$(printf '%s\n' "$users" | awk '$2 >= 450 && $2 <= 499')"
     if [ -n "$range" ]; then
-        echo "REVIEW: local accounts with UID 450 to 499; each must be explained in the spike report (checklist item 3)"
+        echo "REVIEW: local accounts with UID 450 to 499; each must be explained (CLEANUP.md section 5)"
         printf '%s\n' "$range" | sed 's/^/    /'
     fi
 fi
 
-manual "files owned by role-account UIDs, including /private/var/folders, and the packet filter (need root; checklist item 2)"
-manual "groups the spike created that are not named after a role account, and group memberships (checklist item 3)"
-manual "GUI domains of other logged-in users (need root; checklist item 4)"
-manual "keychain items under the spike keychain identifier (checklist item 5)"
-manual "Secure Enclave keys and copied key blobs (checklist item 6)"
-manual "test certificate authority in system, admin and user trust (checklist item 7)"
-manual "settings without a spike name (checklist item 8)"
-manual "MCP registrations, the unpacked extension and cloud folders (checklist item 9)"
+manual "state that only a guest may hold and that needs root to see: files of role accounts, packet-filter rules, jobs of other logged-in users (row 5)"
+manual "keychain items and Secure Enclave keys (row 6)"
+manual "copied key blobs (row 7)"
+manual "privacy permissions (row 8)"
+manual "login items (row 9)"
+manual "test certificates, signing identities and trust settings (row 12)"
+manual "settings without a spike name (row 13)"
+manual "every other row that applies to the run (CLEANUP.md section 3)"
 
 if [ "$found" -ne 0 ]; then
     exit 1
