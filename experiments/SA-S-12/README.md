@@ -62,7 +62,7 @@ What was done, in enough detail that a maintainer can repeat the run.
   - `crates/job-file`: reads the job files that the scripts write, for the spike core and the spike agent.
   - `bins/spike-core`: the stand-in for the vault's core. It holds four client sockets (owner, agent, SSH agent and fill), the courier slots (the cap, the share of each session, the ordered wait with its limit and the slot kept for the update check) and the hand-off of a job, which checks the other end first. Backup and restore are stand-ins: each copies the one file with the generated value. Nothing is encrypted.
   - `bins/courier`: the courier. It takes one job, hands it to the exchange module of F2/S-6 and ends. `courier.sb` is its sandbox. With the feature `hostile` it also does what a step file says: it opens files, connects to the core's sockets, dials another address, signals and attaches to a sibling, asks for its task port, waits for a second job, or ignores the core.
-  - `bins/spike-agent`: the client side. It sends timed requests, stands in for the courier as a squatter or as a planted launchd job, pushes a job to the courier from an account that is not the core, and sends the same request without a courier for the comparison of times.
+  - `bins/spike-agent`: the client side. It sends timed requests, stands in for the courier as a squatter, as a planted launchd job or as a process that ends after `ready`, pushes a job to the courier from an account that is not the core, and sends the same request without a courier for the comparison of times.
   - `launchd/`: the two launchd jobs, for the spike core and the courier.
   - `build.sh`, `admin-setup.sh`, `admin-run.sh`: build, install and run in the guest. Each refuses to start outside a guest, and none calls `sudo`.
   - `judge.py`: reads the files of one run and prints one line per criterion that the check covers.
@@ -85,12 +85,12 @@ What was done, in enough detail that a maintainer can repeat the run.
   - Item (8): the direct request has no TLS handshake until the builds with TLS exist, so its time is not yet the one that the row asks for.
   - Item (2): the name that changes its address between check and dial belongs to the case files of F2/S-6.
   - The items about the resident starter are not covered. It is not built (PD-92).
-  - Item (10): no guest check exists yet for the last five cases of the table above. The row's criterion is "the core identifies the courier end of every job connection by a check recorded in item (10) that a squatter fails, and 0 courier instances take a second job". Whether it asks for each case:
+  - Item (10): of the last five cases of the table above, only the process id used again has a guest check. The row's criterion is "the core identifies the courier end of every job connection by a check recorded in item (10) that a squatter fails, and 0 courier instances take a second job". Whether it asks for each case:
     - A courier that dies after `ready`, before the token is read: no. A test on Linux covers a peer that has closed.
-    - The same, with its process id used again: yes, since the token could then name another process on a job connection. No test covers it. **It needs a guest check before the row can pass.**
-    - A courier that dies between the token check and the job: no. No test covers it.
+    - The same, with its process id used again: yes, since the token could then name another process on a job connection. The check `reused` covers it. **The case stays open until that check has run in the guest and its result is not `undecided`.** The check has two limits. The process that ends is started by hand under the courier's account, so the first check of the core sees that uid and not uid 0 as with launchd. And it does not cover a program of another account behind launchd's socket whose id then goes to a process of the courier's account: only root can put that program there.
+    - A courier that dies between the token check and the job: no. Tests on Linux cover it with a stand-in for the courier.
     - A missing, late, wrong or repeated `ready` frame: no. The frame is part of this spike's order, not of the row. Tests on Linux cover it.
-    - Whether launchd keeps the accepted socket: no. It is recorded because the first three cases depend on it.
+    - Whether launchd keeps the accepted socket: no. It is recorded because the first three cases depend on it. A test on Linux shows, with a stand-in, that the core then waits until its deadline. It does not show what launchd does.
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
 
 ### Environment
@@ -198,6 +198,7 @@ The exact commands, in order, with the working directory of each:
    | `genuine` | (10) | Normal jobs, with what each peer check showed |
    | `squatted`, `squatted-thousand` | (3), (10) | A listener of another account in the place of the courier, 10 and 1,000 times |
    | `planted`, `planted-thousand` | (3), (10) | A launchd job with a wrong `UserName` on the courier's socket, 10 and 1,000 times |
+   | `reused` | (10) | A process says `ready` in the place of the courier and ends, and a new process gets its id, once under the person's account and once under the courier's; up to 25 minutes |
    | `pushed` | (1), (3) | A job from a process that is not the core |
    | `burst` | (7) | 120 short requests in less than 10 seconds |
    | `hostile` | (1), (10), (11) | The hostile courier, beside a sibling that holds a job |
@@ -223,6 +224,7 @@ The sandbox allows outgoing TCP and nothing else, so the jobs of `address` that 
 
 **Facts that the scripts rest on and that nobody has checked on macOS (UNVERIFIED)**
 
+- For `reused`: the highest process id is 99,999 (from memory), and one round of all ids takes less than the limits of the script, 110,000 processes and 600 seconds, with one process at a time. A core that was paused with a signal goes on as before. If one of these does not hold, the check ends with `INCONCLUSIVE` or `undecided`, never with a pass.
 - macOS accepts the sandbox file and the added loopback addresses.
 - `pfctl` passes and logs by uid, and `tcpdump` reads that log. The check `phases` tests this itself: it is `undecided` unless a connection of the core's uid that the script makes on purpose is in the log at the start and at the end.
 - `eslogger` reports every file that the courier opens. The check `opens` is `undecided` unless the one read of `.accounts` is there.

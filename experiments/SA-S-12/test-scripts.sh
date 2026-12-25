@@ -83,6 +83,7 @@ refuses "when the courier's account exists" admin-setup.sh ACCOUNT=_kxspike-cour
 
 starts "a check of the genuine courier" admin-run.sh "STARTED tcp killed 8 4 10000" killed
 starts "a check of the hostile courier" admin-run.sh "STARTED tcp-hostile deaf 8 4 10000" deaf
+starts "the check of a reused process id" admin-run.sh "STARTED tcp reused 8 4 10000" reused
 starts "a check that another one judges" admin-run.sh "STARTED tcp squatted 8 4 10000" planted-thousand
 starts "with another setting" admin-run.sh "STARTED tcp fair 16 6 5000" fair 16 6 5000
 refuses "without a check" admin-run.sh NONE=
@@ -134,6 +135,29 @@ check "admin-run.sh writes a job of the update check" $?
 140 agent.sock 7 basic
 160 agent.sock 5 basic" ]
 check "admin-run.sh spreads the requests of a plan over its sessions" $?
+
+# The starter of the check of a reused process id. No process has an id below 1, so only a limit ends it.
+status_of() { # function and its arguments
+  open_script part.sh "CALL=eval $*; echo status=\$?" genuine
+}
+[ "$(status_of near_id 1 3 600)" = status=1 ]
+check "admin-run.sh starts no more processes than the limit" $?
+[ "$(status_of near_id 1 100000000 0)" = status=1 ]
+check "admin-run.sh starts no more processes after the time limit" $?
+[ "$(status_of take_id 1 100000000 600 "$(id -u)" "$(id -g)")" = status=1 ]
+check "admin-run.sh starts no more processes once the id has passed" $?
+# Another program of this machine can take the id first, so the check tries it again.
+taken=no
+for ((n = 0; n < 10; n++)); do
+  next=$(($(sh -c 'echo $$') + 100))
+  answer=$(status_of "take_id $next 2000 20 $(id -u) $(id -g) && ps -o uid= -p $next && kill $next")
+  if [ "$(tr -d ' \n' <<<"$answer")" = "$(id -u)status=0" ]; then
+    taken=yes
+    break
+  fi
+done
+[ "$taken" = yes ]
+check "admin-run.sh gives the wanted process id to a new process" $?
 
 # The settings that the ruling on the courier's socket rests on.
 python3 - <<'EOF'

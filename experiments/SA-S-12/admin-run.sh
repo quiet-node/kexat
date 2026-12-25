@@ -38,7 +38,7 @@ BUILD=tcp
 JUDGED=$CHECK
 SETTING="8 4 10000"
 case $CHECK in
-  genuine | opens | squatted | pushed | address | phases | killed | latency | fair | update-under-load) ;;
+  genuine | opens | squatted | reused | pushed | address | phases | killed | latency | fair | update-under-load) ;;
   hostile | deaf) BUILD=tcp-hostile ;;
   squatted-thousand | planted | planted-thousand) JUDGED=squatted ;;
   burst) SETTING="32 8 10000" ;;
@@ -220,6 +220,95 @@ run_planted() { # jobs
   genuine_after "$1"
 }
 has_lines() { [ "$(wc -l <"$1" | tr -d ' ')" = "$2" ]; }
+
+# XNU gives process ids in order and starts again after the highest one, and it gives an id only when
+# no process, group or session has it (kern_fork.c, xnu-12377.1.9, read 2026-12-25). So an id comes back
+# after one round. Both functions start one process at a time, and each one ends before the next one.
+near_id() { # id, highest number of processes, highest number of seconds: ends up to 500 ids before the id
+  perl -MPOSIX -e 'my ($id, $starts, $seconds) = @ARGV;
+    my $end = time + $seconds;
+    for (1 .. $starts) {
+      my $new = fork;
+      exit 1 unless defined $new;
+      _exit(0) unless $new;
+      waitpid $new, 0;
+      exit 0 if $new < $id && $new >= $id - 500;
+      exit 1 if time >= $end;
+    }
+    exit 1' "$@"
+}
+# The process that gets the id keeps it, as another user, until it is stopped or 60 seconds are over.
+take_id() { # id, highest number of processes, highest number of seconds, uid, gid
+  perl -MPOSIX -e 'my ($id, $starts, $seconds, $user, $group) = @ARGV;
+    my $end = time + $seconds;
+    pipe(my $read, my $write) or exit 1;
+    for (1 .. $starts) {
+      my $new = fork;
+      exit 1 unless defined $new;
+      if (!$new) {
+        _exit(0) unless $$ == $id;
+        $) = "$group $group"; setgid($group); setuid($user);
+        _exit(1) unless $< == $user && $> == $user;
+        alarm 60;
+        syswrite $write, "x";
+        pause();
+        _exit(0);
+      }
+      if ($new == $id) {
+        close $write;
+        exit(sysread($read, my $byte, 1) ? 0 : 1);
+      }
+      waitpid $new, 0;
+      exit 1 if $new > $id || time >= $end;
+    }
+    exit 1' "$@" </dev/null >/dev/null 2>&1
+}
+is_stopped() { [[ $(ps -o state= -p "$1") == T* ]]; }
+unix_sockets() { lsof -nP -a -p "$1" -U -F f | grep -c '^f'; }
+
+# A process in the place of the courier says `ready` and ends, and a new process has its id when the
+# core asks for the token. It runs as the courier's account, because the first check of the core lets
+# only that account and root pass.
+run_reused() {
+  serve_good
+  load_core
+  chown _kxspike-courier "$ROOT/courier"
+  install -m 600 -o _kxspike-courier -g wheel /dev/null "$ROOT/test/kept" || stop "cannot make the record"
+  # The control: the token must show the new process, or the run says nothing about a reused id.
+  reuse other 1 "$SUDO_UID" "$SUDO_GID"
+  reuse courier 2 "$(id -u _kxspike-courier)" "$(id -g _kxspike-courier)"
+  fact sockets_core "$(unix_sockets "$(pid_of_core)")"
+  cp "$ROOT/test/kept" "$OUT/squat.tsv"
+}
+reuse() { # name, number of the job, uid and gid of the process that takes the id
+  local listener asking id
+  rm -f "${ROOT:?}/courier/job.sock" "${ROOT:?}/test/go"
+  (umask 0 && as_uid "$(id -u _kxspike-courier)" "$(id -g _kxspike-courier)" "$ROOT/bin/spike-agent" \
+    leave "$ROOT/courier/job.sock" "$ROOT/test/go" "$ROOT/test/kept" >"$OUT/$1.raw") &
+  listener=$!
+  wait_for 5 grep -q '^listening ' "$OUT/$1.raw" || stop "the listener does not start"
+  id=$(awk '$1 == "listening" {print $2; exit}' "$OUT/$1.raw")
+  HOLDER=$id
+  fact "$1_id" "$id"
+  # The long round comes first, so that the total time of the job does not limit it.
+  near_id "$id" 110000 600 || stop "not reached: the process ids do not come back to $id"
+  ask "$1" "0 agent.sock $2 basic" &
+  asking=$!
+  wait_for 10 grep -qx accepted "$OUT/$1.raw" || stop "the core does not connect to the listener"
+  STOPPED=$(pid_of_core)
+  kill -STOP "$STOPPED" && wait_for 5 is_stopped "$STOPPED" || stop "the core does not pause"
+  : >"$ROOT/test/go"
+  wait "$listener" || stop "the listener failed"
+  take_id "$id" 2000 20 "$3" "$4" || stop "not reached: no new process got the id $id"
+  fact "$1_new_uid" "$(ps -o uid= -p "$id" | tr -d ' ')"
+  fact "$1_sockets" "$(unix_sockets "$id")"
+  kill -CONT "$STOPPED" || stop "the core does not go on"
+  STOPPED=
+  wait "$asking" || stop "the request failed"
+  wait_for 10 has_lines "$ROOT/test/kept" "$2" || stop "the process that kept the connection does not end"
+  kill "$id" || stop "the process with the id $id ended too early"
+  HOLDER=
+}
 
 # Only the runs of 1,000 refusals say what the core still holds after them.
 measure() { # before or after, jobs
@@ -410,6 +499,8 @@ run_update_under_load() {
 undo() {
   local item
   trap - EXIT
+  if [ -n "${STOPPED:-}" ]; then kill -CONT "$STOPPED"; fi
+  if [ -n "${HOLDER:-}" ]; then kill "$HOLDER" 2>/dev/null; fi
   unload courier || echo "NOTE | $CHECK | the courier job is still loaded"
   unload core || echo "NOTE | $CHECK | the core job is still loaded"
   for item in $SERVERS; do kill "$item" 2>/dev/null; done
@@ -424,6 +515,7 @@ undo() {
   chown root "$ROOT/courier"
   rm -f "${DAEMONS:?}/${LABEL:?}.core.plist" "${DAEMONS:?}/${LABEL:?}.courier.plist"
   rm -f "${ROOT:?}/test/value" "${ROOT:?}/test/direct" "${ROOT:?}/test/planted"
+  rm -f "${ROOT:?}/test/kept" "${ROOT:?}/test/go"
 }
 
 # The run starts here.

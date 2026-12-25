@@ -174,6 +174,37 @@ class JudgeTest(unittest.TestCase):
         del facts["files_after"]
         self.assert_open("squatted", files, **facts)
 
+    def test_reused(self):
+        def files(sent=(0, 90), **changes):
+            first = {"token": f"{CLIENT}:700", "no_job": "Token", "outcome": "failure x", **changes}
+            second = job(1, token=f"{COURIER}:800", outcome="failure x")
+            return {
+                "squat.tsv": [f"9\t{number}\tclosed" for number in sent],
+                "core.log": [job(**first), second],
+            }
+
+        facts = {
+            "other_id": "700", "other_new_uid": CLIENT, "courier_id": "800",
+            "courier_new_uid": COURIER, "courier_sockets": "0", "sockets_core": "5",
+        }
+        self.assert_good("reused", files(), **facts)
+        self.assert_bad("reused", files((1, 0)), **facts)
+        self.assert_bad("reused", files((1, 0)), **{**facts, "other_new_uid": "-"})
+        self.assert_bad("reused", files(no_job="NotSilent"), **facts)
+        self.assert_bad("reused", files(), **{**facts, "courier_sockets": "1"})
+        # Not reached: the id did not come back, or a process of the system took it.
+        for name, uid in (("other", "-"), ("other", "0"), ("courier", "-"), ("courier", CLIENT)):
+            self.assert_open("reused", files(), **{**facts, f"{name}_new_uid": uid})
+        # The control: a token that does not show the new process.
+        for token in ("-", f"{CLIENT}:701", f"{COURIER}:700"):
+            self.assert_open("reused", files(token=token), **facts)
+        self.assert_open("reused", files(), **{**facts, "sockets_core": "0"})
+        self.assert_open("reused", files((0,)), **facts)
+        self.assert_open("reused", {**files(), "core.log": [job()]}, **facts)
+        for name in facts:
+            missing = {key: value for key, value in facts.items() if key != name}
+            self.assert_open("reused", files(), **missing)
+
     def test_pushed(self):
         def files(*events, sent=0):
             return {"courier.log": courier(901, *events), "push.tsv": [f"9\t{sent}\tclosed"]}

@@ -5,6 +5,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
@@ -115,6 +116,45 @@ fn a_squatter_says_ready_and_counts_what_it_gets() {
     fs::remove_dir_all(run).unwrap();
     assert_eq!(lines[0][1..], ["0", "closed"]);
     assert_eq!(lines[1][1..], ["5", "closed"]);
+}
+
+#[test]
+fn a_peer_that_leaves_says_ready_after_the_go_file_and_ends_while_another_keeps_the_connection() {
+    let run = folder("leave");
+    let [path, go, record] = ["job.sock", "go", "record"].map(|name| run.join(name));
+    File::create(&record).unwrap();
+    let mut peer = Command::new(env!("CARGO_BIN_EXE_spike-agent"))
+        .arg("leave")
+        .args([&path, &go, &record])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut said = BufReader::new(peer.stdout.take().unwrap()).lines();
+    let listening = said.next().unwrap().unwrap();
+    assert_eq!(listening, format!("listening {}", peer.id()));
+    let mut core = UnixStream::connect(&path).unwrap();
+    assert_eq!(said.next().unwrap().unwrap(), "accepted");
+    core.set_nonblocking(true).unwrap();
+    assert!(
+        core.read(&mut [0]).is_err(),
+        "ready came before the go file"
+    );
+    core.set_nonblocking(false).unwrap();
+    File::create(&go).unwrap();
+    read_ready(&mut core).unwrap();
+    assert!(peer.wait().unwrap().success());
+    // The connection is still open, and the process that keeps it counts what comes.
+    core.write_all(b"123").unwrap();
+    drop(core);
+    let lines = loop {
+        let lines = columns(&fs::read(&record).unwrap());
+        if !lines.is_empty() {
+            break lines;
+        }
+        thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(lines[0][1..], ["3", "closed"]);
+    fs::remove_dir_all(run).unwrap();
 }
 
 #[test]

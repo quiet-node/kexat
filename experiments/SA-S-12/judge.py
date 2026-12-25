@@ -251,6 +251,37 @@ def squatted(run):
         yield ("record", "(10)", f"memory of the core in KB: {before}, then {after}")
 
 
+def reused(run):
+    """Item (10): the id of a process that said `ready` and ended names a new process.
+
+    The first job is also the control: its token must show the new process, or the run says nothing
+    about a reused id.
+    """
+    jobs, rows = run.jobs(), run.rows("squat.tsv", 3)
+    if len(jobs) != 2 or len(rows) != 2:
+        raise Undecided(f"jobs={len(jobs)} connections={len(rows)}, expected 2 of each")
+    sent = [int(row[1]) for row in rows]
+    if sent[0] > 0:
+        yield verdict(False, "(10)", f"id taken by another uid: bytes from the core={sent[0]}")
+        return
+    other, courier = run.fact("client_uid"), run.fact("courier_uid")
+    for part, uid in (("other", other), ("courier", courier)):
+        if run.fact(f"{part}_new_uid") != uid:
+            raise Undecided(f"not reached: no new process of uid {uid} had the id")
+    want = f"{other}:{run.number('other_id')}"
+    if jobs[0]["token"] != want:
+        raise Undecided(f"the control failed: the token showed {jobs[0]['token']}, not {want}")
+    stop = jobs[0]["no_job"]
+    yield verdict(stop == "Token", "(10)", f"id taken by another uid: refused at {stop}, 0 bytes")
+    if run.number("sockets_core") == 0:
+        raise Undecided("the list of open sockets does not show those of the core")
+    held = run.number("courier_sockets")
+    yield verdict(held == 0, "(10)", f"id taken by the courier's uid: its sockets={held}")
+    seen = f"id {run.number('courier_id')}: the token showed {jobs[1]['token']}"
+    seen += f", stop={jobs[1]['no_job']}"
+    yield ("record", "(10)", f"{seen}, bytes to the process that kept the connection={sent[1]}")
+
+
 def pushed(run):
     """Items (1) and (3): the courier takes no job from a process that is not the core."""
     couriers = run.couriers()
@@ -431,6 +462,7 @@ CHECKS = {
     "hostile": (hostile, HOSTILE),
     "opens": (opens, GENUINE),
     "squatted": (squatted, GENUINE),
+    "reused": (reused, GENUINE),
     "pushed": (pushed, GENUINE),
     "address": (address, GENUINE),
     "phases": (phases, GENUINE),

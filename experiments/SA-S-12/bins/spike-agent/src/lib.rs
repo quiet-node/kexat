@@ -7,14 +7,16 @@
 
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+use std::process::{self, Command};
 use std::thread;
 use std::time::Duration;
 
 use job_file::JobFile;
 use jobframe::{read_send_reply, write_job, write_ready};
-use spike_sys::{SecretBuffer, Timed, now_ms};
+use spike_sys::{Interest, SecretBuffer, Timed, now_ms, wait_until};
 use test_channel::TestChannel;
 
 /// Longer than any job may take (SA 4.9.1), so that a missing answer of the core shows as such.
@@ -22,6 +24,9 @@ const ANSWER_MS: u64 = 70_000;
 const ANSWER_CAP: u64 = 256;
 /// How long a planted peer listens for bytes that must not come. A choice of this spike.
 const PEER_MS: u64 = 5_000;
+/// How long the peers of the reused process id wait for the script or the core. Longer than the core
+/// waits for `ready` (SA 4.9.1).
+const REUSE_MS: u64 = 60_000;
 /// The cap of the value field (ADR 0060 section 4).
 const VALUE_CAP: u64 = 64 * 1024;
 
@@ -130,6 +135,51 @@ pub fn planted(socket: UnixStream, out: &mut impl Write) -> io::Result<()> {
     // A core that has refused this account already closed its end. The count shows it.
     let _ = write_ready(&mut stream);
     count(stream, out)
+}
+
+/// Takes the place of the courier at `path` for one connection, says `ready` and leaves the
+/// connection to another process, so that the core's audit token names a process that has ended.
+///
+/// Writes `listening` with its own process id, then `accepted` once `keeper` runs with the
+/// connection as its standard input. It says `ready` when the file `go` exists.
+///
+/// The kernel keeps, for each end of a connection, the id of the last process that read from it or
+/// wrote to it, and `LOCAL_PEERTOKEN` looks up that id when it is asked (XNU `uipc_usrreq.c` and
+/// `uipc_socket.c`, xnu-12377.1.9, read 2026-12-25).
+///
+/// # Errors
+///
+/// `TimedOut` when `go` does not appear, or the error of the socket, of `keeper` or of `out`.
+pub fn leave(path: &Path, go: &Path, keeper: &mut Command, out: &mut impl Write) -> io::Result<()> {
+    let listener = UnixListener::bind(path)?;
+    writeln!(out, "listening {}", process::id())?;
+    let (socket, _) = listener.accept()?;
+    let deadline_ms = now_ms().saturating_add(REUSE_MS);
+    keeper.stdin(OwnedFd::from(socket.try_clone()?)).spawn()?;
+    writeln!(out, "accepted")?;
+    while !go.exists() {
+        if now_ms() >= deadline_ms {
+            return Err(ErrorKind::TimedOut.into());
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    socket.set_nonblocking(true)?;
+    write_ready(&mut Timed::new(socket, deadline_ms)).map_err(|_| ErrorKind::BrokenPipe.into())
+}
+
+/// Keeps the connection that [`leave`] left, and writes the same line as [`squat`].
+///
+/// It reads nothing before the core has sent bytes or closed its end: a read would make this
+/// process the one that the audit token names.
+///
+/// # Errors
+///
+/// Returns the error of `socket` or of `out`.
+pub fn keep(socket: UnixStream, out: &mut impl Write) -> io::Result<()> {
+    socket.set_nonblocking(true)?;
+    let deadline_ms = now_ms().saturating_add(REUSE_MS);
+    wait_until(socket.as_fd(), Interest::Read, deadline_ms)?;
+    count(Timed::new(socket, now_ms().saturating_add(PEER_MS)), out)
 }
 
 /// Sends the update job of the file text `job` to the courier's socket at `path` without waiting for
