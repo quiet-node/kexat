@@ -267,6 +267,7 @@ part_refuses 'the derivation script gives no seed' 'cannot make a vector' vector
 part_refuses 'the identity text gets no checksum' 'cannot make a vector' vectors 'SANDBOX=(false)'
 part_refuses 'the checksum of the identity text is empty' 'cannot make a vector' vectors 'SANDBOX=(true)'
 part_refuses 'the checksum of the identity text is too short' 'cannot make a vector' vectors 'SANDBOX=(echo)'
+part_refuses 'the checksum of the identity text is too long' 'cannot make a vector' vectors "SANDBOX=(echo $(printf '%065d' 0))"
 for symbol in g A; do
     part_refuses "the checksum of the identity text holds the symbol $symbol" 'cannot make a vector' vectors "SANDBOX=(echo $(printf '%063d' 0)$symbol)"
 done
@@ -362,8 +363,54 @@ check "write-vectors.sh writes the comment lines of the committed vectors.tsv" $
 bytes_of() { # file, name of a constant. Prints its text, with a zero byte as \0 in both languages.
     sed -nE "s/^(const )?$2(: &\[u8\])? = b\"(.*)\";?\$/\3/p" "$1" | sed 's/\\x00/\\0/g'
 }
-# The derivation in full: a second binding of the label, the key or the seed anywhere in it would change what is compared.
-cat >"$tmp/seed-check.txt" <<'RUST'
+# The imports and the derivation in full, from the line that is read to the comparison: a second binding of the label, the key or the seed anywhere in it would change what is compared.
+rust_derivation() { # file
+    sed -n -e '/^use /p' -e '/const CROCKFORD:/p' -e '/const RECOVERY_KEY_SYMBOLS:/p' \
+        -e '/fn read_line(/,/^}$/p' -e '/fn recovery_key_bytes(/,/^}$/p' -e '/fn seed_check(/,/^}$/p' "$1"
+}
+cat >"$tmp/derivation.txt" <<'RUST'
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::process::ExitCode;
+use age::secrecy::ExposeSecret;
+use age::{Decryptor, Encryptor, pq};
+use hkdf::Hkdf;
+use sha2::Sha256;
+use subtle::ConstantTimeEq;
+use zeroize::Zeroizing;
+const CROCKFORD: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const RECOVERY_KEY_SYMBOLS: usize = 26;
+fn read_line(input: &mut impl BufRead) -> Result<Zeroizing<String>, Failure> {
+    let mut line = Zeroizing::new(String::with_capacity(LINE_CAP as usize));
+    input
+        .take(LINE_CAP)
+        .read_line(&mut line)
+        .map_err(|error| Failure::Setup(format!("standard input: {error}")))?;
+    if line.pop() != Some('\n') {
+        return Err(Failure::Setup("standard input: no complete line".into()));
+    }
+    Ok(line)
+}
+fn recovery_key_bytes(text: &str) -> Result<Zeroizing<[u8; 17]>, Failure> {
+    if text.len() != RECOVERY_KEY_SYMBOLS {
+        return Err(Failure::Setup("recovery key: not 26 symbols".into()));
+    }
+    let mut key = Zeroizing::new([0u8; 17]);
+    for symbol in text.bytes() {
+        let mut carry = CROCKFORD
+            .iter()
+            .position(|candidate| *candidate == symbol)
+            .and_then(|value| u16::try_from(value).ok())
+            .ok_or_else(|| Failure::Setup("recovery key: symbol outside the alphabet".into()))?;
+        // Multiply the 17-byte number by 32 and add the symbol, lowest byte first.
+        for byte in key.iter_mut().rev() {
+            let [high, low] = ((u16::from(*byte) << 5) | carry).to_be_bytes();
+            *byte = low;
+            carry = u16::from(high);
+        }
+    }
+    Ok(key)
+}
 fn seed_check(info: &[u8]) -> Result<(), Failure> {
     let mut input = io::stdin().lock();
     let recovery_key = recovery_key_bytes(&read_line(&mut input)?)?;
@@ -395,7 +442,7 @@ rust_labels_match() { # file
     [ -n "$salt" ] && [ "$info" = "${info%'\0'}"'\0' ] && [ "$(bytes_of "$1" SALT)" = "$salt" ] &&
         [ "$(bytes_of "$1" INFO)" = "$info" ] && [ "$(bytes_of "$1" INFO_UNTERMINATED)" = "${info%'\0'}" ] &&
         grep -qF '["seed-check"] => seed_check(INFO),' "$1" && grep -qF '["seed-check", "unterminated"] => seed_check(INFO_UNTERMINATED),' "$1" &&
-        [ "$(grep -c INFO "$1")" = 4 ] && [ "$(grep -c SALT "$1")" = 2 ] && sed -n '/^fn seed_check(/,/^}$/p' "$1" | cmp -s - "$tmp/seed-check.txt"
+        [ "$(grep -c INFO "$1")" = 4 ] && [ "$(grep -c SALT "$1")" = 2 ] && rust_derivation "$1" | cmp -s - "$tmp/derivation.txt"
 }
 grep -ohE '"\$BIN/rust-age" [a-z-]+( [a-z]+)?' lib.sh run.sh | sed 's/^[^ ]* //' | sort -u >"$tmp/calls.txt"
 rust_arguments_match() { # file. Each pattern in full, so that no arm takes an argument the scripts do not give; then the words against the calls.
@@ -412,7 +459,8 @@ check "the Rust program has the salt, the label and the derivation written here,
 rust_arguments_match src/main.rs && [ -s "$tmp/calls.txt" ]
 check "the Rust program takes the arguments that lib.sh and run.sh give it, and no other" $?
 missed=
-for fault in 's/v1\\0"/v1"/' 's|recovery-salt/v1|recovery-salt/v2|' 's/identity\/v1";/identity\/v1\\0";/' 's/seed_check(INFO)/seed_check(INFO_UNTERMINATED)/' 's/expand(info, /expand(INFO_UNTERMINATED, /' 's/expand(info, /expand(b"other", /' 's/Some(SALT)/None/' 's/let mut seed = /let info = INFO; &/' 's/let mut seed = /let info: \&[u8] = b"other"; &/' 's/let mut seed = /let recovery_key = [0u8; 17]; &/' 's/let mut hex = /seed[0] = 0; &/'; do
+for fault in 's/v1\\0"/v1"/' 's|recovery-salt/v1|recovery-salt/v2|' 's/identity\/v1";/identity\/v1\\0";/' 's/seed_check(INFO)/seed_check(INFO_UNTERMINATED)/' 's/expand(info, /expand(INFO_UNTERMINATED, /' 's/expand(info, /expand(b"other", /' 's/Some(SALT)/None/' 's/let mut seed = /let info = INFO; &/' 's/let mut seed = /let info: \&[u8] = b"other"; &/' 's/let mut seed = /let recovery_key = [0u8; 17]; &/' 's/let mut hex = /seed[0] = 0; &/' \
+    's/^use sha2::Sha256;/use sha2::Sha512_256 as Sha256;/' 's/b"0123456789A/b"1023456789A/' 's/SYMBOLS: usize = 26;/SYMBOLS: usize = 25;/' 's/line\.pop() != /line.pop() == /' 's/<< 5) | carry/<< 4) | carry/'; do
     sed "$fault" src/main.rs >"$tmp/faulty.rs"
     ! cmp -s src/main.rs "$tmp/faulty.rs" && ! rust_labels_match "$tmp/faulty.rs" || missed="$missed $fault"
 done
@@ -421,7 +469,7 @@ for fault in 's/"unterminated"\]/"bare"]/' 's/\["recipient"\]/["public"]/' 's/^(
     ! cmp -s src/main.rs "$tmp/faulty.rs" && ! rust_arguments_match "$tmp/faulty.rs" || missed="$missed $fault"
 done
 [ -z "$missed" ]
-check "a changed label, salt or argument in the Rust program is noticed$missed" $?
+check "a changed label, salt, derivation or argument in the Rust program is noticed$missed" $?
 # The person of the README runs the tests of the Rust program after the checks. The command must use what build.sh used, and nothing new.
 sed -nE 's/^8\. .*`(PATH=[^`]*)`.*/\1/p' README.md >"$tmp/rust-tests.sh"
 mkdir -p "$tmp/guest-home/kexat-tools/rust/bin"
@@ -552,7 +600,7 @@ refusal FAIL rust 71 'refused: stub' 'text'
 
 # ---- The last pinned vector counts without a line feed at the end of the file ----
 {
-    printf 'set -u\nHERE=%s PASSED=0 FAILED=0 UNDECIDED=0\nSYNTHETIC_KEYS="one two"\n' "$tmp/pinned"
+    printf 'set -u\nHERE=%s PASSED=0 FAILED=0 UNDECIDED=0 SANDBOX=(/usr/bin/env)\nSYNTHETIC_KEYS="one two"\n' "$tmp/pinned"
     echo 'derivation_agrees() { RECIPIENT=recipient; }; vector_of() { printf "%s\tseed\tdigest\t%s\n" "$1" "$RECIPIENT"; }'
     function_of run.sh result
     function_of run.sh check_vectors
@@ -599,7 +647,7 @@ printf 'stub\tcheck\t%s\tage1pq1same\n' "${digest%% *}" >"$tmp/pinned/vectors.ts
 : >"$tmp/outside.txt"
 PATH="$noted" /bin/bash "$tmp/outside.sh" >"$tmp/said.txt" 2>&1 </dev/null
 grep -q '^ENDED$' "$tmp/said.txt" && ! grep -q 'not found' "$tmp/said.txt" &&
-    [ "$(sort "$tmp/outside.txt" | uniq -c | awk '{ printf "%s %s, ", $1, $2 }')" = '1 cat, 2 getconf, 1 head, 4 shasum, 1 sysctl, 1 tail, 1 wc, 1 xxd, ' ]
+    [ "$(sort "$tmp/outside.txt" | uniq -c | awk '{ printf "%s %s, ", $1, $2 }')" = '1 cat, 2 getconf, 1 head, 4 shasum, 1 sysctl, 1 tail, 1 xxd, ' ]
 check "only sandboxed programs read a key" $?
 
 # ---- The verdict of the disk check ----
@@ -715,15 +763,14 @@ CODE=0 ruled seed_control 'INCONCLUSIVE | ' 'the wrong seed is accepted'
 CODE=2 ruled seed_control 'INCONCLUSIVE | ' 'the seeds could not be compared'
 CODE=3 ruled seed_control 'key check for bin/rust-age seed-check unterminated$' 'the Rust side makes the wrong seed from the label without its zero byte'
 
-# The recovery key of a stub vector starts with the exit code of derivation_agrees.
+# The recovery key of a stub vector starts with the exit code of derivation_agrees. FAULT is run before the check, for example to put a function in the place of tr or wc.
 rule vectors check_vectors 'SYNTHETIC_KEYS=${KEYS-0-a} SANDBOX=(sandbox)
 sandbox() { "$@"; }
 rm -f "$HERE/vectors.tsv"
 [ -z "${VECTORS+set}" ] || printf "$VECTORS" >"$HERE/vectors.tsv"
 derivation_agrees() { RECIPIENT=recipient; return "${1%%-*}"; }
 vector_of() { [ -z "${BROKEN-}" ] && printf "%s\tseed\tdigest\t%s\n" "$1" "$RECIPIENT"; }
-[ -z "${MISSING-}" ] || eval "$MISSING() { return 127; }"
-[ -z "${SILENT-}" ] || eval "$SILENT() { cat >/dev/null; }"
+eval "${FAULT-}"
 check_vectors'
 vector() { # key, seed, identity checksum, recipient. Prints the line with its tabs as printf reads them.
     printf '%s\\t%s\\t%s\\t%s\\n' "$1" "${2-seed}" "${3-digest}" "${4-recipient}"
@@ -732,8 +779,8 @@ first=$(vector 0-a) second=$(vector 0-b)
 other_set() { # how many vectors are repeated or not expected, how many are missing, of how many, what happens
     ruled vectors "INCONCLUSIVE | pinned vectors | repeated or not expected: $1, missing: $2 of $3\$" "$4"
 }
-ruled vectors 'INCONCLUSIVE | pinned vectors | no vectors.tsv' 'there is no file'
-VECTORS='' ruled vectors 'INCONCLUSIVE | pinned vectors | vectors.tsv holds no vector' 'the file is empty'
+ruled vectors 'INCONCLUSIVE | pinned vectors | vectors.tsv is missing or empty' 'there is no file'
+VECTORS='' ruled vectors 'INCONCLUSIVE | pinned vectors | vectors.tsv is missing or empty' 'the file is empty'
 VECTORS='# comment\n' ruled vectors 'INCONCLUSIVE | pinned vectors | vectors.tsv holds no vector' 'the file holds a comment only'
 VECTORS="# comment\n$first" ruled vectors 'PASS | pinned vectors | 1 vectors match' 'all agree'
 KEYS='0-a 0-b' VECTORS="$second$first" ruled vectors 'PASS | pinned vectors | 2 vectors match' 'two keys have two vectors, in any order'
@@ -748,13 +795,25 @@ VECTORS="$(vector 0-a seed other)$second" ruled vectors 'FAIL | pinned vectors |
 VECTORS="$(vector 0-a seed digest other)$second" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'a recipient differs'
 VECTORS="$(vector 0-a seed digest 'recipient\tmore')$second" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'a vector has a column too many'
 for byte in 0 001 015 377; do
-    VECTORS=$(vector 0-a "se\\${byte}ed") ruled vectors 'FAIL | pinned vectors | vectors.tsv cannot be read, or holds a byte' "a line holds byte $byte (octal)"
+    VECTORS=$(vector 0-a "se\\${byte}ed") ruled vectors 'FAIL | pinned vectors | vectors.tsv holds a byte that is not' "a line holds byte $byte (octal)"
 done
+VECTORS="# com\0ment\n$first" ruled vectors 'FAIL | pinned vectors | vectors.tsv holds a byte that is not' 'a comment line holds a zero byte'
+uncounted() { # what happens, the fault
+    VECTORS=$first FAULT=$2 ruled vectors 'INCONCLUSIVE | pinned vectors | the bytes of vectors.tsv could not be counted' "$1"
+}
+uncounted 'the file cannot be read' 'chmod 000 "$HERE/vectors.tsv"'
 for tool in tr wc; do
-    VECTORS=$first$second MISSING=$tool KEYS='0-a 0-b' ruled vectors 'FAIL | pinned vectors | vectors.tsv cannot be read, or holds a byte' "$tool does not run"
+    uncounted "$tool does not run" "$tool() { return 127; }"
+    uncounted "$tool does its work but ends with an error" "$tool() { command $tool \"\$@\"; return 1; }"
+    uncounted "$tool ends without an error but prints nothing" "$tool() { cat >/dev/null; }"
 done
-VECTORS=$first SILENT=wc ruled vectors 'FAIL | pinned vectors | vectors.tsv cannot be read, or holds a byte' 'wc ends without an error but prints no number'
-VECTORS="# com\0ment\n$first" ruled vectors 'FAIL | pinned vectors | vectors.tsv cannot be read, or holds a byte' 'a comment line holds a zero byte'
+uncounted 'tr prints all that it reads' 'tr() { cat; }'
+uncounted 'tr prints a text' 'tr() { cat >/dev/null; echo text; }'
+uncounted 'tr stops early' 'tr() { command tr "$@" | head -c 5; }'
+uncounted 'wc prints a text' 'wc() { cat >/dev/null; echo text; }'
+for number in 0 9; do
+    uncounted "wc prints $number for every input" "wc() { cat >/dev/null; echo $number; }"
+done
 VECTORS="$(vector 1-a)$second" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'the implementations disagree'
 VECTORS="$(vector 2-a)$second" ruled vectors 'INCONCLUSIVE | pinned vectors | 1 of 2' 'a vector could not be compared'
 VECTORS="$(vector 1-a)$(vector 2-a)" ruled vectors 'FAIL | pinned vectors | 1 of 2' 'one vector differs and one could not be compared'
