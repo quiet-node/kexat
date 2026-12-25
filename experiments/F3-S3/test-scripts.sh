@@ -2,6 +2,7 @@
 # Checks parts of run.sh and of the admin scripts with stub commands, as an ordinary user, in a temporary folder,
 # and runs probe.pl for real on files of that folder: it creates, renames, links, clones and deletes only there.
 # It makes no account, mounts nothing, asks Finder nothing and needs no guest: ./test-scripts.sh
+# Where it may run: experiments/README.md (PRD PD-98 and PD-152).
 # shellcheck disable=SC2016,SC2319 # quoted patterns are literal; $? is the status of the test just above
 set -u
 cd "$(dirname "$0")" || exit 2

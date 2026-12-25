@@ -11,6 +11,8 @@ experiments/
   README.md          this file: what the directory is and the rules for it
   TEMPLATE.md        the report template
   CLEANUP.md         what a spike can leave behind, and how to remove and check it
+  host.sh            the owner's side of a guest run, on the host (CLEANUP.md section 2)
+  test-host.sh       test of it, with stand-ins for the macOS commands
   verify-clean.sh    read-only check used by CLEANUP.md section 5
   test-verify-clean.sh  test of that check, with stand-ins for the macOS commands
   check-report.sh    read-only check of a report before it leaves the test account (CLEANUP.md step 4.21)
@@ -45,6 +47,7 @@ Each rule below is the source's own rule, with its citation. Where a rule is a c
 
 ### Where and how a spike runs
 
+- The tests of the scripts and crates in this directory run only on a standard GitHub-hosted runner, with stand-ins, no root and no secret (PRD PD-152; ADR 0042, amendment of 2026-12-25). Nothing in this directory is executed on a development machine. No such test is a result of a spike row.
 - No backup is required before a spike (PD-98). A spike row that needs root, an installer, a role account, a LaunchDaemon, a system-wide file, a packet-filter change or any other state outside the test account's home runs only in a disposable local macOS guest (UTM with Apple's Virtualization framework), created fresh and deleted after use, with at most two guest installations at a time; it never runs on the host. Only rows that need Touch ID or the Secure Enclave and no root run on the owner's own Mac, in the separate macOS user account used only for testing, a Standard account in which no spike uses `sudo`. A row that needs both does not run until maintainers rule on it (PRD OQ-106). Each plan row is marked host, guest or blocked (plan 2.1 "Where a row runs"). Every spike uses the spike identity and ad hoc signing (PD-42 as amended by PD-46 and PD-98; plan 2.2 item 1; AGENTS.md section 4 and section 6).
 - The spike identity is a spike-only reverse-DNS prefix, spike role-account names, a spike install root, spike socket paths and a spike-only keychain identifier that no production build ever uses (plan 2.1 "Identity"). PD-99 fixes the prefix `invalid.kexat.spike`, the role accounts `_kxspike`, `_kxspike-parse` and `_kxspike-courier`, and the install root `/Library/Application Support/KexatSpike/`, which exists only in a guest; the socket paths, the keychain identifier and the package receipt identifier are fixed in plan 2.1 "Identity values" (PRD OQ-103). Every spike is ad hoc signed (PD-47, ADR 0043).
 - A spike never touches a production vault (AGENTS.md section 6). Apple Development certificates are used only on Macs that hold no production vault (plan 2.1; AGENTS.md section 4).

@@ -2,7 +2,7 @@
 
 This guide removes what a spike leaves behind and checks that it is gone. It exists because spikes run on the project's only Mac, which is also the owner's daily machine (PD-46, RISK_REGISTER R-54): a key, permission or program that stays there is a security risk. It covers a run on the host, a run in a guest and a run on GitHub's machines. The rules of [README.md](README.md) and [AGENTS.md](../AGENTS.md) sections 3, 6 and 9 apply in full.
 
-**How to use it.** Write the private note of section 2 before the run. After the run, go through the table of section 3 from top to bottom, with row 21 last of all, in section 5. For each row that names the place of the run, carry out the step with the same number in section 4: first **Remove**, then **Check**. End with section 5. The order matters: accounts are signed out before the guest is deleted, and keys are deleted while the app that made them still exists.
+**How to use it.** Fetch the scripts and write the private note, both as section 2 says, before the run. After the run, go through the table of section 3 from top to bottom, with row 21 last of all, in section 5. For each row that names the place of the run, carry out the step with the same number in section 4: first **Remove**, then **Check**. End with section 5. The order matters: accounts are signed out before the guest is deleted, and keys are deleted while the app that made them still exists.
 
 **Words.** The *host* is the separate test account on the owner's Mac, a Standard account in which no spike uses `sudo`. A *guest* is a disposable macOS guest that is run from that account (PD-98). A *C run* is a run on GitHub-hosted runners (PD-131).
 
@@ -17,11 +17,35 @@ This guide removes what a spike leaves behind and checks that it is gone. It exi
 7. **No secret on the screen or in a text.** Never use `security` with `-g` or `-w`, which print secret values.
 8. **Stop and raise it to maintainers** (AGENTS.md section 9) when a listing shows something that nobody can explain, when a removal fails, or when a check still finds something. The next spike does not start until it is settled. No backup exists to go back to (PD-98).
 
-## 2. The private note
+## 2. The scripts and the private note
 
-The report is public, so it holds no account name, home path, computer name, address or device name. Those go in a private note: a text and the files `~/private-names.txt`, `~/state-before.txt` and `~/state-after.txt`, which the owner keeps outside the repository and deletes in section 5. In the report, write `<test account>`, `~` or `<guest>` in their place.
+**The scripts** of the owner are fetched into a new folder and compared with the SHA-256 values below before one of them is run: once before the run, and once more after it, before anything else of this guide, because the run can have changed the first copies. No clone and no git is needed. Copy the command from this page on `main` at github.com, opened in the browser: not from a chat message, a ticket, a comment or a file in the test account. Paste it into a Terminal window of the test account:
 
-**Before the run,** write down the state that a later check compares with:
+```sh
+commit='<commit>'
+folder="$(mktemp -d "$HOME/kexat-scripts.XXXXXX")" && cd "$folder" &&
+curl --proto '=https' -fsS --remote-name-all "https://raw.githubusercontent.com/quiet-node/kexat/$commit/experiments/{host.sh,verify-clean.sh,check-report.sh}" &&
+shasum -a 256 -c << 'EOF'
+fac4a28849b88d095f6ef4a4d5b9b0bebfc7f2c477acefd598190c8cf46e2364  host.sh
+731b8469a86d3be9cb0f32691225c7de9ee9be06d93c178b385a759144aeee00  verify-clean.sh
+de1072cf1d036e2398fe5865823e1161af678087236c784e18fbd731ac5f4c05  check-report.sh
+EOF
+echo "exit status $?"
+```
+
+Only exit status 0 is accepted. With any other result, run none of the three scripts, stop and raise it (rule 8). The Terminal window is now in the new folder, and the commands of this guide that start with `/bin/sh ./` are run there.
+
+The page and `git fetch origin main` rest on the same two things: GitHub over HTTPS, and `main`, which changes only through a reviewed pull request. The comparisons catch a script that a run changed or left behind by accident. They do not hold against a program that sets out to deceive the owner inside the test account, because it could also change the browser, the shell or the commands used here. The run on the copy outside that account (step 4.21) repeats the check of the files and the checksum, but not the search for names, and nothing repeats the end check.
+
+**The private note.** The report is public, so it holds no account name, home path, computer name, address or device name. Those go in a private note: a text and the files `~/private-names.txt`, `~/state-before.txt` and `~/state-after.txt`, and for a guest run also `~/settings-before.txt` and each `~/state-after` and `~/answers` file that `host.sh` writes, which the owner keeps outside the repository and deletes in section 5. In the report, write `<test account>`, `~` or `<guest>` in their place.
+
+**Before a guest run,** start this once. It saves every item of the list below that a command can read, installs UTM for the test account alone, prints a throwaway password for the guest and names what is left to write down by hand:
+
+```sh
+/bin/sh ./host.sh before
+```
+
+**Before the run,** write down the state that a later check compares with. For a host run, all of it is done by hand:
 
 - the entries of every list in System Settings, Privacy & Security, and of Login Items & Extensions;
 - the settings of row 13;
@@ -33,7 +57,13 @@ The report is public, so it holds no account name, home path, computer name, add
   { find ~ /Applications /Library /Users/Shared -maxdepth 3 -print; pkgutil --pkgs; security dump-trust-settings; security dump-trust-settings -d; security dump-trust-settings -s; } 2>&1 | sort > ~/state-before.txt
   ```
 
-**The comparison,** which several checks ask for, is the same command written to `~/state-after.txt`, then `diff ~/state-before.txt ~/state-after.txt`. A line that starts with `>` is new since the run began. Each new line is either made by macOS or by a program that was there before, or it belongs to the run and is removed in its row. A message that a folder may not be read is in both files; open such a folder in Finder and look (rule 4).
+**The comparison,** which several checks ask for, is the same command written to `~/state-after.txt`, then `diff ~/state-before.txt ~/state-after.txt`. A line that starts with `>` is new since the run began. Each new line is either made by macOS or by a program that was there before, or it belongs to the run and is removed in its row. A message that a folder may not be read is in both files; open such a folder in Finder and look (rule 4). After a guest run, this makes the comparison, and every other check of section 4 that a command can make, and writes an answer sheet with one line for each row of section 3:
+
+```sh
+/bin/sh ./host.sh after
+```
+
+Start it once before the removals, to see what is there, and once after them. It removes nothing and names what was found. What it marks "by eye" or `READ` is checked by hand as the row says, and the answers stay the owner's.
 
 **During the run,** write down each thing as it is made: every key and the app that made it, every copied key blob, captured ciphertext, app copy, command-line program, library, disk image, guest copy, snapshot and safety copy of a keychain file with its full path, every online account, cloud folder, drive, guest and shared folder that was used, and every setting that was changed. Add to `~/private-names.txt` the account name and computer name of every guest, and every email address, user name, network address and device name that the run used.
 
@@ -148,8 +178,8 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 
 ### 4.14 Other files in the home
 
-- **Remove.** Delete the build output, results and screenshots of the run once the report holds what it needs, its downloads (with any disk image still open), the settings and data folders of the spike apps in `~/Library`, the lines of the guest and test servers in the list of known SSH hosts (`ssh-keygen -R <address>`, then delete the copy `known_hosts.old` that it leaves beside the list), and the commands of the run in the shell history. Clear and close the Terminal windows that showed a guest password. Then empty the Trash. The clone of this repository can stay if `git status --short --ignored` prints nothing in it but the report of the run.
-- **Check.** The comparison, run again now, leaves no line that belongs to the run, `find ~ -iname '*kexat*' -print` shows nothing but that clone and crash reports (row 18), and Desktop, Documents, Downloads and the Trash hold nothing of the run.
+- **Remove.** Delete the build output, results and screenshots of the run once the report holds what it needs, its downloads (with any disk image still open), the settings and data folders of the spike apps in `~/Library`, the lines of the guest and test servers in the list of known SSH hosts (`ssh-keygen -R <address>`, then delete the copy `known_hosts.old` that it leaves beside the list), and the commands of the run in the shell history. Clear and close the Terminal windows that showed a guest password. Then empty the Trash. Delete each older folder `~/kexat-scripts.*` by its exact name: only the one that was fetched after the run is still used. A clone of this repository can stay if `git status --short --ignored` prints nothing in it but the report of the run.
+- **Check.** The comparison, run again now, leaves no line that belongs to the run, `find ~ -iname '*kexat*' -print` shows nothing but that clone, the folder of the scripts in use and crash reports (row 18), and Desktop, Documents, Downloads and the Trash hold nothing of the run.
 
 ### 4.15 Files outside the home
 
@@ -184,18 +214,12 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 ### 4.21 The report
 
 - **Remove.** Take every secret, and every name that section 2 keeps private, out of the report, the raw output and the pull request text. What was public once cannot be taken back. Describe a picture or any other file that is not plain text in words; the file itself is not published. A report holds no encoded copy (hex, base64 or another code) of an environment, a home path or a user record.
-- **Check.** This is the last check, made on the final text. Put everything that the pull request takes from the test account into the folder `~/Public/report`: the files of the spike's own folder at their path in the repository, which the script limits to `README.md` and plain text and code files that cannot be run (`chmod a-x <file>`), and `pull-request.txt` with the branch name, the commit title, and the title and text of the pull request. `~/private-names.txt` holds every name of section 2. The run can have changed the check script, so first compare it with `main` from the root of the clone; only exit status 0 is accepted:
+- **Check.** This is the last check, made on the final text. Put everything that the pull request takes from the test account into the folder `~/Public/report`: the files of the spike's own folder at their path in the repository, which the script limits to `README.md` and plain text and code files that cannot be run (`chmod a-x <file>`), and `pull-request.txt` with the branch name, the commit title, and the title and text of the pull request. `~/private-names.txt` holds every name of section 2. The run can have changed the check script, so use the scripts that were fetched and compared after the run, as section 2 says; only exit status 0 is accepted there. If they were not, do that first.
+
+  Then run this in the folder of the scripts, with the name of the spike's folder, such as `F1-SP-1`, for `<spike>`:
 
   ```sh
-  git fetch origin main && git cat-file blob origin/main:experiments/check-report.sh | cmp - experiments/check-report.sh; echo "exit status $?"
-  ```
-
-  With any other result, do not run the script: bring a clone that is behind `main` up to date and compare again, or stop and raise it (rule 8). This comparison and the same one in section 5 catch a script that a run changed or left behind by accident. They do not hold against a program that sets out to deceive the owner inside the test account, because it could also change git, the shell or the settings of the clone. The run on the copy outside that account repeats the check of the files and the checksum, but not the search for names, and nothing repeats the end check.
-
-  Then run this from the root of the clone, with the name of the spike's folder, such as `F1-SP-1`, for `<spike>`:
-
-  ```sh
-  experiments/check-report.sh <spike> ~/Public/report ~/private-names.txt
+  /bin/sh ./check-report.sh <spike> ~/Public/report ~/private-names.txt
   ```
 
   | Exit status | Meaning | Accepted |
@@ -210,16 +234,10 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 
 ## 5. The end check
 
-1. After a host run or a guest run, run the read-only check script in the test account, from the root of the clone. First compare it with `main`, as step 4.21 explains; only exit status 0 is accepted:
+1. After a host run or a guest run, run the read-only check script in the test account, in the folder of the scripts that were fetched and compared after the run, as section 2 says; only exit status 0 is accepted there. If they were not, do that first. `host.sh after` runs the same check and writes its text into the answer sheet; its last run, after all removals, counts as this step.
 
    ```sh
-   git fetch origin main && git cat-file blob origin/main:experiments/verify-clean.sh | cmp - experiments/verify-clean.sh; echo "exit status $?"
-   ```
-
-   Then run it:
-
-   ```sh
-   experiments/verify-clean.sh -p invalid.kexat.spike -r '/Library/Application Support/KexatSpike' -a _kxspike -a _kxspike-parse -a _kxspike-courier
+   /bin/sh ./verify-clean.sh -p invalid.kexat.spike -r '/Library/Application Support/KexatSpike' -a _kxspike -a _kxspike-parse -a _kxspike-courier
    ```
 
    | Exit status | Meaning | Accepted |
@@ -235,4 +253,4 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 5. Fill in the line of row 21. Then carry out step 4.21 on that final text.
 6. If one answer is **no**, the next spike does not start, and the matter goes to maintainers (rule 8).
 7. When the copy has the right checksum, delete `~/Public/report`, empty the Trash and log out of the test account: switching to another user is not enough, because its programs keep running.
-8. Last of all, when the pull request has merged or is closed and maintainers have settled every **no**, delete the private note with its files in the test account, empty the Trash and log out again. Until then steps 4.21 and 5 can still need them. The next spike starts only after this, because it writes the same files.
+8. Last of all, when the pull request has merged or is closed and maintainers have settled every **no**, delete the private note with its files and the folder of the scripts in the test account, empty the Trash and log out again. Until then steps 4.21 and 5 can still need them. The next spike starts only after this, because it writes the same files.
