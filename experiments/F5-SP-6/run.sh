@@ -64,7 +64,7 @@ check_vectors() {
         return
     fi
     # read drops zero bytes without a word, so a line that holds one could match.
-    if ! other=$(set -o pipefail; LC_ALL=C tr -d '\t\n -~' <"$HERE/vectors.tsv" | wc -c) || [ "$other" -ne 0 ]; then
+    if ! other=$(set -o pipefail; LC_ALL=C "${SANDBOX[@]}" tr -d '\t\n -~' <"$HERE/vectors.tsv" | wc -c) || [ "$other" -ne 0 ]; then
         result FAIL "pinned vectors" "vectors.tsv cannot be read, or holds a byte that is not a tab, a line feed or printable ASCII"
         return
     fi
@@ -277,7 +277,7 @@ check_header() { # writer
 
 # Searches every place for the texts on standard input.
 scan_disk() { # output of an earlier scan, or /dev/null
-    "${SANDBOX[@]}" "$PY" -I -B "$HERE/scan-disk.py" "$STARTED" "$1" "$OUT" "$HERE" \
+    "${SANDBOX[@]}" "$PY" -I -S -B "$HERE/scan-disk.py" "$STARTED" "$1" "$OUT" "$HERE" \
         "$(getconf DARWIN_USER_TEMP_DIR)" "$(getconf DARWIN_USER_CACHE_DIR)" /private/tmp /private/var/tmp \
         "$HOME/.bash_history" "$HOME/.zsh_history" "$HOME/.zsh_sessions"
 }
