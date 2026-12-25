@@ -1,6 +1,6 @@
 # Compares the SQLCipher source in the pinned crate sqlcipher-src with the source that the signed SQLCipher release generates (ADR 0013, amendment "the SQLCipher version and its source crate", item 2).
 #
-# Started by hand only. The maintainers agreed on 2026-12-24 to the first run, for the version below; its result is recorded on ticket #228. After that, a run needs a new pin, set through an ADR, and its own approval on its ticket (ADR 0054, amendment "programs for the SQLCipher source comparison"). A change of the pin edits the env block below and the key file, and nothing else here.
+# Started by hand only. The maintainers agreed on 2026-12-24 to the first run, for the version below; its result is recorded on ticket #228. After that, a run needs a new pin, set through an ADR, and its own approval on its ticket (ADR 0054, amendment "programs for the SQLCipher source comparison"). A change of the pin edits the env block below, the key file and the same values in the test, and nothing else here.
 #
 # This workflow runs the source generator of another project. So: the tag's signature, its commit and the crate's hash are checked before any file of either is unpacked or run; the token only reads and is not kept by the checkout; there is no secret, no cache and no artifact; nothing is installed; no output reaches a build of Kexat. That amendment of ADR 0054 admits gpg (with gpg-agent, and gpgconf with gpg-connect-agent, for the test), make, cc, git, curl, tar with gzip and sha256sum for this workflow and for its test, .github/scripts/test_sqlcipher_source_comparison.py; the shell and the base utilities are the image's own (ADR 0054, item 1).
 #
@@ -130,8 +130,9 @@ jobs:
           run ./jimsh0 --version
           run ./configure --disable-tcl
           grep -E '^(CC|B\.cc|B\.tclsh|CFLAGS\.jimsh|OPT_FEATURE_FLAGS) *=' Makefile | cat -v | sed "$MARK"
-          grep -qxF 'B.tclsh = $(JIMSH)' Makefile || { echo "::error::The release's own Tcl interpreter is not the one that generates the source."; exit 1; }
-          run make sqlite3.c
+          # make itself says which interpreter it takes, because a later line or an included makefile can set the value again. The command after it names the interpreter once more, against a value that is set for one target only.
+          run make --eval 'interpreter: ; @: $(info interpreter: $(B.tclsh))' interpreter | awk '{ print } $0 == "| interpreter: ./jimsh" { found = 1 } END { exit !found }' || { echo "::error::The release's own Tcl interpreter is not the one that generates the source."; exit 1; }
+          run make B.tclsh=./jimsh sqlite3.c
           run ./jimsh --version
 
       - name: Hash the generated files
@@ -196,6 +197,9 @@ jobs:
           mkdir crate
           tar -xzf package.crate -C crate --strip-components=1 --no-same-owner 2>&1 | cat -v | sed "$MARK"
           cd crate
+          # The list holds regular files only, so nothing else may be there, for example a link.
+          find . ! -type f ! -type d 2>&1 > ../others.txt | cat -v | sed "$MARK"
+          [ ! -s ../others.txt ] || { cat -v ../others.txt | sed "$MARK"; echo "::error::The crate holds something that is neither a regular file nor a folder."; exit 1; }
           {
             find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > ../files.txt
             cat ../files.txt

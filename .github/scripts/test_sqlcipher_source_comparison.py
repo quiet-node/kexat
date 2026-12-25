@@ -27,7 +27,7 @@ WORKFLOW = ROOT / ".github/workflows/sqlcipher-source-comparison.yml"
 KEY_FILE = ".github/sqlcipher-release-key.gpg"
 PROGRAMS = ("bash", "git", "gpg", "gpg-agent", "gpgconf", "gpg-connect-agent", "make", "cc", "curl", "tar", "gzip", "sha256sum", "awk", "diff", "cmp")
 TIMEOUT_SECONDS = 60
-# The programs whose versions each job must record: those that its steps name, and those that gpg, make, cc and tar start.
+# The programs whose versions each job must record: those that its steps name, and those on the PATH that gpg, make, cc and tar start.
 RECORDED = {
     "generate": "sh bash git gpg gpg-agent gpgconf gpg-connect-agent make cc as ld curl tar gzip sha256sum awk cat cmp cp cut diff env find grep mkdir mv readlink rm sed sleep sort touch uname wc xargs",
     "compare": "bash curl tar gzip sha256sum awk cat cut find grep mkdir readlink sed sort uname xargs",
@@ -46,21 +46,57 @@ DECISION = "Compare the source files"
 NOT_SIGNED = "::error::The recorded key did not sign this tag while it was valid, or gpg reports something that this check does not accept."
 FORGED = "\r::error::forged\\n::error::forged\\n x ##[add-mask]forged\\n"
 
-# Stand in for the release's Tcl interpreter, configure script and makefile. Each fails if the workflow calls it in another way or lets it see the files of the runner.
+# Everything above the jobs, without comments and empty lines: the start by hand, the token that only reads, every pinned value, and the shell. GitHub gives a shell that is named here the option pipefail, which the steps with a pipe rely on.
+SETTINGS = r"""name: SQLCipher source comparison
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  RELEASE_URL: https://github.com/sqlcipher/sqlcipher.git
+  RELEASE_TAG: v4.21.0
+  TAG_OBJECT: 790c984da6e0afdb1ee4e7f3cd318b219c5263b9
+  RELEASE_COMMIT: 367f8d64f4252a7c1dd478a56ebe4b31c66b1867
+  KEY_FILE_SHA256: b5fa10e62b50478db1236f3a8c7157074d71450a1f6a245eb77a71802202eefd
+  SIGNING_KEY: A4EA79E649E745B92117A56F0CB99EE267FD0322
+  PRIMARY_KEY: D83F5F9EB811D6E6B4A0D9C5D1FA3A2A97ED25C2
+  CRATE_URL: https://static.crates.io/crates/sqlcipher-src/sqlcipher-src-421.0.0%2Bsqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2.crate
+  CRATE_SHA256: dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899
+  LIB_SHA256: a35362a1d3108819f177b31ba000ae53933217b9d129cdab99cca9d43d6ee8d3
+  MANIFEST_SHA256: 71e58e573514b3ecca3ada63a18f6dd2ef3f2079f1edea99163139d47ff059e3
+  LIST_SHA256: 34c2b8895ccb026069a0f7b2fd5375d79f828ae07cfd3c09426d3c58714e365a
+  MARK: 's/##\[/##\\[/g; s/^/| /'
+defaults:
+  run:
+    shell: bash"""
+
+# The forms of the lines of a job outside its scripts. Any other line fails the tests, because they would not see what it does: a script on one line, for example, or a condition.
+KNOWN_LINES = "|".join((
+    r"\s*(#.*)?|jobs:",
+    r"    (steps:|outputs:|(name|needs|runs-on|timeout-minutes): .+|if: github\.ref == 'refs/heads/main')",
+    r"      (- uses|sqlite3\w+): .+",
+    r"        (id: hashes|continue-on-error: true|env:|with:)",
+    r"          (persist-credentials: false|SQLITE3\w+: \$\{\{ needs\.generate\.outputs\.sqlite3\w+ \}\})",
+))
+
+# Stand in for the release's Tcl interpreter, configure script and makefile. Each fails if it sees GITHUB_OUTPUT or RUNNER_TEMP. The configure script also fails unless --disable-tcl is its only option and jimsh0 is built. The makefile sets another interpreter for one target and fails if that one is taken.
 JIMSH = """#warning ##[add-mask]forged
 #include <stdio.h>
 #include <stdlib.h>
 int main(void) { puts("0.0"); return getenv("GITHUB_OUTPUT") || getenv("RUNNER_TEMP") ? 9 : 0; }
 """
 CONFIGURE = f"""#!/bin/sh
-[ "$1" = --disable-tcl ] && [ -x ./jimsh0 ] && [ -z "$GITHUB_OUTPUT$RUNNER_TEMP" ] || exit 9
+[ "$*" = --disable-tcl ] && [ -x ./jimsh0 ] && [ -z "$GITHUB_OUTPUT$RUNNER_TEMP" ] || exit 9
 printf '{FORGED}'
 cp Makefile.in Makefile
 """
 MAKEFILE = f"""CC = cc
-B.tclsh = @SHELL@
+JIMSH ?= ./jimsh
+B.tclsh = $(JIMSH)
 CFLAGS.jimsh = \r::error::forged ##[add-mask]forged
+sqlite3.c: B.tclsh = /usr/bin/tclsh
 sqlite3.c:
+\t@[ "$(B.tclsh)" = ./jimsh ]
 \t@[ -z "$$GITHUB_OUTPUT$$RUNNER_TEMP" ]
 \t@printf '{FORGED}'
 \tcp in/* .
@@ -114,6 +150,8 @@ def read_workflow():
                     break
                 script.append(line[10:])
             job.append((name, "\n".join(script) + "\n"))
+        elif top == "jobs" and not re.fullmatch(KNOWN_LINES, line):
+            raise AssertionError(f"these tests do not know this form of a line: {line}")
     return text, env, jobs
 
 
@@ -176,13 +214,16 @@ class Key:
 class SourceComparisonTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        if sys.platform != "linux":
+            raise AssertionError(f"These tests need Linux, and this system is {sys.platform}")
         missing = [program for program in PROGRAMS if shutil.which(program) is None]
-        if sys.platform != "linux" or missing:
-            raise AssertionError(f"These tests need Linux and these programs, which are missing: {missing}")
+        if missing:
+            raise AssertionError(f"These tests need these programs, which are missing: {missing}")
         for path in (WORKFLOW, ROOT / KEY_FILE):
             if not path.is_file():
                 raise AssertionError(f"{path.relative_to(ROOT)} is missing")
         cls.text, cls.env, cls.jobs = read_workflow()
+        cls.code = "\n".join(line for line in cls.text.splitlines() if line.strip() and not line.lstrip().startswith("#"))
         cls.base = Path(tempfile.mkdtemp(prefix="cmp-"))
         cls.addClassCleanup(shutil.rmtree, cls.base, ignore_errors=True)
         cls.count = 0
@@ -207,13 +248,13 @@ class SourceComparisonTest(unittest.TestCase):
         return Key(home, **ends)
 
     @classmethod
-    def new_release(cls, key, signed="20250601", shell="$(JIMSH)", configure=CONFIGURE, makefile=MAKEFILE):
+    def new_release(cls, key, signed="20250601", configure=CONFIGURE, makefile=MAKEFILE):
         """Return the env entries of a made-up release: a repository with one tag, signed by key unless it is None."""
         repository = cls.folder()
         (repository / "autosetup").mkdir()
         (repository / "autosetup/jimsh0.c").write_text(JIMSH, encoding="utf-8")
         (repository / "configure").write_text(configure, encoding="utf-8")
-        (repository / "Makefile.in").write_text(makefile.replace("@SHELL@", shell), encoding="utf-8")
+        (repository / "Makefile.in").write_text(makefile, encoding="utf-8")
         (repository / "configure").chmod(0o755)
         (repository / "in").mkdir()
         for name, text in SOURCES.items():
@@ -251,7 +292,7 @@ class SourceComparisonTest(unittest.TestCase):
         return {**release, "TAG_OBJECT": tag_object}
 
     @classmethod
-    def new_crate(cls, sources=None, lib=LIB, manifest=MANIFEST, others=None, headers=None):
+    def new_crate(cls, sources=None, lib=LIB, manifest=MANIFEST, others=None, headers=None, link=None):
         """Return the env entries of a made-up crate file. The recorded hashes are those of LIB, LIST and MANIFEST."""
         path = cls.folder() / "made-up.crate"
         files = {f"sqlcipher/{CRATE_NAMES[name]}": text for name, text in {**SOURCES, **(sources or {})}.items()}
@@ -263,6 +304,10 @@ class SourceComparisonTest(unittest.TestCase):
                 entry.size = len(text.encode())
                 entry.pax_headers = headers or {}
                 archive.addfile(entry, io.BytesIO(text.encode()))
+            if link:
+                entry = tarfile.TarInfo("made-up-1.0.0/sqlcipher/link.h")
+                entry.type, entry.linkname = tarfile.SYMTYPE, link
+                archive.addfile(entry)
         return {
             "CRATE_URL": f"file://{path}",
             "CRATE_SHA256": sha256(path.read_bytes()),
@@ -366,6 +411,15 @@ class SourceComparisonTest(unittest.TestCase):
 
     # The recorded values and the shape of the workflow
 
+    def test_settings_are_the_expected_ones(self):
+        settings, jobs = self.code.split("\njobs:\n")
+        self.assertEqual(settings, SETTINGS)
+        self.assertNotRegex(jobs, r"(?m)^\S")
+        record = (ROOT / "docs/adr/0013-storage-sqlcipher-value-seal.md").read_text(encoding="utf-8").replace(" ", "")
+        for name in ("RELEASE_TAG", "TAG_OBJECT", "RELEASE_COMMIT", "KEY_FILE_SHA256", "SIGNING_KEY", "PRIMARY_KEY", "CRATE_SHA256"):
+            with self.subTest(name):
+                self.assertIn(f"`{self.env[name]}`", record)
+
     def test_key_file_is_the_recorded_one(self):
         data = (ROOT / KEY_FILE).read_bytes()
         self.assertEqual(sha256(data), self.env["KEY_FILE_SHA256"])
@@ -379,17 +433,13 @@ class SourceComparisonTest(unittest.TestCase):
         self.assertEqual(prints[0], self.env["PRIMARY_KEY"])
         self.assertIn(self.env["SIGNING_KEY"], prints[1:])
 
-    def test_workflow_starts_by_hand_and_only_reads(self):
-        code = "\n".join(line for line in self.text.splitlines() if not line.lstrip().startswith("#"))
-        self.assertIn("\non:\n  workflow_dispatch:\n\npermissions:\n  contents: read\n\n", code)
-        self.assertEqual(code.count("permissions:"), 1)
-        self.assertEqual(re.findall(r"uses: (\S+)@[0-9a-f]{40} ", code), ["actions/checkout"])
-        self.assertEqual(code.count("uses:"), 1)
+    def test_jobs_have_no_more_rights_than_they_need(self):
+        code = self.code
+        self.assertEqual(re.findall(r"uses: (.+)", code), ["actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"])
         self.assertIn("persist-credentials: false", code)
         self.assertNotRegex(code, r"secrets|inputs|github\.token|sudo|apt")
-        # GitHub gives a shell that is named here the option pipefail, which every step relies on.
-        self.assertIn("\ndefaults:\n  run:\n    shell: bash\n\n", code)
-        self.assertEqual(code.count("shell:"), 1)
+        # The three hashes, handed over and taken. GitHub fills in an expression in a comment of a script too.
+        self.assertEqual(self.text.count("${{"), 6)
         # Another project's code runs only on GitHub's own machines, for a limited time.
         self.assertEqual(re.findall(r"runs-on: (.+)", code), ["ubuntu-24.04"] * 2)
         self.assertEqual(re.findall(r"timeout-minutes: (.+)", code), ["20", "10"])
@@ -403,6 +453,7 @@ class SourceComparisonTest(unittest.TestCase):
     def test_deciding_job_takes_three_hashes_and_no_release_file(self):
         self.assertEqual([name for name, _ in self.jobs["generate"]][1:], [SIGNATURE, GENERATE, HASHES, DIFFERENCE])
         self.assertEqual([name for name, _ in self.jobs["compare"]][1:], [CRATE_HASH, FILE_LIST, BUILD_FILES, DECISION])
+        self.assertIn(f"      - name: {HASHES}\n        id: hashes\n", self.text)
         _, compare = self.text.split("\n  compare:\n")
         self.assertIn("    needs: generate\n", compare)
         self.assertNotRegex(compare, r"RELEASE_|checkout|configure|make |cc ")
@@ -450,8 +501,8 @@ class SourceComparisonTest(unittest.TestCase):
         self.assertEqual(output.count("| ^M::error::forged"), 9)
         failed, output = self.decide(crate, noisy=("curl", "find", "gzip", "sort", "tar", "xargs"))
         self.assertIsNone(failed, output)
-        # One for each of these programs.
-        self.assertEqual(output.count("| ^M::error::forged"), 6)
+        # One for each of these programs, and find runs twice.
+        self.assertEqual(output.count("| ^M::error::forged"), 7)
 
     # The job generate
 
@@ -475,9 +526,14 @@ class SourceComparisonTest(unittest.TestCase):
         self.assertIn("| > last ##\\[add-mask]forged^M::error::forged\n", output)
 
     def test_generate_refuses_another_tcl_shell(self):
-        for shell in ("/usr/bin/tclsh", "$(JIMSH) /usr/bin/tclsh"):
-            with self.subTest(shell):
-                failed, output, _ = self.run_job("generate", self.new_release(self.key, shell=shell), self.new_crate())
+        for makefile in (
+            MAKEFILE.replace("$(JIMSH)", "/usr/bin/tclsh"),
+            MAKEFILE.replace("$(JIMSH)", "$(JIMSH) /usr/bin/tclsh"),
+            f"{MAKEFILE}B.tclsh = /usr/bin/tclsh\n",
+            f"JIMSH = /usr/bin/tclsh\n{MAKEFILE}",
+        ):
+            with self.subTest(makefile):
+                failed, output, _ = self.run_job("generate", self.new_release(self.key, makefile=makefile), self.new_crate())
                 self.assertEqual(failed, GENERATE, output)
                 self.assertIn("own Tcl interpreter is not the one", output)
 
@@ -670,6 +726,11 @@ class SourceComparisonTest(unittest.TestCase):
                 failed, output = self.decide(SQLITE3_C=value)
                 self.assertEqual(failed, DECISION, output)
                 self.assertIn("::error::No SHA-256 of the generated sqlite3.c arrived.", output)
+
+    def test_compare_refuses_a_link(self):
+        failed, output = self.decide(self.new_crate(link="sqlite3.h"))
+        self.assertEqual(failed, FILE_LIST, output)
+        self.assertIn("\n| ./sqlcipher/link.h\n::error::The crate holds something that is neither", output)
 
     def test_compare_refuses_another_crate_file(self):
         failed, output = self.decide({**self.new_crate(), "CRATE_SHA256": "0" * 64})
