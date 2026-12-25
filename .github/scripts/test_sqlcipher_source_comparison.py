@@ -1,11 +1,15 @@
 """Tests of .github/workflows/sqlcipher-source-comparison.yml.
 
-The step scripts of the workflow run as they are written there, on made-up data: a made-up
-key, release and crate in a temporary folder. Nothing is fetched from the network. The only
-file of SQLCipher that is read is the public key file of its maker. A missing workflow, key
-file or program fails the tests.
+The step scripts of the workflow run on made-up data: a made-up key, release and crate in a
+temporary folder. They run as they are written there, except that curl may read a file from
+disk in place of an HTTPS address, and with a PATH that holds only the programs whose
+versions the job records. Nothing is fetched from the network. The only file of SQLCipher
+that is read is the public key file of its maker. A missing workflow, key file or program
+fails the tests.
 """
 
+import base64
+import gzip
 import hashlib
 import io
 import os
@@ -24,6 +28,7 @@ KEY_FILE = ".github/sqlcipher-release-key.gpg"
 PROGRAMS = ("bash", "git", "gpg", "gpg-agent", "gpgconf", "gpg-connect-agent", "make", "cc", "curl", "tar", "gzip", "sha256sum", "awk", "diff", "cmp")
 TIMEOUT_SECONDS = 60
 
+RECORD = "Record the image and the tools"
 SIGNATURE = "Check the signature of the release tag"
 GENERATE = "Generate the source from the release"
 HASHES = "Hash the generated files"
@@ -33,24 +38,46 @@ FILE_LIST = "List every file of the crate"
 BUILD_FILES = "Check which files the crate hands to the build"
 DECISION = "Compare the source files"
 
+ODD_NAME = "::error::A file name of the crate holds an unusual character, or differs from another one only in case."
 NOT_SIGNED = "::error::The recorded key did not sign this tag while it was valid."
 FORGED = "\r::error::forged\\n::error::forged\\n x ##[add-mask]forged\\n"
 
-JIMSH = '#include <stdio.h>\nint main(int c, char **v) { (void)c; (void)v; puts("0.0"); return 0; }\n'
-# Stands in for the release's configure script. It refuses to go on if the workflow calls it in another way.
+# Stand in for the release's Tcl interpreter, configure script and makefile. Each fails if the workflow calls it in another way or lets it see the files of the runner.
+JIMSH = """#warning ##[add-mask]forged
+#include <stdio.h>
+#include <stdlib.h>
+int main(void) { puts("0.0"); return getenv("GITHUB_OUTPUT") || getenv("RUNNER_TEMP") ? 9 : 0; }
+"""
 CONFIGURE = f"""#!/bin/sh
 [ "$1" = --disable-tcl ] && [ -x ./jimsh0 ] && [ -z "$GITHUB_OUTPUT$RUNNER_TEMP" ] || exit 9
 printf '{FORGED}'
-printf 'CC = cc\\nB.tclsh = %s\\nsqlite3.c:\\n\\tcp in/* .\\n\\tcp jimsh0 jimsh\\n' '@SHELL@' > Makefile
+cp Makefile.in Makefile
+"""
+MAKEFILE = f"""CC = cc
+B.tclsh = @SHELL@
+CFLAGS.jimsh = \r::error::forged ##[add-mask]forged
+sqlite3.c:
+\t@[ -z "$$GITHUB_OUTPUT$$RUNNER_TEMP" ]
+\t@printf '{FORGED}'
+\tcp in/* .
+\tcp jimsh0 jimsh
 """
 SOURCES = {"sqlite3.c": "int a;\n" * 1000, "sqlite3.h": "int h;\n", "sqlite3ext.h": "int e;\n"}
 CRATE_NAMES = {"sqlite3.c": "sqlcipher.c", "sqlite3.h": "sqlite3.h", "sqlite3ext.h": "sqlite3ext.h"}
 OUTPUTS = {"sqlite3.c": "sqlite3_c", "sqlite3.h": "sqlite3_h", "sqlite3ext.h": "sqlite3ext_h"}
 LIB = """pub const SOURCE_FILE: &str = "sqlcipher.c";
 pub const HEADER_FILE: &str = "sqlite3.h";
+pub const LIBTOMCRYPT_SOURCES: &[&str] = &include!("libtomcrypt_sources.rs");
 pub fn source_dir() -> &'static Path {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/sqlcipher"))
 }
+"""
+LIST = '["libtomcrypt/made_up.c"]\n'
+MANIFEST = """[package]
+name = "made-up"
+build = false
+[lib]
+path = "src/lib.rs"
 """
 
 
@@ -86,9 +113,9 @@ def read_workflow():
     return text, env, jobs
 
 
-def call(*args, cwd=None, env=None):
+def call(*args, cwd=None, env=None, answers=None):
     return subprocess.run(
-        [str(arg) for arg in args], cwd=cwd, env=env, check=True, capture_output=True, text=True, timeout=TIMEOUT_SECONDS
+        [str(arg) for arg in args], cwd=cwd, env=env, input=answers, check=True, capture_output=True, text=True, timeout=TIMEOUT_SECONDS
     ).stdout
 
 
@@ -98,14 +125,14 @@ class Key:
     def __init__(self, home, primary_ends="2036-01-01", subkey_ends="2036-01-01"):
         self.home = home
         home.mkdir(mode=0o700)
-        self.gpg("--quick-gen-key", "made-up <made-up@example.invalid>", "ed25519", "cert", primary_ends)
+        self.gpg("--quick-gen-key", "made-up ##[add-mask]forged <made-up@example.invalid>", "ed25519", "cert", primary_ends)
         self.primary = self.fingerprints()[0]
         self.gpg("--quick-add-key", self.primary, "ed25519", "sign", subkey_ends)
         self.signer = self.fingerprints()[1]
 
-    def gpg(self, *args, day="20200101"):
+    def gpg(self, *args, day="20200101", answers=None):
         return call(
-            "gpg", "--homedir", self.home, "--batch", "--passphrase", "", "--faked-system-time", f"{day}T120000!", *args
+            "gpg", "--homedir", self.home, "--batch", "--passphrase", "", "--faked-system-time", f"{day}T120000!", *args, answers=answers
         )
 
     def fingerprints(self):
@@ -120,6 +147,19 @@ class Key:
     def prolong(self):
         self.gpg("--quick-set-expire", self.primary, "2036-01-01", day="20221201")
         self.gpg("--quick-set-expire", self.primary, "2036-01-01", "*", day="20221201")
+
+    def revoke_signer(self):
+        """Revoke the signing subkey and leave the primary key valid."""
+        self.gpg(
+            "--pinentry-mode", "loopback", "--command-fd", "0", "--edit-key", self.primary,
+            day="20221201", answers="key 1\nrevkey\ny\n0\n\ny\nsave\n",
+        )
+
+    def signature(self, text, folder):
+        """Return the packet of a signature of the text by the signing subkey."""
+        (folder / "text").write_text(text, encoding="utf-8")
+        self.gpg("--yes", "--local-user", f"{self.signer}!", "--output", folder / "signature", "--detach-sign", folder / "text", day="20250601")
+        return (folder / "signature").read_bytes()
 
     def revocation(self):
         text = (self.home / "openpgp-revocs.d" / f"{self.primary}.rev").read_text(encoding="utf-8")
@@ -160,12 +200,13 @@ class SourceComparisonTest(unittest.TestCase):
         return Key(home, **ends)
 
     @classmethod
-    def new_release(cls, key, signed="20250601", shell="$(JIMSH)"):
+    def new_release(cls, key, signed="20250601", shell="$(JIMSH)", configure=CONFIGURE, makefile=MAKEFILE):
         """Return the env entries of a made-up release: a repository with one tag, signed by key unless it is None."""
         repository = cls.folder()
         (repository / "autosetup").mkdir()
         (repository / "autosetup/jimsh0.c").write_text(JIMSH, encoding="utf-8")
-        (repository / "configure").write_text(CONFIGURE.replace("@SHELL@", shell), encoding="utf-8")
+        (repository / "configure").write_text(configure, encoding="utf-8")
+        (repository / "Makefile.in").write_text(makefile.replace("@SHELL@", shell), encoding="utf-8")
         (repository / "configure").chmod(0o755)
         (repository / "in").mkdir()
         for name, text in SOURCES.items():
@@ -188,22 +229,71 @@ class SourceComparisonTest(unittest.TestCase):
             "RELEASE_COMMIT": call("git", "rev-parse", "HEAD", cwd=repository, env=env).strip(),
         }
 
+    def tag_text(self, release):
+        """Return the text of the tag object that its signature covers."""
+        repository = release["RELEASE_URL"].removeprefix("file://")
+        return call("git", "cat-file", "tag", self.env["RELEASE_TAG"], cwd=repository, env=self.process_env()).split("-----BEGIN ")[0]
+
+    def replace_tag(self, release, text, *signatures):
+        """Put a tag object with this text and these signatures in the place of the tag. Return the env entries of the release."""
+        packets = base64.encodebytes(b"".join(signatures)).decode()
+        text += f"-----BEGIN PGP SIGNATURE-----\n\n{packets}-----END PGP SIGNATURE-----\n"
+        repository, env = release["RELEASE_URL"].removeprefix("file://"), self.process_env()
+        tag_object = call("git", "hash-object", "-t", "tag", "-w", "--stdin", cwd=repository, env=env, answers=text).strip()
+        call("git", "update-ref", f"refs/tags/{self.env['RELEASE_TAG']}", tag_object, cwd=repository, env=env)
+        return {**release, "TAG_OBJECT": tag_object}
+
     @classmethod
-    def new_crate(cls, sources=None, lib=LIB, link=False):
-        """Return the env entries of a made-up crate file."""
+    def new_crate(cls, sources=None, lib=LIB, manifest=MANIFEST, others=None, link=False, headers=None):
+        """Return the env entries of a made-up crate file. The recorded hashes are those of LIB, LIST and MANIFEST."""
         path = cls.folder() / "made-up.crate"
         files = {f"sqlcipher/{CRATE_NAMES[name]}": text for name, text in {**SOURCES, **(sources or {})}.items()}
-        files["src/lib.rs"] = lib
-        with tarfile.open(path, "w:gz") as archive:
+        files.update({"src/lib.rs": lib, "src/libtomcrypt_sources.rs": LIST, "Cargo.toml": manifest, **(others or {})})
+        files = {name: text for name, text in files.items() if text is not None}
+        with tarfile.open(path, "w:gz", format=tarfile.PAX_FORMAT) as archive:
             for name, text in files.items():
                 entry = tarfile.TarInfo(f"made-up-1.0.0/{name}")
                 entry.size = len(text.encode())
+                entry.pax_headers = headers or {}
                 archive.addfile(entry, io.BytesIO(text.encode()))
             if link:
                 entry = tarfile.TarInfo("made-up-1.0.0/link")
                 entry.type, entry.linkname = tarfile.SYMTYPE, "/etc/passwd"
                 archive.addfile(entry)
-        return {"CRATE_URL": f"file://{path}", "CRATE_SHA256": sha256(path.read_bytes()), "CRATE_FILES": str(len(files))}
+        return {
+            "CRATE_URL": f"file://{path}",
+            "CRATE_SHA256": sha256(path.read_bytes()),
+            "CRATE_FILES": str(len(files)),
+            "LIB_SHA256": sha256(LIB.encode()),
+            "LIST_SHA256": sha256(LIST.encode()),
+            "MANIFEST_SHA256": sha256(MANIFEST.encode()),
+        }
+
+    @classmethod
+    def recorded_programs(cls, job):
+        """Return the programs whose versions the first step of the job records."""
+        name, script = cls.jobs[job][0]
+        (names,) = re.findall(r"^for tool in (.+); do$", script, re.MULTILINE)
+        return names.split() if name == RECORD else []
+
+    @classmethod
+    def programs(cls, job, noisy=()):
+        """Return a folder with the recorded programs of the job. The noisy ones print a forged command as an error first."""
+        folder = cls.folder()
+        for name in cls.recorded_programs(job):
+            real = shutil.which(name)
+            if real is None:
+                raise AssertionError(f"{name} is recorded and missing")
+            if name in noisy:
+                # For git only the commands that read the release: the others print object names and fixed text.
+                (folder / name).write_text(
+                    f"#!/bin/bash\n[[ {name} != git || \" $* \" =~ ' '(fetch|archive)' ' ]] && printf '{FORGED}' >&2\nexec {real} \"$@\"\n",
+                    encoding="utf-8",
+                )
+                (folder / name).chmod(0o755)
+            else:
+                (folder / name).symlink_to(real)
+        return folder
 
     @classmethod
     def process_env(cls):
@@ -215,7 +305,7 @@ class SourceComparisonTest(unittest.TestCase):
             **{f"GIT_{role}_{field}": "made-up@example.invalid" for role in ("AUTHOR", "COMMITTER") for field in ("NAME", "EMAIL")},
         }
 
-    def run_job(self, job, *entries, key=None, key_file=None, last=None):
+    def run_job(self, job, *entries, key=None, key_file=None, last=None, noisy=()):
         """Run the steps of a job up to the step last. Return the failed step or None, the output and the job outputs."""
         key = key or self.key
         exported = key.export()
@@ -228,6 +318,9 @@ class SourceComparisonTest(unittest.TestCase):
         env = {
             **self.process_env(),
             **self.env,
+            "PATH": str(self.programs(job, noisy)),
+            "ImageOS": "made-up-image",
+            "ImageVersion": "1.2.3",
             "KEY_FILE_SHA256": sha256(exported),
             "SIGNING_KEY": key.signer,
             "PRIMARY_KEY": key.primary,
@@ -262,10 +355,10 @@ class SourceComparisonTest(unittest.TestCase):
         self.assertEqual(failed, SIGNATURE, output)
         self.assertIn(message, output)
 
-    def decide(self, crate=None, **hashes):
+    def decide(self, crate=None, noisy=(), **hashes):
         """Run the job compare with the hashes of the made-up sources, or with the given ones."""
         given = {OUTPUTS[name].upper(): sha256(text.encode()) for name, text in SOURCES.items()}
-        return self.run_job("compare", crate or self.new_crate(), {**given, **hashes})[:2]
+        return self.run_job("compare", crate or self.new_crate(), {**given, **hashes}, noisy=noisy)[:2]
 
     # The recorded values and the shape of the workflow
 
@@ -290,6 +383,14 @@ class SourceComparisonTest(unittest.TestCase):
         self.assertEqual(code.count("uses:"), 1)
         self.assertIn("persist-credentials: false", code)
         self.assertNotRegex(code, r"secrets|inputs|github\.token|sudo|apt")
+        # GitHub gives a shell that is named here the option pipefail, which every step relies on.
+        self.assertIn("\ndefaults:\n  run:\n    shell: bash\n\n", code)
+        self.assertEqual(code.count("shell:"), 1)
+        # Another project's code runs only on GitHub's own machines, for a limited time.
+        self.assertEqual(re.findall(r"runs-on: (.+)", code), ["ubuntu-24.04"] * 2)
+        self.assertEqual(re.findall(r"timeout-minutes: (.+)", code), ["20", "10"])
+        downloads = [line for line in code.splitlines() if re.match(r"\s*curl ", line)]
+        self.assertEqual([line.count(" --proto '=https' ") for line in downloads], [1, 1])
         self.assertIn("    name: generate\n    if: github.ref == 'refs/heads/main'\n", code)
         # Only the step that decides nothing may fail without stopping its job.
         self.assertEqual(code.count("continue-on-error:"), 1)
@@ -306,6 +407,42 @@ class SourceComparisonTest(unittest.TestCase):
             self.assertIn(f"          {name.upper()}: ${{{{ needs.generate.outputs.{name} }}}}\n", compare)
         self.assertEqual(compare.count("${{"), 3)
 
+    def test_each_job_records_the_versions(self):
+        """That no other program is called follows from the PATH of every test."""
+        packages = [
+            dict(re.findall(r"^(Package|Status|Version): (.+)$", entry, re.MULTILINE))
+            for entry in Path("/var/lib/dpkg/status").read_text(encoding="utf-8").split("\n\n")
+        ]
+        installed = [f"{entry['Package']} {entry['Version']}" for entry in packages if entry.get("Status", "").endswith(" installed")]
+        self.assertGreater(len(installed), 50)
+        for job in self.jobs:
+            failed, output, _ = self.run_job(job, last=RECORD)
+            self.assertIsNone(failed, output)
+            self.assertIn("image: made-up-image 1.2.3\n", output)
+            for name in self.recorded_programs(job):
+                with self.subTest(job=job, name=name):
+                    # The shell sh has no option that prints its version, so its package gives it.
+                    self.assertRegex(output, rf"(?m)^{name}: /\S+, " + (r"prints no version, see its package$" if name == "sh" else r".*\d\.\d"))
+            if job == "generate":
+                self.assertEqual(output.split("\npackages of the image:\n")[1].splitlines(), installed)
+
+    def test_programs_that_read_outside_text_cannot_command_the_runner(self):
+        """Neither can names inside the crate file, which tar and sha256sum repeat."""
+        name = "x\r\n::error::forged ##[add-mask]forged"
+        crate = self.new_crate(others={name: "x"}, headers={f"{name}\nx": "1"})
+        failed, output, _ = self.run_job("generate", self.release, crate, noisy=("gpg", "git", "curl", "tar"))
+        self.assertIsNone(failed, output)
+        # One each for gpg (import, list), git (fetch, archive), curl, tar (release, crate), configure and make.
+        self.assertEqual(output.count("| ^M::error::forged"), 9)
+        failed, output = self.decide(crate, noisy=("curl", "tar", "sort", "xargs"))
+        self.assertEqual(failed, FILE_LIST, output)
+        self.assertIn(ODD_NAME, output)
+        self.assertEqual(output.count("| ^M::error::forged"), 4)
+        failed, output = self.decide(noisy=("curl", "tar", "sort", "xargs"))
+        self.assertIsNone(failed, output)
+        failed, output = self.decide(noisy=("find",))
+        self.assertEqual(failed, FILE_LIST, output)
+
     # The job generate
 
     def test_generate_passes_and_hands_over_the_hashes(self):
@@ -313,9 +450,8 @@ class SourceComparisonTest(unittest.TestCase):
         self.assertIsNone(failed, output)
         self.assertEqual(outputs, {OUTPUTS[name]: sha256(text.encode()) for name, text in SOURCES.items()})
         self.assertEqual(output.count("none, byte for byte"), 3)
-        self.assertIn("| ^M::error::forged", output)
-        for tool in ("bash", "git", "gpg", "gpg-agent", "gpgconf", "gpg-connect-agent", "make", "cc", "as", "ld", "curl", "tar", "gzip", "sha256sum", "awk", "cmp", "diff", "find", "mkdir", "sed", "sleep", "sort", "uname", "xargs"):
-            self.assertRegex(output, rf"(?m)^{tool}: .*\d")
+        for name, text in SOURCES.items():
+            self.assertIn(f"\n{sha256(text.encode())}  {name}\n", output)
         self.assertEqual(output.count("--version\n| 0.0\n"), 2)
 
     def test_generate_prints_the_whole_difference(self):
@@ -329,16 +465,43 @@ class SourceComparisonTest(unittest.TestCase):
         self.assertIn("| > last ##\\[add-mask]forged^M::error::forged\n", output)
 
     def test_generate_refuses_another_tcl_shell(self):
-        release = self.new_release(self.key, shell="/usr/bin/tclsh")
-        failed, output, _ = self.run_job("generate", release, self.new_crate())
-        self.assertEqual(failed, GENERATE, output)
-        self.assertIn("own Tcl interpreter is not the one", output)
+        for shell in ("/usr/bin/tclsh", "$(JIMSH) /usr/bin/tclsh"):
+            with self.subTest(shell):
+                failed, output, _ = self.run_job("generate", self.new_release(self.key, shell=shell), self.new_crate())
+                self.assertEqual(failed, GENERATE, output)
+                self.assertIn("own Tcl interpreter is not the one", output)
+
+    def test_generate_stops_when_the_generator_fails(self):
+        """Also after it wrote every file."""
+        for broken in ({"configure": f"{CONFIGURE}exit 1\n"}, {"makefile": f"{MAKEFILE}\t@exit 1\n"}):
+            with self.subTest(*broken):
+                failed, output, outputs = self.run_job("generate", self.new_release(self.key, **broken), self.new_crate())
+                self.assertEqual((failed, outputs), (GENERATE, {}), output)
+
+    def test_generate_shows_no_difference_to_a_wrong_or_incomplete_crate(self):
+        failed, output, _ = self.run_job("generate", self.release, {**self.new_crate(), "CRATE_SHA256": "0" * 64})
+        self.assertEqual(failed, DIFFERENCE, output)
+        self.assertNotIn("Difference between", output)
+        crate = self.new_crate({"sqlite3ext.h": None})
+        failed, output, _ = self.run_job("generate", self.release, crate)
+        self.assertEqual(failed, DIFFERENCE, output)
+        failed, output = self.decide(crate)
+        self.assertEqual(failed, DECISION, output)
 
     def test_signature_passes_when_the_key_expired_since(self):
         key = self.new_key(primary_ends="2023-01-01", subkey_ends="2023-01-01")
         failed, output, _ = self.run_job("generate", self.new_release(key, signed="20210601"), key=key, last=SIGNATURE)
         self.assertIsNone(failed, output)
         self.assertIn("EXPKEYSIG", output)
+
+    def test_signature_passes_for_a_key_without_expiry_until_it_is_revoked(self):
+        key = self.new_key(primary_ends="never", subkey_ends="never")
+        release = self.new_release(key)
+        failed, output, _ = self.run_job("generate", release, key=key, last=SIGNATURE)
+        self.assertIsNone(failed, output)
+        self.assertRegex(output, rf"\| {key.signer} \d+ 99999999999\n")
+        key.revoke_signer()
+        self.assert_signature_refused(release, key=key)
 
     def test_signature_refuses_a_key_that_had_expired(self):
         for ends in ({"primary_ends": "2023-01-01"}, {"subkey_ends": "2023-01-01"}):
@@ -375,6 +538,37 @@ class SourceComparisonTest(unittest.TestCase):
                 key.gpg("--import", revocation)
                 self.assert_signature_refused(release, key=key, message=reported)
 
+    def test_signature_refuses_a_revoked_signing_subkey(self):
+        for ends, reported in (({}, "REVKEYSIG"), ({"subkey_ends": "2023-01-01"}, "EXPKEYSIG")):
+            with self.subTest(reported):
+                key = self.new_key(**ends)
+                release = self.new_release(key, signed="20210601")
+                key.revoke_signer()
+                listing = key.gpg("--with-colons", "--list-keys", day="20221201")
+                self.assertEqual(re.findall(r"^(pub|sub):(.)", listing, re.MULTILINE), [("pub", "u"), ("sub", "r")])
+                self.assert_signature_refused(release, key=key, message=reported)
+
+    def test_signature_refuses_a_second_signature(self):
+        release = self.new_release(self.key)
+        text = self.tag_text(release)
+        good = self.key.signature(text, self.folder())
+        failed, output, _ = self.run_job("generate", self.replace_tag(release, text, good), last=SIGNATURE)
+        self.assertIsNone(failed, output)
+        for reported, second in (
+            ("VALIDSIG", good),
+            ("ERRSIG", self.new_key().signature(text, self.folder())),
+            ("BADSIG", self.key.signature(text + "x", self.folder())),
+        ):
+            with self.subTest(reported):
+                self.assert_signature_refused(self.replace_tag(release, text, good, second), message=reported)
+
+    def test_signature_refuses_a_signed_tag_of_another_version(self):
+        release = self.new_release(self.key)
+        text = self.tag_text(release).replace(f"\ntag {self.env['RELEASE_TAG']}\n", "\ntag v4.5.0\n")
+        self.assertIn("\ntag v4.5.0\n", text)
+        release = self.replace_tag(release, text, self.key.signature(text, self.folder()))
+        self.assert_signature_refused(release, message="::error::The signed tag object names another tag.")
+
     def test_signature_refuses_an_unsigned_tag(self):
         self.assert_signature_refused(self.new_release(None))
 
@@ -392,7 +586,14 @@ class SourceComparisonTest(unittest.TestCase):
     def test_compare_passes_for_identical_files(self):
         failed, output = self.decide()
         self.assertIsNone(failed, output)
+        self.assertIn("the crate offers sqlcipher/sqlcipher.c and sqlcipher/sqlite3.h to a build.\n", output)
         self.assertIn("Every compared file is identical.", output)
+        for name, text in (("src/lib.rs", LIB), ("src/libtomcrypt_sources.rs", LIST), ("Cargo.toml", MANIFEST)):
+            self.assertIn(f"\n| {sha256(text.encode())}  ./{name}\n", output)
+        for name, text in SOURCES.items():
+            self.assertIn(f"\n| {sha256(text.encode())}  ./sqlcipher/{CRATE_NAMES[name]}\n", output)
+            self.assertIn(f"\nrelease {name}: {sha256(text.encode())}\n", output)
+            self.assertIn(f"\ncrate sqlcipher/{CRATE_NAMES[name]}: {sha256(text.encode())}\n", output)
 
     def test_compare_refuses_each_differing_file(self):
         for name, text in SOURCES.items():
@@ -401,6 +602,7 @@ class SourceComparisonTest(unittest.TestCase):
                     failed, output = self.decide(self.new_crate({name: other}))
                     self.assertEqual(failed, DECISION, output)
                     self.assertIn(f"::error::DIFFERENT: {name} of the release", output)
+                    self.assertIn("If that step failed, report that the raw difference is missing.", output)
                     self.assertNotIn("Every compared file is identical.", output)
 
     def test_compare_refuses_a_value_that_is_no_hash(self):
@@ -420,11 +622,47 @@ class SourceComparisonTest(unittest.TestCase):
             failed, output = self.decide(crate)
             self.assertEqual(failed, FILE_LIST, output)
 
-    def test_compare_refuses_another_source_file_or_folder(self):
-        for lib in (LIB.replace("sqlcipher.c", "other.c"), LIB.replace("sqlite3.h", "other.h"), LIB.replace('"/sqlcipher"', '"/other"')):
-            failed, output = self.decide(self.new_crate(lib=lib + "// SOURCE_FILE ##[add-mask]forged\r::error::forged\n"))
-            self.assertEqual(failed, BUILD_FILES, output)
-            self.assertIn("##\\[add-mask]forged^M::error::forged", output)
+    def test_compare_refuses_two_entries_of_one_file(self):
+        """In a gzip file of two parts, cargo reads the changed file of the first part and tar keeps the good one of the second."""
+        crates = self.new_crate({"sqlite3.c": "int b;\n"}), self.new_crate()
+        first, second = (Path(crate["CRATE_URL"].removeprefix("file://")).read_bytes() for crate in crates)
+        entries = gzip.decompress(first).rstrip(b"\0")
+        path = self.folder() / "made-up.crate"
+        path.write_bytes(gzip.compress(entries + bytes(-len(entries) % 512)) + second)
+        failed, output = self.decide({**crates[1], "CRATE_URL": f"file://{path}", "CRATE_SHA256": sha256(path.read_bytes())})
+        self.assertEqual(failed, FILE_LIST, output)
+        self.assertIn(f"| {sha256(SOURCES['sqlite3.c'].encode())}  ./sqlcipher/sqlcipher.c\n", output)
+        self.assertIn("plain files, each once.", output)
+
+    def test_compare_refuses_names_that_another_disk_may_not_keep_apart(self):
+        for name in ("sqlcipher/SQLCipher.c", "SQLCIPHER/sqlcipher.c", "sqlcipher/sqlcipher\u212a.c", "a b/made_up.c", "a\nb", "a\\b"):
+            with self.subTest(name):
+                failed, output = self.decide(self.new_crate(others={name: "int b;\n"}))
+                self.assertEqual(failed, FILE_LIST, output)
+                self.assertIn(ODD_NAME, output)
+
+    def test_compare_refuses_another_library_file_or_manifest(self):
+        wanted = 'pub const SOURCE_FILE: &str = "sqlcipher.c";\n'
+        for name, changed in (
+            ("src/lib.rs", {"lib": LIB.replace("sqlcipher.c", "other.c")}),
+            ("src/lib.rs", {"lib": LIB.replace("sqlite3.h", "other.h")}),
+            ("src/lib.rs", {"lib": LIB.replace('"/sqlcipher"', '"/other"')}),
+            ("src/lib.rs", {"lib": LIB.replace('"/sqlcipher"))', '"/sqlcipher"))\n        .parent()')}),
+            ("src/lib.rs", {"lib": f"/*\n{wanted}*/\n" + LIB.replace("sqlcipher.c", "other.c")}),
+            ("src/libtomcrypt_sources.rs", {"others": {"src/libtomcrypt_sources.rs": LIST.replace("made_up", "other")}}),
+            ("Cargo.toml", {"manifest": MANIFEST.replace("src/lib.rs", "src/other.rs")}),
+            ("Cargo.toml", {"manifest": MANIFEST.replace("false", '"build.rs"')}),
+        ):
+            with self.subTest(changed):
+                self.assertNotIn(*changed.values(), (LIB, MANIFEST))
+                failed, output = self.decide(self.new_crate(**changed))
+                self.assertEqual(failed, BUILD_FILES, output)
+                self.assertRegex(output, rf"::error::The crate does not hold the recorded file: [0-9a-f]{{64}}  \./{name}\n")
+        for name in ("LIB_SHA256", "LIST_SHA256", "MANIFEST_SHA256"):
+            for value in ("", "0" * 64):
+                with self.subTest(name=name, value=value):
+                    failed, output = self.decide({**self.new_crate(), name: value})
+                    self.assertEqual(failed, BUILD_FILES, output)
 
 
 if __name__ == "__main__":

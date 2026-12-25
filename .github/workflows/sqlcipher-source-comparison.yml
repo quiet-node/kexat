@@ -27,7 +27,11 @@ env:
   CRATE_URL: https://static.crates.io/crates/sqlcipher-src/sqlcipher-src-421.0.0%2Bsqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2.crate
   CRATE_SHA256: dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899
   CRATE_FILES: "440"
-  # Applied after `cat -v` to all text that this project did not write. The runner acts on a line that starts with "::" and on "##[" anywhere in a line, and a carriage return also starts a line for it.
+  # The three files that decide what the crate offers to a build. A new pin needs a new reading: enter a hash only after reading the file itself and confirming that Cargo.toml has `build = false` and makes src/lib.rs the library, that in src/lib.rs source_dir() is the crate's folder sqlcipher, SOURCE_FILE is sqlcipher.c and HEADER_FILE is sqlite3.h, the files compared below, and that src/libtomcrypt_sources.rs lists only files of the folder libtomcrypt. Those are not compared, because libsqlite3-sys 0.41.0 compiles only SOURCE_FILE (ADR 0013): confirm that too for a new version of libsqlite3-sys. If the crate has a build script, or offers any other file, this workflow does not cover it: change the check first.
+  LIB_SHA256: a35362a1d3108819f177b31ba000ae53933217b9d129cdab99cca9d43d6ee8d3
+  MANIFEST_SHA256: 71e58e573514b3ecca3ada63a18f6dd2ef3f2079f1edea99163139d47ff059e3
+  LIST_SHA256: 34c2b8895ccb026069a0f7b2fd5375d79f828ae07cfd3c09426d3c58714e365a
+  # Applied after `cat -v` to the output, errors included, of every command that downloads or reads the key file, the release or the crate and can print text from it. The runner acts on a line that starts with "::" and on "##[" anywhere in a line, and a carriage return also starts a line for it.
   MARK: 's/##\[/##\\[/g; s/^/| /'
 
 defaults:
@@ -53,11 +57,14 @@ jobs:
         run: |
           echo "image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
           uname -srm
-          for tool in bash git gpg gpg-agent gpgconf gpg-connect-agent make cc as ld curl tar gzip sha256sum awk cat cmp cut diff env find grep mkdir sed sleep sort uname wc xargs; do
-            echo "$tool: $("$tool" --version 2>&1 < /dev/null | sed -n 1p)"
+          for tool in sh bash git gpg gpg-agent gpgconf gpg-connect-agent make cc as ld curl tar gzip sha256sum awk cat cmp cp cut diff env find grep mkdir mv readlink rm sed sleep sort touch uname wc xargs; do
+            echo "$tool: $(readlink -f "$(command -v "$tool")"), $("$tool" --version 2>&1 < /dev/null | awk '/[0-9]\.[0-9]/ && !n++ { print } END { if (!n) print "prints no version, see its package" }')"
           done
           # Recorded, never run: the release's own Tcl interpreter is used (ADR 0054).
           echo "tclsh on the image: $(command -v tclsh || echo none)"
+          # The release's configure script and makefile may call any program of /usr/bin, so every package of the image is recorded with its version.
+          echo "packages of the image:"
+          awk -F': ' '$1 == "Package" { name = $2 } $1 == "Status" { installed = ($2 ~ / installed$/) } $1 == "Version" && installed { print name, $2 }' /var/lib/dpkg/status
 
       # Fetches the tag without checking out a file. The key file is the one the maker publishes, unchanged. What counts is that the recorded key signed while this file shows it as valid, not whether the key is valid on the day of the run (ADR 0013).
       - name: Check the signature of the release tag
@@ -68,13 +75,15 @@ jobs:
           export GNUPGHOME="$PWD/gnupg"
           key_file="$GITHUB_WORKSPACE/.github/sqlcipher-release-key.gpg"
           echo "$KEY_FILE_SHA256  $key_file" | sha256sum --check --strict
-          gpg --batch --quiet --import "$key_file"
-          # One line for each key: fingerprint, creation time, expiry time. A revoked key gets no expiry time and is refused below: for a key that is revoked and expired, gpg reports only the expiry with the signature.
-          gpg --batch --with-colons --with-subkey-fingerprint --list-keys | awk -F: '
-            $1 == "pub" || $1 == "sub" { created = $6; expires = ($2 == "r" ? "" : $7) }
-            $1 == "fpr" { print $10, created, expires }
-          ' > keys.txt
-          cat -v keys.txt | sed "$MARK"
+          gpg --batch --quiet --import "$key_file" 2>&1 | cat -v | sed "$MARK"
+          # One line for each key: fingerprint, creation time, expiry time (99999999999 for a key without one). A revoked key gets no expiry time and is refused below: for a key that is revoked and expired, gpg reports only the expiry with the signature.
+          {
+            gpg --batch --with-colons --with-subkey-fingerprint --list-keys | awk -F: '
+              $1 == "pub" || $1 == "sub" { created = $6; expires = ($2 == "r" ? "" : $7 ? $7 : "99999999999") }
+              $1 == "fpr" { print $10, created, expires }
+            ' > keys.txt
+            cat keys.txt
+          } 2>&1 | cat -v | sed "$MARK"
           git init --quiet --bare release.git
           for pause in 5 20 0; do
             git -C release.git fetch --quiet --depth 1 --no-tags "$RELEASE_URL" "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG" 2>&1 | cat -v | sed "$MARK" && break
@@ -86,6 +95,8 @@ jobs:
           echo "commit: $commit"
           [ "$tag_object" = "$TAG_OBJECT" ] || { echo "::error::The tag is not the recorded tag object."; exit 1; }
           [ "$commit" = "$RELEASE_COMMIT" ] || { echo "::error::The tag does not point to the recorded commit."; exit 1; }
+          # The name inside the signed object: a signed tag of another version could be served under this one.
+          [ "$(git -C release.git for-each-ref --format='%(tag)' "refs/tags/$RELEASE_TAG")" = "$RELEASE_TAG" ] || { echo "::error::The signed tag object names another tag."; exit 1; }
           # git also reports a failure for a key that has expired since it signed, so its exit code is not used: the lines of gpg decide.
           git -C release.git verify-tag --raw "$RELEASE_TAG" 2> signature.txt || true
           cat -v signature.txt | sed "$MARK"
@@ -105,7 +116,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/compare"
           mkdir release home
-          git -C release.git archive "$RELEASE_COMMIT" | tar -x -C release
+          { git -C release.git archive "$RELEASE_COMMIT" | tar -x -C release; } 2>&1 | cat -v | sed "$MARK"
           cd release
           run() {
             echo "+ $*"
@@ -136,10 +147,10 @@ jobs:
         continue-on-error: true
         run: |
           cd "$RUNNER_TEMP/compare"
-          curl --fail --silent --show-error --location --proto '=https' --max-time 120 --retry 3 --retry-all-errors --output package.crate "$CRATE_URL"
+          curl --fail --silent --show-error --location --proto '=https' --max-time 120 --retry 3 --retry-all-errors --output package.crate "$CRATE_URL" 2>&1 | cat -v | sed "$MARK"
           echo "$CRATE_SHA256  package.crate" | sha256sum --check --strict
           mkdir crate
-          tar -xzf package.crate -C crate --strip-components=1 --no-same-owner
+          tar -xzf package.crate -C crate --strip-components=1 --no-same-owner 2>&1 | cat -v | sed "$MARK"
           show() {
             echo "Difference between $1 of the release and sqlcipher/$2 of the crate:"
             if cmp "release/$1" "crate/sqlcipher/$2"; then
@@ -164,36 +175,48 @@ jobs:
         run: |
           echo "image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
           uname -srm
-          for tool in bash curl tar gzip sha256sum cat cut find grep mkdir sed sort uname wc xargs; do
-            echo "$tool: $("$tool" --version 2>&1 < /dev/null | sed -n 1p)"
+          for tool in bash curl tar gzip sha256sum awk cat cut find grep mkdir readlink sed sort uname wc xargs; do
+            echo "$tool: $(readlink -f "$(command -v "$tool")"), $("$tool" --version 2>&1 < /dev/null | awk '/[0-9]\.[0-9]/ && !n++ { print } END { if (!n) print "prints no version, see its package" }')"
           done
 
       - name: Check the hash of the crate file
         run: |
           mkdir "$RUNNER_TEMP/compare"
           cd "$RUNNER_TEMP/compare"
-          curl --fail --silent --show-error --location --proto '=https' --max-time 120 --retry 3 --retry-all-errors --output package.crate "$CRATE_URL"
+          curl --fail --silent --show-error --location --proto '=https' --max-time 120 --retry 3 --retry-all-errors --output package.crate "$CRATE_URL" 2>&1 | cat -v | sed "$MARK"
           echo "$CRATE_SHA256  package.crate" | sha256sum --check --strict
 
       - name: List every file of the crate
         run: |
           cd "$RUNNER_TEMP/compare"
           mkdir crate
-          tar -xzf package.crate -C crate --strip-components=1 --no-same-owner
+          tar -xzf package.crate -C crate --strip-components=1 --no-same-owner 2>&1 | cat -v | sed "$MARK"
           cd crate
-          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | cat -v | sed "$MARK"
-          files="$(find . -type f -printf x | wc -c)"
-          others="$(find . ! -type f ! -type d -printf x | wc -c)"
-          echo "files: $files, links and special files: $others"
-          [ "$files" = "$CRATE_FILES" ] && [ "$others" = 0 ] || { echo "::error::The crate does not hold exactly $CRATE_FILES plain files."; exit 1; }
+          {
+            find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > ../files.txt
+            cat ../files.txt
+          } 2>&1 | cat -v | sed "$MARK"
+          files="$(find . -type f -printf x 2>&1 | wc -c)"
+          others="$(find . ! -type f ! -type d -printf x 2>&1 | wc -c)"
+          # One entry for each file: a later entry of the same name replaces the file here, and cargo reads only the first part of a gzip file that has several.
+          entries="$(tar -tzf ../package.crate 2> /dev/null | wc -l)"
+          echo "files: $files, links and special files: $others, entries of the crate file: $entries"
+          [ "$files" = "$CRATE_FILES" ] && [ "$others" = 0 ] && [ "$entries" = "$CRATE_FILES" ] || { echo "::error::The crate does not hold exactly $CRATE_FILES plain files, each once."; exit 1; }
+          # On a Mac whose disk ignores case, one of two such names would replace the other.
+          awk '
+            { name = tolower(substr($0, 67)) }
+            name !~ /^[a-z0-9._\/-]+$/ || seen[name]++ { bad = 1 }
+            END { exit bad }
+          ' ../files.txt || { echo "::error::A file name of the crate holds an unusual character, or differs from another one only in case."; exit 1; }
 
       - name: Check which files the crate hands to the build
         run: |
-          cd "$RUNNER_TEMP/compare/crate"
-          grep -nE 'SOURCE_FILE|HEADER_FILE|source_dir|CARGO_MANIFEST_DIR' src/lib.rs | cat -v | sed "$MARK"
-          grep -qxF 'pub const SOURCE_FILE: &str = "sqlcipher.c";' src/lib.rs || { echo "::error::SOURCE_FILE is not sqlcipher.c."; exit 1; }
-          grep -qxF 'pub const HEADER_FILE: &str = "sqlite3.h";' src/lib.rs || { echo "::error::HEADER_FILE is not sqlite3.h."; exit 1; }
-          grep -qxF '    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/sqlcipher"))' src/lib.rs || { echo "::error::source_dir() is not the sqlcipher folder of the crate."; exit 1; }
+          cd "$RUNNER_TEMP/compare"
+          for file in "$LIB_SHA256  ./src/lib.rs" "$LIST_SHA256  ./src/libtomcrypt_sources.rs" "$MANIFEST_SHA256  ./Cargo.toml"; do
+            grep -xF "$file" files.txt || { echo "::error::The crate does not hold the recorded file: $file"; exit 1; }
+          done
+          echo "These are the files read for this pin: the crate offers sqlcipher/sqlcipher.c and sqlcipher/sqlite3.h to a build."
+          echo "It also offers files of LibTomCrypt. They are not compared: libsqlite3-sys 0.41.0 does not compile them (ADR 0013)."
 
       # Two files with the same SHA-256 are the same byte for byte.
       - name: Compare the source files
@@ -214,5 +237,5 @@ jobs:
           compare sqlite3.c "$SQLITE3_C" sqlcipher.c
           compare sqlite3.h "$SQLITE3_H" sqlite3.h
           compare sqlite3ext.h "$SQLITE3EXT_H" sqlite3ext.h
-          [ "$failed" = 0 ] || { echo "::error::The comparison failed. Report the raw difference, which the job generate printed, on the ticket of this run."; exit 1; }
+          [ "$failed" = 0 ] || { echo "::error::The comparison failed. Report it on the ticket of this run, with the output of the step 'Show the raw difference' of the job generate. If that step failed, report that the raw difference is missing."; exit 1; }
           echo "Every compared file is identical."
