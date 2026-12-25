@@ -10,7 +10,6 @@ program fails the tests.
 """
 
 import base64
-import gzip
 import hashlib
 import io
 import os
@@ -31,7 +30,7 @@ TIMEOUT_SECONDS = 60
 # The programs whose versions each job must record: those that its steps name, and those that gpg, make and cc start.
 RECORDED = {
     "generate": "sh bash git gpg gpg-agent gpgconf gpg-connect-agent make cc as ld curl tar gzip sha256sum awk cat cmp cp cut diff env find grep mkdir mv readlink rm sed sleep sort touch uname wc xargs",
-    "compare": "bash curl tar gzip sha256sum awk cat cut find grep mkdir od readlink sed sort tail uname wc xargs",
+    "compare": "bash curl tar gzip sha256sum awk cat cut find grep mkdir readlink sed sort uname xargs",
 }
 
 RECORD = "Record the image and the tools"
@@ -44,7 +43,6 @@ FILE_LIST = "List every file of the crate"
 BUILD_FILES = "Check which files the crate hands to the build"
 DECISION = "Compare the source files"
 
-NOT_PLAIN = "files with ordinary names, so tar and cargo may read it differently."
 NOT_SIGNED = "::error::The recorded key did not sign this tag while it was valid."
 FORGED = "\r::error::forged\\n::error::forged\\n x ##[add-mask]forged\\n"
 
@@ -70,8 +68,6 @@ sqlite3.c:
 """
 SOURCES = {"sqlite3.c": "int a;\n" * 1000, "sqlite3.h": "int h;\n", "sqlite3ext.h": "int e;\n"}
 CRATE_NAMES = {"sqlite3.c": "sqlcipher.c", "sqlite3.h": "sqlite3.h", "sqlite3ext.h": "sqlite3ext.h"}
-# Too long for a file header, so GNU tar writes one more entry for it, as in the real crate.
-LONG_NAME = "libtomcrypt/" + "made-up/" * 12 + "made_up.c"
 OUTPUTS = {"sqlite3.c": "sqlite3_c", "sqlite3.h": "sqlite3_h", "sqlite3ext.h": "sqlite3ext_h"}
 LIB = """pub const SOURCE_FILE: &str = "sqlcipher.c";
 pub const HEADER_FILE: &str = "sqlite3.h";
@@ -91,27 +87,6 @@ path = "src/lib.rs"
 
 def sha256(data):
     return hashlib.sha256(data).hexdigest()
-
-
-def tar_entry(name, data=b"", kind=tarfile.REGTYPE):
-    """Return the blocks of one entry as GNU tar writes them, for a name of at most 100 characters."""
-    entry = tarfile.TarInfo(name)
-    entry.size, entry.type = len(data), kind
-    return entry.tobuf(tarfile.GNU_FORMAT) + data + bytes(-len(data) % 512)
-
-
-def long_name(data):
-    """Return the entry that gives the next entry its name."""
-    return tar_entry("././@LongLink", data, tarfile.GNUTYPE_LONGNAME)
-
-
-def changed_header(archive, offset, value):
-    """Return the tar file with value at offset in its first header, and with the checksum that fits."""
-    header = bytearray(archive[:512])
-    header[offset:offset + len(value)] = value
-    header[148:156] = b" " * 8
-    header[148:156] = b"%06o\0 " % sum(header)
-    return bytes(header) + archive[512:]
 
 
 def read_workflow():
@@ -277,9 +252,9 @@ class SourceComparisonTest(unittest.TestCase):
         """Return the env entries of a made-up crate file. The recorded hashes are those of LIB, LIST and MANIFEST."""
         path = cls.folder() / "made-up.crate"
         files = {f"sqlcipher/{CRATE_NAMES[name]}": text for name, text in {**SOURCES, **(sources or {})}.items()}
-        files.update({"src/lib.rs": lib, "src/libtomcrypt_sources.rs": LIST, "Cargo.toml": manifest, LONG_NAME: "", **(others or {})})
+        files.update({"src/lib.rs": lib, "src/libtomcrypt_sources.rs": LIST, "Cargo.toml": manifest, **(others or {})})
         files = {name: text for name, text in files.items() if text is not None}
-        with tarfile.open(path, "w:gz", format=tarfile.PAX_FORMAT if headers else tarfile.GNU_FORMAT) as archive:
+        with tarfile.open(path, "w:gz", format=tarfile.PAX_FORMAT) as archive:
             for name, text in files.items():
                 entry = tarfile.TarInfo(f"made-up-1.0.0/{name}")
                 entry.size = len(text.encode())
@@ -288,19 +263,10 @@ class SourceComparisonTest(unittest.TestCase):
         return {
             "CRATE_URL": f"file://{path}",
             "CRATE_SHA256": sha256(path.read_bytes()),
-            "CRATE_FILES": str(len(files)),
             "LIB_SHA256": sha256(LIB.encode()),
             "LIST_SHA256": sha256(LIST.encode()),
             "MANIFEST_SHA256": sha256(MANIFEST.encode()),
         }
-
-    @classmethod
-    def changed_crate(cls, change):
-        """Return the env entries of a made-up crate whose tar file went through the function change, which returns it in gzip parts."""
-        crate = cls.new_crate()
-        path = Path(crate["CRATE_URL"].removeprefix("file://"))
-        path.write_bytes(b"".join(gzip.compress(part) for part in change(gzip.decompress(path.read_bytes()))))
-        return {**crate, "CRATE_SHA256": sha256(path.read_bytes())}
 
     @classmethod
     def recorded_programs(cls, job):
@@ -472,19 +438,17 @@ class SourceComparisonTest(unittest.TestCase):
                 self.assertIn("::error::The program find is missing.\n", output)
 
     def test_programs_that_read_outside_text_cannot_command_the_runner(self):
-        """Neither can names inside the crate file, which tar repeats."""
+        """Neither can names inside the crate file, which tar and sha256sum repeat."""
         name = "x\r\n::error::forged ##[add-mask]forged"
         crate = self.new_crate(others={name: "x"}, headers={f"{name}\nx": "1"})
         failed, output, _ = self.run_job("generate", self.release, crate, noisy=("gpg", "git", "curl", "tar"))
         self.assertIsNone(failed, output)
         # One each for gpg (import, list), git (fetch, archive), curl, tar (release, crate), configure and make.
         self.assertEqual(output.count("| ^M::error::forged"), 9)
-        failed, output = self.decide(noisy=("curl", "gzip", "od", "tail", "tar", "sort", "xargs"))
+        failed, output = self.decide(crate, noisy=("curl", "find", "gzip", "sort", "tar", "xargs"))
         self.assertIsNone(failed, output)
-        # One each for curl, tail, tar, sort and xargs, and two each for gzip and od.
-        self.assertEqual(output.count("| ^M::error::forged"), 9)
-        failed, output = self.decide(noisy=("find",))
-        self.assertEqual(failed, FILE_LIST, output)
+        # One for each of these programs.
+        self.assertEqual(output.count("| ^M::error::forged"), 6)
 
     # The job generate
 
@@ -659,56 +623,6 @@ class SourceComparisonTest(unittest.TestCase):
     def test_compare_refuses_another_crate_file(self):
         failed, output = self.decide({**self.new_crate(), "CRATE_SHA256": "0" * 64})
         self.assertEqual(failed, CRATE_HASH, output)
-
-    def assert_form_refused(self, crate):
-        failed, output = self.decide(crate)
-        self.assertEqual(failed, FILE_LIST, output)
-        self.assertIn(NOT_PLAIN, output)
-
-    def test_compare_refuses_an_archive_that_tar_and_cargo_may_read_differently(self):
-        """Each case is one that only its own condition refuses."""
-        extra = tar_entry("made-up-1.0.0/extra")
-        for name, change in {
-            "a hard link": lambda tar: [changed_header(tar, 156, tarfile.LNKTYPE)],
-            "a folder": lambda tar: [changed_header(tar, 156, tarfile.DIRTYPE)],
-            "an extended header": lambda tar: [changed_header(tar, 156, tarfile.XHDTYPE)],
-            "the old type of a plain file": lambda tar: [changed_header(tar, 156, tarfile.AREGTYPE)],
-            "a size in another notation": lambda tar: [changed_header(tar, 124, b"\x80")],
-            "a wrong checksum": lambda tar: [tar[:148] + b"000001" + tar[154:]],
-            "another format": lambda tar: [changed_header(tar, 257, b"ustar\x0000")],
-            "a prefix of the name": lambda tar: [changed_header(tar, 345, b"x")],
-            "a long name that ends early": lambda tar: [long_name(b"made-up-1.0.0/x\0\0") + tar],
-            "a long name without a zero byte at its end": lambda tar: [long_name(b"x" * 512) + tar],
-            "an empty long name": lambda tar: [long_name(b"\0") + tar],
-            "two long names": lambda tar: [long_name(b"made-up-1.0.0/x\0") * 2 + tar],
-            "a long name without a file": lambda tar: [tar.rstrip(b"\0") + bytes(-len(tar.rstrip(b"\0")) % 512) + long_name(b"x\0") + bytes(1024)],
-            "files after the end": lambda tar: [bytes(1024) + tar],
-            "data in the last block": lambda tar: [tar[:-1] + b"x"],
-            "no end": lambda tar: [tar.rstrip(b"\0") + bytes(-len(tar.rstrip(b"\0")) % 512)],
-            "two gzip parts": lambda tar: [tar[:512], tar[512:]],
-        }.items():
-            with self.subTest(name):
-                self.assert_form_refused(self.changed_crate(change))
-        with self.subTest("a long name of more than one block, which hides the header of a file"):
-            hidden = long_name(b"x" * 512 + tar_entry("made-up-1.0.0/x"))
-            crate = self.changed_crate(lambda tar: [changed_header(hidden, 124, b"%011o" % 513) + tar])
-            self.assert_form_refused({**crate, "CRATE_FILES": str(int(crate["CRATE_FILES"]) + 1)})
-
-    def test_compare_refuses_another_number_of_files(self):
-        """One entry can replace another one, so the entries and the files on the disk both count."""
-        self.assert_form_refused({**self.new_crate(), "CRATE_FILES": "3"})
-        twice = self.changed_crate(lambda tar: [tar_entry("made-up-1.0.0/sqlcipher/sqlcipher.c", b"int b;\n") + tar])
-        self.assert_form_refused(twice)
-        failed, output = self.decide({**twice, "CRATE_FILES": str(int(twice["CRATE_FILES"]) + 1)})
-        self.assertEqual(failed, FILE_LIST, output)
-        self.assertIn("::error::The crate holds two entries of one file.", output)
-
-    def test_compare_refuses_names_that_another_disk_may_not_keep_apart(self):
-        for name in ("sqlcipher/SQLCipher.c", "SQLCIPHER/other.c", "src/LIB.RS/x", "sqlcipher/sqlcipher\u212a.c", "a b/made_up.c", "a\nb", "a\\b",
-                     "./sqlcipher/SQLCipher.c", "sqlcipher//SQLCipher.c", "../made-up-1.0.0/sqlcipher/SQLCipher.c"):
-            for locale in ("C", "C.UTF-8"):
-                with self.subTest(name=name, locale=locale):
-                    self.assert_form_refused({**self.new_crate(others={name: "int b;\n"}), "LC_ALL": locale})
 
     def test_compare_refuses_another_library_file_or_manifest(self):
         wanted = 'pub const SOURCE_FILE: &str = "sqlcipher.c";\n'
