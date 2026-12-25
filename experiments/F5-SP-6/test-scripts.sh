@@ -1,6 +1,7 @@
 #!/bin/bash
 # Checks derive-identity.py, scan-disk.py and parts of the shell scripts with stub programs, as an ordinary user, in a temporary folder.
 # It builds nothing, calls no Go tool and needs no guest: ./test-scripts.sh
+# Where it may run: experiments/README.md (PRD PD-98 and PD-152).
 # Every key here is synthetic.
 # shellcheck disable=SC2016,SC2319 # quoted patterns are literal; $? is the status of the test just above
 set -u
