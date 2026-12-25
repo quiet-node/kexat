@@ -4,6 +4,7 @@ No file of the real experiments/ folder is started here.
 """
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,21 @@ class ExperimentTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name).resolve()
+        self.git("init", "-q")
+
+    def git(self, *args):
+        """Run git without the user's configuration and return its output."""
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        env.update({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+        name = ("-c", "user.name=Test", "-c", "user.email=test@example.invalid")
+        done = subprocess.run(["git", *name, *args], cwd=self.root, env=env, capture_output=True, text=True, check=True)
+        return done.stdout.strip()
+
+    def commit(self):
+        """Commit every file and return the commit."""
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", "test")
+        return self.git("rev-parse", "HEAD")
 
     def write(self, path, text, mode=0o644):
         file = self.root / path
@@ -28,7 +44,12 @@ class ExperimentTests(unittest.TestCase):
         file.write_text(text)
         file.chmod(mode)
 
-    def run_check(self, *args, runner="github-hosted"):
+    def run_check(self, mode, base=None, runner="github-hosted"):
+        """Commit, run the script against `base` or that commit, and return its status and output."""
+        head = self.commit()
+        return self.start(mode, base or head, runner=runner)
+
+    def start(self, *args, runner="github-hosted"):
         """Return the exit status and the output of one run; the stub folder comes first in PATH."""
         env = {**os.environ, "PATH": f"{self.root / 'stub'}:{os.environ['PATH']}"}
         env.pop("RUNNER_ENVIRONMENT", None)
@@ -115,6 +136,27 @@ class ScriptTests(ExperimentTests):
     def test_a_missing_folder_fails(self):
         self.assertEqual(self.run_check("scripts")[0], 1)
 
+    def test_a_test_that_the_base_has_and_the_head_lacks_fails(self):
+        gone = ("test-b.sh", "F9-S-1/test-guest.sh", "F9-S-1/test-scripts.sh", "F9-S-1/test_judge.py")
+        self.write("experiments/test-a.sh", PASSES)
+        for name in gone:
+            self.write(f"experiments/{name}", PASSES)
+        self.write("experiments/F9-S-1/run.sh", PASSES)
+        base = self.commit()
+        for name in (*gone, "F9-S-1/run.sh"):
+            (self.root / "experiments" / name).unlink()
+        status, output = self.run_check("scripts", base)
+        self.assertEqual(status, 1, output)
+        for name in gone:
+            self.assertIn(f"::error::experiments/{name} exists at the base commit but not", output)
+        self.assertNotIn("run.sh", output)
+        self.assertIn("passed: experiments/test-a.sh\n", output)
+
+    def test_a_test_that_only_the_head_has_runs(self):
+        base = self.commit()
+        self.write("experiments/test-a.sh", PASSES)
+        self.assertEqual(self.run_check("scripts", base)[0], 0)
+
 
 CARGO = """#!/bin/sh
 echo "cargo $*"
@@ -180,16 +222,36 @@ class CrateTests(ExperimentTests):
     def test_the_named_folders_are_not_run(self):
         self.crate("F2-S-5")
         self.crate("F5-SP-1")
+        self.crate("F5-SP-6")
         self.crate("F9-S-1")
         status, output = self.run_check("crates")
         self.assertEqual(status, 0, output)
         self.assertIn("not run: experiments/F2-S-5/Cargo.toml: ", output)
         self.assertIn("not run: experiments/F5-SP-1/Cargo.toml: ", output)
+        self.assertIn("not run: experiments/F5-SP-6/Cargo.toml: ", output)
         self.assertEqual(output.count("cargo test"), 1)
 
-    def test_no_folder_with_a_manifest_fails(self):
+    def test_no_crate_to_test_is_printed_and_passes(self):
         self.write("experiments/README.md", "text\n")
-        self.assertEqual(self.run_check("crates")[0], 1)
+        status, output = self.run_check("crates")
+        self.assertEqual(status, 0, output)
+        self.assertIn("No crate to test.\n", output)
+
+    def test_a_folder_that_the_base_has_and_the_head_lacks_fails(self):
+        self.crate("F2-S-5")
+        self.crate("F9-S-1")
+        self.crate("F9-S-2")
+        self.write("experiments/F9-S-2/crates/part/Cargo.toml", "")
+        base = self.commit()
+        shutil.rmtree(self.root / "experiments/F2-S-5")
+        shutil.rmtree(self.root / "experiments/F9-S-1")
+        shutil.rmtree(self.root / "experiments/F9-S-2/crates")
+        status, output = self.run_check("crates", base)
+        self.assertEqual(status, 1, output)
+        self.assertEqual(output.count("exists at the base commit but not"), 2)
+        self.assertIn("::error::experiments/F2-S-5/Cargo.toml exists", output)
+        self.assertIn("::error::experiments/F9-S-1/Cargo.toml exists", output)
+        self.assertIn("passed: experiments/F9-S-2/Cargo.toml\n", output)
 
 
 class PlaceTests(ExperimentTests):
@@ -203,9 +265,17 @@ class PlaceTests(ExperimentTests):
         self.assertFalse((self.root / "experiments/test-a.sh.ran").exists())
 
     def test_a_wrong_call_is_a_usage_error(self):
-        for args in ((), ("other",), ("scripts", "crates")):
+        self.write("experiments/test-a.sh", PASSES)
+        head = self.commit()
+        for args in ((), ("scripts",), ("other", head), ("scripts", head, head), ("scripts", "--help")):
             with self.subTest(args=args):
-                self.assertEqual(self.run_check(*args)[0], 2)
+                self.assertEqual(self.start(*args)[0], 2)
+
+    def test_a_base_that_git_does_not_know_stops_the_run(self):
+        self.write("experiments/test-a.sh", PASSES)
+        status, output = self.run_check("scripts", "0" * 40)
+        self.assertEqual(status, 2, output)
+        self.assertNotIn("passed: ", output)
 
 
 if __name__ == "__main__":

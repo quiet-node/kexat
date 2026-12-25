@@ -397,15 +397,13 @@ jobs:
           while IFS= read -r -d '' path; do
             case "$path" in
               .claude/hooks/test-hooks.sh | .github/scripts/check_path_classes.py | .github/scripts/test_*.py) ;;
-              experiments/*/*/Cargo.toml) continue ;;
-              experiments/test-*.sh | experiments/*/test-*.sh | experiments/*/test_*.py | experiments/*/Cargo.toml) ;;
               *) continue ;;
             esac
             if ! git cat-file -e "$HEAD:$path" 2>/dev/null; then
               echo "::error::$path exists at the base commit but not at the head commit. Deleting a test needs maintainer approval (ADR 0047 item 6 and its amendment 'merges by the CTO session')."
               missing=1
             fi
-          done < <(git ls-tree -r -z --name-only "$BASE" -- .claude/hooks .github/scripts experiments)
+          done < <(git ls-tree -r -z --name-only "$BASE" -- .claude/hooks .github/scripts)
           exit "$missing"
       - name: Test the check scripts
         run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
@@ -424,17 +422,21 @@ jobs:
             echo "No .github/scripts/check_path_classes.py in this checkout."
           fi
 
-  # The tests of the code under experiments/ (ADR 0042, amendment of 2026-12-25; ADR 0054). run_experiment_tests.py finds them by name, prints each one that it runs and each one that it does not run with the reason, and fails when it finds none to run. They run on Linux only: what builds only on macOS is neither compiled nor tested here. A green job is never the result of an experiment. Nothing here calls sudo, and there is no cache, because ADR 0054 item 4 allows one only for the fuzz corpus.
+  # The tests of the code under experiments/ (ADR 0042, amendment of 2026-12-25; ADR 0054). run_experiment_tests.py finds them by name, prints each one that it runs and each one that it does not run with the reason, and fails when one that the base commit has is gone. They run on Linux only: what builds only on macOS is neither compiled nor tested here. A green job is never the result of an experiment. Nothing here calls sudo, and there is no cache, because ADR 0054 item 4 allows one only for the fuzz corpus.
   experiment-tests:
     name: experiment-tests
+    needs: range
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      BASE: ${{ needs.range.outputs.base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Test the experiment scripts
-        run: python3 -I .github/scripts/run_experiment_tests.py scripts
+        run: python3 -I .github/scripts/run_experiment_tests.py scripts "$BASE"
       # With no name given, rustup installs the toolchain that rust-toolchain.toml pins. The step fails when another version answers.
       - name: Install the pinned Rust toolchain
         run: |
@@ -447,7 +449,7 @@ jobs:
       - name: Test the experiment crates
         env:
           CARGO_PROFILE_TEST_OPT_LEVEL: "2"
-        run: python3 -I .github/scripts/run_experiment_tests.py crates
+        run: python3 -I .github/scripts/run_experiment_tests.py crates "$BASE"
 
   # The one check the branch ruleset on main requires (ADR 0047 item 1, PD-97; see the header). It always runs and passes only when every job it needs succeeded, so a failed, cancelled or skipped job fails it. The length test stops an empty result list from passing.
   required:
