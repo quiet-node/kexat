@@ -3,44 +3,54 @@
 
 Usage: run_experiment_tests.py BASE
 
-Every file under `experiments/` must be a regular file that holds printable UTF-8 text, so that a
-reviewer can read all that a test may run. While one is not, no test starts and the run fails.
+Every file under `experiments/` must be a regular file of UTF-8 text that holds only the
+characters of PLAIN. Its path must be printable ASCII without a quote and a backslash. A `.py`
+file must not declare an encoding, since UTF-8 is the default of Python. While a file breaks one
+of these rules, no test starts and the run fails. The rules keep out links, compiled files and
+characters that a review does not show. They do not judge what a file does.
 
-Every file there named `test-*.sh` or `test_*.py`, at any depth, is a test, and a script named
-almost like that is a failure. A shell test is started from the repository root with the shell
-that its first line names, `sh` or `bash`. It must end with status 0, print at least one line
+Every file there named `test-*.sh` or `test_*.py`, at any depth, is a test. Another `.sh`,
+`.bash` or `.py` file is a failure when its name, in any letter case, is `test` or `tests`,
+starts with one of them and `-`, `_` or `.`, or ends with `-` or `_` and one of them.
+
+The first line of a shell test must be `#!/bin/sh` or `#!/bin/bash` and nothing more, and that
+shell starts it from the repository root. It must end with status 0, print at least one line
 that starts with `ok: ` and print none that starts with `FAILED: `. The `unittest` tests of a
-Python file run in a process of their own that sees the standard library and the folder of the
-file and nothing else. At least one must run, all must pass, and a skipped test or one that is
-expected to fail is a failure. Finding no shell test to run is a failure.
+Python file run in a process of their own that can import the standard library and the files of
+its own folder. At least one must run and all must pass. A skipped test, one that is expected to
+fail, one that returns a value and a function of the file that is named like a test but stands
+outside a class are failures. Other code that `unittest` leaves out is not looked for, and a
+returned value is not noticed when the file turns off the warning of Python for it while its
+tests run. Finding no shell test to run is a failure. A test has no time limit of its own, only
+that of the job.
 
-No Rust test runs: every folder that holds a Cargo workspace is printed by name with the
-reason, so that a green run is not read as tested Rust code. This is no failure.
+No Rust test runs. A folder is printed by name with the reason when it holds a lock file of
+Cargo, a manifest with a workspace table or a manifest that lies in no other folder with one, so
+that a green run is not read as tested Rust code. This is no failure.
 
 A new test is found by its name alone. The tests that do not run here are named in NOT_RUN
-with the reason, and each run that gets to the tests prints them. A test that the base commit has and the checked-out
-commit lacks is a failure, so an intended removal needs a change of this file. The base commit
-is the newest one that BASE and the checked-out commit share, so a test that has just landed
-on the base branch is not taken for a removed one. One failed test does not stop the others.
+with the reason. A test that the base commit has and the checked-out commit lacks is a failure,
+so an intended removal needs a change of this file. The base commit is the newest one that BASE
+and the checked-out commit share, so a test that has just landed on the base branch is not taken
+for a removed one. One failed test does not stop the others. Each run that can compare the two
+commits prints every test that it does not run, with the reason.
 
 This file runs only on a GitHub-hosted runner, because nothing under `experiments/` may be
 executed on a development machine (ADR 0042, amendment of 2026-12-25). That amendment and
 ADR 0054 say what a test may do and call. A green run is no spike result, no checked test
-vector and no evidence for the cryptography gate, and each run that gets to the tests prints that.
+vector and no evidence for the cryptography gate, and each run that ends with 0 or 1 prints that.
 
 Exit codes: 0 when every test passed; 1 when one failed, is gone or has a wrong name, when there
-is no shell test to run or when a file is not plain text; 2 on a wrong call, another machine or
-commits that git cannot compare.
+is no shell test to run or when a file is refused; 2 on a wrong call, another machine or commits
+that git cannot compare.
 """
 
-import io
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
-import tokenize
 import tomllib
 from pathlib import Path
 
@@ -55,25 +65,33 @@ NOT_RUN = {
     "experiments/TM-SP-27/test-scripts.sh": MACOS,
 }
 TEST = re.compile(r"experiments/(?:.*/)?(?:test-[^/]*\.sh|test_[^/]*\.py)", re.DOTALL)
-ALMOST_TEST = re.compile(r"(?:tests?(?:[-_.].*)?|.*[-_]tests?)\.(?:sh|bash|py)", re.DOTALL | re.IGNORECASE)
+ALMOST_TEST = re.compile(r"(?:tests?(?:[-_.].*)?|.*[-_]tests?)\.(?:sh|bash|py)", re.IGNORECASE)
 NO_CARGO = "no accepted record admits cargo and outside packages for this job (ADR 0054)"
 NO_RESULT = "A green run is no spike result, no checked test vector and no evidence for the cryptography gate (ADR 0042)."
 SHELLS = {b"#!/bin/sh": "sh", b"#!/bin/bash": "bash"}
 REGULAR = (b"100644", b"100755")
+# The line break, the tab, printable ASCII and the one other letter that the files use.
+PLAIN = r"\n\t -~\u00e9"
+NOT_PLAIN = re.compile(f"[^{PLAIN}]")
+# A comment in the first line, or in the second after a blank line or a comment, in the form in
+# which Python looks for the name of an encoding.
+CODING = re.compile(r"(?:[ \t]*(?:#.*)?\n)?[ \t]*#.*coding[:=][ \t]*[-\w.]", re.ASCII)
+REFUSED = "a file under experiments/ is refused"
 # No outside package, no PYTHON* variable, no module from the repository root, no __pycache__
-# written to the checkout. A test method that returns a value is an error: it is a coroutine or a
-# generator, whose checks never start.
-RETURNS = "error:It is deprecated to return a value that is not None:DeprecationWarning"
-PYTHON = ("python3", "-I", "-S", "-B", "-W", RETURNS)
+# written to the checkout.
+PYTHON = ("python3", "-I", "-S", "-B")
 # Runs the tests of one file and creates the report file after the last one, so neither a line
 # of the output nor an early end with status 0 counts as a pass. The file is loaded by its path,
 # since its name can also stand for a folder, and its folder comes after the standard library,
-# so that no file in it replaces a module that this library has on the runner.
+# so that no file in it replaces a module that this library has on the runner. A test method that
+# returns a value is an error: it is a coroutine or a generator, whose checks never start. The
+# filter for it is set after the file is loaded, so that a filter of the file does not come first.
 PYTHON_TEST = """
 import importlib.util
 import inspect
 import sys
 import unittest
+import warnings
 from pathlib import Path
 
 test, report = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
@@ -82,8 +100,10 @@ sys.path.append(str(test.parent))
 spec = importlib.util.spec_from_file_location(test.stem, test)
 module = sys.modules[test.stem] = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-if any(name.startswith("test") for name, _ in inspect.getmembers(module, inspect.isfunction)):
-    sys.exit("A test function stands outside a class, where unittest does not run it.")
+warnings.filterwarnings("error", "It is deprecated to return a value", DeprecationWarning)
+for name, function in inspect.getmembers(module, inspect.isfunction):
+    if name.startswith("test") and function.__module__ == module.__name__:
+        sys.exit(f"{name} stands outside a class, where unittest does not run it.")
 result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromModule(module))
 if result.skipped or result.expectedFailures:
     sys.exit("A test was skipped or is expected to fail.")
@@ -111,23 +131,19 @@ def files(commit):
 
 
 def check_file(path, mode):
-    """Raise OSError or ValueError unless a reviewer can read all that a file holds."""
+    """Raise OSError or ValueError unless a file is a regular file of plain text with a plain path."""
     if mode not in REGULAR:
         raise ValueError("is not a regular file.")
-    data = Path(path).read_bytes()
     try:
-        text = data.decode()
+        text = Path(path).read_bytes().decode()
     except UnicodeDecodeError:
         raise ValueError("is not UTF-8 text.") from None
-    if not all(character.isprintable() or character in "\n\t" for character in text):
-        raise ValueError("holds a character that cannot be printed.")
-    try:
-        # Python reads a source file in the encoding that one of its first two lines names.
-        encoding = tokenize.detect_encoding(io.BytesIO(data).readline)[0]
-    except SyntaxError:
-        encoding = None
-    if encoding != "utf-8":
-        raise ValueError("names another encoding than UTF-8.")
+    if other := NOT_PLAIN.search(text):
+        raise ValueError(f"holds the character U+{ord(other[0]):04X}, which is not in the list PLAIN.")
+    if path.endswith(".py") and CODING.match(text):
+        raise ValueError("declares an encoding in its first two lines: remove that line, UTF-8 is the default.")
+    if shown(path) != path:
+        raise ValueError("has a quote, a backslash, a control character or a non-ASCII character in its path.")
 
 
 def tests_in(paths):
@@ -137,6 +153,8 @@ def tests_in(paths):
 
 def is_workspace(manifest):
     """Tell whether a `Cargo.toml` has a workspace table; one that cannot be read counts as one."""
+    if Path(manifest).is_symlink():
+        return True
     try:
         return "workspace" in tomllib.loads(Path(manifest).read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
@@ -168,7 +186,7 @@ def shell_of(path):
     with open(path, "rb") as file:
         shell = SHELLS.get(file.readline(80).rstrip(b"\n"))
     if shell is None:
-        raise ValueError("does not start with #!/bin/sh or #!/bin/bash.")
+        raise ValueError("has another first line than #!/bin/sh or #!/bin/bash.")
     return shell
 
 
@@ -197,9 +215,7 @@ def run_test(path):
     """Run one test and raise NotRun, OSError or ValueError when it did not pass."""
     if path in NOT_RUN:
         raise NotRun(NOT_RUN[path])
-    if shown(path) != path:
-        raise ValueError("has a quote, a backslash, a control character or a non-ASCII character in its path.")
-    print(f"running: {shown(path)}", flush=True)
+    print(f"running: {path}", flush=True)
     if path.endswith(".sh"):
         lines = run([shell_of(path), path])
         if any(line.startswith("FAILED: ") for line in lines):
@@ -209,7 +225,7 @@ def run_test(path):
     else:
         with tempfile.TemporaryDirectory() as folder:
             report = Path(folder, "passed")
-            run([*PYTHON, "-c", PYTHON_TEST, path, str(report)])
+            run([*PYTHON, "-X", f"pycache_prefix={folder}", "-c", PYTHON_TEST, path, str(report)])
             if not report.exists():
                 raise ValueError("ended before all of its tests had run.")
 
@@ -243,11 +259,12 @@ def main():
             print(f"::error::{shown(path)} {error}")
             refused += 1
     if refused:
-        print("No test was started, because each file under experiments/ must be plain text that a reviewer can read.")
-        return 1
+        print(f"No test was started, because {REFUSED}.")
     passed = failed = not_run = 0
     for path in tests:
         try:
+            if refused and path not in NOT_RUN:
+                raise NotRun(REFUSED)
             run_test(path)
         except NotRun as reason:
             print(f"not run: {shown(path)}: {reason}", flush=True)
@@ -265,7 +282,7 @@ def main():
     if not any(path.endswith(".sh") and path not in NOT_RUN for path in tests):
         print("::error::No script test was found.")
         return 1
-    return 1 if gone or misnamed or failed else 0
+    return 1 if gone or misnamed or refused or failed else 0
 
 
 if __name__ == "__main__":

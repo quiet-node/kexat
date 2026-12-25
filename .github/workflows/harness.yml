@@ -422,7 +422,7 @@ jobs:
             echo "No .github/scripts/check_path_classes.py in this checkout."
           fi
 
-  # The script and Python tests of the code under experiments/ (ADR 0042, amendment of 2026-12-25; ADR 0054). run_experiment_tests.py finds them by name, prints each one that it runs and each one that it does not run with the reason, and fails when one that was there where the branch left the base is gone. No Rust test runs: the job starts no cargo and fetches no outside package, and it prints the name of each Cargo workspace it leaves out. A green job is never the result of an experiment. Nothing here calls sudo, and the job keeps no cache and no artifact. Like script-tests, it runs the pull request's own copy of the script, so the review of that file, not this job, holds back a change that hides a removed test (ADR 0054, amendment of 2026-12-25).
+  # The script and Python tests of the code under experiments/ (ADR 0042, amendment of 2026-12-25; ADR 0054). run_experiment_tests.py finds them by name, prints each one that it runs and each one that it does not run with the reason, and fails when one that was there where the branch left the base is gone. No Rust test runs: the job starts no cargo and fetches no outside package, and it prints the name of each folder that it takes for a Cargo workspace. A green job is never the result of an experiment. Nothing here calls sudo, and the job keeps no cache and no artifact. Like script-tests, it runs the pull request's own copy of the script, so the review of that file, not this job, holds back a change that hides a removed test (ADR 0054, amendment of 2026-12-25).
   experiment-tests:
     name: experiment-tests
     needs: range
