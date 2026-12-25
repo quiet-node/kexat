@@ -11,6 +11,7 @@ prepare
 trap 'rm -f "$OUT/vectors.partial"' EXIT
 {
     echo "# THROWAWAY test vectors of F5/SP-6, made from synthetic recovery keys. Never use one of these keys."
+    echo "# The recipient column is UNVERIFIED until a run of F5/SP-6 is recorded as passed (PD-138)."
     printf '# recovery key\tseed\tSHA-256 of the identity text\trecipient\n'
 } >"$OUT/vectors.partial" || stop "cannot write the vectors"
 for key in $SYNTHETIC_KEYS; do
