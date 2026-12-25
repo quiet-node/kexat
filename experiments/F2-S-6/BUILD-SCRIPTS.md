@@ -16,7 +16,7 @@ For each crate, the SHA-256 of the downloaded `.crate` file is the checksum in `
 | `libc` 0.2.192 | `8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308` | read in `../SA-S-12/BUILD-SCRIPTS.md` | none |
 | `zeroize` 1.9.2 | `85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa` | none; see `../SA-S-12/BUILD-SCRIPTS.md` | none |
 
-`r-efi` is in `Cargo.lock` because `getrandom` names it for UEFI targets. Cargo downloads it but does not compile it for the Linux and macOS targets used here. The other packages in `Cargo.lock` are the crates of the experiments. None of them has a build script or is a proc macro.
+`r-efi` is in `Cargo.lock` because `getrandom` names it for UEFI targets. Cargo downloads it but does not compile it for the Linux and macOS targets of the experiments. The other packages in `Cargo.lock` are the crates of the experiments. None of them has a build script or is a proc macro.
 
 ## `getrandom` 0.4.4, `build.rs`
 
