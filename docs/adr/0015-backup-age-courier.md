@@ -558,7 +558,7 @@ Accepted DATE by the CTO session under PRD PD-112, with its approval comment tha
 
 - the recovery key: as it is printed, as its 26 symbols without hyphens, and as the 17 bytes of RK (amendment "input bytes of the backup identity seed" of 2026-12-24 in [ADR 0016](0016-key-hierarchy.md));
 - the age identity: as its text, and as the 32 bytes of its seed;
-- K_val and K_bk: as their 32 bytes each.
+- K_val, K_bk and K_auth, the key that checks a backup and also comes from the recovery key: as their 32 bytes each.
 
 The length rule of the amendment, 32 generated characters or 32 bytes, does not apply to them, because their forms are fixed: the shortest one, the 17 bytes of RK, still gives two pieces of 16 bytes. They are searched in the same places and encodings as the secret values, and each of these forms gets its own planted copy, as every listed form does. The recovery key and K_val are throwaway values made for the fixture. No file holds the text of the age identity, not even for a fixture (PRD PD-138): the test computes it while it runs, and its output does not show it. The fixed start of that text is no secret, so the pieces that lie wholly in it are left out by name.
 
