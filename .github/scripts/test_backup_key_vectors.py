@@ -4,8 +4,8 @@ and PD-142).
 Each vector of that file holds a synthetic recovery key, the seed of its age identity, the SHA-256 of
 the identity text and the age recipient, with tabs between them. The tests compute the seed and the
 SHA-256 again from the recovery key with the Python standard library and compare them.
-Only the form of the recipient is checked: its prefix, alphabet and length, not its checksum and not
-its value. The value stays UNVERIFIED until a run of the spike F5/SP-6 confirms it.
+Only the form of the recipient is checked: its prefix, alphabet, length and checksum, not its value.
+The value stays UNVERIFIED until a run of the spike F5/SP-6 confirms it.
 
 This code is a cross-check of public test values only. It is not constant-time and must never be
 given a real recovery key: it takes the five synthetic keys below and no other.
@@ -76,6 +76,16 @@ def bech32(prefix, data):
 RECIPIENT = re.compile(f"age1pq1[{BECH32}]{{1952}}")
 
 
+def is_well_formed_recipient(text):
+    """Whether text is the Bech32 text of 1216 bytes with the prefix and the checksum of a recipient."""
+    if not RECIPIENT.fullmatch(text):
+        return False
+    number = 0
+    for symbol in text[len("age1pq1") : -6]:
+        number = number * 32 + BECH32.index(symbol)
+    return bech32("age1pq", (number >> 2).to_bytes(1216, "big")) == text
+
+
 def computed_columns(recovery_key):
     """The first three columns of the line for one of the synthetic keys: key, seed, SHA-256."""
     if recovery_key not in SYNTHETIC_KEYS:
@@ -103,7 +113,7 @@ def problems(path):
         *columns, recipient = line.split("\t")
         if columns != computed_columns(key):
             found.append(f"vector {number} differs from the one computed for synthetic key {number}")
-        if not RECIPIENT.fullmatch(recipient):
+        if not is_well_formed_recipient(recipient):
             found.append(f"vector {number} has no well-formed recipient")
     return found
 
@@ -125,7 +135,12 @@ class CommittedVectors(unittest.TestCase):
 
 
 class RefusedFiles(unittest.TestCase):
-    """A file with any fault is refused. Each case starts from five right lines."""
+    """Refused: a file that is missing, is not ASCII or has no line feed at the end, a number of vectors
+    other than five, a key that is not the synthetic key of its line, a wrong seed or SHA-256, another
+    layout, and a malformed recipient.
+    Not refused: a well-formed recipient of another key, and comment lines in any number and place, with
+    any ASCII text, control characters included.
+    The lines that the cases start from all have the recipient of 1216 zero bytes."""
 
     def check(self, lines, ending="\n"):
         with tempfile.TemporaryDirectory() as folder:
@@ -134,7 +149,7 @@ class RefusedFiles(unittest.TestCase):
             return problems(path)
 
     def setUp(self):
-        recipient = "age1pq1" + "q" * 1952
+        recipient = bech32("age1pq", bytes(1216))
         self.right = ["\t".join([*computed_columns(key), recipient]) for key in SYNTHETIC_KEYS]
 
     def test_right_lines_and_comments_pass(self):
@@ -178,8 +193,16 @@ class RefusedFiles(unittest.TestCase):
 
     def test_malformed_recipient_in_each_line(self):
         for i, line in enumerate(self.right):
-            for bad in (line[:-1], line + "q", line[:-1] + "b", line.replace("age1pq1", "age1"), line.rsplit("\t", 1)[0]):
-                with self.subTest(line=i, length=len(bad)):
+            columns = line.rsplit("\t", 1)[0]
+            for case, bad in {
+                "short": line[:-1],
+                "long": line + "q",
+                "alphabet": line[:-1] + "b",
+                "checksum": line[:-7] + "p" + line[-6:],
+                "prefix": columns + "\t" + bech32("age1pz", bytes(1216)),
+                "none": columns,
+            }.items():
+                with self.subTest(line=i, case=case):
                     self.assertTrue(self.check([*self.right[:i], bad, *self.right[i + 1 :]]))
 
     def test_changed_layout(self):
@@ -189,6 +212,7 @@ class RefusedFiles(unittest.TestCase):
 
     def test_no_final_line_feed_and_not_ascii(self):
         self.assertTrue(self.check(self.right, ending=""))
+        self.assertTrue(self.check([*self.right, "# comment"], ending=""))
         self.assertTrue(self.check(["# \u00e9", *self.right]))
 
 
