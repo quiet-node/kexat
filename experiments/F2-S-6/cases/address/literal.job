@@ -1,0 +1,18 @@
+# An address instead of a name.
+# Recorded host: 127.0.0.1
+0010 3132372e302e302e31
+0011 3132372e302e302e31
+0012 @PORT
+# Recorded private: no
+0013 00
+# GET /
+0014 474554
+0015 2f
+0016 
+# Authorization: Bearer <value>
+0017 417574686f72697a6174696f6e
+0018 42656172657220
+0019 @VALUE
+# Total time 55000 ms, idle limit 20000 ms
+001b 0000d6d8
+001c 00004e20

@@ -1,0 +1,5 @@
+read-head
+text HTTP/1.1 101 Switching Protocols\r\n
+text Connection: Upgrade\r\n
+text Upgrade: h2c\r\n
+text \r\n

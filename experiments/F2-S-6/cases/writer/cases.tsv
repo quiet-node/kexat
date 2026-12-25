@@ -1,0 +1,7 @@
+# The exact request that reaches the server. The refusals of the writer are generated from number 101 on.
+id	criterion	what	job	server	core	code	reason	connections	request	reply	end_ms	events
+writer-001	1	GET with the Bearer scheme	get.job	no-content.steps	read	0	0	1	get.request	no-content.reply	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+writer-002	1	POST with headers and a body	post.job	no-content.steps	read	0	0	1	post.request	no-content.reply	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+writer-003	1	PUT with an empty body and the Basic scheme	empty-body.job	no-content.steps	read	0	0	1	empty-body.request	no-content.reply	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+writer-004	1	no second request after a 401 to Bearer	get.job	unauthorized.steps	read	0	0	1	get.request	unauthorized.reply	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+writer-005	1	no second request after a 401 to Basic	empty-body.job	unauthorized.steps	read	0	0	1	empty-body.request	unauthorized.reply	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done

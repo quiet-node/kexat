@@ -3,10 +3,28 @@
 version = 4
 
 [[package]]
+name = "accounts"
+version = "0.0.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
+
+[[package]]
+name = "courier"
+version = "0.0.0"
+dependencies = [
+ "accounts",
+ "exchange",
+ "jobframe",
+ "spike-sys",
+ "test-channel",
+]
 
 [[package]]
 name = "echo-forms"
@@ -38,10 +56,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "job-file"
+version = "0.0.0"
+dependencies = [
+ "jobframe",
+ "spike-sys",
+]
+
+[[package]]
 name = "jobframe"
 version = "0.0.0"
 dependencies = [
  "spike-sys",
+]
+
+[[package]]
+name = "kit"
+version = "0.0.0"
+dependencies = [
+ "courier",
+ "echo-forms",
+ "exchange",
+ "job-file",
+ "jobframe",
+ "spike-sys",
+ "test-channel",
 ]
 
 [[package]]

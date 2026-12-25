@@ -1,0 +1,11 @@
+# Jobs that cannot go on. A stall in trust evaluation comes with TLS. A dropped SYN needs a rule of the packet filter.
+id	criterion	what	job	server	core	code	reason	connections	request	reply	end_ms	events
+stall-001	4	name lookup until the deadline	name.job	hold.steps	read	-	-	0	-	-	deadline	resolve,wiped value,wiped patterns,exit deadline
+stall-002	4	name lookup until a short deadline	name-short.job	hold.steps	read	-	-	0	-	-	deadline	resolve,wiped value,wiped patterns,exit deadline
+stall-003	4	core closes during the name lookup	name.job	hold.steps	close 300	-	-	0	-	-	1300	resolve,wiped value,wiped patterns,exit core-closed
+stall-004	4	core sends a byte during the name lookup	name.job	hold.steps	extra 300	-	-	0	-	-	1300	resolve,wiped value,wiped patterns,exit core-closed
+stall-005	4	slow body until the deadline	get.job	drip.steps	read	-	-	1	-	-	deadline	resolve,connect,wiped head,sent,wiped value,wiped patterns,exit deadline
+stall-006	4	silent server until the idle limit	idle.job	hold.steps	read	9	4	1	-	-	2000	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+stall-007	4	core closes while the server is silent	get.job	hold.steps	close 300	-	-	1	-	-	1300	resolve,connect,wiped head,sent,wiped value,wiped patterns,exit core-closed
+stall-008	4	core sends a byte while the server is silent	get.job	hold.steps	extra 300	-	-	1	-	-	1300	resolve,connect,wiped head,sent,wiped value,wiped patterns,exit core-closed
+stall-009	4	core never reads the reply	get.job	large.steps	deaf	-	-	1	-	-	deadline	resolve,connect,wiped head,sent,wiped value,wiped patterns,exit deadline

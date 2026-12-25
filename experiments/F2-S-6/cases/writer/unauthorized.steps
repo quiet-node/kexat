@@ -1,0 +1,5 @@
+read-head
+text HTTP/1.1 401 Unauthorized\r\n
+text WWW-Authenticate: Basic realm="a"\r\n
+text Content-Length: 0\r\n
+text \r\n

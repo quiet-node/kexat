@@ -1,0 +1,11 @@
+# Which address a job may use. The ranges are tested in the exchange crate. A public address needs the guest.
+id	criterion	what	job	server	core	code	reason	connections	request	reply	end_ms	events
+address-001	1	loopback answer for a public record	loopback.job	hold.steps	read	21	0	0	-	-	any	resolve,wiped value,wiped patterns,reply,exit done
+address-002	1	mapped loopback answer for a public record	mapped.job	hold.steps	read	21	0	0	-	-	any	resolve,wiped value,wiped patterns,reply,exit done
+address-003	1	loopback address as the host of a public record	literal.job	hold.steps	read	21	0	0	-	-	any	resolve,wiped value,wiped patterns,reply,exit done
+address-004	1	update check with a loopback answer	update.job	hold.steps	read	21	0	0	-	-	any	resolve,reply,exit done
+address-005	1	name that does not exist	unknown.job	hold.steps	read	9	1	0	-	-	any	resolve,wiped value,wiped patterns,reply,exit done
+address-006	1	port on which nothing listens	refused.job	-	read	9	2	0	-	-	any	resolve,connect,wiped value,wiped patterns,reply,exit done
+address-007	1	second lookup would give another address	rebinding.job	no-content.steps	read	0	0	1	-	-	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+address-008	1	second address after a refused one	second.job	no-content.steps	read	0	0	1	-	-	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+address-009	1	host of the request is not the recorded one	other-host.job	hold.steps	read	2	0	0	-	-	any	wiped value,reply,exit done

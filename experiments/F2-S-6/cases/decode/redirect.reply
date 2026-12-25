@@ -1,0 +1,5 @@
+status 302
+location https://other.test/next
+header Location: https://other.test/next
+header Content-Length: 0
+body 

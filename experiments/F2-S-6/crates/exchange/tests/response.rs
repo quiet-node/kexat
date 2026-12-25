@@ -120,6 +120,14 @@ fn an_upgrade_is_refused() {
         failure(send(b"\0\0\x12\x04\0\0\0\0\0\r\n")),
         Some(MALFORMED)
     );
+    let response =
+        |value: &str| format!("HTTP/1.1 200 OK\r\nUpgrade: {value}\r\nContent-Length: 0\r\n\r\n");
+    for value in ["h2c", "H2C", "h2, h2c", "websocket ,\th2c"] {
+        assert_eq!(failure(send(response(value))), Some(MALFORMED), "{value:?}");
+    }
+    for value in ["h2", "h2cx", "websocket"] {
+        assert_eq!(failure(send(response(value))), None, "{value:?}");
+    }
 }
 
 #[test]

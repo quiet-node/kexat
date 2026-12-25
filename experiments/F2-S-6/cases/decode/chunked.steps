@@ -1,0 +1,6 @@
+read-head
+text HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n
+text 3\r\nabc\r\n
+wait 50
+text a\r\n0123456789\r\n
+text 0\r\nX-Late: 1\r\n\r\n

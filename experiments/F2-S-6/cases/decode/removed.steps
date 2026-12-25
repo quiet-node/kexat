@@ -1,0 +1,7 @@
+read-head
+text HTTP/1.1 200 OK\r\n
+text Set-Cookie: a=b\r\n
+text Vault-Status: ok\r\n
+text X-Kept: 1\r\n
+text Content-Length: 0\r\n
+text \r\n

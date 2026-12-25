@@ -1,0 +1,18 @@
+# A name whose lookup never ends, with a total time below the limits of a system resolver.
+# Recorded host: stall.test
+0010 7374616c6c2e74657374
+0011 7374616c6c2e74657374
+0012 @PORT
+# Recorded private: yes
+0013 01
+# GET /
+0014 474554
+0015 2f
+0016 
+# Authorization: Bearer <value>
+0017 417574686f72697a6174696f6e
+0018 42656172657220
+0019 @VALUE
+# Total time 5000 ms, idle limit 20000 ms
+001b 00001388
+001c 00004e20

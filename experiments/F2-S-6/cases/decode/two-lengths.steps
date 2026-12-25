@@ -1,0 +1,6 @@
+read-head
+text HTTP/1.1 200 OK\r\n
+text Content-Length: 5\r\n
+text Content-Length: 4\r\n
+text \r\n
+text hello

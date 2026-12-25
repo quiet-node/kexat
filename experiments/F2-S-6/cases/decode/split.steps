@@ -1,0 +1,6 @@
+read-head
+text HTTP/1.1 200 OK\r
+wait 50
+text \nContent-Le
+wait 50
+text ngth: 2\r\n\r\nok

@@ -1,0 +1,6 @@
+read-head
+text HTTP/1.1 200 OK\r\n
+text Content-Encoding: gzip\r\n
+text Content-Length: 2\r\n
+text \r\n
+text \x1f\x8b

@@ -1,0 +1,10 @@
+POST /v1/items HTTP/1.1\r\n
+Host: a127-0-0-1.test:@PORT\r\n
+Content-Type: application/json\r\n
+X-Trace: a, b\r\n
+X-Api-Key: @VALUE\r\n
+Content-Length: 7\r\n
+Accept-Encoding: identity\r\n
+Connection: close\r\n
+\r\n
+{"a":1}

@@ -341,6 +341,9 @@ impl Decoder {
                 scannable &= value.eq_ignore_ascii_case(b"identity");
             } else if name.eq_ignore_ascii_case(b"Content-Range") {
                 scannable = false;
+            } else if name.eq_ignore_ascii_case(b"Upgrade") && offers_h2c(value) {
+                // An offer alone is refused as well (ADR 0020, F2/S-6).
+                return Err(MALFORMED);
             }
         }
         if chunked && length.is_some() {
@@ -361,6 +364,13 @@ impl Decoder {
             None => Step::UntilClose,
         })
     }
+}
+
+/// Whether a list of protocols holds cleartext HTTP/2.
+fn offers_h2c(value: &[u8]) -> bool {
+    value
+        .split(|&byte| byte == b',')
+        .any(|protocol| protocol.trim_ascii().eq_ignore_ascii_case(b"h2c"))
 }
 
 /// Reads the version and the status. The flag says that the version is HTTP/1.0.

@@ -1,0 +1,19 @@
+# Responses of a server and what the core gets for them. The caps are tested in the exchange crate.
+id	criterion	what	job	server	core	code	reason	connections	request	reply	end_ms	events
+decode-001	1	body with a length	get.job	length.steps	read	0	0	1	-	length.reply	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+decode-002	1	chunked body with a trailer	get.job	chunked.steps	read	0	0	1	-	chunked.reply	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+decode-003	1	body that ends with the connection	get.job	close.steps	read	0	0	1	-	close.reply	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+decode-004	1	status without a body	get.job	no-body.steps	read	0	0	1	-	no-body.reply	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+decode-005	1	interim response before the final one	get.job	interim.steps	read	0	0	1	-	interim.reply	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+decode-006	1	redirect is returned and not followed	get.job	redirect.steps	read	0	0	1	-	redirect.reply	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+decode-007	1	cookies and vault headers are removed	get.job	removed.steps	read	0	0	1	-	removed.reply	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+decode-008	1	head in two parts	get.job	split.steps	read	0	0	1	-	split.reply	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+decode-009	1	compressed body	get.job	gzip.steps	read	13	0	1	-	-	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+decode-010	1	partial content	get.job	partial.steps	read	13	0	1	-	-	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+decode-011	2	switch of the protocol	get.job	switch.steps	read	9	6	1	-	-	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+decode-012	2	offer of cleartext HTTP/2	get.job	offer.steps	read	9	6	1	-	-	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+decode-013	2	HTTP/2 connection preface of a server	get.job	http2.steps	read	9	5	1	-	-	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+decode-014	1	body shorter than its length	get.job	short.steps	read	9	5	1	-	-	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+decode-015	1	two different lengths	get.job	two-lengths.steps	read	9	6	1	-	-	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+decode-016	1	length and chunks together	get.job	both-lengths.steps	read	9	6	1	-	-	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done
+decode-017	1	connection closed without a response	get.job	nothing.steps	read	9	5	1	-	-	any	resolve,connect,wiped head,sent,wiped value,wiped patterns,reply,exit done

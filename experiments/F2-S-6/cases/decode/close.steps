@@ -1,0 +1,4 @@
+read-head
+text HTTP/1.1 200 OK\r\n
+text \r\n
+text to the end

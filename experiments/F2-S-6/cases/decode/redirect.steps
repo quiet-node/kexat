@@ -1,0 +1,5 @@
+read-head
+text HTTP/1.1 302 Found\r\n
+text Location: https://other.test/next\r\n
+text Content-Length: 0\r\n
+text \r\n

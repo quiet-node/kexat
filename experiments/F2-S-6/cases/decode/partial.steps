@@ -1,0 +1,6 @@
+read-head
+text HTTP/1.1 206 Partial Content\r\n
+text Content-Range: bytes 0-1/5\r\n
+text Content-Length: 2\r\n
+text \r\n
+text he
