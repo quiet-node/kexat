@@ -16,7 +16,7 @@ Usage: run_experiment_tests.py scripts|crates BASE
   a checksum, and at least one test must pass each time. Finding none to run is printed and
   is no failure. A workspace with packages of crates.io is built only when the list in
   `.github/experiment-crates.toml` names its `Cargo.lock` with the SHA-256 of that file, as
-  the shared base commit holds the list; every other one is printed as not run.
+  the newest commit of `main` holds the list; every other one is printed as not run.
 
 A new test is found by its name alone. The tests that do not run here for another reason are
 named in NOT_RUN with it, and each run prints them. A test or a crate folder that the base
@@ -64,6 +64,8 @@ PYTHON_PASSED = re.compile(r"(?:.*\.\.\. )?ok$")
 CRATE_PASSED = re.compile(r"test result: ok\. [1-9][0-9]* passed")
 FEATURES = re.compile(r"^\[features\]", re.MULTILINE)
 AUDITED = ".github/experiment-crates.toml"
+# The list counts only as main holds it now, whatever base a pull request names.
+MAIN = "refs/remotes/origin/main"
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 
 
@@ -83,12 +85,12 @@ def find(mode, commit):
     return sorted({re.sub(r"/Cargo\.lock$", "/Cargo.toml", path) for path in found})
 
 
-def audited_locks(commit):
-    """Return the list of audited lock files that a commit holds, or raise ValueError when it is damaged."""
-    listing = ["git", "ls-tree", "--name-only", commit, "--", AUDITED]
+def audited_locks():
+    """Return the list of audited lock files that main holds, or raise ValueError when it is damaged."""
+    listing = ["git", "ls-tree", "--name-only", MAIN, "--", AUDITED]
     if not subprocess.run(listing, stdout=subprocess.PIPE, check=True).stdout:
         return {}
-    text = subprocess.run(["git", "show", f"{commit}:{AUDITED}"], stdout=subprocess.PIPE, check=True).stdout
+    text = subprocess.run(["git", "show", f"{MAIN}:{AUDITED}"], stdout=subprocess.PIPE, check=True).stdout
     audited = tomllib.loads(text.decode("utf-8"))
     for lock, entry in audited.items():
         if not isinstance(entry, dict) or set(entry) != {"record", "sha256"}:
@@ -169,12 +171,12 @@ def main():
         found = find(mode, "HEAD")
         shared = subprocess.run(["git", "merge-base", base, "HEAD"], stdout=subprocess.PIPE, check=True, text=True).stdout.strip()
         gone = sorted(set(find(mode, shared)) - set(found))
-        audited = audited_locks(shared)
+        audited = audited_locks() if mode == "crates" else {}
     except subprocess.CalledProcessError:
-        print("::error::git cannot compare the two commits.")
+        print("::error::git cannot compare the two commits or cannot read main.")
         return 2
     except ValueError as error:
-        print(f"::error::{AUDITED} of the base commit is damaged: {error}")
+        print(f"::error::{AUDITED} on main is damaged: {error}")
         return 2
     for path in gone:
         print(f"::error::{path} exists at the base commit but not at the checked-out commit.", flush=True)

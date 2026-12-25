@@ -255,6 +255,7 @@ class CrateTests(ExperimentTests):
     def setUp(self):
         super().setUp()
         self.write("stub/cargo", CARGO, 0o755)
+        self.main()
 
     def crate(self, name, passed=1, status=0, lock=True):
         folder = f"experiments/{name}"
@@ -291,8 +292,8 @@ class CrateTests(ExperimentTests):
 
     def test_packages_of_the_repository_beside_an_outside_crate_are_accepted(self):
         own = '[[package]]\nname = "own"\nversion = "0.1.0"\n'
-        base = self.audited(f"version = 4\n\n{own}\n{locked()}checksum = \"00\"\n")
-        status, output = self.run_check("crates", base)
+        self.audited(f"version = 4\n\n{own}\n{locked()}checksum = \"00\"\n")
+        status, output = self.run_check("crates")
         self.assertEqual(status, 0, output)
         self.assertIn("passed: experiments/F9-S-1/Cargo.toml\n", output)
 
@@ -344,22 +345,29 @@ class CrateTests(ExperimentTests):
         self.assertEqual(self.run_check("crates")[0], 0)
 
     def audited(self, lock=None, **entry):
-        """Write a lock file with one outside crate and a list that names it, and return the commit."""
+        """Write a lock file with one outside crate and a list on main that names it."""
         self.crate("F9-S-1")
         lock = lock or locked() + 'checksum = "00"\n'
         self.write("experiments/F9-S-1/Cargo.lock", lock)
         entry = entry or {"record": "record.md", "sha256": hashlib.sha256(lock.encode()).hexdigest()}
         lines = "".join(f'{key} = "{value}"\n' for key, value in entry.items())
         self.write(".github/experiment-crates.toml", f'["experiments/F9-S-1/Cargo.lock"]\n{lines}')
-        return self.commit()
+        self.main()
+
+    def main(self):
+        """Commit, make that commit the newest one of main, and return it."""
+        head = self.commit()
+        self.git("update-ref", "refs/remotes/origin/main", head)
+        return head
 
     def test_outside_crates_of_an_audited_lock_file_are_built(self):
-        status, output = self.run_check("crates", self.audited())
+        self.audited()
+        status, output = self.run_check("crates")
         self.assertEqual(status, 0, output)
         self.assertIn("audited: experiments/F9-S-1/Cargo.lock: record.md\n", output)
         self.assertIn("passed: experiments/F9-S-1/Cargo.toml\n", output)
 
-    def assert_not_built(self, base):
+    def assert_not_built(self, base=None):
         status, output = self.run_check("crates", base)
         self.assertEqual(status, 0, output)
         self.assertIn("not run: experiments/F9-S-1/Cargo.toml: ", output)
@@ -369,29 +377,44 @@ class CrateTests(ExperimentTests):
     def test_outside_crates_that_no_list_names_are_not_built(self):
         self.audited()
         self.write(".github/experiment-crates.toml", "# empty\n")
-        self.assert_not_built(self.commit())
+        self.main()
+        self.assert_not_built()
         (self.root / ".github/experiment-crates.toml").unlink()
-        self.assert_not_built(self.commit())
+        self.main()
+        self.assert_not_built()
 
-    def test_an_entry_that_the_base_lacks_does_not_count(self):
-        base = self.commit()
+    def test_an_entry_counts_only_while_it_is_on_main(self):
         self.audited()
-        self.assert_not_built(base)
+        listed = self.git("rev-parse", "HEAD")
+        self.git("rm", "-q", ".github/experiment-crates.toml")
+        self.main()
+        self.git("checkout", "-q", listed)
+        self.assert_not_built()
+        self.assert_not_built(listed)
+
+    def test_a_missing_main_stops_the_run(self):
+        self.audited()
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        status, output = self.run_check("crates")
+        self.assertEqual(status, 2, output)
+        self.assertNotIn("cargo test", output)
 
     def test_a_lock_file_that_changed_after_its_audit_is_not_built(self):
-        base = self.audited()
+        self.audited()
         self.write("experiments/F9-S-1/Cargo.lock", locked() + 'checksum = "01"\n')
-        self.assert_not_built(base)
+        self.assert_not_built()
 
     def test_a_list_that_is_damaged_stops_the_run(self):
         for entry in ({"record": "record.md"}, {"sha256": "00"}, {"record": "a", "sha256": "00", "more": "b"}):
             with self.subTest(entry):
-                status, output = self.run_check("crates", self.audited(**entry))
+                self.audited(**entry)
+                status, output = self.run_check("crates")
                 self.assertEqual(status, 2, output)
                 self.assertNotIn("cargo test", output)
         for text in ("[", '"experiments/F9-S-1/Cargo.lock" = "00"\n'):
             with self.subTest(text):
                 self.write(".github/experiment-crates.toml", text)
+                self.main()
                 status, output = self.run_check("crates")
                 self.assertEqual(status, 2, output)
                 self.assertNotIn("cargo test", output)
