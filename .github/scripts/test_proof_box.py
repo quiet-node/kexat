@@ -96,6 +96,10 @@ class ProofBoxTest(unittest.TestCase):
         self.assertIn("memory.max is", self.refused("--limits", self.scratch, str(os.getpid()), "touch", self.mark))
         self.assertIn("only the set environment", self.refused("--probe", json.dumps(self.facts()), "touch", self.mark))
 
+    def test_the_environment_holds_nothing_of_the_caller(self):
+        self.assertEqual(BOX.environment("/scratch"), {
+            "PATH": "/usr/bin:/bin", "HOME": "/scratch", "TMPDIR": "/scratch", "LC_CTYPE": "C.UTF-8"})
+
     def test_the_unit_starts_in_the_scratch_folder_and_ends_at_once(self):
         command = BOX.unit_command(str(self.scratch), 7, ["true"])
         for setting in (f"WorkingDirectory={self.scratch}", "RuntimeMaxSec=7", "KillSignal=SIGKILL"):
