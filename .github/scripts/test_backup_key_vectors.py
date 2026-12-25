@@ -97,8 +97,8 @@ def computed_columns(recovery_key):
 
 
 def problems(path):
-    """What is wrong with a vectors file, as a list. A right file holds one line for each synthetic
-    key, in the order of SYNTHETIC_KEYS, and comment lines that start with #."""
+    """The faults that these tests can see in a vectors file, as a list. A file without one holds one
+    line for each synthetic key, in the order of SYNTHETIC_KEYS, and comment lines that start with #."""
     try:
         text = path.read_bytes().decode("ascii")
     except OSError:
@@ -119,7 +119,8 @@ def problems(path):
 
 
 class KnownAnswers(unittest.TestCase):
-    """The building blocks give published answers, so a wrong vector is not blamed on this file."""
+    """HKDF and Bech32 give published answers, so a fault in them is not taken for a wrong vector. The
+    published Bech32 data fills its last symbol, and the decoding of the recovery key has no such answer."""
 
     def test_hkdf_rfc_5869_case_1(self):
         output = hkdf_sha256(b"\x0b" * 22, bytes(range(13)), bytes(range(0xF0, 0xFA)))
@@ -127,10 +128,13 @@ class KnownAnswers(unittest.TestCase):
 
     def test_bech32_bip_173(self):
         self.assertEqual(bech32("a", b""), "a12uel5l")
+        # The data symbols of this one stand for the numbers 0 to 31, in order.
+        data = bytes.fromhex("00443214c74254b635cf84653a56d7c675be77df")
+        self.assertEqual(bech32("abcdef", data), "abcdef1qpzry9x8gf2tvdw0s3jn54khce6mua7lmqqqxw")
 
 
 class CommittedVectors(unittest.TestCase):
-    def test_committed_file_is_right(self):
+    def test_committed_file_passes(self):
         self.assertEqual(problems(VECTORS), [])
 
 
@@ -168,7 +172,7 @@ class RefusedFiles(unittest.TestCase):
         self.assertTrue(self.check([], ending=""))
 
     def test_extra_line(self):
-        for extra in (self.right[0], "", "0" * 25 + "2\tseed\tdigest\trecipient"):
+        for extra in (self.right[0], "", " # comment", "0" * 25 + "2\tseed\tdigest\trecipient"):
             with self.subTest(extra=extra[:26]):
                 self.assertTrue(self.check([*self.right, extra]))
 
@@ -183,13 +187,23 @@ class RefusedFiles(unittest.TestCase):
         with self.assertRaises(ValueError):
             computed_columns("0" * 25 + "2")
 
-    def test_wrong_seed_or_digest_in_each_line(self):
+    def test_wrong_value_in_each_line_and_column(self):
         for i, line in enumerate(self.right):
-            for column in (1, 2):
-                fields = line.split("\t")
-                fields[column] = fields[column][:-1] + ("0" if fields[column][-1] != "0" else "2")
-                with self.subTest(line=i, column=column):
-                    self.assertTrue(self.check([*self.right[:i], "\t".join(fields), *self.right[i + 1 :]]))
+            fields = line.split("\t")
+            for column, value in enumerate(fields):
+                for case, bad in {
+                    "first symbol": ("0" if value[0] != "0" else "2") + value[1:],
+                    "last symbol": value[:-1] + ("0" if value[-1] != "0" else "2"),
+                    "other case": value.swapcase(),
+                    "space before": " " + value,
+                    "space after": value + " ",
+                    "longer": value + value[-1],
+                }.items():
+                    if bad == value:  # A recovery key of digits only has no other case.
+                        continue
+                    changed = "\t".join([*fields[:column], bad, *fields[column + 1 :]])
+                    with self.subTest(line=i, column=column, case=case):
+                        self.assertTrue(self.check([*self.right[:i], changed, *self.right[i + 1 :]]))
 
     def test_malformed_recipient_in_each_line(self):
         for i, line in enumerate(self.right):
@@ -206,7 +220,12 @@ class RefusedFiles(unittest.TestCase):
                     self.assertTrue(self.check([*self.right[:i], bad, *self.right[i + 1 :]]))
 
     def test_changed_layout(self):
-        for change in (lambda s: s + "\tmore", lambda s: s + " ", lambda s: s + "\r", lambda s: s.replace("\t", " ")):
+        for change in (
+            lambda s: s + "\tmore",
+            lambda s: "\tmore\t".join(s.rsplit("\t", 1)),
+            lambda s: s + "\r",
+            lambda s: s.replace("\t", " "),
+        ):
             with self.subTest(change=change("a\tb")):
                 self.assertTrue(self.check([change(self.right[0]), *self.right[1:]]))
 
