@@ -14,23 +14,26 @@ Usage: run_experiment_tests.py scripts|crates BASE
   and once more with `--all-features` when a manifest in it declares features. It must hold
   a `Cargo.lock` that names only packages of this repository and packages of crates.io with
   a checksum, and at least one test must pass each time. Finding none to run is printed and
-  is no failure.
+  is no failure. A workspace with packages of crates.io is built only when the list in
+  `.github/experiment-crates.toml` names its `Cargo.lock` with the SHA-256 of that file, as
+  the shared base commit holds the list; every other one is printed as not run.
 
-A new test is found by its name alone. The tests that do not run here are named in NOT_RUN
-with the reason, and each run prints them. A test or a crate folder that the base commit has
-and the checked-out commit lacks is a failure, so an intended removal needs a change of this
-file. The base commit is the newest one that BASE and the checked-out commit share, so a test
-that has just landed on the base branch is not taken for a removed one. One failed test does
-not stop the others.
+A new test is found by its name alone. The tests that do not run here for another reason are
+named in NOT_RUN with it, and each run prints them. A test or a crate folder that the base
+commit has and the checked-out commit lacks is a failure, so an intended removal needs a
+change of this file. The base commit is the newest one that BASE and the checked-out commit
+share, so a test that has just landed on the base branch is not taken for a removed one. One
+failed test does not stop the others.
 
 This file runs only on a GitHub-hosted runner, because nothing under `experiments/` may be
 executed on a development machine (ADR 0042, amendment of 2026-12-25). That amendment and
 ADR 0054 say what a test may do and call. A green run is never the result of a spike.
 
 Exit codes: 0 when every test passed; 1 when one failed or is gone, or when no script test
-ran; 2 on a wrong call, another machine or a commit that git cannot read.
+ran; 2 on a wrong call, another machine, a commit that git cannot read or a damaged list.
 """
 
+import hashlib
 import os
 import re
 import subprocess
@@ -39,7 +42,6 @@ import tomllib
 from pathlib import Path
 
 MACOS = "it tests scripts written for macOS and calls macOS programs"
-NO_RECORD = "no record covers the build scripts and the procedural macros of its outside crates"
 NOT_RUN = {
     "experiments/F2-S-5/test-scripts.sh": MACOS,
     "experiments/F3-S3/test-scripts.sh": MACOS,
@@ -48,10 +50,6 @@ NOT_RUN = {
     "experiments/QA-S-1/test-scripts.sh": MACOS,
     "experiments/QA-S-5/test-scripts.sh": MACOS,
     "experiments/TM-SP-27/test-scripts.sh": MACOS,
-    "experiments/F2-S-5/Cargo.toml": "its crates are empty and hold no test",
-    "experiments/F2-S-6/tls/Cargo.toml": NO_RECORD,
-    "experiments/F5-SP-1/Cargo.toml": "it holds no test",
-    "experiments/F5-SP-6/Cargo.toml": NO_RECORD,
 }
 FOUND_BY = {
     "scripts": re.compile(r"experiments/(?:.*/)?(?:test-[^/]*\.sh|test_[^/]*\.py)", re.DOTALL),
@@ -65,7 +63,12 @@ SHELL_PASSED = re.compile(r"ok: ")
 PYTHON_PASSED = re.compile(r"(?:.*\.\.\. )?ok$")
 CRATE_PASSED = re.compile(r"test result: ok\. [1-9][0-9]* passed")
 FEATURES = re.compile(r"^\[features\]", re.MULTILINE)
+AUDITED = ".github/experiment-crates.toml"
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+
+
+class NotRun(Exception):
+    """A test that must not start here, with the reason."""
 
 
 def find(mode, commit):
@@ -80,20 +83,45 @@ def find(mode, commit):
     return sorted({re.sub(r"/Cargo\.lock$", "/Cargo.toml", path) for path in found})
 
 
-def check_sources(lock):
-    """Raise ValueError when a lock file names an outside package without a crates.io checksum."""
-    for package in tomllib.loads(lock.read_text(encoding="utf-8")).get("package", []):
-        # A package without a source is one of this repository.
-        if "source" in package and (package["source"] != CRATES_IO or "checksum" not in package):
+def audited_locks(commit):
+    """Return the list of audited lock files that a commit holds, or raise ValueError when it is damaged."""
+    listing = ["git", "ls-tree", "--name-only", commit, "--", AUDITED]
+    if not subprocess.run(listing, stdout=subprocess.PIPE, check=True).stdout:
+        return {}
+    text = subprocess.run(["git", "show", f"{commit}:{AUDITED}"], stdout=subprocess.PIPE, check=True).stdout
+    audited = tomllib.loads(text.decode("utf-8"))
+    for lock, entry in audited.items():
+        if not isinstance(entry, dict) or set(entry) != {"record", "sha256"}:
+            raise ValueError(f"the entry {lock} does not hold a record and a sha256 and nothing else")
+    return audited
+
+
+def check_outside_crates(lock, audited):
+    """Raise ValueError when an outside package has no crates.io checksum, NotRun when the lock file is not audited."""
+    content = lock.read_bytes()
+    # A package without a source is one of this repository.
+    outside = [package for package in tomllib.loads(content.decode("utf-8")).get("package", []) if "source" in package]
+    for package in outside:
+        if package["source"] != CRATES_IO or "checksum" not in package:
             raise ValueError(f"uses {package['name']}, which is no package of crates.io with a checksum.")
+    if outside:
+        entry = audited.get(str(lock))
+        if entry is None or entry["sha256"] != hashlib.sha256(content).hexdigest():
+            raise NotRun(f"{AUDITED} names no audit of the build code of its outside crates for this Cargo.lock")
+        print(f"audited: {lock}: {entry['record']}", flush=True)
 
 
-def commands_for(path):
-    """Return the commands of a test, their folder and the pattern of a passed check, or raise ValueError with what is wrong."""
+def commands_for(path, audited):
+    """Return the commands of a test, their folder and the pattern of a passed check.
+
+    Raise ValueError with what is wrong, or NotRun when the test must not start here.
+    """
+    if str(path) in NOT_RUN:
+        raise NotRun(NOT_RUN[str(path)])
     if path.name == "Cargo.toml":
         if not path.with_name("Cargo.lock").is_file():
             raise ValueError("has no Cargo.lock beside it.")
-        check_sources(path.with_name("Cargo.lock"))
+        check_outside_crates(path.with_name("Cargo.lock"), audited)
         commands = [["cargo", "test", "--workspace", "--locked"]]
         if any(FEATURES.search(file.read_text(encoding="utf-8")) for file in path.parent.rglob("Cargo.toml")):
             commands.append([*commands[0], "--all-features"])
@@ -141,23 +169,25 @@ def main():
         found = find(mode, "HEAD")
         shared = subprocess.run(["git", "merge-base", base, "HEAD"], stdout=subprocess.PIPE, check=True, text=True).stdout.strip()
         gone = sorted(set(find(mode, shared)) - set(found))
+        audited = audited_locks(shared)
     except subprocess.CalledProcessError:
         print("::error::git cannot compare the two commits.")
+        return 2
+    except ValueError as error:
+        print(f"::error::{AUDITED} of the base commit is damaged: {error}")
         return 2
     for path in gone:
         print(f"::error::{path} exists at the base commit but not at the checked-out commit.", flush=True)
     passed = failed = not_run = 0
     for path in found:
-        reason = NOT_RUN.get(path)
-        if reason is not None:
-            print(f"not run: {path}: {reason}", flush=True)
-            not_run += 1
-            continue
-        print(f"running: {path}", flush=True)
         try:
-            commands, folder, check_passed = commands_for(Path(path))
+            commands, folder, check_passed = commands_for(Path(path), audited)
+            print(f"running: {path}", flush=True)
             for command in commands:
                 run(command, folder, check_passed)
+        except NotRun as reason:
+            print(f"not run: {path}: {reason}", flush=True)
+            not_run += 1
         except (OSError, ValueError) as error:
             print(f"::error::{path} {error}", flush=True)
             failed += 1

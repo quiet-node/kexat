@@ -3,6 +3,7 @@
 No file of the real experiments/ folder is started here.
 """
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -288,12 +289,19 @@ class CrateTests(ExperimentTests):
         self.assertIn("::error::experiments/F9-S-1/Cargo.toml has no Cargo.lock beside it.", output)
         self.assertNotIn("cargo test", output)
 
-    def test_packages_of_the_repository_and_of_crates_io_with_a_checksum_are_accepted(self):
-        self.crate("F9-S-1")
+    def test_packages_of_the_repository_beside_an_outside_crate_are_accepted(self):
         own = '[[package]]\nname = "own"\nversion = "0.1.0"\n'
-        self.write("experiments/F9-S-1/Cargo.lock", f"version = 4\n\n{own}\n{locked()}checksum = \"00\"\n")
+        base = self.audited(f"version = 4\n\n{own}\n{locked()}checksum = \"00\"\n")
+        status, output = self.run_check("crates", base)
+        self.assertEqual(status, 0, output)
+        self.assertIn("passed: experiments/F9-S-1/Cargo.toml\n", output)
+
+    def test_packages_of_the_repository_need_no_entry(self):
+        self.crate("F9-S-1")
+        self.write("experiments/F9-S-1/Cargo.lock", '[[package]]\nname = "own"\nversion = "0.1.0"\n')
         status, output = self.run_check("crates")
         self.assertEqual(status, 0, output)
+        self.assertIn("passed: experiments/F9-S-1/Cargo.toml\n", output)
 
     def test_a_package_from_elsewhere_or_without_a_checksum_fails_and_cargo_does_not_start(self):
         locks = {
@@ -335,26 +343,65 @@ class CrateTests(ExperimentTests):
         )
         self.assertEqual(self.run_check("crates")[0], 0)
 
-    def test_the_named_folders_are_not_run(self):
-        self.crate("F2-S-5")
-        self.crate("F5-SP-1")
-        self.crate("F5-SP-6")
+    def audited(self, lock=None, **entry):
+        """Write a lock file with one outside crate and a list that names it, and return the commit."""
         self.crate("F9-S-1")
-        status, output = self.run_check("crates")
+        lock = lock or locked() + 'checksum = "00"\n'
+        self.write("experiments/F9-S-1/Cargo.lock", lock)
+        entry = entry or {"record": "record.md", "sha256": hashlib.sha256(lock.encode()).hexdigest()}
+        lines = "".join(f'{key} = "{value}"\n' for key, value in entry.items())
+        self.write(".github/experiment-crates.toml", f'["experiments/F9-S-1/Cargo.lock"]\n{lines}')
+        return self.commit()
+
+    def test_outside_crates_of_an_audited_lock_file_are_built(self):
+        status, output = self.run_check("crates", self.audited())
         self.assertEqual(status, 0, output)
-        self.assertIn("not run: experiments/F2-S-5/Cargo.toml: ", output)
-        self.assertIn("not run: experiments/F5-SP-1/Cargo.toml: ", output)
-        self.assertIn("not run: experiments/F5-SP-6/Cargo.toml: ", output)
-        self.assertEqual(output.count("cargo test"), 1)
+        self.assertIn("audited: experiments/F9-S-1/Cargo.lock: record.md\n", output)
+        self.assertIn("passed: experiments/F9-S-1/Cargo.toml\n", output)
+
+    def assert_not_built(self, base):
+        status, output = self.run_check("crates", base)
+        self.assertEqual(status, 0, output)
+        self.assertIn("not run: experiments/F9-S-1/Cargo.toml: ", output)
+        self.assertIn("0 passed, 0 failed, 1 not run", output)
+        self.assertNotIn("cargo test", output)
+
+    def test_outside_crates_that_no_list_names_are_not_built(self):
+        self.audited()
+        self.write(".github/experiment-crates.toml", "# empty\n")
+        self.assert_not_built(self.commit())
+        (self.root / ".github/experiment-crates.toml").unlink()
+        self.assert_not_built(self.commit())
+
+    def test_an_entry_that_the_base_lacks_does_not_count(self):
+        base = self.commit()
+        self.audited()
+        self.assert_not_built(base)
+
+    def test_a_lock_file_that_changed_after_its_audit_is_not_built(self):
+        base = self.audited()
+        self.write("experiments/F9-S-1/Cargo.lock", locked() + 'checksum = "01"\n')
+        self.assert_not_built(base)
+
+    def test_a_list_that_is_damaged_stops_the_run(self):
+        for entry in ({"record": "record.md"}, {"sha256": "00"}, {"record": "a", "sha256": "00", "more": "b"}):
+            with self.subTest(entry):
+                status, output = self.run_check("crates", self.audited(**entry))
+                self.assertEqual(status, 2, output)
+                self.assertNotIn("cargo test", output)
+        for text in ("[", '"experiments/F9-S-1/Cargo.lock" = "00"\n'):
+            with self.subTest(text):
+                self.write(".github/experiment-crates.toml", text)
+                status, output = self.run_check("crates")
+                self.assertEqual(status, 2, output)
+                self.assertNotIn("cargo test", output)
 
     def test_a_workspace_deeper_in_a_folder_is_found_by_its_lock_file(self):
-        self.crate("F2-S-6")
-        self.crate("F2-S-6/tls")
+        self.crate("F9-S-2/part")
         self.crate("F9-S-1/part", status=101)
         status, output = self.run_check("crates")
         self.assertEqual(status, 1, output)
-        self.assertIn("passed: experiments/F2-S-6/Cargo.toml\n", output)
-        self.assertIn("not run: experiments/F2-S-6/tls/Cargo.toml: ", output)
+        self.assertIn("passed: experiments/F9-S-2/part/Cargo.toml\n", output)
         self.assertIn("::error::experiments/F9-S-1/part/Cargo.toml ended with status 101.", output)
 
     def test_a_workspace_with_features_is_tested_again_with_all_of_them(self):
