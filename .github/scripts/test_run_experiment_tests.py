@@ -1,0 +1,212 @@
+"""Tests for run_experiment_tests.py, on made-up test files and a stub cargo in a temporary folder.
+
+No file of the real experiments/ folder is started here.
+"""
+
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+CHECK = Path(__file__).resolve().with_name("run_experiment_tests.py")
+PASSES = '#!/bin/sh\necho "ok: a check"\n'
+
+
+class ExperimentTests(unittest.TestCase):
+    """Builds a small checkout and runs the script in it as the workflow does."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+
+    def write(self, path, text, mode=0o644):
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+        file.chmod(mode)
+
+    def run_check(self, *args, runner="github-hosted"):
+        """Return the exit status and the output of one run; the stub folder comes first in PATH."""
+        env = {**os.environ, "PATH": f"{self.root / 'stub'}:{os.environ['PATH']}"}
+        env.pop("RUNNER_ENVIRONMENT", None)
+        if runner:
+            env["RUNNER_ENVIRONMENT"] = runner
+        done = subprocess.run(
+            [sys.executable, "-I", str(CHECK), *args],
+            cwd=self.root,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=60,
+        )
+        return done.returncode, done.stdout
+
+
+class ScriptTests(ExperimentTests):
+    """The mode `scripts`."""
+
+    def test_runs_every_test_script_and_names_it(self):
+        self.write("experiments/test-top.sh", PASSES)
+        self.write("experiments/F9-S-1/test-guest.sh", PASSES)
+        self.write("experiments/F9-S-1/deep/test-deep.sh", PASSES)
+        status, output = self.run_check("scripts")
+        self.assertEqual(status, 0, output)
+        for name in ("test-top.sh", "F9-S-1/test-guest.sh", "F9-S-1/deep/test-deep.sh"):
+            self.assertIn(f"passed: experiments/{name}\n", output)
+        self.assertIn("3 passed, 0 failed, 0 not run", output)
+
+    def test_starts_a_test_with_the_shell_of_its_first_line(self):
+        self.write("stub/sh", '#!/bin/bash\necho "ok: started by sh"\n', 0o755)
+        self.write("stub/bash", '#!/bin/sh\necho "ok: started by bash"\n', 0o755)
+        self.write("experiments/test-a.sh", "#!/bin/sh\n")
+        self.write("experiments/test-b.sh", "#!/bin/bash\n")
+        status, output = self.run_check("scripts")
+        self.assertEqual(status, 0, output)
+        self.assertIn("ok: started by sh\npassed: experiments/test-a.sh\n", output)
+        self.assertIn("ok: started by bash\npassed: experiments/test-b.sh\n", output)
+
+    def test_another_first_line_fails(self):
+        for first in ("#!/usr/bin/env python3", "#!/bin/zsh", 'echo "ok: no first line"', ""):
+            with self.subTest(first=first):
+                self.write("experiments/test-a.sh", first + "\n")
+                status, output = self.run_check("scripts")
+                self.assertEqual(status, 1, output)
+                self.assertIn("::error::experiments/test-a.sh", output)
+
+    def test_a_failed_test_fails_the_run_and_the_others_still_run(self):
+        self.write("experiments/test-a.sh", '#!/bin/sh\necho "ok: one"\necho "FAILED: two"\nexit 1\n')
+        self.write("experiments/test-b.sh", PASSES)
+        status, output = self.run_check("scripts")
+        self.assertEqual(status, 1, output)
+        self.assertIn("FAILED: two", output)
+        self.assertIn("::error::experiments/test-a.sh ended with status 1.", output)
+        self.assertIn("passed: experiments/test-b.sh\n", output)
+        self.assertIn("1 passed, 1 failed, 0 not run", output)
+
+    def test_a_test_that_reports_no_check_fails(self):
+        self.write("experiments/test-a.sh", '#!/bin/sh\necho "all fine, not ok: at all"\n')
+        status, output = self.run_check("scripts")
+        self.assertEqual(status, 1, output)
+        self.assertIn("::error::experiments/test-a.sh reports no check that passed.", output)
+
+    def test_a_test_that_exists_for_macos_only_is_named_and_not_run(self):
+        self.write("experiments/test-a.sh", PASSES)
+        self.write("experiments/F9-S-1/test-scripts.sh", '#!/bin/bash\ntouch "$0.ran"\n')
+        self.write("experiments/F9-S-1/test_judge.py", "raise SystemExit(1)\n")
+        status, output = self.run_check("scripts")
+        self.assertEqual(status, 0, output)
+        self.assertIn("not run: experiments/F9-S-1/test-scripts.sh: ", output)
+        self.assertIn("not run: experiments/F9-S-1/test_judge.py: ", output)
+        self.assertIn("1 passed, 0 failed, 2 not run", output)
+        self.assertFalse((self.root / "experiments/F9-S-1/test-scripts.sh.ran").exists())
+
+    def test_nothing_to_run_fails(self):
+        self.write("experiments/README.md", "text\n")
+        self.assertEqual(self.run_check("scripts")[0], 1)
+        self.write("experiments/F9-S-1/test-scripts.sh", PASSES)
+        status, output = self.run_check("scripts")
+        self.assertEqual(status, 1, output)
+        self.assertIn("::error::No test ran.", output)
+
+    def test_a_missing_folder_fails(self):
+        self.assertEqual(self.run_check("scripts")[0], 1)
+
+
+CARGO = """#!/bin/sh
+echo "cargo $*"
+cat result
+exit "$(cat status)"
+"""
+
+
+class CrateTests(ExperimentTests):
+    """The mode `crates`."""
+
+    def setUp(self):
+        super().setUp()
+        self.write("stub/cargo", CARGO, 0o755)
+
+    def crate(self, name, passed=1, status=0, lock=True):
+        folder = f"experiments/{name}"
+        self.write(f"{folder}/Cargo.toml", "")
+        if lock:
+            self.write(f"{folder}/Cargo.lock", "")
+        self.write(f"{folder}/result", f"test result: ok. {passed} passed; 0 failed; 0 ignored\n")
+        self.write(f"{folder}/status", f"{status}\n")
+
+    def test_runs_cargo_in_every_folder_with_a_manifest(self):
+        self.crate("F9-S-1")
+        self.crate("F9-S-2")
+        self.write("experiments/F9-S-2/crates/part/Cargo.toml", "")
+        status, output = self.run_check("crates")
+        self.assertEqual(status, 0, output)
+        self.assertIn("passed: experiments/F9-S-1/Cargo.toml\n", output)
+        self.assertIn("passed: experiments/F9-S-2/Cargo.toml\n", output)
+        self.assertEqual(output.count("cargo test --workspace --locked\n"), 2)
+
+    def test_a_failed_test_fails_the_run_and_the_others_still_run(self):
+        self.crate("F9-S-1", status=101)
+        self.crate("F9-S-2")
+        status, output = self.run_check("crates")
+        self.assertEqual(status, 1, output)
+        self.assertIn("::error::experiments/F9-S-1/Cargo.toml ended with status 101.", output)
+        self.assertIn("passed: experiments/F9-S-2/Cargo.toml\n", output)
+
+    def test_a_missing_lock_file_fails_and_cargo_does_not_start(self):
+        self.crate("F9-S-1", lock=False)
+        status, output = self.run_check("crates")
+        self.assertEqual(status, 1, output)
+        self.assertIn("::error::experiments/F9-S-1/Cargo.toml has no Cargo.lock beside it.", output)
+        self.assertNotIn("cargo test", output)
+
+    def test_a_folder_without_a_single_test_fails(self):
+        self.crate("F9-S-1", passed=0)
+        status, output = self.run_check("crates")
+        self.assertEqual(status, 1, output)
+        self.assertIn("reports no check that passed.", output)
+
+    def test_one_test_beside_an_empty_target_is_enough(self):
+        self.crate("F9-S-1")
+        self.write(
+            "experiments/F9-S-1/result",
+            "test result: ok. 0 passed; 0 failed\ntest result: ok. 12 passed; 0 failed\n",
+        )
+        self.assertEqual(self.run_check("crates")[0], 0)
+
+    def test_the_named_folders_are_not_run(self):
+        self.crate("F2-S-5")
+        self.crate("F5-SP-1")
+        self.crate("F9-S-1")
+        status, output = self.run_check("crates")
+        self.assertEqual(status, 0, output)
+        self.assertIn("not run: experiments/F2-S-5/Cargo.toml: ", output)
+        self.assertIn("not run: experiments/F5-SP-1/Cargo.toml: ", output)
+        self.assertEqual(output.count("cargo test"), 1)
+
+    def test_no_folder_with_a_manifest_fails(self):
+        self.write("experiments/README.md", "text\n")
+        self.assertEqual(self.run_check("crates")[0], 1)
+
+
+class PlaceTests(ExperimentTests):
+    """The script starts nothing outside a GitHub-hosted runner, and nothing on a wrong call."""
+
+    def test_refuses_every_other_machine(self):
+        self.write("experiments/test-a.sh", '#!/bin/sh\ntouch "$0.ran"\necho "ok: ran"\n')
+        for runner in (None, "", "self-hosted"):
+            with self.subTest(runner=runner):
+                self.assertEqual(self.run_check("scripts", runner=runner)[0], 2)
+        self.assertFalse((self.root / "experiments/test-a.sh.ran").exists())
+
+    def test_a_wrong_call_is_a_usage_error(self):
+        for args in ((), ("other",), ("scripts", "crates")):
+            with self.subTest(args=args):
+                self.assertEqual(self.run_check(*args)[0], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
