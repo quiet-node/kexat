@@ -425,6 +425,6 @@ Accepted 2026-12-24 by the CTO session under PRD PD-112 (PRD PD-148), with its a
 
 **Reason.** The version check of ADR 0059 compares the number that a caller names with the record's current number. If an edit left the number as it was, two edits that name the same number would both pass, and the later one would overwrite the earlier one unseen.
 
-**What stays open.** Rule 5 of that amendment (an agent may learn the number), the fields that an edit may change, what a version holds of the name, and whether 0.1 has notes and custom fields stay Proposed, pending PRD OQ-161. The serialization of the version payload stays Proposed too, pending PRD OQ-143, OQ-160, OQ-161 and OQ-174 and the review of ADR 0042.
+**What stays open.** Rule 5 of that amendment (an agent may learn the number), the fields that an edit may change, whether an edit keeps the earlier version, what a version holds of the name, and whether 0.1 has notes and custom fields stay Proposed, pending PRD OQ-161. The serialization of the version payload stays Proposed too, pending PRD OQ-143, OQ-160, OQ-161 and OQ-174 and the review of ADR 0042.
 
 **Security implications.** No guard is loosened, no field becomes readable to an agent and no security claim is added.
