@@ -1,0 +1,237 @@
+# Compares the SQLCipher source in the pinned crate sqlcipher-src with the source that the signed SQLCipher release generates (ADR 0013, amendment "the SQLCipher version and its source crate", item 2).
+#
+# Started by hand only. The maintainers agreed on 2026-12-24 to the first run, for the version below; its result is recorded on ticket #228. After that, a run needs a new pin, set through an ADR, and its own approval on its ticket (ADR 0054, amendment "programs for the SQLCipher source comparison"). A change of the pin edits the env block below, the key file and the same values in the test, and nothing else here.
+#
+# This workflow runs the source generator of another project. So: the tag's signature, its commit and the crate's hash are checked before any file of either is unpacked or run; the token only reads and is not kept by the checkout; there is no secret, no cache and no artifact; nothing is installed; no output reaches a build of Kexat. That amendment of ADR 0054 admits gpg (with gpg-agent, and gpgconf with gpg-connect-agent, for the test), make, cc, git, curl, tar with gzip and sha256sum for this workflow and for its test, .github/scripts/test_sqlcipher_source_comparison.py; the shell and the base utilities are the image's own (ADR 0054, item 1).
+#
+# Two jobs, because the generator could change any later step of its own job. The job "generate" runs it and hands over three SHA-256 values, nothing else. The job "compare" starts on a fresh machine, never fetches or runs a file of the release, and decides the result.
+#
+# A difference is a failed comparison. Do not change an option, a file or this workflow to make one disappear.
+name: SQLCipher source comparison
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_URL: https://github.com/sqlcipher/sqlcipher.git
+  RELEASE_TAG: v4.21.0
+  # ADR 0013 records these (amendments of 2026-12-24): the tag object, its commit, the SHA-256 of the maker's key file, and the full fingerprints of the signing subkey and of the primary key it belongs to.
+  TAG_OBJECT: 790c984da6e0afdb1ee4e7f3cd318b219c5263b9
+  RELEASE_COMMIT: 367f8d64f4252a7c1dd478a56ebe4b31c66b1867
+  KEY_FILE_SHA256: b5fa10e62b50478db1236f3a8c7157074d71450a1f6a245eb77a71802202eefd
+  SIGNING_KEY: A4EA79E649E745B92117A56F0CB99EE267FD0322
+  PRIMARY_KEY: D83F5F9EB811D6E6B4A0D9C5D1FA3A2A97ED25C2
+  CRATE_URL: https://static.crates.io/crates/sqlcipher-src/sqlcipher-src-421.0.0%2Bsqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2.crate
+  CRATE_SHA256: dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899
+  # A build gets the crate's files from cargo, but the job compare gets them from tar. Both programs unpacked this one crate file on 2026-12-25, and the 440 files they wrote were equal; cargo added a marker of its own, .cargo-ok (#228 has the record). Nothing is known about another crate file, so a new pin needs the same trial with that file.
+  # The three files that decide what the crate offers to a build. A new pin needs a new reading: enter a hash only after reading the file itself and confirming that Cargo.toml has `build = false` and makes src/lib.rs the library, that in src/lib.rs source_dir() is the crate's folder sqlcipher, SOURCE_FILE is sqlcipher.c and HEADER_FILE is sqlite3.h, the files compared below, and that src/libtomcrypt_sources.rs lists only files of the folder libtomcrypt. Those are not compared, because libsqlite3-sys 0.41.0 compiles only SOURCE_FILE (ADR 0013): confirm that too for a new version of libsqlite3-sys. If the crate has a build script, or offers any other file, this workflow does not cover it: change the check first.
+  LIB_SHA256: a35362a1d3108819f177b31ba000ae53933217b9d129cdab99cca9d43d6ee8d3
+  MANIFEST_SHA256: 71e58e573514b3ecca3ada63a18f6dd2ef3f2079f1edea99163139d47ff059e3
+  LIST_SHA256: 34c2b8895ccb026069a0f7b2fd5375d79f828ae07cfd3c09426d3c58714e365a
+  # Applied after `cat -v` to the output, errors included, of every command that downloads or reads the key file, the release or the crate and can print text from it. The runner acts on a line that starts with "::" and on "##[" anywhere in a line, and a carriage return also starts a line for it.
+  MARK: 's/##\[/##\\[/g; s/^/| /'
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  generate:
+    name: generate
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      sqlite3_c: ${{ steps.hashes.outputs.sqlite3_c }}
+      sqlite3_h: ${{ steps.hashes.outputs.sqlite3_h }}
+      sqlite3ext_h: ${{ steps.hashes.outputs.sqlite3ext_h }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Record the image and the tools
+        run: |
+          echo "image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+          uname -srm
+          for tool in sh bash git gpg gpg-agent gpgconf gpg-connect-agent make cc as ld curl tar gzip sha256sum awk cat cmp cp cut diff env find grep mkdir mv readlink rm sed sleep sort touch uname wc xargs; do
+            path="$(command -v "$tool")" || { echo "::error::The program $tool is missing."; exit 1; }
+            echo "$tool: $(readlink -f "$path"), $("$tool" --version 2>&1 < /dev/null | awk '/[0-9]\.[0-9]/ && !n++ { print } END { if (!n) print "prints no version, see its package" }')"
+          done
+          # Recorded, never run: the release's own Tcl interpreter is used (ADR 0054).
+          echo "tclsh on the image: $(command -v tclsh || echo none)"
+          # The release's configure script and makefile may call any program of /usr/bin, so every package of the image is recorded with its version.
+          echo "packages of the image:"
+          awk -F': ' '$1 == "Package" { name = $2 } $1 == "Status" { installed = ($2 ~ / installed$/) } $1 == "Version" && installed { print name, $2 }' /var/lib/dpkg/status
+
+      # Fetches the tag without checking out a file. The key file is the one the maker publishes, unchanged. What counts is that the recorded key signed while this file shows it as valid, not whether the key is valid on the day of the run (ADR 0013).
+      - name: Check the signature of the release tag
+        run: |
+          mkdir "$RUNNER_TEMP/compare"
+          cd "$RUNNER_TEMP/compare"
+          mkdir -m 700 gnupg
+          export GNUPGHOME="$PWD/gnupg"
+          key_file="$GITHUB_WORKSPACE/.github/sqlcipher-release-key.gpg"
+          echo "$KEY_FILE_SHA256  $key_file" | sha256sum --check --strict
+          gpg --batch --quiet --import "$key_file" 2>&1 | cat -v | sed "$MARK"
+          # One line for each key: fingerprint, creation time, expiry time (99999999999 for a key without one). A revoked key gets no expiry time and is refused below: for a key that is revoked and expired, gpg reports only the expiry with the signature.
+          {
+            gpg --batch --with-colons --with-subkey-fingerprint --list-keys | awk -F: '
+              $1 == "pub" || $1 == "sub" { created = $6; expires = ($2 == "r" ? "" : $7 ? $7 : "99999999999") }
+              $1 == "fpr" { print $10, created, expires }
+            ' > keys.txt
+            cat keys.txt
+          } 2>&1 | cat -v | sed "$MARK"
+          git init --quiet --bare release.git
+          for pause in 5 20 0; do
+            git -C release.git fetch --quiet --depth 1 --no-tags "$RELEASE_URL" "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG" 2>&1 | cat -v | sed "$MARK" && break
+            sleep "$pause"
+          done
+          tag_object="$(git -C release.git rev-parse --verify "refs/tags/$RELEASE_TAG")"
+          commit="$(git -C release.git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")"
+          echo "tag object: $tag_object"
+          echo "commit: $commit"
+          [ "$tag_object" = "$TAG_OBJECT" ] || { echo "::error::The tag is not the recorded tag object."; exit 1; }
+          [ "$commit" = "$RELEASE_COMMIT" ] || { echo "::error::The tag does not point to the recorded commit."; exit 1; }
+          # The name inside the signed object: a signed tag of another version could be served under this one.
+          [ "$(git -C release.git for-each-ref --format='%(tag)' "refs/tags/$RELEASE_TAG")" = "$RELEASE_TAG" ] || { echo "::error::The signed tag object names another tag."; exit 1; }
+          # git also reports a failure for a key that has expired since it signed, so its exit code is not used: the lines of gpg decide.
+          git -C release.git verify-tag --raw "$RELEASE_TAG" 2> signature.txt || true
+          cat -v signature.txt | sed "$MARK"
+          # The first list holds what gpg 2.4.4 prints for one good signature, without data of its own, when nobody has told gpg how far to trust the key (TRUST_UNDEFINED), and also when the key has expired since (EXPKEYSIG, KEYEXPIRED). Any other keyword fails the run, for example one for a bad signature or a revoked key.
+          # VALIDSIG appears only for a correct signature. It names the key that signed, the time of the signature, in field 10 the digest and, last, the primary key. The digests 8, 9 and 10 are SHA-256, SHA-384 and SHA-512.
+          awk -v signer="$SIGNING_KEY" -v primary="$PRIMARY_KEY" '
+            function valid_at(key, time) { return from[key] ~ /^[0-9]+$/ && to[key] ~ /^[0-9]+$/ && from[key] + 0 <= time + 0 && time + 0 < to[key] + 0 }
+            FILENAME == "keys.txt" { from[$1] = $2; to[$1] = $3; next }
+            $1 != "[GNUPG:]" { next }
+            $2 !~ /^(NEWSIG|KEY_CONSIDERED|KEYEXPIRED|SIG_ID|GOODSIG|EXPKEYSIG|VALIDSIG|TRUST_UNDEFINED)$/ { bad = 1 }
+            $2 == "GOODSIG" || $2 == "EXPKEYSIG" { good++ }
+            $2 == "VALIDSIG" { valid++; if ($3 != signer || $NF != primary || !valid_at(signer, $5) || !valid_at(primary, $5)) bad = 1 }
+            $2 == "VALIDSIG" && $10 != 8 && $10 != 9 && $10 != 10 { bad = 1 }
+            END { exit !(good == 1 && valid == 1 && !bad) }
+          ' keys.txt signature.txt || { echo "::error::The recorded key did not sign this tag while it was valid, or gpg reports something that this check does not accept."; exit 1; }
+
+      # Runs code of the release, so it starts from an empty environment and its output is marked.
+      - name: Generate the source from the release
+        run: |
+          cd "$RUNNER_TEMP/compare"
+          mkdir release home
+          { git -C release.git archive "$RELEASE_COMMIT" | tar -x -C release; } 2>&1 | cat -v | sed "$MARK"
+          cd release
+          run() {
+            echo "+ $*"
+            env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP/compare/home" LC_ALL=C CCACHE=none "$@" 2>&1 | cat -v | sed "$MARK"
+          }
+          # configure tries ./jimsh0 before any Tcl shell of the image, and --disable-tcl stops its search for one.
+          run cc -o jimsh0 autosetup/jimsh0.c
+          run ./jimsh0 --version
+          run ./configure --disable-tcl
+          grep -E '^(CC|B\.cc|B\.tclsh|CFLAGS\.jimsh|OPT_FEATURE_FLAGS) *=' Makefile | cat -v | sed "$MARK"
+          # make itself says which interpreter it takes, because a later line or an included makefile can set the value again. The command after it names the interpreter once more, against a value that is set for one target only.
+          run make --eval 'interpreter: ; @: $(info interpreter: $(B.tclsh))' interpreter | awk '{ print } $0 == "| interpreter: ./jimsh" { found = 1 } END { exit !found }' || { echo "::error::The release's own Tcl interpreter is not the one that generates the source."; exit 1; }
+          run make B.tclsh=./jimsh sqlite3.c
+          run ./jimsh --version
+
+      - name: Hash the generated files
+        id: hashes
+        run: |
+          cd "$RUNNER_TEMP/compare/release"
+          sha256sum sqlite3.c sqlite3.h sqlite3ext.h
+          {
+            echo "sqlite3_c=$(sha256sum < sqlite3.c | cut -c 1-64)"
+            echo "sqlite3_h=$(sha256sum < sqlite3.h | cut -c 1-64)"
+            echo "sqlite3ext_h=$(sha256sum < sqlite3ext.h | cut -c 1-64)"
+          } >> "$GITHUB_OUTPUT"
+
+      # For the record only, because it runs after the generator: the whole difference of each pair, if there is one. The next job decides, so a failure here, for example of the download, does not stop it.
+      - name: Show the raw difference
+        continue-on-error: true
+        run: |
+          cd "$RUNNER_TEMP/compare"
+          curl --fail --silent --show-error --location --proto '=https' --max-time 120 --retry 3 --retry-all-errors --output package.crate "$CRATE_URL" 2>&1 | cat -v | sed "$MARK"
+          echo "$CRATE_SHA256  package.crate" | sha256sum --check --strict
+          mkdir crate
+          tar -xzf package.crate -C crate --strip-components=1 --no-same-owner 2>&1 | cat -v | sed "$MARK"
+          show() {
+            echo "Difference between $1 of the release and sqlcipher/$2 of the crate:"
+            if cmp "release/$1" "crate/sqlcipher/$2"; then
+              echo "none, byte for byte"
+              return
+            fi
+            diff --text "release/$1" "crate/sqlcipher/$2" > difference.txt || [ "$?" = 1 ]
+            echo "$(wc -l < difference.txt) lines:"
+            cat -v difference.txt | sed "$MARK"
+          }
+          show sqlite3.c sqlcipher.c
+          show sqlite3.h sqlite3.h
+          show sqlite3ext.h sqlite3ext.h
+
+  compare:
+    name: compare
+    needs: generate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Record the image and the tools
+        run: |
+          echo "image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+          uname -srm
+          for tool in bash curl tar gzip sha256sum awk cat cut find grep mkdir readlink sed sort uname xargs; do
+            path="$(command -v "$tool")" || { echo "::error::The program $tool is missing."; exit 1; }
+            echo "$tool: $(readlink -f "$path"), $("$tool" --version 2>&1 < /dev/null | awk '/[0-9]\.[0-9]/ && !n++ { print } END { if (!n) print "prints no version, see its package" }')"
+          done
+
+      - name: Check the hash of the crate file
+        run: |
+          mkdir "$RUNNER_TEMP/compare"
+          cd "$RUNNER_TEMP/compare"
+          curl --fail --silent --show-error --location --proto '=https' --max-time 120 --retry 3 --retry-all-errors --output package.crate "$CRATE_URL" 2>&1 | cat -v | sed "$MARK"
+          echo "$CRATE_SHA256  package.crate" | sha256sum --check --strict
+
+      - name: List every file of the crate
+        run: |
+          cd "$RUNNER_TEMP/compare"
+          mkdir crate
+          tar -xzf package.crate -C crate --strip-components=1 --no-same-owner 2>&1 | cat -v | sed "$MARK"
+          cd crate
+          # The list holds regular files only, so nothing else may be there, for example a link.
+          find . ! -type f ! -type d 2>&1 > ../others.txt | cat -v | sed "$MARK"
+          [ ! -s ../others.txt ] || { cat -v ../others.txt | sed "$MARK"; echo "::error::The crate holds something that is neither a regular file nor a folder."; exit 1; }
+          {
+            find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > ../files.txt
+            cat ../files.txt
+          } 2>&1 | cat -v | sed "$MARK"
+
+      - name: Check which files the crate hands to the build
+        run: |
+          cd "$RUNNER_TEMP/compare"
+          for file in "$LIB_SHA256  ./src/lib.rs" "$LIST_SHA256  ./src/libtomcrypt_sources.rs" "$MANIFEST_SHA256  ./Cargo.toml"; do
+            grep -xF "$file" files.txt || { echo "::error::The crate does not hold the recorded file: $file"; exit 1; }
+          done
+          echo "These are the files read for this pin: the crate offers sqlcipher/sqlcipher.c and sqlcipher/sqlite3.h to a build."
+          echo "It also offers files of LibTomCrypt. They are not compared: libsqlite3-sys does not compile them (ADR 0013)."
+
+      # Two files with the same SHA-256 are the same byte for byte.
+      - name: Compare the source files
+        env:
+          SQLITE3_C: ${{ needs.generate.outputs.sqlite3_c }}
+          SQLITE3_H: ${{ needs.generate.outputs.sqlite3_h }}
+          SQLITE3EXT_H: ${{ needs.generate.outputs.sqlite3ext_h }}
+        run: |
+          cd "$RUNNER_TEMP/compare/crate/sqlcipher"
+          failed=0
+          compare() {
+            [[ "$2" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::No SHA-256 of the generated $1 arrived."; exit 1; }
+            crate_hash="$(sha256sum < "$3" | cut -c 1-64)"
+            echo "release $1: $2"
+            echo "crate sqlcipher/$3: $crate_hash"
+            [ "$2" = "$crate_hash" ] || { failed=1; echo "::error::DIFFERENT: $1 of the release and sqlcipher/$3 of the crate"; }
+          }
+          compare sqlite3.c "$SQLITE3_C" sqlcipher.c
+          compare sqlite3.h "$SQLITE3_H" sqlite3.h
+          compare sqlite3ext.h "$SQLITE3EXT_H" sqlite3ext.h
+          [ "$failed" = 0 ] || { echo "::error::The comparison failed. Report it on the ticket of this run, with the output of the step 'Show the raw difference' of the job generate. If that step failed, report that the raw difference is missing."; exit 1; }
+          echo "Every compared file is identical."
