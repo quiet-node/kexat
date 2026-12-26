@@ -587,7 +587,7 @@ On a T2 volume of controlled size mounted at the data path (a sparse disk image)
 | ID | Case | Expected |
 |---|---|---|
 | FI-05 | Backup courier blocked: app killed or destination unreachable for hours, then restored | Newest snapshot held; snapshots resume; no duplicates that confuse restore |
-| FI-06 | Backup pipeline regression: a build whose snapshots cannot restore (simulated by a bad encoder in a test build) | Pre-encryption check refuses to write; "backup failed" notice; pipeline self-test at first start of each build and weekly (REL-04) catches it |
+| FI-06 | Backup pipeline regression: a build whose snapshots cannot restore (simulated by a bad encoder in a test build) | Pre-encryption check refuses to write; "backup failed" notice; the core enters `degraded` with "database damaged" (ADR 0015 amendment of 2026-12-25 on the snapshot image, Proposed, its point 4); pipeline self-test at first start of each build and weekly (REL-04) catches it |
 | FI-07 | Core hung (worker stalled) and core unreachable | Heartbeat older than 15 seconds shows "Kexat not responding"; agents get `vault_unavailable` after the per-call deadline (for 0.1 `http_request` see the exception in SA 4.1); no automatic restart (REL-07) |
 | FI-09 | Helper crash, hang, or lies (wrong, oversize, or contradictory replies) | That request refused; nothing else affected; core never trusts the reply (ADR 0005) |
 | FI-10 | App killed during a popup, during unlock, during a backup courier write | Popup ends `no_answer`; unlock and backups wait; Free continues; "app was stopped" shown; launchd relaunches |
