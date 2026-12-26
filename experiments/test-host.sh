@@ -252,15 +252,16 @@ prepared() { # a home in which "before" has run and the disk image is deleted
 # ---- The text of host.sh and guest.sh ----
 # For the lines that no case runs. Prints each word of a script that stands where a command can
 # stand and that the file $1 does not hold, and each line that lets find or awk run or delete
-# something. It finds a new command in a script; it is no proof against someone who hides one.
+# something, or that reads in another script. It finds a new command in a script; it is no proof
+# against someone who hides one.
 # Limit: text between two apostrophes, such as an awk program, is searched only for those lines.
 # Limit: a word that the lists below name as text is not found where it is a command.
 unknown_words() { # reads the script
     {
         code="$(grep -v '^[[:space:]]*#')"
-        printf '%s\n' "$code" | grep -E ' -(exec|ok)(dir)?( |$)| -delete( |$)|system *\(|getline|\| *"'
+        printf '%s\n' "$code" | grep -E ' -(exec|ok)(dir)?( |$)| -delete( |$)|system *\(|getline|\| *"|(^|[;&|])[[:space:]]*\. '
         words="$(printf '%s\n' "$code" |
-            sed -E -e "/<< 'EOF'\$/,/^EOF\$/d" -e "/awk ([^']*'[^']*')*[^']*'[^']*\$/,/'/{/'/!d;}" -e "s/'[^']*'/'/g" \
+            sed -E -e "/<< 'EOF'\$/,/^EOF\$/{/<< 'EOF'\$/!d;}" -e "/awk ([^']*'[^']*')*[^']*'[^']*\$/,/'/{/'/!d;}" -e "s/'[^']*'/'/g" \
                 -e 's/=\(\)?/=/g' -e 's/[0-9]*[<>]&[0-9-]//g' -e 's/ do( |$)/;/g' |
             tr ';&|()`' '[\n*]' |
             sed -E -e :a -e 's/^[[:space:]]+//' -e 's/^(if|then|elif|else|do|while|until|time|[!{])( |$)//' -e ta \
@@ -297,7 +298,7 @@ step probe /bin/bash ./run.sh "$mode"
 EOF
 functions() { sed -n 's/^\([a-z_]*\)() .*/\1/p' "$1"; }
 { cat texts; ls bin; functions "$here/host.sh"; printf '%s\n' '[' case cd do done echo esac exit export false fi for printf pwd read return set umask; } > known-host
-{ cat texts; functions "$here/F3-S3/guest.sh"; printf '%s\n' '[' '[[' case cd continue die dirname do done echo esac exit fi for grep gzip id local printf require_guest return set shift sysctl tar tee umask; } > known-guest
+{ cat texts; functions "$here/F3-S3/guest.sh" | grep -vx step; printf '%s\n' '[' '[[' case cd continue die dirname do done echo esac exit fi for grep gzip id local printf require_guest return set shift sysctl tar tee umask; } > known-guest
 new="$(grep -vxFf exact "$here/host.sh" | unknown_words known-host)"
 [ -z "$new" ]
 check "host.sh calls only the commands that the test knows, in every line: $new" $?
@@ -308,6 +309,8 @@ new="$(grep -vxFf exact "$here/F3-S3/guest.sh" | unknown_words known-guest)"
 check "guest.sh calls only the commands that the test knows, in every line: $new" $?
 [ -n "$(unknown_words known-host < /dev/null)" ] && [ -n "$(unknown_words no-list < "$here/host.sh")" ]
 check "an empty text, or a list that is missing, is no proof" $?
+echo 'step cleanup rm -rf x' | unknown_words known-guest | grep -qx step
+check "a new line of guest.sh that starts a command through step is found" $?
 # The word that must be found, or = for the whole line, then the text, with @ for a new line.
 while read -r word line; do
     [ "$word" != = ] || word="$line"
@@ -351,6 +354,10 @@ rm X=1 case x in; rm y; (echo x)
 reboot grep -q x <(id); reboot
 rm echo $$'\'; rm y #'
 rm x=(a b); rm y
+osascript osascript << 'EOF'@x@EOF
+rm rm y; cat << 'EOF'@x@EOF
+= . "$here/extra.sh"
+= echo x && . ./extra.sh
 = find x -exec rm {} \;
 = find x -execdir rm {} \;
 = find x -ok rm {} \;

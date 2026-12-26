@@ -26,7 +26,7 @@ commit='<commit>'
 folder="$(mktemp -d "$HOME/kexat-scripts.XXXXXX")" && cd "$folder" &&
 curl --proto '=https' -fsS --remote-name-all "https://raw.githubusercontent.com/quiet-node/kexat/$commit/experiments/{host.sh,verify-clean.sh,check-report.sh}" &&
 shasum -a 256 -c << 'EOF'
-1d74fad685a50d3e8f7fd385d2d35aa89a4167d5ef27fcd0efc63e926382613e  host.sh
+af33267ccb3735c591675bbb69b9a3133967acb99b2f170c74d610474c13cb79  host.sh
 731b8469a86d3be9cb0f32691225c7de9ee9be06d93c178b385a759144aeee00  verify-clean.sh
 de1072cf1d036e2398fe5865823e1161af678087236c784e18fbd731ac5f4c05  check-report.sh
 EOF
