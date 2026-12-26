@@ -630,12 +630,21 @@ class WorkspaceTests(ExperimentTests):
         self.assertEqual(status, 0, output)
         self.assertIn("Rust tests not run: experiments: ", output)
 
-    def test_names_a_workspace_that_a_test_made_unreadable(self):
-        self.write("experiments/test-a.sh", f"{PASSES}chmod 0 experiments/F9-S-1/part\n")
+    def test_names_a_workspace_whose_manifest_a_test_changes(self):
+        self.write("experiments/test-a.sh", f"{PASSES}: > experiments/F9-S-1/part/Cargo.toml\n")
         self.write("experiments/F9-S-1/Cargo.toml", "")
-        self.write("experiments/F9-S-1/part/Cargo.toml", "")
+        self.write("experiments/F9-S-1/part/Cargo.toml", "[workspace]\n")
         status, output = self.run_check()
         self.assertEqual(status, 0, output)
+        self.assertIn("Rust tests not run: experiments/F9-S-1/part: ", output)
+
+    def test_names_a_workspace_whose_manifest_is_a_submodule(self):
+        self.write("experiments/test-a.sh", PASSES)
+        self.write("experiments/F9-S-1/Cargo.toml", "")
+        self.git("init", "-q", "experiments/F9-S-1/part/Cargo.toml")
+        self.git("-C", "experiments/F9-S-1/part/Cargo.toml", "commit", "-q", "--allow-empty", "-m", "test")
+        status, output = self.run_check()
+        self.assertEqual(status, 1, output)
         self.assertIn("Rust tests not run: experiments/F9-S-1/part: ", output)
 
     def test_a_workspace_alone_is_no_test(self):

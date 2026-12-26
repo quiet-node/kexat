@@ -349,6 +349,9 @@ class HarnessTest(unittest.TestCase):
         job = re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job)
         self.assertEqual(job, EXPERIMENT_JOB)
 
+    def test_a_comment_at_the_job_of_the_experiment_code_says_that_no_rust_test_runs(self):
+        self.assertRegex(HARNESS.read_text(encoding="utf-8"), r"\n  #[^\n]* No Rust test runs[^\n]*\n  experiment-tests:\n")
+
 
 if __name__ == "__main__":
     unittest.main()

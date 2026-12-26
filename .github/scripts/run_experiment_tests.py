@@ -16,7 +16,9 @@ other name is refused, also `utf8` and a name that Python does not know. Each of
 counts, since `python3 -x` skips the first one. No `.gitattributes` may stand under
 `experiments/` or in the root of the repository, where it can make the checkout differ from the
 commit. While one of these rules is broken, no test starts and the run fails. The rules do not
-promise that a review sees everything, and they do not judge what a file does.
+promise that a review sees everything, and they do not judge what a file does. The files are
+checked once, before the first test starts: what one test changes, adds or leaves running for a
+later one is not always noticed.
 
 Every file there named `test-*.sh` or `test_*.py`, at any depth, is a test. Another `.sh`,
 `.bash` or `.py` file is a failure when its name, in any letter case, is `test` or `tests`,
@@ -325,6 +327,7 @@ def main():
             refused += 1
     if refused:
         print(f"No test was started, because {REFUSED}.")
+    workspaces = workspaces_in(head)  # Read before a test can change them.
     passed = failed = not_run = 0
     for path in tests:
         try:
@@ -341,7 +344,7 @@ def main():
             print(f"passed: {shown(path)}", flush=True)
             passed += 1
     print(f"{passed} passed, {failed} failed, {not_run} not run")
-    for folder in workspaces_in(head):
+    for folder in workspaces:
         print(f"Rust tests not run: {shown(folder)}: {NO_CARGO}")
     print(NO_RESULT)
     if not any(path.endswith(".sh") and path not in NOT_RUN for path in tests):
