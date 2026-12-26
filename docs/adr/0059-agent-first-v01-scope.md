@@ -1476,16 +1476,16 @@ Proposed with the ADR 0057 amendment of 2026-12-25 on the same subject, and acce
 
 ## Amendment (2026-12-26): segment files in the restore and the staged backup of 0.1 (Proposed)
 
-Status of this amendment: Proposed. Date: 2026-12-26. It carries the ADR 0015 amendment of 2026-12-26 on the backup files of closed log segments (Proposed, PRD OQ-190 (i)), which defines "run", into the 0.1 amendments of 2026-12-22 on the copier, on the first backup check and on restore. These speak of one file in `staged/` and one last snapshot. "Point" means a point of the restore amendment.
+Status of this amendment: Proposed. Date: 2026-12-26. It carries the ADR 0015 amendment of 2026-12-26 on the backup files of closed log segments (Proposed, PRD OQ-190 (i)), which defines "run" and "uncounted segment", into the 0.1 amendments of 2026-12-22 on the copier, on the first backup check and on restore. These speak of one file in `staged/` and one last snapshot. "Point" means a point of the restore amendment.
 
 **Decision.**
 
-1. **Space (point 3).** The space check counts the missing segment files of the last snapshot and all segment files of the first backup.
-2. **Write hold (point 4).** During the hold the core still writes to the generation in force, for the last snapshot only: the SHA-256 and the Backup record of each missing segment file, and the Backup record of that snapshot.
-3. **Last snapshot (point 5).** It is a run. When the restore stops or is cancelled, the segment files that this run has finished stay with their records, and nothing else has changed. If a damaged closed segment prevents the snapshot, the restore stops, as that point says. Whether the owner may go on without it is open (PRD OQ-190 (h)).
+1. **Space (point 3).** The space check counts the files of uncounted segments for the last snapshot and all segment files of the first backup.
+2. **Write hold (point 4).** During the hold the core still writes to the generation in force, for the last snapshot only: the SHA-256 and the Backup record for the file of each uncounted segment, and the Backup record of that snapshot.
+3. **Last snapshot (point 5).** It is a run. When the restore ends without a commit, only the files that this run has finished stay, with their records. If a damaged closed segment prevents the snapshot, the restore stops, as that point says. Whether the owner may go on without it is open (PRD OQ-190 (h)).
 4. **First backup (point 7).** It is the snapshot and the segment files of the new generation. All of them are written to `backups/staged/`, and the rules for the file there hold for each. The first half of the check opens each of them with the new recovery key (SA 6.14 step 6). The check file `kexat-setup-check.age` is a copy of the snapshot only.
 5. **Earlier segment files (point 10).** They are deleted with the other files of their epoch, because item 4 writes new ones.
 
-**Options, security and tests.** Rejected: to leave the segment files out of the last snapshot, because a snapshot lists every closed segment, and to record the SHA-256 of a file that is already in the backup directory, because the core would trust a file that it cannot open. No guard is loosened and no claim is added. With a long log the typed recovery key stays in memory longer, until the last segment file has been opened. The tests are (f) and (g) of the ADR 0015 amendment.
+**Options, security and tests.** Rejected: to leave the segment files out of the last snapshot, because a snapshot lists every closed segment, and to record the SHA-256 of a file that is already in the backup directory, because the core would trust a file that it cannot open. No guard is loosened and no claim is added. With a long log the typed recovery key stays in memory longer, until the last segment file has been opened. The tests are (a), (f) and (g) of the ADR 0015 amendment.
 
 **Evidence, consequences and revisit conditions.** The text of the 2026-12-22 amendments: VERIFIED by reading this ADR, 2026-12-26. The time and the space of a restore with a long log: UNVERIFIED (`SA/S-23`). The rest is in the ADR 0015 amendment.
