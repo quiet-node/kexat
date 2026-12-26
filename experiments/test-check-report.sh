@@ -234,6 +234,95 @@ same "the checksum after the change is undone" =
 rm "copy/experiments/F1-SP-1/README.md"
 same "the checksum after a removed file" !=
 
+# The command of CLEANUP.md step 4.21 that compares the copy outside the test account. It
+# is taken from the guide, so that the guide and the checksum of the script stay in step.
+awk '/^- \*\*Publish\.\*\*/ { on = 1 } on && /^  ```$/ { exit } code { print } on && /^  ```sh$/ { code = 1 }' \
+    "$here/CLEANUP.md" > step.sh
+{ grep -qF '<copy>' step.sh && grep -qF '<checksum>' step.sh; } ||
+    { echo "FAILED: the guide has no command that takes the copy and the checksum"; failures=1; }
+# Writes the command to compare.sh, for the copy $1 and the checksum $2. With a third
+# argument, the programs in the folder broken stand in for those of the system.
+fill_in() {
+    sed "s|<copy>|$1|; s|<checksum>|$2|${3:+; s|PATH=/usr/bin|PATH=$work/broken:/usr/bin|}" step.sh > compare.sh
+    [ $# -eq 2 ] || grep -qF "$work/broken" compare.sh || { echo "FAILED: the stand-ins are not used"; failures=1; }
+}
+# $1 is a label, $2 the word that must follow, $3 the commands that change the copy. The
+# publisher goes by the word, so only standard output counts.
+expect_compare() {
+    [ ! -d public ] || chmod -R u+rwX public
+    rm -rf public
+    cp -R case/report public
+    (cd public && eval "$3") || { echo "FAILED: $1: the case cannot be set up"; failures=1; return; }
+    if [ "$(sh compare.sh 2>/dev/null)" = "$2" ]; then
+        echo "ok: the command of the guide: $1"
+    else
+        echo "FAILED: the command of the guide: $1"
+        failures=1
+    fi
+}
+text=experiments/F1-SP-1/README.md
+fill_in "$work/public" "$first"
+expect_compare "a true copy" SAME :
+expect_compare "a changed file" DIFFERENT 'echo x >> $text'
+expect_compare "a renamed file" DIFFERENT 'mv $text ${text}2'
+expect_compare "a removed file" DIFFERENT 'rm $text'
+expect_compare "an added file" DIFFERENT 'echo x > experiments/F1-SP-1/new.txt'
+expect_compare "an added empty hidden file" DIFFERENT ': > .DS_Store'
+expect_compare "an added empty folder" DIFFERENT 'mkdir experiments/new'
+expect_compare "a link to the checked content in place of a file" DIFFERENT 'mv $text ../outside.md; ln -s "$work/outside.md" $text'
+expect_compare "a pipe in place of a file" DIFFERENT 'rm $text; mkfifo $text'
+expect_compare "a file that can be run" DIFFERENT 'chmod 744 $text'
+expect_compare "an added file with a space in its name" DIFFERENT 'echo x > "a b"'
+# The list of this copy has the same lines as the list of the checked folder.
+expect_compare "an empty folder whose name holds the hash of the file it replaces" DIFFERENT \
+    'hash="$(shasum -a 256 < pull-request.txt)"; rm pull-request.txt; mkdir "pull-request.txt
+$hash"'
+if [ "$(id -u)" -ne 0 ]; then
+    expect_compare "a file that cannot be read" DIFFERENT 'chmod 000 $text'
+    expect_compare "a folder that cannot be read" DIFFERENT 'chmod 000 experiments'
+    expect_compare "a copy that cannot be read" DIFFERENT 'chmod 000 .'
+fi
+for end in "" / /.; do
+    fill_in "$work/public$end" "$first"
+    expect_compare "a link to a true copy, given as <copy>$end" DIFFERENT 'mv ../public ../moved; ln -s moved ../public'
+    rm -rf public moved
+done
+for path in "" "$work/none" "$work/public/pull-request.txt"; do
+    fill_in "$path" "$first"
+    expect_compare "'$path' as the copy" DIFFERENT :
+done
+for value in "" "$second"; do
+    fill_in "$work/public" "$value"
+    expect_compare "'$value' as the checksum" DIFFERENT :
+done
+
+# A command that fails without a message must not lead to SAME.
+mkdir broken
+for name in find sort shasum cut; do
+    { echo '#!/bin/sh'; echo 'exit 2'; } > "broken/$name"
+    chmod +x "broken/$name"
+    for value in "$first" ""; do
+        fill_in "$work/public" "$value" broken
+        expect_compare "a true copy, when $name fails, with '$value' as the checksum" DIFFERENT :
+    done
+    rm "broken/$name"
+done
+{ echo '#!/bin/sh'; echo 'case "$*" in *-type*) exit 2 ;; esac'; echo 'command -p find "$@"'; } > broken/find
+chmod +x broken/find
+fill_in "$work/public" "$first" broken
+expect_compare "a file that can be run, when the search for it fails" DIFFERENT 'chmod 744 $text'
+rm broken/find
+
+# The programs that the caller's PATH names first are not used.
+for name in env find sort shasum cut; do
+    { echo '#!/bin/sh'; echo 'echo SAME'; } > "broken/$name"
+    chmod +x "broken/$name"
+done
+fill_in "$work/public" "$first"
+(PATH="$work/broken:$PATH"
+    expect_compare "a changed file, with other programs first in the PATH" DIFFERENT 'echo x >> $text'
+    exit "$failures") || failures=1
+
 mkdir bin
 # The script looks for commands only in the system's folders. This copy of it looks for
 # them in bin first, where the cases below put stand-ins.
