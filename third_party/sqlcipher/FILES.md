@@ -24,7 +24,7 @@ It does not mean:
 
 - that anyone read the C code of SQLCipher, SQLite or LibTomCrypt line by line, or looked for faults in it. The hashes show where the code comes from, not that it is free of faults;
 - that a build was watched. What a build reads was found by reading the code that runs at build time, and stays UNVERIFIED until F5/SP-1 and ticket [#221](https://github.com/quiet-node/kexat/issues/221);
-- that a person outside the project reviewed anything.
+- that a person reviewed any file. AI agents of the project did the reading and wrote the scripts, which is no independent human review (ADR 0042).
 
 ## The kinds
 
@@ -34,7 +34,7 @@ It does not mean:
 |---|---|---|---|
 | Compiled C | 1 | `sqlcipher/sqlcipher.c` | Equals, byte for byte, the file that the signed SQLCipher release 4.21.0 generates (ADR 0013, amendment of 2026-12-26). It is the only C file of the package that the build compiles. |
 | Headers of SQLCipher | 2 | `sqlcipher/sqlite3.h`, `sqlcipher/sqlite3ext.h` | Equal the generated files of the same release in the same way. `sqlcipher.c` includes neither. The build script names their folder to dependent crates. |
-| Build-time Rust | 2 | `src/lib.rs`, `src/libtomcrypt_sources.rs` | Read line by line by two readers: [AUDIT.md](AUDIT.md). `src/libtomcrypt_sources.rs` is generated source text, and its use waits for a ruling (AUDIT.md, "What this record does not cover"). |
+| Build-time Rust | 2 | `src/lib.rs`, `src/libtomcrypt_sources.rs` | Read in full by two separate AI agents: [AUDIT.md](AUDIT.md). `src/libtomcrypt_sources.rs` is generated source text, and its use waits for a ruling (AUDIT.md, "What this record does not cover"). |
 | C of LibTomCrypt | 412 | every `.c` file under `sqlcipher/libtomcrypt/` | All 412 equal the files of the release archive `crypt-1.18.2.tar.xz` of LibTomCrypt, byte for byte. The build compiles none of them. |
 | Headers of LibTomCrypt | 13 | every file under `sqlcipher/libtomcrypt/headers/` | All 13 equal the files of the same archive, and no file of its `src` folder with the ending `.c` or `.h` is missing. `sqlcipher.c` includes `tomcrypt.h` only when `SQLCIPHER_CRYPTO_LIBTOMCRYPT` is defined, which the build does not do. |
 | Test | 1 | `tests/contents.rs` | Read in full. It compares names, version texts and include lines of the package with each other, and it only reads files. Cargo compiles the tests of a package only when that package itself is tested, not when it is a dependency. |
@@ -48,5 +48,5 @@ The package was also compared with its repository at the commit above: 437 of th
 ## Evidence and limits
 
 - VERIFIED 2026-12-26: hashes, kinds, text check and the comparisons above, by scripts that read the unpacked packages as data. Nothing from a package was run or built.
-- The LibTomCrypt archive is `crypt-1.18.2.tar.xz` from the release page of that project, SHA-256 `96ad4c3b8336050993c5bc2cf6c057484f2b0f9f763448151567fbab5e767b84`. The automatic archive of the tag `v1.18.2` differs from it in one comment line per file, which `git` fills in when it exports.
+- The LibTomCrypt archive is `crypt-1.18.2.tar.xz` from the release page of that project, SHA-256 `96ad4c3b8336050993c5bc2cf6c057484f2b0f9f763448151567fbab5e767b84`. In the automatic archive of the tag `v1.18.2`, 473 of 533 files differ from it in one line, which `git` fills in when it exports, and 60 are equal. All 425 files used here differ in that one line only.
 - UNVERIFIED: the signature of the LibTomCrypt archive. It was not checked. The build compiles none of these files.

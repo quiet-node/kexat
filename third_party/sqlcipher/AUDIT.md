@@ -11,11 +11,11 @@ Both packages match their checksums in the crates.io index. The other files of `
 
 ## Result
 
-- With the feature `bundled-sqlcipher` and the default features, on an Apple host for an Apple target, and with none of the settings below, the build compiles one C file: the compared `sqlcipher.c`, with CommonCrypto as the provider. Outside the packages it uses the compiler and the macOS SDK only.
+- With the feature `bundled-sqlcipher` and the default features, on an Apple host for an Apple target, and with none of the triggers under "Ways away from the compared file", the build compiles one C file: the compared `sqlcipher.c`, with CommonCrypto as the provider. Outside the packages it uses the compiler and the macOS SDK only.
 - None of the files downloads anything, on any path. Their only web addresses stand in comments.
-- `build.rs` starts no program itself. It calls the crate `cc`, which starts the C compiler, the archiver and `xcrun`. On other paths it calls `pkg-config` or `vcpkg`.
-- Several settings lead the build to another library, another provider or a changed source, and `build.rs` prints no warning for them, with one exception that the table names. Item 3 of the same amendment forbids them, and ticket [#221](https://github.com/quiet-node/kexat/issues/221) carries the check that refuses them.
-- Two of the files are generated source text. Rule 5 of AGENTS.md section 3 does not allow them as it stands (last section).
+- `build.rs` starts no program itself. It calls the crate `cc`, which starts the C compiler, the archiver and `xcrun`. On other paths it calls `pkg-config`, `vcpkg` or `bindgen`.
+- Several settings lead the build to another library, another provider or a changed source, and `build.rs` prints no warning for them, with one exception, named above the table. Item 3 of the same amendment forbids them, and ticket [#221](https://github.com/quiet-node/kexat/issues/221) carries the check that refuses them.
+- Two of the files, and one file of `cc`, are generated source text. Rule 5 of AGENTS.md section 3 does not allow them as it stands (last section).
 
 ## The files
 
@@ -42,35 +42,40 @@ The flags that `build.rs` always sets for SQLCipher on macOS are in lines 200 to
 | Setting | Line | Effect |
 |---|---|---|
 | `OUT_DIR` | 79 | Folder for everything that is written |
-| `TARGET`, `HOST` | 235, 236, 336, 397 | Both must contain `apple` for CommonCrypto; `TARGET` also gives the prefix of the OpenSSL variables |
+| `TARGET`, `HOST` | 235, 236, 336, 397, 709, 710 | Both must contain `apple` for CommonCrypto; `TARGET` also gives the prefix of the OpenSSL variables |
 | `CARGO_CFG_WINDOWS`, `CARGO_CFG_TARGET_OS`, `CARGO_CFG_TARGET_ENV`, `CARGO_CFG_TARGET_FAMILY`, `CARGO_CFG_TARGET_FEATURE` | 43, 50, 58, 64, 65, 326 | Flags and paths for Windows, Android and WebAssembly |
 | `LIBSQLITE3_SYS_USE_PKG_CONFIG` | 112 | Another library, see below |
 | `OPENSSL_DIR`, `OPENSSL_LIB_DIR`, `OPENSSL_INCLUDE_DIR`, each also with the prefix `AARCH64_APPLE_DARWIN_` | 241, 242, 396-412 | OpenSSL, see below. A name with the prefix wins, even when it is empty |
 | `LIBSQLITE3_FLAGS` | 229, 378-388 | Adds any word that starts with `-D`, `-U` or `SQLITE_` to the compiler command, after the flags above. Any other word stops the build. A value that is not valid UTF-8 is ignored without a message |
 | `SQLITE_MAX_VARIABLE_NUMBER`, `SQLITE_MAX_EXPR_DEPTH`, `SQLITE_MAX_COLUMN` | 363, 368, 373 | One flag each, with the value unchecked |
-| `SQLCIPHER_LIB_DIR`, `SQLCIPHER_INCLUDE_DIR`, `SQLCIPHER_STATIC` | 527, 442, 503 | Only when a library of the machine is linked |
+| `SQLCIPHER_LIB_DIR`, `SQLCIPHER_INCLUDE_DIR`, `SQLCIPHER_STATIC`, `VCPKGRS_DYNAMIC` | 527, 442, 503, 516 | Only when a library of the machine is linked. The last one is read by `vcpkg`, for the Microsoft compiler only |
 | `LIBSQLITE3_SYS_BUNDLING`, `DEP_OPENSSL_INCLUDE` | 629, 293 | Only with the features `buildtime_bindgen` and `bundled-sqlcipher-vendored-openssl` |
+| Feature `wasm32-wasi-vfs` | 346 | Adds a second C file, on a WebAssembly target only |
 | Features `unlock_notify`, `column_metadata`, `preupdate_hook`, `session`, `with-asan` | 350, 353, 356, 359, 320 | One flag each. `preupdate_hook` and `session` also turn on `buildtime_bindgen`, which generates the bindings during the build |
 
 `cc` reads variables of its own, and it adds `CPPFLAGS` and `CFLAGS` after every other flag. `CC`, `AR`, `SDKROOT` and `PATH` choose the programs and the headers. The list is not complete: `cc` needs its own audit (last section).
 
 ## Ways away from the compared file
 
-Each of these changes what is built. `build.rs` warns only when the features `sqlcipher` and `bundled` are on without `bundled-sqlcipher` (:120-127). "Compared" is the state of the C file that ADR 0013 records.
+Each of these changes what is built. The table states what the text of the scripts and of the C file selects; such a build can also fail, for example when a header or a library is missing. For `cc` and for `LIBSQLITE3_FLAGS` the table gives examples and is not complete. `build.rs` warns only when the feature `sqlcipher` meets `bundled`, or `bundled-windows` on Windows, without `bundled-sqlcipher` (:120-127). "Compared" is the state of the C file that ADR 0013 records.
 
 | What happens | Trigger |
 |---|---|
-| A library of the machine is linked and no C file is compiled | `LIBSQLITE3_SYS_USE_PKG_CONFIG` set to anything but `0`, an empty value included (:112). Feature `loadable_extension` (:113). Feature `sqlcipher` without `bundled-sqlcipher` (:116-128). When `pkg-config` finds nothing, the script still tells the linker to look for `sqlcipher` (:538, :565) |
+| A library of the machine is linked and no C file is compiled | `LIBSQLITE3_SYS_USE_PKG_CONFIG` set to anything but `0`, an empty value included (:112). Feature `loadable_extension` (:113). Feature `sqlcipher` without `bundled-sqlcipher` (:116-128). No feature that bundles a source (:145-147). When `pkg-config` finds nothing, the script still tells the linker to look for the library (:538, :565), except with `loadable_extension` |
 | Nothing is compiled or linked | Feature `in_gecko` (:81) |
 | Plain SQLite of `libsqlite3-sys` is compiled | Feature `bundled` without `bundled-sqlcipher` (:175-182) |
-| The build script does not run at all | `[target.<triple>.sqlite3]` in a Cargo configuration file, because the package declares `links = "sqlite3"` |
-| Another copy of `sqlcipher-src` or `libsqlite3-sys` is used | `[patch]` or a source replacement of Cargo |
+| The build script does not run at all | `[target.<triple>.sqlite3]` in the Cargo configuration, from a file or from `--config`, because the package declares `links = "sqlite3"` |
+| Another copy of `sqlcipher-src` or `libsqlite3-sys` is used | `[patch]`, a `paths` override, a source replacement, or a path or Git dependency |
+| A variable such as `OPENSSL_DIR` or `LIBSQLITE3_FLAGS` is set without a trace in the shell | An `[env]` table in the Cargo configuration |
+| The result of an earlier build is used | Files left in the build folder. Cargo runs the script again only for the changes that the script names, and the bindings file is not among them (:196-197) |
 | The same C file with OpenSSL | `OPENSSL_DIR` set, or `OPENSSL_LIB_DIR` and `OPENSSL_INCLUDE_DIR` both set (:245-302). Feature `bundled-sqlcipher-vendored-openssl` (:292). A host or a target that is not Apple (:307-309). `-USQLCIPHER_CRYPTO_CC` in `LIBSQLITE3_FLAGS`: with no provider named, `sqlcipher.c` takes OpenSSL (:110896-110901 of that file) |
-| The same C file with another provider | A word that starts with `-DSQLCIPHER_CRYPTO_CUSTOM=` in `LIBSQLITE3_FLAGS` (:229-234) |
+| The same C file with another provider | In `LIBSQLITE3_FLAGS`: a word that starts with `-DSQLCIPHER_CRYPTO_CUSTOM=` (:229-234), or `-USQLCIPHER_CRYPTO_CC` with `-DSQLCIPHER_CRYPTO_LIBTOMCRYPT` (:111322-111334 of `sqlcipher.c`) |
 | The same C file without encryption | `-U` words for `SQLITE_HAS_CODEC`, `SQLITE_EXTRA_INIT` and `SQLITE_EXTRA_SHUTDOWN` together in `LIBSQLITE3_FLAGS`. The `#error` checks of `sqlcipher.c` stand inside the part that `SQLITE_HAS_CODEC` turns on (:110662-115162), so they do not catch it |
 | An empty library | `SQLITE_AMALGAMATION` in `LIBSQLITE3_FLAGS`: the whole of `sqlcipher.c` stands inside `#ifndef SQLITE_AMALGAMATION` (:54) |
-| A file from outside the package is compiled in | `SQLITE_CUSTOM_INCLUDE=<file>` (:339-343 of `sqlcipher.c`) or `-D_HAVE_SQLITE_CONFIG_H`, which includes `sqlite_cfg.h` (:14871-14874), in `LIBSQLITE3_FLAGS` |
-| Any of these changes to the flags, or a file named with `-include` | Words in `CPPFLAGS` or `CFLAGS`, which `cc` adds last and without a check |
+| A file from outside the package is compiled in | In `LIBSQLITE3_FLAGS`, for example `SQLITE_CUSTOM_INCLUDE=<file>` (:339-343 of `sqlcipher.c`), `-D_HAVE_SQLITE_CONFIG_H` for `sqlite_cfg.h` (:14871-14874) or `-D_HAVE_MINGW_H` for `mingw.h` (:316-319) |
+| Any of these changes to the flags, or a file named with `-include` | Words in `CPPFLAGS` or `CFLAGS`, which `cc` adds last and without a check. Each name also works with the target added (`CFLAGS_<target>`) or with `HOST_` or `TARGET_` in front |
+| Another compiler, or an object file from a cache | `CC`, which can name a wrapper and carry arguments. `RUSTC_WRAPPER` when it names a compiler cache such as `sccache`, which `cc` then puts in front of the C compiler |
+| Other compiler flags | Flags for `rustc` in `CARGO_ENCODED_RUSTFLAGS`, from which `cc` derives flags for the C compiler |
 
 ## The generated bindings
 
@@ -100,7 +105,7 @@ The bindings were not part of the second reading. They were compared by the scri
 
 ## What this record does not cover
 
-- **Generated source text.** `src/libtomcrypt_sources.rs` (made by `tools/assemble.py` of the package's repository) and `sqlcipher/bindgen_bundled_version.rs` are generated outside this repository. Rule 5 of AGENTS.md section 3 bans that, and no record allows it for SQLCipher. They are allowed only after a ruling of the maintainers, and until then the packages are not admitted.
-- **The build helpers.** `cc`, `pkg-config` and `vcpkg`, and what they use, are compiled into the build script. They need their own audits before the product is built.
+- **Generated source text.** Three such Rust files reach this build: `src/libtomcrypt_sources.rs` (made by `tools/assemble.py` of the package's repository), `sqlcipher/bindgen_bundled_version.rs`, and `src/target/generated.rs` of `cc` 1.15.0, the version in the lock file of F5/SP-1. All are generated outside this repository. Rule 5 of AGENTS.md section 3 bans that. No record allows the first two, and ADR 0044 names the third for two experiments only. They are allowed only after a ruling of the maintainers, and until then the packages are not admitted. `sqlcipher.c` is generated text too: ADR 0013 decides its use and the comparison that it needs.
+- **The build helpers.** `cc`, `pkg-config` and `vcpkg`, and what they use, are compiled into the build script. They need their own audits before the product is built. Other features add `bindgen`, `prettyplease`, `quote`, `syn` or `openssl-sys`.
 - **The rest of `libsqlite3-sys` and `rusqlite`.** Their run-time code was not read.
 - **A real build.** Everything here was found by reading. What a build does stays UNVERIFIED until F5/SP-1 and ticket #221.
