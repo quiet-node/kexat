@@ -680,10 +680,9 @@ In this amendment an **uncounted segment** is a closed segment that is not flagg
 **Requirements and constraints.**
 
 - The smallest rule that gives each case one outcome, with no new state, field, lock, queue or mark on disk.
-- A Seal, a lock, the end of grants, a guard raise and the close of a segment never wait for a segment file. A sound vault keeps serving.
-- After a crash or a power loss at any point, the next run or the next start goes on without a repair step.
+- A Seal, a lock, the end of grants, a guard raise and the close of a segment never wait for a segment file. A sound vault keeps serving, and change deltas stay as they are.
+- After a crash or a power loss at any point, the core goes on without a repair step.
 - A segment holds up to 64 MiB of entries (SA 5.4) and a manifest lists up to 4,096 segments (item 12 of the byte-layout amendment). After a change of the epoch all of them are uncounted, except the gaps.
-- Change deltas stay as they are.
 
 **Options considered.**
 
@@ -694,86 +693,50 @@ In this amendment an **uncounted segment** is a closed segment that is not flagg
 
 **Decision.**
 
-1. **One moment, one writer.** Only a run writes segment files. When an image has passed its checks and has uncounted segments, the core frees the image, writes the file of each uncounted segment, one at a time and in ascending order, and then at once makes the snapshot again, with a new image and new checks. This holds for every snapshot: an ordinary one, the one before a migration (SA 5.7 rule 3), the last one of a vault that a restore replaces, and the first one of a new epoch. A segment that closes writes no file and waits for none. The core makes one backup file at a time; a change delta that falls due is made between two segment files. A check that fails or does not finish is not covered here (point 4 of the amendment of 2026-12-25, PRD OQ-190).
+1. **One writer, one moment.** Only a run writes segment files. When an image has passed its checks and has uncounted segments, the core frees the image, writes the file of each uncounted segment, and then at once makes the snapshot again, with a new image and new checks. This holds for every snapshot: an ordinary one, the one before a migration (SA 5.7 rule 3), the last one of a vault that a restore replaces, and the first one of a new epoch. A segment that closes writes no file. The core makes one backup file at a time, so no file has two writers.
 2. **From which state.** The list of uncounted segments, the vault id, the epoch, the backup recipient, K_auth and K_name come from the image that passed its checks, never from a later read of the vault. The entries come from the closed file `log-<n>.db`, which no longer changes.
-3. **Order for each file.**
-   - (a) The core builds the archive in memory, records the SHA-256 of the encrypted file and writes that file under one fixed temporary name, over any file left there. The plain entries never reach the disk.
-   - (b) It flushes the file with `F_FULLFSYNC`, reads it back and compares the SHA-256.
-   - (c) It renames the file to its name and flushes the directory.
-   - (d) One transaction stores the SHA-256 in the segment row and adds the Backup record.
+3. **The file first, then its value.** The core builds and encrypts the archive in memory and writes the file as it writes every backup file: a temporary name, `F_FULLFSYNC`, the rename, the flush of the directory and, in 0.1, the read back (ADR 0059, amendment of 2026-12-22 on the copier). The temporary name of a segment file is always the same, so stops leave at most one such file. After all of this, one transaction stores the SHA-256 in the segment row and adds the Backup record. So no SHA-256 counts without its complete file.
+4. **A stop between the rename and that transaction** leaves a file without a Backup record. Nothing trusts it: it has no SHA-256 that counts, no snapshot lists it, and the core does not list it for the copier. The next run writes the segment again, and the rename replaces the file. If the epoch has changed by then, the file goes with the other files of its epoch, which the core finds by their name tag and not by a record (SA 5.4; ADR 0059, amendment of 2026-12-22 on restore, point 10). A stop at any other moment leaves a temporary file, which the next segment file overwrites, or a file that counts.
+5. **A run makes at most two images.** It ends without a snapshot when the second image has an uncounted segment too, which in a sound vault happens only when a segment has closed in between, and at the first segment file that cannot be written. The outcome is then the one that the item "Closed segments" gives for a missing SHA-256; this amendment adds no other. The files that the run has finished count, and the next run writes only the rest.
+6. **A run can be ended at any moment.** A Seal, a lock and the start of a write hold (SA 5.3.1 step 7) end a run at once. What it leaves is what a crash leaves (point 4), and it stores nothing later, neither in this generation nor in the next one.
+7. **A new epoch.** An operation that changes the epoch makes the first backup of the new generation by points 1 to 5, before its commit. The segment files and their values come first, then the snapshot and its Backup record, then the checkpoint and the last file check of the new `vault.db`, after which nothing writes to that file (ADR 0013, amendment of 2026-12-26 on page checks, point 2). If the operation ends without its commit, the core deletes the files that it wrote for this backup. A migration keeps the epoch, so the values count in its new generation too.
+8. **Damage is not a missing file.** A `log-<n>.db` that is missing, too short or fails a page check is not an uncounted segment. The ADR 0013 amendment of 2026-12-26 on page checks says what follows.
 
-   A SHA-256 that counts therefore never exists without its complete file. A file that has passed (d) is kept when the run ends early, and the next run goes on with the rest.
-4. **A file without a Backup record** is what a stop between (c) and (d) leaves. Nothing trusts it: its SHA-256 does not count, no snapshot lists it, and the core does not list it for the copier (ADR 0059, amendment of 2026-12-22 on the copier). The next run writes the segment again, and the rename replaces the file. If the epoch changes first, the file goes with the others of its epoch, which are found by their name tag and not by a record (SA 5.4; ADR 0059, amendment of 2026-12-22 on restore, point 10). The one exception, for the last snapshot before a restore, is in the ADR 0059 amendment of 2026-12-26 on segment files.
-5. **A run ends after two images at most.** If the second image has an uncounted segment too, the run ends without a snapshot. In a sound vault that happens only when a segment has closed in between. A run also ends without a snapshot at the first segment file that cannot be written, for example on a full disk, after an encryption error, for lack of memory, or when the bound on SQLite reads stops the read (ADR 0055). Then:
-   - "backup failed" is shown, the core keeps its state, and it tries again when SA 5.4 makes the next backup due and after one hour at the latest (a proposed choice). Change deltas still extend the last snapshot of the same epoch and schema version.
-   - Before a migration SA 5.7 rule 3 holds, and the migration does not start.
-   - The last snapshot before a restore "cannot be produced", and the restore stops (ADR 0059, amendment of 2026-12-22 on restore, point 5).
-   - An operation that builds a new epoch ends without its commit.
-6. **A write hold drops a running backup.** When a staged operation starts its write hold (SA 5.3.1 step 7), a transaction of point 3 (d) that has begun ends first, and the core then drops the running backup of the generation in force and deletes its temporary file. Nothing is lost by that: during the hold its Backup record could not be stored, so it could not count. The backups of the operation start only after that. If the operation ends without its commit, the core starts the dropped backup again at once. So no file of the old epoch is finished after the commit of a new one, and no value reaches another generation. A Seal or a lock acts at once and ends a run as a crash does; what (d) has stored stays. A guard raise and the end of grants are ordinary steps beside a run, and during an operation they cancel it (SA 5.3.1 step 7). None of them waits for a segment file.
-7. **A new epoch.** Every operation that changes the epoch makes the first backup of the new generation by points 1 to 5, before its commit. The order is: build the generation; write the segment files and store their values; make the snapshot and store its Backup record; then the checkpoint and the last file check of the new `vault.db`, after which nothing writes to that file (ADR 0013, amendment of 2026-12-26 on page checks, point 2); then the flush and the `CURRENT` rename (SA 5.3.1 step 4). The restore test before the commit covers the segment files too (SA 6.14 step 6). Until the commit the files lie apart from those of the generation in force: in 0.1 in `backups/staged/`, in later releases in `tmp/`, where the core passes none of them to the app before the commit. If the operation ends without its commit, the core deletes every file that it wrote for this backup; their name tags verify under no key that the vault knows, so nothing else would remove them. A migration that keeps the epoch keeps the values, the Backup records and the files.
-8. **Damage is not a missing file.** A `log-<n>.db` that is missing, too short or fails a page check when a run reads it has the outcome that points 1 and 4 of the ADR 0013 amendment of 2026-12-26 on page checks give it: `degraded`, "database damaged". If the file belongs to a generation that an operation is still building, the operation ends without its commit instead. Before a migration SA 5.7 rule 3 holds.
-9. **Later releases, `tmp/`.** The cap of 256 MiB and the 2-hour stop of the courier queue (SA 5.4) do not apply to the segment files of the first backup of a new epoch, nor to those written for the snapshot before a migration, which is exempt already. A segment file that has a Backup record and is not yet acknowledged is no orphan in `tmp/`.
+**How long and how large.** The first snapshot after a change of the epoch can meet many uncounted segments. These limits hold:
 
-**How long and how large.** The first snapshot after a long time without one, or after a change of the epoch, can meet many uncounted segments. These limits hold:
-
-- **Disk.** One temporary file at a time, and the free-disk rules of a snapshot apply before each segment file. The finished files are the ones that the vault keeps for its life in any case (SA 5.4), at about 0.9 GiB a year (SA 9.3).
+- **Disk.** There is one temporary file at a time. The finished files are those that the vault keeps for its life in any case (SA 5.4), about 0.9 GiB a year (SA 9.3). A segment file that would leave less than 500 MiB free is not written, as a full snapshot is not (ADR 0059, amendment of 2026-12-22 on the copier). In later releases the cap of 256 MiB for `tmp/` (SA 5.4) does not count segment files: those of a long log can be larger than the cap after a change of the epoch, and no snapshot would ever follow.
 - **Memory.** One image or one segment at a time, a segment with at most 64 MiB of entries.
-- **Time.** At most 4,096 files. The read of each segment is a read of its own under the bound of ADR 0055, and one file that cannot be made ends the run. The total time grows with the log and is not measured. A run that ends early has not worked in vain, because each finished file counts.
-- **Serving.** The work runs neither on the actor nor on the writer thread; the writer only runs the short transaction (d). No read transaction on `vault.db` is open while a segment file is written, so checkpoints go on and requests are served. During a write hold agents wait in any case.
-
-**How each case ends.**
-
-| Case | Outcome |
-|---|---|
-| The first snapshot of a new generation or epoch | Point 7: the operation writes the files before its commit, and deletes them if it does not commit |
-| A segment has closed and its file is not written | Point 1: the next run writes it |
-| The core ended between the write of the file and the commit of its value | Point 4: the next run writes it again under the same name |
-| The write fails once, or every time | Point 5: finished files stay and the core tries again; while it always fails there is no new snapshot, "backup failed" stays, and change deltas go on |
-| Two writers | Cannot happen: only a run writes segment files, and the core makes one backup file at a time (point 1) |
-| A value that arrives late in another generation or epoch | Cannot happen: the hold drops the run first (point 6) |
-| The last snapshot before a restore, under the write hold | Points 1 to 5, with the storing of the values and of its Backup records as the only writes (ADR 0059 amendment of 2026-12-26) |
-| The state from which epoch and keys are read | Point 2: the image that passed its checks |
-| A missing value before a migration | The core writes the file first (point 1); if it cannot, SA 5.7 rule 3 holds (point 5) |
-| The order of file and value | Point 3: the file is flushed, read back and renamed before its value is stored |
-| The next try after a missing file is written | At once, in the same run (point 1) |
-
-**What a crash or a power loss leaves.** Before the rename: a temporary file, which the next run overwrites. Between the rename and the commit of the value: point 4. After that commit: a file that counts. Inside an operation before its commit: the previous generation stays in force and the next start deletes the uncommitted files. After the commit: the next start finishes the moves (ADR 0059, amendment of 2026-12-26 on segment files).
+- **Time.** At most 4,096 files. The read of each segment has the bound of ADR 0055, and the first file that cannot be made ends the run. The total time grows with the log and is not measured. A run that ends early has not worked in vain, because each finished file counts.
+- **Serving.** The work runs neither on the actor nor on the writer thread, and no read transaction on `vault.db` is open while a segment file is written. So requests, guard raises, the end of grants, segment closes and checkpoints go on, and a change delta waits for one segment file at most.
 
 **Trade-off analysis.** A run that meets uncounted segments makes two images, which costs one more export and check about once a month. In return there is one writer, one order and one place where a missing file is found. A segment file is now written with the next snapshot and not at the close, up to about a day later. The stated loss bound of the log does not change, because it already is one snapshot a day.
 
-**Security and operational implications.** No guard is loosened. The files have the recipient, the name tag and the keys that they have today. A run holds K_auth and K_name for as long as it writes files, in the secret buffer type (AGENTS.md section 7.2), and reads up to 64 MiB of plain log entries into memory for each segment. The core still cannot decrypt a finished file, so nothing here proves that a given segment file opens. No security claim is added.
+**Security and operational implications.** No guard is loosened and no security claim is added. The files keep their recipient, name tag and keys. A run holds K_auth and K_name for as long as it writes files, in the secret buffer type (AGENTS.md section 7.2), and up to 64 MiB of log entries in clear for each segment.
 
 **Tests owed before the code.** They call the steps one by one and use the crash and disk-full harness of TESTING_STRATEGY 7.1 and 7.4, with no new test seam.
 
-- A segment closes and the core stops before the next run: that run writes the file, stores its value and makes the snapshot in the same run, without a new trigger.
-- A stop after each step of point 3: a value never exists without its complete file. After a stop between the rename and the commit, the file is not listed for the copier, no snapshot lists it, and the next run replaces it.
-- The disk fills at the first and at a later segment file: no snapshot, "backup failed", the same state, the finished files keep their values, a change delta still extends the last snapshot, and the next run writes only the rest. With a disk that stays full, the core tries again within the hour and not in a loop.
-- A segment closes between the two images: the run ends after the second image, and the next one makes the snapshot.
-- A segment closes while the file of another one is written: the close does not wait and writes no file. A change delta that falls due meanwhile is made before the next segment file.
-- A restore and a change of the epoch each start while a segment file of the old epoch is written: it is dropped, no file of the old epoch is finished after the commit, no value reaches the new generation, and after a cancelled operation the backup starts again at once.
-- A Seal, a lock and a guard raise during a segment file: none waits for it.
-- A restore and a change of the epoch over several closed segments, one of them a gap: every other one gets a new file under the new keys, all values are stored before the last file check, and the first snapshot lists all of them. A cancelled one leaves none of these files.
-- A later owner change, for example of the backup place, while a segment file is written: file, name and record agree with the checked image.
-- Before a migration, one uncounted segment: the file is written and the migration goes on; with a full disk it does not start and SA 5.7 rule 3 holds.
-- A `log-<n>.db` that is missing, cut or has a changed byte when a run reads it: the outcome of point 8, and no file with its name appears.
-- An image with 4,096 closed segments, small ones: one temporary file at a time, requests are served and WAL checkpoints go on during the run.
-- The last snapshot before a restore, with an uncounted segment whose file exists and with one whose file does not: the tests of the ADR 0059 amendment of 2026-12-26 on segment files.
+- A segment has closed: the next run writes its file and makes the snapshot at once, without a new trigger. The epoch, the name tag and the HMAC of the file agree with the checked image.
+- A stop after each step of point 3: no value exists without its complete file. After a stop between the rename and the transaction, no snapshot and no list for the copier names the file, and the next run replaces it.
+- The disk fills at the second of three segment files, once and every time: no snapshot, "backup failed", the same state, the first file counts, a change delta still extends the last snapshot, and the next run writes only the rest.
+- A segment closes while the file of another one is written, and between the two images: the close waits for nothing and writes no file; in the second case the run ends after the second image, and the next one makes the snapshot.
+- A Seal, a lock and the start of a write hold during a segment file: none waits for it, and the ended run stores nothing afterwards, also not in the generation that a restore or a change of the epoch commits.
+- A restore and a change of the epoch over several closed segments, one of them a gap: every other one gets a new file under the new keys, all values are stored before the last file check, and the first snapshot lists all segments. A cancelled one leaves none of these files.
+- The last snapshot before a restore with an uncounted segment: the test of the ADR 0059 amendment of 2026-12-26 on segment files.
+- Before a migration, one uncounted segment: the file is written and the migration goes on; with a full disk it does not start, and SA 5.7 rule 3 holds.
+- A vault with many small closed segments after a change of the epoch: one temporary file at a time, and requests, change deltas and WAL checkpoints go on during the run.
 
 **Evidence.**
 
 - The segment row holds the SHA-256 of the backup file, and the Backup record holds kind, epoch and SHA-256 (SA 5.1). No record names the part of the core that writes a segment file, or the moment at which its value is stored. VERIFIED by reading SA 5.1, 5.3.1, 5.4, 5.7, 6.13 and 6.14 and ADR 0059, 2026-12-26.
-- Two encryptions of the same segment give different bytes: age takes the file key and the payload nonce from a random generator for each file. VERIFIED, https://raw.githubusercontent.com/C2SP/C2SP/main/age.md , 2026-12-26.
 - That a run over many segments ends in an acceptable time, inside a restore too, is UNVERIFIED. `F5/SP-3` measures it, and `SA/S-23` for 0.1.
 - That the order of flush, rename and directory flush holds on APFS across a real power cut is UNVERIFIED (RISK_REGISTER R-63).
 
 **Consequences and accepted compromises.**
 
 - A restore and every other change of the epoch take longer and need more disk space the longer the log is. The deadline of 15 minutes without owner input (SA 5.3.1 step 7) runs meanwhile.
-- While a segment file can never be written, there is no new snapshot. The change deltas go on, as after any other failed snapshot.
-- The content of a segment file is not checked against `log-<n>.db` before it is encrypted, except by the page check of the read (ADR 0013).
-- The rule rests on a stored value staying stored. If a power loss took back the commit of point 3 (d), the segment would be uncounted again and its file replaced, and a snapshot that already lists the old file would show a gap at a restore. What holds when the newest commits are lost is ticket #338.
-- A finished file that is later lost from the backup directory is not noticed by this rule. A restore then shows the segment as a gap.
-- What `clear_log_archive` and `accept_older_vault`, both in later releases, do to segment files is not decided here.
-- Dependents changed with this amendment: SA 5.3.1, 5.4, 5.7, 6.13, 6.14 and 14, the ADR 0059 amendment of 2026-12-26 on segment files, PRD section 21 (OQ-190), IMPLEMENTATION_PLAN, TESTING_STRATEGY 7.1 and 7.4, and the ADR index. The segment row and the Backup record of SA 5.1 stay as they are.
+- While a segment file can never be written, there is no new snapshot. The change deltas go on.
+- The content of a segment file is not compared with `log-<n>.db` before it is encrypted. Only the page check of the read protects it (ADR 0013).
+- A restore shows a segment as a gap when its file is lost from the backups after it was finished, or was replaced after a snapshot had listed it. The second can happen when a vault is put back to an older state, or when a power loss takes back the transaction of point 3 (ticket #338). The values are not affected (SA 5.4).
+- Dependents changed with this amendment: SA 5.3.1, 5.4, 6.13, 6.14 and 14, the ADR 0059 amendment of 2026-12-26 on segment files, PRD section 21 (OQ-190), IMPLEMENTATION_PLAN, TESTING_STRATEGY 7.1 and 7.4, and the ADR index.
 
 **Revisit conditions.** The measurement shows that the files of a new epoch take so long that the 15-minute deadline or the length of the write hold is a problem, or a later release lets the owner remove old segments.
