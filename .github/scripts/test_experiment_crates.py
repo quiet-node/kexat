@@ -1,0 +1,106 @@
+"""Tests for experiment_crates.py: tables of cases with made-up files, each compared with the exact reason that the script reports."""
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import experiment_crates as ec  # noqa: E402
+
+FOLDER = "experiments/F2-S-6"
+ENTRY = """[[admitted]]
+lock = "experiments/F2-S-6/Cargo.lock"
+lock_sha256 = "{lock}"
+record = "experiments/F2-S-6/READING.md"
+record_sha256 = "{record}"
+"""
+
+
+def swap(text, old, new):
+    """Return the text with its one occurrence of old replaced; a case that would change nothing or two places is a broken test."""
+    assert text.count(old) == 1, old
+    return text.replace(old, new)
+
+
+class Cases(unittest.TestCase):
+    def refused(self, reason, function, *arguments):
+        with self.assertRaises(ec.CheckError) as caught:
+            function(*arguments)
+        self.assertEqual(str(caught.exception), reason)
+
+
+class Entries(Cases):
+    GOOD = ENTRY.format(lock="a" * 64, record="b" * 64)
+
+    def test_form(self):
+        entry = (f"{FOLDER}/Cargo.lock", "a" * 64, f"{FOLDER}/READING.md", "b" * 64)
+        self.assertEqual(ec.read_entries(b"# no entry\n"), set())
+        self.assertEqual(ec.read_entries((self.GOOD + self.GOOD.replace("a" * 64, "c" * 64)).encode()), {entry, (entry[0], "c" * 64, *entry[2:])})
+        for data in (None, b"\xff", b"[[admitted]", b"admitted = 1", b"admitted = [1]", b"other = 1",
+                     swap(self.GOOD, "lock =", "extra = 1\nlock =").encode(), swap(self.GOOD, '"experiments/F2-S-6/Cargo.lock"', "[]").encode(), swap(self.GOOD, "a" * 64, "A" * 64).encode(),
+                     swap(self.GOOD, "F2-S-6/Cargo.lock", "SA-S-12/Cargo.lock").encode(), self.GOOD.replace("F2-S-6", "F1-SP-1").encode()):
+            self.assertIsNone(ec.read_entries(data), data)
+
+    def test_table(self):
+        entry = ec.entry(FOLDER, b"lock", b"record")
+        other = ec.entry(FOLDER, b"other", b"record")
+        for name, lock, record, main, fork, head, touched, expected in (
+            ("valid", b"lock", b"record", {entry, other}, {entry}, {entry}, True, (ec.BUILD, "an entry on main admits the lock file")),
+            ("entry came to main after the fork", b"lock", b"record", {entry}, set(), set(), True, (ec.BUILD, "an entry on main admits the lock file")),
+            ("no entry, folder changed", b"lock", b"record", {other}, set(), {entry}, True, (ec.FAIL, "no entry on main admits this lock file with this record")),
+            ("no entry, folder not changed", b"lock", b"record", None, set(), {entry}, False, (ec.PASS, "no entry on main admits this lock file with this record")),
+            ("another record", b"lock", b"other", {entry}, {entry}, {entry}, True, (ec.FAIL, "no entry on main admits this lock file with this record")),
+            ("no record", b"lock", None, {entry}, {entry}, {entry}, True, (ec.FAIL, "no entry on main admits this lock file with this record")),
+            ("the change removes the entry", b"lock", b"record", {entry}, {entry}, set(), False, (ec.PASS, "the tested change removes the entry")),
+            ("the change breaks the file", b"lock", b"record", {entry}, {entry}, None, True, (ec.FAIL, "the tested change removes the entry")),
+            ("no lock file", None, None, {entry}, {entry}, {entry}, True, (ec.PASS, "there is no lock file")),
+        ):
+            with self.subTest(name):
+                self.assertEqual(ec.decide(FOLDER, lock, record, main, fork, head, touched), expected)
+
+
+class Places(Cases):
+    def test_toolchain(self):
+        self.assertEqual(ec.toolchain(b'[toolchain]\nchannel = "1.100.1"\n'), "1.100.1")
+        for text in (b'[toolchain]\nchannel = "stable"', b'[toolchain]\nchannel = "1.100"', b'[toolchain]\npath = "x"', b"toolchain = 1", b""):
+            self.refused("rust-toolchain.toml names no version number", ec.toolchain, text)
+
+    def test_cargo_configuration(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder, "above", "checkout")
+            (root / "experiments" / ".cargo").mkdir(parents=True)
+            (root / "experiments" / ".cargo" / "config.toml").touch()
+            ec.refuse_cargo_configuration(root)
+            for place in (root, root.parent):
+                for name in ("config.toml", "config"):
+                    path = place / ".cargo" / name
+                    path.parent.mkdir(exist_ok=True)
+                    path.symlink_to("nowhere")
+                    self.refused(f"Cargo configuration file: {path}", ec.refuse_cargo_configuration, root)
+                    path.unlink()
+
+    def test_workspace(self):
+        ec.check_manifest(b"[workspace]\n")
+        self.refused("the manifest has no [workspace] table of its own", ec.check_manifest, b'[package]\nworkspace = "../.."\n')
+
+    def test_typed_values(self):
+        self.assertEqual(ec.read_typed(FOLDER, " cc@1.2.60=1.2.50\nwasi@0.11.0+wasi-snapshot-preview1=0.11.1+wasi-snapshot-preview1 "),
+                         [("cc@1.2.60", "1.2.50"), ("wasi@0.11.0+wasi-snapshot-preview1", "0.11.1+wasi-snapshot-preview1")])
+        self.assertEqual(ec.read_typed(FOLDER, ""), [])
+        for folder, typed, reason in (
+            ("experiments/F1-SP-1", "", "the typed workspace is not one of the two"),
+            (FOLDER, "--config@1.0.0=1.0.0", "'--config@1.0.0=1.0.0': not a package name"),
+            (FOLDER, "@1.0.0=1.0.0", "'@1.0.0=1.0.0': not a package name"),
+            (FOLDER, "https://x/#cc@1.0.0=1.0.0", "'https://x/#cc@1.0.0=1.0.0': not a package name"),
+            (FOLDER, "cc@1.0=1.0.0", "'cc@1.0=1.0.0': not two full version numbers"),
+            (FOLDER, "cc@1.0.0=*", "'cc@1.0.0=*': not two full version numbers"),
+            (FOLDER, "cc@1.0.0", "'cc@1.0.0': not two full version numbers"),
+        ):
+            with self.subTest(typed or folder):
+                self.refused(reason, ec.read_typed, folder, typed)
+
+
+if __name__ == "__main__":
+    unittest.main()
