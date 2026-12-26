@@ -18,6 +18,24 @@ REF = "".join("0123456789abcdef"[i % 16] for i in range(7, 47))
 OTHER_REF = "".join("0123456789abcdef"[i % 16] for i in range(3, 43))
 CALLER_PATH = ".github/workflows/keel-pr-check.yml"
 SETTINGS_PATH = ".claude/settings.json"
+EXPERIMENT_HEAD = """\
+name: Harness
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  PYTHON_MIN: "3.11"
+defaults:
+  run:
+    shell: bash"""
 EXPERIMENT_JOB = """\
     name: experiment-tests
     needs: range
@@ -32,7 +50,16 @@ EXPERIMENT_JOB = """\
           fetch-depth: 0
       - name: Assert the python3 version
         run: |
-          SCRIPT
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
+          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
+          if sys.version_info[:2] < (major, minor):
+              print("::error::python3 is older than the minimum the harness scripts need.")
+              sys.exit(1)'
       - name: Test the experiment scripts
         run: python3 -I .github/scripts/run_experiment_tests.py "$BASE\""""
 
@@ -314,12 +341,12 @@ class HarnessTest(unittest.TestCase):
         self.assertIn(f"jq -e 'length == {len(needs)} and all(. == \"success\")'", required)
 
     def test_the_job_of_the_experiment_code_holds_these_lines_alone(self):
-        workflow, jobs = HARNESS.read_text(encoding="utf-8").split("\njobs:\n")
-        self.assertIn("\npermissions:\n  contents: read\n\n", workflow)
-        self.assertIn("\ndefaults:\n  run:\n    shell: bash\n", workflow)
-        job = re.split(r"\n+  (?=\S)", jobs.split("\n  experiment-tests:\n")[1])[0]
+        # A comment or a blank line does not end a YAML mapping. Inside a script "#" may be no comment, so only a line above that depth goes.
+        lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
+        head, jobs = lines.split("\njobs:\n")
+        self.assertEqual(head, EXPERIMENT_HEAD)
+        job = re.split(r"\n  (?=[^\s#])", jobs.split("\n  experiment-tests:\n")[1])[0]
         job = re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job)
-        job = re.sub(r"(?<=        run: \|\n)(?: {10}[^$\n]*\n)+", "          SCRIPT\n", job)
         self.assertEqual(job, EXPERIMENT_JOB)
 
 
