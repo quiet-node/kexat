@@ -1476,30 +1476,16 @@ Proposed with the ADR 0057 amendment of 2026-12-25 on the same subject, and acce
 
 ## Amendment (2026-12-26): segment files in the restore and the staged backup of 0.1 (Proposed)
 
-Proposed. It carries the ADR 0015 amendment of 2026-12-26 on the backup files of closed log segments (Proposed, PRD OQ-190 (i)) into the 0.1 amendments of 2026-12-22 on the copier, on the first backup check and on restore. "Point" means a point of the restore amendment. "Uncounted segment" and "run" have the meaning they have in that ADR 0015 amendment.
-
-**Context and problem.** Those amendments speak of one file in `staged/` and one last snapshot. By the rule of ADR 0015 a restore also writes a new segment file for each closed segment of the new generation that is not a gap, and the last snapshot may first need the file of an uncounted segment.
+Status of this amendment: Proposed. Date: 2026-12-26. It carries the ADR 0015 amendment of 2026-12-26 on the backup files of closed log segments (Proposed, PRD OQ-190 (i)), which defines "run", into the 0.1 amendments of 2026-12-22 on the copier, on the first backup check and on restore. These speak of one file in `staged/` and one last snapshot. "Point" means a point of the restore amendment.
 
 **Decision.**
 
 1. **Space (point 3).** The space check counts the missing segment files of the last snapshot and all segment files of the first backup.
-2. **Write hold (point 4).** During the hold the core still makes its own writes for the last snapshot to the generation in force: the SHA-256 and the Backup record of each missing segment file, and the Backup record of that snapshot. It makes no other.
-3. **Last snapshot (point 5).** It is a run. When the restore stops or is cancelled, the segment files that this run has finished stay with their records, and nothing else has changed. If a damaged closed segment keeps it from being made, the restore stops, as that point says for a snapshot that cannot be produced. Whether the owner may go on without it is open (PRD OQ-190 (h)).
-4. **First backup (point 7).** It is the snapshot and the segment files of the new generation. All of them are written to `backups/staged/`, and the rules for the file there hold for each of them. The first half of the check opens each of them with the new recovery key, as SA 6.14 step 6 asks. The check file `kexat-setup-check.age` is a copy of the snapshot only.
-5. **Earlier segment files (point 10).** The restored vault needs none of them, because item 4 writes new ones. They are deleted with the other files of their epoch.
+2. **Write hold (point 4).** During the hold the core still writes to the generation in force, for the last snapshot only: the SHA-256 and the Backup record of each missing segment file, and the Backup record of that snapshot.
+3. **Last snapshot (point 5).** It is a run. When the restore stops or is cancelled, the segment files that this run has finished stay with their records, and nothing else has changed. If a damaged closed segment prevents the snapshot, the restore stops, as that point says. Whether the owner may go on without it is open (PRD OQ-190 (h)).
+4. **First backup (point 7).** It is the snapshot and the segment files of the new generation. All of them are written to `backups/staged/`, and the rules for the file there hold for each. The first half of the check opens each of them with the new recovery key (SA 6.14 step 6). The check file `kexat-setup-check.age` is a copy of the snapshot only.
+5. **Earlier segment files (point 10).** They are deleted with the other files of their epoch, because item 4 writes new ones.
 
-**Options rejected.** Leave the segment files out of the last snapshot: a snapshot lists every closed segment with its SHA-256. Keep a segment file that is already in the backup directory and record its SHA-256, because a newer snapshot may list it: the core would then trust a file that it cannot open, to save one segment of the log in a rare case.
+**Options, security and tests.** Rejected: to leave the segment files out of the last snapshot, because a snapshot lists every closed segment, and to record the SHA-256 of a file that is already in the backup directory, because the core would trust a file that it cannot open. No guard is loosened and no claim is added. With a long log the typed recovery key stays in memory longer, until the last segment file has been opened. The tests are (f) and (g) of the ADR 0015 amendment.
 
-**Security and operational implications.** No guard is loosened and no security claim is added. The write hold still refuses every agent request and every change by the owner. The core wipes the typed recovery key only after it has opened the last segment file, so with a long log the key stays in memory longer than for the snapshot alone.
-
-**Tests owed before the code.**
-
-- A last snapshot with an uncounted segment: its file is written, and the generation in force gets only the writes of item 2. With a damaged `log-<n>.db`, the restore stops and the vault in force stays in force.
-- A restore with several closed segments and one gap: `staged/` holds a file for every segment but the gap, and each opens with the new recovery key. After a crash before the commit, the next start leaves none of them; after a crash behind the commit or between two moves, it has moved all of them up.
-- A restore that is cancelled, or whose disk fills, at a segment file of the last snapshot and at one of the first backup: `staged/` is empty, and the vault in force and its earlier backups are as before, apart from the segment files that the last snapshot had already finished and their records.
-
-**Evidence.** The 2026-12-22 amendments name one file in `staged/` and do not say that the hold allows the writes of item 2. VERIFIED by reading this ADR, 2026-12-26. The time and the space that a restore needs with a long log are UNVERIFIED (`SA/S-23`).
-
-**Consequences and accepted compromises.** A restore takes longer and needs more space the longer the log is. A last snapshot can replace a segment file that a newer snapshot lists, when the vault in force had been put back to an older state; a restore from that newer snapshot then shows the segment as a gap.
-
-**Revisit conditions.** Those of the ADR 0015 amendment of 2026-12-26.
+**Evidence, consequences and revisit conditions.** The text of the 2026-12-22 amendments: VERIFIED by reading this ADR, 2026-12-26. The time and the space of a restore with a long log: UNVERIFIED (`SA/S-23`). The rest is in the ADR 0015 amendment.
