@@ -4,7 +4,7 @@ A build helper is a crate that runs inside a build script, on the machine that b
 
 | Package | Version | SHA-256 of the published package | Record | Compiled into the build script of |
 |---|---|---|---|---|
-| `cc` | `=1.15.0` | `6bcc41d6ea6a5a81790848dd0b869637a838ca83a3947105d9d9e415cb25f915` | [cc-1.15.0.md](cc-1.15.0.md) | `libsqlite3-sys`; `aws-lc-sys` (ADR 0044) |
+| `cc` | `=1.15.0` | `6bcc41d6ea6a5a81790848dd0b869637a838ca83a3947105d9d9e415cb25f915` | [cc-1.15.0.md](cc-1.15.0.md) | `libsqlite3-sys`; `aws-lc-sys` (ADR 0044), whose build the record does not cover |
 | `find-msvc-tools` | `=0.1.18` | `4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1` | [find-msvc-tools-0.1.18.md](find-msvc-tools-0.1.18.md) | Wherever `cc` is |
 | `shlex` | `=2.0.1` | `f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba` | [shlex-2.0.1.md](shlex-2.0.1.md) | Wherever `cc` is |
 | `pkg-config` | `=0.3.34` | `f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548` | [pkg-config-0.3.34.md](pkg-config-0.3.34.md) | `libsqlite3-sys`; `aws-lc-sys` (ADR 0044) |
