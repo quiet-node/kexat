@@ -6,7 +6,7 @@ Usage, in the root folder of the checkout, on a GitHub-hosted runner only (PRD P
     python3 -I run_experiment_crates.py build BASE HEAD
     python3 -I run_experiment_crates.py lock
 
-`build` decides for each of the two folders whether the checked-out commit may be fetched, built and tested. BASE is the tip of the base branch and HEAD the head commit of the tested change. The entries come from `origin/main`, which the checkout of the job has just fetched. The part that fetches, builds and tests is not here yet, so a folder that an entry admits fails the job.
+`build` decides for each of the two folders whether the checked-out commit may be fetched, built and tested. BASE is the tip of the base branch, or on a push the commit before it, and HEAD the head commit of the tested change. The entries come from the remote-tracking branch of `main`, which the job fetches right before it calls the script. The part that fetches, builds and tests is not here yet, so a folder that an entry admits fails the job.
 
 `lock` writes a new lock file for the workspace in the variable WORKSPACE to the log and commits nothing. The variable UPDATES holds the versions to set, as `name@current=new` with spaces between them.
 
@@ -20,7 +20,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.append(str(Path(__file__).resolve().parent))  # Last, so that no module beside the script replaces one of the standard library.
 
 import experiment_crates as crates  # noqa: E402
 from experiment_crates import CheckError, need  # noqa: E402
@@ -28,22 +28,24 @@ from experiment_crates import CheckError, need  # noqa: E402
 
 def git(*arguments):
     """Return the output of a git command in the checkout."""
-    return subprocess.run(["git", "--literal-pathspecs", *arguments], check=True, stdout=subprocess.PIPE).stdout
+    return subprocess.run(["git", *arguments], check=True, stdout=subprocess.PIPE).stdout
 
 
 def entries_at(commit):
     """Return the entries that the commit holds, or None when it holds no file of entries in the one form."""
-    found = git("ls-tree", "-z", commit, "--", crates.ENTRIES)
-    return crates.read_entries(git("cat-file", "blob", found.split()[2].decode()) if found else None)
+    found = git("ls-tree", commit, "--", crates.ENTRIES).split()
+    return crates.read_entries(git("cat-file", "blob", found[2].decode()) if found and found[0] == b"100644" else None)
 
 
 def read(root, name):
-    """Return the bytes of a file of the checkout, or None when there is none. A symbolic link on the way to it is refused, since the reviewed path would not be the file that Cargo reads."""
+    """Return the bytes of a file of the tested commit, or None when there is none. A file that Cargo would read with other bytes than the commit holds is refused: one behind a symbolic link, and one that git changed when it checked it out."""
     path = root / name
     if not os.path.lexists(path):
         return None
-    need(path.resolve() == path and path.is_file(), f"{name} is not a regular file")
-    return path.read_bytes()
+    need(path.resolve() == path, f"{name} is reached through a symbolic link")
+    data = path.read_bytes()
+    need(data == git("cat-file", "blob", f"HEAD:{name}"), f"{name} is not the file of the tested commit")
+    return data
 
 
 def check_place(root):
@@ -72,15 +74,18 @@ def install(version):
 def build(root, base, head):
     """Decide for both folders first, so that nothing is built when one of them fails the job."""
     check_place(root)
-    main, fork = (git(*arguments).decode().strip() for arguments in (("rev-parse", "origin/main"), ("merge-base", base, head)))
+    main, fork = (git(*arguments).decode().strip() for arguments in (("rev-parse", "refs/remotes/origin/main"), ("merge-base", base, head)))
     print(f"Tested commit: {git('rev-parse', 'HEAD').decode().strip()}\nEntries: {crates.ENTRIES} of main at {main}")
     on_main, at_fork, at_head = map(entries_at, (main, fork, head))
-    changed = git("diff", "--name-only", "--no-renames", "-z", fork, head).decode("utf-8", "replace").split("\0")
+    # A change could hide a file by a rename out of the folder, by the quoting of its name or by the `ignore` setting of a submodule.
+    changed = git("diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", fork, head).decode("utf-8", "replace").split("\0")
     need(at_head is not None or crates.ENTRIES not in changed, f"the change leaves {crates.ENTRIES} missing or in another form")
     results = {}
     for folder in crates.FOLDERS:
-        touched = any(name == folder or name.startswith(folder + "/") for name in changed)
-        results[folder], reason = crates.decide(folder, read(root, f"{folder}/Cargo.lock"), read(root, f"{folder}/READING.md"), on_main, at_fork, at_head, touched)
+        touched = any(name.startswith(folder + "/") for name in changed)
+        lock_file = read(root, f"{folder}/Cargo.lock")
+        record = None if lock_file is None else read(root, f"{folder}/READING.md")
+        results[folder], reason = crates.decide(folder, lock_file, record, on_main, at_fork, at_head, touched)
         print(f"{folder}: {'' if results[folder] == crates.BUILD else 'not tested: '}{reason}")
     for folder, result in results.items():
         need(result != crates.FAIL, f"{folder}: the change touches the folder")
@@ -96,7 +101,7 @@ def lock(root):
     run(["cargo", "generate-lockfile", *manifest], environment)
     for package, new in updates:
         run(["cargo", "update", *manifest, package, "--precise", new], environment)
-    written = read(root, f"{folder}/Cargo.lock")
+    written = (root / folder / "Cargo.lock").read_bytes()
     print(f"{folder}/Cargo.lock, SHA-256 {hashlib.sha256(written).hexdigest()}:\n{written.decode()}")
 
 

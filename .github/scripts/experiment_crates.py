@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pure checks of the hosted cargo jobs for the F2/S-6 and SA/S-12 experiment crates (ADR 0054, amendment of 2026-12-25, "What the jobs check").
 
-Reads the entries, the lock file, the record and the manifest as bytes and decides; it starts no program and opens no connection. run_experiment_crates.py calls it. Every check raises CheckError with its reason, and a check that cannot decide raises too.
+Reads the entries, the lock file, the record and the manifest as bytes and decides; it starts no program and opens no connection. run_experiment_crates.py calls it. `read_entries` and `decide` return what they find; every other check raises CheckError with its reason, also when it cannot decide.
 """
 
 import hashlib
@@ -31,7 +31,7 @@ def parse(data, what):
     """Return the TOML document in the bytes."""
     try:
         return tomllib.loads(data.decode("utf-8"))
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise CheckError(f"{what} is not valid TOML") from error
 
 

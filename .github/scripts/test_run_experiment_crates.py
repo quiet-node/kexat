@@ -3,13 +3,14 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().with_name("run_experiment_crates.py")
+SCRIPTS, MAIN = Path(__file__).resolve().parent, "refs/remotes/origin/main"
 ENTRIES, FOLDER, OTHER = ".github/experiment-crates.toml", "experiments/F2-S-6", "experiments/SA-S-12"
 WORKSPACE = {f"{FOLDER}/Cargo.toml": "[workspace]\n", f"{FOLDER}/Cargo.lock": "version = 4\n", f"{FOLDER}/READING.md": "record\n"}
 ENTRY = f"""[[admitted]]
@@ -41,14 +42,17 @@ class Jobs(unittest.TestCase):
         self.top = Path(folder.name).resolve()
         self.root, self.log = self.top / "checkout", self.top / "log"
         programs = self.top / "home" / ".cargo" / "bin"
-        for path in (self.root, programs, self.top / "temp"):
+        for path in (self.root, programs, self.top / "temp", self.top / "scripts"):
             path.mkdir(parents=True)
+        for name in ("run_experiment_crates.py", "experiment_crates.py"):
+            shutil.copy(SCRIPTS / name, self.top / "scripts")
+        (self.top / "scripts" / "tomllib.py").write_text("raise SystemExit(0)  # A module beside the script must not replace one of the standard library.\n")
         for name in ("rustup", "rustc", "cargo"):
             (programs / name).write_text(STAND_IN.replace("{log!r}", repr(str(self.log))))
             (programs / name).chmod(0o755)
         self.git("init", "-q", "-b", "main")
         self.main = self.commit({"rust-toolchain.toml": '[toolchain]\nchannel = "1.100.1"\n', ENTRIES: "# none\n"})
-        self.git("update-ref", "refs/remotes/origin/main", self.main)
+        self.git("update-ref", MAIN, self.main)
 
     def git(self, *arguments):
         environment = {"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "Test Author", "GIT_COMMITTER_NAME": "Test Author",
@@ -71,7 +75,7 @@ class Jobs(unittest.TestCase):
 
     def run_job(self, *arguments, **variables):
         environment = {"PATH": os.environ["PATH"], "HOME": str(self.top / "home"), "RUNNER_TEMP": str(self.top / "temp"), "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "CC": "/evil"}
-        result = subprocess.run([sys.executable, "-IB", str(SCRIPT), *arguments], cwd=self.root, env=environment | variables, capture_output=True, text=True)
+        result = subprocess.run([sys.executable, "-IB", str(self.top / "scripts" / "run_experiment_crates.py"), *arguments], cwd=self.root, env=environment | variables, capture_output=True, text=True)
         return result.returncode, result.stdout + result.stderr
 
     def commands(self):
@@ -79,7 +83,7 @@ class Jobs(unittest.TestCase):
 
     def check(self, code, *expected, arguments=None, **variables):
         """Run the build job for main and the checked-out commit and compare the result; no command may have started."""
-        status, output = self.run_job("build", *(arguments or (self.git("rev-parse", "origin/main"), "HEAD")), **variables)
+        status, output = self.run_job("build", *(arguments or (self.git("rev-parse", MAIN), "HEAD")), **variables)
         self.assertEqual(status, code, output)
         for line in expected:
             self.assertIn(line + "\n", output)
@@ -91,8 +95,32 @@ class Jobs(unittest.TestCase):
     def test_without_entry(self):
         self.commit(WORKSPACE)
         self.check(1, f"{FOLDER}: not tested: {NO_ENTRY}", f"{OTHER}: not tested: there is no lock file", f"::error::{FOLDER}: the change touches the folder")
-        base = self.git("rev-parse", "HEAD")
-        self.commit({"docs/other.md": "text"})
+
+    def test_change_touches_the_folder(self):
+        base = self.commit(WORKSPACE | {f"{FOLDER}/old.rs": "the text of a file\n", ".gitmodules": f'[submodule "x"]\n\tpath = {FOLDER}/x\n\turl = x\n\tignore = all\n'})
+        for code, files in ((0, {"docs/other.md": "text"}), (0, {f"{OTHER}/new.rs": "text"}), (0, {f"{FOLDER}0/new.rs": "text"}),
+                            (1, {f"{FOLDER}/\u00e9.rs": "text"}), (1, {f"{FOLDER}/old.rs": None, "docs/old.rs": "the text of a file\n"})):
+            with self.subTest(files):
+                self.git("checkout", "-q", "--detach", base)
+                self.commit(files)
+                self.check(code, f"{FOLDER}: not tested: {NO_ENTRY}", arguments=(base, "HEAD"))
+        self.git("checkout", "-q", "--detach", base)
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{base},{FOLDER}/x")
+        self.git("commit", "-q", "-m", "change")
+        self.check(1, f"::error::{FOLDER}: the change touches the folder", arguments=(base, "HEAD"))
+
+    def test_base_branch_moved_on(self):
+        fork = self.commit(WORKSPACE)
+        head = self.commit({"docs/other.md": "text"})
+        self.git("checkout", "-q", "--detach", fork)
+        base = self.commit({f"{FOLDER}/new.rs": "text"})
+        self.git("merge", "-q", "--no-edit", head)
+        self.check(0, f"{FOLDER}: not tested: {NO_ENTRY}", arguments=(base, head))
+
+    def test_only_main_itself_holds_entries(self):
+        base = self.commit(WORKSPACE | {ENTRIES: ENTRY})
+        self.git("tag", "origin/main")
+        self.git("branch", "origin/main")
         self.check(0, f"{FOLDER}: not tested: {NO_ENTRY}", arguments=(base, "HEAD"))
 
     def test_entry_of_the_change_has_no_effect(self):
@@ -100,26 +128,40 @@ class Jobs(unittest.TestCase):
         self.check(1, f"{FOLDER}: not tested: {NO_ENTRY}")
 
     def test_entry_on_main_does_not_build_yet(self):
-        self.git("update-ref", "refs/remotes/origin/main", self.commit({ENTRIES: ENTRY}))
+        self.git("update-ref", MAIN, self.commit({ENTRIES: ENTRY}))
         self.git("checkout", "-q", "-b", "change", self.main)
         self.commit(WORKSPACE)
         self.check(1, f"{FOLDER}: an entry on main admits the lock file", f"::error::{FOLDER}: this script does not build yet")
 
     def test_change_removes_the_entry(self):
-        self.git("update-ref", "refs/remotes/origin/main", self.commit(WORKSPACE | {ENTRIES: ENTRY}))
+        self.git("update-ref", MAIN, self.commit(WORKSPACE | {ENTRIES: ENTRY}))
         self.commit({ENTRIES: "# none\n"})
         self.check(0, f"{FOLDER}: not tested: the tested change removes the entry")
 
     def test_change_breaks_the_entries(self):
-        for text in ("other = 1\n", None):
+        for text in ("other = 1\n", None, Path("#")):
             self.commit({ENTRIES: text})
             self.check(1, f"::error::the change leaves {ENTRIES} missing or in another form")
 
+    def test_entries_are_broken_on_main(self):
+        for files in ({ENTRIES: "other = 1\n"}, {ENTRIES: None, f"{ENTRIES}/folder": "text"}):
+            self.git("update-ref", MAIN, self.commit(WORKSPACE | files))
+            self.commit({"docs/other.md": "text"})
+            self.check(0, f"{FOLDER}: not tested: {NO_ENTRY}")
+
+    def test_files_are_those_of_the_commit(self):
+        self.commit({".gitattributes": "Cargo.lock ident\n", f"{FOLDER}/Cargo.lock": "# $Id$\n"})
+        (self.root / FOLDER / "Cargo.lock").unlink()
+        self.git("checkout", "--", FOLDER)
+        self.check(1, f"::error::{FOLDER}/Cargo.lock is not the file of the tested commit")
+
     def test_symbolic_links(self):
+        self.commit({f"{FOLDER}/READING.md": Path("nowhere")})
+        self.check(0, f"{FOLDER}: not tested: there is no lock file")
         self.commit({f"{FOLDER}/Cargo.lock": Path("../../rust-toolchain.toml")})
-        self.check(1, f"::error::{FOLDER}/Cargo.lock is not a regular file")
+        self.check(1, f"::error::{FOLDER}/Cargo.lock is reached through a symbolic link")
         self.commit({f"{FOLDER}/Cargo.lock": None, "elsewhere/Cargo.lock": "version = 4\n", OTHER: Path("../elsewhere")})
-        self.check(1, f"::error::{OTHER}/Cargo.lock is not a regular file")
+        self.check(1, f"::error::{OTHER}/Cargo.lock is reached through a symbolic link")
 
     def test_place_and_configuration(self):
         for variables in ({"GITHUB_ACTIONS": ""}, {"RUNNER_ENVIRONMENT": "self-hosted"}):
@@ -152,6 +194,8 @@ class Jobs(unittest.TestCase):
             self.assertEqual(folder, str(self.root))
         written = "generated\ncc@1.2.60 --precise 1.2.50\nring@0.17.15 --precise 0.17.14\n"
         self.assertIn(f"{FOLDER}/Cargo.lock, SHA-256 {hashlib.sha256(written.encode()).hexdigest()}:\n{written}", output)
+        self.run_job("lock", WORKSPACE=FOLDER, UPDATES="")
+        self.assertEqual(len({environment["CARGO_HOME"] for _, environment, _ in self.commands()}), 2)
 
     def test_lock_file_job_stops(self):
         self.commit(WORKSPACE | {f"{OTHER}/Cargo.toml": '[package]\nname = "member"\n'})
