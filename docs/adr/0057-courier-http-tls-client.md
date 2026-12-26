@@ -402,7 +402,7 @@ Read on 2026-12-25. Nothing was built or run; the npm check was two plain reques
 
 ## Amendment (2026-12-25): what the experiments are run with (test only)
 
-Decided on 2026-12-25 by the CTO session under PRD PD-144, for the experiments only: F2/S-6, and the build of the courier that SA/S-12 times. In item 1 below, the sentences on the provider and on when the work stops are not part of that decision: they repeat what the ADR 0044 amendment named there sets. The rule on what F2/S-6 records is part of it; it adds evidence and loosens no pass criterion. The amendment takes effect when the pull request that adds it merges. It decides nothing for the product, and this ADR stays Proposed: this amendment changes none of its conditions for acceptance.
+Decided on 2026-12-25 by the CTO session under PRD PD-144, for the experiments only: F2/S-6, and the build of the courier that SA/S-12 times. In item 1 below, the sentences on the provider and on when the work stops are not part of that decision: they repeat what the ADR 0044 amendment named there sets. The rule on what F2/S-6 records is part of it: it narrows that record from each candidate to the one provider that is run, and it changes no pass criterion. The amendment takes effect when the pull request that adds it merges. It decides nothing for the product, and this ADR stays Proposed: this amendment changes none of its conditions for acceptance.
 
 **Context.** F2/S-6 has to be written against one client, one cut rule and one header limit. The client is that of the Decision. The amendment of 2026-12-22 recommends a provider, the cut rule and the header limit, and PRD OQ-111 and OQ-112 hold those questions open for the maintainers.
 
