@@ -544,22 +544,26 @@ fda;27.2;1;none;works;;off;the baseline is of another build
 fda;27.3;12;none;works;;off;only places in the home folder opened
 baseline;27.3;1;@(Safari|com.apple.TimeMachine.plist);-25211;;on;a place outside the home folder is closed too
 fda;27.3;1;none;works;;on;both are open now
-override;27.3;1;none;works;override on, accessibility off, full disk access off;on;the exact statement
+override;27.3;1;none;works;override on with Bypass System Protections and not Choose Apps, accessibility off, full disk access off;on;the exact statement
+override;27.3;1;none;works;override on, accessibility off, full disk access off;off;the statement does not name the full grant
 override;27.3;1;none;works;override on;off;another statement
 override;27.3;1;none;works;;off;no statement
-override;27.3;1;none;-25211;override on, accessibility off, full disk access off;off;the other app is still closed
-override;27.10;1;none;works;override on, accessibility off, full disk access off;on;a later version
-override;28.0;1;none;works;override on, accessibility off, full disk access off;on;a later version
-override;27.2.9;1;none;works;override on, accessibility off, full disk access off;old;no such setting
-override;27;1;none;works;override on, accessibility off, full disk access off;old;no such setting
-override;26.9;1;none;works;override on, accessibility off, full disk access off;old;no such setting
+override;27.3;1;none;-25211;override on with Bypass System Protections and not Choose Apps, accessibility off, full disk access off;off;the other app is still closed
+override;27.10;1;none;works;override on with Bypass System Protections and not Choose Apps, accessibility off, full disk access off;on;a later version
+override;28.0;1;none;works;override on with Bypass System Protections and not Choose Apps, accessibility off, full disk access off;on;a later version
+override;27.2.9;1;none;works;override on with Bypass System Protections and not Choose Apps, accessibility off, full disk access off;old;no such setting
+override;27;1;none;works;override on with Bypass System Protections and not Choose Apps, accessibility off, full disk access off;old;no such setting
+override;26.9;1;none;works;override on with Bypass System Protections and not Choose Apps, accessibility off, full disk access off;old;no such setting
 baseline;27.3;1;@(Safari|Mail);-1743;;on;macOS did not let Terminal ask System Events
-override;27.3;1;none;works;override on, accessibility off, full disk access off;off;so the baseline shows no closed app
+override;27.3;1;none;works;override on with Bypass System Protections and not Choose Apps, accessibility off, full disk access off;off;so the baseline shows no closed app
 CASES
 FAULT='*/Mail:' grant baseline 27.2 1 Safari -25211 '' off 'one protected place is closed and one is missing'
 grant baseline 27.2 1 '@(Safari|Mail)' -1719 '' on 'two protected places are closed'
 FAULT='*/Mail:' grant fda 27.2 1 none works '' off 'a place that was closed is missing now'
-grant override 27.3 1 none works 'override on, accessibility off, full disk access off' on 'the baseline shows a closed app'
+full='override on with Bypass System Protections and not Choose Apps, accessibility off, full disk access off'
+grant override 27.3 1 none works "$full" on 'the baseline shows a closed app'
+[ "$(sed -n 's/^.*Type exactly: //p' "$tmp/log.txt")" = "$full" ]
+check "the prompt asks for the sentence that is accepted" $?
 
 # ---- probe.pl, on files of a temporary folder ----
 probe_pl="$PWD/probe.pl"
