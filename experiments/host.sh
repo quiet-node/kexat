@@ -72,8 +72,12 @@ reading() {
     case "$1" in
         fingerprints) bioutil -c ;;
         touch-id) bioutil -r ;;
-        # The note about who keeps the Mac awake at this moment is no setting.
-        sleep) power="$(pmset -g)" && printf '%s\n' "$power" | sed 's/ (.*prevented by.*)//' ;;
+        # The settings of the whole Mac, and those of each power source. What "pmset -g" prints
+        # after them depends on the power source and on who keeps the Mac awake at this moment.
+        sleep)
+            whole_mac="$(pmset -g)" && sources="$(pmset -g custom)" && [ -n "$sources" ] &&
+                printf '%s\n' "${whole_mac%%Currently in use:*}" "$sources"
+            ;;
         debugging) DevToolsSecurity -status ;;
         keychain-files) ls -A "$HOME/Library/Keychains" ;;
         identities) security find-identity -p codesigning ;;
@@ -412,7 +416,8 @@ after() {
     split_find 5 "$(search "$HOME" /Users/Shared -size +1G -print)"
     note_list 5 FOUND "larger than 1 GB" "$paths"
     split_find 5 "$(search "$HOME" /Users/Shared \( -iname '*.utm' -o -iname '*.dmg' -o -iname '*.img' -o -iname '*.iso' -o -iname '*.raw' -o -iname '*.qcow2' -o -iname '*.vmdk' -o -iname '*.asif' -o -iname '*.sparseimage' -o -iname '*.sparsebundle' \) -print)"
-    note_list 5 FOUND "guest or disk image" "$paths"
+    # UTM holds firmware with such names, and belongs to row 16.
+    note_list 5 FOUND "guest or disk image" "$(printf '%s\n' "$paths" | grep -vF -- "$utm_app/")"
 
     # Row 6. Status 44 means that there is no such item. The values are never asked for.
     for kind in generic internet; do
@@ -448,11 +453,13 @@ after() {
         note_list 10 FOUND "new app" "$(printf '%s\n' "$paths" | grep -vxF -- "$utm_app")"
     fi
 
-    # Rows 11 and 14: the comparison. The files of the private note are left out, and so is UTM.
+    # Rows 11 and 14: the comparison. The files of the private note are left out, and so are
+    # UTM and the folder of these scripts.
     if state_is_whole "$state_after"; then
         note 11 clean "the comparison ran"
         note 14 clean "the comparison ran"
-        added="$(not_in "$(cat "$state_before")" < "$state_after" | HOME="$HOME" awk '
+        added="$(not_in "$(cat "$state_before")" < "$state_after" | HOME="$HOME" HERE="$here" awk '
+            $0 == ENVIRON["HERE"] || index($0, ENVIRON["HERE"] "/") == 1 { next }
             index($0, ENVIRON["HOME"] "/") == 1 {
                 name = substr($0, length(ENVIRON["HOME"]) + 2)
                 if (name ~ /^(state-before|settings-before|private-names|(state-after|answers)(-[0-9]+)?)\.txt$/) next
@@ -505,14 +512,16 @@ after() {
         esac
     done
 
-    # Row 15. macOS writes in /private/var for each account, so new files there are to be read.
+    # Row 15. macOS writes in /private/var for each account and makes a folder in /private/tmp
+    # for each login, so new files there are to be read.
     if new_since_before 15 outside-home; then
         # A folder of another user that was closed before the run too can stay unread
         # (CLEANUP.md step 4.15). Every other message counts.
         split_find 15 "$(printf '%s\n' "$now" | messages | grep -vE ': (Permission denied|Operation not permitted)$'
             printf '%s\n' "$new" | grep -E -e '^/' -e '^find: .*: (Permission denied|Operation not permitted)$')"
-        note_list 15 FOUND "new outside the home" "$(printf '%s\n' "$paths" | grep -v -e '^/private/var/' -e '^$')"
-        note_list 15 READ "new outside the home" "$(printf '%s\n' "$paths" | grep '^/private/var/')"
+        places='^/private/(var/|tmp/com\.apple\.launchd\.)'
+        note_list 15 FOUND "new outside the home" "$(printf '%s\n' "$paths" | grep -vE -e "$places" -e '^$')"
+        note_list 15 READ "new outside the home" "$(printf '%s\n' "$paths" | grep -E -- "$places")"
     fi
 
     # Row 16: what stays, for the report.

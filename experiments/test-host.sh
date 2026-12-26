@@ -12,8 +12,9 @@ here="$(cd "$(dirname "$0")" && pwd)" || exit 2
 work="$(mktemp -d)" || exit 2
 trap 'rm -rf "$work"' EXIT
 cd "$work" || exit 2
-mkdir bin scripts Volumes Volumes/UTM Volumes/UTM/UTM.app Volumes/UTM/UTM.app/Contents
+mkdir -p bin scripts Volumes/UTM/UTM.app/Contents/Resources/qemu
 echo app > Volumes/UTM/UTM.app/Contents/Info.plist
+echo firmware > Volumes/UTM/UTM.app/Contents/Resources/qemu/hppa-firmware.img
 export WORK="$work" CALLS="$work/calls"
 
 failures=0
@@ -116,8 +117,13 @@ case "$1" in -c) echo "User 502: ${FINGERPRINTS-1} biometric template(s)" ;; -r)
 exit "${BIOUTIL-0}"
 EOF
 stub pmset <<'EOF'
-echo " sleep                1 (sleep prevented by ${AWAKE-coreaudiod})"
-echo " displaysleep         ${DISPLAY_SLEEP-10}"
+if [ "$*" != '-g custom' ]; then
+    printf 'System-wide power settings:\n SleepDisabled\t\t%s\n' "${SLEEP_DISABLED-0}"
+    printf 'Currently in use:\n displaysleep         %s\n' "${IN_USE-10}"
+    printf ' sleep                1 (sleep prevented by %s)\n' "${AWAKE-coreaudiod}"
+elif [ -z "${NO_SOURCES-}" ]; then
+    printf 'Battery Power:\n displaysleep         2\nAC Power:\n displaysleep         %s\n' "${DISPLAY_SLEEP-10}"
+fi
 exit "${PMSET-0}"
 EOF
 stub DevToolsSecurity <<'EOF'
@@ -277,7 +283,7 @@ hdiutil attach -nobrowse -readonly HOME/UTM.dmg
 ditto WORK/Volumes/UTM/UTM.app HOME/Applications/UTM.app
 hdiutil detach WORK/Volumes/UTM" ]
 check "before changes only what it says, in this order" $?
-[ "$(ls "$home" | tr '\n' ' ')" = 'Applications Library UTM.dmg private-names.txt settings-before.txt state-before.txt ' ]
+[ "$(LC_ALL=C ls "$home" | tr '\n' ' ')" = 'Applications Library UTM.dmg private-names.txt settings-before.txt state-before.txt ' ]
 check "before writes only its files" $?
 [ "$(cat "$home/private-names.txt")" = "tester
 Spike Tester
@@ -518,9 +524,11 @@ first="$(cat "$home/state-after.txt" "$home/answers.txt")"
 run after
 [ "$status" -eq 0 ] && [ -s "$home/state-after-2.txt" ] && row 14 clean "$home/answers-2.txt" && [ "$first" = "$(cat "$home/state-after.txt" "$home/answers.txt")" ]
 check "a second start of after writes a second pair and keeps the first" $?
-with AWAKE=other run after
-[ "$status" -eq 0 ]
-check "who keeps the Mac awake is no difference" $?
+for assignment in AWAKE=other IN_USE=2; do
+    with "$assignment" run after
+    [ "$status" -eq 0 ]
+    check "who keeps the Mac awake, and its power source, are no difference: $assignment" $?
+done
 
 # One change each: the variable for a stand-in, the row, its result, and the exit status.
 while IFS='|' read -r assignment n result code; do
@@ -545,7 +553,9 @@ IDENTITY=  1) ABCDEF "Test"|12|FOUND|1
 FINGERPRINTS=2|13|FOUND|1
 BIOUTIL=1|13|FAILED|1
 PMSET=1|13|FAILED|1
+NO_SOURCES=1|13|FAILED|1
 DISPLAY_SLEEP=0|13|FOUND|1
+SLEEP_DISABLED=1|13|FOUND|1
 KNOWN=known|14|FOUND|1
 KNOWN=none|14|clean|0
 KNOWN=broken|14|FAILED|1
@@ -574,6 +584,8 @@ while IFS='|' read -r since kind new says n result code; do
 done << 'EOF'
 now|apps|/Applications/Spike.app||10|FOUND|1
 now|outside|/Users/Shared/left||15|FOUND|1
+now|outside|/private/tmp/left||15|FOUND|1
+now|outside|/private/tmp/com.apple.launchd.x/Listeners||15|READ|3
 now|outside|/private/var/folders/zz/new||15|READ|3
 now|state|/Library/LaunchDaemons/x.plist||11|FOUND|1
 now|state|/Library/Preferences/x.plist||14|READ|3
@@ -596,12 +608,13 @@ EOF
 
 # The scripts in a folder of the home, as CLEANUP.md section 2 fetches them.
 fetched
-mkdir -p "$home/kexat-scripts.abc123" "$home/a/b/c/d"
+mkdir "$home/kexat-scripts.abc123"
 cp scripts/host.sh scripts/verify-clean.sh "$home/kexat-scripts.abc123"
 script="$home/kexat-scripts.abc123/host.sh"
 run after
-! grep -q 'name of the run: ' "$home/answers.txt"
-check "after leaves the folder of its own scripts out of the names of the run" $?
+[ "$status" -eq 0 ] && row 14 clean
+check "after leaves the folder of its own scripts out of row 14" $?
+mkdir -p "$home/a/b/c/d"
 echo x > "$home/a/b/c/d/kexat.txt"
 run after
 [ "$status" -eq 1 ] && grep -q 'name of the run: .*/a/b/c/d/kexat.txt' "$home/answers-2.txt"

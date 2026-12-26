@@ -26,7 +26,7 @@ commit='<commit>'
 folder="$(mktemp -d "$HOME/kexat-scripts.XXXXXX")" && cd "$folder" &&
 curl --proto '=https' -fsS --remote-name-all "https://raw.githubusercontent.com/quiet-node/kexat/$commit/experiments/{host.sh,verify-clean.sh,check-report.sh}" &&
 shasum -a 256 -c << 'EOF'
-5a6dbf63a4a3312717ae280357222115a0e13a6763c72ac9919bc209b3840e3e  host.sh
+96bb0bc9f43e76d82fa8adad9d506f2f9f352c713dbb295f5814953657dbec35  host.sh
 731b8469a86d3be9cb0f32691225c7de9ee9be06d93c178b385a759144aeee00  verify-clean.sh
 de1072cf1d036e2398fe5865823e1161af678087236c784e18fbd731ac5f4c05  check-report.sh
 EOF
@@ -174,7 +174,7 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 ### 4.13 Settings
 
 - **Remove.** Set each one back by hand to the value in the private note: fingerprints, the Touch ID switches and Apple Watch unlock (Touch ID & Password), sleep, the paired keyboard (Bluetooth), Remote Login (Sharing) and debugging without a password. Some ask for an administrator (rule 2).
-- **Check.** Read each value again and compare: `bioutil -c` and `bioutil -r` for fingerprints and Touch ID, `pmset -g` for sleep, `DevToolsSecurity -status` for debugging, and System Settings for the rest.
+- **Check.** Read each value again and compare: `bioutil -c` and `bioutil -r` for fingerprints and Touch ID, `pmset -g` and `pmset -g custom` for sleep, `DevToolsSecurity -status` for debugging, and System Settings for the rest.
 
 ### 4.14 Other files in the home
 
