@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review REL-03, OPE-02, OPE-03). Pending a fault-injection spike on generation promotion and the format compatibility corpus in the release gate. Amended 2026-12-08 (PD-47, see Amendment): access group chain pending F1/SP-14. Amended 2026-12-09 (PD-50, see Amendment): Rust core, socket listener. Amended 2026-12-22 (see Amendment, ADR 0035 read for release 0.1; Proposed, pending PRD OQ-178): in 0.1 the core writes the pre-migration snapshot, "acknowledged" has the 0.1 reading, the crash-loop counter and the `degraded` state apply with no Touch ID and no app, and no keychain access group is used.
+Accepted 2026-12-07 (design review REL-03, OPE-02, OPE-03). Pending a fault-injection spike on generation promotion and the format compatibility corpus in the release gate. Amended 2026-12-08 (PD-47, see Amendment): access group chain pending F1/SP-14. Amended 2026-12-09 (PD-50, see Amendment): Rust core, socket listener. Amended 2026-12-22 (see Amendment, ADR 0035 read for release 0.1; Proposed, pending PRD OQ-178): in 0.1 the core writes the pre-migration snapshot, "acknowledged" has the 0.1 reading, the crash-loop counter and the `degraded` state apply with no Touch ID and no app, and no keychain access group is used. Amended 2026-12-26 (see Amendment, a start at which SQLCipher did not start; Proposed with the ADR 0013 amendment "a failed first start of SQLCipher is final" and accepted only with it): such a start counts for the crash-loop counter, and when it is the last of the three, `degraded` shows that reason and names no build.
 
 ## Date
 
@@ -75,3 +75,13 @@ Proposed, pending PRD OQ-178; it takes effect only when maintainers accept it. A
 - **Keychain access groups.** 0.1 holds no Secure Enclave key and has no app, so the access-group bullet above, its chain and the amendment of 2026-12-08 do not apply; the key that opens the vault is the 0.1 key file (item 2). They return with the app in 0.2, and the format window of 12 months covers formats only in 0.1. The migration from 0.1 to 0.2 is a full master-key rotation in a staged generation (ADR 0059, Consequences, M6).
 
 Forward-only migration, the staged generation, the atomic `CURRENT` rename, the floor rule, the 12-month format window and the compatibility corpus are unchanged. The text above stays in force for 0.2.
+
+## Amendment (2026-12-26): a start at which SQLCipher did not start (Proposed)
+
+**Status of this amendment: Proposed**, with the ADR 0013 amendment "a failed first start of SQLCipher is final" and accepted only with it. It concerns the crash-loop counter above: 3 starts in 10 minutes that fail before `unlocked`. No limit changes.
+
+- **Such a start counts.** It is one of the 3, although no unlock began and the core did not exit. The core records it in `state/` with the note that SQLCipher did not start.
+- **Its own reason is shown.** When the counter has reached three and the last counted start ended this way, the next start does not try to start SQLCipher and is not counted. The core is in `degraded` with the reason "SQLCipher did not start". It names no build to reinstall, because too little free memory on the Mac can be the cause, and another build does not change that. The next attempt is possible ten minutes after the first of the three starts.
+- **Every other case is unchanged.** When the last counted start ended in another way, `degraded` names the build to reinstall, as the text above says.
+
+This also holds in release 0.1, for which the amendment of 2026-12-22 says that the counter applies unchanged. What the owner can do in this state is in point 2 of that ADR 0013 amendment.
