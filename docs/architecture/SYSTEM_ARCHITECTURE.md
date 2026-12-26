@@ -1356,10 +1356,10 @@ The tightening kinds `seal` and `end_grants_and_sessions` need no Touch ID and a
 stateDiagram-v2
   [*] --> uninitialized: no cause of degraded, no CURRENT and no committed generation
   [*] --> locked: no cause of degraded and CURRENT names a complete generation
-  [*] --> degraded: SQLCipher did not start, damaged crash-loop record, a start that cannot be counted, CURRENT names a missing generation, or crash loop
+  [*] --> degraded: SQLCipher did not start, damaged crash-loop record, boot session of the Mac not readable, CURRENT names a missing generation, or crash loop
   uninitialized --> unlocked: setup commits (6.2)
   degraded --> uninitialized: a restart starts SQLCipher, the crash-loop record is not damaged and there is no vault
-  unlocking --> degraded: SQLCipher guard fails, migration fails, or crash loop
+  unlocking --> degraded: SQLCipher guard fails, migration fails, the count of the start cannot be written, or crash loop
   degraded --> locked: owner restores, a fixed build starts, or a restart starts SQLCipher and there is a vault (a damaged crash-loop record was cleared by the start that found it, 5.7)
   unlocked --> uninitialized: remove everything confirmed (6.19)
   locked --> unlocking: app connected, outer sent (when sealed, only after the owner picks Unseal, 6.3 step 3)
@@ -1458,7 +1458,7 @@ stateDiagram-v2
 | Shim or CLI exits | Socket disconnect | Nothing in the core; sessions follow their root process | Agent restarts the tool | AG-01 |
 | age encryption or decryption fails | Crate error, header check | Backup not written, warning; restore refused with reason | Retry on next trigger | PD-18 |
 | Disk filling | `statvfs` every minute | At 2 GiB free: Kexat window notice; backup production paused except the newest snapshot. At 500 MiB: optional writes stop (change deltas, aggregate rows beyond the minimum) and the menu bar item shows a badge (REL-13) | Owner frees space | T-084, FS-05 |
-| Disk full | Write error on log or database (`ENOSPC`) | The core releases the 64 MiB `reserve` file so log-before-act entries for owner actions and slot rotation still commit; uses that release a value or signature are refused (`storage_error`); refusals still answered (buffered in memory, bounded at 10,000 entries plus a dropped counter); a slot rotation failure keeps the old slot and shows a Kexat window notice (IND-11) | Owner frees space; core recreates the reserve and retries; Free resumes within one minute of space returning (F5/SP-3 pass criterion) | INV-05, T-084, FS-05 |
+| Disk full | Write error on log or database (`ENOSPC`) | The core releases the 64 MiB `reserve` file so log-before-act entries for owner actions and slot rotation still commit; uses that release a value or signature are refused (`storage_error`); refusals still answered (buffered in memory, bounded at 10,000 entries plus a dropped counter); a slot rotation failure keeps the old slot and shows a Kexat window notice (IND-11) | Owner frees space; core recreates the reserve and retries; Free resumes within one minute of space returning (F5/SP-3 pass criterion); a start that could not write its count needs a restart of the core (ADR 0035 amendment of 2026-12-26 on the clock of the crash-loop counter, Proposed) | INV-05, T-084, FS-05 |
 | Clock changed | Wall clock jumps | Expiry and grants use `mach_continuous_time`; log ordering uses sequence numbers; retention and display use the wall clock (stated); with the ADR 0041 amendment of 2026-12-23 (Proposed, PRD PD-121), so do the update manifest's 24-hour time check and 45-day warning: a clock set back by more than 24 hours plus a genuine manifest's age has that manifest refused with the fixed check-by-hand text, and a clock set ahead lets the check allow more | None needed | PD-02, T-019 |
 | Sleep | Continuous clock keeps counting | A grant older than one hour is expired on wake; popups expire on schedule | None | PD-02, AC-41 |
 | Owner logout | SA-D1 predicate | Lock | Touch ID at next login | PD-04 |
