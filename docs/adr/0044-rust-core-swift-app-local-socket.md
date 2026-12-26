@@ -308,7 +308,7 @@ The item "Unsafe and FFI sites" above names four sites "and any other OS call wi
 - **In the core:** the checked call of `sqlite3_initialize()`, with no argument and an integer result, which `rusqlite` offers no safe function for.
 - **In one test program, never in a release:** `sqlite3_config()` with `SQLITE_CONFIG_MALLOC`, and the functions of the allocator that it sets. With it the test makes the start of SQLCipher fail on purpose.
 
-A third feature, for tests only and never in a release, lets a test hold back the first call of the function of the first site, set the result that it gives back instead of calling SQLite, or both. It adds no `unsafe` code and no site.
+A third feature, for tests only and never in a release, lets a test hold back the first call of the function of the first site, set the result that it gives back instead of calling SQLite, or both, and counts the calls of that function. It adds no `unsafe` code and no site.
 
 The reason for both sites, their limits, the checks that keep the first out of every released program except the core, and the second and the third feature each out of every released program, the core included, and the tests are in points 1 to 5 of that ADR 0013 amendment.
 
