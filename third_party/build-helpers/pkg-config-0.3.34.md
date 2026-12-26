@@ -29,6 +29,7 @@
 | `SYSROOT` | 898 | A folder that counts as part of the system. Not used on macOS |
 | `HOST`, `TARGET` | 660 | A native or a cross build |
 | `CARGO_PKG_NAME` | 300, 335 | Text of error messages only |
+| `PKG_CONFIG_PATH_FOR_TARGET`, `PKG_CONFIG_PATH` | 380-386 | Text of error messages only, as they are spelled here |
 
 ## What the answer of the program can do
 

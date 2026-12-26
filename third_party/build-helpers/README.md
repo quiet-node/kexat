@@ -24,7 +24,7 @@ A record here admits nothing. The allowlist entry of a package needs the maintai
 
 ## Who read them, and how
 
-Two separate AI agents read each package on 2026-12-26: every source file in full, line by line, and the manifest. The second reader did not see the first reading. A script compared every quoted line with the package. The rows that decide what a build runs were read again in the source. This is no independent human review (ADR 0042).
+Two separate AI agents read each package on 2026-12-26: every source file in full, line by line, and the manifest. One exception is the table in `src/target/generated.rs` of `cc`: only two of its rows were read for their content. The second reader did not see the first reading. A script compared every quoted line with the package. The rows that decide what a build runs were read again in the source. This is no independent human review (ADR 0042).
 
 ## What these records do not cover
 

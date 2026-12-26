@@ -21,4 +21,4 @@
 
 `cc` 1.15.0 asks the package for a tool only when the target uses the Microsoft compiler (`src/lib.rs` :6233 of `cc`). `cc` also passes some of its functions on to build scripts, under the name `windows_registry`. `build.rs` of `libsqlite3-sys` 0.41.0 does not use them.
 
-A caller on macOS or Linux that passes an architecture alone, for example `x86_64`, passes the check for a Microsoft target (:149-156). It can then get a program from a folder that `VCINSTALLDIR`, `VSINSTALLDIR` or `PATH` names. `cc` never makes that call by itself.
+A caller on macOS or Linux that passes an architecture alone, for example `x86_64`, passes the check for a Microsoft target (:149-156). It can then get a program from a folder that `VCINSTALLDIR`, `VSINSTALLDIR` or `PATH` names, but only when `VCINSTALLDIR` and `VSINSTALLDIR` are both set (:1539-1540). `cc` never makes that call by itself.
