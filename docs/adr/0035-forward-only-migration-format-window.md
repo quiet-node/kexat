@@ -83,5 +83,6 @@ Forward-only migration, the staged generation, the atomic `CURRENT` rename, the 
 - **Such a start counts.** It is one of the 3, although no unlock began and the core did not exit. The core records it in `state/` with the note that SQLCipher did not start.
 - **Its own reason is shown.** When the counter has reached three and the last counted start ended this way, the next start does not try to start SQLCipher and is not counted. The core is in `degraded` with the reason "SQLCipher did not start". It names no build to reinstall, because too little free memory on the Mac can be the cause, and another build does not change that. The next attempt is possible ten minutes after the first of the three starts.
 - **Every other case is unchanged.** When the last counted start ended in another way, `degraded` names the build to reinstall, as the text above says. The next start still tries to start SQLCipher. If SQLCipher does not start then, the reason is "SQLCipher did not start", no build is named, and that start is not counted.
+- **A damaged record.** A note with an unknown value makes the record damaged. What the core does then is in point 2 of that ADR 0013 amendment.
 
 This also holds in release 0.1, for which the amendment of 2026-12-22 says that the counter applies unchanged. What the owner can do in this state is in point 2 of that ADR 0013 amendment.
