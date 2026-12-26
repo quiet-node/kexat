@@ -348,7 +348,7 @@ def main():
         print(f"Rust tests not run: {shown(folder)}: {NO_CARGO}")
     print(NO_RESULT)
     if not any(path.endswith(".sh") and path not in NOT_RUN for path in tests):
-        print("::error::No script test was found.")
+        print("::error::No shell test to run was found.")
         return 1
     return 1 if gone or misnamed or refused or failed else 0
 

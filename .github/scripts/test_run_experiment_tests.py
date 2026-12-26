@@ -218,7 +218,7 @@ class ScriptTests(ExperimentTests):
         self.write("experiments/F3-S3/test-scripts.sh", PASSES)
         status, output = self.run_check()
         self.assertEqual(status, 1, output)
-        self.assertIn("::error::No script test was found.", output)
+        self.assertIn("::error::No shell test to run was found.", output)
         self.assertIn("A green run is no spike result", output)
 
     def test_a_failure_starts_a_line_of_its_own(self):
@@ -300,7 +300,7 @@ class ScriptTests(ExperimentTests):
     def test_a_missing_folder_fails(self):
         status, output = self.run_check()
         self.assertEqual(status, 1, output)
-        self.assertIn("::error::No script test was found.", output)
+        self.assertIn("::error::No shell test to run was found.", output)
 
     def test_a_test_that_the_base_has_and_the_head_lacks_fails(self):
         gone = ("test-b.sh", "F9-S-1/test-guest.sh", "F3-S3/test-scripts.sh", "F9-S-1/test_judge.py")
@@ -581,7 +581,7 @@ class Made(unittest.IsolatedAsyncioTestCase):
         status, output = self.run_check()
         self.assertEqual(status, 1, output)
         self.assertIn("passed: experiments/test_a.py\n", output)
-        self.assertIn("::error::No script test was found.", output)
+        self.assertIn("::error::No shell test to run was found.", output)
 
 
 class WorkspaceTests(ExperimentTests):
@@ -883,7 +883,7 @@ class ReviewTests(ExperimentTests):
         self.write("experiments", PASSES)
         status, output = self.run_check()
         self.assertEqual(status, 1, output)
-        self.assertIn("::error::No script test was found.", output)
+        self.assertIn("::error::No shell test to run was found.", output)
 
     def test_every_refused_file_is_named_on_a_line_of_its_own(self):
         self.write("experiments/b\n::stop-commands::x", "\0")
