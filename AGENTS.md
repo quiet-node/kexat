@@ -105,7 +105,7 @@ Sections 7.1 to 7.4 bind the Rust core: `kexatd`, `kexat`, the SSH agent, `kexat
 
 ### 7.1 Language and structure
 
-- `unsafe` code and FFI are confined to one small reviewed crate (secret buffer locking, sandbox entry, the peer audit-token read, the code-signature check). Every other crate forbids `unsafe` code. A second `unsafe` or FFI site needs an ADR.
+- `unsafe` code and FFI are confined to one small reviewed crate (secret buffer locking, sandbox entry, the peer audit-token read, the code-signature check, the one checked call that starts SQLite, in a release only in the core, and, for one test program only and never in a release, the call that sets the memory allocator of SQLite; ADR 0044). Every other crate forbids `unsafe` code. A second `unsafe` or FFI site needs an ADR.
 - Pure logic (policy, check order, statement encoding, key hierarchy, backup format, log chain, helper protocol, parsers) in Rust crates with no platform-specific code. Platform code behind the narrow seams in SA section 12.
 - All time reads go through the one clock interface (`mach_continuous_time` in release). Do not read system clocks directly for expiry logic.
 - Every external boundary (the local socket, files, helper replies) has one decoder with a size cap, a depth cap and a defined error type.
