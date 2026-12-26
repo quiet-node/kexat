@@ -339,7 +339,7 @@ Proposed with this ADR. It adds to the path grammar that the amendment of 2026-1
 ### What the path is today
 
 - A record holds a host and a port, never a path. Path and method scope are not in the first release (PD-70, OQ-50); SEC says that "the place binds the exact host only, so an agent can pick a path to a backend it controls". So no path is a limit today, and none of the forms below gives an agent a destination or a resource that it could not name directly.
-- In 0.1 the courier's request writer alone checks the path, at send time (ADR 0059 item 27, ADR 0050). In the original design the `fields` job of the parser helper checks it first (SA 4.3) and the writer checks it again.
+- In 0.1 the courier's request writer alone checks the path, at send time (ADR 0059 item 27, ADR 0050). In the original design the `fields` job of the parser helper checks it first (SA 4.3), the core checks its grammar again (ADR 0050), and the writer checks only the origin form and the characters (Decision item 1, Writer).
 - The present list refuses `/../` but not a path that ends in `/..`, nor dots written as `%2e`. A server that decodes the path before it resolves dot segments then serves another path than the one in the job. The gap is closed now because a later path scope (FUT-13) would rest on this grammar, and because a list that refuses only some spellings of one thing misleads its reader.
 
 ### The list
@@ -371,7 +371,7 @@ The refusals that stand beside these stay: a `%` that two hex digits do not foll
 ### What changes with acceptance
 
 - ADR 0059 item 27 takes this list through its amendment of 2026-12-25. SA 4.3 (the `fields` job), the method of SA/S-30, and the writer cases and the `fields` corpus of TESTING_STRATEGY name it, each marked as proposed until then.
-- No pass criterion changes. Criterion (3) of F2/S-6 covers every injection case of the request writer, and its method names no path form; the criterion of SA/S-30, a typed error with 0 connections opened and 0 bytes sent, fits the longer list as it is worded.
+- No pass criterion changes. Criterion (3) of F2/S-6 covers every injection case of the request writer, and its method names none of the forms listed above; the criterion of SA/S-30, a typed error with 0 connections opened and 0 bytes sent, fits the longer list as it is worded.
 - No guard is loosened: every path that is refused today stays refused. No new security claim (SEC 11 unchanged).
 
 ### Evidence for this amendment
