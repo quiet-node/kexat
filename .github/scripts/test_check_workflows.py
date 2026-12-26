@@ -1,10 +1,11 @@
-"""Tests for check_workflows.py, each case built as a commit in a temporary git repository.
+"""Tests for check_workflows.py, each case built as a commit in a temporary git repository, and tests of harness.yml itself.
 
 Commit hashes in the fixtures are built at run time, so this file holds no fixed hash.
 """
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,50 @@ REF = "".join("0123456789abcdef"[i % 16] for i in range(7, 47))
 OTHER_REF = "".join("0123456789abcdef"[i % 16] for i in range(3, 43))
 CALLER_PATH = ".github/workflows/keel-pr-check.yml"
 SETTINGS_PATH = ".claude/settings.json"
+EXPERIMENT_HEAD = """\
+name: Harness
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  PYTHON_MIN: "3.11"
+defaults:
+  run:
+    shell: bash"""
+EXPERIMENT_JOB = """\
+    name: experiment-tests
+    needs: range
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BASE: ${{ needs.range.outputs.base }}
+    steps:
+      - uses: actions/checkout@PIN
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Assert the python3 version
+        run: |
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
+          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
+          if sys.version_info[:2] < (major, minor):
+              print("::error::python3 is older than the minimum the harness scripts need.")
+              sys.exit(1)'
+      - name: Test the experiment scripts
+        run: python3 -I .github/scripts/run_experiment_tests.py "$BASE\""""
 
 
 def hermetic_env():
@@ -281,6 +326,31 @@ class CheckWorkflowsTest(unittest.TestCase):
         commit = self.repo.build(BASE)
         code, output = run_check(self.repo.root, commit, commit)
         self.assertEqual(code, 2, output)
+
+
+class HarnessTest(unittest.TestCase):
+    """What the harness workflow of this checkout must hold."""
+
+    def test_the_required_job_needs_every_other_job(self):
+        jobs = HARNESS.read_text(encoding="utf-8").split("\njobs:\n")[1]
+        names = re.findall(r"^  ([^\s#][^:]*):", jobs, re.MULTILINE)
+        required = jobs.split("\n  required:\n")[1]
+        needs = re.search(r"^    needs: \[(.*)\]$", required, re.MULTILINE)[1].split(", ")
+        self.assertIn("experiment-tests", needs)
+        self.assertEqual(sorted([*needs, "required"]), sorted(names))
+        self.assertIn(f"jq -e 'length == {len(needs)} and all(. == \"success\")'", required)
+
+    def test_the_job_of_the_experiment_code_holds_these_lines_alone(self):
+        # A comment or a blank line does not end a YAML mapping. Inside a script "#" may be no comment, so only a line above that depth goes.
+        lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
+        head, jobs = lines.split("\njobs:\n")
+        self.assertEqual(head, EXPERIMENT_HEAD)
+        job = re.split(r"\n  (?=[^\s#])", jobs.split("\n  experiment-tests:\n")[1])[0]
+        job = re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job)
+        self.assertEqual(job, EXPERIMENT_JOB)
+
+    def test_a_comment_at_the_job_of_the_experiment_code_says_that_no_rust_test_runs(self):
+        self.assertRegex(HARNESS.read_text(encoding="utf-8"), r"\n  #[^\n]* No Rust test runs[^\n]*\n  experiment-tests:\n")
 
 
 if __name__ == "__main__":
