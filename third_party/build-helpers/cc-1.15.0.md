@@ -9,7 +9,8 @@
 | Source | 23 Rust files with 13,678 lines, tests inside them included, and two small C and C++ files for tests of the compiler. No build script (`Cargo.toml` :17). Dependencies: `find-msvc-tools` and `shlex`; with the feature `parallel` also `jobserver` and `libc` |
 | Programs it runs | The compiler, the archiver and `xcrun`, see below |
 | Environment variables it reads | See below. Every program that it starts gets the whole environment (`src/build_env.rs` :106, :185-186), with the exceptions named below |
-| Files it writes | Only in `OUT_DIR`, see below |
+| Files it reads | It opens none in this build. It asks whether paths exist, for example those that `CC`, `AR` and `SDKROOT` name, programs in the folders of `PATH`, and `flag_check.c` |
+| Files it writes | In `OUT_DIR`, or in the folder that the build script names (:5656), see below |
 | Network | None in the package. A program that it starts can have its own network access, for example a compiler cache that `RUSTC_WRAPPER` names |
 | Output for Cargo | See below |
 | Generated source text | `src/target/generated.rs`: a table of 355 pairs that gives the compiler's name for each Rust target, and no function. The package does not hold the generator (:1-2 of that file). The file equals, by SHA-256, the one in the repository `rust-lang/cc-rs` at commit `9eb04d23fd1289713d97ec204460b193c40e68de`, which the package names and which carries the tag `cc-v1.15.0`. That shows only that the published package equals the repository |
@@ -24,7 +25,7 @@ The order holds for one C file. `cc` stands for the chosen compiler and `ar` for
 | 1 | `cc -E <test file>` | `src/tool.rs` :308 | Always, to find out which compiler it is |
 | 2 | `cc -?` | `src/tool.rs` :259 | For Clang and for an unknown compiler. A compiler that reports success here is treated like the Microsoft compiler (:274 of that file) |
 | 3 | `cc --version` | `src/tool.rs` :218 | For Clang |
-| 4 | `xcrun --show-sdk-version --sdk macosx` | 6010 | Only when `MACOSX_DEPLOYMENT_TARGET` is not set. If it fails, `cc` uses 11.0 without a message (:6091) |
+| 4 | `xcrun --show-sdk-version --sdk macosx` | 6010 | Only when `MACOSX_DEPLOYMENT_TARGET` is not set. If it fails, `cc` uses 11.0 and gives no message of its own (:6091) |
 | 5 | `xcrun --show-sdk-path --sdk macosx` | 5960 | Only when the path of the compiler contains `.xctoolchain/` (:4485) and `SDKROOT` is not a usable path |
 | 6 | `cc ... -c flag_check.c` | 2370 | One test for each flag that needs one: with debug information on, for some flags of `rustc`, and when Cargo asks for replaced paths (`CARGO_TRIM_PATHS_SCOPE`, :3924-3927) |
 | 7 | `cc ... -c <source>` | 2773 | The compile step |
@@ -51,20 +52,20 @@ Two rules apply to the names marked "four spellings". For a variable with one va
 | `CRATE_CC_NO_DEFAULTS` | 3050 | Drops the default flags, for example the optimisation level and the target |
 | `CARGO_ENCODED_RUSTFLAGS` | `src/build_env.rs` :169 | Some flags of `rustc` give flags for the C compiler. `-Clinker-plugin-lto` also makes `clang` the default compiler (:4554, :4600) |
 | `CARGO_TRIM_PATHS_SCOPE`, `CARGO_TRIM_PATHS_REMAP` | 3880-3881 | Flags that replace paths in the object file |
-| `SDKROOT` | 5928, 5954 | The SDK, when step 5 would run. The check for an SDK of another platform has no effect for macOS, because it compares with the name `macosx10.15`, and the name in use is `macosx` (:5944, `src/target/apple.rs` :10) |
+| `SDKROOT` | 5928, 5954 | The SDK, when step 5 would run. `xcrun` reads it too, also when it runs the compilers in `/usr/bin` (comment at :5822-5823), so it can choose the SDK without step 5. The check for an SDK of another platform has no effect for macOS, because it compares with the name `macosx10.15`, and the name in use is `macosx` (:5944, `src/target/apple.rs` :10) |
 | `MACOSX_DEPLOYMENT_TARGET` | 6023, `src/target/apple.rs` :28 | The oldest macOS version of the object file. Without it the installed SDK decides, so the result depends on the machine |
-| `OUT_DIR`, `OPT_LEVEL`, `DEBUG`, `HOST`, `TARGET`, `CARGO_MANIFEST_DIR`, `CARGO_CFG_TARGET_*` | 5658, 5599, 5620, 5587, 5579, `src/command_helpers.rs` :488, `src/target/parser.rs` :23, :61-68 | Set by Cargo. Folder, optimisation, debug information and target. `CARGO_CFG_TARGET_FEATURE` (:3553) is read only for a compiler of the GNU family, and `CARGO_CFG_SANITIZE` (:3748) only for `x86_64` Linux and Windows |
+| `OUT_DIR`, `OPT_LEVEL`, `DEBUG`, `HOST`, `TARGET`, `CARGO_MANIFEST_DIR`, `CARGO_CFG_TARGET_*` | 5658, 5599, 5620, 5587, 5579, `src/command_helpers.rs` :488, `src/target/parser.rs` :23, :61-68 | Set by Cargo. Folder, optimisation, debug information and target. `CARGO_CFG_TARGET_FEATURE` (:3553) is read only for a compiler of the GNU family or of Microsoft (:3244), and `CARGO_CFG_SANITIZE` (:3748) only for `x86_64` Linux and Windows |
 | `CC_FORCE_DISABLE` | 5912 | Every compile step fails |
 | `CC_ENABLE_DEBUG_OUTPUT` | `src/command_helpers.rs` :57-58 | More output. Any value but `0`, `false` or an empty one turns it on, `no` included |
 | `TMPDIR` | 2174, `src/tool.rs` :68 | Folder of the test files, only without `OUT_DIR` |
 
-`RANLIB` and `RANLIBFLAGS` (:5158, :5147) matter only to a build script that asks for them. Further variables are read only for C++, CUDA, Android, WebAssembly, the Microsoft compiler or a cross build with a prefix such as `CROSS_COMPILE` (:5489).
+`RANLIB` and `RANLIBFLAGS` (:5158, :5147) matter only to a build script that asks for them. Further variables are read only for C++, CUDA, Android, WebAssembly, the Microsoft compiler or a cross build with a prefix such as `CROSS_COMPILE` (:5489), and `PAUTHTEST_SYSROOT` (:6264) and `PAUTHTEST_RESOURCE_DIR` (:6279) only for the Linux ABI `pauthtest`. `NUM_JOBS` (`src/parallel/job_token.rs` :443) and the variables of a job server are read only with the feature `parallel`.
 
-The compiler, the archiver and `xcrun` read variables of their own. `cc` names some of them (:5772-5829), for example `CPATH`, `C_INCLUDE_PATH`, `COMPILER_PATH`, `CCC_OVERRIDE_OPTIONS`, `DEVELOPER_DIR` and `TOOLCHAINS`, and passes them on without a check. For the compile step on macOS it removes `IPHONEOS_DEPLOYMENT_TARGET` (:5921), and for a compiler of an Xcode toolchain it sets `SDKROOT` itself (:4495). It sets `LC_ALL=C` for the compiler (:3046) and `ZERO_AR_DATE=1` for the archiver (:4370), except for `ar sD`.
+The compiler, the archiver and `xcrun` read variables of their own. `cc` names some of them (:5772-5829), for example `CPATH`, `C_INCLUDE_PATH`, `COMPILER_PATH`, `CCC_OVERRIDE_OPTIONS`, `DEVELOPER_DIR` and `TOOLCHAINS`, and passes them on without a check. For the compile step on macOS it removes `IPHONEOS_DEPLOYMENT_TARGET` (:5921), and for a compiler of an Xcode toolchain it sets `SDKROOT` itself (:4495). It sets `LC_ALL=C` for the compiler (:3046), but not for steps 1 to 3, and `ZERO_AR_DATE=1` for the archiver (:4370), except for `ar sD`. For steps 1 to 3 it sets or removes `CC_SHIM_OUT_FILES` and `CC_SHIM_STDOUT`, and removes `CC_SHIM_OUT_DIR` (`src/command_helpers.rs` :583-592); they serve the tests of `cc`.
 
 ## Files
 
-All of them are in `OUT_DIR`.
+All of them are in `OUT_DIR`, or in the folder that the build script names. The test files of the compiler go to the temporary folder when there is neither (:2174, `src/tool.rs` :68).
 
 - The test file of step 1 gets a random name, is created only if the name is free, can be read by its owner only (`src/tempfile.rs` :18-33), and is deleted afterwards (:87).
 - `flag_check.c` and its object `flag_check` (:2165) have fixed names. An existing `flag_check.c` is used as it is (:2147-2148). With `libtool` as the archiver, a list `<library>.filelist` is written too (:4434-4437).

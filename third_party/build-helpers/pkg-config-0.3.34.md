@@ -7,8 +7,8 @@
 | Question | Answer |
 |---|---|
 | Source | One file, 1,225 lines. No build script, no dependency, no feature |
-| Programs it runs | One (:185, :224): the program that `PKG_CONFIG` names, else `pkg-config`, and `pkgconf` if that one cannot be started (:694-710). Without a value in `PKG_CONFIG` it is found through `PATH`. It runs twice for each library: once for the flags, once for the version (:606-621) |
-| Environment variables it reads | See the next table. The program that it starts inherits the whole environment |
+| Programs it runs | One (:185, :224): the program that `PKG_CONFIG` names, else `pkg-config`, and `pkgconf` if that one cannot be started (:694-710). A name without a folder is found through `PATH`, also one from `PKG_CONFIG`. It runs twice for each library: once for the flags, once for the version (:606-621) |
+| Environment variables it reads | See the next table. The program that it starts inherits the whole environment. By default it also gets `PKG_CONFIG_ALLOW_SYSTEM_LIBS=1` and `PKG_CONFIG_ALLOW_SYSTEM_CFLAGS=1` (:744-749) |
 | Files it reads or writes | Opens and writes none. It asks whether some files exist (:1003, :1085) |
 | Network | None |
 | Output for Cargo | Link lines made from the program's answer (:774), a warning for a file name from which it cannot tell the library (:1025), and one `rerun-if-env-changed` line for each variable that it reads through `env_var_os` (:682-687). There is no such line for `HOST`, `TARGET`, `CARGO_PKG_NAME`, `PKG_CONFIG_PATH_FOR_TARGET` and `PATH`, nor for the `.pc` files that the program reads |
@@ -23,11 +23,11 @@
 |---|---|---|
 | `PKG_CONFIG`, four spellings | 659-668, 694 | The program that runs. The first spelling that is set wins, also when it is empty |
 | `PKG_CONFIG_PATH`, `PKG_CONFIG_LIBDIR`, `PKG_CONFIG_SYSROOT_DIR`, four spellings each | 735, 738, 741 | Where the program looks for libraries |
-| `PKG_CONFIG_ALLOW_CROSS`, four spellings | 640 | Allows a cross build. `PKG_CONFIG` or `PKG_CONFIG_SYSROOT_DIR` allows it too, when it is set (:647-648) |
+| `PKG_CONFIG_ALLOW_CROSS`, four spellings | 640 | Allows a cross build with any value but `0`; `0` forbids it. Only when it is not set, `PKG_CONFIG` or `PKG_CONFIG_SYSROOT_DIR` allows it (:647-648) |
 | `SQLCIPHER_NO_PKG_CONFIG` | 597-598 | Turns the search off |
 | `SQLCIPHER_STATIC`, `SQLCIPHER_DYNAMIC`, `PKG_CONFIG_ALL_STATIC`, `PKG_CONFIG_ALL_DYNAMIC` | 780-786 | A static or a dynamic library. Only the presence of the variable counts, so `SQLCIPHER_STATIC=0` asks for a static library here, while `build.rs` of `libsqlite3-sys` reads the same value as dynamic (:503-506 of that file) |
 | `SYSROOT` | 898 | A folder that counts as part of the system. Not used on macOS |
-| `HOST`, `TARGET` | 660 | A native or a cross build |
+| `HOST`, `TARGET` | 629, 630, 660, 887 | A native or a cross build, and which spellings of the other variables count. `TARGET` also decides how the name of a library is cut from the name of its file (:1011) |
 | `CARGO_PKG_NAME` | 300, 335 | Text of error messages only |
 | `PKG_CONFIG_PATH_FOR_TARGET`, `PKG_CONFIG_PATH` | 380-386 | Text of error messages only, as they are spelled here |
 
