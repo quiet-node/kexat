@@ -570,7 +570,7 @@ Status of this amendment: Proposed. Date: 2026-12-26. It changes one statement o
 
 **Context.** Point 4 leaves damage in a page that the start does not read unnoticed, because of the cost of reading the whole file. A vault that stopped for such damage would therefore serve again after a restart.
 
-**Decision.** At every unlock, before the first write to `vault.db`, the core runs the check of the vault of the ADR 0015 amendment of 2026-12-26 on a failed or unfinished check of a backup (Proposed, its point 3). Its full `integrity_check` reads every page that the database uses, and `cipher_status` then says whether one of them failed its authentication code. Closed log segments and unused pages are not read; the rules for them stay as they are.
+**Decision.** At every unlock, before the first write to `vault.db`, the core runs the check of the vault of the ADR 0015 amendment of 2026-12-26 on a failed or unfinished check of a backup (Proposed, its point 3). Its full `integrity_check` reads every page that the database uses, and `cipher_status` then says whether one of them failed its authentication code. Closed log segments and the leaf pages of the free list are not read; the rules for them stay as they are.
 
 **Options considered.** Storing the finding for the next start was rejected: a full disk can refuse it, and damage that nothing had met before the restart would stay unnoticed. `PRAGMA cipher_integrity_check` alone was rejected, because it does not compare an index with its table.
 
