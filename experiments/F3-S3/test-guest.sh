@@ -58,7 +58,7 @@ esac'
 stub "$tmp/F3-S3/run.sh" 'PATH=/usr/bin:/bin
 echo "probe $1" >>"$CALLS"
 [ -z "${PROBE_STOPS-}" ] || { echo "REFUSED: SIP is off" >&2; exit 1; }
-[ -z "${PROBE_BREAKS-}" ] || { printf "read\t%s\tcat\texit 0\n" "$PROBE_BREAKS"; exit 130; }
+[ -z "${PROBE_BREAKS-}" ] || { printf "GRANT for mode %s: proven\nread\t%s\tcat\texit 0\n" "$1" "$PROBE_BREAKS"; exit 130; }
 if [ "$1" = override ]; then read -r answer; echo "typed $answer" >>"$CALLS"; fi
 runs="$HOME/kexat-spike-F3-S3"
 mkdir -p "$runs"
@@ -82,20 +82,6 @@ done)"
     ! grep -v '^[[:space:]]*#' guest.sh | sed 's#/bin/bash##g' | grep -qE 'PATH=|command -p|/(usr|bin|sbin)/'
 check "the copy of guest.sh finds commands only in bin/" $?
 [ "$failures" -eq 0 ] || exit 1
-
-# ---- The text of guest.sh ----
-# For the lines that no case runs, as in ../test-host.sh, which also tests command-words.awk.
-# Only these lines call a command in another way: the ones that test-scripts.sh lists, and four.
-{ sed -n 's/^guest\.sh://p' test-scripts.sh; cat <<'EOF'; } >"$tmp/exact"
-. ./common.sh
-step() {
-    "$@" 2>&1 | tee -a "$file"
-step probe /bin/bash ./run.sh "$mode"
-EOF
-functions="$(sed -n 's/^\([a-z_]*\)() .*/\1/p' guest.sh | grep -vx step | tr '\n' ' ')die require_guest"
-words="$(grep -vxFf "$tmp/exact" guest.sh | awk -v known="dirname grep gzip id sysctl tar tee $functions [ [[ : cd continue echo exit local printf return set shift umask" -f ../command-words.awk 2>&1)"
-[ "$words" = 'every command is known' ]
-check "guest.sh calls only the commands that the test knows, in every line: $words" $?
 
 number=0
 new_home() {
@@ -270,6 +256,12 @@ check "a probe that stopped is not complete, and override does not follow it" $?
 run fda
 [ "$status" -eq 0 ]
 check "it can be repeated" $?
+after baseline
+export_only PROBE_BREAKS=PASS fda
+export_only GRANT=unproven fda
+run override
+refused 'fda run is unproven' && calls ''
+check "the proof of a run that was broken off is no proof for the next one" $?
 
 # ---- Results that end the use of the guest ----
 for clause in list read rename delete extra-change; do

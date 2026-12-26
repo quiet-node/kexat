@@ -99,6 +99,7 @@ stub pkgutil <<'EOF'
 echo "${RECEIPTS-com.apple.pkg.Core}"
 EOF
 stub security <<'EOF'
+[ "${SILENT-}" != "$1" ] || exit 0
 case "$1" in
     dump-trust-settings)
         if [ "${2-}" = -s ]; then echo "Number of trusted certs = 1"; exit 0; fi
@@ -107,17 +108,19 @@ case "$1" in
         echo "SecTrustSettingsCopyCertificates: No Trust Settings were found." >&2
         exit 1
         ;;
-    find-identity) printf '%s     0 valid identities found\n' "${IDENTITY-}" ;;
+    find-identity) printf '%s     %s valid identities found\n' "${IDENTITY-}" "${IDENTITIES-0}" ;;
     find-generic-password | find-internet-password) exit "${KEYCHAIN-44}" ;;
     *) exit 1 ;;
 esac
 EOF
 stub bioutil <<'EOF'
+[ "${SILENT-}" != "$1" ] || exit 0
 case "$1" in -c) echo "User 502: ${FINGERPRINTS-1} biometric template(s)" ;; -r) echo "Biometrics functionality: 1" ;; esac
 exit "${BIOUTIL-0}"
 EOF
 stub pmset <<'EOF'
-if [ "$*" != '-g custom' ]; then
+if [ "$*" != '-g custom' ] && [ -n "${PMSET_SAYS+set}" ]; then echo "$PMSET_SAYS"
+elif [ "$*" != '-g custom' ]; then
     printf 'System-wide power settings:\n SleepDisabled\t\t%s\n' "${SLEEP_DISABLED-0}"
     printf 'Currently in use:\n displaysleep         %s\n' "${IN_USE-10}"
     printf ' sleep                1 (sleep prevented by %s)\n' "${AWAKE-coreaudiod}"
@@ -127,6 +130,7 @@ fi
 exit "${PMSET-0}"
 EOF
 stub DevToolsSecurity <<'EOF'
+[ "${SILENT-}" != "$1" ] || exit 0
 echo "Developer mode is currently disabled."
 EOF
 stub curl <<'EOF'
@@ -186,6 +190,7 @@ stub ssh-keygen <<'EOF'
 case "${KNOWN-absent}" in
     known) echo "# Host $2 found: line 1" ;;
     absent) exit 1 ;;
+    complaint) echo "unreadable" >&2; exit 1 ;;
     none) echo "do_known_hosts: hostkeys_foreach failed: No such file or directory" >&2; exit 255 ;;
     *) echo "unreadable" >&2; exit 255 ;;
 esac
@@ -244,31 +249,69 @@ prepared() { # a home in which "before" has run and the disk image is deleted
     rm -f "$home/UTM.dmg"
 }
 
-# ---- The text of host.sh ----
-# For the lines that no case runs: each command in the text is one of bin/, one of the shell
-# or a function of host.sh. Only the lines in "exact" call a command in another way.
+# ---- The text of host.sh and guest.sh ----
+# For the lines that no case runs. Prints each word of a script that stands where a command can
+# stand and that the file $1 does not hold, and each line that lets find or awk run or delete
+# something. It finds a new command in a script; it is no proof against someone who hides one.
+# Limit: text between two apostrophes, such as an awk program, is searched only for those lines.
+# Limit: a word that the lists below name as text is not found where it is a command.
+unknown_words() { # reads the script
+    {
+        code="$(grep -v '^[[:space:]]*#')"
+        printf '%s\n' "$code" | grep -E ' -(exec|ok)(dir)?( |$)| -delete( |$)|system *\(|getline|\| *"'
+        words="$(printf '%s\n' "$code" |
+            sed -E -e "/<< 'EOF'\$/,/^EOF\$/d" -e "/awk ([^']*'[^']*')*[^']*'[^']*\$/,/'/{/'/!d;}" -e "s/'[^']*'/'/g" \
+                -e 's/=\(\)?/=/g' -e 's/[0-9]*[<>]&[0-9-]//g' -e 's/ do( |$)/;/g' |
+            tr ';&|()`' '[\n*]' |
+            sed -E -e :a -e 's/^[[:space:]]+//' -e 's/^(if|then|elif|else|do|while|until|time|[!{])( |$)//' -e ta \
+                -e 's/^([A-Za-z_][A-Za-z0-9_]*[+]?=|[0-9]*[<>]+ *)("[^"]*("|$)|[^ "]*)( +|$)//' -e ta -e 's/ .*//' |
+            grep '[A-Za-z0-9@*]' | sort -u)"
+        [ -n "$words" ] || echo "no word was read"
+        printf '%s\n' "$words" | grep -vxF -f "$1"
+    } 2>&1
+}
+# Words of texts, patterns and arguments, none of them a command of macOS.
+tr ' ' '\n' > texts <<'EOF'
+"$here/"* $run- $run-baseline/targets\.txt" $tab" %s * *" *'* *-check.txt -$mode-$kind.txt" -iname
+-print 0 0:* 1 1: 1:baseline 1:fda 1:override 3 44 Add CLEANUP.md Desktop Documents Downloads EOF
+Extensions FAILED FOUND Password: README.md, Record Saved: Security, The \.Trash \.txt \.txt$
+^/Users/Shared/" after" answer:\n", apps apps:* baseline baseline: baseline:baseline by check checks
+commands: count crash-reports debugging debugging:exit* environment fda fda:baseline fda:fda
+fingerprints fingerprints:exit* identities its keychain-files n outside-home outside-home:* override
+override" override:fda override:override print probe receipts results setup summary touch-id
+touch-id:exit* trust trust*:*'* trust*:exit* trust-admin trust-system
+EOF
+# Lines that call a command in another way, or that hold a text with the name of a command.
 cat > exact <<'EOF'
     for command in hostname 'scutil --get ComputerName' 'scutil --get LocalHostName'; do
         name="$($command)" || stop "$command failed"
     checked="$(/bin/sh "$here/verify-clean.sh" -p invalid.kexat.spike -r '/Library/Application Support/KexatSpike' -a _kxspike -a _kxspike-parse -a _kxspike-courier 2>&1)"
+        sleep)
+$2
+        $0 != ENVIRON["HERE"] && index($0, ENVIRON["HERE"] "/") != 1 && index($0, ENVIRON["REPORTS"]) != 1')"
+        note 16 clean "stays, for the report: UTM $(defaults read "$utm_app/Contents/Info" CFBundleShortVersionString 2>&1) at $utm_app"
+. ./common.sh
+step() {
+    "$@" 2>&1 | tee -a "$file"
+step probe /bin/bash ./run.sh "$mode"
 EOF
-known="$(ls bin | tr '\n' ' ') $(sed -n 's/^\([a-z_]*\)() .*/\1/p' "$here/host.sh" | tr '\n' ' ') [ cd echo exit export printf pwd read return set umask"
-only_known() { # reads the text of a script
-    words="$(awk -v known="$known" -f "$here/command-words.awk" 2>&1)" && [ "$words" = 'every command is known' ]
-}
-grep -vxFf exact "$here/host.sh" > text
-only_known < text
-check "host.sh calls only the commands that the test knows, in every line: $words" $?
-for broken in 0 1; do
-    ( awk() { return "$broken"; }; ! only_known < text )
-    check "an awk that reads nothing and ends with status $broken is no proof" $?
-done
-! only_known < /dev/null
-check "an empty text is no proof" $?
-# The word that must be found, then the text, with @ for a new line.
+functions() { sed -n 's/^\([a-z_]*\)() .*/\1/p' "$1"; }
+{ cat texts; ls bin; functions "$here/host.sh"; printf '%s\n' '[' case cd do done echo esac exit export false fi for printf pwd read return set umask; } > known-host
+{ cat texts; functions "$here/F3-S3/guest.sh"; printf '%s\n' '[' '[[' case cd continue die dirname do done echo esac exit fi for grep gzip id local printf require_guest return set shift sysctl tar tee umask; } > known-guest
+new="$(grep -vxFf exact "$here/host.sh" | unknown_words known-host)"
+[ -z "$new" ]
+check "host.sh calls only the commands that the test knows, in every line: $new" $?
+# test-scripts.sh lists the lines of guest.sh that need the administrator's right.
+sed -n 's/^guest\.sh://p' "$here/F3-S3/test-scripts.sh" >> exact
+new="$(grep -vxFf exact "$here/F3-S3/guest.sh" | unknown_words known-guest)"
+[ -z "$new" ]
+check "guest.sh calls only the commands that the test knows, in every line: $new" $?
+[ -n "$(unknown_words known-host < /dev/null)" ] && [ -n "$(unknown_words no-list < "$here/host.sh")" ]
+check "an empty text, or a list that is missing, is no proof" $?
+# The word that must be found, or = for the whole line, then the text, with @ for a new line.
 while read -r word line; do
-    printf '%s\n' "$line" | tr '@' '\n' > planted
-    ! only_known < planted && printf '%s\n' "$words" | grep -qF "not known: $word"
+    [ "$word" != = ] || word="$line"
+    printf '%s\n' "$line" | tr '@' '\n' | unknown_words known-host | grep -qxF -e "$word"
     check "a command that is not known is found: $line" $?
 done <<'EOF'
 rm [ -e x ] || rm y
@@ -277,10 +320,11 @@ rm echo x |@    rm y
 rm echo x; rm y
 rm x="$(rm y)"
 rm echo "a ${x:-$(rm y)} b"
-` x=`rm y`
+rm x=`rm y`
 rm if echo x; then rm y; fi
 rm if echo x; then echo y; else rm y; fi
 rm for x in a b; do rm "$x"; done
+rm for x do rm "$x"; done
 rm if ! rm y; then echo x; fi
 rm case x in a | b) rm y ;; esac
 rm f() { rm y; }
@@ -288,7 +332,7 @@ rm ( rm y )
 rm X=1 rm y
 rm X="$a" rm "$b"
 rm > x rm y
-rm "r"m y
+"r"m "r"m y
 rm [[ a =~ ^(b|c)$ ]] && rm y
 rm echo a # it's@rm y # it's
 /bin/rm /bin/rm y
@@ -298,17 +342,24 @@ xargs echo y | xargs rm
 env env rm y
 command command rm y
 sudo sudo rm y
-<< cat <<A@$(rm y)@A
-find find x -exec rm {} \;
-find find x -execdir rm {} \;
-find find x -ok rm {} \;
-find find x -delete
-awk awk '{ system("rm y") }'
-awk awk '{ print | "rm y" }'
-a echo "x
+rm cat <<A@$(rm y)@A
+rm cat <<A@`rm y`@A
+rm cat <<'A' <<B@A@`rm y`@B
+rm [[ -s "$f" ]]; rm y; [[ -s "$f" ]] || die x
+tr' tr'uncate' -s 0 x
+rm X=1 case x in; rm y; (echo x)
+reboot grep -q x <(id); reboot
+rm echo $$'\'; rm y #'
+rm x=(a b); rm y
+= find x -exec rm {} \;
+= find x -execdir rm {} \;
+= find x -ok rm {} \;
+= find x -delete
+= awk '{ system("rm y") }'
+= awk '{ print | "rm y" }'
 EOF
 code="$(grep -v '^[[:space:]]*#' "$here/host.sh")"
-# Limit: of the arguments that change something, only those named here and in command-words.awk are found.
+# Limit: of the arguments that change something, only those named here and in unknown_words are found.
 ! printf '%s\n' "$code" | grep -qE -- '--insecure|defaults (write|delete)|scutil --set|pmset -[^g]|DevToolsSecurity -[^s]|bioutil -[^cr]'
 check "host.sh gives no command an argument that is known to change a setting" $?
 # These words may stand only in a text for the owner.
@@ -405,7 +456,13 @@ done << 'EOF'
 FULL_NAME=|no full name|curl
 LISTED=|does not hold tester|curl
 BIOUTIL=1|"fingerprints" failed|curl
+SILENT=-c|"fingerprints" failed|curl
+SILENT=-r|"touch-id" failed|curl
+SILENT=-status|"debugging" failed|curl
+SILENT=dump-trust-settings|"trust" failed|curl
 PMSET=1|"sleep" failed|curl
+PMSET_SAYS=|"sleep" failed|curl
+PMSET_SAYS=Currently in use:|"sleep" failed|curl
 TRUST_SAYS=The trust settings cannot be read.|"trust" failed|curl
 RECEIPTS=other|not whole|curl
 CURL=22|download of UTM failed|hdiutil
@@ -612,16 +669,25 @@ PS_EMPTY=1|9|FAILED|1
 RECEIPTS=other|11|FAILED|1
 TRUST=Cert 0: Test Root|12|FOUND|1
 TRUST_SAYS=The trust settings cannot be read.|12|FAILED|1
+SILENT=dump-trust-settings|12|FAILED|1
 IDENTITY=  1) ABCDEF "Test"|12|FOUND|1
+IDENTITIES=1|12|FOUND|1
+IDENTITIES=10|12|FOUND|1
 FINGERPRINTS=2|13|FOUND|1
 BIOUTIL=1|13|FAILED|1
+SILENT=-c|13|FAILED|1
+SILENT=-r|13|FAILED|1
+SILENT=-status|13|FAILED|1
 PMSET=1|13|FAILED|1
+PMSET_SAYS=|13|FAILED|1
+PMSET_SAYS=Currently in use:|13|FAILED|1
 NO_SOURCES=1|13|FAILED|1
 DISPLAY_SLEEP=0|13|FOUND|1
 SLEEP_DISABLED=1|13|FOUND|1
 KNOWN=known|14|FOUND|1
 KNOWN=none|14|clean|0
 KNOWN=broken|14|FAILED|1
+KNOWN=complaint|14|FAILED|1
 EOF
 fetched
 with CLIPBOARD=clipboard-text run after

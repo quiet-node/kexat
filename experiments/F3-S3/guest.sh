@@ -51,11 +51,14 @@ for file in "$screen"/*; do
     last_mode="${BASH_REMATCH[1]}"
 done
 
-# Whether a file of the kind $1, a pattern, holds a line that matches $2.
+# Whether one file of the kind $1, a pattern, holds a line for each pattern after it.
 seen() {
-    local file
-    for file in "$screen"/*-$1.txt; do
-        if [ -f "$file" ] && grep -qE -- "$2" "$file"; then return 0; fi
+    local kind="$1" file pattern
+    shift
+    for file in "$screen"/*-$kind.txt; do
+        [ -f "$file" ] || continue
+        for pattern in "$@"; do grep -qE -- "$pattern" "$file" || continue 2; done
+        return 0
     done
     return 1
 }
@@ -115,7 +118,7 @@ case "$mode:$last_mode" in
     fda:baseline | override:fda)
         seen "$last_mode-probe" "$whole" || die "the $last_mode run is not complete"
         # The next run would end the repeats of this one, and without its proof the row stays open.
-        seen "$last_mode-probe" "^GRANT for mode $last_mode: proven" || die "the grant of the $last_mode run is unproven: run guest.sh $last_mode again"
+        seen "$last_mode-probe" "$whole" "^GRANT for mode $last_mode: proven" || die "the grant of the $last_mode run is unproven: run guest.sh $last_mode again"
         ;;
     *) die "$mode is not the next run: the last one was ${last_mode:-none}" ;;
 esac

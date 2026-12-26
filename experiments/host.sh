@@ -76,6 +76,7 @@ reading() {
         # after them depends on the power source and on who keeps the Mac awake at this moment.
         sleep)
             whole_mac="$(pmset -g)" && sources="$(pmset -g custom)" && [ -n "$sources" ] &&
+                [ "$whole_mac" != "${whole_mac#System-wide power settings:*Currently in use:}" ] &&
                 printf '%s\n' "${whole_mac%%Currently in use:*}" "$sources"
             ;;
         debugging) DevToolsSecurity -status ;;
@@ -96,9 +97,11 @@ reading() {
 
 # Fails if the text $2 of the reading $1 shows that its command did not work. A trust
 # listing ends with status 1 when there is nothing to list, and says so. So does find after
-# a folder it may not read; split_find judges what it said.
+# a folder it may not read; split_find judges what it said. Limit: of the readings that always
+# say something only an empty one fails here, not a text that is none of their usual ones.
 reading_worked() {
     case "$1:$2" in
+        fingerprints:exit* | touch-id:exit* | debugging:exit* | trust*:exit*) false ;;
         trust*:*'No Trust Settings were found'* | apps:* | outside-home:*) grep -qE '^exit status (0|1)$' ;;
         *) grep -qx 'exit status 0' ;;
     esac <<EOF
@@ -479,12 +482,13 @@ after() {
     fi
     if new_since_before 11 receipts; then note_list 11 FOUND "new installer receipt" "$new"; fi
 
-    # Row 12.
+    # Row 12. A line of the list, or a count that is not 0.
+    identity='^ *([0-9]+\)|[^ 0].* identities found)'
     identities="$(reading identities)"
     if ! reading_worked identities "$identities" || ! printf '%s\n' "$identities" | grep -q 'identities found'; then
         note 12 FAILED "security find-identity did not work"
-    elif printf '%s\n' "$identities" | grep -q '^ *[0-9][0-9]*) '; then
-        note_list 12 FOUND "signing identity" "$(printf '%s\n' "$identities" | grep '^ *[0-9][0-9]*) ')"
+    elif printf '%s\n' "$identities" | grep -qE "$identity"; then
+        note_list 12 FOUND "signing identity" "$(printf '%s\n' "$identities" | grep -E "$identity")"
     else note 12 clean "no signing identity"; fi
     same_as_before 12 trust
     same_as_before 12 trust-admin
@@ -506,7 +510,7 @@ after() {
         said="$(ssh-keygen -F "$address" 2>&1)"
         case $?:$said in
             0:*) note 14 FOUND "the guest is in the list of known SSH hosts. To take it out: ssh-keygen -R $address" ;;
-            1:*) note 14 clean "the address of the guest is not in the list of known SSH hosts" ;;
+            1:) note 14 clean "the address of the guest is not in the list of known SSH hosts" ;;
             *'No such file or directory'*) note 14 clean "there is no list of known SSH hosts" ;;
             *) note 14 FAILED "ssh-keygen -F failed" ;;
         esac
