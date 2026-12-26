@@ -76,8 +76,11 @@ reading() {
         # after them depends on the power source and on who keeps the Mac awake at this moment.
         sleep)
             whole_mac="$(pmset -g)" && sources="$(pmset -g custom)" && [ -n "$sources" ] &&
-                [ "$whole_mac" != "${whole_mac#System-wide power settings:*Currently in use:}" ] &&
-                printf '%s\n' "${whole_mac%%Currently in use:*}" "$sources"
+                case "$whole_mac" in
+                    'System-wide power settings:'*'Currently in use:'*) printf '%s\n' "${whole_mac%%Currently in use:*}" "$sources" ;;
+                    'System-wide power settings:'*) echo 'pmset -g does not print the heading "Currently in use:"'; false ;;
+                    *) echo 'pmset -g does not start with the heading "System-wide power settings:"'; false ;;
+                esac
             ;;
         debugging) DevToolsSecurity -status ;;
         keychain-files) ls -A "$HOME/Library/Keychains" ;;

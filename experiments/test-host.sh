@@ -273,7 +273,7 @@ unknown_words() { # reads the script
 }
 # Words of texts, patterns and arguments, none of them a command of macOS.
 tr ' ' '\n' > texts <<'EOF'
-"$here/"* $run- $run-baseline/targets\.txt" $tab" %s * *" *'* *-check.txt -$mode-$kind.txt" -iname
+"$here/"* $run- $run-baseline/targets\.txt" $tab" %s '*'* * *" *'* *-check.txt -$mode-$kind.txt" -iname
 -print 0 0:* 1 1: 1:baseline 1:fda 1:override 3 44 Add CLEANUP.md Desktop Documents Downloads EOF
 Extensions FAILED FOUND Password: README.md, Record Saved: Security, The \.Trash \.txt \.txt$
 ^/Users/Shared/" after" answer:\n", apps apps:* baseline baseline: baseline:baseline by check checks
@@ -468,8 +468,9 @@ SILENT=-r|"touch-id" failed|curl
 SILENT=-status|"debugging" failed|curl
 SILENT=dump-trust-settings|"trust" failed|curl
 PMSET=1|"sleep" failed|curl
-PMSET_SAYS=|"sleep" failed|curl
-PMSET_SAYS=Currently in use:|"sleep" failed|curl
+PMSET_SAYS=|"sleep" failed: pmset -g does not start with the heading "System-wide power settings:"|curl
+PMSET_SAYS=Currently in use:|does not start with the heading "System-wide power settings:"|curl
+PMSET_SAYS=System-wide power settings:|does not print the heading "Currently in use:"|curl
 TRUST_SAYS=The trust settings cannot be read.|"trust" failed|curl
 RECEIPTS=other|not whole|curl
 CURL=22|download of UTM failed|hdiutil
