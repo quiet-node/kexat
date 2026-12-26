@@ -58,7 +58,7 @@ The flags that `build.rs` sets for SQLCipher on macOS are in lines 200 to 217, 2
 
 On this path the script stops with an error when the bindings file cannot be copied (:75), when Cargo gives no `OUT_DIR`, `TARGET` or `HOST` (:79, :235-236, :397), when `LIBSQLITE3_FLAGS` holds another word (:385), and when the C compiler or the archiver fails (`cc`, :391). With `OPENSSL_DIR` it also looks for the folders of OpenSSL there (:263-273). It stops when the folder of the headers is missing (:279-283), or when `OPENSSL_LIB_DIR` names a folder that is missing (:275-277). When `OPENSSL_DIR` holds neither `lib64` nor `lib`, it goes on without a folder for the libraries.
 
-The table names the variables that `build.rs` reads when it runs. One more, `CARGO_MANIFEST_DIR`, is fixed when the script is compiled (:95, :176). The table does not name every feature. The build helpers read variables of their own, and [their records](../build-helpers/README.md) list them. The most important ones belong to `cc`: `CC`, `AR`, `SDKROOT` and `PATH` choose the programs and the headers, and `CPPFLAGS` and `CFLAGS` come after every other flag.
+The table names the variables that `build.rs` reads when it runs. One more, `CARGO_MANIFEST_DIR`, is fixed when the script is compiled (:95, :176). The table does not name every feature. The build helpers read variables of their own, and [their records](../build-helpers/README.md) name them for this build. The most important ones belong to `cc`: `CC`, `AR`, `SDKROOT` and `PATH` choose the programs and the headers, and `CPPFLAGS` and `CFLAGS` come after every other flag.
 
 ## Ways away from the compared file
 
