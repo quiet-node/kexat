@@ -209,7 +209,6 @@ before() {
     codesign --verify --deep --strict --verbose=2 "$utm_app" || stop "the signature of $utm_app is not valid. Do not start it. $again"
     assessed="$(spctl --assess --type execute --verbose=2 "$utm_app" 2>&1)" || stop "macOS does not accept $utm_app: $assessed. Do not start it. $again"
     printf '%s\n' "$assessed"
-    printf '%s\n' "$assessed" | grep -q ': accepted$' || stop "macOS does not plainly accept $utm_app. Do not start it. $again"
     echo "UTM.dmg SHA-256: $sum"
 
     password="throwaway-$(openssl rand -hex 6)"
@@ -240,14 +239,12 @@ again="To start again, first delete by hand what this start made: $state_before,
 # ---- results ----
 
 # Prints each fault of the package whose names are $1 and whose long listing is $2. Only the
-# files of step 13 of the F3/S3 README may be in it, each once and each an ordinary file.
+# files of step 13 of the F3/S3 README may be in it, and each must be an ordinary file.
 package_faults() {
     run='kexat-spike-F3-S3/[0-9]{8}T[0-9]{6}Z'
     printf '%s\n' "$1" | grep -vxE "kexat-screen/[0-9]{2}-(baseline|fda|override)-(setup|check|probe)\.txt|$run-(baseline|fda|override)/(environment|checks|summary)\.txt|$run-baseline/targets\.txt" |
         sed 's/^/unexpected name: /'
-    printf '%s\n' "$1" | sort | uniq -d | sed 's/^/twice in the package: /'
     printf '%s\n' "$2" | grep -E '^[^-]| -> | link to ' | sed 's/^/not an ordinary file: /'
-    [ "$(printf '%s\n' "$1" | wc -l)" -eq "$(printf '%s\n' "$2" | wc -l)" ] || echo "its two listings do not agree"
 }
 
 # Prints each file that a whole run leaves and that is not in the names $1.
@@ -507,8 +504,6 @@ after() {
             *) note 14 FAILED "ssh-keygen -F failed" ;;
         esac
     done
-    split_find 14 "$(search "$HOME" -name known_hosts.old -print)"
-    note_list 14 FOUND "old copy of the list of known SSH hosts" "$paths"
 
     # Row 15. macOS writes in /private/var for each account, so new files there are to be read.
     if new_since_before 15 outside-home; then

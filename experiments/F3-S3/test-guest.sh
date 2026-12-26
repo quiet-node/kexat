@@ -90,7 +90,7 @@ new_home() {
     mkdir -p "$home/kexat-screen"
     rm -f "$RIGHT"
 }
-sentence='override on, accessibility off, full disk access off'
+sentence='override on with Bypass System Protections and not Choose Apps, accessibility off, full disk access off'
 run() { # mode. The variables above change one part of the allowed environment.
     : >"$CALLS"
     status=0

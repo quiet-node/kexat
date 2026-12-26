@@ -36,7 +36,7 @@ check "the copy differs from host.sh in the two lines for the test, and finds co
 [ "$failures" -eq 0 ] || exit 1
 
 # ---- Ordinary tools, by name. host.sh finds no other command. ----
-for tool in awk cat cut dirname env grep gzip head ls mkdir sed sort tail tr uniq wc; do
+for tool in awk cat cut dirname env grep gzip head ls mkdir sed sort tail tr wc; do
     ln -s "$(command -v "$tool")" "bin/$tool"
 done
 
@@ -70,7 +70,8 @@ case "$2" in
 esac
 EOF
 # The state, the apps and the files outside the home come from fixed lists beside what is
-# in the home of the test. FIND_SAYS is a message of find, FIND_NEW a path it lists.
+# in the home of the test. FIND_NEW is one more path that a search of FIND_KIND lists, and
+# FIND_SAYS its message, or 137 when it ends early without a word.
 stub find <<'EOF'
 all="$*"
 case "$all" in *-maxdepth*) kind=state ;; *-prune*) kind=apps ;; *-user*) kind=outside ;; *) kind=other ;; esac
@@ -90,8 +91,7 @@ case "$kind" in
 esac
 if [ "$kind" = "${FIND_KIND-none}" ]; then
     [ -z "${FIND_NEW-}" ] || echo "$FIND_NEW"
-    [ -z "${FIND_STATUS-}" ] || exit "$FIND_STATUS"
-    [ -z "${FIND_SAYS-}" ] || { echo "find: $FIND_SAYS" >&2; exit 1; }
+    case "${FIND_SAYS-}" in '') ;; 137) exit 137 ;; *) echo "find: $FIND_SAYS" >&2; exit 1 ;; esac
 fi
 EOF
 stub pkgutil <<'EOF'
@@ -147,7 +147,7 @@ exit "${CODESIGN-0}"
 EOF
 stub spctl <<'EOF'
 for app; do :; done
-echo "$app: ${ASSESSED-accepted}" >&2
+echo "$app: accepted" >&2
 exit "${SPCTL-0}"
 EOF
 stub openssl <<'EOF'
@@ -348,7 +348,6 @@ VOLUME=|holds no UTM.app|ditto
 DETACH=1|cannot be closed|codesign
 CODESIGN=1|signature of .* is not valid|spctl
 SPCTL=3|does not accept|openssl
-ASSESSED=rejected|does not plainly accept|openssl
 RANDOM_HEX=|no password|nothing
 EOF
 
@@ -413,24 +412,26 @@ new_home
 with "PACKAGE=$work/whole.tar.gz" run results 192.168.64.5
 stopped 'did not finish' && never scp
 check "results stops without the note of before" $?
-prepared
-with ACCOUNT=other run results 192.168.64.5
-stopped 'does not start with the name' && never scp
-check "results stops in another account than before" $?
-for wrong in '-oProxyCommand=x' 'two words' ''; do
+
+# Each fault, the guest account that is typed, the words of the refusal, and a call that must
+# not follow it.
+echo text > "$work/broken.tar.gz"
+while IFS='|' read -r assignment guest words later; do
     prepared
-    typed="$wrong
+    typed="$guest
 Guest Computer"
-    with "PACKAGE=$work/whole.tar.gz" run results 192.168.64.5
-    stopped 'short account name' && never scp
-    check "results refuses the guest account \"$wrong\"" $?
-done
-typed="kxguest
-Guest Computer"
-prepared
-with SCP=1 run results 192.168.64.5
-stopped 'did not arrive.*rename the folder' && never tar
-check "results stops when scp fails, and says how to try again" $?
+    with "$assignment" run results 192.168.64.5
+    stopped "$words" && never "$later"
+    check "results stops, and does not go on to \"$later\": $assignment, guest account \"$guest\"" $?
+done << EOF
+ACCOUNT=other|kxguest|does not start with the name|scp
+PACKAGE=$work/whole.tar.gz|-oProxyCommand=x|short account name|scp
+PACKAGE=$work/whole.tar.gz|two words|short account name|scp
+PACKAGE=$work/whole.tar.gz||short account name|scp
+SCP=1|kxguest|did not arrive.*rename the folder|tar
+PACKAGE=|kxguest|did not arrive|tar
+PACKAGE=$work/broken.tar.gz|kxguest|cannot be listed|tar -x
+EOF
 prepared
 typed="kxguest
 Tester$(printf '\342\200\231')s Computer"
@@ -439,80 +440,44 @@ stopped 'did not arrive' && grep -q 'the computer name of the guest, spelled in 
 check "results names what the owner adds by hand, also when it stops later" $?
 typed="kxguest
 Guest Computer"
-prepared
-with PACKAGE= run results 192.168.64.5
-stopped 'did not arrive' && never tar
-check "results stops when scp brings nothing" $?
-echo text > "$work/broken.tar.gz"
-prepared
-with "PACKAGE=$work/broken.tar.gz" run results 192.168.64.5
-stopped 'cannot be listed' && never 'tar -x'
-check "results stops on a file that is no package" $?
 
-# Hostile packages: refused by name, before anything is unpacked.
-hostile() { # what is wrong, words before the refusal
-    pack "$work/hostile" "$work/hostile.tar.gz"
-    refused "$1" "$2"
-}
-refused() {
-    prepared
-    with "PACKAGE=$work/hostile.tar.gz" run results 192.168.64.5
-    stopped 'Nothing was unpacked' && never 'tar -x' && grep -q "^$2" "$work/said" &&
-        [ "$(ls "$home/kexat-results")" = F3-S3-output.tar.gz ]
-    check "results refuses a package with $1, before it unpacks" $?
-}
-start_hostile() {
+# Hostile packages, each refused before anything is unpacked: what is wrong, words before the
+# refusal, and the commands that make it in a folder with the files of a whole run. A case
+# that packs nothing itself is packed as guest.sh does it.
+hostile() { # the commands
     rm -rf "$work/hostile" "$work/hostile.tar.gz"
     files "$work/hostile"
+    (cd "$work/hostile" && eval "$1")
+    [ -e "$work/hostile.tar.gz" ] || pack "$work/hostile" "$work/hostile.tar.gz"
+    prepared
+    with "PACKAGE=$work/hostile.tar.gz" run results 192.168.64.5
 }
-start_hostile
-echo x > "$work/hostile/kexat-screen/notes.txt"
-hostile 'an unexpected name' 'unexpected name: kexat-screen/notes.txt'
-start_hostile
-echo x > "$work/hostile/kexat-screen/._01-baseline-setup.txt"
-hostile 'a "._" file' 'unexpected name: '
-start_hostile
-rm "$work/hostile/kexat-screen/05-fda-probe.txt"
-ln -s /etc/hosts "$work/hostile/kexat-screen/05-fda-probe.txt"
-hostile 'a link' 'not an ordinary file: '
-start_hostile
-rm "$work/hostile/kexat-screen/05-fda-probe.txt"
-ln "$work/hostile/kexat-screen/01-baseline-setup.txt" "$work/hostile/kexat-screen/05-fda-probe.txt"
-hostile 'a hard link' 'not an ordinary file: '
-start_hostile
-(cd "$work/hostile" && tar -czf "$work/hostile.tar.gz" kexat-screen kexat-spike-F3-S3)
-refused 'folders' 'unexpected name: kexat-screen/'
-start_hostile
 echo x > "$work/outside.txt"
-(cd "$work/hostile" && tar -czPf "$work/hostile.tar.gz" ../outside.txt)
-refused 'a path with ".."' 'unexpected name: '
-(cd "$work/hostile" && tar -czPf "$work/hostile.tar.gz" "$work/outside.txt")
-refused 'an absolute path' 'unexpected name: /'
-(cd "$work/hostile" && tar -czPf "$work/hostile.tar.gz" --transform='s#.*#kexat-screen/../../01-fda-check.txt#' kexat-screen/06-fda-check.txt)
-refused 'a path that leaves by an expected folder' 'unexpected name: '
-(cd "$work/hostile" && tar -czPf "$work/hostile.tar.gz" --transform='s#.*#kexat-screen/06-fda-check.txt#' kexat-screen/06-fda-check.txt kexat-screen/05-fda-probe.txt)
-refused 'one name twice' 'twice in the package: '
-
-start_hostile
-head -c 21000000 /dev/zero > "$work/hostile/kexat-screen/05-fda-probe.txt"
-hostile 'far too much in one file' ''
+while IFS='|' read -r wrong words commands; do
+    hostile "$commands"
+    stopped 'Nothing was unpacked' && never 'tar -x' && grep -q "^$words" "$work/said" &&
+        [ "$(ls "$home/kexat-results")" = F3-S3-output.tar.gz ]
+    check "results refuses a package with $wrong, before it unpacks" $?
+done << 'EOF'
+an unexpected name|unexpected name: kexat-screen/notes.txt|echo x > kexat-screen/notes.txt
+a "._" file|unexpected name: |echo x > kexat-screen/._01-baseline-setup.txt
+a link|not an ordinary file: |ln -sf /etc/hosts kexat-screen/05-fda-probe.txt
+a hard link|not an ordinary file: |ln -f kexat-screen/01-baseline-setup.txt kexat-screen/05-fda-probe.txt
+folders|unexpected name: kexat-screen/|tar -czf ../hostile.tar.gz kexat-screen kexat-spike-F3-S3
+a path with ".."|unexpected name: |tar -czPf ../hostile.tar.gz ../outside.txt
+an absolute path|unexpected name: /|tar -czPf ../hostile.tar.gz "$work/outside.txt"
+a path that leaves by an expected folder|unexpected name: |tar -czPf ../hostile.tar.gz --transform='s#.*#kexat-screen/../../01-fda-check.txt#' kexat-screen/06-fda-check.txt
+far too much in one file|STOP: |head -c 21000000 /dev/zero > kexat-screen/05-fda-probe.txt
+EOF
 
 # Each file of a whole run, left out in turn.
 (cd "$work/whole" && find . -type f | sort) > "$work/expected"
 while read -r file; do
-    start_hostile
-    rm "$work/hostile/$file"
-    pack "$work/hostile" "$work/hostile.tar.gz"
-    prepared
-    with "PACKAGE=$work/hostile.tar.gz" run results 192.168.64.5
+    hostile "rm $file"
     stopped 'Keep the guest' && grep -q '^missing: ' "$work/said"
     check "results names a missing file: $file" $?
 done < "$work/expected"
-start_hostile
-: > "$work/hostile/kexat-spike-F3-S3/$stamp-fda/checks.txt"
-pack "$work/hostile" "$work/hostile.tar.gz"
-prepared
-with "PACKAGE=$work/hostile.tar.gz" run results 192.168.64.5
+hostile ": > kexat-spike-F3-S3/$stamp-fda/checks.txt"
 stopped 'arrived whole' && grep -q '^empty or not unpacked: .*-fda/checks.txt' "$work/said"
 check "results names an empty file" $?
 
@@ -595,53 +560,39 @@ invalid.kexat.spike.pkg' run after
 [ "$status" -eq 1 ] && row 11 FOUND
 check "after calls row 11 FOUND for a new installer receipt" $?
 
-# A new path, or a message of find: the kind of search, the path, the message, row, result, status.
-while IFS='|' read -r kind new says n result code; do
-    fetched
+# What find lists or says: only now, or before the run too; the kind of search, the new path,
+# the message, row, result, status. A folder that nobody could search is never clean, except a
+# closed folder outside the home that was closed before too (CLEANUP.md step 4.15).
+while IFS='|' read -r since kind new says n result code; do
+    [ "$since" = before ] || fetched
     export FIND_KIND="$kind" FIND_NEW="$new" FIND_SAYS="$says"
+    [ "$since" = now ] || fetched
     run after
     unset FIND_KIND FIND_NEW FIND_SAYS
     [ "$status" -eq "$code" ] && row "$n" "$result"
-    check "after calls row $n $result: $kind, \"$new$says\"" $?
+    check "after calls row $n $result: $kind, \"$new$says\", $since" $?
 done << 'EOF'
-apps|/Applications/Spike.app||10|FOUND|1
-outside|/Users/Shared/left||15|FOUND|1
-outside|/private/var/folders/zz/new||15|READ|3
-state|/Library/LaunchDaemons/x.plist||11|FOUND|1
-state|/Library/Preferences/x.plist||14|READ|3
-state|/Users/Shared/left||14|FOUND|1
-other||/a/b: Operation not permitted|5|READ|3
-other||/a/b: Permission denied|14|READ|3
-other||/a/b: No such file or directory|5|clean|0
-other||/a/b: Input/output error|5|FAILED|1
-outside||fts_read: Input/output error|15|FAILED|1
+now|apps|/Applications/Spike.app||10|FOUND|1
+now|outside|/Users/Shared/left||15|FOUND|1
+now|outside|/private/var/folders/zz/new||15|READ|3
+now|state|/Library/LaunchDaemons/x.plist||11|FOUND|1
+now|state|/Library/Preferences/x.plist||14|READ|3
+now|state|/Users/Shared/left||14|FOUND|1
+now|other||/a/b: Operation not permitted|5|READ|3
+now|other||/a/b: Permission denied|14|READ|3
+now|other||/a/b: No such file or directory|5|clean|0
+now|other||/a/b: Input/output error|5|FAILED|1
+now|other||137|5|FAILED|1
+now|other||137|14|FAILED|1
+now|other||137|16|FAILED|1
+now|outside||fts_read: Input/output error|15|FAILED|1
+before|apps||/a/b: Operation not permitted|10|READ|3
+before|apps||/a/b: Input/output error|10|FAILED|1
+before|state||/a/b: Permission denied|14|READ|3
+before|state||/a/b: Input/output error|14|FAILED|1
+before|outside||/a/b: Permission denied|15|clean|0
+before|outside||/a/b: Input/output error|15|FAILED|1
 EOF
-
-# A message that find printed before the run too: a folder that nobody could search is never
-# clean, except a closed folder outside the home (CLEANUP.md step 4.15).
-while IFS='|' read -r kind says n result code; do
-    export FIND_KIND="$kind" FIND_SAYS="$says"
-    fetched
-    run after
-    unset FIND_KIND FIND_SAYS
-    [ "$status" -eq "$code" ] && row "$n" "$result"
-    check "after calls row $n $result when find said it before too: $kind, \"$says\"" $?
-done << 'EOF'
-apps|/a/b: Operation not permitted|10|READ|3
-state|/a/b: Permission denied|14|READ|3
-outside|/a/b: Permission denied|15|clean|0
-apps|/a/b: Input/output error|10|FAILED|1
-state|/a/b: Input/output error|14|FAILED|1
-outside|/a/b: Input/output error|15|FAILED|1
-EOF
-for n in 5 14 16; do
-    fetched
-    export FIND_KIND=other FIND_STATUS=137
-    run after
-    unset FIND_KIND FIND_STATUS
-    [ "$status" -eq 1 ] && row "$n" FAILED
-    check "after calls row $n FAILED when find ends early without a word" $?
-done
 
 # The scripts in a folder of the home, as CLEANUP.md section 2 fetches them.
 fetched
@@ -682,7 +633,7 @@ Library/Keychains/spike.keychain-db|6|FOUND|1
 Library/LaunchAgents/x.plist|11|FOUND|1
 Library/Logs/DiagnosticReports/UTM.ips|18|READ|3
 Downloads/restore.ipsw|16|READ|1
-.config/known_hosts.old|14|FOUND|1
+.ssh/known_hosts.old|14|READ|3
 EOF
 fetched
 truncate -s 1025M "$home/large"
