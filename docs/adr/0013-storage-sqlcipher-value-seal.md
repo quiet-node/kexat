@@ -568,8 +568,7 @@ Everything else in items 2, 5 and 9 stays: the rule for the first connections an
 
 Proposed, with the ADR 0015 amendment of 2026-12-26 on what a failed or unfinished check of a backup does to the vault. It changes the outcome of point 1 of the amendment of 2026-12-26 on page checks in one place, the check of a snapshot or a change delta before its encryption, and nothing else in this ADR.
 
-- **No answer.** When `PRAGMA cipher_status` or `PRAGMA auto_vacuum` gives no answer there, for example for lack of memory, the core still drops the result, closes the connection and writes no backup. It does not enter `degraded` at once. When SQLite names a lack of memory or a busy file as the cause and nothing else was found, the vault keeps serving. In every other case the core checks the vault first, and enters `degraded` when that check does not pass or does not finish.
-- **An answer other than 1** from `cipher_status`, and one other than 0 from `auto_vacuum`, still leads to `degraded`, "database damaged", at once.
-- **A Seal, a logout or a core exit** ends the check without these questions. The core drops the result and goes to `locked`, not to `degraded`.
+- **No answer.** When `PRAGMA cipher_status` gives no answer there, for example for lack of memory, the core still drops the result, closes the connection and writes no backup. It does not enter `degraded` at once. When SQLite names a lack of memory or a busy file as the cause and nothing else was found, the vault keeps serving. In every other case the core checks the vault first, and enters `degraded` when that check does not pass or does not finish.
+- **A Seal, a logout or a core exit** ends the check without this question. The core drops the result and goes to `locked`, not to `degraded`.
 
 Reason: the maintainers decided on 2026-12-26 that a sound vault keeps serving when the check of a backup could not finish (https://github.com/quiet-node/kexat/pull/335#issuecomment-8083977772). A missing answer says nothing about the pages, and nothing that was read is used. Tests: the rows B, C and D of the tests of that ADR 0015 amendment. Revisit with that amendment.
