@@ -73,11 +73,14 @@ Needed: a macOS guest on the newest version that can be installed now (PRD OQ-13
 - **Where it ran:** two disposable local macOS guests run from the separate test account (PD-98). Guest tool and version, and the output of `csrutil status`:
 - **Account and spike identity used:** the guest's own user account; identifier prefix `invalid.kexat.spike` (log subsystem and ad hoc code signature). Role accounts, install root, socket paths and keychain identifier: none used.
 - **Guest created fresh and deleted after the run:**
+- **State of the Mac noted before the run:**
 - **Secrets used:** generated throwaway values only
 - **Tests passed before any real secret was used:** not applicable, none used
 - **Toolchain versions:**
 
 ### Steps
+
+**Before step 1,** the owner writes the private note that [CLEANUP.md](../CLEANUP.md) section 2 describes. The checks after the run compare with it.
 
 About 90 minutes, of which about 30 need a person. The minutes are estimates, not measurements. "Owner" means the project owner in person, who alone types the administrator password of the guest. Every guest is created, run and deleted from the separate test account of the host.
 
@@ -122,9 +125,9 @@ About 90 minutes, of which about 30 need a person. The minutes are estimates, no
 
 14. Expect one verdict line for `freed` and one for `swap`. Copy `/private/var/db/kxspike-QA-S-5/image-scan.txt` and `~/kxspike-QA-S-5/prepare.txt` into Raw outcome, without the guest user's name. They hold system facts, offsets, counts and form names, never a canary.
 
-**F. Clean up (owner, about 5 minutes)**
+**F. Clean up (owner, about 5 minutes for the deletion; the other rows are not estimated)**
 
-15. Shut the scanner down and delete both guests with their disk images (PD-98), and the Desktop copy of the image if step 11 made one. Nothing was installed on the host for this row other than the guest tool.
+15. Clean up: rows 1 to 4 of [CLEANUP.md](../CLEANUP.md) section 3 first, then shut the scanner down and delete both guests (row 5), then the other rows that name a guest run, and last its section 5. Deleting the guests removes only what the run made inside them. Row 5 includes their disk images, and the Desktop copy of the image if step 11 made one. Nothing was installed on the host for this row other than the guest tool.
 
 ### Facts this spike relies on
 
@@ -160,7 +163,7 @@ The raw results of each step, as observed, before any judgment:
 - **Fallback taken:**
 - **ADR amendment accepted (by the maintainers or, for an engineering matter, the CTO session) before the dependent work package starts:**
 - **Pre-approved by:**
-- **Cleanup done and verified:**
+- **Cleanup done and verified:** the answer, the exit status of `verify-clean.sh` and the table with one line per row, as [TEMPLATE.md](../TEMPLATE.md) asks under "Cleanup done and verified"
 
 ## Impact
 
