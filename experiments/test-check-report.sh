@@ -92,6 +92,7 @@ expect "a delete character" 1 'printf "\177" >> $report' README.md
 expect "no pull request text" 1 'rm report/pull-request.txt' pull-request.txt
 expect "an empty pull request text" 1 ': > report/pull-request.txt' pull-request.txt
 expect "a folder as the pull request text" 1 'rm report/pull-request.txt; mkdir report/pull-request.txt; echo x > report/pull-request.txt/a.txt' 'not allowed in a report: ./pull-request.txt'
+expect "an empty folder as the pull request text" 1 'rm report/pull-request.txt; mkdir report/pull-request.txt' 'pull-request.txt is missing or empty'
 expect "a link as the pull request text" 1 'mv report/pull-request.txt $dir/a.txt; ln -s experiments/F1-SP-1/a.txt report/pull-request.txt' 'not a file or folder: ./pull-request.txt'
 if [ "$(id -u)" -ne 0 ]; then
     expect "a file that cannot be read" 1 'chmod 000 $report' 'not plain ASCII text: ./experiments/F1-SP-1/README.md'
