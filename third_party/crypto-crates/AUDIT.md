@@ -1,6 +1,6 @@
 # Audit record: build-time code of the cryptography crates
 
-This record covers the code that runs on the build machine when the crates of ADR 0045 are built: build scripts, macros, the libraries inside them, and source files that a program wrote. AGENTS.md section 3 rule 5 and [ADR 0044](../../docs/adr/0044-rust-core-swift-app-local-socket.md) ask for it. It says what the code runs, which files and environment variables it reads, and whether it can reach the network. It is no review of the cryptography.
+This record covers the code that runs on the build machine when the crates of ADR 0045 are built: build scripts, macros, the libraries inside them, and source files that a program wrote. AGENTS.md section 3 rule 5 and [ADR 0044](../../docs/adr/0044-rust-core-swift-app-local-socket.md) ask for an audit of the build scripts and the macros; the libraries run as part of them. The record says what the code runs, which files and environment variables it reads, and whether it can reach the network. It is no review of the cryptography.
 
 The set is the 13 crates of [ADR 0045](../../docs/adr/0045-rust-cryptography-library-set.md) and everything they bring in for `aarch64-apple-darwin`: 140 packages, resolved from the crates.io index on 2026-12-26. [packages.sha256](packages.sha256) holds the SHA-256 of each published package. Every package that was read matches it. "Only through `age`" below means that the package leaves the set when `age` does: 85 of the 140 do.
 
