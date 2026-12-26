@@ -112,13 +112,13 @@ check_installation() {
 if seen '*-check' '^CHANGED: ' || seen '*-probe' "$failed"; then finished "an earlier step printed CHANGED or a FAIL"; fi
 case "$mode:$last_mode" in
     baseline: | baseline:baseline | fda:fda | override:override) ;;
-    fda:baseline | override:fda) seen "$last_mode-probe" "$whole" || die "the $last_mode run is not complete" ;;
+    fda:baseline | override:fda)
+        seen "$last_mode-probe" "$whole" || die "the $last_mode run is not complete"
+        # The next run would end the repeats of this one, and without its proof the row stays open.
+        seen "$last_mode-probe" "^GRANT for mode $last_mode: proven" || die "the grant of the $last_mode run is unproven: run guest.sh $last_mode again"
+        ;;
     *) die "$mode is not the next run: the last one was ${last_mode:-none}" ;;
 esac
-# Without a proven baseline run.sh can prove no later grant, and the baseline could not be repeated.
-if [ "$mode:$last_mode" = fda:baseline ]; then
-    seen baseline-probe '^GRANT for mode baseline: proven' || die "the grant of the baseline is unproven: run guest.sh baseline again"
-fi
 
 if ! seen '*-setup' '^SETUP DONE: '; then
     [ "$count" -eq 0 ] || finished "the setup did not finish"

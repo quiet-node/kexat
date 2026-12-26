@@ -145,7 +145,7 @@ The exact commands, in order, with the working directory of each:
    ```
 
 7. **Person, 2 minutes.** Turn on Full Disk Access for Terminal in System Settings, Privacy & Security. On 27.3 or later choose the full grant ("Bypass System Protections", then "Turn On Full Disk Access"), not "Choose Folder". Quit Terminal and open it again. Take a screenshot of the setting on the host, not in the guest, so that it is not deleted with the guest.
-8. **Person, 5 minutes.** Run the probe with Full Disk Access, and step 9 after it. The tester must see `GRANT for mode fda: proven`. If it says `unproven`, no clause can pass; the lines above it say why.
+8. **Person, 5 minutes.** Run the probe with Full Disk Access, and step 9 after it. The tester must see `GRANT for mode fda: proven`. If it says `unproven`, no clause can pass; the lines above it say why. Then repeat this step: `guest.sh` starts `override` only after a proven `fda` run.
 
    ```bash
    cd "$HOME/kexat-src/experiments/F3-S3"
@@ -188,7 +188,7 @@ The exact commands, in order, with the working directory of each:
 | `fda` and `override` both show PASS for all four clauses, and `admin-verify.sh` printed `INTACT` after each | The criterion is met on that macOS version only |
 | Anything else: an INCONCLUSIVE clause (a refused snapshot mount included), an unproven grant, a missing run, `CHANGED` | The row stays open |
 
-After any FAIL copy the files as step 13 says, then do rows 1 to 5 as step 14 says, and use a new guest for the next run with the same private note, because the tree may have changed. The baseline record is in the old guest, so do steps 1 to 5 again in the new one, then step 6 for a fresh stamp, before you go on with the next run. `guest.sh` does not start `override` in a guest that has no complete `fda` run: after a FAIL in `fda`, start `./run.sh override` there by hand, with the commands of step 6 before and after it. In the same way it does not start `fda` in a guest whose baseline ended with a FAIL: if the baseline of the new guest shows a FAIL again, start `./run.sh fda` and `./run.sh override` there by hand, each with the commands of step 6 before and after it.
+After any FAIL copy the files as step 13 says, then do rows 1 to 5 as step 14 says, and use a new guest for the next run with the same private note, because the tree may have changed. The baseline record is in the old guest, so do steps 1 to 5 again in the new one, then step 6 for a fresh stamp, before you go on with the next run. `guest.sh` does not start `override` in a guest that has no complete `fda` run with a proven grant: after a FAIL in `fda`, or if its grant stays `unproven`, start `./run.sh override` there by hand, with the commands of step 6 before and after it. In the same way it does not start `fda` in a guest whose baseline ended with a FAIL: if the baseline of the new guest shows a FAIL again, start `./run.sh fda` and `./run.sh override` there by hand, each with the commands of step 6 before and after it.
 
 **Facts this method relies on**
 

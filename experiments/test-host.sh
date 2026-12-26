@@ -37,7 +37,7 @@ check "the copy differs from host.sh in the two lines for the test, and finds co
 [ "$failures" -eq 0 ] || exit 1
 
 # ---- Ordinary tools, by name. host.sh finds no other command. ----
-for tool in awk cat cut dirname env grep gzip head ls mkdir sed sort tail tr wc; do
+for tool in awk cat cut dirname grep gzip head ls mkdir sed sort tail tr wc; do
     ln -s "$(command -v "$tool")" "bin/$tool"
 done
 
@@ -245,9 +245,72 @@ prepared() { # a home in which "before" has run and the disk image is deleted
 }
 
 # ---- The text of host.sh ----
+# For the lines that no case runs: each command in the text is one of bin/, one of the shell
+# or a function of host.sh. Only the lines in "exact" call a command in another way.
+cat > exact <<'EOF'
+    for command in hostname 'scutil --get ComputerName' 'scutil --get LocalHostName'; do
+        name="$($command)" || stop "$command failed"
+    checked="$(/bin/sh "$here/verify-clean.sh" -p invalid.kexat.spike -r '/Library/Application Support/KexatSpike' -a _kxspike -a _kxspike-parse -a _kxspike-courier 2>&1)"
+EOF
+known="$(ls bin | tr '\n' ' ') $(sed -n 's/^\([a-z_]*\)() .*/\1/p' "$here/host.sh" | tr '\n' ' ') [ cd echo exit export printf pwd read return set umask"
+only_known() { # reads the text of a script
+    words="$(awk -v known="$known" -f "$here/command-words.awk" 2>&1)" && [ "$words" = 'every command is known' ]
+}
+grep -vxFf exact "$here/host.sh" > text
+only_known < text
+check "host.sh calls only the commands that the test knows, in every line: $words" $?
+for broken in 0 1; do
+    ( awk() { return "$broken"; }; ! only_known < text )
+    check "an awk that reads nothing and ends with status $broken is no proof" $?
+done
+! only_known < /dev/null
+check "an empty text is no proof" $?
+# The word that must be found, then the text, with @ for a new line.
+while read -r word line; do
+    printf '%s\n' "$line" | tr '@' '\n' > planted
+    ! only_known < planted && printf '%s\n' "$words" | grep -qF "not known: $word"
+    check "a command that is not known is found: $line" $?
+done <<'EOF'
+rm [ -e x ] || rm y
+rm [ -e x ] && rm y
+rm echo x |@    rm y
+rm echo x; rm y
+rm x="$(rm y)"
+rm echo "a ${x:-$(rm y)} b"
+` x=`rm y`
+rm if echo x; then rm y; fi
+rm if echo x; then echo y; else rm y; fi
+rm for x in a b; do rm "$x"; done
+rm if ! rm y; then echo x; fi
+rm case x in a | b) rm y ;; esac
+rm f() { rm y; }
+rm ( rm y )
+rm X=1 rm y
+rm X="$a" rm "$b"
+rm > x rm y
+rm "r"m y
+rm [[ a =~ ^(b|c)$ ]] && rm y
+rm echo a # it's@rm y # it's
+/bin/rm /bin/rm y
+$x $x y
+eval eval "rm y"
+xargs echo y | xargs rm
+env env rm y
+command command rm y
+sudo sudo rm y
+<< cat <<A@$(rm y)@A
+find find x -exec rm {} \;
+find find x -execdir rm {} \;
+find find x -ok rm {} \;
+find find x -delete
+awk awk '{ system("rm y") }'
+awk awk '{ print | "rm y" }'
+a echo "x
+EOF
 code="$(grep -v '^[[:space:]]*#' "$here/host.sh")"
-! printf '%s\n' "$code" | grep -qwE 'sudo|rm|unlink|mv|cp|dd|chmod|chown|chflags|xattr|kill|pkill|killall|osascript|tccutil|launchctl|eval|exec|xargs|-delete|-exec|--insecure'
-check "host.sh holds no command that deletes, moves, ends or takes over anything" $?
+# Limit: of the arguments that change something, only those named here and in command-words.awk are found.
+! printf '%s\n' "$code" | grep -qE -- '--insecure|defaults (write|delete)|scutil --set|pmset -[^g]|DevToolsSecurity -[^s]|bioutil -[^cr]'
+check "host.sh gives no command an argument that is known to change a setting" $?
 # These words may stand only in a text for the owner.
 [ -z "$(printf '%s\n' "$code" | grep -E 'pbcopy|ssh-keygen -R|security delete-' | grep -vE '^[^"]*(stop|note [0-9]+ FOUND) "')" ]
 check "host.sh only prints the commands that remove something" $?

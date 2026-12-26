@@ -13,6 +13,7 @@ experiments/
   CLEANUP.md         what a spike can leave behind, and how to remove and check it
   host.sh            the owner's side of a guest run, on the host (CLEANUP.md section 2)
   test-host.sh       test of it, with stand-ins for the macOS commands
+  command-words.awk  lists the commands in the text of a script, for the tests of host.sh and guest.sh
   verify-clean.sh    read-only check used by CLEANUP.md section 5
   test-verify-clean.sh  test of that check, with stand-ins for the macOS commands
   check-report.sh    read-only check of a report before it leaves the test account (CLEANUP.md step 4.21)

@@ -83,6 +83,20 @@ done)"
 check "the copy of guest.sh finds commands only in bin/" $?
 [ "$failures" -eq 0 ] || exit 1
 
+# ---- The text of guest.sh ----
+# For the lines that no case runs, as in ../test-host.sh, which also tests command-words.awk.
+# Only these lines call a command in another way: the ones that test-scripts.sh lists, and four.
+{ sed -n 's/^guest\.sh://p' test-scripts.sh; cat <<'EOF'; } >"$tmp/exact"
+. ./common.sh
+step() {
+    "$@" 2>&1 | tee -a "$file"
+step probe /bin/bash ./run.sh "$mode"
+EOF
+functions="$(sed -n 's/^\([a-z_]*\)() .*/\1/p' guest.sh | grep -vx step | tr '\n' ' ')die require_guest"
+words="$(grep -vxFf "$tmp/exact" guest.sh | awk -v known="dirname grep gzip id sysctl tar tee $functions [ [[ : cd continue echo exit local printf return set shift umask" -f ../command-words.awk 2>&1)"
+[ "$words" = 'every command is known' ]
+check "guest.sh calls only the commands that the test knows, in every line: $words" $?
+
 number=0
 new_home() {
     number=$((number + 1))
@@ -230,11 +244,17 @@ for mode in baseline fda; do
     [ "$status" -eq 0 ]
     check "$mode can be repeated after an unproven grant" $?
 done
-new_home
-export_only GRANT=unproven baseline
-run fda
-refused 'baseline is unproven' && calls '' && run baseline && [ "$status" -eq 0 ]
-check "fda does not follow an unproven baseline, which can still be repeated" $?
+while IFS='|' read -r before mode next; do
+    # shellcheck disable=SC2086 # the words are the modes
+    after $before
+    export_only GRANT=unproven "$mode"
+    run "$next"
+    refused "$mode run is unproven" && calls '' && run "$mode" && [ "$status" -eq 0 ] && run "$next" && [ "$status" -eq 0 ]
+    check "$next does not follow an unproven $mode, which can still be repeated" $?
+done <<'EOF'
+|baseline|fda
+baseline|fda|override
+EOF
 after baseline fda
 export_only GRANT=unproven override
 refused 'grant is unproven' && run override && [ "$status" -eq 0 ] && [ -s "$home/F3-S3-output.tar.gz" ]
