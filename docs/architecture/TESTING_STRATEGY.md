@@ -544,6 +544,8 @@ A T2 matrix on a copy of the data directory and on backup files. Each row lists 
 | Corruption | Expected state |
 |---|---|
 | Bit flips in every page class of `vault.db` (header, interior, leaf, overflow), the WAL, a closed segment | `degraded`, "database damaged" (SQLCipher page HMAC or `integrity_check`) |
+| One changed byte in the last overflow page of a long row, in the authentication code of that page, or in a middle overflow page; each file read normally, exported and migrated (tests of `kexat-store`; ADR 0013 amendment of 2026-12-26, Proposed) | `degraded`, "database damaged", no byte of the row used, no new generation. Normal read: for the middle page the read itself fails; for the last page only `PRAGMA cipher_status` after the read finds the damage. Export and migration: `cipher_integrity_check` on the source finds all three before anything is built. `integrity_check` is not expected to find damage in the last page |
+| The same three changes in a new file after its export and before its verification (same amendment) | `cipher_integrity_check` on the new file finds each; the operation fails, the new generation is deleted and the old one stays in force |
 | Truncated or zero-filled database or WAL | Same |
 | Pages swapped between two valid databases, or older pages replayed into the current file | Detected by the anchor MAC (TM/SP-26); `degraded` or rollback refusal |
 | `CURRENT` missing, empty, or naming a missing generation | `degraded`, "data missing"; never `uninitialized` |
