@@ -17,7 +17,7 @@ from unittest import mock
 
 CHECK = Path(__file__).resolve().with_name("run_experiment_tests.py")
 PASSES = '#!/bin/sh\necho "ok: a check"\n'
-RESUME = "::[0-9a-f]{32}::\\n"
+RESUME = "::[0-9a-f]{32}::\\n::endgroup::\\n"
 PYTHON = """import unittest
 
 
@@ -98,6 +98,7 @@ class ExperimentTests(unittest.TestCase):
             [sys.executable, "-I", str(CHECK), *args],
             cwd=self.root / folder,
             env=env,
+            input="not for a test\n",
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -138,6 +139,17 @@ class ScriptTests(ExperimentTests):
         self.assertRegex(output, f"ok: started by sh\n{RESUME}passed: experiments/test-a.sh\n")
         self.assertRegex(output, f"ok: started by bash\n{RESUME}passed: experiments/test-b.sh\n")
 
+    def test_a_test_starts_in_the_root_with_an_empty_input(self):
+        self.write("experiments/F9-S-1/test-a.sh", '#!/bin/sh\n[ -d experiments ] && [ -z "$(cat)" ] && echo "ok: a check"\n')
+        status, output = self.run_check()
+        self.assertEqual(status, 0, output)
+
+    def test_output_that_is_no_text_and_names_no_failed_check_passes(self):
+        self.write("experiments/test-a.sh", "#!/bin/sh\nprintf 'ok: \\377\\nFAILED two\\nnot FAILED: two\\n'\n")
+        status, output = self.run_check()
+        self.assertEqual(status, 0, output)
+        self.assertIn("ok: \ufffd\n", output)
+
     def test_another_first_line_fails(self):
         for first in ("#!/usr/bin/env python3", "#!/bin/zsh", "#!/bin/bash -e", "#!/bin/sh ", 'echo "ok: no first line"', ""):
             with self.subTest(first=first):
@@ -157,22 +169,22 @@ class ScriptTests(ExperimentTests):
         self.assertIn("1 passed, 1 failed, 0 not run", output)
 
     def test_a_test_that_reports_no_check_fails(self):
-        self.write("experiments/test-a.sh", '#!/bin/sh\necho "all fine, not ok: at all"\n')
+        self.write("experiments/test-a.sh", '#!/bin/sh\necho "all fine, not ok: at all"\necho "ok"\necho "ok two"\n')
         status, output = self.run_check()
         self.assertEqual(status, 1, output)
         self.assertIn("::error::experiments/test-a.sh reports no check that passed.", output)
 
     def test_a_test_that_reports_a_failed_check_fails_whatever_its_status(self):
-        for place in ("", " >&2"):
-            with self.subTest(place):
-                self.write("experiments/test-a.sh", f'#!/bin/sh\necho "ok: one"\necho "FAILED: two"{place}\n')
+        for line in ("echo 'FAILED: two'", "echo 'FAILED: two' >&2", "printf 'two\\rFAILED: two\\n'"):
+            with self.subTest(line):
+                self.write("experiments/test-a.sh", f"#!/bin/sh\necho 'ok: one'\n{line}\n")
                 status, output = self.run_check()
                 self.assertEqual(status, 1, output)
                 self.assertIn("::error::experiments/test-a.sh reports a check that failed.", output)
 
     def test_a_file_that_is_named_almost_like_a_test_fails(self):
         self.write("experiments/test-a.sh", PASSES)
-        names = ("test_b.sh", "test-b.py", "Test-b.sh", "test-b.SH", "test.sh", "tests.py", "test.b.py", "test-b.bash", "b-test.sh", "b_tests.sh", "F9-S-1/b_test.py")
+        names = ("test_b.sh", "test-b.py", "Test-b.sh", "test-b.SH", "test.sh", "tests.py", "tests_b.py", "test.b.py", "test-b.bash", "b-test.sh", "b-tests.sh", "b_tests.sh", "F9-S-1/b_test.py")
         for name in names:
             self.write(f"experiments/{name}", PASSES)
         for name in ("testing.py", "latest.sh", "run.sh", "test-b.md"):
@@ -207,6 +219,7 @@ class ScriptTests(ExperimentTests):
         status, output = self.run_check()
         self.assertEqual(status, 1, output)
         self.assertIn("::error::No script test was found.", output)
+        self.assertIn("A green run is no spike result", output)
 
     def test_a_failure_starts_a_line_of_its_own(self):
         self.write("experiments/test-a.sh", "#!/bin/sh\nprintf 'no end of line'\nexit 1\n")
@@ -216,7 +229,7 @@ class ScriptTests(ExperimentTests):
 
     def commands(self, output):
         """Return the lines that the GitHub runner takes as commands, without those that pause and resume it."""
-        outside = re.sub(r"(?ms)^::stop-commands::([0-9a-f]{32})\n.*?^::\1::\n", "", output)
+        outside = re.sub(r"(?ms)^::stop-commands::([0-9a-f]{32})\n.*?^::\1::\n::endgroup::\n", "", output)
         return [line for line in outside.splitlines() if line.lstrip().startswith("::") or "##[" in line]
 
     def test_the_output_of_a_test_is_no_command_for_the_runner(self):
@@ -285,7 +298,9 @@ class ScriptTests(ExperimentTests):
         self.assertIn(f"\nRust tests not run: {shown}: ", output)
 
     def test_a_missing_folder_fails(self):
-        self.assertEqual(self.run_check()[0], 1)
+        status, output = self.run_check()
+        self.assertEqual(status, 1, output)
+        self.assertIn("::error::No script test was found.", output)
 
     def test_a_test_that_the_base_has_and_the_head_lacks_fails(self):
         gone = ("test-b.sh", "F9-S-1/test-guest.sh", "F3-S3/test-scripts.sh", "F9-S-1/test_judge.py")
@@ -363,6 +378,7 @@ class PythonTests(ExperimentTests):
             "holds no test and prints ok": "print('x ... ok')\nprint('ok')\n" + PYTHON.replace("test_made", "made"),
             "skips all and prints ok": "print('x ... ok')\nprint('ok')\n" + PYTHON.format("self.skipTest('no')"),
             "expects to fail": PYTHON.format("self.fail('no')").replace("    def", "    @unittest.expectedFailure\n    def"),
+            "expects to fail and passes": PYTHON.format("pass").replace("    def", "    @unittest.expectedFailure\n    def"),
             "passes one and fails one": PYTHON.format("pass\n\n    def test_more(self):\n        self.fail('no')"),
             "cannot be imported": "import missing\n" + PYTHON.format("pass"),
         }
@@ -848,8 +864,19 @@ class ReviewTests(ExperimentTests):
         self.write("experiments/c", "\0")
         status, output = self.run_check()
         self.assertEqual(status, 1, output)
-        self.assertEqual(output.count("holds the character U+0000, which is not in the list PLAIN.\n"), 2)
+        self.assertIn("::error::experiments/b{U+000A}{U+003A}{U+003A}stop-commands{U+003A}{U+003A}x has another character than", output)
+        self.assertIn("\n::error::experiments/c holds the character U+0000, which is not in the list PLAIN.\n", output)
         self.assertNotIn("\n::stop-commands::", output)
+
+    def test_an_entry_below_a_file_is_named_without_its_raw_path(self):
+        self.write("experiments/test-a.sh", PASSES)
+        base = self.commit()
+        file = self.file("x")
+        self.check_out(base, (b"experiments", self.folder((b"F9/%0Apassed: x ##[error]y", file), (b"F9", file))))
+        status, output = self.start(base)
+        self.assertEqual(status, 1, output)
+        self.assertIn("::error::experiments/F9/{U+0025}0Apassed{U+003A}{U+0020}x", output)
+        self.assertNotIn("%0A", output)
 
 
 class PlaceTests(ExperimentTests):

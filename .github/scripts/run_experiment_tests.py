@@ -177,6 +177,9 @@ def check_file(path, mode):
         raise ValueError("can make the checkout differ from the commit.")
     if mode not in REGULAR:
         raise ValueError("is not a regular file.")
+    # Before the file is read, since the text of an OSError holds the path as it is.
+    if NOT_PLAIN_IN_PATH.search(path):
+        raise ValueError("has another character than ASCII letters, digits, '.', '_', '-' and '/' in its path.")
     data = Path(path).read_bytes()
     try:
         text = data.decode()
@@ -193,8 +196,6 @@ def check_file(path, mode):
         # another text for a script that Python starts than for all its bytes at once.
         if encoding != "utf-8":
             raise ValueError("names an encoding other than utf-8 in its first two lines.")
-    if NOT_PLAIN_IN_PATH.search(path):
-        raise ValueError("has another character than ASCII letters, digits, '.', '_', '-' and '/' in its path.")
 
 
 def tests_in(paths):
@@ -249,7 +250,9 @@ def run(command):
 
     A carriage return ends a line too. The GitHub runner takes some lines of a log as commands, so
     it is told to take none until a line with a new random token. That holds for what the command
-    prints, not for a program that writes to the log or to this process in another way.
+    prints, not for a program that writes to the log or to this process in another way. The page
+    that shows the log can still take `##[group]` in the output and fold what follows, so a group is
+    ended after the command. Lines of the output itself can still look folded or coloured there.
     """
     token = secrets.token_hex(16)
     lines = []
@@ -269,7 +272,7 @@ def run(command):
     finally:
         if lines and not lines[-1].endswith("\n"):
             print()
-        print(f"::{token}::", flush=True)
+        print(f"::{token}::\n::endgroup::", flush=True)
     if test.returncode != 0:
         raise ValueError(f"ended with status {test.returncode}.")
     return lines

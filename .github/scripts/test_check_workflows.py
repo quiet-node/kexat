@@ -1,4 +1,4 @@
-"""Tests for check_workflows.py, each case built as a commit in a temporary git repository, and one for harness.yml itself.
+"""Tests for check_workflows.py, each case built as a commit in a temporary git repository, and tests of harness.yml itself.
 
 Commit hashes in the fixtures are built at run time, so this file holds no fixed hash.
 """
@@ -18,6 +18,23 @@ REF = "".join("0123456789abcdef"[i % 16] for i in range(7, 47))
 OTHER_REF = "".join("0123456789abcdef"[i % 16] for i in range(3, 43))
 CALLER_PATH = ".github/workflows/keel-pr-check.yml"
 SETTINGS_PATH = ".claude/settings.json"
+EXPERIMENT_JOB = """\
+    name: experiment-tests
+    needs: range
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BASE: ${{ needs.range.outputs.base }}
+    steps:
+      - uses: actions/checkout@PIN
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Assert the python3 version
+        run: |
+          SCRIPT
+      - name: Test the experiment scripts
+        run: python3 -I .github/scripts/run_experiment_tests.py "$BASE\""""
 
 
 def hermetic_env():
@@ -289,18 +306,21 @@ class HarnessTest(unittest.TestCase):
 
     def test_the_required_job_needs_every_other_job(self):
         jobs = HARNESS.read_text(encoding="utf-8").split("\njobs:\n")[1]
-        names = re.findall(r"^  ([\w-]+):$", jobs, re.MULTILINE)
+        names = re.findall(r"^  ([^\s#][^:]*):", jobs, re.MULTILINE)
         required = jobs.split("\n  required:\n")[1]
         needs = re.search(r"^    needs: \[(.*)\]$", required, re.MULTILINE)[1].split(", ")
         self.assertIn("experiment-tests", needs)
         self.assertEqual(sorted([*needs, "required"]), sorted(names))
         self.assertIn(f"jq -e 'length == {len(needs)} and all(. == \"success\")'", required)
 
-    def test_a_job_fails_with_the_tests_of_the_experiment_code(self):
-        job = HARNESS.read_text(encoding="utf-8").split("\n  experiment-tests:\n")[1].split("\n\n")[0]
-        step = '      - name: Test the experiment scripts\n        run: python3 -I .github/scripts/run_experiment_tests.py "$BASE"'
-        self.assertTrue(job.endswith(f"\n{step}"), job)
-        self.assertNotIn("continue-on-error", job)
+    def test_the_job_of_the_experiment_code_holds_these_lines_alone(self):
+        workflow, jobs = HARNESS.read_text(encoding="utf-8").split("\njobs:\n")
+        self.assertIn("\npermissions:\n  contents: read\n\n", workflow)
+        self.assertIn("\ndefaults:\n  run:\n    shell: bash\n", workflow)
+        job = re.split(r"\n+  (?=\S)", jobs.split("\n  experiment-tests:\n")[1])[0]
+        job = re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job)
+        job = re.sub(r"(?<=        run: \|\n)(?: {10}[^$\n]*\n)+", "          SCRIPT\n", job)
+        self.assertEqual(job, EXPERIMENT_JOB)
 
 
 if __name__ == "__main__":
