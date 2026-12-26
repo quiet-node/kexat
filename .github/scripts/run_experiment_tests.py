@@ -205,10 +205,8 @@ def tests_in(paths):
 
 def is_workspace(manifest):
     """Tell whether a `Cargo.toml` has a workspace table; one that cannot be read counts as one."""
-    if Path(manifest).is_symlink():
-        return True
     try:
-        return "workspace" in tomllib.loads(Path(manifest).read_text(encoding="utf-8"))
+        return Path(manifest).is_symlink() or "workspace" in tomllib.loads(Path(manifest).read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
         return True
 
@@ -279,7 +277,7 @@ def run(command):
 
 
 def run_test(path):
-    """Run one test and raise NotRun, OSError or ValueError when it did not pass."""
+    """Run one test; it did not pass when this raises NotRun or another exception."""
     if path in NOT_RUN:
         raise NotRun(NOT_RUN[path])
     print(f"running: {path}", flush=True)
@@ -336,7 +334,7 @@ def main():
         except NotRun as reason:
             print(f"not run: {shown(path)}: {reason}", flush=True)
             not_run += 1
-        except (OSError, ValueError) as error:
+        except Exception as error:
             print(f"::error::{shown(path)} {error}", flush=True)
             failed += 1
         else:

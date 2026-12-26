@@ -184,7 +184,7 @@ class ScriptTests(ExperimentTests):
 
     def test_a_file_that_is_named_almost_like_a_test_fails(self):
         self.write("experiments/test-a.sh", PASSES)
-        names = ("test_b.sh", "test-b.py", "Test-b.sh", "test-b.SH", "test.sh", "tests.py", "tests_b.py", "test.b.py", "test-b.bash", "b-test.sh", "b-tests.sh", "b_tests.sh", "F9-S-1/b_test.py")
+        names = ("test_b.sh", "test-b.py", "Test-b.sh", "test-b.SH", "test.sh", "tests.py", "tests_b.py", "tests-b.sh", "test.b.py", "tests.b.py", "test-b.bash", "b-test.sh", "b-tests.sh", "b_tests.sh", "F9-S-1/b_test.py")
         for name in names:
             self.write(f"experiments/{name}", PASSES)
         for name in ("testing.py", "latest.sh", "run.sh", "test-b.md"):
@@ -567,6 +567,14 @@ class Made(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 0, output)
         self.assertIn("it ran\n", output)
 
+    def test_a_folder_that_python_cannot_delete_ends_no_run_early(self):
+        # Python before 3.12.4 gives up on a folder this deep with a RecursionError.
+        deep = "import os, sys; os.chdir(sys.pycache_prefix); [(os.mkdir('a'), os.chdir('a')) for _ in range(1200)]"
+        self.write("experiments/test_a.py", PYTHON.format(deep))
+        _, output = self.run_check()
+        self.assertNotIn("Traceback", output)
+        self.assertIn("A green run is no spike result", output)
+
     def test_a_python_test_alone_is_not_enough(self):
         (self.root / "experiments/test-shell.sh").unlink()
         self.write("experiments/test_a.py", PYTHON.format("pass"))
@@ -621,6 +629,14 @@ class WorkspaceTests(ExperimentTests):
         status, output = self.run_check()
         self.assertEqual(status, 0, output)
         self.assertIn("Rust tests not run: experiments: ", output)
+
+    def test_names_a_workspace_that_a_test_made_unreadable(self):
+        self.write("experiments/test-a.sh", f"{PASSES}chmod 0 experiments/F9-S-1/part\n")
+        self.write("experiments/F9-S-1/Cargo.toml", "")
+        self.write("experiments/F9-S-1/part/Cargo.toml", "")
+        status, output = self.run_check()
+        self.assertEqual(status, 0, output)
+        self.assertIn("Rust tests not run: experiments/F9-S-1/part: ", output)
 
     def test_a_workspace_alone_is_no_test(self):
         self.write("experiments/F9-S-1/Cargo.toml", "")
@@ -747,6 +763,7 @@ class ReviewTests(ExperimentTests):
         self.assertEqual(status, 1, output)
         self.assertIn("not run: experiments/F3-S3/test-scripts.sh: it tests scripts written for macOS", output)
         self.assertIn("not run: experiments/test-a.sh: a file is refused\n", output)
+        self.assertIn("No test was started, because a file is refused.\n", output)
         self.assertIn("0 passed, 0 failed, 2 not run\n", output)
         for folder in ("F9-S-1", "F9-S-2", "F9-S-2/part"):
             self.assertIn(f"Rust tests not run: experiments/{folder}: ", output)
