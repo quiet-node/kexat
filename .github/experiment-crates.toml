@@ -1,0 +1,7 @@
+# The lock files that the hosted build job for the F2/S-6 and SA/S-12 experiment crates may fetch, build and test (ADR 0054, amendment of 2026-12-25). Each entry ties one lock file to the confirmed reading of its packages; it admits no package. Without an entry nothing is fetched and nothing is built. The jobs read this file from main only. The form of an entry, with experiments/F2-S-6 or experiments/SA-S-12 as the folder in both paths:
+#
+# [[admitted]]
+# lock = "experiments/<folder>/Cargo.lock"
+# lock_sha256 = "<SHA-256 of that lock file>"
+# record = "experiments/<folder>/READING.md"
+# record_sha256 = "<SHA-256 of that record>"
