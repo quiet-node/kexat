@@ -1484,7 +1484,7 @@ Proposed. It carries the ADR 0015 amendment of 2026-12-26 on the backup files of
 
 1. **Space (point 3).** The space check counts the missing segment files of the last snapshot and all segment files of the first backup.
 2. **Write hold (point 4).** During the hold the core still makes its own writes for the last snapshot to the generation in force: the SHA-256 and the Backup record of each missing segment file, and the Backup record of that snapshot. It makes no other.
-3. **Last snapshot (point 5).** It is a run. If a damaged closed segment keeps it from being made, the restore stops, as that point says for a snapshot that cannot be produced. Whether the owner may go on without it is open (PRD OQ-190 (h)).
+3. **Last snapshot (point 5).** It is a run. When the restore stops or is cancelled, the segment files that this run has finished stay with their records, and nothing else has changed. If a damaged closed segment keeps it from being made, the restore stops, as that point says for a snapshot that cannot be produced. Whether the owner may go on without it is open (PRD OQ-190 (h)).
 4. **First backup (point 7).** It is the snapshot and the segment files of the new generation. All of them are written to `backups/staged/`, and the rules for the file there hold for each of them. The first half of the check opens each of them with the new recovery key, as SA 6.14 step 6 asks. The check file `kexat-setup-check.age` is a copy of the snapshot only.
 5. **Earlier segment files (point 10).** The restored vault needs none of them, because item 4 writes new ones. They are deleted with the other files of their epoch.
 
