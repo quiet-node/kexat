@@ -1,6 +1,6 @@
 # Audit record: build-time code of the SQLCipher packages
 
-This record covers two duties: the reading of the two Rust files of `sqlcipher-src` that ADR 0013 asks for in item 2 of the amendment of 2026-12-24 "the SQLCipher version and its source crate", and the audit of the build script of `libsqlite3-sys` that ADR 0044 asks for. It has the form that ADR 0044 sets for build-time code: what the code runs, which files and environment variables it reads, and whether it can reach the network.
+This record covers two duties: the reading of the two Rust files of `sqlcipher-src` that ADR 0013 asks for in item 2 of the amendment of 2026-12-24 "the SQLCipher version and its source crate", and the audit of the build script of `libsqlite3-sys` that ADR 0044 asks for. It has the form that the amendment of 2026-12-25 to ADR 0044 ("Before the first build"; Proposed) sets for the build-time code of two experiments: what the code runs, which files and environment variables it reads, and whether it can reach the network.
 
 | Package | Version | SHA-256 of the published package | Files in this record |
 |---|---|---|---|

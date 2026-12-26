@@ -42,9 +42,9 @@ Two rules apply to the names marked "four spellings". For a variable with one va
 
 | Variable | Line | Effect |
 |---|---|---|
-| `CC`, four spellings | 4590, 4883-4960 | The compiler. A value that is an existing path is taken whole. Any other value is split at spaces and can hold a wrapper and arguments |
+| `CC`, four spellings | 4590, 4883-4960 | The compiler. A value that is an existing path is taken whole. Any other value is split at spaces and can hold a wrapper and arguments. A wrapper runs in step 7 only (:2315, :4626) |
 | `AR`, four spellings | 5113 | The archiver |
-| `RUSTC_WRAPPER` | 4870-4879 | A program with the name `sccache`, `cachepot`, `buildcache` or `kache` is put in front of the compiler, also when `CC` is an absolute path. Cargo is not told that the variable matters |
+| `RUSTC_WRAPPER` | 4870-4879 | A program with the name `sccache`, `cachepot`, `buildcache` or `kache` is put in front of the compiler in step 7, also when `CC` is an absolute path. Cargo is not told that the variable matters |
 | `CC_KNOWN_WRAPPER_CUSTOM` | 4933 | One more name that counts as a wrapper inside `CC` |
 | `CPPFLAGS`, `CFLAGS`, four spellings each | 3106-3107, 3164-3171 | Flags that are added last and without a check. They come after the flags of the build script, so they can override them, for example with `-U` against a `-D` |
 | `ARFLAGS`, four spellings | 5094 | Flags for the archiver |
@@ -61,7 +61,21 @@ Two rules apply to the names marked "four spellings". For a variable with one va
 
 `RANLIB` and `RANLIBFLAGS` (:5158, :5147) matter only to a build script that asks for them. Further variables are read only for C++, CUDA, Android, WebAssembly, the Microsoft compiler or a cross build with a prefix such as `CROSS_COMPILE` (:5489), and `PAUTHTEST_SYSROOT` (:6264) and `PAUTHTEST_RESOURCE_DIR` (:6279) only for the Linux ABI `pauthtest`. `NUM_JOBS` (`src/parallel/job_token.rs` :443) and the variables of a job server are read only with the feature `parallel`.
 
-The compiler, the archiver and `xcrun` read variables of their own. `cc` names some of them (:5772-5829), for example `CPATH`, `C_INCLUDE_PATH`, `COMPILER_PATH`, `CCC_OVERRIDE_OPTIONS`, `DEVELOPER_DIR` and `TOOLCHAINS`, and passes them on without a check. For step 7 on macOS, and for no other step, it removes `IPHONEOS_DEPLOYMENT_TARGET` (:2875, :5921), and for a compiler of an Xcode toolchain it sets `SDKROOT` itself (:4495). It sets `LC_ALL=C` for the compiler (:3046), but not for steps 1 to 3, and `ZERO_AR_DATE=1` for the archiver (:4370), except for `ar sD`. For steps 1 to 3 and step 6 it sets or removes `CC_SHIM_OUT_FILES` and `CC_SHIM_STDOUT`, and removes `CC_SHIM_OUT_DIR` (`src/tool.rs` :220, :263, :309, :331 and `src/lib.rs` :2329, through `src/command_helpers.rs` :583-592 and :785-794). They serve the tests of `cc`. Step 6 therefore does not see exactly the same variables as step 7.
+The compiler, the archiver and `xcrun` read variables of their own. `cc` names some of them (:5772-5829), for example `CPATH`, `C_INCLUDE_PATH`, `COMPILER_PATH`, `CCC_OVERRIDE_OPTIONS`, `DEVELOPER_DIR` and `TOOLCHAINS`, and passes them on without a check.
+
+Each program gets a copy of the whole environment (`src/build_env.rs` :184-187), with these changes:
+
+| Steps | Changes | Folder in which it runs |
+|---|---|---|
+| 1 to 3 | `CC_SHIM_OUT_DIR`, `CC_SHIM_OUT_FILES` and `CC_SHIM_STDOUT` are removed (`src/tool.rs` :220, :263, :309, :331; `src/command_helpers.rs` :583-592 and :785-789) | That of the build script |
+| 4 and 5 | None (:4533-4537) | That of the build script |
+| 6 | The same three are removed (:2329; `src/command_helpers.rs` :791-794). `LC_ALL=C` is set (:3046), and `SDKROOT` for a compiler of an Xcode toolchain (:4495) | That of `flag_check.c` (:2367) |
+| 7 | `LC_ALL=C` and `SDKROOT` are set as in step 6. On macOS `IPHONEOS_DEPLOYMENT_TARGET` is removed (:2875, :5921) | That of the build script |
+| 8 | `ZERO_AR_DATE=1` is set, for `ar cqD` and for `ar cq` (:4370, :4400) | That of the build script |
+| 9 | `ZERO_AR_DATE=1` is set for `ar s` (:4270, :4279), not for `ar sD` | That of the build script |
+| An archiver with `libtool` in its name | None (:4447) | That of the build script |
+
+The three variables with `CC_SHIM` serve the tests of `cc`. A build script can give them a value through `Build::env`; that of `libsqlite3-sys` does not. Step 6 differs from step 7 in its variables and in its folder, so a relative path in a flag can mean another file there.
 
 ## Files
 
