@@ -1484,18 +1484,19 @@ Proposed. It carries the ADR 0015 amendment of 2026-12-26 on the backup files of
 
 1. **Space (point 3).** The space check counts the missing segment files of the last snapshot and all segment files of the first backup.
 2. **Write hold (point 4).** During the hold the core still makes its own writes for the last snapshot to the generation in force: the SHA-256 and the Backup record of each missing segment file, and the Backup record of that snapshot. It makes no other.
-3. **Last snapshot (point 5).** It is a run. A closed segment file of the vault that is damaged counts as "fails its integrity check": the restore can go on without a last snapshot after the second confirmation, and one damaged segment does not block it for ever.
+3. **Last snapshot (point 5).** It is a run. If a damaged closed segment keeps it from being made, the restore stops, as that point says for a snapshot that cannot be produced. Whether the owner may go on without it is open (PRD OQ-190 (h)).
 4. **First backup (point 7).** It is the snapshot and the segment files of the new generation. All of them are written to `backups/staged/`, and the rules for the file there hold for each of them. The first half of the check opens each of them with the new recovery key, as SA 6.14 step 6 asks. The check file `kexat-setup-check.age` is a copy of the snapshot only.
+5. **Earlier segment files (point 10).** The restored vault needs none of them, because item 4 writes new ones. They are deleted with the other files of their epoch.
 
 **Options rejected.** Leave the segment files out of the last snapshot: a snapshot lists every closed segment with its SHA-256. Keep a segment file that is already in the backup directory and record its SHA-256, because a newer snapshot may list it: the core would then trust a file that it cannot open, to save one segment of the log in a rare case.
 
-**Security and operational implications.** No guard is loosened and no security claim is added. The write hold still refuses every agent request and every change by the owner.
+**Security and operational implications.** No guard is loosened and no security claim is added. The write hold still refuses every agent request and every change by the owner. The core wipes the typed recovery key only after it has opened the last segment file, so with a long log the key stays in memory longer than for the snapshot alone.
 
 **Tests owed before the code.**
 
-- A last snapshot with an uncounted segment: its file is written, and the generation in force gets only the writes of item 2. With a damaged `log-<n>.db`, the restore asks for the second confirmation and can go on.
+- A last snapshot with an uncounted segment: its file is written, and the generation in force gets only the writes of item 2. With a damaged `log-<n>.db`, the restore stops and the vault in force stays in force.
 - A restore with several closed segments and one gap: `staged/` holds a file for every segment but the gap, and each opens with the new recovery key. After a crash before the commit, the next start leaves none of them; after a crash behind the commit or between two moves, it has moved all of them up.
-- A restore that is cancelled, or whose disk fills, at a segment file of the last snapshot and at one of the first backup: `staged/` is empty, and the vault in force and its earlier backups are as before.
+- A restore that is cancelled, or whose disk fills, at a segment file of the last snapshot and at one of the first backup: `staged/` is empty, and the vault in force and its earlier backups are as before, apart from the segment files that the last snapshot had already finished and their records.
 
 **Evidence.** The 2026-12-22 amendments name one file in `staged/` and do not say that the hold allows the writes of item 2. VERIFIED by reading this ADR, 2026-12-26. The time and the space that a restore needs with a long log are UNVERIFIED (`SA/S-23`).
 
