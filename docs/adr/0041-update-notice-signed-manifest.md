@@ -236,21 +236,21 @@ For the separation of purposes, the context parameter of Ed25519ctx (RFC 8032) w
 **Decision.**
 
 1. **One rule for every case without a usable mark.** When the file of the mark does not exist, or its decoder refuses the content, the core takes the fresh mark of the PD-121 amendment: the running build's own build number and build time, with the compiled-in key. This is what a first install and a build with another key already do, so nothing has to tell the cases apart. There is no waiting state, no act of the owner, no new state and no new error code. The next accepted manifest writes the mark again, as after a first install.
-2. **A failed read is not a lost mark.** When the file is there and opening or reading it fails, for example because the process has no free file descriptor or the disk gives an error, the mark is not reset. The manifest is refused with `manifest_mark`, and the next check reads the file again. That state ends with the first read that works, or that finds the file gone or damaged. Otherwise a passing fault would replace a good mark by a lower one.
+2. **A failed read is not a lost mark.** When the file is there and opening or reading it fails, for example because the process has no free file descriptor or the disk gives an error, the mark is not reset. The manifest is refused with `manifest_mark`, and the next check reads the file again. That state ends with the first read that works, or that finds the file gone or damaged. Otherwise a passing fault would replace a good mark by a lower one. When the fault lasts, `kexat status` keeps showing the failed check, and the file has to be repaired or deleted as root; once it is gone, point 1 applies.
 3. **The vault is not affected.** A lost mark is no cause of `degraded` and locks nothing. It is the one exception to row FZ-11 of TESTING_STRATEGY for the files in `state/`.
 
 **Which older manifests can be accepted after a loss.** Only genuine ones: they verify under the compiled-in key, name the running build or a later one, and are not issued before the build time of the running build. A manifest for a build below the running one stays refused, and so does every manifest of another key. The package of `kexat update` is checked against the accepted manifest as before (ADR 0049).
 
 **What an attacker gains.**
 
-- Only root and the core's own account can change `state/` (SA 5.3). Whoever has these rights can also write a sound mark with low values, so refusing after a loss would not stop them.
-- An attacker who controls only the answer to the update check gains something only after a fault has destroyed the mark. They can then show the owner an older genuine build that is still at or above the running one, and hide a newer one that the core already knew. Holding back new manifests has the same effect today for up to 45 days. The 45-day warning works on: it takes its time from the fresh mark, then from the accepted manifest, so an old one brings it sooner. A manifest only leads to a notice; nothing installs itself.
+- Only root and the core's own account can change `state/` (SA 5.3; that an agent cannot is UNVERIFIED until TM/SP-01 and F3/S3 pass). Whoever has these rights can also write a sound mark with low values, so refusing after a loss would not stop them.
+- An attacker who controls only the answer to the update check gains something only after a fault has destroyed the mark. They can then show the owner an older genuine build that is still at or above the running one, and hide a newer one that the core already knew. For a build that the core did not know yet, holding back manifests has the same effect today, for up to 45 days. For one that it knew, the gain is new: the notice disappears, and because the owner sees the view of a first install, nothing shows the loss. The 45-day warning works on: it takes its time from the fresh mark, then from the accepted manifest, so an old one brings it sooner. A manifest only leads to a notice; nothing installs itself.
 
 **Why this differs from the crash-loop record.** After a damaged crash-loop record the start stays closed (ADR 0035 amendment of 2026-12-26), because going on could restart the core without end, and one restart ends that state. The mark guards no secret and no start. Staying closed protects nothing here beyond the case above, and it costs the updates.
 
 **What this replaces.** In the PD-121 amendment, the words "No other event resets the mark"; the rest of that sentence holds as long as the mark is not lost. In the amendment on the bytes of the update manifest, the two cases that it leaves to PRD OQ-189: with a missing or refused mark, `kexat status` and the Kexat window show what they show after a first install; when only the read fails, they show the available update as unknown, as written there. Where the build time comes from, what a release run may sign, and whether the owner's notice is open while the mark cannot be read stay open in PRD OQ-189.
 
-**Evidence.** This decision rests on the records named here and on no external fact.
+**Evidence.** Apart from the UNVERIFIED protection of `state/` named above, this decision rests on no fact outside the records it cites.
 
 **Options considered.**
 
@@ -260,6 +260,6 @@ For the separation of purposes, the context parameter of Ed25519ctx (RFC 8032) w
 
 **Tests.** TESTING_STRATEGY FZ-11 and IA-10, before the code (AGENTS.md section 4).
 
-**Dependents.** In the same change: the ADR index; the `state/` row of SA 5.3 and the row of ADR 0041 in SA section 14; TESTING_STRATEGY FZ-11 and IA-10; PRD OQ-189. TM T-112 and risk R-66 name this ADR for the residual and keep their scores. No claim of SEC section 11 changes.
+**Dependents.** In the same change: the ADR index; the `state/` row of SA 5.3, SA 3.11 and the row of ADR 0041 in SA section 14; the update text of SEC; TM T-075; TESTING_STRATEGY FZ-11 and IA-10; PRD OQ-189. TM T-075 keeps its score, because the running build stays the floor. TM T-112 and risk R-66 name this ADR for the residual and keep their scores. No claim of SEC section 11 changes.
 
 **Revisit conditions.** A manifest gets a use beyond the notice and the check of a package that the owner installs.
