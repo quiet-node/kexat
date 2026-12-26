@@ -42,10 +42,10 @@ Two rules apply to the names marked "four spellings". For a variable with one va
 
 | Variable | Line | Effect |
 |---|---|---|
-| `CC`, four spellings | 4590, 4883-4960 | The compiler. A value that is an existing path is taken whole. Any other value is split at spaces and can hold a wrapper and arguments. A wrapper runs in step 7 only (:2315, :4626) |
+| `CC`, four spellings | 4590, 4883-4960 | The compiler. A value that is an existing path is taken whole. Any other value is split at spaces: the compiler, with a wrapper in front or not, and arguments. The section on wrappers below says in which steps each of them runs |
 | `AR`, four spellings | 5113 | The archiver |
-| `RUSTC_WRAPPER` | 4870-4879 | A program with the name `sccache`, `cachepot`, `buildcache` or `kache` is put in front of the compiler in step 7, also when `CC` is an absolute path. Cargo is not told that the variable matters |
-| `CC_KNOWN_WRAPPER_CUSTOM` | 4933 | One more name that counts as a wrapper inside `CC` |
+| `RUSTC_WRAPPER` | 4870-4879 | A program with the name `sccache`, `cachepot`, `buildcache` or `kache` is put in front of the compiler in step 7, also when `CC` is an absolute path, but not when `CC` holds a known wrapper with a compiler. Cargo is not told that the variable matters |
+| `CC_KNOWN_WRAPPER_CUSTOM` | 4933 | One more name of a known wrapper inside `CC` |
 | `CPPFLAGS`, `CFLAGS`, four spellings each | 3106-3107, 3164-3171 | Flags that are added last and without a check. They come after the flags of the build script, so they can override them, for example with `-U` against a `-D` |
 | `ARFLAGS`, four spellings | 5094 | Flags for the archiver |
 | `CC_SHELL_ESCAPED_FLAGS` | 5626 | Another way to split flags, see [the record of `shlex`](shlex-2.0.1.md) |
@@ -63,19 +63,32 @@ Two rules apply to the names marked "four spellings". For a variable with one va
 
 The compiler, the archiver and `xcrun` read variables of their own. `cc` names some of them (:5772-5829), for example `CPATH`, `C_INCLUDE_PATH`, `COMPILER_PATH`, `CCC_OVERRIDE_OPTIONS`, `DEVELOPER_DIR` and `TOOLCHAINS`, and passes them on without a check.
 
+### Wrappers inside `CC`
+
+`cc` knows these wrappers by name: `ccache`, `distcc`, `sccache`, `icecc`, `cachepot`, `buildcache`, `kache` and the name in `CC_KNOWN_WRAPPER_CUSTOM` (:4923-4938). It compares the file name of the first word, without its ending and without regard to case (:4940-4945).
+
+- **A known wrapper with a second word:** the second word is the compiler. The wrapper runs in step 7 only, in front of the compiler (:4947-4952, :4626). Steps 1 to 3 and 6 run the compiler without it (`src/tool.rs` :218, :259, :308; :2269, :2315).
+- **Every other value:** its first word, or the whole value when it is an existing path, counts as the compiler (:4895, :4956-4960). This program runs in steps 1 to 3, 6 and 7, and its answers decide which compiler `cc` assumes and which flags it uses. A wrapper with a name that `cc` does not know is such a program, and so is a known wrapper that stands alone.
+
+The words after the compiler are passed on in steps 2 and 7 only (`src/tool.rs` :260, :578).
+
+### Environment and folder of each program
+
 Each program gets a copy of the whole environment (`src/build_env.rs` :184-187), with these changes:
 
 | Steps | Changes | Folder in which it runs |
 |---|---|---|
-| 1 to 3 | `CC_SHIM_OUT_DIR`, `CC_SHIM_OUT_FILES` and `CC_SHIM_STDOUT` are removed (`src/tool.rs` :220, :263, :309, :331; `src/command_helpers.rs` :583-592 and :785-789) | That of the build script |
+| 1 to 3 | `CC_SHIM_OUT_DIR` is removed. `CC_SHIM_OUT_FILES` and `CC_SHIM_STDOUT` are set or removed, see below (`src/tool.rs` :220, :263, :309, :331; `src/command_helpers.rs` :583-592 and :785-789) | That of the build script |
 | 4 and 5 | None (:4533-4537) | That of the build script |
-| 6 | The same three are removed (:2329; `src/command_helpers.rs` :791-794). `LC_ALL=C` is set (:3046), and `SDKROOT` for a compiler of an Xcode toolchain (:4495) | That of `flag_check.c` (:2367) |
+| 6 | The same three as in steps 1 to 3 (:2329; `src/command_helpers.rs` :791-794). `LC_ALL=C` is set (:3046), and `SDKROOT` for a compiler of an Xcode toolchain (:4495) | That of `flag_check.c` (:2367) |
 | 7 | `LC_ALL=C` and `SDKROOT` are set as in step 6. On macOS `IPHONEOS_DEPLOYMENT_TARGET` is removed (:2875, :5921) | That of the build script |
 | 8 | `ZERO_AR_DATE=1` is set, for `ar cqD` and for `ar cq` (:4370, :4400) | That of the build script |
 | 9 | `ZERO_AR_DATE=1` is set for `ar s` (:4270, :4279), not for `ar sD` | That of the build script |
 | An archiver with `libtool` in its name | None (:4447) | That of the build script |
 
-The three variables with `CC_SHIM` serve the tests of `cc`. A build script can give them a value through `Build::env`; that of `libsqlite3-sys` does not. Step 6 differs from step 7 in its variables and in its folder, so a relative path in a flag can mean another file there.
+The three variables with `CC_SHIM` serve the tests of `cc`. For steps 1 to 3, `cc` sets `CC_SHIM_OUT_FILES` to the value that the build script gave to `CC_SHIM_OUT_FILES_FOR_FAMILY_DETECTION` through `Build::env`, and `CC_SHIM_STDOUT` to that of `CC_SHIM_STDOUT_FOR_FAMILY_DETECTION`. For step 6 the two names end in `_FOR_FLAG_SUPPORT_CHECK` (`src/command_helpers.rs` :537-538, :548-549). Without such a value `cc` removes the variable. The build script of `libsqlite3-sys` does not call `Build::env`, so in this build all three are removed in these steps.
+
+Step 6 differs from step 7 in its variables and in its folder, so a relative path in a flag can mean another file there.
 
 ## Files
 
