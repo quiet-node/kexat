@@ -1354,8 +1354,8 @@ The tightening kinds `seal` and `end_grants_and_sessions` need no Touch ID and a
 
 ```mermaid
 stateDiagram-v2
-  [*] --> uninitialized: no CURRENT and no committed generation
-  [*] --> locked: CURRENT names a complete generation
+  [*] --> uninitialized: no cause of degraded, no CURRENT and no committed generation
+  [*] --> locked: no cause of degraded and CURRENT names a complete generation
   [*] --> degraded: SQLCipher did not start, damaged crash-loop record, CURRENT names a missing generation, or crash loop
   uninitialized --> unlocked: setup commits (6.2)
   degraded --> uninitialized: a restart starts SQLCipher, the crash-loop record is not damaged and there is no vault
