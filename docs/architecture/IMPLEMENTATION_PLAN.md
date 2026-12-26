@@ -561,6 +561,7 @@ One monorepo, one release train (ADR 0002). A Cargo workspace builds every Rust 
   third_party/
     age/                       Go age reference source at a pinned tag with vendor/, built with -mod=vendor, cgo off; test cross-check only (ADR 0045)
     ALLOWLIST.md               One entry per third-party code base: owner, revision, reason, second reviewer, licence (SEC 8, ADR 0044)
+    sqlcipher/                 Reviewed file list of sqlcipher-src and audit record of the SQLCipher build-time code (ADR 0013, ADR 0044)
   tests/                       T2 suites run in the macOS CI virtual machine under the test identity
   fuzz/                        One cargo-fuzz target per parser; each records where it runs (SEC 7)
   Fixtures/compat/             One fixture vault and one backup set per released format version (SA 5.7 item 10)
