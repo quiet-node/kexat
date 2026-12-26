@@ -247,13 +247,14 @@ fill_in() {
     [ $# -eq 2 ] || grep -qF "$work/broken" compare.sh || { echo "FAILED: the stand-ins are not used"; failures=1; }
 }
 # $1 is a label, $2 the word that must follow, $3 the commands that change the copy. The
-# publisher goes by the word, so only standard output counts.
+# publisher goes by the word, so only standard output counts. The command starts in the
+# checked folder, so that a copy it cannot enter does not go unnoticed.
 expect_compare() {
     [ ! -d public ] || chmod -R u+rwX public
     rm -rf public
     cp -R case/report public
     (cd public && eval "$3") || { echo "FAILED: $1: the case cannot be set up"; failures=1; return; }
-    if [ "$(sh compare.sh 2>/dev/null)" = "$2" ]; then
+    if [ "$(cd case/report && sh "$work/compare.sh" 2>/dev/null)" = "$2" ]; then
         echo "ok: the command of the guide: $1"
     else
         echo "FAILED: the command of the guide: $1"
@@ -271,7 +272,9 @@ expect_compare "an added empty hidden file" DIFFERENT ': > .DS_Store'
 expect_compare "an added empty folder" DIFFERENT 'mkdir experiments/new'
 expect_compare "a link to the checked content in place of a file" DIFFERENT 'mv $text ../outside.md; ln -s "$work/outside.md" $text'
 expect_compare "a pipe in place of a file" DIFFERENT 'rm $text; mkfifo $text'
-expect_compare "a file that can be run" DIFFERENT 'chmod 744 $text'
+for mode in 744 654 645; do
+    expect_compare "a file with the mode $mode" DIFFERENT "chmod $mode \$text"
+done
 expect_compare "an added file with a space in its name" DIFFERENT 'echo x > "a b"'
 # The list of this copy has the same lines as the list of the checked folder.
 expect_compare "an empty folder whose name holds the hash of the file it replaces" DIFFERENT \
@@ -287,7 +290,7 @@ for end in "" / /.; do
     expect_compare "a link to a true copy, given as <copy>$end" DIFFERENT 'mv ../public ../moved; ln -s moved ../public'
     rm -rf public moved
 done
-for path in "" "$work/none" "$work/public/pull-request.txt"; do
+for path in "" "$work/none" "$work/public/pull-request.txt" ../../public; do
     fill_in "$path" "$first"
     expect_compare "'$path' as the copy" DIFFERENT :
 done
@@ -313,13 +316,45 @@ fill_in "$work/public" "$first" broken
 expect_compare "a file that can be run, when the search for it fails" DIFFERENT 'chmod 744 $text'
 rm broken/find
 
-# The programs that the caller's PATH names first are not used.
+# Nor must one that fails without a message for a part of the copy only. For a true copy
+# these stand-ins do not fail.
+for name in find sort; do
+    { echo '#!/bin/sh'; echo "case \"\$*\" in *-type*) command -p find \"\$@\" ;; *) command -p $name \"\$@\" | grep -v z.txt; [ ! -e z.txt ] || exit 2 ;; esac"; } > "broken/$name"
+    chmod +x "broken/$name"
+    fill_in "$work/public" "$first" broken
+    expect_compare "a true copy, with a stand-in for $name" SAME :
+    expect_compare "an added file that $name leaves out when it fails" DIFFERENT 'echo x > z.txt'
+    rm "broken/$name"
+done
+raw=experiments/F1-SP-1/raw
+mkdir "case/report/$raw"
+fill_in "$work/public" "$(checksum case/report case/names.txt)"
+expect_compare "a true copy with an empty folder" SAME :
+expect_compare "a file that cannot be read in place of an empty folder" DIFFERENT 'rmdir $raw; echo unread > $raw; chmod 000 $raw'
+# More than one shasum runs at a time, so each keeps its input in a file of its own.
+{ echo '#!/bin/sh'; echo "input='$work/input'.\$\$"; echo 'cat > "$input"'; echo '! grep -qx unread "$input" || exit 2'
+  echo 'command -p shasum "$@" < "$input"'; } > broken/shasum
+chmod +x broken/shasum
+fill_in "$work/public" "$(checksum case/report case/names.txt)" broken
+expect_compare "a true copy with an empty folder, with a stand-in for shasum" SAME :
+expect_compare "a file in place of an empty folder, when shasum fails for it" DIFFERENT 'rmdir $raw; echo unread > $raw'
+rm broken/shasum
+rmdir "case/report/$raw"
+
+# The folder that cp writes is compared, not the one that the text of the path seems to name.
+mkdir -p elsewhere/folder
+ln -s elsewhere/folder link
+fill_in "$work/link/../public" "$first"
+expect_compare "a changed copy behind a link in the path" DIFFERENT 'cp -R . ../elsewhere/public; echo x >> ../elsewhere/public/$text'
+
+# The programs that the caller's PATH names first are not used, nor the caller's settings.
 for name in env find sort shasum cut; do
     { echo '#!/bin/sh'; echo 'echo SAME'; } > "broken/$name"
     chmod +x "broken/$name"
 done
 fill_in "$work/public" "$first"
-(PATH="$work/broken:$PATH"
+(export PATH="$work/broken:$PATH" PERL5OPT=-Mno_such_module
+    expect_compare "a true copy, with other programs first in the PATH and an option for perl" SAME :
     expect_compare "a changed file, with other programs first in the PATH" DIFFERENT 'echo x >> $text'
     exit "$failures") || failures=1
 

@@ -207,7 +207,7 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
   | 4 | No names file was given, so no name was searched | No |
 
   Then read the files, because the script decodes nothing: for each encoded block, check in the run where it came from, and take it out if that is not certain. Note the checksum that the script printed.
-- **Publish.** Outside the test account, copy the folder with `cp -R "/Users/<test account>/Public/report" "<copy>"`. For `<copy>`, take a full path, without a slash at its end, that does not exist yet and lies outside every clone. The other accounts of the Mac can read the folder (Apple, "Share files with others who use your Mac", read on 2026-12-24; not tried on the project's Mac). Open or run nothing in the copy, and leave the Finder away from it, because it can add a file.
+- **Publish.** Outside the test account, copy the folder with `cp -R "/Users/<test account>/Public/report" "<copy>"`. For `<copy>`, take a full path, without a slash or a dot at its end, that does not exist yet and lies outside every clone. The other accounts of the Mac can read the folder (Apple, "Share files with others who use your Mac", read on 2026-12-24; not tried on the project's Mac). Open or run nothing in the copy, and leave the Finder away from it, because it can add a file.
 
   The check script does not run here, because AGENTS.md section 6 allows nothing from `experiments/` to run in this account. So compare the copy with this command, which uses only programs that are part of macOS. For `<checksum>`, put the checksum that the script printed in the test account:
 
@@ -215,12 +215,12 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
   /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C /bin/sh -c '
     same() {
       case "$1" in /*[!/.]) ;; *) return 1 ;; esac
-      [ ! -L "$1" ] && cd "$1" || return 1
+      [ ! -L "$1" ] && cd -P "$1" || return 1
       odd="$(find . \( ! -name . -name "*[!A-Za-z0-9._-]*" \) -o \( ! -type f ! -type d \) -o \
         \( -type f \( -perm -100 -o -perm -010 -o -perm -001 \) \) 2>&1)" || return 1
-      sum="$({ find . | sort | while IFS= read -r path; do
+      sum="$({ { find . || echo failed; } | { sort || echo failed; } | while IFS= read -r path; do
         printf "%s\n" "$path"
-        if [ -f "$path" ]; then shasum -a 256 < "$path"; fi
+        if [ -f "$path" ]; then shasum -a 256 < "$path" || echo failed; fi
       done; } 2>&1 | shasum -a 256 | cut -d " " -f 1)" || return 1
       [ -z "$odd" ] && [ "${#sum}" -eq 64 ] && [ "$sum" = "$2" ]
     }
@@ -230,7 +230,7 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 
   Only `SAME` is accepted. It means that the copy has the names, the folders, the hidden files and the content of the folder that was checked, and that it is no link and holds no link, no other entry that is neither a file nor a folder, no file that can be run and no name with a character that the check script refuses. The command also prints `DIFFERENT` when it cannot read something or one of its programs fails. With `DIFFERENT`, or with neither word, commit and push nothing: delete the copy and start step 4.21 again. If the second copy is not the same either, stop and raise it (rule 8).
 
-  The command was not tried on macOS when it was written (2026-12-25). So whoever publishes the first report tries it on throwaway copies before the copy is used. A second copy must give `SAME`. Then make each of these changes on a new copy: rename a file, delete a file, add an empty file whose name starts with a dot, change one character in a file, put a symbolic link to a file in place of that file, and take away your right to read a file (`chmod a-r <file>`). Each must give `DIFFERENT`. With any other result, publish nothing and raise it (rule 8). Delete these copies, and say in a comment on the pull request that this was done.
+  The command was not tried on macOS when it was written (2026-12-25). So whoever publishes the first report tries it on throwaway copies before the copy is used. A second copy must give `SAME`. Then make each of these changes on a new copy: rename a file, delete a file, add an empty file whose name starts with a dot, change one character in a file, move a file out of the copy and put a symbolic link to it in its place, give a file the right to be run (`chmod a+x <file>`), and take away your right to read a file (`chmod a-r <file>`). Each must give `DIFFERENT`. With any other result, publish nothing and raise it (rule 8). Delete these copies, and say in a comment on the pull request that this was done.
 
   The pull request is opened there: the commit takes the files of the compared copy unchanged, and other files, such as the table that lists the spike, are changed there from what the report says. Before every push, whoever pushes reads the full raw commits with `git log --format=raw origin/main..HEAD`: the author and committer lines, the title and the trailers hold no name, e-mail address or computer name except the public name and address that commits on `main` already show. Anything else is corrected before the push, because after it the commit is public. Whatever is added later, a comment included, uses only what is already public or goes through this step again. A C run has no private names, so there only the reading applies. The reviewers of the pull request look for the same.
 
