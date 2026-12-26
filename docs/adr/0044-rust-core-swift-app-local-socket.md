@@ -308,8 +308,8 @@ The item "Unsafe and FFI sites" above names four sites "and any other OS call wi
 - **In the core:** the checked call of `sqlite3_initialize()`, with no argument and an integer result, which `rusqlite` offers no safe function for.
 - **In one test program, never in a release:** `sqlite3_config()` with `SQLITE_CONFIG_MALLOC`, and the functions of the allocator that it sets. With it the test makes the start of SQLCipher fail on purpose.
 
-A third feature, for tests only and never in a release, lets the function of the first site give back a result that a test has set, instead of calling SQLite. It adds no `unsafe` code and no site.
+A third feature, for tests only and never in a release, lets the function of the first site give back a result that a test has set instead of calling SQLite, or wait before the call until the test lets it go on. It adds no `unsafe` code and no site.
 
-The reason for both sites, their limits, the checks that keep the first out of every released program except the core and the second and the third feature out of every released program, and the tests are in points 1 to 5 of that ADR 0013 amendment.
+The reason for both sites, their limits, the checks that keep the first out of every released program except the core, and the second and the third feature each out of every released program, the core included, and the tests are in points 1 to 5 of that ADR 0013 amendment.
 
 What stays as it is: one small reviewed crate holds every `unsafe` and FFI site, every other workspace crate uses `#![forbid(unsafe_code)]`, and a further site needs an ADR. This amendment is that ADR for these two sites. It allows no other call of SQLite or SQLCipher. No crate joins the allowlist.
