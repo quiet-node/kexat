@@ -8,7 +8,7 @@
 |---|---|
 | Source | One file, 1,225 lines. No build script, no dependency, no feature |
 | Programs it runs | One (:185, :224): the program that `PKG_CONFIG` names, else `pkg-config`, and `pkgconf` if that one cannot be started (:694-710). A name without a folder is found through `PATH`, also one from `PKG_CONFIG`. It runs twice for each library: once for the flags, once for the version (:606-621) |
-| Environment variables it reads | See the next table. The program that it starts inherits the whole environment. By default it also gets `PKG_CONFIG_ALLOW_SYSTEM_LIBS=1` and `PKG_CONFIG_ALLOW_SYSTEM_CFLAGS=1` (:744-749) |
+| Environment variables it reads | See the next table. The program that it starts inherits the whole environment. For `PKG_CONFIG_PATH`, `PKG_CONFIG_LIBDIR` and `PKG_CONFIG_SYSROOT_DIR` it gets the value of the first spelling that is set, under the plain name (:735-743). By default it also gets `PKG_CONFIG_ALLOW_SYSTEM_LIBS=1` and `PKG_CONFIG_ALLOW_SYSTEM_CFLAGS=1` (:744-749) |
 | Files it reads or writes | Opens and writes none. It asks whether some files exist (:1003, :1085) |
 | Network | None |
 | Output for Cargo | Link lines made from the program's answer (:774), a warning for a file name from which it cannot tell the library (:1025), and one `rerun-if-env-changed` line for each variable that it reads through `env_var_os` (:682-687). There is no such line for `HOST`, `TARGET`, `CARGO_PKG_NAME`, `PKG_CONFIG_PATH_FOR_TARGET` and `PATH`, nor for the `.pc` files that the program reads |

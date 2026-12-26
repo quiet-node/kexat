@@ -1,6 +1,6 @@
 # Audit records of the build helpers
 
-A build helper is a crate that runs inside a build script, on the machine that builds Kexat. ADR 0044 (amendment of 2026-12-25, "Before the first build") asks for a record of the reading of all such code: what it runs, which files and environment variables it reads, and whether it can reach the network. This folder holds one record for each package and version. Any other record that needs one of these packages cites the file here.
+A build helper is a crate that runs inside a build script, on the machine that builds Kexat. ADR 0044 ("Dependency rule for Rust") asks for an audit of all code that a dependency runs during a build, before its version is accepted. The records have the form that the amendment of 2026-12-25 to ADR 0044 ("Before the first build") sets for two experiments: what the code runs, which files and environment variables it reads, and whether it can reach the network. This folder holds one record for each package and version. Any other record that needs one of these packages cites the file here.
 
 | Package | Version | SHA-256 of the published package | Record | Compiled into the build script of |
 |---|---|---|---|---|
