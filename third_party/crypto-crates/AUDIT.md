@@ -16,6 +16,7 @@ In this build debug assertions are off, no variable of the last row of the table
 - 13 packages have a build script. Ten of them start the Rust compiler. No script starts another program for this target.
 - The build scripts write only below `OUT_DIR`.
 - 12 packages are macro crates. Three of them read files, and only files of the package `age`.
+- No package is admitted on this record. Before its entry in the allowlist, all build-time code of a package is read line by line by one reader and confirmed by a second, as ADR 0044 asks for the packages of its two experiments. "How it was read" names what is still missing.
 - Ten packages hold compiled source files that a program wrote. Rule 5 of AGENTS.md section 3 does not allow them as it stands, so these packages cannot be admitted before the rule or a decision covers them.
 
 ## Build scripts
@@ -66,7 +67,7 @@ Packages of the two tables above are used as libraries too and are not named aga
 
 ## Generated source files
 
-How each file was checked: (i) made again, or its values computed again, from the named source, with an equal result; (ii) equal by SHA-256 to the file in the package's own repository at the commit of the release, which shows only that the published package equals the repository; (iii) read in full. The comparison was made on 2026-12-26, and (ii) holds for every file of the table. The repository and the commit are those that the package names.
+How each file was checked: (i) made again, or its values computed again, from the named source, with an equal result; (ii) equal by SHA-256 to the same file in the package's own repository at the commit of the release, which shows only that these two files are equal and nothing about the rest of the package; (iii) read in full. The comparison was made on 2026-12-26, and (ii) holds for every file of the table. The repository and the commit are those that the package names.
 
 | Package | Files | What wrote them | Also checked | Commit |
 |---|---|---|---|---|
@@ -81,6 +82,16 @@ How each file was checked: (i) made again, or its values computed again, from th
 | `unic-langid-impl` 0.9.6 (`age`) | `src/layout_table.rs` | `src/bin/generate_layout.rs` of the package, from CLDR data that is not in it | (iii) | `4f37b35b55ab2354319abe11db6e84fe83abe895` |
 | `memchr` 2.8.3 (`age`) | `src/arch/all/packedpair/default_rank.rs` | not named in the file; concluded from `scripts/make-byte-frequency-table` of its repository, which writes a table of this form | (iii) | `5fdb40c054e1fff359a2f7bdf7f87a13b34b465d` |
 
+## How it was read
+
+| Reading | Packages |
+|---|---|
+| Read in full by one reader | The build scripts and probe files of the 13 packages of the table "Build scripts"; the 12 macro crates except `serde_derive`; `autocfg`, `find-crate`, `i18n-config`, `rust-embed-utils`, `rustc_version`, `same-file`, `walkdir` |
+| Read in part | `serde_derive` 1.0.228 |
+| Only searched | `i18n-embed`; the library code of the packages of the table "Build scripts" that are no macro crates, `proc-macro2` and `quote` included; every other package of "Libraries inside them"; every package of the set that this record does not name |
+
+The search looked for access to files, variables, programs and the network and for signs of generated text, and the places found were read. A generated file without any such sign can be missing from the table above. No second reader has confirmed a reading line by line.
+
 ## Findings
 
 - **The compiler is not checked.** Ten build scripts start the program that `RUSTC` names. No script checks which program that is.
@@ -91,9 +102,11 @@ How each file was checked: (i) made again, or its values computed again, from th
 - **`pin-project-internal` writes `unsafe` code into `age`** in a way that the `forbid(unsafe_code)` of `age` does not report.
 - **`proc-macro-error3` is a young copy of an older crate:** its first release is of 2026-06-08, and it was not compared with the original.
 - **The plural rules in `intl_pluralrules` differ from CLDR 37,** from which it says they were made, for some numbers in 11 languages (cardinal) and 8 languages (ordinal). It has no effect on Kexat: the texts of `age` hold no text that depends on a number.
+- **`zeroize_derive`: `derive(Zeroize)` alone does not wipe a value on drop;** that needs `ZeroizeOnDrop`, and a field marked `#[zeroize(skip)]` is left unwiped without a warning.
+- **`cpufeatures` 0.3.1 stops the program when macOS does not know a name that it asks for** (`src/aarch64.rs` :170-171): SHA-512 and Keccak ask for `hw.optional.armv8_2_sha512` and `hw.optional.armv8_2_sha3`, and that every supported macOS version knows both is UNVERIFIED.
+- **`curve25519-dalek` ignores a misspelt value of `curve25519_dalek_backend`** and chooses the backend itself, without a message (`build.rs` :80).
 
 ## Limits
 
 - Separate AI agents each read one group of packages, and another agent checked the main rows against the packages. This is no independent human review (ADR 0042). Nothing was built or run.
-- Read in full: the 13 build scripts and their probe files, the macro crates except parts of `serde_derive`, and the libraries that read files or start the compiler, except `i18n-embed`. All other packages were searched for access to files, variables, programs and the network and for signs of generated text, and the places found were read. The line-by-line reading that ADR 0044 describes is not done for them, and a generated file without any such sign can be missing from the table.
 - The first lock file that Cargo writes is compared with this list (ADR 0045).
