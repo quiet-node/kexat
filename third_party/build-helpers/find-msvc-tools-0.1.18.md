@@ -13,7 +13,7 @@
 | Network | None | None |
 | Output for Cargo | None | None |
 | `unsafe` and foreign functions | None | Yes: the registry, COM (`src/com.rs`, `src/setup_config.rs`), and `LoadLibraryA` for `kernel32.dll` (:360) |
-| Generated source text | Not compiled | `src/windows_sys_bindings.rs`. Its first line says that the file is generated. The package holds neither the generator nor its input |
+| Generated source text | Not compiled | `src/windows_sys_bindings.rs`. Its first line says that the file is generated. The package holds neither the generator nor its input. The file equals, by SHA-256, `find-msvc-tools/src/windows_sys_bindings.rs` in the repository `rust-lang/cc-rs` at commit `5935be10609d2bbd2ad19da8d7bea6efffd12e32`, which the package names and which carries the tag `find-msvc-tools-v0.1.18`. That shows only that the published package equals the repository |
 
 "On a Windows computer" depends on the system on which the build script runs, not on the target.
 

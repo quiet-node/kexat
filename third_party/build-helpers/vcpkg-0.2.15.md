@@ -12,7 +12,7 @@
 | Files it reads | The files of a `vcpkg` folder. It takes the folder from `VCPKG_ROOT`, from a file under `LOCALAPPDATA`, or from a search upwards from `OUT_DIR`. The search accepts a folder `vcpkg` only when it holds both `.vcpkg-root` and `downloads/cargo-vcpkg.toml` (:348-362) |
 | Files it writes | Copies of Windows libraries (DLL files) into `OUT_DIR`, for a dynamic library only (:1221) |
 | Network | None |
-| Output for Cargo | Link lines for the library that it found, and `rerun-if-env-changed` lines |
+| Output for Cargo | Link lines for the library that it found (:1033, :1167), an `include` line only when the caller asks for it (:995, :1131), and one warning (:574). It prints no `rerun-if-env-changed` line, so Cargo is not told about any variable that it reads |
 | Generated source text | None |
 | `unsafe` | None. No foreign function |
 

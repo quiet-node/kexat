@@ -24,4 +24,4 @@ With `CC_SHELL_ESCAPED_FLAGS` on, some text in a flag variable is lost without a
 - A quote that is never closed, or a backslash at the end, ends the list of words (`src/bytes.rs` :63, :67, :73). The splitter records this in `had_error`, and `cc` never reads that field.
 - A `#` at the start of a word turns the rest of the line into a comment (:139).
 
-The functions that add quotes hold two internal checks that would stop the build script (`src/bytes.rs` :223, :408). `cc` does not call these functions, and neither reader found such a stop, or an endless loop, in the splitter.
+The functions that add quotes hold three internal checks that would stop the build script (`src/bytes.rs` :223, :408, and :410, which is active only when debug assertions are on). `cc` does not call these functions, and neither reader found such a stop, or an endless loop, in the splitter.

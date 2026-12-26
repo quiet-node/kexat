@@ -11,7 +11,7 @@
 | Environment variables it reads | See the next table. The program that it starts inherits the whole environment |
 | Files it reads or writes | Opens and writes none. It asks whether some files exist (:1003, :1085) |
 | Network | None |
-| Output for Cargo | Link lines made from the program's answer, and one `rerun-if-env-changed` line for each variable (:684). There is no such line for `PATH` or for the `.pc` files that the program reads |
+| Output for Cargo | Link lines made from the program's answer (:774), a warning for a file name from which it cannot tell the library (:1025), and one `rerun-if-env-changed` line for each variable that it reads through `env_var_os` (:682-687). There is no such line for `HOST`, `TARGET`, `CARGO_PKG_NAME`, `PKG_CONFIG_PATH_FOR_TARGET` and `PATH`, nor for the `.pc` files that the program reads |
 | Generated source text | None |
 | `unsafe` | None. No foreign function |
 

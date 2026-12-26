@@ -30,6 +30,6 @@ Two separate AI agents read each package on 2026-12-26: every source file in ful
 
 - **A real build.** Nothing was compiled or run. What a build does stays UNVERIFIED until a spike or a build in CI shows it.
 - **The programs that a helper starts.** The compiler, the archiver, `xcrun`, `pkg-config` and their configuration files are outside the packages.
-- **The public repositories.** The packages were not compared with them, and generated files were not generated again.
+- **The public repositories.** The packages were not compared with them, with one exception: the generated files `src/target/generated.rs` of `cc` and `src/windows_sys_bindings.rs` of `find-msvc-tools` equal the ones in their repository, as their records state. No generated file was generated again.
 - **Files that Cargo does not compile here.** Tests, examples, change logs and workflow files were not read, unless a record says so.
 - **Other helpers.** `jobserver`, `cmake` and `dunce`, which only the web part uses, have no record in this folder yet. The same holds for `libc`, which is no helper of the SQLCipher build but has a build script of its own.

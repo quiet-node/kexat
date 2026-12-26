@@ -12,7 +12,7 @@
 | Files it writes | Only in `OUT_DIR`, see below |
 | Network | None in the package. A program that it starts can have its own network access, for example a compiler cache that `RUSTC_WRAPPER` names |
 | Output for Cargo | See below |
-| Generated source text | `src/target/generated.rs`: a table of 355 pairs that gives the compiler's name for each Rust target, and no function. The package does not hold the generator (:1-2 of that file) |
+| Generated source text | `src/target/generated.rs`: a table of 355 pairs that gives the compiler's name for each Rust target, and no function. The package does not hold the generator (:1-2 of that file). The file equals, by SHA-256, the one in the repository `rust-lang/cc-rs` at commit `9eb04d23fd1289713d97ec204460b193c40e68de`, which the package names and which carries the tag `cc-v1.15.0`. That shows only that the published package equals the repository |
 | `unsafe` | A type for a value that is set once (`src/utilities.rs` :193-258), and code that only the feature `parallel` compiles (`src/parallel/`). Foreign functions only with `parallel`, through `libc`, and on Windows |
 
 ## Programs, in the order of this build
