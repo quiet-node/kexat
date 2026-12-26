@@ -179,8 +179,10 @@ rm other/case/report/pull-request.txt.old
 export CDPATH="$work/other"
 expect_call "a CDPATH that holds another folder of the same name" 3 case/report case/names.txt
 unset CDPATH
-PERL5OPT=-Mno_such_module GREP_OPTIONS=--invert-match IFS=/ ENV="$work/none" BASH_ENV="$work/none" LC_ALL=en_US.UTF-8 \
+# In a subshell, because some shells keep a setting that stands before a call of a function.
+(export PERL5OPT=-Mno_such_module GREP_OPTIONS=--invert-match IFS=/ ENV="$work/none" BASH_ENV="$work/none" LC_ALL=en_US.UTF-8
     expect_call "an environment that changes what commands do" 3 case/report case/names.txt
+    exit "$failures") || failures=1
 expect_call "the mark of the clean start without the process number" 2 --clean case/report case/names.txt
 for path in "" . case/report "$work/case/report"; do
     expect "the folder for the call below, with a program" 1 \
