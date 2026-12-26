@@ -7,8 +7,8 @@ The CI job starts this file in the root of the repository. A start in another fo
 nothing and is not always noticed.
 
 Every file under `experiments/` must be a regular file of UTF-8 text that holds only the
-characters of PLAIN. Its path must be printable ASCII without a double quote and a backslash,
-and the commit must hold no file and no folder there twice. A folder whose name differs in one
+characters of PLAIN. Its path must hold only ASCII letters, digits, `.`, `_`, `-` and `/`, and
+the commit must hold no file and no folder there twice. A folder whose name differs in one
 byte, such as `Experiments/`, is another one. When the first or the second line names an
 encoding, in the form that Python looks for there, the name must be `utf-8`, alone or with an
 ending such as `-unix`, where the letter case does not count and `_` is the same as `-`. Every
@@ -61,9 +61,9 @@ that git cannot compare.
 """
 
 import io
-import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -91,6 +91,7 @@ FOLDER = b"040000"
 # The line break, the tab, printable ASCII and the one other letter that the files use.
 PLAIN = r"\n\t -~\u00e9"
 NOT_PLAIN = re.compile(f"[^{PLAIN}]")
+NOT_PLAIN_IN_PATH = re.compile(r"[^A-Za-z0-9._/-]")
 REFUSED = "a file is refused"
 # No outside package, no PYTHON* variable, no module from the repository root, no __pycache__
 # written to the checkout.
@@ -192,8 +193,8 @@ def check_file(path, mode):
         # another text for a script that Python starts than for all its bytes at once.
         if encoding != "utf-8":
             raise ValueError("names an encoding other than utf-8 in its first two lines.")
-    if shown(path) != path:
-        raise ValueError("has a double quote, a backslash, a control character or a non-ASCII character in its path.")
+    if NOT_PLAIN_IN_PATH.search(path):
+        raise ValueError("has another character than ASCII letters, digits, '.', '_', '-' and '/' in its path.")
 
 
 def tests_in(paths):
@@ -227,8 +228,11 @@ def workspaces_in(paths):
 
 
 def shown(path):
-    """Return a path for the log, where a line break in it cannot start a line of its own."""
-    return json.dumps(path)[1:-1]
+    """Return a path for the log, where a code stands for every character that a path must not hold.
+
+    So the path cannot start a line of its own and holds no command of the GitHub runner.
+    """
+    return NOT_PLAIN_IN_PATH.sub(lambda other: f"{{U+{ord(other[0]):04X}}}", path)
 
 
 def shell_of(path):
@@ -243,22 +247,29 @@ def shell_of(path):
 def run(command):
     """Run a command, pass its output on and return its lines; raise ValueError on another status than 0.
 
-    A carriage return ends a line too.
+    A carriage return ends a line too. The GitHub runner takes some lines of a log as commands, so
+    it is told to take none until a line with a new random token. That holds for what the command
+    prints, not for a program that writes to the log or to this process in another way.
     """
+    token = secrets.token_hex(16)
     lines = []
-    with subprocess.Popen(
-        command,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        encoding="utf-8",
-        errors="replace",
-    ) as test:
-        for line in test.stdout:
-            print(line, end="", flush=True)
-            lines.append(line)
-    if lines and not lines[-1].endswith("\n"):
-        print()
+    print(f"::stop-commands::{token}", flush=True)
+    try:
+        with subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            encoding="utf-8",
+            errors="replace",
+        ) as test:
+            for line in test.stdout:
+                print(line, end="", flush=True)
+                lines.append(line)
+    finally:
+        if lines and not lines[-1].endswith("\n"):
+            print()
+        print(f"::{token}::", flush=True)
     if test.returncode != 0:
         raise ValueError(f"ended with status {test.returncode}.")
     return lines

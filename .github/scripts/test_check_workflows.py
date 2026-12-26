@@ -1,10 +1,11 @@
-"""Tests for check_workflows.py, each case built as a commit in a temporary git repository.
+"""Tests for check_workflows.py, each case built as a commit in a temporary git repository, and one for harness.yml itself.
 
 Commit hashes in the fixtures are built at run time, so this file holds no fixed hash.
 """
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -281,6 +282,25 @@ class CheckWorkflowsTest(unittest.TestCase):
         commit = self.repo.build(BASE)
         code, output = run_check(self.repo.root, commit, commit)
         self.assertEqual(code, 2, output)
+
+
+class HarnessTest(unittest.TestCase):
+    """What the harness workflow of this checkout must hold."""
+
+    def test_the_required_job_needs_every_other_job(self):
+        jobs = HARNESS.read_text(encoding="utf-8").split("\njobs:\n")[1]
+        names = re.findall(r"^  ([\w-]+):$", jobs, re.MULTILINE)
+        required = jobs.split("\n  required:\n")[1]
+        needs = re.search(r"^    needs: \[(.*)\]$", required, re.MULTILINE)[1].split(", ")
+        self.assertIn("experiment-tests", needs)
+        self.assertEqual(sorted([*needs, "required"]), sorted(names))
+        self.assertIn(f"jq -e 'length == {len(needs)} and all(. == \"success\")'", required)
+
+    def test_a_job_fails_with_the_tests_of_the_experiment_code(self):
+        job = HARNESS.read_text(encoding="utf-8").split("\n  experiment-tests:\n")[1].split("\n\n")[0]
+        step = '      - name: Test the experiment scripts\n        run: python3 -I .github/scripts/run_experiment_tests.py "$BASE"'
+        self.assertTrue(job.endswith(f"\n{step}"), job)
+        self.assertNotIn("continue-on-error", job)
 
 
 if __name__ == "__main__":

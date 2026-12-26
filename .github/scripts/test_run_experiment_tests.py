@@ -3,9 +3,11 @@
 No file of the real experiments/ folder is started here.
 """
 
-import json
 import os
 import py_compile
+import re
+import shutil
+import string
 import subprocess
 import sys
 import tempfile
@@ -15,6 +17,7 @@ from unittest import mock
 
 CHECK = Path(__file__).resolve().with_name("run_experiment_tests.py")
 PASSES = '#!/bin/sh\necho "ok: a check"\n'
+RESUME = "::[0-9a-f]{32}::\\n"
 PYTHON = """import unittest
 
 
@@ -132,8 +135,8 @@ class ScriptTests(ExperimentTests):
         self.write("experiments/test-b.sh", "#!/bin/bash\n")
         status, output = self.run_check()
         self.assertEqual(status, 0, output)
-        self.assertIn("ok: started by sh\npassed: experiments/test-a.sh\n", output)
-        self.assertIn("ok: started by bash\npassed: experiments/test-b.sh\n", output)
+        self.assertRegex(output, f"ok: started by sh\n{RESUME}passed: experiments/test-a.sh\n")
+        self.assertRegex(output, f"ok: started by bash\n{RESUME}passed: experiments/test-b.sh\n")
 
     def test_another_first_line_fails(self):
         for first in ("#!/usr/bin/env python3", "#!/bin/zsh", "#!/bin/bash -e", "#!/bin/sh ", 'echo "ok: no first line"', ""):
@@ -209,42 +212,77 @@ class ScriptTests(ExperimentTests):
         self.write("experiments/test-a.sh", "#!/bin/sh\nprintf 'no end of line'\nexit 1\n")
         status, output = self.run_check()
         self.assertEqual(status, 1, output)
-        self.assertIn("no end of line\n::error::experiments/test-a.sh ended with status 1.\n", output)
+        self.assertRegex(output, f"no end of line\n{RESUME}::error::experiments/test-a.sh ended with status 1.\n")
 
-    def test_a_path_with_other_printable_characters_runs(self):
-        for name in ("test-a b.sh", "test-$x;(y)'.sh", "F9 & [1]/test_a-b.py"):
-            self.write(f"experiments/{name}", PYTHON.format("pass") if name.endswith(".py") else PASSES)
+    def commands(self, output):
+        """Return the lines that the GitHub runner takes as commands, without those that pause and resume it."""
+        outside = re.sub(r"(?ms)^::stop-commands::([0-9a-f]{32})\n.*?^::\1::\n", "", output)
+        return [line for line in outside.splitlines() if line.lstrip().startswith("::") or "##[" in line]
+
+    def test_the_output_of_a_test_is_no_command_for_the_runner(self):
+        lines = "echo 'ok: one'\necho '::stop-commands::x'\necho ' ##[stop-commands]x' >&2\nprintf '::add-mask::one'\n"
+        self.write("experiments/test-a.sh", f"#!/bin/sh\n{lines}exit 1\n")
+        self.write("experiments/test-b.sh", f"#!/bin/sh\n{lines}")
+        self.write("experiments/test_c.py", PYTHON.format("print('::add-mask::one', end='')"))
+        status, output = self.run_check()
+        self.assertEqual(status, 1, output)
+        self.assertIn("2 passed, 1 failed, 0 not run", output)
+        self.assertEqual(output.count("::add-mask::one"), 3)
+        self.assertEqual(self.commands(output), ["::error::experiments/test-a.sh ended with status 1."])
+        self.assertEqual(len(set(re.findall("(?m)^::stop-commands::([0-9a-f]{32})$", output))), 3)
+
+    def test_the_runner_takes_commands_again_when_a_test_cannot_start(self):
+        self.write("experiments/test-a.sh", PASSES)
+        base = self.commit()
+        (self.root / "stub").mkdir()
+        (self.root / "stub/git").symlink_to(shutil.which("git"))
+        with mock.patch.dict(os.environ, PATH=""):
+            status, output = self.start(base)
+        self.assertEqual(status, 1, output)
+        self.assertEqual(self.commands(output), ["::error::experiments/test-a.sh [Errno 2] No such file or directory: 'sh'"])
+
+    def test_a_path_of_plain_characters_runs(self):
+        self.write("experiments/AZaz09._-/test-AZaz09._-.sh", PASSES)
         status, output = self.run_check()
         self.assertEqual(status, 0, output)
-        self.assertIn("3 passed, 0 failed, 0 not run", output)
+        self.assertIn("passed: experiments/AZaz09._-/test-AZaz09._-.sh\n", output)
 
-    def test_a_path_that_is_not_plain_is_refused_with_the_reason(self):
+    def test_a_path_with_another_character_is_refused_with_the_reason(self):
+        plain = f"{string.ascii_letters}{string.digits}._-/"
+        others = [*(chr(code) for code in range(1, 128) if chr(code) not in plain), "\u00e9", "\u0435", "\u2010", "\u200b", "\U0001f600"]
         self.write("experiments/test-a.sh", PASSES)
-        for name in ('test-".sh', "test-\\.sh", "test-\x7f.sh", "test-\u00e9.sh", "t\u0435st-b.sh", "test\u2010b.sh", "test-b.sh\u200b", "b\n.md"):
-            with self.subTest(name=name):
-                self.write(f"experiments/{name}", PASSES)
-                status, output = self.run_check()
-                (self.root / "experiments" / name).unlink()
-                self.assertEqual(status, 1, output)
-                self.assertIn("has a double quote, a backslash, a control character or a non-ASCII character in its path.", output)
-                self.assertNotIn("ok: a check", output)
+        for other in others:
+            self.write(f"experiments/a{other}b", "")
+        status, output = self.run_check()
+        self.assertEqual(status, 1, output)
+        for other in others:
+            path = f"experiments/a{{U+{ord(other):04X}}}b"
+            self.assertIn(f"::error::{path} has another character than ASCII letters, digits, '.', '_', '-' and '/' in its path.\n", output)
+        self.assertNotIn("ok: a check", output)
 
-    def test_an_odd_file_name_cannot_write_a_line_of_its_own(self):
-        odd = "experiments/F9\n::stop-commands::x\npassed: y/"
-        names = [odd + "test-a.sh", odd + "test_b.py", os.fsdecode(b"experiments/\xff/test-c.sh")]
+    def test_an_odd_file_name_cannot_write_a_line_of_its_own_or_a_command(self):
+        odd = "experiments/##[stop-commands]x\n::stop-commands::x\npassed: y/"
+        shown = "experiments/{U+0023}{U+0023}{U+005B}stop-commands{U+005D}x{U+000A}{U+003A}{U+003A}stop-commands{U+003A}{U+003A}x{U+000A}passed{U+003A}{U+0020}y"
+        gone = [odd + "test-gone.sh", os.fsdecode(b"experiments/\xff/test-gone.sh")]
         self.write("experiments/test-a.sh", PASSES)
-        self.write(odd + "Cargo.lock", "")
-        for name in names:
-            self.write(name, "exit 1\n")
+        for name in (odd + "Cargo.lock", odd + "test-a.sh", odd + "test_b.py", odd + "tests.sh", *gone):
+            self.write(name, "")
         base = self.commit()
-        (self.root / names.pop()).unlink()
+        for name in gone:
+            (self.root / name).unlink()
         status, output = self.run_check(base)
         self.assertEqual(status, 1, output)
+        self.assertNotIn("##[", output)
         self.assertNotIn("\n::stop-commands::", output)
         self.assertNotIn("\npassed: y/", output)
-        for name in names:
-            self.assertIn(f"::error::{json.dumps(name)[1:-1]} ", output)
-        self.assertIn("::error::experiments/\\udcff/test-c.sh exists at the base commit but not", output)
+        self.assertIn(f"::error::{shown}/test-gone.sh exists at the base commit but not", output)
+        self.assertIn("::error::experiments/{U+DCFF}/test-gone.sh exists at the base commit but not", output)
+        self.assertIn(f"::error::{shown}/tests.sh is named almost like a test", output)
+        for name in ("Cargo.lock", "test-a.sh", "test_b.py", "tests.sh"):
+            self.assertIn(f"::error::{shown}/{name} has another character than", output)
+        for name in ("test-a.sh", "test_b.py"):
+            self.assertIn(f"\nnot run: {shown}/{name}: a file is refused\n", output)
+        self.assertIn(f"\nRust tests not run: {shown}: ", output)
 
     def test_a_missing_folder_fails(self):
         self.assertEqual(self.run_check()[0], 1)
