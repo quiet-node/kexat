@@ -280,8 +280,8 @@ Accepted 2026-12-24 by the CTO session under PRD PD-112 (PRD PD-146), with its a
 
 The content of this amendment is Proposed. It extends the list "Reason code" of the amendment "byte layout of the log entry hash for release 0.1" and the amendment "four reason codes for refusals of release 0.1", and needs both.
 
-- **Added.** 29 `random_error`: the core got no usable random bytes for a request, because `getrandom` returned an error, for example for the nonce of a value seal (ADR 0013), or because a bound of the password draw was reached (ADR 0052, amendment of the same date). SA 4.12 classes the code as a refusal, and every refusal is logged, so it needs a number.
-- **Event type.** The entry has the type of the refused request.
+- **Added.** 29 `random_error`: the core got no usable random bytes for a call of SA 4.5.1, because `getrandom` returned an error, for example for the nonce of a value seal (ADR 0013), or because a bound of the password draw was reached (ADR 0052, amendment of the same date). SA 4.12 classes the code as a refusal, and every refusal is logged, so it needs a number.
+- **Event type.** The entry has the type of the refused request. Setup and the other root steps do not get this code: such a step stops, and its text is one of the refusals without a code in SA 4.12.
 - **Range.** A value outside 0 to 29 is refused with a typed error. As before, the range rests on the ADR 0017 amendment pending PRD OQ-169 for code 24.
-- **Vectors.** One refusal entry with code 29. The refused value one past the last is then 30 and no longer 29, which the ADR 0016 amendment of 2026-12-22 names (its entry 3).
-- **Not changed.** Every published number, the layout and the constant shape of a refusal entry. No security claim changes: the code comes only after every check of SA 4.4, so it does not tell a Never record from an empty place.
+- **Vectors.** One refusal entry with code 29. The refused value one past the last is then 30 and no longer 29, which entry 3 of the ADR 0016 amendment of 2026-12-24 on the canary item names; the ADR 0016 amendment of the same date as this one changes that entry.
+- **Not changed.** Every published number, the layout and the constant shape of a refusal entry. No security claim changes: the code comes only after steps 1 to 7 of SA 4.4, so it does not tell a Never record from an empty place.
