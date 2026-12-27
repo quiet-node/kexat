@@ -124,11 +124,11 @@ How each file was checked: (i) made again, or its values computed again, from th
 | `unic-langid-impl` 0.9.6 (`age`) | `src/layout_table.rs` | not named in the file; concluded from `src/bin/generate_layout.rs` of the package, which writes these tables from CLDR data that is not in it | (iii) | `4f37b35b55ab2354319abe11db6e84fe83abe895` |
 | `memchr` 2.8.3 (`age`) | `src/arch/all/packedpair/default_rank.rs` | not named in the file; concluded from `scripts/make-byte-frequency-table` of its repository, which writes a table of this form | (iii) | `5fdb40c054e1fff359a2f7bdf7f87a13b34b465d` |
 | `mime_guess` 2.0.5 (`age`) | `src/mime_types.rs` | in part a script that its header names; the header also describes changes by hand | (ii) only without the line ends, which are CRLF in the package and LF in the repository; (iii) | `805964fb54871f0154ee155bf21729b77ffd4a1c` |
-| `serde_core` 1.0.228 (`age`) | `src/de/impls.rs`, only the `Duration` block | the derive macro of `serde`, then cleaned up by hand, as the comment at :2121 says | (iii) | `a866b336f14aa57a07f0d0be9f8762746e64ecb4` |
+| `serde_core` 1.0.228 (`age`) | `src/de/impls.rs`, only the `Duration` block | the derive macro of `serde`, then cleaned up, as the comment at :2121 says | (iii) | `a866b336f14aa57a07f0d0be9f8762746e64ecb4` |
 
 Reading in full does not show that the values of a table are right. `tables.rs` and `map.rs` were compared with the Unicode 16.0 data of Python 3 and agree for every character assigned there. Not verified are their values for newer characters and the values of `layout_table.rs`, `default_rank.rs` and `mime_types.rs`; `p521_64.rs` was only compared by (ii) and searched.
 
-The table above lists the files that this target compiles. A search found more shipped files that a tool wrote, in whole or in part, and whose generated part this target does not compile. The next table lists those with a mark or a named writer. The only check made on them is (ii), on 2026-12-27, and it holds for each: each file is equal to the one in the repository at the commit that the package names. That does not show that their content is right. They were not made again (i) and not read in full (iii).
+The table above lists the files that this target compiles. A search found more shipped files that a tool wrote, in whole or in part, and whose generated part this target does not compile. The next table lists those with a mark, a named writer or another sign that the row gives. The only check made on them is (ii), on 2026-12-27, and it holds for each: each file is equal to the one in the repository at the commit that the package names. That does not show that their content is right. They were not made again (i) and not read in full (iii).
 
 | Package | Files | What wrote them | Also checked | Commit |
 |---|---|---|---|---|
@@ -141,7 +141,7 @@ The table above lists the files that this target compiles. A search found more s
 | `libc` 0.2.192 | in `src/unix/linux_like/`: `linux/uclibc/arm/mod.rs`, `l4re/uclibc/x86_64/mod.rs`, `l4re/uclibc/aarch64/mod.rs` | in part a generator that the files do not name: a comment (:265, :156 and :135) calls the constants after it generated, with types set by hand | | `898887761a5cc756e40aedf055397feb7a77adce` |
 | `curve25519-dalek` 5.1.0 | `src/backend/serial/u32/constants.rs` | not named in the file; concluded for two of its tables, `ED25519_BASEPOINT_TABLE_INNER_DOC_HIDDEN` and `AFFINE_ODD_MULTIPLES_OF_BASEPOINT`, from `CHANGELOG.md` :216 and from `build.rs` of release 1.2.6 in its repository, which wrote tables of these names | | `d0d2dd7863decd4db8e05d7c575c16cdca94b83b` |
 | `curve25519-dalek` 5.1.0 | `constants.rs` in `src/backend/vector/avx2/` and `src/backend/vector/ifma/` | not known: the files name no generator, and none was found in the package or in `build.rs` of release 1.2.6 for their table `BASEPOINT_ODD_LOOKUP_TABLE`; that it is generated is concluded only from its form and its comment, "Odd multiples of the Ed25519 basepoint" | | `d0d2dd7863decd4db8e05d7c575c16cdca94b83b` |
-| `serde` 1.0.228 (`age`) | `src/core/de/impls.rs`, the same block; in the repository `src/core` is a link to the source folder of `serde_core` | the same | | `a866b336f14aa57a07f0d0be9f8762746e64ecb4` |
+| `serde` 1.0.228 (`age`) | `src/core/de/impls.rs`, only the `Duration` block, as in `serde_core`; in the repository `src/core` is a link to the source folder of `serde_core` | the derive macro of `serde`, then cleaned up | | `a866b336f14aa57a07f0d0be9f8762746e64ecb4` |
 | `syn` 2.0.119 | `tests/debug/gen.rs` | `syn-internal-codegen` of its repository | | `3295f9e9841785ac88a5e558c884854d5fb7d67f` |
 | `syn` 3.0.10 (`age`) | `tests/debug/gen.rs` | the same | | `97ec37dda8a893a460066da694fd1eb7cb30538a` |
 | `typenum` 1.20.1 | `tests/generated.rs` | not named in the file, which says only that it is generated; concluded from `generate/src/main.rs` :154 of its repository, which writes a file of this name | | `0db9a0f731981f29266b63586c29fa07e4477b1a` |
@@ -151,7 +151,7 @@ The table above lists the files that this target compiles. A search found more s
 
 The three files of `curve25519-dalek` with test values are compiled, but the generated values stand in test modules (`#[cfg(test)]`). The file of `serde` is compiled only for the documentation (`cfg(docsrs)`). The other files of this table are not compiled for this target.
 
-Test data, examples and recorded output that a tool wrote form eight classes. They were compared by (ii) on 2026-12-27: all are equal, none differs and none is missing in its repository. Nobody read them in full, and none was made again.
+Test data, examples and recorded output that a tool wrote form nine classes. They were compared by (ii) on 2026-12-27: all are equal, none differs and none is missing in its repository. Nobody read them in full, and none was made again.
 
 | Class | Files | Packages | Result of (ii) | In the build for macOS |
 |---|---|---|---|---|
@@ -162,13 +162,14 @@ Test data, examples and recorded output that a tool wrote form eight classes. Th
 | Recorded compiler messages (`*.stderr`) | 165 | `pin-project` (`age`) 50, `thiserror` 2.0.21 (`age`) 37, `thiserror` 1.0.69 (`age`) 31, `pin-project-lite` (`age`) 20, `proc-macro-error3` (`age`) 15, `quote` 7, `rustversion` (`age`) 5 | 165 equal | no |
 | Binary test vectors (55 `.blb`, 18 `.bin`) | 73 | `sha3` (`age`) 18, `sha2` 12, `hmac` 11, `hkdf` 6, `aead` 4, `chacha20poly1305` 4, `turboshake` (`age`) 4, `chacha20` 2, `sha1` 2, `shake` (`age`) 2, and 1 each in `cipher`, `digest`, `ecdsa`, `p256`, `p384` (`age`), `p521` (`age`), `salsa20` (`age`), `sponge-cursor` (`age`) | 73 equal | no: only test code includes them |
 | Test kit of `age` (`tests/testdata/testkit/`) | 143 | `age` 0.13.0 (`age`) | 143 equal | no |
+| Sample keys and test data: 12 `.der`, 9 `.pem`, 3 `.pub` and 3 `.priv` under `tests/examples/`, 3 `.age` files outside the test kit, `tests/test-vectors.json` | 31 | `ed25519` 6, `ml-kem` (`age`) 6, `elliptic-curve` 4, `p256` 4, `age` (`age`) 3, `ed25519-dalek` 3, `der` 2, `sec1` 2, `x-wing` (`age`) 1 | 31 equal | no |
 | `README.md`, the part between the marks of `cargo-rdme` | 1 | `tinystr` 0.8.5 (`age`) | 1 equal | no |
 
-No file of these classes is compiled or included. This was concluded from a search of the sources outside `tests/`, `benches/` and `examples/` for `include!`, `include_bytes!`, `include_str!` and `#[path]`, and from the conditions at the places found. The features `dev` and `test-vectors`, which open the modules for test vectors, are not among the features of this build, and no package of the set asks for them in its normal or build dependencies. No build was made to confirm it. For the test vectors and the test kit of `age` no program is named in this record: that a tool wrote them is assumed from their form.
+No file of these classes is compiled or included. This was concluded from a search of the sources outside `tests/`, `benches/` and `examples/` for `include!`, `include_bytes!`, `include_str!` and `#[path]`, and from the conditions at the places found. The features `dev` and `test-vectors`, which open the modules for test vectors, are not among the features of this build, and no package of the set asks for them in its normal or build dependencies. No build was made to confirm it. For the test vectors, the sample keys and test data, and the test kit of `age` no program is named in this record: that a tool wrote them is assumed from their form.
 
 Cargo writes some files when a package is published or resolved. They were counted and not compared: 140 `Cargo.toml`, 127 `Cargo.lock`, 139 `.cargo_vcs_info.json` (`bech32` has none), and `Cargo-minimal.lock` and `Cargo-recent.lock` of `bech32`.
 
-Files with very regular content and no mark, among them `src/sizes.rs` of `hybrid-array`, `src/asciibyte.rs` of `tinystr`, `src/uint/extra_sizes.rs` of `crypto-bigint` and `src/psp.rs` of `libc`, were not decided either way. A generated file without a sign can be missing from these tables too.
+Files with very regular content and no mark, among them `src/sizes.rs` of `hybrid-array`, `src/asciibyte.rs` of `tinystr`, `src/uint/extra_sizes.rs` of `crypto-bigint`, `src/psp.rs` of `libc` and test vectors written in the Rust source of `p256`, `p384`, `p521` and `base64ct`, were not decided either way. A generated file without a sign can be missing from these tables too.
 
 ## How it was read
 
