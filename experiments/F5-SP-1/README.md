@@ -73,11 +73,14 @@ ADR 0013 expects SQLCipher 4.21.x, and its amendment of 2026-12-09 describes a s
 - **Where it ran:**
 - **Account and spike identity used:** prefix `invalid.kexat.spike` (label and signing identifier `invalid.kexat.spike.sqlcipher`), role account `_kxspike`, install root `/Library/Application Support/KexatSpike/`, ad hoc signed (PD-47, PD-99). No socket and no keychain item is used (OQ-103).
 - **Guest created fresh and deleted after the run:**
+- **State of the Mac noted before the run:**
 - **Secrets used:** generated throwaway values only: two random keys for each start of the program, one that encrypts and one that serves as the wrong key. A run starts it twice, as the control and as the daemon, so it uses four. They are held in memory and never written
 - **Tests passed before any real secret was used:** not applicable, no real secret is used
 - **Toolchain versions:**
 
 ### Steps
+
+**Before step 1,** the owner writes the private note that [CLEANUP.md](../CLEANUP.md) section 2 describes. The checks after the run compare with it.
 
 The exact commands, in order, with the working directory of each. The row needs macOS 15, 26 and 27 (plan 2.1 "Matrix"). A run on the newest version a guest can hold is recorded now, and the row stays open until the named versions are run (OQ-130). No criterion here is a timing criterion (OQ-107). The times are estimates.
 
@@ -99,7 +102,7 @@ The exact commands, in order, with the working directory of each. The row needs 
 7. Tester: the first window goes on by itself and prints one line for each of `version`, `provider`, `temp_store`, `symbols` and `random_data`, then the output folder. The exit status is 0 when all five lines say `PASS`, 1 when at least one says `FAIL`, and 2 otherwise. `STOP: the daemon wrote no complete findings in time` means that 30 minutes have passed: the reason is in the output of step 6 or in what `run.sh` prints before that line, which is the findings so far, the error output of the daemon and the state that launchd shows. `run.sh` prints the same three before every other `STOP:` that comes after the `sudo` line. Any other `STOP:` names its reason or follows the output of the command that failed. After a `STOP:` the exit status is 2 and the five lines are missing. The line `Raw output:` before it gives the output folder; without that line there is none (1 minute).
 8. Tester, in the guest, then owner, on the host: copy `run.log` and the output of step 6 out of the guest, also after a `STOP:`. Neither holds a key: the program writes none to its findings or its error output. When step 6 was done, select all that its window shows, press Command-C, and type in the output folder `pbpaste > step-6.txt`. After a `STOP:` that left no `run.log`, copy only the `STOP:` line and the line before it, by hand, and go on with step 9. In the guest, in the output folder: `shasum -a 256 run.log step-6.txt`, then `ipconfig getifaddr en0`, which prints the address of the guest, then `python3 -m http.server 8000 --bind "$(ipconfig getifaddr en0)"`. On the host, in the separate test account, in a new folder: `curl -fO http://ADDRESS:8000/run.log` and `curl -fO http://ADDRESS:8000/step-6.txt`, where `ADDRESS` is the address of the guest, then `shasum -a 256 run.log step-6.txt`. The checksums must equal those in the guest. Without step 6, leave `step-6.txt` out. Then press Control-C in the guest. That the host reaches the guest this way is UNVERIFIED; if it does not, keep the guest until the files are out by another way (5 minutes).
 9. Tester, on the host: fill in the copy of this report that is in a clone on the host, never the one in the guest, which is deleted with it. Put the text of the copied `run.log` and `step-6.txt` into "Raw outcome", and check there that the text of `run.log` ends with the five lines and the `Raw output:` line, or with the `STOP:` line, that the guest showed, and that the text of `step-6.txt` shows the `INSTALLED:` or `STOP:` line of step 6. Without a `run.log`, that `STOP:` line and the line before it are the raw outcome (5 minutes).
-10. Owner, only after the check of step 9: delete the guest, which is the cleanup (PD-98). To repeat the run in the same guest instead, type `sudo /bin/bash "$HOME/kexat/experiments/F5-SP-1/admin-cleanup.sh"`, whose last line must start with `CLEAN:`. If it prints `STOP:` or `LEFT:` instead, delete the guest (2 minutes).
+10. Owner, only after the check of step 9, cleans up: rows 1 to 4 of [CLEANUP.md](../CLEANUP.md) section 3 first, then delete the guest (row 5), then the other rows that name a guest run, and last its section 5. Deleting the guest removes only what the run made inside it. To repeat the run in the same guest first, type `sudo /bin/bash "$HOME/kexat/experiments/F5-SP-1/admin-cleanup.sh"`, whose last line must start with `CLEAN:`. If it prints `STOP:` or `LEFT:` instead, do not repeat the run in this guest.
 
 ## Result
 
@@ -115,7 +118,7 @@ The raw results of each step and of each attempt count the criteria ask for (for
 - **Fallback taken:**
 - **ADR amendment accepted (by the maintainers or, for an engineering matter, the CTO session) before the dependent work package starts:**
 - **Pre-approved by:**
-- **Cleanup done and verified:**
+- **Cleanup done and verified:** the answer, the exit status of `verify-clean.sh` and the table with one line per row, as [TEMPLATE.md](../TEMPLATE.md) asks under "Cleanup done and verified"
 
 ## Impact
 

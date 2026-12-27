@@ -1,0 +1,49 @@
+# Writes a new lock file for one of the two experiment workspaces that ADR 0044 admits hosted builds for to the log of the job, and commits nothing (ADR 0054, amendment of 2026-12-25, "Lock-file job"). It is started by hand on the branch that holds the workspace. The typed values reach the script only as variables, and the script runs as main has it.
+name: Experiment lock file
+
+on:
+  workflow_dispatch:
+    inputs:
+      workspace:
+        description: Folder of the workspace
+        required: true
+        type: choice
+        options:
+          - experiments/F2-S-6
+          - experiments/SA-S-12
+      updates:
+        description: Versions to set after the lock file is made, from the tables of ADR 0044, as name@current=new with spaces between them
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lock-file:
+    name: lock-file
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: refs/heads/main
+      - name: Copy the script as main has it
+        run: |
+          echo "Running the script as main has it: $(git rev-parse --verify HEAD)"
+          git worktree add --quiet --detach "$RUNNER_TEMP/source" HEAD
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Assert the python3 version
+        run: python3 -I -c 'import sys; print("python3", sys.version); sys.exit(sys.version_info < (3, 11))'
+      - name: Write the lock file to the log
+        env:
+          WORKSPACE: ${{ inputs.workspace }}
+          UPDATES: ${{ inputs.updates }}
+        run: python3 -I "$RUNNER_TEMP/source/.github/scripts/run_experiment_crates.py" lock

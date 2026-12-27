@@ -314,6 +314,15 @@ class HarnessPathsTest(unittest.TestCase):
         self.assertEqual(code, 1, output)
         self.assertNotIn("\n::notice::forged", output)
 
+    def test_path_is_not_printed_as_a_runner_command(self):
+        name = "##[add-mask]x\n::add-mask::x"
+        code, output = self.check({".github/" + name: "x\n", "src/" + name: "x\n"})
+        self.assertEqual(code, 1, output)
+        self.assertIn('harness: ".github/##\\u005badd-mask]x\\n::add-mask::x"', output)
+        self.assertIn('other:   "src/##\\u005badd-mask]x\\n::add-mask::x"', output)
+        self.assertNotIn("##[", output)
+        self.assertFalse([line for line in output.splitlines() if line.startswith("::add-mask")], output)
+
     def test_harness_only_after_base_moved_on(self):
         moved = self.repo.build(self.base, SRC, "main moves on")
         head = self.repo.build(self.base, GH)

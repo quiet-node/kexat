@@ -266,6 +266,11 @@ def is_dependency_set(harness, other):
     )
 
 
+def quoted(text):
+    """Return the text as a JSON string that holds no "##[", which the runner reads as a command anywhere in a line."""
+    return json.dumps(text).replace("##[", "##\\u005b")
+
+
 def main(argv):
     if len(argv) != 3:
         print("::error::usage: harness_paths.py BASE HEAD")
@@ -280,9 +285,9 @@ def main(argv):
         return 2
     print(f"Changes from the merge base {merge_base} to {head}:")
     for path, kind in harness:
-        print(f"  harness: {json.dumps(path)} ({kind})")
+        print(f"  harness: {quoted(path)} ({kind})")
     for path, kind in other:
-        print(f"  other:   {json.dumps(path)} ({kind})")
+        print(f"  other:   {quoted(path)} ({kind})")
     if not harness or not other:
         print("Harness-path check passed.")
         return 0

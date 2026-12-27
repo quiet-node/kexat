@@ -2,13 +2,13 @@
 # Test of the cleanup guide. It runs verify-clean.sh with stand-ins for the macOS
 # commands it calls, and checks that the table of CLEANUP.md, its steps, the row
 # numbers in verify-clean.sh and the evidence field of TEMPLATE.md belong together,
-# and that the repaired faults of the guide stay repaired. test-check-report.sh tests
-# the check of the report.
+# that the repaired faults of the guide stay repaired, and that the older reports send
+# their reader through the guide. test-check-report.sh tests the check of the report.
 # Whether the table names every place, and whether a step works on a Mac, is for a
 # reader. It needs a POSIX shell with mktemp, and the command locale with C.UTF-8 or
-# en_US.UTF-8; it calls no git, needs no root, and changes nothing outside its temporary folder. On a Mac verify-clean.sh still lists
-# the names in the real /Library folders, so a spike file that was left there makes the
-# first case fail.
+# en_US.UTF-8, and sha256sum; it calls no git, needs no root, and changes nothing outside
+# its temporary folder. On a Mac verify-clean.sh still lists the names in the real
+# /Library folders, so a spike file that was left there makes the first case fail.
 set -eu
 unset CDPATH
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -134,16 +134,42 @@ repair_faults() {
         part "$guide" '## 5. ' | grep -qE -- "-[pa] $name( |\$)" || echo "section 5 does not pass $name"
         grep -qF -- "\`$name\`" "$1/README.md" || echo "README.md does not name $name"
     done
-    part "$guide" '### 4.21 ' | grep -qF 'experiments/check-report.sh <spike> ~/Public/report ~/private-names.txt' ||
+    part "$guide" '### 4.21 ' | grep -qF '/bin/sh ./check-report.sh <spike> ~/Public/report ~/private-names.txt' ||
         echo "step 4.21 does not run the check of the report"
-    # Each check script is compared with main, by the same command, before it is run.
+    # The owner fetches the scripts and compares them by this one command. The guide has the
+    # values of the files beside it, and names the commit of main that holds those files.
+    part "$guide" '## 2. ' | awk '/^```sh$/ { on = 1; next } on && /^```$/ { exit } on' > "$work/fetch"
+    sed "s/^[0-9a-f]\\{64\\}  /<value>  /; s/^commit='[0-9a-f]\\{40\\}'\$/commit='<full commit>'/" "$work/fetch" > "$work/masked"
+    cmp -s - "$work/masked" << 'END' || echo "section 2 fetches or compares the scripts in another way"
+commit='<full commit>'
+folder="$(mktemp -d "$HOME/kexat-scripts.XXXXXX")" && cd "$folder" &&
+curl --proto '=https' -fsS --remote-name-all "https://raw.githubusercontent.com/quiet-node/kexat/$commit/experiments/{host.sh,verify-clean.sh,check-report.sh}" &&
+shasum -a 256 -c << 'EOF'
+<value>  host.sh
+<value>  verify-clean.sh
+<value>  check-report.sh
+EOF
+echo "exit status $?"
+END
+    # This test calls no git, so it cannot look into the commit. It names the commit a second
+    # time instead, and the two places change together.
+    grep -qx "commit='853deafb3582f0165e7d6c0510898a0a498a729e'" "$work/fetch" ||
+        echo "section 2 does not name the commit that this test names: change both together, and only after the changed scripts are on main"
+    # sha256sum and not the shasum of the guide: for this test, which runs in CI on
+    # Linux, ADR 0054 admits only sha256sum.
+    for script in host.sh verify-clean.sh check-report.sh; do
+        value="$(sha256sum < "$here/$script")"
+        grep -qx "${value%% *}  $script" "$work/fetch" || echo "section 2 does not hold the SHA-256 of $script"
+    done
+    part "$guide" '## 2. ' | grep -qF 'Only exit status 0 is accepted. With any other result, run none of the three scripts' ||
+        echo "section 2 does not stop at a script that differs"
+    # The run can have changed the first copies, so each check starts from fresh ones.
     for place in '### 4.21 :check-report.sh' '## 5. :verify-clean.sh'; do
-        script="experiments/${place##*:}"
-        part "$guide" "${place%:*}" | awk -v script="$script" '
-            index($0, "git fetch origin main && git cat-file blob origin/main:" script " | cmp - " script "; echo \"exit status $?\"") { compared = 1 }
-            /only exit status 0 is accepted/ { accepted = 1 }
-            index($0, script " ") && /^ *experiments/ { exit }
-            END { exit !(compared && accepted) }' ||
+        script="${place##*:}"
+        part "$guide" "${place%:*}" | awk -v command="/bin/sh ./$script " '
+            /fetched and compared after the run, as section 2 says; only exit status 0 is accepted there/ { compared = 1 }
+            /^ *\/bin\/sh / && index($0, command) { started = 1; exit }
+            END { exit !(compared && started) }' ||
             echo "$script is run without a look whether the run changed it"
     done
     grep -qF 'do not hold against a program that sets out to deceive' "$guide" ||
@@ -199,12 +225,87 @@ guide_faults() {
         echo "TEMPLATE.md does not ask for one line for each row of the table"
 }
 
+# The reports that were written before the guide had its order (#256).
+reports='F2-S-5 F3-S3 F5-SP-1 F5-SP-6 QA-S-1 QA-S-5 TM-SP-27'
+
+# The only wordings, as patterns of sed -E, with which a report may send its reader to the
+# guide or tell the reader to delete a guest. Each becomes a mark.
+link='\[CLEANUP\.md\]\(\.\./CLEANUP\.md\)'
+allowed="
+s:^\*\*Before step 1,\*\* the owner writes the private note that $link section 2 describes\.:<note>:
+s:rows 1 to 4 of $link section 3 first, then (shut the guest down and delete it|delete the guest|(shut the scanner down and )?delete both guests) \(row 5\), then the other rows that name a guest run, and last its section 5\.:<order>:
+s:^\*\*First,\*\* the owner finishes the cleanup of any other spike\: every row of $link section 3 that names its run, then section 5\.:<other>:
+s:Do not delete the guest before that is done\.:<wait>:
+s:For row 5, delete both guests in UTM, with their data\.:<row 5>:
+/^- \*\*Cleanup done and verified:\*\*/s:the answer, the exit status of \`?verify-clean\.sh\`? and the table with one line per row, as (\[TEMPLATE\.md\]\(\.\./TEMPLATE\.md\)|experiments/TEMPLATE\.md) asks under \"Cleanup done and verified\":<field>:
+"
+
+# Prints each place where a report in folder $1 does not send its reader through the
+# guide as the wordings above do, each in its place: the private note before step 1, the
+# order of the guide in the last step, and what the reader fills in. The steps are numbered
+# from 1 without a gap, and F3/S3, whose other steps name step 14, ends there. Any other line that
+# names the guide or the template or speaks of the cleanup is a fault, and so are the usual
+# ways to tell the reader to delete a guest.
+report_faults() {
+    for spike in $reports; do
+        grep -E '<(note|order|other|wait|row 5|field)>' "$1/$spike/README.md" | sed "s/^/$spike: holds a mark of this test: /"
+        sed -E "$allowed" "$1/$spike/README.md" > "$work/marked"
+        case "$spike" in
+        F3-S3) places=' note:first wait:13 order:14 end:14' ;;
+        QA-S-1) places=' other:first note:first order:last row 5:last' ;;
+        *) places=' note:first order:last' ;;
+        esac
+        found="$(part "$work/marked" '### Steps' | awk -v spike="$spike" '
+            /^[0-9]+[a-z]?[.)]/ {
+                step++
+                if ($1 != (step ".")) labels = labels " label:" $1
+            }
+            {
+                while (match($0, /<(note|order|other|wait|row 5)>/)) {
+                    mark[++marks] = substr($0, RSTART + 1, RLENGTH - 2)
+                    place[marks] = step
+                    $0 = substr($0, RSTART + RLENGTH)
+                }
+            }
+            END {
+                for (i = 1; i <= marks; i++) {
+                    where = place[i] ? place[i] : "first"
+                    if (place[i] == step && spike != "F3-S3") where = "last"
+                    printf " %s:%s", mark[i], where
+                }
+                if (spike == "F3-S3") printf " end:%s", step
+                printf "%s", labels
+            }')"
+        [ "$found" = "$places" ] || echo "$spike: the wordings stand at$found, not at$places"
+        [ "$(grep -cE '<(note|order|other|wait|row 5)>' "$work/marked")" = \
+            "$(part "$work/marked" '### Steps' | grep -cE '<(note|order|other|wait|row 5)>')" ] ||
+            echo "$spike: a wording stands outside the steps"
+        grep -E '(CLEANUP|TEMPLATE)\.md' "$work/marked" | sed "s/^/$spike: names the guide or the template in another way: /"
+        sed 's/admin-cleanup//g; s/^- \*\*Cleanup done and verified:\*\*//; s/[Cc]leans* up: <order>//
+            s/^\*\*Bring the output out, then clean up\*\*//; s/^\*\*F\. Clean up (//' "$work/marked" |
+            grep -iE 'clean(s|ed|ing)?[- ]?up' |
+            sed "s/^/$spike: speaks of the cleanup in another way: /"
+        grep -oiE '(^|[^a-z])(delete|remove|erase|discard) ((it|them)|([^.;:]*[^a-z])?(guests?|vms?|virtual machines?))([^a-z].*|$)' "$work/marked" |
+            sed "s/^/$spike: deletes a guest in another way: /"
+        grep -q '^- \*\*State of the Mac noted before the run:\*\*' "$work/marked" || echo "$spike: no line for the state of the Mac"
+        grep -q '<field>' "$work/marked" || echo "$spike: the cleanup field does not ask what TEMPLATE.md asks"
+    done
+    [ "$(grep -c 'do rows 1 to 5 as step 14 says' "$1/F3-S3/README.md")" -eq 2 ] ||
+        echo "F3-S3: a changed tree or a failed run does not lead to rows 1 to 5"
+    grep -q '^| 5 | The guest, ' "$1/CLEANUP.md" || echo "row 5 of the guide, which the reports name, is not the guest"
+    grep -qF 'Cleanup done and verified:' "$1/TEMPLATE.md" || echo "the template lacks the field that the reports name"
+}
+
 # $1 is a label, $2 a sed script that breaks the file $3 of a copy of the guide.
 expect_fault() {
     mkdir -p "$work/guide"
     cp "$here/CLEANUP.md" "$here/TEMPLATE.md" "$here/README.md" "$here/verify-clean.sh" "$work/guide/"
+    for spike in $reports; do
+        mkdir -p "$work/guide/$spike"
+        cp "$here/$spike/README.md" "$work/guide/$spike/"
+    done
     sed "$2" "$here/$3" > "$work/guide/$3"
-    if [ -n "$(guide_faults "$work/guide" 2>&1; repair_faults "$work/guide" 2>&1)" ]; then
+    if [ -n "$(guide_faults "$work/guide" 2>&1; repair_faults "$work/guide" 2>&1; report_faults "$work/guide" 2>&1)" ]; then
         echo "ok: a guide with $1 is refused"
     else
         echo "FAILED: a guide with $1 is accepted"
@@ -212,9 +313,9 @@ expect_fault() {
     fi
 }
 
-faults="$(guide_faults "$here" 2>&1; repair_faults "$here" 2>&1)"
+faults="$(guide_faults "$here" 2>&1; repair_faults "$here" 2>&1; report_faults "$here" 2>&1)"
 if [ -z "$faults" ]; then
-    echo "ok: rows, steps, script and template belong together, and no repaired fault is back"
+    echo "ok: rows, steps, script, template and reports belong together, and no repaired fault is back"
     expect_fault "a missing row" '/^| 7 |/d' CLEANUP.md
     expect_fault "a missing last row" '/^| 21 |/d' CLEANUP.md
     expect_fault "an empty cell" 's/^\(| 9 |.*|\)[^|]*|$/\1 |/' CLEANUP.md
@@ -229,9 +330,18 @@ if [ -z "$faults" ]; then
     expect_fault "an open question about dumps" 's/PD-133/OQ-105/' CLEANUP.md
     expect_fault "an end check by the administrator" 's/check script in the test account/check script as the administrator/' CLEANUP.md
     expect_fault "a template that allows \"not applicable\"" 's/ and no "not applicable"//' TEMPLATE.md
-    expect_fault "a check of the report that the run can have changed" 's/cat-file blob origin\/main:experiments\/check-report/log origin\/main:experiments\/check-report/' CLEANUP.md
-    expect_fault "an end check that the run can have changed" 's/cat-file blob origin\/main:experiments\/verify-clean/log origin\/main:experiments\/verify-clean/' CLEANUP.md
+    expect_fault "a check of the report that the run can have changed" '/^### 4\.21 /,/^## 5/s/fetched and compared after the run/fetched before the run/' CLEANUP.md
+    expect_fault "an end check that the run can have changed" '/^## 5\. /,$s/fetched and compared after the run/fetched before the run/' CLEANUP.md
     expect_fault "a comparison with any result" 's/only exit status 0 is accepted/look at the exit status/' CLEANUP.md
+    expect_fault "a script that differs and is run" 's/^Only exit status 0 is accepted/Look at the exit status/' CLEANUP.md
+    for script in host.sh verify-clean.sh check-report.sh; do
+        expect_fault "an old value of $script" "/^[0-9a-f]\\{64\\}  $script\$/s/^......../00000000/" CLEANUP.md
+    done
+    expect_fault "scripts of a branch and not of a commit" "s/^commit='.*/commit='main'/" CLEANUP.md
+    expect_fault "scripts with no commit" "/^commit='/d" CLEANUP.md
+    expect_fault "a commit that is not filled in" "s/^commit='.*/commit='<commit>'/" CLEANUP.md
+    expect_fault "scripts of another commit" "s/^commit='.*/commit='0000000000000000000000000000000000000000'/" CLEANUP.md
+    expect_fault "scripts that are fetched and not compared" '/^shasum -a 256 -c /s/ -c / /' CLEANUP.md
     expect_fault "a comparison without its limit" 's/do not hold against a program/hold against a program/' CLEANUP.md
     expect_fault "a report that is not checked" 's/check-report\.sh <spike> ~/cat ~/' CLEANUP.md
     expect_fault "commits that nobody reads" 's/git log --format=raw/git log --oneline/' CLEANUP.md
@@ -239,6 +349,40 @@ if [ -z "$faults" ]; then
     expect_fault "encoded data that nobody checks" 's/for each encoded block, check/look/' CLEANUP.md
     expect_fault "a private note deleted before the merge" 's/when the pull request has merged or is closed/when the report is written/' CLEANUP.md
     expect_fault "another role account in the README" 's/_kxspike-courier/_kxspike-other/' README.md
+    for spike in $reports; do
+        expect_fault "a last step of $spike that only deletes the guest" 's/^\([0-9]*\. .*\)rows 1 to 4 of .* its section 5\./\1the guest is deleted./' "$spike/README.md"
+    done
+    expect_fault "a report without the private note" '/^\*\*Before step 1,/d' F5-SP-1/README.md
+    expect_fault "a report with the private note after step 1" '/^\*\*Before step 1,/{h;d;};/^1\. /G' F5-SP-1/README.md
+    expect_fault "a last step without the rows after the deletion" 's/, then the other rows that name a guest run//' TM-SP-27/README.md
+    expect_fault "a report that deletes an older guest at once" 's/^- \*\*Guests:\*\* .*/- Delete any other spike guest first./' QA-S-1/README.md
+    expect_fault "a report that calls the deletion the cleanup" 's/removes only what the run made inside it/is the whole cleanup/' F5-SP-6/README.md
+    expect_fault "a report that calls the deletion all the cleanup" 's/^1\. /1. Deleting the guest is all the cleanup you need. /' F5-SP-6/README.md
+    expect_fault "a report that keeps another spike's leftovers" 's/^\*\*First,\*\* .*/**First,** do rows 1 to 4 for any other spike, then delete its guest./' QA-S-1/README.md
+    expect_fault "another spike's cleanup after the new private note" '/^\*\*First,/{h;d;};/^\*\*Before step 1,/G' QA-S-1/README.md
+    expect_fault "a deletion in the first step" 's/^1\. /1. Shut the guest down and delete it. /' F5-SP-6/README.md
+    expect_fault "an allowed deletion in the first step" 's/^1\. /1. For row 5, delete both guests in UTM, with their data. /' QA-S-5/README.md
+    expect_fault "an allowed deletion before the steps" '1s/$/ For row 5, delete both guests in UTM, with their data./' QA-S-5/README.md
+    expect_fault "a deletion of \"your guest\"" 's/^1\. /1. Delete your guest now. /' F5-SP-6/README.md
+    expect_fault "a deletion of a VM" 's/^1\. /1. Then erase both VMs. /' QA-S-5/README.md
+    expect_fault "a deletion called the clean-up" 's/^1\. /1. Deleting the guest is all the clean-up you need. /' F5-SP-6/README.md
+    expect_fault "a deletion that cleans up" 's/^1\. /1. Deleting the guest cleans up. /' F5-SP-6/README.md
+    expect_fault "a removal in the first step" 's/^1\. /1. Remove the guest now. /' F5-SP-6/README.md
+    expect_fault "a deletion after the order of the guide" 's/do not repeat the run in this guest\./delete the guest (2 minutes)./' F5-SP-1/README.md
+    expect_fault "another form of the link to the guide" 's:^1\. :1. Follow [the guide][g], [g]\: ../CLEANUP.md. :' F5-SP-6/README.md
+    expect_fault "a mark of the test in place of the wording" 's/^\*\*Before step 1,.*/<note>/' F5-SP-6/README.md
+    expect_fault "a link to the template that opens the guide" 's:(\.\./TEMPLATE\.md):(../CLEANUP.md):' TM-SP-27/README.md
+    expect_fault "a link to the guide that opens the template" '/rows 1 to 4/s:(\.\./CLEANUP\.md):(../TEMPLATE.md):' QA-S-5/README.md
+    expect_fault "a private note in another section" '/^\*\*Before step 1,/s/section 2/section 3/' F2-S-5/README.md
+    expect_fault "an end check in another section" 's/and last its section 5/and last its section 4/' F5-SP-1/README.md
+    expect_fault "another row for the guest" 's/^| 5 | The guest, /| 5 | The disk, /' CLEANUP.md
+    expect_fault "a run step after the cleanup step" '/^14\. /{p;s/^14\. .*/15. Start the run again in this guest./;}' F3-S3/README.md
+    expect_fault "a cleanup step that is not step 14" 's/^14\. /15. /' F3-S3/README.md
+    expect_fault "a run step 14a after the cleanup step" '/^14\. /{p;s/^14\. .*/14a. Start the run again in this guest./;}' F3-S3/README.md
+    expect_fault "a run step with a bracket after the cleanup step" '/^10\. /{p;s/^10\. .*/11) Start the run again in this guest./;}' F5-SP-1/README.md
+    expect_fault "a failed run that only takes a new guest" '/^After any FAIL/s/do rows 1 to 5 as step 14 says, and //' F3-S3/README.md
+    expect_fault "a report without the state of the Mac" '/State of the Mac noted/d' QA-S-5/README.md
+    expect_fault "a cleanup field that asks for a yes" 's/^\(- \*\*Cleanup done and verified:\*\*\).*/\1 yes/' F3-S3/README.md
 else
     echo "FAILED: the parts of the guide do not belong together"
     printf '%s\n' "$faults" | sed 's/^/    /'

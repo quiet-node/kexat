@@ -78,11 +78,14 @@ The row names macOS 15, 26 and 27. The first run uses the newest guest the host 
 - **Where it ran:** guest, as the plan row is marked (PD-98). Guest tool and version, and output of `csrutil status`:
 - **Account and spike identity used:** the guest's own user account and, for the extra reader, the existing account `nobody`. Spike identifier prefix `invalid.kexat.spike`; ad hoc signed (PD-47). Role accounts, install root, socket paths, keychain identifier: none used.
 - **Guest created fresh and deleted after the run:**
+- **State of the Mac noted before the run:**
 - **Secrets used:** generated throwaway values only
 - **Tests passed before any real secret was used:** not applicable, none used
 - **Toolchain versions:**
 
 ### Steps
+
+**Before step 1,** the owner writes the private note that [CLEANUP.md](../CLEANUP.md) section 2 describes. The checks after the run compare with it.
 
 Expected time: about 10 minutes, plus creating the guest and installing the tools. Use the Terminal app on the guest's own screen, not a remote login, because macOS chooses the crash report directory by how the program was started; `run.sh` stops in an SSH session.
 
@@ -93,7 +96,7 @@ Expected time: about 10 minutes, plus creating the guest and installing the tool
 5. The person as administrator, in a second Terminal window, when `run.sh` asks for it: type the command that `run.sh` prints. It has the form `sudo '<folder>/admin-other-user.sh' '<output directory>' | tee '<output directory>/other-user.txt'`. It must end with `other-user part complete`; a case whose probe failed shows as INCONCLUSIVE. (1 minute.) Leaving it out makes only the `nobody` lines INCONCLUSIVE.
 6. Anyone in the guest: press Return in the first window. `run.sh` prints the lines of the second part and the path of `raw.txt`, then ends its child programs.
 7. Anyone in the guest: read `raw.txt` and copy it into "Raw outcome" below, without the guest user's name. It holds no value. The `.env` and `.stdin` files in its directory do hold the throwaway values. Copy no other file from there.
-8. A person: delete the guest. That removes the values, the crash reports and the programs, and is the whole cleanup.
+8. The owner cleans up: rows 1 to 4 of [CLEANUP.md](../CLEANUP.md) section 3 first, then delete the guest (row 5), then the other rows that name a guest run, and last its section 5. Deleting the guest removes only what the run made inside it. In the guest are the values, the crash reports and the programs.
 
 If `run.sh` is stopped early, its child programs end by themselves within one hour.
 
@@ -135,7 +138,7 @@ The raw results of each step and of each attempt count the criteria ask for (for
 - **Fallback taken:**
 - **ADR amendment accepted (by the maintainers or, for an engineering matter, the CTO session) before the dependent work package starts:**
 - **Pre-approved by:**
-- **Cleanup done and verified:**
+- **Cleanup done and verified:** the answer, the exit status of `verify-clean.sh` and the table with one line per row, as [TEMPLATE.md](../TEMPLATE.md) asks under "Cleanup done and verified"
 
 ## Impact
 

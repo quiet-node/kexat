@@ -112,8 +112,9 @@ vector_of() { # synthetic recovery key
     script_check=$(derive "$1" check) || return 1
     digest=$(printf '%s' "$identity" | "${SANDBOX[@]}" shasum -a 256) || return 1
     digest=${digest%% *}
-    # shasum that ends without an error but prints no checksum makes no vector.
+    # shasum that ends without an error but prints no checksum makes no vector. The digits are written out because a range such as a-f depends on the locale.
     [ "${#digest}" = 64 ] || return 1
+    case $digest in *[!0123456789abcdef]*) return 1 ;; esac
     # The first line of the check output is the seed.
     printf '%s\t%s\t%s\t%s\n' "$1" "${script_check%%$'\n'*}" "$digest" "$RECIPIENT"
 }
