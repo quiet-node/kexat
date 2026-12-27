@@ -29,25 +29,33 @@ stub() { # path, body
 
 mkdir "$tmp/bin" "$tmp/F3-S3"
 # If NTH_FAILS is "<tool> <n>", the calls of that tool are counted in the file $COUNT, and call n
-# fails without a word.
+# does its work and then fails, so that only its exit status tells. At its end it notes that in
+# $CALLS. "real" is the path of the tool itself.
 counted='if [ "${NTH_FAILS%% *}" = "${0##*/}" ]; then
     calls=0
     [ ! -s "$COUNT" ] || read -r calls <"$COUNT"
     calls=$((calls + 1))
     echo "$calls" >"$COUNT"
-    [ "$calls" -ne "${NTH_FAILS#* }" ] || exit 2
+    if [ "$calls" -eq "${NTH_FAILS#* }" ]; then
+        trap "echo ${0##*/} failed >>$CALLS" 0
+        { "$real" "$@"; exit 2; }
+    fi
 fi
 '
-for tool in dirname tail; do stub "$tmp/bin/$tool" "$counted"'exec '"$(command -v "$tool")"' "$@"'; done
+for tool in dirname tail; do stub "$tmp/bin/$tool" "real=$(command -v "$tool")
+$counted"'exec "$real" "$@"'; done
 stub "$tmp/bin/sysctl" 'if [ "$*" = "-n kern.hv_vmm_present" ]; then echo "${GUEST-1}"; else echo "UNEXPECTED sysctl $*" >>"$CALLS"; fi'
 stub "$tmp/bin/id" 'if [ "$*" = -u ]; then echo "${USER_ID-501}"; else echo "UNEXPECTED id $*" >>"$CALLS"; fi'
 # GREP_FAILS is a pattern of the call that fails.
-stub "$tmp/bin/grep" "$counted"'case "$*" in ${GREP_FAILS-}) echo "grep: failed" >&2; exit 2 ;; esac
-exec '"$(command -v grep)"' "$@"'
-stub "$tmp/bin/awk" "$counted"'[ -z "${AWK_FAILS-}" ] || { echo part; exit 1; }
-exec '"$(command -v awk)"' "$@"'
+stub "$tmp/bin/grep" "real=$(command -v grep)
+$counted"'case "$*" in ${GREP_FAILS-}) echo "grep: failed" >&2; exit 2 ;; esac
+exec "$real" "$@"'
+stub "$tmp/bin/awk" "real=$(command -v awk)
+$counted"'[ -z "${AWK_FAILS-}" ] || { echo part; exit 1; }
+exec "$real" "$@"'
 # TEE_FAILS is the kind of the text that is not saved well, although all of it is in the file.
-stub "$tmp/bin/tee" "$counted$(command -v tee)"' "$@"
+stub "$tmp/bin/tee" "real=$(command -v tee)
+$counted"'"$real" "$@"
 case "$*" in *-"${TEE_FAILS-none}".txt) exit 1 ;; esac'
 # The administrator's right lasts from a command that ran with it until -k takes it back.
 stub "$tmp/bin/sudo" 'echo "ADMIN $*" >>"$CALLS"
@@ -260,7 +268,8 @@ while IFS='|' read -r before mode; do
     # shellcheck disable=SC2086 # the words are the modes
     after $before
     run "$mode"
-    refused 'not the next run' && calls ''
+    last="${before##* }"
+    refused "not the next run: the last one was ${last:-none}\..* an earlier one needs a new guest" && calls ''
     check "$mode is refused after \"$before\"" $?
 done <<'EOF'
 |fda
@@ -272,14 +281,14 @@ for name in notes.txt 02-baseline-check.txt 01-other-setup.txt 1-baseline-setup.
     new_home
     echo x >"$home/kexat-screen/$name"
     run baseline
-    refused 'not the file number' && calls ''
+    refused 'not the file number 1 of this script.* use a new guest if a text of guest.sh is missing' && calls ''
     check "guest.sh refuses beside a file it did not make: $name" $?
 done
 for target in /nowhere "$tmp/F3-S3/guest.sh"; do
     new_home
     ln -s "$target" "$home/kexat-screen/01-baseline-setup.txt"
     run baseline
-    refused 'not the file number' && calls ''
+    refused 'not the file number 1 of this script.* use a new guest if a text of guest.sh is missing' && calls ''
     check "guest.sh refuses beside a link to ${target##*/}" $?
 done
 
@@ -304,7 +313,7 @@ while IFS='|' read -r before fault mode words next; do
     after $before
     export_only "$fault" "$mode"
     run "$next"
-    refused "$mode run is $words" && calls '' && run "$mode" && [ "$status" -eq 0 ] && run "$next" && [ "$status" -eq 0 ]
+    refused "$mode run is $words: run guest.sh $mode again" && calls '' && run "$mode" && [ "$status" -eq 0 ] && run "$next" && [ "$status" -eq 0 ]
     check "$next does not follow a $mode with $fault after \"$before\", and $mode can be repeated" $?
 done <<'EOF'
 |GRANT=unproven|baseline|unproven|fda
@@ -324,7 +333,7 @@ export_only GRANT= override
 check "override on a macOS that prints no grant line ends with the package" $?
 after baseline
 export_only PROBE_STOPS=1 fda
-refused 'did not finish' && run override && refused 'fda run is not complete' && calls ''
+refused 'did not finish' && run override && refused 'fda run is not complete: run guest.sh fda again' && calls ''
 check "a probe that stopped is not complete, and override does not follow it" $?
 run fda
 [ "$status" -eq 0 ]
@@ -344,7 +353,7 @@ after baseline
 export_only PROBE_BREAKS=PASS fda
 export_only GRANT=unproven fda
 run override
-refused 'fda run is unproven' && calls ''
+refused 'fda run is unproven: run guest.sh fda again' && calls ''
 check "the proof of a run that was broken off is no proof for the next one" $?
 
 # ---- Results that end the use of the guest ----
@@ -400,9 +409,12 @@ new_home
 export CHECK=changed
 export_only AWK_FAILS=1 baseline
 unset CHECK
-[ "$status" -eq 1 ] && ! grep -q '^PACKAGE: ' "$tmp/said.txt" && tail -n 1 "$tmp/said.txt" | grep -q '^REFUSED: .*guest.sh package' &&
-    run baseline && [ "$status" -eq 1 ] && calls '' && tail -n 1 "$tmp/said.txt" | grep -q '^REFUSED: .*guest.sh package'
+[ "$status" -eq 1 ] && ! grep -q '^PACKAGE: ' "$tmp/said.txt" && tail -n 1 "$tmp/said.txt" | grep -q '^REFUSED: .* is not whole: rename it, then run guest.sh package$' &&
+    [ "$(tail -n 1 "$CALLS")" = check ] && run baseline && [ "$status" -eq 1 ] && calls '' && tail -n 1 "$tmp/said.txt" | grep -q '^REFUSED: .*first rename this one, then run guest.sh package'
 check "a package that is not whole is not reported as one" $?
+mv "$home/F3-S3-output.txt" "$home/first.txt" && run package
+[ "$status" -eq 0 ] && calls '' && [ "$(packed | wc -l)" -eq 2 ]
+check "it is made again after it was renamed, as the refusal says" $?
 
 # ---- Texts that cannot be saved ----
 while read -r kind last; do
@@ -413,7 +425,7 @@ while read -r kind last; do
     case "$kind" in
         setup) run baseline; finished && calls '' ;;
         check) run baseline; [ "$status" -eq 0 ] && begins_with_check ;;
-        probe) run fda; refused 'baseline run is not complete' && calls '' ;;
+        probe) run fda; refused 'baseline run is not complete: run guest.sh baseline again' && calls '' ;;
     esac
     check "the next call does not count that step: $kind" $?
 done <<'EOF'
@@ -430,7 +442,7 @@ check "guest.sh starts nothing when the file for the text cannot be made" $?
 after baseline
 for ((n = 5; n <= 99; n++)); do echo text >"$home/kexat-screen/$(printf '%02d' "$n")-baseline-probe.txt"; done
 run baseline
-refused 'too many screen files' && calls ''
+refused 'holds 99 texts.* run guest.sh package, then use a new guest' && calls ''
 check "guest.sh stops after 99 texts" $?
 
 # ---- Texts that cannot be searched ----
@@ -443,7 +455,7 @@ check "no probe follows a check whose text could not be searched for CHANGED" $?
 new_home
 export RESULT=FAIL
 export_only 'GREP_FAILS=*FAIL |*' baseline
-refused 'cannot search'
+refused 'cannot search' && [ "$(tail -n 1 "$CALLS")" = check ]
 check "a probe whose text could not be searched for a FAIL is not done" $?
 export_only 'GREP_FAILS=*FAIL |*' baseline
 unset RESULT
@@ -458,14 +470,22 @@ refused 'cannot search' && [ "$(tail -n 1 "$CALLS")" = setup ]
 check "a setup whose text could not be searched does not end the use of the guest" $?
 
 # ---- Each call of a tool fails once ----
-# Call 1 of a tool fails, then call 2, and so on, until a run makes no such call. Each of these
-# runs has to end with a refusal that names the failure, without DONE and without a package that
-# holds anything. The last one, in which nothing failed, ends as the row says. A row holds the modes that ran before,
-# the mode, one variable of the stand-ins, that exit status, and the tools that are called.
-broken='cannot be opened|cannot read|cannot search|could not be saved|is not whole'
+# Call 1 of a tool fails after its work, then call 2, and so on, until a run makes no such call.
+# Each of these runs has to end with the refusal that belongs to the tool, without DONE, and to do
+# nothing after the failure: no call of the same tool, of a script or for the administrator's right, and no
+# package, but for the one that awk made. The last run, in which nothing failed, ends as the row
+# says. A row holds the modes that ran before, the mode, one variable of the stand-ins, that exit
+# status, and the tools that are called.
 while IFS='|' read -r before mode setting ends tools; do
     used=""
     for tool in awk dirname grep tail tee; do
+        case "$tool" in
+            awk) words='is not whole: rename it, then run guest.sh package$' ;;
+            dirname) words='the folder of this script cannot be opened$' ;;
+            grep) words='cannot search ' ;;
+            tail) words='cannot read ' ;;
+            tee) words='could not be saved in ' ;;
+        esac
         n=1 wrong=""
         while :; do
             after $before
@@ -475,14 +495,15 @@ while IFS='|' read -r before mode setting ends tools; do
             unset "${setting%%=*}" NTH_FAILS
             read -r count <"$COUNT" || count=0
             [ "$count" -ge "$n" ] || break
-            [ "$status" -eq 1 ] && tail -n 1 "$tmp/said.txt" | grep -qE "^REFUSED: .*($broken)" &&
-                ! grep -qE '^(PACKAGE|DONE): ' "$tmp/said.txt" && [ ! -s "$home/F3-S3-output.txt" ] || wrong="$wrong $n"
+            [ "$status" -eq 1 ] && tail -n 1 "$tmp/said.txt" | grep -q "^REFUSED: .*$words" &&
+                ! grep -qE '^(PACKAGE|DONE): ' "$tmp/said.txt" && [ "$count" -eq "$n" ] && [ "$(tail -n 1 "$CALLS")" = "$tool failed" ] &&
+                { [ "$tool" = awk ] || [ ! -e "$home/F3-S3-output.txt" ]; } || wrong="$wrong $n"
             n=$((n + 1))
         done
         [ "$n" -gt 1 ] || continue
         used="$used $tool"
-        [ -z "$wrong" ] && [ "$status" -eq "$ends" ] && ! grep -qE "$broken" "$tmp/said.txt"
-        check "$mode with $setting stops at each of its $((n - 1)) calls of $tool when that call fails${wrong:+, but not at call$wrong}" $?
+        [ -z "$wrong" ] && [ "$status" -eq "$ends" ] && ! grep -q "$words" "$tmp/said.txt"
+        check "$mode with $setting stops at each of its $((n - 1)) calls of $tool when that call fails, and does nothing after it${wrong:+, but not at call$wrong}" $?
     done
     [ "$used" = " $tools" ]
     check "$mode with $setting was tried with a failure of each tool that it calls:$used" $?
@@ -544,7 +565,7 @@ run baseline
 check "the next call begins with a check after one that was broken off behind its last word" $?
 broken_off 03-baseline-probe.txt
 run fda
-refused 'baseline run is not complete' && calls ''
+refused 'baseline run is not complete: run guest.sh baseline again' && calls ''
 check "a probe that was broken off behind its last word is not complete" $?
 broken_off 04-baseline-check.txt
 run fda
@@ -553,8 +574,12 @@ check "the next run begins with a check after one that was broken off behind its
 new_home
 : >"$home/kexat-screen/01-baseline-setup.txt"
 run baseline
-refused 'nothing to pack' && calls ''
+refused 'nothing to pack.* use a new guest if a run was started in this one' && calls ''
 check "a setup that was broken off without a text leaves nothing to pack" $?
+new_home
+run package
+refused 'nothing to pack.* Start with guest.sh baseline' && calls ''
+check "package before the first run says where to start" $?
 after baseline
 export_only MISTYPED=1 fda
 refused 'did not print INTACT' && run fda && [ "$status" -eq 0 ] && [ "$(sed -n 2p "$CALLS")" = check ]

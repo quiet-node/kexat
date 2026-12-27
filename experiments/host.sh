@@ -36,8 +36,11 @@ tab="$(printf '\t')"
 line_end="
 "
 
+# What the owner has to do before a second start, once this start has made something that would
+# stop it. Every message ends with it.
+again=""
 stop() {
-    printf 'STOP: %s\n' "$*" >&2
+    printf 'STOP: %s\n' "$*${again:+. $again}" >&2
     exit 1
 }
 
@@ -216,16 +219,17 @@ case " $groups " in *" admin "*) stop "$account is an administrator: log in as t
 # names in it.
 needs_note() {
     for file in "$state_before" "$settings_before" "$names"; do
-        [ -s "$file" ] || stop "$file is missing or empty: \"host.sh before\" did not finish in this account"
+        [ -s "$file" ] || stop "$file is missing or empty: \"host.sh before\" did not finish in this account. Once the run has begun it is too late to start it: stop and raise it (CLEANUP.md rule 8)"
     done
     noted="$(cat "$names")" || stop "cannot read $names"
-    [ "${noted%%$line_end*}" = "$account" ] || stop "the note in $names does not start with the name of this account, $account"
+    [ "${noted%%$line_end*}" = "$account" ] || stop "the note in $names does not start with the name of this account, $account. Put that name back on the first line, or log in to the account in which \"host.sh before\" ran"
 }
 
 before() {
     for file in "$state_before" "$settings_before" "$names" "$HOME/state-after.txt" "$HOME/answers.txt" "$results" "$utm_dmg" "$utm_app" /Applications/UTM.app; do
-        if [ -e "$file" ] || [ -L "$file" ]; then stop "$file exists already, from an earlier run or start. Nothing was changed"; fi
+        if [ -e "$file" ] || [ -L "$file" ]; then stop "$file exists already, from an earlier run or start. Nothing was changed. CLEANUP.md section 2 says how to go on"; fi
     done
+    again="To start again, first delete by hand what this start made, as far as it is there: $state_before, $settings_before, $names, $utm_dmg and $utm_app. If a disk image of UTM is still open, close it before that: hdiutil info shows its place under /Volumes, and hdiutil detach with that place in quotes closes it"
 
     echo "Saving the state of the Mac. This takes a few minutes."
     # The names file comes first, and with the account's own name on its first line.
@@ -249,33 +253,33 @@ before() {
     done
 
     for name in $readings; do
-        text="$(reading "$name")" || stop "the reading \"$name\" cannot be made into a text. $again"
-        reading_worked "$name" "$text" || stop "the reading \"$name\" failed: $shown. $again"
+        text="$(reading "$name")" || stop "the reading \"$name\" cannot be made into a text"
+        reading_worked "$name" "$text" || stop "the reading \"$name\" failed: $shown"
         printf '== %s\n%s\n' "$name" "$text" >> "$settings_before" || stop "cannot write $settings_before"
     done
     read_state
     printf '%s\n' "$state" > "$state_before" || stop "cannot write $state_before"
-    state_is_whole "$state" || stop "the listing in $state_before is not whole. $again"
+    state_is_whole "$state" || stop "the listing in $state_before is not whole"
 
     echo "Fetching UTM."
-    curl --proto '=https' --proto-redir '=https' -fL -o "$utm_dmg" "$utm_url" || stop "the download of UTM failed. $again"
-    sum="$(shasum -a 256 < "$utm_dmg")" || stop "the SHA-256 of $utm_dmg cannot be made. $again"
+    curl --proto '=https' --proto-redir '=https' -fL -o "$utm_dmg" "$utm_url" || stop "the download of UTM failed"
+    sum="$(shasum -a 256 < "$utm_dmg")" || stop "the SHA-256 of $utm_dmg cannot be made"
     sum="${sum%% *}"
-    [ "$sum" = "$utm_sha256" ] || stop "the SHA-256 of $utm_dmg is not the expected one but \"$sum\". Do not open this file. $again"
-    mounted="$(hdiutil attach -nobrowse -readonly "$utm_dmg" < /dev/null)" || stop "$utm_dmg cannot be opened. $again"
-    volume="$(printf '%s\n' "$mounted" | awk -F "$tab" '$NF ~ /^\/Volumes\// { print $NF }')" || stop "the place of the disk image cannot be read. $again"
-    [ -d "$volume/UTM.app" ] || stop "$utm_dmg holds no UTM.app where it should be: \"$volume\". $again"
-    [ -d "$HOME/Applications" ] || mkdir "$HOME/Applications" || stop "$HOME/Applications cannot be made. $again"
-    ditto "$volume/UTM.app" "$utm_app" || stop "UTM cannot be copied. $again"
-    hdiutil detach "$volume" > /dev/null || stop "the disk image at $volume cannot be closed. $again"
-    codesign --verify --deep --strict --verbose=2 "$utm_app" || stop "the signature of $utm_app is not valid. Do not start it. $again"
-    assessed="$(spctl --assess --type execute --verbose=2 "$utm_app" 2>&1)" || stop "macOS does not accept $utm_app: $assessed. Do not start it. $again"
+    [ "$sum" = "$utm_sha256" ] || stop "the SHA-256 of $utm_dmg is not the expected one but \"$sum\". Do not open this file"
+    mounted="$(hdiutil attach -nobrowse -readonly "$utm_dmg" < /dev/null)" || stop "$utm_dmg cannot be opened"
+    volume="$(printf '%s\n' "$mounted" | awk -F "$tab" '$NF ~ /^\/Volumes\// { print $NF }')" || stop "the place of the disk image cannot be read"
+    [ -d "$volume/UTM.app" ] || stop "$utm_dmg holds no UTM.app where it should be: \"$volume\""
+    [ -d "$HOME/Applications" ] || mkdir "$HOME/Applications" || stop "$HOME/Applications cannot be made"
+    ditto "$volume/UTM.app" "$utm_app" || stop "UTM cannot be copied"
+    hdiutil detach "$volume" > /dev/null || stop "the disk image at $volume cannot be closed"
+    codesign --verify --deep --strict --verbose=2 "$utm_app" || stop "the signature of $utm_app is not valid. Do not start it"
+    assessed="$(spctl --assess --type execute --verbose=2 "$utm_app" 2>&1)" || stop "macOS does not accept $utm_app: $assessed. Do not start it"
     printf '%s\n' "$assessed"
     echo "UTM.dmg SHA-256: $sum"
 
     password="throwaway-$(openssl rand -hex 6)"
     pick "$password" -qE '^throwaway-[0-9a-f]{12}$' || stop "no password could be made"
-    cat << EOF || stop "the list of what to record by hand cannot be shown. $again"
+    cat << EOF || stop "the list of what to record by hand cannot be shown"
 
 Saved: $state_before, $settings_before and $names.
 
@@ -294,9 +298,8 @@ The password of the new guest, for the paper. This script saves it nowhere and d
 EOF
     # Not in the text above: bash 3.2 puts such a text into a temporary file. printf is part
     # of the shell, so the password is in no argument list either.
-    printf '    %s\n\n' "$password"
+    printf '    %s\n\n' "$password" || stop "the password cannot be shown"
 }
-again="To start again, first delete by hand what this start made: $state_before, $settings_before, $names, and, if they are there, $utm_dmg and $utm_app"
 
 # ---- results ----
 
@@ -342,7 +345,7 @@ fetch_results() {
     printf '%s\n' "$1" | awk -F . 'NR > 1 || NF != 4 { bad = 1 } { for (i = 1; i <= NF; i++) if ($i !~ /^(0|[1-9][0-9]?[0-9]?)$/ || $i > 255) bad = 1 } END { exit bad }' ||
         stop "the address is not a plain IPv4 address, such as 192.168.64.5, or cannot be checked"
     needs_note
-    if [ -e "$results" ] || [ -L "$results" ]; then stop "$results exists already"; fi
+    if [ -e "$results" ] || [ -L "$results" ]; then stop "$results exists already. To fetch the results again, first rename that folder"; fi
 
     printf 'Short account name of the guest (the guest prints it with: id -un): '
     read -r guest_account || stop "no account name was typed"
@@ -355,6 +358,7 @@ fetch_results() {
     [ -z "$by_hand" ] || printf 'Add to %s by hand:%s\n' "$names" "$by_hand"
 
     mkdir "$results" || stop "$results cannot be made"
+    again="To fetch the results again, first rename the folder $results"
     echo "Type the password of the guest when ssh asks for it."
     package="$results/F3-S3-output.txt"
     # The guest decides what arrives, so the reading ends at the limit, and cat -v prints the
@@ -363,7 +367,7 @@ fetch_results() {
     { ssh "$guest_account@$1" 'cat F3-S3-output.txt' < /dev/null 2>&1 >&3 | cat -v >&2 || echo "cat failed"; } 3>&1 |
         head -c 20000001 > "$package" || stop "cannot write $package"
     size="$(wc -c < "$package")" || stop "cannot read $package"
-    [ "$size" -gt 0 ] || stop "the package did not arrive. Keep the guest. To try again, first rename the folder $results"
+    [ "$size" -gt 0 ] || stop "the package did not arrive. Keep the guest"
     [ "$size" -le 20000000 ] || stop "the package holds more than 20 MB, far more than the results. Nothing was unpacked. Keep the guest"
     plain="$({ { tr -cd '\t\n\040-\176' < "$package" || echo failed >&3; } | wc -c; } 3>&1)" || stop "cannot read $package"
     [ "$plain" -eq "$size" ] || stop "the package holds a byte that is no plain text, or was not read whole. Nothing was unpacked. Keep the guest"
@@ -494,7 +498,7 @@ new_since_before() {
 after() {
     needs_note
     saved_state="$(cat "$state_before")" || stop "cannot read $state_before"
-    state_is_whole "$saved_state" || stop "the listing in $state_before is not whole"
+    state_is_whole "$saved_state" || stop "the listing in $state_before is not whole, so nothing can be compared with it: stop and raise it (CLEANUP.md rule 8)"
     case "$HOME/" in "$here/"*) stop "the scripts are in $here itself: fetch them into a folder of their own (CLEANUP.md section 2)" ;; esac
     [ -f "$here/verify-clean.sh" ] || stop "$here/verify-clean.sh is missing: fetch the scripts again (CLEANUP.md section 2)"
     clone="; of these, only a clone of this repository may stay, checked as step 4.14 says"
@@ -643,7 +647,7 @@ after() {
     printf '%s\n' "$text" > "$sheet" || stop "cannot write $sheet: it is not whole"
     echo "Saved: $state_after and $sheet."
     if [ "$verdict" -eq 1 ]; then
-        echo "NOT CLEAN: remove or explain each FOUND line by hand, settle each FAILED line, then run this again."
+        echo "NOT CLEAN: remove by hand what each FOUND line names, or write on the sheet why it stays, and settle each FAILED line. After a removal or a settled line run this again. A line that has its reason comes again, and needs no further run."
         echo "The parts of the sheet marked \"by eye\" remain as well."
         return 1
     fi

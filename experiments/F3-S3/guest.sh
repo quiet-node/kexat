@@ -48,7 +48,7 @@ for file in "$screen"/*; do
     count=$((count + 1))
     last="${file##*/}"
     [[ "$last" =~ ^$(printf '%02d' "$count")-(baseline|fda|override)-(setup|check|probe)\.txt$ ]] && [ -f "$file" ] && [ ! -L "$file" ] ||
-        die "$file is not the file number $count of this script"
+        die "$file is not the file number $count of this script. Name a text that you saved by hand as README.md says above the steps, move any other file out of this folder, and use a new guest if a text of guest.sh is missing"
     last_mode="${BASH_REMATCH[1]}"
 done
 
@@ -84,7 +84,7 @@ step() {
     local kind="$1"
     shift
     count=$((count + 1))
-    [ "$count" -le 99 ] || die "too many screen files"
+    [ "$count" -le 99 ] || die "$screen holds 99 texts, and there is no number for a further one: run guest.sh package, then use a new guest"
     file="$screen/$(printf '%02d' "$count")-$mode-$kind.txt"
     : > "$file" || die "cannot make $file"
     "$@" 2>&1 | tee -a "$file"
@@ -112,7 +112,7 @@ pack() {
         if [ -s "$file" ] && [ -f "$file" ] && [ ! -L "$file" ]; then list+=("$file")
         elif [ -e "$file" ] || [ -L "$file" ]; then echo "LEFT OUT, empty or no plain file: $file"; fi
     done
-    [ "${#list[@]}" -gt 0 ] || die "there is nothing to pack: no step has left a text"
+    [ "${#list[@]}" -gt 0 ] || die "there is nothing to pack: no step has left a text. Start with guest.sh baseline, or use a new guest if a run was started in this one"
     # One text: "FILE <name>", the lines of that file, each behind a ":", and "END" as the last
     # line. A byte that is no plain text, such as an arrow key in the typed sentence, becomes a
     # "?", because host.sh takes only plain text. The files themselves stay as they are.
@@ -153,10 +153,10 @@ case "$mode:$last_mode" in
         # The newest run counts, not an earlier one.
         newest=""
         for file in "$screen"/*-"$last_mode"-probe.txt; do newest="$file"; done
-        went_well "$newest" "$whole" || die "the $last_mode run is not complete"
+        went_well "$newest" "$whole" || die "the $last_mode run is not complete: run guest.sh $last_mode again"
         holds "^GRANT for mode $last_mode: proven" "$newest" || die "the grant of the $last_mode run is unproven: run guest.sh $last_mode again"
         ;;
-    *) die "$mode is not the next run: the last one was ${last_mode:-none}" ;;
+    *) die "$mode is not the next run: the last one was ${last_mode:-none}. The order is baseline, fda, override. Only the last run can be repeated here, and an earlier one needs a new guest" ;;
 esac
 
 if [ "$count" -eq 0 ]; then

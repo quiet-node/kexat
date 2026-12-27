@@ -41,14 +41,19 @@ check "the copy differs from host.sh in the three lines for the test, and finds 
 # ---- Ordinary tools, by name ----
 # Beside these the copy finds only the stand-ins below. Each is the real one. If NTH_FAILS is
 # "<tool> <n>", the calls of that tool are counted in the file "count", and call n does its work
-# and then fails: only its exit status tells. The shell itself counts, so that it adds no call.
+# and then fails: only its exit status tells. At its end it notes this among the calls, and puts
+# the names in the home into the file "then", so that a case can tell what came later. The shell
+# itself counts, so that it adds no call.
 cat > counted <<'EOF'
 if [ "${NTH_FAILS%% *}" = "$tool" ]; then
     calls=0
     [ ! -s "$WORK/count" ] || read -r calls < "$WORK/count"
     calls=$((calls + 1))
     echo "$calls" > "$WORK/count"
-    [ "$calls" -ne "${NTH_FAILS#* }" ] || { "$real" "$@"; exit 2; }
+    if [ "$calls" -eq "${NTH_FAILS#* }" ]; then
+        trap 'PATH=/usr/bin:/bin; echo "$tool failed" >> "$CALLS"; find "$HOME" | LC_ALL=C sort > "$WORK/then"' 0
+        { "$real" "$@"; exit 2; }
+    fi
 fi
 EOF
 for tool in awk cat dirname grep head mkdir sed sort tail tr wc; do
@@ -331,11 +336,20 @@ prepared() { # a home in which "before" has run and the disk image is deleted
     rm -f "$home/UTM.dmg"
 }
 # Call 1 of a tool fails after its work, then call 2, and so on, until a run makes no such call.
-# Each of these runs has to stop and to leave no answer sheet; the last one, in which nothing
-# failed, ends with the status $good. Sets "used" to the tools that were called.
+# Each of these runs has to stop with a refusal that belongs to the tool, and to do nothing after
+# the failure: no call of the same tool or of macOS, no new or lost file, no answer sheet. Two
+# things run beside a tool that fails, and may come later: cmp, and the start of the package. The
+# refusal says how to start again if, and only if, this run has made what a second start refuses.
+# The last run, in which nothing failed, ends with the status $good. Sets "used" to the tools that
+# were called.
 tools_fail() { # the command that makes the home ready again, then the arguments of host.sh
     ready="$1"; shift; used=""
-    for tool in awk cat dirname grep head mkdir sed sort tail tr wc; do
+    case "$1" in
+        before) trace=private-names.txt way='To start again, first delete by hand .*hdiutil detach' ;;
+        results) trace=kexat-results/F3-S3-output.txt way='To fetch the results again, first rename the folder' ;;
+        after) trace=none way=none ;;
+    esac
+    while IFS='|' read -r tool words; do
         n=1 wrong=""
         while :; do
             "$ready"
@@ -343,14 +357,32 @@ tools_fail() { # the command that makes the home ready again, then the arguments
             with "NTH_FAILS=$tool $n" run "$@"
             read -r count < "$work/count" || count=0
             [ "$count" -ge "$n" ] || break
-            stopped '' && ! ls "$home" | grep -q '^answers' || wrong="$wrong $n"
+            again=no
+            ! grep -qE 'STOP: .* again, first ' "$work/said" || again=yes
+            stopped '' && tail -n 1 "$work/said" | grep -qE "STOP: .*($words)" &&
+                [ "$count" -eq "$n" ] && [ "$(grep -v '^cmp ' "$CALLS" | tail -n 1)" = "$tool failed" ] &&
+                [ "$(find "$home" | LC_ALL=C sort | grep -v '/F3-S3-output.txt$')" = "$(grep -v '/F3-S3-output.txt$' "$work/then")" ] &&
+                ! ls "$home" | grep -q '^answers' &&
+                if [ -e "$home/$trace" ]; then stopped "$way"; else [ "$again" = no ]; fi || wrong="$wrong $n"
             n=$((n + 1))
         done
         [ "$n" -gt 1 ] || continue
         used="$used $tool"
         [ -z "$wrong" ] && [ "$status" -eq "$good" ] && ! grep -q 'STOP: ' "$work/said"
-        check "$1 stops at each of its $((n - 1)) calls of $tool when that call fails${wrong:+, but not at call$wrong}" $?
-    done
+        check "$1 stops at each of its $((n - 1)) calls of $tool when that call fails, and does nothing after it${wrong:+, but not at call$wrong}" $?
+    done << 'EOF'
+awk|cannot be (read|checked|noted|compared)|cannot read |not every file arrived whole|table of the answer sheet cannot be made
+cat|cannot read |cannot be shown|something else than the results|table of the answer sheet cannot be made
+dirname|the folder of this script cannot be opened
+grep|a search failed
+head|cannot write .*/F3-S3-output.txt
+mkdir|(Applications|kexat-results) cannot be made|not every file arrived whole
+sed|cannot be (listed|read|made into a text)|cannot read
+sort|cannot be sorted
+tail|cannot read
+tr|cannot be (listed|read|checked|made into a text)|was not read whole
+wc|cannot read .*/F3-S3-output.txt
+EOF
 }
 
 # ---- The text of host.sh and guest.sh ----
@@ -497,17 +529,18 @@ readings='fingerprints touch-id sleep debugging keychain-files identities trust 
 [ "$(id -u)" -ge 501 ] || stop "this is not an ordinary account"
 account="$(id -un)" && [ -n "$account" ] || stop "the account has no name"
 groups="$(id -Gn)" && [ -n "$groups" ] || stop "the groups of $account cannot be read"
+    again="To start again, first delete by hand what this start made, as far as it is there: $state_before, $settings_before, $names, $utm_dmg and $utm_app. If a disk image of UTM is still open, close it before that: hdiutil info shows its place under /Volumes, and hdiutil detach with that place in quotes closes it"
     full_name="$(id -F)" || stop "id -F failed"
     for command in hostname 'scutil --get ComputerName' 'scutil --get LocalHostName'; do
     users="$(dscl . -list /Users UniqueID)" || stop "the accounts of this Mac cannot be listed"
         full_name="$(dscl . -read "/Users/$other" RealName)" &&
-    curl --proto '=https' --proto-redir '=https' -fL -o "$utm_dmg" "$utm_url" || stop "the download of UTM failed. $again"
-    sum="$(shasum -a 256 < "$utm_dmg")" || stop "the SHA-256 of $utm_dmg cannot be made. $again"
-    mounted="$(hdiutil attach -nobrowse -readonly "$utm_dmg" < /dev/null)" || stop "$utm_dmg cannot be opened. $again"
-    ditto "$volume/UTM.app" "$utm_app" || stop "UTM cannot be copied. $again"
-    hdiutil detach "$volume" > /dev/null || stop "the disk image at $volume cannot be closed. $again"
-    codesign --verify --deep --strict --verbose=2 "$utm_app" || stop "the signature of $utm_app is not valid. Do not start it. $again"
-    assessed="$(spctl --assess --type execute --verbose=2 "$utm_app" 2>&1)" || stop "macOS does not accept $utm_app: $assessed. Do not start it. $again"
+    curl --proto '=https' --proto-redir '=https' -fL -o "$utm_dmg" "$utm_url" || stop "the download of UTM failed"
+    sum="$(shasum -a 256 < "$utm_dmg")" || stop "the SHA-256 of $utm_dmg cannot be made"
+    mounted="$(hdiutil attach -nobrowse -readonly "$utm_dmg" < /dev/null)" || stop "$utm_dmg cannot be opened"
+    ditto "$volume/UTM.app" "$utm_app" || stop "UTM cannot be copied"
+    hdiutil detach "$volume" > /dev/null || stop "the disk image at $volume cannot be closed"
+    codesign --verify --deep --strict --verbose=2 "$utm_app" || stop "the signature of $utm_app is not valid. Do not start it"
+    assessed="$(spctl --assess --type execute --verbose=2 "$utm_app" 2>&1)" || stop "macOS does not accept $utm_app: $assessed. Do not start it"
     password="throwaway-$(openssl rand -hex 6)"
     printf 'Short account name of the guest (the guest prints it with: id -un): '
     printf 'Computer name of the guest (the guest prints it with: scutil --get ComputerName): '
@@ -555,7 +588,7 @@ for mode in before 'results 192.168.64.5' after; do
         assignment="${wrong%%:*}"
         # shellcheck disable=SC2086 # the words are the arguments
         with "$assignment" run $mode
-        stopped "${wrong#*:}" && [ -z "$(ls "$home" | grep -v '^Library$')" ] && [ -z "$(changes)" ]
+        stopped "${wrong#*:}" && ! grep -q ' again, first ' "$work/said" && [ -z "$(ls "$home" | grep -v '^Library$')" ] && [ -z "$(changes)" ]
         check "$mode stops, and writes nothing: $assignment" $?
     done
 done
@@ -607,7 +640,7 @@ check "the password of the guest is shown and is in no file and no argument list
 [ "$(grep -E '[$][{]?password|password=' "$here/host.sh")" = "$(cat <<'EOF'
     password="throwaway-$(openssl rand -hex 6)"
     pick "$password" -qE '^throwaway-[0-9a-f]{12}$' || stop "no password could be made"
-    printf '    %s\n\n' "$password"
+    printf '    %s\n\n' "$password" || stop "the password cannot be shown"
 EOF
 )" ]
 check "the password is only made, checked and shown, each time by the shell itself" $?
@@ -621,7 +654,7 @@ check "the saved state holds files and receipts" $?
 check "the saved settings leave out who keeps the Mac awake" $?
 before_files="$(cat "$home/state-before.txt" "$home/settings-before.txt" "$home/private-names.txt")"
 run before
-stopped 'exists already' && [ "$before_files" = "$(cat "$home/state-before.txt" "$home/settings-before.txt" "$home/private-names.txt")" ] && [ -z "$(changes)" ]
+stopped 'exists already.* CLEANUP.md section 2 says how to go on$' && [ "$before_files" = "$(cat "$home/state-before.txt" "$home/settings-before.txt" "$home/private-names.txt")" ] && [ -z "$(changes)" ]
 check "a second start of before stops and leaves the note as it is" $?
 
 for file in state-before.txt settings-before.txt private-names.txt state-after.txt answers.txt kexat-results UTM.dmg Applications/UTM.app ../Applications/UTM.app; do
@@ -629,7 +662,7 @@ for file in state-before.txt settings-before.txt private-names.txt state-after.t
     mkdir -p "$home/Applications"
     ln -s /nowhere "$home/$file"
     run before
-    stopped 'exists already' && [ -z "$(changes)" ] && [ -L "$home/$file" ]
+    stopped 'exists already.* CLEANUP.md section 2 says how to go on$' && [ -z "$(changes)" ] && [ -L "$home/$file" ]
     check "before stops when ~/$file exists, as a dead link too" $?
     rm "$home/$file"
 done
@@ -639,12 +672,13 @@ with "FULL_NAME=Jos$(printf '\303\251') Tester" run before
 [ "$status" -eq 0 ] && [ -z "$(LC_ALL=C tr -d '\n\40-\176' < "$home/private-names.txt")" ] && grep -qx Tester "$home/private-names.txt" && grep -q 'spelled in plain letters' "$work/said"
 check "a name with an accent leaves its longest plain part, and is named for the owner to add" $?
 
-# Each fault, the words of the refusal, and a call that must not follow it.
+# Each fault, the words of the refusal, and a call that must not follow it. Each refusal also says
+# how to start again.
 while IFS='|' read -r assignment words later; do
     new_home
     words="$(printf '%s\n' "$words" | sed "s#HOME#$home#g")"
     with "$assignment" run before
-    stopped "$words" && never "$later" && ! grep -q 'throwaway-' "$work/said"
+    stopped "$words" && stopped 'To start again, first delete by hand .*hdiutil detach' && never "$later" && ! grep -q 'throwaway-' "$work/said"
     check "before stops, and does not go on to \"$later\": $assignment" $?
 done << 'EOF'
 FULL_NAME=|no full name|curl
@@ -698,7 +732,7 @@ check "before was tried with a failure of each tool that it calls:$used" $?
 new_home
 echo x > "$home/Applications"
 run before
-stopped 'Applications cannot be made' && never ditto
+stopped 'Applications cannot be made.*hdiutil detach' && never ditto
 check "before stops when the folder for UTM cannot be made" $?
 
 # ---- results ----
@@ -749,7 +783,7 @@ with "PACKAGE=$work/whole.txt" run results 192.168.64.5
 [ "$status" -eq 0 ] && grep -qx 'My Phone' "$home/private-names.txt" && grep -qx kxguest "$home/private-names.txt"
 check "results keeps a name apart that was added by hand with no line end" $?
 with "PACKAGE=$work/whole.txt" run results 192.168.64.5
-stopped 'exists already' && never 'ssh '
+stopped 'exists already. To fetch the results again, first rename that folder$' && never 'ssh '
 check "a second start of results stops" $?
 
 mkdir "$work/twice"
@@ -771,7 +805,7 @@ done
 
 new_home
 with "PACKAGE=$work/whole.txt" run results 192.168.64.5
-stopped 'did not finish' && never 'ssh '
+stopped 'did not finish.* stop and raise it (CLEANUP.md rule 8)$' && never 'ssh '
 check "results stops without the note of before" $?
 
 # Each fault, the guest account that is typed, the words of the refusal, and a call that must
@@ -786,13 +820,13 @@ Guest Computer
     stopped "$words" && never "$later"
     check "results stops, and does not go on to \"$later\": $assignment, guest account \"$guest\"" $?
 done << EOF
-ACCOUNT=other|kxguest|does not start with the name|ssh .*@
-PACKAGE=$work/whole.txt|-oProxyCommand=x|short account name|ssh .*@
-PACKAGE=$work/whole.txt|two words|short account name|ssh .*@
-PACKAGE=$work/whole.txt||short account name|ssh .*@
+ACCOUNT=other|kxguest|does not start with the name.* Put that name back on the first line, or log in to the account in which "host.sh before" ran$|ssh .*@
+PACKAGE=$work/whole.txt|-oProxyCommand=x|not a short account name$|ssh .*@
+PACKAGE=$work/whole.txt|two words|not a short account name$|ssh .*@
+PACKAGE=$work/whole.txt||not a short account name$|ssh .*@
 SSH=1|kxguest|did not arrive.*rename the folder|cmp
-PACKAGE=|kxguest|did not arrive|cmp
-PACKAGE=$work/broken.txt|kxguest|something else than the results|cmp
+PACKAGE=|kxguest|did not arrive.*first rename the folder|cmp
+PACKAGE=$work/broken.txt|kxguest|something else than the results.*first rename the folder|cmp
 EOF
 prepared
 typed="kxguest
@@ -834,7 +868,7 @@ while IFS='|' read -r wrong words commands; do
     (cd "$work" && eval "$commands")
     prepared
     with "PACKAGE=$work/hostile.txt" run results 192.168.64.5
-    stopped 'Nothing was unpacked' && grep -q "^$words" "$work/said" && [ "$(ls "$home/kexat-results")" = F3-S3-output.txt ] &&
+    stopped 'Nothing was unpacked.*first rename the folder' && grep -q "^$words" "$work/said" && [ "$(ls "$home/kexat-results")" = F3-S3-output.txt ] &&
         [ "$(wc -c < "$home/kexat-results/F3-S3-output.txt")" -le 20000001 ]
     check "results refuses a package with $wrong, before it unpacks" $?
 done << 'EOF'
@@ -863,7 +897,7 @@ prepared
 export CMP=1
 with "PACKAGE=$work/whole.txt" run results 192.168.64.5
 unset CMP
-stopped 'not every file arrived whole'
+stopped 'not every file arrived whole.*first rename the folder'
 check "results stops when the files that it wrote are not those of the package" $?
 
 # Each file of a whole run, left out in turn: it is named, and no other.
@@ -1122,7 +1156,7 @@ run after
 check "after says so when no address of a guest was noted" $?
 new_home
 run after
-stopped 'did not finish' && never find
+stopped 'did not finish.* stop and raise it (CLEANUP.md rule 8)$' && never find
 check "after stops without the note of before" $?
 for file in state-before.txt settings-before.txt private-names.txt; do
     fetched
@@ -1134,7 +1168,7 @@ done
 fetched
 echo x > "$home/state-before.txt"
 run after
-stopped 'not whole' && [ ! -e "$home/answers.txt" ]
+stopped 'is not whole, so nothing can be compared with it: stop and raise it (CLEANUP.md rule 8)$' && [ ! -e "$home/answers.txt" ]
 check "after stops when the note of before is not whole" $?
 fetched
 sed '/^== touch-id/,/^== sleep/d' "$home/settings-before.txt" > "$work/cut" && cat "$work/cut" > "$home/settings-before.txt"
