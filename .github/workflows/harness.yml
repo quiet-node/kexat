@@ -450,6 +450,38 @@ jobs:
       - name: Test the experiment scripts
         run: python3 -I .github/scripts/run_experiment_tests.py "$BASE"
 
+  # The script tests that need macOS (ADR 0054, amendment of 2026-12-27). A green run is no spike result. PATH holds the
+  # folders of macOS alone, so that the tests find the shell and the programs of the system.
+  experiment-tests-macos:
+    name: experiment-tests-macos
+    needs: range
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      BASE: ${{ needs.range.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Assert the python3 version
+        run: |
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
+          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
+          if sys.version_info[:2] < (major, minor):
+              print("::error::python3 is older than the minimum the harness scripts need.")
+              sys.exit(1)'
+      - name: Test the experiment scripts that need macOS
+        run: |
+          /bin/bash --version
+          python="$(command -v python3)"
+          PATH=/usr/bin:/bin:/usr/sbin:/sbin "$python" -I .github/scripts/run_experiment_tests.py --macos "$BASE"
+
   # The job for the F2/S-6 and SA/S-12 experiment crates (ADR 0054, amendment of 2026-12-25). It decides for the two workspaces whether an entry in .github/experiment-crates.toml of main admits the lock file, prints the result, and fetches, builds and tests an admitted workspace for the Linux target as the record of its reading says. The first checkout notes the commit that main has when the job starts: on a push run the second one sets its main back to the pushed commit. The scripts run as the base tip has them.
   experiment-crates:
     name: experiment-crates
@@ -552,7 +584,7 @@ jobs:
   required:
     name: required
     if: always()
-    needs: [range, harness-paths, commits, secrets, text-lint, pr-body, gate-evidence, workflows, script-tests, experiment-tests, experiment-crates, experiment-crates-macos]
+    needs: [range, harness-paths, commits, secrets, text-lint, pr-body, gate-evidence, workflows, script-tests, experiment-tests, experiment-tests-macos, experiment-crates, experiment-crates-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -561,4 +593,4 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 12 and all(. == "success")' <<< "$RESULTS"
+          jq -e 'length == 13 and all(. == "success")' <<< "$RESULTS"

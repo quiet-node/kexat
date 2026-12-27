@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Find the tests of the code under `experiments/` and run them on the Linux runner.
+"""Find the tests of the code under `experiments/` and run them on a GitHub-hosted runner.
 
-Usage: run_experiment_tests.py BASE
+Usage: run_experiment_tests.py [--macos] BASE
 
 The CI job starts this file in the root of the repository. A start in another folder proves
 nothing and is not always noticed.
@@ -40,6 +40,10 @@ the tests run, is not looked for. A returned value is not noticed in the functio
 `FunctionTestCase`, nor when the file turns off the warning of Python for it while its tests
 run. Finding no shell test to run is a failure. A test has no time limit of its own, only that
 of the job.
+
+With --macos the run is that of the macOS job (ADR 0054, amendment of 2026-12-27). It runs the
+tests of ON_MACOS and no other, and NOT_RUN does not count. A test of the list that is missing
+fails the run. The other rules hold.
 
 No Rust test runs here. A folder is printed by name with the reason when it holds a lock file of
 Cargo, a manifest with a workspace table or a manifest that lies in no other folder with one, so
@@ -84,6 +88,11 @@ NOT_RUN = {
     "experiments/QA-S-5/test-scripts.sh": MACOS,
     "experiments/TM-SP-27/test-scripts.sh": MACOS,
 }
+ON_MACOS = (
+    "experiments/F3-S3/test-guest.sh",
+    "experiments/F3-S3/test-scripts.sh",
+    "experiments/test-host.sh",
+)
 TEST = re.compile(r"experiments/(?:.*/)?(?:test-[^/]*\.sh|test_[^/]*\.py)", re.DOTALL)
 ALMOST_TEST = re.compile(r"(?:tests?(?:[-_.].*)?|.*[-_]tests?)\.(?:sh|bash|py)", re.IGNORECASE)
 NO_CARGO = "no accepted record admits cargo and outside packages for this job (ADR 0054)"
@@ -279,10 +288,10 @@ def run(command):
     return lines
 
 
-def run_test(path):
+def run_test(path, not_here):
     """Run one test; it did not pass when this raises NotRun or another exception."""
-    if path in NOT_RUN:
-        raise NotRun(NOT_RUN[path])
+    if path in not_here:
+        raise NotRun(not_here[path])
     print(f"running: {path}", flush=True)
     if path.endswith(".sh"):
         lines = run([shell_of(path), path])
@@ -300,15 +309,19 @@ def run_test(path):
 
 def main():
     """Run the tests and return the exit code."""
-    if len(sys.argv) != 2 or sys.argv[1].startswith("-"):
-        print("usage: run_experiment_tests.py BASE", file=sys.stderr)
+    arguments = sys.argv[1:]
+    macos = arguments[:1] == ["--macos"]
+    if macos:
+        del arguments[0]
+    if len(arguments) != 1 or arguments[0].startswith("-"):
+        print("usage: run_experiment_tests.py [--macos] BASE", file=sys.stderr)
         return 2
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
         print("::error::The tests of experiments/ run only on a GitHub-hosted runner (ADR 0042).")
         return 2
     try:
         head = files("HEAD")
-        shared = subprocess.run(["git", "merge-base", sys.argv[1], "HEAD"], stdout=subprocess.PIPE, check=True, text=True).stdout.strip()
+        shared = subprocess.run(["git", "merge-base", arguments[0], "HEAD"], stdout=subprocess.PIPE, check=True, text=True).stdout.strip()
         gone = sorted(set(tests_in(files(shared))) - set(head))
     except (OSError, subprocess.CalledProcessError):
         print("::error::git cannot compare the two commits.")
@@ -329,12 +342,15 @@ def main():
     if refused:
         print(f"No test was started, because {REFUSED}.")
     workspaces = workspaces_in(head)  # Read before a test can change them.
+    not_here = NOT_RUN
+    if macos:
+        tests, not_here = ON_MACOS, {}
     passed = failed = not_run = 0
     for path in tests:
         try:
-            if refused and path not in NOT_RUN:
+            if refused and path not in not_here:
                 raise NotRun(REFUSED)
-            run_test(path)
+            run_test(path, not_here)
         except NotRun as reason:
             print(f"not run: {shown(path)}: {reason}", flush=True)
             not_run += 1
@@ -348,7 +364,7 @@ def main():
     for folder in workspaces:
         print(f"Rust tests not run: {shown(folder)}: {NO_CARGO}")
     print(NO_RESULT)
-    if not any(path.endswith(".sh") and path not in NOT_RUN for path in tests):
+    if not any(path.endswith(".sh") and path not in not_here for path in tests):
         print("::error::No shell test to run was found.")
         return 1
     return 1 if gone or misnamed or refused or failed else 0

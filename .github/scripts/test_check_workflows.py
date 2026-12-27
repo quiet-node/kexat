@@ -63,6 +63,17 @@ EXPERIMENT_JOB = """\
               sys.exit(1)'
       - name: Test the experiment scripts
         run: python3 -I .github/scripts/run_experiment_tests.py "$BASE\""""
+MACOS_TESTS_JOB = (
+    EXPERIMENT_JOB.partition("      - name: Test the experiment scripts\n")[0]
+    .replace("name: experiment-tests\n", "name: experiment-tests-macos\n")
+    .replace("runs-on: ubuntu-24.04\n", "runs-on: macos-26\n")
+    + """      - name: Test the experiment scripts that need macOS
+        run: |
+          /bin/bash --version
+          python="$(command -v python3)"
+          PATH=/usr/bin:/bin:/usr/sbin:/sbin "$python" -I .github/scripts/run_experiment_tests.py --macos "$BASE"\
+"""
+)
 LOCK_FILE_WORKFLOW = """\
 name: Experiment lock file
 
@@ -440,6 +451,7 @@ class HarnessTest(unittest.TestCase):
         required = jobs.split("\n  required:\n")[1]
         needs = re.search(r"^    needs: \[(.*)\]$", required, re.MULTILINE)[1].split(", ")
         self.assertIn("experiment-tests", needs)
+        self.assertIn("experiment-tests-macos", needs)
         self.assertEqual(sorted([*needs, "required"]), sorted(names))
         self.assertIn(f"jq -e 'length == {len(needs)} and all(. == \"success\")'", required)
 
@@ -448,7 +460,7 @@ class HarnessTest(unittest.TestCase):
         lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
         head, jobs = lines.split("\njobs:\n")
         self.assertEqual(head, EXPERIMENT_HEAD)
-        for name, expected in (("experiment-tests", EXPERIMENT_JOB), ("experiment-crates", CRATES_JOB), ("experiment-crates-macos", MACOS_JOB)):
+        for name, expected in (("experiment-tests", EXPERIMENT_JOB), ("experiment-tests-macos", MACOS_TESTS_JOB), ("experiment-crates", CRATES_JOB), ("experiment-crates-macos", MACOS_JOB)):
             job = re.split(r"\n  (?=[^\s#])", jobs.split(f"\n  {name}:\n")[1])[0]
             job = re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job)
             with self.subTest(name):

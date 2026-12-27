@@ -345,6 +345,51 @@ class ScriptTests(ExperimentTests):
         self.assertIn("::error::experiments/test-b.sh exists", output)
 
 
+class MacosTests(ExperimentTests):
+    LISTED = ("experiments/F3-S3/test-guest.sh", "experiments/F3-S3/test-scripts.sh", "experiments/test-host.sh")
+
+    def listed(self, paths=LISTED):
+        """Write a passing test at each of the paths."""
+        for path in paths:
+            self.write(path, PASSES)
+
+    def run_macos(self):
+        """Commit and run the script as the macOS job does."""
+        head = self.commit()
+        return self.start("--macos", head)
+
+    def test_runs_the_listed_tests_and_no_other(self):
+        self.listed()
+        self.write("experiments/other/test-a.sh", '#!/bin/sh\necho "FAILED: not listed"\n')
+        status, output = self.run_macos()
+        self.assertEqual(status, 0, output)
+        for path in self.LISTED:
+            self.assertIn(f"passed: {path}\n", output)
+        self.assertNotIn("experiments/other/test-a.sh", output)
+        self.assertIn("3 passed, 0 failed, 0 not run", output)
+
+    def test_a_listed_test_that_is_missing_fails_and_the_others_run(self):
+        self.listed(self.LISTED[1:])
+        status, output = self.run_macos()
+        self.assertEqual(status, 1, output)
+        self.assertIn(f"::error::{self.LISTED[0]} ", output)
+        self.assertIn("2 passed, 1 failed, 0 not run", output)
+
+    def test_a_listed_test_that_reports_a_failed_check_fails(self):
+        self.listed()
+        self.write(self.LISTED[1], '#!/bin/sh\necho "ok: one"\necho "FAILED: two"\n')
+        status, output = self.run_macos()
+        self.assertEqual(status, 1, output)
+        self.assertIn("2 passed, 1 failed, 0 not run", output)
+
+    def test_a_refused_file_starts_no_listed_test(self):
+        self.listed()
+        self.write("experiments/note", "\x01\n")
+        status, output = self.run_macos()
+        self.assertEqual(status, 1, output)
+        self.assertIn("0 passed, 0 failed, 3 not run", output)
+
+
 class PythonTests(ExperimentTests):
     """The Python tests, beside one script test that passes."""
 
@@ -918,9 +963,9 @@ class PlaceTests(ExperimentTests):
     def test_a_wrong_call_is_a_usage_error(self):
         self.write("experiments/test-a.sh", PASSES)
         head = self.commit()
-        for args in ((), (head, head), ("--independent",)):
+        for args in ((), (head, head), ("--independent",), ("--macos",), ("--macos", "--macos"), (head, "--macos")):
             with self.subTest(args=args):
-                self.assertEqual(self.start(*args), (2, "usage: run_experiment_tests.py BASE\n"))
+                self.assertEqual(self.start(*args), (2, "usage: run_experiment_tests.py [--macos] BASE\n"))
 
     def test_the_commit_is_listed_from_its_root_in_another_folder(self):
         self.write("experiments/test-a.sh", PASSES)
