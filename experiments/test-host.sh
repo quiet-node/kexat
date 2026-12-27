@@ -1075,7 +1075,7 @@ file|kexat-results/x.txt|14|FOUND|1|name of the run; .*: .*/kexat-results$
 file|a/b/c/d/Kexat.txt|14|FOUND|1|name of the run; .*: .*/a/b/c/d/Kexat.txt$
 file|kexat/.git/config|14|FOUND|1|name of the run; of these, only a clone .* step 4.14 says: .*/kexat$
 file|src/clone/.git/kexat.txt|14|FOUND|1|name of the run; .*: .*/src/clone/.git/kexat.txt$
-file|Documents/clone/.git/config|14|FOUND|1|began; of these, only a clone .* step 4.14 says: .*/Documents/clone$
+file|Documents/clone/.git/config|14|FOUND|1|began; of what the run made, only a clone .* step 4.14 says: .*/Documents/clone$
 file|Downloads/notes.txt|14|FOUND|1|began; .*: .*/Downloads/notes.txt$
 file|.Trash/notes.txt|14|FOUND|1|began; .*: .*/.Trash/notes.txt$
 file|Library/Caches/x|14|READ|3|began: .*/Library/Caches/x$
