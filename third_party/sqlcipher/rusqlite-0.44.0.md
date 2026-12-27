@@ -27,6 +27,8 @@ A script counted the lines of all 53 `.rs` files under `src/` that match the reg
 
 Of the 37 test lines, 29 stand in test modules and 8 are the file `src/vtab/vtablog.rs`, which is itself a test module. No line holds the word only in a string.
 
+Outside `src/`, eight files of the published package hold the word, on 20 lines, so the whole package has 50 such files with 564 lines. They are listed under "Files that this build does not compile".
+
 The eleven files without the word are `params.rs`, `transaction.rs`, `util/param_cache.rs` and, under `types/`, `chrono.rs`, `from_sql.rs`, `jiff.rs`, `mod.rs`, `serde_json.rs`, `time.rs`, `url.rs` and `value.rs`.
 
 ## Findings
@@ -65,7 +67,7 @@ SQLCipher's `cipher_memory_security`, which ADR 0013 sets on unless spike F5/SP-
 
 **5. Values in text output.** `Debug` of a `Row` prints integers and text, and of a blob only its type and length (`src/row.rs:382` to `:417`). `Debug` of `ValueRef` and of `Value` prints whole blobs as well as text (`src/types/value_ref.rs:8`, `src/types/value.rs:8`). `Debug` of a `Statement` prints its SQL (`src/statement.rs:711`), and so does `Debug` of `Batch` (`src/lib.rs:1184`). `Error::SqlInputError` holds the full SQL and `Display` prints it (`src/error.rs:507`, `:351`). `expanded_sql` puts the bound values into two unwiped strings (`src/statement.rs:655`). None of these may reach a log or a reply, and no secret may be written into SQL text.
 
-**6. Panics.** The busy callback catches panics (`src/busy.rs:65`). A panic in a destructor called by SQLite (`src/util/mod.rs:26`) ends the process, because an `extern "C"` function does not unwind (UNVERIFIED for the toolchain). A normal caller can meet a panic in these cases: SQLite returns NULL, usually because memory is short (`src/statement.rs:755`, `:777`, `src/raw_statement.rs:108`); a column or parameter name is not UTF-8 (`src/column.rs:146`, `src/statement.rs:468`); a timeout does not fit in 32 bits of milliseconds (`src/busy.rs:30`); `Assign::write_text`, which no type of this build calls, is used with a pragma (`src/types/assign.rs:336`) or runs out of memory or over the length limit (`src/util/sqlite3_str.rs:63` to `:66`; that SQLite then resets the length to zero is UNVERIFIED). A transaction or savepoint with `DropBehavior::Panic` panics when it is dropped (`src/transaction.rs:226`, `:352`).
+**6. Panics.** The busy callback catches panics (`src/busy.rs:65`). A panic in a destructor called by SQLite (`src/util/mod.rs:26`) ends the process, because an `extern "C"` function does not unwind (UNVERIFIED for the toolchain). A normal caller can meet a panic in these cases: SQLite returns NULL, usually because memory is short (`src/statement.rs:755`, `:777`, `src/raw_statement.rs:108`); a column or parameter name is not UTF-8 (`src/column.rs:146`, `src/statement.rs:468`); a timeout does not fit in 32 bits of milliseconds (`src/busy.rs:30`); `Assign::write_text`, which no type of this build calls, is used with a pragma (`src/types/assign.rs:336`) or runs out of memory or over the length limit (`src/util/sqlite3_str.rs:63` to `:66`; that SQLite then resets the length to zero is UNVERIFIED). A transaction or savepoint with `DropBehavior::Panic` panics when it is dropped (`src/transaction.rs:226`, `:352`). `Row::get_unwrap` and `Row::get_ref_unwrap` panic where `get` and `get_ref` return an error, for example on a stored value of another type (`src/row.rs:264`, `:345`).
 
 **7. Text bound as `CString` or `&'static CStr` is stored as other text.** With `modern_sqlite`, which this build turns on, these types pass the encoding `SQLITE_UTF8 | SQLITE_UTF8_ZT`, which is 17 (`src/types/to_sql.rs:343`, `:361`, `:371`). `sqlite3_bind_text64` takes only 1 or 16 as UTF-8: for the value 17 it cuts the length to an even number, and the conversion to the encoding of the database then reads the bytes as UTF-16 big-endian (`sqlcipher.c` of `sqlcipher-src` 421.0.0: `sqlite3_bind_text64` at :95585, `bindText` at :95416, `sqlite3VdbeMemTranslate` at :36607). A non-empty value is stored as other text without an error, and a value of one byte becomes empty. This was found by reading and has not been run: no test binds these types. By reading, memory stays valid. The plain SQLite 3.55.0 that `libsqlite3-sys` 0.41.0 also carries, which this build does not compile, takes the same two values only and converts in the same way (`sqlite3/sqlite3.c`, `sqlite3_bind_text64`, `sqlite3VdbeMemSetStr`, `sqlite3VdbeMemTranslate`), so this is a fault of `rusqlite` and not a gap between the two SQLite versions. On 2026-12-27 the default branch of `rusqlite` had the same three lines, 0.44.0 was its latest release, and a search of its issues and pull requests for `UTF8_ZT` found nothing. The calling code must bind `&str` for text and `&[u8]` for bytes, and never a `CString` or `&CStr`. A smaller point stands beside it: `ValueRef::Text` is bound with the UTF-8 flag and without a check, although the contract stated at `src/types/assign.rs:163` asks for well-formed UTF-8; SQLite is documented to stay memory safe with such text (UNVERIFIED), and on the way back the crate checks UTF-8 before it makes a `str` (`src/types/value_ref.rs:87`).
 
@@ -94,6 +96,7 @@ These are the conditions that the findings put on product code. No decision reco
 | Bind `&str` for text and `&[u8]` for bytes; never bind a `CString` or `&CStr` | Finding 7 |
 | Overwrite `Data::Owned` before it is dropped, also on error paths; treat `Data::Shared` as an error for an export | Finding 4 |
 | Read secret columns with `Row::get_ref` and copy them once into a wiped buffer | Finding 4 |
+| Use `get` and `get_ref`, never `get_unwrap` or `get_ref_unwrap` | Finding 6 |
 | Do not format rows, values (`Value`, `ValueRef`), statements, batches, expanded SQL or raw errors of the crate into logs or replies | Finding 5 |
 | Use fixed SQL text only; text after a NUL byte in SQL is ignored without an error in `execute_batch` (`src/lib.rs:538`; UNVERIFIED for the C side) | Findings 5 and 9 |
 | Do not change the key with `rekey` while a statement of the connection is active; `key` takes only `&self`, so the compiler does not prevent it | `src/codec.rs:11`; the effect is UNVERIFIED |
@@ -156,10 +159,23 @@ None of these files was read. Turning on any of the features needs a new reading
 | `src/vtab/array.rs`, `src/vtab/csvtab.rs`, `src/vtab/series.rs` | 4, 4, 4 | `src/lib.rs:146`, then `src/vtab/mod.rs:1609`, `:1611`, `:1613` |
 | `src/vtab/vtablog.rs` | 8 | `src/lib.rs:146`, `src/vtab/mod.rs:1615`, tests only |
 
+The eight files outside `src/` are example and test programs (`Cargo.toml`, the `[[example]]` and `[[test]]` sections). Cargo does not compile them when another package builds `rusqlite`. None of them was read.
+
+| File | Lines |
+|---|---|
+| `examples/load_extension.rs` | 1 |
+| `examples/loadable_extension.rs` | 3 |
+| `examples/persons/main.rs` | 1 |
+| `tests/auto_ext.rs` | 6 |
+| `tests/config_log.rs` | 2 |
+| `tests/deny_single_threaded_sqlite_config.rs` | 1 |
+| `tests/hook_no_mem.rs` | 3 |
+| `tests/vtab.rs` | 3 |
+
 ## What reading could not settle
 
 - **The C side.** Whether SQLite and SQLCipher keep the contracts used here was not checked: who frees client data when `sqlite3_set_clientdata` fails, who frees the buffer when `sqlite3_deserialize` fails, that read-only static data is never written, and that column pointers stay valid until the next step. An error in any of these would turn sound Rust code into a double free or a use after free.
 - **Page errors in `sqlite3_serialize`.** From memory of its source, a page that cannot be read is replaced by zeros without an error (UNVERIFIED). If that holds, a direct serialization of a damaged encrypted database can succeed with missing data. An export should be checked after it is made.
 - **The declarations.** The types, constants and variable-argument declarations of `libsqlite3-sys` were not compared with this code. On `aarch64-apple-darwin` a variable-argument function that is declared as an ordinary one would get wrong arguments (`src/config.rs:101`, `:130`).
 - **Undefined behaviour in practice.** Findings 1 and 2 were not reproduced. No tool such as Miri or a sanitizer was used.
-- **Not read:** the 20 files above, the test code of the compiled files, `src/transaction.rs`, `src/types/mod.rs`, `src/types/value.rs`, most of `src/params.rs` and part of `src/types/from_sql.rs` (none of them holds the word), the examples, tests and benches of the package, and the `unsafe` code of the dependencies `libsqlite3-sys`, `smallvec`, `bitflags`, `fallible-iterator` and `fallible-streaming-iterator`.
+- **Not read:** the 20 files above, the test code of the compiled files, `src/transaction.rs` and `src/types/value.rs` apart from the lines cited above, `src/types/mod.rs`, `src/util/param_cache.rs`, most of `src/params.rs` and part of `src/types/from_sql.rs` (none of them holds the word), the examples, tests and benches of the package, and the `unsafe` code of the dependencies `libsqlite3-sys`, `smallvec`, `bitflags`, `fallible-iterator` and `fallible-streaming-iterator`.
