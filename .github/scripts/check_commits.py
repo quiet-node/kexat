@@ -192,6 +192,11 @@ def commit_problems(sha):
     return text.split("\n", 1)[0], problems
 
 
+def quoted(text):
+    """Return the text as a JSON string that holds no "##[", which the runner reads as a command anywhere in a line."""
+    return json.dumps(text).replace("##[", "##\\u005b")
+
+
 def main(argv):
     if len(argv) != 3:
         print("::error::usage: check_commits.py BASE HEAD")
@@ -206,10 +211,10 @@ def main(argv):
     failed = 0
     for sha, title, problems in results:
         if not problems:
-            print(f"ok    {sha} {json.dumps(title)}")
+            print(f"ok    {sha} {quoted(title)}")
             continue
         failed += 1
-        print(f"FAIL  {sha} {json.dumps(title)}")
+        print(f"FAIL  {sha} {quoted(title)}")
         for problem in problems:
             print(f"::error::Commit {sha}: {problem}.")
     if failed:
