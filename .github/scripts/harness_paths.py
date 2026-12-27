@@ -140,7 +140,7 @@ def changed_entries(base, head):
     Renames are off, so a rename lists both names. Paths that are not UTF-8 keep their
     bytes as surrogate escapes, so they are still classified.
     """
-    out = git("diff", "--no-renames", "--no-abbrev", "--raw", "-z", base, head, "--")
+    out = git("diff", "--no-renames", "--ignore-submodules=none", "--no-abbrev", "--raw", "-z", base, head, "--")
     fields = out.split(b"\0")
     if fields and fields[-1] == b"":
         fields.pop()
