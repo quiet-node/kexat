@@ -498,6 +498,18 @@ class Jobs(unittest.TestCase):
             self.assertEqual(self.run_job(*arguments), (1, "##[error]usage: run_experiment_crates.py build MAIN BASE HEAD, or run_experiment_crates.py lock\n"))
         self.assertEqual(len(set(self.tokens)), 4)
 
+    def test_lock_file_job_and_the_manifest_of_the_crate_list(self):
+        folder = "third_party/crypto-crates/lock"
+        good = '[package]\nname = "crate-list"\n[workspace]\n[dependencies]\nsha2 = { version = "=0.11.3" }\n'
+        self.commit({f"{folder}/Cargo.toml": good.replace('"=0.11.3"', '"=0.11.3", git = "https://x.invalid/a"')})
+        status, output = self.run_job("lock", WORKSPACE=folder, UPDATES="")
+        self.assertEqual((status, self.commands()), (1, []), output)
+        self.assertIn("##[error]a dependency of the crate list is not one version from crates.io\n", output)
+        self.commit({f"{folder}/Cargo.toml": good})
+        status, output = self.run_job("lock", WORKSPACE=folder, UPDATES="")
+        self.assertEqual(status, 0, output)
+        self.assertEqual([command for command, _, _ in self.commands()][-1], ["cargo", "generate-lockfile", "--manifest-path", f"{folder}/Cargo.toml"])
+
     def test_lock_file_job(self):
         self.commit(WORKSPACE | {f"{FOLDER}/Cargo.lock": "##[group]text of the branch\nversion = 4\n"})
         status, output = self.run_job("lock", WORKSPACE=FOLDER, UPDATES="cc@1.2.60=1.2.50 ring@0.17.15=0.17.14")

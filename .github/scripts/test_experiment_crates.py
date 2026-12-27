@@ -175,7 +175,7 @@ class Places(Cases):
         for text in (good + "[patch.crates-io]\n", good + "[replace]\n", good + "[build-dependencies]\n", good + "[target.a.dependencies]\n", swap(good, "[workspace]\n", '[workspace]\nmembers = ["../x"]\n')):
             self.refused(more, ec.check_list_manifest, text.encode())
         version = 'version = "=0.11.3"'
-        for other in (version + ', git = "https://x.invalid/a"', version + ', path = "../x"', version + ', registry = "x"', 'version = "0.11.3"', 'path = "../x"'):
+        for other in (version + ', git = "https://x.invalid/a"', version + ', path = "../x"', version + ', registry = "x"', 'version = "0.11.3"', 'version = "=0.11"', 'version = "=0"', 'path = "../x"'):
             self.refused("a dependency of the crate list is not one version from crates.io", ec.check_list_manifest, swap(good, version, other).encode())
         self.refused("a dependency of the crate list is not one version from crates.io", ec.check_list_manifest, (good + 'sha1 = "=0.11.0"\n').encode())
 

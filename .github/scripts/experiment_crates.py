@@ -152,7 +152,7 @@ def check_list_manifest(data):
     need(set(document) <= {"package", "workspace", "dependencies"} and document.get("workspace") == {}, "the manifest of the crate list holds more than a package, an empty workspace and dependencies")
     dependencies = document.get("dependencies", {})
     need(isinstance(dependencies, dict) and all(
-        isinstance(value, dict) and set(value) <= {"version", "default-features", "features"} and str(value.get("version", "")).startswith("=")
+        isinstance(value, dict) and set(value) <= {"version", "default-features", "features"} and str(value.get("version", ""))[:1] == "=" and FULL_VERSION.fullmatch(value["version"][1:])
         for value in dependencies.values()), "a dependency of the crate list is not one version from crates.io")
 
 
