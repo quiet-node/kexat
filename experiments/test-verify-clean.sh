@@ -278,17 +278,19 @@ publish_faults() {
         echo "the step Publish was changed. Read it again: the full check runs only in the test account; the checksum comes from there; nothing from experiments/ runs on the copy; nothing is published on a difference; and the command is tried before its first use on macOS. Then put the new value, $value, into this test in the same pull request"
 }
 
-# Prints a fault if the lines under folder $1 that give check-report.sh arguments are not these
-# four. It may run only in the test account (PD-152). Its first argument is the name of a spike,
-# which starts with a capital letter, so a small letter after its name is prose.
+# Prints a fault if the lines under folder $1 that give check-report.sh arguments, or send it
+# through a pipe, are not these five. It may run only in the test account (PD-152). Its first
+# argument is the name of a spike, which starts with a capital letter, so a small letter after its
+# name is prose.
 call_faults() {
     calls="$(find "$1" -name .git -prune -o -type f ! -name 'test-*.sh' -exec \
-        grep -ahE "check-report\.sh[\"']?[[:space:]]+[^[:lower:][:space:]|]" {} + | LC_ALL=C sort)"
+        grep -ahE "check-report\.sh[\"']?[[:space:]]+[^[:lower:][:space:]]" {} + | LC_ALL=C sort)"
     [ "$calls" = '    echo "usage: check-report.sh <spike> <report folder> [<names file>]" >&2
   experiments/check-report.sh <spike> ~/Public/report ~/private-names.txt
+  git fetch origin main && git cat-file blob origin/main:experiments/check-report.sh | cmp - experiments/check-report.sh; echo "exit status $?"
 #        check-report.sh <spike> <report folder>                 no search for names
 # Usage: check-report.sh <spike> <report folder> <names file>' ] ||
-        printf 'the lines that give check-report.sh arguments are not the four that this test lists:\n%s\n' "$calls"
+        printf 'the lines that give check-report.sh arguments or pipe it are not the five that this test lists:\n%s\n' "$calls"
 }
 
 # $1 is a label, $2 a sed script that breaks the file $3 of a copy of the guide, $4 the check that
@@ -332,7 +334,7 @@ if [ -z "$faults" ]; then
     expect_fault "a comparison without its limit" 's/do not hold against a program/hold against a program/' CLEANUP.md
     expect_fault "a report that is not checked" 's/check-report\.sh <spike> ~/cat ~/' CLEANUP.md
     expect_fault "a step Publish with the checksum of the copy" 's/that the script printed in the test account/of the copy/' CLEANUP.md publish_faults
-    expect_fault "a run of the check of the report on the copy" 's/^1\. After a host run/1. Run `experiments\/check-report.sh "<spike>" "<copy>"`. After a host run/' CLEANUP.md call_faults
+    expect_fault "a run of the check of the report on the copy" 's/^1\. After a host run/1. Run `"experiments\/check-report.sh" "<spike>" "<copy>"`. After a host run/' CLEANUP.md call_faults
     expect_fault "commits that nobody reads" 's/git log --format=raw/git log --oneline/' CLEANUP.md
     expect_fault "a commit corrected after it is public" 's/corrected before the push/corrected later/' CLEANUP.md
     expect_fault "encoded data that nobody checks" 's/for each encoded block, check/look/' CLEANUP.md
