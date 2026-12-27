@@ -23,7 +23,7 @@ stop() { # what is wrong
 pinned . "$CHECKED"
 
 # ---- The stand-ins of stat and ls ----
-# A form that they do not know is noted as a call with no stand-in, and ends the test like one.
+# A call whose first words they do not know is noted as a call with no stand-in, and ends the test like one.
 mkdir "$tmp/macos" "$tmp/F3-S3" || stop 'no folders for the stand-ins and the copy'
 stub() { # name of the program; the body is the input, where REAL is the program of the machine
     local body real
