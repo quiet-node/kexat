@@ -339,37 +339,42 @@ class Floor(unittest.TestCase):
         # without its counterpart all fail here.
         rules = cpc.parse_table(cpc.read_capped(REPO / cpc.TABLE_PATH))
         classed = {"folder": {}, "name": {}, "file": {}}
-        for rule in rules:
-            if rule.cls or rule.approval:
-                pattern = rule.pattern
-                kind = "name" if pattern.kind != "anchored" else "folder" if pattern.is_dir else "file"
-                key = pattern.text if kind == "name" else "/".join(pattern.segments)
-                classed[kind][key] = (rule.cls, rule.approval)
         paths = {path: (cls, approval) for path, cls, approval in cpc.FLOOR}
+        for rule in rules:
+            pattern = rule.pattern
+            kind = "name" if pattern.kind != "anchored" else "folder" if pattern.is_dir else "file"
+            key = pattern.text if kind == "name" else "/".join(pattern.segments)
+            if rule.cls or rule.approval or (kind == "file" and key in paths):
+                classed[kind][key] = (rule.cls, rule.approval)
         self.assertEqual({k: (cls, approval) for k, cls, approval in cpc.FOLDER_FLOOR}, classed["folder"])
         self.assertEqual({k: (cls, approval) for k, cls, approval in cpc.NAME_FLOOR}, classed["name"])
         self.assertEqual({path: paths.get(path) for path in classed["file"]}, classed["file"])
         self.assertEqual({path: cpc.classify(rules, path) for path in paths}, paths)
 
     def test_a_weaker_class_or_approval_is_reported(self):
-        held = ["S2 maintainer /a/", "S2 maintainer *.x"]
+        # Two entries in every list, so a loop that skips one is seen.
+        held = ["S3 maintainer /c/", "S2 maintainer /a/s/", "S3 maintainer *.z", "S2 maintainer *.x"]
         # Stronger rules elsewhere, which must not stand in for the held ones.
-        others = ["S3 maintainer /b/", "S3 maintainer *.y"]
+        others = ["S3 maintainer /b/", "S3 maintainer /a/t/", "S3 maintainer *.y"]
         floors = {
-            "FLOOR": (("a/f.x", 2, True),),
-            "FOLDER_FLOOR": (("a", 2, True),),
-            "NAME_FLOOR": (("*.x", 2, True),),
+            "FLOOR": (("c/f.z", 3, True), ("a/s/f.x", 2, True)),
+            "FOLDER_FLOOR": (("c", 3, True), ("a/s", 2, True)),
+            "NAME_FLOOR": (("*.z", 3, True), ("*.x", 2, True)),
         }
+        high, low = ["c/f.z", "folder c/", "name *.z"], ["a/s/f.x", "folder a/s/", "name *.x"]
         with mock.patch.multiple(cpc, **floors):
             self.assertEqual(cpc.check_floor(table(*held, *others)), [])
             for lines, broken in (
-                (("S1 maintainer /a/", "S1 maintainer *.x"), ("a/f.x", "folder a/", "name *.x")),
-                (("S2 - /a/", "S2 - *.x"), ("a/f.x", "folder a/", "name *.x")),
-                (("S2 maintainer /a/f.x", "S2 maintainer /a/sub/", "S2 maintainer *.x"), ("folder a/",)),
+                (("S2 maintainer /c/", held[1], "S2 maintainer *.z", held[3]), high),
+                ((held[0], "S1 maintainer /a/s/", held[2], "S1 maintainer *.x"), low),
+                ((held[0], "S2 - /a/s/", held[2], "S2 - *.x"), low),
+                # The folder rule narrowed: the single path stays held.
+                ((held[0], "S2 maintainer /a/s/f.x", "S2 maintainer /a/s/sub/", held[2], held[3]), ["folder a/s/"]),
             ):
                 with self.subTest(lines=lines):
                     errors = cpc.check_floor(table(*lines, *others))
-                    self.assertEqual([e.split("floor broken for ")[1].split(":")[0] for e in errors], list(broken))
+                    found = [e.split("floor broken for ")[1].split(":")[0] for e in errors]
+                    self.assertEqual(sorted(found), sorted(broken))
 
 class CodeOwners(unittest.TestCase):
     TABLE = ("S2 - /a/", "S0 maintainer /a/b/", "S3 maintainer *.x")
