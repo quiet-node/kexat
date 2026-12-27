@@ -10,7 +10,15 @@ set -u
 unset CDPATH
 here="$(cd "$(dirname "$0")" && pwd)" || exit 1
 work="$(mktemp -d)" || exit 1
-trap 'rm -rf "$work"' EXIT
+second=
+trap '[ -z "$second" ] || kill "$second" 2> /dev/null; rm -rf "$work"' EXIT
+# The cases run under the sh of the machine. Where that sh cannot name a program that is missing, they run a second
+# time beside it, with the copy under bash, in a process with its own temporary folder.
+copy_shell="${1:-sh}"
+if [ "$copy_shell" = sh ] && [ "$(uname)" != Darwin ]; then
+    sh "$here/test-host.sh" bash > "$work/second" 2>&1 &
+    second=$!
+fi
 cd "$work" || exit 1
 mkdir -p bin scripts Applications Volumes/UTM/UTM.app/Contents/Resources/qemu
 echo app > Volumes/UTM/UTM.app/Contents/Info.plist
@@ -309,9 +317,6 @@ pinned "$here" "$CHECKED_HOST" host.sh
 mkdir changed && cp "$here/host.sh" changed/ && echo 'kexat-new-call 2> /dev/null' >> changed/host.sh ||
     stop 'cannot write the failing cases'
 stops 'a changed host.sh ends the test' pinned changed "$CHECKED_HOST" host.sh
-# The cases start the copy with bash, so this keeps the reading of host.sh by the sh of this machine.
-sh -n "$here/host.sh"
-check 'the sh of this machine reads host.sh' $?
 # A second net behind it: the lines of host.sh that name PATH or a folder of programs.
 filed named <<'NAMED'
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -338,10 +343,10 @@ Guest Computer
 "
 typed="$usual"
 script="$work/scripts/host.sh"
-# A name for which there is no stand-in: bash 4 or newer calls command_not_found_handle also where the call discards
-# its error text, and the run then ends the test. The copy runs under bash in its POSIX mode for that, as the sh of
-# macOS is bash. The function does not see a name that holds a slash, that exec starts or that a program other than
-# bash starts. bash 3.2 of macOS has no such function: there the pinned file and the reading stand.
+# A name for which there is no stand-in: in the pass under bash, bash 4 or newer calls command_not_found_handle also
+# where the call discards its error text, and the run then ends the test. The function does not see a name that holds
+# a slash, that exec starts or that a program other than bash starts. bash 3.2 of macOS has no such function: there
+# the pinned file and the reading stand.
 export MISSING="$work/missing"
 caught='command_not_found_handle() {
     printf "%s\n" "$1" >> "$MISSING"
@@ -354,7 +359,11 @@ run() { # the arguments of host.sh. The caller sets the variables of the stand-i
     : > "$CALLS"
     rm -f "$MISSING"
     status=0
-    printf '%s' "$typed" | env HOME="$home" /bin/bash --posix -c "$caught" "$script" "$@" > "$work/said" 2>&1 || status=$?
+    if [ "$copy_shell" = bash ]; then
+        printf '%s' "$typed" | env HOME="$home" /bin/bash --posix -c "$caught" "$script" "$@" > "$work/said" 2>&1 || status=$?
+    else
+        printf '%s' "$typed" | env HOME="$home" /bin/sh "$script" "$@" > "$work/said" 2>&1 || status=$?
+    fi
     [ ! -e "$MISSING" ] || stop "host.sh $* calls a program that has no stand-in: $(head -n 1 "$MISSING")"
     # A command that is not in bin/ was called: a fault of host.sh, whatever the case expects.
     if grep -qi 'not found$' "$work/said"; then
@@ -368,7 +377,7 @@ with() { # one variable for a stand-in, then the command
     "$@"
     unset "$given"
 }
-if [ "$(uname)" != Darwin ]; then
+if [ "$copy_shell" = bash ]; then
     new_home
     awk '{ print } $0 == "export PATH LC_ALL" { print "kexat-new-call 2> /dev/null" }' "$script" > cases/new-call.sh &&
         [ "$(grep -c '^kexat-new-call' cases/new-call.sh)" = 1 ] || stop 'cannot write the failing cases'
@@ -1295,6 +1304,15 @@ stopped 'verify-clean.sh is missing'
 check "after stops when verify-clean.sh is missing" $?
 mv scripts/kept scripts/verify-clean.sh
 
+if [ -n "$second" ]; then
+    wait "$second"
+    second_status=$?
+    second=
+    echo '---- the second pass, the copy under bash ----'
+    cat "$work/second"
+    [ "$second_status" -eq 0 ]
+    check 'the second pass, the copy under bash, passed' $?
+fi
 if [ "$failures" -ne 0 ]; then
     echo "$failures checks failed"
     exit 1
