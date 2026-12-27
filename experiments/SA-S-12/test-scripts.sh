@@ -55,6 +55,11 @@ if ! opening build.sh '^build_in genuine ' 'echo STARTED; exit 0' >"$tmp/build.s
   echo "FAILED: the end of the opening lines was not found, so nothing was run"
   exit 2
 fi
+# A copy that sets a search path or names a program by its path would pass the stand-ins by.
+if grep -nE '(PATH=|(^|[;&|(] *)/(usr/)?s?bin/)' "$tmp"/{build,admin-setup,admin-run,part}.sh; then
+  echo "FAILED: a copy of a script can reach a real program, so nothing was run"
+  exit 2
+fi
 
 root="/Library/Application Support/KexatSpike"
 open_script() { # script, the one thing that differs from an allowed start (NAME=value), arguments
@@ -63,7 +68,7 @@ open_script() { # script, the one thing that differs from an allowed start (NAME
   if [ "$script" = build.sh ]; then my_id=501; fi
   if [ "$script" = admin-run.sh ] || [ "$script" = part.sh ]; then exists="$root/.accounts"; fi
   env HOME="$tmp" GUEST=1 MY_ID="$my_id" EXISTS="$exists" RUST="rustc 1.100.1 (stub)" ACCOUNT=none PLISTS=no \
-    FILES="$tmp" SUDO_UID=501 SUDO_GID=20 MISSED="$tmp/missed" PATH="$tmp/bin" "$differs" \
+    FILES="$tmp" SUDO_UID=501 SUDO_GID=20 MISSED="$tmp/missed" PATH="$tmp/bin" TMPDIR="$tmp" "$differs" \
     /bin/bash "$tmp/$script" "$@" </dev/null 2>&1
 }
 starts() { # description, script, the whole answer, arguments
