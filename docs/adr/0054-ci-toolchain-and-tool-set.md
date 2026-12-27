@@ -616,3 +616,20 @@ Evidence:
 - `rustup` 1.29.3 takes the name of a toolchain or an absolute path as the value of `RUSTUP_TOOLCHAIN`: VERIFIED 2026-12-27 by reading (`rust-lang/rustup`, tag `1.29.3`, `src/config.rs`, `src/toolchain/names.rs`).
 - A job of this repository for `macos-26` that had nothing to build waited 15 minutes without getting a runner and was then cancelled: VERIFIED 2026-12-27 (run 52049587483, job `experiment-crates-macos`).
 - The file paths on a GitHub-hosted runner are not static, and a job that is run again alone can use the outputs that other jobs had in the earlier attempt: VERIFIED 2026-12-27 (`github/docs`, commit `4810584f`, `content/actions/reference/runners/github-hosted-runners.md` and `content/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs.md`).
+
+## Amendment (2026-12-27): the lock-file job also writes the lock file of the crate list
+
+Proposed 2026-12-27. It is accepted under PRD PD-112 with the CTO session's approval comment that names the head commit of the pull request that adds this section. It has no effect before that. Everything above stays as written and is read with this amendment.
+
+**Context.** Ticket #349 asks that the crate list of the ADR 0045 amendment with the exact versions is compared with a lock file that Cargo wrote, and PRD PD-152 allows no lock file on a development machine. The lock-file job of the amendment of 2026-12-25 writes one on a GitHub-hosted runner, but takes only the folders of F2/S-6 and SA/S-12.
+
+**Decision.**
+
+- **Folder.** The lock-file job also takes `third_party/crypto-crates/lock/`. The build job does not take it.
+- **What the folder holds.** A `Cargo.toml` with its own `[workspace]` table, which names the direct crates of the ADR 0045 amendment, each with an `=` version and the features that Kexat asks for, and an empty `src/lib.rs`, without which Cargo refuses the manifest. Both files are data for this job: nothing compiles them, no build of a product or a test includes them, and they admit no crate.
+- **Commands.** The two that the job already runs: `cargo generate-lockfile`, then one `cargo update --precise` for each typed package. The typed versions come from the tables of the ADR 0045 amendment. Nothing is built, and no package of a registry is downloaded.
+- **Comparison.** The lock file is for all systems, so it holds packages that this list does not. The audit record states, by reading the log, the SHA-256 of the lock file and every difference from the list and from the packages that the ADR 0045 amendment names as not compiled. The lock file is not committed.
+
+**Not taken.** A new workflow or tool: the job does this already. A lock file written on a development machine: PRD PD-152. Adding the folder to the folders of the build job: it would let an entry on `main` build a list that no ADR admits.
+
+**Evidence.** The facts about `cargo generate-lockfile` and `cargo update` are those of the amendment of 2026-12-25 ("Evidence"). UNVERIFIED: that Cargo resolves the same list, which is what the run finds out.
