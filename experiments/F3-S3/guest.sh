@@ -37,7 +37,7 @@ screen="$HOME/kexat-screen"
 output=kexat-spike-F3-S3
 package="$HOME/F3-S3-output.txt"
 [ -d "$screen" ] && [ ! -L "$screen" ] || die "$screen is missing: README.md step 2 makes it"
-if [ -e "$package" ] || [ -L "$package" ]; then die "$package exists: this guest is finished. To make the package again, first rename this one, then run guest.sh package (README.md, step 13)"; fi
+if [ -e "$package" ] || [ -L "$package" ]; then die "$package exists, so guest.sh starts nothing. To make the package again, first rename this one, then run guest.sh package (README.md, step 13)"; fi
 
 # The screen texts are the record of what was done: NN-<mode>-<setup, check or probe>.txt.
 count=0
@@ -96,7 +96,7 @@ step() {
 # Whether the screen file $1 is that of a step that ended with status 0, and holds a line of the
 # pattern $2. A later call has only these files. A step that was broken off, or whose text could
 # not be saved, has not the last line, whatever else its file holds.
-went_well() { [ "$(tail -n 1 "$1" 2> /dev/null)" = "$ended 0" ] && grep -qE -- "$2" "$1"; }
+went_well() { [ "$(tail -n 1 "$1" 2> /dev/null)" = "$ended 0" ] && holds "$2" "$1"; }
 
 # Writes the package of README.md step 13, with the plain files of that step that are not
 # empty: a step that was broken off can leave an empty one, and host.sh takes that for a loss.

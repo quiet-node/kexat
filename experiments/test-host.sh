@@ -46,11 +46,12 @@ for tool in awk cat cut dirname grep head mkdir sed sort tail tr wc; do
     chmod +x "bin/$tool"
 done
 
-# ---- Stand-ins. Each notes its call, and fails without a word if FAILS is a pattern of it. ----
+# ---- Stand-ins. Each notes its call. ----
+# It fails without a word if FAILS is a pattern of the call, and after its work if FAILS_LATE is.
 macos=pbcopy
 stub() {
     macos="$macos|$1"
-    { printf '#!/bin/sh\nPATH=/usr/bin:/bin\necho "%s $*" >> "$CALLS"\n[ -z "${FAILS-}" ] || case "%s $*" in $FAILS) exit 1 ;; esac\n' "$1" "$1"; cat; } > "$work/bin/$1"
+    { printf '#!/bin/sh\nPATH=/usr/bin:/bin\necho "%s $*" >> "$CALLS"\n[ -z "${FAILS-}" ] || case "%s $*" in $FAILS) exit 1 ;; esac\n[ -z "${FAILS_LATE-}" ] || case "%s $*" in $FAILS_LATE) trap "exit 1" 0 ;; esac\n' "$1" "$1" "$1"; cat; } > "$work/bin/$1"
     chmod +x "$work/bin/$1"
 }
 # Two of them are the real tools.
@@ -501,7 +502,7 @@ closed='^find: .*: (Permission denied|Operation not permitted|No such file or di
         said="$(ssh-keygen -F "$address" 2>&1)"
             0:*) note 14 FOUND "the guest is in the list of known SSH hosts. To take it out: ssh-keygen -R $address" ;;
             *) note 14 FAILED "ssh-keygen -F failed" ;;
-        sort_lines 15 "$(printf '%s\n' "$now" | pick '^find: ' | pick -vE -- "$closed"; printf '%s\n' "$new")"
+        sort_lines 15 "$(printf '%s\n' "$now" | pick '^find: ' | pick -vE -- "$closed"; printf '%s\n' "$new" | pick -v '^find: '; printf '%s\n' "$new" | pick -E -- "$closed")"
         if version="$(defaults read "$utm_app/Contents/Info" CFBundleShortVersionString 2>&1)" && [ -n "$version" ]; then
 EOF
 check "each line of host.sh with a command of macOS is one that the test knows" $?
@@ -637,6 +638,8 @@ FAILS=security dump-trust-settings -s|"trust-system" failed|curl
 FAILS=pkgutil*|"receipts" failed|curl
 NO_SOURCES=1|"sleep" failed|curl
 PMSET=1|"sleep" failed|curl
+FAILS_LATE=pmset -g|"sleep" failed|curl
+FAILS_LATE=pmset -g custom|"sleep" failed|curl
 PMSET_SAYS=|"sleep" failed: pmset -g does not start with the heading "System-wide power settings:"|curl
 PMSET_SAYS=Currently in use:|does not start with the heading "System-wide power settings:"|curl
 PMSET_SAYS=System-wide power settings:|does not print the heading "Currently in use:"|curl
@@ -792,6 +795,11 @@ for typed in '' 'kxguest
     check "results stops when the typing ends after \"$(printf '%s' "$typed" | tr '\n' ' ')\"" $?
 done
 typed="$usual"
+prepared
+chmod 400 "$home/private-names.txt"
+run results 192.168.64.5
+stopped 'cannot write' && never ssh
+check "results stops when a name cannot be written into the note" $?
 # The same for a tool that fails, with a whole package.
 export PACKAGE="$work/whole.txt"
 while IFS='|' read -r tool words later; do
@@ -958,6 +966,7 @@ now|VERIFY=2|9|FAILED|1|did not end with status 1 or 3
 now|VERIFY=4|9|FAILED|1|did not end with status 1 or 3
 now|PS_EMPTY=1|9|FAILED|1|ps does not list this script
 now|FAILS=ps *|9|FAILED|1|ps does not list this script
+now|FAILS_LATE=ps *|9|FAILED|1|ps does not list this script
 now|RECEIPTS=com.apple.pkg.Core\ninvalid.kexat.spike.pkg|11|FOUND|1|new installer receipt: invalid.kexat.spike.pkg$
 now|RECEIPTS=com.apple.pkg.Core\ninvalid.kexat.spike.pkg|14|READ|1|: receipt or trust setting: invalid.kexat.spike.pkg$
 now|RECEIPTS=other|11|FAILED|1|is not whole
@@ -1085,10 +1094,12 @@ grep -v -e ^find: *|14|FOUND: name of the run; of these, only a clone of this re
 grep -v -e ^find: *|15|FOUND: new outside the home: grep failed
 grep -v -e ^find: *|16|READ: restore image: grep failed
 grep -E -- ^find: *|5 10 14 15 16|READ: not searched, open it in Finder and look: grep failed
+grep -E -- ^find: *|15|FOUND: new outside the home: grep failed
 grep -vE -- ^find: *|5 10 14 15 16|FAILED: no known message: grep failed
 grep -vE -- ^find: *|15|FOUND: new outside the home: grep failed
 grep -v ^find: *|10|FOUND: new app: grep failed
 grep -v ^find: *|14|READ: new since the run began: grep failed
+grep -v ^find: *|15|FOUND: new outside the home: grep failed
 grep -vxF -- *|10|FOUND: new app: grep failed
 grep -vxF -- *|14|READ: new since the run began: grep failed
 grep -vxF -- *|14|FOUND: name of the run; of these, only a clone of this repository may stay, checked as step 4.14 says: grep failed
@@ -1133,6 +1144,10 @@ fetched
 with 'TRUST_SAYS=The trust settings cannot be read.' run after
 ! grep -q 'the administrator has trust settings' "$home/answers.txt"
 check "after states nothing about trust settings that it could not read" $?
+fetched
+with 'FIND=outside;;fts_read: Input/output error' run after
+[ "$(grep -c 'no known message' "$home/answers.txt")" -eq 1 ]
+check "a new message that is not known is on the sheet once" $?
 fetched
 with CLIPBOARD=clipboard-text run after
 ! grep -rq clipboard-text "$home" "$work/said"

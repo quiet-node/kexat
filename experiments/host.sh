@@ -385,7 +385,8 @@ fetch_results() {
 # ---- after ----
 
 # One line for each finding: row, result, text. The results are "clean"; "READ", a list for
-# the owner to read or a folder to open; "FOUND"; and "FAILED", a listing that did not work.
+# the owner to read or a folder to open; "FOUND"; and "FAILED", a command that did not work or
+# a message that the script does not know.
 # "verdict" is the exit status for the worst of them.
 notes=""
 verdict=0
@@ -596,7 +597,7 @@ after() {
     if new_since_before 15 outside-home; then
         # A place that was closed before the run too can stay unread (CLEANUP.md step 4.15).
         note 15 clean "$(printf '%s\n' "$now" | grep -cE -- "$closed") places are closed to this account or went away; each new one is listed"
-        sort_lines 15 "$(printf '%s\n' "$now" | pick '^find: ' | pick -vE -- "$closed"; printf '%s\n' "$new")"
+        sort_lines 15 "$(printf '%s\n' "$now" | pick '^find: ' | pick -vE -- "$closed"; printf '%s\n' "$new" | pick -v '^find: '; printf '%s\n' "$new" | pick -E -- "$closed")"
         places='^/private/(var/|tmp/com\.apple\.launchd\.)'
         note_list 15 FOUND "new outside the home" "$(printf '%s\n' "$paths" | pick -vE -- "$places")"
         note_list 15 READ "new outside the home" "$(printf '%s\n' "$paths" | pick -E -- "$places")"

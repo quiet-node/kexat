@@ -26,7 +26,7 @@ commit='<commit>'
 folder="$(mktemp -d "$HOME/kexat-scripts.XXXXXX")" && cd "$folder" &&
 curl --proto '=https' -fsS --remote-name-all "https://raw.githubusercontent.com/quiet-node/kexat/$commit/experiments/{host.sh,verify-clean.sh,check-report.sh}" &&
 shasum -a 256 -c << 'EOF'
-cc2efd118d1cde3f968a93341699704b1c670a5c958e566a504eef9cef7a848f  host.sh
+dc8849c4ddf4f31331a6c762301e109f7aab49b7f328785abd5a99821f70041d  host.sh
 731b8469a86d3be9cb0f32691225c7de9ee9be06d93c178b385a759144aeee00  verify-clean.sh
 de1072cf1d036e2398fe5865823e1161af678087236c784e18fbd731ac5f4c05  check-report.sh
 EOF
@@ -45,7 +45,7 @@ The page and `git fetch origin main` rest on the same two things: GitHub over HT
 /bin/sh ./host.sh before
 ```
 
-It stops if a file of an earlier start, or `UTM.app` in `~/Applications` or `/Applications`, is there, and names it. Step 4.16 leaves UTM there, so before a second start delete `~/Applications/UTM.app` by hand first, if it is there.
+It stops if one of the files or folders that a first start of `before`, `results` or `after` makes, or `UTM.app` in `~/Applications` or `/Applications`, is there, and names it. Step 4.16 leaves UTM there, so before a second start delete `~/Applications/UTM.app` by hand first, if it is there.
 
 **Before the run,** write down the state that a later check compares with. For a host run, all of it is done by hand:
 
@@ -65,7 +65,7 @@ It stops if a file of an earlier start, or `UTM.app` in `~/Applications` or `/Ap
 /bin/sh ./host.sh after
 ```
 
-Start it once before the removals, to see what is there, and once after them. It removes nothing. It names each path that this comparison shows as new, down to three levels below the home folder, `/Applications`, `/Library` and `/Users/Shared`. It also names, at any depth in the home folder, what has `kexat` in its name, but not what lies inside it, and what lies directly in the folder of the scripts in use. From both it leaves out these exact paths: that folder, its three scripts, the files of the private note, its own files, UTM, the `Contents` folder in it and the folder that holds it. A folder that either of the two could not read is listed as `READ`: open it in Finder and look (rule 4). A clone of this repository that lies deeper under another name is not named, so look for it by hand; step 4.14 says when a clone may stay. A line break in the name of a file shows as `?`. The processes are listed for you to read (step 4.9). What it marks "by eye" or `READ` is checked by hand as the row says, and the answers stay the owner's.
+Start it once before the removals, to see what is there, and once after them. It removes nothing. It names each path that this comparison shows as new, down to three levels below the home folder, `/Applications`, `/Library` and `/Users/Shared`. It also names, at any depth in the home folder, what has `kexat` in its name, but not what lies inside it, and what lies directly in the folder of the scripts in use. From both it leaves out these exact paths: that folder, its three scripts, the files of the private note, its own files, UTM, the `Contents` folder in it and the folder that holds it. A folder that either of the two could not read is listed as `READ`, or as `FAILED` if the script does not know the message: open it in Finder and look (rule 4). A clone of this repository that lies deeper under another name is not named, so look for it by hand; step 4.14 says when a clone may stay. A line break in the name of a file shows as `?`. The processes are listed for you to read (step 4.9). What it marks "by eye" or `READ` is checked by hand as the row says, and the answers stay the owner's.
 
 **During the run,** write down each thing as it is made: every key and the app that made it, every copied key blob, captured ciphertext, app copy, command-line program, library, disk image, guest copy, snapshot and safety copy of a keychain file with its full path, every online account, cloud folder, drive, guest and shared folder that was used, and every setting that was changed. Add to `~/private-names.txt` the account name and computer name of every guest, and every email address, user name, network address and device name that the run used.
 

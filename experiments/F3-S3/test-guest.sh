@@ -178,7 +178,7 @@ expected="$(cd "$home" && printf '%s\n' kexat-screen/*.txt kexat-spike-F3-S3/*/{
     [ "$(printf '%s\n' "$expected" | wc -l)" -eq 18 ]
 check "the package after override holds exactly the files of README.md step 13" $?
 run override
-[ "$status" -eq 1 ] && calls '' && grep -q 'this guest is finished' "$tmp/said.txt"
+[ "$status" -eq 1 ] && calls '' && grep -q 'guest.sh starts nothing' "$tmp/said.txt"
 check "nothing runs after the package was made" $?
 
 # ---- The package alone ----
@@ -190,7 +190,7 @@ run package
 [ "$status" -eq 0 ] && calls '' && [ "$(packed | grep -c '^kexat-screen/')" -eq 5 ] && grep -qx ':a run by hand' "$home/F3-S3-output.txt"
 check "package makes the package again, with a run by hand after a FAIL, and starts nothing" $?
 run package
-[ "$status" -eq 1 ] && calls '' && grep -q 'this guest is finished' "$tmp/said.txt"
+[ "$status" -eq 1 ] && calls '' && grep -q 'guest.sh starts nothing' "$tmp/said.txt"
 check "package does not touch a package that exists" $?
 after baseline fda
 plain="$sentence"
@@ -236,7 +236,7 @@ check "guest.sh refuses a link in place of that folder" $?
 new_home
 ln -s /nowhere "$home/F3-S3-output.txt"
 run baseline
-[ "$status" -eq 1 ] && calls '' && grep -q 'this guest is finished' "$tmp/said.txt"
+[ "$status" -eq 1 ] && calls '' && grep -q 'guest.sh starts nothing' "$tmp/said.txt"
 check "guest.sh refuses beside a dead link in place of the package" $?
 new_home
 mv "$tmp/F3-S3/common.sh" "$tmp/F3-S3/kept"
@@ -448,6 +448,10 @@ export_only 'GREP_FAILS=*unproven*' baseline
 unset GRANT
 refused 'cannot search'
 check "a probe whose text could not be searched for the grant is not done" $?
+new_home
+export_only 'GREP_FAILS=*SETUP DONE*' baseline
+refused 'cannot search' && [ "$(tail -n 1 "$CALLS")" = setup ]
+check "a setup whose text could not be searched does not end the use of the guest" $?
 
 # ---- Checks and rights ----
 while read -r state words; do
