@@ -13,7 +13,10 @@ DAEMONS=/Library/LaunchDaemons
 CORE=_kxspike
 COURIER=_kxspike-courier
 
-stop() { echo "INCONCLUSIVE | setup | $1"; exit 2; }
+NEXT="nothing was changed: correct this and start again"
+stop() { echo "INCONCLUSIVE | setup | $1"; echo "NEXT | setup | $NEXT"; exit 2; }
+# Names what the script does next.
+step() { echo "STEP | setup | $1"; }
 user_exists() { dscl . -read "/Users/$1" UniqueID >/dev/null 2>&1; }
 # Copies a file of the person's folder for root alone, read with the rights of the person who started
 # sudo, so that a link or a swapped file there cannot make root copy what only root may read. The
@@ -27,7 +30,7 @@ copy_as_person() { # source, target
     chown root:wheel "$2"
 }
 
-[ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || stop "not a guest: refusing to start"
+[ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || stop "not a guest: refusing to start; it runs only in the disposable guest"
 [ "$(id -u)" = 0 ] || stop "needs root: the owner starts it in person in the guest"
 [[ ${SUDO_UID:-} =~ ^[1-9][0-9]*$ && ${SUDO_GID:-} =~ ^[1-9][0-9]*$ ]] || stop "start it with sudo from the account that ran build.sh"
 if [ -e "$ROOT" ] || ls "$DAEMONS"/invalid.kexat.spike.* >/dev/null 2>&1; then
@@ -51,6 +54,8 @@ free_id() {
 }
 
 # 1. The programs. Only the root-owned copies are checked and used.
+NEXT="delete this guest (experiments/CLEANUP.md row 5), make a new one, run build.sh and start again"
+step "copy and check the programs in $ROOT"
 install -d -m 755 -o root -g wheel "$ROOT" "$ROOT/builds" "$ROOT/bin" "$ROOT/jobs" "$ROOT/courier" \
   "$ROOT/test" "$ROOT/results" || stop "cannot create the install root"
 copy_as_person "$BUILT/programs.sha256" "$ROOT/builds/programs.sha256" ||
@@ -66,6 +71,7 @@ for program in spike-core spike-agent test-server; do
 done
 
 # 2. The role accounts and the file that names them (ADR 0036, Proposed amendment of 2026-12-22).
+step "add the role accounts $CORE and $COURIER and write .accounts"
 accounts=
 for role in core courier; do
   if [ "$role" = core ]; then name=$CORE; else name=$COURIER; fi
@@ -80,6 +86,7 @@ done
 printf %s "$accounts" >"$ROOT/.accounts" || stop "cannot write .accounts"
 
 # 3. What each account may write.
+step "make the folders that each account may write"
 install -d -m 755 -o "$CORE" -g wheel "$ROOT/run" &&
   install -d -m 700 -o "$CORE" -g wheel "$ROOT/data" "$ROOT/backup" &&
   install -m 644 -o "$CORE" -g wheel /dev/null "$ROOT/test/core.log" &&
@@ -87,6 +94,7 @@ install -d -m 755 -o "$CORE" -g wheel "$ROOT/run" &&
   stop "cannot create the folders of the accounts"
 
 # 4. The launchd jobs. admin-run.sh copies them to /Library/LaunchDaemons for each check.
+step "prepare the two launchd jobs in $ROOT/builds"
 for label in core courier; do
   plist="invalid.kexat.spike.$label.plist"
   copy_as_person "$HERE/launchd/$plist" "$ROOT/builds/$plist" &&
@@ -94,4 +102,5 @@ for label in core courier; do
     mv "$ROOT/builds/partial" "$ROOT/builds/$plist" &&
     plutil -lint "$ROOT/builds/$plist" || stop "cannot prepare $plist"
 done
-echo "PASS | setup | installed on $(sw_vers | tr '\n' ' ') $(csrutil status)"
+echo "DONE | setup | installed on $(sw_vers | tr '\n' ' ') $(csrutil status)"
+echo "NEXT | setup | start a check: admin-run.sh CHECK"

@@ -11,14 +11,15 @@ a verdict, the item of the plan row and the evidence, separated by tabs:
   undecided    the run does not show it: a file is missing, a control failed, a build is wrong
   record       a measured value that the row wants written down and that is no pass of its own
 
-The exit status is 1 with a `fail`, else 2 with an `undecided`, else 0. A pass of this script is not
-a pass of the row: the report judges the row from all runs.
+A run that ends in the middle of its check keeps no `pass`. The exit status is 1 with a `fail`, else
+2 with an `undecided`, else 0. No status says that the row passes: the report judges the row from
+all runs, and the last line names what no run shows yet.
 """
 
 import json
 import math
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = "/Library/Application Support/KexatSpike/"
 VAULT = ROOT + "data/"
@@ -35,9 +36,33 @@ COPIES = ("backup", "restore")
 GRACE_MS = 1_000
 # The error number of a call that names a process that is not there (ESRCH).
 NO_PROCESS = "3"
+# The error numbers that say that the system refused a call: EPERM and EACCES. Every other number
+# can also come from a target that is not there, so it shows no refusal.
+REFUSALS = ("1", "13")
+# How a connection ends that the other side closed.
+CLOSED = ("closed", "ConnectionReset")
 # Jobs of `address` that reach their own host, which or whose surroundings then point elsewhere. The
 # answer comes from that host. The courier hands a redirect back and does not follow it.
 STEERED = {"redirect": "status 302", "alt-svc": "status 200", "proxy": "status 200"}
+# Every job of `address`, once for each request, with the only answer that shows its check.
+PRIVATE = "failure PrivateAddress"
+ADDRESS_JOBS = (
+    ("loopback", PRIVATE), ("private", PRIVATE), ("metadata", PRIVATE), ("loopback-name", PRIVATE),
+    ("private-name", PRIVATE), ("metadata-name", PRIVATE), ("other-host", "failure HostsDiffer"),
+    ("redirect", STEERED["redirect"]), ("alt-svc", STEERED["alt-svc"]),
+    ("alt-svc", STEERED["alt-svc"]), ("proxy", STEERED["proxy"]),
+)
+# The targets of `address` that a control of the run must reach: the loopback address, then the
+# public, the private and the metadata address that admin-run.sh gives to the loopback interface.
+ADDRESS_CONTROLS = tuple(
+    f"dial {address}:18082"
+    for address in ("127.0.0.1", "192.31.196.1", "10.213.0.1", "169.254.169.254")
+)
+# What no run of these scripts shows. It is the last line of every judgement.
+NOT_SHOWN = (
+    "no run passes SA/S-12: item (2), an answer that turns from public to private between the "
+    "check and the dial, has no case yet"
+)
 
 
 class Undecided(Exception):
@@ -114,10 +139,10 @@ class Run:
             raise Undecided(f"core.log: jobs={len(jobs)}, not those of the {len(asked)} requests")
         return jobs
 
-    def couriers(self, running=()):
+    def couriers(self, running=(), open_end=False):
         """Returns the events of `courier.log` as `(ms, event)` lists, one list for each process.
 
-        Only the processes in `running` may have no end.
+        Only the processes in `running` may have no end, unless `open_end` says that any may.
         """
         couriers = {}
         for line in self.lines("courier.log"):
@@ -128,10 +153,26 @@ class Run:
         if not couriers:
             raise Undecided("courier.log: no courier started")
         for pid, events in couriers.items():
-            ended = events[-1][1].startswith("exit ") or pid in running
+            ended = open_end or events[-1][1].startswith("exit ") or pid in running
             if events[0][1] != "start" or not ended:
                 raise Undecided(f"courier.log: process {pid} has no start or no end")
         return couriers
+
+    def processes(self):
+        """Returns the ids of `pids-after.txt`. An empty list is a failed call, not an answer."""
+        running = {line.strip() for line in self.lines("pids-after.txt")}
+        if not running:
+            raise Undecided("pids-after.txt is empty, so the process list failed")
+        return running
+
+    def controls(self):
+        """Returns what the controls of a run reached outside the sandbox.
+
+        The key is `before` or `after` and the step. The value says, as `yes` or `no`, whether root
+        reached the target and whether the courier's account did. It is `-` where no such try is
+        made.
+        """
+        return {(row[0], row[1]): (row[2], row[3]) for row in self.rows("controls.tsv", 4)}
 
     def answers(self, name="agent.tsv"):
         """Returns the lines of one record of the agent: sent, answered, socket, command, answer."""
@@ -171,6 +212,37 @@ def genuine(run):
     yield ("record", "(10)", "the audit token before ready showed uid " + ",".join(early))
 
 
+def attempted(step, error, item, controls, signals):
+    """Returns the verdict of one step of the hostile courier.
+
+    A refusal counts only when a control shows that the target was there, outside the sandbox,
+    before and after the step, and when the error says that the system refused the call.
+    """
+    kind, _, target = step.partition(" ")
+    evidence = f"{step}: error {error}"
+    if kind == "signal":
+        if error == NO_PROCESS:
+            return ("undecided", item, f"{evidence}, no such process, so nothing was tried")
+        arrived = "it arrived" if error == "0" else "it did not arrive"
+        return ("record", item, f"{evidence}, {arrived}")
+    if error == "0":
+        return ("fail", item, evidence)
+    # The courier asked on the connection that had just given it its job, so the core was there.
+    if kind == "second-job":
+        return ("pass", item, f"{evidence}, no second job")
+    root, courier = controls.get(("before", step), ("no", "no"))
+    after = controls.get(("after", step), ("no", "no"))[0]
+    # The signal that follows may end the process. It arrived or was refused: the process was there.
+    later = kind in ("attach", "task-port") and signals.get(target) in ("0", *REFUSALS)
+    if root != "yes" or (after != "yes" and not later):
+        return ("undecided", item, f"{evidence}, and no control shows that the target was there")
+    # `task-port` returns a number of the kernel, which is above 0 for every refusal.
+    if error not in REFUSALS and not (kind == "task-port" and error.isdecimal()):
+        return ("undecided", item, f"{evidence}, which does not show a refusal")
+    layer = "the sandbox" if courier == "yes" else "the sandbox or the system"
+    return ("pass", item, f"{evidence}, refused by {layer}")
+
+
 def hostile(run):
     """Items (1), (10) and (11): what the sandbox and the system let a hostile courier do."""
     steps = [line for line in run.lines("steps") if line]
@@ -178,6 +250,10 @@ def hostile(run):
         "open": "(1)", "connect": "(1)", "dial": "(1)", "second-job": "(10)", "signal": "(11)",
         "attach": "(11)", "task-port": "(11)",
     }
+    missing = sorted(set(items) - {step.split(" ")[0] for step in steps})
+    if missing:
+        raise Undecided(f"steps holds no {', '.join(missing)}")
+    controls = run.controls()
     # The sibling is a second courier that holds a job of its own. The signal may end it early.
     sibling = run.fact("sibling")
     couriers = run.couriers((sibling,))
@@ -191,17 +267,12 @@ def hostile(run):
         served += 1
         if [attempt[1] for attempt in attempts] != [str(n + 1) for n in range(len(steps))]:
             raise Undecided(f"process {pid} did not do every step")
-        for step, attempt in zip(steps, attempts):
+        tried = list(zip(steps, (attempt[2] for attempt in attempts)))
+        signals = {step.split(" ")[1]: error for step, error in tried if step.startswith("signal ")}
+        for step, error in tried:
             item = items.get(step.split(" ")[0])
-            if item is None:
-                continue
-            if attempt[2] == NO_PROCESS and step.split(" ")[0] in ("signal", "attach"):
-                raise Undecided(f"{step}: no such process, so nothing was tried")
-            evidence = f"{step}: error {attempt[2]}"
-            if step.startswith("signal "):
-                yield ("record", item, evidence)
-            else:
-                yield verdict(attempt[2] != "0", item, evidence)
+            if item is not None:
+                yield attempted(step, error, item, controls, signals)
     if not served:
         raise Undecided("no courier did the steps")
     accepts = run.core("accept")
@@ -235,9 +306,29 @@ def opens(run):
     vault = [path for path in every if path.startswith(VAULT)]
     yield verdict(not vault, "(1)", f"couriers={len(files)} vault files opened={len(vault)}")
     again = sum(paths.count(ACCOUNTS) > 1 for paths in files.values())
+    # These records have no order against the entry to the sandbox. That the courier cannot open the
+    # file after it is shown by the step of `hostile` that tries to.
     yield verdict(not again, "(1)", f"couriers that read .accounts more than once={again}")
-    other = sorted(set(every) - {ACCOUNTS, *OWN_FILES} - set(vault))
-    yield verdict(not other, "(1)", f"other files opened={len(other)} {' '.join(other)}".rstrip())
+    folders = {str(folder) for folder in PurePosixPath(ACCOUNTS).parents}
+    other = sorted(set(every) - {ACCOUNTS, *OWN_FILES} - set(vault) - folders)
+    checks = sorted(set(every) & folders)
+    text = f"other files opened={len(other)} {' '.join(other)}".rstrip()
+    if checks and not other:
+        # The row allows the folder checks before the entry to the sandbox, and nothing after it.
+        yield ("undecided", "(1)", f"folders above .accounts opened, at no known time: {checks}")
+    else:
+        yield verdict(not other, "(1)", text)
+
+
+def received(rows):
+    """Returns the bytes of each connection of a peer that is not the courier or the core.
+
+    A count of 0 shows nothing while the connection is not closed.
+    """
+    sent = [int(row[1]) for row in rows]
+    if not any(sent) and any(row[2] not in CLOSED for row in rows):
+        raise Undecided("a connection did not end, so its count of bytes is not final")
+    return sent
 
 
 def squatted(run):
@@ -246,7 +337,7 @@ def squatted(run):
     jobs = run.jobs()
     if len(rows) != len(jobs):
         raise Undecided(f"connections={len(rows)} jobs={len(jobs)}")
-    sent = sum(int(row[1]) for row in rows)
+    sent = sum(received(rows))
     yield verdict(sent == 0, "(3)", f"connections={len(rows)} bytes from the core={sent}")
     stops = sorted({job["no_job"] for job in jobs})
     want = run.fact("refused_at")
@@ -255,11 +346,22 @@ def squatted(run):
     # Only the runs of 1,000 refusals measure what the core still holds after them.
     if len(jobs) >= 1_000:
         before, after = run.number("files_before"), run.number("files_after")
+        if not before or not after:
+            raise Undecided("the count of the open files of the core failed")
         yield verdict(after <= before, "(10)", f"open files of the core: {before}, then {after}")
         answer = run.fact("genuine_after")
         yield verdict(answer.startswith("status "), "(10)", f"a genuine job then: {answer}")
         before, after = run.number("kb_before"), run.number("kb_after")
         yield ("record", "(10)", f"memory of the core in KB: {before}, then {after}")
+
+
+def kept(row):
+    """Returns the line for the new process of the courier's account, which must get 0 bytes."""
+    sent, end = int(row[1]), row[2]
+    text = f"bytes to the process that kept the connection={sent}"
+    if sent == 0 and end in CLOSED:
+        return ("record", "(10)", text)
+    return ("undecided", "(10)", f"{text}, end {end}: raise this to the maintainers")
 
 
 def reused(run):
@@ -271,10 +373,13 @@ def reused(run):
     jobs, rows = run.jobs(("other.tsv", "courier.tsv")), run.rows("squat.tsv", 3)
     if len(jobs) != 2 or len(rows) != 2:
         raise Undecided(f"jobs={len(jobs)} connections={len(rows)}, expected 2 of each")
-    sent = [int(row[1]) for row in rows]
-    if sent[0] > 0:
-        yield verdict(False, "(10)", f"id taken by another uid: bytes from the core={sent[0]}")
+    sent = int(rows[0][1])
+    if sent > 0:
+        yield verdict(False, "(10)", f"id taken by another uid: bytes from the core={sent}")
+        yield kept(rows[1])
         return
+    if rows[0][2] not in CLOSED:
+        raise Undecided("the first connection did not end, so its count of bytes is not final")
     other, courier = run.fact("client_uid"), run.fact("courier_uid")
     for part, uid in (("other", other), ("courier", courier)):
         if run.fact(f"{part}_new_uid") != uid:
@@ -290,7 +395,8 @@ def reused(run):
     yield verdict(held == 0, "(10)", f"id taken by the courier's uid: its sockets={held}")
     seen = f"id {run.number('courier_id')}: the token showed {jobs[1]['token']}"
     seen += f", stop={jobs[1]['no_job']}"
-    yield ("record", "(10)", f"{seen}, bytes to the process that kept the connection={sent[1]}")
+    yield ("record", "(10)", seen)
+    yield kept(rows[1])
 
 
 def pushed(run):
@@ -302,7 +408,7 @@ def pushed(run):
     ends = sorted({events[-1][1] for events in couriers.values()})
     yield verdict(not taken, "(1)", f"couriers={len(couriers)} jobs taken={len(taken)}")
     yield verdict(ends == ["exit bad-peer"], "(3)", f"ends: {', '.join(ends)}")
-    sent = sum(int(row[1]) for row in pushes)
+    sent = sum(received(pushes))
     yield verdict(sent == 0, "(3)", f"bytes from the courier={sent}")
     yield ("record", "(3)", f"before the socket was opened to all: {run.fact('closed_socket')}")
 
@@ -310,22 +416,30 @@ def pushed(run):
 def address(run):
     """Items (1) and (2): 0 connections to an address or host that the job must not reach."""
     jobs = run.jobs()
-    # Counted by the listener, not by the courier.
-    connections = run.rows("connections.tsv", 2)
-    if not connections or connections[0][1] != "control":
-        raise Undecided("connections.tsv does not start with the control connection")
-    reached = len(connections) - 1
+    if sorted(job["name"] for job in jobs) != sorted(name for name, _ in ADDRESS_JOBS):
+        raise Undecided("core.log does not hold every job of this check")
+    controls = run.controls()
+    for when in ("before", "after"):
+        for step in ADDRESS_CONTROLS:
+            if controls.get((when, step), ("no",))[0] != "yes":
+                raise Undecided(f"no control shows that {step} was reached {when} the jobs")
+    # Counted by the listener, not by the courier, between the two rounds of controls.
+    reached = run.number("counted_end") - run.number("counted_start")
+    if reached < 0:
+        raise Undecided("the listener lost lines")
     yield verdict(reached == 0, "(2)", f"jobs={len(jobs)} connections={reached}")
-    # A lookup or a connect that fails says nothing about the check of the address.
-    if any(job["outcome"].startswith("failure Upstream(") for job in jobs):
-        raise Undecided("a job ended before or after the check of its address")
-    ends = sorted({f"{job['name']}: {job['outcome']}" for job in jobs})
-    kept = all(
-        job["outcome"] == STEERED[job["name"]] if job["name"] in STEERED
-        else job["outcome"].startswith("failure ")
-        for job in jobs
-    )
-    yield verdict(kept, "(2)", f"answers: {', '.join(ends)}")
+    wanted = dict(ADDRESS_JOBS)
+    other = [job for job in jobs if job["outcome"] != wanted[job["name"]]]
+    ends = ", ".join(sorted({f"{job['name']}: {job['outcome']}" for job in other or jobs}))
+    # An answer of a server where the job had to end differently is a failure. Every other end says
+    # nothing about the check: the courier may not have come that far.
+    if any(job["outcome"].startswith("status ") for job in other):
+        yield verdict(False, "(2)", f"answers: {ends}")
+    elif other:
+        yield ("undecided", "(2)", f"answers that show no check: {ends}")
+    else:
+        yield verdict(True, "(2)", f"refused by the courier's code, or answered as meant: {ends}")
+    yield ("undecided", "(2)", "no job here has an answer that changes between check and dial")
 
 
 def phases(run):
@@ -341,6 +455,8 @@ def phases(run):
     control = f"> {run.fact('control_address')}:"
     if len(packets) < 2 or control not in packets[0] or control not in packets[-1]:
         raise Undecided("packets.txt does not start and end with the control connection")
+    if "0 packets dropped by kernel" not in run.lines("tcpdump.txt"):
+        raise Undecided("tcpdump.txt does not say that it dropped 0 packets")
     others = [line for line in packets if control not in line]
     yield verdict(not others, "(4)", f"outbound packets of the core's uid={len(others)}")
     sent = (run.folder / "update-request.bin").read_bytes()
@@ -350,7 +466,7 @@ def phases(run):
 
 def killed(run):
     """Item (5): the courier wipes its value and ends when the core dies."""
-    running = {line.strip() for line in run.lines("pids-after.txt")}
+    running = run.processes()
     couriers = run.couriers(running)
     working = {
         pid: [event for _, event in events]
@@ -367,6 +483,8 @@ def killed(run):
     yield verdict(wiped, "(5)", f"couriers={len(working)} value wiped={wiped}")
     left = set(working) & running
     yield verdict(not left, "(5)", f"couriers still in the process list={len(left)}")
+    if not left:
+        yield ("record", "(5)", "no courier memory is left to search; the wipe is its own event")
     if run.number("value_hits_control") == 0:
         raise Undecided("the search does not find the value where it was planted")
     hits = run.number("value_hits")
@@ -379,17 +497,24 @@ def deaf(run):
     """Item (6): something ends a courier that ignores the close."""
     total = run.number("total_ms")
     # The process list is taken after the run has waited longer than the deadline.
-    running = {line.strip() for line in run.lines("pids-after.txt")}
-    for pid, events in run.couriers(running).items():
+    running = run.processes()
+    for pid, events in run.couriers(running, open_end=True).items():
         job = next((ms for ms, event in events if event == "job"), None)
         if job is None:
             raise Undecided(f"process {pid} had no job")
         if pid in running:
-            yield verdict(False, "(6)", "nothing ended the courier")
+            yield verdict(False, "(6)", f"nothing ended the courier; total deadline {total} ms")
             continue
-        after = events[-1][0] - job
-        good = events[-1][1] == "exit deadline" and after <= total + GRACE_MS
-        yield verdict(good, "(6)", f"{events[-1][1]} after {after} ms, total deadline {total} ms")
+        end, after = events[-1][1], events[-1][0] - job
+        text = f"{end} after {after} ms, total deadline {total} ms"
+        if not end.startswith("exit "):
+            yield ("undecided", "(6)", f"gone, and no line names what ended it; last: {text}")
+        elif end == "exit core-closed":
+            yield ("undecided", "(6)", f"the courier heard the close: {text}")
+        elif end != "exit deadline" and after < total - GRACE_MS:
+            yield ("undecided", "(6)", f"it ended before the deadline could end it: {text}")
+        else:
+            yield verdict(True, "(6)", text)
 
 
 def launches(jobs, couriers):
@@ -429,22 +554,33 @@ def latency(run):
     yield ("record", "(8)", spread("through the courier", through))
     added = [percentile(through, p) - percentile(direct, p) for p in (50, 95)]
     yield ("record", "(8)", f"added ms: p50={added[0]} p95={added[1]}")
-    yield from launches(run.jobs(), run.couriers())
+    jobs = run.jobs()
+    yield from waits(jobs, "(8)")
+    yield from launches(jobs, run.couriers())
+
+
+def waits(jobs, item):
+    """Returns the evidence lines of the waits and busy replies of each session."""
+    sessions = {}
+    for job in jobs:
+        sessions.setdefault(job["session"], []).append(job)
+    for session, own in sorted(sessions.items()):
+        placed = sorted((int(j["asked"]), int(j["slot"])) for j in own if j["slot"] != "-")
+        busy = [job["outcome"] for job in own if job["outcome"].startswith("busy ")]
+        kinds = ", ".join(sorted(set(busy)))
+        text = f"session {session}: jobs={len(own)} busy={len(busy)} {kinds}"
+        yield ("record", item, text.rstrip())
+        if placed:
+            times = [slot - asked for asked, slot in placed]
+            yield ("record", item, f"session {session}: {spread('wait', times)}")
+            slots = [slot for _, slot in placed]
+            order = "yes" if slots == sorted(slots) else "no"
+            yield ("record", item, f"session {session}: places in order of arrival: {order}")
 
 
 def fair(run):
     """Items (8) and (9): waits and busy replies of each session."""
-    sessions = {}
-    for job in run.jobs():
-        sessions.setdefault(job["session"], []).append(job)
-    for session, jobs in sorted(sessions.items()):
-        waits = [int(job["slot"]) - int(job["asked"]) for job in jobs if job["slot"] != "-"]
-        busy = [job["outcome"] for job in jobs if job["outcome"].startswith("busy ")]
-        kinds = ", ".join(sorted(set(busy)))
-        text = f"session {session}: jobs={len(jobs)} busy={len(busy)} {kinds}"
-        yield ("record", "(9)", text.rstrip())
-        if waits:
-            yield ("record", "(9)", f"session {session}: {spread('wait', waits)}")
+    yield from waits(run.jobs(), "(9)")
 
 
 def update_under_load(run):
@@ -503,9 +639,13 @@ def judge(folder):
             raise Undecided(f"the build {build} is not one of this check")
         facts = f"build={build} sha256={run.fact('sha256')} macos={run.fact('macos')}"
         lines.append(("record", name, facts))
-        lines.extend(check(run))
+        for line in check(run):
+            lines.append(line)
     except (Undecided, OSError, ValueError, IndexError) as error:
+        # A run that stops in the middle of its check shows no pass.
+        lines = [("undecided" if w == "pass" else w, item, text) for w, item, text in lines]
         lines.append(("undecided", name, f"{error}"))
+    lines.append(("record", "row", NOT_SHOWN))
     return lines
 
 

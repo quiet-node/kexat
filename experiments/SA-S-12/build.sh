@@ -5,9 +5,9 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd) || exit 2
 
-stop() { echo "INCONCLUSIVE | build | $1"; exit 2; }
+stop() { echo "INCONCLUSIVE | build | $1"; echo "NEXT | build | correct this and run build.sh again"; exit 2; }
 
-[ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || stop "not a guest: refusing to start"
+[ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || stop "not a guest: refusing to start; it runs only in the disposable guest"
 [ "$(id -u)" != 0 ] || stop "do not start this as root"
 TOOLS="$HOME/kexat-tools"
 export PATH="$TOOLS/rust/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -29,7 +29,7 @@ build_in genuine "$HERE" -p courier -p spike-core -p spike-agent
 build_in hostile "$HERE" -p courier --features hostile
 build_in servers "$HERE/../F2-S-6" -p kit --bin test-server
 
-rm -rf "$BUILT" && mkdir -p "$BUILT" || stop "cannot make $BUILT"
+rm -rf "${BUILT:?}" && mkdir -p "$BUILT" || stop "cannot make $BUILT"
 cp "$HERE/target/genuine/release/kexat-courier" "$BUILT/tcp" &&
   cp "$HERE/target/hostile/release/kexat-courier" "$BUILT/tcp-hostile" &&
   cp "$HERE/target/genuine/release/spike-core" "$HERE/target/genuine/release/spike-agent" \

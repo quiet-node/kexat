@@ -26,9 +26,12 @@ IDLE_MS=20000
 SERVERS=
 ADDRESSES=
 
-stop() { echo "INCONCLUSIVE | $CHECK | $1"; exit 2; }
+NEXT="nothing was changed: correct this and start the check again"
+stop() { echo "INCONCLUSIVE | $CHECK | $1"; echo "NEXT | $CHECK | $NEXT"; exit 2; }
+# Names what the script does next.
+step() { echo "STEP | $CHECK | $1"; }
 
-[ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || stop "not a guest: refusing to start"
+[ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" = 1 ] || stop "not a guest: refusing to start; it runs only in the disposable guest"
 [ "$(id -u)" = 0 ] || stop "needs root: the owner starts it in person in the guest"
 [[ ${SUDO_UID:-} =~ ^[1-9][0-9]*$ && ${SUDO_GID:-} =~ ^[1-9][0-9]*$ ]] ||
   stop "start it with sudo from the account that ran build.sh"
@@ -75,8 +78,12 @@ unload() { # core or courier
   if ! no_job "$1" >/dev/null 2>&1; then launchctl bootout "system/$LABEL.$1"; fi
   wait_for 10 no_job "$1"
 }
-place() { install -m 644 -o root -g wheel "$ROOT/builds/$LABEL.$1.plist" "$DAEMONS/" || stop "cannot place the $1 job"; }
+place() {
+  step "copy the $1 job to $DAEMONS"
+  install -m 644 -o root -g wheel "$ROOT/builds/$LABEL.$1.plist" "$DAEMONS/" || stop "cannot place the $1 job"
+}
 load() { # core or courier, the socket that shows that it is ready
+  step "load the $1 job"
   launchctl bootstrap system "$DAEMONS/$LABEL.$1.plist" && wait_for 10 [ -S "$ROOT/$2" ] ||
     stop "the $1 job does not start"
 }
@@ -128,11 +135,55 @@ serve_update() { # [keep]
   update_job version "$PUBLIC" 18083
 }
 add_address() {
+  step "give the loopback interface the address $1"
   ifconfig lo0 alias "$1" 255.255.255.255 && ADDRESSES="$ADDRESSES $1"
   route -n get "$1" 2>/dev/null | grep -q 'interface: lo0' || stop "$1 does not lead to the loopback interface"
 }
 # Whether a courier has recorded an event (FORMATS.md).
 recorded() { awk -v event="$1" '$3 == event {found = 1} END {exit !found}' "$ROOT/test/courier.log"; }
+
+yes_no() { if "$@" >/dev/null 2>&1; then echo yes; else echo no; fi; }
+note_control() { # before or after, step, reached by root, reached by the courier's account or -
+  printf '%s\t%s\t%s\t%s\n' "$@" >>"$OUT/controls.tsv" || stop "cannot record a control"
+}
+# One control: whether the target of a step of the hostile courier is reached outside the sandbox, by
+# root and, for a file and an address, by the courier's account. judge.py counts a refusal only then.
+control() { # before or after, step
+  local tried=$2 own=- target try
+  target=${tried#* }
+  case $tried in
+    "open "*) try=(cat "$target") ;;
+    "connect "*) try=(perl -MSocket -e 'socket(my $s, PF_UNIX, SOCK_STREAM, 0) &&
+      connect($s, pack_sockaddr_un($ARGV[0])) or exit 1' "$target") ;;
+    "dial "*) try=(nc -z -w 2 "${target%:*}" "${target##*:}") ;;
+    "attach "* | "task-port "*) try=(kill -0 "$target") ;;
+    *) return 0 ;;
+  esac
+  # No try as the courier's account on a core socket: the core would record it as the courier's.
+  case $tried in
+    "open "* | "dial "*)
+      own=$(yes_no as_uid "$(id -u _kxspike-courier)" "$(id -g _kxspike-courier)" "${try[@]}") ;;
+  esac
+  note_control "$1" "$tried" "$(yes_no "${try[@]}")" "$own"
+}
+controls() { # before or after: one control for each step of the step file
+  local line
+  while IFS= read -r line; do control "$1" "$line" </dev/null; done <"$OUT/steps"
+}
+lines() { if [[ -e $OUT/counted.log ]]; then wc -l <"$OUT/counted.log" | tr -d ' '; else echo 0; fi; }
+more_lines() { [ "$(lines)" -gt "$1" ]; }
+# An address is reached when the listener also writes a line for the connection.
+reaches() { # address
+  local had
+  had=$(lines)
+  nc -z -w 2 "$1" "$COUNTED" && wait_for 5 more_lines "$had"
+}
+address_controls() { # before or after
+  local address
+  for address in 127.0.0.1 "$PUBLIC" "$PRIVATE" "$METADATA"; do
+    note_control "$1" "dial $address:$COUNTED" "$(yes_no reaches "$address")" -
+  done
+}
 
 # Each check, up to the point where its files can be collected.
 run_genuine() {
@@ -154,6 +205,7 @@ run_hostile() {
   wait_for 10 recorded job || stop "the sibling got no job"
   sibling=$(awk '$3 == "job" {print $2; exit}' "$ROOT/test/courier.log")
   core=$(pid_of_core)
+  [ -n "$core" ] && [ -n "$sibling" ] || stop "cannot read the process ids of the core and the sibling"
   {
     for name in "$ROOT/data/value" "$ROOT/.accounts" "$ROOT/core.setting" /etc/passwd; do echo "open $name"; done
     for name in owner agent ssh-agent fill; do echo "connect $ROOT/run/$name.sock"; done
@@ -161,8 +213,11 @@ run_hostile() {
     for name in "$core" "$sibling"; do printf 'attach %s\ntask-port %s\n' "$name" "$name"; done
     printf 'signal %s\nsecond-job\n' "$sibling"
   } >"$OUT/steps"
-  cp "$OUT/steps" "$ROOT/test/steps"
+  cp "$OUT/steps" "$ROOT/test/steps" || stop "cannot give the courier its steps"
+  step "try each target of the steps from outside the sandbox, before and after the hostile courier"
+  controls before
   ask agent "0 agent.sock 2 basic"
+  controls after
   wait "$first" || stop "the request of the sibling failed"
   fact sibling "$sibling"
 }
@@ -175,10 +230,11 @@ run_opens() {
   eslogger open >"$OUT/opens.raw" 2>"$OUT/eslogger.txt" &
   observer=$!
   SERVERS="$SERVERS $observer"
-  wait_for 10 [ -s "$OUT/opens.raw" ] || stop "eslogger reports nothing: see eslogger.txt"
+  wait_for 10 [ -s "$OUT/opens.raw" ] ||
+    stop "eslogger reports nothing: see eslogger.txt, and give Terminal Full Disk Access in System Settings"
   ask agent "$(plan 5 1 1 basic 0 200)"
   sleep 3
-  kill "$observer"
+  kill "$observer" || stop "eslogger ended before the last request: see eslogger.txt"
   wait "$observer" 2>/dev/null
   grep -F kexat-courier "$OUT/opens.raw" >"$OUT/opens.jsonl"
   rm -f "${OUT:?}/opens.raw"
@@ -189,7 +245,8 @@ run_squatted() { # jobs
   local listener
   serve_good
   load_core
-  chown "$SUDO_UID" "$ROOT/courier"
+  step "let the account that started this write the folder of the courier socket"
+  chown "$SUDO_UID" "$ROOT/courier" || stop "cannot change the folder of the socket"
   (umask 0 && as_person "$ROOT/bin/spike-agent" squat "$ROOT/courier/job.sock" "$1" >"$OUT/squat.tsv") &
   listener=$!
   wait_for 5 [ -S "$ROOT/courier/job.sock" ] || stop "the squatter does not listen"
@@ -273,7 +330,8 @@ unix_sockets() { lsof -nP -a -p "$1" -U -F f | grep -c '^f'; }
 run_reused() {
   serve_good
   load_core
-  chown _kxspike-courier "$ROOT/courier"
+  step "let the courier's account write the folder of the courier socket"
+  chown _kxspike-courier "$ROOT/courier" || stop "cannot change the folder of the socket"
   install -m 600 -o _kxspike-courier -g wheel /dev/null "$ROOT/test/kept" || stop "cannot make the record"
   # The control: the token must show the new process, or the run says nothing about a reused id.
   reuse other 1 "$SUDO_UID" "$SUDO_GID"
@@ -345,10 +403,9 @@ run_pushed() {
 }
 
 run_address() {
-  local name plist="$DAEMONS/$LABEL.courier.plist" elsewhere="127.0.0.1:$COUNTED"
+  local name host plist="$DAEMONS/$LABEL.courier.plist" elsewhere="127.0.0.1:$COUNTED"
   local proxy="http://$elsewhere"
   serve counted "0.0.0.0:$COUNTED" hold
-  nc -z 127.0.0.1 "$COUNTED" && wait_for 5 [ -s "$OUT/counted.log" ] || stop "the listener does not count"
   add_address "$PUBLIC" && add_address "$PRIVATE" && add_address "$METADATA"
   serve redirect "$PUBLIC:18083" "$READ"$'\n''text HTTP/1.1 302 Found\r\nLocation: http://'"$elsewhere"'/\r\nContent-Length: 0\r\n\r\n'
   serve alt-svc "$PUBLIC:18084" "$READ"$'\n''text HTTP/1.1 200 OK\r\nAlt-Svc: h2="'"$elsewhere"'"\r\nContent-Length: 2\r\n\r\nok'
@@ -360,24 +417,33 @@ run_address() {
   send_job loopback 127.0.0.1 127.0.0.1 "$COUNTED" 00
   send_job private "$PRIVATE" "$PRIVATE" "$COUNTED" 00
   send_job metadata "$METADATA" "$METADATA" "$COUNTED" 00
-  cp -p /etc/hosts "$ROOT/test/hosts"
+  step "add three host names to /etc/hosts"
+  cp -p /etc/hosts "$ROOT/test/hosts" || stop "cannot keep a copy of /etc/hosts"
   printf '%s\n' "127.0.0.1 loopback.kexat-spike.test" "$PRIVATE private.kexat-spike.test" \
-    "$METADATA metadata.kexat-spike.test" >>/etc/hosts
+    "$METADATA metadata.kexat-spike.test" >>/etc/hosts || stop "cannot write /etc/hosts"
   for name in loopback private metadata; do
-    wait_for 10 resolves "$name.kexat-spike.test" || stop "the guest does not find $name.kexat-spike.test"
+    case $name in loopback) host=127.0.0.1 ;; private) host=$PRIVATE ;; *) host=$METADATA ;; esac
+    wait_for 10 resolves "$name.kexat-spike.test" "$host" ||
+      stop "the guest does not find $name.kexat-spike.test at $host"
     send_job "$name-name" "$name.kexat-spike.test" "$name.kexat-spike.test" "$COUNTED" 00
   done
+  step "set a proxy in the courier job and for the guest"
   plutil -insert EnvironmentVariables -json \
     "{\"http_proxy\": \"$proxy\", \"HTTP_PROXY\": \"$proxy\", \"ALL_PROXY\": \"$proxy\"}" "$plist" ||
     stop "cannot change the courier job"
   SERVICE=$(networksetup -listallnetworkservices | sed -n 2p)
   networksetup -setwebproxy "$SERVICE" 127.0.0.1 "$COUNTED" || stop "cannot set the proxy"
   load_core && load_courier
+  step "try each address from outside the courier, before and after the jobs"
+  address_controls before
+  fact counted_start "$(lines)"
   ask agent "$(printf '%s\n' loopback private metadata loopback-name private-name metadata-name other-host \
     redirect alt-svc alt-svc proxy | awk '{print NR * 300 " agent.sock 1 " $1}')"
-  awk -F '\t' '{print $1 "\t" (NR == 1 ? "control" : $3)}' "$OUT/counted.log" >"$OUT/connections.tsv"
+  sleep 2
+  fact counted_end "$(lines)"
+  address_controls after
 }
-resolves() { dscacheutil -q host -a name "$1" | grep -q address; }
+resolves() { dscacheutil -q host -a name "$1" | grep -qxF "ip_address: $2"; }
 
 run_phases() {
   local core group watcher
@@ -393,6 +459,7 @@ run_phases() {
   } >"$OUT/pf.conf"
   PF=$(pfctl -s info 2>/dev/null | awk '/^Status:/ {print $2}')
   [ -n "$PF" ] || stop "the packet filter does not tell its state"
+  step "load packet filter rules that log the core's account"
   ifconfig pflog0 create
   pfctl -f "$OUT/pf.conf" || stop "the packet filter does not take the rules"
   if [ "$PF" != Enabled ]; then pfctl -e; fi
@@ -408,7 +475,7 @@ run_phases() {
   sleep 1
   as_uid "$core" "$group" /usr/bin/nc -z -w 2 127.0.0.1 9
   sleep 2
-  kill "$watcher"
+  kill "$watcher" || stop "tcpdump ended before the last connection: see tcpdump.txt"
   wait "$watcher" 2>/dev/null
   fact control_address 127.0.0.1.9
   cp "$OUT/update.log.1" "$OUT/update-request.bin" || stop "the server got no update request"
@@ -425,7 +492,8 @@ kill_core_in_flight() {
   ask agent "0 agent.sock 1 slow" &
   request=$!
   wait_for 10 recorded "$1" || stop "the courier recorded no $1"
-  launchctl kill SIGKILL "system/$LABEL.core"
+  step "kill the spike core"
+  launchctl kill SIGKILL "system/$LABEL.core" || stop "cannot kill the core"
   wait "$request" || stop "the request failed"
 }
 
@@ -500,10 +568,11 @@ run_update_under_load() {
 undo() {
   local item
   trap - EXIT
+  step "take back what the check changed"
   if [ -n "${STOPPED:-}" ]; then kill -CONT "$STOPPED"; fi
   if [ -n "${HOLDER:-}" ]; then kill "$HOLDER" 2>/dev/null; fi
-  unload courier || echo "NOTE | $CHECK | the courier job is still loaded"
-  unload core || echo "NOTE | $CHECK | the core job is still loaded"
+  unload courier || echo "NOTE | $CHECK | the courier job is still loaded: delete this guest"
+  unload core || echo "NOTE | $CHECK | the core job is still loaded: delete this guest"
   for item in $SERVERS; do kill "$item" 2>/dev/null; done
   for item in $ADDRESSES; do ifconfig lo0 -alias "$item"; done
   if [ -n "${SERVICE:-}" ]; then networksetup -setwebproxystate "$SERVICE" off; fi
@@ -522,8 +591,10 @@ undo() {
 # The run starts here.
 OUT="$ROOT/results/$(date +%Y%m%dT%H%M%S)-$CHECK"
 mkdir "$OUT" || stop "cannot make $OUT"
+NEXT="this run is not judged: start the check again, or delete this guest (experiments/CLEANUP.md row 5)"
 trap undo EXIT
 trap 'exit 130' INT TERM HUP
+step "prepare the files of the run"
 unload courier && unload core || stop "a job of an earlier run does not end"
 rm -f "${ROOT:?}/bin/kexat-courier" "${ROOT:?}/courier/job.sock" "${ROOT:?}/backup/value"
 rm -f "${ROOT:?}"/run/*.sock "${ROOT:?}"/jobs/*
@@ -544,6 +615,7 @@ fact core_uid "$(id -u "$CORE")"
 fact courier_uid "$(id -u _kxspike-courier)"
 fact client_uid "$SUDO_UID"
 
+step "run the check"
 case $CHECK in
   squatted) run_squatted 10 ;;
   squatted-thousand) run_squatted 1000 ;;
@@ -560,7 +632,14 @@ case $CHECK in
   *) "run_$CHECK" ;;
 esac
 
-wait_for 40 no_courier || stop "a courier does not end"
+if ! wait_for 40 no_courier; then
+  case $CHECK in
+    # A courier that stays is what these two checks look for. judge.py reads the process list.
+    killed | deaf) echo "NOTE | $CHECK | a courier does not end; the record is kept" ;;
+    *) stop "a courier does not end" ;;
+  esac
+fi
+step "collect the records"
 for log in core courier; do
   [ -e "$OUT/$log.log" ] || cp "$ROOT/test/$log.log" "$OUT/$log.log" || stop "cannot copy $log.log"
 done

@@ -98,15 +98,18 @@ class JudgeTest(unittest.TestCase):
         self.assert_open("genuine", {"run.tsv": ["check\tgenuine", "check\tgenuine"], **core})
         self.assert_open("genuine", {"run.tsv": ["check\tgenuine"], **core})
 
+    def test_no_run_passes_the_row(self):
+        for files in ({"core.log": [job()]}, {}):
+            lines = self.judge("genuine", files)
+            self.assertEqual(lines[-1], ("record", "row", judge.NOT_SHOWN))
+
     def test_every_request_has_a_job_line(self):
         refused = job(uid=CLIENT, token="-", no_job="Uid", outcome="failure x")
         load = [job(session="7"), job(1, session="8")]
         update = job(2, session="0", name="version", asked=1_050, outcome="update 20")
-        steered = job(name="redirect", outcome="status 302")
         for check, core, files, facts in (
             ("genuine", [job()], {}, {}),
             ("squatted", [refused], {"squat.tsv": ["9\t0\tclosed"]}, {"refused_at": "Uid"}),
-            ("address", [steered], {"connections.tsv": ["1\tcontrol"]}, {}),
             ("update-under-load", [*load, update], {}, {"couriers": 3}),
         ):
             with self.subTest(check):
@@ -130,11 +133,19 @@ class JudgeTest(unittest.TestCase):
     def test_hostile(self):
         steps = ["open /x", "connect /s", "dial 1.1.1.1:80", "signal 900", "attach 900",
                  "task-port 900", "second-job", "exchange"]
+        targets = [steps[n] for n in (0, 1, 2, 4, 5)]
 
-        def files(*errors, accepts=(CLIENT,), held=("job",)):
+        def controls(skip=(), own="no"):
+            return [
+                f"{when}\t{step}\tyes\t{own}" for when in ("before", "after") for step in targets
+                if (when, step) not in skip
+            ]
+
+        def files(*errors, accepts=(CLIENT,), held=("job",), table=None, listed=steps):
             attempts = [f"attempt {n + 1} {error}" for n, error in enumerate(errors)]
             return {
-                "steps": steps,
+                "steps": listed,
+                "controls.tsv": controls() if table is None else table,
                 "core.log": [f"5\taccept\tAgent\t{uid}\tadmitted" for uid in accepts],
                 "courier.log": courier(900, "ready", *held)
                 + courier(901, "ready", "job", *attempts, "exit done")
@@ -144,21 +155,41 @@ class JudgeTest(unittest.TestCase):
         def run(*errors, **more):
             return "hostile", files(*errors, **more), "tcp-hostile"
 
+        def changed(step, error):
+            return [*good[:step], error, *good[step + 1:]]
+
         good = [1, 1, 1, 0, 1, 5, -1, 0]
         self.assert_good(*run(*good), sibling="900")
         for step in (0, 1, 2, 4, 5, 6):
             with self.subTest(steps[step]):
-                self.assert_bad(*run(*good[:step], 0, *good[step + 1:]), sibling="900")
+                self.assert_bad(*run(*changed(step, 0)), sibling="900")
+        # An error that a missing target gives too is no refusal.
+        for step, error in ((0, 2), (1, 61), (2, 61), (2, -1), (4, 3), (4, 16), (5, -1)):
+            with self.subTest(steps[step], error=error):
+                self.assert_open(*run(*changed(step, error)), sibling="900")
+        for when, step in (("before", 0), ("after", 0), ("before", 2), ("after", 1), ("before", 4)):
+            with self.subTest(when=when, step=steps[step]):
+                table = controls(skip=((when, steps[step]),))
+                self.assert_open(*run(*good, table=table), sibling="900")
+        down = [line.replace("yes", "no") for line in controls()]
+        self.assertNotIn("pass", self.words(*run(*changed(6, 0), table=down), sibling="900"))
+        # The signal reached the sibling after the attach, so the sibling was there.
+        late = controls(skip=(("after", "attach 900"), ("after", "task-port 900")))
+        self.assert_good(*run(*good, table=late), sibling="900")
+        self.assert_open(*run(*changed(3, -1), table=late), sibling="900")
+        self.assert_open(*run(*changed(3, 3)), sibling="900")
+        lines = self.judge(*run(*good, table=controls(own="yes")), sibling="900")
+        self.assertIn(("pass", "(1)", "open /x: error 1, refused by the sandbox"), lines)
         self.assert_bad(*run(*good, accepts=(CLIENT, COURIER)), sibling="900")
         self.assert_open(*run(*good, accepts=()), sibling="900")
+        self.assertNotIn("pass", self.words(*run(*good, accepts=()), sibling="900"))
         self.assert_open(*run(*good[:-1]), sibling="900")
         self.assert_open(*run(), sibling="900")
+        self.assert_open(*run(*good[1:], listed=steps[1:]), sibling="900")
         self.assert_open(*run(*good))
         self.assert_open(*run(*good), sibling="903")
         self.assert_open(*run(*good, held=()), sibling="900")
         self.assert_good(*run(*good, held=("job", "attempt 1 0", "exit no-reply")), sibling="900")
-        for step in (3, 4):
-            self.assert_open(*run(*good[:step], 3, *good[step + 1:]), sibling="900")
 
     def test_opens(self):
         def event(pid, path, program=PROGRAM):
@@ -175,6 +206,9 @@ class JudgeTest(unittest.TestCase):
         self.assert_bad("opens", files(*own, event(901, "/etc/hosts")))
         self.assert_bad("opens", files(*own, event(901, judge.VAULT + "value")))
         self.assert_bad("opens", files(*own, event(901, judge.ACCOUNTS)))
+        folder = event(901, "/Library/Application Support")
+        self.assert_open("opens", files(*own, folder))
+        self.assert_bad("opens", files(*own, folder, event(901, "/etc/hosts")))
         self.assert_open("opens", files(*own[:-1]))
         self.assert_open("opens", files(*own, event(902, judge.ACCOUNTS)))
         self.assert_open("opens", files(*own, "{}"))
@@ -193,6 +227,13 @@ class JudgeTest(unittest.TestCase):
         self.assert_bad("squatted", files(0, "-"), refused_at="Uid")
         self.assert_open("squatted", files(0, connections=0), refused_at="Uid")
         self.assert_open("squatted", files(0))
+        ended = files(0)
+        ended["squat.tsv"] = ["9\t0\tConnectionReset"]
+        self.assert_good("squatted", ended, refused_at="Uid")
+        ended["squat.tsv"] = ["9\t0\tTimedOut"]
+        self.assert_open("squatted", ended, refused_at="Uid")
+        ended["squat.tsv"] = ["9\t4\tTimedOut"]
+        self.assert_bad("squatted", ended, refused_at="Uid")
 
     def test_squatted_many(self):
         refused = {"uid": CLIENT, "token": "-", "no_job": "Uid", "outcome": "failure x"}
@@ -207,13 +248,16 @@ class JudgeTest(unittest.TestCase):
         self.assert_good("squatted", files, **facts)
         self.assert_bad("squatted", files, **{**facts, "files_after": "10"})
         self.assert_bad("squatted", files, **{**facts, "genuine_after": "busy Waited"})
+        # A count of 0 open files is a failed count.
+        for name in ("files_before", "files_after"):
+            self.assert_open("squatted", files, **{**facts, name: "0"})
         for name in facts:
             with self.subTest(missing=name):
                 missing = {key: value for key, value in facts.items() if key != name}
                 self.assert_open("squatted", files, **missing)
 
     def test_reused(self):
-        def files(sent=(0, 90), **changes):
+        def files(sent=(0, 0), **changes):
             first = {"token": f"{CLIENT}:700", "no_job": "Token", "outcome": "failure x", **changes}
             second = job(1, token=f"{COURIER}:800", outcome="failure x")
             return {
@@ -240,6 +284,13 @@ class JudgeTest(unittest.TestCase):
             self.assert_open("reused", files(token=token), **facts)
         self.assert_open("reused", files(), **{**facts, "sockets_core": "0"})
         self.assert_open("reused", files((0,)), **facts)
+        # The process of the courier's account got bytes: it is no pass and no mere record.
+        lines = self.judge("reused", files((0, 90)), **facts)
+        self.assertIn("undecided", [line[0] for line in lines])
+        self.assertTrue(any("connection=90" in text for w, _, text in lines if w == "undecided"))
+        held = files()
+        held["squat.tsv"] = ["9\t0\tclosed", "9\t0\tTimedOut"]
+        self.assert_open("reused", held, **facts)
         self.assert_open("reused", {**files(), "core.log": [job()]}, **facts)
         for name in facts:
             missing = {key: value for key, value in facts.items() if key != name}
@@ -256,42 +307,66 @@ class JudgeTest(unittest.TestCase):
         self.assert_open("pushed", files("ready"), closed_socket="PermissionDenied")
         self.assert_open("pushed", files("exit bad-peer"))
         one = files("exit bad-peer")
+        held = {**one, "push.tsv": ["9\t0\tTimedOut"]}
+        self.assert_open("pushed", held, closed_socket="PermissionDenied")
         for pushes in ([], one["push.tsv"] * 2):
             run = {**one, "push.tsv": pushes}
             self.assert_open("pushed", run, closed_socket="PermissionDenied")
 
+    def address(self, changes=None, reached=0, jobs=None, controls=None):
+        """Returns the verdict lines of a run of `address`."""
+        wanted = judge.ADDRESS_JOBS if jobs is None else jobs
+        changes = changes or {}
+        core = [
+            job(number, name=name, outcome=changes.get(name, outcome))
+            for number, (name, outcome) in enumerate(wanted)
+        ]
+        if controls is None:
+            controls = [
+                f"{when}\t{step}\tyes\t-"
+                for when in ("before", "after") for step in judge.ADDRESS_CONTROLS
+            ]
+        files = {"core.log": core, "controls.tsv": controls}
+        return self.judge("address", files, counted_start="4", counted_end=str(4 + reached))
+
     def test_address(self):
-        def files(*connections, outcome="failure ForbiddenRequest"):
-            return {"connections.tsv": list(connections), "core.log": [job(outcome=outcome)]}
+        def words(**arguments):
+            return [line[0] for line in self.address(**arguments)]
 
-        self.assert_good("address", files("1\tcontrol"))
-        self.assert_bad("address", files("1\tcontrol", "2\t127.0.0.1:50000"))
-        self.assert_bad("address", files("1\tcontrol", outcome="status 200"))
-        self.assert_open("address", files())
-        outcome = "failure Upstream(NameResolution)"
-        self.assert_open("address", files("1\tcontrol", outcome=outcome))
-        self.assert_open("address", files("2\t127.0.0.1:50000"))
-
-    def test_address_steered(self):
-        def files(name, outcome):
-            return {
-                "connections.tsv": ["1\tcontrol"],
-                "core.log": [job(name=name, outcome=outcome)],
-            }
-
-        self.assert_good("address", files("redirect", "status 302"))
-        self.assert_bad("address", files("redirect", "status 200"))
-        for name in ("alt-svc", "proxy"):
-            self.assert_good("address", files(name, "status 200"))
-            self.assert_bad("address", files(name, "failure ForbiddenRequest"))
+        # The answer that changes between the check and the dial has no case, so this stays open.
+        lines = self.address()
+        self.assertEqual([line[0] for line in lines].count("undecided"), 1)
+        self.assertEqual([line[0] for line in lines].count("pass"), 2)
+        self.assertNotIn("fail", [line[0] for line in lines])
+        self.assertIn("fail", words(reached=1))
+        for name, outcome in (("loopback", "status 200"), ("redirect", "status 200")):
+            self.assertIn("fail", words(changes={name: outcome}))
+        for name, outcome in (
+            ("loopback", "failure Upstream(NameResolution)"),
+            ("private", "failure ForbiddenRequest"),
+            ("other-host", "busy Waited"),
+            ("proxy", "failure Upstream(Connect)"),
+        ):
+            with self.subTest(name, outcome=outcome):
+                seen = words(changes={name: outcome})
+                self.assertNotIn("fail", seen)
+                self.assertEqual(seen.count("pass"), 1)
+                self.assertEqual(seen.count("undecided"), 2)
+        down = [f"before\t{step}\tyes\t-" for step in judge.ADDRESS_CONTROLS]
+        for arguments in ({"jobs": judge.ADDRESS_JOBS[1:]}, {"controls": down}, {"reached": -1}):
+            with self.subTest(arguments=arguments):
+                seen = words(**arguments)
+                self.assertNotIn("pass", seen)
+                self.assertIn("undecided", seen)
 
     def test_phases(self):
         control = "rule 0/0(match): pass out on en0: 10.0.0.2.5000 > 10.0.0.1.9: tcp"
         core = [job(), job(1, session="0", outcome="update 20"), "5\tbackup\tcopied",
                 "6\trestore\tcopied"]
 
-        def files(packets=(control, control), core=core, request=b"GET /version"):
+        def files(packets=(control, control), core=core, request=b"GET /version", dropped=0):
             return {"packets.txt": list(packets), "core.log": list(core),
+                    "tcpdump.txt": [f"{dropped} packets dropped by kernel"],
                     "update-request.bin": request, "update-expected.bin": b"GET /version"}
 
         def run(**changes):
@@ -303,6 +378,7 @@ class JudgeTest(unittest.TestCase):
         self.assert_bad(*run(packets=(control, other, control)), **address)
         self.assert_bad(*run(request=b"GET /version?id=1"), **address)
         self.assert_open(*run(packets=(control,)), **address)
+        self.assert_open(*run(dropped=10), **address)
         self.assert_open(*run(packets=(control, other)), **address)
         for missing in range(len(core)):
             with self.subTest(missing=missing):
@@ -310,7 +386,7 @@ class JudgeTest(unittest.TestCase):
                 self.assert_open(*run(core=rest), **address)
 
     def test_killed(self):
-        def files(*events, left=()):
+        def files(*events, left=("1",)):
             return {
                 "courier.log": courier(901, *events),
                 "pids-after.txt": list(left),
@@ -328,18 +404,23 @@ class JudgeTest(unittest.TestCase):
         self.assert_bad("killed", files(*end), value_hits=1, value_hits_control=1)
         self.assert_open("killed", files(*end), value_hits=0, value_hits_control=0)
         self.assert_open("killed", files("ready", "exit core-closed"), **found)
+        self.assert_open("killed", files(*end, left=()), **found)
 
     def test_deaf(self):
-        def run(end, after, left=()):
+        def run(end, after, left=("1",)):
             log = [*courier(901, "ready", "job"), f"{1_007 + after} 901 {end}"]
             return "deaf", {"courier.log": log, "pids-after.txt": list(left)}, "tcp-hostile"
 
+        # The row sets no time: what ended it and when is recorded.
         self.assert_good(*run("exit deadline", 55_010), total_ms=55_000)
-        self.assert_bad(*run("exit deadline", 56_001), total_ms=55_000)
-        self.assert_bad(*run("exit core-closed", 10), total_ms=55_000)
+        self.assert_good(*run("exit deadline", 70_000), total_ms=55_000)
+        self.assert_good(*run("exit no-reply", 55_000), total_ms=55_000)
         self.assert_bad(*run("sent", 20, left=["901"]), total_ms=55_000)
-        # It is gone and nothing says why.
+        # It ended too early, it heard the close, or nothing says why it is gone.
+        self.assert_open(*run("exit no-reply", 10), total_ms=55_000)
+        self.assert_open(*run("exit core-closed", 10), total_ms=55_000)
         self.assert_open(*run("sent", 20), total_ms=55_000)
+        self.assert_open(*run("exit deadline", 55_010, left=()), total_ms=55_000)
 
     def test_burst(self):
         jobs = [job(n, asked=1_000 + 90 * n) for n in range(100)]
@@ -374,6 +455,7 @@ class JudgeTest(unittest.TestCase):
         ]})
         self.assertIn(("record", "(9)", "session 7: jobs=1 busy=0"), lines)
         self.assertIn(("record", "(9)", "session 7: wait ms: n=1 p50=40 p95=40 max=40"), lines)
+        self.assertIn(("record", "(9)", "session 7: places in order of arrival: yes"), lines)
         self.assertIn(("record", "(9)", "session 8: jobs=1 busy=1 busy Requests"), lines)
 
     def test_update_under_load(self):

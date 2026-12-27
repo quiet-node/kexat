@@ -49,7 +49,7 @@ One job of `ROOT/jobs`. `admin-run.sh` writes it, the core and the agent read it
 - `status CODE`: the courier handed back an answer of the server.
 - `update LENGTH`: the update check handed back a body.
 - `failure Upstream(REASON)`: the connection or the answer failed. `CourierEnded` is the reason of a courier that ended without a reply.
-- `failure REASON`: the courier refused the job.
+- `failure REASON`: the courier refused the job. `judge.py` needs two of these words: `PrivateAddress` for the private-address refusal, and `HostsDiffer` when the two hosts of the job differ.
 - `busy REASON`: the job got no place.
 - `copied`: a backup or a restore is done.
 - `bad-command`: the core did not take the command.

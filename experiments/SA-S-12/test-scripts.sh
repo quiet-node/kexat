@@ -1,6 +1,8 @@
 #!/bin/bash
-# Checks the opening refusals of build.sh, admin-setup.sh and admin-run.sh, and the job files and plans
-# that admin-run.sh writes, with stub programs, as an ordinary user, in a temporary folder.
+# Checks the opening refusals of build.sh, admin-setup.sh and admin-run.sh, and the job files, plans and
+# controls that admin-run.sh writes, with stub programs, as an ordinary user, in a temporary folder.
+# A script under test finds only the programs that this test links into one folder. A call of any other
+# program ends the test as failed, so that no real program takes the place of a missing stand-in.
 # It installs nothing and needs no guest: ./test-scripts.sh
 # shellcheck disable=SC2016,SC2319 # quoted text is literal; $? is the status of the test just above
 set -u
@@ -18,7 +20,13 @@ check() { # description, status of the test
   fi
 }
 
-# Each copy ends where the real work of its script would start.
+# The programs that only read, compute or start short processes of the test itself.
+mkdir "$tmp/bin" || exit 2
+for program in awk cat dirname grep od perl ps sleep tr wc; do
+  ln -s "$(command -v "$program")" "$tmp/bin/$program" || exit 2
+done
+
+# Each copy ends where the real work of its script would start, and sets no search path of its own.
 opening() { # script, pattern of the first line that is left out, what runs in its place
   cat <<'EOF'
 function [ {
@@ -35,12 +43,13 @@ install() { exit 3; }
 launchctl() { exit 3; }
 sudo() { exit 3; }
 sysadminctl() { exit 3; }
+command_not_found_handle() { echo "$1" >>"$MISSED"; exit 127; }
 EOF
-  awk -v end="$2" '$0 ~ end { found = 1; exit } { text = text $0 "\n" } END { if (!found) exit 1; printf "%s", text }' "$1" || return 1
+  awk -v end="$2" '$0 ~ end { found = 1; exit } /^ *export PATH=/ { next } { text = text $0 "\n" } END { if (!found) exit 1; printf "%s", text }' "$1" || return 1
   printf '%s\n' "$3"
 }
 if ! opening build.sh '^build_in genuine ' 'echo STARTED; exit 0' >"$tmp/build.sh" ||
-  ! opening admin-setup.sh '^install ' 'echo STARTED; exit 0' >"$tmp/admin-setup.sh" ||
+  ! opening admin-setup.sh '^step "copy and check' 'echo STARTED; exit 0' >"$tmp/admin-setup.sh" ||
   ! opening admin-run.sh '^# The run starts here[.]$' 'echo "STARTED $BUILD $JUDGED $SETTING"; exit 0' >"$tmp/admin-run.sh" ||
   ! opening admin-run.sh '^# The run starts here[.]$' 'ROOT=$FILES; $CALL; exit 0' >"$tmp/part.sh"; then
   echo "FAILED: the end of the opening lines was not found, so nothing was run"
@@ -54,7 +63,8 @@ open_script() { # script, the one thing that differs from an allowed start (NAME
   if [ "$script" = build.sh ]; then my_id=501; fi
   if [ "$script" = admin-run.sh ] || [ "$script" = part.sh ]; then exists="$root/.accounts"; fi
   env HOME="$tmp" GUEST=1 MY_ID="$my_id" EXISTS="$exists" RUST="rustc 1.100.1 (stub)" ACCOUNT=none PLISTS=no \
-    FILES="$tmp" SUDO_UID=501 SUDO_GID=20 "$differs" /bin/bash "$tmp/$script" "$@" </dev/null 2>&1
+    FILES="$tmp" SUDO_UID=501 SUDO_GID=20 MISSED="$tmp/missed" PATH="$tmp/bin" "$differs" \
+    /bin/bash "$tmp/$script" "$@" </dev/null 2>&1
 }
 starts() { # description, script, the whole answer, arguments
   local about=$1 script=$2 answer=$3
@@ -66,8 +76,9 @@ refuses() { # description, script, what differs, arguments
   local about=$1 script=$2 answer
   shift 2
   answer=$(open_script "$script" "$@")
-  echo "$answer" | grep -q '^INCONCLUSIVE | ' && ! echo "$answer" | grep -q STARTED
-  check "$script refuses to start $about" $?
+  echo "$answer" | grep -q '^INCONCLUSIVE | ' && echo "$answer" | grep -q '^NEXT | ' &&
+    ! echo "$answer" | grep -q STARTED
+  check "$script refuses to start $about, and names a next step" $?
 }
 
 starts "in the allowed environment" build.sh STARTED
@@ -159,6 +170,35 @@ done
 [ "$taken" = yes ]
 check "admin-run.sh gives the wanted process id to a new process" $?
 
+# The controls of the hostile courier, with a stand-in for the change of account.
+touch "$tmp/present" || exit 2
+open_script part.sh "CALL=eval OUT=$tmp; as_uid() { return 1; }; nc() { [[ \$4 == 127.0.0.1 ]]; };
+  control before 'open $tmp/present'; control before 'open $tmp/absent';
+  control after 'dial 127.0.0.1:18082'; control after 'dial 10.213.0.1:18082';
+  control after 'attach $$'; control after second-job" genuine
+[ "$(cat "$tmp/controls.tsv")" = "$(printf '%s\t%s\t%s\t%s\n' before "open $tmp/present" yes no \
+  before "open $tmp/absent" no no after 'dial 127.0.0.1:18082' yes no \
+  after 'dial 10.213.0.1:18082' no no after "attach $$" yes -)" ]
+check "admin-run.sh records whether the target of a step was reached" $?
+
+# An address counts as reached only with a line of the listener.
+reached_as() { # what the stand-in for nc does
+  rm -f "${tmp:?}/counted.log"
+  open_script part.sh "CALL=eval OUT=$tmp; nc() { $1; }; yes_no reaches 127.0.0.1" genuine
+}
+[ "$(reached_as 'echo x >>$OUT/counted.log')" = yes ]
+check "admin-run.sh counts an address as reached when the listener writes a line" $?
+[ "$(reached_as true)" = no ]
+check "admin-run.sh does not count an address without a line of the listener" $?
+
+# The name of the check of addresses must lead to the wanted address.
+resolved() { # wanted address
+  open_script part.sh "CALL=eval dscacheutil() { echo 'ip_address: 10.213.0.1'; };
+    resolves private.kexat-spike.test $1 && echo found" genuine
+}
+[ "$(resolved 10.213.0.1)" = found ] && [ -z "$(resolved 10.213.0.10)" ]
+check "admin-run.sh takes a host name only at the wanted address" $?
+
 # The settings that the ruling on the courier's socket rests on.
 python3 - <<'EOF'
 import plistlib
@@ -176,6 +216,9 @@ with open("launchd/invalid.kexat.spike.core.plist", "rb") as file:
     assert plistlib.load(file)["UserName"] == "_kxspike"
 EOF
 check "launchd gives the courier's socket to the core alone" $?
+
+[ ! -s "$tmp/missed" ]
+check "no script under test called a program without a stand-in: $(cat "$tmp/missed" 2>/dev/null)" $?
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures checks failed"
