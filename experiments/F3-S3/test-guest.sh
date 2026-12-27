@@ -182,6 +182,17 @@ for line in 'PATH=/x' 'CDPATH=/x' 'PATH+=:/x' 'SPIKE_ROOT=/x' 'SPIKE_ROOT+=/x' '
 done
 [ "$failures" -eq 0 ] || exit 1
 
+# A name for which there is no stand-in: bash 4 or newer calls this function also where the call discards its error
+# text, and the run then ends the test. It does not see a name that holds a slash, that exec starts or that a program
+# other than bash starts. bash 3.2 of macOS has no such function: there the pinned files and the reading stand.
+export MISSING="$tmp/missing"
+command_not_found_handle() {
+    printf '%s\n' "$1" >>"$MISSING"
+    printf '%s: command not found\n' "$1" >&2
+    return 127
+}
+export -f command_not_found_handle
+
 number=0
 new_home() {
     number=$((number + 1))
@@ -192,9 +203,11 @@ new_home() {
 sentence='override on with Bypass System Protections and not Choose Apps, accessibility off, full disk access off'
 run() { # mode. The variables above change one part of the allowed environment.
     : >"$CALLS"
+    rm -f "$MISSING"
     status=0
     printf '%s\n' "$sentence" | env -u SSH_CONNECTION PATH="$tmp/bin" ${SSH:+"SSH_CONNECTION=$SSH"} HOME="$home" \
         TERM_PROGRAM="${TERMINAL-Apple_Terminal}" /bin/bash "$tmp/F3-S3/guest.sh" "$@" >"$tmp/said.txt" 2>&1 || status=$?
+    [ ! -e "$MISSING" ] || stop "guest.sh $* calls a program that has no stand-in: $(head -n 1 "$MISSING")"
     if grep -q 'command not found' "$tmp/said.txt"; then
         stop "guest.sh $* calls only the commands that the test knows: $(grep -m 1 'command not found' "$tmp/said.txt")"
     fi
@@ -207,6 +220,15 @@ export_only() { # NAME=value, mode
     run "$2"
     unset "${1%%=*}"
 }
+if [[ $OSTYPE != darwin* ]]; then
+    new_home
+    awk '{ print } $0 == ". ./common.sh || exit 1" { print "kexat-new-call 2> /dev/null" }' guest.sh \
+        >"$tmp/F3-S3/guest.sh" || stop 'cannot write the failing cases'
+    answer=$(run baseline)
+    [ $? = 1 ] && [[ $answer == 'FAILED: '*'no stand-in: kexat-new-call' ]]
+    check 'a call with no stand-in ends the test, also when it discards its error text' $?
+    cp guest.sh "$tmp/F3-S3/guest.sh" && cmp -s guest.sh "$tmp/F3-S3/guest.sh" || stop 'not the copy that the test made'
+fi
 calls() { [ "$(cat "$CALLS")" = "$1" ]; }
 screens() { [ "$(cd "$home/kexat-screen" && printf '%s ' *)" = "$1 " ]; }
 refused() { # words of the refusal, the last line; no package

@@ -8,16 +8,23 @@ for COMMIT may have a mode other than 100644 or 100755. That rules out submodule
 links. The listing goes into folders and does not name them, so an empty folder is not seen.
 
 The tree is read as git objects of COMMIT, never from the working tree. A path is pull request text,
-so it is printed only through json.dumps, on a line that starts with `::error::`.
+so it is printed only through log_text.quoted, on a line that starts with `::error::`.
 
 Exit codes: 0 when the rule holds, 1 when it is broken, 2 when the check cannot decide (fail
 closed): no such commit, an empty tree, output of git that cannot be read, or a listing over the cap.
 """
 
-import json
+import os
 import re
 import subprocess
 import sys
+import threading
+
+# -I keeps the folder of this file off the import path. Appended, so nothing in it hides a standard module.
+sys.dont_write_bytecode = True
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+from log_text import quoted  # noqa: E402
 
 GIT_TIMEOUT_SECONDS = 120
 HASH_CAP_BYTES = 1 << 10
@@ -35,12 +42,18 @@ def git(cap, *args):
     """Run git and return at most CAP bytes of its standard output, failing when there is more."""
     try:
         with subprocess.Popen(["git", *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
-            out = process.stdout.read(cap + 1)
-            if len(out) > cap:
-                process.kill()
-                raise CheckError(f"the output of git {args[0]} is larger than {cap} bytes")
-            code = process.wait(timeout=GIT_TIMEOUT_SECONDS)
-    except (OSError, subprocess.TimeoutExpired) as err:
+            # A timer, since the limit must also end a read that waits for a git that hangs.
+            timer = threading.Timer(GIT_TIMEOUT_SECONDS, process.kill)
+            timer.start()
+            try:
+                out = process.stdout.read(cap + 1)
+                if len(out) > cap:
+                    process.kill()
+                    raise CheckError(f"the output of git {args[0]} is larger than {cap} bytes")
+                code = process.wait()
+            finally:
+                timer.cancel()
+    except OSError as err:
         raise CheckError(f"git {args[0]} could not run") from err
     if code != 0:
         raise CheckError(f"git {args[0]} failed")
@@ -80,7 +93,7 @@ def main(argv):
         print(f"::error::The file mode check could not decide: {err}")
         return 2
     for path, mode in refused[:MAX_REPORTED]:
-        print(f"::error::{json.dumps(path)} has mode {mode}; only regular files (100644, 100755) may be in the tree.")
+        print(f"::error::{quoted(path)} has mode {mode}; only regular files (100644, 100755) may be in the tree.")
     if len(refused) > MAX_REPORTED:
         print(f"::error::{len(refused) - MAX_REPORTED} more entries not shown.")
     if refused:

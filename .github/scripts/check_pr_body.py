@@ -44,6 +44,12 @@ import subprocess
 import sys
 import tempfile
 
+# -I keeps the folder of this file off the import path. Appended, so nothing in it hides a standard module.
+sys.dont_write_bytecode = True
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+from log_text import quoted  # noqa: E402
+
 EVENT_CAP_BYTES = 5 << 20
 TEXT_CAP_CHARS = 131072
 GIT_TIMEOUT_SECONDS = 120
@@ -107,7 +113,7 @@ def git(*args):
         raise CheckError(f"git could not run: {err}") from err
     if result.returncode != 0:
         detail = result.stderr.decode("utf-8", "replace").strip()
-        raise CheckError(f"git {args[0]} failed: {detail}")
+        raise CheckError(f"git {args[0]} failed: {quoted(detail)}")
     return result.stdout
 
 
