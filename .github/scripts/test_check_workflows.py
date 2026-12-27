@@ -114,12 +114,15 @@ jobs:
         run: python3 -I "$RUNNER_TEMP/source/.github/scripts/run_experiment_crates.py" lock
 """
 FIRST_STEPS = EXPERIMENT_JOB.partition("    steps:\n")[2].partition("      - name: Test the experiment scripts\n")[0]
-CRATES_JOB = f"""\
-    name: experiment-crates
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
+CRATES_RUN = """\
+        run: |
+          git cat-file -e "$BASE^{commit}"
+          from="$BASE"
+          git cat-file -e "$BASE:$SCRIPT" 2>/dev/null || from="$HEAD"
+          echo "Running $SCRIPT as the commit $from has it. The base commit is $BASE; the head commit's copy runs only when the base has none (first introduction)."
+          git worktree add --quiet --detach "$RUNNER_TEMP/source" "$from"
+          python3 -I "$RUNNER_TEMP/source/$SCRIPT" build "$MAIN" "$BASE" "$HEAD\""""
+MAIN_STEPS = f"""\
 {FIRST_STEPS.partition("          fetch-depth: 0")[0]}\
           ref: refs/heads/main
       - name: Note the commit of main
@@ -127,20 +130,41 @@ CRATES_JOB = f"""\
         run: |
           commit="$(git rev-parse --verify HEAD)"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
-{FIRST_STEPS}\
+"""
+CRATES_JOB = f"""\
+    name: experiment-crates
+    needs: range
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      admitted: ${{{{ steps.check.outputs.admitted }}}}
+    steps:
+{MAIN_STEPS}{FIRST_STEPS}\
+      - name: Check the experiment crates
+        id: check
+        env:
+          MAIN: ${{{{ steps.main.outputs.commit }}}}
+          BASE: ${{{{ needs.range.outputs.base }}}}
+          HEAD: ${{{{ needs.range.outputs.head }}}}
+          SCRIPT: .github/scripts/run_experiment_crates.py
+          TARGET: x86_64-unknown-linux-gnu
+{CRATES_RUN}"""
+MACOS_JOB = f"""\
+    name: experiment-crates-macos
+    if: ${{{{ !cancelled() }}}}
+    needs: [range, experiment-crates]
+    runs-on: ${{{{ needs.experiment-crates.outputs.admitted == 'true' && 'macos-26' || 'ubuntu-24.04' }}}}
+    timeout-minutes: 30
+    steps:
+{MAIN_STEPS}{FIRST_STEPS}\
       - name: Check the experiment crates
         env:
           MAIN: ${{{{ steps.main.outputs.commit }}}}
           BASE: ${{{{ needs.range.outputs.base }}}}
           HEAD: ${{{{ needs.range.outputs.head }}}}
           SCRIPT: .github/scripts/run_experiment_crates.py
-        run: |
-          git cat-file -e "$BASE^{{commit}}"
-          from="$BASE"
-          git cat-file -e "$BASE:$SCRIPT" 2>/dev/null || from="$HEAD"
-          echo "Running $SCRIPT as the commit $from has it. The base commit is $BASE; the head commit's copy runs only when the base has none (first introduction)."
-          git worktree add --quiet --detach "$RUNNER_TEMP/source" "$from"
-          python3 -I "$RUNNER_TEMP/source/$SCRIPT" build "$MAIN" "$BASE" "$HEAD\""""
+          TARGET: aarch64-apple-darwin
+{CRATES_RUN}"""
 
 
 def hermetic_env():
@@ -424,7 +448,7 @@ class HarnessTest(unittest.TestCase):
         lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
         head, jobs = lines.split("\njobs:\n")
         self.assertEqual(head, EXPERIMENT_HEAD)
-        for name, expected in (("experiment-tests", EXPERIMENT_JOB), ("experiment-crates", CRATES_JOB)):
+        for name, expected in (("experiment-tests", EXPERIMENT_JOB), ("experiment-crates", CRATES_JOB), ("experiment-crates-macos", MACOS_JOB)):
             job = re.split(r"\n  (?=[^\s#])", jobs.split(f"\n  {name}:\n")[1])[0]
             job = re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job)
             with self.subTest(name):
@@ -437,7 +461,7 @@ class HarnessTest(unittest.TestCase):
 
     def test_both_workflows_use_the_same_pinned_checkout_and_no_other_action(self):
         # Outside the scripts every line is a comment or a plain key, so no quoted or escaped key can hide an action.
-        for line in re.sub(r"(?m)^ *#[ -~]*\n|^\n|(?<=\n        run: \|\n)(?:(?: {10}[ -~]*)?\n)+", "", HARNESS.read_text(encoding="utf-8").split("\njobs:\n")[1]).splitlines():
+        for line in re.sub(r"(?m)(?<=\n        run: \|\n)(?:(?: {10}[ -~]*)?\n)+|^ *#[ -~]*\n|^\n", "", HARNESS.read_text(encoding="utf-8").split("\njobs:\n")[1]).splitlines():
             self.assertRegex(line, r"\A *(?:- )?[A-Za-z][A-Za-z0-9_-]*:(?: \|| [A-Za-z0-9$.][ -~]*| \[[A-Za-z0-9_, -]*\])?\Z")
         actions = re.findall(r"(?m)^(?! *#).*\buses\b.*$", HARNESS.read_text(encoding="utf-8") + LOCK_FILE.read_text(encoding="utf-8"))
         self.assertEqual(len(set(actions)), 1, actions)
