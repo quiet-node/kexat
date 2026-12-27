@@ -3,6 +3,7 @@
 import contextlib
 import hashlib
 import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,7 +13,7 @@ from experiment_crates import CheckError
 
 LINUX, MACOS = "x86_64-unknown-linux-gnu", "aarch64-apple-darwin"
 ELF = b"\x7fELF\x02\x01\x01" + bytes(9) + b"\x01\x00\x3e\x00" + bytes(40)
-MACHO = b"\xcf\xfa\xed\xfe\x0c\x00\x00\x01" + bytes(24)
+MACHO = b"\xcf\xfa\xed\xfe\x0c\x00\x00\x01" + bytes(4) + b"\x01" + bytes(19)
 COFF = b"\x64\x86\x02\x00" + bytes(16)
 
 
@@ -48,9 +49,10 @@ class Libraries(unittest.TestCase):
 
     def test_object_files_are_found_by_content(self):
         found = {f"ring-0.17.14/{number}.txt": start + b"rest" for number, start in enumerate((
-            ELF, MACHO, b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xfe\xed\xfa\xce", b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf", b"MZ\x90\x00", COFF, b"\x4c\x01\x02\x00", b"\x64\xaa\x02\x00",
-            b"\x00\x00\xff\xff\x02\x00", b"!<arch>\n", b"!<thin>\n", b"\x00asm\x01\x00\x00\x00", b"BC\xc0\xde", b"\xde\xc0\x17\x0b"))}
-        self.write(found | {"ring-0.17.14/src/lib.rs": b"fn main() {}\n", "ring-0.17.14/empty.o": b"", "ring-0.17.14/text.o": b"text"})
+            ELF, MACHO, b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xfe\xed\xfa\xce", b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf", b"MZ\x90\x00", COFF, b"\x4c\x01\x02\x00", b"\x64\xaa\x02\x00", b"\x41\xa6\x02\x00", b"\x4e\xa6\x02\x00",
+            b"\x00\x00\xff\xff\x02\x00", b"!<arch>\n", b"!<thin>\n", b"\x00asm\x01\x00\x00\x00", b"BC\xc0\xde", b"\xde\xc0\x17\x0b", b"\xc0\x01\x02\x00", b"\xc2\x01\x02\x00", b"\xc4\x01\x02\x00",
+            b"--- !tapi-tbd\n", b"--- !tapi-tbd-v3\n", b"\n---\narchs: [ arm64 ]\n", b'{\n"main_library": {},\n"tapi_tbd_version": 5}'))}
+        self.write(found | {"ring-0.17.14/src/lib.rs": b"fn main() {}\n", "ring-0.17.14/empty.o": b"", "ring-0.17.14/text.o": b"text", "ring-0.17.14/a.json": b'{"name": 5}', "ring-0.17.14/a.yml": b"---\nname: 5\n"})
         self.assertEqual(csl.object_files(self.root), {name: hashlib.sha256(data).hexdigest() for name, data in found.items()})
 
     def test_object_files_of_the_record(self):
@@ -61,6 +63,12 @@ class Libraries(unittest.TestCase):
         self.refused(reason + "ring-0.17.14/a-nasm.o", csl.check_object_files, self.root, {})
         self.refused(reason + "ring-0.17.14/a-nasm.o", csl.check_object_files, self.root, {"ring-0.17.14/a-nasm.o": "0" * 64})
         self.refused(reason + "ring-0.17.14/b.o", csl.check_object_files, self.root, listed | {"ring-0.17.14/b.o": "0" * 64})
+
+    def test_members_of_the_archives_of_packages(self):
+        self.write({"ring-0.17.14/a.txt": GOOD, "ring-0.17.14/b.lib": archive(member("b.obj/", COFF)), "ring-0.17.14/c.o": MACHO})
+        self.assertEqual(csl.archive_members(self.root, LINUX), {hashlib.sha256(data).hexdigest() for data in (bytes(8), b"a_long_member_name.o/\n", ELF, ELF + b"1", COFF)})
+        self.write({"ring-0.17.14/d.a": b"\xca\xfe\xba\xbe"})
+        self.refused(f"{self.root}/ring-0.17.14/d.a: is a universal file, whose parts the script cannot compare", csl.archive_members, self.root, LINUX)
 
     def test_libraries_that_pass(self):
         self.write({"out/build.log": b"text"})
@@ -83,15 +91,19 @@ class Libraries(unittest.TestCase):
             (archive(member("a.o/", b"\x7fELF\x01" + ELF[5:])), LINUX, f"member a.o/ {other}"),
             (archive(member("a.o/", ELF[:5] + b"\x02" + ELF[6:])), LINUX, f"member a.o/ {other}"),
             (archive(member("a.o", MACHO.replace(b"\x0c", b"\x07"))), MACOS, f"member a.o {other}"),
-            (archive(member("a.o", MACHO.replace(b"\x01", b"\x02"))), MACOS, f"member a.o {other}"),
+            (archive(member("a.o", MACHO[:7] + b"\x02" + MACHO[8:])), MACOS, f"member a.o {other}"),
+            (archive(member("a.o/", ELF.replace(b"\x01\x00\x3e", b"\x03\x00\x3e"))), LINUX, f"member a.o/ {other}"),  # A shared library.
+            (archive(member("a.o", MACHO[:12] + b"\x06" + MACHO[13:])), MACOS, f"member a.o {other}"),
             (archive(member("#1/4", b"a.o\0" + COFF)), MACOS, f"member #1/4 {other}"),
-            (b"!<thin>\n" + member("a.o/", b"", 64), LINUX, "is a thin archive"),
+            *((start + member("a.o/", b"", 64), target, "is a thin archive or a universal file") for start, target in ((b"!<thin>\n", LINUX), (b"\xca\xfe\xba\xbe", MACOS), (b"\xca\xfe\xba\xbf", MACOS))),
             (archive(member("a.o/", ELF, 4096)), LINUX, "is not a readable archive"),
-            (archive(member("a.o/", ELF, -60)), LINUX, "is not a readable archive"),
+            *((archive(member("a.o/", ELF, size)), LINUX, "is not a readable archive") for size in (-60, f"{len(ELF)}\t")),
             (archive(member("a.o/", ELF)) + b"rest", LINUX, "is not a readable archive"),
+            (archive(member("a.o/", ELF).replace(b"`", b"x")), LINUX, "is not a readable archive"),
             (archive(member("#1/x", MACHO)), MACOS, "is not a readable archive"),
             # The name of a table at another place or in the other format, or a name that only starts like one, belongs to a member that the linker may take.
             (archive(member("a.o/", ELF), member("/", COFF)), LINUX, f"member / {other}"),
+            *((archive(member(name, COFF)), target, f"member {name} {other}") for name, target in (("/\t", LINUX), ("//\x0b", LINUX), ("/SYM64/\x1f", LINUX), ("__.SYMDEF\t", MACOS))),
             (archive(member("/", bytes(8)), member("/", COFF)), LINUX, f"member / {other}"),
             (archive(member("//", b"name"), member("//", COFF)), LINUX, f"member // {other}"),
             (archive(member("a.o/", ELF), member("/SYM64/", COFF)), LINUX, f"member /SYM64/ {other}"),
@@ -111,37 +123,39 @@ class Libraries(unittest.TestCase):
         for name, data in (("sha256.o/", ELF + b"1"), ("/0", ELF), ("/", bytes(8))):
             self.write({"out/libcrypto.a": GOOD})
             self.refused(f"{self.root}/out/libcrypto.a: member {name} is an object file that a package brings", csl.check_libraries, [self.root / "out"], {hashlib.sha256(data).hexdigest()}, LINUX)
+        self.refused(f"{self.root}/out/libcrypto.a: is a file that a package brings", csl.check_libraries, [self.root / "out"], {hashlib.sha256(GOOD).hexdigest()}, LINUX)
         self.write({"out/libcrypto.a": archive(member("a.o", MACHO + b"1" + b"\n" * 7))})
         self.refused(f"{self.root}/out/libcrypto.a: member a.o is an object file that a package brings", csl.check_libraries, [self.root / "out"], {hashlib.sha256(MACHO + b"1").hexdigest()}, MACOS)
 
     def test_link_instructions(self):
-        out, library = self.root / "aws/out", self.root / "aws/out/libcrypto.a"
-        self.write({"aws/out/libcrypto.a": GOOD, "aws/output": b"cargo:rerun-if-changed=link-arg\nnote: link-arg \xff\n"})
+        out = self.root / "aws/out"
+        libraries = {out / name for name in ("libcrypto.a", "libcrypto:other.a", "sub/liba.a")}
+        self.write({"aws/out/libcrypto.a": GOOD, "aws/out/libcrypto:other.a": GOOD, "aws/out/sub/liba.a": GOOD, "aws/output": b"cargo:rerun-if-changed=link-arg\nnote: link-arg \xff\ncargo:rustc-cfg=a\ncargo::rustc-check-cfg=a\n"})
 
         def message(**changed):
             return {"out_dir": str(out), "linked_libs": ["static=crypto"], "linked_paths": [f"native={out}"]} | changed
 
         with contextlib.redirect_stdout(io.StringIO()) as printed:
-            csl.check_links([message(), message(linked_libs=[], linked_paths=[])], {library})
+            csl.check_links([message(), message(linked_libs=[], linked_paths=[])], libraries)
         self.assertEqual(printed.getvalue(), f"Link instructions: {out} ['static=crypto'] ['native={out}']\nLink instructions: {out} [] []\n")
         (self.root / "link").symlink_to(self.root / "aws")
-        csl.check_links([message(out_dir=str(self.root / "link/out"))], {self.root / "link/out/libcrypto.a"})
+        csl.check_links([message(out_dir=str(self.root / "link/out"))], {self.root / "link" / path.relative_to(self.root / "aws") for path in libraries})
         for changed, reason in (
             ({"linked_libs": ["static=crypto", "framework=Security"]}, "a build script links framework=Security"),
             *(({"linked_libs": [value]}, f"a build script links {value}") for value in ("static=ssl", "crypto", "static_crypto", "dylib=crypto", "raw-dylib=crypto", "framework=crypto", "static:+verbatim=crypto", "static=crypto:other")),
-            ({"linked_paths": ["native=/usr/lib"]}, "a build script links from native=/usr/lib"),
-            ({"linked_paths": [f"native={out}/../../other"]}, f"a build script links from native={out}/../../other"),
+            *(({"linked_paths": [value]}, f"a build script links from {value}; only native= and a folder that a build script wrote are allowed") for value in (
+                "native=/usr/lib", f"native={out}/../../other", str(out), f"/tmp/x={out}", f"native={os.path.relpath(out)}", *(f"{kind}={out}" for kind in ("framework", "all", "dependency", "crate", "other")))),
         ):
-            self.refused(reason, csl.check_links, [message(), message(**changed), message()], {library})
-        self.refused("a build script links static=crypto", csl.check_links, [message(linked_paths=[])], {library})
+            self.refused(reason, csl.check_links, [message(), message(**changed), message()], libraries)
+        self.refused("a build script links static=crypto", csl.check_links, [message(linked_paths=[])], libraries)
         # A text file with this name can be a linker script, which names further files.
         for name in ("sub/libcrypto.a", "sub/libcrypto.so", "sub/LibSystem.TBD", "sub/libc.dylib"):
             self.write({f"aws/out/{name}": b"INPUT(nasm.o)"})
-            self.refused(f"a build script puts {out}/{name}, which is no checked library, where the linker looks", csl.check_links, [message(), message(linked_libs=[], linked_paths=[f"native={out}/sub"])], {library})
+            self.refused(f"a build script puts {out}/{name}, which is no checked library, where the linker looks", csl.check_links, [message(), message(linked_libs=[], linked_paths=[f"native={out}/sub"])], libraries)
             (out / name).unlink()
-        for line in ("cargo:rustc-link-arg=/usr/lib/x.o", "cargo::rustc-link-arg-bins=x.o", "  cargo:rustc-cdylib-link-arg=x.o"):
+        for line in ("cargo:rustc-link-arg=/usr/lib/x.o", "cargo::rustc-link-arg-bins=x.o", "  cargo:rustc-cdylib-link-arg=x.o", "cargo:rustc-new=x.o"):
             self.write({"aws/output": f"note\n{line}\n".encode()})
-            self.refused(f"a build script passes a linker argument: {line.strip()}", csl.check_links, [message()], {library})
+            self.refused(f"a build script gives Cargo an instruction that is not allowed: {line.strip()}", csl.check_links, [message()], libraries)
 
     def test_names_of_dynamic_libraries(self):
         elf = "\nDynamic section at offset 0x2d8 contains 28 entries:\n  Tag        Type                         Name/Value\n" \
@@ -154,6 +168,8 @@ class Libraries(unittest.TestCase):
         for texts, listed in (([elf], []), ([elf, macho], ["libc.so.6"]), ([], ["libc.so.6"])):
             with self.assertRaisesRegex(CheckError, "^the finished programs and the record name different libraries: "):
                 csl.check_programs(texts, listed)
+        for line in (" 0x0000000000000001 (NEEDED)             other.so", " 0x000000007ffffffd (AUXILIARY)          Auxiliary library: [other.so]", "\t/usr/lib/other.dylib"):
+            self.refused(f"no name of a library can be read from this line: {line.strip()}", csl.library_names, elf + line + "\n")
 
 
 if __name__ == "__main__":

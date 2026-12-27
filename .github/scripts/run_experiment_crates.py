@@ -134,14 +134,14 @@ def check_compiled(root, messages, compiled):
         need(name.startswith(own) or name in listed, f"Cargo compiled {name}, which is not on the list of the record")
 
 
-def check_tls(messages, listed, target):
-    """Make the checks on what the build scripts of a build with TLS wrote (ADR 0044, amendment of 2026-12-25)."""
+def check_tls(messages, brought, target):
+    """Make the checks on what the build scripts of a build with TLS wrote (ADR 0044, amendment of 2026-12-25). `brought` holds the SHA-256 of every object file that the packages bring."""
     ran = [message for message in messages if message["reason"] == "build-script-executed"]
     provider = [message for message in ran if message["package_id"].startswith(f"{crates.CRATES_IO}#aws-lc-sys@")]
     need(provider, "the build script of aws-lc-sys did not run")
     for message in provider:
         crates.check_provider(Path(message["out_dir"]).with_name("output").read_text(errors="replace"))
-    static.check_links(ran, static.check_libraries([Path(message["out_dir"]) for message in ran], listed.values(), target))
+    static.check_links(ran, static.check_libraries([Path(message["out_dir"]) for message in ran], brought, target))
 
 
 def make(root, record, one, target, version):
@@ -154,11 +154,12 @@ def make(root, record, one, target, version):
     if tls:
         sources, = cargo_home.glob("registry/src/*")
         static.check_object_files(sources, record["object_files"])
+        brought = {*record["object_files"].values(), *static.archive_members(sources, target)}
     for command in ("build", "test"):
         messages = cargo(one[command], environment)
         check_compiled(root, messages, one["compiled"])
         if tls:
-            check_tls(messages, record["object_files"], target)
+            check_tls(messages, brought, target)
         programs |= {message["executable"] for message in messages if message.get("executable")}
     if tls:
         listing = output_of([*TARGETS[target][1], *sorted(programs)], environment)
@@ -190,9 +191,10 @@ def build(root, main, base, head):
         output.write(f"admitted={'true' if folders else 'false'}\n")
     need(not folders or os.environ["RUNNER_OS"] == TARGETS[target][0], f"{', '.join(folders)}: admitted, but this runner does not build for {target}; if an entry is new on main, run all jobs again")
     admitted = [check_lists(root, folder, target, version) for folder in folders]
-    for record, builds in admitted:
+    for folder, (record, builds) in zip(folders, admitted):
         for one in builds:
             make(root, record, one, target, version)
+        print(f"{folder}: built and tested for {target}")
 
 
 def lock(root):
@@ -241,7 +243,8 @@ def main(arguments):
             else:
                 raise CheckError("usage: run_experiment_crates.py build MAIN BASE HEAD, or run_experiment_crates.py lock")
     except (CheckError, OSError, subprocess.CalledProcessError) as error:
-        print(f"::error::{error}", flush=True)
+        text = str(error).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")  # A line of its own would be a command for the runner.
+        print(f"::error::{text}", flush=True)
         return 1
     return 0
 

@@ -246,7 +246,7 @@ class Record(Cases):
 
         self.assertEqual([build["compiled"] for build in check(RECORD)], [["aws-lc-sys 0.48.0"]])
         self.assertEqual(ec.variables("aarch64-apple-darwin", "1.100.1")["PATH"], "/opt/homebrew/opt/rustup/bin:/usr/bin:/bin")
-        second = swap(RECORD[RECORD.index("[[build]]"):], "cargo fetch", "cargo +nightly fetch")
+        second = '["r-efi 6.0.0"]\n' + RECORD[RECORD.index("[[build]]"):]
         placeholders = "the record does not define {home} and {temp} as the script fills them"
         variables = f"{TARGET}: the variables of the record are not those that the script allows (to move the toolchain: remove the entries on main, change rust-toolchain.toml, add a new record and a new entry): "
         for old, new, reason in (
@@ -256,7 +256,7 @@ class Record(Cases):
             ('home = "the', 'home = "not the', placeholders),
             ('temp = "a new', 'root = "the checkout"\ntemp = "a new', placeholders),
             ('temp = "a new and empty folder for each build', 'temp = "one folder for all builds', placeholders),
-            ('["r-efi 6.0.0"]\n```', '["r-efi 6.0.0"]\n' + second, f"{TARGET}: the script does not allow this command line for cargo fetch"),
+            *(('["r-efi 6.0.0"]\n```', swap(second, f"cargo {name}", f"cargo +nightly {name}"), f"{TARGET}: the script does not allow this command line for cargo {name}") for name in ("fetch", "build", "test")),
             ("cargo fetch", "cargo +nightly fetch", f"{TARGET}: the script does not allow this command line for cargo fetch"),
             (f"--locked --target {TARGET}\"", "--locked\"", f"{TARGET}: the script does not allow this command line for cargo fetch"),
             (f"--locked --target {TARGET}\"", f"--locked --target {TARGET} --features tls\"", f"{TARGET}: the script does not allow this command line for cargo fetch"),

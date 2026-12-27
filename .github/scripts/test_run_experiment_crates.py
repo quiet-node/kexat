@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from experiment_crates import CRATES_IO
-from test_check_static_libraries import COFF, GOOD, MACHO, archive, member
+from test_check_static_libraries import COFF, ELF, GOOD, MACHO, archive, member
 from test_experiment_crates import LOCK, MANIFEST, MEMBER, RECORD, TARGET, swap
 
 SCRIPTS, MAIN = Path(__file__).resolve().parent, "refs/remotes/origin/main"
@@ -59,7 +59,7 @@ for line in step["lines"]:
 sys.exit(step["exit"])
 """
 # What the stand-ins write and print, by their first argument, in a build with TLS that passes.
-BUILT, SOURCES = f"target/{TARGET}/debug/build/aws-lc-sys-1", "cargo-home/registry/src/index"
+BUILT, SECOND, SOURCES = f"target/{TARGET}/debug/build/aws-lc-sys-1", f"target/{TARGET}/debug/build/kit-1", "cargo-home/registry/src/index"
 MESSAGES = [
     {"reason": "compiler-message", "package_id": f"path+file://@root@/{FOLDER}#kit@0.0.0", "message": {"rendered": "warning: made up"}},
     {"reason": "compiler-artifact", "package_id": f"{CRATES_IO}#aws-lc-sys@0.48.0", "executable": None},
@@ -70,7 +70,8 @@ MESSAGES = [
 PLAN = {
     "fetch": {"files": {"cargo-home/registry/cache/index/aws-lc-sys-0.48.0.crate": "", "cargo-home/registry/cache/index/ring-0.17.14.crate": "",
                         f"{SOURCES}/aws-lc-sys-0.48.0/main.rs": "text", f"{SOURCES}/ring-0.17.14/example-nasm.o": COFF.decode("latin-1")}, "lines": [], "exit": 0},
-    "build": {"files": {f"{BUILT}/output": 'cargo:warning=Building with: CC\nrunning: "cc" "-O2" "-c" "aws-lc/crypto/fipsmodule/bcm.c"\n\xff\n', f"{BUILT}/out/libcrypto.a": GOOD.decode("latin-1")},
+    "build": {"files": {f"{BUILT}/output": 'cargo:warning=Building with: CC\nrunning: "cc" "-O2" "-c" "aws-lc/crypto/fipsmodule/bcm.c"\n\xff\n', f"{BUILT}/out/libcrypto.a": GOOD.decode("latin-1"),
+                        f"{SECOND}/output": "text", f"{SECOND}/out/libkit.a": archive(member("kit.o/", COFF)).decode("latin-1")},  # Checked only when a message names this folder.
               "lines": MESSAGES, "exit": 0},
     "test": {"files": {}, "lines": [*MESSAGES[:3], MESSAGES[3] | {"executable": "@temp@/target/exchange-test"}, *MESSAGES[4:], "running 1 test", "\udcff"], "exit": 0},
     "-d": {"files": {}, "lines": [" 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]"], "exit": 0},
@@ -218,7 +219,7 @@ class Jobs(unittest.TestCase):
             ["readelf", "-d", "-W", f"{temporary}/target/exchange", f"{temporary}/target/exchange-test"],
         ])
         self.check_variables(TARGET)
-        for line in (f"  CARGO_HOME={temporary}/cargo-home", "warning: made up", "running 1 test", "\ufffd", "  cargo:warning=Building with: CC", "  C compiler flags: -O2 -c", PLAN["-d"]["lines"][0]):
+        for line in (f"  CARGO_HOME={temporary}/cargo-home", "warning: made up", "running 1 test", "\ufffd", "  cargo:warning=Building with: CC", "  C compiler flags: -O2 -c", PLAN["-d"]["lines"][0], f"{FOLDER}: built and tested for {TARGET}"):
             self.assertIn(line + "\n", output)
 
     def test_tls_without_the_provider(self):
@@ -227,6 +228,13 @@ class Jobs(unittest.TestCase):
             status, output, commands = self.admitted(json.loads(plan), lock, record)
             self.assertEqual((status, commands[-1]), (1, "build"), output)
             self.assertIn("::error::the build script of aws-lc-sys did not run\n", output)
+
+    def test_library_of_a_package(self):
+        library, file = archive(member("aes.o/", ELF)), f"{SOURCES}/ring-0.17.14/example-nasm.o"
+        plan = PLAN | {"fetch": PLAN["fetch"] | {"files": PLAN["fetch"]["files"] | {file: library.decode("latin-1")}}}
+        status, output, commands = self.admitted(plan, record=swap(READING, hashlib.sha256(COFF).hexdigest(), hashlib.sha256(library).hexdigest()))
+        self.assertEqual((status, commands[-1]), (1, "build"), output)
+        self.assertIn("libcrypto.a: member /0 is an object file that a package brings\n", output)
 
     def test_build_without_tls(self):
         record = swap(swap(READING, 'compiled = ["aws-lc-sys 0.48.0"]', 'compiled = ["ring 0.17.14"]'), 'fetched = ["ring 0.17.14"]', 'fetched = ["aws-lc-sys 0.48.0"]')
@@ -241,6 +249,7 @@ class Jobs(unittest.TestCase):
         status, output, commands = self.admitted(record=READING.removesuffix("```\n") + "\n" + block)
         self.assertEqual((status, commands), (0, ["toolchain", "-vV", "fetch", "build", "test", "-d"] * 2), output)
         self.assertEqual([len({environment[name] for _, environment, _ in self.commands()}) for name in ("CARGO_HOME", "CARGO_TARGET_DIR")], [2, 2])
+        self.assertEqual(re.findall("(?m)^.*: built and tested for|^[+] cargo test", output), ["+ cargo test", "+ cargo test", f"{FOLDER}: built and tested for"])
 
     def test_stops_before_any_command(self):
         features = "the features of rustls are not those of ADR 0044"
@@ -248,6 +257,7 @@ class Jobs(unittest.TestCase):
         for reason, changed in (
             (f"{OTHER}/kit/Cargo.toml: {features}", {f"{OTHER}/kit/Cargo.toml": other}),
             (f"{OTHER}/kit/cargo.toml: {features}", {f"{OTHER}/kit/cargo.toml": other}),
+            (f"{OTHER}/a%0A::add-mask::b%0D%25/Cargo.toml: {features}", {f"{OTHER}/a\n::add-mask::b\r%/Cargo.toml": other}),  # A line of its own would be a command for the runner.
             (f"command line: {features}", {"record": swap(READING, 'exchange/tls"\ntest', 'rustls/logging"\ntest')}),
             (f"command line: {features}", {"record": swap(READING, 'exchange/tls"\ncompiled', 'rustls/logging"\ncompiled')}),
         ):
@@ -269,6 +279,7 @@ class Jobs(unittest.TestCase):
         status, output, commands = self.admitted(json.loads(json.dumps(PLAN).replace(FOLDER, OTHER)), other=entry(files, OTHER), **files)
         self.assertEqual((status, commands), (0, ["toolchain", "-vV", "fetch", "build", "test", "-d"] * 2), output)
         self.assertEqual([command[3] for command, _, _ in self.commands() if command[1] == "fetch"], [f"{FOLDER}/Cargo.toml", f"{OTHER}/Cargo.toml"])
+        self.assertEqual(re.findall("(?m)^(.*): built and tested for (.*)$|^[+] (cargo test)", output), [("", "", "cargo test"), (FOLDER, TARGET, ""), ("", "", "cargo test"), (OTHER, TARGET, "")])
 
     def test_each_target_on_each_runner(self):
         script = self.top / "scripts" / "experiment_crates.py"
@@ -297,12 +308,19 @@ class Jobs(unittest.TestCase):
             ("build", "build-script-executed", "compiler-artifact", "the build script of aws-lc-sys did not run"),
             ("build", "Building with", "Other text", "the output of the build script of aws-lc-sys does not show its warnings"),
             ("build", "static=crypto", "framework=Security", "a build script links framework=Security"),
-            ("build", GOOD.decode("latin-1")[:8].replace("\n", "\\n"), "!<thin>\\n", "libcrypto.a: is a thin archive"),
+            ("build", "!<arch>\\n/ ", "!<thin>\\n/ ", "libcrypto.a: is a thin archive or a universal file"),
             ("build", json.dumps(GOOD.decode("latin-1"))[1:-1], json.dumps(archive(member("nasm.o/", COFF)).decode("latin-1"))[1:-1], "libcrypto.a: member nasm.o/ is an object file that a package brings"),
             ("test", "static=crypto", "framework=Security", "a build script links framework=Security"),
             ("test", "running 1 test", '{\\"reason\\":\\"compiler-artifact\\",\\"package_id\\":\\"other\\"}', "Cargo compiled other, which is not on the list of the record"),
             ("test", "running 1 test", 'text{\\"reason\\":', "the script failed for a reason it does not know; see the lines above"),
             ("test", f"path+file://@root@/{FOLDER}/exchange#0.0.0", ring, f"Cargo compiled {ring}, which is not on the list of the record"),
+            *(("test", '"files": {}', json.dumps({"files": {f"{BUILT}/output": text}})[1:-1], reason) for text, reason in (
+                ("text", "the output of the build script of aws-lc-sys does not show its warnings"),
+                (PLAN["build"]["files"][f"{BUILT}/output"] + "jitter entropy", "aws-lc-sys leaves out its jitter entropy source"))),
+            *(("build", '{"reason": "build-finished"', json.dumps(MESSAGES[2] | second)[:-1] + '}, {"reason": "build-finished"', reason) for second, reason in (  # A second build script.
+                ({"package_id": MESSAGES[0]["package_id"], "out_dir": f"@temp@/{SECOND}/out", "linked_libs": [], "linked_paths": []}, "libkit.a: member kit.o/ is an object file that a package brings"),
+                ({"package_id": MESSAGES[0]["package_id"], "linked_libs": ["framework=Security"]}, "a build script links framework=Security"),
+                ({"out_dir": f"@temp@/{SECOND}/out"}, "the output of the build script of aws-lc-sys does not show its warnings"))),
             ("-d", "libc.so.6", "other.so", "the finished programs and the record name different libraries: libc.so.6, other.so"),
             *((step, '"exit": 0', '"exit": 101', "returned non-zero exit status 101.") for step in ("fetch", "build", "test", "-d")),
         ):
@@ -310,6 +328,7 @@ class Jobs(unittest.TestCase):
                 status, output, commands = self.admitted(PLAN | {step: json.loads(swap(json.dumps(PLAN[step]), old, new))})
                 self.assertEqual((status, commands[-1]), (1, step), output)
                 self.assertRegex(output, "(?m)^::error::.*" + re.escape(reason) + "$")
+                self.assertNotIn("built and tested", output)
 
     def test_change_removes_the_entry(self):
         self.git("update-ref", MAIN, self.commit(WORKSPACE | {ENTRIES: ENTRY}))
@@ -349,7 +368,7 @@ class Jobs(unittest.TestCase):
         self.check(1, f"::error::{OTHER}/Cargo.lock is reached through a symbolic link")
 
     def check_order(self, job, files, variables, steps, printed=""):
-        """Give the checks their faults at the same time. The job must stop at the first fault, which alone is repaired, and so on until the job passes. What a symbolic link hides gets its fault when the link is repaired. A folder has one result at a time, so a repair can also give a folder the result that the next step expects."""
+        """Walk through a table of (reason, repair). Every fault of the table is in place at the start, except one that a symbolic link hides: its fault comes with the repair of the link. After each repair the job must name the reason of the next row, and after the last one it must pass. A folder has one result at a time, so a repair can also give a folder the result that the next step expects."""
         self.commit(files | {".cargo/config": "", "rust-toolchain.toml": '[toolchain]\nchannel = "stable"\n'})
         variables |= {"GITHUB_ACTIONS": ""}
         for number, (end, repair) in enumerate((

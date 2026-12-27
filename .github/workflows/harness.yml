@@ -500,7 +500,7 @@ jobs:
           git worktree add --quiet --detach "$RUNNER_TEMP/source" "$from"
           python3 -I "$RUNNER_TEMP/source/$SCRIPT" build "$MAIN" "$BASE" "$HEAD"
 
-  # The same decision and build for the macOS target. The job reads main itself, so that a repeated run of this job alone sees the entries of today, and it runs also when the job above has failed. Hosted macOS runners are few, so the job takes one only when the job above found an admitted workspace; otherwise it names the target as not tested on a Linux runner. The script decides again and fails when a workspace is admitted and the runner is not a macOS runner.
+  # The same decision and build for the macOS target. The job reads main itself, so that a repeated run of this job alone sees the entries of today, and it runs also when the job above has failed. `runs-on` picks `macos-26` when the output `admitted` of the job above is `true`, and `ubuntu-24.04` in every other case, because a job can wait many minutes for a macOS runner. On Linux the script can print its decision for this target but cannot build for it: if its own reading of the entries lets a folder through there, it stops with an error before the first command.
   experiment-crates-macos:
     name: experiment-crates-macos
     if: ${{ !cancelled() }}
