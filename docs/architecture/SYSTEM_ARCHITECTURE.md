@@ -778,6 +778,7 @@ Merged vocabulary (normative; supersedes F4 6.9). Codes are fixed, vault-written
 | `import_too_large` | refusal | "This import has `<rows>` rows and `<bytes>` bytes. The limit now allows `<rows_left>` rows and `<bytes_left>` bytes. Nothing was imported." | 27 |
 | `remote_session` | refusal | "This session is not at the Mac's own screen, so Kexat does not hand over or show a value here. API keys used through Kexat still work." | 28 |
 | `clock_error` | refusal | "The clock of this Mac is out of range, so Kexat made no code. Ask the owner to check the date and time." | 29 |
+| `random_error` | refusal | "Kexat got no usable random numbers from this Mac, so it generated no password and saved nothing. Ask the owner." Proposed, ADR 0052 amendment of 2026-12-27. | 30 |
 
 | Code | 0.1 text and use |
 |---|---|
