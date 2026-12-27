@@ -415,7 +415,7 @@ The four packages that their parent asks for at one exact version moved with it:
 - the 12 packages that the amendment of ADR 0045 names as not compiled for this target, each with the version and checksum named there: `bitflags` 2.13.2, `curve25519-dalek-derive` 0.1.1, `fiat-crypto` 0.3.0, `pkcs8` 0.11.0, `r-efi` 7.2.0, `redox_syscall` 0.5.18, `spki` 0.8.1, `winapi-util` 0.1.11, `windows-link` 0.2.1, `windows-sys` 0.61.2, `zerofrom` 0.1.8 and `zerovec` 0.11.9;
 - the package `crate-list` itself, which has no checksum.
 
-No listed package is missing, none is added and none differs. All 152 checksums also equal the crates.io index of 2026-12-27, where none of these versions was yanked. The list that was compared is that of the amendment of ADR 0045 at commit `52c5012f0b378fd7eee94ae3f00eaf3ecbd94ee8` (pull request #405). The lock file is not committed. The log that holds it is kept for a limited time, so the SHA-256 above is what identifies it.
+No listed package is missing, none is added and none differs. All 152 checksums also equal the crates.io index of 2026-12-27, where none of these versions was yanked. The list that was compared is that of the amendment of ADR 0045 on exact versions, as pull request #405 merged it (`62031c62fbc577dc514e63283364db7875184dd6`); it is Proposed. The lock file is not committed. The log that holds it is kept for a limited time, so the SHA-256 above is what identifies it.
 
 **What this match does not show.**
 
