@@ -101,7 +101,8 @@ reading() {
 # Fails if the text $2 of the reading $1 shows that its command did not work. A trust
 # listing ends with status 1 when there is nothing to list, and says so. So does find after
 # a folder it may not read; split_find judges what it said. Limit: an empty text
-# fails only for the four kinds named first, and no reading is judged by its wording here.
+# fails only for the four kinds named first, and a text with exit status 0 is not judged
+# by its wording here.
 reading_worked() {
     case "$1:$2" in
         fingerprints:exit* | touch-id:exit* | debugging:exit* | trust*:exit*) false ;;

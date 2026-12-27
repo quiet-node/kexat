@@ -178,7 +178,7 @@ The exact commands, in order, with the working directory of each:
    It asks for the account name and the computer name of the guest, adds both to `~/private-names.txt`, unpacks the files into `~/kexat-results` and names every file that is missing. After a FAIL, `CHANGED` or a setup that did not finish, the files of the runs that were not started are missing, and that is expected. For the results of a second guest, first rename `~/kexat-results`.
 
    Read the files, check that the screen text of every script is there, and copy them into "Raw outcome". Do not delete the guest before that is done.
-14. **Person, 2 minutes for the deletion; the other rows are not estimated.** Clean up: what section 2 of [CLEANUP.md](../CLEANUP.md) asks for before the first row, then rows 1 to 4 of its section 3, then delete the guest (row 5), then the other rows that name a guest run, and last its section 5. Deleting the guest removes only what the run made inside it. Each guest is used for one run of these steps only. The paper with its password is destroyed in row 17.
+14. **Person, 2 minutes for the deletion; the other rows are not estimated.** Clean up: rows 1 to 4 of [CLEANUP.md](../CLEANUP.md) section 3 first, then delete the guest (row 5), then the other rows that name a guest run, and last its section 5. Before the first of these rows, fetch and compare the scripts again, as section 2 of that guide says. Deleting the guest removes only what the run made inside it. Each guest is used for one run of these steps only. The paper with its password is destroyed in row 17.
 
 **How to judge the runs**
 

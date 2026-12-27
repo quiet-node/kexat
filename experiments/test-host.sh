@@ -236,8 +236,10 @@ with() { # one variable for a stand-in, then the command
 changes() {
     grep -E '^(curl|hdiutil|ditto|scp|tar) ' "$CALLS" | sed -e "s#$home#HOME#g" -e "s#$work#WORK#g"
 }
+# After a question the refusal is on the same line, because the answer comes from a pipe and
+# not from a terminal, which would show it and its line end.
 stopped() { # words of the refusal: one STOP line, the last one, and exit status 1
-    [ "$status" -eq 1 ] && [ "$(grep -c '^STOP: ' "$work/said")" -eq 1 ] && tail -n 1 "$work/said" | grep -q "^STOP: .*$1"
+    [ "$status" -eq 1 ] && [ "$(grep -c 'STOP: ' "$work/said")" -eq 1 ] && tail -n 1 "$work/said" | grep -q "STOP: .*$1"
 }
 never() { # start of a call that must not have been made
     ! grep -q "^$1" "$CALLS"
@@ -259,7 +261,7 @@ prepared() { # a home in which "before" has run and the disk image is deleted
 unknown_words() { # reads the script
     {
         code="$(grep -v '^[[:space:]]*#')"
-        printf '%s\n' "$code" | grep -E ' -(exec|ok)(dir)?( |$)| -delete( |$)|system *\(|getline|\| *"|(^|[;&|])[[:space:]]*\. '
+        printf '%s\n' "$code" | grep -E ' -(exec|ok)(dir)?( |$)| -delete( |$)|system *\(|getline|\| *"|(^|[;&|({!]|if|then|else|while|until|do)[[:space:]]*\. '
         words="$(printf '%s\n' "$code" |
             sed -E -e "/<< 'EOF'\$/,/^EOF\$/{/<< 'EOF'\$/!d;}" -e "/awk ([^']*'[^']*')*[^']*'[^']*\$/,/'/{/'/!d;}" -e "s/'[^']*'/'/g" \
                 -e 's/=\(\)?/=/g' -e 's/[0-9]*[<>]&[0-9-]//g' -e 's/ do( |$)/;/g' |
@@ -273,7 +275,7 @@ unknown_words() { # reads the script
 }
 # Words of texts, patterns and arguments, none of them a command of macOS.
 tr ' ' '\n' > texts <<'EOF'
-"$here/"* $run- $run-baseline/targets\.txt" $tab" %s '*'* * *" *'* *-check.txt -$mode-$kind.txt" -iname
+"$here/"* $run- $run-baseline/targets\.txt" $tab" %s '* '*'* * *" *'* *-check.txt -$mode-$kind.txt" -iname
 -print 0 0:* 1 1: 1:baseline 1:fda 1:override 3 44 Add CLEANUP.md Desktop Documents Downloads EOF
 Extensions FAILED FOUND Password: README.md, Record Saved: Security, The \.Trash \.txt \.txt$
 ^/Users/Shared/" after" answer:\n", apps apps:* baseline baseline: baseline:baseline by check checks
@@ -358,6 +360,8 @@ osascript osascript << 'EOF'@x@EOF
 rm rm y; cat << 'EOF'@x@EOF
 = . "$here/extra.sh"
 = echo x && . ./extra.sh
+= if x; then . ./extra.sh; fi
+= { . ./extra.sh; }
 = find x -exec rm {} \;
 = find x -execdir rm {} \;
 = find x -ok rm {} \;
