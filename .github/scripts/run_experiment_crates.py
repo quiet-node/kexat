@@ -6,15 +6,15 @@ Usage, in the root folder of the checkout, on a GitHub-hosted runner only (PRD P
     python3 -I run_experiment_crates.py build MAIN BASE HEAD
     python3 -I run_experiment_crates.py lock
 
-`build` decides for each of the two folders whether the checked-out commit may be fetched, built and tested, for both targets at once. MAIN is the commit of `main` that holds the entries, BASE the tip of the base branch, or on a push the commit before it, and HEAD the head commit of the tested change. The part that fetches, builds and tests is not here yet, so a folder that an entry admits fails the job.
+`build` decides for each of the two folders whether the checked-out commit may be fetched, built and tested for the target in the variable TARGET, and does that for a folder that an entry admits, as the record of the reading in that folder says. MAIN is the commit of `main` that holds the entries, BASE the tip of the base branch, or on a push the commit before it, and HEAD the head commit of the tested change. The job for macOS runs on Linux when no folder is admitted: the output `admitted` of the job for Linux says which runner it needs, and a folder that is admitted on the wrong one fails the job.
 
 `lock` writes a new lock file for the workspace in the variable WORKSPACE to the log and commits nothing. The variable UPDATES holds the versions to set, as `name@current=new` with spaces between them.
 
 Exit codes: 0 when no check failed, 1 when one failed or could not decide. Nothing runs after a failed check.
 """
 
-import contextlib
 import hashlib
+import json
 import os
 import secrets
 import subprocess
@@ -25,10 +25,14 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent))  # Last, so that no module beside the script replaces one of the standard library.
 
+import check_static_libraries as static  # noqa: E402
 import experiment_crates as crates  # noqa: E402
 from experiment_crates import CheckError, need  # noqa: E402
 
-NOT_TESTED = "not tested for x86_64-unknown-linux-gnu and aarch64-apple-darwin: "  # The decision does not depend on the system that makes it.
+# The value of RUNNER_OS on the runner that builds for each target, and the command that lists the dynamic libraries of programs for it.
+TARGETS = {"x86_64-unknown-linux-gnu": ("Linux", ["readelf", "-d", "-W"]), "aarch64-apple-darwin": ("macOS", ["otool", "-L"])}
+# A build that compiles one of these packages is a build with TLS (ADR 0044, amendment of 2026-12-25).
+TLS = {"rustls", "aws-lc-rs", "aws-lc-sys"}
 
 
 def git(*arguments):
@@ -67,19 +71,105 @@ def run(command, environment):
     subprocess.run(command, env=environment, check=True)
 
 
-def install(version):
-    """Install the pinned toolchain and return the variables for every cargo command, with a Cargo home that is new and empty."""
-    home, temporary = os.environ["HOME"], tempfile.mkdtemp(dir=os.environ["RUNNER_TEMP"])
-    environment = {"PATH": f"{home}/.cargo/bin:/usr/bin:/bin", "HOME": home, "CARGO_HOME": f"{temporary}/cargo-home", "RUSTUP_TOOLCHAIN": version}
+def install(variables):
+    """Install the pinned toolchain and return the variables for every command, filled in as `crates.PLACEHOLDERS` says."""
+    temporary = tempfile.mkdtemp(dir=os.environ["RUNNER_TEMP"])
+    environment = {name: value.format(home=os.environ["HOME"], temp=temporary) for name, value in variables.items()}
     print("Variables:", *(f"{name}={value}" for name, value in environment.items()), sep="\n  ")
-    run(["rustup", "toolchain", "install", version, "--profile", "minimal", "--no-self-update"], environment)
+    run(["rustup", "toolchain", "install", environment["RUSTUP_TOOLCHAIN"], "--profile", "minimal", "--no-self-update"], environment)
     run(["rustc", "-vV"], environment)
     return environment
 
 
+def output_of(command, environment):
+    """Print and run a command like `run` and return the finished process with its output, whatever its exit code."""
+    print("+", *command, flush=True)
+    return subprocess.run(command, env=environment, stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
+
+
+def cargo(command_line, environment):
+    """Run a cargo command line of the record that compiles and return Cargo's messages. Every line that holds the start of a message counts as one, so that no other output can hide one."""
+    process, messages = output_of(command_line.split(), environment), []
+    for line in process.stdout.split("\n"):
+        if '{"reason":' not in line:
+            print(line)
+            continue
+        messages.append(json.loads(line))
+        if messages[-1]["reason"] == "compiler-message":
+            print(messages[-1]["message"]["rendered"])
+    process.check_returncode()
+    return messages
+
+
+def check_lists(root, folder, target, version):
+    """Make the checks of an admitted workspace that come before any command. Return its record and the builds of the record for the target."""
+    crates.check_manifest(read(root, f"{folder}/Cargo.toml") or b"")
+    record = crates.read_record(read(root, f"{folder}/READING.md"))
+    crates.check_lock_file(read(root, f"{folder}/Cargo.lock"), record["packages"])
+    builds, manifests = crates.builds(record, folder, target, version), {}
+    # Files on disk, not in the commit: the file system of macOS puts folders whose names differ only in letter case into one, and finds a manifest in small letters.
+    for path in sorted(path for name in crates.FOLDERS for path in (root / name).rglob("*")):
+        name = path.relative_to(root).as_posix()
+        need(not path.is_symlink(), f"{name} is a symbolic link")
+        if path.name.lower() == "cargo.toml":
+            manifests[name] = read(root, name)
+    crates.check_features(manifests, [build[command] for build in builds for command in ("build", "test")])
+    return record, builds
+
+
+def check_downloaded(cargo_home, packages):
+    """Stop unless exactly these packages were downloaded and unpacked."""
+    for kind in ("cache", "src"):
+        found = {path.name.removesuffix(".crate") for path in cargo_home.glob(f"registry/{kind}/*/*")}
+        differ = sorted(found ^ {package.replace(" ", "-") for package in packages})
+        need(not differ, f"downloaded packages ({kind}) and record differ: {', '.join(differ)}")
+
+
+def check_compiled(root, messages, compiled):
+    """Stop when Cargo's messages name a package that is neither in one of the two folders nor on the list."""
+    own = tuple(f"path+file://{root}/{folder}{end}" for folder in crates.FOLDERS for end in "/#")
+    listed = {f"{crates.CRATES_IO}#{package.replace(' ', '@')}" for package in compiled}
+    for name in (message["package_id"] for message in messages if "package_id" in message):
+        need(name.startswith(own) or name in listed, f"Cargo compiled {name}, which is not on the list of the record")
+
+
+def check_tls(messages, brought, target):
+    """Make the checks on what the build scripts of a build with TLS wrote (ADR 0044, amendment of 2026-12-25). `brought` holds the SHA-256 of every object file that the packages bring and of every member of their archives."""
+    ran = [message for message in messages if message["reason"] == "build-script-executed"]
+    provider = [message for message in ran if message["package_id"].startswith(f"{crates.CRATES_IO}#aws-lc-sys@")]
+    need(provider, "the build script of aws-lc-sys did not run")
+    for message in provider:
+        crates.check_provider(Path(message["out_dir"]).with_name("output").read_text(errors="replace"))
+    static.check_links(ran, static.check_libraries([Path(message["out_dir"]) for message in ran], brought, target))
+
+
+def make(root, record, one, target, version):
+    """Fetch, build and test as one build of the record says, in new folders. Nothing runs after a failed check."""
+    environment = install(crates.variables(target, version))
+    cargo_home, programs = Path(environment["CARGO_HOME"]), set()
+    run(one["fetch"].split(), environment)
+    check_downloaded(cargo_home, one["compiled"] + one["fetched"])
+    tls = any(package.split()[0] in TLS for package in one["compiled"])
+    if tls:
+        sources, = cargo_home.glob("registry/src/*")
+        static.check_object_files(sources, record["object_files"])
+        brought = {*record["object_files"].values(), *static.archive_members(sources, target)}
+    for command in ("build", "test"):
+        messages = cargo(one[command], environment)
+        check_compiled(root, messages, one["compiled"])
+        if tls:
+            check_tls(messages, brought, target)
+        programs |= {message["executable"] for message in messages if message.get("executable")}
+    if tls:
+        listing = output_of([*TARGETS[target][1], *sorted(programs)], environment)
+        print(listing.stdout)
+        listing.check_returncode()
+        static.check_programs([listing.stdout], record["target"][target]["libraries"])
+
+
 def build(root, main, base, head):
     """Decide for both folders first, so that nothing is built when one of them fails the job."""
-    check_place(root)
+    version, target = check_place(root), os.environ["TARGET"]
     main, fork = (git(*arguments).decode().strip() for arguments in (("rev-parse", "--verify", main), ("merge-base", base, head)))
     print(f"Tested commit: {git('rev-parse', 'HEAD').decode().strip()}\nEntries: {crates.ENTRIES} of main at {main}")
     on_main, at_fork, at_head = map(entries_at, (main, fork, head))
@@ -92,11 +182,18 @@ def build(root, main, base, head):
         lock_file = read(root, f"{folder}/Cargo.lock")
         record = None if lock_file is None else read(root, f"{folder}/READING.md")
         results[folder], reason = crates.decide(folder, lock_file, record, on_main, at_fork, at_head, touched)
-        print(f"{folder}: {NOT_TESTED}{reason}")
+        print(f"{folder}: {'to be tested' if results[folder] == crates.BUILD else 'not tested'} for {target}: {reason}")
     for folder, result in results.items():
         need(result != crates.FAIL, f"{folder}: the change touches the folder")
-    for folder, result in results.items():
-        need(result != crates.BUILD, f"{folder}: this script does not build yet")
+    folders = [folder for folder, result in results.items() if result == crates.BUILD]
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        output.write(f"admitted={'true' if folders else 'false'}\n")
+    need(not folders or os.environ["RUNNER_OS"] == TARGETS[target][0], f"{', '.join(folders)}: admitted, but this runner does not build for {target}; if an entry is new on main, run all jobs again")
+    admitted = [check_lists(root, folder, target, version) for folder in folders]
+    for folder, (record, builds) in zip(folders, admitted):
+        for one in builds:
+            make(root, record, one, target, version)
+        print(f"{folder}: built and tested for {target}")
 
 
 def lock(root):
@@ -107,7 +204,8 @@ def lock(root):
     lock_file = root / folder / "Cargo.lock"
     read(root, f"{folder}/Cargo.lock")  # A symbolic link in its place stops the job.
     lock_file.unlink(missing_ok=True)  # Cargo would keep the comment lines at the top of the old file.
-    environment, manifest = install(version), ["--manifest-path", f"{folder}/Cargo.toml"]
+    variables = {name: value for name, value in crates.variables("x86_64-unknown-linux-gnu", version).items() if name in ("PATH", "HOME", "CARGO_HOME", "RUSTUP_TOOLCHAIN")}
+    environment, manifest = install(variables), ["--manifest-path", f"{folder}/Cargo.toml"]
     run(["cargo", "generate-lockfile", *manifest], environment)
     for package, new in updates:
         run(["cargo", "update", *manifest, package, "--precise", new], environment)
@@ -115,38 +213,32 @@ def lock(root):
     print(f"{folder}/Cargo.lock, SHA-256 {hashlib.sha256(written).hexdigest()}:\n{written.decode()}")
 
 
-@contextlib.contextmanager
-def no_runner_commands():
-    """Keep the GitHub runner from taking what the job prints as commands, since text of the tested branch can be in it: the runner takes none until a line with a new random token. It reads the two output streams separately, so both become one, and that line comes after all of them. The page that shows the log still folds what follows a `##[group]`, so a group is ended there too."""
-    token = secrets.token_hex(16)
-    os.dup2(1, 2)
-    print(f"::stop-commands::{token}", flush=True)
-    try:
-        yield
-    except (CheckError, OSError, subprocess.CalledProcessError):
-        raise
-    except Exception as error:  # The text of any other exception can hold text of the branch too, so it is printed here.
-        traceback.print_exc()
-        raise CheckError("the script failed for a reason it does not know; see the lines above") from error
-    finally:
-        print(f"\n::{token}::\n::endgroup::", flush=True)
-
-
 def main(arguments):
-    """Run the job that the arguments name and return the exit code."""
-    root = Path.cwd()
+    """Run the job that the arguments name and return the exit code.
+
+    Text of the tested branch can be in the log, and a process that a build or a test leaves behind can still write to it when this script has ended. So the GitHub runner takes no commands from the output, from the first line to the end of the step: it would take them again only after a line with the new random token, and no such line is printed. The last lines are therefore no commands either, but have the form in which the runner writes the end of a group and an error to the log.
+
+    Nothing else is prevented here. Such a process has the rights of the job's user, who can become root on a hosted runner. It can read the token in the memory of this script, use and change the files of the runner, the output `admitted` among them, and change what a later program of the job reads. So this script is the last step of its job, the job for macOS decides again for itself, and a green run is no proof that the conditions of ADR 0054 held.
+    """
+    root, failure = Path.cwd(), None
+    os.dup2(1, 2)  # The runner reads the two output streams separately.
+    print(f"::stop-commands::{secrets.token_hex(16)}", flush=True)
     try:
-        with no_runner_commands():
-            if len(arguments) == 4 and arguments[0] == "build":
-                build(root, *arguments[1:])
-            elif arguments == ["lock"]:
-                lock(root)
-            else:
-                raise CheckError("usage: run_experiment_crates.py build MAIN BASE HEAD, or run_experiment_crates.py lock")
+        if len(arguments) == 4 and arguments[0] == "build":
+            build(root, *arguments[1:])
+        elif arguments == ["lock"]:
+            lock(root)
+        else:
+            raise CheckError("usage: run_experiment_crates.py build MAIN BASE HEAD, or run_experiment_crates.py lock")
     except (CheckError, OSError, subprocess.CalledProcessError) as error:
-        print(f"::error::{error}", flush=True)
-        return 1
-    return 0
+        failure = str(error).encode("unicode_escape").decode()  # One line that can always be printed.
+    except Exception:
+        traceback.print_exc()
+        failure = "the script failed for a reason it does not know; see the lines above"
+    print("\n##[endgroup]", flush=True)
+    if failure is not None:
+        print(f"##[error]{failure}", flush=True)
+    return int(failure is not None)
 
 
 if __name__ == "__main__":
