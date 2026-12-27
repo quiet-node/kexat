@@ -46,17 +46,31 @@ usage() {
 
 # ---- What "before" saves and "after" compares ----
 
-# The files, receipts and trust settings of the Mac: the command of CLEANUP.md section 2, and
-# the exit status of find.
+# Runs find with the arguments given, which end with -print0 for -print. Prints each path as one
+# line, with "?" for a line break in it, and then each line of its messages after "find: ". So no
+# part of a file name passes as a path of its own or as a message, and a path with a line break
+# equals none that this script knows. Ends with the exit status of find, or with 2.
+listing() {
+    {
+        said="$({ { find "$@"; echo "exit status $?" >&2; } | tr '\n\000' '?\n' >&3 || echo "exit status 2"; } 2>&1)"
+    } 3>&1
+    printf '%s\n' "$said" | sed -e '$d' -e 's/^find: //' -e 's/^/find: /' || return 2
+    return "${said##*exit status }"
+}
+
+# The files, receipts and trust settings of the Mac, as the command of CLEANUP.md section 2 lists
+# them, and the exit status of find. What is no path and no message of find has a label.
 state() {
     {
-        find "$HOME" /Applications /Library /Users/Shared -maxdepth 3 -print
+        listing "$HOME" /Applications /Library /Users/Shared -maxdepth 3 -print0
         echo "exit status $?"
-        pkgutil --pkgs
-        security dump-trust-settings
-        security dump-trust-settings -d
-        security dump-trust-settings -s
-    } 2>&1 | sort
+        {
+            pkgutil --pkgs
+            security dump-trust-settings
+            security dump-trust-settings -d
+            security dump-trust-settings -s
+        } 2>&1 | sed 's/^/receipt or trust setting: /'
+    } | sort
 }
 
 # Fails unless the saved state $1 holds each folder it starts from, one end of find that is no
@@ -66,7 +80,7 @@ state_is_whole() {
         grep -qxF -- "$start" "$1" || return 1
     done
     case "$(grep '^exit status ' "$1")" in
-        'exit status 0' | 'exit status 1') grep -q '^com\.apple\.' "$1" ;;
+        'exit status 0' | 'exit status 1') grep -q '^receipt or trust setting: com\.apple\.' "$1" ;;
         *) return 1 ;;
     esac
 }
@@ -96,11 +110,11 @@ reading() {
         trust-admin) security dump-trust-settings -d ;;
         trust-system) security dump-trust-settings -s ;;
         receipts) pkgutil --pkgs ;;
-        apps) find "$HOME" /Applications /Users/Shared -name '*.app' -prune -print ;;
+        apps) listing "$HOME" /Applications /Users/Shared -name '*.app' -prune -print0 ;;
         crash-reports)
             [ ! -e "$HOME/Library/Logs/DiagnosticReports" ] || ls -Aq "$HOME/Library/Logs/DiagnosticReports"
             ;;
-        outside-home) find /Applications /Library /Users/Shared /private/tmp /private/var -user "$account" -print ;;
+        outside-home) listing /Applications /Library /Users/Shared /private/tmp /private/var -user "$account" -print0 ;;
     esac < /dev/null 2>&1
     echo "exit status $?"
 }
@@ -108,9 +122,8 @@ reading() {
 # Fails if the text $2 of the reading $1 shows that its command did not work. A trust
 # listing ends with status 1 when there is nothing to list, and says so. So does find after
 # a folder it may not read; sort_lines judges what it said. Only the last line is the exit
-# status: a file name can hold a line that looks like one. Sets "ended" to it. Limit: an empty
-# text fails only for the kinds named first, and a text with exit status 0 is not judged by its
-# wording here.
+# status. Sets "ended" to it. Limit: an empty text fails only for the kinds named first, and a
+# text with exit status 0 is not judged by its wording here.
 reading_worked() {
     ended="$(printf '%s\n' "$2" | tail -n 1)"
     case "$1:$2" in
@@ -166,6 +179,8 @@ case "${1:-}" in
 esac
 [ "$(sysctl -n kern.hv_vmm_present 2>&1)" = 0 ] || stop "this is not plainly a real Mac: host.sh runs on the host, never in a guest"
 [ -d "$HOME" ] || stop "the home folder $HOME does not exist"
+# "after" compares paths with those of the scripts and of the home, and gives them to find.
+case "$here$HOME" in *[!A-Za-z0-9._/-]*) stop "$here or $HOME holds a character that is no plain letter, digit, point, hyphen or underscore" ;; esac
 [ "$(id -u)" -ge 501 ] || stop "this is not an ordinary account"
 account="$(id -un)" && [ -n "$account" ] || stop "the account has no name"
 groups="$(id -Gn)" && [ -n "$groups" ] || stop "the groups of $account cannot be read"
@@ -375,8 +390,8 @@ note_list() {
 }
 
 # Prints the lines of standard input that the text $1 does not hold, or not as often, and words
-# for an empty one: a name with a line break in it gives such lines. The text goes through a
-# pipe, because a listing can be longer than the arguments and variables of a command.
+# for an empty one. The text goes through a pipe, because a listing can be longer than the
+# arguments and variables of a command.
 not_in() {
     { [ -z "$1" ] || printf '%s\n' "$1"; printf '\001\n'; cat; } |
         awk 'new { if (!(old[$0]-- > 0)) print ($0 == "" ? "(an empty line)" : $0); next } $0 == "\001" { new = 1; next } { old[$0]++ }'
@@ -385,27 +400,21 @@ not_in() {
 # What find says about a place that is closed to this account, or that went away while it ran.
 closed='^find: .*: (Permission denied|Operation not permitted|No such file or directory)$'
 
-# Sorts the lines $2 of find, with its messages, for row $1: sets "paths" to those that are
-# paths and notes every other one, a part of a file name with a line break in it as well.
+# Sorts the lines $2 of listing for row $1: notes each message, and sets "paths" to the others.
 sort_lines() {
-    paths="$(printf '%s\n' "$2" | grep '^/')"
-    rest="$(printf '%s\n' "$2" | grep -v '^/')"
-    note_list "$1" READ "not searched, open it in Finder and look" "$(printf '%s\n' "$rest" | grep -E -- "$closed")"
-    note_list "$1" FAILED "no path and no known message" "$(printf '%s\n' "$rest" | grep -vE -- "$closed")"
+    messages="$(printf '%s\n' "$2" | grep '^find: ')"
+    paths="$(printf '%s\n' "$2" | grep -v -e '^find: ' -e '^$')"
+    note_list "$1" READ "not searched, open it in Finder and look" "$(printf '%s\n' "$messages" | grep -E -- "$closed")"
+    note_list "$1" FAILED "no known message" "$(printf '%s\n' "$messages" | grep -vE -- "$closed")"
 }
 
 # Runs find for row $1 with the arguments after it, and sorts what it prints.
 search() {
     row="$1"
     shift
-    lines="$(find "$@" 2>&1; echo "exit status $?")"
-    case "$lines" in
-        *'exit status 0' | *'exit status 1') ;;
-        *) note "$row" FAILED "find ended early" ;;
-    esac
-    paths=""
-    if lines="$(printf '%s\n' "$lines" | sed '$d' | not_in "")"; then sort_lines "$row" "$lines"
-    else note "$row" FAILED "what find printed cannot be sorted"; fi
+    lines="$(listing "$@")"
+    [ $? -le 1 ] || note "$row" FAILED "find ended early"
+    sort_lines "$row" "$lines"
 }
 
 # Makes the reading $2 again for row $1, or notes that it failed. Sets "old" to what "before"
@@ -451,8 +460,8 @@ after() {
     esac
     [ -f "$here/verify-clean.sh" ] || stop "$here/verify-clean.sh is missing: fetch the scripts again (CLEANUP.md section 2)"
     clone="; of these, only a clone of this repository may stay, checked as step 4.14 says"
-    # The exact paths that "before" and this script make, and the end of find. Nothing else is
-    # left out: what the run may have made, or named, is shown.
+    # The exact paths that are left out: the scripts, the files of the note and of "after", UTM
+    # with its folders, and the end of find. What else the run may have made, or named, is shown.
     own="$(printf '%s\n' 'exit status 0' 'exit status 1' "$here" "$here/host.sh" "$here/verify-clean.sh" "$here/check-report.sh" "$state_before" "$settings_before" "$names" "$HOME/Applications" "$utm_app" "$utm_app/Contents")"
     n=1
     suffix=""
@@ -476,10 +485,10 @@ after() {
 
     # Row 5.
     note 5 clean "what the two searches show, and each failure of one, is listed"
-    search 5 "$HOME" /Users/Shared -size +1G -print
+    search 5 "$HOME" /Users/Shared -size +1G -print0
     note_list 5 FOUND "larger than 1 GB" "$paths"
     # UTM holds firmware with such names, and belongs to row 16.
-    search 5 "$HOME" /Users/Shared -path "$utm_app" -prune -o \( -iname '*.utm' -o -iname '*.dmg' -o -iname '*.img' -o -iname '*.iso' -o -iname '*.raw' -o -iname '*.qcow2' -o -iname '*.vmdk' -o -iname '*.asif' -o -iname '*.sparseimage' -o -iname '*.sparsebundle' \) -print
+    search 5 "$HOME" /Users/Shared -path "$utm_app" -prune -o \( -iname '*.utm' -o -iname '*.dmg' -o -iname '*.img' -o -iname '*.iso' -o -iname '*.raw' -o -iname '*.qcow2' -o -iname '*.vmdk' -o -iname '*.asif' -o -iname '*.sparseimage' -o -iname '*.sparsebundle' \) -print0
     note_list 5 FOUND "guest or disk image" "$paths"
 
     # Row 6. Status 44 means that there is no such item. The values are never asked for.
@@ -515,9 +524,10 @@ after() {
         note_list 10 FOUND "new app" "$(printf '%s\n' "$paths" | grep -vxF -- "$utm_app")"
     fi
 
-    # Rows 11 and 14: the receipts, and the comparison, which names a new receipt as well.
+    # Rows 11 and 14: the receipts, and the comparison, which names a new receipt, and a new line
+    # of the trust settings, as well.
     if new_since_before 11 receipts; then note_list 11 FOUND "new installer receipt" "$new"; fi
-    if state_is_whole "$state_after" && added="$(not_in "$(cat "$state_before"; printf '%s' "$new")" < "$state_after")"; then
+    if state_is_whole "$state_after" && added="$(not_in "$(cat "$state_before")" < "$state_after")"; then
         note 11 clean "the comparison ran"
         note 14 clean "the comparison ran"
         sort_lines 14 "$(grep '^find: ' "$state_after"; printf '%s\n' "$added" | grep -v '^find: ' | grep -vxF -- "$own")"
@@ -547,7 +557,7 @@ after() {
 
     # Row 14, the names, and the list of known SSH hosts. Everything in the folder of the
     # scripts is listed too, so that only the scripts themselves are left out.
-    search 14 "$HOME" -mindepth 1 -path "$here" -o \( -path "$here/*" -o -iname '*kexat*' \) -print -prune
+    search 14 "$HOME" -mindepth 1 -path "$here" -o \( -path "$here/*" -o -iname '*kexat*' \) -print0 -prune
     note_list 14 FOUND "name of the run$clone" "$(printf '%s\n' "$paths" | grep -vxF -- "$own")"
     addresses="$(grep -xE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' "$names")" ||
         note 14 READ "no address of a guest was read from $names: look for it by hand in the list of known SSH hosts"
@@ -578,7 +588,7 @@ after() {
             note 16 clean "stays, for the report: UTM $version at $utm_app"
         else note 16 FAILED "the version of $utm_app cannot be read"; fi
     fi
-    search 16 "$HOME" /Users/Shared -iname '*.ipsw' -print
+    search 16 "$HOME" /Users/Shared -iname '*.ipsw' -print0
     note_list 16 READ "restore image" "$paths"
 
     # Row 18.
