@@ -1132,29 +1132,26 @@ git -c commit.gpgsign=false commit --quiet -m change
 run stop-checks.sh "$(stop false)"
 check "a committed change to crate b, clean working tree: found against the merge base" 0 stdout "cargo test --workspace --locked"
 
-make_ws b-fails
-git update-index --add --cacheinfo "160000,1111111111111111111111111111111111111111,crates/a/sub"
-mkdir crates/a/sub
-git -c commit.gpgsign=false commit --quiet -m change
-printf '[submodule "sub"]\n\tpath = crates/a/sub\n\turl = ./sub\n\tignore = all\n' >.gitmodules
-run stop-checks.sh "$(stop false)"
-check "a gitlink added in crate a that .gitmodules says to ignore still counts as changed: the tests run" 0 stdout "cargo test --workspace --locked"
-# The same with a gitlink that the base already holds, then moved or removed by the change under test.
-for change in moved removed; do
+# A gitlink on a harness path that the hook counts at once, added, moved or removed by the change under test.
+for change in added moved removed; do
   make_ws b-fails
-  git update-index --add --cacheinfo "160000,1111111111111111111111111111111111111111,crates/a/sub"
-  mkdir crates/a/sub
-  base_commit
-  if [ "$change" = moved ]; then
-    git update-index --cacheinfo "160000,2222222222222222222222222222222222222222,crates/a/sub"
-  else
-    git update-index --force-remove crates/a/sub
-    rmdir crates/a/sub
+  mkdir -p .cargo/sub
+  if [ "$change" != added ]; then
+    git update-index --add --cacheinfo "160000,1111111111111111111111111111111111111111,.cargo/sub"
+    base_commit
   fi
+  case "$change" in
+    added) git update-index --add --cacheinfo "160000,1111111111111111111111111111111111111111,.cargo/sub" ;;
+    moved) git update-index --cacheinfo "160000,2222222222222222222222222222222222222222,.cargo/sub" ;;
+    removed)
+      git update-index --force-remove .cargo/sub
+      rmdir .cargo/sub
+      ;;
+  esac
   git -c commit.gpgsign=false commit --quiet -m change
-  printf '[submodule "sub"]\n\tpath = crates/a/sub\n\turl = ./sub\n\tignore = all\n' >.gitmodules
+  printf '[submodule "sub"]\n\tpath = .cargo/sub\n\turl = ./sub\n\tignore = all\n' >.gitmodules
   run stop-checks.sh "$(stop false)"
-  check "a gitlink $change in crate a that .gitmodules says to ignore still counts as changed: the tests run" 0 stdout "cargo test --workspace --locked"
+  check "a gitlink $change on a harness path that .gitmodules says to ignore still counts as changed: the tests run" 0 stdout "cargo test --workspace --locked"
 done
 
 # Cargo.lock changes by mode only, since --locked refuses a lock file whose text differs from the one cargo writes.
