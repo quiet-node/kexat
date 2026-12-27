@@ -124,7 +124,7 @@ Found in the packages that were read in full. Code of Kexat does not exist yet a
 | Package and place | What happens | Why it is not reached |
 |---|---|---|
 | `crypto-common` 0.2.2, `src/hazmat.rs` :125-131, :165 | Saving or loading a list of `u128` values stops the program | No other package of the set saves such a list |
-| `ctutils` 0.4.8, `src/traits/ct_lookup.rs` :33-36 | The counter of a lookup overflows with an index of type `u8` and 256 entries or more; this stops a program built with overflow checks, and without them the result is wrong from 257 entries on | No other package of the set calls the lookup |
+| `ctutils` 0.4.8, `src/traits/ct_lookup.rs` :33-36 | The counter of a lookup overflows with an index of type `u8` and 256 entries or more; this stops a program built with overflow checks, and without them the result can be wrong from 257 entries on | No other package of the set calls the lookup |
 | `const-oid` 0.10.3, `src/parser.rs` :42-94 | A number with very many leading zeros can use up the stack | The other packages of the set pass only fixed texts |
 | `parking_lot` 0.12.5, `src/raw_rwlock.rs` :815-820, :835-840 | When other threads wait for the lock, the release of an upgradable read lock does not order the reads before it | No other package of the set takes such a lock |
 | `lock_api` 0.4.14, `src/rwlock.rs` :2052-2055, :2801-2805, :2969-2976 | Guards may be shared between threads although the lock below may not | The locks of `parking_lot` may be shared |
@@ -139,7 +139,7 @@ Found in the packages that were read in full. Code of Kexat does not exist yet a
 
 ## Every package
 
-One line for each package of [packages.sha256](packages.sha256). "Build script" and "macro crate" agree with the manifest of each published package. "Library" means that a build script or a macro uses the package. "In full" and "searched" are as under "How it was read"; a search can miss a generated file. The last column is explained under "Security notices".
+One line for each package of [packages.sha256](packages.sha256). "Build script" and "macro crate" agree with the manifest of each published package. "Library" means that a build script or a macro uses the package. A line that says "build script" or "macro crate" does not add "library", even where the package is used as a library too. "In full" and "searched" are as under "How it was read"; a search can miss a generated file. The last column is explained under "Security notices".
 
 | Package | Build-time code | Generated files | Read | Open notice |
 |---|---|---|---|---|
@@ -291,12 +291,12 @@ Looked up on 2026-12-27 for the exact version of each of the 140 packages, in tw
 Two versions have an open notice. In this set both packages come in only through `age`.
 
 - **`basic-toml` 0.1.10, [RUSTSEC-2026-0374](https://rustsec.org/advisories/RUSTSEC-2026-0374):** the package is no longer maintained. The notice names no fault. The package runs at build time, on one file that is part of the `age` package.
-- **`smallvec` 1.16.6, [GHSA-qh3p-ghwg-hcr4](https://github.com/smallvec/rust-smallvec/security/advisories/GHSA-qh3p-ghwg-hcr4):** a hostile length stops the program in the decoder for the `bincode` format. The notice names 1.16.7 as the fixed version. The notice does not reach this build because the decoder belongs to the feature `impl_bincode`, which is off: `smallvec` has no default feature, the resolution of the set turns none on, and no manifest of the set asks for `impl_bincode`.
+- **`smallvec` 1.16.6, [GHSA-qh3p-ghwg-hcr4](https://github.com/smallvec/smallvec/security/advisories/GHSA-qh3p-ghwg-hcr4):** a hostile length stops the program in the decoder for the `bincode` format. The notice names 1.16.7 as the fixed version. The notice does not reach this build because the decoder belongs to the feature `impl_bincode`, which is off: `smallvec` has no default feature, the resolution of the set turns none on, and no manifest of the set asks for `impl_bincode`. The feature also needs the packages `bincode` and `unty`, and neither is among the 140.
 
 Two more advisories of the `smallvec` repository name a version range that covers 1.16.6 by number, but describe code of version 2 that 1.16.6 does not have. All files of the published 1.16.6 package were searched for `borsh` and `zeroize`, in any case of letters, with no match.
 
 - GHSA-jqjp-p5r9-w9gv: a missing check in the Borsh decoder.
-- GHSA-95wf-3g22-8397: `zeroize` leaves old bytes behind after the data moved to the heap.
+- GHSA-95wf-3g22-8397: `zeroize` leaves old bytes behind after the data moved to the heap. 1.16.6 also leaves old bytes in place when data moves to the heap, but offers no wipe; its two users in this set, `fluent-bundle` and `parking_lot_core`, store no secret in it.
 
 ## Limits
 
