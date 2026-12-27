@@ -7,8 +7,8 @@
 # that folder. What the real scripts and macOS print is not tested here.
 # shellcheck disable=SC2016,SC2319 # quoted patterns are literal; $? is the status of the test just above
 set -u
-cd "$(dirname "$0")" || exit 2
-tmp=$(mktemp -d) || exit 2
+cd "$(dirname "$0")" || exit 1
+tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export CALLS="$tmp/calls" RIGHT="$tmp/right" COUNT="$tmp/count"
 failures=0
@@ -22,12 +22,29 @@ check() { # description, status of the test
     fi
 }
 
-stub() { # path, body
-    printf '#!/bin/sh\n%s\n' "$2" >"$1"
-    chmod +x "$1"
+# ---- The stops before a script starts (PRD PD-152). Each ends the test with exit 1. ----
+stop() { # what is wrong
+    echo "FAILED: $1"
+    exit 1
 }
+stood() { # path, body
+    [ -n "$2" ] && printf '#!/bin/sh\n%s\n' "$2" | cmp -s - "$1" && [ -x "$1" ] ||
+        stop "not the stand-in that the test wrote: $1"
+}
+stub() { # path, body
+    printf '#!/bin/sh\n%s\n' "$2" >"$1" && chmod +x "$1" || stop "cannot write the stand-in: $1"
+    stood "$1" "$2"
+}
+temporary() { # the TMPDIR of a shell
+    case $1 in "$tmp"/?*) [ -d "$1" ] && return ;; esac
+    stop "a shell would keep temporary files outside the folder of the test: $1"
+}
+# Every shell that the test starts gets this TMPDIR. bash 3.2 of macOS does not use it for here-documents:
+# those go to the temporary folder of the system.
+mkdir "$tmp/tmpdir" && export TMPDIR="$tmp/tmpdir" || stop 'no folder for temporary files'
+temporary "$(/bin/sh -c 'printf %s "${TMPDIR-}"')"
 
-mkdir "$tmp/bin" "$tmp/F3-S3"
+mkdir "$tmp/bin" "$tmp/F3-S3" || stop 'no folders for the stand-ins'
 # If NTH_FAILS is "<tool> <n>", the calls of that tool are counted in the file $COUNT, and call n
 # does its work and then fails, so that only its exit status tells. At its end it notes that in
 # $CALLS. "real" is the path of the tool itself.
@@ -42,20 +59,21 @@ counted='if [ "${NTH_FAILS%% *}" = "${0##*/}" ]; then
     fi
 fi
 '
-for tool in dirname tail; do stub "$tmp/bin/$tool" "real=$(command -v "$tool")
-$counted"'exec "$real" "$@"'; done
+wrapper() { # name of a tool, the lines of its stand-in after the counted ones
+    real=$(command -v "$1") && [[ $real == /* ]] || stop "no program behind the stand-in of $1"
+    stub "$tmp/bin/$1" "real=$real
+$counted$2"
+}
+for tool in dirname tail; do wrapper "$tool" 'exec "$real" "$@"'; done
 stub "$tmp/bin/sysctl" 'if [ "$*" = "-n kern.hv_vmm_present" ]; then echo "${GUEST-1}"; else echo "UNEXPECTED sysctl $*" >>"$CALLS"; fi'
 stub "$tmp/bin/id" 'if [ "$*" = -u ]; then echo "${USER_ID-501}"; else echo "UNEXPECTED id $*" >>"$CALLS"; fi'
 # GREP_FAILS is a pattern of the call that fails.
-stub "$tmp/bin/grep" "real=$(command -v grep)
-$counted"'case "$*" in ${GREP_FAILS-}) echo "grep: failed" >&2; exit 2 ;; esac
+wrapper grep 'case "$*" in ${GREP_FAILS-}) echo "grep: failed" >&2; exit 2 ;; esac
 exec "$real" "$@"'
-stub "$tmp/bin/awk" "real=$(command -v awk)
-$counted"'[ -z "${AWK_FAILS-}" ] || { echo part; exit 1; }
+wrapper awk '[ -z "${AWK_FAILS-}" ] || { echo part; exit 1; }
 exec "$real" "$@"'
 # TEE_FAILS is the kind of the text that is not saved well, although all of it is in the file.
-stub "$tmp/bin/tee" "real=$(command -v tee)
-$counted"'"$real" "$@"
+wrapper tee '"$real" "$@"
 case "$*" in *-"${TEE_FAILS-none}".txt) exit 1 ;; esac'
 # The administrator's right lasts from a command that ran with it until -k takes it back.
 stub "$tmp/bin/sudo" 'echo "ADMIN $*" >>"$CALLS"
@@ -101,10 +119,37 @@ done
 echo "Raw output: $2"
 exit "${PROBE_ENDS-0}"'
 
+# The copies are whole, the common.sh copy ends with the PATH of the test, and no stand-in is missing.
+copied() { # a copy of common.sh
+    [ -s "$1" ] && [ "$(tail -n 1 "$1")" = "PATH=$tmp/bin" ] && sed '$d' "$1" | cmp -s - common.sh
+}
+cmp -s guest.sh "$tmp/F3-S3/guest.sh" && copied "$tmp/F3-S3/common.sh" || stop 'not the copies that the test made'
+set -- "$tmp/bin"/*
+[ $# -eq 8 ] || stop 'bin/ does not hold the eight stand-ins'
+set -- "$tmp/F3-S3"/*
+[ $# -eq 5 ] || stop 'F3-S3/ does not hold its five files'
+
+# Each stop, shown on a case that must end the test.
+stops() { # what is shown, then the command
+    status=0
+    said=$(shift && "$@") || status=$?
+    [ "$status" = 1 ] && [[ $said == FAILED:* ]]
+    check "$1" $?
+}
+mkdir "$tmp/cases" && : >"$tmp/cases/empty" && printf '#!/bin/sh\nexit' >"$tmp/cases/cut" &&
+    chmod +x "$tmp/cases/empty" "$tmp/cases/cut" || stop 'cannot write the failing cases'
+stops 'a missing stand-in ends the test' stood "$tmp/cases/missing" 'exit 0'
+stops 'an empty stand-in ends the test' stood "$tmp/cases/empty" 'exit 0'
+stops 'a stand-in that is cut short ends the test' stood "$tmp/cases/cut" 'exit 0'
+stops 'a folder for temporary files outside that of the test ends it' temporary /tmp
+! copied common.sh
+check 'a copy of common.sh without the PATH of the test is refused' $?
+[ "$failures" -eq 0 ] || exit 1
+
 # A hosted runner gives root rights without a password, so the copy must find only what is in bin/.
 found="$(. "$tmp/F3-S3/common.sh" && for tool in "$tmp"/bin/*; do
     [ "$(command -v "${tool##*/}")" = "$tool" ] || echo "${tool##*/}"
-done)"
+done)" || stop 'cannot read the copy of common.sh'
 [ -z "$found" ] && [ "$(grep -c '^\. \./common\.sh || exit 1$' guest.sh)" = 1 ] &&
     ! grep -v '^[[:space:]]*#' guest.sh | sed 's#/bin/bash##g' | grep -qE 'PATH=|command -p|/(usr|bin|sbin)/'
 check "the copy of guest.sh finds commands only in bin/" $?
@@ -124,10 +169,10 @@ run() { # mode. The variables above change one part of the allowed environment.
     printf '%s\n' "$sentence" | env -u SSH_CONNECTION PATH="$tmp/bin" ${SSH:+"SSH_CONNECTION=$SSH"} HOME="$home" \
         TERM_PROGRAM="${TERMINAL-Apple_Terminal}" /bin/bash "$tmp/F3-S3/guest.sh" "$@" >"$tmp/said.txt" 2>&1 || status=$?
     if grep -q 'command not found' "$tmp/said.txt"; then
-        check "guest.sh $* calls only the commands that the test knows: $(grep -m 1 'command not found' "$tmp/said.txt")" 1
+        stop "guest.sh $* calls only the commands that the test knows: $(grep -m 1 'command not found' "$tmp/said.txt")"
     fi
     if grep -q '^UNEXPECTED ' "$CALLS"; then
-        check "guest.sh $* only reads with sysctl and id: $(grep -m 1 '^UNEXPECTED ' "$CALLS")" 1
+        stop "guest.sh $* only reads with sysctl and id: $(grep -m 1 '^UNEXPECTED ' "$CALLS")"
     fi
 }
 export_only() { # NAME=value, mode
