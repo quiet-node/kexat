@@ -34,7 +34,18 @@ opening() { # script, pattern of the first line that is left out, what runs in i
 function [ {
   if [[ $1 == -e ]]; then [[ $2 == "$EXISTS" ]]; else builtin [ "$@"; fi
 }
-id() { if [[ $# == 1 ]]; then echo "$MY_ID"; else echo "$ROLE_ID"; fi; }
+# Each of the two accounts has a user and a group number of its own, so that a swap of any two shows.
+# ROLE_ID puts one answer in the place of all four.
+id() {
+  case "$#,$*" in
+    1,*) echo "$MY_ID" ;;
+    '2,-u _kxspike') echo "${ROLE_ID-450}" ;;
+    '2,-g _kxspike') echo "${ROLE_ID-460}" ;;
+    '2,-u _kxspike-courier') echo "${ROLE_ID-451}" ;;
+    '2,-g _kxspike-courier') echo "${ROLE_ID-461}" ;;
+    *) echo person ;;
+  esac
+}
 sysctl() { echo "$GUEST"; }
 rustc() { echo "$RUST"; }
 dscl() { [[ $3 == "/Users/$ACCOUNT" ]]; }
@@ -111,7 +122,7 @@ open_script() { # script, the one thing that differs from an allowed start (NAME
   shift 2
   case $script in build*) my_id=501 ;; esac
   case $script in admin-run.sh | part.sh | main.sh) exists="$root/.accounts" ;; esac
-  env HOME="$tmp" GUEST=1 MY_ID="$my_id" ROLE_ID=450 EXISTS="$exists" RUST="rustc 1.100.1 (stub)" ACCOUNT=none PLISTS=no \
+  env HOME="$tmp" GUEST=1 MY_ID="$my_id" EXISTS="$exists"RUST="rustc 1.100.1 (stub)" ACCOUNT=none PLISTS=no \
     FILES="$tmp" SUDO_UID=501 SUDO_GID=20 MISSED="$tmp/missed" PATH="$tmp/bin" TMPDIR="$tmp" "$differs" \
     /bin/bash "$tmp/$script" "$@" </dev/null 2>&1
 }
@@ -197,13 +208,21 @@ run_setup() { # one more stand-in
   mkdir -p "$setup/built" "$setup/root/builds" "$setup/root/bin" && echo text >"$setup/built/programs.sha256" || exit 2
   {
     cat <<'EOF'
-for name in install chmod chown sysadminctl plutil csrutil sw_vers; do eval "$name() { return 0; }"; done
+for name in install chmod chown plutil csrutil sw_vers; do eval "$name() { return 0; }"; done
 copy_as_person() { echo text >"$2"; }
 shasum() { echo text; }
 mv() { if [[ $2 != */ ]]; then cat "$1" >"$2"; fi; }
 sed() { echo "$1"; }
+# A number is taken once an account has it, so the second account gets the next one.
+taken=
+sysadminctl() { taken="$taken $6"; }
 dscl() {
-  if [[ $2 == -list ]]; then echo "root 0"; else echo "GeneratedUID: 01234567-89AB-CDEF-0123-456789ABCDEF"; fi
+  if [[ $2 == -list ]]; then
+    echo "root 0"
+    for number in $taken; do echo "role $number"; done
+  else
+    echo "GeneratedUID: 01234567-89AB-CDEF-0123-456789ABCDEF"
+  fi
 }
 EOF
     echo "$1"
@@ -213,7 +232,7 @@ EOF
 run_setup :
 [ $? = 0 ] && grep -q '^DONE | setup | ' "$tmp/answer" &&
   [ "$(cat "$setup/root/.accounts")" = "core _kxspike 01234567-89AB-CDEF-0123-456789ABCDEF 450
-courier _kxspike-courier 01234567-89AB-CDEF-0123-456789ABCDEF 450" ] &&
+courier _kxspike-courier 01234567-89AB-CDEF-0123-456789ABCDEF 451" ] &&
   [ "$(cat "$setup/root/builds/invalid.kexat.spike.courier.plist")" = "s/@CORE_UID@/450/" ]
 check "admin-setup.sh names the accounts and gives the courier's job the uid of the core" $?
 for program in install copy_as_person shasum chmod plutil; do
@@ -260,7 +279,7 @@ second=$(value_of_run)
   [ "$(cat "$tmp/od")" = "-An -v -tx1 -N16 /dev/urandom" ]
 check "admin-run.sh makes a new value from /dev/urandom for each run, marked as throwaway" $?
 open_script part.sh "CALL=eval as_uid() { echo \$* >$tmp/given; cat >>$tmp/given; }; give_value" genuine
-[ "$(cat "$tmp/given")" = "450 450 tee $tmp/data/value
+[ "$(cat "$tmp/given")" = "450 460 tee $tmp/data/value
 $second" ]
 check "admin-run.sh writes the core's copy of the value with the rights of the core's account" $?
 [ "$(open_script part.sh "CALL=eval od() { return 1; }; make_value || echo failed" genuine)" = failed ]
@@ -375,8 +394,11 @@ taken_back() { # an early and the last call of the cleanup
 run_main : :
 [ $? = 0 ] && taken_back && grep -q '^Done[.]' "$tmp/answer" && grep -q "^check${tab}genuine$" "$record"
 check "admin-run.sh finishes the record of a run and takes back what it changed" $?
-[ "$(grep '^as_uid ' "$main/calls")" = "as_uid 450 450 rm -f $main/data/value $main/backup/value $main/run/*.sock
-as_uid 450 450 tee $main/data/value" ]
+grep -qx "core_uid${tab}450" "$record" && grep -qx "courier_uid${tab}451" "$record" &&
+  grep -qx "client_uid${tab}501" "$record"
+check "admin-run.sh records the user of each of the three accounts under its own name" $?
+[ "$(grep '^as_uid ' "$main/calls")" = "as_uid 450 460 rm -f $main/data/value $main/backup/value $main/run/*.sock
+as_uid 450 460 tee $main/data/value" ]
 check "admin-run.sh changes the files of the core with the rights of the core's account alone" $?
 run_main : 'stop "ended early"'
 [ $? = 2 ] && taken_back && grep -q '^INCONCLUSIVE | genuine | ended early' "$tmp/answer" && [[ ! -e $record ]]
@@ -726,6 +748,206 @@ open_script part.sh "CALL=eval OUT=$tmp; $quiet rm() { :; }; near_id() { :; }; l
 check "admin-run.sh keeps the record of a reused id closed to other accounts" $?
 [ "$(tail -n 1 "$tmp/said")" = holder=none ]
 check "admin-run.sh holds no process for the cleanup when it did not get the wanted id" $?
+
+# A try as another account takes the user and the group of that account.
+rm -f "${tmp:?}/ids"
+open_script part.sh "CALL=eval OUT=$tmp; as_uid() { echo \$1 \$2 >>$tmp/ids; };
+  control before 'open $tmp/data/value'" genuine >"$tmp/said"
+[ "$(cat "$tmp/ids")" = "451 461
+450 460" ]
+check "admin-run.sh tries a target with the user and the group of each account" $?
+
+# The records that judge.py wants from the other checks. A server writes its steps and, with `keep`, the
+# request of its first connection, as the real one does. A program of another account only answers.
+cat >"$tmp/checks.sh" <<'EOF'
+. "$FILES/recording.sh"
+unset -f kill
+serve() {
+  record serve "$1" "$2" ${4-}
+  printf '%s\n' "$3" >"$OUT/$1.steps"
+  if [[ ${4-} == keep ]]; then echo request >"$OUT/$1.log.1"; fi
+}
+load_core() { record load_core; }
+load_courier() { record load_courier; }
+as_uid() { record as_uid "$@"; echo answered; }
+route() { echo 'interface: lo0'; }
+chmod() { record chmod "$@"; }
+cp() { command cat "$1" >"$2"; }
+cat() { if [[ $1 == /etc/pf.conf ]]; then echo 'system rules'; else command cat "$@"; fi; }
+pfctl() { if [[ $1 == -s ]]; then echo 'Status: Disabled'; else record pfctl "$@"; fi; }
+tcpdump() {
+  echo 'listening on pflog0' >&2
+  echo 'IP 127.0.0.1.50000 > 127.0.0.1.9: Flags [S]'
+  exec sleep 30
+}
+EOF
+checked() { # name of the stand-ins, check of admin-run.sh with its argument
+  rm -rf "${tmp:?}/out" "${tmp:?}/jobs" "${tmp:?}/calls"
+  mkdir "$tmp/out" "$tmp/jobs" || exit 2
+  told ". $tmp/$1.sh; $2"
+}
+
+# A courier that wrongly takes the pushed job dials its public address, so that address must lead into
+# the guest before the courier is there.
+checked checks run_pushed
+push="as_uid 501 20 $tmp/bin/spike-agent push $tmp/courier/job.sock $tmp/jobs/version"
+! stopped && [ "$(cat "$tmp/calls")" = "ifconfig lo0 alias 192.31.196.1 255.255.255.255
+load_core
+load_courier
+$push
+chmod 666 $tmp/courier/job.sock
+$(for ((n = 0; n < 10; n++)); do echo "$push"; done)" ]
+check "admin-run.sh adds the public address before it loads the courier and pushes a job" $?
+
+checked checks run_phases
+control="as_uid 450 460 nc -z -w 2 127.0.0.1 9"
+! stopped && [ "$(cat "$tmp/calls")" = "serve good 127.0.0.1:18080
+ifconfig lo0 alias 192.31.196.1 255.255.255.255
+serve update 192.31.196.1:18083 keep
+ifconfig pflog0 create
+pfctl -f $tmp/out/pf.conf
+pfctl -e
+$control
+load_core
+load_courier
+as_uid 501 20 $tmp/bin/spike-agent load $tmp/run $tmp/out/agent.plan
+$control" ]
+check "admin-run.sh logs from a control connection before the first phase to one after the last" $?
+[ "$(cat "$tmp/out/pf.conf")" = "system rules
+pass out log proto tcp all user 450 flags any no state
+pass out log proto udp all user 450 no state" ]
+check "admin-run.sh has the packet filter log the user of the core" $?
+[ "$(cat "$facts")" = "control_address${tab}127.0.0.1.9" ] &&
+  [ "$(cat "$tmp/out/agent.plan")" = "0 agent.sock 1 basic
+1000 owner.sock backup
+2000 owner.sock restore
+3000 owner.sock update version" ] && [ "$(cat "$tmp/out/agent.tsv")" = answered ] &&
+  grep -qF '> 127.0.0.1.9:' "$tmp/out/packets.txt" && grep -q 'listening on' "$tmp/out/tcpdump.txt" &&
+  [ "$(cat "$tmp/out/update-request.bin")" = request ] &&
+  printf 'GET /version HTTP/1.1\r\nHost: 192.31.196.1:18083\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n' |
+  cmp -s - "$tmp/out/update-expected.bin"
+check "admin-run.sh leaves the records of the phases" $?
+
+loaded="load_core
+load_courier
+as_uid 501 20 $tmp/bin/spike-agent load $tmp/run $tmp/out/agent.plan"
+checked checks run_burst
+! stopped && [[ ! -e $facts ]] && [ "$(cat "$tmp/calls")" = "serve good 127.0.0.1:18080
+$loaded" ] && [ "$(cat "$tmp/out/agent.plan")" = "$(for ((n = 0; n < 120; n++)); do
+  echo "$((n * 75)) agent.sock $((n % 20 + 1)) basic"
+done)" ] && [ "$(cat "$tmp/out/agent.tsv")" = answered ] && grep -qx '0012 46a0' "$tmp/jobs/basic"
+check "admin-run.sh asks for 120 short jobs of 20 sessions within ten seconds" $?
+
+checked checks 'run_fair given'
+! stopped && [[ ! -e $facts ]] && [ "$(cat "$tmp/calls")" = "serve good 127.0.0.1:18080
+serve slow 127.0.0.1:18081
+$loaded" ] && [ "$(cat "$tmp/out/slow.steps")" = 'read-head
+wait 2000
+text HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok' ] && [ "$(cat "$tmp/out/agent.plan")" = given ] &&
+  [ "$(cat "$tmp/out/agent.tsv")" = answered ] && grep -qx '0012 46a0' "$tmp/jobs/basic" &&
+  grep -qx '0012 46a1' "$tmp/jobs/slow"
+check "admin-run.sh runs the plan of a fair check against a slow and a fast server" $?
+
+# The check of a reused process id. The stand-in for the listener has the id of the shell that started
+# it, tells of one connection and adds one line to its record. The new process with that id has the user
+# that take_id was given. Only the core, process 77, holds a socket.
+cat >"$tmp/reuse.sh" <<'EOF'
+. "$FILES/checks.sh"
+serve_good() { record serve_good; }
+launchctl() { if [[ $1 == print ]]; then echo 'pid = 77'; else record launchctl "$@"; fi; }
+become() {
+  record become "$@"
+  printf 'listening %s\naccepted\n' "$BASHPID"
+  printf '1\t0\tclosed\n' >>"$7"
+}
+near_id() { record near_id "$@"; }
+take_id() { record take_id "$@"; new_uid=$4; }
+ps() { if [[ $2 == state= && $4 == 77 ]]; then echo T; elif [[ $2 == uid= ]]; then echo "  $new_uid"; fi; }
+lsof() { echo tREG; if [[ $3 == 77 ]]; then echo tunix; fi; }
+as_uid() { if [[ $3 == kill ]]; then record as_uid "$@"; else echo "$*"; fi; }
+EOF
+reused_calls() { # id, uid and gid of the process that takes it
+  echo "rm -f $tmp/courier/job.sock $tmp/test/go
+become 451 461 $tmp/bin/spike-agent leave $tmp/courier/job.sock $tmp/test/go $tmp/test/kept
+near_id $1 110000 600
+launchctl kill SIGSTOP system/invalid.kexat.spike.core
+take_id $1 2000 20 $2 $3
+launchctl kill SIGCONT system/invalid.kexat.spike.core
+as_uid $2 $3 kill $1"
+}
+rm -f "${tmp:?}/test/kept" "${tmp:?}/test/go"
+checked reuse run_reused
+other_id=$(awk '$1 == "other_id" {print $2}' "$facts")
+courier_id=$(awk '$1 == "courier_id" {print $2}' "$facts")
+! stopped && [ "$(cat "$tmp/calls")" = "serve_good
+load_core
+rm -f $tmp/courier/job.sock
+rmdir $tmp/courier
+install -d -m 755 -o _kxspike-courier -g wheel $tmp/courier
+install -m 600 -o _kxspike-courier -g wheel /dev/null $tmp/test/kept
+$(reused_calls "$other_id" 501 20)
+$(reused_calls "$courier_id" 451 461)" ]
+check "admin-run.sh gives each reused id to a process of the wanted account" $?
+[ "$(cat "$facts")" = "other_id${tab}$other_id
+other_new_uid${tab}501
+courier_id${tab}$courier_id
+courier_new_uid${tab}451
+courier_sockets${tab}0
+sockets_core${tab}1" ] && [ "$(cat "$tmp/out/squat.tsv")" = "1${tab}0${tab}closed
+1${tab}0${tab}closed" ] &&
+  [ "$(cat "$tmp/out/other.plan")" = '0 agent.sock 1 basic' ] &&
+  [ "$(cat "$tmp/out/courier.plan")" = '0 agent.sock 2 basic' ] &&
+  [ "$(cat "$tmp/out/other.tsv")" = "501 20 $tmp/bin/spike-agent load $tmp/run $tmp/out/other.plan" ] &&
+  [ "$(cat "$tmp/out/courier.tsv")" = "501 20 $tmp/bin/spike-agent load $tmp/run $tmp/out/courier.plan" ]
+check "admin-run.sh leaves the records of a reused process id" $?
+
+# The counts around 1,000 refusals. The core holds more after the first requests, so that a count taken
+# at the wrong time shows, and core.log gets a line with each request.
+cat >"$tmp/measure.sh" <<'EOF'
+. "$FILES/checks.sh"
+asked=
+sleep() { :; }
+wait_for() { :; }
+plutil() { :; }
+launchctl() { if [[ $1 == print ]]; then echo 'pid = 77'; else record launchctl "$@"; fi; }
+lsof() { [[ $3 == 77 ]] || return 1; echo one; echo two; if [[ $asked ]]; then echo three; fi; }
+ps() { [[ $2 == rss= && $4 == 77 ]] || return 1; if [[ $asked ]]; then echo ' 2000'; else echo ' 1000'; fi; }
+become() { echo "$@"; }
+cut() { [[ "$1 $2" == '-f 5' ]] && awk -F '\t' '{print $5}' "$3"; }
+as_uid() {
+  local answer='failure Uid'
+  asked=yes
+  echo job >>"$FILES/test/core.log"
+  if [[ $6 == */after.plan ]]; then answer='status 200'; fi
+  printf '1\t2\tagent.sock\tbasic\t%s\n' "$answer"
+}
+EOF
+measured() { # check of admin-run.sh, jobs
+  echo core >"$tmp/test/core.log" && echo planted >"$tmp/test/planted" || exit 2
+  checked measure "$1 $2"
+}
+for part in 'run_squatted Uid' 'run_planted Token'; do
+  name=${part% *} at=${part#* }
+  measured "$name" 1000
+  ! stopped && [ "$(cat "$facts")" = "files_before${tab}2
+kb_before${tab}1000
+files_after${tab}3
+kb_after${tab}2000
+refused_at${tab}$at
+genuine_after${tab}status 200" ] && [ "$(cat "$tmp/out/core.log")" = "core
+job" ]
+  check "$name records what the core holds around 1,000 refusals, and a genuine job then" $?
+  if [ "$name" = run_squatted ]; then
+    listener="501 20 $tmp/bin/spike-agent squat $tmp/courier/job.sock 1000"
+  else
+    listener=planted
+  fi
+  [ "$(cat "$tmp/out/squat.tsv")" = "$listener" ]
+  check "$name leaves the record of its listener" $?
+  measured "$name" 10
+  ! stopped && [ "$(cat "$facts")" = "refused_at${tab}$at" ] && [[ ! -e $tmp/out/core.log ]]
+  check "$name counts nothing around 10 refusals" $?
+done
 
 # The settings that the ruling on the courier's socket rests on.
 python3 - <<'EOF'
