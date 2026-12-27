@@ -233,6 +233,8 @@ run_opens() {
   wait_for 10 [ -s "$OUT/opens.raw" ] ||
     stop "eslogger reports nothing: see eslogger.txt, and give Terminal Full Disk Access in System Settings"
   ask agent "$(plan 5 1 1 basic 0 200)"
+  # A courier can still open a file after its reply, so each one ends before the marker is made.
+  wait_for 40 no_courier || stop "a courier does not end"
   # An open after the last request: when eslogger reports it, the opens before it are written. It runs
   # in a process group of its own, because eslogger may leave out the group of its caller.
   : >"$marker" && perl -e 'setpgrp(0, 0); exec @ARGV' cat "$marker" || stop "cannot make the marker"
