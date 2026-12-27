@@ -137,11 +137,11 @@ repair_faults() {
     part "$guide" '### 4.21 ' | grep -qF '/bin/sh ./check-report.sh <spike> ~/Public/report ~/private-names.txt' ||
         echo "step 4.21 does not run the check of the report"
     # The owner fetches the scripts and compares them by this one command. The guide has the
-    # values of the files beside it, and names a full commit or, before one is known, none.
+    # values of the files beside it, and names the commit of main that holds those files.
     part "$guide" '## 2. ' | awk '/^```sh$/ { on = 1; next } on && /^```$/ { exit } on' > "$work/fetch"
-    sed "s/^[0-9a-f]\\{64\\}  /<value>  /; s/^commit='[0-9a-f]\\{40\\}'\$/commit='<commit>'/" "$work/fetch" > "$work/masked"
+    sed "s/^[0-9a-f]\\{64\\}  /<value>  /; s/^commit='[0-9a-f]\\{40\\}'\$/commit='<full commit>'/" "$work/fetch" > "$work/masked"
     cmp -s - "$work/masked" << 'END' || echo "section 2 fetches or compares the scripts in another way"
-commit='<commit>'
+commit='<full commit>'
 folder="$(mktemp -d "$HOME/kexat-scripts.XXXXXX")" && cd "$folder" &&
 curl --proto '=https' -fsS --remote-name-all "https://raw.githubusercontent.com/quiet-node/kexat/$commit/experiments/{host.sh,verify-clean.sh,check-report.sh}" &&
 shasum -a 256 -c << 'EOF'
@@ -151,6 +151,10 @@ shasum -a 256 -c << 'EOF'
 EOF
 echo "exit status $?"
 END
+    # This test calls no git, so it cannot look into the commit. It names the commit a second
+    # time instead, and the two places change together.
+    grep -qx "commit='853deafb3582f0165e7d6c0510898a0a498a729e'" "$work/fetch" ||
+        echo "section 2 does not name the commit that this test names: change both together, and only after the changed scripts are on main"
     # sha256sum and not the shasum of the guide: for this test, which runs in CI on
     # Linux, ADR 0054 admits only sha256sum.
     for script in host.sh verify-clean.sh check-report.sh; do
@@ -334,6 +338,9 @@ if [ -z "$faults" ]; then
         expect_fault "an old value of $script" "/^[0-9a-f]\\{64\\}  $script\$/s/^......../00000000/" CLEANUP.md
     done
     expect_fault "scripts of a branch and not of a commit" "s/^commit='.*/commit='main'/" CLEANUP.md
+    expect_fault "scripts with no commit" "/^commit='/d" CLEANUP.md
+    expect_fault "a commit that is not filled in" "s/^commit='.*/commit='<commit>'/" CLEANUP.md
+    expect_fault "scripts of another commit" "s/^commit='.*/commit='0000000000000000000000000000000000000000'/" CLEANUP.md
     expect_fault "scripts that are fetched and not compared" '/^shasum -a 256 -c /s/ -c / /' CLEANUP.md
     expect_fault "a comparison without its limit" 's/do not hold against a program/hold against a program/' CLEANUP.md
     expect_fault "a report that is not checked" 's/check-report\.sh <spike> ~/cat ~/' CLEANUP.md
