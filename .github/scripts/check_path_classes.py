@@ -77,6 +77,45 @@ PROBE = "~probe"
 # "lowering a class needs an ADR" checkable: lowering a path below its row
 # fails here, so the row must change too, and this script is a harness path
 # run from the base commit.
+#
+# Folders the table holds at S3. Each gets a floor row at "~probe" inside it,
+# which no pattern can name, so no part of the folder can be lowered.
+S3_FOLDERS = (
+    ".github/workflows",
+    "scripts",
+    "docs/adr",
+    "docs/format",
+    "docs/runbooks",
+    "crates/kexat-types",
+    "crates/kexat-statement",
+    "crates/kexat-policy",
+    "crates/kexat-parsers",
+    "crates/kexat-ssh-rules",
+    "crates/kexat-crypto",
+    "crates/kexat-import",
+    "crates/kexat-sys",
+    "crates/kexat-store",
+    "crates/kexat-backup",
+    "crates/kexat-egress",
+    "crates/kexat-courier",
+    "crates/kexat-bridge",
+    "crates/kexat-ipc-server",
+    "crates/kexat-ipc-client",
+    "crates/kexat-core",
+    "app",
+    "Packaging",
+    "Vectors",
+    "third_party/build-helpers",
+    "third_party/crypto-crates",
+    "third_party/sqlcipher",
+    "experiments/F2-S-5",
+    "experiments/F5-SP-6",
+    "experiments/F5-SP-1",
+    "experiments/QA-S-1",
+    "experiments/SA-S-12",
+    "experiments/F2-S-6",
+)
+
 FLOOR = (
     # Harness paths (ADR 0047 item 7, AGENTS.md section 12).
     ("AGENTS.md", 0, True),
@@ -166,7 +205,12 @@ FLOOR = (
     # Fail closed: an unplanned crate or top-level path stays S3.
     ("crates/kexat-unplanned/src/lib.rs", S3, True),
     ("unplanned/file", S3, True),
-)
+    # File names the table holds at S3, under a folder that only an S2 rule
+    # covers, so these rows fail if the name rule is lowered or narrowed.
+    (f"experiments/{PROBE}/~.entitlements", S3, True),
+    (f"experiments/{PROBE}/project.pbxproj", S3, True),
+    (f"experiments/{PROBE}/~.xcconfig", S3, True),
+) + tuple((f"{folder}/{PROBE}", S3, True) for folder in S3_FOLDERS)
 
 
 class CheckError(Exception):

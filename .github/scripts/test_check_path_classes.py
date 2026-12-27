@@ -344,11 +344,34 @@ class Floor(unittest.TestCase):
                 errors = cpc.check_floor(cpc.parse_table(text.replace(old, new)))
                 self.assertTrue(errors)
 
-    def test_every_s3_rule_has_an_s3_floor(self):
-        rules = cpc.parse_table(cpc.read_capped(REPO / cpc.TABLE_PATH))
-        floors = [cpc.split_path(p) for p, minimum, _ in cpc.FLOOR if minimum == cpc.S3]
-        missing = [r.pattern.text for r in rules if r.cls == cpc.S3 and not any(map(r.pattern.matches, floors))]
-        self.assertEqual(missing, [])
+    @staticmethod
+    def probe_path(pattern):
+        """The path on which the floor of an S3 rule rests.
+
+        A folder is probed at "~probe" inside it. No pattern can contain "~",
+        so no narrower rule can keep that path S3, and a rule that stops
+        covering any part of the folder stops covering the probe. A file rule
+        is probed at its file. An unanchored rule is probed under
+        experiments/~probe/, which only an S2 folder rule covers, so the rule
+        under test alone makes the path S3.
+        """
+        if pattern.kind != "anchored":
+            return f"experiments/{cpc.PROBE}/{pattern.exemplar()}"
+        path = "/".join(pattern.segments)
+        return f"{path}/{cpc.PROBE}" if pattern.is_dir else path
+
+    def test_every_s3_rule_has_its_own_floor_row(self):
+        lines = cpc.read_capped(REPO / cpc.TABLE_PATH).split("\n")
+        rules = [r for r in cpc.parse_table("\n".join(lines)) if r.cls == cpc.S3]
+        self.assertTrue(rules)
+        for rule in rules:
+            probe = self.probe_path(rule.pattern)
+            with self.subTest(rule=rule.pattern.text):
+                self.assertIn((probe, cpc.S3, rule.approval), cpc.FLOOR)
+                lowered = list(lines)
+                lowered[rule.line - 1] = lowered[rule.line - 1].replace("S3", "S2", 1)
+                errors = cpc.check_floor(cpc.parse_table("\n".join(lowered)))
+                self.assertTrue(any(f" {probe}:" in e for e in errors), errors)
 
 
 class CodeOwners(unittest.TestCase):
