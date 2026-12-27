@@ -18,7 +18,7 @@ A record here admits nothing. The allowlist entry of a package needs the maintai
 
 ## A build script outside the helpers
 
-[libc-0.2.191.md](libc-0.2.191.md) records the build script of `libc` 0.2.191, the version that `experiments/F5-SP-1/Cargo.lock` pins. `libc` is not a build helper. Two agents read the script on 2026-12-27, the second before it read the record; the method under "Who read them, and how" does not apply to it.
+[libc-0.2.191.md](libc-0.2.191.md) records the build script of `libc` 0.2.191, the version that `experiments/F5-SP-1/Cargo.lock` pins. `libc` is no build helper of the SQLCipher build. Two agents read the script on 2026-12-27, the second before it read the record; the method under "Who read them, and how" does not apply to it.
 
 ## How to read a record
 
