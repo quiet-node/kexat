@@ -775,6 +775,8 @@ Proposed 2026-12-27. It is accepted under PRD PD-112 with the CTO session's appr
 - **Commands.** The two that the job already runs: `cargo generate-lockfile`, then one `cargo update --precise` for each typed package. Nothing is built, and no package of a registry is downloaded.
 - **Comparison.** The lock file is for all systems, so it holds packages that this list does not. The audit record states, by reading the log, the SHA-256 of the lock file and every difference from the list and from the packages that the ADR 0045 amendment names as not compiled. The lock file is not committed.
 
+**What allows the run.** This amendment, once it is accepted: it extends to one more folder the lock-file job that the amendment of 2026-12-25 admits, with the same runner, conditions and commands. ADR 0044 (amendment of 2026-12-25) and PRD PD-152 speak of the experiment folders only, and neither allows a run for this folder.
+
 **Not taken.** A new workflow or tool: the job does this already. A lock file written on a development machine: ticket #349 allows none. Adding the folder to the folders of the build job: it would let an entry on `main` build a list that no ADR admits.
 
 **Evidence.** The facts about `cargo generate-lockfile` and `cargo update` are those of the amendment of 2026-12-25 ("Evidence") and of ADR 0044 ("The first lock file"), which says that both commands read the index only, download no package and run no package code. UNVERIFIED: that Cargo resolves the same list, which is what the run finds out.
