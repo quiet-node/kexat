@@ -11,16 +11,23 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from experiment_crates import CRATES_IO
+from test_check_static_libraries import COFF, GOOD, MACHO, archive, member
+from test_experiment_crates import LOCK, MANIFEST, MEMBER, RECORD, TARGET, swap
+
 SCRIPTS, MAIN = Path(__file__).resolve().parent, "refs/remotes/origin/main"
 ENTRIES, FOLDER, OTHER = ".github/experiment-crates.toml", "experiments/F2-S-6", "experiments/SA-S-12"
 WORKSPACE = {f"{FOLDER}/Cargo.toml": "[workspace]\n", f"{FOLDER}/Cargo.lock": "version = 4\n", f"{FOLDER}/READING.md": "record\n"}
-ENTRY = f"""[[admitted]]
-lock = "{FOLDER}/Cargo.lock"
-lock_sha256 = "{hashlib.sha256(b"version = 4" + bytes([10])).hexdigest()}"
-record = "{FOLDER}/READING.md"
-record_sha256 = "{hashlib.sha256(b"record" + bytes([10])).hexdigest()}"
-"""
-NOT_TESTED = "not tested for x86_64-unknown-linux-gnu and aarch64-apple-darwin"
+
+
+def entry(files, folder=FOLDER):
+    """Return the entry that admits the workspace of the folder in these files."""
+    paths = {"lock": f"{folder}/Cargo.lock", "record": f"{folder}/READING.md"}
+    return "[[admitted]]\n" + "".join(f'{key} = "{path}"\n{key}_sha256 = "{hashlib.sha256(files[path].encode()).hexdigest()}"\n' for key, path in paths.items())
+
+
+ENTRY = entry(WORKSPACE)
+NOT_TESTED, MAC = f"not tested for {TARGET}", "aarch64-apple-darwin"
 NO_ENTRY = "no entry on main admits this lock file with this record"
 LOG = re.compile(r"::stop-commands::([0-9a-f]{32})\n(.*)\n::\1::\n::endgroup::\n((?:::error::[^\n]*\n)?)", re.DOTALL)
 STAND_IN = f"""#!{sys.executable} -I
@@ -39,7 +46,33 @@ if sys.argv[1:2] == ["update"]:
         sys.exit(101)
     with pathlib.Path(sys.argv[3]).with_name("Cargo.lock").open("a") as lock:
         lock.write(" ".join(sys.argv[4:]) + chr(10))
+temp = pathlib.Path(os.environ["CARGO_HOME"]).parent
+plan = pathlib.Path({{log!r}}).with_name("plan").read_text().replace("@root@", os.getcwd()).replace("@temp@", str(temp))
+step = json.loads(plan).get(sys.argv[1], {{"files": {{}}, "lines": [], "exit": 0}})
+for file, text in step["files"].items():
+    (temp / file).parent.mkdir(parents=True, exist_ok=True)
+    (temp / file).write_bytes(text.encode("latin-1"))
+print(*(line if isinstance(line, str) else json.dumps(line, separators=(",", ":")) for line in step["lines"]), sep=chr(10))
+sys.exit(step["exit"])
 """
+# What the stand-ins write and print, by their first argument, in a build with TLS that passes.
+BUILT, SOURCES = f"target/{TARGET}/debug/build/aws-lc-sys-1", "cargo-home/registry/src/index"
+MESSAGES = [
+    {"reason": "compiler-message", "package_id": f"path+file://@root@/{FOLDER}#kit@0.0.0", "message": {"rendered": "warning: made up"}},
+    {"reason": "compiler-artifact", "package_id": f"{CRATES_IO}#aws-lc-sys@0.48.0", "executable": None},
+    {"reason": "build-script-executed", "package_id": f"{CRATES_IO}#aws-lc-sys@0.48.0", "out_dir": f"@temp@/{BUILT}/out", "linked_libs": ["static=crypto"], "linked_paths": [f"native=@temp@/{BUILT}/out"]},
+    {"reason": "compiler-artifact", "package_id": f"path+file://@root@/{FOLDER}/exchange#0.0.0", "executable": "@temp@/target/exchange"},
+    {"reason": "build-finished", "success": True},
+]
+PLAN = {
+    "fetch": {"files": {"cargo-home/registry/cache/index/aws-lc-sys-0.48.0.crate": "", "cargo-home/registry/cache/index/ring-0.17.14.crate": "",
+                        f"{SOURCES}/aws-lc-sys-0.48.0/main.rs": "text", f"{SOURCES}/ring-0.17.14/example-nasm.o": COFF.decode("latin-1")}, "lines": [], "exit": 0},
+    "build": {"files": {f"{BUILT}/output": 'cargo:warning=Building with: CC\nrunning: "cc" "-O2" "-c" "aws-lc/crypto/fipsmodule/bcm.c"\n', f"{BUILT}/out/libcrypto.a": GOOD.decode("latin-1")},
+              "lines": MESSAGES, "exit": 0},
+    "test": {"files": {}, "lines": [*MESSAGES[:3], MESSAGES[3] | {"executable": "@temp@/target/exchange-test"}, *MESSAGES[4:], "running 1 test"], "exit": 0},
+    "-d": {"files": {}, "lines": [" 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]"], "exit": 0},
+}
+READING = swap(RECORD, "4" * 64, hashlib.sha256(COFF).hexdigest())
 
 
 class Jobs(unittest.TestCase):
@@ -51,12 +84,13 @@ class Jobs(unittest.TestCase):
         programs = self.top / "home" / ".cargo" / "bin"
         for path in (self.root, programs, self.top / "temp", self.top / "scripts"):
             path.mkdir(parents=True)
-        for name in ("run_experiment_crates.py", "experiment_crates.py"):
+        for name in ("run_experiment_crates.py", "experiment_crates.py", "check_static_libraries.py"):
             shutil.copy(SCRIPTS / name, self.top / "scripts")
         (self.top / "scripts" / "tomllib.py").write_text("raise SystemExit(0)  # A module beside the script must not replace one of the standard library.\n")
-        for name in ("rustup", "rustc", "cargo"):
+        for name in ("rustup", "rustc", "cargo", "readelf", "otool"):
             (programs / name).write_text(STAND_IN.replace("{log!r}", repr(str(self.log))))
             (programs / name).chmod(0o755)
+        (self.top / "plan").write_text("{}")
         self.git("init", "-q", "-b", "main")
         self.main = self.commit({"rust-toolchain.toml": '[toolchain]\nchannel = "1.100.1"\n', ENTRIES: "# none\n"})
         self.git("update-ref", MAIN, self.main)
@@ -82,7 +116,9 @@ class Jobs(unittest.TestCase):
 
     def run_job(self, *arguments, **variables):
         """Return the exit code and the output of a job, which the runner may take no command from but the one error at the end."""
-        environment = {"PATH": os.environ["PATH"], "HOME": str(self.top / "home"), "RUNNER_TEMP": str(self.top / "temp"), "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "CC": "/evil"}
+        environment = {"PATH": os.environ["PATH"], "HOME": str(self.top / "home"), "RUNNER_TEMP": str(self.top / "temp"), "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "CC": "/evil",
+                       "RUNNER_OS": "Linux", "TARGET": TARGET, "GITHUB_OUTPUT": str(self.top / "output")}
+        (self.top / "output").write_text("")
         result = subprocess.run([sys.executable, "-IB", str(self.top / "scripts" / "run_experiment_crates.py"), *arguments], cwd=self.root, env=environment | variables, capture_output=True, text=True)
         found = LOG.fullmatch(result.stdout)
         self.assertTrue(found, result.stdout)
@@ -97,7 +133,7 @@ class Jobs(unittest.TestCase):
         """Run the build job for main and the checked-out commit and compare the result; no command may have started."""
         main = self.git("rev-parse", MAIN) if main is None else main
         status, output = self.run_job("build", main, *(arguments or (main, "HEAD")), **variables)
-        self.assertEqual(status, code, output)
+        self.assertEqual((status, (self.top / "output").read_text()), (code, "" if code else "admitted=false\n"), output)
         for line in expected:
             self.assertIn(line + "\n", output)
         self.assertEqual(self.commands(), [])
@@ -140,6 +176,129 @@ class Jobs(unittest.TestCase):
     def test_entry_of_the_change_has_no_effect(self):
         self.commit(WORKSPACE | {ENTRIES: ENTRY})
         self.check(1, f"{FOLDER}: {NOT_TESTED}: {NO_ENTRY}")
+
+    def admitted(self, plan=PLAN, lock=LOCK, record=READING, manifest=MANIFEST, other="", runner="Linux", target=TARGET, **files):
+        """Run the build job for a change that brings a workspace which main admits. Return the exit code, the output and the first argument of each command."""
+        self.log.unlink(missing_ok=True)
+        (self.top / "plan").write_text(json.dumps(plan))
+        workspace = {f"{FOLDER}/Cargo.lock": lock, f"{FOLDER}/READING.md": record, f"{FOLDER}/Cargo.toml": manifest, f"{FOLDER}/exchange/Cargo.toml": MEMBER}
+        self.git("checkout", "-q", "--detach", self.main)
+        self.git("update-ref", MAIN, self.commit({ENTRIES: entry(workspace) + other}))
+        self.git("checkout", "-q", "--detach", self.main)
+        self.commit(workspace | files)
+        status, output = self.run_job("build", MAIN, self.main, "HEAD", RUNNER_OS=runner, TARGET=target)
+        return status, output, [command[1] for command, _, _ in self.commands()]
+
+    def test_build_with_tls(self):
+        status, output, _ = self.admitted()
+        self.assertEqual((status, (self.top / "output").read_text()), (0, "admitted=true\n"), output)
+        options = ["--manifest-path", f"{FOLDER}/Cargo.toml"]
+        built = [*options, "--workspace", "--locked", "--offline", "--target", TARGET, "--message-format=json", "--features", "exchange/tls"]
+        temporary, = (self.top / "temp").iterdir()
+        self.assertEqual([command for command, _, _ in self.commands()], [
+            ["rustup", "toolchain", "install", "1.100.1", "--profile", "minimal", "--no-self-update"],
+            ["rustc", "-vV"],
+            ["cargo", "fetch", *options, "--locked", "--target", TARGET],
+            ["cargo", "build", *built],
+            ["cargo", "test", *built],
+            ["readelf", "-d", "-W", f"{temporary}/target/exchange", f"{temporary}/target/exchange-test"],
+        ])
+        home = str(self.top / "home")
+        for _, environment, folder in self.commands():
+            environment.pop("LC_CTYPE", None)
+            self.assertEqual(environment, {
+                "PATH": f"{home}/.cargo/bin:/usr/bin:/bin", "HOME": home, "CARGO_HOME": f"{temporary}/cargo-home", "CARGO_TARGET_DIR": f"{temporary}/target", "RUSTUP_TOOLCHAIN": "1.100.1",
+                "AWS_LC_SYS_USE_SYSTEM_x86_64_unknown_linux_gnu": "0", "CC_ENABLE_DEBUG_OUTPUT": "1"})
+            self.assertEqual(folder, str(self.root))
+        for line in (f"  CARGO_HOME={temporary}/cargo-home", "warning: made up", "running 1 test", "  cargo:warning=Building with: CC", "  C compiler flags: -O2 -c"):
+            self.assertIn(line + "\n", output)
+
+    def test_build_without_tls(self):
+        record = swap(swap(READING, 'compiled = ["aws-lc-sys 0.48.0"]', "compiled = []"), 'fetched = ["ring 0.17.14"]', 'fetched = ["aws-lc-sys 0.48.0", "ring 0.17.14"]')
+        plan = PLAN | {step: PLAN[step] | {"files": {}, "lines": [MESSAGES[0], MESSAGES[3], MESSAGES[4]]} for step in ("build", "test")}
+        status, output, commands = self.admitted(plan, record=record)
+        self.assertEqual((status, commands), (0, ["toolchain", "-vV", "fetch", "build", "test"]), output)
+
+    def test_each_build_has_new_folders(self):
+        block = READING[READING.index("[[build]]"):]
+        status, output, commands = self.admitted(record=READING.removesuffix("```\n") + "\n" + block)
+        self.assertEqual((status, commands), (0, ["toolchain", "-vV", "fetch", "build", "test", "-d"] * 2), output)
+        self.assertEqual([len({environment[name] for _, environment, _ in self.commands()}) for name in ("CARGO_HOME", "CARGO_TARGET_DIR")], [2, 2])
+
+    def test_stops_before_any_command(self):
+        features = "the features of rustls are not those of ADR 0044"
+        other = swap(MANIFEST, '"tls12", ', "")
+        for reason, changed in (
+            ("the manifest has no [workspace] table of its own", {"manifest": '[package]\nname = "kit"\n'}),
+            ("the record does not hold exactly one ```toml block", {"record": "record\n"}),
+            ("lock file and record differ: aws-lc-sys 0.48.0", {"lock": swap(LOCK, "1" * 64, "5" * 64)}),
+            (f"{TARGET}: the variables of the record are not those that the script allows: RUSTUP_TOOLCHAIN", {"record": swap(READING, "1.100.1", "1.100.0")}),
+            (f"{FOLDER}/Cargo.toml: {features}", {"manifest": other}),
+            (f"{OTHER}/kit/Cargo.toml: {features}", {f"{OTHER}/kit/Cargo.toml": other}),
+            (f"{OTHER}/kit/cargo.toml: {features}", {f"{OTHER}/kit/cargo.toml": other}),
+            (f"command line: {features}", {"record": swap(READING, 'exchange/tls"\ntest', 'rustls/logging"\ntest')}),
+            (f"command line: {features}", {"record": swap(READING, 'exchange/tls"\ncompiled', 'rustls/logging"\ncompiled')}),
+            (f"{OTHER}/kit is a symbolic link", {f"{OTHER}/kit": Path("../..")}),
+            (f"{OTHER}: the change touches the folder", {f"{OTHER}/Cargo.lock": LOCK}),
+        ):
+            with self.subTest(reason):
+                status, output, commands = self.admitted(**changed)
+                self.assertEqual((status, commands), (1, []), output)
+                self.assertIn(f"::error::{reason}\n", output)
+
+    def test_manifest_of_another_letter_case(self):
+        name = f"{FOLDER}/kit/Cargo.toml"  # The file system of macOS puts both files into one folder.
+        (self.root / ".git/info/exclude").write_text(name)
+        self.commit({name: MEMBER})
+        status, output, commands = self.admitted(**{name.lower().replace("cargo", "Cargo"): MEMBER})
+        self.assertEqual((status, commands), (1, []), output)
+        self.assertIn(f"'HEAD:{name}']' returned non-zero exit status 128.\n", output)
+
+    def test_two_admitted_folders(self):
+        files = {f"{OTHER}/Cargo.lock": LOCK, f"{OTHER}/READING.md": READING.replace(FOLDER, OTHER), f"{OTHER}/Cargo.toml": MANIFEST, f"{OTHER}/exchange/Cargo.toml": MEMBER}
+        status, output, commands = self.admitted(json.loads(json.dumps(PLAN).replace(FOLDER, OTHER)), other=entry(files, OTHER), **files)
+        self.assertEqual((status, commands), (0, ["toolchain", "-vV", "fetch", "build", "test", "-d"] * 2), output)
+        self.assertEqual([command[3] for command, _, _ in self.commands() if command[1] == "fetch"], [f"{FOLDER}/Cargo.toml", f"{OTHER}/Cargo.toml"])
+
+    def test_each_target_on_each_runner(self):
+        script = self.top / "scripts" / "experiment_crates.py"
+        script.write_text(swap(script.read_text(), "/opt/homebrew/opt/rustup/bin", "{home}/.cargo/bin"))  # The stand-ins are there.
+        library, texts = "/usr/lib/libSystem.B.dylib", [json.dumps(data.decode("latin-1"))[1:-1] for data in (GOOD, archive(member("a.o/", MACHO)))]
+        plan, record = (text.replace(TARGET, MAC).replace(TARGET.replace("-", "_"), MAC.replace("-", "_")) for text in (swap(json.dumps(PLAN), *texts), swap(READING, "libc.so.6", library)))
+        plan = json.loads(plan) | {"-L": {"files": {}, "lines": [f"\t{library} (compatibility version 1.0.0, current version 1356.0.0)"], "exit": 0}}
+        status, output, commands = self.admitted(plan, record=record, runner="macOS", target=MAC)
+        self.assertEqual((status, commands, self.commands()[-1][0][0]), (0, ["toolchain", "-vV", "fetch", "build", "test", "-L"], "otool"), output)
+        for runner, target in (("Linux", MAC), ("macOS", TARGET)):
+            status, output, commands = self.admitted(runner=runner, target=target)
+            self.assertEqual((status, commands), (1, []), output)
+            self.assertIn(f"{FOLDER}: to be tested for {target}: an entry on main admits the lock file\n", output)
+            self.assertIn(f"::error::{FOLDER}: admitted, but this runner does not build for {target}\n", output)
+
+    def test_stops_after_a_failed_check(self):
+        ring, objects = f"{CRATES_IO}#ring@0.17.14", "object files in the fetched packages and in the record differ"
+        for step, old, new, reason in (
+            ("fetch", "cache/index/ring-0.17.14", "cache/index/other-1.0.0", "downloaded packages (cache) and record differ: other-1.0.0, ring-0.17.14"),
+            ("fetch", "src/index/ring-0.17.14/", "src/index/other-1.0.0/", "downloaded packages (src) and record differ: other-1.0.0, ring-0.17.14"),
+            ("fetch", '"text"', '"MZ"', f"{objects}: aws-lc-sys-0.48.0/main.rs"),
+            ("build", f"path+file://@root@/{FOLDER}/exchange#0.0.0", ring, f"Cargo compiled {ring}, which is not on the list of the record"),
+            ("build", f"{FOLDER}/exchange", "elsewhere", f"Cargo compiled path+file://{self.root}/elsewhere#0.0.0, which is not on the list of the record"),
+            ("build", "build-script-executed", "compiler-artifact", "the build script of aws-lc-sys did not run"),
+            ("build", "build-finished", "other", "Cargo's messages do not say that the build is finished"),
+            ("build", "Building with", "Other text", "the output of the build script of aws-lc-sys does not show its warnings"),
+            ("build", "static=crypto", "framework=Security", "a build script links framework=Security"),
+            ("build", GOOD.decode("latin-1")[:8].replace("\n", "\\n"), "!<thin>\\n", "libcrypto.a: is a thin archive"),
+            ("build", json.dumps(GOOD.decode("latin-1"))[1:-1], json.dumps(archive(member("nasm.o/", COFF)).decode("latin-1"))[1:-1], "libcrypto.a: member nasm.o/ is an object file that a package brings"),
+            ("test", "static=crypto", "framework=Security", "a build script links framework=Security"),
+            ("test", "running 1 test", '{\\"reason\\":\\"compiler-artifact\\",\\"package_id\\":\\"other\\"}', "Cargo compiled other, which is not on the list of the record"),
+            ("test", "running 1 test", 'text{\\"reason\\":', "the script failed for a reason it does not know; see the lines above"),
+            ("test", f"path+file://@root@/{FOLDER}/exchange#0.0.0", ring, f"Cargo compiled {ring}, which is not on the list of the record"),
+            ("-d", "libc.so.6", "other.so", "the finished programs and the record name different libraries: libc.so.6, other.so"),
+            *((step, '"exit": 0', '"exit": 101', "returned non-zero exit status 101.") for step in ("fetch", "build", "test", "-d")),
+        ):
+            with self.subTest(step=step, new=new):
+                status, output, commands = self.admitted(PLAN | {step: json.loads(swap(json.dumps(PLAN[step]), old, new))})
+                self.assertEqual((status, commands[-1]), (1, step), output)
+                self.assertRegex(output, "(?m)^::error::.*" + re.escape(reason) + "$")
 
     def test_change_removes_the_entry(self):
         self.git("update-ref", MAIN, self.commit(WORKSPACE | {ENTRIES: ENTRY}))
@@ -196,19 +355,28 @@ class Jobs(unittest.TestCase):
         self.assertEqual(self.run_job(*job, **variables)[0], 0)
 
     def test_order_of_the_build_job(self):
-        entries, link = self.commit({ENTRIES: ENTRY + ENTRY.replace(FOLDER, OTHER)}), Path("../../rust-toolchain.toml")
+        lock, manifest, record, features = swap(LOCK, "1" * 64, "5" * 64), swap(MANIFEST, '"tls12", ', ""), swap(READING, "1.100.1", "1.100.0"), "the features of rustls are not those of ADR 0044"
+        ours, other = [{f"{FOLDER}/Cargo.lock": one, f"{FOLDER}/READING.md": two} for one, two in ((lock, "record\n"), (lock, record), (LOCK, record), (LOCK, READING))], {f"{OTHER}/Cargo.lock": "version = 4\n", f"{OTHER}/READING.md": "record\n"}
+        entries, link = self.commit({ENTRIES: "".join(map(entry, ours)) + entry(other, OTHER)}), Path("../../rust-toolchain.toml")
         self.git("checkout", "-q", "--detach", self.main)
-        self.check_order(("build", "refs/heads/entries", "refs/heads/base", "HEAD"), {ENTRIES: None, f"{FOLDER}/Cargo.lock": link, f"{FOLDER}/READING.md": link, f"{OTHER}/Cargo.lock": link}, {}, (
+        variables = {"RUNNER_OS": "macOS"}
+        self.check_order(("build", "refs/heads/entries", "refs/heads/base", "HEAD"), dict.fromkeys([*ours[0], f"{OTHER}/Cargo.lock"], link) | {ENTRIES: None, f"{FOLDER}/Cargo.toml": "[package]\n", f"{OTHER}/kit": Path("../..")}, variables, (
             ("::error::Command '['git', 'rev-parse', '--verify', 'refs/heads/entries']' returned non-zero exit status 128.", lambda: self.git("branch", "entries", entries)),
             ("::error::Command '['git', 'merge-base', 'refs/heads/base', 'HEAD']' returned non-zero exit status 128.", lambda: self.git("branch", "base", self.main)),
             (f"::error::the change leaves {ENTRIES} missing or in another form", lambda: self.commit({ENTRIES: "# none\n"})),
-            (f"::error::{FOLDER}/Cargo.lock is reached through a symbolic link", lambda: self.commit({f"{FOLDER}/Cargo.lock": "version = 4\n"})),
+            (f"::error::{FOLDER}/Cargo.lock is reached through a symbolic link", lambda: self.commit({f"{FOLDER}/Cargo.lock": lock})),
             (f"::error::{FOLDER}/READING.md is reached through a symbolic link", lambda: self.commit({f"{FOLDER}/READING.md": "record\n"})),
             (f"::error::{OTHER}/Cargo.lock is reached through a symbolic link", lambda: self.commit({f"{OTHER}/Cargo.lock": "version = 4\n"})),
-            (f"{FOLDER}: {NOT_TESTED}: an entry on main admits the lock file\n{OTHER}: {NOT_TESTED}: {NO_ENTRY}\n::error::{OTHER}: the change touches the folder", lambda: self.commit({f"{OTHER}/READING.md": "record\n"})),
-            (f"::error::{FOLDER}: this script does not build yet", lambda: self.commit({f"{FOLDER}/Cargo.lock": "other\n"})),
-            (f"::error::{FOLDER}: the change touches the folder", lambda: self.commit({f"{FOLDER}/Cargo.lock": None})),
-            (f"::error::{OTHER}: this script does not build yet", lambda: self.commit({f"{OTHER}/Cargo.lock": None})),
+            (f"{FOLDER}: to be tested for {TARGET}: an entry on main admits the lock file\n{OTHER}: {NOT_TESTED}: {NO_ENTRY}\n::error::{OTHER}: the change touches the folder", lambda: self.commit(other | {f"{FOLDER}/Cargo.lock": "other\n"})),
+            (f"::error::{FOLDER}: the change touches the folder", lambda: self.commit(ours[0])),
+            (f"::error::{FOLDER}, {OTHER}: admitted, but this runner does not build for {TARGET}", lambda: variables.update(RUNNER_OS="Linux")),
+            ("::error::the manifest has no [workspace] table of its own", lambda: self.commit({f"{FOLDER}/Cargo.toml": manifest})),
+            ("::error::the record does not hold exactly one ```toml block", lambda: self.commit(ours[1])),
+            ("::error::lock file and record differ: aws-lc-sys 0.48.0", lambda: self.commit(ours[2])),
+            (f"::error::{TARGET}: the variables of the record are not those that the script allows: RUSTUP_TOOLCHAIN", lambda: self.commit(ours[3])),
+            (f"::error::{OTHER}/kit is a symbolic link", lambda: self.commit({f"{OTHER}/kit": None})),
+            (f"::error::{FOLDER}/Cargo.toml: {features}", lambda: self.commit({f"{FOLDER}/Cargo.toml": MANIFEST})),
+            ("::error::the manifest has no [workspace] table of its own", lambda: self.commit(dict.fromkeys([*ours[0], *other]))),
         ), printed=r"(?:fatal: .*\n|Tested commit: .*\nEntries: .*\n(?:experiments/.*\n)*?)")
 
     def test_order_of_the_lock_file_job(self):

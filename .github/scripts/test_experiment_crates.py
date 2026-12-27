@@ -1,5 +1,7 @@
 """Tests for experiment_crates.py: tables of cases with made-up files, and one with the file of entries of this repository. A case that raises CheckError is compared with its exact reason."""
 
+import contextlib
+import io
 import sys
 import tempfile
 import unittest
@@ -9,13 +11,70 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import experiment_crates as ec  # noqa: E402
 
-FOLDER = "experiments/F2-S-6"
+FOLDER, TARGET = "experiments/F2-S-6", "x86_64-unknown-linux-gnu"
 ENTRY = """[[admitted]]
 lock = "experiments/F2-S-6/Cargo.lock"
 lock_sha256 = "{lock}"
 record = "experiments/F2-S-6/READING.md"
 record_sha256 = "{record}"
 """
+LOCK = f"""version = 4
+[[package]]
+name = "aws-lc-sys"
+version = "0.48.0"
+source = "{ec.CRATES_IO}"
+checksum = "{"1" * 64}"
+[[package]]
+name = "exchange"
+version = "0.0.0"
+[[package]]
+name = "r-efi"
+version = "6.0.0"
+source = "{ec.CRATES_IO}"
+checksum = "{"2" * 64}"
+[[package]]
+name = "ring"
+version = "0.17.14"
+source = "{ec.CRATES_IO}"
+checksum = "{"3" * 64}"
+"""
+RECORD = f"""# Reading of the packages
+
+```toml
+[packages]
+"aws-lc-sys 0.48.0" = "{"1" * 64}"
+"r-efi 6.0.0" = "{"2" * 64}"
+"ring 0.17.14" = "{"3" * 64}"
+
+[object_files]
+"ring-0.17.14/example-nasm.o" = "{"4" * 64}"
+
+[target.{TARGET}]
+configuration = {{}}
+libraries = ["libc.so.6"]
+
+[target.{TARGET}.environment]
+PATH = "{{home}}/.cargo/bin:/usr/bin:/bin"
+HOME = "{{home}}"
+CARGO_HOME = "{{temp}}/cargo-home"
+CARGO_TARGET_DIR = "{{temp}}/target"
+RUSTUP_TOOLCHAIN = "1.100.1"
+AWS_LC_SYS_USE_SYSTEM_x86_64_unknown_linux_gnu = "0"
+CC_ENABLE_DEBUG_OUTPUT = "1"
+
+[[build]]
+target = "{TARGET}"
+fetch = "cargo fetch --manifest-path {FOLDER}/Cargo.toml --locked --target {TARGET}"
+build = "cargo build --manifest-path {FOLDER}/Cargo.toml --workspace --locked --offline --target {TARGET} --message-format=json --features exchange/tls"
+test = "cargo test --manifest-path {FOLDER}/Cargo.toml --workspace --locked --offline --target {TARGET} --message-format=json --features exchange/tls"
+compiled = ["aws-lc-sys 0.48.0"]
+fetched = ["ring 0.17.14"]
+not_fetched = ["r-efi 6.0.0"]
+```
+"""
+RUSTLS = 'rustls = { version = "=0.23.49", default-features = false, features = ["std", "tls12", "aws_lc_rs"] }\n'
+MANIFEST = "[workspace]\n[workspace.dependencies]\n" + RUSTLS
+MEMBER = '[features]\ntls = ["dep:rustls", "rustls/std"]\n[dependencies]\nrustls = { workspace = true, optional = true }\n'
 
 
 def swap(text, old, new):
@@ -122,6 +181,124 @@ class Places(Cases):
         ):
             with self.subTest(typed or folder):
                 self.refused(reason, ec.read_typed, folder, typed)
+
+
+class Record(Cases):
+    def test_form(self):
+        self.assertEqual(ec.read_record(RECORD.encode())["packages"]["ring 0.17.14"], "3" * 64)
+        for old, new, reason in (
+            ("```toml", "```", "the record does not hold exactly one ```toml block"),
+            ("# Reading", "~~~ TOML\n", "the record does not hold exactly one ```toml block"),
+            ('["r-efi 6.0.0"]\n```', '["r-efi 6.0.0"]\n', "the record does not hold exactly one ```toml block"),
+            ("[packages]", "[packages", "the record is not valid TOML"),
+            ("[packages]", "extra = 1\n[packages]", "the record is not in the fixed form"),
+            ("[object_files]", "[objects]", "the record is not in the fixed form"),
+            ("4" * 64, "4", "the record is not in the fixed form"),
+            ("configuration = {}\n", "", "the record is not in the fixed form"),
+            ('libraries = ["libc.so.6"]', "libraries = [6]", "the record is not in the fixed form"),
+            ("not_fetched =", "never_fetched =", "the record is not in the fixed form"),
+            ('HOME = "{home}"\nCARGO', "HOME = 1\nCARGO", "the record is not in the fixed form"),
+            ('fetched = ["ring 0.17.14"]\n', "fetched = []\n", "a build of the record does not put each package in exactly one group"),
+            ('compiled = ["aws', 'compiled = ["ring 0.17.14", "aws', "a build of the record does not put each package in exactly one group"),
+            ('[[build]]\ntarget = "x86_64', '[[build]]\ntarget = "x86-64', "the record has a build for x86-64-unknown-linux-gnu, which is not one of the two targets"),
+        ):
+            with self.subTest(new):
+                self.refused(reason, ec.read_record, swap(RECORD, old, new).encode())
+
+    def test_lock_file(self):
+        packages = ec.read_record(RECORD.encode())["packages"]
+        ec.check_lock_file(LOCK.encode(), packages)
+        ring = f'name = "ring"\nversion = "0.17.14"\nsource = "{ec.CRATES_IO}"\n'
+        for old, new, reason in (
+            (ring, ring.replace("registry+https", "sparse+https"), "ring 0.17.14: the source in the lock file is not crates.io"),
+            (ring, ring.replace("registry+https", "git+https"), "ring 0.17.14: the source in the lock file is not crates.io"),
+            (f'checksum = "{"3" * 64}"\n', "", "ring 0.17.14: no checksum in the lock file"),
+            ("3" * 64, "5" * 64, "lock file and record differ: ring 0.17.14"),
+            ('"0.17.14"', '"0.17.13"', "lock file and record differ: ring 0.17.13, ring 0.17.14"),
+            ('name = "exchange"\nversion = "0.0.0"\n', f'name = "cc"\nversion = "1.0.0"\nsource = "{ec.CRATES_IO}"\nchecksum = "{"6" * 64}"\n', "lock file and record differ: cc 1.0.0"),
+            (f'[[package]]\n{ring}checksum = "{"3" * 64}"\n', "", "lock file and record differ: ring 0.17.14"),
+            ("version = 4", "version = ", "the lock file is not valid TOML"),
+        ):
+            with self.subTest(new):
+                self.refused(reason, ec.check_lock_file, swap(LOCK, old, new).encode(), packages)
+
+    def test_lists(self):
+        def check(text):
+            return ec.builds(ec.read_record(text.encode()), FOLDER, TARGET, "1.100.1")
+
+        self.assertEqual([build["compiled"] for build in check(RECORD)], [["aws-lc-sys 0.48.0"]])
+        self.assertEqual(ec.variables("aarch64-apple-darwin", "1.100.1")["PATH"], "/opt/homebrew/opt/rustup/bin:/usr/bin:/bin")
+        second = swap(RECORD[RECORD.index("[[build]]"):], "cargo fetch", "cargo +nightly fetch")
+        variables = f"{TARGET}: the variables of the record are not those that the script allows: "
+        for old, new, reason in (
+            (f'[[build]]\ntarget = "{TARGET}"', '[[build]]\ntarget = "aarch64-apple-darwin"', f"the record has no build for {TARGET}"),
+            ("configuration = {}", 'configuration = { "build.rustc-wrapper" = "x" }', f"{TARGET}: the record holds a Cargo configuration key"),
+            ('["r-efi 6.0.0"]\n```', '["r-efi 6.0.0"]\n' + second, f"{TARGET}: the script does not allow this command line for cargo fetch"),
+            ("cargo fetch", "cargo +nightly fetch", f"{TARGET}: the script does not allow this command line for cargo fetch"),
+            (f"--locked --target {TARGET}\"", "--locked\"", f"{TARGET}: the script does not allow this command line for cargo fetch"),
+            (f"--locked --target {TARGET}\"", f"--locked --target {TARGET} --features tls\"", f"{TARGET}: the script does not allow this command line for cargo fetch"),
+            ("cargo build", "cargo run", f"{TARGET}: the script does not allow this command line for cargo build"),
+            ("exchange/tls\"\ntest", "exchange/tls --exclude kit\"\ntest", f"{TARGET}: the script does not allow this command line for cargo build"),
+            ("--features exchange/tls\"\ntest", "--config a.b=1\"\ntest", f"{TARGET}: the script does not allow this command line for cargo build"),
+            ("exchange/tls\"\ncompiled", "--no-run\"\ncompiled", f"{TARGET}: the script does not allow this command line for cargo test"),
+            ("exchange/tls\"\ncompiled", "exchange/tls -- --skip x\"\ncompiled", f"{TARGET}: the script does not allow this command line for cargo test"),
+            ("RUSTUP_TOOLCHAIN =", 'CC = "x"\nRUSTUP_TOOLCHAIN =', variables + "CC"),
+            ("RUSTUP_TOOLCHAIN =", 'AWS_LC_SYS_USE_SYSTEM = "0"\nRUSTUP_TOOLCHAIN =', variables + "AWS_LC_SYS_USE_SYSTEM"),
+            ('RUSTUP_TOOLCHAIN = "1.100.1"\n', "", variables + "RUSTUP_TOOLCHAIN"),
+            ("1.100.1", "1.100.0", variables + "RUSTUP_TOOLCHAIN"),
+            ('_gnu = "0"', '_gnu = ""', variables + "AWS_LC_SYS_USE_SYSTEM_x86_64_unknown_linux_gnu"),
+            ('OUTPUT = "1"', 'OUTPUT = "true"', variables + "CC_ENABLE_DEBUG_OUTPUT"),
+        ):
+            with self.subTest(new):
+                self.refused(reason, check, swap(RECORD, old, new))
+
+    def test_output_of_the_provider(self):
+        probe = 'running: "cc" "-O0" "-c" "/temp/out/flag_check.c"\n'
+        passes = 'cargo:warning=Building with: CC\n' + probe + 'running: "cc" "-O2" "-DNDEBUG" "-c" "/src/aws-lc/crypto/fipsmodule/bcm.c"\nexit status: 0\n'
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            ec.check_provider(passes)
+        self.assertEqual(printed.getvalue(), "Output of the build script of aws-lc-sys:\n  cargo:warning=Building with: CC\n  C compiler flags: -DNDEBUG -O0 -O2 -c\n")
+        jitter, unseen = "aws-lc-sys leaves out its jitter entropy source", "the output of the build script of aws-lc-sys does not show "
+        for old, new, reason in (
+            ("cargo:warning=Building", "Building", unseen + "its warnings"),
+            ("Building with: CC", "Other text", unseen + "its warnings"),
+            ("Building with: CC", "Building with: CC\ncargo:warning=x.h not available; automatically disabling CPU jitter entropy.", jitter),
+            ("-DNDEBUG", "-DDISABLE_CPU_JITTER_ENTROPY=1", jitter),
+            ("exit status: 0", 'runexit status: 0ning: "cc" "-DDISABLE_CPU_JITTER_ENTROPY" "-c"', jitter),
+            ("bcm.c", "other.c", unseen + "how it compiles bcm.c"),
+            ('"-DNDEBUG" "-c"', '"-DNDEBUG" "-E"', unseen + "how it compiles bcm.c"),
+            ('running: "cc" "-O2"', 'cargo:warning="cc" "-O2"', unseen + "how it compiles bcm.c"),
+        ):
+            with self.subTest(new):
+                self.refused(reason, ec.check_provider, swap(passes, old, new))
+
+
+class Features(Cases):
+    def check(self, root=MANIFEST, member=MEMBER, line="cargo test --features exchange/tls"):
+        ec.check_features({"Cargo.toml": root.encode(), "crates/exchange/Cargo.toml": member.encode()}, [line])
+
+    def test_features(self):
+        self.check()
+        self.check(member="[target.'cfg(unix)'.dev-dependencies]\n" + RUSTLS)
+        root, member = "Cargo.toml: the features of rustls are not those of ADR 0044", "crates/exchange/Cargo.toml: the features of rustls are not those of ADR 0044"
+        for reason, changed in (
+            (root, {"root": swap(MANIFEST, '"tls12", ', "")}),
+            (root, {"root": swap(MANIFEST, '"std", ', '"std", "logging", ')}),
+            (root, {"root": swap(MANIFEST, "default-features = false, ", "")}),
+            (root, {"root": swap(MANIFEST, "rustls = { version", 'tls = { package = "rustls", version').replace('"std", ', "")}),
+            (member, {"member": '[build-dependencies]\nrustls = "0.23"\n'}),
+            (member, {"member": "[target.'cfg(unix)'.dependencies]\n" + swap(RUSTLS, '"tls12", ', "")}),
+            (member, {"member": swap(MEMBER, "workspace = true,", 'workspace = true, features = ["ring"],')}),
+            (member, {"member": "[dev_dependencies]\n" + swap(RUSTLS, '"tls12", ', "")}),
+            (member, {"member": swap(MEMBER, "workspace = true,", "workspace = true, default-features = true,")}),
+            (member, {"member": swap(MEMBER, "workspace = true,", "workspace = true, default_features = true,")}),
+            (member, {"member": swap(MEMBER, "rustls/std", "rustls?/logging")}),
+            (member, {"member": swap(MEMBER, "rustls/std", "secure/ring") + 'secure = { package = "rustls", workspace = true }\n'}),
+            ("command line: the features of rustls are not those of ADR 0044", {"line": "cargo test --features exchange/tls,rustls/logging,exchange/std"}),
+        ):
+            with self.subTest(changed):
+                self.refused(reason, lambda: self.check(**changed))
 
 
 if __name__ == "__main__":
