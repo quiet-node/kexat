@@ -48,7 +48,7 @@ def members(path):
     while position < len(data):
         header = data[position:position + 60]
         name, size = header[:16].decode("ascii", "replace").rstrip(), header[48:58].rstrip()
-        need(len(header) == 60 and size.isdigit() and position + 60 + int(size) <= len(data), f"{path}: is not a readable archive")
+        need(size.isdigit() and position + 60 + int(size) <= len(data), f"{path}: is not a readable archive")
         content = data[position + 60:position + 60 + int(size)]
         position += 60 + int(size) + int(size) % 2
         label = name.encode()

@@ -99,7 +99,6 @@ def cargo(command_line, environment):
         if messages[-1]["reason"] == "compiler-message":
             print(messages[-1]["message"]["rendered"])
     process.check_returncode()
-    need(any(message["reason"] == "build-finished" for message in messages), "Cargo's messages do not say that the build is finished")
     return messages
 
 

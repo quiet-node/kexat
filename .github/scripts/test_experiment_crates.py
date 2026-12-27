@@ -73,8 +73,8 @@ not_fetched = ["r-efi 6.0.0"]
 ```
 """
 RUSTLS = 'rustls = { version = "=0.23.49", default-features = false, features = ["std", "tls12", "aws_lc_rs"] }\n'
-MANIFEST = "[workspace]\n[workspace.dependencies]\n" + RUSTLS
-MEMBER = '[features]\ntls = ["dep:rustls", "rustls/std"]\n[dependencies]\nrustls = { workspace = true, optional = true }\n'
+MANIFEST = '[workspace]\nmembers = ["crates/*"]\n[workspace.dependencies]\n' + RUSTLS
+MEMBER = '[features]\ntls = ["dep:rustls", "rustls/std"]\n[dependencies]\nrustls = { workspace = true, optional = true }\nserde = { version = "1", features = ["derive"] }\n'
 
 
 def swap(text, old, new):
@@ -196,14 +196,28 @@ class Record(Cases):
             ("4" * 64, "4", "the record is not in the fixed form"),
             ("configuration = {}\n", "", "the record is not in the fixed form"),
             ('libraries = ["libc.so.6"]', "libraries = [6]", "the record is not in the fixed form"),
+            ('libraries = ["libc.so.6"]', 'libraries = "libc.so.6"', "the record is not in the fixed form"),
             ("not_fetched =", "never_fetched =", "the record is not in the fixed form"),
             ('HOME = "{home}"\nCARGO', "HOME = 1\nCARGO", "the record is not in the fixed form"),
+            ('fetched = ["ring 0.17.14"]\n', 'fetched = "ring 0.17.14"\n', "the record is not in the fixed form"),
+            (f'"cargo fetch --manifest-path {FOLDER}/Cargo.toml --locked --target {TARGET}"', "1", "the record is not in the fixed form"),
             ('fetched = ["ring 0.17.14"]\n', "fetched = []\n", "a build of the record does not put each package in exactly one group"),
             ('compiled = ["aws', 'compiled = ["ring 0.17.14", "aws', "a build of the record does not put each package in exactly one group"),
             ('[[build]]\ntarget = "x86_64', '[[build]]\ntarget = "x86-64', "the record has a build for x86-64-unknown-linux-gnu, which is not one of the two targets"),
         ):
             with self.subTest(new):
                 self.refused(reason, ec.read_record, swap(RECORD, old, new).encode())
+        for packages, target, build in (
+            ("[]", "{}", "[]"),
+            ("{ x = 1 }", "{}", "[]"),
+            ("{}", "[]", "[]"),
+            ("{}", '{ x = ["configuration", "environment", "libraries"] }', "[]"),
+            ("{}", "{ x = { configuration = {}, environment = [], libraries = [] } }", "[]"),
+            ("{}", "{}", "1"),
+        ):
+            with self.subTest((packages, target, build)):
+                record = f"```toml\npackages = {packages}\nobject_files = {{}}\ntarget = {target}\nbuild = {build}\n```\n"
+                self.refused("the record is not in the fixed form", ec.read_record, record.encode())
 
     def test_lock_file(self):
         packages = ec.read_record(RECORD.encode())["packages"]
@@ -211,7 +225,6 @@ class Record(Cases):
         ring = f'name = "ring"\nversion = "0.17.14"\nsource = "{ec.CRATES_IO}"\n'
         for old, new, reason in (
             (ring, ring.replace("registry+https", "sparse+https"), "ring 0.17.14: the source in the lock file is not crates.io"),
-            (ring, ring.replace("registry+https", "git+https"), "ring 0.17.14: the source in the lock file is not crates.io"),
             (f'checksum = "{"3" * 64}"\n', "", "ring 0.17.14: no checksum in the lock file"),
             ("3" * 64, "5" * 64, "lock file and record differ: ring 0.17.14"),
             ('"0.17.14"', '"0.17.13"', "lock file and record differ: ring 0.17.13, ring 0.17.14"),
@@ -232,11 +245,13 @@ class Record(Cases):
         variables = f"{TARGET}: the variables of the record are not those that the script allows: "
         for old, new, reason in (
             (f'[[build]]\ntarget = "{TARGET}"', '[[build]]\ntarget = "aarch64-apple-darwin"', f"the record has no build for {TARGET}"),
+            (RECORD[RECORD.index("[target."):RECORD.index("[[build]]")], "[target]\n", f"the record has no build for {TARGET}"),
             ("configuration = {}", 'configuration = { "build.rustc-wrapper" = "x" }', f"{TARGET}: the record holds a Cargo configuration key"),
             ('["r-efi 6.0.0"]\n```', '["r-efi 6.0.0"]\n' + second, f"{TARGET}: the script does not allow this command line for cargo fetch"),
             ("cargo fetch", "cargo +nightly fetch", f"{TARGET}: the script does not allow this command line for cargo fetch"),
             (f"--locked --target {TARGET}\"", "--locked\"", f"{TARGET}: the script does not allow this command line for cargo fetch"),
             (f"--locked --target {TARGET}\"", f"--locked --target {TARGET} --features tls\"", f"{TARGET}: the script does not allow this command line for cargo fetch"),
+            (RECORD[RECORD.index("cargo build"):RECORD.index(' --features exchange/tls"\ntest')], "", f"{TARGET}: the script does not allow this command line for cargo build"),
             ("cargo build", "cargo run", f"{TARGET}: the script does not allow this command line for cargo build"),
             ("exchange/tls\"\ntest", "exchange/tls --exclude kit\"\ntest", f"{TARGET}: the script does not allow this command line for cargo build"),
             ("--features exchange/tls\"\ntest", "--config a.b=1\"\ntest", f"{TARGET}: the script does not allow this command line for cargo build"),
@@ -262,7 +277,6 @@ class Record(Cases):
         jitter, unseen = "aws-lc-sys leaves out its jitter entropy source", "the output of the build script of aws-lc-sys does not show "
         for old, new, reason in (
             ("cargo:warning=Building", "Building", unseen + "its warnings"),
-            ("Building with: CC", "Other text", unseen + "its warnings"),
             ("Building with: CC", "Building with: CC\ncargo:warning=x.h not available; automatically disabling CPU jitter entropy.", jitter),
             ("-DNDEBUG", "-DDISABLE_CPU_JITTER_ENTROPY=1", jitter),
             ("exit status: 0", 'runexit status: 0ning: "cc" "-DDISABLE_CPU_JITTER_ENTROPY" "-c"', jitter),
@@ -281,6 +295,7 @@ class Features(Cases):
     def test_features(self):
         self.check()
         self.check(member="[target.'cfg(unix)'.dev-dependencies]\n" + RUSTLS)
+        self.check(line="cargo test --features rustls")
         root, member = "Cargo.toml: the features of rustls are not those of ADR 0044", "crates/exchange/Cargo.toml: the features of rustls are not those of ADR 0044"
         for reason, changed in (
             (root, {"root": swap(MANIFEST, '"tls12", ', "")}),

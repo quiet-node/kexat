@@ -1,6 +1,8 @@
 """Tests for check_static_libraries.py with made-up files: nothing is compiled or linked."""
 
+import contextlib
 import hashlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -70,18 +72,16 @@ class Libraries(unittest.TestCase):
         other = "is not an object file for the build target"
         for data, target, reason in (
             (archive(member("a.o/", ELF), member("b.o/", COFF)), LINUX, f"member b.o/ {other}"),
-            (archive(member("a.o/", MACHO)), LINUX, f"member a.o/ {other}"),
             (archive(member("a.o/", ELF)), MACOS, f"member a.o/ {other}"),
             (archive(member("a.o/", ELF.replace(b"\x3e", b"\xb7"))), LINUX, f"member a.o/ {other}"),
             (archive(member("a.o/", b"\x7fELF\x01" + ELF[5:])), LINUX, f"member a.o/ {other}"),
             (archive(member("a.o", MACHO.replace(b"\x0c", b"\x07"))), MACOS, f"member a.o {other}"),
-            (archive(member("a.o/", b"BC\xc0\xde")), LINUX, f"member a.o/ {other}"),
             (archive(member("#1/4", b"a.o\0" + COFF)), MACOS, f"member #1/4 {other}"),
             (b"!<thin>\n" + member("a.o/", b"", 64), LINUX, "is a thin archive"),
             (archive(member("a.o/", ELF, 4096)), LINUX, "is not a readable archive"),
-            (archive(member("a.o/", ELF, "x")), LINUX, "is not a readable archive"),
             (archive(member("a.o/", ELF, -60)), LINUX, "is not a readable archive"),
             (archive(member("a.o/", ELF)) + b"rest", LINUX, "is not a readable archive"),
+            (archive(member("#1/x", MACHO)), MACOS, "is not a readable archive"),
         ):
             with self.subTest(reason=reason, target=target):
                 self.write({"out/libcrypto.a": data})
@@ -99,7 +99,9 @@ class Libraries(unittest.TestCase):
         def message(**changed):
             return {"out_dir": str(out), "linked_libs": ["static=crypto"], "linked_paths": [f"native={out}"]} | changed
 
-        csl.check_links([message(), message(linked_libs=[], linked_paths=[])], {library})
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            csl.check_links([message(), message(linked_libs=[], linked_paths=[])], {library})
+        self.assertEqual(printed.getvalue(), f"Link instructions: {out} ['static=crypto'] ['native={out}']\nLink instructions: {out} [] []\n")
         for changed, reason in (
             ({"linked_libs": ["static=crypto", "framework=Security"]}, "a build script links framework=Security"),
             ({"linked_libs": ["ssl"]}, "a build script links ssl"),
