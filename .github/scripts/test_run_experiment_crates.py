@@ -86,7 +86,7 @@ class Jobs(unittest.TestCase):
         result = subprocess.run([sys.executable, "-IB", str(self.top / "scripts" / "run_experiment_crates.py"), *arguments], cwd=self.root, env=environment | variables, capture_output=True, text=True)
         found = LOG.fullmatch(result.stdout)
         self.assertTrue(found, result.stdout)
-        self.assertEqual(result.stderr, "")
+        self.assertEqual((result.stderr, bool(found[3])), ("", result.returncode != 0))
         self.tokens.append(found[1])
         return result.returncode, found[2] + found[3]
 
@@ -207,6 +207,11 @@ class Jobs(unittest.TestCase):
         (self.top / "git").chmod(0o755)
         self.check(0, "::add-mask::text", f"{FOLDER}: {NOT_TESTED}: there is no lock file", PATH=f"{self.top}:{os.environ['PATH']}")
 
+    def test_unexpected_exception(self):
+        status, output = self.run_job("lock")  # Without the variable WORKSPACE.
+        self.assertEqual(status, 1)
+        self.assertRegex(output, r"(?s)Traceback .*KeyError: 'WORKSPACE'\n.*::error::the script failed for a reason it does not know; see the lines above\n$")
+
     def test_wrong_arguments(self):
         for arguments in ((), ("build", "HEAD"), ("lock", "HEAD")):
             self.assertEqual(self.run_job(*arguments), (1, "::error::usage: run_experiment_crates.py build BASE HEAD, or run_experiment_crates.py lock\n"))
@@ -241,6 +246,7 @@ class Jobs(unittest.TestCase):
     def test_lock_file_job_and_symbolic_links(self):
         manifest = {"elsewhere/Cargo.toml": "[workspace]\n"}
         for name, files in ((f"{FOLDER}/Cargo.lock", {f"{FOLDER}/Cargo.toml": "[workspace]\n", f"{FOLDER}/Cargo.lock": Path("../../../outside")}),
+                            (f"{FOLDER}/Cargo.lock", {f"{FOLDER}/Cargo.toml": "[workspace]\n", f"{FOLDER}/Cargo.lock": Path("Cargo.lock/##[error]text of the branch")}),
                             (f"{FOLDER}/Cargo.toml", manifest | {f"{FOLDER}/Cargo.toml": Path("../../elsewhere/Cargo.toml")}),
                             (f"{FOLDER}/Cargo.toml", manifest | {FOLDER: Path("../elsewhere")})):
             with self.subTest(files):
