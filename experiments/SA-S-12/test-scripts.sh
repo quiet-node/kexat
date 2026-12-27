@@ -122,7 +122,7 @@ open_script() { # script, the one thing that differs from an allowed start (NAME
   shift 2
   case $script in build*) my_id=501 ;; esac
   case $script in admin-run.sh | part.sh | main.sh) exists="$root/.accounts" ;; esac
-  env HOME="$tmp" GUEST=1 MY_ID="$my_id" EXISTS="$exists"RUST="rustc 1.100.1 (stub)" ACCOUNT=none PLISTS=no \
+  env HOME="$tmp" GUEST=1 MY_ID="$my_id" EXISTS="$exists" RUST="rustc 1.100.1 (stub)" ACCOUNT=none PLISTS=no \
     FILES="$tmp" SUDO_UID=501 SUDO_GID=20 MISSED="$tmp/missed" PATH="$tmp/bin" TMPDIR="$tmp" "$differs" \
     /bin/bash "$tmp/$script" "$@" </dev/null 2>&1
 }
@@ -798,6 +798,9 @@ $push
 chmod 666 $tmp/courier/job.sock
 $(for ((n = 0; n < 10; n++)); do echo "$push"; done)" ]
 check "admin-run.sh adds the public address before it loads the courier and pushes a job" $?
+[ "$(cat "$facts")" = "closed_socket${tab}answered " ] &&
+  [ "$(grep -cx answered "$tmp/out/push.tsv")" = 10 ]
+check "admin-run.sh records what the courier's socket and each push answered" $?
 
 checked checks run_phases
 control="as_uid 450 460 nc -z -w 2 127.0.0.1 9"
@@ -935,7 +938,8 @@ files_after${tab}3
 kb_after${tab}2000
 refused_at${tab}$at
 genuine_after${tab}status 200" ] && [ "$(cat "$tmp/out/core.log")" = "core
-job" ]
+job" ] && grep -qx 'launchctl bootout system/invalid.kexat.spike.courier' "$tmp/calls" &&
+    grep -qx load_courier "$tmp/calls"
   check "$name records what the core holds around 1,000 refusals, and a genuine job then" $?
   if [ "$name" = run_squatted ]; then
     listener="501 20 $tmp/bin/spike-agent squat $tmp/courier/job.sock 1000"
