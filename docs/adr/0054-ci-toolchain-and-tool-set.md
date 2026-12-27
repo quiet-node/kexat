@@ -629,7 +629,7 @@ PD-98 says where a spike runs, and it stays. PD-152 and the amendment of ADR 004
 
 ### Condition 1, stand-ins, test by test
 
-Line numbers are those of commit `MERGECOMMIT`. The stops of `test-guest.sh` and `test-host.sh`, with the cases that show them, ran and passed in the Linux job. Those of `test-scripts.sh`, which no job runs before the one below, were read and attacked and not run: they are UNVERIFIED until its first run on macOS.
+Line numbers are those of commit `a457d89`. The stops of `test-guest.sh` and `test-host.sh`, with the cases that show them, ran and passed in the Linux job. Those of `test-scripts.sh`, which no job runs before the one below, were read and attacked and not run: they are UNVERIFIED until its first run on macOS.
 
 `experiments/test-host.sh`:
 
@@ -700,7 +700,7 @@ Every pull request waits for a macOS runner, so a time without runners holds eve
 
 ### Evidence
 
-- **The programs and the line numbers.** VERIFIED 2026-12-27 by reading the three tests and the scripts that they run, at commit `d81e490`; none of them was started for this record. Whether the list is complete is UNVERIFIED until the job has run.
+- **The programs and the line numbers.** VERIFIED 2026-12-27 by reading the three tests and the scripts that they run, at commit `a457d89`; none of them was started by hand for this record, and the Linux job ran the two that it runs. Whether the list is complete is UNVERIFIED until the job has run.
 - **macOS.** No run of any of the three tests on macOS is recorded. Whether they pass there, with its Bash 3.2 and its own tools, and fit in the time limit, is UNVERIFIED.
 - **The image, cost and root rights.** As in the evidence of the amendment of 2026-12-24 on stub script tests. That image list does not name `shasum`, `stat`, `seq` or `uuidgen`; that macOS brings them is UNVERIFIED, and a missing one fails the job.
 - **A runner that does not come.** A `macos-26` job of this repository waited 15 minutes without a runner and was then cancelled: VERIFIED 2026-12-27 (evidence of the amendment of 2026-12-27 on the experiment crates).
