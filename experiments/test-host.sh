@@ -27,11 +27,37 @@ check() { # description, status of the test
     fi
 }
 
+# ---- The stops before a script starts (PRD PD-152). Each ends the test with exit 1. ----
+stop() { # what is wrong
+    printf 'FAILED: %s\n' "$1"
+    exit 1
+}
+stood() { # path, the whole text that it must hold
+    [ -n "$2" ] && printf '%s\n' "$2" | cmp -s - "$1" && [ -x "$1" ] ||
+        stop "not the stand-in that the test wrote: $1"
+}
+written() { # path, text. Writes a program, and ends the test unless the file holds just that.
+    printf '%s\n' "$2" > "$1" && chmod +x "$1" || stop "cannot write the stand-in: $1"
+    stood "$1" "$2"
+}
+filed() { # path; the text is the input
+    body="$(cat)" && [ -n "$body" ] || stop "no text for the stand-in: $1"
+    written "$1" "$body"
+}
+temporary() { # the TMPDIR of a shell
+    case $1 in "$work"/?*) [ -d "$1" ] && return ;; esac
+    stop "a shell would keep temporary files outside the folder of the test: $1"
+}
+# Every shell that the test starts keeps its own temporary files in the folder of the test.
+mkdir "$work/tmpdir" && TMPDIR="$work/tmpdir" && export TMPDIR || stop 'no folder for temporary files'
+temporary "$(/bin/sh -c 'printf %s "${TMPDIR-}"')"
+
 # ---- The copy ----
 # Three lines differ: the PATH, where a disk image is mounted, and where an installed UTM lies.
 sed -e "s#^PATH=.*#PATH=$work/bin#" -e 's#/\^\\/Volumes\\//#/\\/Volumes\\//#' \
     -e "s# /Applications/UTM.app; do\$# $work/Applications/UTM.app; do#" "$here/host.sh" > scripts/host.sh
-[ "$(diff "$here/host.sh" scripts/host.sh | grep -c '^>')" = 3 ] && [ "$(grep -c 'PATH=' scripts/host.sh)" = 1 ] &&
+[ "$(diff "$here/host.sh" scripts/host.sh | grep -c '^>')" = 3 ] &&
+    [ "$(diff "$here/host.sh" scripts/host.sh | grep -c '^<')" = 3 ] && [ "$(grep -c 'PATH=' scripts/host.sh)" = 1 ] &&
     grep -qx "PATH=$work/bin" scripts/host.sh && ! grep -q 'command -p' scripts/host.sh &&
     [ "$(grep -v '^ *#' scripts/host.sh | grep -oE '/(usr|bin|sbin|opt)/[^ "]*')" = /bin/sh ]
 check "the copy differs from host.sh in the three lines for the test, and finds commands only in bin/" $?
@@ -44,7 +70,7 @@ check "the copy differs from host.sh in the three lines for the test, and finds 
 # and then fails: only its exit status tells. At its end it notes this among the calls, and puts
 # the names in the home into the file "then", so that a case can tell what came later. The shell
 # itself counts, so that it adds no call.
-cat > counted <<'EOF'
+filed counted <<'EOF'
 if [ "${NTH_FAILS%% *}" = "$tool" ]; then
     calls=0
     [ ! -s "$WORK/count" ] || read -r calls < "$WORK/count"
@@ -56,18 +82,22 @@ if [ "${NTH_FAILS%% *}" = "$tool" ]; then
     fi
 fi
 EOF
+[ -x counted ] || stop 'the lines that count the calls are missing'
 for tool in awk cat dirname grep head mkdir sed sort tail tr wc; do
-    printf '#!/bin/sh\ntool=%s real="%s"\n. "$WORK/counted"\nexec "$real" "$@"\n' "$tool" "$(command -v "$tool")" > "bin/$tool"
-    chmod +x "bin/$tool"
+    real="$(command -v "$tool")"
+    case $real in /*) ;; *) stop "no program behind the stand-in of $tool" ;; esac
+    written "bin/$tool" "$(printf '#!/bin/sh\ntool=%s real="%s"\n. "$WORK/counted"\nexec "$real" "$@"\n' "$tool" "$real")"
 done
 
 # ---- Stand-ins. Each notes its call. ----
 # It fails without a word if FAILS is a pattern of the call, and after its work if FAILS_LATE is.
 macos=pbcopy
-stub() {
+stub() { # the name; the body is the input
     macos="$macos|$1"
-    { printf '#!/bin/sh\nPATH=/usr/bin:/bin\necho "%s $*" >> "$CALLS"\n[ -z "${FAILS-}" ] || case "%s $*" in $FAILS) exit 1 ;; esac\n[ -z "${FAILS_LATE-}" ] || case "%s $*" in $FAILS_LATE) trap "exit 1" 0 ;; esac\n' "$1" "$1" "$1"; cat; } > "$work/bin/$1"
-    chmod +x "$work/bin/$1"
+    body="$(cat)" && [ -n "$body" ] || stop "no body for the stand-in of $1"
+    header="$(printf '#!/bin/sh\nPATH=/usr/bin:/bin\necho "%s $*" >> "$CALLS"\n[ -z "${FAILS-}" ] || case "%s $*" in $FAILS) exit 1 ;; esac\n[ -z "${FAILS_LATE-}" ] || case "%s $*" in $FAILS_LATE) trap "exit 1" 0 ;; esac\n' "$1" "$1" "$1")"
+    written "$work/bin/$1" "$header
+$body"
 }
 # Two of them are the real tools.
 stub cmp <<'EOF'
@@ -230,12 +260,48 @@ stub defaults <<'EOF'
 echo "${UTM_VERSION-5.0.9}"
 exit "${DEFAULTS-0}"
 EOF
-cat > scripts/verify-clean.sh <<'EOF'
+filed scripts/verify-clean.sh <<'EOF'
 echo "verify-clean.sh $*" >> "$CALLS"
 echo "summary of the stand-in"
 [ -z "${REVIEW-}" ] || echo "REVIEW: $REVIEW"
 exit "${VERIFY-3}"
 EOF
+[ -x scripts/verify-clean.sh ] || stop 'the stand-in of verify-clean.sh is missing'
+copies() { # a folder. It gets the copy of host.sh and the stand-in that lies beside it.
+    cp scripts/host.sh scripts/verify-clean.sh "$1" && cmp -s scripts/host.sh "$1/host.sh" &&
+        cmp -s scripts/verify-clean.sh "$1/verify-clean.sh" || stop "the copies in $1 are not whole"
+}
+set -- "$work"/bin/*
+[ $# -eq 36 ] || stop 'bin/ does not hold the 36 stand-ins of the test'
+
+# The hostile package with an absolute path names one inside the folder of the test, so that a
+# host.sh that writes it all the same writes there.
+absolute="s#^FILE .*/05-fda#FILE $work/kexat-screen/05-fda#"
+redirect_stays() { # the edit of that case
+    case "$(echo 'FILE kexat-screen/05-fda-probe.txt' | sed "$1")" in
+        "FILE $work/kexat-screen/05-fda-probe.txt") ;;
+        *) stop "the path of the hostile case leaves the folder of the test: $1" ;;
+    esac
+}
+redirect_stays "$absolute"
+
+# Each stop, shown on a case that must end the test.
+stops() { # what is shown, then the command
+    what="$1"
+    shift
+    answer="$("$@")"
+    [ $? = 1 ] && case $answer in FAILED:*) true ;; *) false ;; esac
+    check "$what" $?
+}
+mkdir cases && : > cases/empty && printf '#!/bin/sh\nexit' > cases/cut && chmod +x cases/empty cases/cut ||
+    stop 'cannot write the failing cases'
+whole="$(printf '#!/bin/sh\nexit 0')"
+stops 'a missing stand-in ends the test' stood cases/missing "$whole"
+stops 'an empty stand-in ends the test' stood cases/empty "$whole"
+stops 'a stand-in that is cut short ends the test' stood cases/cut "$whole"
+stops 'an absolute path outside the folder of the test ends it' redirect_stays 's#^FILE .*/05-fda#FILE /kexat-screen/05-fda#'
+stops 'a folder for temporary files outside that of the test ends it' temporary /tmp
+[ "$failures" -eq 0 ] || exit 1
 
 # ---- How a case runs ----
 number=0
@@ -256,7 +322,7 @@ run() { # the arguments of host.sh. The caller sets the variables of the stand-i
     printf '%s' "$typed" | env HOME="$home" /bin/sh "$script" "$@" > "$work/said" 2>&1 || status=$?
     # A command that is not in bin/ was called: a fault of host.sh, whatever the case expects.
     if grep -qi 'not found$' "$work/said"; then
-        check "host.sh $* calls only the commands that the test knows: $(grep -i 'not found$' "$work/said" | head -n 1)" 1
+        stop "host.sh $* calls only the commands that the test knows: $(grep -i 'not found$' "$work/said" | head -n 1)"
     fi
 }
 with() { # one variable for a stand-in, then the command
@@ -597,7 +663,8 @@ home="$work/none"
 run before
 stopped 'does not exist' && [ ! -e "$home" ]
 check "before stops when the account has no home folder" $?
-cp -R scripts 'scripts [1]'
+mkdir 'scripts [1]' || stop 'no folder with brackets in its name'
+copies 'scripts [1]'
 mkdir 'home [1]'
 new_home
 script="$work/scripts [1]/host.sh"
@@ -876,7 +943,7 @@ done << 'EOF'
 an unexpected name|unexpected name: kexat-screen/notes.txt|edit 's#^FILE .*/05-fda-probe.txt#FILE kexat-screen/notes.txt#'
 a "._" file|unexpected name: |edit 's#/05-fda#/._05-fda#'
 a path with ".."|unexpected name: |edit 's#^FILE .*/05-fda#FILE kexat-screen/../05-fda#'
-an absolute path|unexpected name: /|edit 's#^FILE .*/05-fda#FILE /kexat-screen/05-fda#'
+an absolute path|unexpected name: /|edit "$absolute"
 more behind a name|unexpected name: |edit 's#/05-fda-probe.txt$#& x#'
 a name twice|twice: kexat-screen/06-fda-check.txt|edit 's#/05-fda-probe#/06-fda-check#'
 an empty file|empty: kexat-screen/05-fda-probe.txt|edit '/05-fda-probe/{n;d;}'
@@ -1119,7 +1186,7 @@ check "after never shows what the clipboard holds" $?
 # The scripts in a folder of the home, as CLEANUP.md section 2 fetches them.
 fetched
 mkdir "$home/kexat-scripts.abc123"
-cp scripts/host.sh scripts/verify-clean.sh "$home/kexat-scripts.abc123"
+copies "$home/kexat-scripts.abc123"
 echo x > "$home/kexat-scripts.abc123/check-report.sh"
 script="$home/kexat-scripts.abc123/host.sh"
 run after
@@ -1139,7 +1206,7 @@ for file in $left_out; do
     check "after names a file whose name goes on with a line break after $file" $?
 done
 fetched
-cp scripts/host.sh scripts/verify-clean.sh "$home"
+copies "$home"
 script="$home/host.sh"
 run after
 stopped 'folder of their own' && never find
