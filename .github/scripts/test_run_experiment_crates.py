@@ -312,6 +312,7 @@ class Jobs(unittest.TestCase):
             ("build", json.dumps(GOOD.decode("latin-1"))[1:-1], json.dumps(archive(member("nasm.o/", COFF)).decode("latin-1"))[1:-1], "libcrypto.a: member nasm.o/ is an object file that a package brings"),
             ("test", "static=crypto", "framework=Security", "a build script links framework=Security"),
             ("test", "running 1 test", '{\\"reason\\":\\"compiler-artifact\\",\\"package_id\\":\\"other\\"}', "Cargo compiled other, which is not on the list of the record"),
+            ("test", "running 1 test", json.dumps(r'{"reason":"compiler-artifact","package_id":"\ud800\n::add-mask::text"}')[1:-1], r"Cargo compiled \ud800%0A::add-mask::text, which is not on the list of the record"),  # Not a character that can be printed.
             ("test", "running 1 test", 'text{\\"reason\\":', "the script failed for a reason it does not know; see the lines above"),
             ("test", f"path+file://@root@/{FOLDER}/exchange#0.0.0", ring, f"Cargo compiled {ring}, which is not on the list of the record"),
             *(("test", '"files": {}', json.dumps({"files": {f"{BUILT}/output": text}})[1:-1], reason) for text, reason in (

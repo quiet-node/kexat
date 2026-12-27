@@ -1,7 +1,7 @@
 """The check that no prebuilt object file is linked into an experiment build with TLS (ADR 0044, amendment of 2026-12-25, "How a build shows that no prebuilt object file is linked").
 
 run_experiment_crates.py calls it. It covers the fetched packages and what their build scripts write and link, not Rust's own standard library or the system SDK.
-Limits: in the fetched packages it finds the formats of OBJECT below and no other. It does not see a file that a build script changed, or took out of anything but a plain archive in a package, a linker input that is not named like a library (the source of a crate can name one, and a build script can set a variable that the linker reads), or an object file inside the data of an accepted member, to which the symbol table of the archive points. Only the reading of the packages and the entry on main stand against those cases.
+Limits: in the fetched packages it finds the formats of OBJECT below and no other. It does not see a file that a build script changed, took out of anything but a plain archive in a package, or wrote outside its output folder; a linker input that is not named like a library (the source of a crate can name one) or that comes from a folder in a variable that the linker reads (a build script can set one); an object file inside the data of an accepted member, to which the symbol table of the archive points; or a program of a documentation test, which Cargo's messages do not name. Only the reading of the packages and the entry on main stand against those cases.
 """
 
 import hashlib
@@ -28,15 +28,17 @@ TABLES = {
     "x86_64-unknown-linux-gnu": {None: ("/", "/SYM64/", "//"), "/": ("//",), "/SYM64/": ("//",)},
     "aarch64-apple-darwin": {None: ("__.SYMDEF", "__.SYMDEF SORTED", "__.SYMDEF_64", "__.SYMDEF_64 SORTED")},
 }
-# The instructions of a build script whose name starts with `rustc-` and that hand no argument to the linker. Cargo repeats those for libraries and folders in its messages.
+# The instructions of a build script whose name starts with `rustc-` and that hand the linker nothing but libraries and folders, which Cargo repeats in its messages.
 INSTRUCTIONS = ("link-lib", "link-search", "flags", "cfg", "check-cfg", "env")
-LIBRARY_NAME = re.compile(r" .*\(NEEDED\) +Shared library: \[(.+)\]|\t(.+) \(compatibility version .*")
+LIBRARY_NAME = re.compile(r" 0x[0-9a-f]+ \(NEEDED\) +Shared library: \[(.+)\]|\t(.+) \(compatibility version .*")
 
 
 def files(folder):
-    """Yield every file below the folder with its content."""
-    for path in sorted(folder.rglob("*")):
-        if path.is_file():
+    """Yield every file below the folder with its content. A folder that cannot be listed is an error, which `rglob` would hide."""
+    for path in sorted(folder.iterdir()):
+        if path.is_dir() and not path.is_symlink():
+            yield from files(path)
+        elif path.is_file():
             yield path, path.read_bytes()
 
 
@@ -66,9 +68,11 @@ def members(path, data, target):
         content = data[position + 60:position + 60 + int(size)]
         position += 60 + int(size) + int(size) % 2
         label = name
-        if target == "aarch64-apple-darwin" and name.startswith("#1/"):
-            need(name[3:].isdigit(), f"{path}: is not a readable archive")
-            label, content = content[:int(name[3:])].rstrip(b"\0").decode("ascii", "replace"), content[int(name[3:]):]
+        if name.startswith("#1/"):  # A long name in the BSD format, which stands before the content. A package can bring such an archive for any target, but only macOS has tables with such a name.
+            need(name[3:].isdigit() and int(name[3:]) <= len(content), f"{path}: is not a readable archive")
+            long_name, content = content[:int(name[3:])], content[int(name[3:]):]
+            if target == "aarch64-apple-darwin":
+                label = long_name.rstrip(b"\0").decode("ascii", "replace")
         table = label in TABLES[target].get(previous, ())
         previous = label if table else ""
         yield name, content, table
@@ -109,8 +113,8 @@ def check_links(messages, libraries):
         for value in message["linked_paths"]:
             folder = Path(value.removeprefix("native=")).resolve()
             need(value.startswith("native=/") and any(folder.is_relative_to(out) for out in folders), f"a build script links from {value}; only native= and a folder that a build script wrote are allowed")
-            for path in sorted(folder.glob("*")):
-                if path.name.lower().startswith("lib") and path.suffix.lower() in (".a", ".so", ".dylib", ".tbd"):
+            for path in sorted(folder.iterdir()):
+                if path.name.casefold().startswith("lib") and path.suffix.casefold() in (".a", ".so", ".dylib", ".tbd"):
                     need(path in checked, f"a build script puts {path}, which is no checked library, where the linker looks")
                     found.add(path.name)
         for line in Path(message["out_dir"]).with_name("output").read_text(errors="replace").splitlines():
@@ -121,7 +125,7 @@ def check_links(messages, libraries):
 
 
 def library_names(text):
-    """Return the dynamic libraries and frameworks in the output of `readelf -d` or `otool -L` for one program."""
+    """Return the dynamic libraries and frameworks in the output of `readelf -d` or `otool -L`."""
     names = set()
     for line in text.split("\n"):
         if line.startswith("\t") or "(NEEDED)" in line or " library: [" in line:

@@ -135,7 +135,7 @@ def check_compiled(root, messages, compiled):
 
 
 def check_tls(messages, brought, target):
-    """Make the checks on what the build scripts of a build with TLS wrote (ADR 0044, amendment of 2026-12-25). `brought` holds the SHA-256 of every object file that the packages bring."""
+    """Make the checks on what the build scripts of a build with TLS wrote (ADR 0044, amendment of 2026-12-25). `brought` holds the SHA-256 of every object file that the packages bring and of every member of their archives."""
     ran = [message for message in messages if message["reason"] == "build-script-executed"]
     provider = [message for message in ran if message["package_id"].startswith(f"{crates.CRATES_IO}#aws-lc-sys@")]
     need(provider, "the build script of aws-lc-sys did not run")
@@ -243,7 +243,8 @@ def main(arguments):
             else:
                 raise CheckError("usage: run_experiment_crates.py build MAIN BASE HEAD, or run_experiment_crates.py lock")
     except (CheckError, OSError, subprocess.CalledProcessError) as error:
-        text = str(error).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")  # A line of its own would be a command for the runner.
+        text = str(error).encode("utf-8", "backslashreplace").decode()  # Half a surrogate pair cannot be printed.
+        text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")  # A line of its own would be a command for the runner.
         print(f"::error::{text}", flush=True)
         return 1
     return 0
