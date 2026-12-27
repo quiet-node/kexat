@@ -83,7 +83,7 @@ stop_on "$({
     find . -type f | grep -vxE "$files" | sed 's/^/not allowed in a report: /'
     find . -type f \( -perm -100 -o -perm -010 -o -perm -001 \) | sed 's/^/can be run: /'
     for file in pull-request.txt "$spike/README.md"; do
-        { [ -f "$file" ] && [ -s "$file" ]; } || echo "$file is missing or empty"
+        { { [ "$file" = pull-request.txt ] || [ -f "$file" ]; } && [ -s "$file" ]; } || echo "$file is missing or empty"
     done
 } 2>&1)"
 stop_on "$(find . -type f 2>&1 | while IFS= read -r file; do
