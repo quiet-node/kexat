@@ -20,7 +20,7 @@ Five versions of the set are younger than the limit:
 | `ecdsa` 0.17.1, `p521` 0.14.1 | 2026-12-09, 2026-12-10 | Fix RUSTSEC-2026-0662; 0.17.0 and 0.14.0 were withdrawn from crates.io |
 | `getrandom` 0.4.4, `libc` 0.2.192 | 2026-12-07, 2026-12-20 | No security fault is fixed. The lock files of `experiments/F2-S-5` and `experiments/F5-SP-6` hold these versions. `getrandom` 0.4.4 is three weeks old on 2026-12-28. Taking `libc` 0.2.192 before 2027-01-10 is an exception that is proposed and not decided |
 
-For 23 of the 140 packages, a newer version of the same compatible series was published between 2026-12-06 and 2026-12-26 (compared by script with the crates.io index). None was taken. The two tables and the list below say what each newer version fixes, from its change log or, where the package has none, from reading the differences to the version of the set. Those differences were read in part.
+For 23 of the 140 packages, a newer version of the same compatible series was published between 2026-12-06 and 2026-12-26 (compared by script with a copy of the crates.io index read on 2026-12-26). None was taken. The two tables and the list below say what each newer version fixes, from its change log or, where the package has none, from reading the differences to the version of the set. Those differences were read in part.
 
 Security fixes, and why the exception for them was not used:
 
@@ -39,8 +39,8 @@ Other fixes:
 | `hpke` 0.15.2 | 0.15.3: a panic when the export-only mode is set up with a SHAKE or TurboSHAKE key derivation | No other package of the set uses that mode |
 | `rand` 0.10.4 | 0.10.5: an overflow in `WeightedIndex::update_weights`, and a panic in `index::sample_weighted` for very large counts | No other package of the set names either |
 | `memchr` 2.8.3 | 2.8.4: the build for x86-64 targets without SSE2 | Another target |
-| `ml-kem` 0.3.4 | 0.3.6 and 0.3.8: the encoding for custom parameter sets | The fault is in custom parameter sets only |
-| `proc-macro2` 1.0.107 | up to 1.0.112: printing deeply nested tokens no longer recurses, and more invalid literals are refused | The package runs at build time, on source of the build |
+| `ml-kem` 0.3.4 | 0.3.8: ciphertext coefficients of 12 bits in custom parameter sets lose their value when decoded. (0.3.6 repairs a fault that 0.3.5 brought in and 0.3.4 does not have) | The fault is in custom parameter sets only |
+| `proc-macro2` 1.0.107 | up to 1.0.112: printing deeply nested tokens no longer recurses, and more invalid literals and reserved prefixes are refused | The package runs at build time, on source of the build |
 | `thiserror`, `thiserror-impl` 2.0.21 | up to 2.0.24: the reading of format strings | Build time |
 | `proc-macro-error3`, `proc-macro-error-attr3` 3.1.1 | 3.2.0: quotes, backslashes and newlines in error messages | Build time |
 
