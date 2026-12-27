@@ -140,7 +140,7 @@ The bindings were not part of these two readings. The script compared them. On t
 
 ## Crates that `rusqlite` brings in
 
-This section covers the crates of the ADR 0013 amendment of 2026-12-27 "the features of `rusqlite` and the crates it brings in" (Proposed) that no other record covers. `libsqlite3-sys`, `sqlcipher-src` and the build helpers have the records named above, and `smallvec` 1.16.6 has its record in [the cryptography audit](../crypto-crates/AUDIT.md). Recording a crate here does not admit it.
+This section covers four crates that `rusqlite` 0.44.0 brings into the build of ADR 0013 and that no other record covers: `rusqlite` itself, `bitflags`, `fallible-iterator` and `fallible-streaming-iterator`. The amendment of ADR 0013 that pins them is proposed in pull request [#423](https://github.com/quiet-node/kexat/pull/423). `libsqlite3-sys`, `sqlcipher-src` and the build helpers have the records named above, and `smallvec` 1.16.6 has its record in [the cryptography audit](../crypto-crates/AUDIT.md). Recording a crate here does not admit it.
 
 | Crate | Build script | Procedural macros | Generated files | Open security notices |
 |---|---|---|---|---|
