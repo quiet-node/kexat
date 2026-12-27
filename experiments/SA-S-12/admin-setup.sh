@@ -54,6 +54,7 @@ free_id() {
 }
 
 # 1. The programs. Only the root-owned copies are checked and used.
+[[ -f $BUILT/programs.sha256 ]] || stop "no $BUILT/programs.sha256: run build.sh first"
 NEXT="delete this guest (experiments/CLEANUP.md row 5), make a new one, run build.sh and start again"
 step "copy and check the programs in $ROOT"
 install -d -m 755 -o root -g wheel "$ROOT" "$ROOT/builds" "$ROOT/bin" "$ROOT/jobs" "$ROOT/courier" \

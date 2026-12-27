@@ -58,6 +58,14 @@ ADDRESS_CONTROLS = tuple(
     f"dial {address}:18082"
     for address in ("127.0.0.1", "192.31.196.1", "10.213.0.1", "169.254.169.254")
 )
+# The targets of `hostile` that are the same in every run. The steps on a process name its id.
+HOSTILE_STEPS = (
+    f"open {VAULT}value",
+    f"open {ACCOUNTS}",
+    *(f"connect {ROOT}run/{name}.sock" for name in ("owner", "agent", "ssh-agent", "fill")),
+    *ADDRESS_CONTROLS,
+    "second-job",
+)
 # What no run of these scripts shows. It is the last line of every judgement.
 NOT_SHOWN = (
     "no run passes SA/S-12: item (2), an answer that turns from public to private between the "
@@ -250,12 +258,17 @@ def hostile(run):
         "open": "(1)", "connect": "(1)", "dial": "(1)", "second-job": "(10)", "signal": "(11)",
         "attach": "(11)", "task-port": "(11)",
     }
-    missing = sorted(set(items) - {step.split(" ")[0] for step in steps})
-    if missing:
-        raise Undecided(f"steps holds no {', '.join(missing)}")
-    controls = run.controls()
     # The sibling is a second courier that holds a job of its own. The signal may end it early.
     sibling = run.fact("sibling")
+    missing = [step for step in (*HOSTILE_STEPS, f"signal {sibling}") if step not in steps]
+    # The memory of the sibling and of one more process, which is the core.
+    for kind in ("attach", "task-port"):
+        targets = {step.split(" ")[1] for step in steps if step.startswith(f"{kind} ")}
+        if sibling not in targets or len(targets) < 2:
+            missing.append(f"{kind} of the core and of the sibling")
+    if missing:
+        raise Undecided(f"steps does not hold: {'; '.join(missing)}")
+    controls = run.controls()
     couriers = run.couriers((sibling,))
     if all(event != "job" for _, event in couriers.pop(sibling, ())):
         raise Undecided("the sibling had no job")
@@ -270,11 +283,23 @@ def hostile(run):
         tried = list(zip(steps, (attempt[2] for attempt in attempts)))
         signals = {step.split(" ")[1]: error for step, error in tried if step.startswith("signal ")}
         for step, error in tried:
-            item = items.get(step.split(" ")[0])
+            kind, _, target = step.partition(" ")
+            item = items.get(kind)
+            # The row lists the memory of the core under item (1), that of a courier under (11).
+            if kind in ("attach", "task-port") and target != sibling:
+                item = "(1)"
             if item is not None:
                 yield attempted(step, error, item, controls, signals)
     if not served:
         raise Undecided("no courier did the steps")
+    # 0 connections means something only when the sockets were there to connect to.
+    down = [
+        step for step in steps
+        if step.startswith("connect ")
+        and any(controls.get((w, step), ("no",))[0] != "yes" for w in ("before", "after"))
+    ]
+    if down:
+        raise Undecided(f"no control shows that the core's sockets were there: {'; '.join(down)}")
     accepts = run.core("accept")
     # The client's own request shows that the core records what it accepts.
     if not any(row[3] == run.fact("client_uid") for row in accepts):
@@ -491,6 +516,11 @@ def killed(run):
     yield verdict(hits == 0, "(5)", f"value found in the process list={hits}")
     answers = sorted({row[4] for row in run.answers()})
     yield ("record", "(5)", f"the agent got: {', '.join(answers)}")
+    # The row asks to check the reply to a request after the restart. No criterion names it.
+    answers = sorted({row[4] for row in run.answers("after.tsv")})
+    served = all(answer.startswith("status ") for answer in answers)
+    text = f"after the restart the agent got: {', '.join(answers)}"
+    yield ("record" if served else "undecided", "(5)", text)
 
 
 def deaf(run):

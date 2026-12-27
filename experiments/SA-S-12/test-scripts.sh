@@ -49,7 +49,7 @@ EOF
   printf '%s\n' "$3"
 }
 if ! opening build.sh '^build_in genuine ' 'echo STARTED; exit 0' >"$tmp/build.sh" ||
-  ! opening admin-setup.sh '^step "copy and check' 'echo STARTED; exit 0' >"$tmp/admin-setup.sh" ||
+  ! opening admin-setup.sh '^# 1[.] The programs' 'echo STARTED; exit 0' >"$tmp/admin-setup.sh" ||
   ! opening admin-run.sh '^# The run starts here[.]$' 'echo "STARTED $BUILD $JUDGED $SETTING"; exit 0' >"$tmp/admin-run.sh" ||
   ! opening admin-run.sh '^# The run starts here[.]$' 'ROOT=$FILES; $CALL; exit 0' >"$tmp/part.sh"; then
   echo "FAILED: the end of the opening lines was not found, so nothing was run"
@@ -217,8 +217,10 @@ with open("launchd/invalid.kexat.spike.core.plist", "rb") as file:
 EOF
 check "launchd gives the courier's socket to the core alone" $?
 
-[ ! -s "$tmp/missed" ]
-check "no script under test called a program without a stand-in: $(cat "$tmp/missed" 2>/dev/null)" $?
+# Read first: a command substitution in the description would replace the status of the test.
+missed=$(cat "$tmp/missed" 2>/dev/null)
+[ -z "$missed" ]
+check "no script under test called a program without a stand-in: $missed" $?
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures checks failed"

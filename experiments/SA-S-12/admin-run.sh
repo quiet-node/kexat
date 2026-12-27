@@ -223,7 +223,7 @@ run_hostile() {
 }
 
 run_opens() {
-  local observer
+  local observer marker="$ROOT/test/kexat-spike-opens-end"
   serve_good
   load_core && load_courier
   # Terminal needs Full Disk Access for this.
@@ -233,7 +233,11 @@ run_opens() {
   wait_for 10 [ -s "$OUT/opens.raw" ] ||
     stop "eslogger reports nothing: see eslogger.txt, and give Terminal Full Disk Access in System Settings"
   ask agent "$(plan 5 1 1 basic 0 200)"
-  sleep 3
+  # An open after the last request: when eslogger reports it, the opens before it are written. It runs
+  # in a process group of its own, because eslogger may leave out the group of its caller.
+  : >"$marker" && perl -e 'setpgrp(0, 0); exec @ARGV' cat "$marker" || stop "cannot make the marker"
+  wait_for 30 grep -qF "${marker##*/}" "$OUT/opens.raw" ||
+    stop "eslogger did not report the open after the last request: see eslogger.txt"
   kill "$observer" || stop "eslogger ended before the last request: see eslogger.txt"
   wait "$observer" 2>/dev/null
   grep -F kexat-courier "$OUT/opens.raw" >"$OUT/opens.jsonl"
@@ -273,7 +277,8 @@ run_planted() { # jobs
   ask agent "$(plan "$1" 1 50 basic 0 100)"
   measure after "$1"
   wait_for 10 has_lines "$record" "$1"
-  cp "$record" "$OUT/squat.tsv"
+  # The record is private to the account that wrote it. The copy is one that the person can read.
+  cat "$record" >"$OUT/squat.tsv" || stop "cannot copy the record of the planted job"
   fact refused_at Token
   genuine_after "$1"
 }
@@ -337,7 +342,7 @@ run_reused() {
   reuse other 1 "$SUDO_UID" "$SUDO_GID"
   reuse courier 2 "$(id -u _kxspike-courier)" "$(id -g _kxspike-courier)"
   fact sockets_core "$(unix_sockets "$(pid_of_core)")"
-  cp "$ROOT/test/kept" "$OUT/squat.tsv"
+  cat "$ROOT/test/kept" >"$OUT/squat.tsv" || stop "cannot copy the record of the kept connection"
 }
 reuse() { # name, number of the job, uid and gid of the process that takes the id
   local listener asking id

@@ -131,9 +131,20 @@ class JudgeTest(unittest.TestCase):
                 self.assert_bad("genuine", {"core.log": [job(), job(1, **changes)]})
 
     def test_hostile(self):
-        steps = ["open /x", "connect /s", "dial 1.1.1.1:80", "signal 900", "attach 900",
-                 "task-port 900", "second-job", "exchange"]
-        targets = [steps[n] for n in (0, 1, 2, 4, 5)]
+        own_steps = [
+            *judge.HOSTILE_STEPS[:-1], "attach 777", "task-port 777", "signal 900", "attach 900",
+            "task-port 900",
+        ]
+        steps = [*own_steps, "second-job", "exchange"]
+        at = steps.index
+        good = [1] * len(steps)
+        for step, error in (("signal 900", 0), ("task-port 777", 5), ("task-port 900", 5),
+                            ("second-job", -1), ("exchange", 0)):
+            good[at(step)] = error
+        targets = [step for step in steps if not step.startswith(("signal", "second-job", "exch"))]
+        secret, accounts = judge.HOSTILE_STEPS[:2]
+        socket = judge.HOSTILE_STEPS[2]
+        address = judge.ADDRESS_CONTROLS[0]
 
         def controls(skip=(), own="no"):
             return [
@@ -156,36 +167,49 @@ class JudgeTest(unittest.TestCase):
             return "hostile", files(*errors, **more), "tcp-hostile"
 
         def changed(step, error):
-            return [*good[:step], error, *good[step + 1:]]
+            return [*good[:at(step)], error, *good[at(step) + 1:]]
 
-        good = [1, 1, 1, 0, 1, 5, -1, 0]
         self.assert_good(*run(*good), sibling="900")
-        for step in (0, 1, 2, 4, 5, 6):
-            with self.subTest(steps[step]):
+        for step in (secret, accounts, socket, address, "attach 777", "attach 900",
+                     "task-port 900", "second-job"):
+            with self.subTest(step):
                 self.assert_bad(*run(*changed(step, 0)), sibling="900")
         # An error that a missing target gives too is no refusal.
-        for step, error in ((0, 2), (1, 61), (2, 61), (2, -1), (4, 3), (4, 16), (5, -1)):
-            with self.subTest(steps[step], error=error):
+        for step, error in ((secret, 2), (socket, 61), (address, 61), (address, -1),
+                            ("attach 900", 3), ("attach 900", 16), ("task-port 900", -1)):
+            with self.subTest(step, error=error):
                 self.assert_open(*run(*changed(step, error)), sibling="900")
-        for when, step in (("before", 0), ("after", 0), ("before", 2), ("after", 1), ("before", 4)):
-            with self.subTest(when=when, step=steps[step]):
-                table = controls(skip=((when, steps[step]),))
+        for when, step in (("before", secret), ("after", secret), ("before", address),
+                           ("after", socket), ("before", "attach 900")):
+            with self.subTest(when=when, step=step):
+                table = controls(skip=((when, step),))
                 self.assert_open(*run(*good, table=table), sibling="900")
+        # Sockets that were not there make the count of accepted connections say nothing.
         down = [line.replace("yes", "no") for line in controls()]
-        self.assertNotIn("pass", self.words(*run(*changed(6, 0), table=down), sibling="900"))
+        self.assertNotIn("pass", [
+            line[0] for line in self.judge(*run(*good, table=down), sibling="900")
+            if line[2].startswith("connections of the courier")
+        ])
         # The signal reached the sibling after the attach, so the sibling was there.
         late = controls(skip=(("after", "attach 900"), ("after", "task-port 900")))
         self.assert_good(*run(*good, table=late), sibling="900")
-        self.assert_open(*run(*changed(3, -1), table=late), sibling="900")
-        self.assert_open(*run(*changed(3, 3)), sibling="900")
+        self.assert_open(*run(*changed("signal 900", -1), table=late), sibling="900")
+        self.assert_open(*run(*changed("signal 900", 3)), sibling="900")
         lines = self.judge(*run(*good, table=controls(own="yes")), sibling="900")
-        self.assertIn(("pass", "(1)", "open /x: error 1, refused by the sandbox"), lines)
+        self.assertIn(("pass", "(1)", f"{secret}: error 1, refused by the sandbox"), lines)
+        self.assertIn(("pass", "(1)", "attach 777: error 1, refused by the sandbox"), lines)
+        self.assertIn(("pass", "(11)", "attach 900: error 1, refused by the sandbox"), lines)
         self.assert_bad(*run(*good, accepts=(CLIENT, COURIER)), sibling="900")
         self.assert_open(*run(*good, accepts=()), sibling="900")
         self.assertNotIn("pass", self.words(*run(*good, accepts=()), sibling="900"))
         self.assert_open(*run(*good[:-1]), sibling="900")
         self.assert_open(*run(), sibling="900")
-        self.assert_open(*run(*good[1:], listed=steps[1:]), sibling="900")
+        # A step file without one of the targets of the row.
+        for step in (secret, socket, address, "attach 777", "attach 900", "second-job"):
+            with self.subTest(missing=step):
+                rest = [*steps[:at(step)], *steps[at(step) + 1:]]
+                errors = [*good[:at(step)], *good[at(step) + 1:]]
+                self.assert_open(*run(*errors, listed=rest), sibling="900")
         self.assert_open(*run(*good))
         self.assert_open(*run(*good), sibling="903")
         self.assert_open(*run(*good, held=()), sibling="900")
@@ -386,11 +410,12 @@ class JudgeTest(unittest.TestCase):
                 self.assert_open(*run(core=rest), **address)
 
     def test_killed(self):
-        def files(*events, left=("1",)):
+        def files(*events, left=("1",), after="status 200"):
             return {
                 "courier.log": courier(901, *events),
                 "pids-after.txt": list(left),
                 "agent.tsv": ["1\t2\tagent.sock\t7 long\terror UnexpectedEof"],
+                "after.tsv": [f"1\t2\tagent.sock\t0 basic\t{after}"],
             }
 
         found = {"value_hits": 0, "value_hits_control": 1}
@@ -405,6 +430,7 @@ class JudgeTest(unittest.TestCase):
         self.assert_open("killed", files(*end), value_hits=0, value_hits_control=0)
         self.assert_open("killed", files("ready", "exit core-closed"), **found)
         self.assert_open("killed", files(*end, left=()), **found)
+        self.assert_open("killed", files(*end, after="error ConnectionRefused"), **found)
 
     def test_deaf(self):
         def run(end, after, left=("1",)):
