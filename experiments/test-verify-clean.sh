@@ -278,7 +278,7 @@ report_faults() {
 # $1 is a label, $2 a sed script that breaks the file $3 of a copy of the guide.
 expect_fault() {
     mkdir -p "$work/guide"
-    cp "$here/CLEANUP.md" "$here/TEMPLATE.md" "$here/README.md" "$here/verify-clean.sh" "$work/guide/"
+    cp "$here/CLEANUP.md" "$here/TEMPLATE.md" "$here/README.md" "$here/verify-clean.sh" "$here/check-report.sh" "$work/guide/"
     for spike in $reports; do
         mkdir -p "$work/guide/$spike"
         cp "$here/$spike/README.md" "$work/guide/$spike/"
@@ -318,6 +318,26 @@ if [ -z "$faults" ]; then
     expect_fault "a script named without its folder in the step Publish" 's/^- \*\*Publish\.\*\* /&Run check-report.sh there. /' CLEANUP.md
     expect_fault "a script named by another path in the step Publish" 's/^- \*\*Publish\.\*\* /&Run experiments\/.\/check-report.sh there. /' CLEANUP.md
     expect_fault "a step Publish with another name" 's/^- \*\*Publish\.\*\* /- **Push.** /' CLEANUP.md
+    expect_fault "another file of experiments/ in the step Publish" 's/^- \*\*Publish\.\*\* /&Run `python3 experiments\/look.py` there. /' CLEANUP.md
+    expect_fault "a program in the step Publish" 's/^- \*\*Publish\.\*\* /&Run `python3 -m look` in the copy. /' CLEANUP.md
+    expect_fault "a file named without code marks in the step Publish" 's/^- \*\*Publish\.\*\* /&Run look.py there. /' CLEANUP.md
+    expect_fault "one more command in the block of the step Publish" "s/^  ' sh \"<copy>\" \"<checksum>\"\$/&; python3 look/" CLEANUP.md
+    expect_fault "a second block in the step Publish" '/^  The command was not tried on macOS/{h;s/.*/  ```sh/p;s/.*/  python3 look/p;s/.*/  ```/p;g;}' CLEANUP.md
+    expect_fault "a copy that is opened" 's/Open or run nothing in the copy/Look at the copy/' CLEANUP.md
+    expect_fault "a check script that may run outside the test account" 's/The check script does not run here, because/The check script runs here too, although/' CLEANUP.md
+    expect_fault "a comparison that accepts another word" 's/Only `SAME` is accepted/`SAME` is the usual word/' CLEANUP.md
+    expect_fault "a push after a difference" 's/commit and push nothing: delete the copy/note it: delete the copy/' CLEANUP.md
+    expect_fault "a comparison repeated without end" 's/If the second copy is not the same either, stop and raise it (rule 8)\.//' CLEANUP.md
+    expect_fault "a command that nobody says is not tried" 's/The command was not tried on macOS when it was written/The command was written/' CLEANUP.md
+    expect_fault "a first comparison without a trial" 's/tries it on throwaway copies before the copy is used/uses it on the copy/' CLEANUP.md
+    expect_fault "a trial without a changed copy" 's/Each must give `DIFFERENT`\.//' CLEANUP.md
+    expect_fault "a push after a failed trial" 's/With any other result, publish nothing and raise it (rule 8)\.//' CLEANUP.md
+    expect_fault "a commit that does not come from the compared copy" 's/from the compared copy unchanged/from the test account/' CLEANUP.md
+    expect_fault "a run of the check of the report in another section" 's/^1\. After a host run/1. Run `experiments\/check-report.sh <spike> <copy>`. After a host run/' CLEANUP.md
+    expect_fault "a README that has the check of the report run outside the test account" 's/before it leaves the test account/after it has left the test account/' README.md
+    expect_fault "a report that runs the check of the report" 's/^1\. /1. Run `experiments\/check-report.sh F5-SP-6 <copy>`. /' F5-SP-6/README.md
+    expect_fault "a script whose usage names the copy" 's/no search for names$/on the copy outside the test account/' check-report.sh
+    expect_fault "a script that does not say where it runs" 's/ only in the test account\. Outside that account, the/. The/' check-report.sh
     expect_fault "commits that nobody reads" 's/git log --format=raw/git log --oneline/' CLEANUP.md
     expect_fault "a commit corrected after it is public" 's/corrected before the push/corrected later/' CLEANUP.md
     expect_fault "encoded data that nobody checks" 's/for each encoded block, check/look/' CLEANUP.md
