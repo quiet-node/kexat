@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pure checks of the hosted cargo jobs for the F2/S-6 and SA/S-12 experiment crates (ADR 0054, amendment of 2026-12-25, "What the jobs check", and ADR 0044, amendment of 2026-12-25).
 
-Reads the entries, the lock file, the record of the reading and the manifests as bytes and decides; it starts no program and opens no connection. run_experiment_crates.py calls it. `read_entries` and `decide` return what they find; every other check raises CheckError with its reason, also when it cannot decide.
+Reads the entries, the lock file, the record of the reading and the manifests as bytes and decides; it starts no program and opens no connection. run_experiment_crates.py calls it. `read_entries` and `decide` return what they find; every other check raises CheckError with its reason, also when it cannot decide. A TOML value of another type than Cargo gives it can raise another exception, which stops the job without that reason.
 """
 
 import hashlib

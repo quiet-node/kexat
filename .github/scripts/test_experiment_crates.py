@@ -254,6 +254,7 @@ class Record(Cases):
             (RECORD[RECORD.index("[target."):RECORD.index("[[build]]")], "[target]\n", f"the record has no build for {TARGET}"),
             ("configuration = {}", 'configuration = { "build.rustc-wrapper" = "x" }', f"{TARGET}: the record holds a Cargo configuration key"),
             ('home = "the', 'home = "not the', placeholders),
+            ('temp = "a new', 'root = "the checkout"\ntemp = "a new', placeholders),
             ('temp = "a new and empty folder for each build', 'temp = "one folder for all builds', placeholders),
             ('["r-efi 6.0.0"]\n```', '["r-efi 6.0.0"]\n' + second, f"{TARGET}: the script does not allow this command line for cargo fetch"),
             ("cargo fetch", "cargo +nightly fetch", f"{TARGET}: the script does not allow this command line for cargo fetch"),

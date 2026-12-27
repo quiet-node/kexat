@@ -20,6 +20,11 @@ FORMATS = {
     "x86_64-unknown-linux-gnu": ((0, b"\x7fELF\x02\x01"), (18, b"\x3e\x00")),
     "aarch64-apple-darwin": ((0, b"\xcf\xfa\xed\xfe\x0c\x00\x00\x01"),),
 }
+# The tables that a linker reads at the start of an archive, by the table before them: symbols and long names in the GNU format, symbols in the BSD format. Every other member is an object file for the linker, whatever its name.
+TABLES = {
+    "x86_64-unknown-linux-gnu": {None: ("/", "/SYM64/", "//"), "/": ("//",), "/SYM64/": ("//",)},
+    "aarch64-apple-darwin": {None: ("__.SYMDEF", "__.SYMDEF SORTED", "__.SYMDEF_64", "__.SYMDEF_64 SORTED")},
+}
 LIBRARY_NAME = re.compile(r"^ .*\(NEEDED\) +Shared library: \[(.+)\]$|^\t(.+) \(compatibility version ", re.MULTILINE)
 
 
@@ -42,21 +47,22 @@ def check_object_files(sources, listed):
     need(not differ, f"object files in the fetched packages and in the record differ: {', '.join(differ)}")
 
 
-def members(path):
-    """Yield the name and the content of each member of an archive, without the symbol table and the table of long names."""
-    data, position = path.read_bytes(), len(ARCHIVE)
+def members(path, target):
+    """Yield the name and the content of each member of an archive, and whether it is a table."""
+    data, position, previous = path.read_bytes(), len(ARCHIVE), None
     while position < len(data):
         header = data[position:position + 60]
         name, size = header[:16].decode("ascii", "replace").rstrip(), header[48:58].rstrip()
         need(size.isdigit() and position + 60 + int(size) <= len(data), f"{path}: is not a readable archive")
         content = data[position + 60:position + 60 + int(size)]
         position += 60 + int(size) + int(size) % 2
-        label = name.encode()
-        if name.startswith("#1/"):
+        label = name
+        if target == "aarch64-apple-darwin" and name.startswith("#1/"):
             need(name[3:].isdigit(), f"{path}: is not a readable archive")
-            label, content = content[:int(name[3:])], content[int(name[3:]):]
-        if name not in ("/", "//", "/SYM64/") and not label.startswith(b"__.SYMDEF"):
-            yield name, content
+            label, content = content[:int(name[3:])].rstrip(b"\0").decode("ascii", "replace"), content[int(name[3:]):]
+        table = label in TABLES[target].get(previous, ())
+        previous = label if table else ""
+        yield name, content, table
 
 
 def check_libraries(out_folders, listed, target):
@@ -65,9 +71,9 @@ def check_libraries(out_folders, listed, target):
     for path, start in (found for folder in out_folders for found in files(folder)):
         need(start != THIN_ARCHIVE, f"{path}: is a thin archive")
         if start == ARCHIVE:
-            for name, content in members(path):
+            for name, content, table in members(path, target):
                 need(hashlib.sha256(content).hexdigest() not in listed, f"{path}: member {name} is an object file that a package brings")
-                need(all(content.startswith(part, position) for position, part in FORMATS[target]), f"{path}: member {name} is not an object file for the build target")
+                need(table or all(content.startswith(part, position) for position, part in FORMATS[target]), f"{path}: member {name} is not an object file for the build target")
             libraries.add(path)
     return libraries
 
@@ -75,16 +81,21 @@ def check_libraries(out_folders, listed, target):
 def check_links(messages, libraries):
     """Step 4: the link instructions of the build scripts, from Cargo's `build-script-executed` messages and the saved output beside each `out_dir`, name only the checked libraries."""
     folders = [Path(message["out_dir"]).resolve() for message in messages]
+    checked, found = {path.resolve() for path in libraries}, set()
     for message in messages:
         print("Link instructions:", message["out_dir"], message["linked_libs"], message["linked_paths"])
-        for value in message["linked_libs"]:
-            need(f"lib{value.rpartition('=')[2]}.a" in {path.name for path in libraries}, f"a build script links {value}")
         for value in message["linked_paths"]:
-            path = Path(value.partition("=")[2]).resolve()
-            need(any(path.is_relative_to(folder) for folder in folders), f"a build script links from {value}")
+            folder = Path(value.partition("=")[2]).resolve()
+            need(any(folder.is_relative_to(out) for out in folders), f"a build script links from {value}")
+            for path in sorted(folder.glob("*")):
+                if path.name.lower().startswith("lib") and path.suffix.lower() in (".a", ".so", ".dylib", ".tbd"):
+                    need(path in checked, f"a build script puts {path}, which is no checked library, where the linker looks")
+                    found.add(path.name)
         for line in Path(message["out_dir"]).with_name("output").read_text(errors="replace").splitlines():
             key = line.strip().partition("=")[0]
             need(not (key.startswith("cargo:") and "link-arg" in key), f"a build script passes a linker argument: {line.strip()}")
+    for value in (value for message in messages for value in message["linked_libs"]):
+        need(value.startswith("static=") and f"lib{value[7:]}.a" in found, f"a build script links {value}")
 
 
 def library_names(text):

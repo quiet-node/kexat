@@ -47,6 +47,8 @@ if sys.argv[1:2] == ["update"]:
     with pathlib.Path(sys.argv[3]).with_name("Cargo.lock").open("a") as lock:
         lock.write(" ".join(sys.argv[4:]) + chr(10))
 temp = pathlib.Path(os.environ["CARGO_HOME"]).parent
+if sys.argv[1] in ("toolchain", "-vV", "fetch") and os.listdir(temp):
+    sys.exit("the temporary folder of the build is not empty")
 plan = pathlib.Path({{log!r}}).with_name("plan").read_text().replace("@root@", os.getcwd()).replace("@temp@", str(temp))
 step = json.loads(plan).get(sys.argv[1], {{"files": {{}}, "lines": [], "exit": 0}})
 for file, text in step["files"].items():
@@ -68,9 +70,9 @@ MESSAGES = [
 PLAN = {
     "fetch": {"files": {"cargo-home/registry/cache/index/aws-lc-sys-0.48.0.crate": "", "cargo-home/registry/cache/index/ring-0.17.14.crate": "",
                         f"{SOURCES}/aws-lc-sys-0.48.0/main.rs": "text", f"{SOURCES}/ring-0.17.14/example-nasm.o": COFF.decode("latin-1")}, "lines": [], "exit": 0},
-    "build": {"files": {f"{BUILT}/output": 'cargo:warning=Building with: CC\nrunning: "cc" "-O2" "-c" "aws-lc/crypto/fipsmodule/bcm.c"\n', f"{BUILT}/out/libcrypto.a": GOOD.decode("latin-1")},
+    "build": {"files": {f"{BUILT}/output": 'cargo:warning=Building with: CC\nrunning: "cc" "-O2" "-c" "aws-lc/crypto/fipsmodule/bcm.c"\n\xff\n', f"{BUILT}/out/libcrypto.a": GOOD.decode("latin-1")},
               "lines": MESSAGES, "exit": 0},
-    "test": {"files": {}, "lines": [*MESSAGES[:3], MESSAGES[3] | {"executable": "@temp@/target/exchange-test"}, *MESSAGES[4:], "running 1 test"], "exit": 0},
+    "test": {"files": {}, "lines": [*MESSAGES[:3], MESSAGES[3] | {"executable": "@temp@/target/exchange-test"}, *MESSAGES[4:], "running 1 test", "\udcff"], "exit": 0},
     "-d": {"files": {}, "lines": [" 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]"], "exit": 0},
 }
 READING = swap(RECORD, "4" * 64, hashlib.sha256(COFF).hexdigest())
@@ -191,6 +193,16 @@ class Jobs(unittest.TestCase):
         status, output = self.run_job("build", MAIN, self.main, "HEAD", RUNNER_OS=runner, TARGET=target)
         return status, output, [command[1] for command, _, _ in self.commands()]
 
+    def check_variables(self, target):
+        """Compare all variables and the folder of every command of the one build that ran."""
+        home, (temporary,) = str(self.top / "home"), (self.top / "temp").iterdir()
+        for _, environment, folder in self.commands():
+            environment.pop("LC_CTYPE", None)
+            self.assertEqual(environment, {
+                "PATH": f"{home}/.cargo/bin:/usr/bin:/bin", "HOME": home, "CARGO_HOME": f"{temporary}/cargo-home", "CARGO_TARGET_DIR": f"{temporary}/target", "RUSTUP_TOOLCHAIN": "1.100.1",
+                f"AWS_LC_SYS_USE_SYSTEM_{target.replace('-', '_')}": "0", "CC_ENABLE_DEBUG_OUTPUT": "1"})
+            self.assertEqual(folder, str(self.root))
+
     def test_build_with_tls(self):
         status, output, _ = self.admitted()
         self.assertEqual((status, (self.top / "output").read_text()), (0, "admitted=true\n"), output)
@@ -205,15 +217,16 @@ class Jobs(unittest.TestCase):
             ["cargo", "test", *built],
             ["readelf", "-d", "-W", f"{temporary}/target/exchange", f"{temporary}/target/exchange-test"],
         ])
-        home = str(self.top / "home")
-        for _, environment, folder in self.commands():
-            environment.pop("LC_CTYPE", None)
-            self.assertEqual(environment, {
-                "PATH": f"{home}/.cargo/bin:/usr/bin:/bin", "HOME": home, "CARGO_HOME": f"{temporary}/cargo-home", "CARGO_TARGET_DIR": f"{temporary}/target", "RUSTUP_TOOLCHAIN": "1.100.1",
-                "AWS_LC_SYS_USE_SYSTEM_x86_64_unknown_linux_gnu": "0", "CC_ENABLE_DEBUG_OUTPUT": "1"})
-            self.assertEqual(folder, str(self.root))
-        for line in (f"  CARGO_HOME={temporary}/cargo-home", "warning: made up", "running 1 test", "  cargo:warning=Building with: CC", "  C compiler flags: -O2 -c", PLAN["-d"]["lines"][0]):
+        self.check_variables(TARGET)
+        for line in (f"  CARGO_HOME={temporary}/cargo-home", "warning: made up", "running 1 test", "\ufffd", "  cargo:warning=Building with: CC", "  C compiler flags: -O2 -c", PLAN["-d"]["lines"][0]):
             self.assertIn(line + "\n", output)
+
+    def test_tls_without_the_provider(self):
+        for name in ("rustls", "aws-lc-rs"):
+            plan, lock, record = (text.replace("aws-lc-sys", name) for text in (json.dumps(PLAN), LOCK, READING))
+            status, output, commands = self.admitted(json.loads(plan), lock, record)
+            self.assertEqual((status, commands[-1]), (1, "build"), output)
+            self.assertIn("::error::the build script of aws-lc-sys did not run\n", output)
 
     def test_build_without_tls(self):
         record = swap(swap(READING, 'compiled = ["aws-lc-sys 0.48.0"]', 'compiled = ["ring 0.17.14"]'), 'fetched = ["ring 0.17.14"]', 'fetched = ["aws-lc-sys 0.48.0"]')
@@ -265,6 +278,7 @@ class Jobs(unittest.TestCase):
         plan = json.loads(plan) | {"-L": {"files": {}, "lines": [f"\t{library} (compatibility version 1.0.0, current version 1356.0.0)"], "exit": 0}}
         status, output, commands = self.admitted(plan, record=record, runner="macOS", target=MAC)
         self.assertEqual((status, commands, self.commands()[-1][0][0]), (0, ["toolchain", "-vV", "fetch", "build", "test", "-L"], "otool"), output)
+        self.check_variables(MAC)
         for runner, target in (("Linux", MAC), ("macOS", TARGET)):
             status, output, commands = self.admitted(runner=runner, target=target)
             self.assertEqual((status, commands), (1, []), output)
@@ -279,6 +293,7 @@ class Jobs(unittest.TestCase):
             ("fetch", '"text"', '"MZ"', f"{objects}: aws-lc-sys-0.48.0/main.rs"),
             ("build", f"path+file://@root@/{FOLDER}/exchange#0.0.0", ring, f"Cargo compiled {ring}, which is not on the list of the record"),
             ("build", f"{FOLDER}/exchange", "elsewhere", f"Cargo compiled path+file://{self.root}/elsewhere#0.0.0, which is not on the list of the record"),
+            ("build", f"{FOLDER}/exchange", f"{FOLDER}-other", f"Cargo compiled path+file://{self.root}/{FOLDER}-other#0.0.0, which is not on the list of the record"),
             ("build", "build-script-executed", "compiler-artifact", "the build script of aws-lc-sys did not run"),
             ("build", "Building with", "Other text", "the output of the build script of aws-lc-sys does not show its warnings"),
             ("build", "static=crypto", "framework=Security", "a build script links framework=Security"),
