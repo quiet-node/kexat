@@ -147,9 +147,15 @@ The table above lists the files that this target compiles. A search found more s
 | `typenum` 1.20.1 | `tests/generated.rs` | not named in the file, which says only that it is generated; concluded from `generate/src/main.rs` :154 of its repository, which writes a file of this name | | `0db9a0f731981f29266b63586c29fa07e4477b1a` |
 | `unicode-ident` 1.0.27 | `tests/tables/tables.rs`, `tests/trie/trie.rs` | `ucd-generate` 0.3.1 | | `c1ac3afb721f3cea6527bc2255340a04d0de3ca0` |
 | `unicode-ident` 1.0.27 | `tests/fst/`: `xid_start.fst`, `xid_continue.fst` | not named in the files; concluded from `README.md` :28 of the package, which names `ucd-generate` for this format | | `c1ac3afb721f3cea6527bc2255340a04d0de3ca0` |
-| `curve25519-dalek` 5.1.0 | only test values in `src/field.rs` (from :706), `src/ristretto.rs` (from :1389) and `src/ristretto/elligator.rs` (from :77) | for `field.rs` a Sage script that its comment prints; for the other two `ristretto.sage`, which is in the package under `vendor/` | | `d0d2dd7863decd4db8e05d7c575c16cdca94b83b` |
+| `curve25519-dalek` 5.1.0 | only test values in `src/field.rs` (from :522), `src/scalar.rs` (:1585), `src/edwards.rs` (:1926 and :1934), `src/ristretto.rs` (from :1389), `src/ristretto/elligator.rs` (from :77) and `src/lizard/lizard_ristretto.rs` (:265) | Sage, as the comments of `field.rs` and `scalar.rs` say; `ed25519.py` for `edwards.rs`; `ristretto.sage`, which is in the package under `vendor/`, for the other three | | `d0d2dd7863decd4db8e05d7c575c16cdca94b83b` |
+| `syn` 2.0.119 | `src/gen/token.css` | `codegen/src/css.rs` of its repository | | `3295f9e9841785ac88a5e558c884854d5fb7d67f` |
+| `syn` 3.0.10 (`age`) | `src/gen/token.css` | the same | | `97ec37dda8a893a460066da694fd1eb7cb30538a` |
+| `displaydoc` 0.2.7 (`age`) | `README.md` | `cargo readme`, which `update-readme.sh` of its repository runs | | `20016487354a96b22a7b97974483ae4f51a1bddc` |
+| `ml-kem` 0.3.4 (`age`) | only test values in `src/crypto.rs` | a Go program that a comment (:70) prints | | `6855b16a6cca9fc1c3eaea76776a7cd50ad67846` |
+| `rand` 0.10.4 (`age`) | only test values in `src/rngs/xoshiro128plusplus.rs` (:111) and `src/rngs/xoshiro256plusplus.rs` (:114) | the reference C programs that the comments name | | `c03e547d051fee1e7c8b1217ff04b11bf0ea5138` |
+| `scrypt` 0.12.0 (`age`) | only a test value in `src/mcf.rs` (:245) | `mkpasswd` | | `a795bf6f2dea6b9700fcc78f82a2ceaa19f36da7` |
 
-The three files of `curve25519-dalek` with test values are compiled, but the generated values stand in test modules (`#[cfg(test)]`). The file of `serde` is compiled only for the documentation (`cfg(docsrs)`). The other files of this table are not compiled for this target.
+The test values of `curve25519-dalek`, `ml-kem`, `rand` and `scrypt` stand in test modules (`#[cfg(test)]`), and `lizard_ristretto.rs` belongs to the feature `lizard`, which is off. The file of `serde` is compiled only for the documentation (`cfg(docsrs)`). The other files of this table are not compiled for this target.
 
 Test data, examples and recorded output that a tool wrote form nine classes. They were compared by (ii) on 2026-12-27: all are equal, none differs and none is missing in its repository. Nobody read them in full, and none was made again.
 
@@ -169,7 +175,9 @@ No file of these classes is compiled or included. This was concluded from a sear
 
 Cargo writes some files when a package is published or resolved. They were counted and not compared: 140 `Cargo.toml`, 127 `Cargo.lock`, 139 `.cargo_vcs_info.json` (`bech32` has none), and `Cargo-minimal.lock` and `Cargo-recent.lock` of `bech32`.
 
-Files with very regular content and no mark, among them `src/sizes.rs` of `hybrid-array`, `src/asciibyte.rs` of `tinystr`, `src/uint/extra_sizes.rs` of `crypto-bigint`, `src/psp.rs` of `libc` and test vectors written in the Rust source of `p256`, `p384`, `p521` and `base64ct`, were not decided either way. A generated file without a sign can be missing from these tables too.
+Files with very regular content and no mark, among them `src/sizes.rs` of `hybrid-array`, `src/asciibyte.rs` of `tinystr`, `src/uint/extra_sizes.rs` of `crypto-bigint` and test vectors written in the Rust source of `p256`, `p384`, `p521` and `base64ct`, were not decided either way. A generated file without a sign can be missing from these tables too.
+
+UNVERIFIED: whether a program wrote `src/psp.rs` and `src/unix/hurd/mod.rs` of `libc` 0.2.192. The first has 83 lines and the second 14 with an array length written like `28usize`, a form that `bindgen` writes, and `hurd/mod.rs` also has long chains of type names internal to glibc. Neither file names a generator. Both equal the repository file (ii), and neither is compiled for macOS.
 
 ## How it was read
 
@@ -179,6 +187,8 @@ Files with very regular content and no mark, among them `src/sizes.rs` of `hybri
 | Only searched | Every other package of the set, and the library code of `curve25519-dalek`, `getrandom` and `num-traits` |
 
 "In full" means every source file that this build compiles, without its comments. The second reader did not see the answer of the first, and the two answers were compared. For `libc` both also read what a build for `x86_64-unknown-linux-gnu` compiles. In the long tables of `intl_pluralrules`, `mime_guess`, `syn` and `typenum` a script checked that each row has the form of the others, and the rest was read. The search looked for access to files, variables, programs and the network and for signs of generated text, and the places found were read. A generated file without any such sign can be missing from the table above.
+
+A further reading, on 2026-12-27, went through every package that the table names as only searched, and the library code of `curve25519-dalek`, `getrandom` and `num-traits`, by a second method beside a wider word search: the shape of each `.rs` file (repeated lines, number of literals, line length, tables of literals) and the generators that a package or its repository names. It added rows to the tables of "Generated source files" and found no further generated file that this build compiles. The lists of files in the repositories of `bech32`, of the three `rust-embed` packages and of `i18n-embed-fl` could not be read, so for these only the package files were searched.
 
 ## Findings
 
