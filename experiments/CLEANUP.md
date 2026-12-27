@@ -39,13 +39,13 @@ The page and `git fetch origin main` rest on the same two things: GitHub over HT
 
 **The private note.** The report is public, so it holds no account name, home path, computer name, address or device name. Those go in a private note: a text and the files `~/private-names.txt`, `~/state-before.txt` and `~/state-after.txt`, and for a guest run also `~/settings-before.txt` and each `~/state-after` and `~/answers` file that `host.sh` writes, which the owner keeps outside the repository and deletes in section 5. In the report, write `<test account>`, `~` or `<guest>` in their place.
 
-**Before a guest run,** start this once. It saves every item of the list below that a command can read, installs UTM for the test account alone, prints a throwaway password for the guest and names what is left to write down by hand:
+**Before a guest run,** start this once. It saves the items of the list below that it can read with a command, installs UTM for the test account alone, prints a throwaway password for the guest and names what is left to write down by hand:
 
 ```sh
 /bin/sh ./host.sh before
 ```
 
-It stops if UTM is already on the Mac, and step 4.16 leaves UTM there. So before a second start, delete `~/Applications/UTM.app` by hand first, if it is there.
+It stops if a file of an earlier start, or `UTM.app` in `~/Applications` or `/Applications`, is there, and names it. Step 4.16 leaves UTM there, so before a second start delete `~/Applications/UTM.app` by hand first, if it is there.
 
 **Before the run,** write down the state that a later check compares with. For a host run, all of it is done by hand:
 
@@ -59,13 +59,13 @@ It stops if UTM is already on the Mac, and step 4.16 leaves UTM there. So before
   { find ~ /Applications /Library /Users/Shared -maxdepth 3 -print; pkgutil --pkgs; security dump-trust-settings; security dump-trust-settings -d; security dump-trust-settings -s; } 2>&1 | sort > ~/state-before.txt
   ```
 
-**The comparison,** which several checks ask for, is the same command written to `~/state-after.txt`, then `diff ~/state-before.txt ~/state-after.txt`. A line that starts with `>` is new since the run began. Each new line is either made by macOS or by a program that was there before, or it belongs to the run and is removed in its row. A message that a folder may not be read is in both files; open such a folder in Finder and look (rule 4). After a guest run, this makes the comparison and the checks of section 4 that a command can make without your notes, and writes an answer sheet with one line for each row of section 3. These commands of section 4 it does not run, so type them yourself: `ls -A` for an external drive (step 4.3), `ls` for each path of the private note (steps 4.5, 4.7 and 4.10), `git status` in each clone (step 4.14), those for GitHub (step 4.20) and those for the report (step 4.21):
+**The comparison,** which several checks ask for, is the same command written to `~/state-after.txt`, then `diff ~/state-before.txt ~/state-after.txt`. A line that starts with `>` is new since the run began. Each new line is either made by macOS or by a program that was there before, or it belongs to the run and is removed in its row. A message that a folder may not be read is in both files; open such a folder in Finder and look (rule 4). After a guest run, this makes the comparison, runs commands that section 4 checks with, and writes an answer sheet with one line for each row of section 3. These checks of section 4 it does not run, so type them yourself: `ls -A` for an external drive (step 4.3), `ls` for each path of the private note (steps 4.5, 4.7 and 4.10), `git status` in each clone (step 4.14), those for GitHub (step 4.20) and those for the report (step 4.21):
 
 ```sh
 /bin/sh ./host.sh after
 ```
 
-Start it once before the removals, to see what is there, and once after them. It removes nothing and names what was found. It names every new file and folder down to three levels below the home folder, `/Applications`, `/Library` and `/Users/Shared`, except the scripts in use, the files of the private note, its own files, UTM and the folder that holds it. It also names, in the home folder and at any depth, each file or folder with `kexat` in its name, but not what lies inside it. A clone of this repository that lies deeper under another name is not named, so look for it by hand; step 4.14 says when a clone may stay. A line break in a name shows as `?`. The processes are listed whole, for you to read (step 4.9). What it marks "by eye" or `READ` is checked by hand as the row says, and the answers stay the owner's.
+Start it once before the removals, to see what is there, and once after them. It removes nothing. It names each path that this comparison shows as new, down to three levels below the home folder, `/Applications`, `/Library` and `/Users/Shared`. It also names, at any depth in the home folder, what has `kexat` in its name, but not what lies inside it, and what lies directly in the folder of the scripts in use. From both it leaves out these exact paths: that folder, its three scripts, the files of the private note, its own files, UTM, the `Contents` folder in it and the folder that holds it. A folder that either of the two could not read is listed as `READ`: open it in Finder and look (rule 4). A clone of this repository that lies deeper under another name is not named, so look for it by hand; step 4.14 says when a clone may stay. A line break in the name of a file shows as `?`. The processes are listed for you to read (step 4.9). What it marks "by eye" or `READ` is checked by hand as the row says, and the answers stay the owner's.
 
 **During the run,** write down each thing as it is made: every key and the app that made it, every copied key blob, captured ciphertext, app copy, command-line program, library, disk image, guest copy, snapshot and safety copy of a keychain file with its full path, every online account, cloud folder, drive, guest and shared folder that was used, and every setting that was changed. Add to `~/private-names.txt` the account name and computer name of every guest, and every email address, user name, network address and device name that the run used.
 
