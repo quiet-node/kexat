@@ -150,7 +150,7 @@ This ADR marks one field as secret: the value `0x0019` of the courier's `send` j
 | `0x0004` | backup_stale | `u8`, 0 or 1 | 1 tells `kexat` to show the staleness banner, under the conditions of the ADR 0059 amendment pending PRD OQ-165. 0 while vault_state is not 6, because the line of vault_state takes the banner's place |
 | `0x0005` | notice | `u8`, 0 or 1 | 1 while a notice for the owner is open, under the ADR 0059 amendment pending PRD OQ-149. It never says which notice |
 | `0x0006` | vault_state | `u16`, 1 to 6 | A state of SA 7.1: 1 uninitialized, 2 degraded, 3 locked, 4 unlocking, 5 held, 6 unlocked |
-| `0x0007` | state_reason | `u16`, 0 to 13 | The reason for `held` or `degraded`, from the list below; 0 in every other state |
+| `0x0007` | state_reason | `u16`, 0 to 14 | The reason for `held` or `degraded`, from the list below; 14 with `unlocking` while a check waits for free disk space (ADR 0014 amendment of 2026-12-27 on missing disk space, Proposed); 0 in every other case |
 | `0x0008` | state_detail | `u32` | The one number that a reason may need, from the list below; 0 otherwise |
 | `0x0009` | backup_failed | `u16`, 0 to 4 | The reason that the failed-backup line of the amendment pending PRD OQ-165 names: 1 the last attempt to write a backup file failed, 2 it was paused or postponed, 3 free space is below the floor, 4 an accepted change has had no finished backup file for more than 10 minutes. 0 when none is true. When several are true, the smallest number is sent |
 | `0x000A` | check_pending | `u8`, 0 or 1 | 1 while vault_state is 6 and the check of copy 1 has not finished since the last start (ADR 0017 amendment pending PRD OQ-169) |

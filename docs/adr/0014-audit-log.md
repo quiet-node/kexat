@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5); aggregation reading of FR-31 accepted 2026-12-07 (PD-36). Pending spike F5/SP-3. Amended 2026-12-07 (REL-05, REL-06, REL-12, REL-18; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-50, PD-53, see Amendment): no hourly log-delta files. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the log entry hash for release 0.1. Amended 2026-12-22 (see Amendment, older ADRs read for release 0.1; Proposed, pending PRD OQ-151 and, for each part that rests on another pending amendment, the acceptance of that amendment): the 0.1 merge rule, no separate clearing of closed segments, and where the owner reads the log. Amended 2026-12-22 (see Amendment, event type 32 is a policy change; Proposed, pending PRD OQ-166): the write-limit and backup-place entry moves the anchor MAC. Amended 2026-12-22 (see Amendment, four reason codes, two of them for ADR 0060; its content is Proposed): the refusals `private_address`, `owner_channel_busy`, `remote_session` and `clock_error` get reason codes 25 to 28. Amended 2026-12-24 (see Amendment, a raised floor and a flagged gap in the log; accepted 2026-12-24 by the CTO session, PRD PD-146): for 0.1 each raise of a stored floor writes a log entry that counts as a policy change, and the log is verified across a gap that a restore flagged; the byte layout of 2026-12-22 stays Proposed. Amended 2026-12-27 (see Amendment, the restore entry and the first entry of the log; Proposed): for 0.1 the entry of a restore is a policy change and the last one that the restore writes before its commit, the first entry of a log has sequence number 1 and a previous hash of 32 zero bytes, and the first entry of a segment is checked against the segment before it or, when the trust anchors list none before it, against these two values.
+Accepted 2026-12-07 (decision panel F5); aggregation reading of FR-31 accepted 2026-12-07 (PD-36). Pending spike F5/SP-3. Amended 2026-12-07 (REL-05, REL-06, REL-12, REL-18; PD-36, PD-37; see Amendments). Amended 2026-12-09 (PD-50, PD-53, see Amendment): no hourly log-delta files. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the log entry hash for release 0.1. Amended 2026-12-22 (see Amendment, older ADRs read for release 0.1; Proposed, pending PRD OQ-151 and, for each part that rests on another pending amendment, the acceptance of that amendment): the 0.1 merge rule, no separate clearing of closed segments, and where the owner reads the log. Amended 2026-12-22 (see Amendment, event type 32 is a policy change; Proposed, pending PRD OQ-166): the write-limit and backup-place entry moves the anchor MAC. Amended 2026-12-22 (see Amendment, four reason codes, two of them for ADR 0060; its content is Proposed): the refusals `private_address`, `owner_channel_busy`, `remote_session` and `clock_error` get reason codes 25 to 28. Amended 2026-12-24 (see Amendment, a raised floor and a flagged gap in the log; accepted 2026-12-24 by the CTO session, PRD PD-146): for 0.1 each raise of a stored floor writes a log entry that counts as a policy change, and the log is verified across a gap that a restore flagged; the byte layout of 2026-12-22 stays Proposed. Amended 2026-12-27 (see Amendment, the restore entry and the first entry of the log; Proposed): for 0.1 the entry of a restore is a policy change and the last one that the restore writes before its commit, the first entry of a log has sequence number 1 and a previous hash of 32 zero bytes, and the first entry of a segment is checked against the segment before it or, when the trust anchors list none before it, against these two values. Amended 2026-12-27 (see Amendment, a check that lacks disk space, and what a request of unknown outcome is told; Proposed, answers PRD OQ-196): for 0.1 the core waits and checks again while only disk space is missing, and it says `storage_error` only when nothing was released, sent or changed.
 
 ## Date
 
@@ -314,3 +314,54 @@ Accepted 2026-12-24 by the CTO session under PRD PD-112 (PRD PD-146), with its a
 **Security implications.** The rules add checks and loosen no guard. No security claim is added, and what the log proves and does not prove (SA 5.5) does not change.
 
 **Revisit conditions.** An action that takes a closed segment out of the vault, such as `clear_log_archive` of 0.2: it needs a rule for what the first remaining segment is checked against before it is built. A finding of the ADR 0042 review on one of these rules.
+
+## Amendment (2026-12-27): a check that lacks disk space, and what a request of unknown outcome is told (Proposed)
+
+The content of this amendment is Proposed. It answers PRD OQ-196 and completes rule 5 of the amendment of the same date on the first entry of the log, whose other text stands. Point 1 changes when the core fails closed, so it waits for the maintainers; points 2 to 4 are an engineering matter. It applies to 0.1. A migration and a restore that lack space are not covered.
+
+**Context.** Rule 5 fails closed when a step of the check after a failed commit cannot finish. In 0.1 only a restart or the root step `restore` ends that state. A disk that is full for a minute would therefore close the vault until somebody acts, while the full-disk row of SA 8 expects service again within one minute after space is back. And SA 5.5 answers `storage_error` ("did not perform it") after 5 seconds, also when the commit of a change is running and may still take effect.
+
+**Decision.**
+
+1. **The check has three results.** This holds for the check after a commit that returned an error and for the check at a start.
+   - **It passes.** The core serves again.
+   - **It finds a difference or a damaged page.** The core fails closed, as today, and does not try again.
+   - **It ends with neither.** If the volume of `data/` had less than 2 GiB free before or after the try, the core waits: it closes its connections to the database and starts the whole check again after 5 seconds. Otherwise it fails closed, as today. The number is the fixed part of the free-disk floor of ADR 0059 item 22. The core measures the free space and does not go by the name of the error, because SQLite can report a full disk under a name other than `SQLITE_FULL`.
+   - **While it waits,** the core is in the state `unlocking`, without the end after 60 seconds, and keeps in memory the pair with which rule 6 of the ADR 0016 amendment of the same date compares. It answers every agent request with `storage_error`, reads included. It serves `kexat status`, `restore`, an update and a stop as in any other state, and each of them ends the wait. A try is not a failed start, so it adds nothing to the crash-loop record. The `reserve` file stays for a restore.
+   - **`kexat status`** shows the wait: state reason 14, "waiting for free disk space" (ADR 0060). It is the only reason that comes with `unlocking`.
+2. **`storage_error` only when nothing happened.** The core gives this code only when it knows that nothing was released or sent and that no record was changed. A log entry alone does not count.
+3. **In every other case it closes the connection without a reply.** `kexat` then says by itself that the result is unknown, as ADR 0060 has it for a connection that closes: the reply-withheld code for `http_request`, and `vault_unavailable` for every other call. No new code is needed.
+4. **The 5 seconds end only a wait before the commit.** A request whose commit has not begun after 5 seconds is withdrawn for good and gets `storage_error`. A change whose commit has begun waits for its end. If that takes longer than the 10 seconds that `kexat` waits (SA 4.1), `kexat` says by itself that the result is unknown.
+
+| Moment | Use of a secret | Change, create or import |
+|---|---|---|
+| The commit has not begun: 5 seconds have passed, or another commit returned an error | `storage_error` | `storage_error` |
+| The commit is running after 5 seconds | Withdrawn: `storage_error`, nothing is released | Waits for the end |
+| Its own commit returned an error | `storage_error`, nothing is released | Closed: unknown |
+| Its own commit succeeded, another one returned an error before the reply began | `storage_error`, nothing is released | Closed: unknown |
+| The reply is partly written | Closed: unknown | Closed: unknown |
+| The courier already has it | Closed: unknown. The answer of the server is dropped unread | Does not occur |
+
+A repeated use that only raises a count (SA 5.5) needs a commit too and is a use in this table.
+
+**What an agent does with "unknown".** The text of `vault_unavailable` in 0.1 says it: look for the record before creating it again, and read its version number before repeating another change (SA 4.12). An agent that ignores this can create a record twice. This is the price of point 3: the check finds out whether the change was stored, and the agent is not told, because the wait can last for hours and a client has to handle an unknown result after a crash in any case.
+
+**Options considered.**
+
+- Fail closed on every full disk, as rule 5 says: rejected, because a short lack of space then needs a restart.
+- Go on serving reads during the wait: rejected, because the core has no checked database to read from.
+- Wait whenever SQLite reports a full disk by name: rejected, because it misses the case in which the index file beside the database cannot grow (`SQLITE_IOERR_SHMSIZE`).
+- Tell the agent afterwards whether its change was stored: rejected for 0.1, because it needs stored replies.
+
+**Evidence.** VERIFIED on 2026-12-27 at sqlite.org: `SQLITE_FULL` and `SQLITE_IOERR_SHMSIZE` (https://sqlite.org/rescode.html); a WAL database needs its `-shm` and `-wal` files to exist or to be creatable, so opening it can need space (https://sqlite.org/wal.html). UNVERIFIED until `SA/S-23` has run: which errors a full APFS volume gives at a commit, a close, a reopen and a start; whether free space reads below 2 GiB on every full volume; that a try and its 5 seconds together stay under one minute.
+
+**Tests.**
+
+- A full disk at a commit, at the close of the connections, at the reopen and at a start; space returns: the core serves again without a restart and within one minute.
+- During the wait: every agent call gets `storage_error`; `kexat status` shows reason 14; `restore`, an update and a stop work.
+- A difference and a damaged page on a full disk: the core fails closed at once and never tries again. An older file is put in place during the wait: the pair in memory refuses it.
+- An error with 2 GiB or more free before and after the try: the core fails closed. `SQLITE_IOERR_SHMSIZE` with less free: the core waits.
+- One case for each cell of the table. No case answers `storage_error` when a record was changed or something was sent.
+- Ten tries in one start leave the crash-loop record unchanged.
+
+**Dependents.** SA 4.12, 5.5, 7.1 and 8, ADR 0060 (state reason), TESTING_STRATEGY 7.4, PRD OQ-196. The full-disk row of SA 8 for 0.2 releases `reserve` at the first error; for 0.1 it stays for a restore (ADR 0059 item 22).
