@@ -17,32 +17,33 @@ Five versions of the set are younger than the limit:
 | Version | Published | Reason |
 |---|---|---|
 | `block-buffer` 0.12.2 | 2026-12-07 | Closes GHSA-5pq6-3fh2-3h7f: other crates could call a function that reads memory without a check, and needed no `unsafe` for it |
-| `ecdsa` 0.17.1, `p521` 0.14.1 | 2026-12-09, 2026-12-10 | Fix RUSTSEC-2026-0662; 0.17.0 and 0.14.0 were withdrawn from crates.io |
-| `getrandom` 0.4.4, `libc` 0.2.192 | 2026-12-07, 2026-12-20 | No security fault is fixed. The lock files of `experiments/F2-S-5` and `experiments/F5-SP-6` hold these versions. `getrandom` 0.4.4 is three weeks old on 2026-12-28. Taking `libc` 0.2.192 before 2027-01-10 is an exception that is proposed and not decided |
+| `ecdsa` 0.17.1, `p521` 0.14.1 (`age`) | 2026-12-09, 2026-12-10 | Fix RUSTSEC-2026-0662; 0.17.0 and 0.14.0 were withdrawn from crates.io |
+| `getrandom` 0.4.4, `libc` 0.2.192 | 2026-12-07, 2026-12-20 | Both are younger than three weeks and neither is decided. No security fault is fixed. The lock files of `experiments/F2-S-5` and `experiments/F5-SP-6` hold these versions. `getrandom` 0.4.4 is three weeks old on 2026-12-28. Taking `libc` 0.2.192 before 2027-01-10 is an exception that is proposed |
 
-For 23 of the 140 packages, a newer version of the same compatible series was published between 2026-12-06 and 2026-12-26 (compared by script with a copy of the crates.io index read on 2026-12-26). None was taken. The two tables and the list below say what each newer version fixes, from its change log or, where the package has none, from reading the differences to the version of the set. Those differences were read in part.
+For 24 of the 140 packages, a newer version of the same compatible series was published between 2026-12-06 and 2026-12-26 (compared by script with the crates.io index, read again on 2026-12-27; later releases are not counted). None was taken. The two tables and the list below say what each newer version fixes, from its change log or, where the package has none, from reading the differences to the version of the set. Those differences were read in part.
 
 Security fixes, and why the exception for them was not used:
 
 | Version of the set | What a newer version fixes | Why it was not taken |
 |---|---|---|
 | `crypto-bigint` 0.7.11 | 0.7.12 has an entry under "Security" in its change log: in `BoxedMontyParams::new`, a branch that depends on the modulus, and a limit on a count of leading zeros that is not constant time. No advisory names it | No other package of the set calls that function, or `BoxedUint::pow_mod`, which calls it |
-| `smallvec` 1.16.6 | 1.16.7 fixes GHSA-qh3p-ghwg-hcr4. It also changes the iterator of `drain_filter`, and `Drain` now keeps the rest of the vector when a destructor panics | The advisory is about a feature that is off, see "Security notices", and the feature `drain_filter` is off too. The change to `Drain` is not a security fix |
-| `ml-kem` 0.3.4, `module-lattice` 0.2.4 | `ml-kem` 0.3.5 and 0.3.7 and `module-lattice` 0.2.6 remove timing that depends on secrets on Arm Cortex-M3 and on plain RV32I | The covered target is `aarch64-apple-darwin`, which is neither |
+| `smallvec` 1.16.6 (`age`) | 1.16.7 fixes GHSA-qh3p-ghwg-hcr4. It also changes the iterator of `drain_filter`, and `Drain` now keeps the rest of the vector when a destructor panics | The advisory is about a feature that is off, see "Security notices", and the feature `drain_filter` is off too. The change to `Drain` is not a security fix |
+| `ml-kem` 0.3.4 (`age`), `module-lattice` 0.2.4 (`age`) | `ml-kem` 0.3.5 and 0.3.7 and `module-lattice` 0.2.6 remove timing that depends on secrets on Arm Cortex-M3 and on plain RV32I | The covered target is `aarch64-apple-darwin`, which is neither |
 
 Other fixes:
 
 | Version of the set | What a newer version fixes | Why the covered build does not depend on it |
 |---|---|---|
+| `curve25519-dalek` 5.1.0 | 5.1.1: the build of the AVX-512 backend with `precomputed-tables` off | Another target |
 | `ctutils` 0.4.8 | 0.4.9: the index overflow of a lookup | No other package of the set calls the lookup |
-| `cpufeatures` 0.3.1 | 0.3.2: faults in the detection of processor features, among them the stop on a query that macOS refuses | The covered build does not ask macOS; see the faults below. The other fixes are for other targets |
+| `cpufeatures` 0.3.1 | 0.3.2: faults in the detection of processor features, among them the stop on a query that macOS refuses | The covered build does not ask macOS; see "Findings". The other fixes are for other targets |
 | `hpke` 0.15.2 | 0.15.3: a panic when the export-only mode is set up with a SHAKE or TurboSHAKE key derivation | No other package of the set uses that mode |
-| `rand` 0.10.4 | 0.10.5: an overflow in `WeightedIndex::update_weights`, and a panic in `index::sample_weighted` for very large counts | No other package of the set names either |
-| `memchr` 2.8.3 | 2.8.4: the build for x86-64 targets without SSE2 | Another target |
-| `ml-kem` 0.3.4 | 0.3.8: ciphertext coefficients of 12 bits in custom parameter sets are changed when decoded if their value is 3329 or more. (0.3.6 repairs a fault that 0.3.5 brought in and 0.3.4 does not have) | The fault is in custom parameter sets only |
+| `rand` 0.10.4 (`age`) | 0.10.5: an overflow in `WeightedIndex::update_weights`, and a panic in `index::sample_weighted` for very large counts | No other package of the set names either |
+| `memchr` 2.8.3 (`age`) | 2.8.4: the build for x86-64 targets without SSE2 | Another target |
+| `ml-kem` 0.3.4 (`age`) | 0.3.8: ciphertext coefficients of 12 bits in custom parameter sets are changed when decoded if their value is 3329 or more. (0.3.6 repairs a fault that 0.3.5 brought in and 0.3.4 does not have) | The fault is in custom parameter sets only |
 | `proc-macro2` 1.0.107 | up to 1.0.112: printing deeply nested tokens no longer recurses, and more invalid literals and reserved prefixes are refused | The package runs at build time, on source of the build |
-| `thiserror`, `thiserror-impl` 2.0.21 | up to 2.0.24: the reading of format strings | Build time |
-| `proc-macro-error3`, `proc-macro-error-attr3` 3.1.1 | 3.2.0: quotes, backslashes and newlines in error messages | Build time |
+| `thiserror` (`age`), `thiserror-impl` 2.0.21 (`age`) | up to 2.0.24: the reading of format strings | Build time |
+| `proc-macro-error3` (`age`), `proc-macro-error-attr3` 3.1.1 (`age`) | 3.2.0: quotes, backslashes and newlines in error messages | Build time |
 
 No fix to library code was seen in these newer versions: `autocfg` 1.5.2 (a fix in a test), `block-buffer` 0.12.3, `cipher` 0.5.3, `hybrid-array` 0.4.16, `keccak` 0.2.3 and 0.2.4, `rustc-hash` 2.1.5, and `serde`, `serde_core` and `serde_derive` 1.0.230.
 
@@ -58,7 +59,7 @@ The record also names faults in product code that the readers came across. They 
 - 12 packages are macro crates. Three of them read files, and only files of the package `age`.
 - Two of the 140 versions have an open security notice: `basic-toml` 0.1.10 and `smallvec` 1.16.6. See "Security notices".
 - No package is admitted on this record. Two readers read all build-time code of the set, as ADR 0044 asks for the packages of its two experiments; "How it was read" has the details.
-- Eleven packages hold compiled source files that a program wrote, `mime_guess` only in part. Rule 5 of AGENTS.md section 3 does not allow them as it stands. How the rule is to be read for them is open with the maintainers, and these packages cannot be admitted before they decide.
+- Twelve packages hold compiled source files that a program wrote, `mime_guess` and `serde_core` only in part. Rule 5 of AGENTS.md section 3 does not allow them as it stands. How the rule is to be read for them is open with the maintainers, and these packages cannot be admitted before they decide.
 
 ## Build scripts
 
@@ -108,7 +109,7 @@ Packages of the two tables above are used as libraries too and are not named aga
 
 ## Generated source files
 
-How each file was checked: (i) made again, or its values computed again, from the named source, with an equal result; (ii) equal by SHA-256 to the same file in the package's own repository at the commit of the release, which shows only that these two files are equal and nothing about the rest of the package; (iii) read in full, as "How it was read" says. The comparison was made on 2026-12-26, for `mime_guess` on 2026-12-27, and (ii) holds for every file of the table except as the row of `mime_guess` says. The repository and the commit are those that the package names.
+How each file was checked: (i) made again, or its values computed again, from the named source, with an equal result; (ii) equal by SHA-256 to the same file in the package's own repository at the commit of the release, which shows only that these two files are equal and nothing about the rest of the package; (iii) read in full, as "How it was read" says. The comparison was made on 2026-12-26, for `mime_guess` and `serde_core` on 2026-12-27, and (ii) holds for every file of this table except as the row of `mime_guess` says. The repository and the commit are those that the package names.
 
 | Package | Files | What wrote them | Also checked | Commit |
 |---|---|---|---|---|
@@ -123,10 +124,51 @@ How each file was checked: (i) made again, or its values computed again, from th
 | `unic-langid-impl` 0.9.6 (`age`) | `src/layout_table.rs` | not named in the file; concluded from `src/bin/generate_layout.rs` of the package, which writes these tables from CLDR data that is not in it | (iii) | `4f37b35b55ab2354319abe11db6e84fe83abe895` |
 | `memchr` 2.8.3 (`age`) | `src/arch/all/packedpair/default_rank.rs` | not named in the file; concluded from `scripts/make-byte-frequency-table` of its repository, which writes a table of this form | (iii) | `5fdb40c054e1fff359a2f7bdf7f87a13b34b465d` |
 | `mime_guess` 2.0.5 (`age`) | `src/mime_types.rs` | in part a script that its header names; the header also describes changes by hand | (ii) only without the line ends, which are CRLF in the package and LF in the repository; (iii) | `805964fb54871f0154ee155bf21729b77ffd4a1c` |
+| `serde_core` 1.0.228 (`age`) | `src/de/impls.rs`, only the `Duration` block | the derive macro of `serde`, then cleaned up by hand, as the comment at :2121 says | (iii) | `a866b336f14aa57a07f0d0be9f8762746e64ecb4` |
 
 Reading in full does not show that the values of a table are right. `tables.rs` and `map.rs` were compared with the Unicode 16.0 data of Python 3 and agree for every character assigned there. Not verified are their values for newer characters and the values of `layout_table.rs`, `default_rank.rs` and `mime_types.rs`; `p521_64.rs` was only compared by (ii) and searched.
 
-The table lists the files that this target compiles. A search for file names and marks found more files that this target does not compile and that are generated in whole or in part. Nobody checked them: `fold.rs` and `visit_mut.rs` of `syn` 2.0.119; `debug.rs`, `eq.rs`, `fold.rs`, `hash.rs` and `visit.rs` of `syn` 3.0.10; `src/arithmetic/field/p521_32.rs` of `p521`; `src/likelysubtags/tables.rs` of `unic-langid-impl`; `src/db/generated.rs` of `const-oid` 0.10.3; and, in `libc` under `src/unix/linux_like/`, `linux/musl/b64/wasm32/wali.rs` and the constants in `linux/uclibc/arm/mod.rs`, `l4re/uclibc/x86_64/mod.rs` and `l4re/uclibc/aarch64/mod.rs`. `curve25519-dalek` has three more tables that this target does not compile: `constants.rs` in `src/backend/serial/u32/`, `src/backend/vector/avx2/` and `src/backend/vector/ifma/`. Those files name no generator; that they are generated is concluded as for the `u64` file above. Nobody checked them either. A generated file without a sign can be missing from this list too.
+The table above lists the files that this target compiles. A search found more shipped files that a tool wrote, in whole or in part, and whose generated part this target does not compile. The next table lists those with a mark or a named writer. The only check made on them is (ii), on 2026-12-27, and it holds for each: each file is equal to the one in the repository at the commit that the package names. That does not show that their content is right. They were not made again (i) and not read in full (iii).
+
+| Package | Files | What wrote them | Also checked | Commit |
+|---|---|---|---|---|
+| `syn` 2.0.119 | `src/gen/`: `fold.rs`, `visit_mut.rs` | `syn-internal-codegen` of its repository | | `3295f9e9841785ac88a5e558c884854d5fb7d67f` |
+| `syn` 3.0.10 (`age`) | `src/gen/`: `debug.rs`, `eq.rs`, `fold.rs`, `hash.rs`, `visit.rs` | the same | | `97ec37dda8a893a460066da694fd1eb7cb30538a` |
+| `p521` 0.14.1 (`age`) | `src/arithmetic/field/p521_32.rs` | fiat-crypto | | `42d76c29f2663c334b344ed75310259d09223a96` |
+| `unic-langid-impl` 0.9.6 (`age`) | `src/likelysubtags/tables.rs` | not named in the file; concluded from `src/bin/generate_likelysubtags.rs` :111-200 of the package, which prints tables of these names from CLDR data that is not in it | | `4f37b35b55ab2354319abe11db6e84fe83abe895` |
+| `const-oid` 0.10.3 | `src/db/generated.rs` | `oiddbgen` of its repository, which is not in the package | | `3c35e972cd4bbaf72c947364fdb964f8f95c3e9a` |
+| `libc` 0.2.192 | `src/unix/linux_like/linux/musl/b64/wasm32/wali.rs` | `WALI/scripts/autogen.py`, which is not in the package | | `898887761a5cc756e40aedf055397feb7a77adce` |
+| `libc` 0.2.192 | in `src/unix/linux_like/`: `linux/uclibc/arm/mod.rs`, `l4re/uclibc/x86_64/mod.rs`, `l4re/uclibc/aarch64/mod.rs` | in part a generator that the files do not name: a comment (:265, :156 and :135) calls the constants after it generated, with types set by hand | | `898887761a5cc756e40aedf055397feb7a77adce` |
+| `curve25519-dalek` 5.1.0 | `src/backend/serial/u32/constants.rs` | not named in the file; concluded for two of its tables, `ED25519_BASEPOINT_TABLE_INNER_DOC_HIDDEN` and `AFFINE_ODD_MULTIPLES_OF_BASEPOINT`, from `CHANGELOG.md` :216 and from `build.rs` of release 1.2.6 in its repository, which wrote tables of these names | | `d0d2dd7863decd4db8e05d7c575c16cdca94b83b` |
+| `curve25519-dalek` 5.1.0 | `constants.rs` in `src/backend/vector/avx2/` and `src/backend/vector/ifma/` | not known: the files name no generator, and none was found in the package or in `build.rs` of release 1.2.6 for their table `BASEPOINT_ODD_LOOKUP_TABLE`; that it is generated is concluded only from its form and its comment, "Odd multiples of the Ed25519 basepoint" | | `d0d2dd7863decd4db8e05d7c575c16cdca94b83b` |
+| `serde` 1.0.228 (`age`) | `src/core/de/impls.rs`, the same block; in the repository `src/core` is a link to the source folder of `serde_core` | the same | | `a866b336f14aa57a07f0d0be9f8762746e64ecb4` |
+| `syn` 2.0.119 | `tests/debug/gen.rs` | `syn-internal-codegen` of its repository | | `3295f9e9841785ac88a5e558c884854d5fb7d67f` |
+| `syn` 3.0.10 (`age`) | `tests/debug/gen.rs` | the same | | `97ec37dda8a893a460066da694fd1eb7cb30538a` |
+| `typenum` 1.20.1 | `tests/generated.rs` | not named in the file, which says only that it is generated; concluded from `generate/src/main.rs` :154 of its repository, which writes a file of this name | | `0db9a0f731981f29266b63586c29fa07e4477b1a` |
+| `unicode-ident` 1.0.27 | `tests/tables/tables.rs`, `tests/trie/trie.rs` | `ucd-generate` 0.3.1 | | `c1ac3afb721f3cea6527bc2255340a04d0de3ca0` |
+| `unicode-ident` 1.0.27 | `tests/fst/`: `xid_start.fst`, `xid_continue.fst` | not named in the files; concluded from `README.md` :28 of the package, which names `ucd-generate` for this format | | `c1ac3afb721f3cea6527bc2255340a04d0de3ca0` |
+| `curve25519-dalek` 5.1.0 | only test values in `src/field.rs` (from :706), `src/ristretto.rs` (from :1389) and `src/ristretto/elligator.rs` (from :77) | for `field.rs` a Sage script that its comment prints; for the other two `ristretto.sage`, which is in the package under `vendor/` | | `d0d2dd7863decd4db8e05d7c575c16cdca94b83b` |
+
+The three files of `curve25519-dalek` with test values are compiled, but the generated values stand in test modules (`#[cfg(test)]`). The file of `serde` is compiled only for the documentation (`cfg(docsrs)`). The other files of this table are not compiled for this target.
+
+Test data, examples and recorded output that a tool wrote form eight classes. They were compared by (ii) on 2026-12-27: all are equal, none differs and none is missing in its repository. Nobody read them in full, and none was made again.
+
+| Class | Files | Packages | Result of (ii) | In the build for macOS |
+|---|---|---|---|---|
+| Seeds of failed cases that `proptest` wrote (`*.proptest-regressions`) | 6 | `crypto-bigint` 3, `base64ct` (`age`) 1, `const-oid` 1, `der` 1 | 6 equal | no |
+| Expanded macro examples (`examples/*-expanded.rs`) | 6 | `pin-project` 1.2.0 (`age`) | 6 equal | no |
+| Expanded macro output for tests (`tests/expand/**/*.expanded.rs`) | 54 | `pin-project` 1.2.0 (`age`) 36, `pin-project-lite` 0.2.19 (`age`) 18 | 54 equal | no |
+| Fuzzer inputs (`src/fuzz/`) | 9 | `poly1305` 0.9.1 | 9 equal | no: `src/fuzz.rs` includes them, and it is compiled only for a fuzzer or a test on a processor with AVX2 |
+| Recorded compiler messages (`*.stderr`) | 165 | `pin-project` (`age`) 50, `thiserror` 2.0.21 (`age`) 37, `thiserror` 1.0.69 (`age`) 31, `pin-project-lite` (`age`) 20, `proc-macro-error3` (`age`) 15, `quote` 7, `rustversion` (`age`) 5 | 165 equal | no |
+| Binary test vectors (55 `.blb`, 18 `.bin`) | 73 | `sha3` (`age`) 18, `sha2` 12, `hmac` 11, `hkdf` 6, `aead` 4, `chacha20poly1305` 4, `turboshake` (`age`) 4, `chacha20` 2, `sha1` 2, `shake` (`age`) 2, and 1 each in `cipher`, `digest`, `ecdsa`, `p256`, `p384` (`age`), `p521` (`age`), `salsa20` (`age`), `sponge-cursor` (`age`) | 73 equal | no: only test code includes them |
+| Test kit of `age` (`tests/testdata/testkit/`) | 143 | `age` 0.13.0 (`age`) | 143 equal | no |
+| `README.md`, the part between the marks of `cargo-rdme` | 1 | `tinystr` 0.8.5 (`age`) | 1 equal | no |
+
+No file of these classes is compiled or included. This was concluded from a search of the sources outside `tests/`, `benches/` and `examples/` for `include!`, `include_bytes!`, `include_str!` and `#[path]`, and from the conditions at the places found. The features `dev` and `test-vectors`, which open the modules for test vectors, are not among the features of this build, and no package of the set asks for them in its normal or build dependencies. No build was made to confirm it. For the test vectors and the test kit of `age` no program is named in this record: that a tool wrote them is assumed from their form.
+
+Cargo writes some files when a package is published or resolved. They were counted and not compared: 140 `Cargo.toml`, 127 `Cargo.lock`, 139 `.cargo_vcs_info.json` (`bech32` has none), and `Cargo-minimal.lock` and `Cargo-recent.lock` of `bech32`.
+
+Files with very regular content and no mark, among them `src/sizes.rs` of `hybrid-array`, `src/asciibyte.rs` of `tinystr`, `src/uint/extra_sizes.rs` of `crypto-bigint` and `src/psp.rs` of `libc`, were not decided either way. A generated file without a sign can be missing from these tables too.
 
 ## How it was read
 
@@ -177,7 +219,7 @@ Found in the packages that were read in full. Code of Kexat does not exist yet a
 
 ## Every package
 
-One line for each package of [packages.sha256](packages.sha256). "Build script" and "macro crate" agree with the manifest of each published package. "Library" means that a build script or a macro uses the package. A line that says "build script" or "macro crate" does not add "library", even where the package is used as a library too. "In full" and "searched" are as under "How it was read"; a search can miss a generated file. The last column is explained under "Security notices".
+One line for each package of [packages.sha256](packages.sha256). "Build script" and "macro crate" agree with the manifest of each published package. "Library" means that a build script or a macro uses the package. A line that says "build script" or "macro crate" does not add "library", even where the package is used as a library too. "In full" and "searched" are as under "How it was read"; a search can miss a generated file. "Generated files" is about source files of the package; test data, examples and recorded output are listed as classes under "Generated source files". The last column is explained under "Security notices".
 
 | Package | Build-time code | Generated files | Read | Open notice |
 |---|---|---|---|---|
@@ -286,8 +328,8 @@ One line for each package of [packages.sha256](packages.sha256). "Build script" 
 | `secrecy` 0.10.3 (`age`) | none found | none found | searched | none |
 | `self_cell` 1.3.0 (`age`) | library | none found | in full | none |
 | `semver` 1.0.28 | library | none found | in full | none |
-| `serde` 1.0.228 (`age`) | build script | none found | in full | none |
-| `serde_core` 1.0.228 (`age`) | build script | none found | in full | none |
+| `serde` 1.0.228 (`age`) | build script | only in files that this target does not compile | in full | none |
+| `serde_core` 1.0.228 (`age`) | build script | yes, see the table above | in full | none |
 | `serde_derive` 1.0.228 (`age`) | macro crate | none found | in full | none |
 | `sha1` 0.11.0 | none found | none found | searched | none |
 | `sha2` 0.11.3 | library | none found | in full | none |
