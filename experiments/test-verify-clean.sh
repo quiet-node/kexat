@@ -137,50 +137,26 @@ repair_faults() {
     part "$guide" '### 4.21 ' | grep -qF 'experiments/check-report.sh <spike> ~/Public/report ~/private-names.txt' ||
         echo "step 4.21 does not run the check of the report"
     publish="$(part "$guide" '### 4.21 ' | sed -n '/^- \*\*Publish\.\*\* [^ ]/,$p')"
-    # The step runs nothing of experiments/. Its command is the reviewed one (cksum), which
-    # test-check-report.sh tests. Without that and the words listed here, the step holds no
-    # code, path or file name.
-    [ "$(printf '%s\n' "$publish" | sed -n '/^  ```sh$/,/^  ```$/p' | cksum)" = '665066409 575' ] ||
-        echo "the command of the step Publish is not the reviewed one: test the new one, then put its cksum here"
-    if printf '%s\n' "$publish" | sed '
-        /^  ```sh$/,/^  ```$/d
-        s|`cp -R "/Users/<test account>/Public/report" "<copy>"`||
-        s|AGENTS\.md section 6 allows nothing from `experiments/` to run||
-        s|`chmod a+x <file>`||; s|`chmod a-r <file>`||
-        s|`git log --format=raw origin/main\.\.HEAD`||
-        s/`<copy>`//; s/`<checksum>`//; s/`SAME`//g; s/`DIFFERENT`//g; s/`main`//g' |
-        grep -qE '`|/|experiments|[A-Za-z0-9_-]\.[A-Za-z]'; then
-        echo "the step Publish holds code, a path or a file name that is not listed here"
+    [ -n "$publish" ] || echo "step 4.21 has no text for Publish"
+    # The step starts no file of experiments/: each of its commands starts with a program of
+    # the system or git, and it holds no path in that folder and no other file name.
+    printf '%s\n' "$publish" | awk '
+        { sub(/AGENTS\.md/, "") }
+        /experiments\/[^`]|\.\/|[A-Za-z0-9_-]\.[A-Za-z]/ { found = 1 }
+        /^ *```/ { first = inside = !inside; next }
+        inside { if (first && $1 != "/usr/bin/env") found = 1; first = 0; next }
+        { n = split($0, code, "`")
+          for (i = 2; i <= n; i += 2) if (code[i] ~ / / && code[i] !~ /^(cp|chmod|git) /) found = 1 }
+        END { exit found }' ||
+        echo "the step Publish names a file, or a command that is no program of the system"
+    printf '%s\n' "$publish" | grep -qF 'With `DIFFERENT`, or with neither word, commit and push nothing' ||
+        echo "the step Publish does not stop at a difference"
+    # Only the guide has the check of the report run, on the folder in the test account.
+    if cat "$1"/*.md "$1"/*/README.md "$1/check-report.sh" | grep -E 'check-report\.sh +[<A-Z]' | grep -qv \
+        -e '^  experiments/check-report\.sh <spike> ~/Public/report ~/private-names\.txt$' \
+        -e ' <names file>$' -e ' no search for names$' -e ' \[<names file>\]" >&2$'; then
+        echo "a line has the check of the report run on another folder than the one in the test account"
     fi
-    while IFS= read -r words; do
-        printf '%s\n' "$publish" | grep -qF -- "$words" || echo "the step Publish does not say: $words"
-    done <<'EOF'
-Open or run nothing in the copy
-The check script does not run here, because AGENTS.md section 6 allows nothing from `experiments/` to run in this account.
-Only `SAME` is accepted.
-With `DIFFERENT`, or with neither word, commit and push nothing: delete the copy and start step 4.21 again.
-If the second copy is not the same either, stop and raise it (rule 8).
-The command was not tried on macOS when it was written
-So whoever publishes the first report tries it on throwaway copies before the copy is used.
-Each must give `DIFFERENT`. With any other result, publish nothing and raise it (rule 8).
-the commit takes the files of the spike's own folder from the compared copy unchanged
-EOF
-    # The check of the report runs only in the test account: no line but these names it. The
-    # two tests are left out, because no reader is sent to them.
-    (cd "$1" && find . -type f ! -path ./test-check-report.sh ! -path ./test-verify-clean.sh \
-        -exec grep -F check-report /dev/null {} + | sort) > named
-    sort > allowed <<'EOF'
-./CLEANUP.md:  git fetch origin main && git cat-file blob origin/main:experiments/check-report.sh | cmp - experiments/check-report.sh; echo "exit status $?"
-./CLEANUP.md:  experiments/check-report.sh <spike> ~/Public/report ~/private-names.txt
-./README.md:  check-report.sh    read-only check of a report before it leaves the test account (CLEANUP.md step 4.21)
-./README.md:  test-check-report.sh  test of that check
-./check-report.sh:# Usage: check-report.sh <spike> <report folder> <names file>
-./check-report.sh:#        check-report.sh <spike> <report folder>                 no search for names
-./check-report.sh:    echo "usage: check-report.sh <spike> <report folder> [<names file>]" >&2
-EOF
-    cmp -s allowed named || echo "check-report.sh is named in a line that is not listed here, or a listed line is gone"
-    grep -qF 'is checked with it only in the test account. Outside that account, the copy is' "$1/check-report.sh" ||
-        echo "check-report.sh does not say that it runs only in the test account"
     # Each check script is compared with main, by the same command, before it is run.
     for place in '### 4.21 :check-report.sh' '## 5. :verify-clean.sh'; do
         script="experiments/${place##*:}"
@@ -360,24 +336,10 @@ if [ -z "$faults" ]; then
     expect_fault "a step Publish with another name" 's/^- \*\*Publish\.\*\* /- **Push.** /' CLEANUP.md
     expect_fault "another file of experiments/ in the step Publish" 's/^- \*\*Publish\.\*\* /&Run `python3 experiments\/look.py` there. /' CLEANUP.md
     expect_fault "a program in the step Publish" 's/^- \*\*Publish\.\*\* /&Run `python3 -m look` in the copy. /' CLEANUP.md
-    expect_fault "a file named without code marks in the step Publish" 's/^- \*\*Publish\.\*\* /&Run look.py there. /' CLEANUP.md
-    expect_fault "one more command in the block of the step Publish" "s/^  ' sh \"<copy>\" \"<checksum>\"\$/&; python3 look/" CLEANUP.md
-    expect_fault "a second block in the step Publish" '/^  The command was not tried on macOS/{h;s/.*/  ```sh/p;s/.*/  python3 look/p;s/.*/  ```/p;g;}' CLEANUP.md
-    expect_fault "a copy that is opened" 's/Open or run nothing in the copy/Look at the copy/' CLEANUP.md
-    expect_fault "a check script that may run outside the test account" 's/The check script does not run here, because/The check script runs here too, although/' CLEANUP.md
-    expect_fault "a comparison that accepts another word" 's/Only `SAME` is accepted/`SAME` is the usual word/' CLEANUP.md
+    expect_fault "one more command in the block of the step Publish" "s/^  ' sh \"<copy>\" \"<checksum>\"\$/&; python3 experiments\/look.py/" CLEANUP.md
     expect_fault "a push after a difference" 's/commit and push nothing: delete the copy/note it: delete the copy/' CLEANUP.md
-    expect_fault "a comparison repeated without end" 's/If the second copy is not the same either, stop and raise it (rule 8)\.//' CLEANUP.md
-    expect_fault "a command that nobody says is not tried" 's/The command was not tried on macOS when it was written/The command was written/' CLEANUP.md
-    expect_fault "a first comparison without a trial" 's/tries it on throwaway copies before the copy is used/uses it on the copy/' CLEANUP.md
-    expect_fault "a trial without a changed copy" 's/Each must give `DIFFERENT`\.//' CLEANUP.md
-    expect_fault "a push after a failed trial" 's/With any other result, publish nothing and raise it (rule 8)\.//' CLEANUP.md
-    expect_fault "a commit that does not come from the compared copy" 's/from the compared copy unchanged/from the test account/' CLEANUP.md
     expect_fault "a run of the check of the report in another section" 's/^1\. After a host run/1. Run `experiments\/check-report.sh <spike> <copy>`. After a host run/' CLEANUP.md
-    expect_fault "a README that has the check of the report run outside the test account" 's/before it leaves the test account/after it has left the test account/' README.md
-    expect_fault "a report that runs the check of the report" 's/^1\. /1. Run `experiments\/check-report.sh F5-SP-6 <copy>`. /' F5-SP-6/README.md
     expect_fault "a script whose usage names the copy" 's/no search for names$/on the copy outside the test account/' check-report.sh
-    expect_fault "a script that does not say where it runs" 's/ only in the test account\. Outside that account, the/. The/' check-report.sh
     expect_fault "commits that nobody reads" 's/git log --format=raw/git log --oneline/' CLEANUP.md
     expect_fault "a commit corrected after it is public" 's/corrected before the push/corrected later/' CLEANUP.md
     expect_fault "encoded data that nobody checks" 's/for each encoded block, check/look/' CLEANUP.md

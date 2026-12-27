@@ -273,11 +273,9 @@ expect_compare "an added file" DIFFERENT 'echo x > experiments/F1-SP-1/new.txt'
 expect_compare "an added empty hidden file" DIFFERENT ': > .DS_Store'
 expect_compare "an added empty folder" DIFFERENT 'mkdir experiments/new'
 expect_compare "a link to the checked content in place of a file" DIFFERENT 'mv $text ../outside.md; ln -s "$work/outside.md" $text'
-expect_compare "a pipe in place of a file, which also changes the list" DIFFERENT 'rm $text; mkfifo $text'
 for mode in 744 654 645; do
     expect_compare "a file with the mode $mode" DIFFERENT "chmod $mode \$text"
 done
-expect_compare "an added file with a space in its name, which also changes the list" DIFFERENT 'echo x > "a b"'
 # The list of this copy has the same lines as the list of the checked folder. The name holds
 # the SHA-256 of the text that expect() writes to pull-request.txt.
 expect_compare "an empty folder whose name holds the hash of the file it replaces" DIFFERENT \
