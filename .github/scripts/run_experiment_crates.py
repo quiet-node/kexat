@@ -13,8 +13,10 @@ Usage, in the root folder of the checkout, on a GitHub-hosted runner only (PRD P
 Exit codes: 0 when no check failed, 1 when one failed or could not decide. Nothing runs after a failed check.
 """
 
+import contextlib
 import hashlib
 import os
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -101,24 +103,40 @@ def lock(root):
     version, folder = check_place(root), os.environ["WORKSPACE"]
     updates = crates.read_typed(folder, os.environ["UPDATES"])
     crates.check_manifest(read(root, f"{folder}/Cargo.toml") or b"")
+    lock_file = root / folder / "Cargo.lock"
+    read(root, f"{folder}/Cargo.lock")  # Cargo would write through a symbolic link.
+    lock_file.unlink(missing_ok=True)  # Cargo would keep the comment lines at the top of the old file.
     environment, manifest = install(version), ["--manifest-path", f"{folder}/Cargo.toml"]
     run(["cargo", "generate-lockfile", *manifest], environment)
     for package, new in updates:
         run(["cargo", "update", *manifest, package, "--precise", new], environment)
-    written = (root / folder / "Cargo.lock").read_bytes()
+    written = lock_file.read_bytes()
     print(f"{folder}/Cargo.lock, SHA-256 {hashlib.sha256(written).hexdigest()}:\n{written.decode()}")
+
+
+@contextlib.contextmanager
+def no_runner_commands():
+    """Keep the GitHub runner from taking what the job prints as commands, since text of the tested branch can be in it: the runner takes none until a line with a new random token. It reads the two output streams separately, so both become one, and that line comes after all of them. The page that shows the log still folds what follows a `##[group]`, so a group is ended there too."""
+    token = secrets.token_hex(16)
+    os.dup2(1, 2)
+    print(f"::stop-commands::{token}", flush=True)
+    try:
+        yield
+    finally:
+        print(f"\n::{token}::\n::endgroup::", flush=True)
 
 
 def main(arguments):
     """Run the job that the arguments name and return the exit code."""
     root = Path.cwd()
     try:
-        if len(arguments) == 3 and arguments[0] == "build":
-            build(root, *arguments[1:])
-        elif arguments == ["lock"]:
-            lock(root)
-        else:
-            raise CheckError("usage: run_experiment_crates.py build BASE HEAD, or run_experiment_crates.py lock")
+        with no_runner_commands():
+            if len(arguments) == 3 and arguments[0] == "build":
+                build(root, *arguments[1:])
+            elif arguments == ["lock"]:
+                lock(root)
+            else:
+                raise CheckError("usage: run_experiment_crates.py build BASE HEAD, or run_experiment_crates.py lock")
     except (CheckError, OSError, subprocess.CalledProcessError) as error:
         print(f"::error::{error}", flush=True)
         return 1

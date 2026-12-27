@@ -88,7 +88,13 @@ def refuse_cargo_configuration(root):
     for folder in (root, *root.parents):
         for name in ("config.toml", "config"):
             path = folder / ".cargo" / name
-            need(not os.path.lexists(path), f"Cargo configuration file: {path}")
+            try:
+                os.lstat(path)
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except OSError as error:
+                raise CheckError(f"could not look for a Cargo configuration file: {path}") from error
+            raise CheckError(f"Cargo configuration file: {path}")
 
 
 def check_manifest(data):
