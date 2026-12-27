@@ -40,7 +40,7 @@ One job of `ROOT/jobs`. `admin-run.sh` writes it, the core and the agent read it
 
 `core.log`, with tabs between the columns. A column that a job did not reach holds `-`.
 
-- `TIME accept SOCKET UID RESULT`: `RESULT` is `admitted` or `refused`.
+- `TIME accept SOCKET UID RESULT`: `SOCKET` is the file name of the socket, for example `agent.sock`, and `RESULT` is `admitted` or `refused`. `UID` is `-` when the system did not tell it.
 - `TIME backup OUTCOME` and `TIME restore OUTCOME`.
 - `TIME job NUMBER SESSION NAME ASKED SLOT CONNECTED UID EARLY_TOKEN READY TOKEN NO_JOB OUTCOME`. `ASKED`, `SLOT`, `CONNECTED` and `READY` are times. `UID` is what `getpeereid` showed. `EARLY_TOKEN` and `TOKEN` are the audit token before and after the frame `ready`, each as `UID:PID`. An update check has the session 0.
 
@@ -77,7 +77,32 @@ One job of `ROOT/jobs`. `admin-run.sh` writes it, the core and the agent read it
 
 With tabs between the columns.
 
-- **Requests** (`agent.tsv` and other records of a plan), in the order of the plan: `SENT ANSWERED SOCKET COMMAND ANSWER`. The first two are times. `ANSWER` is an outcome of the core, or `error KIND` when no answer came.
+- **Requests** (`agent.tsv` and other records of a plan), in the order of the plan: `SENT ANSWERED SOCKET COMMAND ANSWER`. The first two are times. `ANSWER` is an outcome of the core. It is empty when the core closed the connection without one, and `error KIND` when the call failed. `error TimedOut` means that the core was still there and did not answer.
 - **A peer in the place of the courier** (`squat.tsv`), one line for each connection: `TIME BYTES END`. The listener that ends early (`leave`) first writes the lines `listening PID` and `accepted`. `BYTES` counts what the core sent, and `END` is `closed` or the error.
 - **A push to the courier** (`push.tsv`), one line for each push: `TIME BYTES END`, as for a peer in the place of the courier. `BYTES` counts what the courier sent.
-- **A direct request** (`direct.tsv`): `MILLISECONDS ANSWER`, with the answer in the form of an outcome of the core.
+- **A direct request** (`direct.tsv`): `MILLISECONDS ANSWER`, with the answer in the form of an outcome of the core. `direct.log` holds the events of all direct requests in the form of `courier.log`, without `start` and `exit`.
+
+## Records of the script
+
+`admin-run.sh` writes these files, and `judge.py` alone reads them.
+
+- **Facts of the run** (`run.tsv`): `NAME VALUE` with a tab between them, each name once. An empty value counts as missing, because it comes from a command that failed.
+- **Controls** (`controls.tsv`): `WHEN STEP REACHED COURIER` with tabs. `WHEN` is `before` or `after`, and each pair of `WHEN` and `STEP` stands there once. `REACHED` is `yes` or `no` for root or the core's account, and `COURIER` is `yes`, `no` or `-` for the courier's account. The control of a `connect` step connects as the core's account, so that `core.log` holds a line of it.
+- **Process list** (`pids-after.txt`): one process id on each line, of every process of the system.
+
+| Fact | Check | Value |
+|---|---|---|
+| `check`, `build`, `sha256`, `macos` | every one | The check that judges the run, the build of the courier, its checksum and the version of the system |
+| `setting` | every one | Couriers at once, share of one session and longest wait in milliseconds, with spaces |
+| `core_uid`, `courier_uid`, `client_uid` | every one | Three different uids, none of them 0 |
+| `launch_wait` | `genuine` | `inetdCompatibility.Wait` of the courier's launchd job: `false` or `true` |
+| `core_pid`, `sibling` | `hostile` | The process ids of the core and of the sibling |
+| `lost_events` | `opens` | The events that `eslogger` lost, or -1 when that is not known |
+| `refused_at` | `squatted` | `Uid` or `Token` |
+| `files_before`, `files_after`, `kb_before`, `kb_after`, `genuine_after` | `squatted`, 1,000 jobs | What the core holds before and after them, and the answer to a genuine job then |
+| `PART_id`, `PART_new_uid` for `other` and `courier`, `courier_sockets`, `sockets_core` | `reused` | The id that is used again, the uid of its new process, and the open sockets of that process and of the core |
+| `closed_socket` | `pushed` | The outcome of a push before the socket is open to all |
+| `counted_start`, `counted_end`, `proxy_start`, `proxy_end` | `address` | The connections that the listeners counted before and after the jobs |
+| `control_address` | `phases` | The address of the control connection, as `tcpdump` writes it |
+| `value_hits`, `value_hits_control` | `killed` | Processes that show the value, without and with a planted one |
+| `total_ms` | `deaf` | The total time of the job |
