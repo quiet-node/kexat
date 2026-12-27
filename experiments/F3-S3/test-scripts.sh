@@ -125,23 +125,25 @@ mkdir "$tmp/verify" && cp admin-verify.sh "$tmp/verify/" && cmp -s admin-verify.
 } >"$tmp/verify/common.sh"
 redirected "$tmp/verify/common.sh" || stop 'the parts would not use the install root and the PATH of the test'
 # A copy or a part finds a program only by the PATH that the test gives it. The verify/ copy and the parts that set
-# the install root work below that of the test. These are all the lines of the scripts, comments left out, that hold
-# PATH= or SPIKE_ROOT=, or a path under /usr, /bin or /sbin: perl, which no part starts; the shell of a new account,
-# which dscl gets as text; and the two lines of common.sh that set the PATH and the install root.
+# the install root work below that of the test. These are all the lines of the scripts that named_lines of checked.sh
+# names: perl, which no part starts; the word PATH in a comment behind finder(); the shell of a new account, which dscl
+# gets as text; and the lines of common.sh that set and export the PATH and set the install root.
+. ./checked.sh || exit 1
 filed "$tmp/named" <<'NAMED'
 [ -x /usr/bin/perl ] || die "/usr/bin/perl is missing in this guest"
 p() { /usr/bin/perl "$HERE/probe.pl" "$@"; }
+  finder() { # VERB PATH [NEW NAME]
 dscl . -create "/Users/$ACCOUNT" UserShell /usr/bin/false
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH LC_ALL=C
 SPIKE_ROOT="/Library/Application Support/KexatSpike"
 NAMED
 as_named() { # scripts
-    cat "$@" | grep -v '^[[:space:]]*#' | grep -E '(PATH|SPIKE_ROOT)\+?=|command -p|/(usr|s?bin)/' | cmp -s - "$tmp/named"
+    named_lines "$@" | cmp -s - "$tmp/named"
 }
 as_named run.sh admin-setup.sh admin-verify.sh common.sh ||
     stop 'a script sets the search path or the install root, or names a program by its path, in a line that the test does not know'
 # The scripts are those whose commands were read against the stand-ins (checked.sh).
-. ./checked.sh || exit 1
 pinned . "$CHECKED"
 holds "$tmp/bin" 11
 holds "$tmp/host" 1
@@ -171,6 +173,11 @@ stops 'a line too many in checked.sh ends the test' pinned . "$CHECKED
 1 2 other.sh"
 ! as_named run.sh admin-setup.sh admin-verify.sh common.sh "$tmp/cases/root"
 check 'a further line that sets the install root is refused' $?
+for line in 'PATH+=:/opt/x' 'SPIKE_ROOT+=/x'; do
+    printf '%s\n' "$line" >"$tmp/cases/appended" || stop 'cannot write the failing cases'
+    ! as_named run.sh admin-setup.sh admin-verify.sh common.sh "$tmp/cases/appended"
+    check "a further line that adds to one of the two is refused: $line" $?
+done
 ! copied common.sh
 check 'a copy of common.sh without the PATH of the test is refused' $?
 ! redirected common.sh

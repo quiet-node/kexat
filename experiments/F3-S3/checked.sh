@@ -16,6 +16,13 @@ CHECKED='1658093912 9010 guest.sh
 3837785228 2680 probe.pl'
 CHECKED_HOST='3345323446 39025 host.sh'
 
+# A second net behind the lines above: each test lists the lines of a script that name PATH, command -p, an assignment
+# of SPIKE_ROOT or a folder of programs, and a form that this pattern misses rests on cksum and the reading.
+NAMES_A_PATH='(^|[^A-Za-z0-9_])PATH([^A-Za-z0-9_]|$)|command -p|SPIKE_ROOT\+?=|/(usr|bin|sbin|opt)([^A-Za-z0-9_.-]|$)'
+named_lines() { # files. Their lines that the pattern names, comment lines left out.
+    grep -hv '^[[:space:]]*#' "$@" | grep -E "$NAMES_A_PATH"
+}
+
 changed_scripts() { # folder, lines, then the files, by default those of this folder. Prints what to do and returns 1
     # unless the lines are those of the files.
     local now names folder="$1" lines="$2"
@@ -23,6 +30,7 @@ changed_scripts() { # folder, lines, then the files, by default those of this fo
     [ $# -gt 0 ] || set -- guest.sh common.sh run.sh admin-setup.sh admin-verify.sh probe.pl
     now=$(cd "$folder" && cksum "$@") && [ "$now" = "$lines" ] && return 0
     names=$(printf '%s\n%s\n' "$lines" "$now" | sort | uniq -u | awk '{ print $3 }' | sort -u | tr '\n' ' ')
+    names=${names% }
     echo "checked.sh does not fit the scripts (${names:-a line stands twice or out of order}): a script changed since its commands were read, or a line is missing or one too many. Read every command of the change, then update the line in experiments/F3-S3/checked.sh, in the same pull request."
     return 1
 }
