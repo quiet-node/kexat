@@ -5,8 +5,8 @@
 # Where it may run: experiments/README.md (PRD PD-98 and PD-152).
 # shellcheck disable=SC2016,SC2319 # quoted patterns are literal; $? is the status of the test just above
 set -u
-cd "$(dirname "$0")" || exit 2
-tmp=$(mktemp -d) || exit 2
+cd "$(dirname "$0")" || exit 1
+tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 failures=0
 
@@ -19,10 +19,52 @@ check() { # description, status of the test
     fi
 }
 
-stub() { # path, body
-    printf '#!/bin/sh\n%s\n' "$2" >"$1"
-    chmod +x "$1"
+# ---- The stops before a script or a part of one starts (PRD PD-152). Each ends the test with exit 1. ----
+stop() {
+    echo "FAILED: $1"
+    exit 1
 }
+stood() { # path, body
+    [ -n "$2" ] && printf '#!/bin/sh\n%s\n' "$2" | cmp -s - "$1" && [ -x "$1" ] ||
+        stop "not the stand-in that the test wrote: $1"
+}
+stub() { # path, body
+    printf '#!/bin/sh\n%s\n' "$2" >"$1" && chmod +x "$1" || stop "cannot write the stand-in: $1"
+    stood "$1" "$2"
+}
+linked() { # tool. bin/ gets a link to the real program of that name, which only computes or acts on what it is given.
+    local real
+    real=$(command -v "$1") && [[ $real == /* ]] && ln -s "$real" "$tmp/bin/$1" && [ "$tmp/bin/$1" -ef "$real" ] &&
+        [ -x "$tmp/bin/$1" ] || stop "no program behind bin/$1"
+}
+filed() { # path; the text is the input
+    local body
+    body=$(cat) && [ -n "$body" ] || stop "no text for: $1"
+    printf '%s\n' "$body" >"$1" && printf '%s\n' "$body" | cmp -s - "$1" || stop "cannot write: $1"
+}
+holds() { # folder, the number of files that the test put into it
+    local files=("$1"/*)
+    [ -e "${files[0]}" ] && [ "${#files[@]}" = "$2" ] || stop "$1 does not hold the $2 files of the test"
+}
+temporary() { # the TMPDIR of a shell
+    case $1 in "$tmp"/?*) [ -d "$1" ] && return ;; esac
+    stop "a shell would keep temporary files outside the folder of the test: $1"
+}
+copied() { # a copy of common.sh: all of it, then the PATH and the stamp of the test
+    [ -s "$1" ] && [ "$(tail -n 2 "$1")" = "PATH=$tmp/bin
+STAMP=$tmp/stamp" ] && sed '$d' "$1" | sed '$d' | cmp -s - common.sh
+}
+redirected() { # a copy of common.sh for the parts: its one install root is that of the test, and so is its last PATH
+    [ "$(grep -c 'SPIKE_ROOT=' "$1")" = 1 ] && grep -qxF "SPIKE_ROOT='$SPIKE_ROOT'" "$1" && [[ $SPIKE_ROOT == "$tmp"/?* ]] &&
+        ! grep -v '^#' "$1" | grep -qF /Library && [ "$(tail -n 1 "$1")" = "PATH=$tmp/run" ]
+}
+handed() { # a script made of parts: the last PATH that it sets is bin/ of the test
+    [ "$(grep '^PATH=' "$1" | tail -n 1)" = "PATH=$tmp/bin" ] || stop "$1 would search outside bin/ of the test"
+}
+# Every shell that the test starts gets this TMPDIR. bash 3.2 of macOS does not use it for here-documents:
+# those go to the temporary folder of the system.
+mkdir "$tmp/tmpdir" && export TMPDIR="$tmp/tmpdir" || stop 'no folder for temporary files'
+temporary "$(/bin/bash -c 'printf %s "${TMPDIR-}"')"
 
 lines() { # file, start of the first line, start of the line after the last. Prints nothing when that line is missing.
     awk -v first="$2" -v after="$3" 'index($0, first) == 1 { on = 1 } on && index($0, after) == 1 { found = 1; exit }
@@ -31,21 +73,116 @@ lines() { # file, start of the first line, start of the line after the last. Pri
 
 # ---- The refusals at the start of each script ----
 # Only the lines before the first real step run, then an exit. They find no command outside bin/.
-mkdir "$tmp/bin"
-for tool in awk dirname grep mkdir seq; do ln -s "$(command -v "$tool")" "$tmp/bin/$tool"; done
+mkdir "$tmp/bin" || stop 'no folder for the stand-ins'
+for tool in awk dirname grep mkdir seq; do linked "$tool"; done
 stub "$tmp/bin/sysctl" 'if [ "$*" = "-n kern.hv_vmm_present" ]; then echo "$GUEST"; fi'
 stub "$tmp/bin/stat" 'if [ -e "$3" ]; then echo "$STAMP_OWNER"; fi'
 stub "$tmp/bin/id" 'case $1 in -u) echo "$USER_ID" ;; *) echo "$GROUPS_OF_USER" ;; esac'
 stub "$tmp/bin/csrutil" 'echo "System Integrity Protection status: $SIP."'
+# bin/ holds these two from the start. The parts that call them put their own stand-in in place first.
+for tool in dscl dseditgroup; do stub "$tmp/bin/$tool" 'exit 1'; done
 { cat common.sh; printf 'PATH=%s\nSTAMP=%s\n' "$tmp/bin" "$tmp/stamp"; } >"$tmp/common.sh"
+copied "$tmp/common.sh" || stop 'not the copy of common.sh that the test made'
 opening() { # script, start of its first real step
     { lines "$1" '#!' "$2"; printf 'echo STARTED\nexit 0\n'; } | sed 's#-x /usr/bin/perl #-x "$PERL" #' >"$tmp/$1"
-    grep -q common.sh "$tmp/$1"
+    grep -q common.sh "$tmp/$1" && [ "$(tail -n 2 "$tmp/$1")" = $'echo STARTED\nexit 0' ]
     check "$1 still has the line that ends its refusals: $2" $?
 }
 opening run.sh OUT=
 opening admin-setup.sh 'umask 077'
 opening admin-verify.sh 'umask 077'
+
+# A dirname at the front of the caller's PATH notes each call. A copy must never reach it.
+mkdir "$tmp/host"
+stub "$tmp/host/dirname" "echo called >>'$tmp/host/calls'; exec '$tmp/bin/dirname' \"\$@\""
+# ---- The only PATH of the parts below, which start copies and parts of the scripts (PRD PD-152) ----
+# run/ holds by name the programs those parts use, which act only on what they are given. For each name that a
+# function of a part stands in for, it holds a file that notes the call, and its chmod notes a chmod +a. PATH finds
+# no program outside run/; only the stand-in functions of mktemp and rmdir call the system one, with command -p.
+mkdir "$tmp/run" || stop 'no folder for the programs of the parts'
+for tool in awk basename cat cmp cut date diff dirname find grep head id ls mkdir mv od rm seq shasum sort stat tail tee tr uuidgen wc; do
+    real=$(hash -r; PATH=/usr/bin:/bin:/usr/sbin:/sbin command -v "$tool") && [[ $real == /* ]] || stop "no program behind run/$tool"
+    stub "$tmp/run/$tool" "exec '$real' \"\$@\""
+done
+for tool in chown df hdiutil mdfind mktemp mount_apfs osascript rmdir sleep sw_vers tmutil umount xattr; do
+    stub "$tmp/run/$tool" "echo $tool >>'$tmp/missing'; exit 127"
+done
+real=$(hash -r; PATH=/usr/bin:/bin command -v chmod) && [[ $real == /* ]] || stop 'no program behind run/chmod'
+stub "$tmp/run/chmod" "[ \"\$1\" != +a ] || { echo chmod >>'$tmp/missing'; exit 127; }; exec '$real' \"\$@\""
+stood_in() { # the output files of a part. Stops the test when the part ran a name that a function of it should
+    # have taken, or a name that run/ does not hold; a script that discards an error message hides the second
+    [ ! -e "$tmp/missing" ] || { echo "FAILED: no stand-in for: $(sort -u "$tmp/missing" | xargs)"; exit 1; }
+    ! grep -r 'command not found' "$@" || { echo 'FAILED: a part ran a name that run/ does not hold'; exit 1; }
+}
+
+# The tree of the parts, and the copy of admin-verify.sh that checks it.
+SPIKE_ROOT="$tmp/KexatSpike"
+mkdir "$tmp/verify" && cp admin-verify.sh "$tmp/verify/" && cmp -s admin-verify.sh "$tmp/verify/admin-verify.sh" ||
+    stop 'no copy of admin-verify.sh'
+{
+    sed "s#^SPIKE_ROOT=.*#SPIKE_ROOT='$SPIKE_ROOT'#" common.sh
+    printf 'ACCOUNT=${OWNER:-%s}\nrequire_guest() { :; }\nrequire_root() { :; }\nmktemp() { command -p mktemp "%s/now.XXXXXX"; }\nPATH=%s\n' "$(id -un)" "$tmp" "$tmp/run"
+} >"$tmp/verify/common.sh"
+redirected "$tmp/verify/common.sh" || stop 'the parts would not use the install root and the PATH of the test'
+# A copy or a part finds a program only by the PATH that the test gives it. The verify/ copy and the parts that set
+# the install root work below that of the test. These are all the lines of run.sh, admin-setup.sh,
+# admin-verify.sh and common.sh that named_lines of checked.sh names (test-guest.sh lists those of guest.sh): perl, which no part starts; the word PATH in a comment behind finder(); the shell of a new account, which dscl
+# gets as text; and the lines of common.sh that set and export the PATH and set the install root.
+. ./checked.sh || exit 1
+filed "$tmp/named" <<'NAMED'
+[ -x /usr/bin/perl ] || die "/usr/bin/perl is missing in this guest"
+p() { /usr/bin/perl "$HERE/probe.pl" "$@"; }
+  finder() { # VERB PATH [NEW NAME]
+dscl . -create "/Users/$ACCOUNT" UserShell /usr/bin/false
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH LC_ALL=C
+SPIKE_ROOT="/Library/Application Support/KexatSpike"
+NAMED
+as_named() { # scripts
+    named_lines "$@" | cmp -s - "$tmp/named"
+}
+as_named run.sh admin-setup.sh admin-verify.sh common.sh ||
+    stop 'a script sets the search path or the install root, or names a program by its path, in a line that the test does not know'
+# The scripts are those whose commands were read against the stand-ins (checked.sh).
+pinned . "$CHECKED"
+holds "$tmp/bin" 11
+holds "$tmp/host" 1
+holds "$tmp/run" 40
+
+# Each stop, shown on a case that must end the test or be refused.
+stops() { # what is shown, then the command
+    local said status what=$1
+    shift
+    said=$("$@")
+    status=$?
+    [ "$status" = 1 ] && [[ $said == FAILED:* ]]
+    check "$what" $?
+}
+mkdir "$tmp/cases" && : >"$tmp/cases/empty" && printf '#!/bin/sh\nexit' >"$tmp/cases/cut" &&
+    chmod +x "$tmp/cases/empty" "$tmp/cases/cut" || stop 'cannot write the failing cases'
+stops 'a missing stand-in ends the test' stood "$tmp/cases/missing" 'exit 0'
+stops 'an empty stand-in ends the test' stood "$tmp/cases/empty" 'exit 0'
+stops 'a stand-in that is cut short ends the test' stood "$tmp/cases/cut" 'exit 0'
+stops 'a folder for temporary files outside that of the test ends it' temporary /tmp
+mkdir "$tmp/changed" && cp run.sh common.sh guest.sh admin-setup.sh admin-verify.sh probe.pl "$tmp/changed/" &&
+    echo 'kexat-new-call 2> /dev/null' >>"$tmp/changed/run.sh" &&
+    echo '    export SPIKE_ROOT=/Library/Other' >"$tmp/cases/root" || stop 'cannot write the failing cases'
+stops 'a changed script ends the test' pinned "$tmp/changed" "$CHECKED"
+stops 'a line that is missing in checked.sh ends the test' pinned . "$(echo "$CHECKED" | sed 1d)"
+stops 'a line too many in checked.sh ends the test' pinned . "$CHECKED
+1 2 other.sh"
+! as_named run.sh admin-setup.sh admin-verify.sh common.sh "$tmp/cases/root"
+check 'a further line that sets the install root is refused' $?
+for line in 'PATH+=:/opt/x' 'SPIKE_ROOT+=/x'; do
+    printf '%s\n' "$line" >"$tmp/cases/appended" || stop 'cannot write the failing cases'
+    ! as_named run.sh admin-setup.sh admin-verify.sh common.sh "$tmp/cases/appended"
+    check "a further line that adds to one of the two is refused: $line" $?
+done
+! copied common.sh
+check 'a copy of common.sh without the PATH of the test is refused' $?
+! redirected common.sh
+check 'a copy of common.sh with the install root of macOS is refused' $?
+[ "$failures" -eq 0 ] || exit 1
 
 used="$tmp/kexat-spike-F3-S3/used-stamps"
 starts() { # script, argument. The variables below change one part of the allowed environment.
@@ -68,9 +205,6 @@ starts run.sh fda
 check "run.sh starts in the allowed environment" $?
 [ "$(cat "$used")" = 1 ]
 check "run.sh uses up the stamp when it starts" $?
-# A dirname at the front of the caller's PATH notes each call. A copy must never reach it.
-mkdir "$tmp/host"
-stub "$tmp/host/dirname" "echo called >>'$tmp/host/calls'; exec '$tmp/bin/dirname' \"\$@\""
 PATH="$tmp/host:$PATH" starts run.sh fda && [ ! -e "$tmp/host/calls" ]
 check "the copied lines of run.sh take dirname from bin/, not from the caller's PATH" $?
 refuses 'no mode' 'usage' run.sh
@@ -110,19 +244,21 @@ if [ "$FAILS" = silent ]; then exit 0; fi
 if [ "$FAILS" = full ]; then seq -f "one %g" 450 499; exit 0; fi
 case $2:$3 in -list:/Users) echo "one 450"; echo "two 501" ;; -list:/Groups) echo "three 451"; echo "four 20" ;; esac'
 { echo 'set -euo pipefail'; cat "$tmp/common.sh"; lines admin-setup.sh new_id= dseditgroup; echo 'echo "chosen $new_id"'; } >"$tmp/number.sh"
-[ "$(FAILS=none /bin/bash "$tmp/number.sh" 2>&1)" = 'chosen 452' ]
+handed "$tmp/number.sh"
+[ "$(FAILS=none PATH="$tmp/bin" /bin/bash "$tmp/number.sh" 2>&1)" = 'chosen 452' ]
 check "admin-setup.sh takes the first number that no user and no group holds" $?
 for fails in /Users /Groups silent; do
-    FAILS=$fails /bin/bash "$tmp/number.sh" 2>&1 | grep -q '^REFUSED: cannot read the numbers in use'
+    FAILS=$fails PATH="$tmp/bin" /bin/bash "$tmp/number.sh" 2>&1 | grep -q '^REFUSED: cannot read the numbers in use'
     check "admin-setup.sh stops when a lookup of the numbers in use fails: $fails" $?
 done
-[ "$(FAILS=full /bin/bash "$tmp/number.sh" 2>&1)" = 'REFUSED: no free id from 450 to 499' ]
+[ "$(FAILS=full PATH="$tmp/bin" /bin/bash "$tmp/number.sh" 2>&1)" = 'REFUSED: no free id from 450 to 499' ]
 check "admin-setup.sh stops when every number is in use" $?
 
 # ---- The role account, made by the lines of admin-setup.sh ----
 for tool in dscl dseditgroup; do stub "$tmp/bin/$tool" "IFS='|'; echo \"$tool|\$*\" >>\"\$CALLS\""; done
 { echo 'set -euo pipefail'; cat "$tmp/common.sh"; echo 'new_id=452'; lines admin-setup.sh dseditgroup '# Closed to every other'; } >"$tmp/account.sh"
-CALLS="$tmp/account-calls.txt" /bin/bash "$tmp/account.sh" && [ "$(cat "$tmp/account-calls.txt")" = "$(cat <<'CALLS'
+handed "$tmp/account.sh"
+CALLS="$tmp/account-calls.txt" PATH="$tmp/bin" /bin/bash "$tmp/account.sh" && [ "$(cat "$tmp/account-calls.txt")" = "$(cat <<'CALLS'
 dseditgroup|-o|create|-n|.|-i|452|-r|Kexat spike F3-S3|_kxspike
 dscl|.|-create|/Users/_kxspike
 dscl|.|-create|/Users/_kxspike|UniqueID|452
@@ -139,11 +275,12 @@ check "admin-setup.sh makes the group and the hidden role account with no home, 
 # ---- The stops of admin-setup.sh when something of an earlier setup exists ----
 stub "$tmp/bin/dscl" '[ "$2:$3" = "-read:$EXISTS" ]'
 { echo 'set -euo pipefail'; cat "$tmp/common.sh"; echo 'SPIKE_ROOT=$ROOT'; lines admin-setup.sh 'if [ -e "$SPIKE_ROOT" ]' '# First number'; echo 'echo CLEAR'; } >"$tmp/exists.sh"
+handed "$tmp/exists.sh"
 ln -s "$tmp/none" "$tmp/dangling"
-[ "$(ROOT="$tmp/none" EXISTS=none /bin/bash "$tmp/exists.sh" 2>&1)" = CLEAR ]
+[ "$(ROOT="$tmp/none" EXISTS=none PATH="$tmp/bin" /bin/bash "$tmp/exists.sh" 2>&1)" = CLEAR ]
 check "admin-setup.sh goes on when no install root, user or group exists" $?
 while read -r root exists words; do
-    answer=$(ROOT="$tmp/$root" EXISTS="$exists" /bin/bash "$tmp/exists.sh" 2>&1)
+    answer=$(ROOT="$tmp/$root" EXISTS="$exists" PATH="$tmp/bin" /bin/bash "$tmp/exists.sh" 2>&1)
     [[ $answer == "REFUSED: $words already exists" ]]
     check "admin-setup.sh stops: $words already exists" $?
 done <<CASES
@@ -153,34 +290,7 @@ none /Users/_kxspike user _kxspike
 none /Groups/_kxspike group _kxspike
 CASES
 
-# ---- The only PATH of the parts below, which start copies and parts of the scripts (PRD PD-152) ----
-# run/ holds by name the programs those parts use, which act only on what they are given. For each name that a
-# function of a part stands in for, it holds a file that notes the call, and its chmod notes a chmod +a. PATH finds
-# no program outside run/; only the stand-in functions of mktemp and rmdir call the system one, with command -p.
-mkdir "$tmp/run"
-for tool in awk basename cat cmp cut date diff dirname find grep head id ls mkdir mv od rm seq shasum sort stat tail tee tr uuidgen wc; do
-    real=$(hash -r; PATH=/usr/bin:/bin:/usr/sbin:/sbin command -v "$tool") || exit 2
-    stub "$tmp/run/$tool" "exec '$real' \"\$@\""
-done
-for tool in chown df hdiutil mdfind mktemp mount_apfs osascript rmdir sleep sw_vers tmutil umount xattr; do
-    stub "$tmp/run/$tool" "echo $tool >>'$tmp/missing'; exit 127"
-done
-real=$(hash -r; PATH=/usr/bin:/bin command -v chmod) || exit 2
-stub "$tmp/run/chmod" "[ \"\$1\" != +a ] || { echo chmod >>'$tmp/missing'; exit 127; }; exec '$real' \"\$@\""
-stood_in() { # the output files of a part. Stops the test when the part ran a name that a function of it should
-    # have taken, or a name that run/ does not hold; a script that discards an error message hides the second
-    [ ! -e "$tmp/missing" ] || { echo "FAILED: no stand-in for: $(sort -u "$tmp/missing" | xargs)"; exit 1; }
-    ! grep -r 'command not found' "$@" || { echo 'FAILED: a part ran a name that run/ does not hold'; exit 1; }
-}
-
-# ---- The tree, made by the lines of admin-setup.sh, and a copy of admin-verify.sh that checks it ----
-SPIKE_ROOT="$tmp/KexatSpike"
-mkdir "$tmp/verify"
-cp admin-verify.sh "$tmp/verify/"
-{
-    sed "s#^SPIKE_ROOT=.*#SPIKE_ROOT='$SPIKE_ROOT'#" common.sh
-    printf 'ACCOUNT=${OWNER:-%s}\nrequire_guest() { :; }\nrequire_root() { :; }\nmktemp() { command -p mktemp "%s/now.XXXXXX"; }\nPATH=%s\n' "$(id -un)" "$tmp" "$tmp/run"
-} >"$tmp/verify/common.sh"
+# ---- The tree, made by the lines of admin-setup.sh, and the copy of admin-verify.sh that checks it ----
 {
     printf 'set -eu\n. "%s/verify/common.sh"\numask 077\nnew_id=452\nchown() { :; }\nxattr() { :; }\nmodes=%s/root-modes\n' "$tmp" "$tmp"
     # Before each command once the install root exists, functions included, its mode and the command's first line.
@@ -192,10 +302,11 @@ TRACE
     # To the end of the script; only the final listing, which names a folder of macOS only, does not run.
     sed -n '/^# Closed to every other/,$p' admin-setup.sh | sed 's/^ls -lde /: &/'
 } >"$tmp/setup.sh"
+grep -qxF ". \"$tmp/verify/common.sh\"" "$tmp/setup.sh" || stop 'setup.sh would not use the install root of the test'
 PATH="$tmp/run" /bin/bash "$tmp/setup.sh" >"$tmp/log.txt" 2>&1
 status=$?
 stood_in "$tmp/log.txt"
-[ "$status" = 0 ] || { cat "$tmp/log.txt"; exit 2; }
+[ "$status" = 0 ] || { cat "$tmp/log.txt"; exit 1; }
 [ -n "$(ls "$SPIKE_ROOT/data")" ] && [ -z "$(find "$SPIKE_ROOT/data" \( -type d ! -perm 0700 -o -type f ! -perm 0600 \))" ]
 check "admin-setup.sh closes every folder and file of data/" $?
 # Every command after the mkdir ran with the root at 0700, and the one that opens it is the last change: after it
@@ -285,7 +396,7 @@ printf 'dev 1\ndata 2\nkey 3\nopenkey 4\n' >"$tmp/hints"
 # ---- Stubs for the checks. They refuse everything on data/, and on every target what BROKEN names. ----
 # ALLOWED names what works on data/ too, FAULT what fails with an error that is no refusal, and SILENT what Finder
 # answers with nothing and no error.
-cat >"$tmp/stubs.sh" <<'STUBS'
+filed "$tmp/stubs.sh" <<'STUBS'
 set -u
 shopt -s extglob
 HINTS="$TMP/hints" SPIKE_ROOT="$TMP/KexatSpike"
@@ -351,6 +462,7 @@ osascript() { # - VERB PATH [NEW NAME]
     esac
 }
 STUBS
+[ "$(tail -n 1 "$tmp/stubs.sh")" = '}' ] || stop 'the functions that stand in are not whole'
 
 part() { sed -n "$1" run.sh; }
 {
@@ -379,10 +491,15 @@ part() { sed -n "$1" run.sh; }
     echo 'fi'
     part '/^# ---- Summary/,$p'
 } >"$tmp/grant.sh"
+# Each part starts with all the functions that stand in, and none of them starts probe.pl.
+for name in calls finder grant; do
+    head -n $(($(wc -l <"$tmp/stubs.sh"))) "$tmp/$name.sh" | cmp -s - "$tmp/stubs.sh" || stop "$name.sh lacks a function that stands in"
+    grep -qF probe.pl "$tmp/$name.sh"
+    [ $? = 1 ] || stop "$name.sh would start probe.pl, or cannot be read"
+done
 
 run_part() { # part, what fails on every target, what works on data/ too, whether an undo works
-    rm -rf "$tmp/out" "$tmp/KexatSpike"
-    cp -R "$tmp/tree" "$tmp/KexatSpike"
+    rm -rf "$tmp/out" "$tmp/KexatSpike" && cp -R "$tmp/tree" "$tmp/KexatSpike" || stop 'no fresh tree for the part'
     PATH="$tmp/run" TMP="$tmp" OUT="$tmp/out" HOME="$tmp/out/home" BROKEN="$2" ALLOWED="${3:-none}" FAULT="${FAULT:-none}" SILENT="${SILENT:-none}" UNDO="${4:-yes}" /bin/bash "$tmp/$1.sh" >"$tmp/log.txt" 2>&1
     stood_in "$tmp/log.txt" "$tmp/out/raw"
 }

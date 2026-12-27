@@ -71,6 +71,11 @@ def hermetic_env():
 ENV = hermetic_env()
 
 
+LINK_A, LINK_B = "1" * 40, "2" * 40
+GITLINK_PATH = "scripts/s"
+GITMODULES = f'[submodule "s"]\n\tpath = {GITLINK_PATH}\n\turl = ./s\n\tignore = all\n'
+
+
 class Repo:
     """A temporary repository whose commits are built from the index alone."""
 
@@ -92,6 +97,12 @@ class Repo:
         else:
             self.git("read-tree", "--empty")
         for path, data in changes.items():
+            if data is None:
+                self.git("rm", "--cached", "-q", "--", path)
+                continue
+            if isinstance(data, tuple):
+                self.git("update-index", "--add", "--cacheinfo", f"160000,{data[1]},{path}")
+                continue
             sha = self.git("hash-object", "-w", "--stdin", stdin=data.encode()).decode().strip()
             self.git("update-index", "--add", "--cacheinfo", f"100644,{sha},{path}")
         tree = self.git("write-tree").decode().strip()
@@ -184,6 +195,14 @@ CASES = [
 ]
 
 
+# Derives S3 only when the gitlink is among the changed paths.
+GITLINK_STUB = f"""import sys
+from pathlib import Path
+paths = Path(sys.argv[-2]).read_bytes().split(b"\\0")
+print("HIGHEST\\t" + ("S3" if b"{GITLINK_PATH}" in paths else "S0") + "\\t-")
+"""
+
+
 class CheckPrBodyTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -212,6 +231,20 @@ class CheckPrBodyTest(unittest.TestCase):
     def check(self, title, body, derived="S0", head=None):
         self.event.write_text(json.dumps({"pull_request": {"title": title, "body": body}}), encoding="utf-8")
         return self.run_check(str(self.event), self.bases[derived], head or self.heads[derived])
+
+    def gitlink_cases(self, parent):
+        """Return (name, old commit, new commit) for a gitlink added, changed and removed, with the
+        work tree's .gitmodules telling git to ignore it."""
+        linked = self.repo.build(parent, {GITLINK_PATH: ("gitlink", LINK_A)})
+        cases = (
+            ("added", parent, linked),
+            ("changed", linked, self.repo.build(linked, {GITLINK_PATH: ("gitlink", LINK_B)})),
+            ("removed", linked, self.repo.build(linked, {GITLINK_PATH: None})),
+        )
+        modules = Path(self.repo.root, ".gitmodules")
+        modules.write_text(GITMODULES, encoding="utf-8")
+        self.addCleanup(modules.unlink)
+        return cases
 
     def test_cases(self):
         for name, title, body, derived, expected in CASES:
@@ -244,6 +277,19 @@ class CheckPrBodyTest(unittest.TestCase):
         self.assertEqual(code, 1, output)
         code, output = self.check("Add", S2_BODY, "S2", head)
         self.assertEqual(code, 0, output)
+
+    def test_gitmodules_cannot_hide_a_gitlink(self):
+        parent = self.repo.build(self.bases["absent"], {CLASSIFIER: GITLINK_STUB})
+        for name, old, new in self.gitlink_cases(parent):
+            with self.subTest(name):
+                # The second file keeps the path list non-empty when git drops the gitlink.
+                head = self.repo.build(new, {"docs/change.md": "x\n"})
+                self.event.write_text(
+                    json.dumps({"pull_request": {"title": "Add", "body": "Security class: S0\n"}}), encoding="utf-8"
+                )
+                code, output = self.run_check(str(self.event), old, head)
+                self.assertEqual(code, 1, output)
+                self.assertIn("derived class S3", output)
 
     def test_absent_classifier_is_reported(self):
         code, output = self.check("Add", NEXT_LINE, "absent")

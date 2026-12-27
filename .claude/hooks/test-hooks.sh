@@ -1132,6 +1132,28 @@ git -c commit.gpgsign=false commit --quiet -m change
 run stop-checks.sh "$(stop false)"
 check "a committed change to crate b, clean working tree: found against the merge base" 0 stdout "cargo test --workspace --locked"
 
+# A gitlink on a harness path that the hook counts at once, added, moved or removed by the change under test.
+for change in added moved removed; do
+  make_ws b-fails
+  mkdir -p .cargo/sub
+  if [ "$change" != added ]; then
+    git update-index --add --cacheinfo "160000,1111111111111111111111111111111111111111,.cargo/sub"
+    base_commit
+  fi
+  case "$change" in
+    added) git update-index --add --cacheinfo "160000,1111111111111111111111111111111111111111,.cargo/sub" ;;
+    moved) git update-index --cacheinfo "160000,2222222222222222222222222222222222222222,.cargo/sub" ;;
+    removed)
+      git update-index --force-remove .cargo/sub
+      rmdir .cargo/sub
+      ;;
+  esac
+  git -c commit.gpgsign=false commit --quiet -m change
+  printf '[submodule "sub"]\n\tpath = .cargo/sub\n\turl = ./sub\n\tignore = all\n' >.gitmodules
+  run stop-checks.sh "$(stop false)"
+  check "a gitlink $change on a harness path that .gitmodules says to ignore still counts as changed: the tests run" 0 stdout "cargo test --workspace --locked"
+done
+
 # Cargo.lock changes by mode only, since --locked refuses a lock file whose text differs from the one cargo writes.
 for f in Cargo.toml Cargo.lock .cargo/config.toml tools/x.rs clippy.toml rustfmt.toml; do
   make_ws b-fails

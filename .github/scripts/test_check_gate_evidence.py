@@ -3,6 +3,7 @@
 The ignored-test markers are built from parts, so this file does not add markers itself.
 """
 
+import importlib.util
 import os
 import subprocess
 import sys
@@ -49,6 +50,11 @@ def hermetic_env():
 ENV = hermetic_env()
 
 
+LINK_A, LINK_B = "1" * 40, "2" * 40
+GITLINK_PATH = "scripts/s"
+VECTOR_LINK_PATH = "Vectors/s"
+
+
 class Repo:
     """A temporary repository whose commits are built from the index alone."""
 
@@ -78,6 +84,8 @@ class Repo:
         for path, change in changes.items():
             if change is None:
                 self.git("rm", "--cached", "-q", "--", path)
+            elif isinstance(change, tuple) and change[0] == "gitlink":
+                self.git("update-index", "--add", "--cacheinfo", f"160000,{change[1]},{path}")
             elif isinstance(change, tuple) and change[0] == "symlink":
                 self.git("rm", "--cached", "-q", "--ignore-unmatch", "--", path)
                 self.stage(path, change[1], mode="120000")
@@ -233,6 +241,13 @@ CASES = [
 ]
 
 
+def load_check_module():
+    spec = importlib.util.spec_from_file_location("check_gate_evidence_under_test", CHECK)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 class GateEvidenceTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -243,6 +258,20 @@ class GateEvidenceTest(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
+
+    def gitlink_cases(self, path):
+        """Return (name, old commit, new commit) for a gitlink at path added, changed and removed,
+        with the work tree's .gitmodules telling git to ignore it."""
+        linked = self.repo.build(self.base, {path: ("gitlink", LINK_A)})
+        cases = (
+            ("added", self.base, linked),
+            ("changed", linked, self.repo.build(linked, {path: ("gitlink", LINK_B)})),
+            ("removed", linked, self.repo.build(linked, {path: None})),
+        )
+        modules = Path(self.repo.root, ".gitmodules")
+        modules.write_text(f'[submodule "s"]\n\tpath = {path}\n\turl = ./s\n\tignore = all\n', encoding="utf-8")
+        self.addCleanup(modules.unlink)
+        return cases
 
     def test_cases(self):
         for name, changes, expected in CASES:
@@ -268,6 +297,29 @@ class GateEvidenceTest(unittest.TestCase):
         code, output = run_check(self.repo.root, self.base, head)
         self.assertEqual(code, 1, output)
         self.assertIn('"tests/new\\nline.rs"', output)
+
+    def test_gitmodules_cannot_hide_a_gitlink(self):
+        module = load_check_module()
+        self.addCleanup(os.chdir, os.getcwd())
+        cases = self.gitlink_cases(GITLINK_PATH)
+        os.chdir(self.repo.root)
+        for name, old, new in cases:
+            with self.subTest(name):
+                self.assertIn(GITLINK_PATH, [entry[0] for entry in module.changed_entries(old, new)])
+
+    def test_gitmodules_cannot_change_a_gate_gitlink_verdict(self):
+        module = load_check_module()
+        self.addCleanup(os.chdir, os.getcwd())
+        # An added gitlink weakens nothing, so only the listing shows that it was seen.
+        expected = {"added": (0, "passed"), "changed": (1, "cannot be measured"), "removed": (1, "deleted")}
+        cases = self.gitlink_cases(VECTOR_LINK_PATH)
+        os.chdir(self.repo.root)
+        for name, old, new in cases:
+            with self.subTest(name):
+                self.assertIn(VECTOR_LINK_PATH, [entry[0] for entry in module.changed_entries(old, new)])
+                code, output = run_check(self.repo.root, old, new)
+                self.assertEqual(code, expected[name][0], output)
+                self.assertIn(expected[name][1], output)
 
     def test_unknown_base_exits_2(self):
         code, output = run_check(self.repo.root, "0" * 40, self.base)
