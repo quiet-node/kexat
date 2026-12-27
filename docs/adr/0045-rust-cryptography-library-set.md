@@ -191,6 +191,7 @@ The content of this amendment is Proposed with ADR 0057 and is accepted only wit
    - `algorithm` is `SHA1`, `SHA256` or `SHA512`, compared without regard to ASCII letter case. `digits` is `6`, `7` or `8`, and `period` is `30` or `60`: these characters and no others, so `06` and an empty value are refused.
    - The cap of 256 bytes on the base32 text counts after percent-decoding.
    - Every refusal is a typed error that carries no byte of the address. In an import, a seed that is refused for any of these reasons is left out and the login is imported without it, as the ADR 0059 import rules say for a seed outside the 0.1 set.
+   - Vectors for this step: `Digits=8`; `secret` together with `Secret`; a trailing `&`; a piece without `=`; an empty label; a `+` in the secret; `%3D` padding; a parameter given twice; an address of 4,096 bytes and one of 4,097.
 
 **Evidence.**
 
