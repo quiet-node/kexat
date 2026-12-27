@@ -22,7 +22,7 @@ This guide removes what a spike leaves behind and checks that it is gone. It exi
 **The scripts** of the owner are fetched into a new folder and compared with the SHA-256 values below before one of them is run: once before the run, and once more after it, before anything else of this guide, because the run can have changed the first copies. No clone and no git is needed. Copy the command from this page on `main` at github.com, opened in the browser: not from a chat message, a ticket, a comment or a file in the test account. Paste it into a Terminal window of the test account:
 
 ```sh
-commit='<commit>'
+commit='853deafb3582f0165e7d6c0510898a0a498a729e'
 folder="$(mktemp -d "$HOME/kexat-scripts.XXXXXX")" && cd "$folder" &&
 curl --proto '=https' -fsS --remote-name-all "https://raw.githubusercontent.com/quiet-node/kexat/$commit/experiments/{host.sh,verify-clean.sh,check-report.sh}" &&
 shasum -a 256 -c << 'EOF'
@@ -188,7 +188,7 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 ### 4.14 Other files in the home
 
 - **Remove.** Delete the build output, results and screenshots of the run once the report holds what it needs, its downloads (with any disk image still open), the settings and data folders of the spike apps in `~/Library`, the lines of the guest and test servers in the list of known SSH hosts (`ssh-keygen -R <address>`, then delete the copy `known_hosts.old` that it leaves beside the list), and the commands of the run in the shell history. Clear and close the Terminal windows that showed a guest password. Then empty the Trash. Delete each older folder `~/kexat-scripts.*` by its exact name: only the one that was fetched after the run is still used. A clone of this repository can stay if `git status --short --ignored` prints nothing in it but the report of the run.
-- **Check.** The comparison, run again now, leaves no line that belongs to the run, `find ~ -iname '*kexat*' -print` shows nothing but that clone, the folder of the scripts in use and crash reports (row 18), and Desktop, Documents, Downloads and the Trash hold nothing of the run.
+- **Check.** A clone of this repository may stay only if `git status --short --ignored`, run in it now, prints nothing but the report of the run. Apart from such a clone, the comparison, run again now, leaves no line that belongs to the run, `find ~ -iname '*kexat*' -print` shows nothing but the folder of the scripts in use and crash reports (row 18), and Desktop, Documents and Downloads hold nothing of the run. The Trash holds nothing of the run, a clone included.
 
 ### 4.15 Files outside the home
 
