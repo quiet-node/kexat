@@ -7,8 +7,8 @@
 # that folder. What the real scripts and macOS print is not tested here.
 # shellcheck disable=SC2016,SC2319 # quoted patterns are literal; $? is the status of the test just above
 set -u
-cd "$(dirname "$0")" || exit 2
-tmp=$(mktemp -d) || exit 2
+cd "$(dirname "$0")" || exit 1
+tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export CALLS="$tmp/calls" RIGHT="$tmp/right" COUNT="$tmp/count"
 failures=0
@@ -39,7 +39,8 @@ temporary() { # the TMPDIR of a shell
     case $1 in "$tmp"/?*) [ -d "$1" ] && return ;; esac
     stop "a shell would keep temporary files outside the folder of the test: $1"
 }
-# Every shell that the test starts keeps its own temporary files in the folder of the test.
+# Every shell that the test starts gets this TMPDIR. bash 3.2 of macOS does not use it for here-documents:
+# those go to the temporary folder of the system.
 mkdir "$tmp/tmpdir" && export TMPDIR="$tmp/tmpdir" || stop 'no folder for temporary files'
 temporary "$(/bin/sh -c 'printf %s "${TMPDIR-}"')"
 
@@ -171,7 +172,7 @@ run() { # mode. The variables above change one part of the allowed environment.
         stop "guest.sh $* calls only the commands that the test knows: $(grep -m 1 'command not found' "$tmp/said.txt")"
     fi
     if grep -q '^UNEXPECTED ' "$CALLS"; then
-        check "guest.sh $* only reads with sysctl and id: $(grep -m 1 '^UNEXPECTED ' "$CALLS")" 1
+        stop "guest.sh $* only reads with sysctl and id: $(grep -m 1 '^UNEXPECTED ' "$CALLS")"
     fi
 }
 export_only() { # NAME=value, mode

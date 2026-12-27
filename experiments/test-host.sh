@@ -8,10 +8,10 @@
 # expects of them, and the faults that the cases name.
 set -u
 unset CDPATH
-here="$(cd "$(dirname "$0")" && pwd)" || exit 2
-work="$(mktemp -d)" || exit 2
+here="$(cd "$(dirname "$0")" && pwd)" || exit 1
+work="$(mktemp -d)" || exit 1
 trap 'rm -rf "$work"' EXIT
-cd "$work" || exit 2
+cd "$work" || exit 1
 mkdir -p bin scripts Applications Volumes/UTM/UTM.app/Contents/Resources/qemu
 echo app > Volumes/UTM/UTM.app/Contents/Info.plist
 echo firmware > Volumes/UTM/UTM.app/Contents/Resources/qemu/hppa-firmware.img
@@ -48,7 +48,8 @@ temporary() { # the TMPDIR of a shell
     case $1 in "$work"/?*) [ -d "$1" ] && return ;; esac
     stop "a shell would keep temporary files outside the folder of the test: $1"
 }
-# Every shell that the test starts keeps its own temporary files in the folder of the test.
+# Every shell that the test starts gets this TMPDIR. bash 3.2 of macOS does not use it for here-documents:
+# those go to the temporary folder of the system.
 mkdir "$work/tmpdir" && TMPDIR="$work/tmpdir" && export TMPDIR || stop 'no folder for temporary files'
 temporary "$(/bin/sh -c 'printf %s "${TMPDIR-}"')"
 
@@ -59,7 +60,8 @@ sed -e "s#^PATH=.*#PATH=$work/bin#" -e 's#/\^\\/Volumes\\//#/\\/Volumes\\//#' \
 [ "$(diff "$here/host.sh" scripts/host.sh | grep -c '^>')" = 3 ] &&
     [ "$(diff "$here/host.sh" scripts/host.sh | grep -c '^<')" = 3 ] && [ "$(grep -c 'PATH=' scripts/host.sh)" = 1 ] &&
     grep -qx "PATH=$work/bin" scripts/host.sh && ! grep -q 'command -p' scripts/host.sh &&
-    [ "$(grep -v '^ *#' scripts/host.sh | grep -oE '/(usr|bin|sbin|opt)/[^ "]*')" = /bin/sh ]
+    [ "$(grep -v '^ *#' scripts/host.sh | grep -oE '/(usr|bin|sbin|opt)/[^ "]*')" = /bin/sh ] &&
+    [ "$(grep -cF "$work/Applications/UTM.app; do" scripts/host.sh)" = 1 ] && [ "$(grep -cF '/\/Volumes\//' scripts/host.sh)" = 1 ]
 check "the copy differs from host.sh in the three lines for the test, and finds commands only in bin/" $?
 # Otherwise the copy could reach the real commands of the machine.
 [ "$failures" -eq 0 ] || exit 1

@@ -5,8 +5,8 @@
 # Where it may run: experiments/README.md (PRD PD-98 and PD-152).
 # shellcheck disable=SC2016,SC2319 # quoted patterns are literal; $? is the status of the test just above
 set -u
-cd "$(dirname "$0")" || exit 2
-tmp=$(mktemp -d) || exit 2
+cd "$(dirname "$0")" || exit 1
+tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 failures=0
 
@@ -61,7 +61,8 @@ redirected() { # a copy of common.sh for the parts: its one install root is that
 handed() { # a script made of parts: the last PATH that it sets is bin/ of the test
     [ "$(grep '^PATH=' "$1" | tail -n 1)" = "PATH=$tmp/bin" ] || stop "$1 would search outside bin/ of the test"
 }
-# Every shell that the test starts keeps its own temporary files in the folder of the test.
+# Every shell that the test starts gets this TMPDIR. bash 3.2 of macOS does not use it for here-documents:
+# those go to the temporary folder of the system.
 mkdir "$tmp/tmpdir" && export TMPDIR="$tmp/tmpdir" || stop 'no folder for temporary files'
 temporary "$(/bin/bash -c 'printf %s "${TMPDIR-}"')"
 
@@ -126,6 +127,20 @@ redirected "$tmp/verify/common.sh" || stop 'the parts would not use the install 
 # Neither admin script sets the install root or the search path again.
 grep -qE '^[[:space:]]*(SPIKE_ROOT|PATH)=' admin-setup.sh admin-verify.sh
 [ $? = 1 ] || stop 'an admin script sets SPIKE_ROOT or PATH itself, or cannot be read'
+# A copy or a part finds a program only by the PATH that the test gives it. These are all the lines of the scripts
+# that set a search path or name a program by its path: the first lines; perl, which no part starts; the shell of a
+# new account, which dscl gets as text; and the PATH of common.sh, which each copy sets again.
+filed "$tmp/named" <<'NAMED'
+#!/bin/bash
+[ -x /usr/bin/perl ] || die "/usr/bin/perl is missing in this guest"
+p() { /usr/bin/perl "$HERE/probe.pl" "$@"; }
+#!/bin/bash
+dscl . -create "/Users/$ACCOUNT" UserShell /usr/bin/false
+#!/bin/bash
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+NAMED
+grep -hE 'PATH=|command -p|/(usr|s?bin)/' run.sh admin-setup.sh admin-verify.sh common.sh | cmp -s - "$tmp/named" ||
+    stop 'a script sets a search path or names a program by its path, in a line that the test does not know'
 holds "$tmp/bin" 11
 holds "$tmp/host" 1
 holds "$tmp/run" 40
@@ -273,7 +288,7 @@ grep -qxF ". \"$tmp/verify/common.sh\"" "$tmp/setup.sh" || stop 'setup.sh would 
 PATH="$tmp/run" /bin/bash "$tmp/setup.sh" >"$tmp/log.txt" 2>&1
 status=$?
 stood_in "$tmp/log.txt"
-[ "$status" = 0 ] || { cat "$tmp/log.txt"; exit 2; }
+[ "$status" = 0 ] || { cat "$tmp/log.txt"; exit 1; }
 [ -n "$(ls "$SPIKE_ROOT/data")" ] && [ -z "$(find "$SPIKE_ROOT/data" \( -type d ! -perm 0700 -o -type f ! -perm 0600 \))" ]
 check "admin-setup.sh closes every folder and file of data/" $?
 # Every command after the mkdir ran with the root at 0700, and the one that opens it is the last change: after it
@@ -466,8 +481,7 @@ for name in calls finder grant; do
 done
 
 run_part() { # part, what fails on every target, what works on data/ too, whether an undo works
-    rm -rf "$tmp/out" "$tmp/KexatSpike"
-    cp -R "$tmp/tree" "$tmp/KexatSpike"
+    rm -rf "$tmp/out" "$tmp/KexatSpike" && cp -R "$tmp/tree" "$tmp/KexatSpike" || stop 'no fresh tree for the part'
     PATH="$tmp/run" TMP="$tmp" OUT="$tmp/out" HOME="$tmp/out/home" BROKEN="$2" ALLOWED="${3:-none}" FAULT="${FAULT:-none}" SILENT="${SILENT:-none}" UNDO="${4:-yes}" /bin/bash "$tmp/$1.sh" >"$tmp/log.txt" 2>&1
     stood_in "$tmp/log.txt" "$tmp/out/raw"
 }
