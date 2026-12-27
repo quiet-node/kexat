@@ -366,12 +366,15 @@ class Floor(unittest.TestCase):
             "z": "S3 maintainer *.z",
             "x": "S2 maintainer *.x",
             "n": "S2 maintainer Z.toml",
+            "d": "S1 - /d",
+            "w": "S2 - /w/",
+            "p": "S0 maintainer /p/",
         }
         # Stronger rules elsewhere, which must not stand in for the held ones.
         others = ["S3 maintainer /b/", "S3 maintainer /a/t/", "S3 maintainer *.y"]
         floors = {
-            "FLOOR": (("c/f.z", 3, True), ("a/s/f.x", 2, True)),
-            "FOLDER_FLOOR": (("c", 3, True), ("a/s", 2, True)),
+            "FLOOR": (("c/f.z", 3, True), ("a/s/f.x", 2, True), ("d", 1, False)),
+            "FOLDER_FLOOR": (("c", 3, True), ("a/s", 2, True), ("w", 2, False), ("p", 0, True)),
             "NAME_FLOOR": (("*.z", 3, True), ("*.x", 2, True), ("Z.toml", 2, True)),
         }
         low = ["a/s/f.x", "folder a/s/", "name *.x", "name Z.toml"]
@@ -385,6 +388,16 @@ class Floor(unittest.TestCase):
                 ({"a": "S2 maintainer /a/s/f.x\nS2 maintainer /a/s/sub/"}, ["folder a/s/"]),
                 ({"x": "S2 maintainer /a/s/f.x"}, ["name *.x"]),
                 ({"n": "S2 maintainer /a/s/Z.toml"}, ["name Z.toml"]),
+                ({"n": "S2 maintainer /Z.toml"}, ["name Z.toml"]),
+                # A single path with a low class and no approval.
+                ({"d": "S0 - /d"}, ["d"]),
+                # A folder that holds a class only, and one that holds approval only.
+                ({"w": "S1 - /w/"}, ["folder w/"]),
+                ({"p": "S0 - /p/"}, ["folder p/"]),
+                # A name that only looks like the held one.
+                ({"n": "S2 maintainer toml"}, ["name Z.toml"]),
+                ({"n": "S2 maintainer Z.toml.bak"}, ["name Z.toml"]),
+                ({"n": "S2 maintainer z.toml"}, ["name Z.toml"]),
             ):
                 with self.subTest(changed=changed):
                     lines = "\n".join({**held, **changed}.values()).split("\n")
