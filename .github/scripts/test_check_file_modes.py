@@ -15,6 +15,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 CHECK = Path(__file__).resolve().with_name("check_file_modes.py")
 HARNESS = Path(__file__).resolve().parents[1] / "workflows" / "harness.yml"
@@ -93,11 +94,11 @@ class RepoCase(unittest.TestCase):
         return self.git("commit-tree", tree, "-m", "fixture").decode().strip()
 
     def build(self, files):
-        """Commit a tree that holds exactly FILES, a mapping of path to text or (mode, text)."""
+        """Commit a tree that holds exactly FILES, a mapping of path to text or (mode, text). The text of a submodule link is the commit it names; an empty one names no object."""
         self.git("read-tree", "--empty")
         for path, data in files.items():
             mode, text = data if isinstance(data, tuple) else ("100644", data)
-            sha = ABSENT if mode == "160000" else self.blob(text)
+            sha = (text or ABSENT) if mode == "160000" else self.blob(text)
             self.git("update-index", "--add", "--cacheinfo", f"{mode},{sha},{path}")
         return self.commit_tree(self.git("write-tree").decode().strip())
 
@@ -191,6 +192,16 @@ class CheckFileModesTest(RepoCase):
         self.assertEqual(code, 2, output.getvalue())
         self.assertIn("larger than 60 bytes", output.getvalue())
 
+    def test_a_git_that_hangs_while_its_output_is_read_is_stopped(self):
+        stand_in = self.runner_temp / "git"
+        stand_in.write_text("#!/bin/sh\nexec sleep 20\n")
+        stand_in.chmod(0o755)
+        module = load_check()
+        module.GIT_TIMEOUT_SECONDS = 1
+        with mock.patch.dict(os.environ, {"PATH": f"{self.runner_temp}{os.pathsep}{os.environ['PATH']}"}):
+            with self.assertRaisesRegex(module.CheckError, "git ls-tree failed"):
+                module.git(100, "ls-tree")
+
 
 class HarnessStepCase(RepoCase):
     def run_step(self, name, base, head, **env):
@@ -254,6 +265,8 @@ class BaseTestsStepTest(HarnessStepCase):
             "folder": {f"{BASE_TEST}/inner": "test"},
             "symbolic link": {BASE_TEST: ("120000", "a"), "a": "a"},
             "submodule link": {BASE_TEST: ("160000", "")},
+            # git cat-file -e finds this one, so only the question for a regular file refuses it.
+            "submodule link to a commit of the repository": {BASE_TEST: ("160000", self.build({"a": "a"}))},
         }
         for name, files in cases.items():
             with self.subTest(name):

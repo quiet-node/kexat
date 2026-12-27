@@ -18,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 
 # -I keeps the folder of this file off the import path. Appended, so nothing in it hides a standard module.
 sys.dont_write_bytecode = True
@@ -41,12 +42,18 @@ def git(cap, *args):
     """Run git and return at most CAP bytes of its standard output, failing when there is more."""
     try:
         with subprocess.Popen(["git", *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
-            out = process.stdout.read(cap + 1)
-            if len(out) > cap:
-                process.kill()
-                raise CheckError(f"the output of git {args[0]} is larger than {cap} bytes")
-            code = process.wait(timeout=GIT_TIMEOUT_SECONDS)
-    except (OSError, subprocess.TimeoutExpired) as err:
+            # A timer, since the limit must also end a read that waits for a git that hangs.
+            timer = threading.Timer(GIT_TIMEOUT_SECONDS, process.kill)
+            timer.start()
+            try:
+                out = process.stdout.read(cap + 1)
+                if len(out) > cap:
+                    process.kill()
+                    raise CheckError(f"the output of git {args[0]} is larger than {cap} bytes")
+                code = process.wait()
+            finally:
+                timer.cancel()
+    except OSError as err:
         raise CheckError(f"git {args[0]} could not run") from err
     if code != 0:
         raise CheckError(f"git {args[0]} failed")

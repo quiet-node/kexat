@@ -399,7 +399,7 @@ jobs:
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$HEAD"
 
-  # No entry of the head commit is anything but a regular file (mode 100644 or 100755): the check scripts and the reviews are written for files.
+  # Every entry that git lists for the head commit is a regular file (mode 100644 or 100755): the check scripts and the reviews are written for files. git lists no empty folder, so one passes.
   file-modes:
     name: file modes
     needs: range
