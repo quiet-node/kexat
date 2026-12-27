@@ -16,7 +16,7 @@ In this build debug assertions are off, no variable of the last row of the table
 - 13 packages have a build script. Ten of them start the Rust compiler. No script starts another program for this target.
 - The build scripts write only below `OUT_DIR`.
 - 12 packages are macro crates. Three of them read files, and only files of the package `age`.
-- No package is admitted on this record. Before its entry in the allowlist, all build-time code of a package is read line by line by one reader and confirmed by a second, as ADR 0044 asks for the packages of its two experiments. "How it was read" names what is still missing.
+- No package is admitted on this record. Two readers read all build-time code of the set, as ADR 0044 asks for the packages of its two experiments; "How it was read" has the details.
 - Eleven packages hold compiled source files that a program wrote, `mime_guess` only in part. Rule 5 of AGENTS.md section 3 does not allow them as it stands, so these packages cannot be admitted before the rule or a decision covers them.
 
 ## Build scripts
@@ -87,11 +87,10 @@ How each file was checked: (i) made again, or its values computed again, from th
 
 | Reading | Packages |
 |---|---|
-| Read in full by two readers | The build scripts and probe files of the 13 packages of the table "Build scripts"; the 12 macro crates except `serde_derive`; `autocfg`, `find-crate`, `i18n-config`, `rust-embed-utils`, `rustc_version`, `same-file`, `walkdir` |
-| Read in full by one reader | `serde_derive`; every other package of "Libraries inside them"; the library code of `libc`, `mime_guess`, `parking_lot_core`, `proc-macro2`, `quote`, `serde`, `serde_core` and `thiserror` 1.0.69 and 2.0.21; `cmov`, `ctutils`, `rand_core`, `subtle` and `zeroize`, which run during a build only if Cargo joins the features of build and product |
+| Read in full by two readers | Every package of the tables "Build scripts" and "Macros" and of "Libraries inside them", without the library code that the next row names; `cmov`, `ctutils`, `rand_core`, `subtle` and `zeroize`, which run during a build only if Cargo joins the features of build and product |
 | Only searched | Every other package of the set, and the library code of `curve25519-dalek`, `getrandom` and `num-traits` |
 
-"In full" means every source file that this build compiles, without its comments. In the long tables of `intl_pluralrules`, `mime_guess`, `syn` and `typenum` a script checked that each row has the form of the others, and the rest was read. The search looked for access to files, variables, programs and the network and for signs of generated text, and the places found were read. A generated file without any such sign can be missing from the table above. The packages of the second row still need the second reader.
+"In full" means every source file that this build compiles, without its comments. The second reader did not see the answer of the first, and the two answers were compared. For `libc` both also read what a build for `x86_64-unknown-linux-gnu` compiles. In the long tables of `intl_pluralrules`, `mime_guess`, `syn` and `typenum` a script checked that each row has the form of the others, and the rest was read. The search looked for access to files, variables, programs and the network and for signs of generated text, and the places found were read. A generated file without any such sign can be missing from the table above.
 
 ## Findings
 
@@ -104,7 +103,8 @@ How each file was checked: (i) made again, or its values computed again, from th
 - **`pin-project-internal` writes `unsafe` code into `age`** in a way that the `forbid(unsafe_code)` of `age` does not report.
 - **`proc-macro-error3` is a young copy of an older crate:** its first release is of 2026-06-08, and it was not compared with the original.
 - **The plural rules in `intl_pluralrules` differ from CLDR 37,** from which it says they were made, for some numbers in 11 languages (cardinal) and 8 languages (ordinal). It has no effect on Kexat: the texts of `age` hold no text that depends on a number.
-- **`cpufeatures` 0.3.1 stops the program when macOS does not know a name that it asks for** (`src/aarch64.rs` :170-171): SHA-512 and Keccak ask for `hw.optional.armv8_2_sha512` and `hw.optional.armv8_2_sha3`, and that every supported macOS version knows both is UNVERIFIED.
+- **`cpufeatures` 0.3.1 stops the program when macOS refuses a query or does not know the name in it** (`src/aarch64.rs` :170-171): SHA-512 and Keccak ask for `hw.optional.armv8_2_sha512` and `hw.optional.armv8_2_sha3`, and that every supported macOS version knows both is UNVERIFIED.
+- **`libc` links the system library `libiconv` into every program for macOS that uses it** (`src/unix/bsd/apple/mod.rs` :5577). The linker finds it by its search path.
 - **`curve25519-dalek` ignores a misspelt value of `curve25519_dalek_backend`** and chooses the backend itself, without a message (`build.rs` :80).
 
 ## Limits
