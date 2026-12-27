@@ -1,6 +1,7 @@
 #!/bin/bash
-# Checks the opening refusals of build.sh, admin-setup.sh and admin-run.sh, and the job files, plans and
-# controls that admin-run.sh writes, with stub programs, as an ordinary user, in a temporary folder.
+# Checks the opening refusals of build.sh, admin-setup.sh and admin-run.sh, the signing of build.sh, and
+# the files, controls, servers and cleanup of admin-run.sh, with stub programs, as an ordinary user, in
+# a temporary folder.
 # A script under test finds only the programs that this test links into one folder. A call of any other
 # program ends the test as failed, so that no real program takes the place of a missing stand-in.
 # It installs nothing and needs no guest: ./test-scripts.sh
@@ -51,15 +52,45 @@ EOF
 if ! opening build.sh '^build_in genuine ' 'echo STARTED; exit 0' >"$tmp/build.sh" ||
   ! opening admin-setup.sh '^# 1[.] The programs' 'echo STARTED; exit 0' >"$tmp/admin-setup.sh" ||
   ! opening admin-run.sh '^# The run starts here[.]$' 'echo "STARTED $BUILD $JUDGED $SETTING"; exit 0' >"$tmp/admin-run.sh" ||
-  ! opening admin-run.sh '^# The run starts here[.]$' 'ROOT=$FILES; $CALL; exit 0' >"$tmp/part.sh"; then
+  ! opening admin-run.sh '^# The run starts here[.]$' \
+    'ROOT=$FILES DAEMONS=$FILES/daemons HOSTS=$FILES/hosts VALUE=$FILES/test/value; $CALL; exit 0' >"$tmp/part.sh"; then
   echo "FAILED: the end of the opening lines was not found, so nothing was run"
   exit 2
 fi
-# A copy that sets a search path or names a program by its path would pass the stand-ins by.
-if grep -nE '(PATH=|(^|[;&|(] *)/(usr/)?s?bin/)' "$tmp"/{build,admin-setup,admin-run,part}.sh; then
-  echo "FAILED: a copy of a script can reach a real program, so nothing was run"
-  exit 2
-fi
+# The loop that signs the programs, with a stand-in that shows what it is asked for.
+{
+  echo 'stop() { echo "$1"; exit 2; }; codesign() { echo "$*"; }; BUILT=built'
+  awk '/^PROGRAMS=/ { print } /^for program in /, /^done$/ { print }' build.sh
+} >"$tmp/sign.sh"
+
+# The lines of a copy that can pass the stand-ins by: a search path, a program named by its path at any
+# place of the line, or a redirect to a file of the system. The three whole lines name no program that
+# the copy starts, and no other line may hold such a path.
+passes_by() { # file
+  grep -vxF -e '#!/bin/bash' -e 'ROOT="/Library/Application Support/KexatSpike"' \
+    -e 'DAEMONS=/Library/LaunchDaemons' "$1" | sed 's,>/dev/null,,g' |
+    grep -E -e 'PATH=|command +-p' \
+      -e '(^|[^[:alnum:]_.}-])/(usr|bin|sbin|opt|System|Library|Applications|private)([^[:alnum:]_-]|$)' \
+      -e ">[>&|]? *[\"']?/"
+}
+calls_sudo() { # file: every use of the word counts, but not in a comment and in the two messages
+  grep -v '^ *#' "$1" | sed 's/start it with sudo from the account//; s/Judge it without sudo: //' | grep -qw sudo
+}
+for sample in '/usr/bin/nc -z' '  /sbin/ifconfig lo0' 'if true; then /bin/rm x; fi' 'as_core "/usr/bin/nc" -z' \
+  'exec /bin/rm x' 'export PATH=x' 'command -p rm x' 'echo x >>/etc/hosts' 'echo x > "/etc/hosts" 2>/dev/null'; do
+  echo "$sample" >"$tmp/sample"
+  if ! passes_by "$tmp/sample" >/dev/null; then
+    echo "FAILED: the guard against real programs misses: $sample, so nothing was run"
+    exit 2
+  fi
+done
+for copy in build admin-setup admin-run part sign; do
+  if [ ! -s "$tmp/$copy.sh" ] || passes_by "$tmp/$copy.sh"; then
+    echo "FAILED: $copy.sh can reach a real program, or is empty, so nothing was run"
+    exit 2
+  fi
+done
+echo "ok: no copy of a script can reach a real program"
 
 root="/Library/Application Support/KexatSpike"
 open_script() { # script, the one thing that differs from an allowed start (NAME=value), arguments
@@ -111,14 +142,144 @@ refuses "when nothing is installed" admin-run.sh EXISTS=none genuine
 for script in build.sh admin-setup.sh admin-run.sh; do
   refuses "outside a virtual machine" "$script" GUEST=0 genuine
   refuses "when it cannot tell whether this is a virtual machine" "$script" GUEST= genuine
-  ! grep -v '^ *#' "$script" | grep -qE '(^|[;&|(] *)sudo '
+  ! calls_sudo "$script"
   check "$script does not call sudo" $?
+done
+for sample in 'sudo rm x' '    sudo rm x' 'if x; then sudo rm x; fi' 'while x; do sudo rm x; done' 'exec sudo rm x'; do
+  echo "$sample" >"$tmp/sample"
+  calls_sudo "$tmp/sample"
+  check "the check for sudo finds: $sample" $?
 done
 for script in admin-setup.sh admin-run.sh; do
   refuses "without root" "$script" MY_ID=501 genuine
   refuses "when it was not started with sudo" "$script" SUDO_UID= genuine
   refuses "when root itself started sudo" "$script" SUDO_UID=0 genuine
+  refuses "without the group of the person" "$script" SUDO_GID= genuine
+  refuses "with the group of root" "$script" SUDO_GID=0 genuine
 done
+
+# Every program is signed ad hoc under the spike identity (PD-99), and nothing is signed elsewhere.
+[ "$(PATH="$tmp/bin" /bin/bash "$tmp/sign.sh" 2>&1)" = "--force -s - -i invalid.kexat.spike.kexat-courier built/tcp
+--force -s - -i invalid.kexat.spike.kexat-courier built/tcp-hostile
+--force -s - -i invalid.kexat.spike.spike-core built/spike-core
+--force -s - -i invalid.kexat.spike.spike-agent built/spike-agent
+--force -s - -i invalid.kexat.spike.test-server built/test-server" ] &&
+  [ "$(cat build.sh admin-setup.sh admin-run.sh | grep -v '^ *#' | grep -cw codesign)" = 1 ]
+check "build.sh signs each program ad hoc under the spike identity" $?
+
+# Stand-ins that write down each call, for the parts of admin-run.sh that change the system. The two
+# launchd jobs count as loaded until they are taken out. A program of another account does not run.
+mkdir "$tmp/test" "$tmp/out" || exit 2
+cat >"$tmp/recording.sh" <<'EOF'
+record() { echo "$*" >>"$FILES/calls"; }
+for name in ifconfig install kill networksetup pfctl rm rmdir; do
+  eval "$name() { record $name \"\$@\"; }"
+done
+as_uid() { record as_uid "$@"; }
+become() { record become "$@"; }
+listens() { return 0; }
+gone=
+launchctl() {
+  if [[ $1 == print ]]; then [[ $gone != *"$2 "* ]]; return; fi
+  record launchctl "$@"
+  if [[ $1 == bootout ]]; then gone="$gone$2 "; fi
+}
+OUT=$FILES/out
+EOF
+calls_of() { # commands: the calls that they make
+  rm -f "${tmp:?}/calls"
+  open_script part.sh "CALL=eval . $tmp/recording.sh; $1" genuine >"$tmp/answer"
+  cat "$tmp/calls"
+}
+
+# The throwaway value of a run. The stand-in for `od` shows where the random bytes come from.
+value_of_run() {
+  open_script part.sh "CALL=eval od() { echo \$* >$tmp/od; command od \$*; }; make_value || echo failed" genuine
+  cat "$tmp/test/value"
+}
+first=$(value_of_run)
+second=$(value_of_run)
+[[ $first =~ ^throwaway-[0-9a-f]{32}$ && $second =~ ^throwaway-[0-9a-f]{32}$ && $first != "$second" ]] &&
+  [ "$(cat "$tmp/od")" = "-An -v -tx1 -N16 /dev/urandom" ]
+check "admin-run.sh makes a new value from /dev/urandom for each run, marked as throwaway" $?
+open_script part.sh "CALL=eval as_uid() { echo \$* >$tmp/given; cat >>$tmp/given; }; give_value" genuine
+[ "$(cat "$tmp/given")" = "0 0 tee $tmp/data/value
+$second" ]
+check "admin-run.sh writes the core's copy of the value with the rights of the core's account" $?
+[ "$(open_script part.sh "CALL=eval od() { return 1; }; make_value || echo failed" genuine)" = failed ]
+check "admin-run.sh takes no value without random bytes" $?
+
+# The search for the value in the files of a run.
+printf 'throwaway-0123' >"$tmp/test/value"
+searched() { # what comes before the search
+  open_script part.sh "CALL=eval OUT=$tmp/out; $1; yes_no no_value_in_records" genuine
+}
+echo text >"$tmp/out/a.log"
+[ "$(searched true)" = yes ]
+check "admin-run.sh finds no value in clean files" $?
+[ "$(searched 'grep() { return 2; }')" = no ] && [ "$(searched "OUT=$tmp/absent")" = no ]
+check "admin-run.sh takes a failed search for no clean one" $?
+[ "$(searched "VALUE=$tmp/absent")" = no ] && [ "$(searched ": >$tmp/empty; VALUE=$tmp/empty")" = no ]
+check "admin-run.sh takes a search without a value for no clean one" $?
+echo 'a throwaway-0123 b' >"$tmp/out/a.log"
+[ "$(searched true)" = no ]
+check "admin-run.sh finds the value in a file" $?
+
+# The step that takes back what a check changed. The file has the value now, and the run did not end.
+echo changed >"$tmp/hosts" && echo saved >"$tmp/test/hosts" || exit 2
+calls=$(calls_of "STOPPED=yes; HOLDER=(501 20 kill 4242); ADDRESSES=' 10.213.0.1 169.254.169.254'; SERVICE=Ethernet;
+  PF=Disabled; undo")
+[ "$calls" = "launchctl kill SIGCONT system/invalid.kexat.spike.core
+as_uid 501 20 kill 4242
+launchctl bootout system/invalid.kexat.spike.courier
+launchctl bootout system/invalid.kexat.spike.core
+ifconfig lo0 -alias 10.213.0.1
+ifconfig lo0 -alias 169.254.169.254
+networksetup -setwebproxystate Ethernet off
+pfctl -f /etc/pf.conf
+pfctl -d
+ifconfig pflog0 destroy
+rm -f $tmp/test/hosts
+rm -f $tmp/courier/job.sock
+rmdir $tmp/courier
+install -d -m 755 -o root -g wheel $tmp/courier
+rm -f $tmp/daemons/invalid.kexat.spike.core.plist $tmp/daemons/invalid.kexat.spike.courier.plist
+rm -f $tmp/test/value $tmp/test/direct-value $tmp/test/direct $tmp/test/planted
+rm -f $tmp/test/kept $tmp/test/go" ]
+check "admin-run.sh takes back everything that a check changed" $?
+[ "$(cat "$tmp/hosts")" = saved ]
+check "admin-run.sh puts the saved host names back" $?
+grep -q '^NOTE | genuine | .*throwaway value' "$tmp/answer"
+check "admin-run.sh also searches the files of a run that ends early" $?
+rm -f "${tmp:?}/test/hosts"
+echo own >"$tmp/hosts" && echo text >"$tmp/out/a.log" || exit 2
+calls=$(calls_of "PF=Enabled; undo")
+[ "$(grep -vE '^(rm|rmdir|install|launchctl bootout) ' <<<"$calls")" = "pfctl -f /etc/pf.conf
+ifconfig pflog0 destroy" ] && [ "$(cat "$tmp/hosts")" = own ] && ! grep -q '^NOTE' "$tmp/answer"
+check "admin-run.sh takes back nothing that the check did not change" $?
+
+# A signal goes only to a process that the script started: its id is free again once it has ended.
+answer=$(open_script part.sh "CALL=eval sleep 30 & kill_child \$! && echo ended; kill_child 1 || echo left" genuine)
+[[ $answer == *ended*left* ]]
+check "admin-run.sh ends only processes that it started" $?
+
+# The servers.
+[ "$(calls_of "serve one 127.0.0.1:18083 hold keep; wait")" = "install -m 644 -o 501 -g wheel /dev/null $tmp/out/one.log
+install -m 644 -o 501 -g wheel /dev/null $tmp/out/one.log.1
+become 501 20 $tmp/bin/test-server 127.0.0.1:18083 $tmp/out/one.steps $tmp/out/one.log keep" ]
+check "admin-run.sh starts a server as the person" $?
+[ "$(open_script part.sh "CALL=eval add_address() { :; }; serve() { echo \$*; }; serve_counted" genuine)" = \
+  "counted-127.0.0.1 127.0.0.1:18082 hold
+counted-192.31.196.1 192.31.196.1:18082 hold
+counted-10.213.0.1 10.213.0.1:18082 hold
+counted-169.254.169.254 169.254.169.254:18082 hold" ]
+check "admin-run.sh counts connections on the four addresses alone" $?
+# The server of the check that ignores the close: only the total deadline of 55 seconds can end it.
+open_script part.sh "CALL=eval OUT=$tmp/out; serve_slow() { echo \"\$1\"; }; kill_core_in_flight() { exit 0; };
+  run_deaf" genuine >"$tmp/deaf.steps"
+awk '$1 == "wait" {quiet += $2; total += $2; if (quiet >= 20000) bad = 1} $1 == "text" {quiet = 0} {last = $0}
+  END {exit (bad || total <= 55000 || last != "hold")}' "$tmp/deaf.steps"
+check "admin-run.sh lets the slow server send within each idle limit until after the total deadline" $?
 
 # The job files, in the format of FORMATS.md.
 mkdir "$tmp/jobs" || exit 2
@@ -162,6 +323,8 @@ check "admin-run.sh starts no more processes than the limit" $?
 check "admin-run.sh starts no more processes after the time limit" $?
 [ "$(status_of take_id 1 100000000 600 "$(id -u)" "$(id -g)")" = status=1 ]
 check "admin-run.sh starts no more processes once the id has passed" $?
+[ "$(status_of near_id "$(($(sh -c 'echo $$') + 400))" 2000 20)" = status=0 ]
+check "admin-run.sh stops a little before the wanted process id" $?
 # Another program of this machine can take the id first, so the check tries it again.
 taken=no
 for ((n = 0; n < 10; n++)); do
@@ -185,16 +348,32 @@ open_script part.sh "CALL=eval OUT=$tmp; as_uid() { return 1; }; nc() { [[ \$4 =
   before "open $tmp/absent" no no after 'dial 127.0.0.1:18082' yes no \
   after 'dial 10.213.0.1:18082' no no after "attach $$" yes -)" ]
 check "admin-run.sh records whether the target of a step was reached" $?
+# The courier's account reaches a target too, and the socket of the core is tried as the core.
+rm -f "${tmp:?}/controls.tsv"
+open_script part.sh "CALL=eval OUT=$tmp; as_uid() { return 0; }; nc() { return 0; };
+  control before 'open $tmp/present'; control before 'dial 127.0.0.1:18082'" genuine
+open_script part.sh "CALL=eval OUT=$tmp; as_uid() { shift 2; echo \$1 >>$tmp/as; \"\$@\"; };
+  perl() { [[ \$4 == $tmp/run/agent.sock ]]; };
+  control before 'connect $tmp/run/agent.sock'; control after 'connect $tmp/run/owner.sock'" genuine
+[ "$(cat "$tmp/controls.tsv")" = "$(printf '%s\t%s\t%s\t%s\n' before "open $tmp/present" yes yes \
+  before 'dial 127.0.0.1:18082' yes yes before "connect $tmp/run/agent.sock" yes - \
+  after "connect $tmp/run/owner.sock" no -)" ] && [ "$(tr '\n' ' ' <"$tmp/as")" = "perl perl " ]
+check "admin-run.sh records what the courier's account reached, and tries a core socket as the core" $?
 
 # An address counts as reached only with a line of the listener.
 reached_as() { # what the stand-in for nc does
-  rm -f "${tmp:?}/counted.log"
-  open_script part.sh "CALL=eval OUT=$tmp; nc() { $1; }; yes_no reaches 127.0.0.1" genuine
+  rm -f "${tmp:?}/counted-a.log"
+  open_script part.sh "CALL=eval OUT=$tmp; nc() { $1; }; yes_no reaches 127.0.0.1 18082 counted-a" genuine
 }
-[ "$(reached_as 'echo x >>$OUT/counted.log')" = yes ]
+[ "$(reached_as 'echo x >>$OUT/counted-a.log')" = yes ]
 check "admin-run.sh counts an address as reached when the listener writes a line" $?
 [ "$(reached_as true)" = no ]
 check "admin-run.sh does not count an address without a line of the listener" $?
+echo x >"$tmp/counted-a.log" && echo x >"$tmp/counted-b.log" && echo x >"$tmp/web-proxy.log" || exit 2
+[ "$(open_script part.sh "CALL=eval OUT=$tmp; lines counted; lines web-proxy; lines absent" genuine)" = "2
+1
+0" ]
+check "admin-run.sh counts the lines of the proxy apart from those of the counting listeners" $?
 
 # The name of the check of addresses must lead to the wanted address.
 resolved() { # wanted address

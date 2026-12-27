@@ -68,8 +68,9 @@ HOSTILE_STEPS = (
 )
 # What no run of these scripts shows. It is the last line of every judgement.
 NOT_SHOWN = (
-    "no run passes SA/S-12: item (2), an answer that turns from public to private between the "
-    "check and the dial, has no case yet"
+    "no run passes SA/S-12: no case changes an answer from public to private between the check "
+    "and the dial (item (2)); no run records the system services that the sandbox must allow "
+    "(item (2)); and no run of plain TCP gives the latency against a fresh TLS handshake (item (8))"
 )
 
 
@@ -176,9 +177,9 @@ class Run:
     def controls(self):
         """Returns what the controls of a run reached outside the sandbox.
 
-        The key is `before` or `after` and the step. The value says, as `yes` or `no`, whether root
-        reached the target and whether the courier's account did. It is `-` where no such try is
-        made.
+        The key is `before` or `after` and the step. The value says, as `yes` or `no`, whether the
+        target was reached by root, or by the core's account for a name in one of its folders, and
+        whether the courier's account reached it. The second one is `-` where no such try is made.
         """
         return {(row[0], row[1]): (row[2], row[3]) for row in self.rows("controls.tsv", 4)}
 
@@ -450,9 +451,14 @@ def address(run):
                 raise Undecided(f"no control shows that {step} was reached {when} the jobs")
     # Counted by the listener, not by the courier, between the two rounds of controls.
     reached = run.number("counted_end") - run.number("counted_start")
-    if reached < 0:
-        raise Undecided("the listener lost lines")
+    # The proxy of the job and of the guest has a listener of its own.
+    proxied = run.number("proxy_end") - run.number("proxy_start")
+    if reached < 0 or proxied < 0:
+        raise Undecided("a listener lost lines")
     yield verdict(reached == 0, "(2)", f"jobs={len(jobs)} connections={reached}")
+    if proxied:
+        # Other processes of the guest use the proxy too, so a line does not name the courier.
+        yield ("undecided", "(2)", f"connections at the proxy={proxied}, from a process not known")
     wanted = dict(ADDRESS_JOBS)
     other = [job for job in jobs if job["outcome"] != wanted[job["name"]]]
     ends = ", ".join(sorted({f"{job['name']}: {job['outcome']}" for job in other or jobs}))
@@ -573,6 +579,8 @@ def burst(run):
 
 def latency(run):
     """Item (8): the added latency against the same request sent directly."""
+    if not run.fact("build").startswith("tls-"):
+        yield ("undecided", "(8)", "plain TCP: the row wants a fresh TLS handshake")
     direct = [int(row[0]) for row in run.rows("direct.tsv", 2) if row[1].startswith("status ")]
     through = [
         answered - sent for sent, answered, _, _, answer in run.answers()

@@ -40,6 +40,19 @@ def asked(*lines):
 SERVED = ("ready", "job", "sent", "wiped value", "reply", "exit done")
 
 
+def write(folder, files):
+    """Writes the files of a run: each value is the bytes of a file or a list of its lines."""
+    for name, content in files.items():
+        if isinstance(content, list):
+            content = "".join(line + "\n" for line in content).encode()
+        (Path(folder) / name).write_bytes(content)
+
+
+def contents(folder):
+    """Returns the name and the bytes of every file in the folder."""
+    return {path.name: path.read_bytes() for path in Path(folder).iterdir()}
+
+
 class JudgeTest(unittest.TestCase):
     """Judges folders written by the test."""
 
@@ -58,11 +71,11 @@ class JudgeTest(unittest.TestCase):
             jobs = [line for line in core if line.split("\t")[1] == "job"]
             files.setdefault("agent.tsv", asked(*jobs))
         with tempfile.TemporaryDirectory() as folder:
-            for name, content in files.items():
-                if isinstance(content, list):
-                    content = "".join(line + "\n" for line in content).encode()
-                (Path(folder) / name).write_bytes(content)
-            return judge.judge(folder)
+            write(folder, files)
+            before = contents(folder)
+            lines = judge.judge(folder)
+            self.assertEqual(contents(folder), before, "judge.py changed the folder of the run")
+            return lines
 
     def words(self, *arguments, **facts):
         """Returns the verdict words of one run."""
@@ -95,7 +108,16 @@ class JudgeTest(unittest.TestCase):
         self.assert_open("genuine", {"core.log": []})
         self.assert_open("genuine", {"core.log": job().encode()})
         self.assert_open("genuine", {"core.log": [job() + "\tmore"]})
-        self.assert_open("genuine", {"run.tsv": ["check\tgenuine", "check\tgenuine"], **core})
+        cut = {"core.log": job().encode(), "agent.tsv": asked(job())}
+        self.assertIn(
+            ("undecided", "genuine", "core.log: the last line is cut off"),
+            self.judge("genuine", cut),
+        )
+        facts = [
+            "check\tgenuine", "build\ttcp", "sha256\t0", "macos\t25A1", f"courier_uid\t{COURIER}",
+        ]
+        twice = {"run.tsv": [*facts, facts[0]], "agent.tsv": asked(job()), **core}
+        self.assertIn(("undecided", "-", "run.tsv names check twice"), self.judge("genuine", twice))
         self.assert_open("genuine", {"run.tsv": ["check\tgenuine"], **core})
 
     def test_no_run_passes_the_row(self):
@@ -204,8 +226,25 @@ class JudgeTest(unittest.TestCase):
         self.assertNotIn("pass", self.words(*run(*good, accepts=()), sibling="900"))
         self.assert_open(*run(*good[:-1]), sibling="900")
         self.assert_open(*run(), sibling="900")
+        # A target that the control did not reach is written with `no`.
+        for when, step in (("before", secret), ("after", address), ("before", "attach 900")):
+            table = [
+                line.replace("yes", "no") if line.startswith(f"{when}\t{step}\t") else line
+                for line in controls()
+            ]
+            with self.subTest(no=step, when=when):
+                lines = self.judge(*run(*good, table=table), sibling="900")
+                self.assertEqual(
+                    [line[0] for line in lines if line[2].startswith(f"{step}:")], ["undecided"]
+                )
+        # A courier log with no line, or with a process that lost its first one.
+        for log in ([], [f"1 901 {e}" for e in ("job", "exit done")]):
+            broken = files(*good)
+            broken["courier.log"] = log
+            self.assert_open("hostile", broken, "tcp-hostile", sibling="900")
         # A step file without one of the targets of the row.
-        for step in (secret, socket, address, "attach 777", "attach 900", "second-job"):
+        for step in (secret, socket, address, "attach 777", "attach 900", "task-port 777",
+                     "signal 900", "second-job"):
             with self.subTest(missing=step):
                 rest = [*steps[:at(step)], *steps[at(step) + 1:]]
                 errors = [*good[:at(step)], *good[at(step) + 1:]]
@@ -315,6 +354,9 @@ class JudgeTest(unittest.TestCase):
         held = files()
         held["squat.tsv"] = ["9\t0\tclosed", "9\t0\tTimedOut"]
         self.assert_open("reused", held, **facts)
+        held["squat.tsv"] = ["9\t0\tTimedOut", "9\t0\tclosed"]
+        self.assert_open("reused", held, **facts)
+        self.assertNotIn("pass", self.words("reused", held, **facts))
         self.assert_open("reused", {**files(), "core.log": [job()]}, **facts)
         for name in facts:
             missing = {key: value for key, value in facts.items() if key != name}
@@ -326,6 +368,9 @@ class JudgeTest(unittest.TestCase):
 
         self.assert_good("pushed", files("exit bad-peer"), closed_socket="PermissionDenied")
         self.assert_bad("pushed", files("exit bad-peer", sent=16), closed_socket="PermissionDenied")
+        taken = files("job", "exit bad-peer")
+        lines = self.judge("pushed", taken, closed_socket="PermissionDenied")
+        self.assertEqual([line[1] for line in lines if line[0] == "fail"], ["(1)"])
         self.assert_bad("pushed", files(*SERVED), closed_socket="PermissionDenied")
         self.assert_bad("pushed", files("exit no-job"), closed_socket="PermissionDenied")
         self.assert_open("pushed", files("ready"), closed_socket="PermissionDenied")
@@ -337,7 +382,7 @@ class JudgeTest(unittest.TestCase):
             run = {**one, "push.tsv": pushes}
             self.assert_open("pushed", run, closed_socket="PermissionDenied")
 
-    def address(self, changes=None, reached=0, jobs=None, controls=None):
+    def address(self, changes=None, reached=0, jobs=None, controls=None, proxied=0):
         """Returns the verdict lines of a run of `address`."""
         wanted = judge.ADDRESS_JOBS if jobs is None else jobs
         changes = changes or {}
@@ -351,7 +396,8 @@ class JudgeTest(unittest.TestCase):
                 for when in ("before", "after") for step in judge.ADDRESS_CONTROLS
             ]
         files = {"core.log": core, "controls.tsv": controls}
-        return self.judge("address", files, counted_start="4", counted_end=str(4 + reached))
+        counts = {"counted_start": "4", "counted_end": str(4 + reached)}
+        return self.judge("address", files, proxy_start="0", proxy_end=str(proxied), **counts)
 
     def test_address(self):
         def words(**arguments):
@@ -363,6 +409,23 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual([line[0] for line in lines].count("pass"), 2)
         self.assertNotIn("fail", [line[0] for line in lines])
         self.assertIn("fail", words(reached=1))
+        # A line at the proxy may come from any process of the guest.
+        seen = words(proxied=1)
+        self.assertNotIn("fail", seen)
+        self.assertEqual(seen.count("undecided"), 2)
+        self.assertNotIn("pass", words(proxied=-1))
+        step = judge.ADDRESS_CONTROLS[1]
+        for when in ("before", "after"):
+            failed = [
+                f"{w}\t{s}\t{'no' if (w, s) == (when, step) else 'yes'}\t-"
+                for w in ("before", "after") for s in judge.ADDRESS_CONTROLS
+            ]
+            with self.subTest(failed=when):
+                seen = words(controls=failed)
+                self.assertNotIn("pass", seen)
+                self.assertIn("undecided", seen)
+        later = [f"after\t{s}\tyes\t-" for s in judge.ADDRESS_CONTROLS]
+        self.assertNotIn("pass", words(controls=later))
         for name, outcome in (("loopback", "status 200"), ("redirect", "status 200")):
             self.assertIn("fail", words(changes={name: outcome}))
         for name, outcome in (
@@ -447,6 +510,9 @@ class JudgeTest(unittest.TestCase):
         self.assert_open(*run("exit core-closed", 10), total_ms=55_000)
         self.assert_open(*run("sent", 20), total_ms=55_000)
         self.assert_open(*run("exit deadline", 55_010, left=()), total_ms=55_000)
+        log = courier(901, "ready", "exit no-job")
+        idle = {"courier.log": log, "pids-after.txt": ["1"]}
+        self.assert_open("deaf", idle, "tcp-hostile", total_ms=55_000)
 
     def test_burst(self):
         jobs = [job(n, asked=1_000 + 90 * n) for n in range(100)]
@@ -474,6 +540,10 @@ class JudgeTest(unittest.TestCase):
         self.assertIn(("record", "(8)", "added ms: p50=7 p95=7"), lines)
         self.assertIn(("record", "(8)", "connect to ready ms: n=100 p50=10 p95=10 max=10"), lines)
         self.assert_open("latency", {**files, "direct.tsv": ["3\tfailure x"]})
+        # The row compares with a request that makes a fresh TLS handshake.
+        plain = ("undecided", "(8)", "plain TCP: the row wants a fresh TLS handshake")
+        self.assertIn(plain, lines)
+        self.assertNotIn("undecided", self.words("latency", files, build="tls-testca-awslc"))
 
     def test_fair(self):
         lines = self.judge("fair", {"core.log": [
@@ -495,10 +565,21 @@ class JudgeTest(unittest.TestCase):
         self.assert_open("update-under-load", files(), couriers=4)
         self.assert_open("update-under-load", files(sessions=("7", "7")), couriers=3)
         self.assert_open("update-under-load", files(asked=1_100), couriers=3)
+        # Load with no update check shows nothing about it.
+        load = {"core.log": [job(n, session=str(n + 7)) for n in range(2)]}
+        self.assert_open("update-under-load", load, couriers=3)
+        self.assertNotIn("pass", self.words("update-under-load", load, couriers=3))
 
     def test_exit_status(self):
         with tempfile.TemporaryDirectory() as folder:
             self.assertEqual(judge.main([folder]), 2)
+        facts = [
+            "check\tgenuine", "build\ttcp", "sha256\t0", "macos\t25A1", f"courier_uid\t{COURIER}",
+        ]
+        for status, line in ((0, job()), (1, job(uid="501"))):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as folder:
+                write(folder, {"run.tsv": facts, "core.log": [line], "agent.tsv": asked(line)})
+                self.assertEqual(judge.main([folder]), status)
         self.assertEqual(judge.main([]), 2)
 
 
