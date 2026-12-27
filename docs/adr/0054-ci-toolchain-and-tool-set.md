@@ -629,7 +629,7 @@ PD-98 says where a spike runs, and it stays. PD-152 and the amendment of ADR 004
 
 ### Condition 1, stand-ins, test by test
 
-Line numbers are those of commit `71f021a`. The stops of `test-guest.sh` and `test-host.sh`, with the cases that show them, ran and passed in the Linux job. Those of `test-scripts.sh`, which no job runs before the one below, were read and not run: they are UNVERIFIED until its first run on macOS.
+Line numbers are those of commit `7f1178e`. The stops of `test-guest.sh` and `test-host.sh`, with the cases that show them, ran and passed in the Linux job. Those of `test-scripts.sh`, which no job runs before the one below, were read and not run: they are UNVERIFIED until its first run on macOS.
 
 **The pinned files.** `experiments/F3-S3/checked.sh` holds one line, as `cksum` prints it, for each of `guest.sh`, `common.sh`, `run.sh`, `admin-setup.sh`, `admin-verify.sh`, `probe.pl` and `experiments/host.sh`, as their commands were read against the stand-ins. Before it starts such a file or a part of one, each of the three tests ends with status 1 when a file that it starts differs from its line, or when a line of its list is missing or one too many (`test-guest.sh:150`, `:151`; `test-scripts.sh:147`; `test-host.sh:307`, `:308`). The message names the file and says to read every command of the change and then update the line, in the same pull request. So a call that a later change adds does not pass a run while the line stays as it was, whether or not the script discards its error text. `cksum`, a POSIX utility, finds a change and not an intent to deceive: the check is the reading, and nothing checks that it was done.
 
@@ -645,7 +645,7 @@ Line numbers are those of commit `71f021a`. The stops of `test-guest.sh` and `te
 
 - **Real programs.** POSIX utilities and `mktemp` for the test itself. The copy of `guest.sh` finds only `bin/`: `dirname`, `tail`, `grep`, `awk` and `tee` are real behind wrappers (`:62` to `:78`).
 - **Stand-ins.** `sysctl`, `id` and `sudo`, and the three scripts that `guest.sh` starts, `admin-setup.sh`, `admin-verify.sh` and `run.sh` (`:68` to `:120`). Bodies of stand-ins reach `/usr/bin` and `/bin` for programs that read, or write in the temporary folder.
-- **A missing stand-in.** Before `guest.sh` starts, the test ends with status 1 when a stand-in is not the file that it wrote, when a copy of a script is not whole, when `bin/` or `F3-S3/` does not hold its files (`:123` to `:130`), when a name in `bin/` is not what the copy finds, or when the lines of `guest.sh` that name a path are not the three that the test lists (`:162` to `:183`). The copy starts with a `PATH` of `bin/` alone (`:196`). A name that `bin/` lacks gives `command not found`, and the test ends there (`:198`, `:199`). For one of the three scripts the shell finds no file, and the check of the expected calls fails. `guest.sh:175` drops the error of `sudo -n true`, and `common.sh:19` that of `sysctl`; both stand-ins are among those that the test counts. A call of `guest.sh` to a name without a stand-in ends the test also when its error text is discarded (`:MISSINGLINES`, commit `MERGE398`), where bash is 4 or newer.
+- **A missing stand-in.** Before `guest.sh` starts, the test ends with status 1 when a stand-in is not the file that it wrote, when a copy of a script is not whole, when `bin/` or `F3-S3/` does not hold its files (`:123` to `:130`), when a name in `bin/` is not what the copy finds, or when the lines of `guest.sh` that name a path are not the three that the test lists (`:162` to `:183`). The copy starts with a `PATH` of `bin/` alone (`:208`). A name that `bin/` lacks gives `command not found`, and the test ends there (`:211`, `:212`). For one of the three scripts the shell finds no file, and the check of the expected calls fails. `guest.sh:175` drops the error of `sudo -n true`, and `common.sh:19` that of `sysctl`; both stand-ins are among those that the test counts. A call of `guest.sh` to a name without a stand-in ends the test also when its error text is discarded (`:188` to `:194`, `:210`), where bash is 4 or newer.
 
 `experiments/F3-S3/test-scripts.sh`:
 
@@ -659,10 +659,12 @@ Line numbers are those of commit `71f021a`. The stops of `test-guest.sh` and `te
 
 A search path of stand-ins keeps every real program away, but a script can call a name that has no stand-in, discard the error text and go on, and the test still passes. Condition 1 asks for a stop. bash 4 or newer runs the function `command_not_found_handle` for such a name, also when the error text is discarded; a test that defines it records the name and ends with status 1. bash 3.2 of macOS has no such function, so the stop is made by a run on Linux of the same lines with the same stand-ins:
 
-- `test-guest.sh` does this.
+- `test-guest.sh` does this (`:188` to `:194`, `:210`), and a case shows the stop (`:229`).
 - `test-host.sh` starts its copy of `host.sh` with the `sh` of the image, which on Linux has no such function. Until a change starts the copy with `bash` in its POSIX mode, after `sh -n` on `host.sh`, a missing name in a call whose error text is discarded is not seen. This is a fault being fixed, not an exception.
 - `test-scripts.sh` joins the macOS job only when `experiments/F3-S3/test-parts.sh`, which runs its parts on Linux under such a function, is on `main` and green, and the copy of `host.sh` is started so that every missing name is seen. `probe.pl` is not run on Linux: it calls system calls by their macOS numbers.
 - The macOS job needs the job `experiment-tests`, so it starts only when the same commit passed on Linux.
+
+The function does not run for a name that holds a slash, that `exec` starts or that a program other than bash starts. A path is covered by the lists of lines that name a path. In the scripts under these tests, the only calls of the two other kinds found by reading are `chmod`, started by `find` (`admin-setup.sh:57` to `:60`), for which `test-scripts.sh` has a stand-in.
 
 Calls in lines that no case reaches do not run in the test, so condition 1 is not touched.
 
@@ -727,7 +729,7 @@ Every pull request waits for a macOS runner, so a time without runners holds eve
 ### Evidence
 
 - **The function for a missing name.** bash has `command_not_found_handle` since version 4.0 (VERIFIED 2026-12-27, the NEWS file of bash, `https://tiswww.case.edu/php/chet/bash/NEWS`, new features of 4.0), so bash 3.2 has none. That it works in the POSIX mode of bash is UNVERIFIED until a failing case of the host test runs there.
-- **The programs and the line numbers.** VERIFIED 2026-12-27 by reading the three tests and the scripts that they run, at commit `71f021a`; none of them was started by hand for this record, and the Linux job ran the two that it runs. Whether the list is complete is UNVERIFIED until the job has run.
+- **The programs and the line numbers.** VERIFIED 2026-12-27 by reading the three tests and the scripts that they run, at commit `7f1178e`; none of them was started by hand for this record, and the Linux job ran the two that it runs. Whether the list is complete is UNVERIFIED until the job has run.
 - **macOS.** No run of any of the three tests on macOS is recorded. Whether they pass there, with its Bash 3.2 and its own tools, and fit in the time limit, is UNVERIFIED.
 - **The image, cost and root rights.** As in the evidence of the amendment of 2026-12-24 on stub script tests. By that evidence the image list does not name `shasum`, `seq` or `uuidgen`, and it says nothing about `stat`; that macOS brings them is UNVERIFIED, and a missing one fails the job.
 - **A runner that does not come.** A `macos-26` job of this repository waited 15 minutes without a runner and was then cancelled: VERIFIED 2026-12-27 (evidence of the amendment of 2026-12-27 on the experiment crates).
