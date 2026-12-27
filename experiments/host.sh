@@ -501,7 +501,7 @@ after() {
     state_is_whole "$saved_state" || stop "the listing in $state_before is not whole, so nothing can be compared with it: stop and raise it (CLEANUP.md rule 8)"
     case "$HOME/" in "$here/"*) stop "the scripts are in $here itself: fetch them into a folder of their own (CLEANUP.md section 2)" ;; esac
     [ -f "$here/verify-clean.sh" ] || stop "$here/verify-clean.sh is missing: fetch the scripts again (CLEANUP.md section 2)"
-    clone="; of these, only a clone of this repository may stay, checked as step 4.14 says"
+    clone="only a clone of this repository may stay, checked as step 4.14 says"
     # The exact paths that are left out: the scripts, the files of the note and of "after", UTM
     # with its folders, and the end of find. Whatever else the comparison, or the search for names,
     # prints is on the sheet.
@@ -579,7 +579,7 @@ after() {
         pick "$paths" -vE -- "$programs"
         paths="$picked"
         places='/(Desktop|Documents|Downloads|\.Trash)/|^/Users/Shared/'
-        note_list 14 FOUND "new since the run began$clone" "$paths" -E -- "$places"
+        note_list 14 FOUND "new since the run began; of what the run made, $clone" "$paths" -E -- "$places"
         note_list 14 READ "new since the run began" "$paths" -vE -- "$places"
     else
         for n in 11 14; do note "$n" FAILED "the listing in $state_after is not whole"; done
@@ -601,7 +601,7 @@ after() {
     # Row 14, the names, and the list of known SSH hosts. What lies directly in the folder of the
     # scripts is listed too; of it, only the three scripts are left out.
     search 14 "$HOME" -mindepth 1 -path "$here" -o \( -path "$here/*" -o -iname '*kexat*' \) -print0 -prune
-    note_list 14 FOUND "name of the run$clone" "$paths" -vxF -- "$own"
+    note_list 14 FOUND "name of the run; of these, $clone" "$paths" -vxF -- "$own"
     pick "$noted" -xE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' ||
         note 14 READ "no address of a guest was read from $names: look for it by hand in the list of known SSH hosts"
     for address in $picked; do
