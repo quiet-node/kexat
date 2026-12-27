@@ -60,13 +60,24 @@ done
 # ---- The copy ----
 # It differs in three places: run/ gets the two stand-ins, the cases of probe.pl are gone, and one case is added, a call
 # with no stand-in that discards its error text.
+# The part that is left out, as cksum prints it. It was read: it holds the cases of probe.pl and no other. When it
+# changes, read it again before its line changes, so that a case added there is not left out unseen.
+from='^# ---- probe\.pl, on files of a temporary folder ----$'
+to='^check "probe\.pl idpath fails '
+LEFT_OUT='84053836 4858'
+left_out() { sed -n "/$from/,/$to/p" "$1" | cksum; } # a test-scripts.sh
+[ "$(left_out test-scripts.sh)" = "$LEFT_OUT" ] || stop 'the part of test-scripts.sh that the copy leaves out is not as it was read'
+sed "/$from/a\\
+check 'one more case' 0" test-scripts.sh >"$tmp/longer.sh" && [ "$(left_out "$tmp/longer.sh")" != "$LEFT_OUT" ] ||
+    stop 'a case added to the part that is left out is not seen'
+echo 'ok: a case added to the part that the copy leaves out ends the test'
 copy="$tmp/F3-S3/test-scripts.sh"
 search='PATH=/usr/bin:/bin:/usr/sbin:/sbin command -v "$tool"'
 quiet='{ cat "$tmp/calls.sh"; echo "kexat-quiet 2>/dev/null"; } >"$tmp/quiet.sh"'
 start='run_part quiet none >/dev/null'
 cp ./* "$tmp/F3-S3/" &&
     sed -e "s#$search#PATH=$tmp/macos:/usr/bin:/bin:/usr/sbin:/sbin command -v \"\$tool\"#" \
-        -e '/^# ---- probe\.pl, on files of a temporary folder ----$/,/^check "probe\.pl idpath fails /d' \
+        -e "/$from/,/$to/d" \
         -e '/^check "a name that no list holds stops the test" /a\' -e "$quiet\\" -e "$start" \
         test-scripts.sh >"$copy" || stop 'cannot write the copy'
 added="$(grep -F "$search" test-scripts.sh | sed "s#PATH=#PATH=$tmp/macos:#")
