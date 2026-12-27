@@ -124,10 +124,10 @@ mkdir "$tmp/verify" && cp admin-verify.sh "$tmp/verify/" && cmp -s admin-verify.
     printf 'ACCOUNT=${OWNER:-%s}\nrequire_guest() { :; }\nrequire_root() { :; }\nmktemp() { command -p mktemp "%s/now.XXXXXX"; }\nPATH=%s\n' "$(id -un)" "$tmp" "$tmp/run"
 } >"$tmp/verify/common.sh"
 redirected "$tmp/verify/common.sh" || stop 'the parts would not use the install root and the PATH of the test'
-# A copy or a part finds a program only by the PATH that the test gives it, and works only below the install root that
-# the test gives it. These are all the lines of the scripts, comments left out, that hold PATH= or SPIKE_ROOT=, or
-# name a program by its path: perl, which no part starts; the shell of a new account, which dscl gets as text; and the
-# two lines of common.sh, which each copy sets again.
+# A copy or a part finds a program only by the PATH that the test gives it. The verify/ copy and the parts that set
+# the install root work below that of the test. These are all the lines of the scripts, comments left out, that hold
+# PATH= or SPIKE_ROOT=, or a path under /usr, /bin or /sbin: perl, which no part starts; the shell of a new account,
+# which dscl gets as text; and the two lines of common.sh that set the PATH and the install root.
 filed "$tmp/named" <<'NAMED'
 [ -x /usr/bin/perl ] || die "/usr/bin/perl is missing in this guest"
 p() { /usr/bin/perl "$HERE/probe.pl" "$@"; }
@@ -162,7 +162,7 @@ stops 'a missing stand-in ends the test' stood "$tmp/cases/missing" 'exit 0'
 stops 'an empty stand-in ends the test' stood "$tmp/cases/empty" 'exit 0'
 stops 'a stand-in that is cut short ends the test' stood "$tmp/cases/cut" 'exit 0'
 stops 'a folder for temporary files outside that of the test ends it' temporary /tmp
-mkdir "$tmp/changed" && cp run.sh common.sh guest.sh admin-setup.sh admin-verify.sh "$tmp/changed/" &&
+mkdir "$tmp/changed" && cp run.sh common.sh guest.sh admin-setup.sh admin-verify.sh probe.pl "$tmp/changed/" &&
     echo 'kexat-new-call 2> /dev/null' >>"$tmp/changed/run.sh" &&
     echo '    export SPIKE_ROOT=/Library/Other' >"$tmp/cases/root" || stop 'cannot write the failing cases'
 stops 'a changed script ends the test' pinned "$tmp/changed" "$CHECKED"
