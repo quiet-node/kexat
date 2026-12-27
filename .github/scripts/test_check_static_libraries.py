@@ -79,8 +79,9 @@ class Libraries(unittest.TestCase):
     def test_members_of_the_archives_of_packages(self):
         self.write({"ring-0.17.14/a.txt": GOOD, "ring-0.17.14/b.lib": archive(member("b.obj/", COFF)), "ring-0.17.14/c.o": MACHO, "ring-0.17.14/e.a": archive(member("#1/8", b"aes.obj\0" + COFF + b"1"))})
         self.assertEqual(csl.archive_members(self.root, LINUX), {hashlib.sha256(data).hexdigest() for data in (bytes(8), b"a_long_member_name.o/\n", ELF, ELF + b"1", COFF, COFF + b"1")})
-        self.write({"ring-0.17.14/d.a": b"\xca\xfe\xba\xbe"})
-        self.refused(f"{self.root}/ring-0.17.14/d.a: is a universal file, whose parts the script cannot compare", csl.archive_members, self.root, LINUX)
+        for start in (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"):
+            self.write({"ring-0.17.14/d.a": start})
+            self.refused(f"{self.root}/ring-0.17.14/d.a: is a universal file, whose parts the script cannot compare", csl.archive_members, self.root, LINUX)
 
     def test_libraries_that_pass(self):
         self.write({"out/build.log": b"text"})
@@ -143,7 +144,7 @@ class Libraries(unittest.TestCase):
     def test_link_instructions(self):
         out = self.root / "aws/out"
         libraries = {out / name for name in ("libcrypto.a", "libcrypto:other.a", "sub/liba.a")}
-        self.write({"aws/out/libcrypto.a": GOOD, "aws/out/libcrypto:other.a": GOOD, "aws/out/sub/liba.a": GOOD, "aws/output": b"cargo:rerun-if-changed=link-arg\nnote: link-arg \xff\ncargo:rustc-cfg=a\ncargo::rustc-check-cfg=a\ncargo:rustc-link-lib=static=crypto\ncargo:rustc-link-search=native=/a\ncargo:rustc-flags=-l static=crypto\ncargo:rustc-env=A=b\n"})
+        self.write({"aws/out/libcrypto.a": GOOD, "aws/out/libcrypto:other.a": GOOD, "aws/out/sub/liba.a": GOOD, "aws/out/libcrypto.pc": b"", "aws/out/crypto.so": b"", "aws/output": b"cargo:rerun-if-changed=link-arg\nnote: link-arg \xff\ncargo:rustc-cfg=a\ncargo::rustc-check-cfg=a\ncargo:rustc-link-lib=static=crypto\ncargo:rustc-link-search=native=/a\ncargo:rustc-flags=-l static=crypto\ncargo:rustc-env=A=b\n"})
 
         def message(**changed):
             return {"out_dir": str(out), "linked_libs": ["static=crypto"], "linked_paths": [f"native={out}"]} | changed

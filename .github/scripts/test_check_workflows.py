@@ -156,9 +156,7 @@ MACOS_JOB = f"""\
     runs-on: ${{{{ needs.experiment-crates.outputs.admitted == 'true' && 'macos-26' || 'ubuntu-24.04' }}}}
     timeout-minutes: 30
     steps:
-{MAIN_STEPS}{FIRST_STEPS.partition("      - name:")[0]}\
-      - name: Assert the python3 version
-        run: python3 -I -c 'import sys; print("python3", sys.version); sys.exit(sys.version_info < (3, 11))'
+{MAIN_STEPS}{FIRST_STEPS}\
       - name: Check the experiment crates
         env:
           MAIN: ${{{{ steps.main.outputs.commit }}}}

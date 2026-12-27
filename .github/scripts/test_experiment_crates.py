@@ -38,9 +38,7 @@ version = "0.17.14"
 source = "{ec.CRATES_IO}"
 checksum = "{"3" * 64}"
 """
-RECORD = f"""# Reading of the packages
-
-```toml
+RECORD = f"""```toml
 [packages]
 "aws-lc-sys 0.48.0" = "{"1" * 64}"
 "r-efi 6.0.0" = "{"2" * 64}"
@@ -76,6 +74,7 @@ fetched = ["ring 0.17.14"]
 not_fetched = ["r-efi 6.0.0"]
 ```
 """
+END = '["r-efi 6.0.0"]\n```\n'
 RUSTLS = 'rustls = { version = "=0.23.49", default-features = false, features = ["std", "tls12", "aws_lc_rs"] }\n'
 MANIFEST = '[workspace]\nmembers = ["crates/*"]\n[workspace.dependencies]\n' + RUSTLS
 MEMBER = '[features]\ntls = ["dep:rustls", "rustls/std"]\n[dependencies]\nrustls = { workspace = true, optional = true }\nserde = { version = "1", features = ["derive"] }\n'
@@ -189,11 +188,32 @@ class Places(Cases):
 
 class Record(Cases):
     def test_form(self):
-        self.assertEqual(ec.read_record(RECORD.encode())["packages"]["ring 0.17.14"], "3" * 64)
+        self.assertEqual(ec.read_record(swap(RECORD, "[packages]", "# " + "a" * 198 + "\n\n    [packages]").encode())["packages"]["ring 0.17.14"], "3" * 64)
+        for old, new in (
+            ("```toml\n", ""),
+            ("```toml", "```"),
+            ("```toml", "```toml "),
+            ("```toml", "\n```toml"),
+            ("```toml", "\ufeff```toml"),
+            ("```toml", "<!--\n```toml"),  # A page does not show what follows.
+            (END, END.replace("```", "~~~")),
+            (END, END.replace("```", " ```")),
+            (END, END.replace("```", "\n```")),
+            (END, END.replace("```", "``` x")),
+            (END, END + "\n"),
+            (END, END + '\n<pre lang="toml"><code>[packages]</code></pre>\n'),  # A page shows this like the block.
+            (END, END.removesuffix("```\n") + "\n" * 9 + "[packages]\n```\n"),
+            ("[packages]", '["""\n   ````\n<!--"""]\n[packages]'),  # The block of the page ends here.
+            ("[packages]", "#\r```\r<!--\n[packages]"),
+            *(("[packages]", f"# {mark * 3}\n[packages]") for mark in "`~\"'"),
+            ("[packages]", "\n\n[packages]"),
+            ("[packages]", "[packages] "),
+            ("[packages]", "     [packages]"),
+            ("[packages]", "#" * 201 + "\n[packages]"),
+            *(("[packages]", f"# a{odd}b\n[packages]") for odd in ("  ", "\t", "\r", "\x7f", "\xa0", "\xad", "\u0430", "\u200b", "\u202e", "\uff43", "\udcff")),
+        ):
+            self.refused("the record is not one ```toml block in its fixed form", ec.read_record, swap(RECORD, old, new).encode(errors="surrogateescape"))
         for old, new, reason in (
-            ("```toml", "```", "the record does not hold exactly one ```toml block"),
-            ("# Reading", "~~~ TOML\n", "the record does not hold exactly one ```toml block"),
-            ('["r-efi 6.0.0"]\n```', '["r-efi 6.0.0"]\n', "the record does not hold exactly one ```toml block"),
             ("[packages]", "[packages", "the record is not valid TOML"),
             ("[packages]", "extra = 1\n[packages]", "the record is not in the fixed form"),
             ("[object_files]", "[objects]", "the record is not in the fixed form"),
@@ -256,7 +276,7 @@ class Record(Cases):
             ('home = "the', 'home = "not the', placeholders),
             ('temp = "a new', 'root = "the checkout"\ntemp = "a new', placeholders),
             ('temp = "a new and empty folder for each build', 'temp = "one folder for all builds', placeholders),
-            *(('["r-efi 6.0.0"]\n```', swap(second, f"cargo {name}", f"cargo +nightly {name}"), f"{TARGET}: the script does not allow this command line for cargo {name}") for name in ("fetch", "build", "test")),
+            *((END, swap(second, f"cargo {name}", f"cargo +nightly {name}"), f"{TARGET}: the script does not allow this command line for cargo {name}") for name in ("fetch", "build", "test")),
             ("cargo fetch", "cargo +nightly fetch", f"{TARGET}: the script does not allow this command line for cargo fetch"),
             (f"--locked --target {TARGET}\"", "--locked\"", f"{TARGET}: the script does not allow this command line for cargo fetch"),
             (f"--locked --target {TARGET}\"", f"--locked --target {TARGET} --features tls\"", f"{TARGET}: the script does not allow this command line for cargo fetch"),

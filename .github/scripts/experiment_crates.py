@@ -22,6 +22,9 @@ FEATURES_OPTION = re.compile(r" --features ([A-Za-z][A-Za-z0-9_/,-]*)")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 FULL_VERSION = re.compile(VERSION.pattern + r"(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?")
+# A record: one block and nothing else. Its lines hold words with one space between them, and at most one empty line stands before a line.
+# No line holds a fence or the quotes of a string of several lines, whose text could look like a list.
+RECORD = re.compile(r"```toml\n((?:\n?(?!.*([`~'\"])\2\2)(?=.{1,200}\n) {0,4}[!-~]+(?: [!-~]+)*\n)*)```\n")
 
 
 class CheckError(Exception):
@@ -123,12 +126,13 @@ def read_typed(folder, updates):
 
 
 def read_record(data):
-    """Return the one TOML block of the record, in its fixed form."""
-    lines = data.decode("utf-8", "replace").split("\n")
-    opening = [line for line in lines if re.match(r"\s*(`{3,}|~{3,})\s*toml", line, re.IGNORECASE)]
-    start = lines.index("```toml") if opening == ["```toml"] else len(lines)
-    need("```" in lines[start:], "the record does not hold exactly one ```toml block")
-    record = parse("\n".join(lines[start + 1:lines.index("```", start)]).encode(), "the record")
+    """Return the TOML of the record, which has one fixed form.
+
+    The person who accepts the record reads it as a page. So the record is one block and nothing else: a page shows it whole, and nothing beside it can look like it. What only the reader needs stands in it as a comment. Its lines hold no invisible character, no wide gap and at most 200 characters; a long one can still end past the edge of the page, where the reader has to scroll.
+    """
+    record = RECORD.fullmatch(data.decode("utf-8", "replace"))
+    need(record, "the record is not one ```toml block in its fixed form")
+    record = parse(record[1].encode(), "the record")
 
     def table(value, keys):
         return isinstance(value, dict) and set(value) == keys

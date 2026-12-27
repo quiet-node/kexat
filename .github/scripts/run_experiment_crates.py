@@ -13,7 +13,6 @@ Usage, in the root folder of the checkout, on a GitHub-hosted runner only (PRD P
 Exit codes: 0 when no check failed, 1 when one failed or could not decide. Nothing runs after a failed check.
 """
 
-import contextlib
 import hashlib
 import json
 import os
@@ -214,40 +213,32 @@ def lock(root):
     print(f"{folder}/Cargo.lock, SHA-256 {hashlib.sha256(written).hexdigest()}:\n{written.decode()}")
 
 
-@contextlib.contextmanager
-def no_runner_commands():
-    """Keep the GitHub runner from taking what the job prints as commands, since text of the tested branch can be in it: the runner takes none until a line with a new random token. It reads the two output streams separately, so both become one, and that line comes after all of them. The page that shows the log still folds what follows a `##[group]`, so a group is ended there too."""
-    token = secrets.token_hex(16)
-    os.dup2(1, 2)
-    print(f"::stop-commands::{token}", flush=True)
-    try:
-        yield
-    except (CheckError, OSError, subprocess.CalledProcessError):
-        raise
-    except Exception as error:  # The text of any other exception can hold text of the branch too, so it is printed here.
-        traceback.print_exc()
-        raise CheckError("the script failed for a reason it does not know; see the lines above") from error
-    finally:
-        print(f"\n::{token}::\n::endgroup::", flush=True)
-
-
 def main(arguments):
-    """Run the job that the arguments name and return the exit code."""
-    root = Path.cwd()
+    """Run the job that the arguments name and return the exit code.
+
+    Text of the tested branch can be in the log, and a process that a build or a test leaves behind can still write to it when this script has ended. So the GitHub runner takes no commands from the output, from the first line to the end of the step: it would take them again only after a line with the new random token, and no such line is printed. The last lines are therefore no commands either, but have the form in which the runner writes the end of a group and an error to the log.
+
+    Nothing else is prevented here. Such a process has the rights of the job's user, who can become root on a hosted runner. It can read the token in the memory of this script, use and change the files of the runner, the output `admitted` among them, and change what a later program of the job reads. So this script is the last step of its job, the job for macOS decides again for itself, and a green run is no proof that the conditions of ADR 0054 held.
+    """
+    root, failure = Path.cwd(), None
+    os.dup2(1, 2)  # The runner reads the two output streams separately.
+    print(f"::stop-commands::{secrets.token_hex(16)}", flush=True)
     try:
-        with no_runner_commands():
-            if len(arguments) == 4 and arguments[0] == "build":
-                build(root, *arguments[1:])
-            elif arguments == ["lock"]:
-                lock(root)
-            else:
-                raise CheckError("usage: run_experiment_crates.py build MAIN BASE HEAD, or run_experiment_crates.py lock")
+        if len(arguments) == 4 and arguments[0] == "build":
+            build(root, *arguments[1:])
+        elif arguments == ["lock"]:
+            lock(root)
+        else:
+            raise CheckError("usage: run_experiment_crates.py build MAIN BASE HEAD, or run_experiment_crates.py lock")
     except (CheckError, OSError, subprocess.CalledProcessError) as error:
-        text = str(error).encode("utf-8", "backslashreplace").decode()  # Half a surrogate pair cannot be printed.
-        text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")  # A line of its own would be a command for the runner.
-        print(f"::error::{text}", flush=True)
-        return 1
-    return 0
+        failure = str(error).encode("unicode_escape").decode()  # One line that can always be printed.
+    except Exception:
+        traceback.print_exc()
+        failure = "the script failed for a reason it does not know; see the lines above"
+    print("\n##[endgroup]", flush=True)
+    if failure is not None:
+        print(f"##[error]{failure}", flush=True)
+    return int(failure is not None)
 
 
 if __name__ == "__main__":

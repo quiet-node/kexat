@@ -29,9 +29,10 @@ def entry(files, folder=FOLDER):
 ENTRY = entry(WORKSPACE)
 NOT_TESTED, MAC = f"not tested for {TARGET}", "aarch64-apple-darwin"
 NO_ENTRY = "no entry on main admits this lock file with this record"
-LOG = re.compile(r"::stop-commands::([0-9a-f]{32})\n(.*)\n::\1::\n::endgroup::\n((?:::error::[^\n]*\n)?)", re.DOTALL)
+LATE = "::error::text of a process that outlived its command"
+LOG = re.compile(rf"::stop-commands::([0-9a-f]{{32}})\n(.*)\n##\[endgroup\]\n((?:##\[error\][ -~]*\n)?)((?:{LATE}\n)?)", re.DOTALL)
 STAND_IN = f"""#!{sys.executable} -I
-import itertools, json, os, pathlib, sys
+import itertools, json, os, pathlib, subprocess, sys
 name = pathlib.Path(sys.argv[0]).name
 with open({{log!r}}, "a") as log:
     log.write(json.dumps([[name, *sys.argv[1:]], dict(os.environ), os.getcwd()]) + chr(10))
@@ -56,6 +57,10 @@ for file, text in step["files"].items():
     (temp / file).write_bytes(text.encode("latin-1"))
 for line in step["lines"]:
     print(line if isinstance(line, str) else json.dumps(line, separators=(",", ":")))
+if "late" in step:
+    subprocess.Popen([sys.executable, "-Ic", "import sys, time; time.sleep(1); print(sys.argv[1], file=sys.stderr)", step["late"]], stdout=subprocess.DEVNULL, start_new_session=True)
+if step["exit"] < 0:
+    os.kill(os.getpid(), -step["exit"])
 sys.exit(step["exit"])
 """
 # What the stand-ins write and print, by their first argument, in a build with TLS that passes.
@@ -119,16 +124,16 @@ class Jobs(unittest.TestCase):
         return self.git("rev-parse", "HEAD")
 
     def run_job(self, *arguments, **variables):
-        """Return the exit code and the output of a job, which the runner may take no command from but the one error at the end."""
+        """Return the exit code and the output of a job. The runner may take no command from it after the first line: the token that would allow it is never printed again."""
         environment = {"PATH": os.environ["PATH"], "HOME": str(self.top / "home"), "RUNNER_TEMP": str(self.top / "temp"), "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "CC": "/evil",
                        "RUNNER_OS": "Linux", "TARGET": TARGET, "GITHUB_OUTPUT": str(self.top / "output")}
         (self.top / "output").write_text("")
         result = subprocess.run([sys.executable, "-IB", str(self.top / "scripts" / "run_experiment_crates.py"), *arguments], cwd=self.root, env=environment | variables, capture_output=True, text=True)
         found = LOG.fullmatch(result.stdout)
         self.assertTrue(found, result.stdout)
-        self.assertEqual((result.stderr, bool(found[3])), ("", result.returncode != 0))
+        self.assertEqual((result.stderr, bool(found[3]), result.stdout.count(found[1])), ("", result.returncode != 0, 1))
         self.tokens.append(found[1])
-        return result.returncode, found[2] + found[3]
+        return result.returncode, found[2] + found[3] + found[4]
 
     def commands(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
@@ -148,7 +153,7 @@ class Jobs(unittest.TestCase):
 
     def test_without_entry(self):
         self.commit(WORKSPACE)
-        self.check(1, f"{FOLDER}: {NOT_TESTED}: {NO_ENTRY}", f"{OTHER}: {NOT_TESTED}: there is no lock file", f"::error::{FOLDER}: the change touches the folder")
+        self.check(1, f"{FOLDER}: {NOT_TESTED}: {NO_ENTRY}", f"{OTHER}: {NOT_TESTED}: there is no lock file", f"##[error]{FOLDER}: the change touches the folder")
 
     def test_change_touches_the_folder(self):
         base = self.commit(WORKSPACE | {f"{FOLDER}/old.rs": "the text of a file\n", ".gitmodules": f'[submodule "x"]\n\tpath = {FOLDER}/x\n\turl = x\n\tignore = all\n'})
@@ -161,7 +166,7 @@ class Jobs(unittest.TestCase):
         self.git("checkout", "-q", "--detach", base)
         self.git("update-index", "--add", "--cacheinfo", f"160000,{base},{FOLDER}/x")
         self.git("commit", "-q", "-m", "change")
-        self.check(1, f"::error::{FOLDER}: the change touches the folder", arguments=(base, "HEAD"))
+        self.check(1, f"##[error]{FOLDER}: the change touches the folder", arguments=(base, "HEAD"))
 
     def test_base_branch_moved_on(self):
         fork = self.commit(WORKSPACE)
@@ -192,6 +197,7 @@ class Jobs(unittest.TestCase):
         self.git("checkout", "-q", "--detach", self.main)
         self.commit(workspace | files)
         status, output = self.run_job("build", MAIN, self.main, "HEAD", RUNNER_OS=runner, TARGET=target)
+        self.assertEqual((self.top / "output").read_text(), "admitted=true\n")  # Also after a failed build, since the job for macOS then still needs its runner.
         return status, output, [command[1] for command, _, _ in self.commands()]
 
     def check_variables(self, target):
@@ -227,7 +233,12 @@ class Jobs(unittest.TestCase):
             plan, lock, record = (text.replace("aws-lc-sys", name) for text in (json.dumps(PLAN), LOCK, READING))
             status, output, commands = self.admitted(json.loads(plan), lock, record)
             self.assertEqual((status, commands[-1]), (1, "build"), output)
-            self.assertIn("::error::the build script of aws-lc-sys did not run\n", output)
+            self.assertIn("##[error]the build script of aws-lc-sys did not run\n", output)
+
+    def test_process_that_outlives_its_command(self):
+        for code in (0, 1):
+            status, output, _ = self.admitted(PLAN | {"test": PLAN["test"] | {"late": LATE, "exit": code}})
+            self.assertEqual((status, output.count(LATE)), (code, 1), output)
 
     def test_library_of_a_package(self):
         library, file = archive(member("aes.o/", ELF)), f"{SOURCES}/ring-0.17.14/example-nasm.o"
@@ -245,8 +256,7 @@ class Jobs(unittest.TestCase):
         self.assertEqual((status, commands), (0, ["toolchain", "-vV", "fetch", "build", "test"]), output)
 
     def test_each_build_has_new_folders(self):
-        block = READING[READING.index("[[build]]"):]
-        status, output, commands = self.admitted(record=READING.removesuffix("```\n") + "\n" + block)
+        status, output, commands = self.admitted(record=READING.removesuffix("```\n") + READING[READING.index("[[build]]"):])
         self.assertEqual((status, commands), (0, ["toolchain", "-vV", "fetch", "build", "test", "-d"] * 2), output)
         self.assertEqual([len({environment[name] for _, environment, _ in self.commands()}) for name in ("CARGO_HOME", "CARGO_TARGET_DIR")], [2, 2])
         self.assertEqual(re.findall("(?m)^.*: built and tested for|^[+] cargo test", output), ["+ cargo test", "+ cargo test", f"{FOLDER}: built and tested for"])
@@ -257,14 +267,14 @@ class Jobs(unittest.TestCase):
         for reason, changed in (
             (f"{OTHER}/kit/Cargo.toml: {features}", {f"{OTHER}/kit/Cargo.toml": other}),
             (f"{OTHER}/kit/cargo.toml: {features}", {f"{OTHER}/kit/cargo.toml": other}),
-            (f"{OTHER}/a%0A::add-mask::b%0D%25/Cargo.toml: {features}", {f"{OTHER}/a\n::add-mask::b\r%/Cargo.toml": other}),  # A line of its own would be a command for the runner.
+            (f"{OTHER}/a\\n::add-mask::b\\r%/Cargo.toml: {features}", {f"{OTHER}/a\n::add-mask::b\r%/Cargo.toml": other}),  # A line of its own could look like one of the script.
             (f"command line: {features}", {"record": swap(READING, 'exchange/tls"\ntest', 'rustls/logging"\ntest')}),
             (f"command line: {features}", {"record": swap(READING, 'exchange/tls"\ncompiled', 'rustls/logging"\ncompiled')}),
         ):
             with self.subTest(reason):
                 status, output, commands = self.admitted(**changed)
                 self.assertEqual((status, commands), (1, []), output)
-                self.assertIn(f"::error::{reason}\n", output)
+                self.assertIn(f"##[error]{reason}\n", output)
 
     def test_manifest_of_another_letter_case(self):
         name = f"{FOLDER}/kit/Cargo.toml"  # The file system of macOS puts both files into one folder.
@@ -294,7 +304,7 @@ class Jobs(unittest.TestCase):
             status, output, commands = self.admitted(runner=runner, target=target)
             self.assertEqual((status, commands), (1, []), output)
             self.assertIn(f"{FOLDER}: to be tested for {target}: an entry on main admits the lock file\n", output)
-            self.assertIn(f"::error::{FOLDER}: admitted, but this runner does not build for {target}; if an entry is new on main, run all jobs again\n", output)
+            self.assertIn(f"##[error]{FOLDER}: admitted, but this runner does not build for {target}; if an entry is new on main, run all jobs again\n", output)
 
     def test_stops_after_a_failed_check(self):
         ring, objects = f"{CRATES_IO}#ring@0.17.14", "object files in the fetched packages and in the record differ"
@@ -312,7 +322,7 @@ class Jobs(unittest.TestCase):
             ("build", json.dumps(GOOD.decode("latin-1"))[1:-1], json.dumps(archive(member("nasm.o/", COFF)).decode("latin-1"))[1:-1], "libcrypto.a: member nasm.o/ is an object file that a package brings"),
             ("test", "static=crypto", "framework=Security", "a build script links framework=Security"),
             ("test", "running 1 test", '{\\"reason\\":\\"compiler-artifact\\",\\"package_id\\":\\"other\\"}', "Cargo compiled other, which is not on the list of the record"),
-            ("test", "running 1 test", json.dumps(r'{"reason":"compiler-artifact","package_id":"\ud800\n::add-mask::text"}')[1:-1], r"Cargo compiled \ud800%0A::add-mask::text, which is not on the list of the record"),  # Not a character that can be printed.
+            ("test", "running 1 test", json.dumps(r'{"reason":"compiler-artifact","package_id":"\ud800\n::add-mask::text"}')[1:-1], r"Cargo compiled \ud800\n::add-mask::text, which is not on the list of the record"),  # Not a character that can be printed.
             ("test", "running 1 test", 'text{\\"reason\\":', "the script failed for a reason it does not know; see the lines above"),
             ("test", f"path+file://@root@/{FOLDER}/exchange#0.0.0", ring, f"Cargo compiled {ring}, which is not on the list of the record"),
             *(("test", '"files": {}', json.dumps({"files": {f"{BUILT}/output": text}})[1:-1], reason) for text, reason in (
@@ -323,13 +333,14 @@ class Jobs(unittest.TestCase):
                 ({"package_id": MESSAGES[0]["package_id"], "linked_libs": ["framework=Security"]}, "a build script links framework=Security"),
                 ({"out_dir": f"@temp@/{SECOND}/out"}, "the output of the build script of aws-lc-sys does not show its warnings"))),
             ("-d", "libc.so.6", "other.so", "the finished programs and the record name different libraries: libc.so.6, other.so"),
-            *((step, '"exit": 0', '"exit": 101', "returned non-zero exit status 101.") for step in ("fetch", "build", "test", "-d")),
+            *((step, '"exit": 0', f'"exit": {code}', reason) for step in ("fetch", "build", "test", "-d") for code, reason in ((101, "returned non-zero exit status 101."), (-9, "died with <Signals.SIGKILL: 9>."))),
         ):
             with self.subTest(step=step, new=new):
                 status, output, commands = self.admitted(PLAN | {step: json.loads(swap(json.dumps(PLAN[step]), old, new))})
                 self.assertEqual((status, commands[-1]), (1, step), output)
-                self.assertRegex(output, "(?m)^::error::.*" + re.escape(reason) + "$")
+                self.assertRegex(output, "##\\[error\\].*" + re.escape(reason) + "\n\\Z")
                 self.assertNotIn("built and tested", output)
+        self.assertNotIn(1, [len(set(digits)) for digits in zip(*self.tokens)])  # No digit of the random token is a fixed one.
 
     def test_change_removes_the_entry(self):
         self.git("update-ref", MAIN, self.commit(WORKSPACE | {ENTRIES: ENTRY}))
@@ -341,7 +352,7 @@ class Jobs(unittest.TestCase):
     def test_change_breaks_the_entries(self):
         for text in ("other = 1\n", None, Path("#")):
             self.commit({ENTRIES: text})
-            self.check(1, f"::error::the change leaves {ENTRIES} missing or in another form")
+            self.check(1, f"##[error]the change leaves {ENTRIES} missing or in another form")
 
     def test_entries_are_broken_on_main(self):
         for files in ({ENTRIES: "other = 1\n"}, {ENTRIES: None, f"{ENTRIES}/folder": "text"}):
@@ -360,24 +371,24 @@ class Jobs(unittest.TestCase):
             for status, output in (deleted, self.run_job(*job, WORKSPACE=FOLDER, UPDATES="")):
                 with self.subTest(name):
                     self.assertEqual((status, self.commands()), (1, []))
-                    self.assertIn(f"::error::{name} is not the file of the tested commit\n", output)
+                    self.assertIn(f"##[error]{name} is not the file of the tested commit\n", output)
 
     def test_symbolic_links(self):
         self.commit({f"{FOLDER}/READING.md": Path("nowhere"), OTHER: Path("../elsewhere")})
         self.check(0, f"{FOLDER}: {NOT_TESTED}: there is no lock file", f"{OTHER}: {NOT_TESTED}: there is no lock file")
         self.commit({"elsewhere/Cargo.lock": "version = 4\n"})
-        self.check(1, f"::error::{OTHER}/Cargo.lock is reached through a symbolic link")
+        self.check(1, f"##[error]{OTHER}/Cargo.lock is reached through a symbolic link")
 
     def check_order(self, job, files, variables, steps, printed=""):
-        """Walk through a table of (reason, repair). Every fault of the table is in place at the start, except one that a symbolic link hides: its fault comes with the repair of the link. After each repair the job must name the reason of the next row, and after the last one it must pass. A folder has one result at a time, so a repair can also give a folder the result that the next step expects."""
+        """Walk through a table of (reason, repair). Every fault of the table is in place at the start, except where another fault hides it, as a symbolic link or an earlier fault in the same file does: it then comes with the repair of that one. After each repair the job must name the reason of the next row, and after the last one it must pass. A folder has one result at a time, so a repair can also give a folder the result that the next step expects."""
         self.commit(files | {".cargo/config": "", "rust-toolchain.toml": '[toolchain]\nchannel = "stable"\n'})
         variables |= {"GITHUB_ACTIONS": ""}
         for number, (end, repair) in enumerate((
-            ("::error::this is not a GitHub-hosted runner", lambda: variables.update(GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="self-hosted")),
-            ("::error::this is not a GitHub-hosted runner", lambda: variables.update(RUNNER_ENVIRONMENT="github-hosted")),
-            (f"::error::Cargo configuration file: {self.root}/.cargo/config", lambda: self.commit({".cargo/config": None})),
-            ("::error::rust-toolchain.toml names no version number", lambda: self.commit({"rust-toolchain.toml": None})),
-            ("::error::rust-toolchain.toml names no version number", lambda: self.commit({"rust-toolchain.toml": '[toolchain]\nchannel = "1.100.1"\n'})),
+            ("##[error]this is not a GitHub-hosted runner", lambda: variables.update(GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="self-hosted")),
+            ("##[error]this is not a GitHub-hosted runner", lambda: variables.update(RUNNER_ENVIRONMENT="github-hosted")),
+            (f"##[error]Cargo configuration file: {self.root}/.cargo/config", lambda: self.commit({".cargo/config": None})),
+            ("##[error]rust-toolchain.toml names no version number", lambda: self.commit({"rust-toolchain.toml": None})),
+            ("##[error]rust-toolchain.toml names no version number", lambda: self.commit({"rust-toolchain.toml": '[toolchain]\nchannel = "1.100.1"\n'})),
             *steps)):
             status, output = self.run_job(*job, **variables)
             self.assertEqual((status, self.commands()), (1, []), output)
@@ -393,33 +404,33 @@ class Jobs(unittest.TestCase):
         self.git("checkout", "-q", "--detach", self.main)
         variables = {"RUNNER_OS": "macOS"}
         self.check_order(("build", "refs/heads/entries", "refs/heads/base", "HEAD"), dict.fromkeys([*ours[0], f"{OTHER}/Cargo.lock"], link) | {ENTRIES: None, f"{FOLDER}/Cargo.toml": "[package]\n", f"{OTHER}/kit": Path("../..")}, variables, (
-            ("::error::Command '['git', 'rev-parse', '--verify', 'refs/heads/entries']' returned non-zero exit status 128.", lambda: self.git("branch", "entries", entries)),
-            ("::error::Command '['git', 'merge-base', 'refs/heads/base', 'HEAD']' returned non-zero exit status 128.", lambda: self.git("branch", "base", self.main)),
-            (f"::error::the change leaves {ENTRIES} missing or in another form", lambda: self.commit({ENTRIES: "# none\n"})),
-            (f"::error::{FOLDER}/Cargo.lock is reached through a symbolic link", lambda: self.commit({f"{FOLDER}/Cargo.lock": lock})),
-            (f"::error::{FOLDER}/READING.md is reached through a symbolic link", lambda: self.commit({f"{FOLDER}/READING.md": "record\n"})),
-            (f"::error::{OTHER}/Cargo.lock is reached through a symbolic link", lambda: self.commit({f"{OTHER}/Cargo.lock": "version = 4\n"})),
-            (f"{FOLDER}: to be tested for {TARGET}: an entry on main admits the lock file\n{OTHER}: {NOT_TESTED}: {NO_ENTRY}\n::error::{OTHER}: the change touches the folder", lambda: self.commit(other | {f"{FOLDER}/Cargo.lock": "other\n"})),
-            (f"::error::{FOLDER}: the change touches the folder", lambda: self.commit(ours[0])),
-            (f"::error::{FOLDER}, {OTHER}: admitted, but this runner does not build for {TARGET}; if an entry is new on main, run all jobs again", lambda: variables.update(RUNNER_OS="Linux")),
-            ("::error::the manifest has no [workspace] table of its own", lambda: self.commit({f"{FOLDER}/Cargo.toml": manifest})),
-            ("::error::the record does not hold exactly one ```toml block", lambda: self.commit(ours[1])),
-            ("::error::lock file and record differ: aws-lc-sys 0.48.0", lambda: self.commit(ours[2])),
-            ("::error::the record does not define {home} and {temp} as the script fills them", lambda: self.commit(ours[3])),
-            (f"::error::{TARGET}: the variables of the record are not those that the script allows (to move the toolchain: remove the entries on main, change rust-toolchain.toml, add a new record and a new entry): RUSTUP_TOOLCHAIN", lambda: self.commit(ours[4])),
-            (f"::error::{OTHER}/kit is a symbolic link", lambda: self.commit({f"{OTHER}/kit": None})),
-            (f"::error::{FOLDER}/Cargo.toml: {features}", lambda: self.commit({f"{FOLDER}/Cargo.toml": MANIFEST})),
-            ("::error::the manifest has no [workspace] table of its own", lambda: self.commit(dict.fromkeys([*ours[0], *other]))),
+            ("##[error]Command '['git', 'rev-parse', '--verify', 'refs/heads/entries']' returned non-zero exit status 128.", lambda: self.git("branch", "entries", entries)),
+            ("##[error]Command '['git', 'merge-base', 'refs/heads/base', 'HEAD']' returned non-zero exit status 128.", lambda: self.git("branch", "base", self.main)),
+            (f"##[error]the change leaves {ENTRIES} missing or in another form", lambda: self.commit({ENTRIES: "# none\n"})),
+            (f"##[error]{FOLDER}/Cargo.lock is reached through a symbolic link", lambda: self.commit({f"{FOLDER}/Cargo.lock": lock})),
+            (f"##[error]{FOLDER}/READING.md is reached through a symbolic link", lambda: self.commit({f"{FOLDER}/READING.md": "record\n"})),
+            (f"##[error]{OTHER}/Cargo.lock is reached through a symbolic link", lambda: self.commit({f"{OTHER}/Cargo.lock": "version = 4\n"})),
+            (f"{FOLDER}: to be tested for {TARGET}: an entry on main admits the lock file\n{OTHER}: {NOT_TESTED}: {NO_ENTRY}\n##[error]{OTHER}: the change touches the folder", lambda: self.commit(other | {f"{FOLDER}/Cargo.lock": "other\n"})),
+            (f"##[error]{FOLDER}: the change touches the folder", lambda: self.commit(ours[0])),
+            (f"##[error]{FOLDER}, {OTHER}: admitted, but this runner does not build for {TARGET}; if an entry is new on main, run all jobs again", lambda: variables.update(RUNNER_OS="Linux")),
+            ("##[error]the manifest has no [workspace] table of its own", lambda: self.commit({f"{FOLDER}/Cargo.toml": manifest})),
+            ("##[error]the record is not one ```toml block in its fixed form", lambda: self.commit(ours[1])),
+            ("##[error]lock file and record differ: aws-lc-sys 0.48.0", lambda: self.commit(ours[2])),
+            ("##[error]the record does not define {home} and {temp} as the script fills them", lambda: self.commit(ours[3])),
+            (f"##[error]{TARGET}: the variables of the record are not those that the script allows (to move the toolchain: remove the entries on main, change rust-toolchain.toml, add a new record and a new entry): RUSTUP_TOOLCHAIN", lambda: self.commit(ours[4])),
+            (f"##[error]{OTHER}/kit is a symbolic link", lambda: self.commit({f"{OTHER}/kit": None})),
+            (f"##[error]{FOLDER}/Cargo.toml: {features}", lambda: self.commit({f"{FOLDER}/Cargo.toml": MANIFEST})),
+            ("##[error]the manifest has no [workspace] table of its own", lambda: self.commit(dict.fromkeys([*ours[0], *other]))),
         ), printed=r"(?:fatal: .*\n|Tested commit: .*\nEntries: .*\n(?:experiments/.*\n)*?)")
 
     def test_order_of_the_lock_file_job(self):
         variables, manifest = {"WORKSPACE": f"{FOLDER}/.", "UPDATES": "--quiet"}, f"{FOLDER}/Cargo.toml"
         self.check_order(("lock",), {manifest: Path("nowhere"), f"{FOLDER}/Cargo.lock": Path("nowhere")}, variables, (
-            ("::error::the typed workspace is not one of the two", lambda: variables.update(WORKSPACE=FOLDER)),
-            ("::error::'--quiet': not a package name", lambda: variables.update(UPDATES="")),
-            (f"::error::{manifest} is reached through a symbolic link", lambda: self.commit({manifest: '[package]\nname = "member"\n'})),
-            ("::error::the manifest has no [workspace] table of its own", lambda: self.commit({manifest: "[workspace]\n"})),
-            (f"::error::{FOLDER}/Cargo.lock is reached through a symbolic link", lambda: self.commit({f"{FOLDER}/Cargo.lock": None})),
+            ("##[error]the typed workspace is not one of the two", lambda: variables.update(WORKSPACE=FOLDER)),
+            ("##[error]'--quiet': not a package name", lambda: variables.update(UPDATES="")),
+            (f"##[error]{manifest} is reached through a symbolic link", lambda: self.commit({manifest: '[package]\nname = "member"\n'})),
+            ("##[error]the manifest has no [workspace] table of its own", lambda: self.commit({manifest: "[workspace]\n"})),
+            (f"##[error]{FOLDER}/Cargo.lock is reached through a symbolic link", lambda: self.commit({f"{FOLDER}/Cargo.lock": None})),
         ))
 
     def test_output_of_git(self):
@@ -429,18 +440,18 @@ class Jobs(unittest.TestCase):
 
     def test_errors_of_the_system_and_of_git(self):
         self.commit(WORKSPACE | {f"{FOLDER}/READING.md": None, f"{FOLDER}/READING.md/text": "text"})
-        self.check(1, f"::error::[Errno 21] Is a directory: '{self.root}/{FOLDER}/READING.md'")
-        self.check(1, "::error::Command '['git', 'merge-base', 'nothing', 'HEAD']' returned non-zero exit status 128.", arguments=("nothing", "HEAD"))
-        self.check(1, "::error::Command '['git', 'rev-parse', '--verify', '']' returned non-zero exit status 128.", arguments=(self.main, "HEAD"), main="")
+        self.check(1, f"##[error][Errno 21] Is a directory: '{self.root}/{FOLDER}/READING.md'")
+        self.check(1, "##[error]Command '['git', 'merge-base', 'nothing', 'HEAD']' returned non-zero exit status 128.", arguments=("nothing", "HEAD"))
+        self.check(1, "##[error]Command '['git', 'rev-parse', '--verify', '']' returned non-zero exit status 128.", arguments=(self.main, "HEAD"), main="")
 
     def test_unexpected_exception(self):
         status, output = self.run_job("lock")  # Without the variable WORKSPACE.
         self.assertEqual(status, 1)
-        self.assertRegex(output, r"(?s)Traceback .*KeyError: 'WORKSPACE'\n.*::error::the script failed for a reason it does not know; see the lines above\n$")
+        self.assertRegex(output, r"(?s)Traceback .*KeyError: 'WORKSPACE'\n.*##\[error\]the script failed for a reason it does not know; see the lines above\n$")
 
     def test_wrong_arguments(self):
         for arguments in ((), ("build", "HEAD", "HEAD"), ("lock", "HEAD"), ("other", "HEAD", "HEAD", "HEAD")):
-            self.assertEqual(self.run_job(*arguments), (1, "::error::usage: run_experiment_crates.py build MAIN BASE HEAD, or run_experiment_crates.py lock\n"))
+            self.assertEqual(self.run_job(*arguments), (1, "##[error]usage: run_experiment_crates.py build MAIN BASE HEAD, or run_experiment_crates.py lock\n"))
         self.assertEqual(len(set(self.tokens)), 4)
 
     def test_lock_file_job(self):
@@ -482,15 +493,15 @@ class Jobs(unittest.TestCase):
             with self.subTest(files):
                 self.git("checkout", "-q", "--detach", self.main)
                 self.commit(files)
-                self.assertEqual(self.run_job("lock", WORKSPACE=FOLDER, UPDATES=""), (1, f"::error::{name} is reached through a symbolic link\n"))
+                self.assertEqual(self.run_job("lock", WORKSPACE=FOLDER, UPDATES=""), (1, f"##[error]{name} is reached through a symbolic link\n"))
                 self.assertEqual((self.commands(), os.path.lexists(self.top / "outside")), ([], False))
 
     def test_lock_file_job_stops(self):
-        self.assertEqual(self.run_job("lock", WORKSPACE=OTHER, UPDATES=""), (1, "::error::the manifest has no [workspace] table of its own\n"))  # There is no manifest.
+        self.assertEqual(self.run_job("lock", WORKSPACE=OTHER, UPDATES=""), (1, "##[error]the manifest has no [workspace] table of its own\n"))  # There is no manifest.
         self.commit(WORKSPACE)
         status, output = self.run_job("lock", WORKSPACE=FOLDER, UPDATES="broken@1.0.0=1.0.1 cc@1.0.0=1.0.1")
         self.assertEqual((status, len(self.commands())), (1, 4), output)
-        self.assertIn(f"::error::Command '['cargo', 'update', '--manifest-path', '{FOLDER}/Cargo.toml', 'broken@1.0.0', '--precise', '1.0.1']' returned non-zero exit status 101.\n", output)
+        self.assertIn(f"##[error]Command '['cargo', 'update', '--manifest-path', '{FOLDER}/Cargo.toml', 'broken@1.0.0', '--precise', '1.0.1']' returned non-zero exit status 101.\n", output)
         self.assertNotIn("SHA-256", output)
 
 
