@@ -272,6 +272,7 @@ read_package() {
             name = substr($0, 6); lines = 0
             if (name !~ screen_text && name !~ run_file && name !~ targets) fault("unexpected name: " name)
             if (name in seen) fault("twice: " name)
+            if (++files == 201) fault("more than 200 files")
             seen[name]; next
         }
         $0 == "END" { ended = 1; next }
@@ -319,8 +320,10 @@ fetch_results() {
     mkdir "$results" || stop "$results cannot be made"
     echo "Type the password of the guest when ssh asks for it."
     package="$results/F3-S3-output.txt"
-    # The guest decides what arrives, so the reading ends at the limit.
-    ssh "$guest_account@$1" 'cat F3-S3-output.txt' < /dev/null | head -c 20000001 > "$package" || stop "cannot write $package"
+    # The guest decides what arrives, so the reading ends at the limit, and cat -v takes from the
+    # messages every character that a terminal obeys. ssh asks for the password on the terminal.
+    { ssh "$guest_account@$1" 'cat F3-S3-output.txt' < /dev/null 2>&1 >&3 | cat -v >&2; } 3>&1 |
+        head -c 20000001 > "$package" || stop "cannot write $package"
     size="$(wc -c < "$package")"
     [ "$size" -gt 0 ] || stop "the package did not arrive. Keep the guest. To try again, first rename the folder $results"
     [ "$size" -le 20000000 ] || stop "the package holds more than 20 MB, far more than the results. Nothing was unpacked. Keep the guest"
@@ -428,8 +431,10 @@ new_since_before() {
     note "$1" clean "the reading \"$2\" worked"
 }
 
-# Prints the clone that holds the path $1, if a folder on the way up to the home is one.
+# Prints the clone that holds the path $1, if a folder on the way up to the home is one. A clone
+# in the Trash does not count: the Trash is to be emptied.
 clone_of() {
+    case "$1" in "$HOME/.Trash/"*) return ;; esac
     folder="$1"
     while [ -n "$folder" ] && [ "$folder" != "$HOME" ]; do
         if [ -e "$folder/.git" ]; then
@@ -438,6 +443,13 @@ clone_of() {
         fi
         folder="${folder%/*}"
     done
+}
+
+# Notes the paths $2 for row 14 as FOUND, after the label $1. A clone may stay (CLEANUP.md
+# step 4.14), so a clone that holds some of them is noted in their place, for the owner to check.
+note_outside_clones() {
+    note_list 14 READ "clone, to be checked with git status --short --ignored" "$(printf '%s\n' "$2" | while IFS= read -r path; do clone_of "$path"; done | sort -u)"
+    note_list 14 FOUND "$1" "$(printf '%s\n' "$2" | while IFS= read -r path; do [ -n "$(clone_of "$path")" ] || printf '%s\n' "$path"; done)"
 }
 
 after() {
@@ -526,7 +538,7 @@ after() {
         note_list 11 FOUND "new since the run began" "$(printf '%s\n' "$paths" | grep -E -- "$programs")"
         paths="$(printf '%s\n' "$paths" | grep -vE -- "$programs")"
         places="/(Desktop|Documents|Downloads|\.Trash)/|^/Users/Shared/"
-        note_list 14 FOUND "new since the run began" "$(printf '%s\n' "$paths" | grep -E -- "$places")"
+        note_outside_clones "new since the run began" "$(printf '%s\n' "$paths" | grep -E -- "$places")"
         note_list 14 READ "new since the run began" "$(printf '%s\n' "$paths" | grep -vE -e "$places" -e '^$')"
     else
         note 11 FAILED "the listing in $state_after is not whole, or the comparison did not work"
@@ -552,12 +564,11 @@ after() {
     # Row 13.
     for name in fingerprints touch-id sleep debugging; do same_as_before 13 "$name"; done
 
-    # Row 14, the names, and the list of known SSH hosts. A clone may stay (CLEANUP.md step 4.14).
+    # Row 14, the names, and the list of known SSH hosts.
     split_find 14 "$(search "$HOME" -iname '*kexat*' -print)"
     paths="$(printf '%s\n' "$paths" | HERE="$here" REPORTS="$HOME/Library/Logs/DiagnosticReports/" awk '
         $0 != ENVIRON["HERE"] && index($0, ENVIRON["HERE"] "/") != 1 && index($0, ENVIRON["REPORTS"]) != 1')"
-    note_list 14 READ "clone, to be checked with git status --short --ignored" "$(printf '%s\n' "$paths" | while IFS= read -r path; do clone_of "$path"; done | sort -u)"
-    note_list 14 FOUND "name of the run" "$(printf '%s\n' "$paths" | while IFS= read -r path; do [ -n "$(clone_of "$path")" ] || printf '%s\n' "$path"; done)"
+    note_outside_clones "name of the run" "$paths"
     addresses="$(grep -xE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' "$names")" ||
         note 14 READ "$names holds no address of a guest: look for it by hand in the list of known SSH hosts"
     for address in $addresses; do

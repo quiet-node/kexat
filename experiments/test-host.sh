@@ -178,6 +178,7 @@ stub openssl <<'EOF'
 echo "${RANDOM_HEX-0123456789ab}"
 EOF
 stub ssh <<'EOF'
+printf '%b' "${SSH_SAYS-}" >&2
 [ -z "${PACKAGE-}" ] || cat "$PACKAGE"
 exit "${SSH-0}"
 EOF
@@ -538,6 +539,12 @@ with "PACKAGE=$work/whole.txt" run results 192.168.64.5
 check "results fetches a whole package and writes each file of it, byte for byte" $?
 [ "$(changes | head -n 1)" = 'ssh kxguest@192.168.64.5 cat F3-S3-output.txt' ]
 check "results asks the guest for its one package" $?
+prepared
+export SSH_SAYS='\033[2Jfalse text\n'
+with "PACKAGE=$work/whole.txt" run results 192.168.64.5
+unset SSH_SAYS
+[ "$status" -eq 0 ] && grep -qF '^[[2Jfalse text' "$work/said" && ! grep -q "$(printf '\033')" "$work/said"
+check "results shows an escape character in the messages of ssh as plain text" $?
 for name in kxguest 'Guest Computer' 192.168.64.5; do
     grep -qxF "$name" "$home/private-names.txt"
     check "results adds the guest to the names: $name" $?
@@ -629,6 +636,7 @@ an escape character|STOP: .* no plain text|printf ':\033[2J\n' >> hostile.txt
 a NUL|STOP: .* no plain text|printf ':\000\n' >> hostile.txt
 a carriage return|STOP: .* no plain text|printf ':\r\n' >> hostile.txt
 a byte beyond ASCII|STOP: .* no plain text|printf ':\303\251\n' >> hostile.txt
+too many files|more than 200 files|awk 'BEGIN { for (n = 100; n < 300; n++) printf "FILE kexat-spike-F3-S3/20270101T000%dZ-fda/checks.txt\n:x\n", n } 1' whole.txt > hostile.txt
 far too much in it|STOP: .* more than 20 MB|head -c 21000000 /dev/zero | tr '\0' x >> hostile.txt
 EOF
 prepared
@@ -833,6 +841,20 @@ echo x > "$home/src/kexat.txt"
 run after
 [ "$status" -eq 1 ] && row 14 FOUND "$home/answers-2.txt" && grep -q 'name of the run: .*/src/kexat.txt' "$home/answers-2.txt"
 check "after finds a name of the run beside a clone" $?
+fetched
+mkdir -p "$home/Documents/clone/.git"
+run after
+[ "$status" -eq 3 ] && row 14 READ && grep -q "clone, to be checked with git status --short --ignored: $home/Documents/clone\$" "$home/answers.txt"
+check "after names a new clone in Documents for the owner to check" $?
+echo x > "$home/Documents/notes.txt"
+run after
+[ "$status" -eq 1 ] && row 14 FOUND "$home/answers-2.txt" && grep -q 'new since the run began: .*/Documents/notes.txt' "$home/answers-2.txt"
+check "after finds a new file beside a clone in Documents" $?
+fetched
+mkdir -p "$home/.Trash/clone/.git"
+run after
+[ "$status" -eq 1 ] && row 14 FOUND
+check "after calls row 14 FOUND for a clone in the Trash" $?
 
 # A file that a run left in the home.
 while IFS='|' read -r file n result code; do
