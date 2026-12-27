@@ -29,7 +29,7 @@ All three programs are found through `PATH`. The package starts no shell.
 
 ## Environment variables
 
-The table names the variables whose values `cc` itself uses in the covered build and, in its last row, variables that `cc` looks for and that nobody sets there. The compiler, the archiver and `xcrun` read more variables, which it does not name. "Four spellings" is explained in [README.md](README.md#how-to-read-a-record).
+The table names the variables whose values `cc` itself uses in the covered build and, in its last row, variables that nobody sets there and that `cc` looks for. It looks for `CC_KNOWN_WRAPPER_CUSTOM` only when `CC` or `AR` is set, and for `CC_SHELL_ESCAPED_FLAGS` only when a flags variable is set. The compiler, the archiver and `xcrun` read more variables, which it does not name. "Four spellings" is explained in [README.md](README.md#how-to-read-a-record).
 
 | Set by | Variables |
 |---|---|
