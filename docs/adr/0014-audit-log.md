@@ -338,10 +338,10 @@ Accepted 2026-12-24 by the CTO session under PRD PD-112 (PRD PD-146), with its a
 
 | Value | Event type | Policy change | Source |
 |---|---|---|---|
-| 44 | A new recovery key is about to be shown | No | ADR 0059, amendment of 2026-12-27 on safeguards, rule 2 |
+| 44 | New recovery key started | No | ADR 0059, amendment of 2026-12-27 on safeguards, rule 2 |
 
 - **Content.** No caller, record, version, place, reason code or agent text. It holds no key, no part of a key and no value derived from one. Its time, first time and last time are the one date and time that the step fixed when it made the key, as in the entry of type 41 of the same run.
-- **Order.** The entry is durable before the key is shown. A run that commits leaves an entry of type 44 and, as its last entry, one of type 41 with the same time. A run that does not commit leaves only the first.
+- **Order.** The entry is durable before the key is shown. A run that commits leaves an entry of type 44 and, as its last entry, one of type 41 with the same time. A run that does not commit leaves only the first. After a restore from a backup made during or before the run, the log can lack the second or both, whatever the run did.
 - **No policy change.** The type does not join the class "Policy change", so it writes no anchor MAC. The comparison with the newest entry holds for it as for every entry (ADR 0016, amendment of this date on the restore entry, rule 7).
 - **No merging.** Two entries of this type are never merged into one row, because each stands for one key.
 
