@@ -146,13 +146,40 @@ stops 'a folder for temporary files outside that of the test ends it' temporary 
 check 'a copy of common.sh without the PATH of the test is refused' $?
 [ "$failures" -eq 0 ] || exit 1
 
+# The scripts of this folder and probe.pl are those whose commands were read against the stand-ins (checked.sh).
+. ./checked.sh || exit 1
+pinned . "$CHECKED"
+mkdir "$tmp/changed" && cp guest.sh common.sh run.sh admin-setup.sh admin-verify.sh probe.pl "$tmp/changed/" &&
+    echo 'kexat-new-call 2> /dev/null' >>"$tmp/changed/guest.sh" || stop 'cannot write the failing cases'
+stops 'a changed script ends the test' pinned "$tmp/changed" "$CHECKED"
+stops 'a line that is missing in checked.sh ends the test' pinned . "$(echo "$CHECKED" | sed 1d)"
+stops 'a line too many in checked.sh ends the test' pinned . "$CHECKED
+1 2 other.sh"
+case "$(changed_scripts "$tmp/changed" "$CHECKED")" in *'(guest.sh)'*'then update the line'*) true ;; *) false ;; esac
+check 'the stop names the changed script and what to do' $?
+[ "$failures" -eq 0 ] || exit 1
+
 # A hosted runner gives root rights without a password, so the copy must find only what is in bin/.
+# The three lines of guest.sh that name a path. The word that gives the administrator's right is left out of them,
+# since test-scripts.sh searches the files of this folder for it.
+listed="$(printf '%s\n' '    step check /bin/bash ./admin-verify.sh' '    step setup /bin/bash ./admin-setup.sh' \
+    'step probe /bin/bash ./run.sh "$mode"')"
+no_path() { # a script. The lines of it that name a path are the listed ones, and no other.
+    [ -r "$1" ] && [ "$(named_lines "$1" | sed -E 's/^( *step (check|setup)) su[d]o /\1 /')" = "$listed" ]
+}
 found="$(. "$tmp/F3-S3/common.sh" && for tool in "$tmp"/bin/*; do
     [ "$(command -v "${tool##*/}")" = "$tool" ] || echo "${tool##*/}"
 done)" || stop 'cannot read the copy of common.sh'
 [ -z "$found" ] && [ "$(grep -c '^\. \./common\.sh || exit 1$' guest.sh)" = 1 ] &&
-    ! grep -v '^[[:space:]]*#' guest.sh | sed 's#/bin/bash##g' | grep -qE 'PATH=|command -p|/(usr|bin|sbin)/'
+    no_path guest.sh
 check "the copy of guest.sh finds commands only in bin/" $?
+# Among them each form that the checks before these lists refused.
+for line in 'PATH=/x' 'CDPATH=/x' 'PATH+=:/x' 'SPIKE_ROOT=/x' 'SPIKE_ROOT+=/x' 'command -p x' '/usr/x' '/bin/x' \
+    '/sbin/x' '/opt/x' 'export PATH' '/bin/bashbug x' '/usr/bin/bash x'; do
+    { cat guest.sh && printf '%s\n' "$line"; } >"$tmp/changed/word" || stop 'cannot write the failing cases'
+    ! no_path "$tmp/changed/word"
+    check "a further line that names a path is refused: $line" $?
+done
 [ "$failures" -eq 0 ] || exit 1
 
 number=0
