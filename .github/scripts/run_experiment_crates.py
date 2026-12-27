@@ -6,7 +6,7 @@ Usage, in the root folder of the checkout, on a GitHub-hosted runner only (PRD P
     python3 -I run_experiment_crates.py build BASE HEAD
     python3 -I run_experiment_crates.py lock
 
-`build` decides for each of the two folders whether the checked-out commit may be fetched, built and tested. BASE is the tip of the base branch, or on a push the commit before it, and HEAD the head commit of the tested change. The entries come from the remote-tracking branch of `main`, which the job fetches right before it calls the script. The part that fetches, builds and tests is not here yet, so a folder that an entry admits fails the job.
+`build` decides for each of the two folders whether the checked-out commit may be fetched, built and tested, for both targets at once. BASE is the tip of the base branch, or on a push the commit before it, and HEAD the head commit of the tested change. The entries come from the remote-tracking branch of `main`, which the job fetches right before it calls the script. The part that fetches, builds and tests is not here yet, so a folder that an entry admits fails the job.
 
 `lock` writes a new lock file for the workspace in the variable WORKSPACE to the log and commits nothing. The variable UPDATES holds the versions to set, as `name@current=new` with spaces between them.
 
@@ -24,6 +24,8 @@ sys.path.append(str(Path(__file__).resolve().parent))  # Last, so that no module
 
 import experiment_crates as crates  # noqa: E402
 from experiment_crates import CheckError, need  # noqa: E402
+
+NOT_TESTED = "not tested for x86_64-unknown-linux-gnu and aarch64-apple-darwin: "  # The decision does not depend on the system that makes it.
 
 
 def git(*arguments):
@@ -87,7 +89,7 @@ def build(root, base, head):
         lock_file = read(root, f"{folder}/Cargo.lock")
         record = None if lock_file is None else read(root, f"{folder}/READING.md")
         results[folder], reason = crates.decide(folder, lock_file, record, on_main, at_fork, at_head, touched)
-        print(f"{folder}: {'' if results[folder] == crates.BUILD else 'not tested: '}{reason}")
+        print(f"{folder}: {'' if results[folder] == crates.BUILD else NOT_TESTED}{reason}")
     for folder, result in results.items():
         need(result != crates.FAIL, f"{folder}: the change touches the folder")
     for folder, result in results.items():

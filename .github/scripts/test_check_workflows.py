@@ -64,9 +64,9 @@ EXPERIMENT_JOB = """\
         run: python3 -I .github/scripts/run_experiment_tests.py "$BASE\""""
 FIRST_STEPS = EXPERIMENT_JOB.partition("    steps:\n")[2].partition("      - name: Test the experiment scripts\n")[0]
 CRATES_JOB = f"""\
-    name: experiment-crates-SYSTEM
+    name: experiment-crates
     needs: range
-    runs-on: IMAGE
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
 {FIRST_STEPS}\
@@ -366,8 +366,7 @@ class HarnessTest(unittest.TestCase):
         lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
         head, jobs = lines.split("\njobs:\n")
         self.assertEqual(head, EXPERIMENT_HEAD)
-        linux, macos = (CRATES_JOB.replace("SYSTEM", system).replace("IMAGE", image) for system, image in (("linux", "ubuntu-24.04"), ("macos", "macos-26")))
-        for name, expected in (("experiment-tests", EXPERIMENT_JOB), ("experiment-crates-linux", linux), ("experiment-crates-macos", macos)):
+        for name, expected in (("experiment-tests", EXPERIMENT_JOB), ("experiment-crates", CRATES_JOB)):
             job = re.split(r"\n  (?=[^\s#])", jobs.split(f"\n  {name}:\n")[1])[0]
             job = re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job)
             with self.subTest(name):

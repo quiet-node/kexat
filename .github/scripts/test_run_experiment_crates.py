@@ -19,6 +19,7 @@ lock_sha256 = "{hashlib.sha256(b"version = 4" + bytes([10])).hexdigest()}"
 record = "{FOLDER}/READING.md"
 record_sha256 = "{hashlib.sha256(b"record" + bytes([10])).hexdigest()}"
 """
+NOT_TESTED = "not tested for x86_64-unknown-linux-gnu and aarch64-apple-darwin"
 NO_ENTRY = "no entry on main admits this lock file with this record"
 STAND_IN = f"""#!{sys.executable} -I
 import json, os, pathlib, sys
@@ -90,17 +91,17 @@ class Jobs(unittest.TestCase):
         self.assertEqual(self.commands(), [])
 
     def test_no_lock_file(self):
-        self.check(0, f"{FOLDER}: not tested: there is no lock file", f"{OTHER}: not tested: there is no lock file")
+        self.check(0, f"{FOLDER}: {NOT_TESTED}: there is no lock file", f"{OTHER}: {NOT_TESTED}: there is no lock file")
 
     def test_without_entry(self):
         self.commit(WORKSPACE)
-        self.check(1, f"{FOLDER}: not tested: {NO_ENTRY}", f"{OTHER}: not tested: there is no lock file", f"::error::{FOLDER}: the change touches the folder")
+        self.check(1, f"{FOLDER}: {NOT_TESTED}: {NO_ENTRY}", f"{OTHER}: {NOT_TESTED}: there is no lock file", f"::error::{FOLDER}: the change touches the folder")
 
     def test_one_folder_is_admitted_and_the_other_fails(self):
         self.git("update-ref", MAIN, self.commit({ENTRIES: ENTRY}))
         self.git("checkout", "-q", "-b", "change", self.main)
         self.commit(WORKSPACE | {f"{OTHER}/Cargo.lock": "version = 4\n"})
-        self.check(1, f"{FOLDER}: an entry on main admits the lock file", f"{OTHER}: not tested: {NO_ENTRY}", f"::error::{OTHER}: the change touches the folder")
+        self.check(1, f"{FOLDER}: an entry on main admits the lock file", f"{OTHER}: {NOT_TESTED}: {NO_ENTRY}", f"::error::{OTHER}: the change touches the folder")
 
     def test_change_touches_the_folder(self):
         base = self.commit(WORKSPACE | {f"{FOLDER}/old.rs": "the text of a file\n", ".gitmodules": f'[submodule "x"]\n\tpath = {FOLDER}/x\n\turl = x\n\tignore = all\n'})
@@ -109,7 +110,7 @@ class Jobs(unittest.TestCase):
             with self.subTest(files):
                 self.git("checkout", "-q", "--detach", base)
                 self.commit(files)
-                self.check(code, f"{FOLDER}: not tested: {NO_ENTRY}", arguments=(base, "HEAD"))
+                self.check(code, f"{FOLDER}: {NOT_TESTED}: {NO_ENTRY}", arguments=(base, "HEAD"))
         self.git("checkout", "-q", "--detach", base)
         self.git("update-index", "--add", "--cacheinfo", f"160000,{base},{FOLDER}/x")
         self.git("commit", "-q", "-m", "change")
@@ -121,17 +122,17 @@ class Jobs(unittest.TestCase):
         self.git("checkout", "-q", "--detach", fork)
         base = self.commit({f"{FOLDER}/new.rs": "text"})
         self.git("merge", "-q", "--no-edit", head)
-        self.check(0, f"{FOLDER}: not tested: {NO_ENTRY}", arguments=(base, head))
+        self.check(0, f"{FOLDER}: {NOT_TESTED}: {NO_ENTRY}", arguments=(base, head))
 
     def test_only_main_itself_holds_entries(self):
         base = self.commit(WORKSPACE | {ENTRIES: ENTRY})
         self.git("tag", "origin/main")
         self.git("branch", "origin/main")
-        self.check(0, f"Tested commit: {base}", f"Entries: {ENTRIES} of main at {self.main}", f"{FOLDER}: not tested: {NO_ENTRY}", arguments=(base, "HEAD"))
+        self.check(0, f"Tested commit: {base}", f"Entries: {ENTRIES} of main at {self.main}", f"{FOLDER}: {NOT_TESTED}: {NO_ENTRY}", arguments=(base, "HEAD"))
 
     def test_entry_of_the_change_has_no_effect(self):
         self.commit(WORKSPACE | {ENTRIES: ENTRY})
-        self.check(1, f"{FOLDER}: not tested: {NO_ENTRY}")
+        self.check(1, f"{FOLDER}: {NOT_TESTED}: {NO_ENTRY}")
 
     def test_entry_on_main_does_not_build_yet(self):
         self.git("update-ref", MAIN, self.commit({ENTRIES: ENTRY}))
@@ -142,9 +143,9 @@ class Jobs(unittest.TestCase):
     def test_change_removes_the_entry(self):
         self.git("update-ref", MAIN, self.commit(WORKSPACE | {ENTRIES: ENTRY}))
         head = self.commit({ENTRIES: "# none\n"})
-        self.check(0, f"{FOLDER}: not tested: the tested change removes the entry")
+        self.check(0, f"{FOLDER}: {NOT_TESTED}: the tested change removes the entry")
         self.commit({ENTRIES: ENTRY})
-        self.check(0, f"{FOLDER}: not tested: the tested change removes the entry", arguments=(MAIN, head))
+        self.check(0, f"{FOLDER}: {NOT_TESTED}: the tested change removes the entry", arguments=(MAIN, head))
 
     def test_change_breaks_the_entries(self):
         for text in ("other = 1\n", None, Path("#")):
@@ -155,7 +156,7 @@ class Jobs(unittest.TestCase):
         for files in ({ENTRIES: "other = 1\n"}, {ENTRIES: None, f"{ENTRIES}/folder": "text"}):
             self.git("update-ref", MAIN, self.commit(WORKSPACE | files))
             self.commit({"docs/other.md": "text"})
-            self.check(0, f"{FOLDER}: not tested: {NO_ENTRY}")
+            self.check(0, f"{FOLDER}: {NOT_TESTED}: {NO_ENTRY}")
 
     def test_files_are_those_of_the_commit(self):
         build = ("build", self.main, "HEAD")
@@ -172,7 +173,7 @@ class Jobs(unittest.TestCase):
 
     def test_symbolic_links(self):
         self.commit({f"{FOLDER}/READING.md": Path("nowhere")})
-        self.check(0, f"{FOLDER}: not tested: there is no lock file")
+        self.check(0, f"{FOLDER}: {NOT_TESTED}: there is no lock file")
         self.commit({f"{FOLDER}/Cargo.lock": "version = 4\n"})
         self.check(1, f"::error::{FOLDER}/READING.md is reached through a symbolic link")
         self.commit({f"{FOLDER}/Cargo.lock": Path("../../rust-toolchain.toml")})
