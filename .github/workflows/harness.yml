@@ -436,6 +436,11 @@ jobs:
             echo "Running $SCRIPT as the head commit $HEAD has it: the file is absent at the base commit (first introduction)."
             git cat-file blob "$HEAD:$SCRIPT" > "$RUNNER_TEMP/check.py"
           fi
+          module=.github/scripts/log_text.py
+          from="$BASE"
+          git cat-file -e "$BASE:$module" 2>/dev/null || from="$HEAD"
+          echo "Taking $module as the commit $from has it."
+          git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$HEAD"
 
   # The tests of the check scripts, the local hook tests and the path-class validator (ADR 0047 item 1: each hook has tests, and they run in CI). These test the change itself, so they run from the checkout: on a pull request, the merge commit GitHub makes of the head and the base; on a push, the commit pushed. They run without -I so a test can import the script beside it. A test file that the base commit has and the head commit lacks fails the job, so deleting a test cannot pass silently.
