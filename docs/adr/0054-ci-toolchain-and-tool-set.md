@@ -641,7 +641,7 @@ Line numbers are those of commit `d81e490`.
 
 - **Real programs.** POSIX utilities and `mktemp` for the test itself. The copy of `guest.sh` finds only `bin/`: `dirname`, `tail`, `grep`, `awk` and `tee` are real behind wrappers (`:45` to `:60`).
 - **Stand-ins.** `sysctl`, `id` and `sudo`, and the three scripts that `guest.sh` starts, `admin-setup.sh`, `admin-verify.sh` and `run.sh` (`:47` to `:84`).
-- **A missing stand-in.** The test stops when a name in `bin/` is not what the copy finds, or when `guest.sh` sets a path or names by its path a program other than `/bin/bash` (`:104` to `:111`); the copy starts with a `PATH` of `bin/` alone (`:124`). A name that `bin/` lacks gives `command not found`, a check fails (`:126`) and the test goes on and ends with status 1. For one of the three scripts the shell finds no file, and the check of the expected calls fails. `guest.sh:175` drops the error of `sudo -n true`; the call of `sudo` in the line before it does not.
+- **A missing stand-in.** The test stops when a name in `bin/` is not what the copy finds, or when `guest.sh` sets a path or names by its path a program under `/usr`, `/bin` or `/sbin` other than `/bin/bash` (`:104` to `:111`); the copy starts with a `PATH` of `bin/` alone (`:124`). A name that `bin/` lacks gives `command not found`, a check fails (`:126`) and the test goes on and ends with status 1. For one of the three scripts the shell finds no file, and the check of the expected calls fails. `guest.sh:175` drops the error of `sudo -n true`; the call of `sudo` in the line before it does not.
 
 `experiments/F3-S3/test-scripts.sh`:
 
