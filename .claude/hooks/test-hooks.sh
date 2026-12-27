@@ -1132,6 +1132,14 @@ git -c commit.gpgsign=false commit --quiet -m change
 run stop-checks.sh "$(stop false)"
 check "a committed change to crate b, clean working tree: found against the merge base" 0 stdout "cargo test --workspace --locked"
 
+make_ws b-fails
+git update-index --add --cacheinfo "160000,1111111111111111111111111111111111111111,crates/a/sub"
+mkdir crates/a/sub
+git -c commit.gpgsign=false commit --quiet -m change
+printf '[submodule "sub"]\n\tpath = crates/a/sub\n\turl = ./sub\n\tignore = all\n' >.gitmodules
+run stop-checks.sh "$(stop false)"
+check "a gitlink in crate a that .gitmodules says to ignore still counts as changed: the tests run" 0 stdout "cargo test --workspace --locked"
+
 # Cargo.lock changes by mode only, since --locked refuses a lock file whose text differs from the one cargo writes.
 for f in Cargo.toml Cargo.lock .cargo/config.toml tools/x.rs clippy.toml rustfmt.toml; do
   make_ws b-fails

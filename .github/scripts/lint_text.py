@@ -76,7 +76,7 @@ def resolve_commit(rev):
 
 def changed_entries(base, head):
     """Return (path, old mode, new mode, old blob, new blob) for each changed path."""
-    out = git("diff", "--no-renames", "--no-abbrev", "--raw", "-z", base, head, "--")
+    out = git("diff", "--no-renames", "--ignore-submodules=none", "--no-abbrev", "--raw", "-z", base, head, "--")
     fields = out.split(b"\0")
     if fields and fields[-1] == b"":
         fields.pop()

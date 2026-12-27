@@ -36,6 +36,11 @@ def hermetic_env():
 ENV = hermetic_env()
 
 
+LINK_A, LINK_B = "1" * 40, "2" * 40
+GITLINK_PATH = "scripts/s"
+GITMODULES = f'[submodule "s"]\n\tpath = {GITLINK_PATH}\n\turl = ./s\n\tignore = all\n'
+
+
 class Repo:
     """A temporary repository whose commits are built from the index alone."""
 
@@ -65,6 +70,8 @@ class Repo:
         for path, change in changes.items():
             if change is None:
                 self.git("rm", "--cached", "-q", "--", path)
+            elif isinstance(change, tuple) and change[0] == "gitlink":
+                self.git("update-index", "--add", "--cacheinfo", f"160000,{change[1]},{path}")
             elif isinstance(change, tuple) and change[0] == "symlink":
                 self.stage(path, change[1], mode="120000")
             elif isinstance(change, tuple) and change[0] == "rename":
@@ -291,6 +298,20 @@ class HarnessPathsTest(unittest.TestCase):
         head = self.repo.build(self.base, changes)
         return run_check(self.repo.root, base or self.base, head)
 
+    def gitlink_cases(self):
+        """Return (name, old commit, new commit) for a gitlink added, changed and removed, with the
+        work tree's .gitmodules telling git to ignore it."""
+        linked = self.repo.build(self.base, {GITLINK_PATH: ("gitlink", LINK_A)})
+        cases = (
+            ("added", self.base, linked),
+            ("changed", linked, self.repo.build(linked, {GITLINK_PATH: ("gitlink", LINK_B)})),
+            ("removed", linked, self.repo.build(linked, {GITLINK_PATH: None})),
+        )
+        modules = Path(self.repo.root, ".gitmodules")
+        modules.write_text(GITMODULES, encoding="utf-8")
+        self.addCleanup(modules.unlink)
+        return cases
+
     def test_cases(self):
         for name, changes, expected in CASES:
             with self.subTest(name):
@@ -328,6 +349,14 @@ class HarnessPathsTest(unittest.TestCase):
         head = self.repo.build(self.base, GH)
         code, output = run_check(self.repo.root, moved, head)
         self.assertEqual(code, 0, output)
+
+    def test_gitmodules_cannot_hide_a_gitlink(self):
+        for name, old, new in self.gitlink_cases():
+            with self.subTest(name):
+                head = self.repo.build(new, SRC)
+                code, output = run_check(self.repo.root, old, head)
+                self.assertEqual(code, 1, output)
+                self.assertIn("harness: " + json.dumps(GITLINK_PATH), output)
 
     def test_unknown_base_exits_2(self):
         head = self.repo.build(self.base, GH)

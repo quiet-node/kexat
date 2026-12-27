@@ -202,7 +202,7 @@ def commits_in_range(base, head):
 
 def changed_entries(old_tree, new_tree):
     """Return (path, old blob or None, new blob) for each path whose new version in NEW_TREE is a blob."""
-    out = git("diff-tree", "-r", "--no-renames", "--no-abbrev", "-z", old_tree, new_tree)
+    out = git("diff-tree", "-r", "--no-renames", "--ignore-submodules=none", "--no-abbrev", "-z", old_tree, new_tree)
     fields = out.split(b"\0")
     if fields and fields[-1] == b"":
         fields.pop()
