@@ -4,9 +4,47 @@ This record covers the code that runs on the build machine when the crates of [A
 
 ## Scope
 
-The record covers one build: the target `aarch64-apple-darwin` and the 140 packages that [packages.sha256](packages.sha256) lists with the SHA-256 of each published package. They were resolved from the crates.io index on 2026-12-26 for the 13 crates of ADR 0045, with default features off and these features on: `alloc` and `zeroize` of `chacha20poly1305`; `fast` and `zeroize` of `ed25519-dalek`; `chacha`, `getrandom` and `x25519` of `hpke`; `ecdsa` of `p256`; `precomputed-tables` and `zeroize` of `x25519-dalek`; `alloc` of `zeroize`; `zeroize` of `hmac`, `sha1` and `sha2`; none of `age`, `getrandom`, `hkdf` and `subtle`.
+The record covers one build: the target `aarch64-apple-darwin` and the 140 packages that [packages.sha256](packages.sha256) lists with the SHA-256 of each published package. They were resolved from the crates.io index on 2026-12-26 for 13 crates that ADR 0045 names (`chacha20poly1305`, `hkdf`, `sha2`, `hpke`, `x25519-dalek`, `ed25519-dalek`, `p256`, `subtle`, `zeroize`, `getrandom`, `age`, `hmac` and `sha1`), with default features off and these features on: `alloc` and `zeroize` of `chacha20poly1305`; `fast` and `zeroize` of `ed25519-dalek`; `chacha`, `getrandom` and `x25519` of `hpke`; `ecdsa` of `p256`; `precomputed-tables` and `zeroize` of `x25519-dalek`; `alloc` of `zeroize`; `zeroize` of `hmac`, `sha1` and `sha2`; none of `age`, `getrandom`, `hkdf` and `subtle`. `sha1`, and `hmac` as an entry of its own, come from the amendment of ADR 0045 on one-time codes (2026-12-22), which is Proposed. SQLCipher through `rusqlite` is not in this record; [the SQLCipher record](../sqlcipher/AUDIT.md) covers it.
 
 In this build debug assertions are off, no variable of the last row of the table of variables is set, and no `--cfg` is given in the compiler flags, except `sha1_backend="soft"`, which no build script and no macro reads. The record does not cover another build. This is a limit of the record and not a fact about the build of Kexat, which does not exist yet.
+
+## How the versions were chosen
+
+The choice of 2026-12-26 followed one rule: the newest version that the packages asking for it accept and that was at least three weeks old, which means published on or before 2026-12-05. A younger version needed a written reason, and the rule gives way when a version fixes a security fault. No accepted record states this rule yet. A build that resolves to other versions than those of [packages.sha256](packages.sha256) is not covered by this record.
+
+Five versions of the set are younger than the limit:
+
+| Version | Published | Reason |
+|---|---|---|
+| `block-buffer` 0.12.2 | 2026-12-07 | Closes GHSA-5pq6-3fh2-3h7f: other crates could call a function that reads memory without a check, and needed no `unsafe` for it |
+| `ecdsa` 0.17.1, `p521` 0.14.1 | 2026-12-09, 2026-12-10 | Fix RUSTSEC-2026-0662; 0.17.0 and 0.14.0 were withdrawn from crates.io |
+| `getrandom` 0.4.4, `libc` 0.2.192 | 2026-12-07, 2026-12-20 | No security fault is fixed. The lock files of `experiments/F2-S-5` and `experiments/F5-SP-6` hold these versions. `getrandom` 0.4.4 is three weeks old on 2026-12-28. Taking `libc` 0.2.192 before 2027-01-10 is an exception that is proposed and not decided |
+
+For 23 of the 140 packages, a newer version of the same compatible series was published between 2026-12-06 and 2026-12-26 (compared by script with the crates.io index). None was taken. The two tables and the list below say what each newer version fixes, from its change log or, where the package has none, from reading the differences to the version of the set. Those differences were read in part.
+
+Security fixes, and why the exception for them was not used:
+
+| Version of the set | What a newer version fixes | Why it was not taken |
+|---|---|---|
+| `crypto-bigint` 0.7.11 | 0.7.12 has an entry under "Security" in its change log: in `BoxedMontyParams::new`, a branch that depends on the modulus, and a limit on a count of leading zeros that is not constant time. No advisory names it | No other package of the set calls that function, or `BoxedUint::pow_mod`, which calls it |
+| `smallvec` 1.16.6 | 1.16.7 fixes GHSA-qh3p-ghwg-hcr4. It also changes the iterator of `drain_filter`, and `Drain` now keeps the rest of the vector when a destructor panics | The advisory is about a feature that is off, see "Security notices", and the feature `drain_filter` is off too. The change to `Drain` is not a security fix |
+| `ml-kem` 0.3.4, `module-lattice` 0.2.4 | `ml-kem` 0.3.5 and 0.3.7 and `module-lattice` 0.2.6 remove timing that depends on secrets on Arm Cortex-M3 and on plain RV32I | The covered target is `aarch64-apple-darwin`, which is neither |
+
+Other fixes:
+
+| Version of the set | What a newer version fixes | Why the covered build does not depend on it |
+|---|---|---|
+| `ctutils` 0.4.8 | 0.4.9: the index overflow of a lookup | No other package of the set calls the lookup |
+| `cpufeatures` 0.3.1 | 0.3.2: faults in the detection of processor features, among them the stop on a query that macOS refuses | The covered build does not ask macOS; see the faults below. The other fixes are for other targets |
+| `hpke` 0.15.2 | 0.15.3: a panic when the export-only mode is set up with a SHAKE or TurboSHAKE key derivation | No other package of the set uses that mode |
+| `rand` 0.10.4 | 0.10.5: an overflow in `WeightedIndex::update_weights`, and a panic in `index::sample_weighted` for very large counts | No other package of the set names either |
+| `memchr` 2.8.3 | 2.8.4: the build for x86-64 targets without SSE2 | Another target |
+| `ml-kem` 0.3.4 | 0.3.6 and 0.3.8: the encoding for custom parameter sets | The fault is in custom parameter sets only |
+| `proc-macro2` 1.0.107 | up to 1.0.112: printing deeply nested tokens no longer recurses, and more invalid literals are refused | The package runs at build time, on source of the build |
+| `thiserror`, `thiserror-impl` 2.0.21 | up to 2.0.24: the reading of format strings | Build time |
+| `proc-macro-error3`, `proc-macro-error-attr3` 3.1.1 | 3.2.0: quotes, backslashes and newlines in error messages | Build time |
+
+No fix to library code was seen in these newer versions: `autocfg` 1.5.2 (a fix in a test), `block-buffer` 0.12.3, `cipher` 0.5.3, `hybrid-array` 0.4.16, `keccak` 0.2.3 and 0.2.4, `rustc-hash` 2.1.5, and `serde`, `serde_core` and `serde_derive` 1.0.230.
 
 85 of the 140 packages are in the set only because of `age`. In the tables "(`age`)" marks them.
 
@@ -110,7 +148,7 @@ The table lists the files that this target compiles. A search for file names and
 - **`pin-project-internal` writes `unsafe` code into `age`** in a way that the `forbid(unsafe_code)` of `age` does not report.
 - **`proc-macro-error3` is a young copy of an older crate:** its first release is of 2026-06-08, and it was not compared with the original.
 - **The plural rules in `intl_pluralrules` differ from CLDR 37,** from which it says they were made, for some numbers in 11 languages (cardinal) and 8 languages (ordinal). It has no effect on Kexat: the texts of `age` hold no text that depends on a number.
-- **`cpufeatures` 0.3.1 stops the program when macOS refuses a query about the processor or does not know the name in it** (`src/aarch64.rs` :170-171). In this set only SHA-512 and Keccak can ask, for `hw.optional.armv8_2_sha512` and `hw.optional.armv8_2_sha3` (:121-127), and only if the compiler does not set `sha3` (:11-21). Rust 1.100.1 sets it for `aarch64-apple-darwin` (`rustc --print cfg`, 2026-12-27), so the covered build does not ask. For a build without it, what macOS answers to a role account or inside a sandbox is UNVERIFIED.
+- **`cpufeatures` 0.3.1 stops the program when macOS refuses a query about the processor or does not know the name in it** (`src/aarch64.rs` :170-171). In this set only SHA-512 and Keccak can ask, for `hw.optional.armv8_2_sha512` and `hw.optional.armv8_2_sha3` (:121-127), and only if the compiler does not set `sha3` (:11-21). Rust 1.100.1 sets it for `aarch64-apple-darwin` (`rustc --print cfg`, 2026-12-27), so the covered build does not ask. For a build without it, what macOS answers to a role account or inside a sandbox is UNVERIFIED. 0.3.2 treats a refused query as a missing feature.
 - **`libc` links the system library `libiconv` into every program for macOS that uses it** (`src/unix/bsd/apple/mod.rs` :5577). The linker finds it by its search path.
 - **`curve25519-dalek` ignores a misspelt value of `curve25519_dalek_backend`** and chooses the backend itself, without a message (`build.rs` :80).
 - **`subtle` 2.6.1 checks the number given to `Choice::from` only with debug assertions on** (`src/lib.rs` :238-244). In a release build a number other than 0 or 1 can make the selection between two `Ordering` values undefined behaviour (:557-564).
@@ -124,7 +162,7 @@ Found in the packages that were read in full. Code of Kexat does not exist yet a
 | Package and place | What happens | Why it is not reached |
 |---|---|---|
 | `crypto-common` 0.2.2, `src/hazmat.rs` :125-131, :165 | Saving or loading a list of `u128` values stops the program | No other package of the set saves such a list |
-| `ctutils` 0.4.8, `src/traits/ct_lookup.rs` :33-36 | The counter of a lookup overflows with an index of type `u8` and 256 entries or more; this stops a program built with overflow checks, and without them the result can be wrong from 257 entries on | No other package of the set calls the lookup |
+| `ctutils` 0.4.8, `src/traits/ct_lookup.rs` :33-36 | The counter of a lookup overflows with an index of type `u8` and 256 entries or more; this stops a program built with overflow checks, and without them the result can be wrong from 257 entries on | No other package of the set calls the lookup. 0.4.9 corrects the overflow |
 | `const-oid` 0.10.3, `src/parser.rs` :42-94 | A number with very many leading zeros can use up the stack | The other packages of the set pass only fixed texts |
 | `parking_lot` 0.12.5 (`age`), `src/raw_rwlock.rs` :815-820, :835-840 | When other threads wait for the lock, the release of an upgradable read lock does not order the reads before it | No other package of the set takes such a lock |
 | `lock_api` 0.4.14 (`age`), `src/rwlock.rs` :2052-2055, :2801-2805, :2969-2976 | Guards may be shared between threads although the lock below may not | The locks of `parking_lot` may be shared |
@@ -286,7 +324,7 @@ One line for each package of [packages.sha256](packages.sha256). "Build script" 
 
 ## Security notices
 
-Looked up on 2026-12-27 for the exact version of each of the 140 packages, in two sources: the query service of the OSV database (api.osv.dev), which includes the RustSec advisories, and the security advisories that the source repositories publish on GitHub (76 repositories). The three `rust-embed` packages have their repository elsewhere, so only OSV covers them. A notice published after that date is not covered.
+Looked up on 2026-12-27 for the exact version of each of the 140 packages, in two sources: the query service of the OSV database (api.osv.dev), which includes the RustSec advisories, and the security advisories that the source repositories publish on GitHub (76 repositories). The three `rust-embed` packages have their repository elsewhere, so only OSV covers them. A notice published after that date is not covered. A fix without a notice is not found this way. What later versions fix is under "How the versions were chosen", among it entries that their change logs list under "Security" for `crypto-bigint`, `ml-kem` and `module-lattice`.
 
 Two versions have an open notice. In this set both packages come in only through `age`.
 

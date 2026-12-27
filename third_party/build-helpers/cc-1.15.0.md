@@ -29,11 +29,11 @@ All three programs are found through `PATH`. The package starts no shell.
 
 ## Environment variables
 
-The table names the variables whose values `cc` itself uses in the covered build and, in its last row, variables that nobody sets there and that `cc` looks for. It looks for `CC_KNOWN_WRAPPER_CUSTOM` only when `CC` or `AR` is set, and for `CC_SHELL_ESCAPED_FLAGS` only when a flags variable is set. The compiler, the archiver and `xcrun` read more variables, which it does not name. "Four spellings" is explained in [README.md](README.md#how-to-read-a-record).
+The table names the variables whose values `cc` itself uses in the covered build and, in its last row, variables that nobody sets there and that `cc` looks for. It looks for `CC_KNOWN_WRAPPER_CUSTOM` only when `CC` or `AR` is set, and for `CC_SHELL_ESCAPED_FLAGS` only when a flags variable is set. It looks for `CARGO_CFG_TARGET_FEATURE` only for the MSVC and GNU compiler families (:3244, :3553), and the covered build uses Clang. The compiler, the archiver and `xcrun` read more variables, which it does not name. "Four spellings" is explained in [README.md](README.md#how-to-read-a-record).
 
 | Set by | Variables |
 |---|---|
-| Cargo | `OUT_DIR`, `OPT_LEVEL`, `DEBUG`, `HOST`, `TARGET`, `CARGO_MANIFEST_DIR`, `CARGO_ENCODED_RUSTFLAGS`, `CARGO_CFG_TARGET_ARCH`, `CARGO_CFG_TARGET_VENDOR`, `CARGO_CFG_TARGET_OS`, `CARGO_CFG_TARGET_ENV`, `CARGO_CFG_TARGET_ABI`, `CARGO_CFG_TARGET_FEATURE` |
+| Cargo | `OUT_DIR`, `OPT_LEVEL`, `DEBUG`, `HOST`, `TARGET`, `CARGO_MANIFEST_DIR`, `CARGO_ENCODED_RUSTFLAGS`, `CARGO_CFG_TARGET_ARCH`, `CARGO_CFG_TARGET_VENDOR`, `CARGO_CFG_TARGET_OS`, `CARGO_CFG_TARGET_ENV`, `CARGO_CFG_TARGET_ABI` |
 | The environment of the build | `PATH` |
 | Nobody, in the build that this record covers | `CC`, `AR`, `CFLAGS`, `CPPFLAGS` and `ARFLAGS`, four spellings each; `SDKROOT`, `MACOSX_DEPLOYMENT_TARGET`, `RUSTC_WRAPPER`, `CC_KNOWN_WRAPPER_CUSTOM`, `CC_SHELL_ESCAPED_FLAGS`, `CRATE_CC_NO_DEFAULTS`, `CC_FORCE_DISABLE`, `CC_ENABLE_DEBUG_OUTPUT`, `CARGO_TRIM_PATHS_SCOPE`, `CARGO_TRIM_PATHS_REMAP` |
 
