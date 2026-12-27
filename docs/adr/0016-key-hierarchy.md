@@ -650,6 +650,8 @@ Accepted 2026-12-24 by the CTO session under PRD PD-112 (PRD PD-146), with its a
 
 **A damaged write-ahead log.** Such a log can lose the latest commits of `vault.db` without an error (ADR 0013, amendment of 2026-12-26 on page checks). If only the commit of the latest close and commits after it are lost, the file of that segment passes as the file of an unfinished close. If more is lost, a segment file can hold a later entry than the open segment or have a number above it, and rule 4 then refuses every unlock until a restore. This is intended: the check cannot tell this state from an older `vault.db` that was put back. Ticket [#338](https://github.com/quiet-node/kexat/issues/338) decides what the core does about such a log.
 
+**Closes that keep failing.** The amendment of 2026-12-22 says that the walk of the open segment before the first request covers at most 64 MiB of entries, except after the cap of field 7. There is a second exception: as long as closes fail (rule 4 of the ADR 0014 amendment of the same date), the open segment can grow past that size, and this walk with it. The snapshot of a backup holds the open segment and grows too, past the size that SA 9.3 gives. The limit for a restore job (SA 4.3) starts from that size and is final only after F5/SP-3; it has to cover such a snapshot, as it has to after the cap of field 7.
+
 **Options considered.**
 
 For the restore entry:
