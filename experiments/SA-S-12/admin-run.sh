@@ -24,7 +24,7 @@ PRIVATE=10.213.0.1
 METADATA=169.254.169.254
 TARGETS="127.0.0.1 $PUBLIC $PRIVATE $METADATA"
 # GOOD answers at once, SLOW answers late or never, and nothing may reach COUNTED on any of TARGETS.
-# The guest has its web proxy at PROXY, where other programs of the guest can connect too.
+# The proxy of the guest's system is at PROXY, where other programs of the guest can connect too.
 GOOD=18080
 SLOW=18081
 COUNTED=18082
@@ -474,9 +474,10 @@ run_pushed() {
 
 run_address() {
   local name host plist="$DAEMONS/$LABEL.courier.plist" elsewhere="127.0.0.1:$COUNTED"
-  local proxy="http://127.0.0.1:$PROXY"
+  # Only the courier's job holds these variables, so a connection there counts as the courier's.
+  local proxy="http://$elsewhere"
   serve_counted
-  # Other programs of the guest use the system's proxy too, so it has a listener and a count of its own.
+  # Other programs of the guest use the system's proxy too, so that one has a listener of its own.
   serve web-proxy "127.0.0.1:$PROXY" hold
   serve redirect "$PUBLIC:18083" "$READ"$'\n''text HTTP/1.1 302 Found\r\nLocation: http://'"$elsewhere"'/\r\nContent-Length: 0\r\n\r\n'
   serve alt-svc "$PUBLIC:18084" "$READ"$'\n''text HTTP/1.1 200 OK\r\nAlt-Svc: h2="'"$elsewhere"'"\r\nContent-Length: 2\r\n\r\nok'
@@ -676,7 +677,7 @@ trap undo EXIT
 trap 'exit 130' INT TERM HUP
 step "prepare the files of the run"
 unload courier && unload core || stop "a job of an earlier run does not end"
-courier_folder root || stop "the folder of the courier's socket holds a file of an earlier run"
+courier_folder root || stop "the folder of the courier's socket holds a file of an earlier run: delete this guest"
 as_core rm -f "${ROOT:?}/data/value" "${ROOT:?}/backup/value" "${ROOT:?}"/run/*.sock ||
   stop "cannot empty the folders of the core"
 rm -f "${ROOT:?}/bin/kexat-courier" "${ROOT:?}"/jobs/*

@@ -412,7 +412,9 @@ class JudgeTest(unittest.TestCase):
         # A line at the proxy may come from any process of the guest.
         seen = words(proxied=1)
         self.assertNotIn("fail", seen)
-        self.assertEqual(seen.count("undecided"), 2)
+        # No pass for the count of connections: only the answers of the jobs pass.
+        self.assertEqual((seen.count("pass"), seen.count("undecided")), (1, 2))
+        self.assertIn("fail", words(proxied=1, reached=1))
         self.assertNotIn("pass", words(proxied=-1))
         step = judge.ADDRESS_CONTROLS[1]
         for when in ("before", "after"):

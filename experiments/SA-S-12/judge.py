@@ -451,14 +451,17 @@ def address(run):
                 raise Undecided(f"no control shows that {step} was reached {when} the jobs")
     # Counted by the listener, not by the courier, between the two rounds of controls.
     reached = run.number("counted_end") - run.number("counted_start")
-    # The proxy of the job and of the guest has a listener of its own.
+    # The proxy of the guest's system has a listener of its own.
     proxied = run.number("proxy_end") - run.number("proxy_start")
     if reached < 0 or proxied < 0:
         raise Undecided("a listener lost lines")
-    yield verdict(reached == 0, "(2)", f"jobs={len(jobs)} connections={reached}")
-    if proxied:
-        # Other processes of the guest use the proxy too, so a line does not name the courier.
-        yield ("undecided", "(2)", f"connections at the proxy={proxied}, from a process not known")
+    text = f"jobs={len(jobs)} connections={reached}"
+    if proxied and not reached:
+        # Other processes of the guest use that proxy too, so a line does not name the courier.
+        unknown = f"{text}, at the system's proxy={proxied} from a process not known"
+        yield ("undecided", "(2)", unknown)
+    else:
+        yield verdict(reached == 0, "(2)", text)
     wanted = dict(ADDRESS_JOBS)
     other = [job for job in jobs if job["outcome"] != wanted[job["name"]]]
     ends = ", ".join(sorted({f"{job['name']}: {job['outcome']}" for job in other or jobs}))

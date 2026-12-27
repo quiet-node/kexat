@@ -383,6 +383,27 @@ resolved() { # wanted address
 [ "$(resolved 10.213.0.1)" = found ] && [ -z "$(resolved 10.213.0.10)" ]
 check "admin-run.sh takes a host name only at the wanted address" $?
 
+# The two checks that start a listener as another account: its record must stay closed to every other
+# account, and the listener must still run without a umask, so that the core can connect to its socket.
+open_to_others() { # file
+  [ ! -e "$1" ] || [ -n "$(find "$1" \( -perm -020 -o -perm -002 \))" ]
+}
+quiet='serve_good() { :; }; load_core() { :; }; courier_folder() { :; }; wait_for() { :; };
+  measure() { :; }; ask() { :; }; fact() { :; }; genuine_after() { :; };
+  become() { umask >$OUT/mask; };'
+open_script part.sh "CALL=eval OUT=$tmp; $quiet run_squatted 1" genuine >"$tmp/said"
+[ "$(cat "$tmp/mask")" = 0000 ] && ! open_to_others "$tmp/squat.tsv"
+check "admin-run.sh keeps the record of the squatter closed to other accounts" $?
+
+rm -f "${tmp:?}/mask"
+open_script part.sh "CALL=eval OUT=$tmp; $quiet rm() { :; }; near_id() { :; }; launchctl() { :; };
+  pid_of_core() { echo 1; }; take_id() { return 1; };
+  stop() { echo holder=\${HOLDER:-none}; exit 0; }; reuse other 1 501 20" genuine >"$tmp/said"
+[ "$(cat "$tmp/mask")" = 0000 ] && ! open_to_others "$tmp/other.raw"
+check "admin-run.sh keeps the record of a reused id closed to other accounts" $?
+[ "$(tail -n 1 "$tmp/said")" = holder=none ]
+check "admin-run.sh holds no process for the cleanup when it did not get the wanted id" $?
+
 # The settings that the ruling on the courier's socket rests on.
 python3 - <<'EOF'
 import plistlib
