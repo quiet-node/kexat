@@ -165,7 +165,7 @@ check 'the stop names the changed script and what to do' $?
 listed="$(printf '%s\n' '    step check /bin/bash ./admin-verify.sh' '    step setup /bin/bash ./admin-setup.sh' \
     'step probe /bin/bash ./run.sh "$mode"')"
 no_path() { # a script. The lines of it that name a path are the listed ones, and no other.
-    [ -r "$1" ] && [ "$(named_lines "$1" | sed 's/ su[d]o / /')" = "$listed" ]
+    [ -r "$1" ] && [ "$(named_lines "$1" | sed -E 's/^( *step (check|setup)) su[d]o /\1 /')" = "$listed" ]
 }
 found="$(. "$tmp/F3-S3/common.sh" && for tool in "$tmp"/bin/*; do
     [ "$(command -v "${tool##*/}")" = "$tool" ] || echo "${tool##*/}"
