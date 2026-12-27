@@ -146,13 +146,32 @@ stops 'a folder for temporary files outside that of the test ends it' temporary 
 check 'a copy of common.sh without the PATH of the test is refused' $?
 [ "$failures" -eq 0 ] || exit 1
 
+# guest.sh and common.sh are those whose commands were read against the stand-ins (checked.sh).
+. ./checked.sh || exit 1
+pinned . "$CHECKED"
+mkdir "$tmp/changed" && cp guest.sh common.sh run.sh admin-setup.sh admin-verify.sh "$tmp/changed/" &&
+    echo 'kexat-new-call 2> /dev/null' >>"$tmp/changed/guest.sh" || stop 'cannot write the failing cases'
+stops 'a changed script ends the test' pinned "$tmp/changed" "$CHECKED"
+stops 'a line that is missing in checked.sh ends the test' pinned . "$(echo "$CHECKED" | sed 1d)"
+stops 'a line too many in checked.sh ends the test' pinned . "$CHECKED
+1 2 other.sh"
+case "$(changed_scripts "$tmp/changed" "$CHECKED")" in *'(guest.sh )'*'then update the line'*) true ;; *) false ;; esac
+check 'the stop names the changed script and what to do' $?
+
 # A hosted runner gives root rights without a password, so the copy must find only what is in bin/.
+no_path() { # a script. No line but a comment holds a path of a program other than the whole word /bin/bash.
+    [ -r "$1" ] && ! grep -v '^[[:space:]]*#' "$1" | sed -E 's#(^|[[:space:]])/bin/bash([[:space:]]|$)#\1\2#g' |
+        grep -qE 'PATH=|command -p|/(usr|bin|sbin)/'
+}
 found="$(. "$tmp/F3-S3/common.sh" && for tool in "$tmp"/bin/*; do
     [ "$(command -v "${tool##*/}")" = "$tool" ] || echo "${tool##*/}"
 done)" || stop 'cannot read the copy of common.sh'
 [ -z "$found" ] && [ "$(grep -c '^\. \./common\.sh || exit 1$' guest.sh)" = 1 ] &&
-    ! grep -v '^[[:space:]]*#' guest.sh | sed 's#/bin/bash##g' | grep -qE 'PATH=|command -p|/(usr|bin|sbin)/'
+    no_path guest.sh
 check "the copy of guest.sh finds commands only in bin/" $?
+printf '/bin/bashbug x\n' >"$tmp/changed/word" || stop 'cannot write the failing cases'
+! no_path "$tmp/changed/word"
+check 'a program path that only starts like /bin/bash is refused' $?
 [ "$failures" -eq 0 ] || exit 1
 
 number=0

@@ -124,23 +124,25 @@ mkdir "$tmp/verify" && cp admin-verify.sh "$tmp/verify/" && cmp -s admin-verify.
     printf 'ACCOUNT=${OWNER:-%s}\nrequire_guest() { :; }\nrequire_root() { :; }\nmktemp() { command -p mktemp "%s/now.XXXXXX"; }\nPATH=%s\n' "$(id -un)" "$tmp" "$tmp/run"
 } >"$tmp/verify/common.sh"
 redirected "$tmp/verify/common.sh" || stop 'the parts would not use the install root and the PATH of the test'
-# Neither admin script sets the install root or the search path again.
-grep -qE '^[[:space:]]*(SPIKE_ROOT|PATH)=' admin-setup.sh admin-verify.sh
-[ $? = 1 ] || stop 'an admin script sets SPIKE_ROOT or PATH itself, or cannot be read'
-# A copy or a part finds a program only by the PATH that the test gives it. These are all the lines of the scripts
-# that set a search path or name a program by its path: the first lines; perl, which no part starts; the shell of a
-# new account, which dscl gets as text; and the PATH of common.sh, which each copy sets again.
+# A copy or a part finds a program only by the PATH that the test gives it, and works only below the install root that
+# the test gives it. These are all the lines of the scripts, comments left out, that hold PATH= or SPIKE_ROOT=, or
+# name a program by its path: perl, which no part starts; the shell of a new account, which dscl gets as text; and the
+# two lines of common.sh, which each copy sets again.
 filed "$tmp/named" <<'NAMED'
-#!/bin/bash
 [ -x /usr/bin/perl ] || die "/usr/bin/perl is missing in this guest"
 p() { /usr/bin/perl "$HERE/probe.pl" "$@"; }
-#!/bin/bash
 dscl . -create "/Users/$ACCOUNT" UserShell /usr/bin/false
-#!/bin/bash
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
+SPIKE_ROOT="/Library/Application Support/KexatSpike"
 NAMED
-grep -hE 'PATH=|command -p|/(usr|s?bin)/' run.sh admin-setup.sh admin-verify.sh common.sh | cmp -s - "$tmp/named" ||
-    stop 'a script sets a search path or names a program by its path, in a line that the test does not know'
+as_named() { # scripts
+    cat "$@" | grep -v '^[[:space:]]*#' | grep -E '(PATH|SPIKE_ROOT)\+?=|command -p|/(usr|s?bin)/' | cmp -s - "$tmp/named"
+}
+as_named run.sh admin-setup.sh admin-verify.sh common.sh ||
+    stop 'a script sets the search path or the install root, or names a program by its path, in a line that the test does not know'
+# The scripts are those whose commands were read against the stand-ins (checked.sh).
+. ./checked.sh || exit 1
+pinned . "$CHECKED"
 holds "$tmp/bin" 11
 holds "$tmp/host" 1
 holds "$tmp/run" 40
@@ -160,6 +162,15 @@ stops 'a missing stand-in ends the test' stood "$tmp/cases/missing" 'exit 0'
 stops 'an empty stand-in ends the test' stood "$tmp/cases/empty" 'exit 0'
 stops 'a stand-in that is cut short ends the test' stood "$tmp/cases/cut" 'exit 0'
 stops 'a folder for temporary files outside that of the test ends it' temporary /tmp
+mkdir "$tmp/changed" && cp run.sh common.sh guest.sh admin-setup.sh admin-verify.sh "$tmp/changed/" &&
+    echo 'kexat-new-call 2> /dev/null' >>"$tmp/changed/run.sh" &&
+    echo '    export SPIKE_ROOT=/Library/Other' >"$tmp/cases/root" || stop 'cannot write the failing cases'
+stops 'a changed script ends the test' pinned "$tmp/changed" "$CHECKED"
+stops 'a line that is missing in checked.sh ends the test' pinned . "$(echo "$CHECKED" | sed 1d)"
+stops 'a line too many in checked.sh ends the test' pinned . "$CHECKED
+1 2 other.sh"
+! as_named run.sh admin-setup.sh admin-verify.sh common.sh "$tmp/cases/root"
+check 'a further line that sets the install root is refused' $?
 ! copied common.sh
 check 'a copy of common.sh without the PATH of the test is refused' $?
 ! redirected common.sh
