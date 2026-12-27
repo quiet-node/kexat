@@ -2,6 +2,7 @@
 # Checks parts of run.sh and of the admin scripts with stub commands, as an ordinary user, in a temporary folder,
 # and runs probe.pl for real on files of that folder: it creates, renames, links, clones and deletes only there.
 # It makes no account, mounts nothing, asks Finder nothing and needs no guest: ./test-scripts.sh
+# Where it may run: experiments/README.md (PRD PD-98 and PD-152).
 # shellcheck disable=SC2016,SC2319 # quoted patterns are literal; $? is the status of the test just above
 set -u
 cd "$(dirname "$0")" || exit 2
@@ -152,13 +153,33 @@ none /Users/_kxspike user _kxspike
 none /Groups/_kxspike group _kxspike
 CASES
 
+# ---- The only PATH of the parts below, which start copies and parts of the scripts (PRD PD-152) ----
+# run/ holds by name the programs those parts use, which act only on what they are given. For each name that a
+# function of a part stands in for, it holds a file that notes the call, and its chmod notes a chmod +a. PATH finds
+# no program outside run/; only the stand-in functions of mktemp and rmdir call the system one, with command -p.
+mkdir "$tmp/run"
+for tool in awk basename cat cmp cut date diff dirname find grep head id ls mkdir mv od rm seq shasum sort stat tail tee tr uuidgen wc; do
+    real=$(hash -r; PATH=/usr/bin:/bin:/usr/sbin:/sbin command -v "$tool") || exit 2
+    stub "$tmp/run/$tool" "exec '$real' \"\$@\""
+done
+for tool in chown df hdiutil mdfind mktemp mount_apfs osascript rmdir sleep sw_vers tmutil umount xattr; do
+    stub "$tmp/run/$tool" "echo $tool >>'$tmp/missing'; exit 127"
+done
+real=$(hash -r; PATH=/usr/bin:/bin command -v chmod) || exit 2
+stub "$tmp/run/chmod" "[ \"\$1\" != +a ] || { echo chmod >>'$tmp/missing'; exit 127; }; exec '$real' \"\$@\""
+stood_in() { # the output files of a part. Stops the test when the part ran a name that a function of it should
+    # have taken, or a name that run/ does not hold; a script that discards an error message hides the second
+    [ ! -e "$tmp/missing" ] || { echo "FAILED: no stand-in for: $(sort -u "$tmp/missing" | xargs)"; exit 1; }
+    ! grep -r 'command not found' "$@" || { echo 'FAILED: a part ran a name that run/ does not hold'; exit 1; }
+}
+
 # ---- The tree, made by the lines of admin-setup.sh, and a copy of admin-verify.sh that checks it ----
 SPIKE_ROOT="$tmp/KexatSpike"
 mkdir "$tmp/verify"
 cp admin-verify.sh "$tmp/verify/"
 {
     sed "s#^SPIKE_ROOT=.*#SPIKE_ROOT='$SPIKE_ROOT'#" common.sh
-    printf 'ACCOUNT=${OWNER:-%s}\nrequire_guest() { :; }\nrequire_root() { :; }\nmktemp() { command mktemp "%s/now.XXXXXX"; }\n' "$(id -un)" "$tmp"
+    printf 'ACCOUNT=${OWNER:-%s}\nrequire_guest() { :; }\nrequire_root() { :; }\nmktemp() { command -p mktemp "%s/now.XXXXXX"; }\nPATH=%s\n' "$(id -un)" "$tmp" "$tmp/run"
 } >"$tmp/verify/common.sh"
 {
     printf 'set -eu\n. "%s/verify/common.sh"\numask 077\nnew_id=452\nchown() { :; }\nxattr() { :; }\nmodes=%s/root-modes\n' "$tmp" "$tmp"
@@ -171,7 +192,10 @@ TRACE
     # To the end of the script; only the final listing, which names a folder of macOS only, does not run.
     sed -n '/^# Closed to every other/,$p' admin-setup.sh | sed 's/^ls -lde /: &/'
 } >"$tmp/setup.sh"
-/bin/bash "$tmp/setup.sh" >/dev/null || exit 2
+PATH="$tmp/run" /bin/bash "$tmp/setup.sh" >"$tmp/log.txt" 2>&1
+status=$?
+stood_in "$tmp/log.txt"
+[ "$status" = 0 ] || { cat "$tmp/log.txt"; exit 2; }
 [ -n "$(ls "$SPIKE_ROOT/data")" ] && [ -z "$(find "$SPIKE_ROOT/data" \( -type d ! -perm 0700 -o -type f ! -perm 0600 \))" ]
 check "admin-setup.sh closes every folder and file of data/" $?
 # Every command after the mkdir ran with the root at 0700, and the one that opens it is the last change: after it
@@ -212,8 +236,9 @@ check "manifest() of common.sh hashes the whole content of a file of many lines,
 cp -R "$SPIKE_ROOT" "$tmp/tree"
 verify() { # exit status, first words of its last run. A stamp is there only after INTACT.
     local status
-    /bin/bash "$tmp/verify/admin-verify.sh" >"$tmp/said.txt" 2>&1
+    PATH="$tmp/run" /bin/bash "$tmp/verify/admin-verify.sh" >"$tmp/said.txt" 2>&1
     status=$?
+    stood_in "$tmp/said.txt"
     [ "$status" = "$1" ] && grep -q "^$2" "$tmp/said.txt" && if [ "$1" = 0 ]; then grep -q '^INTACT ' "$SPIKE_ROOT/verified"; else [ ! -e "$SPIKE_ROOT/verified" ]; fi
 }
 verify 0 'INTACT: '
@@ -292,7 +317,7 @@ p() { # a hard link, or a file moved out of the tree, still belongs to the role 
     case "$1:${3:-}" in link:"$OUT"/* | rename:"$OUT"/*) echo 'of the role account' >"$3" ;; esac
     case "$1:$2" in rename:"$OUT"/*) rm -f "$2" ;; esac
 }
-rmdir() { if [ "$UNDO" = no ]; then refuse; else command rmdir "$@"; fi; }
+rmdir() { if [ "$UNDO" = no ]; then refuse; else command -p rmdir "$@"; fi; }
 chmod() { answer acl "$3"; }
 xattr() { if [ "$1" = -w ]; then answer xattr-write "$4"; else answer xattr-read "$3"; fi; }
 df() { printf 'Filesystem\n/dev/disk3s5\n'; }
@@ -358,7 +383,8 @@ part() { sed -n "$1" run.sh; }
 run_part() { # part, what fails on every target, what works on data/ too, whether an undo works
     rm -rf "$tmp/out" "$tmp/KexatSpike"
     cp -R "$tmp/tree" "$tmp/KexatSpike"
-    TMP="$tmp" OUT="$tmp/out" HOME="$tmp/out/home" BROKEN="$2" ALLOWED="${3:-none}" FAULT="${FAULT:-none}" SILENT="${SILENT:-none}" UNDO="${4:-yes}" /bin/bash "$tmp/$1.sh" >"$tmp/log.txt" 2>&1
+    PATH="$tmp/run" TMP="$tmp" OUT="$tmp/out" HOME="$tmp/out/home" BROKEN="$2" ALLOWED="${3:-none}" FAULT="${FAULT:-none}" SILENT="${SILENT:-none}" UNDO="${4:-yes}" /bin/bash "$tmp/$1.sh" >"$tmp/log.txt" 2>&1
+    stood_in "$tmp/log.txt" "$tmp/out/raw"
 }
 has() { grep -qF "$(printf '\t%s\t%s\t' "$1" "$2")" "${3:-$tmp/out/checks.txt}"; } # verdict, label, file
 none_left() { ! grep -rq 'of the role account' "$tmp/out"; }
@@ -372,6 +398,17 @@ clauses_fit() { # Every check counts for the clause that its label names.
         if ($1 != want) wrong = 1
     } END { exit wrong || !NR }' "$tmp/out/checks.txt"
 }
+
+# ---- A part whose stand-in is missing stops the test ----
+sed '/^hdiutil() /d' "$tmp/calls.sh" >"$tmp/unstubbed.sh"
+said=$(run_part unstubbed none)
+[ $? = 1 ] && [ "$said" = 'FAILED: no stand-in for: hdiutil' ] && [ "$(PATH="$tmp/run" command -v hdiutil)" = "$tmp/run/hdiutil" ]
+check "a missing stand-in stops the test, and the real program is not found" $?
+rm -f "$tmp/missing"
+{ cat "$tmp/calls.sh"; echo kexat-unlisted; } >"$tmp/unlisted.sh"
+said=$(run_part unlisted none)
+[ $? = 1 ] && case $said in *'kexat-unlisted: command not found'*'FAILED: a part ran a name that run/ does not hold') true ;; *) false ;; esac
+check "a name that no list holds stops the test" $?
 
 # ---- A check passes only when the same kind of call works on an open target ----
 run_part calls none
@@ -661,12 +698,24 @@ check "probe.pl idpath fails with the system error for a file number that no fil
 grep -qx 'ACCOUNT=_kxspike' common.sh && grep -qx 'SPIKE_ROOT="/Library/Application Support/KexatSpike"' common.sh
 check "common.sh names the role account and the install root of the spike identity" $?
 
-# No script of this folder calls sudo: the word stands only in comments.
+# Outside comments, sudo stands only in these complete lines: four of guest.sh, which the owner
+# starts, and the stand-in of its test. Any other line with the word fails.
 calls=$(for file in *; do
     if [ "$file" != test-scripts.sh ] && [ "$file" != README.md ]; then grep -w sudo "$file" | sed "s#^#$file:#"; fi
 done | grep -v '^[^:]*:[[:space:]]*#')
-[ -z "$calls" ]
-check "no script of this folder calls sudo" $?
+# Not inside $( ): bash 3.2, which macOS ships, does not find the end of the single quote there.
+cat >"$tmp/allowed" <<'EOF'
+guest.sh:    step check sudo /bin/bash ./admin-verify.sh
+guest.sh:    step setup sudo /bin/bash ./admin-setup.sh
+guest.sh:sudo -k
+guest.sh:if sudo -n true 2> /dev/null; then die "sudo still works without a password: the probe must not run like this"; fi
+test-guest.sh:stub "$tmp/bin/sudo" 'echo "ADMIN $*" >>"$CALLS"
+EOF
+[ "$calls" = "$(cat "$tmp/allowed")" ]
+check "no script of this folder calls sudo, except in the named lines of guest.sh" $?
+awk '$0 == "require_guest" && !guest { guest = NR } /^[[:space:]]*#/ { next } /sudo/ && !first { first = NR }
+    END { exit !(guest && first && guest < first) }' guest.sh
+check "guest.sh refuses outside a guest before its first line with sudo" $?
 
 echo "failed checks: $failures"
 [ "$failures" = 0 ]
