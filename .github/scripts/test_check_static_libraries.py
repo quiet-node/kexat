@@ -111,6 +111,8 @@ class Libraries(unittest.TestCase):
         for name, data in (("sha256.o/", ELF + b"1"), ("/0", ELF), ("/", bytes(8))):
             self.write({"out/libcrypto.a": GOOD})
             self.refused(f"{self.root}/out/libcrypto.a: member {name} is an object file that a package brings", csl.check_libraries, [self.root / "out"], {hashlib.sha256(data).hexdigest()}, LINUX)
+        self.write({"out/libcrypto.a": archive(member("a.o", MACHO + b"1" + b"\n" * 7))})
+        self.refused(f"{self.root}/out/libcrypto.a: member a.o is an object file that a package brings", csl.check_libraries, [self.root / "out"], {hashlib.sha256(MACHO + b"1").hexdigest()}, MACOS)
 
     def test_link_instructions(self):
         out, library = self.root / "aws/out", self.root / "aws/out/libcrypto.a"

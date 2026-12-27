@@ -72,7 +72,9 @@ def check_libraries(out_folders, listed, target):
         need(start != THIN_ARCHIVE, f"{path}: is a thin archive")
         if start == ARCHIVE:
             for name, content, table in members(path, target):
-                need(hashlib.sha256(content).hexdigest() not in listed, f"{path}: member {name} is an object file that a package brings")
+                # ranlib of macOS fills a member up to a multiple of 8 bytes and counts the added bytes in its size, so compare it also without its last bytes.
+                hashes = {hashlib.sha256(content[:len(content) - added]).hexdigest() for added in range(8)}
+                need(not hashes & set(listed), f"{path}: member {name} is an object file that a package brings")
                 need(table or all(content.startswith(part, position) for position, part in FORMATS[target]), f"{path}: member {name} is not an object file for the build target")
             libraries.add(path)
     return libraries
