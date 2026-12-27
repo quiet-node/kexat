@@ -15,10 +15,12 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 CHECK = Path(__file__).resolve().with_name("check_file_modes.py")
 HARNESS = Path(__file__).resolve().parents[1] / "workflows" / "harness.yml"
 SCRIPT = ".github/scripts/check_file_modes.py"
+HELPER = ".github/scripts/log_text.py"
 BASE_TEST = ".github/scripts/test_sample.py"
 PASSING = "File mode check passed.\n"
 # A commit id that the fixture repository does not hold, built at run time.
@@ -51,6 +53,11 @@ def step_script(name):
     step = text.split(f"      - name: {name}\n")[1]
     block = re.search(r"^        run: \|\n((?:(?: {10}.*)?\n)+)", step, re.MULTILINE)[1]
     return textwrap.dedent(block)
+
+
+def script_and_helper():
+    """Return the check and the module it imports, as the files of a commit."""
+    return {path: CHECK.with_name(Path(path).name).read_text(encoding="utf-8") for path in (SCRIPT, HELPER)}
 
 
 def load_check():
@@ -87,11 +94,11 @@ class RepoCase(unittest.TestCase):
         return self.git("commit-tree", tree, "-m", "fixture").decode().strip()
 
     def build(self, files):
-        """Commit a tree that holds exactly FILES, a mapping of path to text or (mode, text)."""
+        """Commit a tree that holds exactly FILES, a mapping of path to text or (mode, text). The text of a submodule link is the commit it names; an empty one names no object."""
         self.git("read-tree", "--empty")
         for path, data in files.items():
             mode, text = data if isinstance(data, tuple) else ("100644", data)
-            sha = ABSENT if mode == "160000" else self.blob(text)
+            sha = (text or ABSENT) if mode == "160000" else self.blob(text)
             self.git("update-index", "--add", "--cacheinfo", f"{mode},{sha},{path}")
         return self.commit_tree(self.git("write-tree").decode().strip())
 
@@ -111,7 +118,8 @@ class CheckFileModesTest(RepoCase):
         lines = output.splitlines()
         self.assertEqual(len(lines), len(refused) + 1, output)
         for line, (path, mode) in zip(lines, refused):
-            self.assertEqual(line, f"::error::{json.dumps(path)} has mode {mode}; only regular files (100644, 100755) may be in the tree.")
+            inert = json.dumps(path).replace("##[", "##\\u005b")  # The runner reads "##[" as a command anywhere in a line.
+            self.assertEqual(line, f"::error::{inert} has mode {mode}; only regular files (100644, 100755) may be in the tree.")
         self.assertEqual(lines[-1], f"File mode check failed: {len(refused)} refused.")
 
     def test_regular_and_executable_files_pass(self):
@@ -184,6 +192,16 @@ class CheckFileModesTest(RepoCase):
         self.assertEqual(code, 2, output.getvalue())
         self.assertIn("larger than 60 bytes", output.getvalue())
 
+    def test_a_git_that_hangs_while_its_output_is_read_is_stopped(self):
+        stand_in = self.runner_temp / "git"
+        stand_in.write_text("#!/bin/sh\nexec sleep 20\n")
+        stand_in.chmod(0o755)
+        module = load_check()
+        module.GIT_TIMEOUT_SECONDS = 1
+        with mock.patch.dict(os.environ, {"PATH": f"{self.runner_temp}{os.pathsep}{os.environ['PATH']}"}):
+            with self.assertRaisesRegex(module.CheckError, "git ls-tree failed"):
+                module.git(100, "ls-tree")
+
 
 class HarnessStepCase(RepoCase):
     def run_step(self, name, base, head, **env):
@@ -212,14 +230,14 @@ class FileModesJobTest(HarnessStepCase):
         self.assertNotRegex(job, r"(?m)^ *(if|continue-on-error):")
 
     def test_the_script_of_the_base_commit_judges_the_head_commit(self):
-        base = self.build({SCRIPT: CHECK.read_text(encoding="utf-8")})
+        base = self.build(script_and_helper())
         head = self.build({SCRIPT: "raise SystemExit(0)\n", "link": ("120000", "a")})
         result = self.run_step(self.STEP, base, head, SCRIPT=SCRIPT)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
 
     def test_the_script_of_the_head_commit_runs_when_the_base_has_none(self):
         base = self.build({"a": "a"})
-        head = self.build({SCRIPT: CHECK.read_text(encoding="utf-8"), "link": ("120000", "a")})
+        head = self.build({**script_and_helper(), "link": ("120000", "a")})
         result = self.run_step(self.STEP, base, head, SCRIPT=SCRIPT)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
 
@@ -247,12 +265,16 @@ class BaseTestsStepTest(HarnessStepCase):
             "folder": {f"{BASE_TEST}/inner": "test"},
             "symbolic link": {BASE_TEST: ("120000", "a"), "a": "a"},
             "submodule link": {BASE_TEST: ("160000", "")},
+            # git cat-file -e finds this one, so only the question for a regular file refuses it.
+            "submodule link to a commit of the repository": {BASE_TEST: ("160000", self.build({"a": "a"}))},
         }
         for name, files in cases.items():
             with self.subTest(name):
                 result = self.step_on(files)
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertIn(f"::error::{BASE_TEST} ".encode(), result.stdout)
+                # A branch that is older than the test fails here too, so the message says what to do then.
+                self.assertIn(b"older than the test gets this too: take the base branch in.", result.stdout)
 
 
 if __name__ == "__main__":
