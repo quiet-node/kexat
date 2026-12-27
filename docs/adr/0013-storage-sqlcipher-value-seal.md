@@ -616,7 +616,7 @@ The first three files are the compared ones. The workflow also checks the hashes
 
 ## Amendment (2026-12-27): the features of `rusqlite` and the crates it brings in (Proposed)
 
-**Status of this amendment: Proposed.** The maintainers rule on it, because it states what a change of the dependency allowlist for `rusqlite` would bring with it. It admits no package, changes no allowlist file and changes no pin of this ADR.
+**Status of this amendment: Proposed.** It is for the maintainers to accept or reject, in one ruling with the admission of `rusqlite`, because it states what a change of the dependency allowlist for that crate would bring with it. Until that ruling it stays Proposed. It admits no package, changes no allowlist file and changes no pin of this ADR.
 
 **Context.** The amendment of 2026-12-24 "the SQLCipher version and its source crate" pins `rusqlite`, `libsqlite3-sys` and `sqlcipher-src`. It does not say whether the default features of `rusqlite` are on, and its table does not name the other crates that `rusqlite` 0.44.0 requires. An admission under ADR 0044 has to cover all of them.
 
