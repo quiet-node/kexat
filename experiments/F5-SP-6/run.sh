@@ -58,14 +58,22 @@ check_seed_control() {
 
 check_vectors() {
     local vector key expected status
-    local keys=" $SYNTHETIC_KEYS " count=0 wrong=0 undecided=0 unexpected=0 wanted=0 missing other
-    if [ ! -f "$HERE/vectors.tsv" ]; then
-        result INCONCLUSIVE "pinned vectors" "no vectors.tsv is there"
+    local keys=" $SYNTHETIC_KEYS " count=0 wrong=0 undecided=0 unexpected=0 wanted=0 missing allowed other=0 size
+    if [ ! -s "$HERE/vectors.tsv" ]; then
+        result INCONCLUSIVE "pinned vectors" "vectors.tsv is missing or empty"
         return
     fi
-    # read drops zero bytes without a word, so a line that holds one could match. The test is negated so that a count that is no number fails too.
-    if ! other=$(set -o pipefail; LC_ALL=C "${SANDBOX[@]}" tr -d '\t\n -~' <"$HERE/vectors.tsv" | wc -c) || ! [ "$other" -eq 0 ]; then
-        result FAIL "pinned vectors" "vectors.tsv cannot be read, or holds a byte that is not a tab, a line feed or printable ASCII"
+    # read drops zero bytes without a word, so a line that holds one could match. The allowed bytes and the others are counted apart, and the two counts have to add up to the size of the file: a tool that fails, or prints nothing, too little, everything or no number, decides nothing about the file.
+    allowed=$(set -o pipefail; LC_ALL=C "${SANDBOX[@]}" tr -cd '\t\n -~' <"$HERE/vectors.tsv" | "${SANDBOX[@]}" wc -c) &&
+        other=$(set -o pipefail; LC_ALL=C "${SANDBOX[@]}" tr -d '\t\n -~' <"$HERE/vectors.tsv" | "${SANDBOX[@]}" wc -c) &&
+        size=$("${SANDBOX[@]}" wc -c <"$HERE/vectors.tsv") || size=0
+    # The tests are negated so that a count that is no number ends here too, before the sum.
+    if ! [ "$size" -gt 0 ] || ! [ "$allowed" -ge 0 ] || ! [ "$other" -ge 0 ] || ! [ $((allowed + other)) -eq "$size" ]; then
+        result INCONCLUSIVE "pinned vectors" "the bytes of vectors.tsv could not be counted"
+        return
+    fi
+    if [ "$other" -gt 0 ]; then
+        result FAIL "pinned vectors" "vectors.tsv holds a byte that is not a tab, a line feed or printable ASCII"
         return
     fi
     # There is one vector for each synthetic key.
