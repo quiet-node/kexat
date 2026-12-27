@@ -672,6 +672,7 @@ TOOL_FAILS=grep -q ^receipt*|not whole|curl
 TOOL_FAILS=cut *|SHA-256 of HOME/UTM.dmg is not .* Do not open this file|hdiutil
 TOOL_FAILS=awk -F *Volumes*|holds no UTM.app|ditto
 TOOL_FAILS=grep -qE ^throwaway*|no password|nothing
+TOOL_FAILS=cat |list of what to record by hand cannot be shown|nothing
 EOF
 new_home
 with 'TOOL_FAILS=tr -d *' run before

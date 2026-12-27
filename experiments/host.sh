@@ -253,7 +253,7 @@ before() {
 
     password="throwaway-$(openssl rand -hex 6)"
     printf '%s\n' "$password" | grep -qE '^throwaway-[0-9a-f]{12}$' || stop "no password could be made"
-    cat << EOF
+    cat << EOF || stop "the list of what to record by hand cannot be shown. $again"
 
 Saved: $state_before, $settings_before and $names.
 
