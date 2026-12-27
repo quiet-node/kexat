@@ -1505,7 +1505,7 @@ stateDiagram-v2
 | Host connection fails admission or the parent-process check | Peer admission (4.1), PD-78 (b) | Connection refused; recommended: the Kexat window shows a notice | None needed | PD-78 |
 | User-level native messaging manifest added beside the root-owned one | Not detected by Kexat (which manifest Chrome prefers is UNVERIFIED until SA/S-11) | Covered by the stated limit of PD-75 | Recorded by SA/S-11 | PD-78 (a), T-046 |
 
-0.1 (ADR 0059 items 2, 3, 12, 13 and 22): there is no app, Kexat window, helper, Touch ID, popup, Seal or logout lock, so the failures, notices and recovery steps above that name them do not apply. The free-disk floor refuses new writes before `ENOSPC`, and the `reserve` file is kept for restore only (item 22). Except for the backup warning, which is the staleness banner in every reply and the copier's macOS notification (item 21), no record sets where 0.1 shows the owner the notices that the window shows in 0.2 (PRD OQ-149).
+0.1 (ADR 0059 items 2, 3, 12, 13 and 22): there is no app, Kexat window, helper, Touch ID, popup, Seal or logout lock, so the failures, notices and recovery steps above that name them do not apply. The free-disk floor refuses new writes before `ENOSPC`, and the `reserve` file is kept for restore only (item 22), with one exception for the log entry of `delete-earlier-backups` on a full disk (amendment of 2026-12-27, point 10, Proposed). Except for the backup warning, which is the staleness banner in every reply and the copier's macOS notification (item 21), no record sets where 0.1 shows the owner the notices that the window shows in 0.2 (PRD OQ-149).
 
 ---
 
