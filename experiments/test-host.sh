@@ -980,7 +980,7 @@ while IFS='|' read -r since change n result code words; do
     [ "$since" = file ] || unset "${change%%=*}"
     [ "$status" -eq "$code" ] && row "$n" "$result" && grep -q "^row $n, .*$words" "$home/answers.txt" &&
         ! grep -q '^row .*: $' "$home/answers.txt" &&
-        { [ "$code" -ne 1 ] || grep -q '^NOT CLEAN: .* row in CLEANUP.md section 4.*only for an item that section 4, or the comparison in section 2, lets stay.*FOUND.* rule 8' "$work/said"; } &&
+        { [ "$code" -ne 1 ] || grep -q '^NOT CLEAN: .* row in CLEANUP.md section 4.*only if the Remove and the Check of its step both allow that.*FOUND.* rule 8' "$work/said"; } &&
         [ -z "$(made | grep -vxF -e "$(listed a)")" ]
     check "after calls row $n $result, with \"$words\", has no line without a text and makes no other call: $since, $change" $?
 done << 'EOF'

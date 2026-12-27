@@ -647,7 +647,7 @@ after() {
     printf '%s\n' "$text" > "$sheet" || stop "cannot write $sheet: it is not whole"
     echo "Saved: $state_after and $sheet."
     if [ "$verdict" -eq 1 ]; then
-        echo "NOT CLEAN: for each FOUND line follow the step of its row in CLEANUP.md section 4, or section 5 item 3 if that one names it, or write on the newest sheet why it stays. Settle each FAILED line, and raise it by CLEANUP.md rule 8 if it comes again. After a removal or a settled line run this again. A line that has its reason comes again, and needs no further run."
+        echo "NOT CLEAN: for each FOUND line follow the step of its row in CLEANUP.md section 4, or section 5 item 3 if that one names it. Write on the newest sheet why it stays only if the Remove and the Check of its step both allow that, and raise every other FOUND line that comes again by CLEANUP.md rule 8. Settle each FAILED line, and raise it by CLEANUP.md rule 8 if it comes again. After a removal or a settled line run this again. A line that has its reason comes again, and needs no further run."
         echo "The READ lines and the parts of the sheet marked \"by eye\" remain as well."
         return 1
     fi
