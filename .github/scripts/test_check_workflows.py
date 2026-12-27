@@ -438,7 +438,7 @@ class HarnessTest(unittest.TestCase):
     def test_both_workflows_use_the_same_pinned_checkout_and_no_other_action(self):
         # Outside the scripts every line is a comment or a plain key, so no quoted or escaped key can hide an action.
         for line in re.sub(r"(?m)^ *#[ -~]*\n|^\n|(?<=\n        run: \|\n)(?:(?: {10}[ -~]*)?\n)+", "", HARNESS.read_text(encoding="utf-8").split("\njobs:\n")[1]).splitlines():
-            self.assertRegex(line, r"\A *(?:- )?[A-Za-z][A-Za-z0-9_-]*:(?: \|| [^\[{&*|>][ -~]*| \[[A-Za-z0-9_, -]*\])?\Z")
+            self.assertRegex(line, r"\A *(?:- )?[A-Za-z][A-Za-z0-9_-]*:(?: \|| [A-Za-z0-9$.][ -~]*| \[[A-Za-z0-9_, -]*\])?\Z")
         actions = re.findall(r"(?m)^(?! *#).*\buses\b.*$", HARNESS.read_text(encoding="utf-8") + LOCK_FILE.read_text(encoding="utf-8"))
         self.assertEqual(len(set(actions)), 1, actions)
 

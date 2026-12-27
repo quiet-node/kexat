@@ -179,7 +179,7 @@ class Jobs(unittest.TestCase):
         self.check(1, f"::error::{OTHER}/Cargo.lock is reached through a symbolic link")
 
     def check_order(self, job, files, variables, steps, printed=""):
-        """Give every check its fault at the same time. The job must stop at the first fault, which alone is repaired, and so on until the job passes."""
+        """Give the checks their faults at the same time. The job must stop at the first fault, which alone is repaired, and so on until the job passes. The check of what a symbolic link hides, the text of a file or the result for a folder, gets its fault when the link is repaired."""
         self.commit(files | {".cargo/config": "", "rust-toolchain.toml": '[toolchain]\nchannel = "stable"\n'})
         variables |= {"GITHUB_ACTIONS": "", "RUNNER_ENVIRONMENT": "self-hosted"}
         for number, (end, repair) in enumerate((
@@ -193,12 +193,10 @@ class Jobs(unittest.TestCase):
             self.assertEqual((status, self.commands()), (1, []), output)
             self.assertRegex(output, rf"\A{printed if number > 4 else ''}{re.escape(end)}\n\Z")
             repair()
-        status, output = self.run_job(*job, **variables)
-        self.assertEqual(status, 0, output)
+        self.assertEqual(self.run_job(*job, **variables)[0], 0)
 
     def test_order_of_the_build_job(self):
-        entries, link = self.commit({ENTRIES: ENTRY}), Path("../../rust-toolchain.toml")
-        admitted = f"{FOLDER}: {NOT_TESTED}: an entry on main admits the lock file"
+        entries, link = self.commit({ENTRIES: ENTRY + ENTRY.replace(FOLDER, OTHER)}), Path("../../rust-toolchain.toml")
         self.git("checkout", "-q", "--detach", self.main)
         self.check_order(("build", "refs/heads/entries", "refs/heads/base", "HEAD"), {ENTRIES: None, f"{FOLDER}/Cargo.lock": link, f"{FOLDER}/READING.md": link, f"{OTHER}/Cargo.lock": link}, {}, (
             ("::error::Command '['git', 'rev-parse', '--verify', 'refs/heads/entries']' returned non-zero exit status 128.", lambda: self.git("branch", "entries", entries)),
@@ -207,9 +205,11 @@ class Jobs(unittest.TestCase):
             (f"::error::{FOLDER}/Cargo.lock is reached through a symbolic link", lambda: self.commit({f"{FOLDER}/Cargo.lock": "version = 4\n"})),
             (f"::error::{FOLDER}/READING.md is reached through a symbolic link", lambda: self.commit({f"{FOLDER}/READING.md": "record\n"})),
             (f"::error::{OTHER}/Cargo.lock is reached through a symbolic link", lambda: self.commit({f"{OTHER}/Cargo.lock": "version = 4\n"})),
-            (f"{admitted}\n{OTHER}: {NOT_TESTED}: {NO_ENTRY}\n::error::{OTHER}: the change touches the folder", lambda: self.commit({f"{OTHER}/Cargo.lock": None})),
-            (f"{admitted}\n{OTHER}: {NOT_TESTED}: there is no lock file\n::error::{FOLDER}: this script does not build yet", lambda: self.commit({f"{FOLDER}/Cargo.lock": None})),
-        ), printed=r"(?:fatal: .*\n|Tested commit: .*\nEntries: .*\n(?:experiments/.*\n)?)")
+            (f"{FOLDER}: {NOT_TESTED}: an entry on main admits the lock file\n{OTHER}: {NOT_TESTED}: {NO_ENTRY}\n::error::{OTHER}: the change touches the folder", lambda: self.commit({f"{OTHER}/READING.md": "record\n"})),
+            (f"::error::{FOLDER}: this script does not build yet", lambda: self.commit({f"{FOLDER}/Cargo.lock": "other\n"})),
+            (f"::error::{FOLDER}: the change touches the folder", lambda: self.commit({f"{FOLDER}/Cargo.lock": None})),
+            (f"::error::{OTHER}: this script does not build yet", lambda: self.commit({f"{OTHER}/Cargo.lock": None})),
+        ), printed=r"(?:fatal: .*\n|Tested commit: .*\nEntries: .*\n(?:experiments/.*\n)*?)")
 
     def test_order_of_the_lock_file_job(self):
         variables, manifest = {"WORKSPACE": f"{FOLDER}/.", "UPDATES": "--quiet"}, f"{FOLDER}/Cargo.toml"
