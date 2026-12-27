@@ -150,6 +150,11 @@ class Jobs(unittest.TestCase):
             self.assertIn(line + "\n", output)
         self.assertEqual(self.commands(), [])
 
+    def test_the_build_job_does_not_take_the_folder_of_the_crate_list(self):
+        folder = "third_party/crypto-crates/lock"
+        self.commit({f"{folder}/Cargo.toml": "[workspace]\n", f"{folder}/Cargo.lock": "version = 4\n"})
+        self.check(0, *(f"{name}: not tested for {TARGET}: there is no lock file" for name in (FOLDER, OTHER)))  # No command started.
+
     def test_no_lock_file(self):
         for target in (TARGET, MAC):  # The runner is one with Linux for both, as in the two jobs of the harness workflow.
             self.check(0, *(f"{folder}: not tested for {target}: there is no lock file" for folder in (FOLDER, OTHER)), TARGET=target)
@@ -465,7 +470,7 @@ class Jobs(unittest.TestCase):
     def test_order_of_the_lock_file_job(self):
         variables, manifest = {"WORKSPACE": f"{FOLDER}/.", "UPDATES": "--quiet"}, f"{FOLDER}/Cargo.toml"
         self.check_order(("lock",), {manifest: Path("nowhere"), f"{FOLDER}/Cargo.lock": Path("nowhere")}, variables, (
-            ("##[error]the typed workspace is not one of the two", lambda: variables.update(WORKSPACE=FOLDER)),
+            ("##[error]the typed workspace is not one of the three", lambda: variables.update(WORKSPACE=FOLDER)),
             ("##[error]'--quiet': not a package name", lambda: variables.update(UPDATES="")),
             (f"##[error]{manifest} is reached through a symbolic link", lambda: self.commit({manifest: '[package]\nname = "member"\n'})),
             ("##[error]the manifest has no [workspace] table of its own", lambda: self.commit({manifest: "[workspace]\n"})),
@@ -492,6 +497,18 @@ class Jobs(unittest.TestCase):
         for arguments in ((), ("build", "HEAD", "HEAD"), ("lock", "HEAD"), ("other", "HEAD", "HEAD", "HEAD")):
             self.assertEqual(self.run_job(*arguments), (1, "##[error]usage: run_experiment_crates.py build MAIN BASE HEAD, or run_experiment_crates.py lock\n"))
         self.assertEqual(len(set(self.tokens)), 4)
+
+    def test_lock_file_job_and_the_manifest_of_the_crate_list(self):
+        folder = "third_party/crypto-crates/lock"
+        good = '[package]\nname = "crate-list"\n[workspace]\n[dependencies]\nsha2 = { version = "=0.11.3" }\n'
+        self.commit({f"{folder}/Cargo.toml": good.replace('"=0.11.3"', '"=0.11.3", git = "https://x.invalid/a"')})
+        status, output = self.run_job("lock", WORKSPACE=folder, UPDATES="")
+        self.assertEqual((status, self.commands()), (1, []), output)
+        self.assertIn("##[error]a dependency of the crate list is not one version from crates.io\n", output)
+        self.commit({f"{folder}/Cargo.toml": good})
+        status, output = self.run_job("lock", WORKSPACE=folder, UPDATES="")
+        self.assertEqual(status, 0, output)
+        self.assertEqual([command for command, _, _ in self.commands()][-1], ["cargo", "generate-lockfile", "--manifest-path", f"{folder}/Cargo.toml"])
 
     def test_lock_file_job(self):
         self.commit(WORKSPACE | {f"{FOLDER}/Cargo.lock": "##[group]text of the branch\nversion = 4\n"})
