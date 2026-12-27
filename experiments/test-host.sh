@@ -4,8 +4,8 @@
 # It runs a copy of host.sh whose PATH holds only stand-ins for the macOS commands and a
 # fixed list of ordinary tools, with a home in a temporary folder. It reaches no network,
 # no guest and no real account, needs no root and changes nothing outside that folder.
-# What the real macOS commands print is not tested here: the stand-ins print what their
-# manual pages and earlier runs show, and host.sh stops on anything else.
+# What the real macOS commands print is not tested here: the stand-ins print what host.sh
+# expects of them, and the faults that the cases name.
 set -u
 unset CDPATH
 here="$(cd "$(dirname "$0")" && pwd)" || exit 2
@@ -38,13 +38,10 @@ check "the copy differs from host.sh in the three lines for the test, and finds 
 # Otherwise the copy could reach the real commands of the machine.
 [ "$failures" -eq 0 ] || exit 1
 
-# ---- Ordinary tools, by name. host.sh finds no other command. ----
-for tool in cat cut dirname grep head mkdir sed sort tail wc; do
-    ln -s "$(command -v "$tool")" "bin/$tool"
-done
-# Two more, which fail when their first argument starts with the text of TOOL_FAILS.
-for tool in awk tr; do
-    printf '#!/bin/sh\n[ -z "${TOOL_FAILS-}" ] || case "$1" in "$TOOL_FAILS"*) exit 2 ;; esac\nexec "%s" "$@"\n' "$(command -v "$tool")" > "bin/$tool"
+# ---- Ordinary tools, by name ----
+# Beside these the copy finds only the stand-ins below. Each is the real one, and fails without a word if TOOL_FAILS is a pattern of its call.
+for tool in awk cat cut dirname grep head mkdir sed sort tail tr wc; do
+    printf '#!/bin/sh\n[ -z "${TOOL_FAILS-}" ] || case "%s $*" in $TOOL_FAILS) exit 2 ;; esac\nexec "%s" "$@"\n' "$tool" "$(command -v "$tool")" > "bin/$tool"
     chmod +x "bin/$tool"
 done
 
@@ -252,7 +249,7 @@ with() { # one variable for a stand-in, then the command
     "$@"
     unset "$given"
 }
-# The calls that can change something, in order, with the folders of the test cut out.
+# The calls of curl, hdiutil, ditto and ssh, in order, with the folders of the test cut out.
 changes() {
     grep -E '^(curl|hdiutil|ditto|ssh) ' "$CALLS" | sed -e "s#$home#HOME#g" -e "s#$work#WORK#g"
 }
@@ -348,7 +345,7 @@ unknown_words() { # reads the script
 tr ' ' '\n' > texts <<'EOF'
 "$here/"* $tab" %s '* '*'* * *" *' *'* *-check.txt -$mode-$kind.txt" -iname -path
 -print0 0 0:* 1 1: 1:baseline 1:fda 1:override 1:package 3 44 Add CLEANUP.md EOF
-Extensions FAILED FOUND Password: README.md, Record Saved: Security, The \.txt$
+Extensions FAILED FOUND Password: READ README.md, Record Saved: Security, The \.txt$
 after" answer:\n", apps apps:* baseline baseline: baseline:baseline by check
 commands: count crash-reports debugging debugging:exit* each fda fda:baseline fda:fda
 fingerprints fingerprints:exit* identities identities:exit* its keychain-files n of outside-home outside-home:* override
@@ -437,8 +434,8 @@ rm rm y; cat << 'EOF'@x@EOF
 = awk '{ print | "rm y" }'
 EOF
 code="$(grep -v '^ *#' "$here/host.sh")"
-# Every line that holds the name of one of these commands, so that an argument cannot change
-# unseen, also where no case runs the line, and what removes something stays a text for the owner.
+# The lines, without the comments, that hold the name of one of these commands, so that an argument
+# cannot change unseen, also where no case runs the line.
 printf '%s\n' "$code" | grep -wE "$macos" > found
 diff - found <<'EOF'
         said="$({ { find "$@"; echo "exit status $?" >&2; } | tr '\n\000' '?\n' >&3 || echo "exit status 2"; } 2>&1)"
@@ -469,7 +466,7 @@ groups="$(id -Gn)" && [ -n "$groups" ] || stop "the groups of $account cannot be
     full_name="$(id -F)" || stop "id -F failed"
     for command in hostname 'scutil --get ComputerName' 'scutil --get LocalHostName'; do
     users="$(dscl . -list /Users UniqueID)" || stop "the accounts of this Mac cannot be listed"
-        full_name="$(dscl . -read "/Users/$other" RealName)" || stop "the full name of the account $other cannot be read"
+        full_name="$(dscl . -read "/Users/$other" RealName)" &&
     curl --proto '=https' --proto-redir '=https' -fL -o "$utm_dmg" "$utm_url" || stop "the download of UTM failed. $again"
     sum="$(shasum -a 256 < "$utm_dmg" | cut -d ' ' -f 1)"
     mounted="$(hdiutil attach -nobrowse -readonly "$utm_dmg" < /dev/null)" || stop "$utm_dmg cannot be opened. $again"
@@ -484,8 +481,8 @@ groups="$(id -Gn)" && [ -n "$groups" ] || stop "the groups of $account cannot be
     { ssh "$guest_account@$1" 'cat F3-S3-output.txt' < /dev/null 2>&1 >&3 | cat -v >&2; } 3>&1 |
         { awk 'FNR == 1 { print "FILE " FILENAME } { print ":" $0 }' $list && echo END; } | cmp -s - F3-S3-output.txt
 closed='^find: .*: (Permission denied|Operation not permitted|No such file or directory)$'
-    messages="$(printf '%s\n' "$2" | grep '^find: ')"
-    paths="$(printf '%s\n' "$2" | grep -v -e '^find: ' -e '^$')"
+    messages="$(printf '%s\n' "$2" | pick '^find: ')"
+    paths="$(printf '%s\n' "$2" | pick -v -e '^find: ' -e '^$')"
     [ $? -le 1 ] || note "$row" FAILED "find ended early"
     if clipboard="$(pbpaste 2>&1)"; then
         else note 4 FOUND "the clipboard holds text. To empty it: pbcopy < /dev/null"; fi
@@ -495,15 +492,15 @@ closed='^find: .*: (Permission denied|Operation not permitted|No such file or di
             *) note 6 FAILED "security find-$kind-password failed" ;;
     if running="$(ps -axwwo pid,user,command 2>&1)" && printf '%s\n' "$running" | awk -v me="$$" '$1 == me { found = 1 } END { exit !found }'; then
     else note 9 FAILED "ps does not list this script"; fi
-        sort_lines 10 "$(printf '%s\n' "$now" | grep '^find: '; printf '%s\n' "$new" | grep -v '^find: ')"
-        sort_lines 14 "$(grep '^find: ' "$state_after"; printf '%s\n' "$added" | grep -v '^find: ' | grep -vxF -- "$own")"
+        sort_lines 10 "$(printf '%s\n' "$now" | pick '^find: '; printf '%s\n' "$new" | pick -v '^find: ')"
+        sort_lines 14 "$(pick '^find: ' "$state_after"; printf '%s\n' "$added" | pick -v '^find: ' | pick -vxF -- "$own")"
         note 12 FOUND "there are signing identities: read security find-identity -p codesigning"
         note 12 READ "the administrator has trust settings: read security dump-trust-settings -d"
     for name in fingerprints touch-id sleep debugging; do same_as_before 13 "$name"; done
         said="$(ssh-keygen -F "$address" 2>&1)"
             0:*) note 14 FOUND "the guest is in the list of known SSH hosts. To take it out: ssh-keygen -R $address" ;;
             *) note 14 FAILED "ssh-keygen -F failed" ;;
-        sort_lines 15 "$({ printf '%s\n' "$now" | grep '^find: ' | grep -vE -- "$closed"; printf '%s\n' "$new"; } | sort -u)"
+        sort_lines 15 "$(printf '%s\n' "$now" | pick '^find: ' | pick -vE -- "$closed"; printf '%s\n' "$new")"
         if version="$(defaults read "$utm_app/Contents/Info" CFBundleShortVersionString 2>&1)" && [ -n "$version" ]; then
 EOF
 check "each line of host.sh with a command of macOS is one that the test knows" $?
@@ -658,7 +655,27 @@ DETACH=1|cannot be closed|codesign
 CODESIGN=1|signature of .* is not valid|spctl
 SPCTL=3|does not accept|openssl
 RANDOM_HEX=|no password|nothing
+TOOL_FAILS=dirname *|the folder of this script cannot be opened|sysctl
+TOOL_FAILS=tail -c 1 *|cannot read HOME/private-names.txt|hostname
+TOOL_FAILS=tr -cs *|longest plain part of the full name of this account cannot be read|hostname
+TOOL_FAILS=awk length*|longest plain part of the full name of this account cannot be read|hostname
+TOOL_FAILS=awk -v me=*|does not hold tester|dscl . -read
+TOOL_FAILS=awk { sub(*|full name of the account resident cannot be read|bioutil
+TOOL_FAILS=tail -n 1|"fingerprints" failed|pmset
+TOOL_FAILS=sed -e $d *|"apps" failed|curl
+TOOL_FAILS=sed s/^/receipt*|not whole|curl
+TOOL_FAILS=sort |cannot write HOME/state-before.txt|curl
+TOOL_FAILS=grep -qxF -- *|not whole|curl
+TOOL_FAILS=grep ^exit status *|not whole|curl
+TOOL_FAILS=grep -q ^receipt*|not whole|curl
+TOOL_FAILS=cut *|SHA-256 of HOME/UTM.dmg is not .* Do not open this file|hdiutil
+TOOL_FAILS=awk -F *Volumes*|holds no UTM.app|ditto
+TOOL_FAILS=grep -qE ^throwaway*|no password|nothing
 EOF
+new_home
+with 'TOOL_FAILS=tr -d *' run before
+[ "$status" -eq 0 ] && [ "$(grep -c 'spelled in plain letters' "$work/said")" -eq 6 ]
+check "a name that could not be judged is named for the owner to add" $?
 new_home
 echo x > "$home/Applications"
 run before
@@ -773,6 +790,36 @@ for typed in '' 'kxguest
     check "results stops when the typing ends after \"$(printf '%s' "$typed" | tr '\n' ' ')\"" $?
 done
 typed="$usual"
+# The same for a tool that fails, with a whole package.
+export PACKAGE="$work/whole.txt"
+while IFS='|' read -r tool words later; do
+    prepared
+    with "TOOL_FAILS=$tool" run results 192.168.64.5
+    stopped "$words" && never "$later"
+    check "results stops, and does not go on to \"$later\", when this fails: $tool" $?
+done << 'EOF'
+awk -F . *|not a plain IPv4 address|ssh
+head -n 1 *|does not start with the name|ssh
+grep -qxE *|short account name|ssh
+tail -c 1 */private-names.txt|cannot read .*/private-names.txt|ssh
+mkdir *|cannot be made|ssh
+head -c *|cannot write .*/F3-S3-output.txt|cmp
+wc -c|did not arrive|cmp
+tr -cd *|no plain text|cmp
+awk *faults*|something else than the results|cmp
+head -n 20|something else than the results|cmp
+cut -c *|something else than the results|cmp
+tail -c 1 */F3-S3-output.txt|something else than the results|cmp
+wc -l|something else than the results|cmp
+sed -n s/^FILE *|not every file arrived whole|nothing
+mkdir -p *|not every file arrived whole|cmp
+awk /^FILE *|not every file arrived whole|cmp
+awk FNR *|not every file arrived whole|nothing
+grep -qE *|not those of a whole run|nothing
+grep -q -- *|not those of a whole run|nothing
+grep -cE *|not those of a whole run|nothing
+EOF
+unset PACKAGE
 
 # Hostile packages, each refused before a file of it is written: what is wrong, words of the
 # output, and the commands that change the package of a whole run.
@@ -1006,8 +1053,79 @@ while IFS='|' read -r rows tool; do
         check "row $n is never clean, and names nothing that worked, when this fails: $tool" $?
     done
 done << 'EOF'
-6 10 11 14 15 18|new {
-5 10 14 15 16|\n\000
+6 10 11 14 15 18|awk new {*
+5 10 14 15 16|tr ?n?000 *
+EOF
+# Other failures of a tool that could empty a list: the rows that rest on it are not clean, and
+# the sheet names the failure, or lists too much.
+# The rows of one tool stand together, and share one run.
+last=""
+while IFS='|' read -r tool rows text; do
+    if [ "$tool" != "$last" ]; then
+        fetched
+        with "TOOL_FAILS=$tool" run after
+        last="$tool"
+    fi
+    for n in $rows; do
+        [ "$status" -ne 0 ] && ! row "$n" clean && grep -qF "row $n, $text" "$home/answers.txt"
+        check "row $n is never clean, and says \"$text\", when this fails: $tool" $?
+    done
+done << 'EOF'
+grep ^find: *|5 10 14 15 16|FAILED: no known message: grep failed
+grep ^find: *|10|FOUND: new app: grep failed
+grep ^find: *|14|READ: new since the run began: grep failed
+grep ^find: *|15|FOUND: new outside the home: grep failed
+grep -v -e ^find: *|5|FOUND: larger than 1 GB: grep failed
+grep -v -e ^find: *|5|FOUND: guest or disk image: grep failed
+grep -v -e ^find: *|10|FOUND: new app: grep failed
+grep -v -e ^find: *|14|READ: new since the run began: grep failed
+grep -v -e ^find: *|14|FOUND: name of the run; of these, only a clone of this repository may stay, checked as step 4.14 says: grep failed
+grep -v -e ^find: *|15|FOUND: new outside the home: grep failed
+grep -v -e ^find: *|16|READ: restore image: grep failed
+grep -E -- ^find: *|5 10 14 15 16|READ: not searched, open it in Finder and look: grep failed
+grep -vE -- ^find: *|5 10 14 15 16|FAILED: no known message: grep failed
+grep -vE -- ^find: *|15|FOUND: new outside the home: grep failed
+grep -v ^find: *|10|FOUND: new app: grep failed
+grep -v ^find: *|14|READ: new since the run began: grep failed
+grep -vxF -- *|10|FOUND: new app: grep failed
+grep -vxF -- *|14|READ: new since the run began: grep failed
+grep -vxF -- *|14|FOUND: name of the run; of these, only a clone of this repository may stay, checked as step 4.14 says: grep failed
+grep -E -- /(LaunchAgents*|11|FOUND: new since the run began: grep failed
+grep -vE -- /(LaunchAgents*|14|READ: new since the run began: grep failed
+grep -E -- /(Desktop*|14|FOUND: new since the run began; of these, only a clone of this repository may stay, checked as step 4.14 says: grep failed
+grep -vE -- /(Desktop*|14|READ: new since the run began: grep failed
+grep -vE -- ^/private/*|15|FOUND: new outside the home: grep failed
+grep -E -- ^/private/*|15|READ: new outside the home: grep failed
+cat -|10|FOUND: new app: cat failed
+cat -|11|FOUND: new installer receipt: cat failed
+cat -|14|READ: new since the run began: cat failed
+cat -|15|FOUND: new outside the home: cat failed
+cat */state-before.txt|11|FOUND: new since the run began: /Applications/Safari.app
+grep -q ^REVIEW:*|9|READ: verify-clean.sh lists accounts that must be explained
+awk -v me=*|9|FAILED: ps does not list this script
+grep -qxE *|12|FOUND: there are signing identities
+grep -xE *|14|READ: no address of a guest was read from
+awk -v start=*|6 10 11 12 13 15 18|FAILED: the reading "
+tail -n 1|6 10 11 12 13 15 18|FAILED: the reading "
+sed s/^/receipt*|11 14|FAILED: the listing in
+sed -e $d *|5 14 16|FAILED: find ended early
+sed -e $d *|10 15|FAILED: the reading "
+sed -e $d *|11 14|FAILED: the listing in
+EOF
+while IFS='|' read -r tool words later; do
+    fetched
+    with "TOOL_FAILS=$tool" run after
+    stopped "$words" && never "$later"
+    check "after stops, and does not go on to \"$later\", when this fails: $tool" $?
+done << 'EOF'
+head -n 1 *|does not start with the name|find
+grep -qxF -- *|state-before.txt is not whole|find
+sort |cannot write .*/state-after.txt|pbpaste
+awk -v head=*|a finding cannot be noted|security find-
+sort -s *|cannot write .*/answers.txt: it is not whole|nothing
+awk -F ? *BEGIN*|cannot write .*/answers.txt: it is not whole|nothing
+cat |cannot write .*/answers.txt: it is not whole|nothing
+awk -F *print "row *|cannot write .*/answers.txt: it is not whole|nothing
 EOF
 fetched
 with 'TRUST_SAYS=The trust settings cannot be read.' run after
