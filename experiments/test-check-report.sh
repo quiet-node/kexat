@@ -278,10 +278,11 @@ for mode in 744 654 645; do
     expect_compare "a file with the mode $mode" DIFFERENT "chmod $mode \$text"
 done
 expect_compare "an added file with a space in its name" DIFFERENT 'echo x > "a b"'
-# The list of this copy has the same lines as the list of the checked folder.
+# The list of this copy has the same lines as the list of the checked folder. The name holds
+# the SHA-256 of the text that expect() writes to pull-request.txt.
 expect_compare "an empty folder whose name holds the hash of the file it replaces" DIFFERENT \
-    'hash="$(shasum -a 256 < pull-request.txt)"; rm pull-request.txt; mkdir "pull-request.txt
-$hash"'
+    'rm pull-request.txt; mkdir "pull-request.txt
+cab3cddeee9cff77ae29bd1c29d40f576a1db47215464a685e0cc6b36e4db917  -"'
 if [ "$(id -u)" -ne 0 ]; then
     expect_compare "a file that cannot be read" DIFFERENT 'chmod 000 $text'
     expect_compare "a folder that cannot be read" DIFFERENT 'chmod 000 experiments'
