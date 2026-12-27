@@ -390,6 +390,17 @@ class CheckWorkflowsTest(unittest.TestCase):
                 code, output = run_check(self.repo.root, commit)
                 self.assertEqual(code, expected, output)
 
+    def test_git_error_is_not_printed_as_a_runner_command(self):
+        # git quotes a bad config value, line break included, in its error text.
+        config = Path(self.repo.root, ".git", "config")
+        original = config.read_bytes()
+        self.addCleanup(config.write_bytes, original)
+        config.write_bytes(original + b'[core]\n\tcompression = "bad\\n##[add-mask]x"\n')
+        code, output = run_check(self.repo.root, "HEAD")
+        self.assertEqual((code, "##[" in output, len(output.splitlines())), (2, False, 1), output)
+        self.assertIn("git rev-parse failed: ", output)
+        self.assertIn("add-mask]x", output)
+
     def test_without_caller(self):
         self.check_cases(BASE, CASES)
 
@@ -477,6 +488,8 @@ class HarnessTest(unittest.TestCase):
                     ("both at the base", {script: stub, helper: "WHO = 'base'\n"}, new, "ran base"),
                     ("first introduction of both", {"README.md": "x\n"}, new, "ran head"),
                     ("first introduction of the module", old, new, "ran old"),
+                    ("a new script, the same module at both", {helper: "WHO = 'head'\n"}, new, "ran head"),
+                    ("a new script, another module at the base", {helper: "WHO = 'base'\n"}, new, None),
                 )
                 for name, base_files, head_files, expected in cases:
                     with self.subTest(name), tempfile.TemporaryDirectory() as temp:
@@ -489,6 +502,10 @@ class HarnessTest(unittest.TestCase):
                             cwd=root, env=env, capture_output=True, timeout=120,
                         )
                         output = (result.stdout + result.stderr).decode("utf-8", "replace")
+                        if expected is None:
+                            self.assertEqual(result.returncode, 1, output)
+                            self.assertRegex(output.splitlines()[-1], f"^::error::{re.escape(script)} is not in the base commit.*merge the change of the module first")
+                            continue
                         self.assertEqual(result.returncode, 0, output)
                         self.assertEqual(output.splitlines()[-1], expected, output)
 
@@ -504,6 +521,14 @@ class HarnessTest(unittest.TestCase):
 
 
 class SharedModuleImportTest(unittest.TestCase):
+    def test_no_script_but_the_shared_module_defines_the_function(self):
+        # A copy would be left behind by the next change of the shared form.
+        copies = [
+            path.name for path in sorted(CHECK.parent.glob("*.py"))
+            if not path.name.startswith("test_") and re.search(r"(?m)^[ \t]*(?:def quoted\b|quoted[ \t]*=)", path.read_text(encoding="utf-8"))
+        ]
+        self.assertEqual(copies, ["log_text.py"])
+
     def test_every_script_that_imports_the_shared_module_appends_its_own_folder(self):
         # Put first, the folder could hide a standard module from every later import.
         folder = CHECK.parent

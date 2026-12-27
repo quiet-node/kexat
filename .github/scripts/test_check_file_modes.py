@@ -273,6 +273,8 @@ class BaseTestsStepTest(HarnessStepCase):
                 result = self.step_on(files)
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertIn(f"::error::{BASE_TEST} ".encode(), result.stdout)
+                # A branch that is older than the test fails here too, so the message says what to do then.
+                self.assertIn(b"older than the test gets this too: take the base branch in.", result.stdout)
 
 
 if __name__ == "__main__":

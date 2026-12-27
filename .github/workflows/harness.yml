@@ -10,7 +10,7 @@
 #
 # Owed, not built here: ADR 0047 item 1 puts a review-record check inside the required check. It is not built yet because the reviewer identity is not settled (ADR 0047 item 5); until it exists, the CTO session confirms by process that each round came from a session it started (ADR 0047, amendment "merges by the CTO session"). The maintainer-approval mechanism for removing or weakening gate evidence (ADR 0047 item 6) is owed too, with the agent-identity ticket, so the gate-evidence job fails on any finding until it exists.
 #
-# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047 item 7; required there for harness_paths.py, applied here to every check). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
+# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047 item 7; required there for harness_paths.py, applied here to every check). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
 #
 # Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25); untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
 #
@@ -126,6 +126,10 @@ jobs:
           module=.github/scripts/log_text.py
           from="$BASE"
           git cat-file -e "$BASE:$module" 2>/dev/null || from="$HEAD"
+          if [ "$from" = "$BASE" ] && ! git cat-file -e "$BASE:$SCRIPT" 2>/dev/null && [ "$(git rev-parse --verify -q "$BASE:$module")" != "$(git rev-parse --verify -q "$HEAD:$module")" ]; then
+            echo "::error::$SCRIPT is not in the base commit, and $module differs between the base and the head commit: merge the change of the module first, or take the base branch in."
+            exit 1
+          fi
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
@@ -170,6 +174,10 @@ jobs:
           module=.github/scripts/log_text.py
           from="$BASE"
           git cat-file -e "$BASE:$module" 2>/dev/null || from="$HEAD"
+          if [ "$from" = "$BASE" ] && ! git cat-file -e "$BASE:$SCRIPT" 2>/dev/null && [ "$(git rev-parse --verify -q "$BASE:$module")" != "$(git rev-parse --verify -q "$HEAD:$module")" ]; then
+            echo "::error::$SCRIPT is not in the base commit, and $module differs between the base and the head commit: merge the change of the module first, or take the base branch in."
+            exit 1
+          fi
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
@@ -214,6 +222,10 @@ jobs:
           module=.github/scripts/log_text.py
           from="$BASE"
           git cat-file -e "$BASE:$module" 2>/dev/null || from="$HEAD"
+          if [ "$from" = "$BASE" ] && ! git cat-file -e "$BASE:$SCRIPT" 2>/dev/null && [ "$(git rev-parse --verify -q "$BASE:$module")" != "$(git rev-parse --verify -q "$HEAD:$module")" ]; then
+            echo "::error::$SCRIPT is not in the base commit, and $module differs between the base and the head commit: merge the change of the module first, or take the base branch in."
+            exit 1
+          fi
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
@@ -258,6 +270,10 @@ jobs:
           module=.github/scripts/log_text.py
           from="$BASE"
           git cat-file -e "$BASE:$module" 2>/dev/null || from="$HEAD"
+          if [ "$from" = "$BASE" ] && ! git cat-file -e "$BASE:$SCRIPT" 2>/dev/null && [ "$(git rev-parse --verify -q "$BASE:$module")" != "$(git rev-parse --verify -q "$HEAD:$module")" ]; then
+            echo "::error::$SCRIPT is not in the base commit, and $module differs between the base and the head commit: merge the change of the module first, or take the base branch in."
+            exit 1
+          fi
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
@@ -307,6 +323,10 @@ jobs:
           module=.github/scripts/log_text.py
           from="$BASE"
           git cat-file -e "$BASE:$module" 2>/dev/null || from="$HEAD"
+          if [ "$from" = "$BASE" ] && ! git cat-file -e "$BASE:$SCRIPT" 2>/dev/null && [ "$(git rev-parse --verify -q "$BASE:$module")" != "$(git rev-parse --verify -q "$HEAD:$module")" ]; then
+            echo "::error::$SCRIPT is not in the base commit, and $module differs between the base and the head commit: merge the change of the module first, or take the base branch in."
+            exit 1
+          fi
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$GITHUB_EVENT_PATH" "$BASE" "$HEAD"
@@ -351,6 +371,10 @@ jobs:
           module=.github/scripts/log_text.py
           from="$BASE"
           git cat-file -e "$BASE:$module" 2>/dev/null || from="$HEAD"
+          if [ "$from" = "$BASE" ] && ! git cat-file -e "$BASE:$SCRIPT" 2>/dev/null && [ "$(git rev-parse --verify -q "$BASE:$module")" != "$(git rev-parse --verify -q "$HEAD:$module")" ]; then
+            echo "::error::$SCRIPT is not in the base commit, and $module differs between the base and the head commit: merge the change of the module first, or take the base branch in."
+            exit 1
+          fi
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
@@ -395,6 +419,10 @@ jobs:
           module=.github/scripts/log_text.py
           from="$BASE"
           git cat-file -e "$BASE:$module" 2>/dev/null || from="$HEAD"
+          if [ "$from" = "$BASE" ] && ! git cat-file -e "$BASE:$SCRIPT" 2>/dev/null && [ "$(git rev-parse --verify -q "$BASE:$module")" != "$(git rev-parse --verify -q "$HEAD:$module")" ]; then
+            echo "::error::$SCRIPT is not in the base commit, and $module differs between the base and the head commit: merge the change of the module first, or take the base branch in."
+            exit 1
+          fi
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$HEAD"
@@ -439,6 +467,10 @@ jobs:
           module=.github/scripts/log_text.py
           from="$BASE"
           git cat-file -e "$BASE:$module" 2>/dev/null || from="$HEAD"
+          if [ "$from" = "$BASE" ] && ! git cat-file -e "$BASE:$SCRIPT" 2>/dev/null && [ "$(git rev-parse --verify -q "$BASE:$module")" != "$(git rev-parse --verify -q "$HEAD:$module")" ]; then
+            echo "::error::$SCRIPT is not in the base commit, and $module differs between the base and the head commit: merge the change of the module first, or take the base branch in."
+            exit 1
+          fi
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$HEAD"
@@ -481,7 +513,7 @@ jobs:
             # A folder, a symbolic link or a submodule link at the path is no test, so ask for a regular file.
             entry="$(git --literal-pathspecs ls-tree --full-tree "$HEAD" -- "$path")"
             if [[ "$entry" != "100644 blob "* && "$entry" != "100755 blob "* ]]; then
-              echo "::error::$path exists at the base commit but is not a regular file at the head commit. Deleting a test needs maintainer approval (ADR 0047 item 6 and its amendment 'merges by the CTO session')."
+              echo "::error::$path exists at the base commit but is not a regular file at the head commit. Deleting a test needs maintainer approval (ADR 0047 item 6 and its amendment 'merges by the CTO session'). A branch that is older than the test gets this too: take the base branch in."
               missing=1
             fi
           done < <(git ls-tree -r -z --name-only "$BASE" -- .claude/hooks .github/scripts)
