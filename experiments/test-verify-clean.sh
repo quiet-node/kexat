@@ -137,18 +137,18 @@ repair_faults() {
     part "$guide" '### 4.21 ' | grep -qF 'experiments/check-report.sh <spike> ~/Public/report ~/private-names.txt' ||
         echo "step 4.21 does not run the check of the report"
     publish="$(part "$guide" '### 4.21 ' | sed -n '/^- \*\*Publish\.\*\* [^ ]/,$p')"
-    [ -n "$publish" ] || echo "step 4.21 has no text for Publish"
-    # The step starts no file of experiments/: each of its commands starts with a program of
-    # the system or git, and it holds no path in that folder and no other file name.
+    # The step starts no file of experiments/. Its block holds one command, which starts with
+    # /usr/bin/env and ends with the checksum; its other commands start with cp, chmod or git;
+    # and it holds no path in that folder and no file name but AGENTS.md.
     printf '%s\n' "$publish" | awk '
         { sub(/AGENTS\.md/, "") }
         /experiments\/[^`]|\.\/|[A-Za-z0-9_-]\.[A-Za-z]/ { found = 1 }
         /^ *```/ { first = inside = !inside; next }
-        inside { if (first && $1 != "/usr/bin/env") found = 1; first = 0; next }
+        inside { if (first ? $1 != "/usr/bin/env" : /^  [^ ]/ && !/" "<checksum>"$/) found = 1; first = 0; next }
         { n = split($0, code, "`")
           for (i = 2; i <= n; i += 2) if (code[i] ~ / / && code[i] !~ /^(cp|chmod|git) /) found = 1 }
         END { exit found }' ||
-        echo "the step Publish names a file, or a command that is no program of the system"
+        echo "the step Publish names a file, or a command that is not listed here"
     printf '%s\n' "$publish" | grep -qF 'With `DIFFERENT`, or with neither word, commit and push nothing' ||
         echo "the step Publish does not stop at a difference"
     # Only the guide has the check of the report run, on the folder in the test account.
@@ -336,7 +336,7 @@ if [ -z "$faults" ]; then
     expect_fault "a step Publish with another name" 's/^- \*\*Publish\.\*\* /- **Push.** /' CLEANUP.md
     expect_fault "another file of experiments/ in the step Publish" 's/^- \*\*Publish\.\*\* /&Run `python3 experiments\/look.py` there. /' CLEANUP.md
     expect_fault "a program in the step Publish" 's/^- \*\*Publish\.\*\* /&Run `python3 -m look` in the copy. /' CLEANUP.md
-    expect_fault "one more command in the block of the step Publish" "s/^  ' sh \"<copy>\" \"<checksum>\"\$/&; python3 experiments\/look.py/" CLEANUP.md
+    expect_fault "one more command in the block of the step Publish" "s/^  ' sh \"<copy>\" \"<checksum>\"\$/&; python3 -m look/" CLEANUP.md
     expect_fault "a push after a difference" 's/commit and push nothing: delete the copy/note it: delete the copy/' CLEANUP.md
     expect_fault "a run of the check of the report in another section" 's/^1\. After a host run/1. Run `experiments\/check-report.sh <spike> <copy>`. After a host run/' CLEANUP.md
     expect_fault "a script whose usage names the copy" 's/no search for names$/on the copy outside the test account/' check-report.sh
