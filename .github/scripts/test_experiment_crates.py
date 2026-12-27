@@ -314,6 +314,9 @@ class Record(Cases):
                 self.refused(unknown, ec.check_lock_file, swap(LOCK, "version = 4", f"version = {value}").encode(), packages)
         with self.subTest("[version]"):
             self.refused(unknown, ec.check_lock_file, (swap(LOCK, "version = 4\n", "") + '[version]\nunknown = "x"\n').encode(), packages)
+        for value in ("[package]\n", 'package = ""\n', "package = {}\n"):  # Empty, so that no entry is left to be refused.
+            with self.subTest(package=value):
+                self.refused(unknown, ec.check_lock_file, f"version = 4\n{value}".encode(), {})
         for value in ('"ring"', "1", '{ name = "ring" }', "[1]", '["ring", 1]', '[{ name = "ring" }]', '[["ring"]]'):
             with self.subTest(dependencies=value):
                 self.refused(unknown, ec.check_lock_file, swap(LOCK, own, f"{own}dependencies = {value}\n").encode(), packages)

@@ -87,17 +87,20 @@ def output_of(command, environment):
     return subprocess.run(command, env=environment, stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
 
 
-def cargo(command_line, environment):
-    """Run a cargo command line of the record that compiles and return Cargo's messages. Every line that holds the start of a message counts as one, so that no other output can hide one."""
+def cargo(root, command_line, environment):
+    """Run a cargo command line of the record that compiles and return Cargo's messages. Every line that holds the start of a message counts as one, so that no other output can hide one. The features and profiles of the messages read so far are printed however the step ends."""
     process, messages = output_of(command_line.split(), environment), []
-    for line in process.stdout.split("\n"):
-        if '{"reason":' not in line:
-            print(line)
-            continue
-        messages.append(json.loads(line))
-        if messages[-1]["reason"] == "compiler-message":
-            print(messages[-1]["message"]["rendered"])
-    process.check_returncode()
+    try:
+        for line in process.stdout.split("\n"):
+            if '{"reason":' not in line:
+                print(line)
+                continue
+            messages.append(json.loads(line))
+            if messages[-1]["reason"] == "compiler-message":
+                print(messages[-1]["message"]["rendered"])
+        process.check_returncode()
+    finally:
+        show_compiled(root, messages)
     return messages
 
 
@@ -133,7 +136,7 @@ def own_packages(root):
 def show_compiled(root, messages):
     """Print the features and the build profile that Cargo's messages report for each package from outside the two folders. No check reads them: a refusal would need a list in ADR 0044, so the review of the entry keeps them. This log exists only in runs after the entry is on main, so they can be judged only after admission or in a later review."""
     own, lines = own_packages(root), {}
-    for message in messages:
+    for message in (message for message in messages if isinstance(message, dict)):
         name, target = message.get("package_id"), message.get("target")
         if message.get("reason") == "compiler-artifact" and isinstance(name, str) and not name.startswith(own):
             # A program of the tests can print a line in the form of a message, so no value here has a sure type or holds only characters that can be printed.
@@ -174,8 +177,7 @@ def make(root, record, one, target, version):
         brought = {*record["object_files"].values(), *static.archive_members(sources, target)}
     for command in ("build", "test"):
         # cargo test runs the build scripts and the test programs before the checks below read what it did, so a later stop does not undo what they ran; the review of the entry covers that code.
-        messages = cargo(one[command], environment)
-        show_compiled(root, messages)
+        messages = cargo(root, one[command], environment)
         check_compiled(root, messages, one["compiled"])
         if tls:
             check_tls(messages, brought, target)

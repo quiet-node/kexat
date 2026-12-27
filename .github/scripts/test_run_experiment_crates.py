@@ -236,12 +236,31 @@ class Jobs(unittest.TestCase):
         for kind, features in (('["lib"]', '["prebuilt-nasm"]'), ('["custom-build"]', "[]"), ("null", '["prebuilt-nasm"]')):
             self.assertEqual(output.count(f"  aws-lc-sys@0.48.0: kind {kind}, features {features}, {profile}"), 2, output)  # Once for cargo build and once for cargo test.
         self.assertEqual((output.count("exchange#0.0.0: kind"), output.count("kit@0.0.0: kind")), (0, 0), output)
+        self.assertEqual(output.count("aws-lc-sys@0.48.0: kind"), 6, output)  # No line for a message of another reason, such as the one of the build script.
+
+    def test_features_are_logged_when_a_step_fails(self):
+        line = '  aws-lc-sys@0.48.0: kind ["lib"], features ["prebuilt-nasm"], profile {"opt_level": "3", "test": false}\n'
+        for step, times, old, new in (
+            ("build", 1, '"exit": 0', '"exit": 101'),
+            ("test", 2, '"exit": 0', '"exit": 101'),
+            ("test", 2, "running 1 test", 'text{\\"reason\\":'),  # A line that is no message.
+            ("test", 2, "running 1 test", '[{\\"reason\\":1}]'),  # A line that is a list, not a message.
+        ):
+            with self.subTest(step=step, new=new):
+                status, output, _ = self.admitted(PLAN | {step: json.loads(swap(json.dumps(PLAN[step]), old, new))})
+                self.assertEqual((status, output.count(line)), (1, times), output)
 
     def test_name_of_a_package_from_elsewhere(self):
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed):
             show_compiled(Path("/root"), [{"reason": "compiler-artifact", "package_id": "path+file:///root/ring#0.17.14"}])
         self.assertIn("\n  path+file:///root/ring#0.17.14: kind null, ", printed.getvalue())
+
+    def test_messages_that_name_no_package(self):
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            show_compiled(Path("/root"), [["no table"], {"reason": "compiler-artifact", "package_id": 1}, {"reason": "compiler-artifact", "package_id": ["ring"]}, {"reason": "build-script-executed", "package_id": "other"}])
+        self.assertEqual(printed.getvalue(), "Features and build profile of each outside package that Cargo compiled:\n")
 
     def test_tls_without_the_provider(self):
         for name, version, checksum in (("rustls", "0.23.49", "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"), ("aws-lc-rs", "1.20.0", "2dbbdc8722ddc7f6da71858a981715a41419aec33c97fee383567cece1b67ba8")):
