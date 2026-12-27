@@ -195,13 +195,15 @@ class Jobs(unittest.TestCase):
         self.check(1, f"::error::{OTHER}/Cargo.lock is reached through a symbolic link")
 
     def test_place_and_configuration(self):
-        for variables in ({"GITHUB_ACTIONS": ""}, {"RUNNER_ENVIRONMENT": "self-hosted"}):
-            self.check(1, "::error::this is not a GitHub-hosted runner", **variables)
+        self.commit({"rust-toolchain.toml": '[toolchain]\nchannel = "stable"\n', ENTRIES: None})  # Every check has a fault, so each case also shows the order.
         (self.root / ".cargo").mkdir()
         (self.root / ".cargo" / "config").touch()
+        for variables in ({"GITHUB_ACTIONS": ""}, {"RUNNER_ENVIRONMENT": "self-hosted"}):
+            self.check(1, "::error::this is not a GitHub-hosted runner", **variables)
         self.check(1, f"::error::Cargo configuration file: {self.root}/.cargo/config")
         (self.root / ".cargo" / "config").unlink()
-        self.commit({"rust-toolchain.toml": '[toolchain]\nchannel = "stable"\n'})
+        self.check(1, "::error::rust-toolchain.toml names no version number")
+        self.commit({"rust-toolchain.toml": None})
         self.check(1, "::error::rust-toolchain.toml names no version number")
 
     def test_output_of_git(self):
@@ -221,9 +223,9 @@ class Jobs(unittest.TestCase):
         self.assertRegex(output, r"(?s)Traceback .*KeyError: 'WORKSPACE'\n.*::error::the script failed for a reason it does not know; see the lines above\n$")
 
     def test_wrong_arguments(self):
-        for arguments in ((), ("build", "HEAD", "HEAD"), ("lock", "HEAD")):
+        for arguments in ((), ("build", "HEAD", "HEAD"), ("lock", "HEAD"), ("other", "HEAD", "HEAD", "HEAD")):
             self.assertEqual(self.run_job(*arguments), (1, "::error::usage: run_experiment_crates.py build MAIN BASE HEAD, or run_experiment_crates.py lock\n"))
-        self.assertEqual(len(set(self.tokens)), 3)
+        self.assertEqual(len(set(self.tokens)), 4)
 
     def test_lock_file_job(self):
         self.commit(WORKSPACE | {f"{FOLDER}/Cargo.lock": "##[group]text of the branch\nversion = 4\n"})
@@ -247,6 +249,7 @@ class Jobs(unittest.TestCase):
             environment.pop("LC_CTYPE", None)  # Python itself sets it in the stand-in when no locale is given.
             self.assertEqual(environment, {"PATH": f"{home}/.cargo/bin:/usr/bin:/bin", "HOME": home, "CARGO_HOME": f"{temporary}/cargo-home", "RUSTUP_TOOLCHAIN": "1.100.1"})
             self.assertEqual(folder, str(self.root))
+            self.assertIn("".join(f"  {name}={value}\n" for name, value in environment.items()), output)
         written = "generated\ncc@1.2.60 --precise 1.2.50\nring@0.17.15 --precise 0.17.14\n"
         self.assertIn(f"{FOLDER}/Cargo.lock, SHA-256 {hashlib.sha256(written.encode()).hexdigest()}:\n{written}", output)
         self.commit({f"{FOLDER}/Cargo.lock": None})
@@ -267,12 +270,13 @@ class Jobs(unittest.TestCase):
                 self.assertEqual((self.commands(), os.path.lexists(self.top / "outside")), ([], False))
 
     def test_lock_file_job_stops(self):
+        self.assertEqual(self.run_job("lock", WORKSPACE=OTHER, UPDATES=""), (1, "::error::the manifest has no [workspace] table of its own\n"))  # There is no manifest.
         self.commit(WORKSPACE | {f"{OTHER}/Cargo.toml": '[package]\nname = "member"\n'})
         for variables, reason in (
             ({"WORKSPACE": "experiments", "UPDATES": ""}, "the typed workspace is not one of the two"),
-            ({"WORKSPACE": FOLDER, "UPDATES": "--quiet"}, "'--quiet': not a package name"),
+            ({"WORKSPACE": OTHER, "UPDATES": "--quiet"}, "'--quiet': not a package name"),
             ({"WORKSPACE": OTHER, "UPDATES": ""}, "the manifest has no [workspace] table of its own"),
-            ({"WORKSPACE": FOLDER, "UPDATES": "", "RUNNER_ENVIRONMENT": "self-hosted"}, "this is not a GitHub-hosted runner"),
+            ({"WORKSPACE": "experiments", "UPDATES": "--quiet", "RUNNER_ENVIRONMENT": "self-hosted"}, "this is not a GitHub-hosted runner"),
         ):
             status, output = self.run_job("lock", **variables)
             self.assertEqual((status, output, self.commands()), (1, f"::error::{reason}\n", []))
