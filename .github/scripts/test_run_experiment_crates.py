@@ -28,7 +28,7 @@ import itertools, json, os, pathlib, sys
 name = pathlib.Path(sys.argv[0]).name
 with open({{log!r}}, "a") as log:
     log.write(json.dumps([[name, *sys.argv[1:]], dict(os.environ), os.getcwd()]) + chr(10))
-print("::add-mask::output", flush=True)
+print("::add-mask::" + " ".join([name, *sys.argv[1:]]), flush=True)
 print("::error::a line without an end", end="", file=sys.stderr)
 if sys.argv[1:2] == ["generate-lockfile"]:  # Like Cargo, it keeps the comment lines at the top of an old lock file.
     lock = pathlib.Path(sys.argv[3]).with_name("Cargo.lock")
@@ -93,9 +93,10 @@ class Jobs(unittest.TestCase):
     def commands(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
 
-    def check(self, code, *expected, arguments=None, **variables):
+    def check(self, code, *expected, arguments=None, main=None, **variables):
         """Run the build job for main and the checked-out commit and compare the result; no command may have started."""
-        status, output = self.run_job("build", *(arguments or (self.git("rev-parse", MAIN), "HEAD")), **variables)
+        main = self.git("rev-parse", MAIN) if main is None else main
+        status, output = self.run_job("build", main, *(arguments or (main, "HEAD")), **variables)
         self.assertEqual(status, code, output)
         for line in expected:
             self.assertIn(line + "\n", output)
@@ -112,11 +113,11 @@ class Jobs(unittest.TestCase):
         self.git("update-ref", MAIN, self.commit({ENTRIES: ENTRY}))
         self.git("checkout", "-q", "-b", "change", self.main)
         self.commit(WORKSPACE | {f"{OTHER}/Cargo.lock": "version = 4\n"})
-        self.check(1, f"{FOLDER}: an entry on main admits the lock file", f"{OTHER}: {NOT_TESTED}: {NO_ENTRY}", f"::error::{OTHER}: the change touches the folder")
+        self.check(1, f"{FOLDER}: {NOT_TESTED}: an entry on main admits the lock file", f"{OTHER}: {NOT_TESTED}: {NO_ENTRY}", f"::error::{OTHER}: the change touches the folder")
 
     def test_change_touches_the_folder(self):
         base = self.commit(WORKSPACE | {f"{FOLDER}/old.rs": "the text of a file\n", ".gitmodules": f'[submodule "x"]\n\tpath = {FOLDER}/x\n\turl = x\n\tignore = all\n'})
-        for code, files in ((0, {"docs/other.md": "text"}), (0, {f"{OTHER}/new.rs": "text"}), (0, {f"{FOLDER}0/new.rs": "text"}),
+        for code, files in ((0, {"docs/other.md": "text"}), (0, {f"{OTHER}/new.rs": "text"}), (0, {f"{FOLDER}0/new.rs": "text"}), (0, {"docs/\udcff.md": "text"}), (1, {f"{FOLDER}/\udcff.rs": "text"}),
                             (1, {f"{FOLDER}/\u00e9.rs": "text"}), (1, {f"{FOLDER}/old.rs": None, "docs/old.rs": "the text of a file\n"})):
             with self.subTest(files):
                 self.git("checkout", "-q", "--detach", base)
@@ -139,7 +140,8 @@ class Jobs(unittest.TestCase):
         base = self.commit(WORKSPACE | {ENTRIES: ENTRY})
         self.git("tag", "origin/main")
         self.git("branch", "origin/main")
-        self.check(0, f"Tested commit: {base}", f"Entries: {ENTRIES} of main at {self.main}", f"{FOLDER}: {NOT_TESTED}: {NO_ENTRY}", arguments=(base, "HEAD"))
+        self.git("update-ref", MAIN, base)  # The state of a push run whose commit is no longer the tip of main.
+        self.check(0, f"Tested commit: {base}", f"Entries: {ENTRIES} of main at {self.main}", f"{FOLDER}: {NOT_TESTED}: {NO_ENTRY}", arguments=(base, "HEAD"), main=self.main)
 
     def test_entry_of_the_change_has_no_effect(self):
         self.commit(WORKSPACE | {ENTRIES: ENTRY})
@@ -149,7 +151,7 @@ class Jobs(unittest.TestCase):
         self.git("update-ref", MAIN, self.commit({ENTRIES: ENTRY}))
         self.git("checkout", "-q", "-b", "change", self.main)
         self.commit(WORKSPACE)
-        self.check(1, f"{FOLDER}: an entry on main admits the lock file", f"::error::{FOLDER}: this script does not build yet")
+        self.check(1, f"{FOLDER}: {NOT_TESTED}: an entry on main admits the lock file", f"::error::{FOLDER}: this script does not build yet")
 
     def test_change_removes_the_entry(self):
         self.git("update-ref", MAIN, self.commit(WORKSPACE | {ENTRIES: ENTRY}))
@@ -170,7 +172,7 @@ class Jobs(unittest.TestCase):
             self.check(0, f"{FOLDER}: {NOT_TESTED}: {NO_ENTRY}")
 
     def test_files_are_those_of_the_commit(self):
-        build = ("build", self.main, "HEAD")
+        build = ("build", self.main, self.main, "HEAD")
         for name, job in (("rust-toolchain.toml", build), (f"{FOLDER}/Cargo.lock", build), (f"{FOLDER}/READING.md", build), (f"{FOLDER}/Cargo.toml", ("lock",))):
             self.git("checkout", "-q", "--detach", self.main)
             self.commit(WORKSPACE | {".gitattributes": f"{name} ident\n", name: "# $Id$\n"})
@@ -207,14 +209,20 @@ class Jobs(unittest.TestCase):
         (self.top / "git").chmod(0o755)
         self.check(0, "::add-mask::text", f"{FOLDER}: {NOT_TESTED}: there is no lock file", PATH=f"{self.top}:{os.environ['PATH']}")
 
+    def test_errors_of_the_system_and_of_git(self):
+        self.commit(WORKSPACE | {f"{FOLDER}/READING.md": None, f"{FOLDER}/READING.md/text": "text"})
+        self.check(1, f"::error::[Errno 21] Is a directory: '{self.root}/{FOLDER}/READING.md'")
+        self.check(1, "::error::Command '['git', 'merge-base', 'nothing', 'HEAD']' returned non-zero exit status 128.", arguments=("nothing", "HEAD"))
+        self.check(1, "::error::Command '['git', 'rev-parse', '--verify', '']' returned non-zero exit status 128.", arguments=(self.main, "HEAD"), main="")
+
     def test_unexpected_exception(self):
         status, output = self.run_job("lock")  # Without the variable WORKSPACE.
         self.assertEqual(status, 1)
         self.assertRegex(output, r"(?s)Traceback .*KeyError: 'WORKSPACE'\n.*::error::the script failed for a reason it does not know; see the lines above\n$")
 
     def test_wrong_arguments(self):
-        for arguments in ((), ("build", "HEAD"), ("lock", "HEAD")):
-            self.assertEqual(self.run_job(*arguments), (1, "::error::usage: run_experiment_crates.py build BASE HEAD, or run_experiment_crates.py lock\n"))
+        for arguments in ((), ("build", "HEAD", "HEAD"), ("lock", "HEAD")):
+            self.assertEqual(self.run_job(*arguments), (1, "::error::usage: run_experiment_crates.py build MAIN BASE HEAD, or run_experiment_crates.py lock\n"))
         self.assertEqual(len(set(self.tokens)), 3)
 
     def test_lock_file_job(self):
@@ -230,7 +238,10 @@ class Jobs(unittest.TestCase):
             ["cargo", "update", *manifest, "cc@1.2.60", "--precise", "1.2.50"],
             ["cargo", "update", *manifest, "ring@0.17.15", "--precise", "0.17.14"],
         ])
+        lines = [" ".join(command) for command, _, _ in commands]
+        self.assertIn("".join(f"+ {line}\n::add-mask::{line}\n::error::a line without an end" for line in lines), output)
         temporary, = (self.top / "temp").iterdir()
+        self.assertEqual(list(temporary.iterdir()), [])  # The stand-ins write nothing there, so the Cargo home was new and empty.
         home = str(self.top / "home")
         for _, environment, folder in commands:
             environment.pop("LC_CTYPE", None)  # Python itself sets it in the stand-in when no locale is given.
@@ -264,10 +275,10 @@ class Jobs(unittest.TestCase):
             ({"WORKSPACE": FOLDER, "UPDATES": "", "RUNNER_ENVIRONMENT": "self-hosted"}, "this is not a GitHub-hosted runner"),
         ):
             status, output = self.run_job("lock", **variables)
-            self.assertEqual((status, self.commands()), (1, []))
-            self.assertIn(f"::error::{reason}\n", output)
+            self.assertEqual((status, output, self.commands()), (1, f"::error::{reason}\n", []))
         status, output = self.run_job("lock", WORKSPACE=FOLDER, UPDATES="broken@1.0.0=1.0.1 cc@1.0.0=1.0.1")
         self.assertEqual((status, len(self.commands())), (1, 4), output)
+        self.assertIn(f"::error::Command '['cargo', 'update', '--manifest-path', '{FOLDER}/Cargo.toml', 'broken@1.0.0', '--precise', '1.0.1']' returned non-zero exit status 101.\n", output)
         self.assertNotIn("SHA-256", output)
 
 

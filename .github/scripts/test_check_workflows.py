@@ -97,19 +97,23 @@ jobs:
       - uses: actions/checkout@PIN
         with:
           persist-credentials: false
-          fetch-depth: 0
+          ref: refs/heads/main
+      - name: Copy the script as main has it
+        run: |
+          echo "Running the script as main has it: $(git rev-parse --verify HEAD)"
+          for path in $(git ls-tree --name-only HEAD .github/scripts/); do
+            git cat-file blob "HEAD:$path" > "$RUNNER_TEMP/${path##*/}"
+          done
+      - uses: actions/checkout@PIN
+        with:
+          persist-credentials: false
       - name: Assert the python3 version
         run: python3 -I -c 'import sys; print("python3", sys.version); sys.exit(sys.version_info < (3, 11))'
       - name: Write the lock file to the log
         env:
           WORKSPACE: ${{ inputs.workspace }}
           UPDATES: ${{ inputs.updates }}
-        run: |
-          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          main="$(git rev-parse --verify refs/remotes/origin/main)"
-          echo "Running the script as main has it: $main"
-          git archive "$main" .github/scripts | tar -x -C "$RUNNER_TEMP"
-          python3 -I "$RUNNER_TEMP/.github/scripts/run_experiment_crates.py" lock
+        run: python3 -I "$RUNNER_TEMP/run_experiment_crates.py" lock
 """
 FIRST_STEPS = EXPERIMENT_JOB.partition("    steps:\n")[2].partition("      - name: Test the experiment scripts\n")[0]
 CRATES_JOB = f"""\
@@ -118,9 +122,17 @@ CRATES_JOB = f"""\
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+{FIRST_STEPS.partition("          fetch-depth: 0")[0]}\
+          ref: refs/heads/main
+      - name: Note the commit of main
+        id: main
+        run: |
+          commit="$(git rev-parse --verify HEAD)"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
 {FIRST_STEPS}\
       - name: Check the experiment crates
         env:
+          MAIN: ${{{{ steps.main.outputs.commit }}}}
           BASE: ${{{{ needs.range.outputs.base }}}}
           HEAD: ${{{{ needs.range.outputs.head }}}}
           SCRIPT: .github/scripts/run_experiment_crates.py
@@ -129,9 +141,10 @@ CRATES_JOB = f"""\
           from="$BASE"
           git cat-file -e "$BASE:$SCRIPT" 2>/dev/null || from="$HEAD"
           echo "Running $SCRIPT as the commit $from has it. The base commit is $BASE; the head commit's copy runs only when the base has none (first introduction)."
-          git archive "$from" .github/scripts | tar -x -C "$RUNNER_TEMP"
-          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          python3 -I "$RUNNER_TEMP/$SCRIPT" build "$BASE" "$HEAD\""""
+          for path in $(git ls-tree --name-only "$from" .github/scripts/); do
+            git cat-file blob "$from:$path" > "$RUNNER_TEMP/${{path##*/}}"
+          done
+          python3 -I "$RUNNER_TEMP/run_experiment_crates.py" build "$MAIN" "$BASE" "$HEAD\""""
 
 
 def hermetic_env():
@@ -425,6 +438,10 @@ class HarnessTest(unittest.TestCase):
         comment, _, lines = LOCK_FILE.read_text(encoding="utf-8").partition("\n")
         self.assertRegex(comment, "^# [ -~]+$")
         self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", lines), LOCK_FILE_WORKFLOW)
+
+    def test_both_workflows_use_the_same_pinned_checkout_and_no_other_action(self):
+        actions = re.findall(r"(?m)^ *(?:- )?uses: *(.*)$", HARNESS.read_text(encoding="utf-8") + LOCK_FILE.read_text(encoding="utf-8"))
+        self.assertEqual(len(set(actions)), 1, actions)
 
     def test_a_comment_at_the_job_of_the_experiment_code_says_that_no_rust_test_runs(self):
         self.assertRegex(HARNESS.read_text(encoding="utf-8"), r"\n  #[^\n]* No Rust test runs[^\n]*\n  experiment-tests:\n")

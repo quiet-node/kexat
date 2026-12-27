@@ -1,4 +1,4 @@
-"""Tests for experiment_crates.py: tables of cases with made-up files, each compared with the exact reason that the script reports."""
+"""Tests for experiment_crates.py: tables of cases with made-up files. A case that raises CheckError is compared with its exact reason, and every other one with the value that the function returns."""
 
 import sys
 import tempfile
@@ -44,6 +44,12 @@ class Entries(Cases):
                      swap(self.GOOD, "F2-S-6/Cargo.lock", "SA-S-12/Cargo.lock").encode(), self.GOOD.replace("F2-S-6", "F1-SP-1").encode()):
             self.assertIsNone(ec.read_entries(data), data)
 
+    def test_file_of_this_repository(self):
+        text = (Path(__file__).resolve().parents[2] / ec.ENTRIES).read_text(encoding="utf-8")
+        self.assertIsNotNone(ec.read_entries(text.encode()))
+        example = text.partition("#\n")[2].replace("# ", "").replace("<folder>", "F2-S-6").replace("<SHA-256 of that lock file>", "a" * 64).replace("<SHA-256 of that record>", "b" * 64)
+        self.assertEqual(example, self.GOOD)
+
     def test_table(self):
         entry = ec.entry(FOLDER, b"lock", b"record")
         other = ec.entry(FOLDER, b"other", b"record")
@@ -84,6 +90,9 @@ class Places(Cases):
                     path.unlink()
             (root / ".cargo").rmdir()
             (root / ".cargo").symlink_to(".cargo")
+            self.refused(f"could not look for a Cargo configuration file: {root}/.cargo/config.toml", ec.refuse_cargo_configuration, root)
+            (root / ".cargo").unlink()
+            (root / ".cargo").touch()
             self.refused(f"could not look for a Cargo configuration file: {root}/.cargo/config.toml", ec.refuse_cargo_configuration, root)
 
     def test_workspace(self):
