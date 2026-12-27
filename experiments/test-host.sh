@@ -996,7 +996,8 @@ file|Downloads/restore.ipsw|16|READ|1|restore image: .*/Downloads/restore.ipsw$
 file|Library/Logs/DiagnosticReports/UTM.ips|18|READ|3|: UTM.ips$
 file|Library/Logs/DiagnosticReports/a\nb|18|READ|3|: a?b$
 EOF
-# The comparison, and the change of a line break in a path to "?".
+# The comparison, and the change of a line break in a path to "?". Row 11 is not in the second
+# list: it is FAILED too, but its reading of the receipts does work then, and says so.
 while IFS='|' read -r rows tool; do
     fetched
     with "TOOL_FAILS=$tool" run after
@@ -1006,7 +1007,7 @@ while IFS='|' read -r rows tool; do
     done
 done << 'EOF'
 6 10 11 14 15 18|new {
-5 10 11 14 15 16|\n\000
+5 10 14 15 16|\n\000
 EOF
 fetched
 with 'TRUST_SAYS=The trust settings cannot be read.' run after
