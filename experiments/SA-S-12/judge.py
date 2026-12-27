@@ -88,9 +88,11 @@ HOSTILE_STEPS = (
 NOT_SHOWN = (
     "no run passes SA/S-12: no case changes an answer from public to private between the check "
     "and the dial (item (2)); no run records the system services that the sandbox must allow "
-    "(item (2)); no run of plain TCP gives the latency against a fresh TLS handshake, and no run "
-    "tells whether the jitter source of AWS-LC was in the timed build or counts the aborts that it "
-    "causes (item (8)); and the criteria of the resident starter apply only if PD-92 changes"
+    "(item (2)); no run searches the memory of a courier for the value, and the wipe is shown only "
+    "by the courier's own record (item (5)); no run of plain TCP gives the latency against a fresh "
+    "TLS handshake, and no run tells whether the jitter source of AWS-LC was in the timed build or "
+    "counts the aborts that it causes (item (8)); and the criteria of the resident starter apply "
+    "only if PD-92 changes"
 )
 
 
@@ -650,15 +652,19 @@ def killed(run):
     end = events[-1][1]
     yield verdict(end == "exit core-closed", "(5)", f"last event of the courier: {end}")
     missing = [wipe for wipe in WIPES if wipe not in names(events)]
-    yield verdict(not missing, "(5)", f"wipes missing: {', '.join(missing) or 'none'}")
+    text = f"wipes missing: {', '.join(missing) or 'none'}, by the courier's own record"
+    yield verdict(not missing, "(5)", text)
     left = pid in running
     yield verdict(not left, "(5)", f"couriers still in the process list={int(left)}")
-    if not left:
-        yield ("record", "(5)", "no courier memory is left to search; the wipe is its own event")
-    planted = run.number("value_hits_control")
-    gap = "" if planted else "the search does not find the value where it was planted"
+    yield ("undecided", "(5)", "no run searches the courier's memory for the value")
+    planted = {"arguments": "value_hits_control", "environment": "value_hits_environment"}
+    unseen = [place for place, fact in planted.items() if run.number(fact) == 0]
+    gap = f"the search does not find the value planted in: {', '.join(unseen)}" if unseen else ""
+    # Without its value in the request, the courier may never have held it.
+    if run.fact("value_sent") != "yes":
+        gap = "no server got the value of this run"
     hits = run.number("value_hits")
-    yield verdict(hits == 0, "(5)", f"value found in the process list={hits}", gap)
+    yield verdict(hits == 0, "(5)", f"processes that show the value after the kill={hits}", gap)
     # The agent's reply is asked for by the row, but no criterion names it.
     for name, when in (("agent.tsv", "the kill"), ("after.tsv", "the restart")):
         answers = sorted({row[4] or "no answer" for row in run.answers(name)})
@@ -881,6 +887,9 @@ def judge(folder):
             f"build={build} sha256={run.fact('sha256')} macos={run.fact('macos')}",
             f"couriers={couriers} share={share} longest wait ms={wait}",
         ))))
+        # A run whose files hold the value in one of these forms gets no run.tsv.
+        text = "the files of the run were searched for the value only as"
+        lines.append(("record", name, f"{text} {run.fact('searched_for')}"))
         for line in check(run):
             lines.append(line)
     except Exception as error:

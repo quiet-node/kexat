@@ -190,14 +190,15 @@ for script in admin-setup.sh admin-run.sh; do
   refuses "with the group of root" "$script" SUDO_GID=0 genuine
 done
 
-# Every program is signed ad hoc under the spike identity (PD-99), and nothing is signed elsewhere.
-[ "$(PATH="$tmp/bin" /bin/bash "$tmp/sign.sh" 2>&1)" = "--force -s - -i invalid.kexat.spike.kexat-courier built/tcp
---force -s - -i invalid.kexat.spike.kexat-courier built/tcp-hostile
---force -s - -i invalid.kexat.spike.spike-core built/spike-core
---force -s - -i invalid.kexat.spike.spike-agent built/spike-agent
---force -s - -i invalid.kexat.spike.test-server built/test-server" ] &&
+# Every program is signed ad hoc under the spike identity (PD-99) with the hardened runtime (ADR 0050 and
+# ADR 0043), and nothing is signed elsewhere.
+[ "$(PATH="$tmp/bin" /bin/bash "$tmp/sign.sh" 2>&1)" = "--force -s - -o runtime -i invalid.kexat.spike.kexat-courier built/tcp
+--force -s - -o runtime -i invalid.kexat.spike.kexat-courier built/tcp-hostile
+--force -s - -o runtime -i invalid.kexat.spike.spike-core built/spike-core
+--force -s - -o runtime -i invalid.kexat.spike.spike-agent built/spike-agent
+--force -s - -o runtime -i invalid.kexat.spike.test-server built/test-server" ] &&
   [ "$(cat build.sh admin-setup.sh admin-run.sh | grep -v '^ *#' | grep -cw codesign)" = 1 ]
-check "build.sh signs each program ad hoc under the spike identity" $?
+check "build.sh signs each program ad hoc under the spike identity, with the hardened runtime" $?
 
 # A build that fails leaves no programs of an older one, which admin-setup.sh would take.
 echo 'rm() { echo "rm $*"; }; mkdir() { echo "mkdir $*"; }; cargo() { echo cargo; return 1; }' >"$tmp/stand-ins.sh"
@@ -316,6 +317,7 @@ chown root:wheel $tmp/to" ] &&
 check "admin-setup.sh reads a file of the person with the rights of the person, for root alone" $?
 
 # The throwaway value of a run. The stand-in for `od` shows where the random bytes come from.
+closed() { [[ $(ls -l "$1") == -rw-------* ]]; } # file: only its owner can read or write it
 value_of_run() {
   open_script part.sh "CALL=eval od() { echo \$* >$tmp/od; command od \$*; }; make_value || echo failed" genuine
   cat "$tmp/test/value"
@@ -325,10 +327,15 @@ second=$(value_of_run)
 [[ $first =~ ^throwaway-[0-9a-f]{32}$ && $second =~ ^throwaway-[0-9a-f]{32}$ && $first != "$second" ]] &&
   [ "$(cat "$tmp/od")" = "-An -v -tx1 -N16 /dev/urandom" ]
 check "admin-run.sh makes a new value from /dev/urandom for each run, marked as throwaway" $?
+closed "$tmp/test/value"
+check "admin-run.sh keeps root's copy of the value closed to other accounts" $?
 open_script part.sh "CALL=eval as_uid() { echo \$* >$tmp/given; cat >>$tmp/given; }; give_value" genuine
 [ "$(cat "$tmp/given")" = "450 460 tee $tmp/data/value
 $second" ]
 check "admin-run.sh writes the core's copy of the value with the rights of the core's account" $?
+# The stand-in made its file in the place of the core's copy, so it has the mode that the copy would get.
+closed "$tmp/given"
+check "admin-run.sh keeps the core's copy of the value closed to other accounts" $?
 [ "$(open_script part.sh "CALL=eval od() { return 1; }; make_value || echo failed" genuine)" = failed ]
 check "admin-run.sh takes no value without random bytes" $?
 
@@ -344,6 +351,21 @@ check "admin-run.sh finds no value in clean files" $?
 check "admin-run.sh takes a failed search for no clean one" $?
 [ "$(searched "VALUE=$tmp/absent")" = no ] && [ "$(searched ": >$tmp/empty; VALUE=$tmp/empty")" = no ]
 check "admin-run.sh takes a search without a value for no clean one" $?
+for program in cat od awk; do
+  [ "$(searched "$program() { return 1; }")" = no ]
+  check "admin-run.sh takes a search without the forms of the value for no clean one: $program" $?
+done
+# The value in hexadecimal, and in base64 after no byte, one byte, two bytes and the name of its header.
+for form in 7468726f77617761792d30313233 7468726F77617761792D30313233 dGhyb3dhd2F5LTAxMjM= \
+  YXRocm93YXdheS0wMTIzDQo= YWJ0aHJvd2F3YXktMDEyMw0K WC1TcGlrZS1LZXk6IHRocm93YXdheS0wMTIzDQo=; do
+  echo "a $form b" >"$tmp/out/a.log"
+  [ "$(searched true)" = no ]
+  check "admin-run.sh finds the value in the form $form" $?
+done
+# Another value with the same start: a search for too short a part would find it in every run.
+echo '7468726f77617761792d30393233 dGhyb3dhd2F5LTA5MjM=' >"$tmp/out/a.log"
+[ "$(searched true)" = yes ]
+check "admin-run.sh takes no other value for the value of the run" $?
 echo 'a throwaway-0123 b' >"$tmp/out/a.log"
 [ "$(searched true)" = no ]
 check "admin-run.sh finds the value in a file" $?
@@ -368,7 +390,8 @@ rmdir $tmp/courier
 install -d -m 755 -o root -g wheel $tmp/courier
 rm -f $tmp/daemons/invalid.kexat.spike.core.plist $tmp/daemons/invalid.kexat.spike.courier.plist
 rm -f $tmp/test/value $tmp/test/direct-value $tmp/test/direct $tmp/test/planted
-rm -f $tmp/test/kept $tmp/test/go
+rm -f $tmp/test/kept $tmp/test/go $tmp/test/slow.log $tmp/test/slow.log.1
+as_uid 450 460 rm -f $tmp/data/value $tmp/backup/value
 rmdir $tmp/test/running" ]
 check "admin-run.sh takes back everything that a check changed" $?
 [ "$(cat "$tmp/hosts")" = saved ]
@@ -378,7 +401,7 @@ check "admin-run.sh also searches the files of a run that ends early" $?
 rm -f "${tmp:?}/test/hosts"
 echo own >"$tmp/hosts" && echo text >"$tmp/out/a.log" || exit 2
 calls=$(calls_of "PF=Enabled; undo")
-[ "$(grep -vE '^(rm|rmdir|install|launchctl bootout) ' <<<"$calls")" = "pfctl -f /etc/pf.conf
+[ "$(grep -vE '^(rm|rmdir|install|launchctl bootout|as_uid 450 460 rm) ' <<<"$calls")" = "pfctl -f /etc/pf.conf
 ifconfig pflog0 destroy" ] && [ "$(cat "$tmp/hosts")" = own ] && ! grep -q '^NOTE' "$tmp/answer"
 check "admin-run.sh takes back nothing that the check did not change" $?
 
@@ -402,6 +425,12 @@ for failing in 'pfctl() { [ "$1" != -d ]; }' 'ifconfig() { [ "$1" != pflog0 ]; }
 done
 fails_to_take_back 'rm() { [[ $* != *.plist* ]]; }'
 check "admin-run.sh lets no run start after one that left a job file" $?
+fails_to_take_back 'as_uid() { return 1; }' && grep -q '^NOTE | genuine | the folders of the core can still hold' "$tmp/answer"
+check "admin-run.sh says when the core's copies of the value can still be there" $?
+for file in test/value slow.log.1; do
+  fails_to_take_back "rm() { [[ \$* != *$file* ]]; }"
+  check "admin-run.sh lets no run start after one that left the value: $file" $?
+done
 echo saved >"$tmp/test/hosts" || exit 2
 fails_to_take_back 'cat() { return 1; }'
 check "admin-run.sh lets no run start after one that left the host names changed" $?
@@ -425,8 +454,8 @@ date() { echo now; }
 mkdir() { return 0; }
 mv() { cat "$1" >"$2"; }
 cut() { cat; }
-shasum() { echo sum; }
-sw_vers() { echo version; }
+shasum() { echo "sum of ${3##*/}"; }
+sw_vers() { echo "$1"; }
 EOF
     echo "$1"
     echo "run_genuine() { gone=; ADDRESSES=10.213.0.1; $2; }"
@@ -444,6 +473,12 @@ check "admin-run.sh finishes the record of a run and takes back what it changed"
 grep -qx "core_uid${tab}450" "$record" && grep -qx "courier_uid${tab}451" "$record" &&
   grep -qx "client_uid${tab}501" "$record"
 check "admin-run.sh records the user of each of the three accounts under its own name" $?
+[ "$(grep -E "^(build|sha256|macos|setting|searched_for)${tab}" "$record")" = "build${tab}tcp
+sha256${tab}sum of kexat-courier
+macos${tab}-productVersion -buildVersion
+setting${tab}8 4 10000
+searched_for${tab}text, hex, base64" ]
+check "admin-run.sh records the build, the system, the setting and the forms of the search under their names" $?
 [ "$(grep '^install ' "$main/calls")" = "install -d -m 755 -o root -g wheel $main/courier
 install -m 755 -o root -g wheel $main/builds/tcp $main/bin/kexat-courier
 install -m 644 -o root -g wheel $main/builds/invalid.kexat.spike.core.plist $main/daemons/
@@ -451,7 +486,8 @@ install -m 644 -o root -g wheel $main/builds/invalid.kexat.spike.courier.plist $
 install -d -m 755 -o root -g wheel $main/courier" ] && [ "$(cat "$main/core.setting")" = "8 4 10000 501" ]
 check "admin-run.sh gives its programs and jobs to root, and the core the user of the person" $?
 [ "$(grep '^as_uid ' "$main/calls")" = "as_uid 450 460 rm -f $main/data/value $main/backup/value $main/run/*.sock
-as_uid 450 460 tee $main/data/value" ]
+as_uid 450 460 tee $main/data/value
+as_uid 450 460 rm -f $main/data/value $main/backup/value" ]
 check "admin-run.sh changes the files of the core with the rights of the core's account alone" $?
 run_main : 'stop "ended early"'
 [ $? = 2 ] && taken_back && grep -q '^INCONCLUSIVE | genuine | ended early' "$tmp/answer" && [[ ! -e $record ]]
@@ -484,6 +520,14 @@ check "admin-run.sh says that a run without a value is not judged" $?
 run_main : 'cat "$VALUE" >"$ROOT/test/core.log"'
 [ $? = 2 ] && grep -q '^INCONCLUSIVE | genuine | a file of the run holds' "$tmp/answer" && [[ ! -e $record ]]
 check "admin-run.sh searches the records after it has collected them" $?
+# A server that still runs can add to a file of the run after the search.
+run_main 'kill() { builtin kill "$@"; }; no_value_in_records() { [[ -z $(jobs -pr) ]]; }' 'command sleep 30 & sleep 1'
+[ $? = 0 ] && grep -q '^Done[.]' "$tmp/answer"
+check "admin-run.sh stops the servers before it searches the records" $?
+run_main 'sleep() { :; }' 'command sleep 20 & :'
+[ $? = 2 ] && grep -q '^INCONCLUSIVE | genuine | a server does not end' "$tmp/answer" && [[ ! -e $record ]] &&
+  ! grep -qx "rmdir $main/test/running" "$main/calls"
+check "admin-run.sh finishes no record while a server still runs" $?
 
 # No program starts with the id of root or without an id. The search path is empty, so that a good pair
 # of ids ends with 127 and never reaches perl.
@@ -572,7 +616,7 @@ for name in add_address address_controls ask as_person as_uid chmod controls cou
   eval "$name() { return 0; }"
 done
 EOF
-for record_of in direct planted courier.log; do echo event >"$tmp/test/$record_of" || exit 2; done
+for record_of in direct planted courier.log slow.log; do echo event >"$tmp/test/$record_of" || exit 2; done
 for part in 'run_latency plan' 'run_planted 10' run_pushed run_killed; do
   told ". $tmp/quiet.sh; $part"
   ! stopped
@@ -644,6 +688,15 @@ rm -f "${facts:?}"
 install -m 644 -o 501 -g wheel /dev/null $tmp/out/one.log.1
 become 501 20 $tmp/bin/test-server 127.0.0.1:18083 $tmp/out/one.steps $tmp/out/one.log keep" ]
 check "admin-run.sh starts a server as the person" $?
+[ "$(calls_of "serve one 127.0.0.1:18083 hold private; wait")" = "install -m 600 -o 501 -g wheel /dev/null $tmp/test/one.log
+install -m 600 -o 501 -g wheel /dev/null $tmp/test/one.log.1
+become 501 20 $tmp/bin/test-server 127.0.0.1:18083 $tmp/out/one.steps $tmp/test/one.log keep" ]
+check "admin-run.sh keeps a request with the value out of the results and closed to other accounts" $?
+# The control of the process search: the planted server alone holds the value in its environment.
+[ "$(calls_of 'install() { record install "${THROWAWAY-none}"; }; become() { record become "${THROWAWAY-none}"; }; serve planted 127.0.0.1:18087 hold "" value-of-run; wait' |
+  grep -E '^(install|become) ')" = "install none
+become value-of-run" ]
+check "admin-run.sh gives the value to the environment of the planted server alone" $?
 [ "$(open_script part.sh "CALL=eval add_address() { :; }; serve() { echo \$*; }; serve_counted" genuine)" = \
   "counted-127.0.0.1 127.0.0.1:18082 hold
 counted-192.31.196.1 192.31.196.1:18082 hold
@@ -977,6 +1030,8 @@ load_courier
 recorded sent
 launchctl kill SIGKILL system/invalid.kexat.spike.core" ]
 check "admin-run.sh kills the core only after its courier has recorded the event" $?
+[ "$(cat "$tmp/out/agent.plan")" = '0 agent.sock 1 slow' ] && [ "$(cat "$tmp/out/agent.tsv")" = answered ]
+check "admin-run.sh leaves the request to the killed core under its name" $?
 
 checked checks run_phases
 control="as_uid 450 460 nc -z -w 2 127.0.0.1 9"
@@ -1059,27 +1114,58 @@ sleep 60
 ps -A -o pid=" ]
 check "admin-run.sh lists the processes a minute after it has killed the core of the deaf check" $?
 
-# The process with the planted value runs while the search for its control does, and not before.
+# Each process with the planted value runs while the search for its control does, and not before. The
+# list shows the last argument of the first one and the environment of the second one. The slow server
+# keeps the text of `request`, in the place of the request that it got.
 cat >"$tmp/killed.sh" <<'EOF'
 . "$FILES/checks.sh"
-echo off >"$FILES/planted"
+: >"$FILES/on-list"
 kill_core_in_flight() { record kill_core_in_flight "$1"; }
 launchctl() { record launchctl "$@"; }
-wait_for() { :; }
-perl() { echo on >"$FILES/planted"; exec sleep 30; }
-kill() { echo off >"$FILES/planted"; builtin kill "$@"; }
-ps() { if [[ $(command cat "$FILES/planted") == on ]]; then echo "x $(command cat "$VALUE")"; fi; }
+wait_for() { if [[ $2 == grep ]]; then "${@:2}"; fi; }
+serve() {
+  record serve "$1" "$2" ${4-}
+  case $1 in
+    slow) echo connection >"$ROOT/test/slow.log"; command cat "$FILES/request" >"$ROOT/test/slow.log.1" ;;
+    planted) echo "environment ${5-}" >"$FILES/on-list"; sleep 30 & ;;
+  esac
+}
+perl() { echo "argument ${*: -1}" >"$FILES/on-list"; exec sleep 30; }
+kill() { : >"$FILES/on-list"; builtin kill "$@"; }
+ps() {
+  case "$*" in
+    '-A -o pid=') printf '    1\n  901\n' ;;
+    '-A -ww -E -o command') echo launchd; command cat "$FILES/on-list" ;;
+  esac
+}
 EOF
-echo throwaway-0123 >"$tmp/test/value" && echo event >"$tmp/test/courier.log" || exit 2
+printf throwaway-0123 >"$tmp/test/value" && echo event >"$tmp/test/courier.log" &&
+  echo 'X-Spike-Key: throwaway-0123' >"$tmp/request" || exit 2
 checked killed run_killed
 ! stopped && [ "$(cat "$facts")" = "value_hits${tab}0
-value_hits_control${tab}1" ] && [ "$(cat "$tmp/calls")" = "serve slow 127.0.0.1:18081
+value_hits_control${tab}1
+value_hits_environment${tab}1
+value_sent${tab}yes" ] && [ "$(cat "$tmp/calls")" = "serve slow 127.0.0.1:18081 private
 serve good 127.0.0.1:18080
 kill_core_in_flight sent
+serve planted 127.0.0.1:18087
 as_uid 450 460 rm -f $tmp/run/*.sock
 launchctl kickstart system/invalid.kexat.spike.core
 as_uid 501 20 $tmp/bin/spike-agent load $tmp/run $tmp/out/after.plan" ]
-check "admin-run.sh searches with and without the planted value, and empties run/ as the core" $?
+check "admin-run.sh searches with and without the planted values, and empties run/ as the core" $?
+[ "$(cat "$tmp/out/pids-after.txt")" = "    1
+  901" ] && [ "$(cat "$tmp/out/slow.log")" = connection ] && [ "$(cat "$tmp/out/courier.log")" = event ] &&
+  [ "$(cat "$tmp/out/after.plan")" = '0 agent.sock 1 basic' ] && [ "$(cat "$tmp/out/after.tsv")" = answered ]
+check "admin-run.sh leaves the process list and the logs of the killed check under their names" $?
+! grep -rqF throwaway-0123 "$tmp/out"
+check "admin-run.sh leaves the request with the value in no file of the results" $?
+# The core sent the mark of the job file, or the server kept no request.
+for request in 'X-Spike-Key: @VALUE' ''; do
+  printf %s "$request" >"$tmp/request" || exit 2
+  checked killed run_killed
+  ! stopped && grep -qx "value_sent${tab}no" "$facts"
+  check "admin-run.sh records that a server did not get the value: ${request:-no request}" $?
+done
 
 # eslogger sees an open only while it runs. The stand-in gives an event for its start, for the requests
 # and for the marker.
