@@ -278,15 +278,17 @@ Accepted 2026-12-24 by the CTO session under PRD PD-112 (PRD PD-146), with its a
 
 ## Amendment (2026-12-27): the log entry of a new recovery key (Proposed)
 
-**Status of this amendment: Proposed.** It waits for PRD OQ-195 and applies to release 0.1. It adds one row to the event types of the amendment of 2026-12-22, "byte layout of the log entry hash for release 0.1", and changes no byte layout. The step is that of the ADR 0059 amendment of the same date (PRD PD-162).
+**Status of this amendment: Proposed.** It waits for PRD OQ-195 and applies to release 0.1. It adds two rows to the event types of the amendment of 2026-12-22, "byte layout of the log entry hash for release 0.1", and changes no byte layout. The step is that of the ADR 0059 amendment of the same date (PRD PD-162).
 
 | Value | Event type | Policy change | Source |
 |---|---|---|---|
 | 41 | New recovery key made, with its key rotation | Yes | ADR 0059, amendment of 2026-12-27; PRD PD-162 |
+| 42 | Deletion of an earlier backup set confirmed by the owner | No | ADR 0059, amendment of 2026-12-27, point 10 |
 
 - **One entry for each step that commits.** It continues the chain of the log that the new generation carries over, and it is the last entry that the step writes before its commit. A step that ends without a commit writes no entry of this type.
 - **Policy change.** The type joins the class "Policy change", beside the entry of a restore and for the same reason: the anchors of the new generation must name an entry that this generation holds (ADR 0016, amendment of the same date).
 - **Content.** The entry has no caller, record, version, place or agent text. It holds no key, no part of a key and no value derived from one. Its time, first time and last time are the one date and time that the step fixed when it made the key and showed to the owner beside it, so the paper and `kexat status` agree to the second. This time can be earlier than that of the entry before it, which no check forbids. After a setup or a restore, `kexat status` shows the time of the entry of type 27 or 31.
+- **Type 42.** One entry for each confirmed set, written before its first file is deleted. It has no caller, record, version, place or agent text and names no epoch; the list of kept sets in the vault records which set was confirmed, where and when.
 - **Quiet-phase override.** An override given in this step is logged at once with type 36. The scan ends when the key has been typed back, which is before the write hold begins (ADR 0039).
 
 **Security implications.** The entry lets the owner see a step that they did not run. A writer with the rights of root can suppress it, as any entry (SA 5.5). No claim is added.
