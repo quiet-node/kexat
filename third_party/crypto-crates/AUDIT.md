@@ -103,7 +103,7 @@ The table lists the files that this target compiles. A search for file names and
 
 - **The compiler is not checked.** Ten build scripts start the program that `RUSTC` names. No script checks which program that is.
 - **`proc-macro2`, `quote` and both versions of `thiserror` hold a `rust-toolchain.toml` that asks for the component `rust-src`.** Their build scripts start the compiler in the folder of the package. If `RUSTC` leads to rustup and `RUSTUP_TOOLCHAIN` is not set, rustup reads this file (ADR 0054); whether it then loads the component from the network is UNVERIFIED.
-- **The random source can be replaced.** With `--cfg getrandom_backend="custom"` or `"extern_impl"`, random bytes come from a function of other linked code and not from macOS, and nothing checks their quality.
+- **The random source can be replaced.** With `--cfg getrandom_backend="custom"` or `"extern_impl"`, random bytes come from a function of other linked code and not from macOS, and nothing checks their quality. With `"rndr"` they come from the processor's random instruction, and with `"unsupported"` every call fails.
 - **Every file in the folder `i18n/` of `age` ends up in the program.** The published package holds seven text files there. A file added to the unpacked folder would be built in without a message.
 - **Without `SOURCE_DATE_EPOCH`, `age` puts the change and creation times of these seven files into its code.**
 - **With debug assertions on, `age` reads these files at run time** from the folder of the build machine where its package was unpacked.
@@ -129,13 +129,13 @@ Found in the packages that were read in full. Code of Kexat does not exist yet a
 | `parking_lot` 0.12.5 (`age`), `src/raw_rwlock.rs` :815-820, :835-840 | When other threads wait for the lock, the release of an upgradable read lock does not order the reads before it | No other package of the set takes such a lock |
 | `lock_api` 0.4.14 (`age`), `src/rwlock.rs` :2052-2055, :2801-2805, :2969-2976 | Guards may be shared between threads although the lock below may not | The locks of `parking_lot` may be shared |
 | `libc` 0.2.192, `src/new/apple/libpthread/sys/qos.rs` :7-16 | An unknown value from macOS in `qos_class_t` is undefined behaviour | No other package of the set uses the type |
-| `fluent-syntax` 0.12.0 (`age`), `src/parser/expression.rs` :147-153, :176, `src/parser/helper.rs` :51-56 | Deeply nested text uses up the stack; an escape that breaks off before a character of more than one byte stops the program | Only message files reach it, see below |
+| `fluent-syntax` 0.12.0 (`age`), `src/parser/expression.rs` :147-153, :176, `src/parser/pattern.rs` :64, `src/parser/core.rs` :268, `src/parser/helper.rs` :51-56 | Deeply nested text uses up the stack; an escape that breaks off before a character of more than one byte stops the program | Only message files reach it, see below |
 | `fluent-bundle` 0.16.0 (`age`), `src/resolver/inline_expression.rs` :145 | A message that passes the limit of placeables inside a placeable nested in another, or inside a select expression whose selector is a literal, stops the program | Only message files reach it, see below |
 | `fluent-bundle` 0.16.0 (`age`), `src/types/number.rs` :151-156 | A number format asks for memory without a limit | `i18n-embed` and `age` do not add the function `NUMBER` |
 | `i18n-embed` 0.16.0 (`age`), `src/fluent.rs` :591 | A requested language without a file stops the program | `age` asks only for languages that it has (`src/i18n.rs` :19, :97) |
 | `unic-langid-impl` 0.9.6 (`age`), `src/subtags/variant.rs` :18-21 | Wrong variants of four characters in a language name are accepted | The names come from the folder of `age` and from its fixed text `en-US` |
 
-`age` loads only the message files that the build put into the program (`src/i18n.rs` :10-11, :19, :97). The seven message files of the package do not trigger these faults: none holds an escape or a placeable inside another, and no message has more than nine placeables, where the limit is 100 (counted on 2026-12-27). Product code can pass others in through `age::localizer()`; no record plans that call.
+`age` loads only the message files that the build put into the program (`src/i18n.rs` :10-11, :19, :97). The seven message files of the package do not trigger these faults: none holds an escape, a select expression or a placeable inside another, and no message has more than nine placeables, where the limit is 100 (counted on 2026-12-27). Product code can pass others in through `age::localizer()`; no record plans that call.
 
 ## Every package
 
