@@ -291,7 +291,7 @@ In the first release, built last (PD-63). Chrome first; other browsers, a Chrome
 | Interfaces | 4.11. |
 | State owned | None. |
 | Trusts | Nothing. The core checks the result: after encryption it parses the age text header and requires exactly one stanza of type `mlkem768x25519` (F5 RT-9); after decryption it verifies the manifest HMAC before parsing anything else. |
-| Why in the core (SA-D7 superseded) | ADR 0045 replaces the child process with the crate, which removes the spawn, the code-identity check of a second installed binary and the descriptor-passing question of F5/SP-6. Decryption of agent-writable files happens only at setup verification (the database holds only a canary) and at owner-started restore (before or instead of the live database). Stated residual: the crate's header and stream decoding now runs in the process that holds the VMK, where a panic is a lock (PD-04). The decrypted archive is still parsed only in the helper's `restore` job (4.3), the crate's decoding joins the fuzz gate (F2/S-1), and the internal review of ADR 0042 covers it. |
+| Why in the core (SA-D7 superseded) | ADR 0045 replaces the child process with the crate, which removes the spawn, the code-identity check of a second installed binary and the descriptor-passing question of F5/SP-6. Decryption of agent-writable files happens only at the moments that TM T-104 (b) lists: at setup verification (the database holds only a canary), at owner-started restore (before or instead of the live database), and, while the live database is open, at a re-issue and at the owner-started `verify_backup`. In 0.1, setup and the root step `new-recovery-key` decrypt no agent-writable file (T-104 (b)). Stated residual: the crate's header and stream decoding now runs in the process that holds the VMK, where a panic is a lock (PD-04). The decrypted archive is still parsed only in the helper's `restore` job (4.3), the crate's decoding joins the fuzz gate (F2/S-1), and the internal review of ADR 0042 covers it. |
 | Failure behaviour | An error or a header check failure: the backup is not written and the Kexat window warns; restore fails with a reason. |
 | Requirements | PD-18, PD-19, PD-20, FR-35 to FR-38, FR-39, SEC-13 |
 
@@ -822,7 +822,7 @@ No ADR or PD row sets a name, a text or an exit code marked recommended, or the 
 | Standard input or standard output of setup is not a TTY | 20 |
 | The recovery key typed back does not match | 16, 20 |
 | Wrong recovery key at restore or `verify-backup` | 16, 19 |
-| `new-recovery-key`: standard input or output is not a TTY; `new-recovery-key` or `delete-earlier-backups`: the vault is `held` or `degraded` | Amendment of 2026-12-27 on a new recovery key (Proposed), points 1 and 10 |
+| `new-recovery-key` or `delete-earlier-backups`: standard input or output is not a TTY, or the vault is `held` or `degraded` | Amendment of 2026-12-27 on a new recovery key (Proposed), points 1 and 10 |
 | `new-recovery-key` or `delete-earlier-backups`: too little room on the disk; the text states the space the step needs | The same, points 3 and 10 |
 | A peer on `run/owner.sock` whose euid is not 0 | 16, 20 |
 | A backup file whose `.hmac` member fails, or whose age header or ustar framing is malformed or over its cap | 12 |
