@@ -122,15 +122,7 @@ CRATES_RUN = """\
           echo "Running $SCRIPT as the commit $from has it. The base commit is $BASE; the head commit's copy runs only when the base has none (first introduction)."
           git worktree add --quiet --detach "$RUNNER_TEMP/source" "$from"
           python3 -I "$RUNNER_TEMP/source/$SCRIPT" build "$MAIN" "$BASE" "$HEAD\""""
-CRATES_JOB = f"""\
-    name: experiment-crates
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    outputs:
-      main: ${{{{ steps.main.outputs.commit }}}}
-      admitted: ${{{{ steps.check.outputs.admitted }}}}
-    steps:
+MAIN_STEPS = f"""\
 {FIRST_STEPS.partition("          fetch-depth: 0")[0]}\
           ref: refs/heads/main
       - name: Note the commit of main
@@ -138,7 +130,16 @@ CRATES_JOB = f"""\
         run: |
           commit="$(git rev-parse --verify HEAD)"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
-{FIRST_STEPS}\
+"""
+CRATES_JOB = f"""\
+    name: experiment-crates
+    needs: range
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      admitted: ${{{{ steps.check.outputs.admitted }}}}
+    steps:
+{MAIN_STEPS}{FIRST_STEPS}\
       - name: Check the experiment crates
         id: check
         env:
@@ -150,16 +151,17 @@ CRATES_JOB = f"""\
 {CRATES_RUN}"""
 MACOS_JOB = f"""\
     name: experiment-crates-macos
+    if: ${{{{ !cancelled() }}}}
     needs: [range, experiment-crates]
     runs-on: ${{{{ needs.experiment-crates.outputs.admitted == 'true' && 'macos-26' || 'ubuntu-24.04' }}}}
     timeout-minutes: 30
     steps:
-{FIRST_STEPS.partition("      - name:")[0]}\
+{MAIN_STEPS}{FIRST_STEPS.partition("      - name:")[0]}\
       - name: Assert the python3 version
         run: python3 -I -c 'import sys; print("python3", sys.version); sys.exit(sys.version_info < (3, 11))'
       - name: Check the experiment crates
         env:
-          MAIN: ${{{{ needs.experiment-crates.outputs.main }}}}
+          MAIN: ${{{{ steps.main.outputs.commit }}}}
           BASE: ${{{{ needs.range.outputs.base }}}}
           HEAD: ${{{{ needs.range.outputs.head }}}}
           SCRIPT: .github/scripts/run_experiment_crates.py

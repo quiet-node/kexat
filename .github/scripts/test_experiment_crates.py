@@ -49,6 +49,10 @@ RECORD = f"""# Reading of the packages
 [object_files]
 "ring-0.17.14/example-nasm.o" = "{"4" * 64}"
 
+[placeholders]
+home = "the folder that HOME names on the runner"
+temp = "a new and empty folder for each build, in the folder that RUNNER_TEMP names on the runner"
+
 [target.{TARGET}]
 configuration = {{}}
 libraries = ["libc.so.6"]
@@ -193,6 +197,7 @@ class Record(Cases):
             ("[packages]", "[packages", "the record is not valid TOML"),
             ("[packages]", "extra = 1\n[packages]", "the record is not in the fixed form"),
             ("[object_files]", "[objects]", "the record is not in the fixed form"),
+            ("[placeholders]", "[folders]", "the record is not in the fixed form"),
             ("4" * 64, "4", "the record is not in the fixed form"),
             ("configuration = {}\n", "", "the record is not in the fixed form"),
             ('libraries = ["libc.so.6"]', "libraries = [6]", "the record is not in the fixed form"),
@@ -216,7 +221,7 @@ class Record(Cases):
             ("{}", "{}", "1"),
         ):
             with self.subTest((packages, target, build)):
-                record = f"```toml\npackages = {packages}\nobject_files = {{}}\ntarget = {target}\nbuild = {build}\n```\n"
+                record = f"```toml\npackages = {packages}\nobject_files = {{}}\nplaceholders = {{}}\ntarget = {target}\nbuild = {build}\n```\n"
                 self.refused("the record is not in the fixed form", ec.read_record, record.encode())
 
     def test_lock_file(self):
@@ -242,11 +247,14 @@ class Record(Cases):
         self.assertEqual([build["compiled"] for build in check(RECORD)], [["aws-lc-sys 0.48.0"]])
         self.assertEqual(ec.variables("aarch64-apple-darwin", "1.100.1")["PATH"], "/opt/homebrew/opt/rustup/bin:/usr/bin:/bin")
         second = swap(RECORD[RECORD.index("[[build]]"):], "cargo fetch", "cargo +nightly fetch")
-        variables = f"{TARGET}: the variables of the record are not those that the script allows: "
+        placeholders = "the record does not define {home} and {temp} as the script fills them"
+        variables = f"{TARGET}: the variables of the record are not those that the script allows (to move the toolchain: remove the entries on main, change rust-toolchain.toml, add a new record and a new entry): "
         for old, new, reason in (
             (f'[[build]]\ntarget = "{TARGET}"', '[[build]]\ntarget = "aarch64-apple-darwin"', f"the record has no build for {TARGET}"),
             (RECORD[RECORD.index("[target."):RECORD.index("[[build]]")], "[target]\n", f"the record has no build for {TARGET}"),
             ("configuration = {}", 'configuration = { "build.rustc-wrapper" = "x" }', f"{TARGET}: the record holds a Cargo configuration key"),
+            ('home = "the', 'home = "not the', placeholders),
+            ('temp = "a new and empty folder for each build', 'temp = "one folder for all builds', placeholders),
             ('["r-efi 6.0.0"]\n```', '["r-efi 6.0.0"]\n' + second, f"{TARGET}: the script does not allow this command line for cargo fetch"),
             ("cargo fetch", "cargo +nightly fetch", f"{TARGET}: the script does not allow this command line for cargo fetch"),
             (f"--locked --target {TARGET}\"", "--locked\"", f"{TARGET}: the script does not allow this command line for cargo fetch"),

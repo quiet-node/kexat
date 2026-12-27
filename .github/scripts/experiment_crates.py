@@ -15,6 +15,8 @@ BUILD, PASS, FAIL = "build", "pass", "fail"
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 # The two targets, and where the image of each runner keeps rustup: on macOS it comes from Homebrew, which leaves ~/.cargo/bin empty.
 RUSTUP = {"x86_64-unknown-linux-gnu": "{home}/.cargo/bin", "aarch64-apple-darwin": "/opt/homebrew/opt/rustup/bin"}
+# How `install` of run_experiment_crates.py fills the two names in the values of `variables`. The record holds the same text, so another way needs another text here, and with it a new record and a new entry.
+PLACEHOLDERS = {"home": "the folder that HOME names on the runner", "temp": "a new and empty folder for each build, in the folder that RUNNER_TEMP names on the runner"}
 RUSTLS_FEATURES = {"std", "tls12", "aws_lc_rs"}
 FEATURES_OPTION = re.compile(r" --features ([A-Za-z][A-Za-z0-9_/,-]*)")
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -137,7 +139,7 @@ def read_record(data):
     lists = {"compiled", "fetched", "not_fetched"}
     lines = {"target", "fetch", "build", "test"}
     need(
-        table(record, {"packages", "object_files", "target", "build"})
+        table(record, {"packages", "object_files", "placeholders", "target", "build"})
         and all(isinstance(record[key], dict) and all(isinstance(value, str) and SHA256.fullmatch(value) for value in record[key].values()) for key in ("packages", "object_files"))
         and isinstance(record["target"], dict)
         and all(table(value, {"configuration", "environment", "libraries"}) and isinstance(value["environment"], dict) and strings(list(value["environment"].values()))
@@ -184,9 +186,10 @@ def builds(record, folder, target, version):
     found = [build for build in record["build"] if build["target"] == target]
     need(found and target in record["target"], f"the record has no build for {target}")
     need(record["target"][target]["configuration"] == {}, f"{target}: the record holds a Cargo configuration key")
+    need(record["placeholders"] == PLACEHOLDERS, "the record does not define {home} and {temp} as the script fills them")
     allowed, named = variables(target, version), record["target"][target]["environment"]
     differ = sorted({name for name, _ in allowed.items() ^ named.items()})
-    need(not differ, f"{target}: the variables of the record are not those that the script allows: {', '.join(differ)}")
+    need(not differ, f"{target}: the variables of the record are not those that the script allows (to move the toolchain: remove the entries on main, change rust-toolchain.toml, add a new record and a new entry): {', '.join(differ)}")
     for build in found:
         for command in ("fetch", "build", "test"):
             fixed = f"cargo {command} --manifest-path {folder}/Cargo.toml"

@@ -212,12 +212,13 @@ class Jobs(unittest.TestCase):
                 "PATH": f"{home}/.cargo/bin:/usr/bin:/bin", "HOME": home, "CARGO_HOME": f"{temporary}/cargo-home", "CARGO_TARGET_DIR": f"{temporary}/target", "RUSTUP_TOOLCHAIN": "1.100.1",
                 "AWS_LC_SYS_USE_SYSTEM_x86_64_unknown_linux_gnu": "0", "CC_ENABLE_DEBUG_OUTPUT": "1"})
             self.assertEqual(folder, str(self.root))
-        for line in (f"  CARGO_HOME={temporary}/cargo-home", "warning: made up", "running 1 test", "  cargo:warning=Building with: CC", "  C compiler flags: -O2 -c"):
+        for line in (f"  CARGO_HOME={temporary}/cargo-home", "warning: made up", "running 1 test", "  cargo:warning=Building with: CC", "  C compiler flags: -O2 -c", PLAN["-d"]["lines"][0]):
             self.assertIn(line + "\n", output)
 
     def test_build_without_tls(self):
-        record = swap(swap(READING, 'compiled = ["aws-lc-sys 0.48.0"]', "compiled = []"), 'fetched = ["ring 0.17.14"]', 'fetched = ["aws-lc-sys 0.48.0", "ring 0.17.14"]')
-        plan = PLAN | {step: PLAN[step] | {"files": {}, "lines": [MESSAGES[0], MESSAGES[3], MESSAGES[4]]} for step in ("build", "test")}
+        record = swap(swap(READING, 'compiled = ["aws-lc-sys 0.48.0"]', 'compiled = ["ring 0.17.14"]'), 'fetched = ["ring 0.17.14"]', 'fetched = ["aws-lc-sys 0.48.0"]')
+        ring = MESSAGES[1] | {"package_id": f"{CRATES_IO}#ring@0.17.14"}
+        plan = PLAN | {step: PLAN[step] | {"files": {}, "lines": [MESSAGES[0], ring, MESSAGES[3], MESSAGES[4]]} for step in ("build", "test")}
         plan["fetch"] = json.loads(swap(json.dumps(PLAN["fetch"]), '"text"', '"MZ"'))  # An object file that the record does not list.
         status, output, commands = self.admitted(plan, record=record)
         self.assertEqual((status, commands), (0, ["toolchain", "-vV", "fetch", "build", "test"]), output)
@@ -268,7 +269,7 @@ class Jobs(unittest.TestCase):
             status, output, commands = self.admitted(runner=runner, target=target)
             self.assertEqual((status, commands), (1, []), output)
             self.assertIn(f"{FOLDER}: to be tested for {target}: an entry on main admits the lock file\n", output)
-            self.assertIn(f"::error::{FOLDER}: admitted, but this runner does not build for {target}\n", output)
+            self.assertIn(f"::error::{FOLDER}: admitted, but this runner does not build for {target}; if an entry is new on main, run all jobs again\n", output)
 
     def test_stops_after_a_failed_check(self):
         ring, objects = f"{CRATES_IO}#ring@0.17.14", "object files in the fetched packages and in the record differ"
@@ -351,7 +352,8 @@ class Jobs(unittest.TestCase):
 
     def test_order_of_the_build_job(self):
         lock, manifest, record, features = swap(LOCK, "1" * 64, "5" * 64), swap(MANIFEST, '"tls12", ', ""), swap(READING, "1.100.1", "1.100.0"), "the features of rustls are not those of ADR 0044"
-        ours, other = [{f"{FOLDER}/Cargo.lock": one, f"{FOLDER}/READING.md": two} for one, two in ((lock, "record\n"), (lock, record), (LOCK, record), (LOCK, READING))], {f"{OTHER}/Cargo.lock": "version = 4\n", f"{OTHER}/READING.md": "record\n"}
+        undefined = swap(record, 'temp = "a new', 'temp = "an old')
+        ours, other = [{f"{FOLDER}/Cargo.lock": one, f"{FOLDER}/READING.md": two} for one, two in ((lock, "record\n"), (lock, undefined), (LOCK, undefined), (LOCK, record), (LOCK, READING))], {f"{OTHER}/Cargo.lock": "version = 4\n", f"{OTHER}/READING.md": "record\n"}
         entries, link = self.commit({ENTRIES: "".join(map(entry, ours)) + entry(other, OTHER)}), Path("../../rust-toolchain.toml")
         self.git("checkout", "-q", "--detach", self.main)
         variables = {"RUNNER_OS": "macOS"}
@@ -364,11 +366,12 @@ class Jobs(unittest.TestCase):
             (f"::error::{OTHER}/Cargo.lock is reached through a symbolic link", lambda: self.commit({f"{OTHER}/Cargo.lock": "version = 4\n"})),
             (f"{FOLDER}: to be tested for {TARGET}: an entry on main admits the lock file\n{OTHER}: {NOT_TESTED}: {NO_ENTRY}\n::error::{OTHER}: the change touches the folder", lambda: self.commit(other | {f"{FOLDER}/Cargo.lock": "other\n"})),
             (f"::error::{FOLDER}: the change touches the folder", lambda: self.commit(ours[0])),
-            (f"::error::{FOLDER}, {OTHER}: admitted, but this runner does not build for {TARGET}", lambda: variables.update(RUNNER_OS="Linux")),
+            (f"::error::{FOLDER}, {OTHER}: admitted, but this runner does not build for {TARGET}; if an entry is new on main, run all jobs again", lambda: variables.update(RUNNER_OS="Linux")),
             ("::error::the manifest has no [workspace] table of its own", lambda: self.commit({f"{FOLDER}/Cargo.toml": manifest})),
             ("::error::the record does not hold exactly one ```toml block", lambda: self.commit(ours[1])),
             ("::error::lock file and record differ: aws-lc-sys 0.48.0", lambda: self.commit(ours[2])),
-            (f"::error::{TARGET}: the variables of the record are not those that the script allows: RUSTUP_TOOLCHAIN", lambda: self.commit(ours[3])),
+            ("::error::the record does not define {home} and {temp} as the script fills them", lambda: self.commit(ours[3])),
+            (f"::error::{TARGET}: the variables of the record are not those that the script allows (to move the toolchain: remove the entries on main, change rust-toolchain.toml, add a new record and a new entry): RUSTUP_TOOLCHAIN", lambda: self.commit(ours[4])),
             (f"::error::{OTHER}/kit is a symbolic link", lambda: self.commit({f"{OTHER}/kit": None})),
             (f"::error::{FOLDER}/Cargo.toml: {features}", lambda: self.commit({f"{FOLDER}/Cargo.toml": MANIFEST})),
             ("::error::the manifest has no [workspace] table of its own", lambda: self.commit(dict.fromkeys([*ours[0], *other]))),

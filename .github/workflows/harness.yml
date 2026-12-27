@@ -457,7 +457,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
-      main: ${{ steps.main.outputs.commit }}
       admitted: ${{ steps.check.outputs.admitted }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -501,13 +500,23 @@ jobs:
           git worktree add --quiet --detach "$RUNNER_TEMP/source" "$from"
           python3 -I "$RUNNER_TEMP/source/$SCRIPT" build "$MAIN" "$BASE" "$HEAD"
 
-  # The same decision and build for the macOS target, with the entries of the same commit of main. Hosted macOS runners are few, so the job takes one only when the job above found an admitted workspace; otherwise it names the target as not tested on a Linux runner. The script decides again and fails when a workspace is admitted and the runner is not a macOS runner.
+  # The same decision and build for the macOS target. The job reads main itself, so that a repeated run of this job alone sees the entries of today, and it runs also when the job above has failed. Hosted macOS runners are few, so the job takes one only when the job above found an admitted workspace; otherwise it names the target as not tested on a Linux runner. The script decides again and fails when a workspace is admitted and the runner is not a macOS runner.
   experiment-crates-macos:
     name: experiment-crates-macos
+    if: ${{ !cancelled() }}
     needs: [range, experiment-crates]
     runs-on: ${{ needs.experiment-crates.outputs.admitted == 'true' && 'macos-26' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: refs/heads/main
+      - name: Note the commit of main
+        id: main
+        run: |
+          commit="$(git rev-parse --verify HEAD)"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -516,7 +525,7 @@ jobs:
         run: python3 -I -c 'import sys; print("python3", sys.version); sys.exit(sys.version_info < (3, 11))'
       - name: Check the experiment crates
         env:
-          MAIN: ${{ needs.experiment-crates.outputs.main }}
+          MAIN: ${{ steps.main.outputs.commit }}
           BASE: ${{ needs.range.outputs.base }}
           HEAD: ${{ needs.range.outputs.head }}
           SCRIPT: .github/scripts/run_experiment_crates.py

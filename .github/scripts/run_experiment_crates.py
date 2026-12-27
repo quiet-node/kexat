@@ -73,7 +73,7 @@ def run(command, environment):
 
 
 def install(variables):
-    """Install the pinned toolchain and return the variables for every command, filled in with the home folder and a temporary folder that is new and empty."""
+    """Install the pinned toolchain and return the variables for every command, filled in as `crates.PLACEHOLDERS` says."""
     temporary = tempfile.mkdtemp(dir=os.environ["RUNNER_TEMP"])
     environment = {name: value.format(home=os.environ["HOME"], temp=temporary) for name, value in variables.items()}
     print("Variables:", *(f"{name}={value}" for name, value in environment.items()), sep="\n  ")
@@ -188,7 +188,7 @@ def build(root, main, base, head):
     folders = [folder for folder, result in results.items() if result == crates.BUILD]
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write(f"admitted={'true' if folders else 'false'}\n")
-    need(not folders or os.environ["RUNNER_OS"] == TARGETS[target][0], f"{', '.join(folders)}: admitted, but this runner does not build for {target}")
+    need(not folders or os.environ["RUNNER_OS"] == TARGETS[target][0], f"{', '.join(folders)}: admitted, but this runner does not build for {target}; if an entry is new on main, run all jobs again")
     admitted = [check_lists(root, folder, target, version) for folder in folders]
     for record, builds in admitted:
         for one in builds:
