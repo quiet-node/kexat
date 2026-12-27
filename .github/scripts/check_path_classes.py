@@ -73,28 +73,28 @@ PROBE = "~probe"
 
 # Minimum class and required approval per path. Rows come from ADR 0047
 # (items 2, 6 and 7), AGENTS.md section 8 and the classes the table already
-# sets. The table may be stricter, never weaker. This floor is what makes
-# "lowering a class needs an ADR" checkable: lowering a path below its row
-# fails here, so the row must change too, and this script is a harness path
-# run from the base commit.
+# sets. A test holds each row equal to the table, so a raised class raises its
+# row in the same change. This floor is what makes "lowering a class needs an
+# ADR" checkable: lowering a path below its row fails here, so the row must
+# change too, and this script is a harness path run from the base commit.
 FLOOR = (
     # Harness paths (ADR 0047 item 7, AGENTS.md section 12).
-    ("AGENTS.md", 0, True),
-    (".claude/settings.json", 0, True),
-    (".github/CODEOWNERS", 0, True),
-    (".github/path-classes.txt", 0, True),
-    (".github/review-allowlist.txt", 0, True),
-    (".github/scripts/check_path_classes.py", 0, True),
+    ("AGENTS.md", 2, True),
+    (".claude/settings.json", 2, True),
+    (".github/CODEOWNERS", 2, True),
+    (".github/path-classes.txt", 2, True),
+    (".github/review-allowlist.txt", 2, True),
+    (".github/scripts/check_path_classes.py", 2, True),
     (".github/workflows/ci.yml", S3, True),
-    (".cargo/config.toml", 0, True),
-    ("scripts/build", 0, True),
-    ("deny.toml", 0, True),
-    ("supply-chain/audits.toml", 0, True),
-    ("third_party/ALLOWLIST.md", 0, True),
-    ("rust-toolchain.toml", 0, True),
-    ("clippy.toml", 0, True),
-    ("Cargo.toml", 0, True),
-    ("crates/kexat-wire/Cargo.toml", 0, True),
+    (".cargo/config.toml", 2, True),
+    ("scripts/build", S3, True),
+    ("deny.toml", 2, True),
+    ("supply-chain/audits.toml", 2, True),
+    ("third_party/ALLOWLIST.md", 2, True),
+    ("rust-toolchain.toml", 2, True),
+    ("clippy.toml", 2, True),
+    ("Cargo.toml", 2, True),
+    ("crates/kexat-wire/Cargo.toml", 2, True),
     ("docs/adr/0047-engineering-process-and-harness.md", S3, True),
     # Files that define or evidence a gate (ADR 0047 item 6).
     ("docs/product/PRD.md", 0, True),
@@ -113,8 +113,8 @@ FLOOR = (
     ("experiments/SA-S-12/README.md", S3, True),
     ("experiments/F2-S-6/README.md", S3, True),
     ("Vectors/statement/format1.json", S3, True),
-    ("vendor/zeroize/src/lib.rs", 0, True),
-    ("third_party/age/main.go", 0, True),
+    ("vendor/zeroize/src/lib.rs", 2, True),
+    ("third_party/age/main.go", 2, True),
     # Reading records that may touch cryptography (ADR 0047, amendment of 2026-12-20).
     ("third_party/build-helpers/cc-1.15.0.md", S3, True),
     ("third_party/crypto-crates/AUDIT.md", S3, True),
@@ -166,6 +166,9 @@ FLOOR = (
     # Fail closed: an unplanned crate or top-level path stays S3.
     ("crates/kexat-unplanned/src/lib.rs", S3, True),
     ("unplanned/file", S3, True),
+    # Single files with a class of their own and no approval mark.
+    (".gitignore", 1, False),
+    ("Cargo.lock", 2, False),
 )
 
 # A row of FLOOR holds one path. A folder or a file name is held by the table
@@ -207,16 +210,16 @@ FOLDER_FLOOR = (
     ("experiments/QA-S-1", S3, True),
     ("experiments/SA-S-12", S3, True),
     ("experiments/F2-S-6", S3, True),
-    (".claude", 0, True),
-    (".github", 0, True),
-    (".cargo", 0, True),
-    ("supply-chain", 0, True),
+    (".claude", 2, True),
+    (".github", 2, True),
+    (".cargo", 2, True),
+    ("supply-chain", 2, True),
     ("docs/product", 0, True),
     ("docs/architecture", 0, True),
     ("docs/security", 0, True),
     ("docs/spikes", 0, True),
-    ("vendor", 0, True),
-    ("third_party", 0, True),
+    ("vendor", 2, True),
+    ("third_party", 2, True),
     ("experiments", 2, True),
     ("crates/kexat-wire", 2, False),
     ("crates/kexat-log", 2, False),
@@ -229,7 +232,7 @@ FOLDER_FLOOR = (
     ("spikes", 2, False),
 )
 NAME_FLOOR = (
-    ("Cargo.toml", 0, True),
+    ("Cargo.toml", 2, True),
     ("*.entitlements", S3, True),
     ("project.pbxproj", S3, True),
     ("*.xcconfig", S3, True),

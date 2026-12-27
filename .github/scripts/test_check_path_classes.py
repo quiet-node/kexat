@@ -13,6 +13,7 @@ import unittest
 import subprocess
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -327,80 +328,48 @@ class Floor(unittest.TestCase):
             ("S0 maintainer /docs/security/", "S0 - /docs/security/"),
             ("S3 maintainer /docs/format/", "S0 maintainer /docs/format/"),
             ("S3 maintainer /docs/runbooks/", "S0 maintainer /docs/runbooks/"),
-            ("S3 maintainer /.github/workflows/", "S2 maintainer /.github/workflows/"),
-            ("S3 maintainer /Vectors/", "S2 maintainer /Vectors/"),
-            ("S3 maintainer /third_party/build-helpers/", "S2 maintainer /third_party/build-helpers/"),
-            ("S3 maintainer /third_party/crypto-crates/", "S2 maintainer /third_party/crypto-crates/"),
-            ("S3 maintainer /third_party/sqlcipher/", "S2 maintainer /third_party/sqlcipher/"),
-            ("S3 maintainer /experiments/F2-S-5/", "S2 maintainer /experiments/F2-S-5/"),
-            ("S3 maintainer /experiments/F5-SP-6/", "S2 maintainer /experiments/F5-SP-6/"),
-            ("S3 maintainer /experiments/F5-SP-1/", "S2 maintainer /experiments/F5-SP-1/"),
-            ("S3 maintainer /experiments/QA-S-1/", "S2 maintainer /experiments/QA-S-1/"),
-            ("S3 maintainer /experiments/SA-S-12/", "S2 maintainer /experiments/SA-S-12/"),
-            ("S3 maintainer /experiments/F2-S-6/", "S2 maintainer /experiments/F2-S-6/"),
         ):
             with self.subTest(old=old):
                 self.assertIn(old, text)
                 errors = cpc.check_floor(cpc.parse_table(text.replace(old, new)))
                 self.assertTrue(errors)
 
-    def test_lowering_a_part_of_a_held_folder_or_name_fails(self):
-        text = cpc.read_capped(REPO / cpc.TABLE_PATH)
-        packaging = "S3 maintainer /Packaging/"
-        # All of experiments/ raised to S3, its spike rules merged into it.
-        spikes = ("F2-S-5", "F5-SP-6", "F5-SP-1", "QA-S-1", "SA-S-12", "F2-S-6")
-        raised = (
-            ("S2 maintainer /experiments/", "S3 maintainer /experiments/"),
-            *((f"S3 maintainer /experiments/{name}/", "") for name in spikes),
-        )
-        for edits in (
-            # A subfolder, one file, and a prefix without the trailing slash.
-            ((packaging, "S0 - /Packaging/plists/"),),
-            ((packaging, "S0 - /Packaging/plists/agent.plist"),),
-            ((packaging, "S0 - /Packaging/plists"),),
-            # A part of a folder that loses its approval or a lower class.
-            (("S2 maintainer /.claude/", "S0 - /.claude/hooks/"),),
-            (("S2 maintainer /experiments/", "S0 - /experiments/F1-SP-14/data/"),),
-            (("S2 - /crates/kexat-wire/", "S0 - /crates/kexat-wire/src/codec/"),),
-            (("S2 - /fuzz/", "S0 - /fuzz/corpus/"),),
-            (("S2 - /tests/", "S0 - /tests/vectors/"),),
-            (("S2 - /Fixtures/compat/", "S0 - /Fixtures/compat/v1/"),),
-            (("S2 - /spikes/", "S0 - /spikes/example/"),),
-            # A suffix or name rule dropped while another folder is raised.
-            (("S3 maintainer *.xcconfig", ""), *raised),
-            (("S3 maintainer project.pbxproj", ""), *raised),
-            # A name rule narrowed to one file.
-            (("S2 maintainer Cargo.toml", "S2 maintainer /crates/kexat-wire/Cargo.toml"),),
-        ):
-            with self.subTest(edits=edits):
-                changed = text
-                for old, new in edits:
-                    self.assertIn(old, changed)
-                    changed = changed.replace(old, new)
-                self.assertTrue(cpc.check_floor(cpc.parse_table(changed)))
+    def test_the_floor_and_the_table_state_the_same(self):
+        # Both ways: a lowered floor, a lowered rule and a rule or floor entry
+        # without its counterpart all fail here.
+        rules = cpc.parse_table(cpc.read_capped(REPO / cpc.TABLE_PATH))
+        classed = {"folder": {}, "name": {}, "file": {}}
+        for rule in rules:
+            if rule.cls or rule.approval:
+                pattern = rule.pattern
+                kind = "name" if pattern.kind != "anchored" else "folder" if pattern.is_dir else "file"
+                key = pattern.text if kind == "name" else "/".join(pattern.segments)
+                classed[kind][key] = (rule.cls, rule.approval)
+        paths = {path: (cls, approval) for path, cls, approval in cpc.FLOOR}
+        self.assertEqual({k: (cls, approval) for k, cls, approval in cpc.FOLDER_FLOOR}, classed["folder"])
+        self.assertEqual({k: (cls, approval) for k, cls, approval in cpc.NAME_FLOOR}, classed["name"])
+        self.assertEqual({path: paths.get(path) for path in classed["file"]}, classed["file"])
+        self.assertEqual({path: cpc.classify(rules, path) for path in paths}, paths)
 
-    def test_every_s3_rule_and_classed_folder_or_name_is_held(self):
-        lines = cpc.read_capped(REPO / cpc.TABLE_PATH).split("\n")
-        for rule in cpc.parse_table("\n".join(lines)):
-            pattern = rule.pattern
-            path = "/".join(pattern.segments)
-            if pattern.kind != "anchored":
-                floor, key = cpc.NAME_FLOOR, pattern.text
-            elif pattern.is_dir:
-                floor, key = cpc.FOLDER_FLOOR, path
-            else:
-                floor, key = cpc.FLOOR, path
-            classed = floor is not cpc.FLOOR and (rule.cls or rule.approval)
-            if rule.cls != cpc.S3 and not classed:
-                continue
-            with self.subTest(rule=pattern.text):
-                self.assertIn(key, [entry[0] for entry in floor])
-                if rule.cls == cpc.S3:
-                    self.assertIn((key, cpc.S3, True), floor)
-                    lowered = list(lines)
-                    lowered[rule.line - 1] = lowered[rule.line - 1].replace("S3", "S2", 1)
-                    self.assertTrue(cpc.check_floor(cpc.parse_table("\n".join(lowered))))
-
+    def test_a_weaker_class_or_approval_is_reported(self):
+        held = ["S2 maintainer /a/", "S2 maintainer *.x"]
+        # Stronger rules elsewhere, which must not stand in for the held ones.
+        others = ["S3 maintainer /b/", "S3 maintainer *.y"]
+        floors = {
+            "FLOOR": (("a/f.x", 2, True),),
+            "FOLDER_FLOOR": (("a", 2, True),),
+            "NAME_FLOOR": (("*.x", 2, True),),
+        }
+        with mock.patch.multiple(cpc, **floors):
+            self.assertEqual(cpc.check_floor(table(*held, *others)), [])
+            for lines, broken in (
+                (("S1 maintainer /a/", "S1 maintainer *.x"), ("a/f.x", "folder a/", "name *.x")),
+                (("S2 - /a/", "S2 - *.x"), ("a/f.x", "folder a/", "name *.x")),
+                (("S2 maintainer /a/f.x", "S2 maintainer /a/sub/", "S2 maintainer *.x"), ("folder a/",)),
+            ):
+                with self.subTest(lines=lines):
+                    errors = cpc.check_floor(table(*lines, *others))
+                    self.assertEqual([e.split("floor broken for ")[1].split(":")[0] for e in errors], list(broken))
 
 class CodeOwners(unittest.TestCase):
     TABLE = ("S2 - /a/", "S0 maintainer /a/b/", "S3 maintainer *.x")
