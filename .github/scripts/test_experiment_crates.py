@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import re
 import sys
 import tempfile
 import unittest
@@ -12,6 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import experiment_crates as ec  # noqa: E402
 
 FOLDER, TARGET = "experiments/F2-S-6", "x86_64-unknown-linux-gnu"
+AWS = "82ec955e13eec806cd038e664fd67b891ed5df90d973b525ce6b61464f0e2563"  # aws-lc-sys 0.48.0 and ring 0.17.14, as ADR 0044 records them.
+RING = "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7"
 ENTRY = """[[admitted]]
 lock = "experiments/F2-S-6/Cargo.lock"
 lock_sha256 = "{lock}"
@@ -23,7 +26,7 @@ LOCK = f"""version = 4
 name = "aws-lc-sys"
 version = "0.48.0"
 source = "{ec.CRATES_IO}"
-checksum = "{"1" * 64}"
+checksum = "{AWS}"
 [[package]]
 name = "exchange"
 version = "0.0.0"
@@ -36,13 +39,13 @@ checksum = "{"2" * 64}"
 name = "ring"
 version = "0.17.14"
 source = "{ec.CRATES_IO}"
-checksum = "{"3" * 64}"
+checksum = "{RING}"
 """
 RECORD = f"""```toml
 [packages]
-"aws-lc-sys 0.48.0" = "{"1" * 64}"
+"aws-lc-sys 0.48.0" = "{AWS}"
 "r-efi 6.0.0" = "{"2" * 64}"
-"ring 0.17.14" = "{"3" * 64}"
+"ring 0.17.14" = "{RING}"
 
 [object_files]
 "ring-0.17.14/example-nasm.o" = "{"4" * 64}"
@@ -188,7 +191,7 @@ class Places(Cases):
 
 class Record(Cases):
     def test_form(self):
-        self.assertEqual(ec.read_record(swap(RECORD, "[packages]", "# " + "a" * 198 + "\n\n    [packages]").encode())["packages"]["ring 0.17.14"], "3" * 64)
+        self.assertEqual(ec.read_record(swap(RECORD, "[packages]", "# " + "a" * 198 + "\n\n    [packages]").encode())["packages"]["ring 0.17.14"], RING)
         for old, new in (
             ("```toml\n", ""),
             ("```toml", "```"),
@@ -244,18 +247,59 @@ class Record(Cases):
                 record = f"```toml\npackages = {packages}\nobject_files = {{}}\nplaceholders = {{}}\ntarget = {target}\nbuild = {build}\n```\n"
                 self.refused("the record is not in the fixed form", ec.read_record, record.encode())
 
+    def test_packages_of_adr_0044(self):
+        adr, = (Path(__file__).resolve().parents[2] / "docs/adr").glob("0044-*.md")
+        section = adr.read_text(encoding="utf-8").split("\n## Amendment (2026-12-25): crates for the F2/S-6", 1)[1].split("\n## ", 1)[0]
+        tables = section.split("Packages that are downloaded and never compiled", 1)
+        rows = re.compile(r"(?m)^\| `([A-Za-z0-9_-]+)` `=([0-9.]+)` \|.*\| `([0-9a-f]{64})` \|$")
+        for table, listed in zip(tables, (ec.ADMITTED, ec.NEVER_COMPILED), strict=True):
+            self.assertEqual({f"{name} {version}": checksum for name, version, checksum in rows.findall(table)}, listed)
+
+    def test_packages_of_a_build(self):
+        compiled = "a build compiles it, and the first two tables of ADR 0044 do not hold it at this version and checksum"
+        fetched = "a build fetches it, and no table of ADR 0044 holds it at this version and checksum"
+        unused = 'compiled = []\nfetched = ["aws-lc-sys 0.48.0", "ring 0.17.14"]'
+        groups = 'compiled = ["aws-lc-sys 0.48.0"]\nfetched = ["ring 0.17.14"]'
+        ec.read_record(swap(RECORD, groups, unused).encode())
+        for changes, reason in (
+            (((groups, 'compiled = ["aws-lc-sys 0.48.0", "ring 0.17.14"]\nfetched = []'),), f"ring 0.17.14: {compiled}"),
+            ((("ring 0.17.14\" = \"" + RING, "getrandom 0.2.17\" = \"ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"), (groups, 'compiled = ["aws-lc-sys 0.48.0", "getrandom 0.2.17"]\nfetched = []')), f"getrandom 0.2.17: {compiled}"),
+            ((('"aws-lc-sys 0.48.0" =', '"aws-lc-sys 0.47.0" ='), (groups, groups.replace("0.48.0", "0.47.0"))), f"aws-lc-sys 0.47.0: {compiled}"),
+            (((AWS, "1" * 64),), f"aws-lc-sys 0.48.0: {compiled}"),
+            (((RING, "3" * 64),), f"ring 0.17.14: {fetched}"),
+            ((('"ring 0.17.14" =', '"serde 1.0.0" ='), (groups, groups.replace("ring 0.17.14", "serde 1.0.0"))), f"serde 1.0.0: {fetched}"),
+            (((AWS, "1" * 64), (groups, unused)), f"aws-lc-sys 0.48.0: {fetched}"),
+        ):
+            record = RECORD
+            for old, new in changes:
+                record = swap(record, old, new)
+            with self.subTest(reason):
+                self.refused(reason, ec.read_record, record.encode())
+        second = swap(RECORD[RECORD.index("[[build]]"):], groups, 'compiled = ["aws-lc-sys 0.48.0", "ring 0.17.14"]\nfetched = []')
+        self.refused(f"ring 0.17.14: {compiled}", ec.read_record, (RECORD.removesuffix("```\n") + second).encode())
+
     def test_lock_file(self):
         packages = ec.read_record(RECORD.encode())["packages"]
         ec.check_lock_file(LOCK.encode(), packages)
         ring = f'name = "ring"\nversion = "0.17.14"\nsource = "{ec.CRATES_IO}"\n'
+        unknown = "the lock file holds a key, a table or a value that the script does not know"
+        own = 'name = "exchange"\nversion = "0.0.0"\n'
         for old, new, reason in (
+            ("version = 4", 'version = 4\n[root]\nname = "ring"\nversion = "0.1.0"', unknown),
+            ("version = 4", "version = 4\nextra = 1", unknown),
+            (own, own + 'replace = "ring 0.17.14"\n', unknown),
+            (own, 'name = ["ring"]\nversion = "0.0.0"\n', unknown),
+            (own, 'name = "exchange"\n', unknown),
+            (own, 'name = "subtle"\nversion = "2.6.1"\n', "subtle 2.6.1: a package without a source carries the name of a package that ADR 0044 lists"),
             (ring, ring.replace("registry+https", "sparse+https"), "ring 0.17.14: the source in the lock file is not crates.io"),
-            (f'checksum = "{"3" * 64}"\n', "", "ring 0.17.14: no checksum in the lock file"),
-            ("3" * 64, "5" * 64, "lock file and record differ: ring 0.17.14"),
+            (f'checksum = "{RING}"\n', "", "ring 0.17.14: no checksum in the lock file"),
+            (RING, "5" * 64, "lock file and record differ: ring 0.17.14"),
             ('"0.17.14"', '"0.17.13"', "lock file and record differ: ring 0.17.13, ring 0.17.14"),
             ('name = "exchange"\nversion = "0.0.0"\n', f'name = "cc"\nversion = "1.0.0"\nsource = "{ec.CRATES_IO}"\nchecksum = "{"6" * 64}"\n', "lock file and record differ: cc 1.0.0"),
-            (f'[[package]]\n{ring}checksum = "{"3" * 64}"\n', "", "lock file and record differ: ring 0.17.14"),
+            (f'[[package]]\n{ring}checksum = "{RING}"\n', "", "lock file and record differ: ring 0.17.14"),
             ("version = 4", "version = ", "the lock file is not valid TOML"),
+            ('name = "exchange"\nversion = "0.0.0"\n', 'name = "aws-lc-sys"\nversion = "0.48.0"\n', "aws-lc-sys 0.48.0: a package without a source carries the name of a package that ADR 0044 lists"),
+            ('name = "exchange"\nversion = "0.0.0"\n', 'name = "ring"\nversion = "9.0.0"\n', "ring 9.0.0: a package without a source carries the name of a package that ADR 0044 lists"),
         ):
             with self.subTest(new):
                 self.refused(reason, ec.check_lock_file, swap(LOCK, old, new).encode(), packages)
@@ -302,7 +346,10 @@ class Record(Cases):
         printed = io.StringIO()
         with contextlib.redirect_stdout(printed):
             ec.check_provider(passes)
-        self.assertEqual(printed.getvalue(), "Output of the build script of aws-lc-sys:\n  cargo:warning=Building with: CC\n  C compiler flags: -DNDEBUG -O0 -O2 -c\n")
+        self.assertEqual(printed.getvalue().splitlines(), [
+            "Output of the build script of aws-lc-sys:", "  cargo:warning=Building with: CC",
+            '  compiler arguments: "cc" "-O0" "-c" {file}', '    "/temp/out/flag_check.c"',
+            '  compiler arguments: "cc" "-O2" "-DNDEBUG" "-c" {file}', '    "/src/aws-lc/crypto/fipsmodule/bcm.c"'])
         jitter, unseen = "aws-lc-sys leaves out its jitter entropy source", "the output of the build script of aws-lc-sys does not show "
         for old, new, reason in (
             ("cargo:warning=Building", "Building", unseen + "its warnings"),
@@ -315,6 +362,21 @@ class Record(Cases):
         ):
             with self.subTest(new):
                 self.refused(reason, ec.check_provider, swap(passes, old, new))
+
+
+    def test_arguments_of_the_provider(self):
+        def line(source, *options, program=('"cc"',)):
+            return "running: " + " ".join([*program, *options, '"-o"', f'"/out/{source}.o"', '"-c"', "--", f'"/src/{source}"']) + "\n"
+
+        quoted = r'"-DNAME=\"two words\""'
+        output = "cargo:warning=Building with: CC\n" + line("bcm.c", '"-O2"', quoted, '"value"') + line("other.c", '"-O0"', quoted, program=('LC_ALL="C"', '"cc"')) + line("last.S", '"-O2"', quoted, '"value"') + line("low.s", '"-O2"', quoted, '"value"') + line("win.asm", '"-O2"', quoted, '"value"')
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            ec.check_provider(output + 'running: "cc" "-c" "-v"\n')
+        self.assertEqual(printed.getvalue().splitlines()[2:], [
+            f'  compiler arguments: "cc" "-O2" {quoted} "value" "-o" {{object}} "-c" -- {{file}}', '    "/src/bcm.c"', '    "/src/last.S"', '    "/src/low.s"', '    "/src/win.asm"',
+            f'  compiler arguments: LC_ALL="C" "cc" "-O0" {quoted} "-o" {{object}} "-c" -- {{file}}', '    "/src/other.c"',
+            '  compiler arguments: "cc" "-c" "-v"'])
 
 
 class Features(Cases):

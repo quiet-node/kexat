@@ -125,9 +125,27 @@ def check_downloaded(cargo_home, packages):
         need(not differ, f"downloaded packages ({kind}) and record differ: {', '.join(differ)}")
 
 
+def own_packages(root):
+    """Return the beginnings of the names that Cargo gives to the packages of the two folders."""
+    return tuple(f"path+file://{root}/{folder}{end}" for folder in crates.FOLDERS for end in "/#")
+
+
+def show_compiled(root, messages):
+    """Print the features and the build profile that Cargo's messages report for each package from outside the two folders. No check reads them: a refusal would need a list in ADR 0044, so the review of the entry judges them."""
+    own, lines = own_packages(root), {}
+    for message in messages:
+        name, target = message.get("package_id"), message.get("target")
+        if message.get("reason") == "compiler-artifact" and isinstance(name, str) and not name.startswith(own):
+            # A program of the tests can print a line in the form of a message, so no value here has a sure type or holds only characters that can be printed.
+            label = json.dumps(name.removeprefix(f"{crates.CRATES_IO}#"))[1:-1]
+            kind = target.get("kind") if isinstance(target, dict) else None
+            lines[f"  {label}: kind {json.dumps(kind)}, features {json.dumps(message.get('features'))}, profile {json.dumps(message.get('profile'), sort_keys=True)}"] = None
+    print("Features and build profile of each outside package that Cargo compiled:", *lines, sep="\n")
+
+
 def check_compiled(root, messages, compiled):
     """Stop when Cargo's messages name a package that is neither in one of the two folders nor on the list."""
-    own = tuple(f"path+file://{root}/{folder}{end}" for folder in crates.FOLDERS for end in "/#")
+    own = own_packages(root)
     listed = {f"{crates.CRATES_IO}#{package.replace(' ', '@')}" for package in compiled}
     for name in (message["package_id"] for message in messages if "package_id" in message):
         need(name.startswith(own) or name in listed, f"Cargo compiled {name}, which is not on the list of the record")
@@ -155,7 +173,9 @@ def make(root, record, one, target, version):
         static.check_object_files(sources, record["object_files"])
         brought = {*record["object_files"].values(), *static.archive_members(sources, target)}
     for command in ("build", "test"):
+        # cargo test runs the build scripts and the test programs before the checks below read what it did, so a later stop does not undo what they ran; the review of the entry covers that code.
         messages = cargo(one[command], environment)
+        show_compiled(root, messages)
         check_compiled(root, messages, one["compiled"])
         if tls:
             check_tls(messages, brought, target)
