@@ -616,3 +616,86 @@ Evidence:
 - `rustup` 1.29.3 takes the name of a toolchain or an absolute path as the value of `RUSTUP_TOOLCHAIN`: VERIFIED 2026-12-27 by reading (`rust-lang/rustup`, tag `1.29.3`, `src/config.rs`, `src/toolchain/names.rs`).
 - A job of this repository for `macos-26` that had nothing to build waited 15 minutes without getting a runner and was then cancelled: VERIFIED 2026-12-27 (run 52049587483, job `experiment-crates-macos`).
 - The file paths on a GitHub-hosted runner are not static, and a job that is run again alone can use the outputs that other jobs had in the earlier attempt: VERIFIED 2026-12-27 (`github/docs`, commit `4810584f`, `content/actions/reference/runners/github-hosted-runners.md` and `content/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs.md`).
+
+## Amendment (2026-12-27): script tests of F3-S3 and of the host scripts on macOS
+
+Proposed 2026-12-27. It is accepted under PRD PD-112 with the CTO session's approval comment that names the head commit of the pull request that adds this section, and has no effect before that. Everything above stays as written and is read with this amendment.
+
+Three script tests are of use on macOS before anyone runs their scripts there: `experiments/test-host.sh` (the script of the host in a guest run), `experiments/F3-S3/test-guest.sh` and `experiments/F3-S3/test-scripts.sh`. The first two run on Linux under the amendment of 2026-12-25; the third runs nowhere. The amendment of 2026-12-24 on stub script tests left `F3-S3` out, because its test runs the spike's own probe, `probe.pl`, for real, and asked for its own look at PRD PD-98 and its own amendment. This is that amendment. It also covers the other two tests, because macOS has real programs that Linux lacks and that their scripts call, `security`, `pmset`, `hdiutil` and `codesign` among them.
+
+### The look at PRD PD-98
+
+PD-98 says where a spike runs, and it stays. PD-152 and the amendment of ADR 0042 of 2026-12-25 allow a test of a script under `experiments/` on a standard GitHub-hosted runner, macOS included, when every condition of that amendment holds; a test that needs the real macOS feature, a role account, an installer, Touch ID or the Secure Enclave is a spike run. None of these three tests needs one. `F3/S3` asks whether a process of the owner that is not root can reach files that a role account keeps closed. No test makes a role account or its folder, takes Full Disk Access or another grant, or changes System Integrity Protection. `probe.pl` runs on files that the test made in its temporary folder, as the user who made them (`test-scripts.sh:606` to `:695`); the refusals it meets there come from the modes of those files. So the test does not start the feature that the spike is about, and running it is not a run of the spike.
+
+### Condition 1, stand-ins, test by test
+
+Line numbers are those of commit `d81e490`.
+
+`experiments/test-host.sh`:
+
+- **Real programs.** The test itself uses POSIX utilities and `mktemp` on files of its temporary folder, which it removes on exit. The copy of `host.sh` finds through its `PATH` only `bin/`: there `awk`, `cat`, `dirname`, `grep`, `head`, `mkdir`, `sed`, `sort`, `tail`, `tr` and `wc` are real behind wrappers (`:59`), and every other name is a stand-in. Bodies of stand-ins reach `/usr/bin` and `/bin` for programs that read, or write in the temporary folder.
+- **Stand-ins.** For the other programs that `host.sh` calls, among them `curl`, `hdiutil`, `ditto`, `codesign`, `spctl`, `openssl`, `ssh`, `ssh-keygen`, `security`, `bioutil`, `pmset`, `DevToolsSecurity`, `defaults` and `pbpaste`, and for `verify-clean.sh`.
+- **A missing stand-in.** The copy differs from `host.sh` in three lines, finds programs only in `bin/` and names no other program by path than `/bin/sh`; the test stops when that does not hold (`:30` to `:39`). A name that `bin/` lacks gives `not found`, a check fails (`:258`) and the test ends with status 1, after its other cases. `host.sh` keeps or drops the error text of some calls that only read (its lines 73, 91, 139, 209, 276, 524, 539, 549, 556, 608 and 634); there the check may not see a missing name, and the case fails only if its expected answer depends on the call. The errors of the calls that change something, `curl`, `hdiutil`, `ditto` and `ssh`, are not held back. No real program is reached in any of these cases. A second check reads `host.sh` for a command that no list holds (`:395` to `:442`).
+
+`experiments/F3-S3/test-guest.sh`:
+
+- **Real programs.** POSIX utilities and `mktemp` for the test itself. The copy of `guest.sh` finds only `bin/`: `dirname`, `tail`, `grep`, `awk` and `tee` are real behind wrappers (`:45` to `:60`).
+- **Stand-ins.** `sysctl`, `id` and `sudo`, and the three scripts that `guest.sh` starts, `admin-setup.sh`, `admin-verify.sh` and `run.sh` (`:47` to `:84`).
+- **A missing stand-in.** The test stops when the copy could find a program outside `bin/` (`:104` to `:111`). A name that `bin/` lacks gives `command not found`, a check fails (`:126`) and the test ends with status 1, after its other cases. `guest.sh:175` drops the error of `sudo -n true`; the call of `sudo` in the line before it does not.
+
+`experiments/F3-S3/test-scripts.sh`:
+
+- **Real programs.** The test itself: POSIX utilities, `mktemp`, `perl`, `shasum` and `stat`, on files of its temporary folder. The parts and copies of the scripts run with a `PATH` of `bin/` (up to `:155`, where `awk`, `dirname`, `grep`, `mkdir` and `seq` are real) or of `run/` (from `:156`, which lists the real programs at `:161`, `rm`, `mv`, `mkdir` and `chmod` among them). Two stand-in functions call the system `mktemp` and `rmdir`. By reading, every path that a program which changes files gets lies in the temporary folder.
+- **Stand-ins.** `sysctl`, `stat`, `id`, `csrutil`, `dscl` and `dseditgroup` in `bin/`, and in the parts of `:156` onwards a function or a marker for every other program that changes or measures the system (`:165` to `:169`).
+- **A missing stand-in.** From `:156`, a name that a function should have taken, and a `command not found`, stop the test (`:170` to `:174`); a script that discards the error of a name that no list holds would not be seen. Before `:156` no separate check looks for a missing name: there the calls of `dscl` and `dseditgroup`, the two stand-ins for programs that change the machine, are compared line by line (`:125` to `:137`), so a missing one fails that check. No real program is reached in any of these cases.
+- **The probe.** `probe.pl` runs for real (`:606` to `:695`): it lists, reads, creates, links, renames, clones and deletes the paths it is given, all of them files and folders of the test, and asks the system for the path of a file number on the volume of the temporary folder, which changes nothing. The parts of `run.sh` that the test runs have the line that starts the probe removed (`:358`, `:364`, `:375`) and a stand-in in its place (`:315`).
+- **One redirect is not asserted.** For the tree of `admin-setup.sh` and the copy of `admin-verify.sh`, the test points the spike's install root into its temporary folder by replacing the `SPIKE_ROOT=` line of `common.sh` (`:181`) and does not check that the line was replaced. It is replaced today (`common.sh:9`). If it were not, the root would stay `/Library/Application Support/KexatSpike`. The first command of the tree is `mkdir` on that root (`admin-setup.sh:35`), run by an ordinary user without `sudo`; the test then stops (`:198`), before `admin-verify.sh`, which removes and writes a stamp file under that root, is reached. That the runner's user may not make a folder there is expected and UNVERIFIED for the image; if it could, the parts would work in that folder of the thrown-away machine. So for this one line condition 1 rests on the code as it stands, not on a check. The next change of this test adds the check.
+
+### Conditions 2 to 5
+
+- **No root.** No test calls `sudo`: `test-guest.sh` puts a stand-in in its place (`:61`), and `test-scripts.sh` only reads the scripts for the word (from `:701`).
+- **No install.** The tests write in their temporary folders and install nothing, within the limit of the one redirect above.
+- **No secret.** Every value is made up or generated in the run. No test opens a network connection: in `test-host.sh`, `curl` and `ssh` are stand-ins, and the other two tests call no network program.
+- **Hosted job.** The conditions of the job below.
+
+### Image programs admitted for these tests only
+
+Item 1 admits the POSIX shell utilities as a group, `sh` among them, and `mktemp` by name. Each program below is provided by the image, is not pinned (item 1), and is admitted for the use named here and no other.
+
+| Image program | Test | Used for |
+|---|---|---|
+| `bash` | `test-guest.sh`, `test-scripts.sh` | Runs the test and the scripts, or parts of scripts, that it tests |
+| `perl`, the modules it comes with only | `test-scripts.sh` | Runs `probe.pl` on files of the temporary folder |
+| `shasum`, a Perl program | `test-scripts.sh` | SHA-256 of files of the temporary folder, in the test and in the lines it runs |
+| `stat` | `test-scripts.sh` | Reads modes and file numbers of files of the temporary folder |
+| `seq` | `test-scripts.sh` | Lists of numbers |
+| `uuidgen` | `test-scripts.sh` | A random marker in a stamp file of the temporary folder |
+
+### The job
+
+- **One job.** These three tests and the tests of the amendment of 2026-12-24 run in one macOS job of the harness workflow, not in two. The pull request that comes first adds the job and the later one adds its steps. These three do not wait for the order of that amendment, which holds among its own folders.
+- **Conditions.** Those of the job of that amendment hold: the label `macos-26`, never a larger runner; at most 15 minutes for the whole job; a read-only token, no secret, no artifact and no cache; only the pinned `actions/checkout`, which does not keep its credentials; nothing installed; no root; the version of `bash` printed. The job starts no compiler and no `cargo`.
+- **Every test runs.** Each test runs even when one before it failed, and the job fails when any of them failed or is missing. A test passes only with status 0, at least one line that starts `ok: ` and none that starts `FAILED: `, as in the Linux job.
+- **Always reported.** The job is one of those that the required aggregator counts (ADR 0047), on every pull request, with no filter on the changed paths.
+- **No runner.** The aggregator accepts only `success` from each job it needs. So a job that failed, was cancelled, was skipped or still waits for a runner never reads as passed. When no runner comes, the job is run again. Taking it out of the aggregator, giving it a condition or letting it fail without effect would loosen a gate.
+
+### No result for a spike
+
+No result of this job is a result of `F3/S3` or of another spike row. No pass criterion is judged on it, and nothing it shows is recorded or cited for one. A green run does not show how a role account's folder behaves, and `F3/S3` still runs only in a guest (PRD PD-98).
+
+### Options not taken
+
+- **One run by hand, or a job that is removed after one green run.** A later change of a script would not be tested again, and removing the job would remove a check.
+- **A second macOS job.** Two runners for each pull request under the same conditions.
+- **A macOS runner only when `experiments/` changed.** A run that started no test would read as passed.
+
+### Consequences
+
+Every pull request waits for a macOS runner, so a time without runners holds every merge until a later run gets one. The job on Linux stays as it is.
+
+### Evidence
+
+- **The programs and the line numbers.** VERIFIED 2026-12-27 by reading the three tests and the scripts that they run, at commit `d81e490`; none of them was started for this record. Whether the list is complete is UNVERIFIED until the job has run.
+- **macOS.** No run of any of the three tests on macOS is recorded. Whether they pass there, with its Bash 3.2 and its own tools, and fit in the time limit, is UNVERIFIED.
+- **The image, cost and root rights.** As in the evidence of the amendment of 2026-12-24 on stub script tests. That image list does not name `shasum`, `stat`, `seq` or `uuidgen`; that macOS brings them is UNVERIFIED, and a missing one fails the job.
+- **A runner that does not come.** A `macos-26` job of this repository waited 15 minutes without a runner and was then cancelled: VERIFIED 2026-12-27 (evidence of the amendment of 2026-12-27 on the experiment crates).
