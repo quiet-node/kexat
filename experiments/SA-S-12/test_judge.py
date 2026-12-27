@@ -3,6 +3,8 @@
 Run them in this folder with: python3 -m unittest test_judge
 """
 
+import contextlib
+import io
 import json
 import tempfile
 import unittest
@@ -265,13 +267,18 @@ class JudgeTest(unittest.TestCase):
             return {"courier.log": courier(901, *SERVED), "opens.jsonl": list(lines)}
 
         own = [event(901, path) for path in (*judge.OWN_FILES, judge.ACCOUNTS)]
-        self.assert_good("opens", files(*own, event(5, "/etc/hosts", "/bin/sh")))
-        self.assert_bad("opens", files(*own, event(901, "/etc/hosts")))
-        self.assert_bad("opens", files(*own, event(901, judge.VAULT + "value")))
-        self.assert_bad("opens", files(*own, event(901, judge.ACCOUNTS)))
+        kept = files(*own, event(5, "/etc/hosts", "/bin/sh"))
+        self.assert_good("opens", kept, lost_events="0")
+        for facts in ({}, {"lost_events": "3"}, {"lost_events": "-1"}):
+            with self.subTest(facts=facts):
+                self.assert_open("opens", kept, **facts)
+                self.assertNotIn("pass", self.words("opens", kept, **facts))
+        for path in ("/etc/hosts", judge.VAULT + "value", judge.ACCOUNTS):
+            self.assert_bad("opens", files(*own, event(901, path)), lost_events="0")
         folder = event(901, "/Library/Application Support")
-        self.assert_open("opens", files(*own, folder))
-        self.assert_bad("opens", files(*own, folder, event(901, "/etc/hosts")))
+        self.assert_open("opens", files(*own, folder), lost_events="0")
+        hosts = event(901, "/etc/hosts")
+        self.assert_bad("opens", files(*own, folder, hosts), lost_events="0")
         self.assert_open("opens", files(*own[:-1]))
         self.assert_open("opens", files(*own, event(902, judge.ACCOUNTS)))
         self.assert_open("opens", files(*own, "{}"))
@@ -484,8 +491,12 @@ class JudgeTest(unittest.TestCase):
             }
 
         found = {"value_hits": 0, "value_hits_control": 1}
-        end = ("ready", "job", "wiped value", "exit core-closed")
+        end = ("ready", "job", *judge.WIPES, "exit core-closed")
         self.assert_good("killed", files(*end), **found)
+        for wipe in judge.WIPES:
+            with self.subTest(missing=wipe):
+                rest = [event for event in end if event != wipe]
+                self.assert_bad("killed", files(*rest), **found)
         self.assert_bad("killed", files("ready", "job", "exit core-closed"), **found)
         self.assert_bad("killed", files(*SERVED), **found)
         self.assert_bad("killed", files(*end, left=[" 901"]), **found)
@@ -527,6 +538,11 @@ class JudgeTest(unittest.TestCase):
         jobs[-1] = job(99, asked=1_000, outcome="busy Waited")
         lines = self.judge("burst", files)
         self.assertIn(("record", "(7)", "jobs=100 not served=1 busy Waited"), lines)
+        single = self.judge("burst", {**files, "courier.log": courier(901, *SERVED)})
+        self.assertIn(
+            ("record", "(7)", "courier starts=1: no gap between two was measured"), single
+        )
+        self.assertFalse([line for line in single if "between two starts" in line[2]])
         self.assert_open("burst", {**files, "core.log": jobs[1:]})
         self.assert_open("burst", {**files, "core.log": [*jobs, job(100, asked=11_001)]})
 
@@ -554,6 +570,14 @@ class JudgeTest(unittest.TestCase):
         self.assertIn(("record", "(9)", "session 7: jobs=1 busy=0"), lines)
         self.assertIn(("record", "(9)", "session 7: wait ms: n=1 p50=40 p95=40 max=40"), lines)
         self.assertIn(("record", "(9)", "session 7: places in order of arrival: yes"), lines)
+        for second, order in (
+            (job(1, asked=1_010, slot=1_005), "no"),
+            (job(1, asked=1_000, slot=1_000), "not told for requests of one millisecond"),
+        ):
+            with self.subTest(order=order):
+                lines = self.judge("fair", {"core.log": [job(slot=1_040), second]})
+                line = ("record", "(9)", f"session 7: places in order of arrival: {order}")
+                self.assertIn(line, lines)
         self.assertIn(("record", "(9)", "session 8: jobs=1 busy=1 busy Requests"), lines)
 
     def test_update_under_load(self):
@@ -571,6 +595,31 @@ class JudgeTest(unittest.TestCase):
         load = {"core.log": [job(n, session=str(n + 7)) for n in range(2)]}
         self.assert_open("update-under-load", load, couriers=3)
         self.assertNotIn("pass", self.words("update-under-load", load, couriers=3))
+
+    def test_courier_log_holds_events_only(self):
+        for event in ("exit done\x1b[2J", "exit other", "attempt 1 0 more", "wiped all", ""):
+            with self.subTest(event=event):
+                files = {"core.log": [job()], "courier.log": courier(901, "job", event)}
+                lines = self.judge("fair", files)
+                self.assertIn("core.log", files)
+                lines = self.judge("burst", {**files, "core.log": [job(n) for n in range(100)]})
+                self.assertIn(
+                    ("undecided", "burst", "courier.log: a line that is no event"), lines
+                )
+
+    def test_printed_lines_hold_no_control_character(self):
+        line = job(outcome="status 200\x1b[31m")
+        facts = [
+            "check\tburst", "build\ttcp", "sha256\ta\x07", "macos\t25A1",
+            f"courier_uid\t{COURIER}",
+        ]
+        printed = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder:
+            write(folder, {"run.tsv": facts, "core.log": [line], "agent.tsv": asked(line)})
+            with contextlib.redirect_stdout(printed):
+                judge.main([folder])
+        self.assertIn("\\x07", printed.getvalue())
+        self.assertLessEqual(set(printed.getvalue()) - {"\t", "\n"}, set(map(chr, range(32, 127))))
 
     def test_exit_status(self):
         with tempfile.TemporaryDirectory() as folder:

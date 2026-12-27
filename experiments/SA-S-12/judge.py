@@ -18,6 +18,7 @@ all runs, and the last line names what no run shows yet.
 
 import json
 import math
+import re
 import sys
 from pathlib import Path, PurePosixPath
 
@@ -39,6 +40,14 @@ NO_PROCESS = "3"
 # The error numbers that say that the system refused a call: EPERM and EACCES. Every other number
 # can also come from a target that is not there, so it shows no refusal.
 REFUSALS = ("1", "13")
+# The events of `courier.log` (FORMATS.md). The account under test writes that file.
+EVENT = re.compile(
+    r"start|ready|job|refused|resolve|connect|tls|sent|wiped (value|patterns|head)|reply"
+    r"|attempt [0-9]+ -?[0-9]+"
+    r"|exit (done|no-reply|core-closed|deadline|bad-peer|bad-frame|no-job|sandbox)"
+)
+# The three wipes of a courier that had its job.
+WIPES = ("wiped value", "wiped patterns", "wiped head")
 # How a connection ends that the other side closed.
 CLOSED = ("closed", "ConnectionReset")
 # Jobs of `address` that reach their own host, which or whose surroundings then point elsewhere. The
@@ -156,7 +165,8 @@ class Run:
         couriers = {}
         for line in self.lines("courier.log"):
             parts = line.split(" ", 2)
-            if len(parts) != 3 or not (parts[0].isdecimal() and parts[1].isdecimal()):
+            numbers = len(parts) == 3 and parts[0].isdecimal() and parts[1].isdecimal()
+            if not numbers or not EVENT.fullmatch(parts[2]):
                 raise Undecided("courier.log: a line that is no event")
             couriers.setdefault(parts[1], []).append((int(parts[0]), parts[2]))
         if not couriers:
@@ -328,6 +338,10 @@ def opens(run):
     # Without the read that must be there, the observer missed something.
     if any(ACCOUNTS not in paths for paths in files.values()):
         raise Undecided("opens.jsonl misses the read of .accounts")
+    # An event that eslogger dropped could be the open of a vault file.
+    lost = run.number("lost_events")
+    if lost:
+        raise Undecided(f"eslogger lost events={lost}")
     every = [path for paths in files.values() for path in paths]
     vault = [path for path in every if path.startswith(VAULT)]
     yield verdict(not vault, "(1)", f"couriers={len(files)} vault files opened={len(vault)}")
@@ -513,8 +527,9 @@ def killed(run):
         return
     if any("job" not in events for events in working.values()):
         raise Undecided("the core was killed before the courier had its job")
-    wiped = all("wiped value" in events for events in working.values())
-    yield verdict(wiped, "(5)", f"couriers={len(working)} value wiped={wiped}")
+    missing = [wipe for wipe in WIPES if any(wipe not in e for e in working.values())]
+    text = f"couriers={len(working)} wipes missing: {', '.join(missing) or 'none'}"
+    yield verdict(not missing, "(5)", text)
     left = set(working) & running
     yield verdict(not left, "(5)", f"couriers still in the process list={len(left)}")
     if not left:
@@ -561,8 +576,11 @@ def launches(jobs, couriers):
     connected = [int(job["ready"]) - int(job["connected"]) for job in jobs if job["ready"] != "-"]
     yield ("record", "(8)", spread("connect to ready", connected))
     starts = sorted(events[0][0] for events in couriers.values())
-    gaps = [later - earlier for earlier, later in zip(starts, starts[1:])] or [0]
-    yield ("record", "(7)", spread("between two starts", gaps))
+    gaps = [later - earlier for earlier, later in zip(starts, starts[1:])]
+    if gaps:
+        yield ("record", "(7)", spread("between two starts", gaps))
+    else:
+        yield ("record", "(7)", f"courier starts={len(starts)}: no gap between two was measured")
 
 
 def burst(run):
@@ -606,7 +624,7 @@ def waits(jobs, item):
     for job in jobs:
         sessions.setdefault(job["session"], []).append(job)
     for session, own in sorted(sessions.items()):
-        placed = sorted((int(j["asked"]), int(j["slot"])) for j in own if j["slot"] != "-")
+        placed = [(int(j["asked"]), int(j["slot"])) for j in own if j["slot"] != "-"]
         busy = [job["outcome"] for job in own if job["outcome"].startswith("busy ")]
         kinds = ", ".join(sorted(set(busy)))
         text = f"session {session}: jobs={len(own)} busy={len(busy)} {kinds}"
@@ -614,8 +632,12 @@ def waits(jobs, item):
         if placed:
             times = [slot - asked for asked, slot in placed]
             yield ("record", item, f"session {session}: {spread('wait', times)}")
-            slots = [slot for _, slot in placed]
-            order = "yes" if slots == sorted(slots) else "no"
+            if any(a < c and b > d for a, b in placed for c, d in placed):
+                order = "no"
+            elif len({asked for asked, _ in placed}) < len(placed):
+                order = "not told for requests of one millisecond"
+            else:
+                order = "yes"
             yield ("record", item, f"session {session}: places in order of arrival: {order}")
 
 
@@ -690,6 +712,16 @@ def judge(folder):
     return lines
 
 
+def printable(text):
+    """Returns the text with each character that is not printable ASCII written as an escape.
+
+    Parts of the evidence come from programs under test, and a person reads it in a terminal.
+    """
+    return "".join(
+        c if " " <= c <= "~" else c.encode("unicode_escape").decode("ascii") for c in text
+    )
+
+
 def main(arguments):
     """Prints the verdicts of one run and returns the exit status."""
     if len(arguments) != 1:
@@ -697,7 +729,7 @@ def main(arguments):
         return 2
     lines = judge(arguments[0])
     for line in lines:
-        print("\t".join(line))
+        print("\t".join(printable(part) for part in line))
     words = {line[0] for line in lines}
     return 1 if "fail" in words else 2 if "undecided" in words else 0
 

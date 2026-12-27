@@ -32,6 +32,8 @@ One job of `ROOT/jobs`. `admin-run.sh` writes it, the core and the agent read it
 - **Setting of the core**, `ROOT/core.setting`, one line: the couriers that may run at once, the share of one session, the longest wait for a place in milliseconds, and the uid of the account that the sockets serve, with spaces between them.
 - **Commands to the core**, one per connection: `SESSION JOB` on `agent.sock`, where `SESSION` is a number and `JOB` the name of a `send` job; `update JOB`, `backup` or `restore` on `owner.sock`. The answer is one line, the outcome below.
 - **Plan of the agent**: `START SOCKET COMMAND`, where `START` counts from the start of the agent.
+- **Commands of the agent**, with the records on standard output: `load RUN_FOLDER PLAN`, `squat SOCKET CONNECTIONS`, `push SOCKET JOB` and `direct JOB VALUE EVENTS`, where `VALUE` is the file of the secret value and `EVENTS` the file to which the exchange adds its events in the form of `courier.log`. `planted RECORD` is the program of the courier's launchd job and adds its record to the file. `leave SOCKET GO RECORD` starts `keep RECORD`, which adds to that file.
+- **Test server**: `ADDRESS:PORT STEPS LOG`, and `keep` as a fourth argument to write the request of a connection to `LOG.1`. It adds one line to `LOG` for each connection.
 - **Steps of the hostile courier**: `open PATH`, `connect PATH`, `dial ADDRESS:PORT`, `signal PID`, `attach PID`, `task-port PID`, `second-job`, `exchange`, `deaf` or `hold MILLISECONDS`.
 
 ## Record of the core
@@ -77,4 +79,5 @@ With tabs between the columns.
 
 - **Requests** (`agent.tsv` and other records of a plan), in the order of the plan: `SENT ANSWERED SOCKET COMMAND ANSWER`. The first two are times. `ANSWER` is an outcome of the core, or `error KIND` when no answer came.
 - **A peer in the place of the courier** (`squat.tsv`), one line for each connection: `TIME BYTES END`. The listener that ends early (`leave`) first writes the lines `listening PID` and `accepted`. `BYTES` counts what the core sent, and `END` is `closed` or the error.
+- **A push to the courier** (`push.tsv`), one line for each push: `TIME BYTES END`, as for a peer in the place of the courier. `BYTES` counts what the courier sent.
 - **A direct request** (`direct.tsv`): `MILLISECONDS ANSWER`, with the answer in the form of an outcome of the core.
