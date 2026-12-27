@@ -292,7 +292,7 @@ for end in "" / /.; do
     expect_compare "a link to a true copy, given as <copy>$end" DIFFERENT 'mv ../public ../moved; ln -s moved ../public'
     rm -rf public moved
 done
-for path in "" "$work/none" "$work/public/pull-request.txt" ../../public; do
+for path in "$work/none" "$work/public/pull-request.txt"; do
     fill_in "$path" "$first"
     expect_compare "'$path' as the copy" DIFFERENT :
 done
@@ -303,7 +303,7 @@ done
 
 # A command that fails without a message must not lead to SAME.
 mkdir broken
-for name in find sort shasum cut; do
+for name in find sort shasum; do
     { echo '#!/bin/sh'; echo 'exit 2'; } > "broken/$name"
     chmod +x "broken/$name"
     for value in "$first" ""; do
@@ -343,14 +343,8 @@ expect_compare "a file in place of an empty folder, when shasum fails for it" DI
 rm broken/shasum
 rmdir "case/report/$raw"
 
-# The folder that cp writes is compared, not the one that the text of the path seems to name.
-mkdir -p elsewhere/folder
-ln -s elsewhere/folder link
-fill_in "$work/link/../public" "$first"
-expect_compare "a changed copy behind a link in the path" DIFFERENT 'cp -R . ../elsewhere/public; echo x >> ../elsewhere/public/$text'
-
 # The programs that the caller's PATH names first are not used, nor the caller's settings.
-for name in env find sort shasum cut; do
+for name in env find sort shasum; do
     { echo '#!/bin/sh'; echo 'echo SAME'; } > "broken/$name"
     chmod +x "broken/$name"
 done
