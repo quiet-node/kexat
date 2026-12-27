@@ -18,6 +18,7 @@ PROGRAM = judge.OWN_FILES[0]
 FACTS = {
     "build": "tcp", "sha256": "0" * 64, "macos": "25A1", "setting": "8 4 10000",
     "core_uid": CORE, "courier_uid": COURIER, "client_uid": CLIENT, "launch_wait": "false",
+    "searched_for": "text, hex, base64",
 }
 # A setting that gives the agents two places.
 TWO_PLACES = "3 1 10000"
@@ -111,6 +112,8 @@ class JudgeTest(unittest.TestCase):
         core = {"core.log": [job()]}
         self.assert_good("genuine", core)
         self.assert_good("genuine", core, build="tls-system-ring")
+        forms = "the files of the run were searched for the value only as text, hex, base64"
+        self.assertIn(("record", "genuine", forms), self.judge("genuine", core))
         self.assert_open("genuine", core, build="tcp-hostile")
         self.assert_open("genuine", core, build="tcp2")
         self.assert_open("genuine", {})
@@ -592,6 +595,11 @@ class JudgeTest(unittest.TestCase):
         self.assert_bad(*run(packets=(control, other, control), dropped=10), **address)
 
     def test_killed(self):
+        memory = ("undecided", "(5)", "no run searches the courier's memory for the value")
+        search = "processes that show the value after the kill="
+        found = {"value_hits": 0, "value_hits_control": 1, "value_hits_environment": 1,
+                 "value_sent": "yes"}
+
         def files(*events, left=("1",), after="status 200", answer=""):
             return {
                 "courier.log": courier(901, *events),
@@ -600,31 +608,62 @@ class JudgeTest(unittest.TestCase):
                 "after.tsv": [f"1\t2\tagent.sock\t0 basic\t{after}"],
             }
 
-        found = {"value_hits": 0, "value_hits_control": 1}
+        def lines(files, **facts):
+            return self.judge("killed", files, **{**found, **facts})
+
+        def words(*arguments, **facts):
+            """Returns the words of the run without the line on the memory, which is always open."""
+            return {line[0] for line in lines(*arguments, **facts) if line != memory}
+
+        def searched(**facts):
+            """Returns the line on the process search of a run that is good otherwise."""
+            (line,) = [line for line in lines(files(*end), **facts) if line[2].startswith(search)]
+            return line
+
         end = ("ready", "job", *judge.WIPES, "exit core-closed")
-        self.assert_good("killed", files(*end), **found)
-        self.assert_good("killed", files(*end, answer="error ConnectionReset"), **found)
+        for answer in ("", "error ConnectionReset"):
+            self.assertIn(memory, lines(files(*end, answer=answer)))
+            self.assertEqual(words(files(*end, answer=answer)), {"pass", "record"})
+        wiped = "wipes missing: none, by the courier's own record"
+        self.assertIn(("pass", "(5)", wiped), lines(files(*end)))
+        for text in ("no run searches the memory of a courier for the value",
+                     "the wipe is shown only by the courier's own record (item (5))"):
+            self.assertIn(text, judge.NOT_SHOWN)
         for wipe in judge.WIPES:
             with self.subTest(missing=wipe):
                 rest = [event for event in end if event != wipe]
-                self.assert_bad("killed", files(*rest), **found)
-        self.assert_bad("killed", files("ready", "job", "exit core-closed"), **found)
-        self.assert_bad("killed", files(*SERVED), **found)
-        self.assert_bad("killed", files(*end, left=["1", " 901"]), **found)
-        self.assert_bad("killed", files("ready", "job", "sent", left=["1", "901"]), **found)
-        self.assert_open("killed", files("ready", "job", "sent"), **found)
-        self.assert_bad("killed", files(*end), value_hits=1, value_hits_control=1)
-        self.assert_open("killed", files(*end), value_hits=0, value_hits_control=0)
-        self.assert_open("killed", files("ready", "exit core-closed"), **found)
-        for left in ((), ("7", "8")):
-            self.assert_open("killed", files(*end, left=left), **found)
-        self.assert_open("killed", files(*end, after="error ConnectionRefused"), **found)
-        # A core that answered, or that was still there, was not killed in the middle of the job.
-        for answer in ("status 200", "failure Upstream(CourierEnded)", "error TimedOut"):
-            self.assert_open("killed", files(*end, answer=answer), **found)
+                self.assertIn("fail", words(files(*rest)))
+        for bad in (files("ready", "job", "exit core-closed"), files(*SERVED),
+                    files(*end, left=["1", " 901"]),
+                    files("ready", "job", "sent", left=["1", "901"])):
+            self.assertIn("fail", words(bad))
         two = files(*end)
         two["courier.log"] += courier(902, *end)
-        self.assert_open("killed", two, **found)
+        # A core that answered, or that was still there, was not killed in the middle of the job.
+        for unknown in (
+            files("ready", "job", "sent"), files("ready", "exit core-closed"), two,
+            files(*end, left=()), files(*end, left=("7", "8")),
+            files(*end, after="error ConnectionRefused"),
+            *(files(*end, answer=answer)
+              for answer in ("status 200", "failure Upstream(CourierEnded)", "error TimedOut")),
+        ):
+            seen = words(unknown)
+            self.assertIn("undecided", seen)
+            self.assertNotIn("fail", seen)
+        # A search that finds nothing counts only with both controls and with the value sent.
+        self.assertEqual(searched(), ("pass", "(5)", f"{search}0"))
+        for facts, gap in (
+            ({"value_hits_control": 0}, "does not find the value planted in: arguments"),
+            ({"value_hits_environment": 0}, "does not find the value planted in: environment"),
+            ({"value_sent": "no"}, "no server got the value of this run"),
+        ):
+            with self.subTest(facts):
+                self.assertEqual(searched(**facts)[0], "undecided")
+                self.assertTrue(searched(**facts)[2].endswith(gap))
+                self.assertEqual(searched(value_hits=1, **facts)[0], "fail")
+        for name in found:
+            with self.subTest(empty=name):
+                self.assertNotIn("pass", words(files(*end), **{name: ""}))
 
     def test_deaf(self):
         def run(end, after, left=("1",), answer=""):

@@ -104,6 +104,12 @@ kill_child() { # id
   done
   return 1
 }
+# The servers and the other processes that this script started and that still run.
+end_servers() {
+  local child
+  for child in $(jobs -pr); do kill "$child"; done
+}
+no_servers() { [ -z "$(jobs -pr)" ]; }
 fact() { printf '%s\t%s\n' "$1" "$2" >>"$OUT/run.partial" || stop "cannot record $1"; }
 # Records what a command prints. A command that fails anywhere, or prints nothing, ends the run, so that
 # no half answer and no error text counts as a measured value.
@@ -160,12 +166,35 @@ make_value() {
     [[ $(cat "$VALUE") =~ ^throwaway-[0-9a-f]{32}$ ]]
 }
 give_value() { (umask 077 && as_core tee "$ROOT/data/value" <"$VALUE" >/dev/null); }
-# Whether no file of the run holds the value. A person takes these files out of the guest, so only the
-# status that says "searched and not found" counts, and an empty value would find nothing.
+# The forms of the value that the search below looks for, one on each line: the text, hexadecimal and
+# base64. Base64 writes three bytes as four characters, so its text depends on how many bytes stand
+# before the value. Each of the three cases starts at another bit of the value, and characters that
+# also depend on a byte outside the value are left out.
+value_forms() {
+  cat "$VALUE" && echo && od -An -v -tu1 "$VALUE" | awk '
+    {for (i = 1; i <= NF; i++) byte[n++] = $i}
+    END {
+      if (!n) exit 1
+      for (i = 0; i < n; i++) printf "%02x", byte[i]
+      print ""
+      digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+      for (first = 0; first < 6; first += 2) {
+        for (bit = first; bit + 6 <= 8 * n; bit += 6) {
+          at = int(bit / 8)
+          pair = byte[at] * 256 + byte[at + 1]
+          printf "%s", substr(digits, int(pair / 2 ^ (10 - bit % 8)) % 64 + 1, 1)
+        }
+        print ""
+      }
+    }'
+}
+# Whether no file of the run holds the value in one of these forms. A person takes these files out of the
+# guest, so only the status that says "searched and not found" counts, and an empty value would find
+# nothing. The search takes capital letters as small ones, for hexadecimal in capitals.
 no_value_in_records() {
   [ -s "$VALUE" ] || return 1
-  grep -rqF -f "$VALUE" "$OUT"
-  [ $? = 1 ]
+  value_forms | grep -rqiF -f /dev/stdin "$OUT"
+  [[ ${PIPESTATUS[*]} == "0 1" ]]
 }
 
 # The job files, in the format of FORMATS.md.
@@ -195,21 +224,24 @@ ask() { # name of the record, plan
 READ='read-head'
 ANSWER='text HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok'
 listens() { lsof -nP -a -p "$1" -iTCP -sTCP:LISTEN | grep -q LISTEN; }
-serve() { # name, address:port, steps, [keep, for the request of the first connection]
-  local log
+# With `keep`, the request of the first connection is a file of the run. With `private`, it is not: it
+# holds the value, so it stays in ROOT/test, closed to other accounts, until the cleanup removes it.
+serve() { # name, address:port, steps, [keep or private]
+  local log="$OUT/$1.log" mode=644 file
+  if [ "${4-}" = private ]; then log="$ROOT/test/$1.log" mode=600; fi
   printf '%s\n' "$3" >"$OUT/$1.steps" || stop "cannot write the steps of the server $1"
-  for log in "$OUT/$1.log" ${4:+"$OUT/$1.log.1"}; do
-    install -m 644 -o "$SUDO_UID" -g wheel /dev/null "$log" || stop "cannot make the log of the server $1"
+  for file in "$log" ${4:+"$log.1"}; do
+    install -m "$mode" -o "$SUDO_UID" -g wheel /dev/null "$file" || stop "cannot make the log of the server $1"
   done
-  become "$SUDO_UID" "$SUDO_GID" "$ROOT/bin/test-server" "$2" "$OUT/$1.steps" "$OUT/$1.log" ${4:+"$4"} &
+  become "$SUDO_UID" "$SUDO_GID" "$ROOT/bin/test-server" "$2" "$OUT/$1.steps" "$log" ${4:+keep} &
   wait_for 5 listens "$!" || stop "the server $1 does not listen"
 }
 serve_good() {
   serve good "127.0.0.1:$GOOD" "$READ"$'\n'"$ANSWER"
   send_job basic 127.0.0.1 127.0.0.1 "$GOOD" 01
 }
-serve_slow() { # the steps after the head of the request
-  serve slow "127.0.0.1:$SLOW" "$READ"$'\n'"$1"
+serve_slow() { # the steps after the head of the request, [private]
+  serve slow "127.0.0.1:$SLOW" "$READ"$'\n'"$1" ${2:+"$2"}
   send_job slow 127.0.0.1 127.0.0.1 "$SLOW" 01
 }
 serve_update() { # [keep]
@@ -645,16 +677,25 @@ kill_core_in_flight() {
 
 run_killed() {
   local planted
-  serve_slow hold
+  serve_slow hold private
   serve_good
   kill_core_in_flight sent
   sleep 1
   list_processes
   fact_from value_hits value_hits
+  # The list must show the value in the arguments and in the environment of a process, or it says nothing
+  # about that place.
   perl -e 'sleep 30' "$(cat "$VALUE")" &
   planted=$!
   sleep 1
   fact_from value_hits_control value_hits
+  kill_child "$planted"
+  wait "$planted" 2>/dev/null
+  # The system can hide the environment of its own programs (cs_restricted in kern_sysctl.c,
+  # xnu-12377.1.9, read 2026-12-27). So a program with the same kind of signature as the courier has it.
+  THROWAWAY=$(cat "$VALUE") serve planted 127.0.0.1:18087 hold
+  planted=$!
+  fact_from value_hits_environment value_hits
   kill_child "$planted"
   wait "$planted" 2>/dev/null
   collect courier.log courier.log
@@ -662,6 +703,10 @@ run_killed() {
   launchctl kickstart "system/$LABEL.core" && wait_for 10 [ -S "$ROOT/run/agent.sock" ] ||
     stop "the core does not start again"
   ask after "0 agent.sock 1 basic"
+  # Whether the courier held the value that the searches look for. The server may write the request only
+  # when its connection ends.
+  fact value_sent "$(yes_no wait_for 5 grep -qF -f "$VALUE" "$ROOT/test/slow.log.1")"
+  collect slow.log slow.log
 }
 
 run_deaf() {
@@ -726,8 +771,8 @@ undo() {
   if [ -n "${HOLDER:-}" ]; then as_uid "${HOLDER[@]}"; fi
   unload courier || left "the courier job is still loaded"
   unload core || left "the core job is still loaded"
-  # The servers and the other processes that this script started and that still run.
-  for item in $(jobs -pr); do kill "$item"; done
+  end_servers
+  wait_for 10 no_servers || left "a server or another program of the check still runs"
   # A courier that does not hear its core ends at its total deadline of 55 seconds.
   wait_for 60 no_courier || left "a courier still runs"
   for item in $ADDRESSES; do
@@ -752,7 +797,9 @@ undo() {
     echo "NOTE | $CHECK | the files of this run can hold the throwaway value: do not take $OUT out of the guest"
   fi
   rm -f "${VALUE:?}" "${ROOT:?}/test/direct-value" "${ROOT:?}/test/direct" "${ROOT:?}/test/planted"
-  rm -f "${ROOT:?}/test/kept" "${ROOT:?}/test/go"
+  rm -f "${ROOT:?}/test/kept" "${ROOT:?}/test/go" "${ROOT:?}/test/slow.log" "${ROOT:?}/test/slow.log.1"
+  as_core rm -f "${ROOT:?}/data/value" "${ROOT:?}/backup/value" ||
+    left "the folders of the core can still hold the throwaway value"
   if [ -z "$LEFT" ]; then rmdir "$ROOT/test/running"; fi
 }
 
@@ -814,11 +861,16 @@ if ! wait_for 40 no_courier; then
     *) stop "a courier does not end" ;;
   esac
 fi
+step "stop the servers, so that no file of the run changes after the search for the value"
+end_servers
+wait_for 10 no_servers || stop "a server does not end"
 step "collect the records"
 for log in core courier; do
   [ -e "$OUT/$log.log" ] || collect "$log.log" "$log.log"
 done
 no_value_in_records || stop "a file of the run holds the throwaway value, or the search for it failed"
+# A value in any other form would not be found, so the record names the forms.
+fact searched_for "text, hex, base64"
 # judge.py finds no run.tsv in the folder of a run that did not come this far.
 mv "$OUT/run.partial" "$OUT/run.tsv" || stop "cannot finish the record"
 echo "Done. Judge it without sudo: python3 \"$HERE/judge.py\" \"$OUT\""
