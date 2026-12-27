@@ -39,7 +39,8 @@ noticed. Other code that `unittest` leaves out, such as a function that gets its
 the tests run, is not looked for. A returned value is not noticed in the function of a
 `FunctionTestCase`, nor when the file turns off the warning of Python for it while its tests
 run. Finding no shell test to run is a failure. A test has no time limit of its own, only that
-of the job.
+of the job. No test gets BASH_ENV or ENV, the variables that name a file for a shell to read
+first.
 
 With --macos the run is that of the macOS job (ADR 0054, amendment of 2026-12-27). It runs the
 tests of ON_MACOS and no other, and NOT_RUN does not count. A test of the list that is missing
@@ -99,6 +100,8 @@ NO_CARGO = "no accepted record admits cargo and outside packages for this job (A
 NO_RESULT = "A green run is no spike result, no checked test vector and no evidence for the cryptography gate (ADR 0042)."
 SHELLS = {b"#!/bin/sh": "sh", b"#!/bin/bash": "bash"}
 REGULAR = (b"100644", b"100755")
+# A shell reads the file that one of these names before a script, and so before the checks of a test.
+STARTUP_FILES = ("BASH_ENV", "ENV")
 FOLDER = b"040000"
 # The line break, the tab, printable ASCII and the one other letter that the files use.
 PLAIN = r"\n\t -~\u00e9"
@@ -270,6 +273,7 @@ def run(command):
     try:
         with subprocess.Popen(
             command,
+            env={name: value for name, value in os.environ.items() if name not in STARTUP_FILES},
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

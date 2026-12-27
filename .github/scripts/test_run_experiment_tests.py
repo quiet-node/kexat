@@ -144,6 +144,19 @@ class ScriptTests(ExperimentTests):
         status, output = self.run_check()
         self.assertEqual(status, 0, output)
 
+    def test_no_test_gets_a_start_up_file_of_the_shell(self):
+        # A file that BASH_ENV or ENV names runs before a script and can change what its commands are.
+        self.write("startup", 'echo "FAILED: the start-up file ran"\n')
+        script = '#!/bin/{}\n[ -z "${{BASH_ENV+set}}${{ENV+set}}" ] && echo "ok: neither is set" || echo "FAILED: one is set"\n'
+        self.write("experiments/test-a.sh", script.format("sh"))
+        self.write("experiments/test-b.sh", script.format("bash"))
+        self.write("experiments/test_c.py", "import os\nimport unittest\n\n\nclass C(unittest.TestCase):\n    def test_c(self):\n        self.assertEqual({'BASH_ENV', 'ENV'} & set(os.environ), set())\n")
+        startup = str(self.root / "startup")
+        with mock.patch.dict(os.environ, {"BASH_ENV": startup, "ENV": startup}):
+            status, output = self.run_check()
+        self.assertEqual(status, 0, output)
+        self.assertIn("3 passed, 0 failed, 0 not run", output)
+
     def test_output_that_is_no_text_and_names_no_failed_check_passes(self):
         self.write("experiments/test-a.sh", "#!/bin/sh\nprintf 'ok: \\377\\nFAILED two\\nnot FAILED: two\\n'\n")
         status, output = self.run_check()
