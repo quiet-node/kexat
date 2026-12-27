@@ -33,7 +33,7 @@ One job of `ROOT/jobs`. `admin-run.sh` writes it, the core and the agent read it
 - **Commands to the core**, one per connection: `SESSION JOB` on `agent.sock`, where `SESSION` is a number and `JOB` the name of a `send` job; `update JOB`, `backup` or `restore` on `owner.sock`. The answer is one line, the outcome below.
 - **Plan of the agent**: `START SOCKET COMMAND`, where `START` counts from the start of the agent.
 - **Commands of the agent**, with the records on standard output: `load RUN_FOLDER PLAN`, `squat SOCKET CONNECTIONS`, `push SOCKET JOB` and `direct JOB VALUE EVENTS`, where `VALUE` is the file of the secret value and `EVENTS` the file to which the exchange adds its events in the form of `courier.log`. `planted RECORD` is the program of the courier's launchd job and adds its record to the file. `leave SOCKET GO RECORD` starts `keep RECORD`, which adds to that file.
-- **Test server**: `ADDRESS:PORT STEPS LOG`, and `keep` as a fourth argument to write the request of a connection to `LOG.1`. It adds one line to `LOG` for each connection.
+- **Test server**: `ADDRESS:PORT STEPS LOG`, and `keep` as a fourth argument to write the request of a connection to `LOG.1`. It adds one line to `LOG` for each connection. In `killed` that request holds the secret value, so `LOG.1` of its server is no file of the run and only the server's account can read it.
 - **Steps of the hostile courier**: `open PATH`, `connect PATH`, `dial ADDRESS:PORT`, `signal PID`, `attach PID`, `task-port PID`, `second-job`, `exchange`, `deaf` or `hold MILLISECONDS`.
 
 ## Record of the core
@@ -93,6 +93,7 @@ With tabs between the columns.
 | Fact | Check | Value |
 |---|---|---|
 | `check`, `build`, `sha256`, `macos` | every one | The check that judges the run, the build of the courier, its checksum and the version of the system |
+| `searched_for` | every one | The forms of the value that the script searched the files of the run for and did not find |
 | `setting` | every one | Couriers at once, share of one session and longest wait in milliseconds, with spaces |
 | `core_uid`, `courier_uid`, `client_uid` | every one | Three different uids, none of them 0 |
 | `launch_wait` | `genuine` | `inetdCompatibility.Wait` of the courier's launchd job: `false` or `true` |
@@ -104,5 +105,6 @@ With tabs between the columns.
 | `closed_socket` | `pushed` | The outcome of a push before the socket is open to all |
 | `counted_start`, `counted_end`, `proxy_start`, `proxy_end` | `address` | The connections that the listeners counted before and after the jobs |
 | `control_address` | `phases` | The address of the control connection, as `tcpdump` writes it |
-| `value_hits`, `value_hits_control` | `killed` | Processes that show the value, without and with a planted one |
+| `value_hits`, `value_hits_control`, `value_hits_environment` | `killed` | Processes that show the value: without a planted one, with one in the arguments of a process, and with one in its environment |
+| `value_sent` | `killed` | `yes` when the request that the slow server got held the value of this run, or `no` |
 | `total_ms` | `deaf` | The total time of the job |

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pure checks of the hosted cargo jobs for the F2/S-6 and SA/S-12 experiment crates (ADR 0054, amendment of 2026-12-25, "What the jobs check", and ADR 0044, amendment of 2026-12-25).
+"""Pure checks of the hosted cargo jobs for the F2/S-6 and SA/S-12 experiment crates (ADR 0054, amendment of 2026-12-25, "What the jobs check", and ADR 0044, amendment of 2026-12-25), and of the lock-file job for the crate list (ADR 0054, amendment of 2026-12-27).
 
 Reads the entries, the lock file, the record of the reading and the manifests as bytes and decides; it starts no program and opens no connection. run_experiment_crates.py calls it. `read_entries` and `decide` return what they find; every other check raises CheckError with its reason, also when it cannot decide. A TOML value of another type than Cargo gives it can raise another exception, which stops the job without that reason.
 """
@@ -10,6 +10,8 @@ import re
 import tomllib
 
 FOLDERS = ("experiments/F2-S-6", "experiments/SA-S-12")
+# Folders that only the lock-file job takes (ADR 0054, amendment of 2026-12-27). The build job does not look into them.
+LOCK_ONLY = ("third_party/crypto-crates/lock",)
 ENTRIES = ".github/experiment-crates.toml"
 BUILD, PASS, FAIL = "build", "pass", "fail"
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
@@ -144,9 +146,19 @@ def check_manifest(data):
     need(isinstance(parse(data, "the manifest").get("workspace"), dict), "the manifest has no [workspace] table of its own")
 
 
+def check_list_manifest(data):
+    """Stop unless the manifest of the crate list takes each dependency from crates.io, at one version, and holds nothing that names another source."""
+    document = parse(data, "the manifest")
+    need(set(document) <= {"package", "workspace", "dependencies"} and isinstance(document.get("package"), dict) and document.get("workspace") == {}, "the manifest of the crate list holds more than a package, an empty workspace and dependencies")
+    dependencies = document.get("dependencies", {})
+    need(isinstance(dependencies, dict) and all(
+        isinstance(value, dict) and set(value) <= {"version", "default-features", "features"} and str(value.get("version", ""))[:1] == "=" and FULL_VERSION.fullmatch(value["version"][1:])
+        for value in dependencies.values()), "a dependency of the crate list is not one version from crates.io")
+
+
 def read_typed(folder, updates):
     """Return the arguments (name@current, new) for each `cargo update` from the typed text `name@current=new ...`, none of which can be an option of cargo."""
-    need(folder in FOLDERS, "the typed workspace is not one of the two")
+    need(folder in FOLDERS + LOCK_ONLY, "the typed workspace is not one of the three")
     result = []
     for item in updates.split():
         name, _, versions = item.partition("@")
@@ -195,9 +207,14 @@ def read_record(data):
     return record
 
 
+def comparable(name):
+    """Return the package name in the form in which names that a reader can take for one another are equal."""
+    return name.lower().replace("_", "-")
+
+
 def check_lock_file(data, packages):
-    """Stop unless the lock file holds only the keys, tables and fields that this function reads or knows, each value of its type and each package once, so that Cargo cannot take a package from another place in it, and unless every outside package of the lock file comes from crates.io with a checksum and the record names the same ones, and no other package carries a name that ADR 0044 lists. Whether a copy of such a package stands in the repository under another name stays with the review of the entry."""
-    outside, seen, listed = {}, set(), {label.split()[0] for label in ADMITTED | NEVER_COMPILED}
+    """Stop unless the lock file holds only the keys, tables and fields that this function reads or knows, each value of its type and each package once, so that Cargo cannot take a package from another place in it, and unless every outside package of the lock file comes from crates.io with a checksum and the record names the same ones, and no other package carries a checksum or a name that ADR 0044 lists, in any letter case and with "-" and "_" read as one. Whether a copy of such a package stands in the repository under another name stays with the review of the entry."""
+    outside, seen, listed = {}, set(), {comparable(label.split()[0]) for label in ADMITTED | NEVER_COMPILED}
     document, texts = parse(data, "the lock file"), {"name", "version", "source", "checksum"}
     found = document.get("package", [])
     need(
@@ -209,7 +226,8 @@ def check_lock_file(data, packages):
     for package in found:
         label = f"{package['name']} {package['version']}"
         if "source" not in package:
-            need(package["name"] not in listed, f"{label}: a package without a source carries the name of a package that ADR 0044 lists")
+            need(comparable(package["name"]) not in listed, f"{label}: a package without a source carries the name of a package that ADR 0044 lists")
+            need("checksum" not in package, f"{label}: a package without a source has a checksum")
         else:
             need(package["source"] == CRATES_IO, f"{label}: the source in the lock file is not crates.io")
             need("checksum" in package, f"{label}: no checksum in the lock file")
