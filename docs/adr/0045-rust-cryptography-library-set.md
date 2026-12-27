@@ -541,7 +541,7 @@ Item 5 of the amendment of 2026-12-26 asks for a list of what Kexat's code may u
 **Requirements and constraints.**
 
 - The list allows only what an accepted ADR admits, and only what release 0.1 needs (IMPLEMENTATION_PLAN 3.6).
-- Each rule names the case that nothing else catches, and its check.
+- A rule is written only where a mistake would otherwise pass unnoticed, and it has a named check.
 - No new third-party tool (ADR 0054) and no new security claim (SEC section 11).
 
 **Options considered.**
