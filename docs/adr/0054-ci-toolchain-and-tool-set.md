@@ -654,7 +654,7 @@ Line numbers are those of commit `a457d89`. The stops of `test-guest.sh` and `te
 ### Conditions 2 to 5
 
 - **No root.** No test calls `sudo`: `test-guest.sh` puts a stand-in in its place (`:79`), and `test-scripts.sh` only reads the scripts for the word (from `:800`).
-- **No install.** The tests write in their temporary folders and install nothing. Each test gives every shell that it starts a `TMPDIR` in its own folder, and ends when that did not take. On macOS three things may still write elsewhere in the temporary space of the system: bash 3.2 does not use `TMPDIR` for here-documents, so the shells write those short-lived files to the temporary folder of the system (read in the source of bash 3.2 on 2026-12-27, not seen in a run); the shell that runs a test starts before `TMPDIR` is set; and `mktemp -d` without a template may use the per-user temporary folder whatever `TMPDIR` says (UNVERIFIED).
+- **No install.** The tests write in their temporary folders and install nothing. Each test gives every shell that it starts a `TMPDIR` in its own folder, and ends when that did not take. On macOS three things may still write elsewhere in the temporary space of the system: bash 3.2 does not use `TMPDIR` for here-documents, so the shells write those short-lived files to the temporary folder of the system (VERIFIED 2026-12-27 in the source of bash 3.2 that Apple publishes: `redir.c` asks for the file without the flag with which `lib/sh/tmpfile.c` reads `TMPDIR`; not seen in a run); the shell that runs a test starts before `TMPDIR` is set; and `mktemp -d` without a template may use the per-user temporary folder whatever `TMPDIR` says (UNVERIFIED).
 - **No secret.** Every value is made up or generated in the run. No test opens a network connection: in `test-host.sh`, `curl` and `ssh` are stand-ins, and the other two tests call no network program.
 - **Hosted job.** The conditions of the job below.
 
@@ -666,8 +666,8 @@ Item 1 admits the POSIX shell utilities as a group, `sh` among them, and `mktemp
 |---|---|---|
 | `bash` | `test-guest.sh`, `test-scripts.sh` | Runs the test and the scripts, or parts of scripts, that it tests |
 | `perl`, the modules it comes with only | `test-scripts.sh` | Runs `probe.pl` on files of the temporary folder |
-| `shasum`, a Perl program | `test-scripts.sh` | SHA-256 of files of the temporary folder, in the test and in the lines it runs; it is a Perl program, so the `perl` of the image runs it, admitted for that too |
-| `stat` | `test-scripts.sh` | Reads modes and file numbers of files of the temporary folder |
+| `shasum` | `test-scripts.sh` | SHA-256 of files of the temporary folder, in the test and in the lines it runs; it is a Perl program, so the `perl` of the image runs it, admitted for that too |
+| `stat` | `test-scripts.sh` | Reads modes, file numbers and the volume number of files of the temporary folder |
 | `seq` | `test-scripts.sh` | Lists of numbers |
 | `uuidgen` | `test-scripts.sh` | A random marker in a stamp file of the temporary folder |
 
