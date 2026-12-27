@@ -503,5 +503,23 @@ class HarnessTest(unittest.TestCase):
         self.assertRegex(HARNESS.read_text(encoding="utf-8"), r"\n  #[^\n]* No Rust test runs[^\n]*\n  experiment-tests:\n")
 
 
+class SharedModuleImportTest(unittest.TestCase):
+    def test_every_script_that_imports_the_shared_module_appends_its_own_folder(self):
+        # Put first, the folder could hide a standard module from every later import.
+        folder = CHECK.parent
+        scripts = [
+            path for path in sorted(folder.glob("*.py"))
+            if not path.name.startswith("test_") and re.search(r"(?m)^from log_text import ", path.read_text(encoding="utf-8"))
+        ]
+        self.assertTrue(scripts)
+        probe = "import runpy, sys\nrunpy.run_path(sys.argv[1])\nprint(sys.path.index(sys.argv[2]) == len(sys.path) - 1)\n"
+        for script in scripts:
+            with self.subTest(script.name):
+                result = subprocess.run(
+                    [sys.executable, "-I", "-B", "-c", probe, str(script), str(folder)], env=ENV, capture_output=True, timeout=120,
+                )
+                self.assertEqual(result.stdout.decode("utf-8", "replace").strip(), "True", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
