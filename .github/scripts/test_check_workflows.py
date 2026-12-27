@@ -114,11 +114,22 @@ jobs:
         run: python3 -I "$RUNNER_TEMP/source/.github/scripts/run_experiment_crates.py" lock
 """
 FIRST_STEPS = EXPERIMENT_JOB.partition("    steps:\n")[2].partition("      - name: Test the experiment scripts\n")[0]
+CRATES_RUN = """\
+        run: |
+          git cat-file -e "$BASE^{commit}"
+          from="$BASE"
+          git cat-file -e "$BASE:$SCRIPT" 2>/dev/null || from="$HEAD"
+          echo "Running $SCRIPT as the commit $from has it. The base commit is $BASE; the head commit's copy runs only when the base has none (first introduction)."
+          git worktree add --quiet --detach "$RUNNER_TEMP/source" "$from"
+          python3 -I "$RUNNER_TEMP/source/$SCRIPT" build "$MAIN" "$BASE" "$HEAD\""""
 CRATES_JOB = f"""\
     name: experiment-crates
     needs: range
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      main: ${{{{ steps.main.outputs.commit }}}}
+      admitted: ${{{{ steps.check.outputs.admitted }}}}
     steps:
 {FIRST_STEPS.partition("          fetch-depth: 0")[0]}\
           ref: refs/heads/main
@@ -129,18 +140,31 @@ CRATES_JOB = f"""\
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
 {FIRST_STEPS}\
       - name: Check the experiment crates
+        id: check
         env:
           MAIN: ${{{{ steps.main.outputs.commit }}}}
           BASE: ${{{{ needs.range.outputs.base }}}}
           HEAD: ${{{{ needs.range.outputs.head }}}}
           SCRIPT: .github/scripts/run_experiment_crates.py
-        run: |
-          git cat-file -e "$BASE^{{commit}}"
-          from="$BASE"
-          git cat-file -e "$BASE:$SCRIPT" 2>/dev/null || from="$HEAD"
-          echo "Running $SCRIPT as the commit $from has it. The base commit is $BASE; the head commit's copy runs only when the base has none (first introduction)."
-          git worktree add --quiet --detach "$RUNNER_TEMP/source" "$from"
-          python3 -I "$RUNNER_TEMP/source/$SCRIPT" build "$MAIN" "$BASE" "$HEAD\""""
+          TARGET: x86_64-unknown-linux-gnu
+{CRATES_RUN}"""
+MACOS_JOB = f"""\
+    name: experiment-crates-macos
+    needs: [range, experiment-crates]
+    runs-on: ${{{{ needs.experiment-crates.outputs.admitted == 'true' && 'macos-26' || 'ubuntu-24.04' }}}}
+    timeout-minutes: 30
+    steps:
+{FIRST_STEPS.partition("      - name:")[0]}\
+      - name: Assert the python3 version
+        run: python3 -I -c 'import sys; print("python3", sys.version); sys.exit(sys.version_info < (3, 11))'
+      - name: Check the experiment crates
+        env:
+          MAIN: ${{{{ needs.experiment-crates.outputs.main }}}}
+          BASE: ${{{{ needs.range.outputs.base }}}}
+          HEAD: ${{{{ needs.range.outputs.head }}}}
+          SCRIPT: .github/scripts/run_experiment_crates.py
+          TARGET: aarch64-apple-darwin
+{CRATES_RUN}"""
 
 
 def hermetic_env():
@@ -424,7 +448,7 @@ class HarnessTest(unittest.TestCase):
         lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
         head, jobs = lines.split("\njobs:\n")
         self.assertEqual(head, EXPERIMENT_HEAD)
-        for name, expected in (("experiment-tests", EXPERIMENT_JOB), ("experiment-crates", CRATES_JOB)):
+        for name, expected in (("experiment-tests", EXPERIMENT_JOB), ("experiment-crates", CRATES_JOB), ("experiment-crates-macos", MACOS_JOB)):
             job = re.split(r"\n  (?=[^\s#])", jobs.split(f"\n  {name}:\n")[1])[0]
             job = re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job)
             with self.subTest(name):
