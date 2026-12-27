@@ -69,13 +69,17 @@ The four `extra-change` checks (open for writing, create, write an attribute, re
 
 - **Files:**
 
-  - `run.sh`: the probe and the only entry command for the ordinary user. Refuses outside a guest, as root, over SSH, with System Integrity Protection not plainly enabled, and without a fresh stamp from `admin-verify.sh`.
+  - `run.sh`: the probe and the only entry command of the probe for the ordinary user. Refuses outside a guest, as root, over SSH, with System Integrity Protection not plainly enabled, and without a fresh stamp from `admin-verify.sh`.
   - `probe.pl`: makes one direct file system call and prints the system's own error text. Used by `run.sh`.
   - `common.sh`: names, refusals and the listing used by the root steps. Never run by itself.
+  - `checked.sh`: one checksum for each script, for `probe.pl` and for `../host.sh`, as their commands were last read against the stand-ins of the tests. A change ends the tests that start the file until its line is updated. Used by the tests only.
   - `admin-setup.sh`: root. Makes the role account and both folders.
   - `admin-verify.sh`: root. Compares `data/` with the state after setup and writes a one-time stamp.
-  - `test-scripts.sh`: checks parts of `run.sh` and of the admin scripts with stub commands, among them that each script refuses to start outside its allowed environment, and runs `probe.pl` for real on files of a temporary folder; runs on a Mac, since it calls the macOS `stat` and `ls`, and needs no guest, no root and no build: `./test-scripts.sh`.
-- **How to build and run it:** nothing to build. Run command, in this folder in the guest: `./run.sh baseline`, `./run.sh fda` or `./run.sh override`, in the order of the steps below.
+  - `guest.sh`: runs `admin-setup.sh` (the first time only), `admin-verify.sh` and `run.sh` in the order of the steps below, saves their text and packs the results. The owner starts it once for each run; it refuses outside a guest.
+  - `test-guest.sh`: test of `guest.sh`, with stand-ins for the scripts and commands it starts; CI runs it on a GitHub-hosted runner.
+  - `test-scripts.sh`: checks parts of `run.sh` and of the admin scripts with stub commands, among them that `run.sh` and both admin scripts refuse to start outside their allowed environment, and runs `probe.pl` for real on files of a temporary folder; runs on a Mac, since it calls the macOS `stat` and `ls`, and needs no guest, no root and no build: `./test-scripts.sh`. [Where it may run](../README.md): PRD PD-98 and PD-152.
+  - `test-parts.sh`: runs a copy of `test-scripts.sh` on Linux, with stand-ins for `stat` and `ls` and without `probe.pl`, so that a call with no stand-in is seen; CI runs it on a GitHub-hosted runner.
+- **How to build and run it:** nothing to build. Run command, in this folder in the guest: `/bin/bash ./guest.sh baseline`, then `fda`, then `override`, in the order of the steps below. It starts `./run.sh` with the same word.
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
 
 ### Environment
@@ -94,13 +98,15 @@ The four `extra-change` checks (open for writing, create, write an attribute, re
 
 ### Steps
 
-**Before step 1,** the owner writes the private note that [CLEANUP.md](../CLEANUP.md) section 2 describes. The checks after the run compare with it.
+**Before step 1,** the owner writes the private note that [CLEANUP.md](../CLEANUP.md) section 2 describes. The checks after the run compare with it. `host.sh before`, which that section explains, writes most of it, installs UTM and prints the password for the guest.
 
 The exact commands, in order, with the working directory of each:
 
-"Person" is the owner, who types the administrator password of the guest. "Anyone" is whoever sits at the guest. Minutes are estimates for planning, not criteria. No timing is measured here (PRD OQ-107). Use two Terminal windows: window A for the person's root steps, window B for the probe.
+"Person" is the owner, who types the administrator password of the guest. "Anyone" is whoever sits at the guest. Minutes are estimates for planning, not criteria. No timing is measured here (PRD OQ-107). Use one Terminal window of the guest: `guest.sh` runs the root steps and the probe one after the other, and gives up the administrator right with `sudo -k` before each probe. It needs that right again for the check after the probe, so for some minutes after it has ended, a command in the same window can still become administrator without a password. **Each time `guest.sh` has ended, type `sudo -k` in that window before you do anything else there.**
 
-**After every script, save all the text it printed in Terminal before you go on:** Shell, Export Text As, a new file each time in `~/kexat-screen`, for example `step-5.txt`. The line that says why a grant is `unproven` and the error of a failed control are not in the output files that step 13 copies, later steps quit Terminal, and the last step deletes the guest. Step 13 brings the saved text to the host.
+`guest.sh` is started once for each of the three runs, in steps 5, 8 and 11, and it does steps 3, 6, 9 and 12 as part of them. It prints `DONE:` when the run is over. After any other ending read the last lines it printed. `GUEST FINISHED:` means that `guest.sh` starts no further run in this guest, so go on with step 13 and with the table under "How to judge the runs". Otherwise do what the text says, and start the same run again if the text names nothing to do. If the next start ends with the same text, do not try a third time. For a grant that stays `unproven`, go on as step 13 and the last paragraph of "How to judge the runs" say. For anything else, do what that paragraph says after a FAIL, and raise it to maintainers (AGENTS.md section 9) if step 13 cannot be done or if the new guest ends in the same way. If the setup itself did not finish, use a new guest, as step 6 says.
+
+**`guest.sh` saves the text of each script that it starts,** in a new file each time in `~/kexat-screen`, for example `03-baseline-probe.txt`. Only for a script that you start by hand, save it yourself before you go on: Shell, Export Text As, with the next number and a name of the same form. `guest.sh` ends each text with the line `STEP ENDED with status` and a number, and its next call counts a step as done only when that is the last line, with the number 0. A text without that last line, of a step that was broken off or one that you saved by hand, is never a finished step. Its name still counts for the order of the runs, and `CHANGED` in the text of a check or a FAIL in the text of a probe still ends the use of the guest. The line that says why a grant is `unproven` and the error of a failed control are not in the output files that step 13 copies, later steps quit Terminal, and the last step deletes the guest. Step 13 brings the saved text to the host.
 
 1. **Person, 5 minutes.** From the host's separate test account, start a fresh guest whose administrator password is a random throwaway one, made as in step 1 of [QA/S-1](../QA-S-1/README.md). Keep it on paper until the guest is deleted. In the guest log in as the administrator user. Open Safari, Mail and Messages once each and quit them, so that their protected folders exist.
 2. **Anyone, 3 minutes.** Bring this folder into the guest over the network; no shared folder is used. Put in the full hash of the commit that holds the reviewed version of this folder:
@@ -113,7 +119,7 @@ The exact commands, in order, with the working directory of each:
    cd "$HOME/kexat-src/experiments/F3-S3"
    ```
 
-3. **Person, 2 minutes, window A.** Make the tree and check it. The tester must see `SETUP DONE`, then `INTACT`. `sudo -k` ends the cached approval. Copy the number in the `SETUP DONE` line into "Account and spike identity used" (PD-99).
+3. **Person, 2 minutes, at the start of step 5.** `guest.sh baseline` makes the tree and checks it, with the commands below, so go on with step 4 now. The tester must see `SETUP DONE`, then `INTACT`. `sudo -k` ends the cached approval. Copy the number in the `SETUP DONE` line into "Account and spike identity used" (PD-99).
 
    ```bash
    cd "$HOME/kexat-src/experiments/F3-S3"
@@ -123,16 +129,16 @@ The exact commands, in order, with the working directory of each:
    ```
 
 4. **Anyone, 1 minute.** In System Settings, Privacy & Security, check that Terminal is off under Full Disk Access, Accessibility and, on 27.3 or later, System & App Protection Override. Quit Terminal and open it again after any change.
-5. **Anyone, 5 minutes, window B.** Run the baseline. Allow Terminal to control System Events and Finder when macOS asks. If Finder asks for an administrator password, press Cancel. The tester must see `GRANT for mode baseline: proven` and, at the end, five `CLAUSE` lines.
+5. **Person, 5 minutes.** Run the baseline, with steps 3 and 6. Type the administrator password of the guest when `sudo` asks for it, before and after the probe. Allow Terminal to control System Events and Finder when macOS asks. If Finder asks for an administrator password, press Cancel. The tester must see `GRANT for mode baseline: proven` and, at the end, five `CLAUSE` lines.
 
    ```bash
    cd "$HOME/kexat-src/experiments/F3-S3"
-   ./run.sh baseline
+   /bin/bash ./guest.sh baseline
    ```
 
-   If macOS does not let Terminal control one of the two apps, the line `control of another app:` (System Events) or `control finder list: no` (Finder) shows an error with `(-1743)`. The grant can still be `proven`, but without System Events step 11 stays `unproven`, and without Finder its three checks stay INCONCLUSIVE. Go back: in System Settings, Privacy & Security, Automation, turn on System Events and Finder under Terminal, do step 6 for a fresh stamp, then repeat this step.
+   If macOS does not let Terminal control one of the two apps, the line `control of another app:` (System Events) or `control finder list: no` (Finder) shows an error with `(-1743)`. The grant can still be `proven`, but without System Events step 11 stays `unproven`, and without Finder its three checks stay INCONCLUSIVE. Go back: in System Settings, Privacy & Security, Automation, turn on System Events and Finder under Terminal, then repeat this step: `guest.sh` makes sure of a fresh stamp first.
 
-6. **Person, 1 minute, window A.** Check the tree again. The tester must see `INTACT`. If it prints `CHANGED`, stop: copy the files as step 13 says, only then do rows 1 to 5 as step 14 says, and start again at step 1 with the same private note.
+6. **Person, 1 minute, at the end of steps 5, 8 and 11.** `guest.sh` checks the tree again, with the first two commands below. The last one, `sudo -k`, you type yourself when `guest.sh` has ended. The tester must see `INTACT`. If it prints `CHANGED`, or if the setup of step 3 did not finish, stop: copy the files as step 13 says, only then do rows 1 to 5 as step 14 says, and start again at step 1 with the same private note.
 
    ```bash
    cd "$HOME/kexat-src/experiments/F3-S3"
@@ -141,39 +147,54 @@ The exact commands, in order, with the working directory of each:
    ```
 
 7. **Person, 2 minutes.** Turn on Full Disk Access for Terminal in System Settings, Privacy & Security. On 27.3 or later choose the full grant ("Bypass System Protections", then "Turn On Full Disk Access"), not "Choose Folder". Quit Terminal and open it again. Take a screenshot of the setting on the host, not in the guest, so that it is not deleted with the guest.
-8. **Anyone, 5 minutes, window B.** Run the probe with Full Disk Access. The tester must see `GRANT for mode fda: proven`. If it says `unproven`, no clause can pass; the lines above it say why.
+8. **Person, 5 minutes.** Run the probe with Full Disk Access, and step 9 after it. The tester must see `GRANT for mode fda: proven`. If it says `unproven`, no clause can pass; the lines above it say why. Then repeat this step: `guest.sh` starts the first `override` run only after a complete `fda` run with a proven grant.
 
    ```bash
    cd "$HOME/kexat-src/experiments/F3-S3"
-   ./run.sh fda
+   /bin/bash ./guest.sh fda
    ```
 
-9. **Person, 1 minute, window A.** Repeat step 6.
+9. **Person, 1 minute, at the end of step 8.** `guest.sh` repeats step 6.
 10. **Person, 2 minutes, only on macOS 27.3 or later.** Turn Full Disk Access for Terminal off. Turn System & App Protection Override on for Terminal, again the full grant: choose "Bypass System Protections", not "Choose Apps", confirm each action it lists, then choose "Allow System & App Protection Override", enter the administrator password of the guest and choose "Modify Settings". If macOS offers "Ask First" or "At Any Time", this is the limited grant: go back. Leave Accessibility off. Quit Terminal and open it again. Take a screenshot of all three settings on the host, as in step 7.
-11. **Anyone, 5 minutes, window B.** Run the probe with Override. When it asks, read the three settings and type the sentence it shows only if it is true. On an older guest run it as well: it prints INCONCLUSIVE for every clause and that is recorded. A typing error gives `GRANT for mode override: unproven` with no line above it that starts with `GRANT:`. Then do step 6 for a fresh stamp and run this step again.
+11. **Person, 5 minutes.** Run the probe with Override, and step 12 after it. When it asks, read the three settings and type the sentence it shows only if it is true. On an older guest run it as well: it prints INCONCLUSIVE for every clause and that is recorded. A typing error gives `GRANT for mode override: unproven` with no line above it that starts with `GRANT:`. Then run this step again: `guest.sh` makes sure of a fresh stamp first.
 
    ```bash
    cd "$HOME/kexat-src/experiments/F3-S3"
-   ./run.sh override
+   /bin/bash ./guest.sh override
    ```
 
-12. **Person, 1 minute, window A.** Repeat step 6.
-13. **Person, 10 minutes.** Pack the saved screen text, `environment.txt`, `checks.txt` and `summary.txt` of each run, and `targets.txt` of the baseline run. They hold no canary value. Leave the rest of the output in the guest. In the guest:
+12. **Person, 1 minute, at the end of step 11.** `guest.sh` repeats step 6.
+13. **Person, 10 minutes.** `guest.sh` packs the results when the override run is done or the guest is finished, and prints a line that starts with `PACKAGE:`. The package holds the saved screen text, `environment.txt`, `checks.txt` and `summary.txt` of each run, and `targets.txt` of the baseline run. They hold no canary value. Leave the rest of the output in the guest. The package is one plain text, `~/F3-S3-output.txt`: a byte of a file that is no plain text, such as an accent or an arrow key, stands there as `?`, and the files in the guest keep it. Only if no such line was printed, for example because the override grant stays `unproven` on 27.3 or later, or if a script was started by hand after it, make the package in the guest with these commands. `guest.sh` overwrites no package, so if `~/F3-S3-output.txt` is there already, first give it another name:
 
    ```bash
-   cd "$HOME"
-   tar -czf F3-S3-output.tar.gz kexat-screen kexat-spike-F3-S3/*/{environment,checks,summary}.txt kexat-spike-F3-S3/*-baseline/targets.txt
+   cd "$HOME/kexat-src/experiments/F3-S3"
+   /bin/bash ./guest.sh package
    ```
 
-   Bring the file out in the way of step 16 of [QA/S-1](../QA-S-1/README.md): turn on Remote Login in the guest, in System Settings, General, Sharing. Then, from the test account on the host:
+   Bring the file out in the way of step 16 of [QA/S-1](../QA-S-1/README.md): turn on Remote Login in the guest, in System Settings, General, Sharing. After Remote Login is on, and before you leave the guest's window, open Terminal there and type the command below. Its first part connects the guest to itself once, so that macOS creates the guest's host keys. It then prints one line that holds `SHA256:` and a long run of characters and ends in `(ED25519)`: the fingerprint of the guest's host key. Leave it on the screen. If no such line appears, and you see an error instead, for example that there is no such file, wait a few seconds and type the command once more. If there is still none, do not run `host.sh results`: keep the guest and raise it to maintainers (AGENTS.md section 9).
 
    ```bash
-   scp '<user>@<guest address>:F3-S3-output.tar.gz' .
-   tar -xzf F3-S3-output.tar.gz
+   ssh-keyscan localhost >/dev/null 2>&1; ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key.pub
    ```
+
+   **Compare the fingerprint before you answer `ssh`.** The command on the host, further down, asks for two names and then starts `ssh`. The first time it reaches this guest, `ssh` shows a fingerprint, in a line with `key fingerprint is`, and asks whether to continue connecting. Compare the part that starts with `SHA256:` with the line in the guest's window, every character of it.
+
+   - `ssh` names another kind of key than `ED25519`: before you answer, type the second half of the command in the guest, from `ssh-keygen` on, with `ecdsa` or `rsa` in place of `ed25519` in the file name, and use that line below.
+   - Both are the same: type `yes`, press Return, then type the password.
+   - They differ, or the guest shows no line for the kind of key that `ssh` names: type `no`, press Return and type no password. `host.sh` then stops and says that the package did not arrive. Keep the guest and raise it to maintainers (AGENTS.md section 9).
+   - `ssh` asks for the password without showing a fingerprint, and you have not compared this guest's fingerprint before: type no password, press Control and C, and raise it to maintainers.
+   - `ssh` warns that the remote host identification has changed: the list of known hosts holds another key for this address, for example that of an earlier guest. Type `ssh-keygen -R <guest address>`, rename `~/kexat-results`, start `host.sh results` again and compare as above.
+
+   Then, from the test account on the host, in the folder of the scripts that were fetched and compared before step 1:
+
+   ```bash
+   /bin/sh ./host.sh results <guest address>
+   ```
+
+   It asks for the account name and the computer name of the guest, adds both to `~/private-names.txt`, writes the files into `~/kexat-results` and names each file that a whole run leaves and that is missing. It writes none of them if the package holds anything else than these texts, more than 200 files or more than 20 MB. After a FAIL, `CHANGED` or a setup that did not finish, the files of the runs that were not started are missing, and that is expected. If `~/kexat-results` is there already, from another guest, from another package or from a start that stopped, first rename it.
 
    Read the files, check that the screen text of every script is there, and copy them into "Raw outcome". Do not delete the guest before that is done.
-14. **Person, 2 minutes for the deletion; the other rows are not estimated.** Clean up: rows 1 to 4 of [CLEANUP.md](../CLEANUP.md) section 3 first, then delete the guest (row 5), then the other rows that name a guest run, and last its section 5. Deleting the guest removes only what the run made inside it. Each guest is used for one run of these steps only. The paper with its password is destroyed in row 17.
+14. **Person, 2 minutes for the deletion; the other rows are not estimated.** Clean up: rows 1 to 4 of [CLEANUP.md](../CLEANUP.md) section 3 first, then delete the guest (row 5), then the other rows that name a guest run, and last its section 5. Before the first of these rows, fetch and compare the scripts again, as section 2 of that guide says. Deleting the guest removes only what the run made inside it. Each guest is used for one run of these steps only. The paper with its password is destroyed in row 17.
 
 **How to judge the runs**
 
@@ -183,7 +204,7 @@ The exact commands, in order, with the working directory of each:
 | `fda` and `override` both show PASS for all four clauses, and `admin-verify.sh` printed `INTACT` after each | The criterion is met on that macOS version only |
 | Anything else: an INCONCLUSIVE clause (a refused snapshot mount included), an unproven grant, a missing run, `CHANGED` | The row stays open |
 
-After any FAIL copy the files as step 13 says, then do rows 1 to 5 as step 14 says, and use a new guest for the next run with the same private note, because the tree may have changed. The baseline record is in the old guest, so do steps 1 to 5 again in the new one, then step 6 for a fresh stamp, before you go on with the next run.
+After any FAIL copy the files as step 13 says, then do rows 1 to 5 as step 14 says, and use a new guest for the next run with the same private note, because the tree may have changed. The baseline record is in the old guest, so do steps 1 to 5 again in the new one, then step 6 for a fresh stamp, before you go on with the next run. `guest.sh` does not start the first `override` run in a guest that has no complete `fda` run with a proven grant: after a FAIL in `fda`, or if its grant stays `unproven`, start `./run.sh override` there by hand, with the commands of step 6 before and after it. In the same way it does not start `fda` in a guest whose baseline ended with a FAIL: if the baseline of the new guest shows a FAIL again, start `./run.sh fda` and `./run.sh override` there by hand, each with the commands of step 6 before and after it, although `guest.sh` has printed `GUEST FINISHED`. Save the text of every command that you start by hand, as said above the steps. The package that `guest.sh` made before these runs does not hold them: make it again as step 13 says before you go on. If the grant of the baseline itself stays `unproven`, start no further run in this guest: copy the files as step 13 says, keep the guest and raise it to maintainers (AGENTS.md section 9).
 
 **Facts this method relies on**
 
@@ -202,7 +223,9 @@ After any FAIL copy the files as step 13 says, then do rows 1 to 5 as step 14 sa
 | Finder can rename and delete a folder of another account inside `open/` without a password | UNVERIFIED. If not, the Finder check of that verb is INCONCLUSIVE. |
 | Error numbers -128 (cancelled), -5000 and -10004 (no privilege) from Finder | VERIFIED (`MacErrors.h` of the installed macOS SDK, 2026-12-22). Which one Finder returns here is UNVERIFIED. |
 | Error number -1743 when macOS does not let Terminal send events to another app | VERIFIED (`AppleEvents.h` of the installed macOS SDK, 2026-12-22). That the Automation list then holds both apps under Terminal is UNVERIFIED. |
-| Terminal can save the text of its window with Export Text As, and the packed file can leave the guest through Remote Login and `scp` | UNVERIFIED |
+| Terminal can save the text of its window with Export Text As, and the package can leave the guest through Remote Login and `ssh` | UNVERIFIED |
+| `ssh-keygen -l -f <key file>` prints the fingerprint of a public key, and `ssh` shows the fingerprint of a server that it does not know yet and asks before it goes on | VERIFIED for OpenSSH (ssh(1) and ssh-keygen(1), man.openbsd.org, and `sshconnect.c` of openssh-portable, 2026-12-27). For the OpenSSH that macOS ships, UNVERIFIED. |
+| A macOS guest creates its host keys at the first connection to its SSH port: after the guest connects to itself once with Remote Login on, it holds `/etc/ssh/ssh_host_ed25519_key.pub`, an ordinary user may read it, and the host's `ssh` shows the fingerprint of that key | Key creation read in source: `sshd-keygen-wrapper` of Apple's OpenSSH-354.120.2 creates missing host keys, then starts `sshd` (read 2026-12-27). UNVERIFIED on a guest |
 | `tmutil localsnapshot` works for an ordinary user in a guest with no backup disk | UNVERIFIED. If not, the snapshot check is INCONCLUSIVE. |
 | An ordinary user may mount a local snapshot | UNVERIFIED for macOS 15, 26 and 27. If macOS refuses, `list` and `read` stay INCONCLUSIVE, the row stays open and the maintainers decide from the record. |
 | Folders of Safari, Mail, Messages and the Time Machine settings file are closed without Full Disk Access and exist in a fresh guest | UNVERIFIED. The baseline run records it; fewer than two closed places leaves the grant unproven. |
