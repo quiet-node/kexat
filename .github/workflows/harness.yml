@@ -450,13 +450,22 @@ jobs:
       - name: Test the experiment scripts
         run: python3 -I .github/scripts/run_experiment_tests.py "$BASE"
 
-  # The job for the F2/S-6 and SA/S-12 experiment crates (ADR 0054, amendment of 2026-12-25). It decides for the two workspaces, and for the Linux and the macOS target alike, whether an entry in .github/experiment-crates.toml of main, fetched right before, admits the lock file, and prints the result. The script cannot build yet, so a workspace that an entry admits fails the job. The scripts run as the base tip has them.
+  # The job for the F2/S-6 and SA/S-12 experiment crates (ADR 0054, amendment of 2026-12-25). It decides for the two workspaces, and for the Linux and the macOS target alike, whether an entry in .github/experiment-crates.toml of main admits the lock file, and prints the result. The first checkout notes the commit that main has when the job starts: on a push run the second one sets its main back to the pushed commit. The script cannot build yet, so a workspace that an entry admits fails the job. The scripts run as the base tip has them.
   experiment-crates:
     name: experiment-crates
     needs: range
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: refs/heads/main
+      - name: Note the commit of main
+        id: main
+        run: |
+          commit="$(git rev-parse --verify HEAD)"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -475,6 +484,7 @@ jobs:
               sys.exit(1)'
       - name: Check the experiment crates
         env:
+          MAIN: ${{ steps.main.outputs.commit }}
           BASE: ${{ needs.range.outputs.base }}
           HEAD: ${{ needs.range.outputs.head }}
           SCRIPT: .github/scripts/run_experiment_crates.py
@@ -483,9 +493,10 @@ jobs:
           from="$BASE"
           git cat-file -e "$BASE:$SCRIPT" 2>/dev/null || from="$HEAD"
           echo "Running $SCRIPT as the commit $from has it. The base commit is $BASE; the head commit's copy runs only when the base has none (first introduction)."
-          git archive "$from" .github/scripts | tar -x -C "$RUNNER_TEMP"
-          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          python3 -I "$RUNNER_TEMP/$SCRIPT" build "$BASE" "$HEAD"
+          for path in $(git ls-tree --name-only "$from" .github/scripts/); do
+            git cat-file blob "$from:$path" > "$RUNNER_TEMP/${path##*/}"
+          done
+          python3 -I "$RUNNER_TEMP/run_experiment_crates.py" build "$MAIN" "$BASE" "$HEAD"
 
   # The one check the branch ruleset on main requires (ADR 0047 item 1, PD-97; see the header). It always runs and passes only when every job it needs succeeded, so a failed, cancelled or skipped job fails it. The length test stops an empty result list from passing.
   required:

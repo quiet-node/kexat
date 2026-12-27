@@ -32,16 +32,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          ref: refs/heads/main
+      - name: Copy the script as main has it
+        run: |
+          echo "Running the script as main has it: $(git rev-parse --verify HEAD)"
+          for path in $(git ls-tree --name-only HEAD .github/scripts/); do
+            git cat-file blob "HEAD:$path" > "$RUNNER_TEMP/${path##*/}"
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Assert the python3 version
         run: python3 -I -c 'import sys; print("python3", sys.version); sys.exit(sys.version_info < (3, 11))'
       - name: Write the lock file to the log
         env:
           WORKSPACE: ${{ inputs.workspace }}
           UPDATES: ${{ inputs.updates }}
-        run: |
-          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          main="$(git rev-parse --verify refs/remotes/origin/main)"
-          echo "Running the script as main has it: $main"
-          git archive "$main" .github/scripts | tar -x -C "$RUNNER_TEMP"
-          python3 -I "$RUNNER_TEMP/.github/scripts/run_experiment_crates.py" lock
+        run: python3 -I "$RUNNER_TEMP/run_experiment_crates.py" lock

@@ -3,10 +3,10 @@
 
 Usage, in the root folder of the checkout, on a GitHub-hosted runner only (PRD PD-152):
 
-    python3 -I run_experiment_crates.py build BASE HEAD
+    python3 -I run_experiment_crates.py build MAIN BASE HEAD
     python3 -I run_experiment_crates.py lock
 
-`build` decides for each of the two folders whether the checked-out commit may be fetched, built and tested, for both targets at once. BASE is the tip of the base branch, or on a push the commit before it, and HEAD the head commit of the tested change. The entries come from the remote-tracking branch of `main`, which the job fetches right before it calls the script. The part that fetches, builds and tests is not here yet, so a folder that an entry admits fails the job.
+`build` decides for each of the two folders whether the checked-out commit may be fetched, built and tested, for both targets at once. MAIN is the commit of `main` that holds the entries, BASE the tip of the base branch, or on a push the commit before it, and HEAD the head commit of the tested change. The part that fetches, builds and tests is not here yet, so a folder that an entry admits fails the job.
 
 `lock` writes a new lock file for the workspace in the variable WORKSPACE to the log and commits nothing. The variable UPDATES holds the versions to set, as `name@current=new` with spaces between them.
 
@@ -77,10 +77,10 @@ def install(version):
     return environment
 
 
-def build(root, base, head):
+def build(root, main, base, head):
     """Decide for both folders first, so that nothing is built when one of them fails the job."""
     check_place(root)
-    main, fork = (git(*arguments).decode().strip() for arguments in (("rev-parse", "refs/remotes/origin/main"), ("merge-base", base, head)))
+    main, fork = (git(*arguments).decode().strip() for arguments in (("rev-parse", "--verify", main), ("merge-base", base, head)))
     print(f"Tested commit: {git('rev-parse', 'HEAD').decode().strip()}\nEntries: {crates.ENTRIES} of main at {main}")
     on_main, at_fork, at_head = map(entries_at, (main, fork, head))
     # A change could hide a file by a rename out of the folder, by the quoting of its name or by the `ignore` setting of a submodule.
@@ -92,7 +92,7 @@ def build(root, base, head):
         lock_file = read(root, f"{folder}/Cargo.lock")
         record = None if lock_file is None else read(root, f"{folder}/READING.md")
         results[folder], reason = crates.decide(folder, lock_file, record, on_main, at_fork, at_head, touched)
-        print(f"{folder}: {'' if results[folder] == crates.BUILD else NOT_TESTED}{reason}")
+        print(f"{folder}: {NOT_TESTED}{reason}")
     for folder, result in results.items():
         need(result != crates.FAIL, f"{folder}: the change touches the folder")
     for folder, result in results.items():
@@ -137,12 +137,12 @@ def main(arguments):
     root = Path.cwd()
     try:
         with no_runner_commands():
-            if len(arguments) == 3 and arguments[0] == "build":
+            if len(arguments) == 4 and arguments[0] == "build":
                 build(root, *arguments[1:])
             elif arguments == ["lock"]:
                 lock(root)
             else:
-                raise CheckError("usage: run_experiment_crates.py build BASE HEAD, or run_experiment_crates.py lock")
+                raise CheckError("usage: run_experiment_crates.py build MAIN BASE HEAD, or run_experiment_crates.py lock")
     except (CheckError, OSError, subprocess.CalledProcessError) as error:
         print(f"::error::{error}", flush=True)
         return 1
