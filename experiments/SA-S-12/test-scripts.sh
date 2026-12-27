@@ -957,6 +957,12 @@ check "admin-run.sh adds the public address before it loads the courier and push
 [ "$(cat "$facts")" = "closed_socket${tab}answered " ] &&
   [ "$(grep -cx answered "$tmp/out/push.tsv")" = 10 ]
 check "admin-run.sh records what the courier's socket and each push answered" $?
+[ "$(cat "$tmp/jobs/version")" = "0011 $(hexed 192.31.196.1)
+0012 46a0
+0015 $(hexed /version)
+001b 0000d6d8
+001c 00004e20" ]
+check "admin-run.sh pushes a job whose host is the address that it added to the loopback interface" $?
 
 [ "$(calls_of 'wait_for() { record wait_for "$@"; }; load_core; load_courier')" = "launchctl bootstrap system $tmp/daemons/invalid.kexat.spike.core.plist
 wait_for 10 [ -S $tmp/run/agent.sock ]
@@ -971,12 +977,6 @@ load_courier
 recorded sent
 launchctl kill SIGKILL system/invalid.kexat.spike.core" ]
 check "admin-run.sh kills the core only after its courier has recorded the event" $?
-[ "$(cat "$tmp/jobs/version")" = "0011 $(hexed 192.31.196.1)
-0012 46a0
-0015 $(hexed /version)
-001b 0000d6d8
-001c 00004e20" ]
-check "admin-run.sh pushes a job whose host is the address that it added to the loopback interface" $?
 
 checked checks run_phases
 control="as_uid 450 460 nc -z -w 2 127.0.0.1 9"
