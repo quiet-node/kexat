@@ -31,6 +31,8 @@ Outside `src/`, eight files of the published package hold the word, on 20 lines,
 
 The eleven files without the word are `params.rs`, `transaction.rs`, `util/param_cache.rs` and, under `types/`, `chrono.rs`, `from_sql.rs`, `jiff.rs`, `mod.rs`, `serde_json.rs`, `time.rs`, `url.rs` and `value.rs`.
 
+The lists of files in this record come from two commands, run in the unpacked package: `grep -rlw unsafe . | sort` gives the 50 files that hold the word, and `find . -name '*.rs' | sort` gives all 65 Rust files. "What was not read" says for each of the 65 whether it was read.
+
 ## Findings
 
 Severity is the judgement of the reader for a process that holds a database key and decrypted pages. None needs another version or other features.
@@ -137,7 +139,7 @@ The 44 gated lines inside these files need `load_extension`, `loadable_extension
 
 ## Files that this build does not compile
 
-None of these files was read. Turning on any of the features needs a new reading.
+None of these files was read, apart from the gating lines that the table cites. Turning on any of the features needs a new reading.
 
 | File | Lines | Gate |
 |---|---|---|
@@ -178,4 +180,14 @@ The eight files outside `src/` are example and test programs (`Cargo.toml`, the 
 - **Page errors in `sqlite3_serialize`.** From memory of its source, a page that cannot be read is replaced by zeros without an error (UNVERIFIED). If that holds, a direct serialization of a damaged encrypted database can succeed with missing data. An export should be checked after it is made.
 - **The declarations.** The types, constants and variable-argument declarations of `libsqlite3-sys` were not compared with this code. On `aarch64-apple-darwin` a variable-argument function that is declared as an ordinary one would get wrong arguments (`src/config.rs:101`, `:130`).
 - **Undefined behaviour in practice.** Findings 1 and 2 were not reproduced. No tool such as Miri or a sanitizer was used.
-- **Not read:** the 20 files above, the eight example and test programs, the benches and the test code of the compiled files. Of the eleven files under `src/` without the word, `src/transaction.rs` and `src/types/value.rs` were read only in the lines cited above, `src/types/mod.rs` only in its module lines, and `src/params.rs` and `src/types/from_sql.rs` only in part; `src/util/param_cache.rs` was not read, and neither were `chrono.rs`, `jiff.rs`, `serde_json.rs`, `time.rs` and `url.rs` under `src/types/`, whose features are off (`src/types/mod.rs:87` to `:100`). The `unsafe` code of the dependencies `libsqlite3-sys` and `smallvec` was not read. `bitflags` has `unsafe` only in a macro of a feature that is off, and the two `fallible` iterator crates have none ([the audit record](AUDIT.md)).
+
+## What was not read
+
+The package has 65 `.rs` files. The 22 files of the table "Files that this build compiles" were read as that section says, apart from their test code. Five more were read only in part: `src/transaction.rs` and `src/types/value.rs` in the lines cited above, `src/types/mod.rs` in its module lines, and `src/params.rs` and `src/types/from_sql.rs` in places. The other 38 were not read, apart from the gating lines that the table above cites:
+
+- the 20 files of that table;
+- `src/util/param_cache.rs`, which this build compiles;
+- `src/types/chrono.rs`, `src/types/jiff.rs`, `src/types/serde_json.rs`, `src/types/time.rs` and `src/types/url.rs`, whose features are off (`src/types/mod.rs:87` to `:100`);
+- the 12 files outside `src/`: `benches/cache.rs`, `benches/exec.rs`, `examples/load_extension.rs`, `examples/loadable_extension.rs`, `examples/owning_rows.rs`, `examples/owning_statement.rs`, `examples/persons/main.rs`, `tests/auto_ext.rs`, `tests/config_log.rs`, `tests/deny_single_threaded_sqlite_config.rs`, `tests/hook_no_mem.rs` and `tests/vtab.rs`.
+
+The `unsafe` code of the dependencies `libsqlite3-sys` and `smallvec` was not read either. `bitflags` has `unsafe` only in a macro of a feature that is off, and the two `fallible` iterator crates have none ([the audit record](AUDIT.md)).
