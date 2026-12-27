@@ -90,7 +90,7 @@ def refuse_cargo_configuration(root):
             path = folder / ".cargo" / name
             try:
                 os.lstat(path)
-            except (FileNotFoundError, NotADirectoryError):
+            except FileNotFoundError:
                 continue
             except OSError as error:
                 raise CheckError(f"could not look for a Cargo configuration file: {path}") from error

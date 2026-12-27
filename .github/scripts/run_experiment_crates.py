@@ -20,6 +20,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import traceback
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent))  # Last, so that no module beside the script replaces one of the standard library.
@@ -47,7 +48,7 @@ def read(root, name):
     present = os.path.lexists(path)
     if not present and not git("ls-tree", "HEAD", "--", name):
         return None
-    need(path.resolve() == path, f"{name} is reached through a symbolic link")
+    need(os.path.realpath(path) == str(path), f"{name} is reached through a symbolic link")
     data = path.read_bytes() if present else None
     need(data == git("cat-file", "blob", f"HEAD:{name}"), f"{name} is not the file of the tested commit")
     return data
@@ -122,6 +123,11 @@ def no_runner_commands():
     print(f"::stop-commands::{token}", flush=True)
     try:
         yield
+    except (CheckError, OSError, subprocess.CalledProcessError):
+        raise
+    except Exception as error:  # The text of any other exception can hold text of the branch too, so it is printed here.
+        traceback.print_exc()
+        raise CheckError("the script failed for a reason it does not know; see the lines above") from error
     finally:
         print(f"\n::{token}::\n::endgroup::", flush=True)
 
