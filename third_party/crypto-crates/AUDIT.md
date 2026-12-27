@@ -17,7 +17,7 @@ In this build debug assertions are off, no variable of the last row of the table
 - The build scripts write only below `OUT_DIR`.
 - 12 packages are macro crates. Three of them read files, and only files of the package `age`.
 - No package is admitted on this record. Before its entry in the allowlist, all build-time code of a package is read line by line by one reader and confirmed by a second, as ADR 0044 asks for the packages of its two experiments. "How it was read" names what is still missing.
-- Ten packages hold compiled source files that a program wrote. Rule 5 of AGENTS.md section 3 does not allow them as it stands, so these packages cannot be admitted before the rule or a decision covers them.
+- Eleven packages hold compiled source files that a program wrote, `mime_guess` only in part. Rule 5 of AGENTS.md section 3 does not allow them as it stands, so these packages cannot be admitted before the rule or a decision covers them.
 
 ## Build scripts
 
@@ -67,7 +67,7 @@ Packages of the two tables above are used as libraries too and are not named aga
 
 ## Generated source files
 
-How each file was checked: (i) made again, or its values computed again, from the named source, with an equal result; (ii) equal by SHA-256 to the same file in the package's own repository at the commit of the release, which shows only that these two files are equal and nothing about the rest of the package; (iii) read in full, as "How it was read" says. The comparison was made on 2026-12-26, and (ii) holds for every file of the table. The repository and the commit are those that the package names.
+How each file was checked: (i) made again, or its values computed again, from the named source, with an equal result; (ii) equal by SHA-256 to the same file in the package's own repository at the commit of the release, which shows only that these two files are equal and nothing about the rest of the package; (iii) read in full, as "How it was read" says. The comparison was made on 2026-12-26, for `mime_guess` on 2026-12-27, and (ii) holds for every file of the table except as the row of `mime_guess` says. The repository and the commit are those that the package names.
 
 | Package | Files | What wrote them | Also checked | Commit |
 |---|---|---|---|---|
@@ -79,8 +79,9 @@ How each file was checked: (i) made again, or its values computed again, from th
 | `intl_pluralrules` 7.0.2 (`age`) | `src/rules.rs` | not named in the file; concluded from `src/lib.rs` :62, which points to a generator | made again with a difference, see "Findings"; (iii) | `d0715d5b7cca72e228d6e6c4de154bd30dfdd06a` |
 | `p521` 0.14.1 (`age`) | `src/arithmetic/field/p521_64.rs` | fiat-crypto | | `42d76c29f2663c334b344ed75310259d09223a96` |
 | `curve25519-dalek` 5.1.0 | `src/backend/serial/u64/constants.rs` | not named in the file; concluded from `CHANGELOG.md` :216, which names an earlier generator | (i) | `d0d2dd7863decd4db8e05d7c575c16cdca94b83b` |
-| `unic-langid-impl` 0.9.6 (`age`) | `src/layout_table.rs` | `src/bin/generate_layout.rs` of the package, from CLDR data that is not in it | (iii) | `4f37b35b55ab2354319abe11db6e84fe83abe895` |
+| `unic-langid-impl` 0.9.6 (`age`) | `src/layout_table.rs` | not named in the file; concluded from `src/bin/generate_layout.rs` of the package, which writes these tables from CLDR data that is not in it | (iii) | `4f37b35b55ab2354319abe11db6e84fe83abe895` |
 | `memchr` 2.8.3 (`age`) | `src/arch/all/packedpair/default_rank.rs` | not named in the file; concluded from `scripts/make-byte-frequency-table` of its repository, which writes a table of this form | (iii) | `5fdb40c054e1fff359a2f7bdf7f87a13b34b465d` |
+| `mime_guess` 2.0.5 (`age`) | `src/mime_types.rs` | in part a script that its header names; the header also describes changes by hand | (ii) only without the line ends, which are CRLF in the package and LF in the repository; (iii) | `805964fb54871f0154ee155bf21729b77ffd4a1c` |
 
 ## How it was read
 
@@ -103,11 +104,9 @@ How each file was checked: (i) made again, or its values computed again, from th
 - **`pin-project-internal` writes `unsafe` code into `age`** in a way that the `forbid(unsafe_code)` of `age` does not report.
 - **`proc-macro-error3` is a young copy of an older crate:** its first release is of 2026-06-08, and it was not compared with the original.
 - **The plural rules in `intl_pluralrules` differ from CLDR 37,** from which it says they were made, for some numbers in 11 languages (cardinal) and 8 languages (ordinal). It has no effect on Kexat: the texts of `age` hold no text that depends on a number.
-- **`zeroize_derive`: `derive(Zeroize)` alone does not wipe a value on drop;** that needs `ZeroizeOnDrop`, and a field marked `#[zeroize(skip)]` is left unwiped without a warning.
 - **`cpufeatures` 0.3.1 stops the program when macOS does not know a name that it asks for** (`src/aarch64.rs` :170-171): SHA-512 and Keccak ask for `hw.optional.armv8_2_sha512` and `hw.optional.armv8_2_sha3`, and that every supported macOS version knows both is UNVERIFIED.
 - **`curve25519-dalek` ignores a misspelt value of `curve25519_dalek_backend`** and chooses the backend itself, without a message (`build.rs` :80).
 
 ## Limits
 
-- Separate AI agents each read one group of packages, and another agent checked the main rows against the packages. This is no independent human review (ADR 0042). Nothing was built or run.
-- The first lock file that Cargo writes is compared with this list (ADR 0045).
+- AI agents did the readings, and another agent checked the main rows against the packages. This is no independent human review (ADR 0042). Nothing was built or run.
