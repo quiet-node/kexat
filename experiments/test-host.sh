@@ -10,7 +10,15 @@ set -u
 unset CDPATH
 here="$(cd "$(dirname "$0")" && pwd)" || exit 1
 work="$(mktemp -d)" || exit 1
-trap 'rm -rf "$work"' EXIT
+second=
+trap '[ -z "$second" ] || kill "$second" 2> /dev/null; rm -rf "$work"' EXIT
+# The cases run under the sh of the machine. Where that sh cannot name a program that is missing, they run a second
+# time beside it, with the copy under bash, in a process with its own temporary folder.
+copy_shell="${1:-sh}"
+if [ "$copy_shell" = sh ] && [ "$(uname)" != Darwin ]; then
+    sh "$here/test-host.sh" bash > "$work/second" 2>&1 &
+    second=$!
+fi
 cd "$work" || exit 1
 mkdir -p bin scripts Applications Volumes/UTM/UTM.app/Contents/Resources/qemu
 echo app > Volumes/UTM/UTM.app/Contents/Info.plist
@@ -335,10 +343,28 @@ Guest Computer
 "
 typed="$usual"
 script="$work/scripts/host.sh"
+# A name for which there is no stand-in: in the pass under bash, bash 4 or newer calls command_not_found_handle also
+# where the call discards its error text, and the run then ends the test. The function does not see a name that holds
+# a slash, that exec starts or that a program other than bash starts. bash 3.2 of macOS has no such function: there
+# the pinned file and the reading stand.
+export MISSING="$work/missing"
+caught='command_not_found_handle() {
+    printf "%s\n" "$1" >> "$MISSING"
+    printf "%s: command not found\n" "$1" >&2
+    return 127
+}
+export -f command_not_found_handle
+exec /bin/bash --posix "$0" "$@"'
 run() { # the arguments of host.sh. The caller sets the variables of the stand-ins.
     : > "$CALLS"
+    rm -f "$MISSING"
     status=0
-    printf '%s' "$typed" | env HOME="$home" /bin/sh "$script" "$@" > "$work/said" 2>&1 || status=$?
+    if [ "$copy_shell" = bash ]; then
+        printf '%s' "$typed" | env HOME="$home" /bin/bash --posix -c "$caught" "$script" "$@" > "$work/said" 2>&1 || status=$?
+    else
+        printf '%s' "$typed" | env HOME="$home" /bin/sh "$script" "$@" > "$work/said" 2>&1 || status=$?
+    fi
+    [ ! -e "$MISSING" ] || stop "host.sh $* calls a program that has no stand-in: $(head -n 1 "$MISSING")"
     # A command that is not in bin/ was called: a fault of host.sh, whatever the case expects.
     if grep -qi 'not found$' "$work/said"; then
         stop "host.sh $* calls only the commands that the test knows: $(grep -i 'not found$' "$work/said" | head -n 1)"
@@ -351,6 +377,14 @@ with() { # one variable for a stand-in, then the command
     "$@"
     unset "$given"
 }
+if [ "$copy_shell" = bash ]; then
+    new_home
+    awk '{ print } $0 == "export PATH LC_ALL" { print "kexat-new-call 2> /dev/null" }' "$script" > cases/new-call.sh &&
+        [ "$(grep -c '^kexat-new-call' cases/new-call.sh)" = 1 ] || stop 'cannot write the failing cases'
+    answer="$(script="$work/cases/new-call.sh" && run)"
+    [ $? = 1 ] && case $answer in 'FAILED: '*'no stand-in: kexat-new-call') true ;; *) false ;; esac
+    check 'a call with no stand-in ends the test, also when it discards its error text' $?
+fi
 # The calls of curl, hdiutil, ditto and ssh, in order, with the folders of the test cut out.
 changes() {
     grep -E '^(curl|hdiutil|ditto|ssh) ' "$CALLS" | sed -e "s#$home#HOME#g" -e "s#$work#WORK#g"
@@ -1270,6 +1304,15 @@ stopped 'verify-clean.sh is missing'
 check "after stops when verify-clean.sh is missing" $?
 mv scripts/kept scripts/verify-clean.sh
 
+if [ -n "$second" ]; then
+    wait "$second"
+    second_status=$?
+    second=
+    echo '---- the second pass, the copy under bash ----'
+    cat "$work/second"
+    [ "$second_status" -eq 0 ]
+    check 'the second pass, the copy under bash, passed' $?
+fi
 if [ "$failures" -ne 0 ]; then
     echo "$failures checks failed"
     exit 1
