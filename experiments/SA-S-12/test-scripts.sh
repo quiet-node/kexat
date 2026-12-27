@@ -517,7 +517,7 @@ run_main : 'cat "$VALUE" >"$ROOT/test/core.log"'
 [ $? = 2 ] && grep -q '^INCONCLUSIVE | genuine | a file of the run holds' "$tmp/answer" && [[ ! -e $record ]]
 check "admin-run.sh searches the records after it has collected them" $?
 # A server that still runs can add to a file of the run after the search.
-run_main 'kill() { builtin kill "$@"; }; no_value_in_records() { [[ -z $(jobs -pr) ]]; }' 'command sleep 30 & :'
+run_main 'kill() { builtin kill "$@"; }; no_value_in_records() { [[ -z $(jobs -pr) ]]; }' 'command sleep 30 & sleep 1'
 [ $? = 0 ] && grep -q '^Done[.]' "$tmp/answer"
 check "admin-run.sh stops the servers before it searches the records" $?
 run_main 'sleep() { :; }' 'command sleep 20 & :'
@@ -1021,6 +1021,8 @@ load_courier
 recorded sent
 launchctl kill SIGKILL system/invalid.kexat.spike.core" ]
 check "admin-run.sh kills the core only after its courier has recorded the event" $?
+[ "$(cat "$tmp/out/agent.plan")" = '0 agent.sock 1 slow' ] && [ "$(cat "$tmp/out/agent.tsv")" = answered ]
+check "admin-run.sh leaves the request to the killed core under its name" $?
 
 checked checks run_phases
 control="as_uid 450 460 nc -z -w 2 127.0.0.1 9"
@@ -1108,7 +1110,7 @@ check "admin-run.sh lists the processes a minute after it has killed the core of
 # keeps the text of `request`, in the place of the request that it got.
 cat >"$tmp/killed.sh" <<'EOF'
 . "$FILES/checks.sh"
-: >"$FILES/shown"
+: >"$FILES/on-list"
 kill_core_in_flight() { record kill_core_in_flight "$1"; }
 launchctl() { record launchctl "$@"; }
 wait_for() { if [[ $2 == grep ]]; then "${@:2}"; fi; }
@@ -1116,15 +1118,15 @@ serve() {
   record serve "$1" "$2" ${4-}
   case $1 in
     slow) echo connection >"$ROOT/test/slow.log"; command cat "$FILES/request" >"$ROOT/test/slow.log.1" ;;
-    planted) echo "environment ${THROWAWAY-}" >"$FILES/shown"; sleep 30 & ;;
+    planted) echo "environment ${THROWAWAY-}" >"$FILES/on-list"; sleep 30 & ;;
   esac
 }
-perl() { echo "argument ${*: -1}" >"$FILES/shown"; exec sleep 30; }
-kill() { : >"$FILES/shown"; builtin kill "$@"; }
+perl() { echo "argument ${*: -1}" >"$FILES/on-list"; exec sleep 30; }
+kill() { : >"$FILES/on-list"; builtin kill "$@"; }
 ps() {
   case "$*" in
     '-A -o pid=') printf '    1\n  901\n' ;;
-    '-A -ww -E -o command') echo launchd; command cat "$FILES/shown" ;;
+    '-A -ww -E -o command') echo launchd; command cat "$FILES/on-list" ;;
   esac
 }
 EOF
@@ -1143,7 +1145,8 @@ launchctl kickstart system/invalid.kexat.spike.core
 as_uid 501 20 $tmp/bin/spike-agent load $tmp/run $tmp/out/after.plan" ]
 check "admin-run.sh searches with and without the planted values, and empties run/ as the core" $?
 [ "$(cat "$tmp/out/pids-after.txt")" = "    1
-  901" ] && [ "$(cat "$tmp/out/slow.log")" = connection ] && [ "$(cat "$tmp/out/courier.log")" = event ]
+  901" ] && [ "$(cat "$tmp/out/slow.log")" = connection ] && [ "$(cat "$tmp/out/courier.log")" = event ] &&
+  [ "$(cat "$tmp/out/after.plan")" = '0 agent.sock 1 basic' ] && [ "$(cat "$tmp/out/after.tsv")" = answered ]
 check "admin-run.sh leaves the process list and the logs of the killed check under their names" $?
 ! grep -rqF throwaway-0123 "$tmp/out"
 check "admin-run.sh leaves the request with the value in no file of the results" $?

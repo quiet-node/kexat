@@ -691,8 +691,9 @@ run_killed() {
   fact_from value_hits_control value_hits
   kill_child "$planted"
   wait "$planted" 2>/dev/null
-  # The system can hide the environment of its own programs (cs_restricted in kern_sysctl.c,
-  # xnu-12377.1.9, read 2026-12-27). So a program with the same kind of signature as the courier has it.
+  # The system leaves out the environment of a restricted process (cs_restricted in kern_sysctl.c,
+  # xnu-12377.1.9, read 2026-12-27). Which programs are restricted is UNVERIFIED on macOS. So the
+  # control has the same kind of signature as the courier, and without it the search stays undecided.
   THROWAWAY=$(cat "$VALUE") serve planted 127.0.0.1:18087 hold
   planted=$!
   fact_from value_hits_environment value_hits
