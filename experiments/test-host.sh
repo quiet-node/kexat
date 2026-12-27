@@ -39,7 +39,8 @@ check "the copy differs from host.sh in the three lines for the test, and finds 
 [ "$failures" -eq 0 ] || exit 1
 
 # ---- Ordinary tools, by name ----
-# Beside these the copy finds only the stand-ins below. Each is the real one, and fails without a word if TOOL_FAILS is a pattern of its call.
+# Beside these the copy finds only the stand-ins below. Each is the real one, and fails without a
+# word if TOOL_FAILS is a pattern of its call.
 for tool in awk cat cut dirname grep head mkdir sed sort tail tr wc; do
     printf '#!/bin/sh\n[ -z "${TOOL_FAILS-}" ] || case "%s $*" in $TOOL_FAILS) exit 2 ;; esac\nexec "%s" "$@"\n' "$tool" "$(command -v "$tool")" > "bin/$tool"
     chmod +x "bin/$tool"

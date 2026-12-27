@@ -28,9 +28,12 @@ stub() { # path, body
 }
 
 mkdir "$tmp/bin" "$tmp/F3-S3"
-for tool in dirname grep tail; do ln -s "$(command -v "$tool")" "$tmp/bin/$tool"; done
+for tool in dirname tail; do ln -s "$(command -v "$tool")" "$tmp/bin/$tool"; done
 stub "$tmp/bin/sysctl" 'if [ "$*" = "-n kern.hv_vmm_present" ]; then echo "${GUEST-1}"; else echo "UNEXPECTED sysctl $*" >>"$CALLS"; fi'
 stub "$tmp/bin/id" 'if [ "$*" = -u ]; then echo "${USER_ID-501}"; else echo "UNEXPECTED id $*" >>"$CALLS"; fi'
+# GREP_FAILS is a pattern of the call that fails.
+stub "$tmp/bin/grep" 'case "$*" in ${GREP_FAILS-}) echo "grep: failed" >&2; exit 2 ;; esac
+exec '"$(command -v grep)"' "$@"'
 stub "$tmp/bin/awk" '[ -z "${AWK_FAILS-}" ] || { echo part; exit 1; }
 exec '"$(command -v awk)"' "$@"'
 # TEE_FAILS is the kind of the text that is not saved well, although all of it is in the file.
@@ -316,6 +319,17 @@ check "a probe that stopped is not complete, and override does not follow it" $?
 run fda
 [ "$status" -eq 0 ]
 check "it can be repeated" $?
+while IFS='|' read -r before mode; do
+    # shellcheck disable=SC2086 # the words are the modes
+    after $before
+    export_only PROBE_ENDS=1 "$mode"
+    refused 'did not finish, or not with status 0' && [ "$(tail -n 1 "$CALLS")" = check ]
+    check "$mode is not done when its probe prints every verdict, but ends with an error" $?
+done <<'EOF'
+|baseline
+baseline|fda
+baseline fda|override
+EOF
 after baseline
 export_only PROBE_BREAKS=PASS fda
 export_only GRANT=unproven fda
@@ -386,8 +400,11 @@ while read -r kind last; do
     export_only "TEE_FAILS=$kind" baseline
     refused "text of the $kind could not be saved" && [ "$(tail -n 1 "$CALLS")" = "$last" ]
     check "guest.sh stops when the text of a step is not saved: $kind" $?
-    run baseline
-    if [ "$kind" = setup ]; then finished && calls ''; else [ "$status" -eq 0 ] && begins_with_check; fi
+    case "$kind" in
+        setup) run baseline; finished && calls '' ;;
+        check) run baseline; [ "$status" -eq 0 ] && begins_with_check ;;
+        probe) run fda; refused 'baseline run is not complete' && calls '' ;;
+    esac
     check "the next call does not count that step: $kind" $?
 done <<'EOF'
 setup setup
@@ -405,6 +422,32 @@ for ((n = 5; n <= 99; n++)); do echo text >"$home/kexat-screen/$(printf '%02d' "
 run baseline
 refused 'too many screen files' && calls ''
 check "guest.sh stops after 99 texts" $?
+
+# ---- Texts that cannot be searched ----
+new_home
+export CHECK=changed
+export_only 'GREP_FAILS=*CHANGED*' baseline
+unset CHECK
+refused 'cannot search' && ! grep -q '^probe' "$CALLS"
+check "no probe follows a check whose text could not be searched for CHANGED" $?
+new_home
+export RESULT=FAIL
+export_only 'GREP_FAILS=*FAIL |*' baseline
+refused 'cannot search'
+check "a probe whose text could not be searched for a FAIL is not done" $?
+export_only 'GREP_FAILS=*FAIL |*' baseline
+unset RESULT
+refused 'cannot search' && calls ''
+check "nothing runs while the earlier texts cannot be searched for a FAIL" $?
+run baseline
+finished && calls ''
+check "the FAIL ends the use of the guest as soon as the search works" $?
+new_home
+export GRANT=unproven
+export_only 'GREP_FAILS=*unproven*' baseline
+unset GRANT
+refused 'cannot search'
+check "a probe whose text could not be searched for the grant is not done" $?
 
 # ---- Checks and rights ----
 while read -r state words; do

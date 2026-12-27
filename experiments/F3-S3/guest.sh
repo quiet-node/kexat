@@ -52,11 +52,27 @@ for file in "$screen"/*; do
     last_mode="${BASH_REMATCH[1]}"
 done
 
-# Whether one file of the kind $1, a pattern, holds a line of the pattern $2.
-seen() { grep -qsE -- "$2" "$screen"/*-$1.txt; }
+# Whether the file $2 holds a line of the pattern $1. A search that failed is no answer.
+holds() {
+    grep -qE -- "$1" "$2"
+    case $? in
+        0) return 0 ;;
+        1) return 1 ;;
+        *) die "cannot search $2" ;;
+    esac
+}
+
+# Whether one screen file of the kind $1, a pattern, holds a line of the pattern $2.
+seen() {
+    local file
+    for file in "$screen"/*-$1.txt; do
+        if [ -e "$file" ] && holds "$2" "$file"; then return 0; fi
+    done
+    return 1
+}
 
 whole='^CLAUSE extra-change +(PASS|FAIL|INCONCLUSIVE) '
-# The verdict of a clause, or the record of one check, which is all that a probe leaves when it is broken off.
+# The verdict of a clause, or the record of one check, which a probe that is broken off leaves in place of a verdict.
 failed=$'^(CLAUSE [a-z-]+ +FAIL |[a-z-]+\tFAIL\t)'
 
 # The last line of a screen file, before the exit status of its command.
@@ -82,7 +98,7 @@ step() {
 # not be saved, has not the last line, whatever else its file holds.
 went_well() { [ "$(tail -n 1 "$1" 2> /dev/null)" = "$ended 0" ] && grep -qE -- "$2" "$1"; }
 
-# Writes the package of README.md step 13, with the files of that step that exist and are not
+# Writes the package of README.md step 13, with the plain files of that step that are not
 # empty: a step that was broken off can leave an empty one, and host.sh takes that for a loss.
 pack() {
     local list=() file
@@ -109,7 +125,7 @@ finished() {
 
 check_installation() {
     step check sudo /bin/bash ./admin-verify.sh
-    if grep -q '^CHANGED: ' "$file"; then finished "the check printed CHANGED"; fi
+    if holds '^CHANGED: ' "$file"; then finished "the check printed CHANGED"; fi
     if went_well "$file" '^INTACT: '; then return; fi
     local why="the check did not print INTACT"
     if grep -q '^INTACT: ' "$file"; then why="the check printed INTACT, but ended with status $status"; fi
@@ -157,9 +173,9 @@ step probe /bin/bash ./run.sh "$mode"
 probe="$file"
 check_installation
 
-if grep -qE -- "$failed" "$probe"; then finished "the $mode run printed a FAIL"; fi
+if holds "$failed" "$probe"; then finished "the $mode run printed a FAIL"; fi
 went_well "$probe" "$whole" || die "the $mode run did not finish, or not with status 0. See its text, then run guest.sh $mode again"
-if grep -q '^GRANT for mode .*: unproven' "$probe"; then
+if holds '^GRANT for mode .*: unproven' "$probe"; then
     die "the grant is unproven. Follow README.md for this run, then run guest.sh $mode again"
 fi
 if [ "$mode" = override ]; then pack; fi
