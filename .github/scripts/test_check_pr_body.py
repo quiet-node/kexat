@@ -252,6 +252,19 @@ class CheckPrBodyTest(unittest.TestCase):
                 code, output = self.check(title, body, derived)
                 self.assertEqual(code, expected, output)
 
+    def test_git_error_is_not_printed_as_a_runner_command(self):
+        # git quotes a bad config value, line break included, in its error text.
+        config = Path(self.repo.root, ".git", "config")
+        original = config.read_bytes()
+        self.addCleanup(config.write_bytes, original)
+        config.write_bytes(original + b'[core]\n\tcompression = "bad\\n##[add-mask]x"\n')
+        code, output = self.check("chore: x", "", "S0")
+        self.assertEqual(code, 2, output)
+        self.assertIn("git rev-parse failed: ", output)
+        self.assertIn("add-mask]x", output)
+        self.assertNotIn("##[", output)
+        self.assertEqual(len(output.splitlines()), 1, output)
+
     def test_each_missing_question_fails(self):
         for index in range(6):
             with self.subTest(index=index):
