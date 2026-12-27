@@ -344,34 +344,60 @@ class Floor(unittest.TestCase):
                 errors = cpc.check_floor(cpc.parse_table(text.replace(old, new)))
                 self.assertTrue(errors)
 
-    @staticmethod
-    def probe_path(pattern):
-        """The path on which the floor of an S3 rule rests.
+    def test_lowering_a_part_of_a_held_folder_or_name_fails(self):
+        text = cpc.read_capped(REPO / cpc.TABLE_PATH)
+        packaging = "S3 maintainer /Packaging/"
+        # All of experiments/ raised to S3, its spike rules merged into it.
+        spikes = ("F2-S-5", "F5-SP-6", "F5-SP-1", "QA-S-1", "SA-S-12", "F2-S-6")
+        raised = (
+            ("S2 maintainer /experiments/", "S3 maintainer /experiments/"),
+            *((f"S3 maintainer /experiments/{name}/", "") for name in spikes),
+        )
+        for edits in (
+            # A subfolder, one file, and a prefix without the trailing slash.
+            ((packaging, "S0 - /Packaging/plists/"),),
+            ((packaging, "S0 - /Packaging/plists/agent.plist"),),
+            ((packaging, "S0 - /Packaging/plists"),),
+            # A part of a folder that loses its approval or a lower class.
+            (("S2 maintainer /.claude/", "S0 - /.claude/hooks/"),),
+            (("S2 maintainer /experiments/", "S0 - /experiments/F1-SP-14/data/"),),
+            (("S2 - /crates/kexat-wire/", "S0 - /crates/kexat-wire/src/codec/"),),
+            # A suffix or name rule dropped while another folder is raised.
+            (("S3 maintainer *.xcconfig", ""), *raised),
+            (("S3 maintainer project.pbxproj", ""), *raised),
+            # A name rule narrowed to one file.
+            (("S2 maintainer Cargo.toml", "S2 maintainer /crates/kexat-wire/Cargo.toml"),),
+        ):
+            with self.subTest(edits=edits):
+                changed = text
+                for old, new in edits:
+                    self.assertIn(old, changed)
+                    changed = changed.replace(old, new)
+                self.assertTrue(cpc.check_floor(cpc.parse_table(changed)))
 
-        A folder is probed at "~probe" inside it. No pattern can contain "~",
-        so no narrower rule can keep that path S3, and a rule that stops
-        covering any part of the folder stops covering the probe. A file rule
-        is probed at its file. An unanchored rule is probed under
-        experiments/~probe/, which only an S2 folder rule covers, so the rule
-        under test alone makes the path S3.
-        """
-        if pattern.kind != "anchored":
-            return f"experiments/{cpc.PROBE}/{pattern.exemplar()}"
-        path = "/".join(pattern.segments)
-        return f"{path}/{cpc.PROBE}" if pattern.is_dir else path
-
-    def test_every_s3_rule_has_its_own_floor_row(self):
+    def test_every_s3_rule_and_classed_folder_or_name_is_held(self):
+        # Folders the table classes on which the floor has no row.
+        unheld = ("Fixtures/compat", "fuzz", "spikes", "tests")
         lines = cpc.read_capped(REPO / cpc.TABLE_PATH).split("\n")
-        rules = [r for r in cpc.parse_table("\n".join(lines)) if r.cls == cpc.S3]
-        self.assertTrue(rules)
-        for rule in rules:
-            probe = self.probe_path(rule.pattern)
-            with self.subTest(rule=rule.pattern.text):
-                self.assertIn((probe, cpc.S3, rule.approval), cpc.FLOOR)
-                lowered = list(lines)
-                lowered[rule.line - 1] = lowered[rule.line - 1].replace("S3", "S2", 1)
-                errors = cpc.check_floor(cpc.parse_table("\n".join(lowered)))
-                self.assertTrue(any(f" {probe}:" in e for e in errors), errors)
+        for rule in cpc.parse_table("\n".join(lines)):
+            pattern = rule.pattern
+            path = "/".join(pattern.segments)
+            if pattern.kind != "anchored":
+                floor, key = cpc.NAME_FLOOR, pattern.text
+            elif pattern.is_dir:
+                floor, key = cpc.FOLDER_FLOOR, path
+            else:
+                floor, key = cpc.FLOOR, path
+            classed = floor is not cpc.FLOOR and path not in unheld and (rule.cls or rule.approval)
+            if rule.cls != cpc.S3 and not classed:
+                continue
+            with self.subTest(rule=pattern.text):
+                self.assertIn(key, [entry[0] for entry in floor])
+                if rule.cls == cpc.S3:
+                    self.assertIn((key, cpc.S3, True), floor)
+                    lowered = list(lines)
+                    lowered[rule.line - 1] = lowered[rule.line - 1].replace("S3", "S2", 1)
+                    self.assertTrue(cpc.check_floor(cpc.parse_table("\n".join(lowered))))
 
 
 class CodeOwners(unittest.TestCase):

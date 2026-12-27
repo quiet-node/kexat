@@ -77,45 +77,6 @@ PROBE = "~probe"
 # "lowering a class needs an ADR" checkable: lowering a path below its row
 # fails here, so the row must change too, and this script is a harness path
 # run from the base commit.
-#
-# Folders the table holds at S3. Each gets a floor row at "~probe" inside it,
-# which no pattern can name, so no part of the folder can be lowered.
-S3_FOLDERS = (
-    ".github/workflows",
-    "scripts",
-    "docs/adr",
-    "docs/format",
-    "docs/runbooks",
-    "crates/kexat-types",
-    "crates/kexat-statement",
-    "crates/kexat-policy",
-    "crates/kexat-parsers",
-    "crates/kexat-ssh-rules",
-    "crates/kexat-crypto",
-    "crates/kexat-import",
-    "crates/kexat-sys",
-    "crates/kexat-store",
-    "crates/kexat-backup",
-    "crates/kexat-egress",
-    "crates/kexat-courier",
-    "crates/kexat-bridge",
-    "crates/kexat-ipc-server",
-    "crates/kexat-ipc-client",
-    "crates/kexat-core",
-    "app",
-    "Packaging",
-    "Vectors",
-    "third_party/build-helpers",
-    "third_party/crypto-crates",
-    "third_party/sqlcipher",
-    "experiments/F2-S-5",
-    "experiments/F5-SP-6",
-    "experiments/F5-SP-1",
-    "experiments/QA-S-1",
-    "experiments/SA-S-12",
-    "experiments/F2-S-6",
-)
-
 FLOOR = (
     # Harness paths (ADR 0047 item 7, AGENTS.md section 12).
     ("AGENTS.md", 0, True),
@@ -205,12 +166,70 @@ FLOOR = (
     # Fail closed: an unplanned crate or top-level path stays S3.
     ("crates/kexat-unplanned/src/lib.rs", S3, True),
     ("unplanned/file", S3, True),
-    # File names the table holds at S3, under a folder that only an S2 rule
-    # covers, so these rows fail if the name rule is lowered or narrowed.
-    (f"experiments/{PROBE}/~.entitlements", S3, True),
-    (f"experiments/{PROBE}/project.pbxproj", S3, True),
-    (f"experiments/{PROBE}/~.xcconfig", S3, True),
-) + tuple((f"{folder}/{PROBE}", S3, True) for folder in S3_FOLDERS)
+)
+
+# A row of FLOOR holds one path. A folder or a file name is held by the table
+# rule itself: a rule must name the folder or a parent of it, or name that file
+# name as written, at least at this class. A path takes the highest class of all
+# rules that match it, so no other rule can then lower any part of it. The
+# fail-closed default does not count: a narrower rule could lower it unseen.
+FOLDER_FLOOR = (
+    (".github/workflows", S3, True),
+    ("scripts", S3, True),
+    ("docs/adr", S3, True),
+    ("docs/format", S3, True),
+    ("docs/runbooks", S3, True),
+    ("crates/kexat-types", S3, True),
+    ("crates/kexat-statement", S3, True),
+    ("crates/kexat-policy", S3, True),
+    ("crates/kexat-parsers", S3, True),
+    ("crates/kexat-ssh-rules", S3, True),
+    ("crates/kexat-crypto", S3, True),
+    ("crates/kexat-import", S3, True),
+    ("crates/kexat-sys", S3, True),
+    ("crates/kexat-store", S3, True),
+    ("crates/kexat-backup", S3, True),
+    ("crates/kexat-egress", S3, True),
+    ("crates/kexat-courier", S3, True),
+    ("crates/kexat-bridge", S3, True),
+    ("crates/kexat-ipc-server", S3, True),
+    ("crates/kexat-ipc-client", S3, True),
+    ("crates/kexat-core", S3, True),
+    ("app", S3, True),
+    ("Packaging", S3, True),
+    ("Vectors", S3, True),
+    ("third_party/build-helpers", S3, True),
+    ("third_party/crypto-crates", S3, True),
+    ("third_party/sqlcipher", S3, True),
+    ("experiments/F2-S-5", S3, True),
+    ("experiments/F5-SP-6", S3, True),
+    ("experiments/F5-SP-1", S3, True),
+    ("experiments/QA-S-1", S3, True),
+    ("experiments/SA-S-12", S3, True),
+    ("experiments/F2-S-6", S3, True),
+    (".claude", 0, True),
+    (".github", 0, True),
+    (".cargo", 0, True),
+    ("supply-chain", 0, True),
+    ("docs/product", 0, True),
+    ("docs/architecture", 0, True),
+    ("docs/security", 0, True),
+    ("docs/spikes", 0, True),
+    ("vendor", 0, True),
+    ("third_party", 0, True),
+    ("experiments", 2, True),
+    ("crates/kexat-wire", 2, False),
+    ("crates/kexat-log", 2, False),
+    ("crates/kexat-ipc", 2, False),
+    ("crates/kexat-mcp", 2, False),
+    ("extension", 2, False),
+)
+NAME_FLOOR = (
+    ("Cargo.toml", 0, True),
+    ("*.entitlements", S3, True),
+    ("project.pbxproj", S3, True),
+    ("*.xcconfig", S3, True),
+)
 
 
 class CheckError(Exception):
@@ -542,8 +561,13 @@ def check_table(rules):
     return errors
 
 
+def _covers(pattern, folder):
+    """Whether an anchored pattern matches every path inside a split folder."""
+    return pattern.kind == "anchored" and folder[: len(pattern.segments)] == pattern.segments
+
+
 def check_floor(rules):
-    """Report floor paths the table classifies below their minimum."""
+    """Report floor paths, folders and file names the table holds too low."""
     errors = []
     for path, minimum, approval in FLOOR:
         cls, needs = classify(rules, path)
@@ -551,6 +575,20 @@ def check_floor(rules):
             errors.append(
                 f"{TABLE_PATH}: floor broken for {path}: needs at least S{minimum}"
                 f"{' with maintainer approval' if approval else ''}, table gives S{cls}{' maintainer' if needs else ''}"
+            )
+    held = [
+        (f"folder {folder}/", [r for r in rules if _covers(r.pattern, split_path(folder))], minimum, approval)
+        for folder, minimum, approval in FOLDER_FLOOR
+    ]
+    held += [
+        (f"name {name}", [r for r in rules if r.pattern.text == name], minimum, approval)
+        for name, minimum, approval in NAME_FLOOR
+    ]
+    for what, matching, minimum, approval in held:
+        if not any(r.cls >= minimum and (r.approval or not approval) for r in matching):
+            errors.append(
+                f"{TABLE_PATH}: floor broken for {what}: no rule of the table holds all of it at S{minimum} or higher"
+                f"{' with maintainer approval' if approval else ''}"
             )
     return errors
 
