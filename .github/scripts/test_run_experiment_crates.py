@@ -1,6 +1,8 @@
 """Tests for run_experiment_crates.py in temporary git repositories, with stand-ins for rustup, rustc and cargo: no toolchain is installed and no crate is fetched or built."""
 
+import contextlib
 import hashlib
+import io
 import json
 import os
 import re
@@ -12,8 +14,9 @@ import unittest
 from pathlib import Path
 
 from experiment_crates import CRATES_IO
+from run_experiment_crates import show_compiled
 from test_check_static_libraries import COFF, ELF, GOOD, MACHO, archive, member
-from test_experiment_crates import LOCK, MANIFEST, MEMBER, RECORD, TARGET, swap
+from test_experiment_crates import AWS, LOCK, MANIFEST, MEMBER, RECORD, RING, TARGET, swap
 
 SCRIPTS, MAIN = Path(__file__).resolve().parent, "refs/remotes/origin/main"
 ENTRIES, FOLDER, OTHER = ".github/experiment-crates.toml", "experiments/F2-S-6", "experiments/SA-S-12"
@@ -67,7 +70,7 @@ sys.exit(step["exit"])
 BUILT, SECOND, SOURCES = f"target/{TARGET}/debug/build/aws-lc-sys-1", f"target/{TARGET}/debug/build/kit-1", "cargo-home/registry/src/index"
 MESSAGES = [
     {"reason": "compiler-message", "package_id": f"path+file://@root@/{FOLDER}#kit@0.0.0", "message": {"rendered": "warning: made up"}},
-    {"reason": "compiler-artifact", "package_id": f"{CRATES_IO}#aws-lc-sys@0.48.0", "executable": None},
+    {"reason": "compiler-artifact", "package_id": f"{CRATES_IO}#aws-lc-sys@0.48.0", "executable": None, "target": {"kind": ["lib"]}, "features": ["prebuilt-nasm"], "profile": {"opt_level": "3", "test": False}},
     {"reason": "build-script-executed", "package_id": f"{CRATES_IO}#aws-lc-sys@0.48.0", "out_dir": f"@temp@/{BUILT}/out", "linked_libs": ["static=crypto"], "linked_paths": [f"native=@temp@/{BUILT}/out"]},
     {"reason": "compiler-artifact", "package_id": f"path+file://@root@/{FOLDER}/exchange#0.0.0", "executable": "@temp@/target/exchange"},
     {"reason": "build-finished", "success": True},
@@ -211,7 +214,9 @@ class Jobs(unittest.TestCase):
             self.assertEqual(folder, str(self.root))
 
     def test_build_with_tls(self):
-        status, output, _ = self.admitted()
+        # The same package a second time, a target that is no table and an artifact without a package: all pass.
+        extra = [MESSAGES[1] | {"target": {"kind": ["custom-build"]}, "features": []}, MESSAGES[1] | {"target": 1}, {"reason": "compiler-artifact"}]
+        status, output, _ = self.admitted(PLAN | {step: PLAN[step] | {"lines": [*extra, *PLAN[step]["lines"]]} for step in ("build", "test")})
         self.assertEqual((status, (self.top / "output").read_text()), (0, "admitted=true\n"), output)
         options = ["--manifest-path", f"{FOLDER}/Cargo.toml"]
         built = [*options, "--workspace", "--locked", "--offline", "--target", TARGET, "--message-format=json", "--features", "exchange/tls"]
@@ -225,12 +230,42 @@ class Jobs(unittest.TestCase):
             ["readelf", "-d", "-W", f"{temporary}/target/exchange", f"{temporary}/target/exchange-test"],
         ])
         self.check_variables(TARGET)
-        for line in (f"  CARGO_HOME={temporary}/cargo-home", "warning: made up", "running 1 test", "\ufffd", "  cargo:warning=Building with: CC", "  C compiler flags: -O2 -c", PLAN["-d"]["lines"][0], f"{FOLDER}: built and tested for {TARGET}"):
+        for line in (f"  CARGO_HOME={temporary}/cargo-home", "warning: made up", "running 1 test", "\ufffd", "  cargo:warning=Building with: CC", '  compiler arguments: "cc" "-O2" "-c" {file}', '    "aws-lc/crypto/fipsmodule/bcm.c"', PLAN["-d"]["lines"][0], f"{FOLDER}: built and tested for {TARGET}"):
             self.assertIn(line + "\n", output)
+        profile = 'profile {"opt_level": "3", "test": false}\n'
+        for kind, features in (('["lib"]', '["prebuilt-nasm"]'), ('["custom-build"]', "[]"), ("null", '["prebuilt-nasm"]')):
+            self.assertEqual(output.count(f"  aws-lc-sys@0.48.0: kind {kind}, features {features}, {profile}"), 2, output)  # Once for cargo build and once for cargo test.
+        self.assertEqual((output.count("exchange#0.0.0: kind"), output.count("kit@0.0.0: kind")), (0, 0), output)
+        self.assertEqual(output.count("aws-lc-sys@0.48.0: kind"), 6, output)  # No line for a message of another reason, such as the one of the build script.
+
+    def test_features_are_logged_when_a_step_fails(self):
+        line = '  aws-lc-sys@0.48.0: kind ["lib"], features ["prebuilt-nasm"], profile {"opt_level": "3", "test": false}\n'
+        for step, times, old, new in (
+            ("build", 1, '"exit": 0', '"exit": 101'),
+            ("test", 2, '"exit": 0', '"exit": 101'),
+            ("test", 2, "running 1 test", 'text{\\"reason\\":'),  # A line that is no message.
+            ("test", 2, "running 1 test", '[{\\"reason\\":1}]'),  # A line that is a list, not a message.
+        ):
+            with self.subTest(step=step, new=new):
+                status, output, _ = self.admitted(PLAN | {step: json.loads(swap(json.dumps(PLAN[step]), old, new))})
+                self.assertEqual((status, output.count(line)), (1, times), output)
+
+    def test_name_of_a_package_from_elsewhere(self):
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            show_compiled(Path("/root"), [{"reason": "compiler-artifact", "package_id": "path+file:///root/ring#0.17.14"}])
+        self.assertIn("\n  path+file:///root/ring#0.17.14: kind null, ", printed.getvalue())
+
+    def test_messages_that_name_no_package(self):
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            show_compiled(Path("/root"), [["no table"], {"reason": "compiler-artifact", "package_id": 1}, {"reason": "compiler-artifact", "package_id": ["ring"]}, {"reason": "build-script-executed", "package_id": "other"}])
+        self.assertEqual(printed.getvalue(), "Features and build profile of each outside package that Cargo compiled:\n")
 
     def test_tls_without_the_provider(self):
-        for name in ("rustls", "aws-lc-rs"):
-            plan, lock, record = (text.replace("aws-lc-sys", name) for text in (json.dumps(PLAN), LOCK, READING))
+        for name, version, checksum in (("rustls", "0.23.49", "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"), ("aws-lc-rs", "1.20.0", "2dbbdc8722ddc7f6da71858a981715a41419aec33c97fee383567cece1b67ba8")):
+            plan, lock, record = (text.replace("aws-lc-sys@0.48.0", f"{name}@{version}").replace("aws-lc-sys-0.48.0", f"{name}-{version}").replace("aws-lc-sys 0.48.0", f"{name} {version}")
+                                  .replace('name = "aws-lc-sys"\nversion = "0.48.0"', f'name = "{name}"\nversion = "{version}"').replace(AWS, checksum) for text in (json.dumps(PLAN), LOCK, READING))
             status, output, commands = self.admitted(json.loads(plan), lock, record)
             self.assertEqual((status, commands[-1]), (1, "build"), output)
             self.assertIn("##[error]the build script of aws-lc-sys did not run\n", output)
@@ -248,11 +283,15 @@ class Jobs(unittest.TestCase):
         self.assertIn("libcrypto.a: member /0 is an object file that a package brings\n", output)
 
     def test_build_without_tls(self):
-        record = swap(swap(READING, 'compiled = ["aws-lc-sys 0.48.0"]', 'compiled = ["ring 0.17.14"]'), 'fetched = ["ring 0.17.14"]', 'fetched = ["aws-lc-sys 0.48.0"]')
-        ring = MESSAGES[1] | {"package_id": f"{CRATES_IO}#ring@0.17.14"}
-        plan = PLAN | {step: PLAN[step] | {"files": {}, "lines": [MESSAGES[0], ring, MESSAGES[3], MESSAGES[4]]} for step in ("build", "test")}
-        plan["fetch"] = json.loads(swap(json.dumps(PLAN["fetch"]), '"text"', '"MZ"'))  # An object file that the record does not list.
-        status, output, commands = self.admitted(plan, record=record)
+        subtle = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
+        lock = LOCK + f'[[package]]\nname = "subtle"\nversion = "2.6.1"\nsource = "{CRATES_IO}"\nchecksum = "{subtle}"\n'
+        record = swap(swap(READING, 'compiled = ["aws-lc-sys 0.48.0"]', 'compiled = ["subtle 2.6.1"]'), 'fetched = ["ring 0.17.14"]', 'fetched = ["aws-lc-sys 0.48.0", "ring 0.17.14"]')
+        record = swap(record, "[packages]\n", f'[packages]\n"subtle 2.6.1" = "{subtle}"\n')
+        used = MESSAGES[1] | {"package_id": f"{CRATES_IO}#subtle@2.6.1"}
+        plan = PLAN | {step: PLAN[step] | {"files": {}, "lines": [MESSAGES[0], used, MESSAGES[3], MESSAGES[4]]} for step in ("build", "test")}
+        fetch = json.loads(swap(json.dumps(PLAN["fetch"]), '"text"', '"MZ"'))  # An object file that the record does not list.
+        plan["fetch"] = fetch | {"files": fetch["files"] | {"cargo-home/registry/cache/index/subtle-2.6.1.crate": "", f"{SOURCES}/subtle-2.6.1/lib.rs": "text"}}
+        status, output, commands = self.admitted(plan, lock, record)
         self.assertEqual((status, commands), (0, ["toolchain", "-vV", "fetch", "build", "test"]), output)
 
     def test_each_build_has_new_folders(self):
@@ -397,7 +436,7 @@ class Jobs(unittest.TestCase):
         self.assertEqual(self.run_job(*job, **variables)[0], 0)
 
     def test_order_of_the_build_job(self):
-        lock, manifest, record, features = swap(LOCK, "1" * 64, "5" * 64), swap(MANIFEST, '"tls12", ', ""), swap(READING, "1.100.1", "1.100.0"), "the features of rustls are not those of ADR 0044"
+        lock, manifest, record, features = swap(LOCK, AWS, "5" * 64), swap(MANIFEST, '"tls12", ', ""), swap(READING, "1.100.1", "1.100.0"), "the features of rustls are not those of ADR 0044"
         undefined = swap(record, 'temp = "a new', 'temp = "an old')
         ours, other = [{f"{FOLDER}/Cargo.lock": one, f"{FOLDER}/READING.md": two} for one, two in ((lock, "record\n"), (lock, undefined), (LOCK, undefined), (LOCK, record), (LOCK, READING))], {f"{OTHER}/Cargo.lock": "version = 4\n", f"{OTHER}/READING.md": "record\n"}
         entries, link = self.commit({ENTRIES: "".join(map(entry, ours)) + entry(other, OTHER)}), Path("../../rust-toolchain.toml")
