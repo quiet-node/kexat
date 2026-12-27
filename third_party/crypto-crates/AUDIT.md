@@ -12,7 +12,7 @@ In this build debug assertions are off, no variable of the last row of the table
 
 ## Result
 
-- No code of the set that runs during a build uses the network.
+- No code of the set that runs during a build uses the network. "Findings" names a case in which rustup could.
 - 13 packages have a build script. Ten of them start the Rust compiler. No script starts another program for this target.
 - The build scripts write only below `OUT_DIR`.
 - 12 packages are macro crates. Three of them read files, and only files of the package `age`.
@@ -67,16 +67,16 @@ Packages of the two tables above are used as libraries too and are not named aga
 
 ## Generated source files
 
-How each file was checked: (i) made again, or its values computed again, from the named source, with an equal result; (ii) equal by SHA-256 to the same file in the package's own repository at the commit of the release, which shows only that these two files are equal and nothing about the rest of the package; (iii) read in full. The comparison was made on 2026-12-26, and (ii) holds for every file of the table. The repository and the commit are those that the package names.
+How each file was checked: (i) made again, or its values computed again, from the named source, with an equal result; (ii) equal by SHA-256 to the same file in the package's own repository at the commit of the release, which shows only that these two files are equal and nothing about the rest of the package; (iii) read in full, as "How it was read" says. The comparison was made on 2026-12-26, and (ii) holds for every file of the table. The repository and the commit are those that the package names.
 
 | Package | Files | What wrote them | Also checked | Commit |
 |---|---|---|---|---|
-| `syn` 2.0.119 | `src/gen/`: `clone.rs`, `debug.rs`, `eq.rs`, `hash.rs`, `visit.rs` | `syn-internal-codegen` of its repository | | `3295f9e9841785ac88a5e558c884854d5fb7d67f` |
-| `syn` 3.0.10 (`age`) | `src/gen/`: `clone.rs`, `visit_mut.rs` | the same | | `97ec37dda8a893a460066da694fd1eb7cb30538a` |
-| `typenum` 1.20.1 | `src/gen/`: `consts.rs`, `generic_const_mappings.rs`, `op.rs` | a build script that is not in the package | (i) except `op.rs` | `0db9a0f731981f29266b63586c29fa07e4477b1a` |
-| `unicode-ident` 1.0.27 | `src/tables.rs` | a program of its repository | | `c1ac3afb721f3cea6527bc2255340a04d0de3ca0` |
-| `unicase` 2.10.0 (`age`) | `src/unicode/map.rs` | `scripts/mapgen.py`, which is not in the package | | `1e739ff80fe2297c52efda9d05f0bea1038a7eb9` |
-| `intl_pluralrules` 7.0.2 (`age`) | `src/rules.rs` | not named in the file; concluded from `src/lib.rs` :62, which points to a generator | made again with a difference, see "Findings" | `d0715d5b7cca72e228d6e6c4de154bd30dfdd06a` |
+| `syn` 2.0.119 | `src/gen/`: `clone.rs`, `debug.rs`, `eq.rs`, `hash.rs`, `visit.rs` | `syn-internal-codegen` of its repository | (iii) | `3295f9e9841785ac88a5e558c884854d5fb7d67f` |
+| `syn` 3.0.10 (`age`) | `src/gen/`: `clone.rs`, `visit_mut.rs` | the same | (iii) | `97ec37dda8a893a460066da694fd1eb7cb30538a` |
+| `typenum` 1.20.1 | `src/gen/`: `consts.rs`, `generic_const_mappings.rs`, `op.rs` | a build script that is not in the package | (i) except `op.rs`, (iii) | `0db9a0f731981f29266b63586c29fa07e4477b1a` |
+| `unicode-ident` 1.0.27 | `src/tables.rs` | a program of its repository | (iii) | `c1ac3afb721f3cea6527bc2255340a04d0de3ca0` |
+| `unicase` 2.10.0 (`age`) | `src/unicode/map.rs` | `scripts/mapgen.py`, which is not in the package | (iii) | `1e739ff80fe2297c52efda9d05f0bea1038a7eb9` |
+| `intl_pluralrules` 7.0.2 (`age`) | `src/rules.rs` | not named in the file; concluded from `src/lib.rs` :62, which points to a generator | made again with a difference, see "Findings"; (iii) | `d0715d5b7cca72e228d6e6c4de154bd30dfdd06a` |
 | `p521` 0.14.1 (`age`) | `src/arithmetic/field/p521_64.rs` | fiat-crypto | | `42d76c29f2663c334b344ed75310259d09223a96` |
 | `curve25519-dalek` 5.1.0 | `src/backend/serial/u64/constants.rs` | not named in the file; concluded from `CHANGELOG.md` :216, which names an earlier generator | (i) | `d0d2dd7863decd4db8e05d7c575c16cdca94b83b` |
 | `unic-langid-impl` 0.9.6 (`age`) | `src/layout_table.rs` | `src/bin/generate_layout.rs` of the package, from CLDR data that is not in it | (iii) | `4f37b35b55ab2354319abe11db6e84fe83abe895` |
@@ -86,15 +86,16 @@ How each file was checked: (i) made again, or its values computed again, from th
 
 | Reading | Packages |
 |---|---|
-| Read in full by one reader | The build scripts and probe files of the 13 packages of the table "Build scripts"; the 12 macro crates except `serde_derive`; `autocfg`, `find-crate`, `i18n-config`, `rust-embed-utils`, `rustc_version`, `same-file`, `walkdir` |
-| Read in part | `serde_derive` 1.0.228 |
-| Only searched | `i18n-embed`; the library code of the packages of the table "Build scripts" that are no macro crates, `proc-macro2` and `quote` included; every other package of "Libraries inside them"; every package of the set that this record does not name |
+| Read in full by two readers | The build scripts and probe files of the 13 packages of the table "Build scripts"; the 12 macro crates except `serde_derive`; `autocfg`, `find-crate`, `i18n-config`, `rust-embed-utils`, `rustc_version`, `same-file`, `walkdir` |
+| Read in full by one reader | `serde_derive`; every other package of "Libraries inside them"; the library code of `libc`, `mime_guess`, `parking_lot_core`, `proc-macro2`, `quote`, `serde`, `serde_core` and `thiserror` 1.0.69 and 2.0.21; `cmov`, `ctutils`, `rand_core`, `subtle` and `zeroize`, which run during a build only if Cargo joins the features of build and product |
+| Only searched | Every other package of the set, and the library code of `curve25519-dalek`, `getrandom` and `num-traits` |
 
-The search looked for access to files, variables, programs and the network and for signs of generated text, and the places found were read. A generated file without any such sign can be missing from the table above. No second reader has confirmed a reading line by line.
+"In full" means every source file that this build compiles, without its comments. In the long tables of `intl_pluralrules`, `mime_guess`, `syn` and `typenum` a script checked that each row has the form of the others, and the rest was read. The search looked for access to files, variables, programs and the network and for signs of generated text, and the places found were read. A generated file without any such sign can be missing from the table above. The packages of the second row still need the second reader.
 
 ## Findings
 
 - **The compiler is not checked.** Ten build scripts start the program that `RUSTC` names. No script checks which program that is.
+- **`proc-macro2`, `quote` and both versions of `thiserror` hold a `rust-toolchain.toml` that asks for the component `rust-src`.** Their build scripts start the compiler in the folder of the package. If `RUSTC` leads to rustup and `RUSTUP_TOOLCHAIN` is not set, rustup reads this file (ADR 0054); whether it then loads the component from the network is UNVERIFIED.
 - **The random source can be replaced.** With `--cfg getrandom_backend="custom"` or `"extern_impl"`, random bytes come from a function of other linked code and not from macOS, and nothing checks their quality.
 - **Every file in the folder `i18n/` of `age` ends up in the program.** The published package holds seven text files there. A file added to the unpacked folder would be built in without a message.
 - **Without `SOURCE_DATE_EPOCH`, `age` puts the change and creation times of these seven files into its code.**
