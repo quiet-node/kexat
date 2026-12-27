@@ -196,13 +196,14 @@ def read_record(data):
 
 
 def check_lock_file(data, packages):
-    """Stop unless the lock file holds only the keys, tables and fields that this function reads or knows, so that Cargo cannot take a package from another place in it, and unless every outside package of the lock file comes from crates.io with a checksum and the record names the same ones, and no other package carries a name that ADR 0044 lists. Whether a copy of such a package stands in the repository under another name stays with the review of the entry."""
-    outside, listed = {}, {label.split()[0] for label in ADMITTED | NEVER_COMPILED}
+    """Stop unless the lock file holds only the keys, tables and fields that this function reads or knows, each value of its type and each package once, so that Cargo cannot take a package from another place in it, and unless every outside package of the lock file comes from crates.io with a checksum and the record names the same ones, and no other package carries a name that ADR 0044 lists. Whether a copy of such a package stands in the repository under another name stays with the review of the entry."""
+    outside, seen, listed = {}, set(), {label.split()[0] for label in ADMITTED | NEVER_COMPILED}
     document, texts = parse(data, "the lock file"), {"name", "version", "source", "checksum"}
     found = document.get("package", [])
     need(
-        set(document) <= {"version", "package"} and isinstance(found, list)
-        and all(isinstance(package, dict) and {"name", "version"} <= set(package) <= texts | {"dependencies"} and all(isinstance(package[key], str) for key in texts & set(package)) for package in found),
+        set(document) <= {"version", "package"} and type(document.get("version", 0)) is int and isinstance(found, list)
+        and all(isinstance(package, dict) and {"name", "version"} <= set(package) <= texts | {"dependencies"} and all(isinstance(package[key], str) for key in texts & set(package))
+                and isinstance(package.get("dependencies", []), list) and all(isinstance(item, str) for item in package.get("dependencies", [])) for package in found),
         "the lock file holds a key, a table or a value that the script does not know",
     )
     for package in found:
@@ -212,6 +213,9 @@ def check_lock_file(data, packages):
         else:
             need(package["source"] == CRATES_IO, f"{label}: the source in the lock file is not crates.io")
             need("checksum" in package, f"{label}: no checksum in the lock file")
+        need(label not in seen, f"{label}: the lock file lists this package more than once")
+        seen.add(label)
+        if "source" in package:
             outside[label] = package["checksum"]
     differ = sorted({label for label, _ in outside.items() ^ packages.items()})
     need(not differ, f"lock file and record differ: {', '.join(differ)}")
@@ -269,7 +273,7 @@ def show_arguments(lines):
     lists = {}
     for line in lines:
         if line.startswith("running: ") and '"-c"' in line:
-            words, files = re.findall(r'(?:"(?:[^"\\]|\\.)*"|[^\s"])+|"', line.removeprefix("running: ")), []
+            words, files = re.findall(r'(?:"(?:[^"\\]|\\.?)*(?:"|$)|[^\s"])+', line.removeprefix("running: ")), []
             for index, word in enumerate(words[:-1]):
                 if word == '"-o"':
                     words[index + 1] = "{object}"
@@ -281,7 +285,7 @@ def show_arguments(lines):
 
 
 def check_features(manifests, command_lines):
-    """Stop when a manifest (path to bytes) or a command line gives rustls other features than ADR 0044, "Every build", fixes. The features and the build profile of the packages of the provider stay with the review of the entry, for which the log of the job shows them."""
+    """Stop when a manifest (path to bytes) or a command line gives rustls other features than ADR 0044, "Every build", fixes. The features and the build profile of the packages of the provider stay with the review of the entry. The log of the job shows them only in runs after the entry is on main, so they can be judged only after admission or in a later review."""
     documents = {path: parse(data, path) for path, data in manifests.items()}
 
     def dependencies(document):

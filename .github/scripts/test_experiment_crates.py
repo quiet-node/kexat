@@ -5,6 +5,7 @@ import io
 import re
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -304,6 +305,54 @@ class Record(Cases):
             with self.subTest(new):
                 self.refused(reason, ec.check_lock_file, swap(LOCK, old, new).encode(), packages)
 
+    def test_types_of_the_lock_file(self):
+        packages = ec.read_record(RECORD.encode())["packages"]
+        unknown = "the lock file holds a key, a table or a value that the script does not know"
+        own = 'name = "exchange"\nversion = "0.0.0"\n'
+        for value in ('"4"', "4.0", "true", "[4]", '{ unknown = "x" }'):
+            with self.subTest(version=value):
+                self.refused(unknown, ec.check_lock_file, swap(LOCK, "version = 4", f"version = {value}").encode(), packages)
+        with self.subTest("[version]"):
+            self.refused(unknown, ec.check_lock_file, (swap(LOCK, "version = 4\n", "") + '[version]\nunknown = "x"\n').encode(), packages)
+        for value in ('"ring"', "1", '{ name = "ring" }', "[1]", '["ring", 1]', '[{ name = "ring" }]', '[["ring"]]'):
+            with self.subTest(dependencies=value):
+                self.refused(unknown, ec.check_lock_file, swap(LOCK, own, f"{own}dependencies = {value}\n").encode(), packages)
+        with self.subTest("an unused patch"):
+            self.refused(unknown, ec.check_lock_file, (LOCK + '[[patch.unused]]\nname = "ring"\nversion = "0.17.14"\n').encode(), packages)
+
+    def test_a_package_listed_twice(self):
+        packages = ec.read_record(RECORD.encode())["packages"]
+        head = "version = 4\n"
+        ring = f'[[package]]\nname = "ring"\nversion = "0.17.14"\nsource = "{ec.CRATES_IO}"\nchecksum = "{RING}"\n'
+        wrong = ring.replace(RING, "5" * 64)
+        own = '[[package]]\nname = "exchange"\nversion = "0.0.0"\n'
+        local = '[[package]]\nname = "r-efi"\nversion = "6.0.0"\n'
+        for case, text, label in (
+            ("wrong checksum first", swap(LOCK, head, head + wrong), "ring 0.17.14"),
+            ("wrong checksum last", LOCK + wrong, "ring 0.17.14"),
+            ("the same twice", LOCK + ring, "ring 0.17.14"),
+            ("without a source", LOCK + own, "exchange 0.0.0"),
+            ("without a source first", swap(LOCK, head, head + local), "r-efi 6.0.0"),
+            ("without a source last", LOCK + local, "r-efi 6.0.0"),
+        ):
+            with self.subTest(case):
+                self.refused(f"{label}: the lock file lists this package more than once", ec.check_lock_file, text.encode(), packages)
+
+    def test_lock_file_of_all_listed_packages(self):
+        listed = ec.ADMITTED | ec.NEVER_COMPILED
+        blocks = ["version = 4\n", '[[package]]\nname = "exchange"\nversion = "0.0.0"\ndependencies = ["ring", "rustls"]\n']
+        for label, checksum in listed.items():
+            name, version = label.split()
+            dependencies = 'dependencies = [\n "getrandom 0.2.17",\n "libc",\n]\n' if name in ("ring", "rustls") else ""
+            blocks.append(f'[[package]]\nname = "{name}"\nversion = "{version}"\nsource = "{ec.CRATES_IO}"\nchecksum = "{checksum}"\n{dependencies}')
+        rows = "".join(f'"{label}" = "{checksum}"\n' for label, checksum in listed.items())
+        record = swap(RECORD, RECORD[RECORD.index("[packages]\n"):RECORD.index("\n[object_files]")], "[packages]\n" + rows)
+        groups = "".join(f"{key} = [\n" + "".join(f'  "{label}",\n' for label in labels) + "]\n" for key, labels in (("compiled", ec.ADMITTED), ("fetched", ec.NEVER_COMPILED), ("not_fetched", ())))
+        record = swap(record, record[record.index("compiled = "):record.rindex("```")], groups)
+        read = ec.read_record(record.encode())["packages"]
+        self.assertEqual(read, listed)
+        ec.check_lock_file("".join(blocks).encode(), read)
+
     def test_lists(self):
         def check(text):
             return ec.builds(ec.read_record(text.encode()), FOLDER, TARGET, "1.100.1")
@@ -377,6 +426,15 @@ class Record(Cases):
             f'  compiler arguments: "cc" "-O2" {quoted} "value" "-o" {{object}} "-c" -- {{file}}', '    "/src/bcm.c"', '    "/src/last.S"', '    "/src/low.s"', '    "/src/win.asm"',
             f'  compiler arguments: LC_ALL="C" "cc" "-O0" {quoted} "-o" {{object}} "-c" -- {{file}}', '    "/src/other.c"',
             '  compiler arguments: "cc" "-c" "-v"'])
+
+    def test_arguments_with_an_unclosed_quote(self):
+        rest = '"a\\' * 20000
+        printed = io.StringIO()
+        start = time.monotonic()
+        with contextlib.redirect_stdout(printed):
+            ec.show_arguments(['running: "cc" "-c" ' + rest])
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertEqual(printed.getvalue(), f'  compiler arguments: "cc" "-c" {rest}\n')
 
 
 class Features(Cases):

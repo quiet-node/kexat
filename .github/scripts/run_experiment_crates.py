@@ -131,7 +131,7 @@ def own_packages(root):
 
 
 def show_compiled(root, messages):
-    """Print the features and the build profile that Cargo's messages report for each package from outside the two folders. No check reads them: a refusal would need a list in ADR 0044, so the review of the entry judges them."""
+    """Print the features and the build profile that Cargo's messages report for each package from outside the two folders. No check reads them: a refusal would need a list in ADR 0044, so the review of the entry keeps them. This log exists only in runs after the entry is on main, so they can be judged only after admission or in a later review."""
     own, lines = own_packages(root), {}
     for message in messages:
         name, target = message.get("package_id"), message.get("target")
