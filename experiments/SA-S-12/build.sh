@@ -25,11 +25,12 @@ build_in() {
   (cd "$folder" && CARGO_TARGET_DIR="$target" cargo build --locked --release "$@") ||
     stop "$target does not build"
 }
+# First, so that a failed build leaves no older programs that admin-setup.sh would take.
+rm -rf "${BUILT:?}" && mkdir -p "$BUILT" || stop "cannot make $BUILT"
 build_in genuine "$HERE" -p courier -p spike-core -p spike-agent
 build_in hostile "$HERE" -p courier --features hostile
 build_in servers "$HERE/../F2-S-6" -p kit --bin test-server
 
-rm -rf "${BUILT:?}" && mkdir -p "$BUILT" || stop "cannot make $BUILT"
 cp "$HERE/target/genuine/release/kexat-courier" "$BUILT/tcp" &&
   cp "$HERE/target/hostile/release/kexat-courier" "$BUILT/tcp-hostile" &&
   cp "$HERE/target/genuine/release/spike-core" "$HERE/target/genuine/release/spike-agent" \

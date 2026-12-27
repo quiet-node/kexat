@@ -1,7 +1,7 @@
 #!/bin/bash
-# Checks the opening refusals of build.sh, admin-setup.sh and admin-run.sh, the signing of build.sh, and
-# the files, controls, servers and cleanup of admin-run.sh, with stub programs, as an ordinary user, in
-# a temporary folder.
+# Checks the opening refusals of build.sh, admin-setup.sh and admin-run.sh, the signing of build.sh, what
+# an unfinished build or setup leaves, and the files, records, controls, servers and cleanup of
+# admin-run.sh, with stub programs, as an ordinary user, in a temporary folder.
 # A script under test finds only the programs that this test links into one folder. A call of any other
 # program ends the test as failed, so that no real program takes the place of a missing stand-in.
 # It installs nothing and needs no guest: ./test-scripts.sh
@@ -34,7 +34,7 @@ opening() { # script, pattern of the first line that is left out, what runs in i
 function [ {
   if [[ $1 == -e ]]; then [[ $2 == "$EXISTS" ]]; else builtin [ "$@"; fi
 }
-id() { echo "$MY_ID"; }
+id() { if [[ $# == 1 ]]; then echo "$MY_ID"; else echo "$ROLE_ID"; fi; }
 sysctl() { echo "$GUEST"; }
 rustc() { echo "$RUST"; }
 dscl() { [[ $3 == "/Users/$ACCOUNT" ]]; }
@@ -59,11 +59,16 @@ if ! opening build.sh '^build_in genuine ' 'echo STARTED; exit 0' >"$tmp/build.s
   exit 2
 fi
 # The whole script, where the stand-ins take their places after its functions and before its main part.
-{
-  opening admin-run.sh '^# The run starts here[.]$' \
-    'ROOT=$FILES DAEMONS=$FILES/daemons HOSTS=$FILES/hosts VALUE=$FILES/test/value; . "$FILES/stand-ins.sh"'
-  awk '/^# The run starts here[.]$/ { on = 1 } on' admin-run.sh
-} >"$tmp/main.sh"
+whole() { # script, pattern of the first line of its main part, the folders of the test
+  opening "$1" "$2" "$3; . \"\$FILES/stand-ins.sh\"" && awk -v start="$2" '$0 ~ start { on = 1 } on' "$1"
+}
+if ! whole build.sh '^export CARGO_HOME=' : >"$tmp/build-main.sh" ||
+  ! whole admin-setup.sh '^# 1[.] The programs' 'ROOT=$FILES/root BUILT=$FILES/built' >"$tmp/setup-main.sh" ||
+  ! whole admin-run.sh '^# The run starts here[.]$' \
+    'ROOT=$FILES DAEMONS=$FILES/daemons HOSTS=$FILES/hosts VALUE=$FILES/test/value' >"$tmp/main.sh"; then
+  echo "FAILED: the main part of a script was not found, so nothing was run"
+  exit 2
+fi
 # The loop that signs the programs, with a stand-in that shows what it is asked for.
 {
   echo 'stop() { echo "$1"; exit 2; }; codesign() { echo "$*"; }; BUILT=built'
@@ -71,11 +76,12 @@ fi
 } >"$tmp/sign.sh"
 
 # The lines of a copy that can pass the stand-ins by: a search path, a program named by its path at any
-# place of the line, or a redirect to a file of the system. The three whole lines name no program that
-# the copy starts, and no other line may hold such a path.
+# place of the line, or a redirect to a file of the system. The four whole lines name no program that
+# the copy starts, and no other line may hold such a path. The last one of them is an argument of the
+# stand-in for sysadminctl.
 passes_by() { # file
   grep -vxF -e '#!/bin/bash' -e 'ROOT="/Library/Application Support/KexatSpike"' \
-    -e 'DAEMONS=/Library/LaunchDaemons' "$1" | sed 's,>/dev/null,,g' |
+    -e 'DAEMONS=/Library/LaunchDaemons' -e '    -shell /usr/bin/false -home /var/empty 2>&1' "$1" | sed 's,>/dev/null,,g' |
     grep -E -e 'PATH=|command +-p' \
       -e '(^|[^[:alnum:]_.}-])/(usr|bin|sbin|opt|System|Library|Applications|private)([^[:alnum:]_-]|$)' \
       -e ">[>&|]? *[\"']?/"
@@ -91,7 +97,7 @@ for sample in '/usr/bin/nc -z' '  /sbin/ifconfig lo0' 'if true; then /bin/rm x; 
     exit 2
   fi
 done
-for copy in build admin-setup admin-run part main sign; do
+for copy in build admin-setup admin-run part main build-main setup-main sign; do
   if [ ! -s "$tmp/$copy.sh" ] || passes_by "$tmp/$copy.sh"; then
     echo "FAILED: $copy.sh can reach a real program, or is empty, so nothing was run"
     exit 2
@@ -103,9 +109,9 @@ root="/Library/Application Support/KexatSpike"
 open_script() { # script, the one thing that differs from an allowed start (NAME=value), arguments
   local script=$1 differs=$2 my_id=0 exists=none
   shift 2
-  if [ "$script" = build.sh ]; then my_id=501; fi
+  case $script in build*) my_id=501 ;; esac
   case $script in admin-run.sh | part.sh | main.sh) exists="$root/.accounts" ;; esac
-  env HOME="$tmp" GUEST=1 MY_ID="$my_id" EXISTS="$exists" RUST="rustc 1.100.1 (stub)" ACCOUNT=none PLISTS=no \
+  env HOME="$tmp" GUEST=1 MY_ID="$my_id" ROLE_ID=450 EXISTS="$exists" RUST="rustc 1.100.1 (stub)" ACCOUNT=none PLISTS=no \
     FILES="$tmp" SUDO_UID=501 SUDO_GID=20 MISSED="$tmp/missed" PATH="$tmp/bin" TMPDIR="$tmp" "$differs" \
     /bin/bash "$tmp/$script" "$@" </dev/null 2>&1
 }
@@ -145,6 +151,8 @@ refuses "with an unknown check" admin-run.sh NONE= other
 refuses "with half a setting" admin-run.sh NONE= fair 16 6
 refuses "with a setting that is no number" admin-run.sh NONE= fair 16 6 '5000; id'
 refuses "when nothing is installed" admin-run.sh EXISTS=none genuine
+refuses "without the ids of the two accounts" admin-run.sh ROLE_ID= genuine
+refuses "when an account under test is root" admin-run.sh ROLE_ID=0 genuine
 
 for script in build.sh admin-setup.sh admin-run.sh; do
   refuses "outside a virtual machine" "$script" GUEST=0 genuine
@@ -174,6 +182,46 @@ done
   [ "$(cat build.sh admin-setup.sh admin-run.sh | grep -v '^ *#' | grep -cw codesign)" = 1 ]
 check "build.sh signs each program ad hoc under the spike identity" $?
 
+# A build that fails leaves no programs of an older one, which admin-setup.sh would take.
+echo 'rm() { echo "rm $*"; }; mkdir() { echo "mkdir $*"; }; cargo() { echo cargo; return 1; }' >"$tmp/stand-ins.sh"
+[ "$(open_script build-main.sh NONE= | head -n 4)" = "rm -rf $tmp/target/built
+mkdir -p $tmp/target/built
+cargo
+INCONCLUSIVE | build | $tmp/target/genuine does not build" ]
+check "build.sh removes the older programs before it builds" $?
+
+# The main part of admin-setup.sh. admin-run.sh starts a check as soon as .accounts is there.
+setup=$tmp/setup
+run_setup() { # one more stand-in
+  rm -rf "${setup:?}"
+  mkdir -p "$setup/built" "$setup/root/builds" "$setup/root/bin" && echo text >"$setup/built/programs.sha256" || exit 2
+  {
+    cat <<'EOF'
+for name in install chmod chown sysadminctl plutil csrutil sw_vers; do eval "$name() { return 0; }"; done
+copy_as_person() { echo text >"$2"; }
+shasum() { echo text; }
+mv() { if [[ $2 != */ ]]; then cat "$1" >"$2"; fi; }
+sed() { echo "$1"; }
+dscl() {
+  if [[ $2 == -list ]]; then echo "root 0"; else echo "GeneratedUID: 01234567-89AB-CDEF-0123-456789ABCDEF"; fi
+}
+EOF
+    echo "$1"
+  } >"$setup/stand-ins.sh"
+  open_script setup-main.sh "FILES=$setup" >"$tmp/answer"
+}
+run_setup :
+[ $? = 0 ] && grep -q '^DONE | setup | ' "$tmp/answer" &&
+  [ "$(cat "$setup/root/.accounts")" = "core _kxspike 01234567-89AB-CDEF-0123-456789ABCDEF 450
+courier _kxspike-courier 01234567-89AB-CDEF-0123-456789ABCDEF 450" ] &&
+  [ "$(cat "$setup/root/builds/invalid.kexat.spike.courier.plist")" = "s/@CORE_UID@/450/" ]
+check "admin-setup.sh names the accounts and gives the courier's job the uid of the core" $?
+for program in install copy_as_person shasum chmod plutil; do
+  run_setup "$program() { return 1; }"
+  [ $? = 2 ] && grep -q '^INCONCLUSIVE | setup | ' "$tmp/answer" && [[ ! -e $setup/root/.accounts ]]
+  check "admin-setup.sh lets no check start when $program fails" $?
+done
+
 # Stand-ins that write down each call, for the parts of admin-run.sh that change the system. The two
 # launchd jobs count as loaded until they are taken out. A program of another account does not run.
 mkdir "$tmp/test" "$tmp/out" "$tmp/jobs" || exit 2
@@ -185,6 +233,7 @@ done
 as_uid() { record as_uid "$@"; }
 become() { record become "$@"; }
 listens() { return 0; }
+pgrep() { return 1; }
 gone=
 launchctl() {
   if [[ $1 == print ]]; then [[ $gone != *"$2 "* ]]; return; fi
@@ -210,7 +259,7 @@ second=$(value_of_run)
   [ "$(cat "$tmp/od")" = "-An -v -tx1 -N16 /dev/urandom" ]
 check "admin-run.sh makes a new value from /dev/urandom for each run, marked as throwaway" $?
 open_script part.sh "CALL=eval as_uid() { echo \$* >$tmp/given; cat >>$tmp/given; }; give_value" genuine
-[ "$(cat "$tmp/given")" = "0 0 tee $tmp/data/value
+[ "$(cat "$tmp/given")" = "450 450 tee $tmp/data/value
 $second" ]
 check "admin-run.sh writes the core's copy of the value with the rights of the core's account" $?
 [ "$(open_script part.sh "CALL=eval od() { return 1; }; make_value || echo failed" genuine)" = failed ]
@@ -252,7 +301,8 @@ rmdir $tmp/courier
 install -d -m 755 -o root -g wheel $tmp/courier
 rm -f $tmp/daemons/invalid.kexat.spike.core.plist $tmp/daemons/invalid.kexat.spike.courier.plist
 rm -f $tmp/test/value $tmp/test/direct-value $tmp/test/direct $tmp/test/planted
-rm -f $tmp/test/kept $tmp/test/go" ]
+rm -f $tmp/test/kept $tmp/test/go
+rmdir $tmp/test/running" ]
 check "admin-run.sh takes back everything that a check changed" $?
 [ "$(cat "$tmp/hosts")" = saved ]
 check "admin-run.sh puts the saved host names back" $?
@@ -265,6 +315,29 @@ calls=$(calls_of "PF=Enabled; undo")
 ifconfig pflog0 destroy" ] && [ "$(cat "$tmp/hosts")" = own ] && ! grep -q '^NOTE' "$tmp/answer"
 check "admin-run.sh takes back nothing that the check did not change" $?
 
+# Each part of the cleanup that fails is told, and the mark of the run stays, so that no later run starts.
+fails_to_take_back() { # stand-ins that fail
+  calls=$(calls_of "sleep() { :; }; $1; ADDRESSES=10.213.0.1; SERVICE=Ethernet; PF=Enabled; undo")
+  grep -q '^NOTE | genuine | .*delete this guest' "$tmp/answer" && [[ $calls != *"rmdir $tmp/test/running"* ]]
+}
+fails_to_take_back 'launchctl() { :; }'
+check "admin-run.sh lets no run start after one that left a job loaded" $?
+fails_to_take_back 'pgrep() { return 0; }'
+check "admin-run.sh lets no run start after one that left a courier" $?
+for program in ifconfig networksetup pfctl; do
+  fails_to_take_back "$program() { return 1; }"
+  check "admin-run.sh lets no run start after one whose cleanup failed at $program" $?
+done
+echo saved >"$tmp/test/hosts" || exit 2
+fails_to_take_back 'cat() { return 1; }'
+check "admin-run.sh lets no run start after one that left the host names changed" $?
+rm -f "${tmp:?}/test/hosts"
+
+# The cleanup knows a change before it is made, so that a signal in the middle leaves nothing behind.
+[ "$(open_script part.sh "CALL=eval ifconfig() { echo \"known:\$ADDRESSES\"; }; route() { echo 'interface: lo0'; };
+  add_address 10.213.0.1" genuine | tail -n 1)" = "known: 10.213.0.1" ]
+check "admin-run.sh knows an address for the cleanup before it adds it" $?
+
 # The main part, with a check that leaves one address to take back. Its files are in a folder of their
 # own. `trap undo EXIT` must take the address back however the run ends.
 main=$tmp/main
@@ -276,12 +349,10 @@ run_main() { # more stand-ins, what the check does
     cat <<'EOF'
 date() { echo now; }
 mkdir() { return 0; }
-cp() { cat "$1" >"$2"; }
 mv() { cat "$1" >"$2"; }
 cut() { cat; }
 shasum() { echo sum; }
 sw_vers() { echo version; }
-pgrep() { return 1; }
 EOF
     echo "$1"
     echo "run_genuine() { gone=; ADDRESSES=10.213.0.1; $2; }"
@@ -291,17 +362,31 @@ EOF
 record=$main/results/now-genuine/run.tsv
 taken_back() { # an early and the last call of the cleanup
   grep -qx 'ifconfig lo0 -alias 10.213.0.1' "$main/calls" &&
-    grep -qx "rm -f $main/test/kept $main/test/go" "$main/calls"
+    grep -qx "rmdir $main/test/running" "$main/calls"
 }
 run_main : :
 [ $? = 0 ] && taken_back && grep -q '^Done[.]' "$tmp/answer" && grep -q "^check${tab}genuine$" "$record"
 check "admin-run.sh finishes the record of a run and takes back what it changed" $?
-[ "$(grep '^as_uid ' "$main/calls")" = "as_uid 0 0 rm -f $main/data/value $main/backup/value $main/run/*.sock
-as_uid 0 0 tee $main/data/value" ]
+[ "$(grep '^as_uid ' "$main/calls")" = "as_uid 450 450 rm -f $main/data/value $main/backup/value $main/run/*.sock
+as_uid 450 450 tee $main/data/value" ]
 check "admin-run.sh changes the files of the core with the rights of the core's account alone" $?
 run_main : 'stop "ended early"'
 [ $? = 2 ] && taken_back && grep -q '^INCONCLUSIVE | genuine | ended early' "$tmp/answer" && [[ ! -e $record ]]
 check "admin-run.sh takes back what it changed when a run ends early" $?
+run_main : 'builtin kill -s TERM $$'
+[ $? = 130 ] && taken_back && [[ ! -e $record ]]
+check "admin-run.sh takes back what it changed when a signal ends the run" $?
+run_main 'ifconfig() { record ifconfig "$@"; builtin kill -s TERM $$; }' :
+[ $? = 0 ] && taken_back
+check "admin-run.sh ends its cleanup in spite of a signal" $?
+run_main 'mkdir() { [[ $1 != */running ]]; }' 'echo RAN'
+[ $? = 2 ] && ! grep -q RAN "$tmp/answer" && [[ ! -e $main/calls ]]
+check "admin-run.sh changes nothing when another run is on or left its changes" $?
+for program in shasum sw_vers; do
+  run_main "$program() { echo text; return 1; }" 'echo RAN'
+  [ $? = 2 ] && ! grep -q RAN "$tmp/answer" && [[ ! -e $record ]]
+  check "admin-run.sh runs no check when $program fails" $?
+done
 run_main : 'grep() { return 2; }'
 [ $? = 2 ] && taken_back && grep -q '^NOTE | genuine | .*throwaway value' "$tmp/answer" && [[ ! -e $record ]]
 check "admin-run.sh finishes no record when the search for the value fails" $?
@@ -327,9 +412,117 @@ for ids in "'' 20" "501 ''" '0 20' '501 0' '-1 20' '501 x'; do
 done
 
 # A signal goes only to a process that the script started: its id is free again once it has ended.
-answer=$(open_script part.sh "CALL=eval sleep 30 & kill_child \$! && echo ended; kill_child 1 || echo left" genuine)
-[[ $answer == *ended*left* ]]
+# The other process belongs to this test, so that a script without the guard would end it.
+sleep 30 &
+other=$!
+answer=$(open_script part.sh "CALL=eval sleep 30 & kill_child \$! && echo ended; kill_child $other || echo left" genuine)
+[[ $answer == *ended*left* ]] && kill -0 "$other"
 check "admin-run.sh ends only processes that it started" $?
+kill "$other"
+wait "$other" 2>/dev/null
+
+# The facts of a run. A command that fails gives none, whatever it has printed by then.
+facts=$tmp/out/run.partial
+told() { # commands of admin-run.sh, which write their facts to a new file
+  rm -f "${facts:?}"
+  open_script part.sh "CALL=eval OUT=$tmp/out; $1" genuine >"$tmp/answer"
+}
+stopped() { grep -q '^INCONCLUSIVE | ' "$tmp/answer"; }
+told 'f() { echo 5; }; fact_from files f'
+[ "$(cat "$facts")" = "files${tab}5" ] && ! stopped
+check "admin-run.sh records what a command prints" $?
+for failing in 'f() { echo 5; return 1; }' 'f() { { echo 5; return 1; } | tr -d x; }' 'f() { :; }'; do
+  told "$failing; fact_from files f"
+  stopped && [[ ! -e $facts ]]
+  check "admin-run.sh records nothing from: $failing" $?
+done
+echo text >"$tmp/out/a.log" || exit 2
+counted() { # function of admin-run.sh, stand-in: what it prints and its status
+  told "$2; number=\$($1); echo number=\$number status=\$?"
+  tail -n 1 "$tmp/answer"
+}
+[ "$(counted value_hits 'ps() { echo a throwaway-0123 b; echo c; }')" = 'number=1 status=0' ] &&
+  [ "$(counted value_hits 'ps() { echo c; }')" = 'number=0 status=0' ] &&
+  [ "$(counted value_hits 'ps() { echo c; return 1; }')" = 'number=0 status=1' ] &&
+  [[ $(counted value_hits "ps() { echo c; }; VALUE=$tmp/absent") == *status=1 ]]
+check "admin-run.sh counts no processes when the list or the search for the value fails" $?
+told 'lsof() { echo tDIR; echo tunix; }; fact_from sockets_core unix_sockets 5'
+[ "$(cat "$facts")" = "sockets_core${tab}1" ]
+check "admin-run.sh counts the sockets of a process" $?
+told 'lsof() { return 1; }; fact_from sockets_core unix_sockets 5'
+stopped && [[ ! -e $facts ]]
+check "admin-run.sh counts no sockets when the list of open files fails" $?
+told 'launchctl() { echo state = waiting; }; pid_of_core || echo none'
+[ "$(cat "$tmp/answer")" = none ]
+check "admin-run.sh reads no process id of a core that does not run" $?
+told 'for status in 0 1 2; do pgrep() { return $status; }; yes_no no_courier; done'
+[ "$(tr '\n' ' ' <"$tmp/answer")" = 'no yes no ' ]
+check "admin-run.sh does not take a failed search for couriers as their end" $?
+
+# The checks as a whole, with stand-ins that all succeed, and then with one of them that fails.
+cat >"$tmp/quiet.sh" <<'EOF'
+for name in add_address address_controls ask as_person as_uid chmod controls courier_folder genuine_after install \
+  kill_core_in_flight launchctl load_core load_courier measure perl plutil ps rm serve serve_counted sleep wait_for; do
+  eval "$name() { return 0; }"
+done
+EOF
+for record_of in direct planted courier.log; do echo event >"$tmp/test/$record_of" || exit 2; done
+for part in 'run_latency plan' 'run_planted 10' run_pushed run_killed; do
+  told ". $tmp/quiet.sh; $part"
+  ! stopped
+  check "admin-run.sh comes to the end of $part" $?
+done
+for part in 'install run_latency plan' 'cat run_latency plan' 'install run_planted 10' 'id run_planted 10' \
+  'plutil run_planted 10' 'cat run_planted 10' 'chmod run_pushed' 'as_person run_pushed' 'as_uid run_killed' \
+  'ps run_killed' 'cat run_killed' 'launchctl run_killed'; do
+  told ". $tmp/quiet.sh; ${part%% *}() { return 1; }; ${part#* }"
+  stopped
+  check "admin-run.sh ends ${part#* } when ${part%% *} fails" $?
+done
+
+# The records that judge.py wants from three of the checks.
+told ". $tmp/quiet.sh;
+  plutil() { if [[ \$* == '-extract inetdCompatibility.Wait raw -o - $tmp/daemons/'* ]]; then echo false; fi; };
+  run_genuine"
+[ "$(cat "$facts")" = "launch_wait${tab}false" ]
+check "admin-run.sh records how launchd starts the courier" $?
+told ". $tmp/quiet.sh; plutil() { echo error; return 1; }; run_genuine"
+stopped && [[ ! -e $facts ]]
+check "admin-run.sh records no error text of plutil" $?
+rm -f "${tmp:?}/out/direct.log"
+chmod 600 "$tmp/test/direct" && told ". $tmp/quiet.sh; run_latency plan"
+[ "$(cat "$tmp/out/direct.log")" = event ] && [ -n "$(find "$tmp/out/direct.log" -perm -004)" ]
+check "admin-run.sh copies the events of the direct requests so that the person can read them" $?
+told ". $tmp/quiet.sh; run_update_under_load"
+! stopped && [[ ! -e $facts ]]
+check "admin-run.sh leaves the couriers at once to the setting" $?
+
+# The account under test writes courier.log, so an id that stands there is not the sibling's.
+echo '1 666 job' >"$tmp/test/courier.log" || exit 2
+hostile=". $tmp/quiet.sh; cp() { :; }; launchctl() { echo pid = 77; }"
+told "$hostile; pgrep() { echo 4242; }; run_hostile"
+[ "$(cat "$facts")" = "core_pid${tab}77
+sibling${tab}4242" ] && grep -qx 'attach 77' "$tmp/out/steps" && grep -qx 'signal 4242' "$tmp/out/steps" &&
+  ! grep -q ' 666$' "$tmp/out/steps"
+check "admin-run.sh takes the ids of the core and the sibling from the system" $?
+for ids in 'echo 4242; echo 666' :; do
+  told "$hostile; pgrep() { $ids; }; run_hostile"
+  stopped && [[ ! -e $facts ]]
+  check "admin-run.sh names no sibling when pgrep does: $ids" $?
+done
+
+# eslogger runs in a process group of its own, started by the stand-in for perl.
+opens=". $tmp/quiet.sh; pgrep() { return 1; }; wait_for() { command sleep 1; };
+  perl() { if [[ \$2 == *setpgrp* && \$3 == eslogger ]]; then
+    echo '{\"seq_num\":1,\"path\":\"kexat-courier\"}'; echo '{\"seq_num\":2,\"path\":\"kexat-spike-opens-end\"}'; fi;
+    exec sleep 30; }"
+told "$opens; run_opens"
+[ "$(cat "$facts")" = "lost_events${tab}0" ] && [ "$(wc -l <"$tmp/out/opens.jsonl" | tr -d ' ')" = 1 ]
+check "admin-run.sh watches the opens from a process group without the script" $?
+told "$opens; grep() { return 2; }; run_opens"
+stopped
+check "admin-run.sh ends the check of the opens when their events cannot be read" $?
+rm -f "${facts:?}"
 
 # The servers.
 [ "$(calls_of "serve one 127.0.0.1:18083 hold keep; wait")" = "install -m 644 -o 501 -g wheel /dev/null $tmp/out/one.log
@@ -359,18 +552,23 @@ serve() { record serve "$1" "$2"; }
 plutil() { record plutil "$@"; }
 networksetup() { if [[ $1 == -list* ]]; then echo Ethernet; else record networksetup "$@"; fi; }
 sed() { cat; }
-for name in add_address cp resolves load_core load_courier address_controls reaches ask sleep; do
+for name in add_address cp mv resolves load_core load_courier address_controls reaches ask sleep; do
   eval "$name() { return 0; }"
 done
-run_address
+lines() { echo 0; }
 EOF
 rm -f "${tmp:?}/calls"
-open_script part.sh "CALL=. $tmp/address.sh" genuine >"$tmp/answer"
+open_script part.sh "CALL=eval . $tmp/address.sh; run_address" genuine >"$tmp/answer"
 [ "$(grep -E '^(plutil|networksetup|serve (counted-127|web-proxy))' "$tmp/calls")" = "serve counted-127.0.0.1 127.0.0.1:18082
 serve web-proxy 127.0.0.1:18086
 plutil -insert EnvironmentVariables -json {\"http_proxy\": \"http://127.0.0.1:18082\", \"HTTP_PROXY\": \"http://127.0.0.1:18082\", \"ALL_PROXY\": \"http://127.0.0.1:18082\"} $tmp/daemons/invalid.kexat.spike.courier.plist
 networksetup -setwebproxy Ethernet 127.0.0.1 18086" ]
 check "admin-run.sh gives the courier and the system each a proxy with a listener of its own" $?
+# The cleanup puts back the file test/hosts, so a copy that was cut off must not have that name.
+rm -f "${tmp:?}/test/hosts"
+open_script part.sh "CALL=eval . $tmp/address.sh; cp() { echo half >\"\$3\"; return 1; }; run_address" genuine >"$tmp/answer"
+stopped && [[ ! -e $tmp/test/hosts ]]
+check "admin-run.sh keeps no half copy of the host names" $?
 
 # The events that eslogger lost. The number of all kinds has gaps of its own, and a path can hold a text
 # that looks like the number.
@@ -485,10 +683,12 @@ check "admin-run.sh counts an address as reached when the listener writes a line
 [ "$(reached_as true)" = no ]
 check "admin-run.sh does not count an address without a line of the listener" $?
 echo x >"$tmp/counted-a.log" && echo x >"$tmp/counted-b.log" && echo x >"$tmp/web-proxy.log" || exit 2
-[ "$(open_script part.sh "CALL=eval OUT=$tmp; lines counted; lines web-proxy; lines absent" genuine)" = "2
-1
-0" ]
+[ "$(open_script part.sh "CALL=eval OUT=$tmp; lines counted; lines web-proxy" genuine)" = "2
+1" ]
 check "admin-run.sh counts the lines of the proxy apart from those of the counting listeners" $?
+told 'fact_from counted_end lines absent'
+stopped && [[ ! -e $facts ]]
+check "admin-run.sh counts no lines of a listener without a record" $?
 
 # The name of the check of addresses must lead to the wanted address.
 resolved() { # wanted address

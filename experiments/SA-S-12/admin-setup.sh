@@ -62,17 +62,16 @@ install -d -m 755 -o root -g wheel "$ROOT" "$ROOT/builds" "$ROOT/bin" "$ROOT/job
 copy_as_person "$BUILT/programs.sha256" "$ROOT/builds/programs.sha256" ||
   stop "no $BUILT/programs.sha256: run build.sh first"
 for program in tcp tcp-hostile spike-core spike-agent test-server; do
-  copy_as_person "$BUILT/$program" "$ROOT/builds/$program" && chmod 755 "$ROOT/builds/$program" ||
-    stop "cannot copy $program"
+  copy_as_person "$BUILT/$program" "$ROOT/builds/$program" || stop "cannot copy $program"
 done
 sums=$(cd "$ROOT/builds" && shasum -a 256 tcp tcp-hostile spike-core spike-agent test-server) &&
   [ "$sums" = "$(cat "$ROOT/builds/programs.sha256")" ] || stop "a program differs from programs.sha256"
 for program in spike-core spike-agent test-server; do
-  mv "$ROOT/builds/$program" "$ROOT/bin/" || stop "cannot install $program"
+  chmod 755 "$ROOT/builds/$program" && mv "$ROOT/builds/$program" "$ROOT/bin/" || stop "cannot install $program"
 done
 
-# 2. The role accounts and the file that names them (ADR 0036, Proposed amendment of 2026-12-22).
-step "add the role accounts $CORE and $COURIER and write .accounts"
+# 2. The role accounts.
+step "add the role accounts $CORE and $COURIER"
 accounts=
 for role in core courier; do
   if [ "$role" = core ]; then name=$CORE; else name=$COURIER; fi
@@ -83,8 +82,8 @@ for role in core courier; do
   guid=$(dscl . -read "/Users/$name" GeneratedUID | awk '{print $2}')
   [[ $guid =~ ^[0-9A-F-]{36}$ ]] || stop "account $name has no GeneratedUID"
   accounts="$accounts$role $name $guid $uid"$'\n'
+  if [ "$role" = core ]; then core_uid=$uid; fi
 done
-printf %s "$accounts" >"$ROOT/.accounts" || stop "cannot write .accounts"
 
 # 3. What each account may write.
 step "make the folders that each account may write"
@@ -94,14 +93,19 @@ install -d -m 755 -o "$CORE" -g wheel "$ROOT/run" &&
   install -m 644 -o "$COURIER" -g wheel /dev/null "$ROOT/test/courier.log" ||
   stop "cannot create the folders of the accounts"
 
-# 4. The launchd jobs. admin-run.sh copies them to /Library/LaunchDaemons for each check.
+# 4. The launchd jobs. admin-run.sh copies them to the folder of launchd for each check.
 step "prepare the two launchd jobs in $ROOT/builds"
 for label in core courier; do
   plist="invalid.kexat.spike.$label.plist"
   copy_as_person "$HERE/launchd/$plist" "$ROOT/builds/$plist" &&
-    sed "s/@CORE_UID@/$(id -u "$CORE")/" "$ROOT/builds/$plist" >"$ROOT/builds/partial" &&
+    sed "s/@CORE_UID@/$core_uid/" "$ROOT/builds/$plist" >"$ROOT/builds/partial" &&
     mv "$ROOT/builds/partial" "$ROOT/builds/$plist" &&
     plutil -lint "$ROOT/builds/$plist" || stop "cannot prepare $plist"
 done
+
+# 5. The file that names the accounts (ADR 0036, Proposed amendment of 2026-12-22). It comes last, because
+# admin-run.sh starts only when it is there, so a setup that was cut off lets no check start.
+step "write .accounts"
+printf %s "$accounts" >"$ROOT/partial" && mv "$ROOT/partial" "$ROOT/.accounts" || stop "cannot write .accounts"
 echo "DONE | setup | installed on $(sw_vers | tr '\n' ' ') $(csrutil status)"
 echo "NEXT | setup | start a check: admin-run.sh CHECK"
