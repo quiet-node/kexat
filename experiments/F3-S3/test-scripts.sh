@@ -158,19 +158,19 @@ CASES
 # function of a part stands in for, it holds a file that notes the call, and its chmod notes a chmod +a. PATH finds
 # no program outside run/; only the stand-in functions of mktemp and rmdir call the system one, with command -p.
 mkdir "$tmp/run"
-for tool in awk basename cat chmod cmp cut date diff dirname find grep head id ls mkdir mv od rm seq shasum sort stat tail tee tr uuidgen wc; do
-    real=$(PATH=/usr/bin:/bin:/usr/sbin:/sbin command -v "$tool") || exit 2
+for tool in awk basename cat cmp cut date diff dirname find grep head id ls mkdir mv od rm seq shasum sort stat tail tee tr uuidgen wc; do
+    real=$(hash -r; PATH=/usr/bin:/bin:/usr/sbin:/sbin command -v "$tool") || exit 2
     stub "$tmp/run/$tool" "exec '$real' \"\$@\""
 done
 for tool in chown df hdiutil mdfind mktemp mount_apfs osascript rmdir sleep sw_vers tmutil umount xattr; do
     stub "$tmp/run/$tool" "echo $tool >>'$tmp/missing'; exit 127"
 done
-real=$(PATH=/usr/bin:/bin command -v chmod) || exit 2
+real=$(hash -r; PATH=/usr/bin:/bin command -v chmod) || exit 2
 stub "$tmp/run/chmod" "[ \"\$1\" != +a ] || { echo chmod >>'$tmp/missing'; exit 127; }; exec '$real' \"\$@\""
-stood_in() { # the output of a part. Stops the test when the part ran a name that a function of it should have
-    # taken, or a name that run/ does not hold
+stood_in() { # the output files of a part. Stops the test when the part ran a name that a function of it should
+    # have taken, or a name that run/ does not hold; a script that discards an error message hides the second
     [ ! -e "$tmp/missing" ] || { echo "FAILED: no stand-in for: $(sort -u "$tmp/missing" | xargs)"; exit 1; }
-    ! grep 'command not found' "$1" || { echo 'FAILED: a part ran a name that run/ does not hold'; exit 1; }
+    ! grep -r 'command not found' "$@" || { echo 'FAILED: a part ran a name that run/ does not hold'; exit 1; }
 }
 
 # ---- The tree, made by the lines of admin-setup.sh, and a copy of admin-verify.sh that checks it ----
@@ -384,7 +384,7 @@ run_part() { # part, what fails on every target, what works on data/ too, whethe
     rm -rf "$tmp/out" "$tmp/KexatSpike"
     cp -R "$tmp/tree" "$tmp/KexatSpike"
     PATH="$tmp/run" TMP="$tmp" OUT="$tmp/out" HOME="$tmp/out/home" BROKEN="$2" ALLOWED="${3:-none}" FAULT="${FAULT:-none}" SILENT="${SILENT:-none}" UNDO="${4:-yes}" /bin/bash "$tmp/$1.sh" >"$tmp/log.txt" 2>&1
-    stood_in "$tmp/log.txt"
+    stood_in "$tmp/log.txt" "$tmp/out/raw"
 }
 has() { grep -qF "$(printf '\t%s\t%s\t' "$1" "$2")" "${3:-$tmp/out/checks.txt}"; } # verdict, label, file
 none_left() { ! grep -rq 'of the role account' "$tmp/out"; }
