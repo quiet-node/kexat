@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Check that every entry of a commit is a regular file.
+"""Check that every file, link and submodule link of a commit is a regular file.
 
 Usage: check_file_modes.py COMMIT
 
-The other check scripts and the reviews are written for files, so no entry of the tree of COMMIT may
-have a mode other than 100644 or 100755. That rules out submodule links and symbolic links.
+The other check scripts and the reviews are written for files, so nothing that `git ls-tree -r` lists
+for COMMIT may have a mode other than 100644 or 100755. That rules out submodule links and symbolic
+links. The listing goes into folders and does not name them, so an empty folder is not seen.
 
 The tree is read as git objects of COMMIT, never from the working tree. A path is pull request text,
 so it is printed only through json.dumps, on a line that starts with `::error::`.

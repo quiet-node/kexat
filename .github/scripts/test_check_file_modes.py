@@ -204,8 +204,9 @@ class FileModesJobTest(HarnessStepCase):
         needs = re.search(r"(?m)^  required:\n(?:    .*\n)*?    needs: \[(.*)\]$", HARNESS.read_text(encoding="utf-8"))[1]
         self.assertIn("file-modes", needs.split(", "))
 
-    def test_the_job_gets_the_head_commit_and_nothing_switches_it_off(self):
+    def test_the_job_gets_the_two_commits_and_nothing_switches_it_off(self):
         job = self.job()
+        self.assertIn("          BASE: ${{ needs.range.outputs.base }}\n", job)
         self.assertIn("          HEAD: ${{ needs.range.outputs.head }}\n", job)
         self.assertIn(f"          SCRIPT: {SCRIPT}\n", job)
         self.assertNotRegex(job, r"(?m)^ *(if|continue-on-error):")
@@ -225,6 +226,10 @@ class FileModesJobTest(HarnessStepCase):
 
 class BaseTestsStepTest(HarnessStepCase):
     STEP = "Fail when a test the base commit has is missing"
+
+    def test_the_step_compares_the_base_commit_with_the_head_commit(self):
+        step = HARNESS.read_text(encoding="utf-8").split(f"      - name: {self.STEP}\n")[1].split("        run: |\n")[0]
+        self.assertEqual(step, "        env:\n          BASE: ${{ needs.range.outputs.base }}\n          HEAD: ${{ needs.range.outputs.head }}\n")
 
     def step_on(self, head_files):
         base = self.build({BASE_TEST: "test", "a": "a"})
