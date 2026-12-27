@@ -362,6 +362,10 @@ class Floor(unittest.TestCase):
             (("S2 maintainer /.claude/", "S0 - /.claude/hooks/"),),
             (("S2 maintainer /experiments/", "S0 - /experiments/F1-SP-14/data/"),),
             (("S2 - /crates/kexat-wire/", "S0 - /crates/kexat-wire/src/codec/"),),
+            (("S2 - /fuzz/", "S0 - /fuzz/corpus/"),),
+            (("S2 - /tests/", "S0 - /tests/vectors/"),),
+            (("S2 - /Fixtures/compat/", "S0 - /Fixtures/compat/v1/"),),
+            (("S2 - /spikes/", "S0 - /spikes/example/"),),
             # A suffix or name rule dropped while another folder is raised.
             (("S3 maintainer *.xcconfig", ""), *raised),
             (("S3 maintainer project.pbxproj", ""), *raised),
@@ -376,8 +380,6 @@ class Floor(unittest.TestCase):
                 self.assertTrue(cpc.check_floor(cpc.parse_table(changed)))
 
     def test_every_s3_rule_and_classed_folder_or_name_is_held(self):
-        # Folders the table classes on which the floor has no row.
-        unheld = ("Fixtures/compat", "fuzz", "spikes", "tests")
         lines = cpc.read_capped(REPO / cpc.TABLE_PATH).split("\n")
         for rule in cpc.parse_table("\n".join(lines)):
             pattern = rule.pattern
@@ -388,7 +390,7 @@ class Floor(unittest.TestCase):
                 floor, key = cpc.FOLDER_FLOOR, path
             else:
                 floor, key = cpc.FLOOR, path
-            classed = floor is not cpc.FLOOR and path not in unheld and (rule.cls or rule.approval)
+            classed = floor is not cpc.FLOOR and (rule.cls or rule.approval)
             if rule.cls != cpc.S3 and not classed:
                 continue
             with self.subTest(rule=pattern.text):

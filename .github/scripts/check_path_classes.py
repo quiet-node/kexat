@@ -223,6 +223,10 @@ FOLDER_FLOOR = (
     ("crates/kexat-ipc", 2, False),
     ("crates/kexat-mcp", 2, False),
     ("extension", 2, False),
+    ("fuzz", 2, False),
+    ("tests", 2, False),
+    ("Fixtures/compat", 2, False),
+    ("spikes", 2, False),
 )
 NAME_FLOOR = (
     ("Cargo.toml", 0, True),
