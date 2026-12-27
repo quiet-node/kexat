@@ -100,7 +100,7 @@ The four `extra-change` checks (open for writing, create, write an attribute, re
 
 The exact commands, in order, with the working directory of each:
 
-"Person" is the owner, who types the administrator password of the guest. "Anyone" is whoever sits at the guest. Minutes are estimates for planning, not criteria. No timing is measured here (PRD OQ-107). Use one Terminal window of the guest: `guest.sh` runs the root steps and the probe one after the other, and gives up the administrator right with `sudo -k` before each probe.
+"Person" is the owner, who types the administrator password of the guest. "Anyone" is whoever sits at the guest. Minutes are estimates for planning, not criteria. No timing is measured here (PRD OQ-107). Use one Terminal window of the guest: `guest.sh` runs the root steps and the probe one after the other, and gives up the administrator right with `sudo -k` before each probe. It needs that right again for the check after the probe, so for some minutes after it has ended, a command in the same window can still become administrator without a password. **Each time `guest.sh` has ended, type `sudo -k` in that window before you do anything else there.**
 
 `guest.sh` is started once for each of the three runs, in steps 5, 8 and 11, and it does steps 3, 6, 9 and 12 as part of them. It prints `DONE:` when the run is over. After any other ending read the last lines it printed: `GUEST FINISHED:` means that `guest.sh` starts no further run in this guest, so go on with step 13 and with the table under "How to judge the runs"; otherwise put right what the text names, then start the same run again. If the setup itself did not finish, use a new guest, as step 6 says.
 
@@ -136,7 +136,7 @@ The exact commands, in order, with the working directory of each:
 
    If macOS does not let Terminal control one of the two apps, the line `control of another app:` (System Events) or `control finder list: no` (Finder) shows an error with `(-1743)`. The grant can still be `proven`, but without System Events step 11 stays `unproven`, and without Finder its three checks stay INCONCLUSIVE. Go back: in System Settings, Privacy & Security, Automation, turn on System Events and Finder under Terminal, then repeat this step: `guest.sh` makes sure of a fresh stamp first.
 
-6. **Person, 1 minute, at the end of steps 5, 8 and 11.** `guest.sh` checks the tree again, with the commands below. The tester must see `INTACT`. If it prints `CHANGED`, or if the setup of step 3 did not finish, stop: copy the files as step 13 says, only then do rows 1 to 5 as step 14 says, and start again at step 1 with the same private note.
+6. **Person, 1 minute, at the end of steps 5, 8 and 11.** `guest.sh` checks the tree again, with the first two commands below. The last one, `sudo -k`, you type yourself when `guest.sh` has ended. The tester must see `INTACT`. If it prints `CHANGED`, or if the setup of step 3 did not finish, stop: copy the files as step 13 says, only then do rows 1 to 5 as step 14 says, and start again at step 1 with the same private note.
 
    ```bash
    cd "$HOME/kexat-src/experiments/F3-S3"
