@@ -440,7 +440,7 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", lines), LOCK_FILE_WORKFLOW)
 
     def test_both_workflows_use_the_same_pinned_checkout_and_no_other_action(self):
-        actions = re.findall(r"(?m)^ *(?:- )?uses: *(.*)$", HARNESS.read_text(encoding="utf-8") + LOCK_FILE.read_text(encoding="utf-8"))
+        actions = re.findall(r"(?m)^(?! *#).*\buses\b.*$", HARNESS.read_text(encoding="utf-8") + LOCK_FILE.read_text(encoding="utf-8"))
         self.assertEqual(len(set(actions)), 1, actions)
 
     def test_a_comment_at_the_job_of_the_experiment_code_says_that_no_rust_test_runs(self):

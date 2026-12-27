@@ -105,7 +105,7 @@ def lock(root):
     updates = crates.read_typed(folder, os.environ["UPDATES"])
     crates.check_manifest(read(root, f"{folder}/Cargo.toml") or b"")
     lock_file = root / folder / "Cargo.lock"
-    read(root, f"{folder}/Cargo.lock")  # Cargo would write through a symbolic link.
+    read(root, f"{folder}/Cargo.lock")  # A symbolic link in its place stops the job.
     lock_file.unlink(missing_ok=True)  # Cargo would keep the comment lines at the top of the old file.
     environment, manifest = install(version), ["--manifest-path", f"{folder}/Cargo.toml"]
     run(["cargo", "generate-lockfile", *manifest], environment)

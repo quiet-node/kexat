@@ -40,7 +40,7 @@ class Entries(Cases):
         self.assertEqual(ec.read_entries((self.GOOD + self.GOOD.replace("a" * 64, "c" * 64)).encode()), {entry, (entry[0], "c" * 64, *entry[2:])})
         for data in (None, b"\xff", b"[[admitted]", b"admitted = 1", b"admitted = [1]", b"other = 1", b"other = " + b"[" * 100000,
                      swap(self.GOOD, "lock =", "extra = 1\nlock =").encode(), swap(self.GOOD, '"experiments/F2-S-6/Cargo.lock"', "[]").encode(), swap(self.GOOD, "a" * 64, "A" * 64).encode(),
-                     swap(self.GOOD, "a" * 64, "a" * 65).encode(), swap(self.GOOD, '"' + "a" * 64 + '"', "1").encode(), swap(self.GOOD, 'record_sha256 = "' + "b" * 64 + '"\n', "").encode(),
+                     swap(self.GOOD, "b" * 64, "b" * 65).encode(), swap(self.GOOD, '"' + "a" * 64 + '"', "1").encode(), swap(self.GOOD, 'record_sha256 = "' + "b" * 64 + '"\n', "").encode(),
                      swap(self.GOOD, "F2-S-6/Cargo.lock", "SA-S-12/Cargo.lock").encode(), self.GOOD.replace("F2-S-6", "F1-SP-1").encode()):
             self.assertIsNone(ec.read_entries(data), data)
 
@@ -55,7 +55,7 @@ class Entries(Cases):
         other = ec.entry(FOLDER, b"other", b"record")
         for name, lock, record, main, fork, head, touched, expected in (
             ("valid", b"lock", b"record", {entry, other}, {entry}, {entry}, True, (ec.BUILD, "an entry on main admits the lock file")),
-            ("entry came to main after the fork", b"lock", b"record", {entry}, set(), set(), True, (ec.BUILD, "an entry on main admits the lock file")),
+            ("entry came to main after the fork", b"lock", b"record", {entry}, None, set(), True, (ec.BUILD, "an entry on main admits the lock file")),
             ("no entry, folder changed", b"lock", b"record", {other}, set(), {entry}, True, (ec.FAIL, "no entry on main admits this lock file with this record")),
             ("no entry, folder not changed", b"lock", b"record", None, set(), {entry}, False, (ec.PASS, "no entry on main admits this lock file with this record")),
             ("another record", b"lock", b"other", {entry}, {entry}, {entry}, True, (ec.FAIL, "no entry on main admits this lock file with this record")),
@@ -71,7 +71,7 @@ class Entries(Cases):
 class Places(Cases):
     def test_toolchain(self):
         self.assertEqual(ec.toolchain(b'[toolchain]\nchannel = "1.100.1"\n'), "1.100.1")
-        for text in (b'[toolchain]\nchannel = "stable"', b'[toolchain]\nchannel = "1.100"', b'[toolchain]\nchannel = "1.100.1-x"', b'[toolchain]\npath = "x"', b"toolchain = 1", b""):
+        for text in (b'[toolchain]\nchannel = "stable"', b'[toolchain]\nchannel = "1.100"', b'[toolchain]\nchannel = "1.100.1-x"', b'[toolchain]\npath = "x"', b'[toolchain]\nchannel = "1.100.1"\npath = "x"', b"toolchain = 1", b""):
             self.refused("rust-toolchain.toml names no version number", ec.toolchain, text)
         self.refused("rust-toolchain.toml is not valid TOML", ec.toolchain, b"[toolchain")
 
@@ -112,6 +112,8 @@ class Places(Cases):
             (FOLDER, "@1.0.0=1.0.0", "'@1.0.0=1.0.0': not a package name"),
             (FOLDER, "https://x/#cc@1.0.0=1.0.0", "'https://x/#cc@1.0.0=1.0.0': not a package name"),
             (FOLDER, "1cc@1.0.0=1.0.0", "'1cc@1.0.0=1.0.0': not a package name"),
+            (FOLDER, "_cc@1.0.0=1.0.0", "'_cc@1.0.0=1.0.0': not a package name"),
+            (FOLDER, "c.c@1.0.0=1.0.0", "'c.c@1.0.0=1.0.0': not a package name"),
             (FOLDER, "cc@1.0=1.0.0", "'cc@1.0=1.0.0': not two full version numbers"),
             (FOLDER, "cc@1.0.0/x=1.0.0", "'cc@1.0.0/x=1.0.0': not two full version numbers"),
             (FOLDER, "cc@1.0.0=1.0.0/x", "'cc@1.0.0=1.0.0/x': not two full version numbers"),

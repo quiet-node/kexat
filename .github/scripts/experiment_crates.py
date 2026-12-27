@@ -79,7 +79,7 @@ def toolchain(data):
     """Return the version number that the root file rust-toolchain.toml names."""
     table = parse(data, "rust-toolchain.toml").get("toolchain")
     channel = table.get("channel") if isinstance(table, dict) else None
-    need(isinstance(channel, str) and VERSION.fullmatch(channel), "rust-toolchain.toml names no version number")
+    need(isinstance(channel, str) and VERSION.fullmatch(channel) and "path" not in table, "rust-toolchain.toml names no version number")
     return channel
 
 
