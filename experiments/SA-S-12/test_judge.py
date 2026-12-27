@@ -652,6 +652,7 @@ class JudgeTest(unittest.TestCase):
             self.assertNotIn("fail", seen)
         # A search that finds nothing counts only with both controls and with the value sent.
         self.assertEqual(searched(), ("pass", "(5)", f"{search}0"))
+        self.assertEqual(searched(value_hits=1), ("fail", "(5)", f"{search}1"))
         for facts, gap in (
             ({"value_hits_control": 0}, "does not find the value planted in: arguments"),
             ({"value_hits_environment": 0}, "does not find the value planted in: environment"),

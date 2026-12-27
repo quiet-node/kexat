@@ -226,14 +226,16 @@ ANSWER='text HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok'
 listens() { lsof -nP -a -p "$1" -iTCP -sTCP:LISTEN | grep -q LISTEN; }
 # With `keep`, the request of the first connection is a file of the run. With `private`, it is not: it
 # holds the value, so it stays in ROOT/test, closed to other accounts, until the cleanup removes it.
-serve() { # name, address:port, steps, [keep or private]
+serve() { # name, address:port, steps, [keep or private], [value for the environment of the server]
   local log="$OUT/$1.log" mode=644 file
   if [ "${4-}" = private ]; then log="$ROOT/test/$1.log" mode=600; fi
   printf '%s\n' "$3" >"$OUT/$1.steps" || stop "cannot write the steps of the server $1"
   for file in "$log" ${4:+"$log.1"}; do
     install -m "$mode" -o "$SUDO_UID" -g wheel /dev/null "$file" || stop "cannot make the log of the server $1"
   done
-  become "$SUDO_UID" "$SUDO_GID" "$ROOT/bin/test-server" "$2" "$OUT/$1.steps" "$log" ${4:+keep} &
+  # The assignment reaches the server alone, and an argument of a function shows in no process list.
+  THROWAWAY=${5-} become "$SUDO_UID" "$SUDO_GID" "$ROOT/bin/test-server" "$2" "$OUT/$1.steps" "$log" \
+    ${4:+keep} &
   wait_for 5 listens "$!" || stop "the server $1 does not listen"
 }
 serve_good() {
@@ -694,7 +696,7 @@ run_killed() {
   # The system leaves out the environment of a restricted process (cs_restricted in kern_sysctl.c,
   # xnu-12377.1.9, read 2026-12-27). Which programs are restricted is UNVERIFIED on macOS. So the
   # control has the same kind of signature as the courier, and without it the search stays undecided.
-  THROWAWAY=$(cat "$VALUE") serve planted 127.0.0.1:18087 hold
+  serve planted 127.0.0.1:18087 hold "" "$(cat "$VALUE")"
   planted=$!
   fact_from value_hits_environment value_hits
   kill_child "$planted"
@@ -797,8 +799,10 @@ undo() {
   if [[ -d $OUT && ! -e $OUT/run.tsv ]] && ! no_value_in_records; then
     echo "NOTE | $CHECK | the files of this run can hold the throwaway value: do not take $OUT out of the guest"
   fi
-  rm -f "${VALUE:?}" "${ROOT:?}/test/direct-value" "${ROOT:?}/test/direct" "${ROOT:?}/test/planted"
-  rm -f "${ROOT:?}/test/kept" "${ROOT:?}/test/go" "${ROOT:?}/test/slow.log" "${ROOT:?}/test/slow.log.1"
+  rm -f "${VALUE:?}" "${ROOT:?}/test/direct-value" "${ROOT:?}/test/direct" "${ROOT:?}/test/planted" ||
+    left "the folder test can still hold the throwaway value"
+  rm -f "${ROOT:?}/test/kept" "${ROOT:?}/test/go" "${ROOT:?}/test/slow.log" "${ROOT:?}/test/slow.log.1" ||
+    left "the folder test can still hold the throwaway value"
   as_core rm -f "${ROOT:?}/data/value" "${ROOT:?}/backup/value" ||
     left "the folders of the core can still hold the throwaway value"
   if [ -z "$LEFT" ]; then rmdir "$ROOT/test/running"; fi

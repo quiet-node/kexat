@@ -427,6 +427,10 @@ fails_to_take_back 'rm() { [[ $* != *.plist* ]]; }'
 check "admin-run.sh lets no run start after one that left a job file" $?
 fails_to_take_back 'as_uid() { return 1; }' && grep -q '^NOTE | genuine | the folders of the core can still hold' "$tmp/answer"
 check "admin-run.sh says when the core's copies of the value can still be there" $?
+for file in test/value slow.log.1; do
+  fails_to_take_back "rm() { [[ \$* != *$file* ]]; }"
+  check "admin-run.sh lets no run start after one that left the value: $file" $?
+done
 echo saved >"$tmp/test/hosts" || exit 2
 fails_to_take_back 'cat() { return 1; }'
 check "admin-run.sh lets no run start after one that left the host names changed" $?
@@ -688,6 +692,11 @@ check "admin-run.sh starts a server as the person" $?
 install -m 600 -o 501 -g wheel /dev/null $tmp/test/one.log.1
 become 501 20 $tmp/bin/test-server 127.0.0.1:18083 $tmp/out/one.steps $tmp/test/one.log keep" ]
 check "admin-run.sh keeps a request with the value out of the results and closed to other accounts" $?
+# The control of the process search: the planted server alone holds the value in its environment.
+[ "$(calls_of 'install() { record install "${THROWAWAY-none}"; }; become() { record become "${THROWAWAY-none}"; }; serve planted 127.0.0.1:18087 hold "" value-of-run; wait' |
+  grep -E '^(install|become) ')" = "install none
+become value-of-run" ]
+check "admin-run.sh gives the value to the environment of the planted server alone" $?
 [ "$(open_script part.sh "CALL=eval add_address() { :; }; serve() { echo \$*; }; serve_counted" genuine)" = \
   "counted-127.0.0.1 127.0.0.1:18082 hold
 counted-192.31.196.1 192.31.196.1:18082 hold
@@ -1118,7 +1127,7 @@ serve() {
   record serve "$1" "$2" ${4-}
   case $1 in
     slow) echo connection >"$ROOT/test/slow.log"; command cat "$FILES/request" >"$ROOT/test/slow.log.1" ;;
-    planted) echo "environment ${THROWAWAY-}" >"$FILES/on-list"; sleep 30 & ;;
+    planted) echo "environment ${5-}" >"$FILES/on-list"; sleep 30 & ;;
   esac
 }
 perl() { echo "argument ${*: -1}" >"$FILES/on-list"; exec sleep 30; }
