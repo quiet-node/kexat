@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,13 +22,18 @@ record_sha256 = "{hashlib.sha256(b"record" + bytes([10])).hexdigest()}"
 """
 NOT_TESTED = "not tested for x86_64-unknown-linux-gnu and aarch64-apple-darwin"
 NO_ENTRY = "no entry on main admits this lock file with this record"
+LOG = re.compile(r"::stop-commands::([0-9a-f]{32})\n(.*)\n::\1::\n::endgroup::\n((?:::error::[^\n]*\n)?)", re.DOTALL)
 STAND_IN = f"""#!{sys.executable} -I
-import json, os, pathlib, sys
+import itertools, json, os, pathlib, sys
 name = pathlib.Path(sys.argv[0]).name
 with open({{log!r}}, "a") as log:
     log.write(json.dumps([[name, *sys.argv[1:]], dict(os.environ), os.getcwd()]) + chr(10))
-if sys.argv[1:2] == ["generate-lockfile"]:
-    pathlib.Path(sys.argv[3]).with_name("Cargo.lock").write_text("generated" + chr(10))
+print("::add-mask::output", flush=True)
+print("::error::a line without an end", end="", file=sys.stderr)
+if sys.argv[1:2] == ["generate-lockfile"]:  # Like Cargo, it keeps the comment lines at the top of an old lock file.
+    lock = pathlib.Path(sys.argv[3]).with_name("Cargo.lock")
+    old = lock.read_text().splitlines() if lock.exists() else []
+    lock.write_text(chr(10).join([*itertools.takewhile(lambda line: line.startswith("#"), old), "generated", ""]))
 if sys.argv[1:2] == ["update"]:
     if sys.argv[4].startswith("broken@"):
         sys.exit(101)
@@ -41,7 +47,7 @@ class Jobs(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.top = Path(folder.name).resolve()
-        self.root, self.log = self.top / "checkout", self.top / "log"
+        self.root, self.log, self.tokens = self.top / "checkout", self.top / "log", []
         programs = self.top / "home" / ".cargo" / "bin"
         for path in (self.root, programs, self.top / "temp", self.top / "scripts"):
             path.mkdir(parents=True)
@@ -75,9 +81,14 @@ class Jobs(unittest.TestCase):
         return self.git("rev-parse", "HEAD")
 
     def run_job(self, *arguments, **variables):
+        """Return the exit code and the output of a job, which the runner may take no command from but the one error at the end."""
         environment = {"PATH": os.environ["PATH"], "HOME": str(self.top / "home"), "RUNNER_TEMP": str(self.top / "temp"), "GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "CC": "/evil"}
         result = subprocess.run([sys.executable, "-IB", str(self.top / "scripts" / "run_experiment_crates.py"), *arguments], cwd=self.root, env=environment | variables, capture_output=True, text=True)
-        return result.returncode, result.stdout + result.stderr
+        found = LOG.fullmatch(result.stdout)
+        self.assertTrue(found, result.stdout)
+        self.assertEqual(result.stderr, "")
+        self.tokens.append(found[1])
+        return result.returncode, found[2] + found[3]
 
     def commands(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
@@ -191,12 +202,18 @@ class Jobs(unittest.TestCase):
         self.commit({"rust-toolchain.toml": '[toolchain]\nchannel = "stable"\n'})
         self.check(1, "::error::rust-toolchain.toml names no version number")
 
+    def test_output_of_git(self):
+        (self.top / "git").write_text(f'#!/bin/sh\necho "::add-mask::text" >&2\nexec "{shutil.which("git")}" "$@"\n')
+        (self.top / "git").chmod(0o755)
+        self.check(0, "::add-mask::text", f"{FOLDER}: {NOT_TESTED}: there is no lock file", PATH=f"{self.top}:{os.environ['PATH']}")
+
     def test_wrong_arguments(self):
         for arguments in ((), ("build", "HEAD"), ("lock", "HEAD")):
             self.assertEqual(self.run_job(*arguments), (1, "::error::usage: run_experiment_crates.py build BASE HEAD, or run_experiment_crates.py lock\n"))
+        self.assertEqual(len(set(self.tokens)), 3)
 
     def test_lock_file_job(self):
-        self.commit(WORKSPACE)
+        self.commit(WORKSPACE | {f"{FOLDER}/Cargo.lock": "##[group]text of the branch\nversion = 4\n"})
         status, output = self.run_job("lock", WORKSPACE=FOLDER, UPDATES="cc@1.2.60=1.2.50 ring@0.17.15=0.17.14")
         self.assertEqual(status, 0, output)
         manifest = ["--manifest-path", f"{FOLDER}/Cargo.toml"]
@@ -216,8 +233,21 @@ class Jobs(unittest.TestCase):
             self.assertEqual(folder, str(self.root))
         written = "generated\ncc@1.2.60 --precise 1.2.50\nring@0.17.15 --precise 0.17.14\n"
         self.assertIn(f"{FOLDER}/Cargo.lock, SHA-256 {hashlib.sha256(written.encode()).hexdigest()}:\n{written}", output)
-        self.run_job("lock", WORKSPACE=FOLDER, UPDATES="")
+        self.commit({f"{FOLDER}/Cargo.lock": None})
+        status, output = self.run_job("lock", WORKSPACE=FOLDER, UPDATES="")
+        self.assertEqual(status, 0, output)
         self.assertEqual(len({environment["CARGO_HOME"] for _, environment, _ in self.commands()}), 2)
+
+    def test_lock_file_job_and_symbolic_links(self):
+        manifest = {"elsewhere/Cargo.toml": "[workspace]\n"}
+        for name, files in ((f"{FOLDER}/Cargo.lock", {f"{FOLDER}/Cargo.toml": "[workspace]\n", f"{FOLDER}/Cargo.lock": Path("../../../outside")}),
+                            (f"{FOLDER}/Cargo.toml", manifest | {f"{FOLDER}/Cargo.toml": Path("../../elsewhere/Cargo.toml")}),
+                            (f"{FOLDER}/Cargo.toml", manifest | {FOLDER: Path("../elsewhere")})):
+            with self.subTest(files):
+                self.git("checkout", "-q", "--detach", self.main)
+                self.commit(files)
+                self.assertEqual(self.run_job("lock", WORKSPACE=FOLDER, UPDATES=""), (1, f"::error::{name} is reached through a symbolic link\n"))
+                self.assertEqual((self.commands(), os.path.lexists(self.top / "outside")), ([], False))
 
     def test_lock_file_job_stops(self):
         self.commit(WORKSPACE | {f"{OTHER}/Cargo.toml": '[package]\nname = "member"\n'})

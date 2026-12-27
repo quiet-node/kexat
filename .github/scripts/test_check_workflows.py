@@ -14,6 +14,7 @@ from pathlib import Path
 
 CHECK = Path(__file__).resolve().with_name("check_workflows.py")
 HARNESS = Path(__file__).resolve().parents[1] / "workflows" / "harness.yml"
+LOCK_FILE = HARNESS.with_name("experiment-lockfile.yml")
 REF = "".join("0123456789abcdef"[i % 16] for i in range(7, 47))
 OTHER_REF = "".join("0123456789abcdef"[i % 16] for i in range(3, 43))
 CALLER_PATH = ".github/workflows/keel-pr-check.yml"
@@ -62,6 +63,54 @@ EXPERIMENT_JOB = """\
               sys.exit(1)'
       - name: Test the experiment scripts
         run: python3 -I .github/scripts/run_experiment_tests.py "$BASE\""""
+LOCK_FILE_WORKFLOW = """\
+name: Experiment lock file
+
+on:
+  workflow_dispatch:
+    inputs:
+      workspace:
+        description: Folder of the workspace
+        required: true
+        type: choice
+        options:
+          - experiments/F2-S-6
+          - experiments/SA-S-12
+      updates:
+        description: Versions to set after the lock file is made, from the tables of ADR 0044, as name@current=new with spaces between them
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lock-file:
+    name: lock-file
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@PIN
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Assert the python3 version
+        run: python3 -I -c 'import sys; print("python3", sys.version); sys.exit(sys.version_info < (3, 11))'
+      - name: Write the lock file to the log
+        env:
+          WORKSPACE: ${{ inputs.workspace }}
+          UPDATES: ${{ inputs.updates }}
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          main="$(git rev-parse --verify refs/remotes/origin/main)"
+          echo "Running the script as main has it: $main"
+          git archive "$main" .github/scripts | tar -x -C "$RUNNER_TEMP"
+          python3 -I "$RUNNER_TEMP/.github/scripts/run_experiment_crates.py" lock
+"""
 FIRST_STEPS = EXPERIMENT_JOB.partition("    steps:\n")[2].partition("      - name: Test the experiment scripts\n")[0]
 CRATES_JOB = f"""\
     name: experiment-crates
@@ -371,6 +420,11 @@ class HarnessTest(unittest.TestCase):
             job = re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job)
             with self.subTest(name):
                 self.assertEqual(job, expected)
+
+    def test_the_lock_file_workflow_holds_these_lines_alone(self):
+        comment, _, lines = LOCK_FILE.read_text(encoding="utf-8").partition("\n")
+        self.assertRegex(comment, "^# [ -~]+$")
+        self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", lines), LOCK_FILE_WORKFLOW)
 
     def test_a_comment_at_the_job_of_the_experiment_code_says_that_no_rust_test_runs(self):
         self.assertRegex(HARNESS.read_text(encoding="utf-8"), r"\n  #[^\n]* No Rust test runs[^\n]*\n  experiment-tests:\n")

@@ -82,6 +82,9 @@ class Places(Cases):
                     path.symlink_to("nowhere")
                     self.refused(f"Cargo configuration file: {path}", ec.refuse_cargo_configuration, root)
                     path.unlink()
+            (root / ".cargo").rmdir()
+            (root / ".cargo").symlink_to(".cargo")
+            self.refused(f"could not look for a Cargo configuration file: {root}/.cargo/config.toml", ec.refuse_cargo_configuration, root)
 
     def test_workspace(self):
         ec.check_manifest(b"[workspace]\n")
@@ -92,6 +95,7 @@ class Places(Cases):
     def test_typed_values(self):
         self.assertEqual(ec.read_typed(FOLDER, " cc@1.2.60=1.2.50\nwasi@0.11.0+wasi-snapshot-preview1=0.11.1+wasi-snapshot-preview1 "),
                          [("cc@1.2.60", "1.2.50"), ("wasi@0.11.0+wasi-snapshot-preview1", "0.11.1+wasi-snapshot-preview1")])
+        self.assertEqual(ec.read_typed(FOLDER, "aws-lc-sys@0.1.0=0.1.1 A_2@1.0.0=1.0.1"), [("aws-lc-sys@0.1.0", "0.1.1"), ("A_2@1.0.0", "1.0.1")])
         self.assertEqual(ec.read_typed(FOLDER, ""), [])
         for folder, typed, reason in (
             ("experiments/F1-SP-1", "", "the typed workspace is not one of the two"),
