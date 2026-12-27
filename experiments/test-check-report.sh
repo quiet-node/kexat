@@ -331,8 +331,9 @@ raw=experiments/F1-SP-1/raw
 mkdir "case/report/$raw"
 fill_in "$work/public" "$(checksum case/report case/names.txt)"
 expect_compare "a true copy with an empty folder" SAME :
-# The list stays the same here, so only the refusal of such an entry can give DIFFERENT.
+# A pipe changes nothing in the list, so only its refusal can give DIFFERENT.
 expect_compare "a pipe in place of an empty folder" DIFFERENT 'rmdir $raw; mkfifo $raw'
+# Here the failed read gives it.
 expect_compare "a file that cannot be read in place of an empty folder" DIFFERENT 'rmdir $raw; echo unread > $raw; chmod 000 $raw'
 { echo '#!/bin/sh'; echo "input='$work/input'"; echo 'cat > "$input"'; echo '! grep -qx unread "$input" || exit 2'
   echo 'command -p shasum "$@" < "$input"'; } > broken/shasum

@@ -136,27 +136,6 @@ repair_faults() {
     done
     part "$guide" '### 4.21 ' | grep -qF 'experiments/check-report.sh <spike> ~/Public/report ~/private-names.txt' ||
         echo "step 4.21 does not run the check of the report"
-    publish="$(part "$guide" '### 4.21 ' | sed -n '/^- \*\*Publish\.\*\* [^ ]/,$p')"
-    # The step starts no file of experiments/. Its block holds one command, which starts with
-    # /usr/bin/env and ends with the checksum; its other commands start with cp, chmod or git;
-    # and it holds no path in that folder and no file name but AGENTS.md.
-    printf '%s\n' "$publish" | awk '
-        { sub(/AGENTS\.md/, "") }
-        /experiments\/[^`]|\.\/|[A-Za-z0-9_-]\.[A-Za-z]/ { found = 1 }
-        /^ *```/ { first = inside = !inside; next }
-        inside { if (first ? $1 != "/usr/bin/env" : /^  [^ ]/ && !/" "<checksum>"$/) found = 1; first = 0; next }
-        { n = split($0, code, "`")
-          for (i = 2; i <= n; i += 2) if (code[i] ~ / / && code[i] !~ /^(cp|chmod|git) /) found = 1 }
-        END { exit found }' ||
-        echo "the step Publish names a file, or a command that is not listed here"
-    printf '%s\n' "$publish" | grep -qF 'With `DIFFERENT`, or with neither word, commit and push nothing' ||
-        echo "the step Publish does not stop at a difference"
-    # Only the guide has the check of the report run, on the folder in the test account.
-    if cat "$1"/*.md "$1"/*/README.md "$1/check-report.sh" | grep -E 'check-report\.sh +[<A-Z]' | grep -qv \
-        -e '^  experiments/check-report\.sh <spike> ~/Public/report ~/private-names\.txt$' \
-        -e ' <names file>$' -e ' no search for names$' -e ' \[<names file>\]" >&2$'; then
-        echo "a line has the check of the report run on another folder than the one in the test account"
-    fi
     # Each check script is compared with main, by the same command, before it is run.
     for place in '### 4.21 :check-report.sh' '## 5. :verify-clean.sh'; do
         script="experiments/${place##*:}"
@@ -291,7 +270,29 @@ report_faults() {
     grep -qF 'Cleanup done and verified:' "$1/TEMPLATE.md" || echo "the template lacks the field that the reports name"
 }
 
-# $1 is a label, $2 a sed script that breaks the file $3 of a copy of the guide.
+# Prints a fault if the text of the guide in folder $1 from the step "Publish" to the heading of
+# section 5 is not the reviewed one. The value is the output of cksum.
+publish_faults() {
+    value="$(sed -n '/^- \*\*Publish\.\*\* /,/^## 5\. /p' "$1/CLEANUP.md" | cksum)"
+    [ "$value" = '1937451436 3562' ] ||
+        echo "the step Publish was changed. Read it again: the full check runs only in the test account; the checksum comes from there; nothing from experiments/ runs on the copy; nothing is published on a difference; and the command is tried before its first use on macOS. Then put the new value, $value, into this test in the same pull request"
+}
+
+# Prints a fault if the lines under folder $1 that give check-report.sh arguments are not these
+# four. It may run only in the test account (PD-152). Its first argument is the name of a spike,
+# which starts with a capital letter, so a small letter after its name is prose.
+call_faults() {
+    calls="$(find "$1" -name .git -prune -o -type f ! -name 'test-*.sh' -exec \
+        grep -ahE "check-report\.sh[\"']?[[:space:]]+[^[:lower:][:space:]|]" {} + | LC_ALL=C sort)"
+    [ "$calls" = '    echo "usage: check-report.sh <spike> <report folder> [<names file>]" >&2
+  experiments/check-report.sh <spike> ~/Public/report ~/private-names.txt
+#        check-report.sh <spike> <report folder>                 no search for names
+# Usage: check-report.sh <spike> <report folder> <names file>' ] ||
+        printf 'the lines that give check-report.sh arguments are not the four that this test lists:\n%s\n' "$calls"
+}
+
+# $1 is a label, $2 a sed script that breaks the file $3 of a copy of the guide, $4 the check that
+# has to refuse it. Without $4, one of the checks of the whole guide has to.
 expect_fault() {
     mkdir -p "$work/guide"
     cp "$here/CLEANUP.md" "$here/TEMPLATE.md" "$here/README.md" "$here/verify-clean.sh" "$here/check-report.sh" "$work/guide/"
@@ -300,7 +301,7 @@ expect_fault() {
         cp "$here/$spike/README.md" "$work/guide/$spike/"
     done
     sed "$2" "$here/$3" > "$work/guide/$3"
-    if [ -n "$(guide_faults "$work/guide" 2>&1; repair_faults "$work/guide" 2>&1; report_faults "$work/guide" 2>&1)" ]; then
+    if [ -n "$(for check in ${4:-guide_faults repair_faults report_faults}; do "$check" "$work/guide" 2>&1; done)" ]; then
         echo "ok: a guide with $1 is refused"
     else
         echo "FAILED: a guide with $1 is accepted"
@@ -308,7 +309,7 @@ expect_fault() {
     fi
 }
 
-faults="$(guide_faults "$here" 2>&1; repair_faults "$here" 2>&1; report_faults "$here" 2>&1)"
+faults="$(guide_faults "$here" 2>&1; repair_faults "$here" 2>&1; report_faults "$here" 2>&1; publish_faults "$here" 2>&1; call_faults "$here/.." 2>&1)"
 if [ -z "$faults" ]; then
     echo "ok: rows, steps, script, template and reports belong together, and no repaired fault is back"
     expect_fault "a missing row" '/^| 7 |/d' CLEANUP.md
@@ -330,16 +331,8 @@ if [ -z "$faults" ]; then
     expect_fault "a comparison with any result" 's/only exit status 0 is accepted/look at the exit status/' CLEANUP.md
     expect_fault "a comparison without its limit" 's/do not hold against a program/hold against a program/' CLEANUP.md
     expect_fault "a report that is not checked" 's/check-report\.sh <spike> ~/cat ~/' CLEANUP.md
-    expect_fault "a check script that runs outside the test account" 's/^- \*\*Publish\.\*\* /&Run experiments\/check-report.sh there. /' CLEANUP.md
-    expect_fault "a script named without its folder in the step Publish" 's/^- \*\*Publish\.\*\* /&Run check-report.sh there. /' CLEANUP.md
-    expect_fault "a script named by another path in the step Publish" 's/^- \*\*Publish\.\*\* /&Run experiments\/.\/check-report.sh there. /' CLEANUP.md
-    expect_fault "a step Publish with another name" 's/^- \*\*Publish\.\*\* /- **Push.** /' CLEANUP.md
-    expect_fault "another file of experiments/ in the step Publish" 's/^- \*\*Publish\.\*\* /&Run `python3 experiments\/look.py` there. /' CLEANUP.md
-    expect_fault "a program in the step Publish" 's/^- \*\*Publish\.\*\* /&Run `python3 -m look` in the copy. /' CLEANUP.md
-    expect_fault "one more command in the block of the step Publish" "s/^  ' sh \"<copy>\" \"<checksum>\"\$/&; python3 -m look/" CLEANUP.md
-    expect_fault "a push after a difference" 's/commit and push nothing: delete the copy/note it: delete the copy/' CLEANUP.md
-    expect_fault "a run of the check of the report in another section" 's/^1\. After a host run/1. Run `experiments\/check-report.sh <spike> <copy>`. After a host run/' CLEANUP.md
-    expect_fault "a script whose usage names the copy" 's/no search for names$/on the copy outside the test account/' check-report.sh
+    expect_fault "a step Publish with the checksum of the copy" 's/that the script printed in the test account/of the copy/' CLEANUP.md publish_faults
+    expect_fault "a run of the check of the report on the copy" 's/^1\. After a host run/1. Run `experiments\/check-report.sh "<spike>" "<copy>"`. After a host run/' CLEANUP.md call_faults
     expect_fault "commits that nobody reads" 's/git log --format=raw/git log --oneline/' CLEANUP.md
     expect_fault "a commit corrected after it is public" 's/corrected before the push/corrected later/' CLEANUP.md
     expect_fault "encoded data that nobody checks" 's/for each encoded block, check/look/' CLEANUP.md
