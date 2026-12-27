@@ -4,7 +4,7 @@ This record covers the code that runs on the build machine when the crates of [A
 
 ## Scope
 
-The record covers one build: the target `aarch64-apple-darwin` and the 140 packages that [packages.sha256](packages.sha256) lists with the SHA-256 of each published package. They were resolved from the crates.io index on 2026-12-26 for 13 crates that ADR 0045 names (`chacha20poly1305`, `hkdf`, `sha2`, `hpke`, `x25519-dalek`, `ed25519-dalek`, `p256`, `subtle`, `zeroize`, `getrandom`, `age`, `hmac` and `sha1`), with default features off and these features on: `alloc` and `zeroize` of `chacha20poly1305`; `fast` and `zeroize` of `ed25519-dalek`; `chacha`, `getrandom` and `x25519` of `hpke`; `ecdsa` of `p256`; `precomputed-tables` and `zeroize` of `x25519-dalek`; `alloc` of `zeroize`; `zeroize` of `hmac`, `poly1305`, `sha1` and `sha2`; none of `age`, `getrandom`, `hkdf` and `subtle`. `sha1`, and `hmac` as an entry of its own, come from the amendment of ADR 0045 on one-time codes (2026-12-22), which is Proposed. SQLCipher through `rusqlite` is not in this record; [the SQLCipher record](../sqlcipher/AUDIT.md) covers it.
+The record covers one build: the target `aarch64-apple-darwin` and the 140 packages that [packages.sha256](packages.sha256) lists with the SHA-256 of each published package. They were resolved from the crates.io index on 2026-12-26 for 13 crates that ADR 0045 names (`chacha20poly1305`, `hkdf`, `sha2`, `hpke`, `x25519-dalek`, `ed25519-dalek`, `p256`, `subtle`, `zeroize`, `getrandom`, `age`, `hmac` and `sha1`), with default features off and these features on: `alloc` and `zeroize` of `chacha20poly1305`; `fast` and `zeroize` of `ed25519-dalek`; `chacha`, `getrandom` and `x25519` of `hpke`; `ecdsa` of `p256`; `precomputed-tables` and `zeroize` of `x25519-dalek`; `alloc` of `zeroize`; `zeroize` of `hmac`, `poly1305`, `sha1` and `sha2`; none of `age`, `getrandom`, `hkdf` and `subtle`. `poly1305` 0.9.1 is not one of the 13: it is named beside them only to turn on its feature `zeroize` (amendment of ADR 0045 on exact versions, Proposed), which adds no code that runs during a build. [The manifest](lock/Cargo.toml) of the lock file job also names `libc` 0.2.192, which the FFI crate of Kexat calls itself (ADR 0044). `sha1`, and `hmac` as an entry of its own, come from the amendment of ADR 0045 on one-time codes (2026-12-22), which is Proposed. SQLCipher through `rusqlite` is not in this record; [the SQLCipher record](../sqlcipher/AUDIT.md) covers it.
 
 In this build debug assertions are off, no variable of the last row of the table of variables is set, and no `--cfg` is given in the compiler flags, except `sha1_backend="soft"`, which no build script and no macro reads. The record does not cover another build. This is a limit of the record and not a fact about the build of Kexat, which does not exist yet.
 
@@ -188,7 +188,9 @@ UNVERIFIED: whether a program wrote `src/psp.rs` and `src/unix/hurd/mod.rs` of `
 
 "In full" means every source file that this build compiles, without its comments. The second reader did not see the answer of the first, and the two answers were compared. For `libc` both also read what a build for `x86_64-unknown-linux-gnu` compiles. In the long tables of `intl_pluralrules`, `mime_guess`, `syn` and `typenum` a script checked that each row has the form of the others, and the rest was read. The search looked for access to files, variables, programs and the network and for signs of generated text, and the places found were read. A generated file without any such sign can be missing from the table above.
 
-A further reading, on 2026-12-27, went through every package that the table names as only searched, and the library code of `curve25519-dalek`, `getrandom` and `num-traits`, by a second method beside a wider word search: the shape of each `.rs` file (repeated lines, number of literals, line length, tables of literals) and the generators that a package or its repository names. It added rows to the tables of "Generated source files" and found no further generated file that this build compiles. For five packages the list of files in the repository could not be read, so only their package files were searched: `bech32` names no commit, the three `rust-embed` packages name no GitHub repository, and GitHub did not find the commit of `i18n-embed-fl`.
+A further reading, on 2026-12-27, went through every package that the table names as only searched, and the library code of `curve25519-dalek`, `getrandom` and `num-traits`, by a second method beside a wider word search: the shape of each `.rs` file (repeated lines, number of literals, line length, tables of literals) and the generators that a package or its repository names. It added rows to the second table of "Generated source files", the one of files that this target does not compile, and found no further generated file that this build compiles. For five packages the list of files in the repository could not be read, so only their package files were searched: `bech32` names no commit, the three `rust-embed` packages name no GitHub repository, and GitHub did not find the commit of `i18n-embed-fl`.
+
+The product code of 25 packages of the set was read later, on 2026-12-27, for another purpose; [PRODUCT_CODE.md](PRODUCT_CODE.md) records that reading. For this record the table above stays as it is: of 18 of these packages the library code was only searched.
 
 ## Findings
 
@@ -260,7 +262,7 @@ One line for each package of [packages.sha256](packages.sha256). "Build script" 
 | `curve25519-dalek` 5.1.0 | build script | yes, see the table above | build script in full, library searched | none |
 | `der` 0.8.3 | none found | none found | searched | none |
 | `digest` 0.11.3 | library | none found | in full | none |
-| `displaydoc` 0.2.7 (`age`) | macro crate | none found | in full | none |
+| `displaydoc` 0.2.7 (`age`) | macro crate | only `README.md`, see the second table | in full | none |
 | `ecdsa` 0.17.1 | none found | none found | searched | none |
 | `ed25519` 3.0.0 | none found | none found | searched | none |
 | `ed25519-dalek` 3.0.0 | none found | none found | searched | none |
@@ -302,7 +304,7 @@ One line for each package of [packages.sha256](packages.sha256). "Build script" 
 | `memchr` 2.8.3 (`age`) | library | yes, see the table above | in full | none |
 | `mime` 0.3.18 (`age`) | library | none found | in full | none |
 | `mime_guess` 2.0.5 (`age`) | build script | yes, see the table above | in full | none |
-| `ml-kem` 0.3.4 (`age`) | none found | none found | searched | none |
+| `ml-kem` 0.3.4 (`age`) | none found | only test values, see the second table | searched | none |
 | `module-lattice` 0.2.4 (`age`) | none found | none found | searched | none |
 | `nom` 8.0.0 (`age`) | none found | none found | searched | none |
 | `num-traits` 0.2.19 | build script | none found | build script in full, library searched | none |
@@ -322,7 +324,7 @@ One line for each package of [packages.sha256](packages.sha256). "Build script" 
 | `proc-macro-error3` 3.1.1 (`age`) | library | none found | in full | none |
 | `proc-macro2` 1.0.107 | build script | none found | in full | none |
 | `quote` 1.0.47 | build script | none found | in full | none |
-| `rand` 0.10.4 (`age`) | none found | none found | searched | none |
+| `rand` 0.10.4 (`age`) | none found | only test values, see the second table | searched | none |
 | `rand_core` 0.10.1 | only if Cargo joins the features of build and product | none found | in full | none |
 | `rfc6979` 0.6.0 | none found | none found | searched | none |
 | `rust-embed` 8.14.0 (`age`) | library | none found | in full | none |
@@ -334,7 +336,7 @@ One line for each package of [packages.sha256](packages.sha256). "Build script" 
 | `salsa20` 0.11.0 (`age`) | none found | none found | searched | none |
 | `same-file` 1.0.6 (`age`) | library | none found | in full | none |
 | `scopeguard` 1.2.0 (`age`) | library | none found | in full | none |
-| `scrypt` 0.12.0 (`age`) | none found | none found | searched | none |
+| `scrypt` 0.12.0 (`age`) | none found | only a test value, see the second table | searched | none |
 | `sec1` 0.8.1 | none found | none found | searched | none |
 | `secrecy` 0.10.3 (`age`) | none found | none found | searched | none |
 | `self_cell` 1.3.0 (`age`) | library | none found | in full | none |
@@ -421,7 +423,7 @@ No listed package is missing, none is added and none differs. All 152 checksums 
 
 - Features. A lock file records none, so the match confirms neither the features that the amendment sets nor its column "Features in this build".
 - Target. Cargo resolves for every platform, so the match does not confirm which packages are compiled for `aarch64-apple-darwin`.
-- Versions. A typed version equals the list because it was typed. The run shows that Cargo accepts these versions together and that the set of packages is complete.
+- Versions. A typed version equals the list because it was typed. The manifest fixes 15 of the 152 versions, and the typed values set 24: 20 typed and the four that moved with them. Cargo chose the other 113 itself, and they equal the list. The run shows that Cargo accepts these versions together and that the set of packages is complete for the features that the manifest names.
 - Checksums. The job downloads no package (ADR 0054), so an equal checksum compares the index with the index, not with the content of a package.
 - `rusqlite`. The manifest does not name it or the SQLCipher packages (ADR 0013), although its header comment calls the packages that it names the ones Kexat asks for itself. In one workspace with `rusqlite`, more packages come in, `bitflags` is compiled and shared packages can gain features, so the first product lock file still needs the comparison of the amendment.
 
