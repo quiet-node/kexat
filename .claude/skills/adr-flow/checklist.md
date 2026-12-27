@@ -39,5 +39,5 @@ Walk this list before opening a pull request that touches `docs/adr/` or that ne
 
 ## Pull request shape
 
-- Does a pull request that touches a harness path change nothing else, apart from the ADR-dependents and dependency-admission exceptions?
+- Does a pull request that touches a harness path change nothing else, apart from the ADR-dependents exception? Is a dependency admission two pull requests, the allowlist files first, since Keel's "Rules paths alone" check has no admission exception (section 12)?
 - Is the S-class stated, and are the S2 or S3 checklist answers in the description if they apply?
