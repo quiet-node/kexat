@@ -1,4 +1,4 @@
-"""Tests for experiment_crates.py: tables of cases with made-up files. A case that raises CheckError is compared with its exact reason, and every other one with the value that the function returns."""
+"""Tests for experiment_crates.py: tables of cases with made-up files, and one with the file of entries of this repository. A case that raises CheckError is compared with its exact reason."""
 
 import sys
 import tempfile

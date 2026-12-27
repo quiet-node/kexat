@@ -36,9 +36,7 @@ jobs:
       - name: Copy the script as main has it
         run: |
           echo "Running the script as main has it: $(git rev-parse --verify HEAD)"
-          for path in $(git ls-tree --name-only HEAD .github/scripts/); do
-            git cat-file blob "HEAD:$path" > "$RUNNER_TEMP/${path##*/}"
-          done
+          git worktree add --quiet --detach "$RUNNER_TEMP/source" HEAD
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -48,4 +46,4 @@ jobs:
         env:
           WORKSPACE: ${{ inputs.workspace }}
           UPDATES: ${{ inputs.updates }}
-        run: python3 -I "$RUNNER_TEMP/run_experiment_crates.py" lock
+        run: python3 -I "$RUNNER_TEMP/source/.github/scripts/run_experiment_crates.py" lock

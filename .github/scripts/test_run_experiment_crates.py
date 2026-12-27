@@ -109,12 +109,6 @@ class Jobs(unittest.TestCase):
         self.commit(WORKSPACE)
         self.check(1, f"{FOLDER}: {NOT_TESTED}: {NO_ENTRY}", f"{OTHER}: {NOT_TESTED}: there is no lock file", f"::error::{FOLDER}: the change touches the folder")
 
-    def test_one_folder_is_admitted_and_the_other_fails(self):
-        self.git("update-ref", MAIN, self.commit({ENTRIES: ENTRY}))
-        self.git("checkout", "-q", "-b", "change", self.main)
-        self.commit(WORKSPACE | {f"{OTHER}/Cargo.lock": "version = 4\n"})
-        self.check(1, f"{FOLDER}: {NOT_TESTED}: an entry on main admits the lock file", f"{OTHER}: {NOT_TESTED}: {NO_ENTRY}", f"::error::{OTHER}: the change touches the folder")
-
     def test_change_touches_the_folder(self):
         base = self.commit(WORKSPACE | {f"{FOLDER}/old.rs": "the text of a file\n", ".gitmodules": f'[submodule "x"]\n\tpath = {FOLDER}/x\n\turl = x\n\tignore = all\n'})
         for code, files in ((0, {"docs/other.md": "text"}), (0, {f"{OTHER}/new.rs": "text"}), (0, {f"{FOLDER}0/new.rs": "text"}), (0, {"docs/\udcff.md": "text"}), (1, {f"{FOLDER}/\udcff.rs": "text"}),
@@ -146,12 +140,6 @@ class Jobs(unittest.TestCase):
     def test_entry_of_the_change_has_no_effect(self):
         self.commit(WORKSPACE | {ENTRIES: ENTRY})
         self.check(1, f"{FOLDER}: {NOT_TESTED}: {NO_ENTRY}")
-
-    def test_entry_on_main_does_not_build_yet(self):
-        self.git("update-ref", MAIN, self.commit({ENTRIES: ENTRY}))
-        self.git("checkout", "-q", "-b", "change", self.main)
-        self.commit(WORKSPACE)
-        self.check(1, f"{FOLDER}: {NOT_TESTED}: an entry on main admits the lock file", f"::error::{FOLDER}: this script does not build yet")
 
     def test_change_removes_the_entry(self):
         self.git("update-ref", MAIN, self.commit(WORKSPACE | {ENTRIES: ENTRY}))
@@ -187,24 +175,51 @@ class Jobs(unittest.TestCase):
     def test_symbolic_links(self):
         self.commit({f"{FOLDER}/READING.md": Path("nowhere")})
         self.check(0, f"{FOLDER}: {NOT_TESTED}: there is no lock file")
-        self.commit({f"{FOLDER}/Cargo.lock": "version = 4\n"})
-        self.check(1, f"::error::{FOLDER}/READING.md is reached through a symbolic link")
-        self.commit({f"{FOLDER}/Cargo.lock": Path("../../rust-toolchain.toml")})
-        self.check(1, f"::error::{FOLDER}/Cargo.lock is reached through a symbolic link")
-        self.commit({f"{FOLDER}/Cargo.lock": None, "elsewhere/Cargo.lock": "version = 4\n", OTHER: Path("../elsewhere")})
+        self.commit({"elsewhere/Cargo.lock": "version = 4\n", OTHER: Path("../elsewhere")})
         self.check(1, f"::error::{OTHER}/Cargo.lock is reached through a symbolic link")
 
-    def test_place_and_configuration(self):
-        self.commit({"rust-toolchain.toml": '[toolchain]\nchannel = "stable"\n', ENTRIES: None})  # Every check has a fault, so each case also shows the order.
-        (self.root / ".cargo").mkdir()
-        (self.root / ".cargo" / "config").touch()
-        for variables in ({"GITHUB_ACTIONS": ""}, {"RUNNER_ENVIRONMENT": "self-hosted"}):
-            self.check(1, "::error::this is not a GitHub-hosted runner", **variables)
-        self.check(1, f"::error::Cargo configuration file: {self.root}/.cargo/config")
-        (self.root / ".cargo" / "config").unlink()
-        self.check(1, "::error::rust-toolchain.toml names no version number")
-        self.commit({"rust-toolchain.toml": None})
-        self.check(1, "::error::rust-toolchain.toml names no version number")
+    def check_order(self, job, files, variables, steps, printed=""):
+        """Give every check its fault at the same time. The job must stop at the first fault, which alone is repaired, and so on until the job passes."""
+        self.commit(files | {".cargo/config": "", "rust-toolchain.toml": '[toolchain]\nchannel = "stable"\n'})
+        variables |= {"GITHUB_ACTIONS": "", "RUNNER_ENVIRONMENT": "self-hosted"}
+        for number, (end, repair) in enumerate((
+            ("::error::this is not a GitHub-hosted runner", lambda: variables.update(GITHUB_ACTIONS="true")),
+            ("::error::this is not a GitHub-hosted runner", lambda: variables.update(RUNNER_ENVIRONMENT="github-hosted")),
+            (f"::error::Cargo configuration file: {self.root}/.cargo/config", lambda: self.commit({".cargo/config": None})),
+            ("::error::rust-toolchain.toml names no version number", lambda: self.commit({"rust-toolchain.toml": None})),
+            ("::error::rust-toolchain.toml names no version number", lambda: self.commit({"rust-toolchain.toml": '[toolchain]\nchannel = "1.100.1"\n'})),
+            *steps)):
+            status, output = self.run_job(*job, **variables)
+            self.assertEqual((status, self.commands()), (1, []), output)
+            self.assertRegex(output, rf"\A{printed if number > 4 else ''}{re.escape(end)}\n\Z")
+            repair()
+        status, output = self.run_job(*job, **variables)
+        self.assertEqual(status, 0, output)
+
+    def test_order_of_the_build_job(self):
+        entries, link = self.commit({ENTRIES: ENTRY}), Path("../../rust-toolchain.toml")
+        admitted = f"{FOLDER}: {NOT_TESTED}: an entry on main admits the lock file"
+        self.git("checkout", "-q", "--detach", self.main)
+        self.check_order(("build", "refs/heads/entries", "refs/heads/base", "HEAD"), {ENTRIES: None, f"{FOLDER}/Cargo.lock": link, f"{FOLDER}/READING.md": link, f"{OTHER}/Cargo.lock": link}, {}, (
+            ("::error::Command '['git', 'rev-parse', '--verify', 'refs/heads/entries']' returned non-zero exit status 128.", lambda: self.git("branch", "entries", entries)),
+            ("::error::Command '['git', 'merge-base', 'refs/heads/base', 'HEAD']' returned non-zero exit status 128.", lambda: self.git("branch", "base", self.main)),
+            (f"::error::the change leaves {ENTRIES} missing or in another form", lambda: self.commit({ENTRIES: "# none\n"})),
+            (f"::error::{FOLDER}/Cargo.lock is reached through a symbolic link", lambda: self.commit({f"{FOLDER}/Cargo.lock": "version = 4\n"})),
+            (f"::error::{FOLDER}/READING.md is reached through a symbolic link", lambda: self.commit({f"{FOLDER}/READING.md": "record\n"})),
+            (f"::error::{OTHER}/Cargo.lock is reached through a symbolic link", lambda: self.commit({f"{OTHER}/Cargo.lock": "version = 4\n"})),
+            (f"{admitted}\n{OTHER}: {NOT_TESTED}: {NO_ENTRY}\n::error::{OTHER}: the change touches the folder", lambda: self.commit({f"{OTHER}/Cargo.lock": None})),
+            (f"{admitted}\n{OTHER}: {NOT_TESTED}: there is no lock file\n::error::{FOLDER}: this script does not build yet", lambda: self.commit({f"{FOLDER}/Cargo.lock": None})),
+        ), printed=r"(?:fatal: .*\n|Tested commit: .*\nEntries: .*\n(?:experiments/.*\n)?)")
+
+    def test_order_of_the_lock_file_job(self):
+        variables, manifest = {"WORKSPACE": f"{FOLDER}/.", "UPDATES": "--quiet"}, f"{FOLDER}/Cargo.toml"
+        self.check_order(("lock",), {manifest: Path("nowhere"), f"{FOLDER}/Cargo.lock": Path("nowhere")}, variables, (
+            ("::error::the typed workspace is not one of the two", lambda: variables.update(WORKSPACE=FOLDER)),
+            ("::error::'--quiet': not a package name", lambda: variables.update(UPDATES="")),
+            (f"::error::{manifest} is reached through a symbolic link", lambda: self.commit({manifest: '[package]\nname = "member"\n'})),
+            ("::error::the manifest has no [workspace] table of its own", lambda: self.commit({manifest: "[workspace]\n"})),
+            (f"::error::{FOLDER}/Cargo.lock is reached through a symbolic link", lambda: self.commit({f"{FOLDER}/Cargo.lock": None})),
+        ))
 
     def test_output_of_git(self):
         (self.top / "git").write_text(f'#!/bin/sh\necho "::add-mask::text" >&2\nexec "{shutil.which("git")}" "$@"\n')
@@ -271,15 +286,7 @@ class Jobs(unittest.TestCase):
 
     def test_lock_file_job_stops(self):
         self.assertEqual(self.run_job("lock", WORKSPACE=OTHER, UPDATES=""), (1, "::error::the manifest has no [workspace] table of its own\n"))  # There is no manifest.
-        self.commit(WORKSPACE | {f"{OTHER}/Cargo.toml": '[package]\nname = "member"\n'})
-        for variables, reason in (
-            ({"WORKSPACE": "experiments", "UPDATES": ""}, "the typed workspace is not one of the two"),
-            ({"WORKSPACE": OTHER, "UPDATES": "--quiet"}, "'--quiet': not a package name"),
-            ({"WORKSPACE": OTHER, "UPDATES": ""}, "the manifest has no [workspace] table of its own"),
-            ({"WORKSPACE": "experiments", "UPDATES": "--quiet", "RUNNER_ENVIRONMENT": "self-hosted"}, "this is not a GitHub-hosted runner"),
-        ):
-            status, output = self.run_job("lock", **variables)
-            self.assertEqual((status, output, self.commands()), (1, f"::error::{reason}\n", []))
+        self.commit(WORKSPACE)
         status, output = self.run_job("lock", WORKSPACE=FOLDER, UPDATES="broken@1.0.0=1.0.1 cc@1.0.0=1.0.1")
         self.assertEqual((status, len(self.commands())), (1, 4), output)
         self.assertIn(f"::error::Command '['cargo', 'update', '--manifest-path', '{FOLDER}/Cargo.toml', 'broken@1.0.0', '--precise', '1.0.1']' returned non-zero exit status 101.\n", output)

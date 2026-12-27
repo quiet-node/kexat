@@ -493,10 +493,8 @@ jobs:
           from="$BASE"
           git cat-file -e "$BASE:$SCRIPT" 2>/dev/null || from="$HEAD"
           echo "Running $SCRIPT as the commit $from has it. The base commit is $BASE; the head commit's copy runs only when the base has none (first introduction)."
-          for path in $(git ls-tree --name-only "$from" .github/scripts/); do
-            git cat-file blob "$from:$path" > "$RUNNER_TEMP/${path##*/}"
-          done
-          python3 -I "$RUNNER_TEMP/run_experiment_crates.py" build "$MAIN" "$BASE" "$HEAD"
+          git worktree add --quiet --detach "$RUNNER_TEMP/source" "$from"
+          python3 -I "$RUNNER_TEMP/source/$SCRIPT" build "$MAIN" "$BASE" "$HEAD"
 
   # The one check the branch ruleset on main requires (ADR 0047 item 1, PD-97; see the header). It always runs and passes only when every job it needs succeeded, so a failed, cancelled or skipped job fails it. The length test stops an empty result list from passing.
   required:

@@ -101,9 +101,7 @@ jobs:
       - name: Copy the script as main has it
         run: |
           echo "Running the script as main has it: $(git rev-parse --verify HEAD)"
-          for path in $(git ls-tree --name-only HEAD .github/scripts/); do
-            git cat-file blob "HEAD:$path" > "$RUNNER_TEMP/${path##*/}"
-          done
+          git worktree add --quiet --detach "$RUNNER_TEMP/source" HEAD
       - uses: actions/checkout@PIN
         with:
           persist-credentials: false
@@ -113,7 +111,7 @@ jobs:
         env:
           WORKSPACE: ${{ inputs.workspace }}
           UPDATES: ${{ inputs.updates }}
-        run: python3 -I "$RUNNER_TEMP/run_experiment_crates.py" lock
+        run: python3 -I "$RUNNER_TEMP/source/.github/scripts/run_experiment_crates.py" lock
 """
 FIRST_STEPS = EXPERIMENT_JOB.partition("    steps:\n")[2].partition("      - name: Test the experiment scripts\n")[0]
 CRATES_JOB = f"""\
@@ -141,10 +139,8 @@ CRATES_JOB = f"""\
           from="$BASE"
           git cat-file -e "$BASE:$SCRIPT" 2>/dev/null || from="$HEAD"
           echo "Running $SCRIPT as the commit $from has it. The base commit is $BASE; the head commit's copy runs only when the base has none (first introduction)."
-          for path in $(git ls-tree --name-only "$from" .github/scripts/); do
-            git cat-file blob "$from:$path" > "$RUNNER_TEMP/${{path##*/}}"
-          done
-          python3 -I "$RUNNER_TEMP/run_experiment_crates.py" build "$MAIN" "$BASE" "$HEAD\""""
+          git worktree add --quiet --detach "$RUNNER_TEMP/source" "$from"
+          python3 -I "$RUNNER_TEMP/source/$SCRIPT" build "$MAIN" "$BASE" "$HEAD\""""
 
 
 def hermetic_env():
@@ -440,6 +436,9 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", lines), LOCK_FILE_WORKFLOW)
 
     def test_both_workflows_use_the_same_pinned_checkout_and_no_other_action(self):
+        # Outside the scripts every line is a comment or a plain key, so no quoted or escaped key can hide an action.
+        for line in re.sub(r"(?m)^ *#[ -~]*\n|^\n|(?<=\n        run: \|\n)(?:(?: {10}[ -~]*)?\n)+", "", HARNESS.read_text(encoding="utf-8").split("\njobs:\n")[1]).splitlines():
+            self.assertRegex(line, r"\A *(?:- )?[A-Za-z][A-Za-z0-9_-]*:(?: \|| [^\[{&*|>][ -~]*| \[[A-Za-z0-9_, -]*\])?\Z")
         actions = re.findall(r"(?m)^(?! *#).*\buses\b.*$", HARNESS.read_text(encoding="utf-8") + LOCK_FILE.read_text(encoding="utf-8"))
         self.assertEqual(len(set(actions)), 1, actions)
 
