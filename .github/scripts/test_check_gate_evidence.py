@@ -51,8 +51,8 @@ ENV = hermetic_env()
 
 
 LINK_A, LINK_B = "1" * 40, "2" * 40
-GITLINK_PATH = "Vectors/s"
-GITMODULES = f'[submodule "s"]\n\tpath = {GITLINK_PATH}\n\turl = ./s\n\tignore = all\n'
+GITLINK_PATH = "scripts/s"
+VECTOR_LINK_PATH = "Vectors/s"
 
 
 class Repo:
@@ -259,17 +259,17 @@ class GateEvidenceTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def gitlink_cases(self):
-        """Return (name, old commit, new commit) for a gitlink added, changed and removed, with the
-        work tree's .gitmodules telling git to ignore it."""
-        linked = self.repo.build(self.base, {GITLINK_PATH: ("gitlink", LINK_A)})
+    def gitlink_cases(self, path):
+        """Return (name, old commit, new commit) for a gitlink at path added, changed and removed,
+        with the work tree's .gitmodules telling git to ignore it."""
+        linked = self.repo.build(self.base, {path: ("gitlink", LINK_A)})
         cases = (
             ("added", self.base, linked),
-            ("changed", linked, self.repo.build(linked, {GITLINK_PATH: ("gitlink", LINK_B)})),
-            ("removed", linked, self.repo.build(linked, {GITLINK_PATH: None})),
+            ("changed", linked, self.repo.build(linked, {path: ("gitlink", LINK_B)})),
+            ("removed", linked, self.repo.build(linked, {path: None})),
         )
         modules = Path(self.repo.root, ".gitmodules")
-        modules.write_text(GITMODULES, encoding="utf-8")
+        modules.write_text(f'[submodule "s"]\n\tpath = {path}\n\turl = ./s\n\tignore = all\n', encoding="utf-8")
         self.addCleanup(modules.unlink)
         return cases
 
@@ -301,13 +301,22 @@ class GateEvidenceTest(unittest.TestCase):
     def test_gitmodules_cannot_hide_a_gitlink(self):
         module = load_check_module()
         self.addCleanup(os.chdir, os.getcwd())
-        # An added gitlink weakens nothing, so only the listing shows that it was seen.
-        expected = {"added": (0, "passed"), "changed": (1, "cannot be measured"), "removed": (1, "deleted")}
-        cases = self.gitlink_cases()
+        cases = self.gitlink_cases(GITLINK_PATH)
         os.chdir(self.repo.root)
         for name, old, new in cases:
             with self.subTest(name):
                 self.assertIn(GITLINK_PATH, [entry[0] for entry in module.changed_entries(old, new)])
+
+    def test_gitmodules_cannot_change_a_gate_gitlink_verdict(self):
+        module = load_check_module()
+        self.addCleanup(os.chdir, os.getcwd())
+        # An added gitlink weakens nothing, so only the listing shows that it was seen.
+        expected = {"added": (0, "passed"), "changed": (1, "cannot be measured"), "removed": (1, "deleted")}
+        cases = self.gitlink_cases(VECTOR_LINK_PATH)
+        os.chdir(self.repo.root)
+        for name, old, new in cases:
+            with self.subTest(name):
+                self.assertIn(VECTOR_LINK_PATH, [entry[0] for entry in module.changed_entries(old, new)])
                 code, output = run_check(self.repo.root, old, new)
                 self.assertEqual(code, expected[name][0], output)
                 self.assertIn(expected[name][1], output)
