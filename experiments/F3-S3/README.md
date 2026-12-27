@@ -169,7 +169,21 @@ The exact commands, in order, with the working directory of each:
    /bin/bash ./guest.sh package
    ```
 
-   Bring the file out in the way of step 16 of [QA/S-1](../QA-S-1/README.md): turn on Remote Login in the guest, in System Settings, General, Sharing. Then, from the test account on the host, in the folder of the scripts that were fetched and compared before step 1:
+   Bring the file out in the way of step 16 of [QA/S-1](../QA-S-1/README.md): turn on Remote Login in the guest, in System Settings, General, Sharing. After Remote Login is on, and before you leave the guest's window, open Terminal there and type the command below. Its first part connects the guest to itself once, so that macOS creates the guest's host keys. It then prints one line that holds `SHA256:` and a long run of characters and ends in `(ED25519)`: the fingerprint of the guest's host key. Leave it on the screen. If no such line appears, and you see an error instead, for example that there is no such file, wait a few seconds and type the command once more. If there is still none, do not run `host.sh results`: keep the guest and raise it to maintainers (AGENTS.md section 9).
+
+   ```bash
+   ssh-keyscan localhost >/dev/null 2>&1; ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key.pub
+   ```
+
+   **Compare the fingerprint before you answer `ssh`.** The command on the host, further down, asks for two names and then starts `ssh`. The first time it reaches this guest, `ssh` shows a fingerprint, in a line with `key fingerprint is`, and asks whether to continue connecting. Compare the part that starts with `SHA256:` with the line in the guest's window, every character of it.
+
+   - `ssh` names another kind of key than `ED25519`: before you answer, type the second half of the command in the guest, from `ssh-keygen` on, with `ecdsa` or `rsa` in place of `ed25519` in the file name, and use that line below.
+   - Both are the same: type `yes`, press Return, then type the password.
+   - They differ, or the guest shows no line for the kind of key that `ssh` names: type `no`, press Return and type no password. `host.sh` then stops and says that the package did not arrive. Keep the guest and raise it to maintainers (AGENTS.md section 9).
+   - `ssh` asks for the password without showing a fingerprint, and you have not compared this guest's fingerprint before: type no password, press Control and C, and raise it to maintainers.
+   - `ssh` warns that the remote host identification has changed: the list of known hosts holds another key for this address, for example that of an earlier guest. Type `ssh-keygen -R <guest address>`, rename `~/kexat-results`, start `host.sh results` again and compare as above.
+
+   Then, from the test account on the host, in the folder of the scripts that were fetched and compared before step 1:
 
    ```bash
    /bin/sh ./host.sh results <guest address>
@@ -208,6 +222,8 @@ After any FAIL copy the files as step 13 says, then do rows 1 to 5 as step 14 sa
 | Error numbers -128 (cancelled), -5000 and -10004 (no privilege) from Finder | VERIFIED (`MacErrors.h` of the installed macOS SDK, 2026-12-22). Which one Finder returns here is UNVERIFIED. |
 | Error number -1743 when macOS does not let Terminal send events to another app | VERIFIED (`AppleEvents.h` of the installed macOS SDK, 2026-12-22). That the Automation list then holds both apps under Terminal is UNVERIFIED. |
 | Terminal can save the text of its window with Export Text As, and the package can leave the guest through Remote Login and `ssh` | UNVERIFIED |
+| `ssh-keygen -l -f <key file>` prints the fingerprint of a public key, and `ssh` shows the fingerprint of a server that it does not know yet and asks before it goes on | VERIFIED for OpenSSH (ssh(1) and ssh-keygen(1), man.openbsd.org, and `sshconnect.c` of openssh-portable, 2026-12-27). For the OpenSSH that macOS ships, UNVERIFIED. |
+| A macOS guest creates its host keys at the first connection to its SSH port: after the guest connects to itself once with Remote Login on, it holds `/etc/ssh/ssh_host_ed25519_key.pub`, an ordinary user may read it, and the host's `ssh` shows the fingerprint of that key | Key creation read in source: `sshd-keygen-wrapper` of Apple's OpenSSH-354.120.2 creates missing host keys, then starts `sshd` (read 2026-12-27). UNVERIFIED on a guest |
 | `tmutil localsnapshot` works for an ordinary user in a guest with no backup disk | UNVERIFIED. If not, the snapshot check is INCONCLUSIVE. |
 | An ordinary user may mount a local snapshot | UNVERIFIED for macOS 15, 26 and 27. If macOS refuses, `list` and `read` stay INCONCLUSIVE, the row stays open and the maintainers decide from the record. |
 | Folders of Safari, Mail, Messages and the Time Machine settings file are closed without Full Disk Access and exist in a fresh guest | UNVERIFIED. The baseline run records it; fewer than two closed places leaves the grant unproven. |
