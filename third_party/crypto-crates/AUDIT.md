@@ -39,7 +39,7 @@ Other fixes:
 | `hpke` 0.15.2 | 0.15.3: a panic when the export-only mode is set up with a SHAKE or TurboSHAKE key derivation | No other package of the set uses that mode |
 | `rand` 0.10.4 | 0.10.5: an overflow in `WeightedIndex::update_weights`, and a panic in `index::sample_weighted` for very large counts | No other package of the set names either |
 | `memchr` 2.8.3 | 2.8.4: the build for x86-64 targets without SSE2 | Another target |
-| `ml-kem` 0.3.4 | 0.3.8: ciphertext coefficients of 12 bits in custom parameter sets lose their value when decoded. (0.3.6 repairs a fault that 0.3.5 brought in and 0.3.4 does not have) | The fault is in custom parameter sets only |
+| `ml-kem` 0.3.4 | 0.3.8: ciphertext coefficients of 12 bits in custom parameter sets are changed when decoded if their value is 3329 or more. (0.3.6 repairs a fault that 0.3.5 brought in and 0.3.4 does not have) | The fault is in custom parameter sets only |
 | `proc-macro2` 1.0.107 | up to 1.0.112: printing deeply nested tokens no longer recurses, and more invalid literals and reserved prefixes are refused | The package runs at build time, on source of the build |
 | `thiserror`, `thiserror-impl` 2.0.21 | up to 2.0.24: the reading of format strings | Build time |
 | `proc-macro-error3`, `proc-macro-error-attr3` 3.1.1 | 3.2.0: quotes, backslashes and newlines in error messages | Build time |
