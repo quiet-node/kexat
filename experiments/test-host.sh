@@ -863,6 +863,7 @@ unset PACKAGE
 
 # Hostile packages, each refused before a file of it is written: what is wrong, words of the
 # output, and the commands that change the package of a whole run.
+edit() { sed "$1" hostile.txt > edited && mv edited hostile.txt; } # sed -i differs between GNU and BSD
 while IFS='|' read -r wrong words commands; do
     cat "$work/whole.txt" > "$work/hostile.txt"
     (cd "$work" && eval "$commands")
@@ -872,19 +873,19 @@ while IFS='|' read -r wrong words commands; do
         [ "$(wc -c < "$home/kexat-results/F3-S3-output.txt")" -le 20000001 ]
     check "results refuses a package with $wrong, before it unpacks" $?
 done << 'EOF'
-an unexpected name|unexpected name: kexat-screen/notes.txt|sed -i 's#^FILE .*/05-fda-probe.txt#FILE kexat-screen/notes.txt#' hostile.txt
-a "._" file|unexpected name: |sed -i 's#/05-fda#/._05-fda#' hostile.txt
-a path with ".."|unexpected name: |sed -i 's#^FILE .*/05-fda#FILE kexat-screen/../05-fda#' hostile.txt
-an absolute path|unexpected name: /|sed -i 's#^FILE .*/05-fda#FILE /kexat-screen/05-fda#' hostile.txt
-more behind a name|unexpected name: |sed -i 's#/05-fda-probe.txt$#& x#' hostile.txt
-a name twice|twice: kexat-screen/06-fda-check.txt|sed -i 's#/05-fda-probe#/06-fda-check#' hostile.txt
-an empty file|empty: kexat-screen/05-fda-probe.txt|sed -i '/05-fda-probe/{n;d;}' hostile.txt
-an empty last file|empty: .*-override/summary.txt|sed -i 'N;$!P;$!D;s/.*\n//' hostile.txt
-a line before the first name|unexpected line: :x|sed -i '1i :x' hostile.txt
-a line without its mark|unexpected line: text|sed -i '2s/^://' hostile.txt
-no END|the last line is not END|sed -i '$d' hostile.txt
+an unexpected name|unexpected name: kexat-screen/notes.txt|edit 's#^FILE .*/05-fda-probe.txt#FILE kexat-screen/notes.txt#'
+a "._" file|unexpected name: |edit 's#/05-fda#/._05-fda#'
+a path with ".."|unexpected name: |edit 's#^FILE .*/05-fda#FILE kexat-screen/../05-fda#'
+an absolute path|unexpected name: /|edit 's#^FILE .*/05-fda#FILE /kexat-screen/05-fda#'
+more behind a name|unexpected name: |edit 's#/05-fda-probe.txt$#& x#'
+a name twice|twice: kexat-screen/06-fda-check.txt|edit 's#/05-fda-probe#/06-fda-check#'
+an empty file|empty: kexat-screen/05-fda-probe.txt|edit '/05-fda-probe/{n;d;}'
+an empty last file|empty: .*-override/summary.txt|edit 'N;$!P;$!D;s/.*\n//'
+a line before the first name|unexpected line: :x|{ echo :x; cat hostile.txt; } > edited && mv edited hostile.txt
+a line without its mark|unexpected line: text|edit '2s/^://'
+no END|the last line is not END|edit '$d'
 no file|.* no file is in it|echo END > hostile.txt
-an END without a line end|the last line does not end|truncate -s -1 hostile.txt
+an END without a line end|the last line does not end|head -c $(($(wc -c < hostile.txt) - 1)) hostile.txt > edited && mv edited hostile.txt
 a line after END|after END: :x|echo :x >> hostile.txt
 an escape character|STOP: .* no plain text|printf ':\033[2J\n' >> hostile.txt
 a NUL|STOP: .* no plain text|printf ':\000\n' >> hostile.txt
@@ -1146,7 +1147,7 @@ check "after stops when its scripts lie in the home itself" $?
 script="$work/scripts/host.sh"
 
 fetched
-truncate -s 1025M "$home/large"
+dd if=/dev/zero of="$home/large" bs=1 count=1 seek=1074790399 2> /dev/null # a sparse file of 1025 MiB
 run after
 [ "$status" -eq 1 ] && row 5 FOUND
 check "after calls row 5 FOUND for a file larger than 1 GB" $?

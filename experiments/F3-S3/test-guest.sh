@@ -552,7 +552,7 @@ broken_off() { # the last file that is left of a baseline run
     after baseline
     local file
     for file in "$home"/kexat-screen/*; do [[ ! "${file##*/}" > "$1" ]] || rm "$file"; done
-    sed -i '$d' "$home/kexat-screen/$1"
+    sed '$d' "$home/kexat-screen/$1" > "$tmp/edited" && cat "$tmp/edited" > "$home/kexat-screen/$1" # no sed -i: GNU and BSD differ
     [ -s "$home/kexat-screen/$1" ] || check "the preparation of a case: $1" 1
 }
 broken_off 01-baseline-setup.txt
