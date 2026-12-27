@@ -10,7 +10,7 @@ import re
 import tomllib
 
 FOLDERS = ("experiments/F2-S-6", "experiments/SA-S-12")
-# Folders that only the lock-file job takes. Their manifest is data: nothing builds it.
+# Folders that only the lock-file job takes (ADR 0054, amendment of 2026-12-27). The build job does not look into them.
 LOCK_ONLY = ("third_party/crypto-crates/lock",)
 ENTRIES = ".github/experiment-crates.toml"
 BUILD, PASS, FAIL = "build", "pass", "fail"

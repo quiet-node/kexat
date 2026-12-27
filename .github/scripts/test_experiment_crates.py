@@ -107,7 +107,8 @@ class Entries(Cases):
         for data in (None, b"\xff", b"[[admitted]", b"admitted = 1", b"admitted = [1]", b"other = 1", b"other = " + b"[" * 100000,
                      swap(self.GOOD, "lock =", "extra = 1\nlock =").encode(), swap(self.GOOD, '"experiments/F2-S-6/Cargo.lock"', "[]").encode(), swap(self.GOOD, "a" * 64, "A" * 64).encode(),
                      swap(self.GOOD, "b" * 64, "b" * 65).encode(), swap(self.GOOD, '"' + "a" * 64 + '"', "1").encode(), swap(self.GOOD, 'record_sha256 = "' + "b" * 64 + '"\n', "").encode(),
-                     swap(self.GOOD, "F2-S-6/Cargo.lock", "SA-S-12/Cargo.lock").encode(), self.GOOD.replace("F2-S-6", "F1-SP-1").encode()):
+                     swap(self.GOOD, "F2-S-6/Cargo.lock", "SA-S-12/Cargo.lock").encode(), self.GOOD.replace("F2-S-6", "F1-SP-1").encode(),
+                     self.GOOD.replace("experiments/F2-S-6", "third_party/crypto-crates/lock").encode()):
             self.assertIsNone(ec.read_entries(data), data)
 
     def test_file_of_this_repository(self):

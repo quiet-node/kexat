@@ -150,6 +150,11 @@ class Jobs(unittest.TestCase):
             self.assertIn(line + "\n", output)
         self.assertEqual(self.commands(), [])
 
+    def test_the_build_job_does_not_take_the_folder_of_the_crate_list(self):
+        folder = "third_party/crypto-crates/lock"
+        self.commit({f"{folder}/Cargo.toml": "[workspace]\n", f"{folder}/Cargo.lock": "version = 4\n"})
+        self.check(0, *(f"{name}: not tested for {TARGET}: there is no lock file" for name in (FOLDER, OTHER)))  # No command started.
+
     def test_no_lock_file(self):
         for target in (TARGET, MAC):  # The runner is one with Linux for both, as in the two jobs of the harness workflow.
             self.check(0, *(f"{folder}: not tested for {target}: there is no lock file" for folder in (FOLDER, OTHER)), TARGET=target)
