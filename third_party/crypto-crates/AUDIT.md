@@ -4,7 +4,7 @@ This record covers the code that runs on the build machine when the crates of [A
 
 ## Scope
 
-The record covers one build: the target `aarch64-apple-darwin` and the 140 packages that [packages.sha256](packages.sha256) lists with the SHA-256 of each published package. They were resolved from the crates.io index on 2026-12-26 for 13 crates that ADR 0045 names (`chacha20poly1305`, `hkdf`, `sha2`, `hpke`, `x25519-dalek`, `ed25519-dalek`, `p256`, `subtle`, `zeroize`, `getrandom`, `age`, `hmac` and `sha1`), with default features off and these features on: `alloc` and `zeroize` of `chacha20poly1305`; `fast` and `zeroize` of `ed25519-dalek`; `chacha`, `getrandom` and `x25519` of `hpke`; `ecdsa` of `p256`; `precomputed-tables` and `zeroize` of `x25519-dalek`; `alloc` of `zeroize`; `zeroize` of `hmac`, `sha1` and `sha2`; none of `age`, `getrandom`, `hkdf` and `subtle`. `sha1`, and `hmac` as an entry of its own, come from the amendment of ADR 0045 on one-time codes (2026-12-22), which is Proposed. SQLCipher through `rusqlite` is not in this record; [the SQLCipher record](../sqlcipher/AUDIT.md) covers it.
+The record covers one build: the target `aarch64-apple-darwin` and the 140 packages that [packages.sha256](packages.sha256) lists with the SHA-256 of each published package. They were resolved from the crates.io index on 2026-12-26 for 13 crates that ADR 0045 names (`chacha20poly1305`, `hkdf`, `sha2`, `hpke`, `x25519-dalek`, `ed25519-dalek`, `p256`, `subtle`, `zeroize`, `getrandom`, `age`, `hmac` and `sha1`), with default features off and these features on: `alloc` and `zeroize` of `chacha20poly1305`; `fast` and `zeroize` of `ed25519-dalek`; `chacha`, `getrandom` and `x25519` of `hpke`; `ecdsa` of `p256`; `precomputed-tables` and `zeroize` of `x25519-dalek`; `alloc` of `zeroize`; `zeroize` of `hmac`, `poly1305`, `sha1` and `sha2`; none of `age`, `getrandom`, `hkdf` and `subtle`. `sha1`, and `hmac` as an entry of its own, come from the amendment of ADR 0045 on one-time codes (2026-12-22), which is Proposed. SQLCipher through `rusqlite` is not in this record; [the SQLCipher record](../sqlcipher/AUDIT.md) covers it.
 
 In this build debug assertions are off, no variable of the last row of the table of variables is set, and no `--cfg` is given in the compiler flags, except `sha1_backend="soft"`, which no build script and no macro reads. The record does not cover another build. This is a limit of the record and not a fact about the build of Kexat, which does not exist yet.
 
@@ -382,3 +382,37 @@ Two more advisories of the `smallvec` repository name a version range that cover
 ## Limits
 
 - AI agents did the readings, and another agent checked the main rows against the packages. This is no independent human review (ADR 0042). Nothing was built, and nothing from the packages was run.
+
+## Lock file of the crate list (2026-12-27)
+
+The lock file job of ADR 0054 (amendment of 2026-12-27) ran once on [lock/Cargo.toml](lock/Cargo.toml): [run 52169453120](https://github.com/quiet-node/kexat/actions/runs/52169453120), on `main` at `e1dba2ef5acc10b95022dafec4e61d850a73118d`, with Rust 1.100.1. No package was compiled. The manifest of that commit is the one that the cryptography record of pull request #421 reviewed; its SHA-256 is `b910fdb85fa05fdc6bc35769c9ecdcbb1e9a1316c2295860cbfb25173f8b8c6b`.
+
+After `cargo generate-lockfile` the job set these versions, typed as its input, each to the version of the list:
+
+```
+autocfg@1.5.2=1.5.1 block-buffer@0.12.3=0.12.2 cipher@0.5.3=0.5.2 crypto-bigint@0.7.12=0.7.11
+ctutils@0.4.9=0.4.8 curve25519-dalek@5.1.1=5.1.0 hybrid-array@0.4.16=0.4.15 memchr@2.8.4=2.8.3
+ml-kem@0.3.8=0.3.4 keccak@0.2.4=0.2.2 cpufeatures@0.3.2=0.3.1 module-lattice@0.2.7=0.2.4
+proc-macro-error3@3.2.0=3.1.1 proc-macro2@1.0.113=1.0.107 rand@0.10.5=0.10.4 rustc-hash@2.1.5=2.1.4
+smallvec@1.16.7=1.16.6 syn@3.0.11=3.0.10 thiserror@2.0.24=2.0.21 serde@1.0.230=1.0.228
+```
+
+The four packages that their parent asks for at one exact version moved with it: `proc-macro-error-attr3`, `serde_core`, `serde_derive` and `thiserror-impl`.
+
+**Result.** The printed lock file has the SHA-256 `6fecb7f4dd9ef51fd544b3569ddcf173a1bbf73cada188d57418893f3a167852` and 153 entries:
+
+- the 140 packages of [packages.sha256](packages.sha256), each with the same version and checksum;
+- the 12 packages that the amendment of ADR 0045 names as not compiled for this target, each with the version and checksum named there: `bitflags` 2.13.2, `curve25519-dalek-derive` 0.1.1, `fiat-crypto` 0.3.0, `pkcs8` 0.11.0, `r-efi` 7.2.0, `redox_syscall` 0.5.18, `spki` 0.8.1, `winapi-util` 0.1.11, `windows-link` 0.2.1, `windows-sys` 0.61.2, `zerofrom` 0.1.8 and `zerovec` 0.11.9;
+- the package `crate-list` itself, which has no checksum.
+
+No listed package is missing, none is added and none differs. All 152 checksums also equal the crates.io index of 2026-12-27, where none of these versions was yanked. The list that was compared is that of the amendment of ADR 0045 at commit `52c5012f0b378fd7eee94ae3f00eaf3ecbd94ee8` (pull request #405). The lock file is not committed. The log that holds it is kept for a limited time, so the SHA-256 above is what identifies it.
+
+**What this match does not show.**
+
+- Features. A lock file records none, so the match confirms neither the features that the amendment sets nor its column "Features in this build".
+- Target. Cargo resolves for every platform, so the match does not confirm which packages are compiled for `aarch64-apple-darwin`.
+- Versions. A typed version equals the list because it was typed. The run shows that Cargo accepts these versions together and that the set of packages is complete.
+- Checksums. The job downloads no package (ADR 0054), so an equal checksum compares the index with the index, not with the content of a package.
+- `rusqlite`. The manifest does not name it or the SQLCipher packages (ADR 0013), although its header comment calls the packages that it names the ones Kexat asks for itself. In one workspace with `rusqlite`, more packages come in, `bitflags` is compiled and shared packages can gain features, so the first product lock file still needs the comparison of the amendment.
+
+If a row of the list changes, for example when a version that waits for its acceptance is chosen anew, the manifest changes with it and the job runs again.
