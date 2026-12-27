@@ -18,6 +18,7 @@ The record also names faults in product code that the readers came across. They 
 - 13 packages have a build script. Ten of them start the Rust compiler. No script starts another program for this target.
 - The build scripts write only below `OUT_DIR`.
 - 12 packages are macro crates. Three of them read files, and only files of the package `age`.
+- Two of the 140 versions have an open security notice: `basic-toml` 0.1.10 and `smallvec` 1.16.6. See "Security notices".
 - No package is admitted on this record. Two readers read all build-time code of the set, as ADR 0044 asks for the packages of its two experiments; "How it was read" has the details.
 - Eleven packages hold compiled source files that a program wrote, `mime_guess` only in part. Rule 5 of AGENTS.md section 3 does not allow them as it stands. How the rule is to be read for them is open with the maintainers, and these packages cannot be admitted before they decide.
 
@@ -123,7 +124,7 @@ Found in the packages that were read in full. Code of Kexat does not exist yet a
 | Package and place | What happens | Why it is not reached |
 |---|---|---|
 | `crypto-common` 0.2.2, `src/hazmat.rs` :125-131, :165 | Saving or loading a list of `u128` values stops the program | No other package of the set saves such a list |
-| `ctutils` 0.4.8, `src/traits/ct_lookup.rs` :33-36 | The counter of a lookup overflows with an index of type `u8` and more than 256 entries | No other package of the set calls the lookup |
+| `ctutils` 0.4.8, `src/traits/ct_lookup.rs` :33-36 | The counter of a lookup overflows with an index of type `u8` and 256 entries or more; this stops a program built with overflow checks, and without them the result is wrong from 257 entries on | No other package of the set calls the lookup |
 | `const-oid` 0.10.3, `src/parser.rs` :42-94 | A number with very many leading zeros can use up the stack | The other packages of the set pass only fixed texts |
 | `parking_lot` 0.12.5, `src/raw_rwlock.rs` :815-820, :835-840 | When other threads wait for the lock, the release of an upgradable read lock does not order the reads before it | No other package of the set takes such a lock |
 | `lock_api` 0.4.14, `src/rwlock.rs` :2052-2055, :2801-2805, :2969-2976 | Guards may be shared between threads although the lock below may not | The locks of `parking_lot` may be shared |
@@ -135,6 +136,167 @@ Found in the packages that were read in full. Code of Kexat does not exist yet a
 | `unic-langid-impl` 0.9.6, `src/subtags/variant.rs` :18-21 | Wrong variants of four characters in a language name are accepted | The names come from the folder of `age` and from its fixed text `en-US` |
 
 `age` loads only the message files that the build put into the program (`src/i18n.rs` :10-11, :19, :97). The seven message files of the package do not trigger these faults: none holds an escape or a placeable inside another, and no message has more than nine placeables, where the limit is 100 (counted on 2026-12-27). Product code can pass others in through `age::localizer()`; no record plans that call.
+
+## Every package
+
+One line for each package of [packages.sha256](packages.sha256). "Build script" and "macro crate" agree with the manifest of each published package. "Library" means that a build script or a macro uses the package. "In full" and "searched" are as under "How it was read"; a search can miss a generated file. The last column is explained under "Security notices".
+
+| Package | Build-time code | Generated files | Read | Open notice |
+|---|---|---|---|---|
+| `aead` 0.6.1 | none found | none found | searched | none |
+| `age` 0.13.0 | none found | none found | searched | none |
+| `age-core` 0.13.0 | none found | none found | searched | none |
+| `arc-swap` 1.9.5 | library | none found | in full | none |
+| `autocfg` 1.5.1 | library | none found | in full | none |
+| `base16ct` 1.0.0 | none found | none found | searched | none |
+| `base64` 0.23.1 | none found | none found | searched | none |
+| `base64ct` 1.8.3 | none found | none found | searched | none |
+| `basic-toml` 0.1.10 | library | none found | in full | RUSTSEC-2026-0374 |
+| `bech32` 0.12.0 | none found | none found | searched | none |
+| `block-buffer` 0.12.2 | library | none found | in full | none |
+| `cfg-if` 1.0.5 | library | none found | in full | none |
+| `chacha20` 0.10.2 | none found | none found | searched | none |
+| `chacha20poly1305` 0.11.0 | none found | none found | searched | none |
+| `cipher` 0.5.2 | none found | none found | searched | none |
+| `cmov` 0.5.4 | only if Cargo joins the features of build and product | none found | in full | none |
+| `const-oid` 0.10.3 | library | only in files that this target does not compile | in full | none |
+| `cookie-factory` 0.3.3 | none found | none found | searched | none |
+| `cpubits` 0.1.1 | none found | none found | searched | none |
+| `cpufeatures` 0.3.1 | library | none found | in full | none |
+| `crypto-bigint` 0.7.11 | none found | none found | searched | none |
+| `crypto-common` 0.2.2 | library | none found | in full | none |
+| `ctutils` 0.4.8 | only if Cargo joins the features of build and product | none found | in full | none |
+| `curve25519-dalek` 5.1.0 | build script | yes, see the table above | build script in full, library searched | none |
+| `der` 0.8.3 | none found | none found | searched | none |
+| `digest` 0.11.3 | library | none found | in full | none |
+| `displaydoc` 0.2.7 | macro crate | none found | in full | none |
+| `ecdsa` 0.17.1 | none found | none found | searched | none |
+| `ed25519` 3.0.0 | none found | none found | searched | none |
+| `ed25519-dalek` 3.0.0 | none found | none found | searched | none |
+| `elliptic-curve` 0.14.3 | none found | none found | searched | none |
+| `ff` 0.14.0 | none found | none found | searched | none |
+| `find-crate` 0.6.3 | library | none found | in full | none |
+| `fluent` 0.17.0 | library | none found | in full | none |
+| `fluent-bundle` 0.16.0 | library | none found | in full | none |
+| `fluent-langneg` 0.13.1 | library | none found | in full | none |
+| `fluent-syntax` 0.12.0 | library | none found | in full | none |
+| `futures` 0.3.34 | none found | none found | searched | none |
+| `futures-channel` 0.3.34 | none found | none found | searched | none |
+| `futures-core` 0.3.34 | none found | none found | searched | none |
+| `futures-executor` 0.3.34 | none found | none found | searched | none |
+| `futures-io` 0.3.34 | none found | none found | searched | none |
+| `futures-macro` 0.3.34 | macro crate | none found | in full | none |
+| `futures-sink` 0.3.34 | none found | none found | searched | none |
+| `futures-task` 0.3.34 | none found | none found | searched | none |
+| `futures-util` 0.3.34 | none found | none found | searched | none |
+| `getrandom` 0.4.4 | build script | none found | build script in full, library searched | none |
+| `group` 0.14.0 | none found | none found | searched | none |
+| `hkdf` 0.13.0 | none found | none found | searched | none |
+| `hmac` 0.13.0 | none found | none found | searched | none |
+| `hpke` 0.15.2 | none found | none found | searched | none |
+| `hybrid-array` 0.4.15 | library | none found | in full | none |
+| `i18n-config` 0.4.8 | library | none found | in full | none |
+| `i18n-embed` 0.16.0 | library | none found | in full | none |
+| `i18n-embed-fl` 0.10.1 | macro crate | none found | in full | none |
+| `i18n-embed-impl` 0.8.4 | macro crate | none found | in full | none |
+| `inout` 0.2.6 | none found | none found | searched | none |
+| `intl-memoizer` 0.5.3 | library | none found | in full | none |
+| `intl_pluralrules` 7.0.2 | library | yes, see the table above | in full | none |
+| `io_tee` 0.1.1 | none found | none found | searched | none |
+| `keccak` 0.2.2 | none found | none found | searched | none |
+| `kem` 0.3.0 | none found | none found | searched | none |
+| `libc` 0.2.192 | build script | only in files that this target does not compile | in full | none |
+| `lock_api` 0.4.14 | library | none found | in full | none |
+| `log` 0.4.35 | library | none found | in full | none |
+| `memchr` 2.8.3 | library | yes, see the table above | in full | none |
+| `mime` 0.3.18 | library | none found | in full | none |
+| `mime_guess` 2.0.5 | build script | yes, see the table above | in full | none |
+| `ml-kem` 0.3.4 | none found | none found | searched | none |
+| `module-lattice` 0.2.4 | none found | none found | searched | none |
+| `nom` 8.0.0 | none found | none found | searched | none |
+| `num-traits` 0.2.19 | build script | none found | build script in full, library searched | none |
+| `p256` 0.14.0 | none found | none found | searched | none |
+| `p384` 0.14.0 | none found | none found | searched | none |
+| `p521` 0.14.1 | none found | yes, see the table above | searched | none |
+| `parking_lot` 0.12.5 | library | none found | in full | none |
+| `parking_lot_core` 0.9.12 | build script | none found | in full | none |
+| `pbkdf2` 0.13.0 | none found | none found | searched | none |
+| `pin-project` 1.2.0 | none found | none found | searched | none |
+| `pin-project-internal` 1.2.0 | macro crate | none found | in full | none |
+| `pin-project-lite` 0.2.19 | none found | none found | searched | none |
+| `poly1305` 0.9.1 | none found | none found | searched | none |
+| `primefield` 0.14.0 | none found | none found | searched | none |
+| `primeorder` 0.14.0 | none found | none found | searched | none |
+| `proc-macro-error-attr3` 3.1.1 | macro crate | none found | in full | none |
+| `proc-macro-error3` 3.1.1 | library | none found | in full | none |
+| `proc-macro2` 1.0.107 | build script | none found | in full | none |
+| `quote` 1.0.47 | build script | none found | in full | none |
+| `rand` 0.10.4 | none found | none found | searched | none |
+| `rand_core` 0.10.1 | only if Cargo joins the features of build and product | none found | in full | none |
+| `rfc6979` 0.6.0 | none found | none found | searched | none |
+| `rust-embed` 8.14.0 | library | none found | in full | none |
+| `rust-embed-impl` 8.14.0 | macro crate | none found | in full | none |
+| `rust-embed-utils` 8.14.0 | library | none found | in full | none |
+| `rustc-hash` 2.1.4 | library | none found | in full | none |
+| `rustc_version` 0.4.1 | library | none found | in full | none |
+| `rustversion` 1.0.23 | build script, macro crate | none found | in full | none |
+| `salsa20` 0.11.0 | none found | none found | searched | none |
+| `same-file` 1.0.6 | library | none found | in full | none |
+| `scopeguard` 1.2.0 | library | none found | in full | none |
+| `scrypt` 0.12.0 | none found | none found | searched | none |
+| `sec1` 0.8.1 | none found | none found | searched | none |
+| `secrecy` 0.10.3 | none found | none found | searched | none |
+| `self_cell` 1.3.0 | library | none found | in full | none |
+| `semver` 1.0.28 | library | none found | in full | none |
+| `serde` 1.0.228 | build script | none found | in full | none |
+| `serde_core` 1.0.228 | build script | none found | in full | none |
+| `serde_derive` 1.0.228 | macro crate | none found | in full | none |
+| `sha1` 0.11.0 | none found | none found | searched | none |
+| `sha2` 0.11.3 | library | none found | in full | none |
+| `sha3` 0.12.0 | none found | none found | searched | none |
+| `shake` 0.1.0 | none found | none found | searched | none |
+| `signature` 3.0.0 | none found | none found | searched | none |
+| `slab` 0.4.12 | none found | none found | searched | none |
+| `smallvec` 1.16.6 | library | none found | in full | GHSA-qh3p-ghwg-hcr4 |
+| `sponge-cursor` 0.1.0 | none found | none found | searched | none |
+| `strsim` 0.11.1 | library | none found | in full | none |
+| `subtle` 2.6.1 | only if Cargo joins the features of build and product | none found | in full | none |
+| `syn` 2.0.119 | library | yes, see the table above | in full | none |
+| `syn` 3.0.10 | library | yes, see the table above | in full | none |
+| `thiserror` 1.0.69 | build script | none found | in full | none |
+| `thiserror` 2.0.21 | build script | none found | in full | none |
+| `thiserror-impl` 1.0.69 | macro crate | none found | in full | none |
+| `thiserror-impl` 2.0.21 | macro crate | none found | in full | none |
+| `tinystr` 0.8.5 | library | none found | in full | none |
+| `toml` 0.5.11 | library | none found | in full | none |
+| `turboshake` 0.7.1 | none found | none found | searched | none |
+| `type-map` 0.5.1 | library | none found | in full | none |
+| `typenum` 1.20.1 | library | yes, see the table above | in full | none |
+| `unic-langid` 0.9.6 | library | none found | in full | none |
+| `unic-langid-impl` 0.9.6 | library | yes, see the table above | in full | none |
+| `unicase` 2.10.0 | library | yes, see the table above | in full | none |
+| `unicode-ident` 1.0.27 | library | yes, see the table above | in full | none |
+| `universal-hash` 0.6.1 | none found | none found | searched | none |
+| `walkdir` 2.5.1 | library | none found | in full | none |
+| `wnaf` 0.14.1 | none found | none found | searched | none |
+| `x-wing` 0.1.1 | none found | none found | searched | none |
+| `x25519-dalek` 3.0.0 | none found | none found | searched | none |
+| `zeroize` 1.9.2 | only if Cargo joins the features of build and product | none found | in full | none |
+| `zeroize_derive` 1.5.0 | macro crate | none found | in full | none |
+
+## Security notices
+
+Looked up on 2026-12-27 for the exact version of each of the 140 packages, in two sources: the query service of the OSV database (api.osv.dev), which includes the RustSec advisories, and the security advisories that the source repositories publish on GitHub (76 repositories). The three `rust-embed` packages have their repository elsewhere, so only OSV covers them. A notice published after that date is not covered.
+
+Two versions have an open notice. In this set both packages come in only through `age`.
+
+- **`basic-toml` 0.1.10, [RUSTSEC-2026-0374](https://rustsec.org/advisories/RUSTSEC-2026-0374):** the package is no longer maintained. The notice names no fault. The package runs at build time, on one file that is part of the `age` package.
+- **`smallvec` 1.16.6, [GHSA-qh3p-ghwg-hcr4](https://github.com/smallvec/rust-smallvec/security/advisories/GHSA-qh3p-ghwg-hcr4):** a hostile length stops the program in the decoder for the `bincode` format. The notice names 1.16.7 as the fixed version. The notice does not reach this build because the decoder belongs to the feature `impl_bincode`, which is off: `smallvec` has no default feature, the resolution of the set turns none on, and no manifest of the set asks for `impl_bincode`.
+
+Two more advisories of the `smallvec` repository name a version range that covers 1.16.6 by number, but describe code of version 2 that 1.16.6 does not have. All files of the published 1.16.6 package were searched for `borsh` and `zeroize`, in any case of letters, with no match.
+
+- GHSA-jqjp-p5r9-w9gv: a missing check in the Borsh decoder.
+- GHSA-95wf-3g22-8397: `zeroize` leaves old bytes behind after the data moved to the heap.
 
 ## Limits
 
