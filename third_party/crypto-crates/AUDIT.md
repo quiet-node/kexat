@@ -4,7 +4,7 @@ This record covers the code that runs on the build machine when the crates of [A
 
 ## Scope
 
-The record covers one build: the target `aarch64-apple-darwin` and the 140 packages that [packages.sha256](packages.sha256) lists with the SHA-256 of each published package. They were resolved from the crates.io index on 2026-12-26 for 13 crates that ADR 0045 names (`chacha20poly1305`, `hkdf`, `sha2`, `hpke`, `x25519-dalek`, `ed25519-dalek`, `p256`, `subtle`, `zeroize`, `getrandom`, `age`, `hmac` and `sha1`), with default features off and these features on: `alloc` and `zeroize` of `chacha20poly1305`; `fast` and `zeroize` of `ed25519-dalek`; `chacha`, `getrandom` and `x25519` of `hpke`; `ecdsa` of `p256`; `precomputed-tables` and `zeroize` of `x25519-dalek`; `alloc` of `zeroize`; `zeroize` of `hmac`, `sha1` and `sha2`; none of `age`, `getrandom`, `hkdf` and `subtle`. `sha1`, and `hmac` as an entry of its own, come from the amendment of ADR 0045 on one-time codes (2026-12-22), which is Proposed. SQLCipher through `rusqlite` is not in this record; [the SQLCipher record](../sqlcipher/AUDIT.md) covers it.
+The record covers one build: the target `aarch64-apple-darwin` and the 140 packages that [packages.sha256](packages.sha256) lists with the SHA-256 of each published package. They were resolved from the crates.io index on 2026-12-26 for 13 crates that ADR 0045 names (`chacha20poly1305`, `hkdf`, `sha2`, `hpke`, `x25519-dalek`, `ed25519-dalek`, `p256`, `subtle`, `zeroize`, `getrandom`, `age`, `hmac` and `sha1`), with default features off and these features on: `alloc` and `zeroize` of `chacha20poly1305`; `fast` and `zeroize` of `ed25519-dalek`; `chacha`, `getrandom` and `x25519` of `hpke`; `ecdsa` of `p256`; `precomputed-tables` and `zeroize` of `x25519-dalek`; `alloc` of `zeroize`; `zeroize` of `hmac`, `poly1305`, `sha1` and `sha2`; none of `age`, `getrandom`, `hkdf` and `subtle`. `sha1`, and `hmac` as an entry of its own, come from the amendment of ADR 0045 on one-time codes (2026-12-22), which is Proposed. SQLCipher through `rusqlite` is not in this record; [the SQLCipher record](../sqlcipher/AUDIT.md) covers it.
 
 In this build debug assertions are off, no variable of the last row of the table of variables is set, and no `--cfg` is given in the compiler flags, except `sha1_backend="soft"`, which no build script and no macro reads. The record does not cover another build. This is a limit of the record and not a fact about the build of Kexat, which does not exist yet.
 
@@ -18,7 +18,7 @@ Five versions of the set are younger than the limit:
 |---|---|---|
 | `block-buffer` 0.12.2 | 2026-12-07 | Closes GHSA-5pq6-3fh2-3h7f: other crates could call a function that reads memory without a check, and needed no `unsafe` for it |
 | `ecdsa` 0.17.1, `p521` 0.14.1 (`age`) | 2026-12-09, 2026-12-10 | Fix RUSTSEC-2026-0662, which names `p521`. The same fault had a notice of its own for `ecdsa`, RUSTSEC-2026-0675, which was withdrawn on 2026-12-15. 0.17.0 and 0.14.0 were withdrawn from crates.io |
-| `getrandom` 0.4.4, `libc` 0.2.192 | 2026-12-07, 2026-12-20 | Both were younger than three weeks on 2026-12-27 and neither is decided. No security fault is fixed. The lock files of `experiments/F2-S-5` and `experiments/F5-SP-6` hold these versions. `getrandom` 0.4.4 is three weeks old on 2026-12-28. The version list of pull request [#405](https://github.com/quiet-node/kexat/pull/405), which is Proposed and not merged on 2026-12-27, proposes to choose both for this set only with its acceptance, not before 2027-01-10, when both are three weeks old |
+| `getrandom` 0.4.4, `libc` 0.2.192 | 2026-12-07, 2026-12-20 | Both were younger than three weeks on 2026-12-27 and neither is decided. No security fault is fixed. The lock files of `experiments/F2-S-5` and `experiments/F5-SP-6` hold these versions. `getrandom` 0.4.4 is three weeks old on 2026-12-28. The version list of pull request [#405](https://github.com/quiet-node/kexat/pull/405), which merged on 2026-12-27 and whose amendment is Proposed, proposes to choose both for this set only with its acceptance, not before 2027-01-10, when both are three weeks old |
 
 For 24 of the 140 packages, a newer version of the same compatible series was published between 2026-12-06 and 2026-12-26 (compared by script with the crates.io index, read again on 2026-12-27; later releases are not counted). None was taken. The two tables and the list below say what each newer version fixes, from its change log or, where the package has none, from reading the differences to the version of the set. Those differences were read in part.
 
@@ -147,9 +147,15 @@ The table above lists the files that this target compiles. A search found more s
 | `typenum` 1.20.1 | `tests/generated.rs` | not named in the file, which says only that it is generated; concluded from `generate/src/main.rs` :154 of its repository, which writes a file of this name | | `0db9a0f731981f29266b63586c29fa07e4477b1a` |
 | `unicode-ident` 1.0.27 | `tests/tables/tables.rs`, `tests/trie/trie.rs` | `ucd-generate` 0.3.1 | | `c1ac3afb721f3cea6527bc2255340a04d0de3ca0` |
 | `unicode-ident` 1.0.27 | `tests/fst/`: `xid_start.fst`, `xid_continue.fst` | not named in the files; concluded from `README.md` :28 of the package, which names `ucd-generate` for this format | | `c1ac3afb721f3cea6527bc2255340a04d0de3ca0` |
-| `curve25519-dalek` 5.1.0 | only test values in `src/field.rs` (from :706), `src/ristretto.rs` (from :1389) and `src/ristretto/elligator.rs` (from :77) | for `field.rs` a Sage script that its comment prints; for the other two `ristretto.sage`, which is in the package under `vendor/` | | `d0d2dd7863decd4db8e05d7c575c16cdca94b83b` |
+| `curve25519-dalek` 5.1.0 | only test values in `src/field.rs` (from :522), `src/scalar.rs` (:1585), `src/edwards.rs` (:1926 and :1934), `src/ristretto.rs` (from :1389), `src/ristretto/elligator.rs` (from :77) and `src/lizard/lizard_ristretto.rs` (:265) | Sage, as the comments of `field.rs` and `scalar.rs` say; `ed25519.py` for `edwards.rs`; `ristretto.sage`, which is in the package under `vendor/`, for the other three | | `d0d2dd7863decd4db8e05d7c575c16cdca94b83b` |
+| `syn` 2.0.119 | `src/gen/token.css` | `codegen/src/css.rs` of its repository | | `3295f9e9841785ac88a5e558c884854d5fb7d67f` |
+| `syn` 3.0.10 (`age`) | `src/gen/token.css` | the same | | `97ec37dda8a893a460066da694fd1eb7cb30538a` |
+| `displaydoc` 0.2.7 (`age`) | `README.md` | `cargo readme`, which `update-readme.sh` of its repository runs | | `20016487354a96b22a7b97974483ae4f51a1bddc` |
+| `ml-kem` 0.3.4 (`age`) | only test values in `src/crypto.rs` | a Go program that a comment (:70) prints | | `6855b16a6cca9fc1c3eaea76776a7cd50ad67846` |
+| `rand` 0.10.4 (`age`) | only test values in `src/rngs/xoshiro128plusplus.rs` (:111) and `src/rngs/xoshiro256plusplus.rs` (:114) | the reference C programs that the comments name | | `c03e547d051fee1e7c8b1217ff04b11bf0ea5138` |
+| `scrypt` 0.12.0 (`age`) | only a test value in `src/mcf.rs` (:245) | `mkpasswd` | | `a795bf6f2dea6b9700fcc78f82a2ceaa19f36da7` |
 
-The three files of `curve25519-dalek` with test values are compiled, but the generated values stand in test modules (`#[cfg(test)]`). The file of `serde` is compiled only for the documentation (`cfg(docsrs)`). The other files of this table are not compiled for this target.
+The test values of `curve25519-dalek`, `ml-kem`, `rand` and `scrypt` stand in test modules (`#[cfg(test)]`), and `lizard_ristretto.rs` belongs to the feature `lizard`, which is off. The file of `serde` is compiled only for the documentation (`cfg(docsrs)`). The other files of this table are not compiled for this target.
 
 Test data, examples and recorded output that a tool wrote form nine classes. They were compared by (ii) on 2026-12-27: all are equal, none differs and none is missing in its repository. Nobody read them in full, and none was made again.
 
@@ -169,7 +175,9 @@ No file of these classes is compiled or included. This was concluded from a sear
 
 Cargo writes some files when a package is published or resolved. They were counted and not compared: 140 `Cargo.toml`, 127 `Cargo.lock`, 139 `.cargo_vcs_info.json` (`bech32` has none), and `Cargo-minimal.lock` and `Cargo-recent.lock` of `bech32`.
 
-Files with very regular content and no mark, among them `src/sizes.rs` of `hybrid-array`, `src/asciibyte.rs` of `tinystr`, `src/uint/extra_sizes.rs` of `crypto-bigint`, `src/psp.rs` of `libc` and test vectors written in the Rust source of `p256`, `p384`, `p521` and `base64ct`, were not decided either way. A generated file without a sign can be missing from these tables too.
+Files with very regular content and no mark, among them `src/sizes.rs` of `hybrid-array`, `src/asciibyte.rs` of `tinystr`, `src/uint/extra_sizes.rs` of `crypto-bigint` and test vectors written in the Rust source of `p256`, `p384`, `p521` and `base64ct`, were not decided either way. A generated file without a sign can be missing from these tables too.
+
+UNVERIFIED: whether a program wrote `src/psp.rs` and `src/unix/hurd/mod.rs` of `libc` 0.2.192. The first has 83 lines and the second 14 with an array length written like `28usize`, a form that `bindgen` writes, and `hurd/mod.rs` also has long chains of type names internal to glibc. Neither file names a generator. Both equal the repository file (ii), and neither is compiled for macOS.
 
 ## How it was read
 
@@ -179,6 +187,8 @@ Files with very regular content and no mark, among them `src/sizes.rs` of `hybri
 | Only searched | Every other package of the set, and the library code of `curve25519-dalek`, `getrandom` and `num-traits` |
 
 "In full" means every source file that this build compiles, without its comments. The second reader did not see the answer of the first, and the two answers were compared. For `libc` both also read what a build for `x86_64-unknown-linux-gnu` compiles. In the long tables of `intl_pluralrules`, `mime_guess`, `syn` and `typenum` a script checked that each row has the form of the others, and the rest was read. The search looked for access to files, variables, programs and the network and for signs of generated text, and the places found were read. A generated file without any such sign can be missing from the table above.
+
+A further reading, on 2026-12-27, went through every package that the table names as only searched, and the library code of `curve25519-dalek`, `getrandom` and `num-traits`, by a second method beside a wider word search: the shape of each `.rs` file (repeated lines, number of literals, line length, tables of literals) and the generators that a package or its repository names. It added rows to the tables of "Generated source files" and found no further generated file that this build compiles. For five packages the list of files in the repository could not be read, so only their package files were searched: `bech32` names no commit, the three `rust-embed` packages name no GitHub repository, and GitHub did not find the commit of `i18n-embed-fl`.
 
 ## Findings
 
@@ -382,3 +392,37 @@ Two more advisories of the `smallvec` repository name a version range that cover
 ## Limits
 
 - AI agents did the readings, and another agent checked the main rows against the packages. This is no independent human review (ADR 0042). Nothing was built, and nothing from the packages was run.
+
+## Lock file of the crate list (2026-12-27)
+
+The lock file job of ADR 0054 (amendment of 2026-12-27) ran once on [lock/Cargo.toml](lock/Cargo.toml): [run 52169453120](https://github.com/quiet-node/kexat/actions/runs/52169453120), on `main` at `e1dba2ef5acc10b95022dafec4e61d850a73118d`, with Rust 1.100.1. No package was compiled. The manifest of that commit is the one that the cryptography record of pull request #421 reviewed; its SHA-256 is `b910fdb85fa05fdc6bc35769c9ecdcbb1e9a1316c2295860cbfb25173f8b8c6b`.
+
+After `cargo generate-lockfile` the job set these versions, typed as its input, each to the version of the list:
+
+```
+autocfg@1.5.2=1.5.1 block-buffer@0.12.3=0.12.2 cipher@0.5.3=0.5.2 crypto-bigint@0.7.12=0.7.11
+ctutils@0.4.9=0.4.8 curve25519-dalek@5.1.1=5.1.0 hybrid-array@0.4.16=0.4.15 memchr@2.8.4=2.8.3
+ml-kem@0.3.8=0.3.4 keccak@0.2.4=0.2.2 cpufeatures@0.3.2=0.3.1 module-lattice@0.2.7=0.2.4
+proc-macro-error3@3.2.0=3.1.1 proc-macro2@1.0.113=1.0.107 rand@0.10.5=0.10.4 rustc-hash@2.1.5=2.1.4
+smallvec@1.16.7=1.16.6 syn@3.0.11=3.0.10 thiserror@2.0.24=2.0.21 serde@1.0.230=1.0.228
+```
+
+The four packages that their parent asks for at one exact version moved with it: `proc-macro-error-attr3`, `serde_core`, `serde_derive` and `thiserror-impl`.
+
+**Result.** The printed lock file has the SHA-256 `6fecb7f4dd9ef51fd544b3569ddcf173a1bbf73cada188d57418893f3a167852` and 153 entries:
+
+- the 140 packages of [packages.sha256](packages.sha256), each with the same version and checksum;
+- the 12 packages that the amendment of ADR 0045 names as not compiled for this target, each with the version and checksum named there: `bitflags` 2.13.2, `curve25519-dalek-derive` 0.1.1, `fiat-crypto` 0.3.0, `pkcs8` 0.11.0, `r-efi` 7.2.0, `redox_syscall` 0.5.18, `spki` 0.8.1, `winapi-util` 0.1.11, `windows-link` 0.2.1, `windows-sys` 0.61.2, `zerofrom` 0.1.8 and `zerovec` 0.11.9;
+- the package `crate-list` itself, which has no checksum.
+
+No listed package is missing, none is added and none differs. All 152 checksums also equal the crates.io index of 2026-12-27, where none of these versions was yanked. The list that was compared is that of the amendment of ADR 0045 on exact versions, as pull request #405 merged it (`62031c62fbc577dc514e63283364db7875184dd6`); it is Proposed. The lock file is not committed. The log that holds it is kept for a limited time, so the SHA-256 above is what identifies it.
+
+**What this match does not show.**
+
+- Features. A lock file records none, so the match confirms neither the features that the amendment sets nor its column "Features in this build".
+- Target. Cargo resolves for every platform, so the match does not confirm which packages are compiled for `aarch64-apple-darwin`.
+- Versions. A typed version equals the list because it was typed. The run shows that Cargo accepts these versions together and that the set of packages is complete.
+- Checksums. The job downloads no package (ADR 0054), so an equal checksum compares the index with the index, not with the content of a package.
+- `rusqlite`. The manifest does not name it or the SQLCipher packages (ADR 0013), although its header comment calls the packages that it names the ones Kexat asks for itself. In one workspace with `rusqlite`, more packages come in, `bitflags` is compiled and shared packages can gain features, so the first product lock file still needs the comparison of the amendment.
+
+If a row of the list changes, for example when a version that waits for its acceptance is chosen anew, the manifest changes with it and the job runs again.
