@@ -1,5 +1,6 @@
 #!/bin/bash
-# SA/S-12: builds the programs of the guest and signs them ad hoc under the spike identity (PD-99).
+# SA/S-12: builds the programs of the guest and signs them ad hoc under the spike identity (PD-99), with
+# the hardened runtime that ADR 0050 asks for the courier and ADR 0043 for every program.
 # Runs only in a disposable guest, as the login user. Cargo checks every crate against Cargo.lock.
 # Usage: build.sh
 set -u
@@ -37,7 +38,7 @@ cp "$HERE/target/genuine/release/kexat-courier" "$BUILT/tcp" &&
     "$HERE/target/servers/release/test-server" "$BUILT/" || stop "cannot copy the programs"
 for program in "${PROGRAMS[@]}"; do
   case $program in tcp*) name=kexat-courier ;; *) name=$program ;; esac
-  codesign --force -s - -i "invalid.kexat.spike.$name" "$BUILT/$program" || stop "cannot sign $program"
+  codesign --force -s - -o runtime -i "invalid.kexat.spike.$name" "$BUILT/$program" || stop "cannot sign $program"
 done
 # admin-setup.sh trusts programs.sha256, so a partial list must never carry that name.
 (cd "$BUILT" && shasum -a 256 "${PROGRAMS[@]}") >"$BUILT/partial" &&
