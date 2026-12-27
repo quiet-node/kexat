@@ -87,7 +87,7 @@ How each file was checked: (i) made again, or its values computed again, from th
 
 Reading in full does not show that the values of a table are right. `tables.rs` and `map.rs` were compared with the Unicode 16.0 data of Python 3 and agree for every character assigned there. Not verified are their values for newer characters and the values of `layout_table.rs`, `default_rank.rs` and `mime_types.rs`; `p521_64.rs` was only compared by (ii) and searched.
 
-The table lists the files that this target compiles. A search for file names and marks found more generated files that this target does not compile. Nobody checked them: `fold.rs` and `visit_mut.rs` of `syn` 2.0.119; `debug.rs`, `eq.rs`, `fold.rs`, `hash.rs` and `visit.rs` of `syn` 3.0.10; `src/arithmetic/field/p521_32.rs` of `p521`; `src/backend/serial/u32/constants.rs` of `curve25519-dalek`; `src/likelysubtags/tables.rs` of `unic-langid-impl`; and `src/db/generated.rs` of `const-oid` 0.10.3.
+The table lists the files that this target compiles. A search for file names and marks found more files that this target does not compile and that are generated in whole or in part. Nobody checked them: `fold.rs` and `visit_mut.rs` of `syn` 2.0.119; `debug.rs`, `eq.rs`, `fold.rs`, `hash.rs` and `visit.rs` of `syn` 3.0.10; `src/arithmetic/field/p521_32.rs` of `p521`; `src/likelysubtags/tables.rs` of `unic-langid-impl`; `src/db/generated.rs` of `const-oid` 0.10.3; and, in `libc` under `src/unix/linux_like/`, `linux/musl/b64/wasm32/wali.rs` and the constants in `linux/uclibc/arm/mod.rs`, `l4re/uclibc/x86_64/mod.rs` and `l4re/uclibc/aarch64/mod.rs`. `curve25519-dalek` has three more tables that this target does not compile: `constants.rs` in `src/backend/serial/u32/`, `src/backend/vector/avx2/` and `src/backend/vector/ifma/`. Those files name no generator; that they are generated is concluded as for the `u64` file above. Nobody checked them either. A generated file without a sign can be missing from this list too.
 
 ## How it was read
 
@@ -134,7 +134,7 @@ Found in the packages that were read in full. Code of Kexat does not exist yet a
 | `i18n-embed` 0.16.0, `src/fluent.rs` :591 | A requested language without a file stops the program | `age` asks only for languages that it has (`src/i18n.rs` :19, :97) |
 | `unic-langid-impl` 0.9.6, `src/subtags/variant.rs` :18-21 | Wrong variants of four characters in a language name are accepted | The names come from the folder of `age` and from its fixed text `en-US` |
 
-`age` loads only the message files that the build put into the program (`src/i18n.rs` :10-11, :19, :97). Product code can pass others in through `age::localizer()`; no record plans that call.
+`age` loads only the message files that the build put into the program (`src/i18n.rs` :10-11, :19, :97). The seven message files of the package do not trigger these faults: none holds an escape or a placeable inside another, and no message has more than nine placeables, where the limit is 100 (counted on 2026-12-27). Product code can pass others in through `age::localizer()`; no record plans that call.
 
 ## Limits
 
