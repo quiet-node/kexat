@@ -306,4 +306,4 @@ The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the 
 
 ## Amendment (2026-12-27): a number for a value that does not open (Proposed)
 
-The code `value_unreadable` (SA 4.12; ADR 0059, amendment of the same date on a restored version whose value does not open) takes the number 29 in the table of status numbers. 28 is left free for another Proposed code, because a number is never used twice. A reply with this code carries the fixed text and no field of the record. Nothing else in the format changes.
+The code `value_unreadable` (SA 4.12; ADR 0059, amendment of the same date on a restored version whose value does not open) takes the number 29 in the table of status numbers. 28 is left free for another Proposed code, because a number is never used twice. A reply with this code carries the fixed text and no field of the record. For a hand-over of several values it also carries the position of the first bad one in the request, a u32 that starts at 1, in a field that takes the next free number of the common list when the table is written out. Nothing else in the format changes.
