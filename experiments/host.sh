@@ -9,7 +9,7 @@
 # It deletes nothing and changes no setting: it prints what the owner removes, by exact
 # path or as one command. It overwrites no file. A state it does not expect ends it.
 #
-# Exit status: 0 done, and for "after": every check that a command can make is clean;
+# Exit status: 0 done, and for "after": each check that this script makes is clean;
 # 1 stopped, or "after" found something or a listing failed; 2 wrong usage;
 # 3 only "after": nothing found, but the answer sheet names things to read or open.
 
@@ -46,10 +46,12 @@ usage() {
 
 # ---- What "before" saves and "after" compares ----
 
-# The files, receipts and trust settings of the Mac: the command of CLEANUP.md section 2.
+# The files, receipts and trust settings of the Mac: the command of CLEANUP.md section 2, and
+# the exit status of find.
 state() {
     {
         find "$HOME" /Applications /Library /Users/Shared -maxdepth 3 -print
+        echo "exit status $?"
         pkgutil --pkgs
         security dump-trust-settings
         security dump-trust-settings -d
@@ -57,12 +59,13 @@ state() {
     } 2>&1 | sort
 }
 
-# Fails unless the saved state $1 holds each folder it starts from and the receipts of macOS.
+# Fails unless the saved state $1 holds each folder it starts from, an end of find that is no
+# crash, and the receipts of macOS.
 state_is_whole() {
     for start in "$HOME" /Applications /Library /Users/Shared; do
         grep -qxF -- "$start" "$1" || return 1
     done
-    grep -q '^com\.apple\.' "$1"
+    grep -q '^exit status [01]$' "$1" && grep -q '^com\.apple\.' "$1"
 }
 
 readings='fingerprints touch-id sleep debugging keychain-files identities trust trust-admin trust-system receipts apps crash-reports outside-home'
@@ -249,13 +252,36 @@ again="To start again, first delete by hand what this start made: $state_before,
 
 # ---- results ----
 
-# Prints each fault of the package whose names are $1 and whose long listing is $2. Only the
-# files of step 13 of the F3/S3 README may be in it, and each must be an ordinary file.
-package_faults() {
-    run='kexat-spike-F3-S3/[0-9]{8}T[0-9]{6}Z'
-    printf '%s\n' "$1" | grep -vxE "kexat-screen/[0-9]{2}-(baseline|fda|override)-(setup|check|probe)\.txt|$run-(baseline|fda|override)/(environment|checks|summary)\.txt|$run-baseline/targets\.txt" |
-        sed 's/^/unexpected name: /'
-    printf '%s\n' "$2" | grep -E '^[^-]| -> | link to ' | sed 's/^/not an ordinary file: /'
+# Reads the package that guest.sh makes: "FILE <name>", the lines of that file, each behind a
+# ":", and "END" as the last line. Prints "whole", or one line for each fault. Only the files of
+# step 13 of the F3/S3 README may be in it, each once and none empty.
+read_package() {
+    awk '
+        BEGIN {
+            two = "[0-9][0-9]"
+            mode = "(baseline|fda|override)"
+            run = "kexat-spike-F3-S3/" two two two two "T" two two two "Z-"
+            screen_text = "^kexat-screen/" two "-" mode "-(setup|check|probe)[.]txt$"
+            run_file = "^" run mode "/(environment|checks|summary)[.]txt$"
+            targets = "^" run "baseline/targets[.]txt$"
+        }
+        function fault(text) { print text; faults++ }
+        ended { fault("after END: " $0); next }
+        /^FILE / {
+            if (name != "" && !lines) fault("empty: " name)
+            name = substr($0, 6); lines = 0
+            if (name !~ screen_text && name !~ run_file && name !~ targets) fault("unexpected name: " name)
+            if (name in seen) fault("twice: " name)
+            seen[name]; next
+        }
+        $0 == "END" { ended = 1; next }
+        /^:/ && name != "" { lines++; next }
+        { fault("unexpected line: " $0) }
+        END {
+            if (name != "" && !lines) fault("empty: " name)
+            if (!ended) fault("the last line is not END")
+            if (!faults) print "whole"
+        }'
 }
 
 # Prints each file that a whole run leaves and that is not in the names $1.
@@ -291,24 +317,31 @@ fetch_results() {
     [ -z "$by_hand" ] || printf 'Add to %s by hand:%s\n' "$names" "$by_hand"
 
     mkdir "$results" || stop "$results cannot be made"
-    echo "Type the password of the guest when scp asks for it."
-    package="$results/F3-S3-output.tar.gz"
-    scp "$guest_account@$1:F3-S3-output.tar.gz" "$package" && [ -f "$package" ] && [ ! -L "$package" ] ||
-        stop "the package did not arrive. Keep the guest. To try again, first rename the folder $results"
-    [ "$(gzip -dc < "$package" | head -c 20000001 | wc -c)" -le 20000000 ] ||
-        stop "the package holds more than 20 MB, far more than the results. Nothing was unpacked. Keep the guest"
-
-    list="$(tar -tzf "$package")" && [ -n "$list" ] || stop "$package cannot be listed. Keep the guest"
-    long="$(tar -tvzf "$package")" || stop "$package cannot be listed. Keep the guest"
-    faults="$(package_faults "$list" "$long")"
-    if [ -n "$faults" ]; then
-        printf '%s\n' "$faults" | cat -v
+    echo "Type the password of the guest when ssh asks for it."
+    package="$results/F3-S3-output.txt"
+    # The guest decides what arrives, so the reading ends at the limit.
+    ssh "$guest_account@$1" 'cat F3-S3-output.txt' < /dev/null | head -c 20000001 > "$package" || stop "cannot write $package"
+    size="$(wc -c < "$package")"
+    [ "$size" -gt 0 ] || stop "the package did not arrive. Keep the guest. To try again, first rename the folder $results"
+    [ "$size" -le 20000000 ] || stop "the package holds more than 20 MB, far more than the results. Nothing was unpacked. Keep the guest"
+    [ "$(tr -cd '\t\n\040-\176' < "$package" | wc -c)" -eq "$size" ] ||
+        stop "the package holds a byte that is no plain text. Nothing was unpacked. Keep the guest"
+    faults="$(read_package < "$package" | head -n 20 | cut -c 1-200)"
+    [ "$(tail -c 1 "$package" | wc -l)" -eq 1 ] || faults="the last line does not end"
+    if [ "$faults" != whole ]; then
+        printf '%s\n' "$faults"
         stop "the package holds something else than the results. Nothing was unpacked. Keep the guest"
     fi
-    tar -xzf "$package" -C "$results" || stop "the package cannot be unpacked. Keep the guest"
-    printf '%s\n' "$list" | while IFS= read -r file; do
-        { [ -f "$results/$file" ] && [ ! -L "$results/$file" ] && [ -s "$results/$file" ]; } || echo "empty or not unpacked: $file"
-    done | grep . && stop "not every file arrived whole. Keep the guest"
+
+    list="$(sed -n 's/^FILE //p' "$package")"
+    # shellcheck disable=SC2086 # the names have the fixed form that read_package asks for, with no space
+    (
+        cd "$results" || exit 1
+        for file in $list; do mkdir -p "${file%/*}" || exit 1; done
+        awk '/^FILE / { if (name != "") close(name); name = substr($0, 6); next } /^:/ { print substr($0, 2) > name }' F3-S3-output.txt || exit 1
+        # What was written must give the package again.
+        { awk 'FNR == 1 { print "FILE " FILENAME } { print ":" $0 }' $list && echo END; } | cmp -s - F3-S3-output.txt
+    ) || stop "not every file arrived whole. Keep the guest"
 
     missing="$(missing_files "$list")"
     if [ -n "$missing" ]; then
@@ -388,9 +421,23 @@ new_since_before() {
         note "$1" FAILED "the reading \"$2\" did not work: $(printf '%s\n' "$now" | tail -n 2 | tr '\n' ' ')"
         return 1
     fi
+    if ! new="$(printf '%s\n' "$now" | grep -v '^exit status ' | not_in "$old")"; then
+        note "$1" FAILED "the comparison of \"$2\" did not work"
+        return 1
+    fi
     note "$1" clean "the reading \"$2\" worked"
-    new="$(printf '%s\n' "$now" | not_in "$old" | grep -v '^exit status ')"
-    return 0
+}
+
+# Prints the clone that holds the path $1, if a folder on the way up to the home is one.
+clone_of() {
+    folder="$1"
+    while [ -n "$folder" ] && [ "$folder" != "$HOME" ]; do
+        if [ -e "$folder/.git" ]; then
+            printf '%s\n' "$folder"
+            return
+        fi
+        folder="${folder%/*}"
+    done
 }
 
 after() {
@@ -462,17 +509,18 @@ after() {
 
     # Rows 11 and 14: the comparison. The files of the private note are left out, and so are
     # UTM and the folder of these scripts.
-    if state_is_whole "$state_after"; then
-        note 11 clean "the comparison ran"
-        note 14 clean "the comparison ran"
-        added="$(not_in "$(cat "$state_before")" < "$state_after" | HOME="$HOME" HERE="$here" awk '
+    if state_is_whole "$state_after" &&
+        added="$(not_in "$(cat "$state_before")" < "$state_after")" &&
+        added="$(printf '%s\n' "$added" | HOME="$HOME" HERE="$here" awk '
             $0 == ENVIRON["HERE"] || index($0, ENVIRON["HERE"] "/") == 1 { next }
             index($0, ENVIRON["HOME"] "/") == 1 {
                 name = substr($0, length(ENVIRON["HOME"]) + 2)
                 if (name ~ /^(state-before|settings-before|private-names|(state-after|answers)(-[0-9]+)?)\.txt$/) next
                 if (name ~ /^Applications(\/UTM\.app(\/Contents)?)?$/) next
             }
-            { print }')"
+            { print }')"; then
+        note 11 clean "the comparison ran"
+        note 14 clean "the comparison ran"
         split_find 14 "$(messages < "$state_after"; printf '%s\n' "$added" | grep '^/')"
         programs='/(LaunchAgents|LaunchDaemons|PrivilegedHelperTools)(/|$)|/Applications/'
         note_list 11 FOUND "new since the run began" "$(printf '%s\n' "$paths" | grep -E -- "$programs")"
@@ -481,8 +529,8 @@ after() {
         note_list 14 FOUND "new since the run began" "$(printf '%s\n' "$paths" | grep -E -- "$places")"
         note_list 14 READ "new since the run began" "$(printf '%s\n' "$paths" | grep -vE -e "$places" -e '^$')"
     else
-        note 11 FAILED "the listing in $state_after is not whole"
-        note 14 FAILED "the listing in $state_after is not whole"
+        note 11 FAILED "the listing in $state_after is not whole, or the comparison did not work"
+        note 14 FAILED "the listing in $state_after is not whole, or the comparison did not work"
     fi
     if new_since_before 11 receipts; then note_list 11 FOUND "new installer receipt" "$new"; fi
 
@@ -504,10 +552,12 @@ after() {
     # Row 13.
     for name in fingerprints touch-id sleep debugging; do same_as_before 13 "$name"; done
 
-    # Row 14, the names, and the list of known SSH hosts.
+    # Row 14, the names, and the list of known SSH hosts. A clone may stay (CLEANUP.md step 4.14).
     split_find 14 "$(search "$HOME" -iname '*kexat*' -print)"
-    note_list 14 FOUND "name of the run" "$(printf '%s\n' "$paths" | HERE="$here" REPORTS="$HOME/Library/Logs/DiagnosticReports/" awk '
+    paths="$(printf '%s\n' "$paths" | HERE="$here" REPORTS="$HOME/Library/Logs/DiagnosticReports/" awk '
         $0 != ENVIRON["HERE"] && index($0, ENVIRON["HERE"] "/") != 1 && index($0, ENVIRON["REPORTS"]) != 1')"
+    note_list 14 READ "clone, to be checked with git status --short --ignored" "$(printf '%s\n' "$paths" | while IFS= read -r path; do clone_of "$path"; done | sort -u)"
+    note_list 14 FOUND "name of the run" "$(printf '%s\n' "$paths" | while IFS= read -r path; do [ -n "$(clone_of "$path")" ] || printf '%s\n' "$path"; done)"
     addresses="$(grep -xE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' "$names")" ||
         note 14 READ "$names holds no address of a guest: look for it by hand in the list of known SSH hosts"
     for address in $addresses; do
@@ -534,7 +584,9 @@ after() {
 
     # Row 16: what stays, for the report.
     if [ -e "$utm_app" ]; then
-        note 16 clean "stays, for the report: UTM $(defaults read "$utm_app/Contents/Info" CFBundleShortVersionString 2>&1) at $utm_app"
+        if version="$(defaults read "$utm_app/Contents/Info" CFBundleShortVersionString 2>&1)" && [ -n "$version" ]; then
+            note 16 clean "stays, for the report: UTM $version at $utm_app"
+        else note 16 FAILED "the version of $utm_app cannot be read"; fi
     fi
     split_find 16 "$(search "$HOME" /Users/Shared -iname '*.ipsw' -print)"
     note_list 16 READ "restore image" "$paths"
@@ -555,7 +607,7 @@ after() {
         echo "Nothing was found, but read each READ line of the sheet and open each folder it names."
         return 3
     fi
-    echo "Every check that a command can make is clean."
+    echo "Every check that this script makes is clean."
 }
 
 # The rows of CLEANUP.md section 3, each with what only a person can check.

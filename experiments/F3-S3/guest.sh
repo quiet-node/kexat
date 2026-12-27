@@ -5,6 +5,7 @@
 # Usage: /bin/bash ./guest.sh baseline    setup, check, probe, check
 #        /bin/bash ./guest.sh fda         probe, check
 #        /bin/bash ./guest.sh override    probe, check, and the package for the host
+#        /bin/bash ./guest.sh package     only the package, again, after runs by hand
 #
 # The privacy switches between the runs are the owner's (README.md). The setup and the
 # checks ask for the administrator password of the guest; before each probe that right is
@@ -17,12 +18,12 @@
 set -uC
 umask 077
 cd "$(dirname "$0")" || exit 1
-. ./common.sh
+. ./common.sh || exit 1
 
 case "$#:${1:-}" in
-    1:baseline | 1:fda | 1:override) mode="$1" ;;
+    1:baseline | 1:fda | 1:override | 1:package) mode="$1" ;;
     *)
-        echo "usage: guest.sh baseline | fda | override" >&2
+        echo "usage: guest.sh baseline | fda | override | package" >&2
         exit 2
         ;;
 esac
@@ -34,9 +35,9 @@ require_guest
 
 screen="$HOME/kexat-screen"
 output=kexat-spike-F3-S3
-package="$HOME/F3-S3-output.tar.gz"
+package="$HOME/F3-S3-output.txt"
 [ -d "$screen" ] && [ ! -L "$screen" ] || die "$screen is missing: README.md step 2 makes it"
-if [ -e "$package" ] || [ -L "$package" ]; then die "$package exists: this guest is finished. If no PACKAGE: line was printed, make the package by hand (README.md, step 13)"; fi
+if [ -e "$package" ] || [ -L "$package" ]; then die "$package exists: this guest is finished. To make the package again, first rename this one, then run guest.sh package (README.md, step 13)"; fi
 
 # The screen texts are the record of what was done: NN-<mode>-<setup, check or probe>.txt.
 count=0
@@ -91,13 +92,16 @@ pack() {
         if [ -s "$file" ] && [ -f "$file" ] && [ ! -L "$file" ]; then list+=("$file"); fi
     done
     [ "${#list[@]}" -gt 0 ] || die "there is nothing to pack: no step has left a text"
-    # Without this variable the tar of macOS can add a "._" file for each file.
-    COPYFILE_DISABLE=1 tar -czf - "${list[@]}" > "$package" || die "the package $package is not whole: make it by hand (README.md, step 13)"
+    # One text: "FILE <name>", the lines of that file, each behind a ":", and "END" as the last
+    # line. A byte that is no plain text, such as an arrow key in the typed sentence, becomes a
+    # "?", because host.sh takes only plain text. The files themselves stay as they are.
+    LC_ALL=C awk 'FNR == 1 { print "FILE " FILENAME } { gsub(/[^\t -~]/, "?"); print ":" $0 } END { print "END" }' "${list[@]}" > "$package" ||
+        die "the package $package is not whole: rename it, then run guest.sh package"
     echo "PACKAGE: $package, ${#list[@]} files. Fetch it from the host with host.sh results."
 }
 
 finished() {
-    echo "GUEST FINISHED: $1. Start no further run in this guest."
+    echo "GUEST FINISHED: $1. guest.sh starts no further run in this guest."
     pack
     echo "Next: README.md step 13, then what its table says for this result."
     exit 1
@@ -110,6 +114,12 @@ check_installation() {
     if seen '*-probe' "$failed"; then finished "a run printed a FAIL, and the check after it did not print INTACT"; fi
     die "the check did not print INTACT. Run guest.sh $mode again"
 }
+
+# Runs by hand add results after the first package (README.md, step 13).
+if [ "$mode" = package ]; then
+    pack
+    exit 0
+fi
 
 # A step that was broken off after such a result has left no package yet.
 if seen '*-check' '^CHANGED: ' || seen '*-probe' "$failed"; then finished "an earlier step printed CHANGED or a FAIL"; fi
@@ -139,7 +149,7 @@ esac
 # The probe runs without the administrator's right.
 sudo -k
 if sudo -n true 2> /dev/null; then die "sudo still works without a password: the probe must not run like this"; fi
-[ "$mode" != override ] || echo "Type the sentence that the script asks for."
+[ "$mode" != override ] || echo "If the script asks for a sentence, type it."
 step probe /bin/bash ./run.sh "$mode"
 probe="$file"
 check_installation

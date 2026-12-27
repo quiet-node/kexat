@@ -37,15 +37,28 @@ check "the copy differs from host.sh in the two lines for the test, and finds co
 [ "$failures" -eq 0 ] || exit 1
 
 # ---- Ordinary tools, by name. host.sh finds no other command. ----
-for tool in awk cat cut dirname grep gzip head ls mkdir sed sort tail tr wc; do
+for tool in cat cut dirname grep head mkdir sed sort tail tr wc; do
     ln -s "$(command -v "$tool")" "bin/$tool"
 done
+# One more, which can fail for the programs that start with the text of AWK_FAILS.
+printf '#!/bin/sh\n[ -z "${AWK_FAILS-}" ] || case "$1" in "$AWK_FAILS"*) exit 2 ;; esac\nexec "%s" "$@"\n' "$(command -v awk)" > bin/awk
+chmod +x bin/awk
 
 # ---- Stand-ins. Each notes its call. ----
 stub() {
     { printf '#!/bin/sh\nPATH=/usr/bin:/bin\necho "%s $*" >> "$CALLS"\n' "$1"; cat; } > "$work/bin/$1"
     chmod +x "$work/bin/$1"
 }
+# Two of them are the real tools, which can fail.
+stub cmp <<'EOF'
+[ -z "${CMP-}" ] || exit "$CMP"
+exec cmp "$@"
+EOF
+stub ls <<'EOF'
+for path; do :; done
+[ -z "${LS_FAILS-}" ] || case "$path" in *"$LS_FAILS") echo "ls: $path: Operation not permitted" >&2; exit 1 ;; esac
+exec ls "$@"
+EOF
 stub sysctl <<'EOF'
 echo "${GUEST-0}"
 EOF
@@ -97,6 +110,7 @@ fi
 EOF
 stub pkgutil <<'EOF'
 echo "${RECEIPTS-com.apple.pkg.Core}"
+exit "${PKGUTIL-0}"
 EOF
 stub security <<'EOF'
 [ "${SILENT-}" != "$1" ] || exit 0
@@ -163,16 +177,13 @@ EOF
 stub openssl <<'EOF'
 echo "${RANDOM_HEX-0123456789ab}"
 EOF
-stub scp <<'EOF'
-for to; do :; done
-[ -z "${PACKAGE-}" ] || cp "$PACKAGE" "$to"
-exit "${SCP-0}"
-EOF
-stub tar <<'EOF'
-exec tar "$@"
+stub ssh <<'EOF'
+[ -z "${PACKAGE-}" ] || cat "$PACKAGE"
+exit "${SSH-0}"
 EOF
 stub pbpaste <<'EOF'
 printf '%s' "${CLIPBOARD-}"
+exit "${PBPASTE-0}"
 EOF
 # The shell that asks is a subshell of host.sh, so the listing holds its parents too.
 stub ps <<'EOF'
@@ -196,7 +207,8 @@ case "${KNOWN-absent}" in
 esac
 EOF
 stub defaults <<'EOF'
-echo 5.0.9
+echo "${UTM_VERSION-5.0.9}"
+exit "${DEFAULTS-0}"
 EOF
 cat > scripts/verify-clean.sh <<'EOF'
 echo "verify-clean.sh $*" >> "$CALLS"
@@ -234,7 +246,7 @@ with() { # one variable for a stand-in, then the command
 }
 # The calls that can change something, in order, with the folders of the test cut out.
 changes() {
-    grep -E '^(curl|hdiutil|ditto|scp|tar) ' "$CALLS" | sed -e "s#$home#HOME#g" -e "s#$work#WORK#g"
+    grep -E '^(curl|hdiutil|ditto|ssh) ' "$CALLS" | sed -e "s#$home#HOME#g" -e "s#$work#WORK#g"
 }
 # After a question the refusal is on the same line, because the answer comes from a pipe and
 # not from a terminal, which would show it and its line end.
@@ -275,13 +287,13 @@ unknown_words() { # reads the script
 }
 # Words of texts, patterns and arguments, none of them a command of macOS.
 tr ' ' '\n' > texts <<'EOF'
-"$here/"* $run- $run-baseline/targets\.txt" $tab" %s '* '*'* * *" *'* *-check.txt -$mode-$kind.txt" -iname
--print 0 0:* 1 1: 1:baseline 1:fda 1:override 3 44 Add CLEANUP.md Desktop Documents Downloads EOF
-Extensions FAILED FOUND Password: README.md, Record Saved: Security, The \.Trash \.txt \.txt$
-^/Users/Shared/" after" answer:\n", apps apps:* baseline baseline: baseline:baseline by check checks
-commands: count crash-reports debugging debugging:exit* environment fda fda:baseline fda:fda
+"$here/"* $tab" %s '* '*'* * *" *'* *-check.txt -$mode-$kind.txt" -iname
+-print 0 0:* 1 1: 1:baseline 1:fda 1:override 1:package 3 44 Add CLEANUP.md Desktop Documents Downloads EOF
+Extensions FAILED FOUND Password: README.md, Record Saved: Security, The \.Trash \.txt$
+^/Users/Shared/" after" answer:\n", apps apps:* baseline baseline: baseline:baseline by check
+commands: count crash-reports debugging debugging:exit* fda fda:baseline fda:fda
 fingerprints fingerprints:exit* identities its keychain-files n outside-home outside-home:* override
-override" override:fda override:override print probe receipts results setup summary touch-id
+override:fda override:override package" print probe receipts results setup touch-id
 touch-id:exit* trust trust*:*'* trust*:exit* trust-admin trust-system
 EOF
 # Lines that call a command in another way, or that hold a text with the name of a command.
@@ -292,15 +304,14 @@ cat > exact <<'EOF'
         sleep)
 $2
         $0 != ENVIRON["HERE"] && index($0, ENVIRON["HERE"] "/") != 1 && index($0, ENVIRON["REPORTS"]) != 1')"
-        note 16 clean "stays, for the report: UTM $(defaults read "$utm_app/Contents/Info" CFBundleShortVersionString 2>&1) at $utm_app"
-. ./common.sh
+. ./common.sh || exit 1
 step() {
     "$@" 2>&1 | tee -a "$file"
 step probe /bin/bash ./run.sh "$mode"
 EOF
 functions() { sed -n 's/^\([a-z_]*\)() .*/\1/p' "$1"; }
 { cat texts; ls bin; functions "$here/host.sh"; printf '%s\n' '[' case cd do done echo esac exit export false fi for printf pwd read return set umask; } > known-host
-{ cat texts; functions "$here/F3-S3/guest.sh" | grep -vx step; printf '%s\n' '[' '[[' case cd continue die dirname do done echo esac exit fi for grep gzip id local printf require_guest return set shift sysctl tar tee umask; } > known-guest
+{ cat texts; functions "$here/F3-S3/guest.sh" | grep -vx step; printf '%s\n' '[' '[[' awk case cd continue die dirname do done echo esac exit fi for grep id local printf require_guest return set shift sysctl tee umask; } > known-guest
 new="$(grep -vxFf exact "$here/host.sh" | unknown_words known-host)"
 [ -z "$new" ]
 check "host.sh calls only the commands that the test knows, in every line: $new" $?
@@ -488,6 +499,12 @@ CODESIGN=1|signature of .* is not valid|spctl
 SPCTL=3|does not accept|openssl
 RANDOM_HEX=|no password|nothing
 EOF
+new_home
+export FIND_KIND=state FIND_SAYS=137
+run before
+unset FIND_KIND FIND_SAYS
+stopped 'not whole' && never curl
+check "before stops when find dies while it lists the files" $?
 
 # ---- results ----
 stamp=20270102T030405Z
@@ -503,18 +520,23 @@ files() { # a whole set of results in the folder $1
         for part in environment checks summary; do echo text > "$1/kexat-spike-F3-S3/$stamp-$mode/$part.txt"; done
     done
     echo text > "$1/kexat-spike-F3-S3/$stamp-baseline/targets.txt"
+    # Lines that look like those of the package itself, a tab and an empty last line.
+    printf 'FILE x\nEND\n:\ty\n\n' > "$1/kexat-spike-F3-S3/$stamp-fda/checks.txt"
 }
-pack() { # folder, package. Only files are in it, as guest.sh packs them.
-    (cd "$1" && find kexat-screen kexat-spike-F3-S3 ! -type d | sort | tar -czPf "$2" -T -)
+pack() { # folder, package, as guest.sh packs it
+    (cd "$1" && find kexat-screen kexat-spike-F3-S3 -type f | sort | while read -r file; do
+        echo "FILE $file"
+        sed 's/^/:/' "$file"
+    done && echo END) > "$2"
 }
 files "$work/whole"
-pack "$work/whole" "$work/whole.tar.gz"
+pack "$work/whole" "$work/whole.txt"
 
 prepared
-with "PACKAGE=$work/whole.tar.gz" run results 192.168.64.5
-[ "$status" -eq 0 ] && [ "$(find "$home/kexat-results" -type f | wc -l)" -eq 19 ]
-check "results fetches and unpacks a whole package" $?
-[ "$(changes | head -n 1)" = 'scp kxguest@192.168.64.5:F3-S3-output.tar.gz HOME/kexat-results/F3-S3-output.tar.gz' ]
+with "PACKAGE=$work/whole.txt" run results 192.168.64.5
+[ "$status" -eq 0 ] && [ "$(find "$home/kexat-results" -type f | wc -l)" -eq 19 ] && diff -r -x F3-S3-output.txt "$work/whole" "$home/kexat-results" > /dev/null
+check "results fetches a whole package and writes each file of it, byte for byte" $?
+[ "$(changes | head -n 1)" = 'ssh kxguest@192.168.64.5 cat F3-S3-output.txt' ]
 check "results asks the guest for its one package" $?
 for name in kxguest 'Guest Computer' 192.168.64.5; do
     grep -qxF "$name" "$home/private-names.txt"
@@ -522,38 +544,38 @@ for name in kxguest 'Guest Computer' 192.168.64.5; do
 done
 prepared
 printf 'My Phone' >> "$home/private-names.txt"
-with "PACKAGE=$work/whole.tar.gz" run results 192.168.64.5
+with "PACKAGE=$work/whole.txt" run results 192.168.64.5
 [ "$status" -eq 0 ] && grep -qx 'My Phone' "$home/private-names.txt" && grep -qx kxguest "$home/private-names.txt"
 check "results keeps a name apart that was added by hand with no line end" $?
-with "PACKAGE=$work/whole.tar.gz" run results 192.168.64.5
-stopped 'exists already' && never scp
+with "PACKAGE=$work/whole.txt" run results 192.168.64.5
+stopped 'exists already' && never 'ssh '
 check "a second start of results stops" $?
 
 mkdir "$work/twice"
 files "$work/twice"
 cp -R "$work/twice/kexat-spike-F3-S3/$stamp-fda" "$work/twice/kexat-spike-F3-S3/20270102T040405Z-fda"
-pack "$work/twice" "$work/twice.tar.gz"
+pack "$work/twice" "$work/twice.txt"
 prepared
-with "PACKAGE=$work/twice.tar.gz" run results 192.168.64.5
+with "PACKAGE=$work/twice.txt" run results 192.168.64.5
 [ "$status" -eq 0 ]
 check "results accepts a run that was repeated" $?
 
 for address in '' 192.168.64 192.168.64.5.6 192.168.64.256 192.168.064.5 'x@192.168.64.5' -oProxyCommand=x guest.local fe80::1 '192.168.64.5 -r' '192.168.64.5
 192.168.64.6'; do
     prepared
-    with "PACKAGE=$work/whole.tar.gz" run results "$address"
-    stopped 'IPv4' && never scp && [ ! -e "$home/kexat-results" ]
+    with "PACKAGE=$work/whole.txt" run results "$address"
+    stopped 'IPv4' && never 'ssh ' && [ ! -e "$home/kexat-results" ]
     check "results refuses the address \"$(printf '%s' "$address" | tr '\n' ' ')\"" $?
 done
 
 new_home
-with "PACKAGE=$work/whole.tar.gz" run results 192.168.64.5
-stopped 'did not finish' && never scp
+with "PACKAGE=$work/whole.txt" run results 192.168.64.5
+stopped 'did not finish' && never 'ssh '
 check "results stops without the note of before" $?
 
 # Each fault, the guest account that is typed, the words of the refusal, and a call that must
 # not follow it.
-echo text > "$work/broken.tar.gz"
+echo text > "$work/broken.txt"
 while IFS='|' read -r assignment guest words later; do
     prepared
     typed="$guest
@@ -562,67 +584,82 @@ Guest Computer"
     stopped "$words" && never "$later"
     check "results stops, and does not go on to \"$later\": $assignment, guest account \"$guest\"" $?
 done << EOF
-ACCOUNT=other|kxguest|does not start with the name|scp
-PACKAGE=$work/whole.tar.gz|-oProxyCommand=x|short account name|scp
-PACKAGE=$work/whole.tar.gz|two words|short account name|scp
-PACKAGE=$work/whole.tar.gz||short account name|scp
-SCP=1|kxguest|did not arrive.*rename the folder|tar
-PACKAGE=|kxguest|did not arrive|tar
-PACKAGE=$work/broken.tar.gz|kxguest|cannot be listed|tar -x
+ACCOUNT=other|kxguest|does not start with the name|ssh .*@
+PACKAGE=$work/whole.txt|-oProxyCommand=x|short account name|ssh .*@
+PACKAGE=$work/whole.txt|two words|short account name|ssh .*@
+PACKAGE=$work/whole.txt||short account name|ssh .*@
+SSH=1|kxguest|did not arrive.*rename the folder|cmp
+PACKAGE=|kxguest|did not arrive|cmp
+PACKAGE=$work/broken.txt|kxguest|something else than the results|cmp
 EOF
 prepared
 typed="kxguest
 Tester$(printf '\342\200\231')s Computer"
-with SCP=1 run results 192.168.64.5
+with SSH=1 run results 192.168.64.5
 stopped 'did not arrive' && grep -q 'the computer name of the guest, spelled in plain letters' "$work/said"
 check "results names what the owner adds by hand, also when it stops later" $?
 typed="kxguest
 Guest Computer"
 
-# Hostile packages, each refused before anything is unpacked: what is wrong, words before the
-# refusal, and the commands that make it in a folder with the files of a whole run. A case
-# that packs nothing itself is packed as guest.sh does it.
-hostile() { # the commands
-    rm -rf "$work/hostile" "$work/hostile.tar.gz"
-    files "$work/hostile"
-    (cd "$work/hostile" && eval "$1")
-    [ -e "$work/hostile.tar.gz" ] || pack "$work/hostile" "$work/hostile.tar.gz"
-    prepared
-    with "PACKAGE=$work/hostile.tar.gz" run results 192.168.64.5
-}
-echo x > "$work/outside.txt"
+# Hostile packages, each refused before a file of it is written: what is wrong, words of the
+# output, and the commands that change the package of a whole run.
 while IFS='|' read -r wrong words commands; do
-    hostile "$commands"
-    stopped 'Nothing was unpacked' && never 'tar -x' && grep -q "^$words" "$work/said" &&
-        [ "$(ls "$home/kexat-results")" = F3-S3-output.tar.gz ]
+    cat "$work/whole.txt" > "$work/hostile.txt"
+    (cd "$work" && eval "$commands")
+    prepared
+    with "PACKAGE=$work/hostile.txt" run results 192.168.64.5
+    stopped 'Nothing was unpacked' && grep -q "^$words" "$work/said" && [ "$(ls "$home/kexat-results")" = F3-S3-output.txt ] &&
+        [ "$(wc -c < "$home/kexat-results/F3-S3-output.txt")" -le 20000001 ]
     check "results refuses a package with $wrong, before it unpacks" $?
 done << 'EOF'
-an unexpected name|unexpected name: kexat-screen/notes.txt|echo x > kexat-screen/notes.txt
-a "._" file|unexpected name: |echo x > kexat-screen/._01-baseline-setup.txt
-a link|not an ordinary file: |ln -sf /etc/hosts kexat-screen/05-fda-probe.txt
-a hard link|not an ordinary file: |ln -f kexat-screen/01-baseline-setup.txt kexat-screen/05-fda-probe.txt
-folders|unexpected name: kexat-screen/|tar -czf ../hostile.tar.gz kexat-screen kexat-spike-F3-S3
-a path with ".."|unexpected name: |tar -czPf ../hostile.tar.gz ../outside.txt
-an absolute path|unexpected name: /|tar -czPf ../hostile.tar.gz "$work/outside.txt"
-a path that leaves by an expected folder|unexpected name: |tar -czPf ../hostile.tar.gz --transform='s#.*#kexat-screen/../../01-fda-check.txt#' kexat-screen/06-fda-check.txt
-far too much in one file|STOP: |head -c 21000000 /dev/zero > kexat-screen/05-fda-probe.txt
+an unexpected name|unexpected name: kexat-screen/notes.txt|sed -i 's#^FILE .*/05-fda-probe.txt#FILE kexat-screen/notes.txt#' hostile.txt
+a "._" file|unexpected name: |sed -i 's#/05-fda#/._05-fda#' hostile.txt
+a path with ".."|unexpected name: |sed -i 's#^FILE .*/05-fda#FILE kexat-screen/../05-fda#' hostile.txt
+an absolute path|unexpected name: /|sed -i 's#^FILE .*/05-fda#FILE /kexat-screen/05-fda#' hostile.txt
+more behind a name|unexpected name: |sed -i 's#/05-fda-probe.txt$#& x#' hostile.txt
+a name twice|twice: kexat-screen/06-fda-check.txt|sed -i 's#/05-fda-probe#/06-fda-check#' hostile.txt
+an empty file|empty: kexat-screen/05-fda-probe.txt|sed -i '/05-fda-probe/{n;d;}' hostile.txt
+an empty last file|empty: .*-override/summary.txt|sed -i 'N;$!P;$!D;s/.*\n//' hostile.txt
+a line before the first name|unexpected line: :x|sed -i '1i :x' hostile.txt
+a line without its mark|unexpected line: text|sed -i '2s/^://' hostile.txt
+no END|the last line is not END|sed -i '$d' hostile.txt
+an END without a line end|the last line does not end|truncate -s -1 hostile.txt
+a line after END|after END: :x|echo :x >> hostile.txt
+an escape character|STOP: .* no plain text|printf ':\033[2J\n' >> hostile.txt
+a NUL|STOP: .* no plain text|printf ':\000\n' >> hostile.txt
+a carriage return|STOP: .* no plain text|printf ':\r\n' >> hostile.txt
+a byte beyond ASCII|STOP: .* no plain text|printf ':\303\251\n' >> hostile.txt
+far too much in it|STOP: .* more than 20 MB|head -c 21000000 /dev/zero | tr '\0' x >> hostile.txt
 EOF
+prepared
+export CMP=1
+with "PACKAGE=$work/whole.txt" run results 192.168.64.5
+unset CMP
+stopped 'not every file arrived whole'
+check "results stops when the files that it wrote are not those of the package" $?
 
-# Each file of a whole run, left out in turn.
-(cd "$work/whole" && find . -type f | sort) > "$work/expected"
+# Each file of a whole run, left out in turn: it is named, and no other.
+sed -n 's/^FILE //p' "$work/whole.txt" > "$work/expected"
 while read -r file; do
-    hostile "rm $file"
-    stopped 'Keep the guest' && grep -q '^missing: ' "$work/said"
+    part="${file##*[-/]}"
+    case "$file" in *baseline*) mode=baseline ;; *fda*) mode=fda ;; *) mode=override ;; esac
+    case "$file" in
+        */01-*) text="the screen text of the setup" ;;
+        *-baseline-check.txt) text="a second screen text of the baseline check" ;;
+        kexat-screen/*) text="the screen text of the $mode ${part%.txt}" ;;
+        *) text="$part of the $mode run" ;;
+    esac
+    awk -v out="FILE $file" '/^(FILE |END$)/ { skip = ($0 == out) } !skip' "$work/whole.txt" > "$work/less.txt"
+    prepared
+    with "PACKAGE=$work/less.txt" run results 192.168.64.5
+    stopped 'Keep the guest' && [ "$(grep '^missing: ' "$work/said")" = "missing: $text" ]
     check "results names a missing file: $file" $?
 done < "$work/expected"
-hostile ": > kexat-spike-F3-S3/$stamp-fda/checks.txt"
-stopped 'arrived whole' && grep -q '^empty or not unpacked: .*-fda/checks.txt' "$work/said"
-check "results names an empty file" $?
 
 # ---- after ----
 fetched() { # a home as after a run whose results were taken away again
     prepared
-    with "PACKAGE=$work/whole.tar.gz" run results 192.168.64.5
+    with "PACKAGE=$work/whole.txt" run results 192.168.64.5
     [ "$status" -eq 0 ] || check "the preparation of a case" 1
     rm -rf "$home/kexat-results"
 }
@@ -670,8 +707,10 @@ while IFS='|' read -r assignment n result code; do
     check "after calls row $n $result: $assignment" $?
 done << 'EOF'
 CLIPBOARD=x|4|FOUND|1
+PBPASTE=1|4|FAILED|1
 KEYCHAIN=0|6|FOUND|1
 KEYCHAIN=36|6|FAILED|1
+LS_FAILS=Keychains|6|FAILED|1
 VERIFY=1|9|FOUND|1
 REVIEW=accounts|9|READ|3
 VERIFY=0|9|FAILED|1
@@ -679,9 +718,11 @@ VERIFY=2|9|FAILED|1
 VERIFY=4|9|FAILED|1
 PS_EMPTY=1|9|FAILED|1
 RECEIPTS=other|11|FAILED|1
+PKGUTIL=1|11|FAILED|1
 TRUST=Cert 0: Test Root|12|FOUND|1
 TRUST_SAYS=The trust settings cannot be read.|12|FAILED|1
 SILENT=dump-trust-settings|12|FAILED|1
+SILENT=find-identity|12|FAILED|1
 IDENTITY=  1) ABCDEF "Test"|12|FOUND|1
 IDENTITIES=1|12|FOUND|1
 IDENTITIES=10|12|FOUND|1
@@ -700,7 +741,16 @@ KNOWN=known|14|FOUND|1
 KNOWN=none|14|clean|0
 KNOWN=broken|14|FAILED|1
 KNOWN=complaint|14|FAILED|1
+UTM_VERSION=|16|FAILED|1
+DEFAULTS=1|16|FAILED|1
+LS_FAILS=DiagnosticReports|18|FAILED|1
 EOF
+fetched
+with 'AWK_FAILS=new {' run after
+for n in 6 10 11 14 15 18; do
+    row "$n" FAILED
+    check "row $n is never clean when the comparison fails" $?
+done
 fetched
 with CLIPBOARD=clipboard-text run after
 ! grep -rq clipboard-text "$home" "$work/said"
@@ -731,6 +781,10 @@ now|outside|/private/var/folders/zz/new||15|READ|3
 now|state|/Library/LaunchDaemons/x.plist||11|FOUND|1
 now|state|/Library/Preferences/x.plist||14|READ|3
 now|state|/Users/Shared/left||14|FOUND|1
+now|state||137|11|FAILED|1
+now|state||137|14|FAILED|1
+now|apps||137|10|FAILED|1
+now|outside||137|15|FAILED|1
 now|other||/a/b: Operation not permitted|5|READ|3
 now|other||/a/b: Permission denied|14|READ|3
 now|other||/a/b: No such file or directory|5|clean|0
@@ -767,6 +821,18 @@ run after
 stopped 'folder of their own' && never find
 check "after stops when its scripts lie in the home itself" $?
 script="$work/scripts/host.sh"
+
+# A clone may stay, and is for the owner to check (CLEANUP.md step 4.14).
+fetched
+mkdir -p "$home/src/clone/.git" "$home/src/clone/docs"
+echo x > "$home/src/clone/docs/kexat.md"
+run after
+[ "$status" -eq 3 ] && row 14 READ && grep -q "clone, to be checked with git status --short --ignored: $home/src/clone\$" "$home/answers.txt" && ! grep -q 'name of the run' "$home/answers.txt"
+check "after names a clone for the owner to check, and not each file of it" $?
+echo x > "$home/src/kexat.txt"
+run after
+[ "$status" -eq 1 ] && row 14 FOUND "$home/answers-2.txt" && grep -q 'name of the run: .*/src/kexat.txt' "$home/answers-2.txt"
+check "after finds a name of the run beside a clone" $?
 
 # A file that a run left in the home.
 while IFS='|' read -r file n result code; do

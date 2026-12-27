@@ -28,11 +28,11 @@ stub() { # path, body
 }
 
 mkdir "$tmp/bin" "$tmp/F3-S3"
-for tool in dirname grep gzip tee; do ln -s "$(command -v "$tool")" "$tmp/bin/$tool"; done
-stub "$tmp/bin/sysctl" 'if [ "$*" = "-n kern.hv_vmm_present" ]; then echo "${GUEST-1}"; fi'
-stub "$tmp/bin/id" 'echo "${USER_ID-501}"'
-stub "$tmp/bin/tar" '[ -z "${TAR_FAILS-}" ] || { echo part; exit 1; }
-exec '"$(command -v tar)"' "$@"'
+for tool in dirname grep tee; do ln -s "$(command -v "$tool")" "$tmp/bin/$tool"; done
+stub "$tmp/bin/sysctl" 'if [ "$*" = "-n kern.hv_vmm_present" ]; then echo "${GUEST-1}"; else echo "UNEXPECTED sysctl $*" >>"$CALLS"; fi'
+stub "$tmp/bin/id" 'if [ "$*" = -u ]; then echo "${USER_ID-501}"; else echo "UNEXPECTED id $*" >>"$CALLS"; fi'
+stub "$tmp/bin/awk" '[ -z "${AWK_FAILS-}" ] || { echo part; exit 1; }
+exec '"$(command -v awk)"' "$@"'
 # The administrator's right lasts from a command that ran with it until -k takes it back.
 stub "$tmp/bin/sudo" 'echo "ADMIN $*" >>"$CALLS"
 case "$*" in
@@ -59,7 +59,7 @@ stub "$tmp/F3-S3/run.sh" 'PATH=/usr/bin:/bin
 echo "probe $1" >>"$CALLS"
 [ -z "${PROBE_STOPS-}" ] || { echo "REFUSED: SIP is off" >&2; exit 1; }
 [ -z "${PROBE_BREAKS-}" ] || { printf "GRANT for mode %s: proven\nread\t%s\tcat\texit 0\n" "$1" "$PROBE_BREAKS"; exit 130; }
-if [ "$1" = override ]; then read -r answer; echo "typed $answer" >>"$CALLS"; fi
+if [ "$1" = override ]; then read -r answer; echo "typed $answer" >>"$CALLS"; echo "tester statement: $answer"; fi
 runs="$HOME/kexat-spike-F3-S3"
 mkdir -p "$runs"
 set -- "$1" "$runs/2027010$(ls "$runs" | wc -l | tr -d " ")T030405Z-$1"
@@ -78,7 +78,7 @@ echo "Raw output: $2"'
 found="$(. "$tmp/F3-S3/common.sh" && for tool in "$tmp"/bin/*; do
     [ "$(command -v "${tool##*/}")" = "$tool" ] || echo "${tool##*/}"
 done)"
-[ -z "$found" ] && [ "$(grep -c '^\. \./common\.sh$' guest.sh)" = 1 ] &&
+[ -z "$found" ] && [ "$(grep -c '^\. \./common\.sh || exit 1$' guest.sh)" = 1 ] &&
     ! grep -v '^[[:space:]]*#' guest.sh | sed 's#/bin/bash##g' | grep -qE 'PATH=|command -p|/(usr|bin|sbin)/'
 check "the copy of guest.sh finds commands only in bin/" $?
 [ "$failures" -eq 0 ] || exit 1
@@ -99,6 +99,9 @@ run() { # mode. The variables above change one part of the allowed environment.
     if grep -q 'command not found' "$tmp/said.txt"; then
         check "guest.sh $* calls only the commands that the test knows: $(grep -m 1 'command not found' "$tmp/said.txt")" 1
     fi
+    if grep -q '^UNEXPECTED ' "$CALLS"; then
+        check "guest.sh $* only reads with sysctl and id: $(grep -m 1 '^UNEXPECTED ' "$CALLS")" 1
+    fi
 }
 export_only() { # NAME=value, mode
     export "${1?}"
@@ -108,10 +111,13 @@ export_only() { # NAME=value, mode
 calls() { [ "$(cat "$CALLS")" = "$1" ]; }
 screens() { [ "$(cd "$home/kexat-screen" && printf '%s ' *)" = "$1 " ]; }
 refused() { # words of the refusal, the last line; no package
-    [ "$status" -eq 1 ] && tail -n 1 "$tmp/said.txt" | grep -q "^REFUSED: .*$1" && [ ! -e "$home/F3-S3-output.tar.gz" ]
+    [ "$status" -eq 1 ] && tail -n 1 "$tmp/said.txt" | grep -q "^REFUSED: .*$1" && [ ! -e "$home/F3-S3-output.txt" ]
 }
 finished() { # the package exists and guest.sh says that the guest is finished
-    [ "$status" -eq 1 ] && grep -q '^GUEST FINISHED: ' "$tmp/said.txt" && [ -s "$home/F3-S3-output.tar.gz" ]
+    [ "$status" -eq 1 ] && grep -q '^GUEST FINISHED: ' "$tmp/said.txt" && [ -s "$home/F3-S3-output.txt" ]
+}
+packed() { # the names in the package
+    sed -n 's/^FILE //p' "$home/F3-S3-output.txt"
 }
 after() { # the modes that have run, with status 0, in a new home
     new_home
@@ -143,7 +149,7 @@ grep -q '^INTACT: ' "$home/kexat-screen/02-baseline-check.txt" && [ "$(grep -c '
 check "the files hold the text" $?
 [ "$(grep '^CLAUSE ' "$tmp/said.txt")" = "$(grep '^CLAUSE ' "$home/kexat-screen/03-baseline-probe.txt")" ] && [ "$(grep -cE 'PASS|FAIL|INCONCLUSIVE' "$tmp/said.txt")" = 5 ]
 check "the verdict lines reach the screen unchanged, and guest.sh adds none" $?
-[ ! -e "$home/F3-S3-output.tar.gz" ]
+[ ! -e "$home/F3-S3-output.txt" ]
 check "baseline makes no package" $?
 run fda
 [ "$status" -eq 0 ] && calls "${probe_calls/MODE/fda}"
@@ -156,15 +162,36 @@ typed $sentence
 ADMIN /bin/bash ./admin-verify.sh
 check"
 check "override: the sentence that is typed reaches the script" $?
-expected="$(cd "$home" && printf '%s\n' kexat-screen/*.txt kexat-spike-F3-S3/*/{environment,checks,summary}.txt kexat-spike-F3-S3/*-baseline/targets.txt | sort)"
-[ "$(tar -tzf "$home/F3-S3-output.tar.gz" | sort)" = "$expected" ] && [ "$(printf '%s\n' "$expected" | wc -l)" -eq 18 ]
+expected="$(cd "$home" && printf '%s\n' kexat-screen/*.txt kexat-spike-F3-S3/*/{environment,checks,summary}.txt kexat-spike-F3-S3/*-baseline/targets.txt)"
+[ "$(cat "$home/F3-S3-output.txt")" = "$(cd "$home" && for file in $expected; do echo "FILE $file"; sed 's/^/:/' "$file"; done; echo END)" ] &&
+    [ "$(printf '%s\n' "$expected" | wc -l)" -eq 18 ]
 check "the package after override holds exactly the files of README.md step 13" $?
 run override
 [ "$status" -eq 1 ] && calls '' && grep -q 'this guest is finished' "$tmp/said.txt"
 check "nothing runs after the package was made" $?
 
+# ---- The package alone ----
+new_home
+export_only RESULT=FAIL baseline
+finished && mv "$home/F3-S3-output.txt" "$home/first.txt"
+echo 'a run by hand' >"$home/kexat-screen/05-fda-probe.txt"
+run package
+[ "$status" -eq 0 ] && calls '' && [ "$(packed | grep -c '^kexat-screen/')" -eq 5 ] && grep -qx ':a run by hand' "$home/F3-S3-output.txt"
+check "package makes the package again, with a run by hand after a FAIL, and starts nothing" $?
+run package
+[ "$status" -eq 1 ] && calls '' && grep -q 'this guest is finished' "$tmp/said.txt"
+check "package does not touch a package that exists" $?
+after baseline fda
+plain="$sentence"
+sentence=$'wrong\033[D sentence \303\251'
+run override
+sentence="$plain"
+[ "$status" -eq 0 ] && grep -q $'wrong\033' "$home/kexat-screen/07-override-probe.txt" && grep -qx ':tester statement: wrong?\[D sentence ??' "$home/F3-S3-output.txt" &&
+    [ -z "$(LC_ALL=C tr -d '\t\n\40-\176' <"$home/F3-S3-output.txt")" ]
+check "the package holds plain text only, also after an arrow key in the sentence" $?
+
 # ---- Where it runs, and wrong usage ----
-for arguments in '' other 'baseline fda' '--force'; do
+for arguments in '' other 'baseline fda' 'package now' '--force'; do
     new_home
     # shellcheck disable=SC2086 # the words are the arguments
     run $arguments
@@ -189,6 +216,23 @@ rmdir "$home/kexat-screen"
 run baseline
 refused 'is missing' && calls ''
 check "guest.sh refuses without the folder for the texts" $?
+new_home
+mv "$home/kexat-screen" "$home/elsewhere"
+ln -s elsewhere "$home/kexat-screen"
+run baseline
+refused 'is missing' && calls ''
+check "guest.sh refuses a link in place of that folder" $?
+new_home
+ln -s /nowhere "$home/F3-S3-output.txt"
+run baseline
+[ "$status" -eq 1 ] && calls '' && grep -q 'this guest is finished' "$tmp/said.txt"
+check "guest.sh refuses beside a dead link in place of the package" $?
+new_home
+mv "$tmp/F3-S3/common.sh" "$tmp/F3-S3/kept"
+run baseline
+mv "$tmp/F3-S3/kept" "$tmp/F3-S3/common.sh"
+[ "$status" -eq 1 ] && calls '' && screens '*'
+check "guest.sh stops when common.sh cannot be read" $?
 
 # ---- Order ----
 while IFS='|' read -r before mode; do
@@ -210,11 +254,13 @@ for name in notes.txt 02-baseline-check.txt 01-other-setup.txt 1-baseline-setup.
     refused 'not the file number' && calls ''
     check "guest.sh refuses beside a file it did not make: $name" $?
 done
-new_home
-ln -s /nowhere "$home/kexat-screen/01-baseline-setup.txt"
-run baseline
-refused 'not the file number' && calls ''
-check "guest.sh refuses beside a link" $?
+for target in /nowhere "$tmp/F3-S3/guest.sh"; do
+    new_home
+    ln -s "$target" "$home/kexat-screen/01-baseline-setup.txt"
+    run baseline
+    refused 'not the file number' && calls ''
+    check "guest.sh refuses beside a link to ${target##*/}" $?
+done
 
 # ---- Repeats ----
 after baseline
@@ -243,11 +289,11 @@ baseline|fda|override
 EOF
 after baseline fda
 export_only GRANT=unproven override
-refused 'grant is unproven' && run override && [ "$status" -eq 0 ] && [ -s "$home/F3-S3-output.tar.gz" ]
+refused 'grant is unproven' && run override && [ "$status" -eq 0 ] && [ -s "$home/F3-S3-output.txt" ]
 check "override can be repeated after a sentence that was typed wrong" $?
 after baseline fda
 export_only GRANT= override
-[ "$status" -eq 0 ] && [ -s "$home/F3-S3-output.tar.gz" ]
+[ "$status" -eq 0 ] && [ -s "$home/F3-S3-output.txt" ]
 check "override on a macOS that prints no grant line ends with the package" $?
 after baseline
 export_only PROBE_STOPS=1 fda
@@ -269,10 +315,10 @@ for clause in list read rename delete extra-change; do
     export CLAUSE="$clause"
     export_only RESULT=FAIL fda
     unset CLAUSE
-    finished && [ "$(tail -n 1 "$CALLS")" = check ] && tar -tzf "$home/F3-S3-output.tar.gz" | grep -q -- '-fda/summary.txt$'
+    finished && [ "$(tail -n 1 "$CALLS")" = check ] && packed | grep -q -- '-fda/summary.txt$'
     check "a FAIL of the clause $clause: last check, package, finished" $?
 done
-rm "$home/F3-S3-output.tar.gz"
+rm "$home/F3-S3-output.txt"
 run fda
 finished && calls ''
 check "no run follows a FAIL, and a missing package is made" $?
@@ -280,7 +326,7 @@ after baseline
 export RESULT=FAIL
 export_only MISTYPED=1 fda
 unset RESULT
-finished && tar -tzf "$home/F3-S3-output.tar.gz" | grep -q -- '-fda/summary.txt$'
+finished && packed | grep -q -- '-fda/summary.txt$'
 check "a FAIL and a wrong password at the last check: package, finished" $?
 after baseline
 export_only PROBE_BREAKS=FAIL fda
@@ -300,18 +346,18 @@ finished && grep -q '^CHANGED: ' "$home/kexat-screen/06-fda-check.txt"
 check "CHANGED after a probe: package, finished" $?
 new_home
 export_only CHECK=changed baseline
-finished && ! grep -q '^probe' "$CALLS" && [ "$(tar -tzf "$home/F3-S3-output.tar.gz" | wc -l)" -eq 2 ]
+finished && ! grep -q '^probe' "$CALLS" && [ "$(packed | wc -l)" -eq 2 ]
 check "CHANGED before the first probe: no probe, and the package holds what exists" $?
-rm "$home/F3-S3-output.tar.gz"
+rm "$home/F3-S3-output.txt"
 run baseline
 finished && calls ''
 check "no run follows CHANGED, and a missing package is made" $?
 new_home
 export CHECK=changed
-export_only TAR_FAILS=1 baseline
+export_only AWK_FAILS=1 baseline
 unset CHECK
-[ "$status" -eq 1 ] && ! grep -q '^PACKAGE: ' "$tmp/said.txt" && tail -n 1 "$tmp/said.txt" | grep -q '^REFUSED: .*by hand' &&
-    run baseline && [ "$status" -eq 1 ] && calls '' && tail -n 1 "$tmp/said.txt" | grep -q '^REFUSED: .*by hand'
+[ "$status" -eq 1 ] && ! grep -q '^PACKAGE: ' "$tmp/said.txt" && tail -n 1 "$tmp/said.txt" | grep -q '^REFUSED: .*guest.sh package' &&
+    run baseline && [ "$status" -eq 1 ] && calls '' && tail -n 1 "$tmp/said.txt" | grep -q '^REFUSED: .*guest.sh package'
 check "a package that is not whole is not reported as one" $?
 
 # ---- Checks and rights ----
@@ -328,11 +374,11 @@ check "the next call begins with a check" $?
 run fda
 run override
 [ -f "$home/kexat-screen/02-baseline-check.txt" ] && [ ! -s "$home/kexat-screen/02-baseline-check.txt" ] && [ "$status" -eq 0 ] &&
-    [ "$(tar -tzf "$home/F3-S3-output.tar.gz" | grep -c .)" -eq 18 ] && ! tar -tzf "$home/F3-S3-output.tar.gz" | grep -q '02-baseline-check'
+    [ "$(packed | grep -c .)" -eq 18 ] && ! packed | grep -q '02-baseline-check'
 check "the empty text of a step that was broken off stays out of the package" $?
 new_home
 export_only SETUP_FAILS=1 baseline
-finished && ! grep -qE 'check|probe' "$CALLS" && rm "$home/F3-S3-output.tar.gz" && run baseline && finished && calls ''
+finished && ! grep -qE 'check|probe' "$CALLS" && rm "$home/F3-S3-output.txt" && run baseline && finished && calls ''
 check "a setup that did not finish: package, finished, and nothing follows" $?
 new_home
 : >"$home/kexat-screen/01-baseline-setup.txt"

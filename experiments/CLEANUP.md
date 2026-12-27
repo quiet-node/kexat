@@ -26,7 +26,7 @@ commit='<commit>'
 folder="$(mktemp -d "$HOME/kexat-scripts.XXXXXX")" && cd "$folder" &&
 curl --proto '=https' -fsS --remote-name-all "https://raw.githubusercontent.com/quiet-node/kexat/$commit/experiments/{host.sh,verify-clean.sh,check-report.sh}" &&
 shasum -a 256 -c << 'EOF'
-a943c420ad2f5661abd4837ab74187bb4a1d011dc0c63cae3ebdc72d725a5b21  host.sh
+60245602c35253a729a3ddf14fd61d3672cd55020e2c38512977ae26c5249c77  host.sh
 731b8469a86d3be9cb0f32691225c7de9ee9be06d93c178b385a759144aeee00  verify-clean.sh
 de1072cf1d036e2398fe5865823e1161af678087236c784e18fbd731ac5f4c05  check-report.sh
 EOF
@@ -59,7 +59,7 @@ It stops if UTM is already on the Mac, and step 4.16 leaves UTM there. So before
   { find ~ /Applications /Library /Users/Shared -maxdepth 3 -print; pkgutil --pkgs; security dump-trust-settings; security dump-trust-settings -d; security dump-trust-settings -s; } 2>&1 | sort > ~/state-before.txt
   ```
 
-**The comparison,** which several checks ask for, is the same command written to `~/state-after.txt`, then `diff ~/state-before.txt ~/state-after.txt`. A line that starts with `>` is new since the run began. Each new line is either made by macOS or by a program that was there before, or it belongs to the run and is removed in its row. A message that a folder may not be read is in both files; open such a folder in Finder and look (rule 4). After a guest run, this makes the comparison, and every other check of section 4 that a command can make, and writes an answer sheet with one line for each row of section 3:
+**The comparison,** which several checks ask for, is the same command written to `~/state-after.txt`, then `diff ~/state-before.txt ~/state-after.txt`. A line that starts with `>` is new since the run began. Each new line is either made by macOS or by a program that was there before, or it belongs to the run and is removed in its row. A message that a folder may not be read is in both files; open such a folder in Finder and look (rule 4). After a guest run, this makes the comparison and the checks of section 4 that a command can make without your notes, and writes an answer sheet with one line for each row of section 3. These commands of section 4 it does not run, so type them yourself: `ls -A` for an external drive (step 4.3), `ls` for each path of the private note (steps 4.5, 4.7 and 4.10), `git status` in each clone (step 4.14), those for GitHub (step 4.20) and those for the report (step 4.21):
 
 ```sh
 /bin/sh ./host.sh after

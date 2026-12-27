@@ -102,7 +102,7 @@ The exact commands, in order, with the working directory of each:
 
 "Person" is the owner, who types the administrator password of the guest. "Anyone" is whoever sits at the guest. Minutes are estimates for planning, not criteria. No timing is measured here (PRD OQ-107). Use one Terminal window of the guest: `guest.sh` runs the root steps and the probe one after the other, and gives up the administrator right with `sudo -k` before each probe.
 
-`guest.sh` is started once for each of the three runs, in steps 5, 8 and 11, and it does steps 3, 6, 9 and 12 as part of them. It prints `DONE:` when the run is over. After any other ending read the last lines it printed: `GUEST FINISHED:` means that no further run starts in this guest; otherwise put right what the text names, then start the same run again. If the setup itself did not finish, use a new guest, as step 6 says.
+`guest.sh` is started once for each of the three runs, in steps 5, 8 and 11, and it does steps 3, 6, 9 and 12 as part of them. It prints `DONE:` when the run is over. After any other ending read the last lines it printed: `GUEST FINISHED:` means that `guest.sh` starts no further run in this guest, so go on with step 13 and with the table under "How to judge the runs"; otherwise put right what the text names, then start the same run again. If the setup itself did not finish, use a new guest, as step 6 says.
 
 **All the text of every script is saved,** by `guest.sh`, in a new file each time in `~/kexat-screen`, for example `03-baseline-probe.txt`. Only for a script that you start by hand, save it yourself before you go on: Shell, Export Text As, with the next number and a name of the same form. The line that says why a grant is `unproven` and the error of a failed control are not in the output files that step 13 copies, later steps quit Terminal, and the last step deletes the guest. Step 13 brings the saved text to the host.
 
@@ -162,11 +162,11 @@ The exact commands, in order, with the working directory of each:
    ```
 
 12. **Person, 1 minute, at the end of step 11.** `guest.sh` repeats step 6.
-13. **Person, 10 minutes.** `guest.sh` packs the results when the override run is done or the guest is finished, and prints a line that starts with `PACKAGE:`. The package holds the saved screen text, `environment.txt`, `checks.txt` and `summary.txt` of each run, and `targets.txt` of the baseline run. They hold no canary value. Leave the rest of the output in the guest. Only if no such line was printed, for example because the override grant stays `unproven` on 27.3 or later, make the package by hand in the guest:
+13. **Person, 10 minutes.** `guest.sh` packs the results when the override run is done or the guest is finished, and prints a line that starts with `PACKAGE:`. The package holds the saved screen text, `environment.txt`, `checks.txt` and `summary.txt` of each run, and `targets.txt` of the baseline run. They hold no canary value. Leave the rest of the output in the guest. The package is one plain text, `~/F3-S3-output.txt`: a byte of a file that is no plain text, such as an accent or an arrow key, stands there as `?`, and the files in the guest keep it. Only if no such line was printed, for example because the override grant stays `unproven` on 27.3 or later, or if a script was started by hand after it, make the package in the guest with these commands. `guest.sh` overwrites no package, so if `~/F3-S3-output.txt` is there already, first give it another name:
 
    ```bash
-   cd "$HOME"
-   COPYFILE_DISABLE=1 tar -czf F3-S3-output.tar.gz kexat-screen/*.txt kexat-spike-F3-S3/*/{environment,checks,summary}.txt kexat-spike-F3-S3/*-baseline/targets.txt
+   cd "$HOME/kexat-src/experiments/F3-S3"
+   /bin/bash ./guest.sh package
    ```
 
    Bring the file out in the way of step 16 of [QA/S-1](../QA-S-1/README.md): turn on Remote Login in the guest, in System Settings, General, Sharing. Then, from the test account on the host, in the folder of the scripts that were fetched and compared before step 1:
@@ -175,7 +175,7 @@ The exact commands, in order, with the working directory of each:
    /bin/sh ./host.sh results <guest address>
    ```
 
-   It asks for the account name and the computer name of the guest, adds both to `~/private-names.txt`, unpacks the files into `~/kexat-results` and names every file that is missing. After a FAIL, `CHANGED` or a setup that did not finish, the files of the runs that were not started are missing, and that is expected. For the results of a second guest, first rename `~/kexat-results`.
+   It asks for the account name and the computer name of the guest, adds both to `~/private-names.txt`, writes the files into `~/kexat-results` and names every file that is missing. It writes none of them if the package holds anything else than these texts, or more than 20 MB. After a FAIL, `CHANGED` or a setup that did not finish, the files of the runs that were not started are missing, and that is expected. For the results of a second guest, or a second package of the same guest, first rename `~/kexat-results`.
 
    Read the files, check that the screen text of every script is there, and copy them into "Raw outcome". Do not delete the guest before that is done.
 14. **Person, 2 minutes for the deletion; the other rows are not estimated.** Clean up: rows 1 to 4 of [CLEANUP.md](../CLEANUP.md) section 3 first, then delete the guest (row 5), then the other rows that name a guest run, and last its section 5. Before the first of these rows, fetch and compare the scripts again, as section 2 of that guide says. Deleting the guest removes only what the run made inside it. Each guest is used for one run of these steps only. The paper with its password is destroyed in row 17.
@@ -188,7 +188,7 @@ The exact commands, in order, with the working directory of each:
 | `fda` and `override` both show PASS for all four clauses, and `admin-verify.sh` printed `INTACT` after each | The criterion is met on that macOS version only |
 | Anything else: an INCONCLUSIVE clause (a refused snapshot mount included), an unproven grant, a missing run, `CHANGED` | The row stays open |
 
-After any FAIL copy the files as step 13 says, then do rows 1 to 5 as step 14 says, and use a new guest for the next run with the same private note, because the tree may have changed. The baseline record is in the old guest, so do steps 1 to 5 again in the new one, then step 6 for a fresh stamp, before you go on with the next run. `guest.sh` does not start `override` in a guest that has no complete `fda` run with a proven grant: after a FAIL in `fda`, or if its grant stays `unproven`, start `./run.sh override` there by hand, with the commands of step 6 before and after it. In the same way it does not start `fda` in a guest whose baseline ended with a FAIL: if the baseline of the new guest shows a FAIL again, start `./run.sh fda` and `./run.sh override` there by hand, each with the commands of step 6 before and after it.
+After any FAIL copy the files as step 13 says, then do rows 1 to 5 as step 14 says, and use a new guest for the next run with the same private note, because the tree may have changed. The baseline record is in the old guest, so do steps 1 to 5 again in the new one, then step 6 for a fresh stamp, before you go on with the next run. `guest.sh` does not start `override` in a guest that has no complete `fda` run with a proven grant: after a FAIL in `fda`, or if its grant stays `unproven`, start `./run.sh override` there by hand, with the commands of step 6 before and after it. In the same way it does not start `fda` in a guest whose baseline ended with a FAIL: if the baseline of the new guest shows a FAIL again, start `./run.sh fda` and `./run.sh override` there by hand, each with the commands of step 6 before and after it, although `guest.sh` has printed `GUEST FINISHED`. Save the text of every command that you start by hand, as said above the steps. The package that `guest.sh` made before these runs does not hold them: make it again as step 13 says before you go on.
 
 **Facts this method relies on**
 
@@ -207,7 +207,7 @@ After any FAIL copy the files as step 13 says, then do rows 1 to 5 as step 14 sa
 | Finder can rename and delete a folder of another account inside `open/` without a password | UNVERIFIED. If not, the Finder check of that verb is INCONCLUSIVE. |
 | Error numbers -128 (cancelled), -5000 and -10004 (no privilege) from Finder | VERIFIED (`MacErrors.h` of the installed macOS SDK, 2026-12-22). Which one Finder returns here is UNVERIFIED. |
 | Error number -1743 when macOS does not let Terminal send events to another app | VERIFIED (`AppleEvents.h` of the installed macOS SDK, 2026-12-22). That the Automation list then holds both apps under Terminal is UNVERIFIED. |
-| Terminal can save the text of its window with Export Text As, and the packed file can leave the guest through Remote Login and `scp` | UNVERIFIED |
+| Terminal can save the text of its window with Export Text As, and the package can leave the guest through Remote Login and `ssh` | UNVERIFIED |
 | `tmutil localsnapshot` works for an ordinary user in a guest with no backup disk | UNVERIFIED. If not, the snapshot check is INCONCLUSIVE. |
 | An ordinary user may mount a local snapshot | UNVERIFIED for macOS 15, 26 and 27. If macOS refuses, `list` and `read` stay INCONCLUSIVE, the row stays open and the maintainers decide from the record. |
 | Folders of Safari, Mail, Messages and the Time Machine settings file are closed without Full Disk Access and exist in a fresh guest | UNVERIFIED. The baseline run records it; fewer than two closed places leaves the grant unproven. |
