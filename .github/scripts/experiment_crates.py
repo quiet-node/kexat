@@ -149,7 +149,7 @@ def check_manifest(data):
 def check_list_manifest(data):
     """Stop unless the manifest of the crate list takes each dependency from crates.io, at one version, and holds nothing that names another source."""
     document = parse(data, "the manifest")
-    need(set(document) <= {"package", "workspace", "dependencies"} and document.get("workspace") == {}, "the manifest of the crate list holds more than a package, an empty workspace and dependencies")
+    need(set(document) <= {"package", "workspace", "dependencies"} and isinstance(document.get("package"), dict) and document.get("workspace") == {}, "the manifest of the crate list holds more than a package, an empty workspace and dependencies")
     dependencies = document.get("dependencies", {})
     need(isinstance(dependencies, dict) and all(
         isinstance(value, dict) and set(value) <= {"version", "default-features", "features"} and str(value.get("version", ""))[:1] == "=" and FULL_VERSION.fullmatch(value["version"][1:])
