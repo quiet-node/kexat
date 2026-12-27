@@ -39,10 +39,12 @@ noticed. Other code that `unittest` leaves out, such as a function that gets its
 the tests run, is not looked for. A returned value is not noticed in the function of a
 `FunctionTestCase`, nor when the file turns off the warning of Python for it while its tests
 run. Finding no shell test to run is a failure. A test has no time limit of its own, only that
-of the job. No test gets BASH_ENV or ENV, the variables that name a file for a shell to read
-first.
+of the job. No test gets a variable that can change what its commands are before its own checks: BASH_ENV
+and ENV, which name a file for a shell to read, SHELLOPTS, BASHOPTS, PERL5LIB, PERL5OPT and
+a function that bash exports.
 
-With --macos the run is that of the macOS job (ADR 0054, amendment of 2026-12-27). It runs the
+With --macos the run is that of the macOS job (ADR 0054, amendment of 2026-12-27 on the
+script tests of F3-S3 and of the host scripts). It runs the
 tests of ON_MACOS and no other, and NOT_RUN does not count. A test of the list that is missing
 fails the run. The other rules hold.
 
@@ -55,8 +57,8 @@ A new test is found by its name alone. The tests that do not run here are named 
 with the reason. A test that the base commit has and the checked-out commit lacks is a failure,
 so an intended removal needs a change of this file. The base commit is the newest one that BASE
 and the checked-out commit share, so a test that has just landed on the base branch is not taken
-for a removed one. One failed test does not stop the others. Each run that can compare the two
-commits prints every test that it does not run, with the reason.
+for a removed one. One failed test does not stop the others. Each run without --macos that can compare
+the two commits prints every test that it does not run, with the reason.
 
 This file runs only on a GitHub-hosted runner, because nothing under `experiments/` may be
 executed on a development machine (ADR 0042, amendment of 2026-12-25). That amendment and
@@ -77,6 +79,7 @@ import sys
 import tempfile
 import tokenize
 import tomllib
+from collections import Counter
 from pathlib import Path
 
 MACOS = "it tests scripts written for macOS and calls macOS programs"
@@ -100,8 +103,10 @@ NO_CARGO = "no accepted record admits cargo and outside packages for this job (A
 NO_RESULT = "A green run is no spike result, no checked test vector and no evidence for the cryptography gate (ADR 0042)."
 SHELLS = {b"#!/bin/sh": "sh", b"#!/bin/bash": "bash"}
 REGULAR = (b"100644", b"100755")
-# A shell reads the file that one of these names before a script, and so before the checks of a test.
-STARTUP_FILES = ("BASH_ENV", "ENV")
+# What a test never gets: each can change what its commands are before its own checks. BASH_FUNC_ starts the
+# name under which bash exports a function.
+NOT_FOR_A_TEST = ("BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "PERL5LIB", "PERL5OPT")
+EXPORTED_FUNCTION = "BASH_FUNC_"
 FOLDER = b"040000"
 # The line break, the tab, printable ASCII and the one other letter that the files use.
 PLAIN = r"\n\t -~\u00e9"
@@ -249,6 +254,14 @@ def shown(path):
     return NOT_PLAIN_IN_PATH.sub(lambda other: f"{{U+{ord(other[0]):04X}}}", path)
 
 
+def case_twins(commit):
+    """Return the paths of a commit, folders too, that differ only in case from another one."""
+    command = ["git", "ls-tree", "-r", "-t", "-z", "--name-only", "--full-tree", commit]
+    paths = [os.fsdecode(path) for path in subprocess.run(command, stdout=subprocess.PIPE, check=True).stdout.split(b"\0")[:-1]]
+    count = Counter(path.casefold() for path in paths)
+    return sorted({path for path in paths if count[path.casefold()] > 1})
+
+
 def shell_of(path):
     """Return the shell that the first line of a script names, or raise ValueError."""
     with open(path, "rb") as file:
@@ -273,7 +286,7 @@ def run(command):
     try:
         with subprocess.Popen(
             command,
-            env={name: value for name, value in os.environ.items() if name not in STARTUP_FILES},
+            env={name: value for name, value in os.environ.items() if name not in NOT_FOR_A_TEST and not name.startswith(EXPORTED_FUNCTION)},
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -325,6 +338,8 @@ def main():
         return 2
     try:
         head = files("HEAD")
+        # macOS keeps one file for two paths that differ only in case, so a test of the list could be another one.
+        twins = case_twins("HEAD") if macos else []
         shared = subprocess.run(["git", "merge-base", arguments[0], "HEAD"], stdout=subprocess.PIPE, check=True, text=True).stdout.strip()
         gone = sorted(set(tests_in(files(shared))) - set(head))
     except (OSError, subprocess.CalledProcessError):
@@ -343,6 +358,9 @@ def main():
         except (OSError, ValueError) as error:
             print(f"::error::{shown(path)} {error}")
             refused += 1
+    for path in twins:
+        print(f"::error::{shown(path)} differs only in case from another path, and macOS keeps one of the two.")
+        refused += 1
     if refused:
         print(f"No test was started, because {REFUSED}.")
     workspaces = workspaces_in(head)  # Read before a test can change them.

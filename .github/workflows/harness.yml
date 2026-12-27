@@ -10,7 +10,7 @@
 #
 # Owed, not built here: ADR 0047 item 1 puts a review-record check inside the required check. It is not built yet because the reviewer identity is not settled (ADR 0047 item 5); until it exists, the CTO session confirms by process that each round came from a session it started (ADR 0047, amendment "merges by the CTO session"). The maintainer-approval mechanism for removing or weakening gate evidence (ADR 0047 item 6) is owed too, with the agent-identity ticket, so the gate-evidence job fails on any finding until it exists.
 #
-# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047 item 7; required there for harness_paths.py, applied here to every check). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library.
+# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047 item 7; required there for harness_paths.py, applied here to every check). The jobs script-tests, experiment-tests and experiment-tests-macos are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library.
 #
 # Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25); untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
 #
@@ -450,8 +450,8 @@ jobs:
       - name: Test the experiment scripts
         run: python3 -I .github/scripts/run_experiment_tests.py "$BASE"
 
-  # The script tests that need macOS (ADR 0054, amendment of 2026-12-27). A green run is no spike result. PATH holds the
-  # folders of macOS alone, so that the tests find the shell and the programs of the system.
+  # The script tests that also run on macOS (ADR 0054, amendment of 2026-12-27 on the script tests of F3-S3 and of the
+  # host scripts). A green run is no spike result. PATH holds the folders of macOS alone, so that the tests find the shell and the programs of the system.
   experiment-tests-macos:
     name: experiment-tests-macos
     needs: range
@@ -476,7 +476,7 @@ jobs:
           if sys.version_info[:2] < (major, minor):
               print("::error::python3 is older than the minimum the harness scripts need.")
               sys.exit(1)'
-      - name: Test the experiment scripts that need macOS
+      - name: Test the experiment scripts on macOS
         run: |
           /bin/bash --version
           python="$(command -v python3)"

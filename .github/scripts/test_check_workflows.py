@@ -67,7 +67,7 @@ MACOS_TESTS_JOB = (
     EXPERIMENT_JOB.partition("      - name: Test the experiment scripts\n")[0]
     .replace("name: experiment-tests\n", "name: experiment-tests-macos\n")
     .replace("runs-on: ubuntu-24.04\n", "runs-on: macos-26\n")
-    + """      - name: Test the experiment scripts that need macOS
+    + """      - name: Test the experiment scripts on macOS
         run: |
           /bin/bash --version
           python="$(command -v python3)"

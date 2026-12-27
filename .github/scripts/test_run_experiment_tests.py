@@ -144,17 +144,26 @@ class ScriptTests(ExperimentTests):
         status, output = self.run_check()
         self.assertEqual(status, 0, output)
 
-    def test_no_test_gets_a_start_up_file_of_the_shell(self):
-        # A file that BASH_ENV or ENV names runs before a script and can change what its commands are.
+    def test_no_test_gets_a_variable_that_changes_what_a_shell_or_perl_runs(self):
+        # Each of these can change what the commands of a script are, before the checks of its test.
         self.write("startup", 'echo "FAILED: the start-up file ran"\n')
-        script = '#!/bin/{}\n[ -z "${{BASH_ENV+set}}${{ENV+set}}" ] && echo "ok: neither is set" || echo "FAILED: one is set"\n'
-        self.write("experiments/test-a.sh", script.format("sh"))
-        self.write("experiments/test-b.sh", script.format("bash"))
-        self.write("experiments/test_c.py", "import os\nimport unittest\n\n\nclass C(unittest.TestCase):\n    def test_c(self):\n        self.assertEqual({'BASH_ENV', 'ENV'} & set(os.environ), set())\n")
         startup = str(self.root / "startup")
-        with mock.patch.dict(os.environ, {"BASH_ENV": startup, "ENV": startup}):
+        changes = {
+            "BASH_ENV": startup,
+            "ENV": startup,
+            "BASH_FUNC_echo%%": '() { command echo "FAILED: the exported function ran"; }',
+            "SHELLOPTS": "noglob",
+            "BASHOPTS": "nocasematch",
+            "PERL5LIB": str(self.root),
+            "PERL5OPT": "-MKexatNone",
+        }
+        self.write("experiments/test-a.sh", '#!/bin/sh\necho "ok: ran"\n')
+        self.write("experiments/test-b.sh", '#!/bin/bash\necho "ok: ran"\n')
+        self.write("experiments/test_c.py", f"import os\nimport unittest\n\n\nclass C(unittest.TestCase):\n    def test_c(self):\n        self.assertEqual({set(changes)!r} & set(os.environ), set())\n")
+        with mock.patch.dict(os.environ, changes):
             status, output = self.run_check()
         self.assertEqual(status, 0, output)
+        self.assertNotIn("FAILED", output)
         self.assertIn("3 passed, 0 failed, 0 not run", output)
 
     def test_output_that_is_no_text_and_names_no_failed_check_passes(self):
@@ -394,6 +403,18 @@ class MacosTests(ExperimentTests):
         status, output = self.run_macos()
         self.assertEqual(status, 1, output)
         self.assertIn("2 passed, 1 failed, 0 not run", output)
+
+    def test_two_paths_that_differ_only_in_case_start_no_test(self):
+        # macOS keeps one file for both, so the test of the list could be the other one.
+        for twin in ("experiments/f3-s3/test-scripts.sh", "experiments/f3-s3/other", "Experiments/other"):
+            with self.subTest(twin=twin):
+                self.listed()
+                self.write(twin, PASSES)
+                status, output = self.run_macos()
+                self.assertEqual(status, 1, output)
+                self.assertIn("differs only in case from another path", output)
+                self.assertIn("0 passed, 0 failed, 3 not run", output)
+                (self.root / twin).unlink()
 
     def test_a_refused_file_starts_no_listed_test(self):
         self.listed()
