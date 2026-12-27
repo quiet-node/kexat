@@ -1,4 +1,4 @@
-# Writes a new lock file for one of the two experiment workspaces that ADR 0044 admits hosted builds for, or for the crate list of ADR 0045, to the log of the job, and commits nothing (ADR 0054, amendment of 2026-12-25, "Lock-file job"). It is started by hand on the branch that holds the workspace. The typed values reach the script only as variables, and the script runs as main has it.
+# Writes a new lock file for one of the two experiment workspaces that ADR 0044 admits hosted builds for, or for the crate list for ADR 0045 (pull request #405), to the log of the job, and commits nothing (ADR 0054, amendment of 2026-12-25, "Lock-file job", and amendment of 2026-12-27). It is started by hand on the branch that holds the workspace. The typed values reach the script only as variables, and the script runs as main has it.
 name: Experiment lock file
 
 on:
@@ -13,7 +13,7 @@ on:
           - experiments/SA-S-12
           - third_party/crypto-crates/lock
       updates:
-        description: Versions to set after the lock file is made, from the tables of ADR 0044, or of ADR 0045 for third_party/crypto-crates/lock, as name@current=new with spaces between them
+        description: Versions to set after the lock file is made, from the tables of ADR 0044, or of the crate list for ADR 0045 for third_party/crypto-crates/lock, as name@current=new with spaces between them
         required: false
         type: string
 

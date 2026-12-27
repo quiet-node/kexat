@@ -168,6 +168,17 @@ class Places(Cases):
             self.refused("the manifest has no [workspace] table of its own", ec.check_manifest, text)
         self.refused("the manifest is not valid TOML", ec.check_manifest, b"[workspace")
 
+    def test_manifest_of_the_crate_list(self):
+        good = '[package]\nname = "crate-list"\n[workspace]\n[dependencies]\nsha2 = { version = "=0.11.3", default-features = false, features = ["zeroize"] }\n'
+        ec.check_list_manifest(good.encode())
+        more = "the manifest of the crate list holds more than a package, an empty workspace and dependencies"
+        for text in (good + "[patch.crates-io]\n", good + "[replace]\n", good + "[build-dependencies]\n", good + "[target.a.dependencies]\n", swap(good, "[workspace]\n", '[workspace]\nmembers = ["../x"]\n')):
+            self.refused(more, ec.check_list_manifest, text.encode())
+        version = 'version = "=0.11.3"'
+        for other in (version + ', git = "https://x.invalid/a"', version + ', path = "../x"', version + ', registry = "x"', 'version = "0.11.3"', 'path = "../x"'):
+            self.refused("a dependency of the crate list is not one version from crates.io", ec.check_list_manifest, swap(good, version, other).encode())
+        self.refused("a dependency of the crate list is not one version from crates.io", ec.check_list_manifest, (good + 'sha1 = "=0.11.0"\n').encode())
+
     def test_typed_values(self):
         self.assertEqual(ec.read_typed(FOLDER, " cc@1.2.60=1.2.50\nwasi@0.11.0+wasi-snapshot-preview1=0.11.1+wasi-snapshot-preview1 "),
                          [("cc@1.2.60", "1.2.50"), ("wasi@0.11.0+wasi-snapshot-preview1", "0.11.1+wasi-snapshot-preview1")])
