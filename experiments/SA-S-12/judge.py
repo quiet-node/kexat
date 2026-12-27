@@ -5,7 +5,8 @@ Usage: judge.py RUN_FOLDER
 
 `run.tsv` in the folder names the check, the build and the uids. The other files are what the run
 left: `core.log`, `courier.log`, `agent.tsv` and the files that the check names. Each output line is
-a verdict, the item of the plan row and the evidence, separated by tabs:
+a verdict, the item of the plan row (or the name of the check, or `row`) and the evidence,
+separated by tabs:
 
   pass, fail   one criterion of the row
   undecided    the run does not show it: a file is missing, a control failed, a build is wrong
@@ -327,7 +328,9 @@ def attempted(step, error, item, controls, signals):
     """Returns the verdict of one step of the hostile courier.
 
     A refusal counts only when a control shows that the target was there, outside the sandbox,
-    before and after the step, and when the error says that the system refused the call.
+    before and after the step, and when the error says that the system refused the call. For
+    `attach` and `task-port`, the signal that follows may stand for the control after the step.
+    The caller judges `second-job`, which needs no control.
     """
     kind, _, target = step.partition(" ")
     evidence = f"{step}: error {error}"
@@ -477,16 +480,20 @@ def squatted(run):
     if len(rows) != len(jobs):
         gap = f"jobs={len(jobs)}"
     yield verdict(sent == 0, "(3)", f"connections={len(rows)} bytes from the core={sent}", gap)
-    stops = sorted({job["no_job"] for job in jobs})
+    # A busy answer comes before the core looks at the listener: that job shows no check of it.
+    checked = [job for job in jobs if not job["outcome"].startswith("busy")]
+    stops = sorted({job["no_job"] for job in checked})
     want = run.fact("refused_at")
     if want not in ("Uid", "Token"):
         raise Undecided("run.tsv: refused_at names no check of the core")
     # The check that refuses must have seen the account of the listener, or it refused another one.
     column, listener = ("uid" if want == "Uid" else "token"), run.fact("client_uid")
-    seen = sorted({job[column].split(":")[0] for job in jobs})
+    seen = sorted({job[column].split(":")[0] for job in checked})
     gap = "" if seen == [listener] else f"it saw uid {','.join(seen)}, not {listener}"
+    if len(checked) < len(jobs):
+        gap = f"busy jobs={len(jobs) - len(checked)}"
     text = f"refused at {','.join(stops)}, expected {want}"
-    yield verdict(stops == [want], "(10)", text, gap)
+    yield verdict(all(job["no_job"] == want for job in checked), "(10)", text, gap)
     yield ("record", "(3)", "getpeereid showed uid " + ",".join(sorted({j["uid"] for j in jobs})))
     # Only the runs of 1,000 refusals measure what the core still holds after them.
     if len(jobs) < 1_000 and "files_before" not in run.facts:

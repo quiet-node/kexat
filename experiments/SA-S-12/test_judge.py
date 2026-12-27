@@ -367,6 +367,10 @@ class JudgeTest(unittest.TestCase):
         self.assert_bad("squatted", files(0, "-"), refused_at="Uid")
         self.assert_open("squatted", files(0, connections=0), refused_at="Uid")
         self.assert_open("squatted", files(0))
+        busy = files(0, connections=2)
+        busy["core.log"].append(job(1, uid="-", token="-", outcome="busy Waited"))
+        self.assert_open("squatted", busy, refused_at="Uid")
+        self.assertNotIn("fail", self.words("squatted", busy, refused_at="Uid"))
         ended = files(0)
         ended["squat.tsv"] = ["9\t0\tConnectionReset"]
         self.assert_good("squatted", ended, refused_at="Uid")

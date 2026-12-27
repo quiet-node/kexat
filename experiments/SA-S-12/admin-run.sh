@@ -593,7 +593,7 @@ run_phases() {
   local watcher
   serve_good
   serve_update keep
-  # The filter passes and logs each packet that a socket of the core's uid sends.
+  # The filter passes and logs each TCP and UDP packet that a socket of the core's uid sends.
   {
     cat /etc/pf.conf &&
       echo "pass out log proto tcp all user $CORE_UID flags any no state" &&
@@ -738,14 +738,15 @@ undo() {
   fi
   if [ -n "${PF:-}" ]; then
     pfctl -f /etc/pf.conf || left "the packet filter can still have the rules of the check"
-    if [ "$PF" != Enabled ]; then pfctl -d; fi
-    ifconfig pflog0 destroy
+    if [ "$PF" != Enabled ]; then pfctl -d || left "the packet filter can still be on"; fi
+    ifconfig pflog0 destroy || left "the interface pflog0 can still be there"
   fi
   if [[ -e $ROOT/test/hosts ]]; then
     cat "$ROOT/test/hosts" >"$HOSTS" && rm -f "${ROOT:?}/test/hosts" || left "$HOSTS is not as before"
   fi
   courier_folder root || left "the folder of the courier's socket is not as before"
-  rm -f "${DAEMONS:?}/${LABEL:?}.core.plist" "${DAEMONS:?}/${LABEL:?}.courier.plist"
+  rm -f "${DAEMONS:?}/${LABEL:?}.core.plist" "${DAEMONS:?}/${LABEL:?}.courier.plist" ||
+    left "a job file of the check can still be in $DAEMONS"
   # A finished run was searched before it got its run.tsv.
   if [[ -d $OUT && ! -e $OUT/run.tsv ]] && ! no_value_in_records; then
     echo "NOTE | $CHECK | the files of this run can hold the throwaway value: do not take $OUT out of the guest"

@@ -328,6 +328,13 @@ for program in ifconfig networksetup pfctl; do
   fails_to_take_back "$program() { return 1; }"
   check "admin-run.sh lets no run start after one whose cleanup failed at $program" $?
 done
+for failing in 'pfctl() { [ "$1" != -d ]; }' 'ifconfig() { [ "$1" != pflog0 ]; }'; do
+  calls_of "$failing; PF=Disabled; undo" >/dev/null
+  grep -q '^NOTE | genuine | .*delete this guest' "$tmp/answer"
+  check "admin-run.sh says that the packet filter is not as before: ${failing%%(*}" $?
+done
+fails_to_take_back 'rm() { [[ $* != *.plist* ]]; }'
+check "admin-run.sh lets no run start after one that left a job file" $?
 echo saved >"$tmp/test/hosts" || exit 2
 fails_to_take_back 'cat() { return 1; }'
 check "admin-run.sh lets no run start after one that left the host names changed" $?
