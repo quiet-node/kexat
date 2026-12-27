@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -458,6 +459,38 @@ class HarnessTest(unittest.TestCase):
         comment, _, lines = LOCK_FILE.read_text(encoding="utf-8").partition("\n")
         self.assertRegex(comment, "^# [ -~]+$")
         self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", lines), LOCK_FILE_WORKFLOW)
+
+    def test_a_job_that_takes_a_script_from_a_commit_takes_the_shared_module_too(self):
+        text = HARNESS.read_text(encoding="utf-8")
+        steps = re.findall(r"(?m)^          SCRIPT: (\S+)\n        run: \|\n((?:          [ -~]*\n)+)", text)
+        steps = [(script, run) for script, run in steps if "git cat-file blob" in run]
+        self.assertTrue(steps)
+        self.assertEqual(text.count('> "$RUNNER_TEMP/check.py"'), 2 * len(steps))
+        stub = "import os, sys\nsys.path.append(os.path.dirname(os.path.abspath(__file__)))\nfrom log_text import WHO\nprint('ran', WHO)\n"
+        helper = ".github/scripts/log_text.py"
+        for script, run in steps:
+            with self.subTest(script), tempfile.TemporaryDirectory() as root:
+                repo = Repo(Path(root))
+                old = {script: "print('ran old')\n"}
+                new = {script: stub, helper: "WHO = 'head'\n"}
+                cases = (
+                    ("both at the base", {script: stub, helper: "WHO = 'base'\n"}, new, "ran base"),
+                    ("first introduction of both", {"README.md": "x\n"}, new, "ran head"),
+                    ("first introduction of the module", old, new, "ran old"),
+                )
+                for name, base_files, head_files, expected in cases:
+                    with self.subTest(name), tempfile.TemporaryDirectory() as temp:
+                        env = dict(
+                            ENV, SCRIPT=script, BASE=repo.build(base_files), HEAD=repo.build(head_files),
+                            RUNNER_TEMP=temp, EVENT="pull_request", GITHUB_EVENT_PATH=os.devnull,
+                        )
+                        result = subprocess.run(
+                            ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", textwrap.dedent(run)],
+                            cwd=root, env=env, capture_output=True, timeout=120,
+                        )
+                        output = (result.stdout + result.stderr).decode("utf-8", "replace")
+                        self.assertEqual(result.returncode, 0, output)
+                        self.assertEqual(output.splitlines()[-1], expected, output)
 
     def test_both_workflows_use_the_same_pinned_checkout_and_no_other_action(self):
         # Outside the scripts every line is a comment or a plain key, so no quoted or escaped key can hide an action.
