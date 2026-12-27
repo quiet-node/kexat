@@ -616,3 +616,27 @@ Evidence:
 - `rustup` 1.29.3 takes the name of a toolchain or an absolute path as the value of `RUSTUP_TOOLCHAIN`: VERIFIED 2026-12-27 by reading (`rust-lang/rustup`, tag `1.29.3`, `src/config.rs`, `src/toolchain/names.rs`).
 - A job of this repository for `macos-26` that had nothing to build waited 15 minutes without getting a runner and was then cancelled: VERIFIED 2026-12-27 (run 52049587483, job `experiment-crates-macos`).
 - The file paths on a GitHub-hosted runner are not static, and a job that is run again alone can use the outputs that other jobs had in the earlier attempt: VERIFIED 2026-12-27 (`github/docs`, commit `4810584f`, `content/actions/reference/runners/github-hosted-runners.md` and `content/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs.md`).
+
+## Amendment (2026-12-27): `bash` for the test of the host script in the Linux job
+
+Proposed 2026-12-27. It is accepted under PRD PD-112 with the CTO session's approval comment that names the head commit of the pull request that adds this section, and has no effect before that. Everything above stays as written and is read with this amendment.
+
+`experiments/test-host.sh` runs in the Linux job under the amendment of 2026-12-25 on tests of experiment code on Linux, and starts its copy of `experiments/host.sh` with the `sh` of the image. Condition 1 of the ADR 0042 amendment of 2026-12-25 asks that a test stops when a stand-in is missing. A test therefore has to learn of a name that has no stand-in, also when the call discards its error text. The `sh` of the image has no function that runs for such a name. `bash` 4 or newer has one: it runs `command_not_found_handle`.
+
+**Decision.** One use is added to the table of image programs of that amendment, for what is named here and no other.
+
+| Image program | Test | Used for |
+|---|---|---|
+| `bash` | `test-host.sh` | Runs the copy of `host.sh` in its POSIX mode, with a function for a name that has no stand-in |
+
+The change of the test comes after this amendment is accepted.
+
+**Options not taken.** A search of the script's text for command names, which the test has, does not find every call. Taking the test out of the job would lose its other checks.
+
+**Consequences.** The cases of the test will no longer run the script under the `sh` of the image. The changed test reads `host.sh` with `sh -n` first, which keeps that shell's check of the syntax and not its behaviour when the script runs. `host.sh` is written for the `sh` of macOS, which is `bash`.
+
+**Evidence.**
+
+- `command_not_found_handle` is new in `bash` 4.0: VERIFIED 2026-12-27 (the NEWS file of bash, `https://tiswww.case.edu/php/chet/bash/NEWS`).
+- The image list of `ubuntu-24.04` names Bash 5.2.21: VERIFIED 2026-12-25 (evidence of the amendment on tests of experiment code on Linux).
+- That the function also runs in the POSIX mode of `bash` is UNVERIFIED until the changed test has a case that shows it.
