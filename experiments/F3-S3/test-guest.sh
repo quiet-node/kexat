@@ -183,11 +183,12 @@ done
 [ "$failures" -eq 0 ] || exit 1
 
 # A name for which there is no stand-in: bash 4 or newer calls this function also where the call discards its error
-# text, and the run then ends the test. bash 3.2 of macOS has no such function: there the pinned files and the
-# reading stand.
+# text, and the run then ends the test. It does not see a name that holds a slash, that exec starts or that a program
+# other than bash starts. bash 3.2 of macOS has no such function: there the pinned files and the reading stand.
 export MISSING="$tmp/missing"
 command_not_found_handle() {
     printf '%s\n' "$1" >>"$MISSING"
+    printf '%s: command not found\n' "$1" >&2
     return 127
 }
 export -f command_not_found_handle

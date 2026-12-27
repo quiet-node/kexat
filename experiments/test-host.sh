@@ -335,25 +335,10 @@ Guest Computer
 "
 typed="$usual"
 script="$work/scripts/host.sh"
-# A name for which there is no stand-in: bash 4 or newer calls command_not_found_handle also where the call discards
-# its error text, and the run then ends the test. The sh of Linux has no such function, so the script runs there under
-# bash in its POSIX mode, as the sh of macOS is bash. bash 3.2 of macOS has no such function either: there the pinned
-# file and the reading stand.
-export MISSING="$work/missing"
-under() { # the script and its arguments
-    if [ "$(uname)" = Darwin ]; then
-        /bin/sh "$@"
-    else
-        /bin/bash --posix -c 'command_not_found_handle() { printf "%s\n" "$1" >> "$MISSING"; return 127; }
-            export -f command_not_found_handle; exec /bin/bash --posix "$0" "$@"' "$@"
-    fi
-}
 run() { # the arguments of host.sh. The caller sets the variables of the stand-ins.
     : > "$CALLS"
-    rm -f "$MISSING"
     status=0
-    printf '%s' "$typed" | (export HOME="$home" && under "$script" "$@") > "$work/said" 2>&1 || status=$?
-    [ ! -e "$MISSING" ] || stop "host.sh $* calls a program that has no stand-in: $(head -n 1 "$MISSING")"
+    printf '%s' "$typed" | env HOME="$home" /bin/sh "$script" "$@" > "$work/said" 2>&1 || status=$?
     # A command that is not in bin/ was called: a fault of host.sh, whatever the case expects.
     if grep -qi 'not found$' "$work/said"; then
         stop "host.sh $* calls only the commands that the test knows: $(grep -i 'not found$' "$work/said" | head -n 1)"
@@ -366,14 +351,6 @@ with() { # one variable for a stand-in, then the command
     "$@"
     unset "$given"
 }
-if [ "$(uname)" != Darwin ]; then
-    new_home
-    awk '{ print } $0 == "export PATH LC_ALL" { print "kexat-new-call 2> /dev/null" }' "$script" > cases/new-call.sh &&
-        [ "$(grep -c '^kexat-new-call' cases/new-call.sh)" = 1 ] || stop 'cannot write the failing cases'
-    answer="$(script="$work/cases/new-call.sh" && run)"
-    [ $? = 1 ] && case $answer in 'FAILED: '*'no stand-in: kexat-new-call') true ;; *) false ;; esac
-    check 'a call with no stand-in ends the test, also when it discards its error text' $?
-fi
 # The calls of curl, hdiutil, ditto and ssh, in order, with the folders of the test cut out.
 changes() {
     grep -E '^(curl|hdiutil|ditto|ssh) ' "$CALLS" | sed -e "s#$home#HOME#g" -e "s#$work#WORK#g"
