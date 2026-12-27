@@ -1,7 +1,7 @@
 """The check that no prebuilt object file is linked into an experiment build with TLS (ADR 0044, amendment of 2026-12-25, "How a build shows that no prebuilt object file is linked").
 
 run_experiment_crates.py calls it. It covers the fetched packages and what their build scripts write and link, not Rust's own standard library or the system SDK.
-Limits: in the fetched packages it finds the formats of OBJECT below and no other. It does not see a file that a build script changed, took out of anything but a plain archive in a package, or wrote outside its output folder; a linker input that is not named like a library (the source of a crate can name one) or that comes from a folder in a variable that the linker reads (a build script can set one); an object file inside the data of an accepted member, to which the symbol table of the archive points; or a program of a documentation test, which Cargo's messages do not name. Only the reading of the packages and the entry on main stand against those cases.
+Limits: in the fetched packages it finds the formats of OBJECT below and no other. It does not see a file that a build script changed, took out of anything but a plain archive in a package, or wrote outside its output folder; a linker input that is not named like a library (the source of a crate can name one) or that comes from a folder in a variable that the linker reads (a build script can set one); an object file inside the data of an accepted member, to which the symbol table of the archive points; or a program of a documentation test, which Cargo's messages do not name.
 """
 
 import hashlib

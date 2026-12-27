@@ -216,7 +216,7 @@ def check_provider(output):
 
 
 def check_features(manifests, command_lines):
-    """Stop when a manifest (path to bytes) or a command line gives rustls other features than ADR 0044, "Every build", fixes; the lock file does not show that."""
+    """Stop when a manifest (path to bytes) or a command line gives rustls other features than ADR 0044, "Every build", fixes."""
     documents = {path: parse(data, path) for path, data in manifests.items()}
 
     def dependencies(document):
