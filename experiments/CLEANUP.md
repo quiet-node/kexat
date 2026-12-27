@@ -26,7 +26,7 @@ commit='<commit>'
 folder="$(mktemp -d "$HOME/kexat-scripts.XXXXXX")" && cd "$folder" &&
 curl --proto '=https' -fsS --remote-name-all "https://raw.githubusercontent.com/quiet-node/kexat/$commit/experiments/{host.sh,verify-clean.sh,check-report.sh}" &&
 shasum -a 256 -c << 'EOF'
-c204d9006a909200f107c5341cde5d0181928f758fe14003709404b428ae7d3d  host.sh
+1325df7b726197a28270672eb76db51175d7d7aca220021e9edeab752a7de3d2  host.sh
 731b8469a86d3be9cb0f32691225c7de9ee9be06d93c178b385a759144aeee00  verify-clean.sh
 de1072cf1d036e2398fe5865823e1161af678087236c784e18fbd731ac5f4c05  check-report.sh
 EOF
@@ -236,7 +236,7 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
 
 ## 5. The end check
 
-1. After a host run or a guest run, run the read-only check script in the test account, in the folder of the scripts that were fetched and compared after the run, as section 2 says; only exit status 0 is accepted there. If they were not, do that first. `host.sh after` runs the same check and writes its text into the answer sheet; its last run, after all removals, counts as this step.
+1. After a host run or a guest run, run the read-only check script in the test account, in the folder of the scripts that were fetched and compared after the run, as section 2 says; only exit status 0 is accepted there. If they were not, do that first. `host.sh after` runs the same check and writes its text into the answer sheet; its last run, after all removals, counts as this step if it saved the answer sheet.
 
    ```sh
    /bin/sh ./verify-clean.sh -p invalid.kexat.spike -r '/Library/Application Support/KexatSpike' -a _kxspike -a _kxspike-parse -a _kxspike-courier

@@ -40,19 +40,19 @@ check "the copy differs from host.sh in the three lines for the test, and finds 
 
 # ---- Ordinary tools, by name ----
 # Beside these the copy finds only the stand-ins below. Each is the real one. If NTH_FAILS is
-# "<tool> <n>", the calls of that tool are counted in the file "count", and call n fails without
-# a word. Only the shell itself does this, so that it adds no call.
+# "<tool> <n>", the calls of that tool are counted in the file "count", and call n does its work
+# and then fails: only its exit status tells. The shell itself counts, so that it adds no call.
 cat > counted <<'EOF'
 if [ "${NTH_FAILS%% *}" = "$tool" ]; then
     calls=0
     [ ! -s "$WORK/count" ] || read -r calls < "$WORK/count"
     calls=$((calls + 1))
     echo "$calls" > "$WORK/count"
-    [ "$calls" -ne "${NTH_FAILS#* }" ] || exit 2
+    [ "$calls" -ne "${NTH_FAILS#* }" ] || { "$real" "$@"; exit 2; }
 fi
 EOF
 for tool in awk cat dirname grep head mkdir sed sort tail tr wc; do
-    printf '#!/bin/sh\ntool=%s\n. "$WORK/counted"\nexec "%s" "$@"\n' "$tool" "$(command -v "$tool")" > "bin/$tool"
+    printf '#!/bin/sh\ntool=%s real="%s"\n. "$WORK/counted"\nexec "$real" "$@"\n' "$tool" "$(command -v "$tool")" > "bin/$tool"
     chmod +x "bin/$tool"
 done
 
@@ -330,7 +330,7 @@ prepared() { # a home in which "before" has run and the disk image is deleted
     [ "$status" -eq 0 ] || check "the preparation of a case" 1
     rm -f "$home/UTM.dmg"
 }
-# Call 1 of a tool fails without a word, then call 2, and so on, until a run makes no such call.
+# Call 1 of a tool fails after its work, then call 2, and so on, until a run makes no such call.
 # Each of these runs has to stop and to leave no answer sheet; the last one, in which nothing
 # failed, ends with the status $good. Sets "used" to the tools that were called.
 tools_fail() { # the command that makes the home ready again, then the arguments of host.sh
@@ -849,6 +849,7 @@ an empty last file|empty: .*-override/summary.txt|sed -i 'N;$!P;$!D;s/.*\n//' ho
 a line before the first name|unexpected line: :x|sed -i '1i :x' hostile.txt
 a line without its mark|unexpected line: text|sed -i '2s/^://' hostile.txt
 no END|the last line is not END|sed -i '$d' hostile.txt
+no file|.* no file is in it|echo END > hostile.txt
 an END without a line end|the last line does not end|truncate -s -1 hostile.txt
 a line after END|after END: :x|echo :x >> hostile.txt
 an escape character|STOP: .* no plain text|printf ':\033[2J\n' >> hostile.txt
@@ -1063,6 +1064,8 @@ export KNOWN=known KEYCHAIN=0 IDENTITIES=1 'RECEIPTS=com.apple.pkg.Core\ninvalid
     'FIND=state;/Library/LaunchDaemons/x.plist;/a/b: Permission denied\nfind: /c/d: Input/output error'
 good=1
 tools_fail fresh_after after
+[ "$used" = ' awk cat dirname grep sed sort tr' ]
+check "after with findings was tried with a failure of each tool that it calls:$used" $?
 unset KNOWN KEYCHAIN IDENTITIES RECEIPTS FIND
 fetched
 with 'TRUST_SAYS=The trust settings cannot be read.' run after

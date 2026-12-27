@@ -459,8 +459,8 @@ check "a setup whose text could not be searched does not end the use of the gues
 
 # ---- Each call of a tool fails once ----
 # Call 1 of a tool fails, then call 2, and so on, until a run makes no such call. Each of these
-# runs has to end with a refusal that names the failure, without a package and without DONE. The
-# last one, in which nothing failed, ends as the row says. A row holds the modes that ran before,
+# runs has to end with a refusal that names the failure, without DONE and without a package that
+# holds anything. The last one, in which nothing failed, ends as the row says. A row holds the modes that ran before,
 # the mode, one variable of the stand-ins, that exit status, and the tools that are called.
 broken='cannot be opened|cannot read|cannot search|could not be saved|is not whole'
 while IFS='|' read -r before mode setting ends tools; do

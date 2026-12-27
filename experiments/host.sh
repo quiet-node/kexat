@@ -10,7 +10,7 @@
 # path or as one command. It overwrites no file.
 #
 # Exit status: 0 done, and for "after": each check that this script makes is clean;
-# 1 stopped, or "after" found something or a listing failed; 2 wrong usage;
+# 1 stopped, or "after" found something or a command failed; 2 wrong usage;
 # 3 only "after": nothing found, but the answer sheet names things to read or open.
 
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -239,7 +239,7 @@ before() {
     done
     users="$(dscl . -list /Users UniqueID)" || stop "the accounts of this Mac cannot be listed"
     others="$(printf '%s\n' "$users" | awk -v me="$account" '$2 >= 501 && $1 == me { found = 1 } $2 >= 501 && $1 != me { print $1 } END { exit !found }')" ||
-        stop "the list of accounts does not hold $account"
+        stop "the list of accounts does not hold $account, or cannot be read"
     for other in $others; do
         add_name "name of another account" "$other"
         full_name="$(dscl . -read "/Users/$other" RealName)" &&
@@ -328,7 +328,7 @@ read_package() {
         { fault("unexpected line: " $0) }
         END {
             if (name != "" && !lines) fault("empty: " name)
-            if (!ended) fault("the last line is not END")
+            if (!ended || !files) fault("the last line is not END, or no file is in it")
             if (!faults) print "whole"
         }'
 }
@@ -340,7 +340,7 @@ must_hold() {
 
 fetch_results() {
     printf '%s\n' "$1" | awk -F . 'NR > 1 || NF != 4 { bad = 1 } { for (i = 1; i <= NF; i++) if ($i !~ /^(0|[1-9][0-9]?[0-9]?)$/ || $i > 255) bad = 1 } END { exit bad }' ||
-        stop "the address is not a plain IPv4 address, such as 192.168.64.5"
+        stop "the address is not a plain IPv4 address, such as 192.168.64.5, or cannot be checked"
     needs_note
     if [ -e "$results" ] || [ -L "$results" ]; then stop "$results exists already"; fi
 
@@ -365,7 +365,7 @@ fetch_results() {
     size="$(wc -c < "$package")" || stop "cannot read $package"
     [ "$size" -gt 0 ] || stop "the package did not arrive. Keep the guest. To try again, first rename the folder $results"
     [ "$size" -le 20000000 ] || stop "the package holds more than 20 MB, far more than the results. Nothing was unpacked. Keep the guest"
-    plain="$(tr -cd '\t\n\040-\176' < "$package" | wc -c)" || stop "cannot read $package"
+    plain="$({ { tr -cd '\t\n\040-\176' < "$package" || echo failed >&3; } | wc -c; } 3>&1)" || stop "cannot read $package"
     [ "$plain" -eq "$size" ] || stop "the package holds a byte that is no plain text, or was not read whole. Nothing was unpacked. Keep the guest"
     faults="$(read_package < "$package")" || stop "cannot read $package"
     last="$(tail -c 1 "$package")" || stop "cannot read $package"
@@ -684,7 +684,8 @@ EOF
 
 # Sets "text" to the answer sheet.
 make_sheet() {
-    table="$({ printf '%s\001\n' "$notes" && rows; } | awk -F '|' '
+    lines="$(rows)" || stop "the table of the answer sheet cannot be made"
+    table="$(printf '%s\001\n%s\n' "$notes" "$lines" | awk -F '|' '
         BEGIN { split("clean READ FOUND FAILED", word, " "); for (i in word) rank[word[i]] = i + 0 }
         $0 == "\001" { in_rows = NR; next }
         !in_rows {
