@@ -303,6 +303,23 @@ stops 'an empty stand-in ends the test' stood cases/empty "$whole"
 stops 'a stand-in that is cut short ends the test' stood cases/cut "$whole"
 stops 'an absolute path outside the folder of the test ends it' redirect_stays 's#^FILE .*/05-fda#FILE /kexat-screen/05-fda#'
 stops 'a folder for temporary files outside that of the test ends it' temporary /tmp
+# host.sh is the one whose commands were read against the stand-ins (F3-S3/checked.sh).
+. "$here/F3-S3/checked.sh" || exit 1
+pinned "$here" "$CHECKED_HOST" host.sh
+mkdir changed && cp "$here/host.sh" changed/ && echo 'kexat-new-call 2> /dev/null' >> changed/host.sh ||
+    stop 'cannot write the failing cases'
+stops 'a changed host.sh ends the test' pinned changed "$CHECKED_HOST" host.sh
+# A second net behind it: the lines of host.sh that name PATH or a folder of programs.
+filed named <<'NAMED'
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH LC_ALL
+    checked="$(/bin/sh "$here/verify-clean.sh" -p invalid.kexat.spike -r '/Library/Application Support/KexatSpike' -a _kxspike -a _kxspike-parse -a _kxspike-courier 2>&1)"
+NAMED
+named_lines "$here/host.sh" | cmp -s - named
+check 'the lines of host.sh that name a path are the listed ones' $?
+{ cat "$here/host.sh" && echo 'PATH+=:/bin'; } > changed/path || stop 'cannot write the failing cases'
+! named_lines changed/path | cmp -s - named
+check 'a further line that adds to the PATH of host.sh is refused' $?
 [ "$failures" -eq 0 ] || exit 1
 
 # ---- How a case runs ----
