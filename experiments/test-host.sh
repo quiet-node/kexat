@@ -12,7 +12,7 @@ here="$(cd "$(dirname "$0")" && pwd)" || exit 2
 work="$(mktemp -d)" || exit 2
 trap 'rm -rf "$work"' EXIT
 cd "$work" || exit 2
-mkdir -p bin scripts Volumes/UTM/UTM.app/Contents/Resources/qemu
+mkdir -p bin scripts Applications Volumes/UTM/UTM.app/Contents/Resources/qemu
 echo app > Volumes/UTM/UTM.app/Contents/Info.plist
 echo firmware > Volumes/UTM/UTM.app/Contents/Resources/qemu/hppa-firmware.img
 export WORK="$work" CALLS="$work/calls"
@@ -28,11 +28,13 @@ check() { # description, status of the test
 }
 
 # ---- The copy ----
-# Two lines differ: the PATH, and where a disk image is mounted.
-sed -e "s#^PATH=.*#PATH=$work/bin#" -e 's#/\^\\/Volumes\\//#/\\/Volumes\\//#' "$here/host.sh" > scripts/host.sh
-[ "$(diff "$here/host.sh" scripts/host.sh | grep -c '^>')" = 2 ] && [ "$(grep -c 'PATH=' scripts/host.sh)" = 1 ] &&
-    grep -qx "PATH=$work/bin" scripts/host.sh && ! grep -q 'command -p' scripts/host.sh
-check "the copy differs from host.sh in the two lines for the test, and finds commands only in bin/" $?
+# Three lines differ: the PATH, where a disk image is mounted, and where an installed UTM lies.
+sed -e "s#^PATH=.*#PATH=$work/bin#" -e 's#/\^\\/Volumes\\//#/\\/Volumes\\//#' \
+    -e "s# /Applications/UTM.app; do\$# $work/Applications/UTM.app; do#" "$here/host.sh" > scripts/host.sh
+[ "$(diff "$here/host.sh" scripts/host.sh | grep -c '^>')" = 3 ] && [ "$(grep -c 'PATH=' scripts/host.sh)" = 1 ] &&
+    grep -qx "PATH=$work/bin" scripts/host.sh && ! grep -q 'command -p' scripts/host.sh &&
+    [ "$(grep -v '^ *#' scripts/host.sh | grep -oE '/(usr|bin|sbin|opt)/[^ "]*')" = /bin/sh ]
+check "the copy differs from host.sh in the three lines for the test, and finds commands only in bin/" $?
 # Otherwise the copy could reach the real commands of the machine.
 [ "$failures" -eq 0 ] || exit 1
 
@@ -44,19 +46,19 @@ done
 printf '#!/bin/sh\n[ -z "${AWK_FAILS-}" ] || case "$1" in "$AWK_FAILS"*) exit 2 ;; esac\nexec "%s" "$@"\n' "$(command -v awk)" > bin/awk
 chmod +x bin/awk
 
-# ---- Stand-ins. Each notes its call. ----
+# ---- Stand-ins. Each notes its call, and fails without a word if FAILS is a pattern of it. ----
+macos=pbcopy
 stub() {
-    { printf '#!/bin/sh\nPATH=/usr/bin:/bin\necho "%s $*" >> "$CALLS"\n' "$1"; cat; } > "$work/bin/$1"
+    macos="$macos|$1"
+    { printf '#!/bin/sh\nPATH=/usr/bin:/bin\necho "%s $*" >> "$CALLS"\n[ -z "${FAILS-}" ] || case "%s $*" in $FAILS) exit 1 ;; esac\n' "$1" "$1"; cat; } > "$work/bin/$1"
     chmod +x "$work/bin/$1"
 }
-# Two of them are the real tools, which can fail.
+# Two of them are the real tools.
 stub cmp <<'EOF'
 [ -z "${CMP-}" ] || exit "$CMP"
 exec cmp "$@"
 EOF
 stub ls <<'EOF'
-for path; do :; done
-[ -z "${LS_FAILS-}" ] || case "$path" in *"$LS_FAILS") echo "ls: $path: Operation not permitted" >&2; exit 1 ;; esac
 exec ls "$@"
 EOF
 stub sysctl <<'EOF'
@@ -84,11 +86,11 @@ case "$2" in
 esac
 EOF
 # The state, the apps and the files outside the home come from fixed lists beside what is
-# in the home of the test. FIND_NEW is one more path that a search of FIND_KIND lists, and
-# FIND_SAYS its message, or 137 when it ends early without a word.
+# in the home of the test. FIND is "<kind>;<path>;<message>": one more path that a search of that
+# kind lists, with a line break as \n, and its message, or 137 when it ends early without a word.
 stub find <<'EOF'
 all="$*"
-case "$all" in *-maxdepth*) kind=state ;; *-prune*) kind=apps ;; *-user*) kind=outside ;; *) kind=other ;; esac
+case "$all" in *-maxdepth*) kind=state ;; *'-name *.app'*) kind=apps ;; *-user*) kind=outside ;; *) kind=other ;; esac
 inside=""
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -103,13 +105,12 @@ case "$kind" in
     apps) echo /Applications/Safari.app ;;
     outside) echo /private/var/folders/zz/tester ;;
 esac
-if [ "$kind" = "${FIND_KIND-none}" ]; then
-    [ -z "${FIND_NEW-}" ] || echo "$FIND_NEW"
-    case "${FIND_SAYS-}" in '') ;; 137) exit 137 ;; *) echo "find: $FIND_SAYS" >&2; exit 1 ;; esac
-fi
+case "${FIND-}" in "$kind;"*) more="${FIND#*;}" ;; *) exit 0 ;; esac
+[ -z "${more%%;*}" ] || printf '%b\n' "${more%%;*}"
+case "${more#*;}" in '') ;; 137) exit 137 ;; *) echo "find: ${more#*;}" >&2; exit 1 ;; esac
 EOF
 stub pkgutil <<'EOF'
-echo "${RECEIPTS-com.apple.pkg.Core}"
+printf '%b\n' "${RECEIPTS-com.apple.pkg.Core}"
 exit "${PKGUTIL-0}"
 EOF
 stub security <<'EOF'
@@ -122,7 +123,10 @@ case "$1" in
         echo "SecTrustSettingsCopyCertificates: No Trust Settings were found." >&2
         exit 1
         ;;
-    find-identity) printf '%s     %s valid identities found\n' "${IDENTITY-}" "${IDENTITIES-0}" ;;
+    find-identity)
+        printf 'Policy: Code Signing\n  Matching identities\n%s     %s identities found\n\n' "${IDENTITY-}" "${IDENTITIES-0}"
+        printf '  Valid identities only\n     %s valid identities found\n' "${IDENTITIES-0}"
+        ;;
     find-generic-password | find-internet-password) exit "${KEYCHAIN-44}" ;;
     *) exit 1 ;;
 esac
@@ -226,13 +230,15 @@ new_home() {
     mkdir -p "$home/Library/Keychains" "$home/Library/Logs/DiagnosticReports"
     echo x > "$home/Library/Keychains/login.keychain-db"
 }
-typed="kxguest
-Guest Computer"
+usual="kxguest
+Guest Computer
+"
+typed="$usual"
 script="$work/scripts/host.sh"
 run() { # the arguments of host.sh. The caller sets the variables of the stand-ins.
     : > "$CALLS"
     status=0
-    printf '%s\n' "$typed" | env HOME="$home" /bin/sh "$script" "$@" > "$work/said" 2>&1 || status=$?
+    printf '%s' "$typed" | env HOME="$home" /bin/sh "$script" "$@" > "$work/said" 2>&1 || status=$?
     # A command that is not in bin/ was called: a fault of host.sh, whatever the case expects.
     if grep -qi 'not found$' "$work/said"; then
         check "host.sh $* calls only the commands that the test knows: $(grep -i 'not found$' "$work/said" | head -n 1)" 1
@@ -254,6 +260,57 @@ changes() {
 stopped() { # words of the refusal: one STOP line, the last one, and exit status 1
     [ "$status" -eq 1 ] && [ "$(grep -c 'STOP: ' "$work/said")" -eq 1 ] && tail -n 1 "$work/said" | grep -q "STOP: .*$1"
 }
+# The exact calls of a good run: b, r and a stand for before, results and after.
+cat > known-calls <<'EOF'
+bra|sysctl -n kern.hv_vmm_present
+bra|id -u
+bra|id -un
+bra|id -Gn
+b|id -F
+b|hostname
+b|scutil --get ComputerName
+b|scutil --get LocalHostName
+b|dscl . -list /Users UniqueID
+b|dscl . -read /Users/resident RealName
+ba|bioutil -c
+ba|bioutil -r
+ba|pmset -g
+ba|pmset -g custom
+ba|DevToolsSecurity -status
+ba|ls -Aq HOME/Library/Keychains
+ba|ls -Aq HOME/Library/Logs/DiagnosticReports
+ba|security find-identity -p codesigning
+ba|security dump-trust-settings
+ba|security dump-trust-settings -d
+ba|security dump-trust-settings -s
+ba|pkgutil --pkgs
+ba|find HOME /Applications /Library /Users/Shared -maxdepth 3 -print
+ba|find HOME /Applications /Users/Shared -name *.app -prune -print
+ba|find /Applications /Library /Users/Shared /private/tmp /private/var -user tester -print
+b|curl --proto =https --proto-redir =https -fL -o HOME/UTM.dmg https://github.com/utmapp/UTM/releases/download/v5.0.9-2/UTM.dmg
+b|shasum -a 256
+b|hdiutil attach -nobrowse -readonly HOME/UTM.dmg
+b|ditto WORK/Volumes/UTM/UTM.app HOME/Applications/UTM.app
+b|hdiutil detach WORK/Volumes/UTM
+b|codesign --verify --deep --strict --verbose=2 HOME/Applications/UTM.app
+b|spctl --assess --type execute --verbose=2 HOME/Applications/UTM.app
+b|openssl rand -hex 6
+r|ssh kxguest@192.168.64.5 cat F3-S3-output.txt
+r|cmp -s - F3-S3-output.txt
+a|pbpaste
+a|find HOME /Users/Shared -size +1G -print
+a|find HOME /Users/Shared -path HOME/Applications/UTM.app -prune -o ( -iname *.utm -o -iname *.dmg -o -iname *.img -o -iname *.iso -o -iname *.raw -o -iname *.qcow2 -o -iname *.vmdk -o -iname *.asif -o -iname *.sparseimage -o -iname *.sparsebundle ) -print
+a|security find-generic-password -s invalid.kexat.spike.keychain
+a|security find-internet-password -s invalid.kexat.spike.keychain
+a|verify-clean.sh -p invalid.kexat.spike -r /Library/Application Support/KexatSpike -a _kxspike -a _kxspike-parse -a _kxspike-courier
+a|ps -axwwo pid,user,command
+a|find HOME -mindepth 1 -path WORK/scripts -o ( -path WORK/scripts/* -o -iname *kexat* ) -print -prune
+a|ssh-keygen -F 192.168.64.5
+a|defaults read HOME/Applications/UTM.app/Contents/Info CFBundleShortVersionString
+a|find HOME /Users/Shared -iname *.ipsw -print
+EOF
+listed() { sed -n "s/^[a-z]*$1[a-z]*|//p" known-calls | sort; }
+made() { sed -e "s#$home#HOME#g" -e "s#$work#WORK#g" -e 's/ $//' "$CALLS" | sort -u; }
 never() { # start of a call that must not have been made
     ! grep -q "^$1" "$CALLS"
 }
@@ -288,30 +345,28 @@ unknown_words() { # reads the script
 }
 # Words of texts, patterns and arguments, none of them a command of macOS.
 tr ' ' '\n' > texts <<'EOF'
-"$here/"* $tab" %s '* '*'* * *" *'* *-check.txt -$mode-$kind.txt" -iname
+"$here/"* $tab" %s '* '*'* * *" *' *'* *-check.txt -$mode-$kind.txt" -iname -path
 -print 0 0:* 1 1: 1:baseline 1:fda 1:override 1:package 3 44 Add CLEANUP.md Desktop Documents Downloads EOF
 Extensions FAILED FOUND Password: README.md, Record Saved: Security, The \.Trash \.txt$
 ^/Users/Shared/" after" answer:\n", apps apps:* baseline baseline: baseline:baseline by check
-commands: count crash-reports debugging debugging:exit* fda fda:baseline fda:fda
-fingerprints fingerprints:exit* identities its keychain-files n outside-home outside-home:* override
-override:fda override:override package" print probe receipts results setup touch-id
+commands: count crash-reports debugging debugging:exit* each fda fda:baseline fda:fda
+fingerprints fingerprints:exit* identities identities:exit* its keychain-files n of outside-home outside-home:* override
+override:fda override:override package" places print probe receipts results setup touch-id
 touch-id:exit* trust trust*:*'* trust*:exit* trust-admin trust-system
 EOF
 # Lines that call a command in another way, or that hold a text with the name of a command.
 cat > exact <<'EOF'
-    for command in hostname 'scutil --get ComputerName' 'scutil --get LocalHostName'; do
         name="$($command)" || stop "$command failed"
     checked="$(/bin/sh "$here/verify-clean.sh" -p invalid.kexat.spike -r '/Library/Application Support/KexatSpike' -a _kxspike -a _kxspike-parse -a _kxspike-courier 2>&1)"
         sleep)
 $2
-        $0 != ENVIRON["HERE"] && index($0, ENVIRON["HERE"] "/") != 1 && index($0, ENVIRON["REPORTS"]) != 1')"
 . ./common.sh || exit 1
 step() {
     "$@" 2>&1 | tee -a "$file"
 step probe /bin/bash ./run.sh "$mode"
 EOF
 functions() { sed -n 's/^\([a-z_]*\)() .*/\1/p' "$1"; }
-{ cat texts; ls bin; functions "$here/host.sh"; printf '%s\n' '[' case cd do done echo esac exit export false fi for printf pwd read return set umask; } > known-host
+{ cat texts; ls bin; functions "$here/host.sh"; printf '%s\n' '[' case cd do done echo esac exit export false fi for printf pwd read return set shift umask; } > known-host
 { cat texts; functions "$here/F3-S3/guest.sh" | grep -vx step; printf '%s\n' '[' '[[' awk case cd continue die dirname do done echo esac exit fi for grep id local printf require_guest return set shift sysctl tee umask; } > known-guest
 new="$(grep -vxFf exact "$here/host.sh" | unknown_words known-host)"
 [ -z "$new" ]
@@ -381,15 +436,82 @@ rm rm y; cat << 'EOF'@x@EOF
 = awk '{ system("rm y") }'
 = awk '{ print | "rm y" }'
 EOF
-code="$(grep -v '^[[:space:]]*#' "$here/host.sh")"
-# Limit: of the arguments that change something, only those named here and in unknown_words are found.
-! printf '%s\n' "$code" | grep -qE -- '--insecure|defaults (write|delete)|scutil --set|pmset -[^g]|DevToolsSecurity -[^s]|bioutil -[^cr]'
-check "host.sh gives no command an argument that is known to change a setting" $?
-# These words may stand only in a text for the owner.
-[ -z "$(printf '%s\n' "$code" | grep -E 'pbcopy|ssh-keygen -R|security delete-' | grep -vE '^[^"]*(stop|note [0-9]+ FOUND) "')" ]
-check "host.sh only prints the commands that remove something" $?
+code="$(grep -v '^ *#' "$here/host.sh")"
+# Every line that holds the name of one of these commands, so that an argument cannot change
+# unseen, also where no case runs the line, and what removes something stays a text for the owner.
+printf '%s\n' "$code" | grep -wE "$macos" > found
+diff - found <<'EOF'
+        find "$HOME" /Applications /Library /Users/Shared -maxdepth 3 -print
+        pkgutil --pkgs
+        security dump-trust-settings
+        security dump-trust-settings -d
+        security dump-trust-settings -s
+readings='fingerprints touch-id sleep debugging keychain-files identities trust trust-admin trust-system receipts apps crash-reports outside-home'
+        fingerprints) bioutil -c ;;
+        touch-id) bioutil -r ;;
+            whole_mac="$(pmset -g)" && sources="$(pmset -g custom)" && [ -n "$sources" ] &&
+                    'System-wide power settings:'*) echo 'pmset -g does not print the heading "Currently in use:"'; false ;;
+                    *) echo 'pmset -g does not start with the heading "System-wide power settings:"'; false ;;
+        debugging) DevToolsSecurity -status ;;
+        keychain-files) ls -Aq "$HOME/Library/Keychains" ;;
+        identities) security find-identity -p codesigning ;;
+        trust) security dump-trust-settings ;;
+        trust-admin) security dump-trust-settings -d ;;
+        trust-system) security dump-trust-settings -s ;;
+        receipts) pkgutil --pkgs ;;
+        apps) find "$HOME" /Applications /Users/Shared -name '*.app' -prune -print ;;
+            [ ! -e "$HOME/Library/Logs/DiagnosticReports" ] || ls -Aq "$HOME/Library/Logs/DiagnosticReports"
+        outside-home) find /Applications /Library /Users/Shared /private/tmp /private/var -user "$account" -print ;;
+        fingerprints:exit* | touch-id:exit* | debugging:exit* | identities:exit* | trust*:exit*) return 1 ;;
+[ "$(sysctl -n kern.hv_vmm_present 2>&1)" = 0 ] || stop "this is not plainly a real Mac: host.sh runs on the host, never in a guest"
+[ "$(id -u)" -ge 501 ] || stop "this is not an ordinary account"
+account="$(id -un)" && [ -n "$account" ] || stop "the account has no name"
+groups="$(id -Gn)" && [ -n "$groups" ] || stop "the groups of $account cannot be read"
+    full_name="$(id -F)" || stop "id -F failed"
+    for command in hostname 'scutil --get ComputerName' 'scutil --get LocalHostName'; do
+    users="$(dscl . -list /Users UniqueID)" || stop "the accounts of this Mac cannot be listed"
+        full_name="$(dscl . -read "/Users/$other" RealName)" || stop "the full name of the account $other cannot be read"
+    curl --proto '=https' --proto-redir '=https' -fL -o "$utm_dmg" "$utm_url" || stop "the download of UTM failed. $again"
+    sum="$(shasum -a 256 < "$utm_dmg" | cut -d ' ' -f 1)"
+    mounted="$(hdiutil attach -nobrowse -readonly "$utm_dmg" < /dev/null)" || stop "$utm_dmg cannot be opened. $again"
+    ditto "$volume/UTM.app" "$utm_app" || stop "UTM cannot be copied. $again"
+    hdiutil detach "$volume" > /dev/null || stop "the disk image at $volume cannot be closed. $again"
+    codesign --verify --deep --strict --verbose=2 "$utm_app" || stop "the signature of $utm_app is not valid. Do not start it. $again"
+    assessed="$(spctl --assess --type execute --verbose=2 "$utm_app" 2>&1)" || stop "macOS does not accept $utm_app: $assessed. Do not start it. $again"
+    password="throwaway-$(openssl rand -hex 6)"
+    printf 'Short account name of the guest (the guest prints it with: id -un): '
+    printf 'Computer name of the guest (the guest prints it with: scutil --get ComputerName): '
+    echo "Type the password of the guest when ssh asks for it."
+    { ssh "$guest_account@$1" 'cat F3-S3-output.txt' < /dev/null 2>&1 >&3 | cat -v >&2; } 3>&1 |
+        { awk 'FNR == 1 { print "FILE " FILENAME } { print ":" $0 }' $list && echo END; } | cmp -s - F3-S3-output.txt
+closed='^find: .*: (Permission denied|Operation not permitted|No such file or directory)$'
+    lines="$(find "$@" 2>&1; echo "exit status $?")"
+        *) note "$row" FAILED "find ended early" ;;
+    else note "$row" FAILED "what find printed cannot be sorted"; fi
+    if clipboard="$(pbpaste 2>&1)"; then
+        else note 4 FOUND "the clipboard holds text. To empty it: pbcopy < /dev/null"; fi
+    else note 4 FAILED "pbpaste failed"; fi
+        security "find-$kind-password" -s "$keychain_id" > /dev/null 2>&1
+            0) note 6 FOUND "a $kind password of a spike. To delete it: security delete-$kind-password -s $keychain_id" ;;
+            *) note 6 FAILED "security find-$kind-password failed" ;;
+    if running="$(ps -axwwo pid,user,command 2>&1)" && printf '%s\n' "$running" | awk -v me="$$" '$1 == me { found = 1 } END { exit !found }'; then
+    else note 9 FAILED "ps does not list this script"; fi
+        sort_lines 10 "$(printf '%s\n' "$now" | grep '^find: '; printf '%s\n' "$new" | grep -v '^find: ')"
+        sort_lines 14 "$(grep '^find: ' "$state_after"; printf '%s\n' "$added" | grep -v '^find: ' | grep -vxF -- "$own")"
+        note 12 FOUND "there are signing identities: read security find-identity -p codesigning"
+        note 12 READ "the administrator has trust settings: read security dump-trust-settings -d"
+    for name in fingerprints touch-id sleep debugging; do same_as_before 13 "$name"; done
+        said="$(ssh-keygen -F "$address" 2>&1)"
+            0:*) note 14 FOUND "the guest is in the list of known SSH hosts. To take it out: ssh-keygen -R $address" ;;
+            *) note 14 FAILED "ssh-keygen -F failed" ;;
+        sort_lines 15 "$({ printf '%s\n' "$now" | grep '^find: ' | grep -vE -- "$closed"; printf '%s\n' "$new"; } | sort -u)"
+        if version="$(defaults read "$utm_app/Contents/Info" CFBundleShortVersionString 2>&1)" && [ -n "$version" ]; then
+EOF
+check "each line of host.sh with a command of macOS is one that the test knows" $?
 [ "$(printf '%s\n' "$code" | grep -c 'https\{0,1\}://')" = 1 ] && printf '%s\n' "$code" | grep -qx 'utm_url=https://github.com/utmapp/UTM/releases/download/v5.0.9-2/UTM.dmg'
 check "host.sh knows one address" $?
+# A script with an unknown command is not started.
+[ "$failures" -eq 0 ] || exit 1
 
 # ---- Usage, and where it runs ----
 new_home
@@ -410,11 +532,18 @@ for mode in before 'results 192.168.64.5' after; do
     done
 done
 
+home="$work/none"
+run before
+stopped 'does not exist' && [ ! -e "$home" ]
+check "before stops when the account has no home folder" $?
+
 # ---- before ----
 new_home
 run before
 [ "$status" -eq 0 ]
 check "before ends with status 0 on a prepared account" $?
+[ "$(made)" = "$(listed b)" ]
+check "before makes exactly the calls that the test lists" $?
 [ "$(changes)" = "curl --proto =https --proto-redir =https -fL -o HOME/UTM.dmg https://github.com/utmapp/UTM/releases/download/v5.0.9-2/UTM.dmg
 hdiutil attach -nobrowse -readonly HOME/UTM.dmg
 ditto WORK/Volumes/UTM/UTM.app HOME/Applications/UTM.app
@@ -455,13 +584,14 @@ run before
 stopped 'exists already' && [ "$before_files" = "$(cat "$home/state-before.txt" "$home/settings-before.txt" "$home/private-names.txt")" ] && [ -z "$(changes)" ]
 check "a second start of before stops and leaves the note as it is" $?
 
-for file in state-before.txt settings-before.txt private-names.txt state-after.txt answers.txt kexat-results UTM.dmg Applications/UTM.app; do
+for file in state-before.txt settings-before.txt private-names.txt state-after.txt answers.txt kexat-results UTM.dmg Applications/UTM.app ../Applications/UTM.app; do
     new_home
     mkdir -p "$home/Applications"
     ln -s /nowhere "$home/$file"
     run before
     stopped 'exists already' && [ -z "$(changes)" ] && [ -L "$home/$file" ]
-    check "before stops when $file exists, as a dead link too" $?
+    check "before stops when ~/$file exists, as a dead link too" $?
+    rm "$home/$file"
 done
 
 new_home
@@ -472,40 +602,57 @@ check "a name with an accent leaves its longest plain part, and is named for the
 # Each fault, the words of the refusal, and a call that must not follow it.
 while IFS='|' read -r assignment words later; do
     new_home
+    words="$(printf '%s\n' "$words" | sed "s#HOME#$home#g")"
     with "$assignment" run before
     stopped "$words" && never "$later" && ! grep -q 'throwaway-' "$work/said"
     check "before stops, and does not go on to \"$later\": $assignment" $?
 done << 'EOF'
 FULL_NAME=|no full name|curl
+FAILS=id -F|id -F failed|curl
+FAILS=hostname*|hostname failed|curl
+FAILS=scutil * ComputerName|scutil --get ComputerName failed|curl
+FAILS=scutil * LocalHostName|scutil --get LocalHostName failed|curl
+FAILS=dscl . -list*|cannot be listed|curl
 LISTED=|does not hold tester|curl
+FAILS=dscl . -read*|full name of the account resident cannot be read|curl
 BIOUTIL=1|"fingerprints" failed|curl
 SILENT=-c|"fingerprints" failed|curl
 SILENT=-r|"touch-id" failed|curl
 SILENT=-status|"debugging" failed|curl
+FAILS=ls *Keychains|"keychain-files" failed|curl
+FAILS=ls *DiagnosticReports|"crash-reports" failed|curl
+SILENT=find-identity|"identities" failed|curl
 SILENT=dump-trust-settings|"trust" failed|curl
+FAILS=security dump-trust-settings -d|"trust-admin" failed|curl
+FAILS=security dump-trust-settings -s|"trust-system" failed|curl
+FAILS=pkgutil*|"receipts" failed|curl
+NO_SOURCES=1|"sleep" failed|curl
 PMSET=1|"sleep" failed|curl
 PMSET_SAYS=|"sleep" failed: pmset -g does not start with the heading "System-wide power settings:"|curl
 PMSET_SAYS=Currently in use:|does not start with the heading "System-wide power settings:"|curl
 PMSET_SAYS=System-wide power settings:|does not print the heading "Currently in use:"|curl
 TRUST_SAYS=The trust settings cannot be read.|"trust" failed|curl
 RECEIPTS=other|not whole|curl
+FIND=state;;137|not whole|curl
+FIND=apps;;137|"apps" failed|curl
+FIND=outside;;137|"outside-home" failed|curl
 CURL=22|download of UTM failed|hdiutil
-SUM=0000|Do not open this file|hdiutil
-SUM=|Do not open this file|hdiutil
+SUM=0000|SHA-256 of HOME/UTM.dmg is not .* Do not open this file.* first delete by hand .* HOME/UTM.dmg and|hdiutil
+SUM=|SHA-256 of HOME/UTM.dmg is not .* Do not open this file.* first delete by hand .* HOME/UTM.dmg and|hdiutil
 ATTACH=1|cannot be opened|ditto
 VOLUME=/Volumes/Other|holds no UTM.app|ditto
 VOLUME=|holds no UTM.app|ditto
+FAILS=ditto*|UTM cannot be copied|hdiutil detach
 DETACH=1|cannot be closed|codesign
 CODESIGN=1|signature of .* is not valid|spctl
 SPCTL=3|does not accept|openssl
 RANDOM_HEX=|no password|nothing
 EOF
 new_home
-export FIND_KIND=state FIND_SAYS=137
+echo x > "$home/Applications"
 run before
-unset FIND_KIND FIND_SAYS
-stopped 'not whole' && never curl
-check "before stops when find dies while it lists the files" $?
+stopped 'Applications cannot be made' && never ditto
+check "before stops when the folder for UTM cannot be made" $?
 
 # ---- results ----
 stamp=20270102T030405Z
@@ -537,8 +684,8 @@ prepared
 with "PACKAGE=$work/whole.txt" run results 192.168.64.5
 [ "$status" -eq 0 ] && [ "$(find "$home/kexat-results" -type f | wc -l)" -eq 19 ] && diff -r -x F3-S3-output.txt "$work/whole" "$home/kexat-results" > /dev/null
 check "results fetches a whole package and writes each file of it, byte for byte" $?
-[ "$(changes | head -n 1)" = 'ssh kxguest@192.168.64.5 cat F3-S3-output.txt' ]
-check "results asks the guest for its one package" $?
+[ "$(made)" = "$(listed r)" ]
+check "results makes exactly the calls that the test lists, one of them to the guest" $?
 prepared
 export SSH_SAYS='\033[2Jfalse text\n'
 with "PACKAGE=$work/whole.txt" run results 192.168.64.5
@@ -586,7 +733,8 @@ echo text > "$work/broken.txt"
 while IFS='|' read -r assignment guest words later; do
     prepared
     typed="$guest
-Guest Computer"
+Guest Computer
+"
     with "$assignment" run results 192.168.64.5
     stopped "$words" && never "$later"
     check "results stops, and does not go on to \"$later\": $assignment, guest account \"$guest\"" $?
@@ -601,12 +749,19 @@ PACKAGE=$work/broken.txt|kxguest|something else than the results|cmp
 EOF
 prepared
 typed="kxguest
-Tester$(printf '\342\200\231')s Computer"
+Tester$(printf '\342\200\231')s Computer
+"
 with SSH=1 run results 192.168.64.5
 stopped 'did not arrive' && grep -q 'the computer name of the guest, spelled in plain letters' "$work/said"
 check "results names what the owner adds by hand, also when it stops later" $?
-typed="kxguest
-Guest Computer"
+for typed in '' 'kxguest
+'; do
+    prepared
+    run results 192.168.64.5
+    stopped 'no [a-z]* name was typed' && never ssh
+    check "results stops when the typing ends after \"$(printf '%s' "$typed" | tr '\n' ' ')\"" $?
+done
+typed="$usual"
 
 # Hostile packages, each refused before a file of it is written: what is wrong, words of the
 # output, and the commands that change the package of a whole run.
@@ -678,6 +833,12 @@ fetched
 run after
 [ "$status" -eq 0 ] && [ -s "$home/state-after.txt" ] && [ -z "$(changes)" ]
 check "after ends with status 0 when all is as before" $?
+[ "$(made)" = "$(listed a)" ]
+check "after makes exactly the calls that the test lists" $?
+for text in '/usr/libexec/logd$' 'summary of the stand-in$'; do
+    grep -q "$text" "$home/answers.txt"
+    check "the sheet holds every process, and the text of the end check: $text" $?
+done
 [ "$(grep -c ' | answer:$' "$home/answers.txt")" -eq 21 ]
 check "the answer sheet has one line for each of the 21 rows" $?
 for n in 4 5 6 9 10 11 12 13 14 15 16 18; do
@@ -690,10 +851,6 @@ for n in 1 2 3 7 8 17 19 20 21; do
 done
 grep -q 'by eye.* remain' "$work/said" && ! grep -q 'answer: .' "$home/answers.txt"
 check "after says that the rows for a person remain, and answers none" $?
-grep -qx "verify-clean.sh -p invalid.kexat.spike -r /Library/Application Support/KexatSpike -a _kxspike -a _kxspike-parse -a _kxspike-courier" "$CALLS"
-check "after runs the end check with the values of the spike identity" $?
-! grep -qE '^security .*-[gw]( |$)' "$CALLS"
-check "after never asks for the value of a keychain item" $?
 # The table of CLEANUP.md and the sheet have the same rows.
 [ "$(sed -n 's/^| \([0-9][0-9]*\) | \([^|]*\) |.*/\1|\2/p' "$here/CLEANUP.md" | sed 's/ *$//' | head -n 21)" = "$(sed -n "/^rows() {/,/^}/p" "$here/host.sh" | sed -n 's/^\([0-9]*|[^|]*\)|.*/\1/p')" ]
 check "the rows of the sheet are those of CLEANUP.md section 3" $?
@@ -707,107 +864,141 @@ for assignment in AWAKE=other IN_USE=2; do
     check "who keeps the Mac awake, and its power source, are no difference: $assignment" $?
 done
 
-# One change each: the variable for a stand-in, the row, its result, and the exit status.
-while IFS='|' read -r assignment n result code; do
-    fetched
-    with "$assignment" run after
-    [ "$status" -eq "$code" ] && row "$n" "$result"
-    check "after calls row $n $result: $assignment" $?
+# One change each. "now" and "both" set a variable for a stand-in, only for "after" or for
+# "before" too; "file" puts a file into the home, with HOME for its path and a line break as \n.
+# Then the row, its result, the exit status, and words that the sheet shows for that row.
+while IFS='|' read -r since change n result code words; do
+    [ "$since" = both ] || fetched
+    if [ "$since" = file ]; then
+        file="$home/$(printf '%b' "$change" | sed "s#HOME#$home#")"
+        mkdir -p "${file%/*}"
+        echo x > "$file"
+    else
+        export "${change?}"
+    fi
+    [ "$since" != both ] || fetched
+    run after
+    [ "$since" = file ] || unset "${change%%=*}"
+    [ "$status" -eq "$code" ] && row "$n" "$result" && grep -q "^row $n, .*$words" "$home/answers.txt" &&
+        [ -z "$(made | grep -vxF -e "$(listed a)")" ]
+    check "after calls row $n $result, with \"$words\", and makes no other call: $since, $change" $?
 done << 'EOF'
-CLIPBOARD=x|4|FOUND|1
-PBPASTE=1|4|FAILED|1
-KEYCHAIN=0|6|FOUND|1
-KEYCHAIN=36|6|FAILED|1
-LS_FAILS=Keychains|6|FAILED|1
-VERIFY=1|9|FOUND|1
-REVIEW=accounts|9|READ|3
-VERIFY=0|9|FAILED|1
-VERIFY=2|9|FAILED|1
-VERIFY=4|9|FAILED|1
-PS_EMPTY=1|9|FAILED|1
-RECEIPTS=other|11|FAILED|1
-PKGUTIL=1|11|FAILED|1
-TRUST=Cert 0: Test Root|12|FOUND|1
-TRUST_SAYS=The trust settings cannot be read.|12|FAILED|1
-SILENT=dump-trust-settings|12|FAILED|1
-SILENT=find-identity|12|FAILED|1
-IDENTITY=  1) ABCDEF "Test"|12|FOUND|1
-IDENTITIES=1|12|FOUND|1
-IDENTITIES=10|12|FOUND|1
-FINGERPRINTS=2|13|FOUND|1
-BIOUTIL=1|13|FAILED|1
-SILENT=-c|13|FAILED|1
-SILENT=-r|13|FAILED|1
-SILENT=-status|13|FAILED|1
-PMSET=1|13|FAILED|1
-PMSET_SAYS=|13|FAILED|1
-PMSET_SAYS=Currently in use:|13|FAILED|1
-NO_SOURCES=1|13|FAILED|1
-DISPLAY_SLEEP=0|13|FOUND|1
-SLEEP_DISABLED=1|13|FOUND|1
-KNOWN=known|14|FOUND|1
-KNOWN=none|14|clean|0
-KNOWN=broken|14|FAILED|1
-KNOWN=complaint|14|FAILED|1
-UTM_VERSION=|16|FAILED|1
-DEFAULTS=1|16|FAILED|1
-LS_FAILS=DiagnosticReports|18|FAILED|1
+now|CLIPBOARD=x|4|FOUND|1|To empty it: pbcopy < /dev/null$
+now|PBPASTE=1|4|FAILED|1|pbpaste failed
+now|KEYCHAIN=0|6|FOUND|1|To delete it: security delete-generic-password -s invalid.kexat.spike.keychain$
+now|KEYCHAIN=0|6|FOUND|1|To delete it: security delete-internet-password -s invalid.kexat.spike.keychain$
+now|KEYCHAIN=36|6|FAILED|1|find-generic-password failed
+now|KEYCHAIN=36|6|FAILED|1|find-internet-password failed
+now|FAILS=ls *Keychains|6|FAILED|1|"keychain-files" did not work
+now|VERIFY=1|9|FOUND|1|ended with status 1
+now|REVIEW=accounts|9|READ|3|accounts that must be explained
+now|VERIFY=0|9|FAILED|1|did not end with status 1 or 3
+now|VERIFY=2|9|FAILED|1|did not end with status 1 or 3
+now|VERIFY=4|9|FAILED|1|did not end with status 1 or 3
+now|PS_EMPTY=1|9|FAILED|1|ps does not list this script
+now|FAILS=ps *|9|FAILED|1|ps does not list this script
+now|RECEIPTS=com.apple.pkg.Core\ninvalid.kexat.spike.pkg|11|FOUND|1|new installer receipt: invalid.kexat.spike.pkg$
+now|RECEIPTS=com.apple.pkg.Core\ninvalid.kexat.spike.pkg|14|clean|1|the comparison ran
+now|RECEIPTS=other|11|FAILED|1|is not whole
+now|PKGUTIL=1|11|FAILED|1|"receipts" did not work
+now|TRUST=Cert 0: Test Root|12|FOUND|1|trust, now: Cert 0: Test Root$
+both|TRUST=Cert 0: Test Root|12|READ|3|the administrator has trust settings
+now|TRUST_SAYS=The trust settings cannot be read.|12|FAILED|1|"trust-admin" did not work
+now|SILENT=dump-trust-settings|12|FAILED|1|"trust-system" did not work
+now|SILENT=find-identity|12|FAILED|1|"identities" did not work
+now|IDENTITY=  1) ABCDEF "Test"|12|FOUND|1|identities, now:   1) ABCDEF "Test"
+now|IDENTITIES=1|12|FOUND|1|there are signing identities
+both|IDENTITIES=10|12|FOUND|1|there are signing identities
+now|FINGERPRINTS=2|13|FOUND|1|fingerprints is not as before
+now|BIOUTIL=1|13|FAILED|1|"touch-id" did not work
+now|SILENT=-c|13|FAILED|1|"fingerprints" did not work
+now|SILENT=-r|13|FAILED|1|"touch-id" did not work
+now|SILENT=-status|13|FAILED|1|"debugging" did not work
+now|PMSET=1|13|FAILED|1|"sleep" did not work
+now|PMSET_SAYS=|13|FAILED|1|"sleep" did not work
+now|PMSET_SAYS=Currently in use:|13|FAILED|1|"sleep" did not work
+now|NO_SOURCES=1|13|FAILED|1|"sleep" did not work
+now|DISPLAY_SLEEP=0|13|FOUND|1|sleep is not as before
+now|SLEEP_DISABLED=1|13|FOUND|1|sleep is not as before
+now|KNOWN=known|14|FOUND|1|To take it out: ssh-keygen -R 192.168.64.5$
+now|KNOWN=none|14|clean|0|there is no list of known SSH hosts
+now|KNOWN=broken|14|FAILED|1|ssh-keygen -F failed
+now|KNOWN=complaint|14|FAILED|1|ssh-keygen -F failed
+now|UTM_VERSION=5.0.9|16|clean|0|stays, for the report: UTM 5.0.9 at
+now|UTM_VERSION=|16|FAILED|1|cannot be read
+now|DEFAULTS=1|16|FAILED|1|cannot be read
+now|FAILS=ls *DiagnosticReports|18|FAILED|1|"crash-reports" did not work
+now|FIND=apps;/Applications/Spike.app;|10|FOUND|1|new app: /Applications/Spike.app$
+now|FIND=outside;/Users/Shared/left;|15|FOUND|1|FOUND: new outside the home: /Users/Shared/left$
+now|FIND=outside;/private/tmp/left;|15|FOUND|1|FOUND: new outside the home: /private/tmp/left$
+now|FIND=outside;/private/tmp/com.apple.launchd.x/Listeners;|15|READ|3|: /private/tmp/com.apple.launchd.x/Listeners$
+now|FIND=outside;/private/var/folders/zz/new;|15|READ|3|: /private/var/folders/zz/new$
+now|FIND=state;/Library/LaunchDaemons/x.plist;|11|FOUND|1|new since the run began: /Library/LaunchDaemons/x.plist$
+now|FIND=state;/Library/Preferences/x.plist;|14|READ|3|new since the run began: /Library/Preferences/x.plist$
+now|FIND=state;/Users/Shared/left;|14|FOUND|1|step 4.14 says: /Users/Shared/left$
+now|FIND=state;;137|11|FAILED|1|is not whole
+now|FIND=state;;137|14|FAILED|1|is not whole
+now|FIND=apps;;137|10|FAILED|1|"apps" did not work
+now|FIND=outside;;137|15|FAILED|1|"outside-home" did not work
+now|FIND=other;;137|5|FAILED|1|find ended early
+now|FIND=other;;137|14|FAILED|1|find ended early
+now|FIND=other;;137|16|FAILED|1|find ended early
+now|FIND=other;;/a/b: Operation not permitted|5|READ|3|open it in Finder and look: find: /a/b: Operation not permitted$
+now|FIND=other;;/a/b: Permission denied|14|READ|3|open it in Finder and look: find: /a/b: Permission denied$
+now|FIND=other;;/a/b: No such file or directory|5|READ|3|look: find: /a/b: No such file or directory$
+now|FIND=other;;/a/b: Input/output error|5|FAILED|1|no known message: find: /a/b: Input/output error$
+now|FIND=outside;;fts_read: Input/output error|15|FAILED|1|no known message: find: fts_read: Input/output error$
+both|FIND=apps;;/a/b: Operation not permitted|10|READ|3|look: find: /a/b: Operation not permitted$
+both|FIND=apps;;/a/b: Input/output error|10|FAILED|1|no known message: find: /a/b: Input/output error$
+both|FIND=state;;/a/b: Permission denied|14|READ|3|look: find: /a/b: Permission denied$
+both|FIND=state;;/a/b: Input/output error|14|FAILED|1|no known message: find: /a/b: Input/output error$
+both|FIND=outside;;/a/b: Permission denied|15|clean|0|1 places are closed
+both|FIND=outside;;/a/b: Input/output error|15|FAILED|1|no known message: find: /a/b: Input/output error$
+now|FIND=state;/Library/LaunchDaemons/a\nb;|11|FOUND|1|: /Library/LaunchDaemons/a$
+now|FIND=state;/Library/LaunchDaemons/a\nb;|14|FAILED|1|no known message: b$
+now|FIND=outside;/Users/Shared/a\nb;|15|FAILED|1|no known message: b$
+now|FIND=other;/Users/Shared/a\nb;|5|FAILED|1|no known message: b$
+now|FIND=other;/Users/Shared/a\nb;|16|FAILED|1|no known message: b$
+file|UTM.dmg|5|FOUND|1|guest or disk image: .*/UTM.dmg$
+file|Documents/a/b/c/guest.utm|5|FOUND|1|guest or disk image: .*/a/b/c/guest.utm$
+file|aHOME/Applications/UTM.app/guest.img|5|FOUND|1|guest or disk image: .*/Applications/UTM.app/guest.img$
+file|Library/Keychains/spike.keychain-db|6|FOUND|1|: spike.keychain-db$
+file|Library/Keychains/a\nb|6|FOUND|1|: a?b$
+file|Applications/a\nb.app|10|FAILED|1|no known message: b.app$
+file|Applications/a\nb.app|10|FAILED|1|new app: .*/Applications/a$
+file|Library/LaunchAgents/x.plist|11|FOUND|1|: .*/Library/LaunchAgents/x.plist$
+file|kexat-results/x.txt|14|FOUND|1|name of the run; .*: .*/kexat-results$
+file|a/b/c/d/Kexat.txt|14|FOUND|1|name of the run; .*: .*/a/b/c/d/Kexat.txt$
+file|kexat/.git/config|14|FOUND|1|name of the run; of these, only a clone .* step 4.14 says: .*/kexat$
+file|src/clone/.git/kexat.txt|14|FOUND|1|name of the run; .*: .*/src/clone/.git/kexat.txt$
+file|Documents/clone/.git/config|14|FOUND|1|began; of these, only a clone .* step 4.14 says: .*/Documents/clone$
+file|Downloads/notes.txt|14|FOUND|1|began; .*: .*/Downloads/notes.txt$
+file|.Trash/notes.txt|14|FOUND|1|began; .*: .*/.Trash/notes.txt$
+file|Library/Caches/x|14|READ|3|began: .*/Library/Caches/x$
+file|.ssh/known_hosts.old|14|READ|3|began: .*known_hosts.old$
+file|Documents/a\nb|14|FAILED|1|no known message: b$
+file|Documents/a\nb|14|FAILED|1|FOUND: new since the run began; .*: .*/Documents/a$
+file|Documents/a\nexit status 0|14|FAILED|1|is not whole
+file|Documents/a\ncom.apple.pkg.Core|14|FAILED|1|no known message: com.apple.pkg.Core$
+file|state-before.txt\n/x|14|FAILED|1|no known message: (an empty line)$
+file|Downloads/restore.ipsw|16|READ|1|restore image: .*/Downloads/restore.ipsw$
+file|Library/Logs/DiagnosticReports/UTM.ips|18|READ|3|: UTM.ips$
+file|Library/Logs/DiagnosticReports/a\nb|18|READ|3|: a?b$
 EOF
 fetched
 with 'AWK_FAILS=new {' run after
-for n in 6 10 11 14 15 18; do
+for n in 5 6 10 11 14 15 16 18; do
     row "$n" FAILED
     check "row $n is never clean when the comparison fails" $?
 done
 fetched
+with 'TRUST_SAYS=The trust settings cannot be read.' run after
+! grep -q 'the administrator has trust settings' "$home/answers.txt"
+check "after states nothing about trust settings that it could not read" $?
+fetched
 with CLIPBOARD=clipboard-text run after
 ! grep -rq clipboard-text "$home" "$work/said"
 check "after never shows what the clipboard holds" $?
-fetched
-with 'RECEIPTS=com.apple.pkg.Core
-invalid.kexat.spike.pkg' run after
-[ "$status" -eq 1 ] && row 11 FOUND
-check "after calls row 11 FOUND for a new installer receipt" $?
-
-# What find lists or says: only now, or before the run too; the kind of search, the new path,
-# the message, row, result, status. A folder that nobody could search is never clean, except a
-# closed folder outside the home that was closed before too (CLEANUP.md step 4.15).
-while IFS='|' read -r since kind new says n result code; do
-    [ "$since" = before ] || fetched
-    export FIND_KIND="$kind" FIND_NEW="$new" FIND_SAYS="$says"
-    [ "$since" = now ] || fetched
-    run after
-    unset FIND_KIND FIND_NEW FIND_SAYS
-    [ "$status" -eq "$code" ] && row "$n" "$result"
-    check "after calls row $n $result: $kind, \"$new$says\", $since" $?
-done << 'EOF'
-now|apps|/Applications/Spike.app||10|FOUND|1
-now|outside|/Users/Shared/left||15|FOUND|1
-now|outside|/private/tmp/left||15|FOUND|1
-now|outside|/private/tmp/com.apple.launchd.x/Listeners||15|READ|3
-now|outside|/private/var/folders/zz/new||15|READ|3
-now|state|/Library/LaunchDaemons/x.plist||11|FOUND|1
-now|state|/Library/Preferences/x.plist||14|READ|3
-now|state|/Users/Shared/left||14|FOUND|1
-now|state||137|11|FAILED|1
-now|state||137|14|FAILED|1
-now|apps||137|10|FAILED|1
-now|outside||137|15|FAILED|1
-now|other||/a/b: Operation not permitted|5|READ|3
-now|other||/a/b: Permission denied|14|READ|3
-now|other||/a/b: No such file or directory|5|clean|0
-now|other||/a/b: Input/output error|5|FAILED|1
-now|other||137|5|FAILED|1
-now|other||137|14|FAILED|1
-now|other||137|16|FAILED|1
-now|outside||fts_read: Input/output error|15|FAILED|1
-before|apps||/a/b: Operation not permitted|10|READ|3
-before|apps||/a/b: Input/output error|10|FAILED|1
-before|state||/a/b: Permission denied|14|READ|3
-before|state||/a/b: Input/output error|14|FAILED|1
-before|outside||/a/b: Permission denied|15|clean|0
-before|outside||/a/b: Input/output error|15|FAILED|1
-EOF
 
 # The scripts in a folder of the home, as CLEANUP.md section 2 fetches them.
 fetched
@@ -817,11 +1008,10 @@ script="$home/kexat-scripts.abc123/host.sh"
 run after
 [ "$status" -eq 0 ] && row 14 clean
 check "after leaves the folder of its own scripts out of row 14" $?
-mkdir -p "$home/a/b/c/d"
-echo x > "$home/a/b/c/d/kexat.txt"
+echo x > "$home/kexat-scripts.abc123/notes.txt"
 run after
-[ "$status" -eq 1 ] && grep -q 'name of the run: .*/a/b/c/d/kexat.txt' "$home/answers-2.txt"
-check "after finds a name of the run elsewhere in the home" $?
+[ "$status" -eq 1 ] && grep -q '^row 14, FOUND: .*/kexat-scripts.abc123/notes.txt$' "$home/answers-2.txt"
+check "after names every other file in the folder of its scripts" $?
 fetched
 cp scripts/host.sh scripts/verify-clean.sh "$home"
 script="$home/host.sh"
@@ -830,53 +1020,6 @@ stopped 'folder of their own' && never find
 check "after stops when its scripts lie in the home itself" $?
 script="$work/scripts/host.sh"
 
-# A clone may stay, and is for the owner to check (CLEANUP.md step 4.14).
-fetched
-mkdir -p "$home/src/clone/.git" "$home/src/clone/docs"
-echo x > "$home/src/clone/docs/kexat.md"
-run after
-[ "$status" -eq 3 ] && row 14 READ && grep -q "clone, to be checked with git status --short --ignored: $home/src/clone\$" "$home/answers.txt" && ! grep -q 'name of the run' "$home/answers.txt"
-check "after names a clone for the owner to check, and not each file of it" $?
-echo x > "$home/src/kexat.txt"
-run after
-[ "$status" -eq 1 ] && row 14 FOUND "$home/answers-2.txt" && grep -q 'name of the run: .*/src/kexat.txt' "$home/answers-2.txt"
-check "after finds a name of the run beside a clone" $?
-fetched
-mkdir -p "$home/Documents/clone/.git"
-run after
-[ "$status" -eq 3 ] && row 14 READ && grep -q "clone, to be checked with git status --short --ignored: $home/Documents/clone\$" "$home/answers.txt"
-check "after names a new clone in Documents for the owner to check" $?
-echo x > "$home/Documents/notes.txt"
-run after
-[ "$status" -eq 1 ] && row 14 FOUND "$home/answers-2.txt" && grep -q 'new since the run began: .*/Documents/notes.txt' "$home/answers-2.txt"
-check "after finds a new file beside a clone in Documents" $?
-fetched
-mkdir -p "$home/.Trash/clone/.git"
-run after
-[ "$status" -eq 1 ] && row 14 FOUND
-check "after calls row 14 FOUND for a clone in the Trash" $?
-
-# A file that a run left in the home.
-while IFS='|' read -r file n result code; do
-    fetched
-    mkdir -p "$home/$(dirname "$file")"
-    echo x > "$home/$file"
-    run after
-    [ "$status" -eq "$code" ] && row "$n" "$result"
-    check "after calls row $n $result: ~/$file" $?
-done << 'EOF'
-UTM.dmg|5|FOUND|1
-Documents/a/b/c/guest.utm|5|FOUND|1
-kexat-results/x.txt|14|FOUND|1
-Downloads/notes.txt|14|FOUND|1
-.Trash/notes.txt|14|FOUND|1
-Library/Caches/x|14|READ|3
-Library/Keychains/spike.keychain-db|6|FOUND|1
-Library/LaunchAgents/x.plist|11|FOUND|1
-Library/Logs/DiagnosticReports/UTM.ips|18|READ|3
-Downloads/restore.ipsw|16|READ|1
-.ssh/known_hosts.old|14|READ|3
-EOF
 fetched
 truncate -s 1025M "$home/large"
 run after
