@@ -682,7 +682,7 @@ Item 1 admits the POSIX shell utilities as a group, `sh` among them, and `mktemp
 | Image program | Test | Used for |
 |---|---|---|
 | `bash` | `test-guest.sh`, `test-scripts.sh` | Runs the test and the scripts, or parts of scripts, that it tests |
-| `bash` | `test-host.sh` | Runs the copy of `host.sh` in its POSIX mode, so that a name with no stand-in is seen |
+| `bash` | `test-host.sh` | Runs the copy of `host.sh` in its POSIX mode, as on Linux |
 | `perl`, the modules it comes with only | `test-scripts.sh` | Runs `probe.pl` on files of the temporary folder |
 | `shasum` | `test-scripts.sh` | SHA-256 of files of the temporary folder, in the test and in the lines it runs; it is a Perl program, so the `perl` of the image runs it, admitted for that too |
 | `stat` | `test-scripts.sh` | Reads modes, file numbers and the volume number of files of the temporary folder |
