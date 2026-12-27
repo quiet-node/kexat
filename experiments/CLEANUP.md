@@ -212,16 +212,17 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
   The check script does not run here, because AGENTS.md section 6 allows nothing from `experiments/` to run in this account. So compare the copy with this command, which uses only programs that are part of macOS. For `<checksum>`, put the checksum that the script printed in the test account:
 
   ```sh
-  /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C /bin/bash -c '
-    set -o pipefail
+  /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C /bin/sh -c '
     cd "$1" && [ ! -L "$PWD" ] &&
-    odd="$(find . ! -type d \( ! -type f -o -perm -100 -o -perm -010 -o -perm -001 \) -o \
-      ! -name . -name "*[!A-Za-z0-9._-]*")" && [ -z "$odd" ] &&
-    sum="$(find . | sort | while IFS= read -r path; do
-      printf "%s\n" "$path"
+    odd="$(find . ! -type d \( ! -type f -o -perm -100 -o -perm -010 -o -perm -001 \) \
+      -o -name "*[!A-Za-z0-9._-]*")" && [ -z "$odd" ] &&
+    paths="$(find .)" && paths="$(echo "$paths" | sort)" &&
+    lines="$(echo "$paths" | while IFS= read -r path; do
+      echo "$path"
       [ ! -f "$path" ] || shasum -a 256 < "$path" || exit 1
-    done | shasum -a 256)" && [ "$sum" = "$2  -" ] && echo SAME || echo DIFFERENT
-  ' bash "<copy>" "<checksum>"
+    done)" &&
+    [ "$(echo "$lines" | shasum -a 256)" = "$2  -" ] && echo SAME || echo DIFFERENT
+  ' sh "<copy>" "<checksum>"
   ```
 
   Only `SAME` is accepted. It means that the copy has the names, the folders, the hidden files and the content of the folder that was checked, and that it is no link and holds no link, no other entry that is neither a file nor a folder, no file that can be run and no name with a character that the check script refuses. The command also prints `DIFFERENT` when it cannot read something or one of its programs fails. With `DIFFERENT`, or with neither word, commit and push nothing: delete the copy and start step 4.21 again. If the second copy is not the same either, stop and raise it (rule 8).
