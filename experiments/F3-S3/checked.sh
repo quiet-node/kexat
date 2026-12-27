@@ -18,7 +18,7 @@ CHECKED_HOST='3345323446 39025 host.sh'
 
 # A second net behind the lines above: each test lists the lines of a script that name PATH, command -p, an assignment
 # of SPIKE_ROOT or a folder of programs, and a form that this pattern misses rests on cksum and the reading.
-NAMES_A_PATH='(^|[^A-Za-z0-9_])PATH([^A-Za-z0-9_]|$)|command -p|SPIKE_ROOT\+?=|/(usr|bin|sbin|opt)([^A-Za-z0-9_.-]|$)'
+NAMES_A_PATH='(^|[^A-Za-z0-9_])PATH([^A-Za-z0-9_]|$)|PATH\+?=|command -p|SPIKE_ROOT\+?=|/(usr|bin|sbin|opt)([^A-Za-z0-9_.-]|$)'
 named_lines() { # files. Their lines that the pattern names, comment lines left out.
     grep -hv '^[[:space:]]*#' "$@" | grep -E "$NAMES_A_PATH"
 }

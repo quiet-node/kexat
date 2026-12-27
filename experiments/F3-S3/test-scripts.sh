@@ -125,8 +125,8 @@ mkdir "$tmp/verify" && cp admin-verify.sh "$tmp/verify/" && cmp -s admin-verify.
 } >"$tmp/verify/common.sh"
 redirected "$tmp/verify/common.sh" || stop 'the parts would not use the install root and the PATH of the test'
 # A copy or a part finds a program only by the PATH that the test gives it. The verify/ copy and the parts that set
-# the install root work below that of the test. These are all the lines of the scripts that named_lines of checked.sh
-# names: perl, which no part starts; the word PATH in a comment behind finder(); the shell of a new account, which dscl
+# the install root work below that of the test. These are all the lines of run.sh, admin-setup.sh,
+# admin-verify.sh and common.sh that named_lines of checked.sh names (test-guest.sh lists those of guest.sh): perl, which no part starts; the word PATH in a comment behind finder(); the shell of a new account, which dscl
 # gets as text; and the lines of common.sh that set and export the PATH and set the install root.
 . ./checked.sh || exit 1
 filed "$tmp/named" <<'NAMED'

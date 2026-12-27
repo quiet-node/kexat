@@ -173,7 +173,9 @@ done)" || stop 'cannot read the copy of common.sh'
 [ -z "$found" ] && [ "$(grep -c '^\. \./common\.sh || exit 1$' guest.sh)" = 1 ] &&
     no_path guest.sh
 check "the copy of guest.sh finds commands only in bin/" $?
-for line in 'PATH+=:/bin' 'export PATH' '/bin/bashbug x' '/usr/bin/bash x' 'command -p x'; do
+# Among them each form that the checks before these lists refused.
+for line in 'PATH=/x' 'CDPATH=/x' 'PATH+=:/x' 'SPIKE_ROOT=/x' 'SPIKE_ROOT+=/x' 'command -p x' '/usr/x' '/bin/x' \
+    '/sbin/x' '/opt/x' 'export PATH' '/bin/bashbug x' '/usr/bin/bash x'; do
     { cat guest.sh && printf '%s\n' "$line"; } >"$tmp/changed/word" || stop 'cannot write the failing cases'
     ! no_path "$tmp/changed/word"
     check "a further line that names a path is refused: $line" $?
