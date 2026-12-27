@@ -303,6 +303,9 @@ class Record(Cases):
             ("version = 4", "version = ", "the lock file is not valid TOML"),
             ('name = "exchange"\nversion = "0.0.0"\n', 'name = "aws-lc-sys"\nversion = "0.48.0"\n', "aws-lc-sys 0.48.0: a package without a source carries the name of a package that ADR 0044 lists"),
             ('name = "exchange"\nversion = "0.0.0"\n', 'name = "ring"\nversion = "9.0.0"\n', "ring 9.0.0: a package without a source carries the name of a package that ADR 0044 lists"),
+            # A listed name written another way: in other letters of the two cases, or with "-" for "_" and the other way round.
+            *((own, f'name = "{name}"\nversion = "9.0.0"\n', f"{name} 9.0.0: a package without a source carries the name of a package that ADR 0044 lists") for name in ("Ring", "aws_lc_sys", "AWS_LC-rs", "once-cell")),
+            (own, own + f'checksum = "{"6" * 64}"\n', "exchange 0.0.0: a package without a source has a checksum"),
         ):
             with self.subTest(new):
                 self.refused(reason, ec.check_lock_file, swap(LOCK, old, new).encode(), packages)
