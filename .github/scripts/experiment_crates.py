@@ -10,6 +10,8 @@ import re
 import tomllib
 
 FOLDERS = ("experiments/F2-S-6", "experiments/SA-S-12")
+# Folders that only the lock-file job takes. Their manifest is data: nothing builds it.
+LOCK_ONLY = ("third_party/crypto-crates/lock",)
 ENTRIES = ".github/experiment-crates.toml"
 BUILD, PASS, FAIL = "build", "pass", "fail"
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
@@ -146,7 +148,7 @@ def check_manifest(data):
 
 def read_typed(folder, updates):
     """Return the arguments (name@current, new) for each `cargo update` from the typed text `name@current=new ...`, none of which can be an option of cargo."""
-    need(folder in FOLDERS, "the typed workspace is not one of the two")
+    need(folder in FOLDERS + LOCK_ONLY, "the typed workspace is not one of the three")
     result = []
     for item in updates.split():
         name, _, versions = item.partition("@")

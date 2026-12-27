@@ -465,7 +465,7 @@ class Jobs(unittest.TestCase):
     def test_order_of_the_lock_file_job(self):
         variables, manifest = {"WORKSPACE": f"{FOLDER}/.", "UPDATES": "--quiet"}, f"{FOLDER}/Cargo.toml"
         self.check_order(("lock",), {manifest: Path("nowhere"), f"{FOLDER}/Cargo.lock": Path("nowhere")}, variables, (
-            ("##[error]the typed workspace is not one of the two", lambda: variables.update(WORKSPACE=FOLDER)),
+            ("##[error]the typed workspace is not one of the three", lambda: variables.update(WORKSPACE=FOLDER)),
             ("##[error]'--quiet': not a package name", lambda: variables.update(UPDATES="")),
             (f"##[error]{manifest} is reached through a symbolic link", lambda: self.commit({manifest: '[package]\nname = "member"\n'})),
             ("##[error]the manifest has no [workspace] table of its own", lambda: self.commit({manifest: "[workspace]\n"})),

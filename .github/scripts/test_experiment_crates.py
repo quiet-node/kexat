@@ -172,8 +172,10 @@ class Places(Cases):
                          [("cc@1.2.60", "1.2.50"), ("wasi@0.11.0+wasi-snapshot-preview1", "0.11.1+wasi-snapshot-preview1")])
         self.assertEqual(ec.read_typed(FOLDER, "aws-lc-sys@0.1.0=0.1.1 A_2@1.0.0=1.0.1"), [("aws-lc-sys@0.1.0", "0.1.1"), ("A_2@1.0.0", "1.0.1")])
         self.assertEqual(ec.read_typed(FOLDER, ""), [])
+        self.assertEqual(ec.read_typed("third_party/crypto-crates/lock", "cc@1.2.60=1.2.50"), [("cc@1.2.60", "1.2.50")])
+        self.assertNotIn("third_party/crypto-crates/lock", ec.FOLDERS)
         for folder, typed, reason in (
-            ("experiments/F1-SP-1", "", "the typed workspace is not one of the two"),
+            ("experiments/F1-SP-1", "", "the typed workspace is not one of the three"),
             (FOLDER, "--config@1.0.0=1.0.0", "'--config@1.0.0=1.0.0': not a package name"),
             (FOLDER, "@1.0.0=1.0.0", "'@1.0.0=1.0.0': not a package name"),
             (FOLDER, "https://x/#cc@1.0.0=1.0.0", "'https://x/#cc@1.0.0=1.0.0': not a package name"),
