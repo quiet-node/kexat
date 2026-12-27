@@ -335,8 +335,10 @@ class Floor(unittest.TestCase):
                 self.assertTrue(errors)
 
     def test_the_floor_and_the_table_state_the_same(self):
-        # Both ways: a lowered floor, a lowered rule and a rule or floor entry
-        # without its counterpart all fail here.
+        # Folder floors, name floors and single-file rules are matched both ways:
+        # a lowered floor, a lowered rule and a rule or entry without its
+        # counterpart fail here. The other FLOOR rows are sample paths, held to
+        # the class the table gives them.
         rules = cpc.parse_table(cpc.read_capped(REPO / cpc.TABLE_PATH))
         classed = {"folder": {}, "name": {}, "file": {}}
         paths = {path: (cls, approval) for path, cls, approval in cpc.FLOOR}
@@ -344,34 +346,48 @@ class Floor(unittest.TestCase):
             pattern = rule.pattern
             kind = "name" if pattern.kind != "anchored" else "folder" if pattern.is_dir else "file"
             key = pattern.text if kind == "name" else "/".join(pattern.segments)
-            if rule.cls or rule.approval or (kind == "file" and key in paths):
+            if rule.cls or rule.approval:
                 classed[kind][key] = (rule.cls, rule.approval)
         self.assertEqual({k: (cls, approval) for k, cls, approval in cpc.FOLDER_FLOOR}, classed["folder"])
         self.assertEqual({k: (cls, approval) for k, cls, approval in cpc.NAME_FLOOR}, classed["name"])
         self.assertEqual({path: paths.get(path) for path in classed["file"]}, classed["file"])
         self.assertEqual({path: cpc.classify(rules, path) for path in paths}, paths)
+        # A rule that is S0 with no approval has no floor, and it lowers a path
+        # that is S3 by default, so only these may exist.
+        unheld = {"/LICENSE", "/README.md", "/SECURITY.md", "/CONTRIBUTING.md", "/docs/research/"}
+        self.assertEqual({r.pattern.text for r in rules if not r.cls and not r.approval} - unheld, set())
 
     def test_a_weaker_class_or_approval_is_reported(self):
-        # Two entries in every list, so a loop that skips one is seen.
-        held = ["S3 maintainer /c/", "S2 maintainer /a/s/", "S3 maintainer *.z", "S2 maintainer *.x"]
+        # Two entries or more in every list, so a loop that skips one is seen.
+        # Each key is the entry that the rule of its value holds.
+        held = {
+            "c": "S3 maintainer /c/",
+            "a": "S2 maintainer /a/s/",
+            "z": "S3 maintainer *.z",
+            "x": "S2 maintainer *.x",
+            "n": "S2 maintainer Z.toml",
+        }
         # Stronger rules elsewhere, which must not stand in for the held ones.
         others = ["S3 maintainer /b/", "S3 maintainer /a/t/", "S3 maintainer *.y"]
         floors = {
             "FLOOR": (("c/f.z", 3, True), ("a/s/f.x", 2, True)),
             "FOLDER_FLOOR": (("c", 3, True), ("a/s", 2, True)),
-            "NAME_FLOOR": (("*.z", 3, True), ("*.x", 2, True)),
+            "NAME_FLOOR": (("*.z", 3, True), ("*.x", 2, True), ("Z.toml", 2, True)),
         }
-        high, low = ["c/f.z", "folder c/", "name *.z"], ["a/s/f.x", "folder a/s/", "name *.x"]
+        low = ["a/s/f.x", "folder a/s/", "name *.x", "name Z.toml"]
         with mock.patch.multiple(cpc, **floors):
-            self.assertEqual(cpc.check_floor(table(*held, *others)), [])
-            for lines, broken in (
-                (("S2 maintainer /c/", held[1], "S2 maintainer *.z", held[3]), high),
-                ((held[0], "S1 maintainer /a/s/", held[2], "S1 maintainer *.x"), low),
-                ((held[0], "S2 - /a/s/", held[2], "S2 - *.x"), low),
-                # The folder rule narrowed: the single path stays held.
-                ((held[0], "S2 maintainer /a/s/f.x", "S2 maintainer /a/s/sub/", held[2], held[3]), ["folder a/s/"]),
+            self.assertEqual(cpc.check_floor(table(*held.values(), *others)), [])
+            for changed, broken in (
+                ({"c": "S2 maintainer /c/", "z": "S2 maintainer *.z"}, ["c/f.z", "folder c/", "name *.z"]),
+                ({"a": "S1 maintainer /a/s/", "x": "S1 maintainer *.x", "n": "S1 maintainer Z.toml"}, low),
+                ({"a": "S2 - /a/s/", "x": "S2 - *.x", "n": "S2 - Z.toml"}, low),
+                # A rule narrowed to less than its folder, suffix or name.
+                ({"a": "S2 maintainer /a/s/f.x\nS2 maintainer /a/s/sub/"}, ["folder a/s/"]),
+                ({"x": "S2 maintainer /a/s/f.x"}, ["name *.x"]),
+                ({"n": "S2 maintainer /a/s/Z.toml"}, ["name Z.toml"]),
             ):
-                with self.subTest(lines=lines):
+                with self.subTest(changed=changed):
+                    lines = "\n".join({**held, **changed}.values()).split("\n")
                     errors = cpc.check_floor(table(*lines, *others))
                     found = [e.split("floor broken for ")[1].split(":")[0] for e in errors]
                     self.assertEqual(sorted(found), sorted(broken))
