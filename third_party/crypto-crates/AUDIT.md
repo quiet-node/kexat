@@ -17,8 +17,8 @@ Five versions of the set are younger than the limit:
 | Version | Published | Reason |
 |---|---|---|
 | `block-buffer` 0.12.2 | 2026-12-07 | Closes GHSA-5pq6-3fh2-3h7f: other crates could call a function that reads memory without a check, and needed no `unsafe` for it |
-| `ecdsa` 0.17.1, `p521` 0.14.1 (`age`) | 2026-12-09, 2026-12-10 | Fix RUSTSEC-2026-0662; 0.17.0 and 0.14.0 were withdrawn from crates.io |
-| `getrandom` 0.4.4, `libc` 0.2.192 | 2026-12-07, 2026-12-20 | Both are younger than three weeks and neither is decided. No security fault is fixed. The lock files of `experiments/F2-S-5` and `experiments/F5-SP-6` hold these versions. `getrandom` 0.4.4 is three weeks old on 2026-12-28. Taking `libc` 0.2.192 before 2027-01-10 is an exception that is proposed |
+| `ecdsa` 0.17.1, `p521` 0.14.1 (`age`) | 2026-12-09, 2026-12-10 | Fix RUSTSEC-2026-0662, which names `p521`. The same fault had a notice of its own for `ecdsa`, RUSTSEC-2026-0675, which was withdrawn on 2026-12-15. 0.17.0 and 0.14.0 were withdrawn from crates.io |
+| `getrandom` 0.4.4, `libc` 0.2.192 | 2026-12-07, 2026-12-20 | Both are younger than three weeks and neither is decided. No security fault is fixed. The lock files of `experiments/F2-S-5` and `experiments/F5-SP-6` hold these versions. `getrandom` 0.4.4 is three weeks old on 2026-12-28. No exception is taken: the choice of the `libc` version is made with the acceptance of the version list, not before 2027-01-10 |
 
 For 24 of the 140 packages, a newer version of the same compatible series was published between 2026-12-06 and 2026-12-26 (compared by script with the crates.io index, read again on 2026-12-27; later releases are not counted). None was taken. The two tables and the list below say what each newer version fixes, from its change log or, where the package has none, from reading the differences to the version of the set. Those differences were read in part.
 
@@ -26,7 +26,7 @@ Security fixes, and why the exception for them was not used:
 
 | Version of the set | What a newer version fixes | Why it was not taken |
 |---|---|---|
-| `crypto-bigint` 0.7.11 | 0.7.12 has an entry under "Security" in its change log: in `BoxedMontyParams::new`, a branch that depends on the modulus, and a limit on a count of leading zeros that is not constant time. No advisory names it | No other package of the set calls that function, or `BoxedUint::pow_mod`, which calls it |
+| `crypto-bigint` 0.7.11 | 0.7.12 has an entry under "Security" in its change log: in `BoxedMontyParams::new`, a branch that depends on the modulus, and a limit on a count of leading zeros that is not constant time. No advisory names it | The function exists only with the feature `alloc` of `crypto-bigint` (`src/lib.rs` :182-183, `src/modular.rs` :48-49), which this build leaves off, so it is not compiled. No other package of the set calls it, or `BoxedUint::pow_mod`, which calls it |
 | `smallvec` 1.16.6 (`age`) | 1.16.7 fixes GHSA-qh3p-ghwg-hcr4. It also changes the iterator of `drain_filter`, and `Drain` now keeps the rest of the vector when a destructor panics | The advisory is about a feature that is off, see "Security notices", and the feature `drain_filter` is off too. The change to `Drain` is not a security fix |
 | `ml-kem` 0.3.4 (`age`), `module-lattice` 0.2.4 (`age`) | `ml-kem` 0.3.5 and 0.3.7 and `module-lattice` 0.2.6 remove timing that depends on secrets on Arm Cortex-M3 and on plain RV32I | The covered target is `aarch64-apple-darwin`, which is neither |
 
