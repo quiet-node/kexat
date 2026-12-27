@@ -327,11 +327,28 @@ class Floor(unittest.TestCase):
             ("S0 maintainer /docs/security/", "S0 - /docs/security/"),
             ("S3 maintainer /docs/format/", "S0 maintainer /docs/format/"),
             ("S3 maintainer /docs/runbooks/", "S0 maintainer /docs/runbooks/"),
+            ("S3 maintainer /.github/workflows/", "S2 maintainer /.github/workflows/"),
+            ("S3 maintainer /Vectors/", "S2 maintainer /Vectors/"),
+            ("S3 maintainer /third_party/build-helpers/", "S2 maintainer /third_party/build-helpers/"),
+            ("S3 maintainer /third_party/crypto-crates/", "S2 maintainer /third_party/crypto-crates/"),
+            ("S3 maintainer /third_party/sqlcipher/", "S2 maintainer /third_party/sqlcipher/"),
+            ("S3 maintainer /experiments/F2-S-5/", "S2 maintainer /experiments/F2-S-5/"),
+            ("S3 maintainer /experiments/F5-SP-6/", "S2 maintainer /experiments/F5-SP-6/"),
+            ("S3 maintainer /experiments/F5-SP-1/", "S2 maintainer /experiments/F5-SP-1/"),
+            ("S3 maintainer /experiments/QA-S-1/", "S2 maintainer /experiments/QA-S-1/"),
+            ("S3 maintainer /experiments/SA-S-12/", "S2 maintainer /experiments/SA-S-12/"),
+            ("S3 maintainer /experiments/F2-S-6/", "S2 maintainer /experiments/F2-S-6/"),
         ):
             with self.subTest(old=old):
                 self.assertIn(old, text)
                 errors = cpc.check_floor(cpc.parse_table(text.replace(old, new)))
                 self.assertTrue(errors)
+
+    def test_every_s3_rule_has_an_s3_floor(self):
+        rules = cpc.parse_table(cpc.read_capped(REPO / cpc.TABLE_PATH))
+        floors = [cpc.split_path(p) for p, minimum, _ in cpc.FLOOR if minimum == cpc.S3]
+        missing = [r.pattern.text for r in rules if r.cls == cpc.S3 and not any(map(r.pattern.matches, floors))]
+        self.assertEqual(missing, [])
 
 
 class CodeOwners(unittest.TestCase):

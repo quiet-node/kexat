@@ -131,9 +131,9 @@ S3 maintainer /Packaging/
 S3 maintainer /Vectors/
 S2 maintainer /vendor/
 S2 maintainer /third_party/
-# The reading records of the cryptography crates, of SQLCipher and of the two
-# build helpers that compile their C code may touch cryptography, so they are
-# S3 (ADR 0047, amendment of 2026-12-20).
+# The reading records of the cryptography crates, of SQLCipher and of the build
+# helpers of their C code may touch cryptography, so they are S3 (ADR 0047,
+# amendment of 2026-12-20).
 S3 maintainer /third_party/build-helpers/
 S3 maintainer /third_party/crypto-crates/
 S3 maintainer /third_party/sqlcipher/
