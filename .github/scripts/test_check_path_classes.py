@@ -111,6 +111,10 @@ EXPECTED = [
     ("experiments/F2-S-6/crates/exchange/src/lib.rs", 3, M),
     ("vendor/zeroize/src/lib.rs", 2, M),
     ("third_party/age/cmd/age/age.go", 2, M),
+    # Reading records that may touch cryptography (ADR 0047).
+    ("third_party/build-helpers/cc-1.15.0.md", 3, M),
+    ("third_party/crypto-crates/AUDIT.md", 3, M),
+    ("third_party/sqlcipher/AUDIT.md", 3, M),
     ("Cargo.lock", 2, N),
     (".gitignore", 1, N),
     # Unmatched paths fail closed to S3 with maintainer approval.
