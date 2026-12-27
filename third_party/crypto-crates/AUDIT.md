@@ -10,6 +10,8 @@ In this build debug assertions are off, no variable of the last row of the table
 
 85 of the 140 packages are in the set only because of `age`. In the tables "(`age`)" marks them.
 
+The record also names faults in product code that the readers came across. They did not look for all of them.
+
 ## Result
 
 - No code of the set that runs during a build uses the network. "Findings" names a case in which rustup could.
@@ -17,7 +19,7 @@ In this build debug assertions are off, no variable of the last row of the table
 - The build scripts write only below `OUT_DIR`.
 - 12 packages are macro crates. Three of them read files, and only files of the package `age`.
 - No package is admitted on this record. Two readers read all build-time code of the set, as ADR 0044 asks for the packages of its two experiments; "How it was read" has the details.
-- Eleven packages hold compiled source files that a program wrote, `mime_guess` only in part. Rule 5 of AGENTS.md section 3 does not allow them as it stands, so these packages cannot be admitted before the rule or a decision covers them.
+- Eleven packages hold compiled source files that a program wrote, `mime_guess` only in part. Rule 5 of AGENTS.md section 3 does not allow them as it stands. How the rule is to be read for them is open with the maintainers, and these packages cannot be admitted before they decide.
 
 ## Build scripts
 
@@ -83,6 +85,10 @@ How each file was checked: (i) made again, or its values computed again, from th
 | `memchr` 2.8.3 (`age`) | `src/arch/all/packedpair/default_rank.rs` | not named in the file; concluded from `scripts/make-byte-frequency-table` of its repository, which writes a table of this form | (iii) | `5fdb40c054e1fff359a2f7bdf7f87a13b34b465d` |
 | `mime_guess` 2.0.5 (`age`) | `src/mime_types.rs` | in part a script that its header names; the header also describes changes by hand | (ii) only without the line ends, which are CRLF in the package and LF in the repository; (iii) | `805964fb54871f0154ee155bf21729b77ffd4a1c` |
 
+Reading in full does not show that the values of a table are right. `tables.rs` and `map.rs` were compared with the Unicode 16.0 data of Python 3 and agree for every character assigned there. Not verified are their values for newer characters and the values of `layout_table.rs`, `default_rank.rs` and `mime_types.rs`; `p521_64.rs` was only compared by (ii) and searched.
+
+The table lists the files that this target compiles. A search for file names and marks found more generated files that this target does not compile. Nobody checked them: `fold.rs` and `visit_mut.rs` of `syn` 2.0.119; `debug.rs`, `eq.rs`, `fold.rs`, `hash.rs` and `visit.rs` of `syn` 3.0.10; `src/arithmetic/field/p521_32.rs` of `p521`; `src/backend/serial/u32/constants.rs` of `curve25519-dalek`; `src/likelysubtags/tables.rs` of `unic-langid-impl`; and `src/db/generated.rs` of `const-oid` 0.10.3.
+
 ## How it was read
 
 | Reading | Packages |
@@ -103,10 +109,33 @@ How each file was checked: (i) made again, or its values computed again, from th
 - **`pin-project-internal` writes `unsafe` code into `age`** in a way that the `forbid(unsafe_code)` of `age` does not report.
 - **`proc-macro-error3` is a young copy of an older crate:** its first release is of 2026-06-08, and it was not compared with the original.
 - **The plural rules in `intl_pluralrules` differ from CLDR 37,** from which it says they were made, for some numbers in 11 languages (cardinal) and 8 languages (ordinal). It has no effect on Kexat: the texts of `age` hold no text that depends on a number.
-- **`cpufeatures` 0.3.1 stops the program when macOS refuses a query or does not know the name in it** (`src/aarch64.rs` :170-171): SHA-512 and Keccak ask for `hw.optional.armv8_2_sha512` and `hw.optional.armv8_2_sha3`, and that every supported macOS version knows both is UNVERIFIED.
+- **`cpufeatures` 0.3.1 stops the program when macOS refuses a query about the processor or does not know the name in it** (`src/aarch64.rs` :170-171). In this set only SHA-512 and Keccak can ask, for `hw.optional.armv8_2_sha512` and `hw.optional.armv8_2_sha3` (:121-127), and only if the compiler does not set `sha3` (:11-21). Rust 1.100.1 sets it for `aarch64-apple-darwin` (`rustc --print cfg`, 2026-12-27), so the covered build does not ask. For a build without it, what macOS answers to a role account or inside a sandbox is UNVERIFIED.
 - **`libc` links the system library `libiconv` into every program for macOS that uses it** (`src/unix/bsd/apple/mod.rs` :5577). The linker finds it by its search path.
 - **`curve25519-dalek` ignores a misspelt value of `curve25519_dalek_backend`** and chooses the backend itself, without a message (`build.rs` :80).
+- **`subtle` 2.6.1 checks the number given to `Choice::from` only with debug assertions on** (`src/lib.rs` :238-244). In a release build a number other than 0 or 1 can make the selection between two `Ordering` values undefined behaviour (:557-564).
+- **`derive(Zeroize)` alone writes no code that wipes a value when it is dropped** (`zeroize_derive` 1.5.0, `src/lib.rs` :60-71); `derive(ZeroizeOnDrop)` or the older `#[zeroize(drop)]` does.
+- **Some functions of `libc` 0.2.192 do not return on some input:** a loop with `CMSG_NXTHDR` does not end when a control message states the length 0 (`src/unix/bsd/apple/mod.rs` :4621-4633), and `FD_SET`, `FD_CLR` and `FD_ISSET` stop the program for a descriptor outside the set (`src/unix/bsd/mod.rs` :539-564).
+
+## Faults that no other package of the set reaches
+
+Found in the packages that were read in full. Code of Kexat does not exist yet and was not considered.
+
+| Package and place | What happens | Why it is not reached |
+|---|---|---|
+| `crypto-common` 0.2.2, `src/hazmat.rs` :125-131, :165 | Saving or loading a list of `u128` values stops the program | No other package of the set saves such a list |
+| `ctutils` 0.4.8, `src/traits/ct_lookup.rs` :33-36 | The counter of a lookup overflows with an index of type `u8` and more than 256 entries | No other package of the set calls the lookup |
+| `const-oid` 0.10.3, `src/parser.rs` :42-94 | A number with very many leading zeros can use up the stack | The other packages of the set pass only fixed texts |
+| `parking_lot` 0.12.5, `src/raw_rwlock.rs` :815-820, :835-840 | When other threads wait for the lock, the release of an upgradable read lock does not order the reads before it | No other package of the set takes such a lock |
+| `lock_api` 0.4.14, `src/rwlock.rs` :2052-2055, :2801-2805, :2969-2976 | Guards may be shared between threads although the lock below may not | The locks of `parking_lot` may be shared |
+| `libc` 0.2.192, `src/new/apple/libpthread/sys/qos.rs` :7-16 | An unknown value from macOS in `qos_class_t` is undefined behaviour | No other package of the set uses the type |
+| `fluent-syntax` 0.12.0, `src/parser/expression.rs` :147-153, :176, `src/parser/helper.rs` :51-56 | Deeply nested text uses up the stack; an escape that breaks off before a character of more than one byte stops the program | Only message files reach it, see below |
+| `fluent-bundle` 0.16.0, `src/resolver/inline_expression.rs` :145 | A message with too many placeables stops the program | Only message files reach it, see below |
+| `fluent-bundle` 0.16.0, `src/types/number.rs` :151-156 | A number format asks for memory without a limit | `i18n-embed` and `age` do not add the function `NUMBER` |
+| `i18n-embed` 0.16.0, `src/fluent.rs` :591 | A requested language without a file stops the program | `age` asks only for languages that it has (`src/i18n.rs` :19, :97) |
+| `unic-langid-impl` 0.9.6, `src/subtags/variant.rs` :18-21 | Wrong variants of four characters in a language name are accepted | The names come from the folder of `age` and from its fixed text `en-US` |
+
+`age` loads only the message files that the build put into the program (`src/i18n.rs` :10-11, :19, :97). Product code can pass others in through `age::localizer()`; no record plans that call.
 
 ## Limits
 
-- AI agents did the readings, and another agent checked the main rows against the packages. This is no independent human review (ADR 0042). Nothing was built or run.
+- AI agents did the readings, and another agent checked the main rows against the packages. This is no independent human review (ADR 0042). Nothing was built, and nothing from the packages was run.
