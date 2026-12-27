@@ -28,14 +28,14 @@ stub() { # path, body
 }
 
 mkdir "$tmp/bin" "$tmp/F3-S3"
-for tool in dirname grep; do ln -s "$(command -v "$tool")" "$tmp/bin/$tool"; done
+for tool in dirname grep tail; do ln -s "$(command -v "$tool")" "$tmp/bin/$tool"; done
 stub "$tmp/bin/sysctl" 'if [ "$*" = "-n kern.hv_vmm_present" ]; then echo "${GUEST-1}"; else echo "UNEXPECTED sysctl $*" >>"$CALLS"; fi'
 stub "$tmp/bin/id" 'if [ "$*" = -u ]; then echo "${USER_ID-501}"; else echo "UNEXPECTED id $*" >>"$CALLS"; fi'
 stub "$tmp/bin/awk" '[ -z "${AWK_FAILS-}" ] || { echo part; exit 1; }
 exec '"$(command -v awk)"' "$@"'
-# TEE_FAILS is the kind of the text that cannot be saved.
-stub "$tmp/bin/tee" 'case "$*" in *-"${TEE_FAILS-none}".txt) '"$(command -v cat)"' >/dev/null; exit 1 ;; esac
-exec '"$(command -v tee)"' "$@"'
+# TEE_FAILS is the kind of the text that is not saved well, although all of it is in the file.
+stub "$tmp/bin/tee" "$(command -v tee)"' "$@"
+case "$*" in *-"${TEE_FAILS-none}".txt) exit 1 ;; esac'
 # The administrator's right lasts from a command that ran with it until -k takes it back.
 stub "$tmp/bin/sudo" 'echo "ADMIN $*" >>"$CALLS"
 case "$*" in
@@ -48,7 +48,7 @@ esac'
 cp guest.sh "$tmp/F3-S3/guest.sh"
 { cat common.sh; printf 'PATH=%s\n' "$tmp/bin"; } >"$tmp/F3-S3/common.sh"
 stub "$tmp/F3-S3/admin-setup.sh" 'echo setup >>"$CALLS"
-[ "${SETUP_FAILS-}" != early ] || { echo "REFUSED: no free id" >&2; exit 1; }
+case "${SETUP_FAILS-}" in early) echo "REFUSED: no free id" >&2; exit 1 ;; silent) exit 0 ;; esac
 echo "SETUP DONE: _kxspike has id 450. Next: admin-verify.sh"
 [ -z "${SETUP_FAILS-}" ]'
 stub "$tmp/F3-S3/admin-verify.sh" 'echo check >>"$CALLS"
@@ -77,7 +77,8 @@ for clause in list read rename delete extra-change; do
     [ "$clause" != "${CLAUSE-read}" ] || verdict="${RESULT-PASS}"
     printf "CLAUSE %-12s %-12s (3 checks, 0 fail, 0 inconclusive)\n" "$clause" "$verdict"
 done
-echo "Raw output: $2"'
+echo "Raw output: $2"
+exit "${PROBE_ENDS-0}"'
 
 # A hosted runner gives root rights without a password, so the copy must find only what is in bin/.
 found="$(. "$tmp/F3-S3/common.sh" && for tool in "$tmp"/bin/*; do
@@ -124,6 +125,8 @@ finished() { # the package exists and guest.sh says that the guest is finished
 packed() { # the names in the package
     sed -n 's/^FILE //p' "$home/F3-S3-output.txt"
 }
+begins_with_check() { [ "$(head -n 2 "$CALLS")" = "ADMIN /bin/bash ./admin-verify.sh
+check" ]; }
 after() { # the modes that have run, with status 0, in a new home
     new_home
     local mode
@@ -295,6 +298,8 @@ done <<'EOF'
 baseline|GRANT=unproven|fda|unproven|override
 baseline fda|GRANT=unproven|fda|unproven|override
 baseline fda|PROBE_BREAKS=PASS|fda|not complete|override
+baseline|PROBE_ENDS=1|fda|not complete|override
+|TEE_FAILS=probe|baseline|not complete|fda
 EOF
 after baseline fda
 export_only GRANT=unproven override
@@ -338,6 +343,12 @@ unset RESULT
 finished && packed | grep -q -- '-fda/summary.txt$'
 check "a FAIL and a wrong password at the last check: package, finished" $?
 after baseline
+export RESULT=FAIL
+export_only CHECK=late fda
+unset RESULT
+finished && grep -q '^GUEST FINISHED: .*FAIL, and after it the check printed INTACT, but ended with status 1' "$tmp/said.txt"
+check "a FAIL and a check that failed after its last line: package, finished" $?
+after baseline
 export_only PROBE_BREAKS=FAIL fda
 finished && run fda && [ "$status" -eq 1 ] && calls ''
 check "a FAIL of a probe that was broken off: package, finished" $?
@@ -375,6 +386,9 @@ while read -r kind last; do
     export_only "TEE_FAILS=$kind" baseline
     refused "text of the $kind could not be saved" && [ "$(tail -n 1 "$CALLS")" = "$last" ]
     check "guest.sh stops when the text of a step is not saved: $kind" $?
+    run baseline
+    if [ "$kind" = setup ]; then finished && calls ''; else [ "$status" -eq 0 ] && begins_with_check; fi
+    check "the next call does not count that step: $kind" $?
 done <<'EOF'
 setup setup
 check check
@@ -393,16 +407,20 @@ refused 'too many screen files' && calls ''
 check "guest.sh stops after 99 texts" $?
 
 # ---- Checks and rights ----
-for state in refused late silent; do
+while read -r state words; do
     new_home
     export_only "CHECK=$state" baseline
-    refused 'did not print INTACT' && ! grep -q probe "$CALLS"
+    refused "$words" && ! grep -q probe "$CALLS"
     check "no probe follows a check that printed no INTACT or failed: $state" $?
-done
-run baseline
-[ "$status" -eq 0 ] && [ "$(head -n 2 "$CALLS")" = "ADMIN /bin/bash ./admin-verify.sh
-check" ]
-check "the next call begins with a check" $?
+    run baseline
+    [ "$status" -eq 0 ] && begins_with_check
+    check "the next call begins with a check: $state" $?
+done <<'EOF'
+refused did not print INTACT
+silent did not print INTACT
+late printed INTACT, but ended with status 1
+EOF
+: >"$home/kexat-screen/02-baseline-check.txt"
 run fda
 run override
 [ -f "$home/kexat-screen/02-baseline-check.txt" ] && [ ! -s "$home/kexat-screen/02-baseline-check.txt" ] && [ "$status" -eq 0 ] &&
@@ -413,14 +431,36 @@ ln -sf "$home/kexat-screen/01-baseline-setup.txt" "$home"/kexat-spike-F3-S3/*-fd
 run override
 [ "$status" -eq 0 ] && ! packed | grep -q -- '-fda/summary' && grep -q '^LEFT OUT.*-fda/summary.txt$' "$tmp/said.txt"
 check "a link stays out of the package, and is named" $?
-new_home
-export_only SETUP_FAILS=early baseline
-finished && ! grep -qE 'check|probe' "$CALLS" && rm "$home/F3-S3-output.txt" && run baseline && finished && calls ''
-check "a setup that did not finish: package, finished, and nothing follows" $?
-new_home
-export_only SETUP_FAILS=late baseline
-finished && ! grep -qE 'check|probe' "$CALLS"
-check "a setup that fails after its last line did not finish" $?
+for state in early late silent; do
+    new_home
+    export_only "SETUP_FAILS=$state" baseline
+    finished && ! grep -qE 'check|probe' "$CALLS" && rm "$home/F3-S3-output.txt" && run baseline && finished && calls ''
+    check "a setup that did not finish: package, finished, and nothing follows: $state" $?
+done
+# A step that was broken off behind the last word of its script: the file has all but the last line.
+broken_off() { # the last file that is left of a baseline run
+    after baseline
+    local file
+    for file in "$home"/kexat-screen/*; do [[ ! "${file##*/}" > "$1" ]] || rm "$file"; done
+    sed -i '$d' "$home/kexat-screen/$1"
+    [ -s "$home/kexat-screen/$1" ] || check "the preparation of a case: $1" 1
+}
+broken_off 01-baseline-setup.txt
+run baseline
+finished && calls ''
+check "a setup that was broken off behind its last word did not finish" $?
+broken_off 02-baseline-check.txt
+run baseline
+[ "$status" -eq 0 ] && begins_with_check
+check "the next call begins with a check after one that was broken off behind its last word" $?
+broken_off 03-baseline-probe.txt
+run fda
+refused 'baseline run is not complete' && calls ''
+check "a probe that was broken off behind its last word is not complete" $?
+broken_off 04-baseline-check.txt
+run fda
+[ "$status" -eq 0 ] && begins_with_check
+check "the next run begins with a check after one that was broken off behind its last word" $?
 new_home
 : >"$home/kexat-screen/01-baseline-setup.txt"
 run baseline

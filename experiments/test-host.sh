@@ -366,7 +366,7 @@ step probe /bin/bash ./run.sh "$mode"
 EOF
 functions() { sed -n 's/^\([a-z_]*\)() .*/\1/p' "$1"; }
 { cat texts; ls bin; functions "$here/host.sh"; printf '%s\n' '[' case cd do done echo esac exit export false fi for printf pwd read return set shift umask; } > known-host
-{ cat texts; functions "$here/F3-S3/guest.sh" | grep -vx step; printf '%s\n' '[' '[[' awk case cd continue die dirname do done echo esac exit fi for grep id local printf require_guest return set shift sysctl tee umask; } > known-guest
+{ cat texts; functions "$here/F3-S3/guest.sh" | grep -vx step; printf '%s\n' '[' '[[' awk case cd continue die dirname do done echo esac exit fi for grep id local printf require_guest return set shift sysctl tail tee umask; } > known-guest
 new="$(grep -vxFf exact "$here/host.sh" | unknown_words known-host)"
 [ -z "$new" ]
 check "host.sh calls only the commands that the test knows, in every line: $new" $?

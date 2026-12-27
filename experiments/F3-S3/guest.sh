@@ -59,8 +59,11 @@ whole='^CLAUSE extra-change +(PASS|FAIL|INCONCLUSIVE) '
 # The verdict of a clause, or the record of one check, which is all that a probe leaves when it is broken off.
 failed=$'^(CLAUSE [a-z-]+ +FAIL |[a-z-]+\tFAIL\t)'
 
-# Runs the command after $1 and saves its text in the next screen file, of the kind $1.
-# Sets "file" to that file and "status" to the exit status of the command.
+# The last line of a screen file, before the exit status of its command.
+ended="STEP ENDED with status"
+
+# Runs the command after $1 and saves its text in the next screen file, of the kind $1, with the
+# exit status behind it. Sets "file" to that file and "status" to the exit status.
 step() {
     local kind="$1"
     shift
@@ -71,8 +74,13 @@ step() {
     "$@" 2>&1 | tee -a "$file"
     local both=("${PIPESTATUS[@]}")
     status="${both[0]}"
-    [ "${both[1]}" -eq 0 ] || die "the text of the $kind could not be saved in $file"
+    [ "${both[1]}" -eq 0 ] && echo "$ended $status" >> "$file" || die "the text of the $kind could not be saved in $file"
 }
+
+# Whether the screen file $1 is that of a step that ended with status 0, and holds a line of the
+# pattern $2. A later call has only these files. A step that was broken off, or whose text could
+# not be saved, has not the last line, whatever else its file holds.
+went_well() { [ "$(tail -n 1 "$1" 2> /dev/null)" = "$ended 0" ] && grep -qE -- "$2" "$1"; }
 
 # Writes the package of README.md step 13, with the files of that step that exist and are not
 # empty: a step that was broken off can leave an empty one, and host.sh takes that for a loss.
@@ -102,9 +110,11 @@ finished() {
 check_installation() {
     step check sudo /bin/bash ./admin-verify.sh
     if grep -q '^CHANGED: ' "$file"; then finished "the check printed CHANGED"; fi
-    if [ "$status" -eq 0 ] && grep -q '^INTACT: ' "$file"; then return; fi
-    if seen '*-probe' "$failed"; then finished "a run printed a FAIL, and the check after it did not print INTACT"; fi
-    die "the check did not print INTACT. Run guest.sh $mode again"
+    if went_well "$file" '^INTACT: '; then return; fi
+    local why="the check did not print INTACT"
+    if grep -q '^INTACT: ' "$file"; then why="the check printed INTACT, but ended with status $status"; fi
+    if seen '*-probe' "$failed"; then finished "a run printed a FAIL, and after it $why"; fi
+    die "$why. Run guest.sh $mode again"
 }
 
 # Runs by hand add results after the first package (README.md, step 13).
@@ -122,22 +132,20 @@ case "$mode:$last_mode" in
         # The newest run counts, not an earlier one.
         newest=""
         for file in "$screen"/*-"$last_mode"-probe.txt; do newest="$file"; done
-        grep -qsE -- "$whole" "$newest" || die "the $last_mode run is not complete"
+        went_well "$newest" "$whole" || die "the $last_mode run is not complete"
         grep -q "^GRANT for mode $last_mode: proven" "$newest" || die "the grant of the $last_mode run is unproven: run guest.sh $last_mode again"
         ;;
     *) die "$mode is not the next run: the last one was ${last_mode:-none}" ;;
 esac
 
-if ! seen '*-setup' '^SETUP DONE: '; then
-    [ "$count" -eq 0 ] || finished "the setup did not finish"
+if [ "$count" -eq 0 ]; then
     step setup sudo /bin/bash ./admin-setup.sh
-    [ "$status" -eq 0 ] && grep -q '^SETUP DONE: ' "$file" || finished "the setup did not finish"
-    last=""
 fi
+went_well "$screen/01-baseline-setup.txt" '^SETUP DONE: ' || finished "the setup did not finish"
 
 # The probe needs an INTACT that no run has used: the last step must be a check that printed it.
 case "$last" in
-    *-check.txt) grep -q '^INTACT: ' "$screen/$last" || check_installation ;;
+    *-check.txt) went_well "$screen/$last" '^INTACT: ' || check_installation ;;
     *) check_installation ;;
 esac
 
@@ -150,7 +158,7 @@ probe="$file"
 check_installation
 
 if grep -qE -- "$failed" "$probe"; then finished "the $mode run printed a FAIL"; fi
-grep -qE -- "$whole" "$probe" || die "the $mode run did not finish. See its text, then run guest.sh $mode again"
+went_well "$probe" "$whole" || die "the $mode run did not finish, or not with status 0. See its text, then run guest.sh $mode again"
 if grep -q '^GRANT for mode .*: unproven' "$probe"; then
     die "the grant is unproven. Follow README.md for this run, then run guest.sh $mode again"
 fi
