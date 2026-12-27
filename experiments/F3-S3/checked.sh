@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # The scripts that a test starts, whole or in parts, as they were when their commands were last read against the
 # stand-ins of the test (PRD PD-152; ADR 0042, the condition on stand-ins): those of this folder, probe.pl among them,
-# and ../host.sh. Sourced by test-guest.sh, test-scripts.sh and ../test-host.sh, which give stop().
+# and ../host.sh. Sourced by test-guest.sh, test-scripts.sh, test-parts.sh and ../test-host.sh, which give stop().
 #
 # cksum finds a change, not an intent to deceive: the check is the reading. When one of these files changes, each test
 # that starts it ends before it does. Read every command of the change and see that each has a stand-in where it could
