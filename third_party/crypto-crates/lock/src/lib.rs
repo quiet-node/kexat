@@ -1,1 +1,1 @@
-// Cargo needs a library file to accept the manifest. Nothing compiles it.
+// Cargo accepts a manifest only with a target, so this file is the library target. Nothing compiles it.

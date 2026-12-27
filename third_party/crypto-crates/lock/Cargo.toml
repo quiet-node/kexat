@@ -1,4 +1,4 @@
-# Input of the lock file job (ADR 0054, amendment of 2026-12-27). The job runs Cargo on this manifest on a GitHub-hosted runner and prints the lock file, which is then compared with the crate list of ADR 0045. It is no part of a build of Kexat: nothing compiles this package, and naming a crate here does not admit it.
+# Input of the lock file job (ADR 0054, amendment of 2026-12-27). The job runs Cargo on this manifest on a GitHub-hosted runner and prints the lock file, which is then compared with the crate list of ADR 0045 as pull request #405 pins it. The packages named here are the ones Kexat asks for itself; the lock file also holds what they depend on. It is no part of a build of Kexat: nothing compiles this package, and naming a crate here does not admit it.
 [package]
 name = "crate-list"
 version = "0.0.0"
