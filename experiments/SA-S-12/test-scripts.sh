@@ -11,6 +11,7 @@ cd "$(dirname "$0")" || exit 2
 tmp=$(mktemp -d) || exit 2
 trap 'rm -rf "${tmp:?}"' EXIT
 failures=0
+tab=$'\t'
 
 check() { # description, status of the test
   if [ "$2" = 0 ]; then
@@ -57,6 +58,12 @@ if ! opening build.sh '^build_in genuine ' 'echo STARTED; exit 0' >"$tmp/build.s
   echo "FAILED: the end of the opening lines was not found, so nothing was run"
   exit 2
 fi
+# The whole script, where the stand-ins take their places after its functions and before its main part.
+{
+  opening admin-run.sh '^# The run starts here[.]$' \
+    'ROOT=$FILES DAEMONS=$FILES/daemons HOSTS=$FILES/hosts VALUE=$FILES/test/value; . "$FILES/stand-ins.sh"'
+  awk '/^# The run starts here[.]$/ { on = 1 } on' admin-run.sh
+} >"$tmp/main.sh"
 # The loop that signs the programs, with a stand-in that shows what it is asked for.
 {
   echo 'stop() { echo "$1"; exit 2; }; codesign() { echo "$*"; }; BUILT=built'
@@ -84,7 +91,7 @@ for sample in '/usr/bin/nc -z' '  /sbin/ifconfig lo0' 'if true; then /bin/rm x; 
     exit 2
   fi
 done
-for copy in build admin-setup admin-run part sign; do
+for copy in build admin-setup admin-run part main sign; do
   if [ ! -s "$tmp/$copy.sh" ] || passes_by "$tmp/$copy.sh"; then
     echo "FAILED: $copy.sh can reach a real program, or is empty, so nothing was run"
     exit 2
@@ -97,7 +104,7 @@ open_script() { # script, the one thing that differs from an allowed start (NAME
   local script=$1 differs=$2 my_id=0 exists=none
   shift 2
   if [ "$script" = build.sh ]; then my_id=501; fi
-  if [ "$script" = admin-run.sh ] || [ "$script" = part.sh ]; then exists="$root/.accounts"; fi
+  case $script in admin-run.sh | part.sh | main.sh) exists="$root/.accounts" ;; esac
   env HOME="$tmp" GUEST=1 MY_ID="$my_id" EXISTS="$exists" RUST="rustc 1.100.1 (stub)" ACCOUNT=none PLISTS=no \
     FILES="$tmp" SUDO_UID=501 SUDO_GID=20 MISSED="$tmp/missed" PATH="$tmp/bin" TMPDIR="$tmp" "$differs" \
     /bin/bash "$tmp/$script" "$@" </dev/null 2>&1
@@ -169,7 +176,7 @@ check "build.sh signs each program ad hoc under the spike identity" $?
 
 # Stand-ins that write down each call, for the parts of admin-run.sh that change the system. The two
 # launchd jobs count as loaded until they are taken out. A program of another account does not run.
-mkdir "$tmp/test" "$tmp/out" || exit 2
+mkdir "$tmp/test" "$tmp/out" "$tmp/jobs" || exit 2
 cat >"$tmp/recording.sh" <<'EOF'
 record() { echo "$*" >>"$FILES/calls"; }
 for name in ifconfig install kill networksetup pfctl rm rmdir; do
@@ -258,6 +265,67 @@ calls=$(calls_of "PF=Enabled; undo")
 ifconfig pflog0 destroy" ] && [ "$(cat "$tmp/hosts")" = own ] && ! grep -q '^NOTE' "$tmp/answer"
 check "admin-run.sh takes back nothing that the check did not change" $?
 
+# The main part, with a check that leaves one address to take back. Its files are in a folder of their
+# own. `trap undo EXIT` must take the address back however the run ends.
+main=$tmp/main
+run_main() { # more stand-ins, what the check does
+  rm -rf "${main:?}"
+  mkdir -p "$main/test" "$main/jobs" "$main/results/now-genuine" || exit 2
+  {
+    cat "$tmp/recording.sh"
+    cat <<'EOF'
+date() { echo now; }
+mkdir() { return 0; }
+cp() { cat "$1" >"$2"; }
+mv() { cat "$1" >"$2"; }
+cut() { cat; }
+shasum() { echo sum; }
+sw_vers() { echo version; }
+pgrep() { return 1; }
+EOF
+    echo "$1"
+    echo "run_genuine() { gone=; ADDRESSES=10.213.0.1; $2; }"
+  } >"$main/stand-ins.sh"
+  open_script main.sh "FILES=$main" genuine >"$tmp/answer"
+}
+record=$main/results/now-genuine/run.tsv
+taken_back() { # an early and the last call of the cleanup
+  grep -qx 'ifconfig lo0 -alias 10.213.0.1' "$main/calls" &&
+    grep -qx "rm -f $main/test/kept $main/test/go" "$main/calls"
+}
+run_main : :
+[ $? = 0 ] && taken_back && grep -q '^Done[.]' "$tmp/answer" && grep -q "^check${tab}genuine$" "$record"
+check "admin-run.sh finishes the record of a run and takes back what it changed" $?
+[ "$(grep '^as_uid ' "$main/calls")" = "as_uid 0 0 rm -f $main/data/value $main/backup/value $main/run/*.sock
+as_uid 0 0 tee $main/data/value" ]
+check "admin-run.sh changes the files of the core with the rights of the core's account alone" $?
+run_main : 'stop "ended early"'
+[ $? = 2 ] && taken_back && grep -q '^INCONCLUSIVE | genuine | ended early' "$tmp/answer" && [[ ! -e $record ]]
+check "admin-run.sh takes back what it changed when a run ends early" $?
+run_main : 'grep() { return 2; }'
+[ $? = 2 ] && taken_back && grep -q '^NOTE | genuine | .*throwaway value' "$tmp/answer" && [[ ! -e $record ]]
+check "admin-run.sh finishes no record when the search for the value fails" $?
+for program in rm tee; do
+  run_main "as_uid() { [[ \$3 != $program ]]; }" 'echo RAN'
+  [ $? = 2 ] && ! grep -q RAN "$tmp/answer" && [[ ! -e $record ]]
+  check "admin-run.sh runs no check when $program fails for the core's account" $?
+done
+run_main 'od() { return 1; }' 'echo RAN'
+[ $? = 2 ] && ! grep -q RAN "$tmp/answer" && grep -q '^NEXT | genuine | this run is not judged' "$tmp/answer"
+check "admin-run.sh says that a run without a value is not judged" $?
+
+# No program starts with the id of root or without an id. The search path is empty, so that a good pair
+# of ids ends with 127 and never reaches perl.
+becomes() { # uid and gid
+  open_script part.sh "CALL=eval PATH=$tmp/none; (become $1 program) 2>/dev/null; echo status=\$?" genuine
+}
+[ "$(becomes '501 20')" = status=127 ]
+check "admin-run.sh takes the ids of an account" $?
+for ids in "'' 20" "501 ''" '0 20' '501 0' '-1 20' '501 x'; do
+  [ "$(becomes "$ids")" = status=126 ]
+  check "admin-run.sh changes to no account with the ids $ids" $?
+done
+
 # A signal goes only to a process that the script started: its id is free again once it has ended.
 answer=$(open_script part.sh "CALL=eval sleep 30 & kill_child \$! && echo ended; kill_child 1 || echo left" genuine)
 [[ $answer == *ended*left* ]]
@@ -275,14 +343,57 @@ counted-10.213.0.1 10.213.0.1:18082 hold
 counted-169.254.169.254 169.254.169.254:18082 hold" ]
 check "admin-run.sh counts connections on the four addresses alone" $?
 # The server of the check that ignores the close: only the total deadline of 55 seconds can end it.
-open_script part.sh "CALL=eval OUT=$tmp/out; serve_slow() { echo \"\$1\"; }; kill_core_in_flight() { exit 0; };
+open_script part.sh "CALL=eval OUT=$tmp/out; serve() { echo \"\$3\"; }; kill_core_in_flight() { exit 0; };
   run_deaf" genuine >"$tmp/deaf.steps"
 awk '$1 == "wait" {quiet += $2; total += $2; if (quiet >= 20000) bad = 1} $1 == "text" {quiet = 0} {last = $0}
   END {exit (bad || total <= 55000 || last != "hold")}' "$tmp/deaf.steps"
 check "admin-run.sh lets the slow server send within each idle limit until after the total deadline" $?
+grep -qx '001c 00004e20' "$tmp/jobs/slow"
+check "admin-run.sh gives that job the longest idle limit that the format allows" $?
+
+# The proxy variables are for the courier alone, so they name a listener that nothing may reach. Other
+# programs of the guest use the proxy of the system, so that one has a listener of its own.
+cat >"$tmp/address.sh" <<'EOF'
+. "$FILES/recording.sh"
+serve() { record serve "$1" "$2"; }
+plutil() { record plutil "$@"; }
+networksetup() { if [[ $1 == -list* ]]; then echo Ethernet; else record networksetup "$@"; fi; }
+sed() { cat; }
+for name in add_address cp resolves load_core load_courier address_controls reaches ask sleep; do
+  eval "$name() { return 0; }"
+done
+run_address
+EOF
+rm -f "${tmp:?}/calls"
+open_script part.sh "CALL=. $tmp/address.sh" genuine >"$tmp/answer"
+[ "$(grep -E '^(plutil|networksetup|serve (counted-127|web-proxy))' "$tmp/calls")" = "serve counted-127.0.0.1 127.0.0.1:18082
+serve web-proxy 127.0.0.1:18086
+plutil -insert EnvironmentVariables -json {\"http_proxy\": \"http://127.0.0.1:18082\", \"HTTP_PROXY\": \"http://127.0.0.1:18082\", \"ALL_PROXY\": \"http://127.0.0.1:18082\"} $tmp/daemons/invalid.kexat.spike.courier.plist
+networksetup -setwebproxy Ethernet 127.0.0.1 18086" ]
+check "admin-run.sh gives the courier and the system each a proxy with a listener of its own" $?
+
+# The events that eslogger lost. The number of all kinds has gaps of its own, and a path can hold a text
+# that looks like the number.
+lost() { # the raw events are the standard input
+  cat >"$tmp/raw"
+  open_script part.sh "CALL=lost_events $tmp/raw the-end" genuine
+}
+[ "$(lost <<'EOF'
+{"global_seq_num":7,"path":"\"seq_num\":99","seq_num":4}
+{"seq_num":5,"global_seq_num":11}
+{"seq_num":6,"global_seq_num":12,"path":"the-end"}
+{"seq_num":9,"global_seq_num":15}
+EOF
+)" = 0 ]
+check "admin-run.sh counts no lost event without a gap before the marker" $?
+[ "$(lost <<<$'{"seq_num":4}\n{"seq_num":7}\n{"seq_num":9,"path":"the-end"}')" = 3 ]
+check "admin-run.sh counts the lost events of each gap" $?
+[ "$(lost <<<$'{"seq_num":4}\n{"global_seq_num":5}\n{"seq_num":5,"path":"the-end"}')" = -1 ] &&
+  [ "$(lost <<<$'{"seq_num":4}\n{"seq_num":4,"path":"the-end"}')" = -1 ] &&
+  [ "$(lost <<<'{"seq_num":4}')" = -1 ] && [ "$(lost </dev/null)" = -1 ]
+check "admin-run.sh says when it cannot tell the lost events" $?
 
 # The job files, in the format of FORMATS.md.
-mkdir "$tmp/jobs" || exit 2
 open_script part.sh "CALL=send_job one a.test b.test 443 01" genuine
 # Each space is shown as =, because two of the lines end with one.
 [ "$(tr ' ' = <"$tmp/jobs/one")" = "0010=612e74657374
@@ -325,6 +436,10 @@ check "admin-run.sh starts no more processes after the time limit" $?
 check "admin-run.sh starts no more processes once the id has passed" $?
 [ "$(status_of near_id "$(($(sh -c 'echo $$') + 400))" 2000 20)" = status=0 ]
 check "admin-run.sh stops a little before the wanted process id" $?
+for ids in "'' 3 5 501 20" "5 3 5 '' 20" "5 3 5 501 ''" '0 3 5 501 20' '5 3 5 0 20' '5 3 5 501 0'; do
+  [ "$(status_of "take_id $ids")" = status=126 ]
+  check "admin-run.sh starts no process for the ids in: $ids" $?
+done
 # Another program of this machine can take the id first, so the check tries it again.
 taken=no
 for ((n = 0; n < 10; n++)); do
@@ -377,10 +492,10 @@ check "admin-run.sh counts the lines of the proxy apart from those of the counti
 
 # The name of the check of addresses must lead to the wanted address.
 resolved() { # wanted address
-  open_script part.sh "CALL=eval dscacheutil() { echo 'ip_address: 10.213.0.1'; };
+  open_script part.sh "CALL=eval dscacheutil() { echo 'ip_address: 10.213.0.10'; };
     resolves private.kexat-spike.test $1 && echo found" genuine
 }
-[ "$(resolved 10.213.0.1)" = found ] && [ -z "$(resolved 10.213.0.10)" ]
+[ "$(resolved 10.213.0.10)" = found ] && [ -z "$(resolved 10.213.0.1)" ]
 check "admin-run.sh takes a host name only at the wanted address" $?
 
 # The two checks that start a listener as another account: its record must stay closed to every other

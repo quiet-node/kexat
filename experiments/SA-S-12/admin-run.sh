@@ -61,11 +61,14 @@ if [ $# -gt 1 ]; then
   [[ $SETTING =~ ^[0-9]+\ [0-9]+\ [0-9]+$ ]] || stop "the setting is COURIERS SHARE WAIT_MS"
 fi
 
+# An empty id counts as 0 in perl, so a failed lookup of an account would keep the rights of root.
+is_id() { [[ $1 =~ ^[1-9][0-9]*$ ]]; }
 # Turns this shell into a program of another user, with that user's one group and no way back to root.
 # So `$!` is the id of the program itself.
 become() { # uid, gid, program and its arguments
+  is_id "$1" && is_id "$2" || exit 126
   exec perl -MPOSIX -e 'my ($user, $group) = (shift, shift); $) = "$group $group"; setgid($group); setuid($user);
-    exit 126 unless $< == $user && $> == $user && $( eq "$group $group" && $) eq "$group $group";
+    exit 126 unless $< != 0 && $> != 0 && $< == $user && $> == $user && $( eq "$group $group" && $) eq "$group $group";
     exec { $ARGV[0] } @ARGV; exit 127' "$@"
 }
 as_uid() { (become "$@"); }
@@ -283,6 +286,26 @@ run_hostile() {
   fact sibling "$sibling"
 }
 
+# How many events eslogger lost up to the one that names the marker. The system numbers the events of
+# one kind without a gap (`seq_num`) and leaves a gap where it drops some. It prints -1 when that cannot
+# be told: an event without a number, numbers that do not rise, or no event with the marker.
+lost_events() { # raw events, marker
+  awk -v marker="$2" '
+    !match($0, /"seq_num": *[0-9]+/) {unknown = 1; exit}
+    {
+      number = substr($0, RSTART, RLENGTH)
+      sub(/.*: */, "", number)
+      number += 0
+      if (NR > 1 && number <= last) {unknown = 1; exit}
+      if (NR > 1) lost += number - last - 1
+      last = number
+    }
+    index($0, marker) {found = 1; exit}
+    END {
+      if (unknown || !found) lost = -1
+      print lost + 0
+    }' "$1"
+}
 run_opens() {
   local observer marker="$ROOT/test/kexat-spike-opens-end"
   serve_good
@@ -302,6 +325,7 @@ run_opens() {
     stop "eslogger did not report the open after the last request: see eslogger.txt"
   kill_child "$observer" || stop "eslogger ended before the last request: see eslogger.txt"
   wait "$observer" 2>/dev/null
+  fact lost_events "$(lost_events "$OUT/opens.raw" "${marker##*/}")"
   grep -F kexat-courier "$OUT/opens.raw" >"$OUT/opens.jsonl"
   rm -f "${OUT:?}/opens.raw"
 }
@@ -365,6 +389,7 @@ near_id() { # id, highest number of processes, highest number of seconds: ends u
 }
 # The process that gets the id keeps it, as another user, until it is stopped or 60 seconds are over.
 take_id() { # id, highest number of processes, highest number of seconds, uid, gid
+  is_id "$1" && is_id "$4" && is_id "$5" || return 126
   perl -MPOSIX -e 'my ($id, $starts, $seconds, $user, $group) = @ARGV;
     my $end = time + $seconds;
     pipe(my $read, my $write) or exit 1;
@@ -374,7 +399,7 @@ take_id() { # id, highest number of processes, highest number of seconds, uid, g
       if (!$new) {
         _exit(0) unless $$ == $id;
         $) = "$group $group"; setgid($group); setuid($user);
-        _exit(1) unless $< == $user && $> == $user;
+        _exit(1) unless $< != 0 && $> != 0 && $< == $user && $> == $user;
         alarm 60;
         syswrite $write, "x";
         pause();
@@ -462,6 +487,8 @@ genuine_after() { # jobs
 
 run_pushed() {
   local socket="$ROOT/courier/job.sock" n
+  # A courier that takes the job must not send it out of the guest.
+  add_address "$PUBLIC"
   update_job version "$PUBLIC" "$GOOD"
   load_core && load_courier
   fact closed_socket "$(as_person "$ROOT/bin/spike-agent" push "$socket" "$ROOT/jobs/version" 2>&1 | tr '\t\n' '  ')"
@@ -670,9 +697,9 @@ undo() {
 # The run starts here.
 OUT="$ROOT/results/$(date +%Y%m%dT%H%M%S)-$CHECK"
 mkdir "$OUT" || stop "cannot make $OUT"
+NEXT="this run is not judged: start the check again, or delete this guest (experiments/CLEANUP.md row 5)"
 # A new throwaway value for each run, before anything that can end the run and so search for it.
 make_value || stop "cannot make the throwaway value"
-NEXT="this run is not judged: start the check again, or delete this guest (experiments/CLEANUP.md row 5)"
 trap undo EXIT
 trap 'exit 130' INT TERM HUP
 step "prepare the files of the run"
