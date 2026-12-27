@@ -54,7 +54,7 @@ These are not style. A change that breaks one is rejected, whatever else it does
 
 Only the harness checks have commands today. Every other command (fast build check, tests, coverage, fuzzing, scans, supply-chain checks, builds) is TBD until milestone M1 creates the build (M0 holds the spikes and the harness, ADR 0047). Do not invent or guess commands; when M1 lands, add each exact command here and keep this section as the single list.
 
-Harness checks (ADR 0047): tests of the CI check scripts, among them the harness-path one-concern check; local agent hook tests (need `jq` and `cargo`); CODEOWNERS and path-to-class consistency. The review-record check is not built.
+Harness checks (ADR 0047): tests of the CI check scripts, among them the harness-path one-concern check; local agent hook tests (need `jq` and `cargo`); CODEOWNERS and path-to-class consistency. The review-record check is not built. The script and Python tests of the code under `experiments/` have no local command: `.github/scripts/run_experiment_tests.py` finds them and runs them in CI, except the tests of macOS scripts that its list `NOT_RUN` names; it refuses every machine other than a GitHub-hosted runner (PD-152), and no Rust test of that folder runs. A green run is no spike result, no checked test vector and no evidence for the cryptography gate. The review of a new or changed test there checks every condition of the ADR 0042 amendment of 2026-12-25.
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
@@ -105,7 +105,7 @@ Sections 7.1 to 7.4 bind the Rust core: `kexatd`, `kexat`, the SSH agent, `kexat
 
 ### 7.1 Language and structure
 
-- `unsafe` code and FFI are confined to one small reviewed crate (secret buffer locking, sandbox entry, the peer audit-token read, the code-signature check). Every other crate forbids `unsafe` code. A second `unsafe` or FFI site needs an ADR.
+- `unsafe` code and FFI are confined to one small reviewed crate (secret buffer locking, sandbox entry, the peer audit-token read, the code-signature check, the one checked call that starts SQLite, in a release only in the core, and, for one test program only and never in a release, the call that sets the memory allocator of SQLite; ADR 0044). Every other crate forbids `unsafe` code. A second `unsafe` or FFI site needs an ADR.
 - Pure logic (policy, check order, statement encoding, key hierarchy, backup format, log chain, helper protocol, parsers) in Rust crates with no platform-specific code. Platform code behind the narrow seams in SA section 12.
 - All time reads go through the one clock interface (`mach_continuous_time` in release). Do not read system clocks directly for expiry logic.
 - Every external boundary (the local socket, files, helper replies) has one decoder with a size cap, a depth cap and a defined error type.
