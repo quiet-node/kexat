@@ -7,7 +7,7 @@ This record covers two duties: the reading of the two Rust files of `sqlcipher-s
 | `sqlcipher-src` | `=421.0.0` | `dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899` | `src/lib.rs`, `src/libtomcrypt_sources.rs` |
 | `libsqlite3-sys` | `=0.41.0` | `7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa` | `build.rs`, and `sqlcipher/bindgen_bundled_version.rs`, which `build.rs` copies into the build |
 
-Both packages match their checksums in the crates.io index. The other files of `sqlcipher-src` are in [FILES.md](FILES.md).
+Both packages match their checksums in the crates.io index. The other files of `sqlcipher-src` are in [FILES.md](FILES.md). The last section records the other crates that `rusqlite` brings in.
 
 ## Result
 
@@ -137,3 +137,18 @@ The bindings were not part of these two readings. The script compared them. On t
 - **Other build-time code.** `libsqlite3-sys` does not need `libc`, but spike F5/SP-1 and other parts of the core do, and `libc` has a build script of its own. Version 0.2.192 of it is in [the record of the cryptography crates](../crypto-crates/AUDIT.md). Version 0.2.191, which F5/SP-1 pins, has [a record of its build script](../build-helpers/libc-0.2.191.md). Other features add `bindgen`, `prettyplease`, `quote` or `syn` to the build script, or the ordinary dependencies `openssl-sys` or `sqlite-wasm-rs` (WebAssembly only). `bindgen`, `prettyplease`, `openssl-sys` and `sqlite-wasm-rs` were not read. `quote` 1.0.47 and `syn` 3.0.10 are in the record of the cryptography crates; `libsqlite3-sys` also turns on `extra-traits` of `syn`, which compiles `debug.rs`, `eq.rs` and `hash.rs`, generated files. For these three, the record of the cryptography crates states one check: on 2026-12-27 each was equal by SHA-256 to the file in the repository of `syn` at the commit that the package names. They were not made again and not read in full.
 - **The rest of `libsqlite3-sys` and `rusqlite`.** Their run-time code was not read for this record. Parts of it were read for others: `src/lib.rs` and `src/error.rs` of `libsqlite3-sys` on ticket [#228](https://github.com/quiet-node/kexat/issues/228), and parts of `rusqlite` for the amendment of ADR 0013 on a failed first start.
 - **A real build.** Everything here was found by reading. What a build does stays UNVERIFIED until F5/SP-1 and ticket #221.
+
+## Crates that `rusqlite` brings in
+
+This section covers the crates of the ADR 0013 amendment of 2026-12-27 "the features of `rusqlite` and the crates it brings in" (Proposed) that no other record covers. `libsqlite3-sys`, `sqlcipher-src` and the build helpers have the records named above, and `smallvec` 1.16.6 has its record in [the cryptography audit](../crypto-crates/AUDIT.md). Recording a crate here does not admit it.
+
+| Crate | Build script | Procedural macros | Generated files | Open security notices |
+|---|---|---|---|---|
+| `rusqlite` 0.44.0 | None (`build = false`) | None of its own; `rusqlite-macros` is optional and off | None found | None that covers this version |
+| `bitflags` 2.13.2 | None (`build = false`) | None; `bitflags!` is a declarative macro | None found. `src/example_generated.rs` is an example of what the macro expands to, compiled only with the feature `example_generated`, which is off | None found |
+| `fallible-iterator` 0.3.0 | None (no `build` key and no `build.rs`) | None | None found | None found |
+| `fallible-streaming-iterator` 0.1.9 | None (`build = false`) | None | None found | None found |
+
+**How much was read.** For each of the four packages: the published crate file was downloaded and its SHA-256 matched the crates.io index; a script parsed the manifest and listed the files; a text search went through every `.rs` file for `include!`, `include_str!`, `include_bytes!`, `#[path`, `#[proc_macro` and the usual headers of generated files. The one match for generated text in `rusqlite` is a documentation comment. The source was not read line by line, so this record says nothing about what the code does when it runs. Nothing was built or run.
+
+**Security notices, looked up on 2026-12-27.** OSV (api.osv.dev), by name and version: no entry for any of the four. OSV also has older entries for `rusqlite`, each fixed in 0.26.2 or earlier. The advisories published by the source repositories: none for `bitflags/bitflags`, `sfackler/rust-fallible-iterator` and `sfackler/fallible-streaming-iterator`; four for `rusqlite/rusqlite` (GHSA-x358-6xhm-872r, GHSA-jjh7-c792-c9qw, GHSA-68ch-232w-w277 and GHSA-w3j2-jqpw-cx84), whose affected ranges all end at 0.42.0 or earlier. GHSA-x358-6xhm-872r, published on 2026-12-26, names no patched version. By reading the published 0.44.0 file, the code that it is about is not compiled here: `in_values` belongs to the module `vtab`, which no feature of the ADR 0013 build turns on, and in 0.44.0 it yields a `RawValue` borrowed from the iterator, not a `ValueRef`. The notices for the other crates of the list are in their own records, at the date of each record.
