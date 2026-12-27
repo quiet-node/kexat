@@ -13,6 +13,7 @@ import unittest
 import subprocess
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -111,6 +112,10 @@ EXPECTED = [
     ("experiments/F2-S-6/crates/exchange/src/lib.rs", 3, M),
     ("vendor/zeroize/src/lib.rs", 2, M),
     ("third_party/age/cmd/age/age.go", 2, M),
+    # Reading records that may touch cryptography (ADR 0047).
+    ("third_party/build-helpers/cc-1.15.0.md", 3, M),
+    ("third_party/crypto-crates/AUDIT.md", 3, M),
+    ("third_party/sqlcipher/AUDIT.md", 3, M),
     ("Cargo.lock", 2, N),
     (".gitignore", 1, N),
     # Unmatched paths fail closed to S3 with maintainer approval.
@@ -329,6 +334,76 @@ class Floor(unittest.TestCase):
                 errors = cpc.check_floor(cpc.parse_table(text.replace(old, new)))
                 self.assertTrue(errors)
 
+    def test_the_floor_and_the_table_state_the_same(self):
+        # Folder floors, name floors and single-file rules are matched both ways:
+        # a lowered floor, a lowered rule and a rule or entry without its
+        # counterpart fail here. The other FLOOR rows are sample paths, held to
+        # the class the table gives them.
+        rules = cpc.parse_table(cpc.read_capped(REPO / cpc.TABLE_PATH))
+        classed = {"folder": {}, "name": {}, "file": {}}
+        paths = {path: (cls, approval) for path, cls, approval in cpc.FLOOR}
+        for rule in rules:
+            pattern = rule.pattern
+            kind = "name" if pattern.kind != "anchored" else "folder" if pattern.is_dir else "file"
+            key = pattern.text if kind == "name" else "/".join(pattern.segments)
+            if rule.cls or rule.approval:
+                classed[kind][key] = (rule.cls, rule.approval)
+        self.assertEqual({k: (cls, approval) for k, cls, approval in cpc.FOLDER_FLOOR}, classed["folder"])
+        self.assertEqual({k: (cls, approval) for k, cls, approval in cpc.NAME_FLOOR}, classed["name"])
+        self.assertEqual({path: paths.get(path) for path in classed["file"]}, classed["file"])
+        self.assertEqual({path: cpc.classify(rules, path) for path in paths}, paths)
+        # A rule that is S0 with no approval has no floor, and it lowers a path
+        # that is S3 by default, so only these may exist.
+        unheld = {"/LICENSE", "/README.md", "/SECURITY.md", "/CONTRIBUTING.md", "/docs/research/"}
+        self.assertEqual({r.pattern.text for r in rules if not r.cls and not r.approval} - unheld, set())
+
+    def test_a_weaker_class_or_approval_is_reported(self):
+        # Two entries or more in every list, so a loop that skips one is seen.
+        # Each key is the entry that the rule of its value holds.
+        held = {
+            "c": "S3 maintainer /c/",
+            "a": "S2 maintainer /a/s/",
+            "z": "S3 maintainer *.z",
+            "x": "S2 maintainer *.x",
+            "n": "S2 maintainer Z.toml",
+            "d": "S1 - /d",
+            "w": "S2 - /w/",
+            "p": "S0 maintainer /p/",
+        }
+        # Stronger rules elsewhere, which must not stand in for the held ones.
+        others = ["S3 maintainer /b/", "S3 maintainer /a/t/", "S3 maintainer *.y"]
+        floors = {
+            "FLOOR": (("c/f.z", 3, True), ("a/s/f.x", 2, True), ("d", 1, False)),
+            "FOLDER_FLOOR": (("c", 3, True), ("a/s", 2, True), ("w", 2, False), ("p", 0, True)),
+            "NAME_FLOOR": (("*.z", 3, True), ("*.x", 2, True), ("Z.toml", 2, True)),
+        }
+        low = ["a/s/f.x", "folder a/s/", "name *.x", "name Z.toml"]
+        with mock.patch.multiple(cpc, **floors):
+            self.assertEqual(cpc.check_floor(table(*held.values(), *others)), [])
+            for changed, broken in (
+                ({"c": "S2 maintainer /c/", "z": "S2 maintainer *.z"}, ["c/f.z", "folder c/", "name *.z"]),
+                ({"a": "S1 maintainer /a/s/", "x": "S1 maintainer *.x", "n": "S1 maintainer Z.toml"}, low),
+                ({"a": "S2 - /a/s/", "x": "S2 - *.x", "n": "S2 - Z.toml"}, low),
+                # A rule narrowed to less than its folder, suffix or name.
+                ({"a": "S2 maintainer /a/s/f.x\nS2 maintainer /a/s/sub/"}, ["folder a/s/"]),
+                ({"x": "S2 maintainer /a/s/f.x"}, ["name *.x"]),
+                ({"n": "S2 maintainer /a/s/Z.toml"}, ["name Z.toml"]),
+                ({"n": "S2 maintainer /Z.toml"}, ["name Z.toml"]),
+                # A single path with a low class and no approval.
+                ({"d": "S0 - /d"}, ["d"]),
+                # A folder that holds a class only, and one that holds approval only.
+                ({"w": "S1 - /w/"}, ["folder w/"]),
+                ({"p": "S0 - /p/"}, ["folder p/"]),
+                # A name that only looks like the held one.
+                ({"n": "S2 maintainer toml"}, ["name Z.toml"]),
+                ({"n": "S2 maintainer Z.toml.bak"}, ["name Z.toml"]),
+                ({"n": "S2 maintainer z.toml"}, ["name Z.toml"]),
+            ):
+                with self.subTest(changed=changed):
+                    lines = "\n".join({**held, **changed}.values()).split("\n")
+                    errors = cpc.check_floor(table(*lines, *others))
+                    found = [e.split("floor broken for ")[1].split(":")[0] for e in errors]
+                    self.assertEqual(sorted(found), sorted(broken))
 
 class CodeOwners(unittest.TestCase):
     TABLE = ("S2 - /a/", "S0 maintainer /a/b/", "S3 maintainer *.x")
