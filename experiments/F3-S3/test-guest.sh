@@ -28,11 +28,14 @@ stub() { # path, body
 }
 
 mkdir "$tmp/bin" "$tmp/F3-S3"
-for tool in dirname grep tee; do ln -s "$(command -v "$tool")" "$tmp/bin/$tool"; done
+for tool in dirname grep; do ln -s "$(command -v "$tool")" "$tmp/bin/$tool"; done
 stub "$tmp/bin/sysctl" 'if [ "$*" = "-n kern.hv_vmm_present" ]; then echo "${GUEST-1}"; else echo "UNEXPECTED sysctl $*" >>"$CALLS"; fi'
 stub "$tmp/bin/id" 'if [ "$*" = -u ]; then echo "${USER_ID-501}"; else echo "UNEXPECTED id $*" >>"$CALLS"; fi'
 stub "$tmp/bin/awk" '[ -z "${AWK_FAILS-}" ] || { echo part; exit 1; }
 exec '"$(command -v awk)"' "$@"'
+# TEE_FAILS is the kind of the text that cannot be saved.
+stub "$tmp/bin/tee" 'case "$*" in *-"${TEE_FAILS-none}".txt) '"$(command -v cat)"' >/dev/null; exit 1 ;; esac
+exec '"$(command -v tee)"' "$@"'
 # The administrator's right lasts from a command that ran with it until -k takes it back.
 stub "$tmp/bin/sudo" 'echo "ADMIN $*" >>"$CALLS"
 case "$*" in
@@ -276,16 +279,20 @@ for mode in baseline fda; do
     [ "$status" -eq 0 ]
     check "$mode can be repeated after an unproven grant" $?
 done
-while IFS='|' read -r before mode next; do
+# The modes that have run well, a fault, the mode that then runs with it, the words of the
+# refusal, and the next mode, which must not follow.
+while IFS='|' read -r before fault mode words next; do
     # shellcheck disable=SC2086 # the words are the modes
     after $before
-    export_only GRANT=unproven "$mode"
+    export_only "$fault" "$mode"
     run "$next"
-    refused "$mode run is unproven" && calls '' && run "$mode" && [ "$status" -eq 0 ] && run "$next" && [ "$status" -eq 0 ]
-    check "$next does not follow an unproven $mode, which can still be repeated" $?
+    refused "$mode run is $words" && calls '' && run "$mode" && [ "$status" -eq 0 ] && run "$next" && [ "$status" -eq 0 ]
+    check "$next does not follow a $mode with $fault after \"$before\", and $mode can be repeated" $?
 done <<'EOF'
-|baseline|fda
-baseline|fda|override
+|GRANT=unproven|baseline|unproven|fda
+baseline|GRANT=unproven|fda|unproven|override
+baseline fda|GRANT=unproven|fda|unproven|override
+baseline fda|PROBE_BREAKS=PASS|fda|not complete|override
 EOF
 after baseline fda
 export_only GRANT=unproven override
@@ -360,6 +367,29 @@ unset CHECK
     run baseline && [ "$status" -eq 1 ] && calls '' && tail -n 1 "$tmp/said.txt" | grep -q '^REFUSED: .*guest.sh package'
 check "a package that is not whole is not reported as one" $?
 
+# ---- Texts that cannot be saved ----
+while read -r kind last; do
+    new_home
+    export_only "TEE_FAILS=$kind" baseline
+    refused "text of the $kind could not be saved" && [ "$(tail -n 1 "$CALLS")" = "$last" ]
+    check "guest.sh stops when the text of a step is not saved: $kind" $?
+done <<'EOF'
+setup setup
+check check
+probe probe baseline
+EOF
+new_home
+chmod 500 "$home/kexat-screen"
+run baseline
+chmod 700 "$home/kexat-screen"
+refused 'cannot make' && calls ''
+check "guest.sh starts nothing when the file for the text cannot be made" $?
+after baseline
+for ((n = 5; n <= 99; n++)); do echo text >"$home/kexat-screen/$(printf '%02d' "$n")-baseline-probe.txt"; done
+run baseline
+refused 'too many screen files' && calls ''
+check "guest.sh stops after 99 texts" $?
+
 # ---- Checks and rights ----
 for state in refused silent; do
     new_home
@@ -374,8 +404,13 @@ check "the next call begins with a check" $?
 run fda
 run override
 [ -f "$home/kexat-screen/02-baseline-check.txt" ] && [ ! -s "$home/kexat-screen/02-baseline-check.txt" ] && [ "$status" -eq 0 ] &&
-    [ "$(packed | grep -c .)" -eq 18 ] && ! packed | grep -q '02-baseline-check'
-check "the empty text of a step that was broken off stays out of the package" $?
+    [ "$(packed | grep -c .)" -eq 18 ] && ! packed | grep -q '02-baseline-check' && grep -q '^LEFT OUT.*: kexat-screen/02-baseline-check.txt$' "$tmp/said.txt"
+check "the empty text of a step that was broken off stays out of the package, and is named" $?
+after baseline fda
+ln -sf "$home/kexat-screen/01-baseline-setup.txt" "$home"/kexat-spike-F3-S3/*-fda/summary.txt
+run override
+[ "$status" -eq 0 ] && ! packed | grep -q -- '-fda/summary' && grep -q '^LEFT OUT.*-fda/summary.txt$' "$tmp/said.txt"
+check "a link stays out of the package, and is named" $?
 new_home
 export_only SETUP_FAILS=1 baseline
 finished && ! grep -qE 'check|probe' "$CALLS" && rm "$home/F3-S3-output.txt" && run baseline && finished && calls ''

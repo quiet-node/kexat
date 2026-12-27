@@ -52,17 +52,8 @@ for file in "$screen"/*; do
     last_mode="${BASH_REMATCH[1]}"
 done
 
-# Whether one file of the kind $1, a pattern, holds a line for each pattern after it.
-seen() {
-    local kind="$1" file pattern
-    shift
-    for file in "$screen"/*-$kind.txt; do
-        [ -f "$file" ] || continue
-        for pattern in "$@"; do grep -qE -- "$pattern" "$file" || continue 2; done
-        return 0
-    done
-    return 1
-}
+# Whether one file of the kind $1, a pattern, holds a line of the pattern $2.
+seen() { grep -qsE -- "$2" "$screen"/*-$1.txt; }
 
 whole='^CLAUSE extra-change +(PASS|FAIL|INCONCLUSIVE) '
 # The verdict of a clause, or the record of one check, which is all that a probe leaves when it is broken off.
@@ -89,7 +80,8 @@ pack() {
     local list=() file
     cd "$HOME" || die "cannot open $HOME"
     for file in kexat-screen/*.txt "$output"/*/environment.txt "$output"/*/checks.txt "$output"/*/summary.txt "$output"/*-baseline/targets.txt; do
-        if [ -s "$file" ] && [ -f "$file" ] && [ ! -L "$file" ]; then list+=("$file"); fi
+        if [ -s "$file" ] && [ -f "$file" ] && [ ! -L "$file" ]; then list+=("$file")
+        elif [ -e "$file" ] || [ -L "$file" ]; then echo "LEFT OUT, empty or no plain file: $file"; fi
     done
     [ "${#list[@]}" -gt 0 ] || die "there is nothing to pack: no step has left a text"
     # One text: "FILE <name>", the lines of that file, each behind a ":", and "END" as the last
@@ -126,9 +118,12 @@ if seen '*-check' '^CHANGED: ' || seen '*-probe' "$failed"; then finished "an ea
 case "$mode:$last_mode" in
     baseline: | baseline:baseline | fda:fda | override:override) ;;
     fda:baseline | override:fda)
-        seen "$last_mode-probe" "$whole" || die "the $last_mode run is not complete"
         # The next run would end the repeats of this one, and without its proof the row stays open.
-        seen "$last_mode-probe" "$whole" "^GRANT for mode $last_mode: proven" || die "the grant of the $last_mode run is unproven: run guest.sh $last_mode again"
+        # The newest run counts, not an earlier one.
+        newest=""
+        for file in "$screen"/*-"$last_mode"-probe.txt; do newest="$file"; done
+        grep -qsE -- "$whole" "$newest" || die "the $last_mode run is not complete"
+        grep -q "^GRANT for mode $last_mode: proven" "$newest" || die "the grant of the $last_mode run is unproven: run guest.sh $last_mode again"
         ;;
     *) die "$mode is not the next run: the last one was ${last_mode:-none}" ;;
 esac
