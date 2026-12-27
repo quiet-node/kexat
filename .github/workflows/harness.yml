@@ -364,6 +364,45 @@ jobs:
           fi
           python3 -I "$RUNNER_TEMP/check.py" "$HEAD"
 
+  # No entry of the head commit is anything but a regular file (mode 100644 or 100755): the check scripts and the reviews are written for files.
+  file-modes:
+    name: file modes
+    needs: range
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Assert the python3 version
+        run: |
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
+          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
+          if sys.version_info[:2] < (major, minor):
+              print("::error::python3 is older than the minimum the harness scripts need.")
+              sys.exit(1)'
+      - name: Check that every entry is a regular file
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+          SCRIPT: .github/scripts/check_file_modes.py
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          if git cat-file -e "$BASE:$SCRIPT" 2>/dev/null; then
+            echo "Running $SCRIPT as the base commit $BASE has it."
+            git cat-file blob "$BASE:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          else
+            echo "Running $SCRIPT as the head commit $HEAD has it: the file is absent at the base commit (first introduction)."
+            git cat-file blob "$HEAD:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          fi
+          python3 -I "$RUNNER_TEMP/check.py" "$HEAD"
+
   # The tests of the check scripts, the local hook tests and the path-class validator (ADR 0047 item 1: each hook has tests, and they run in CI). These test the change itself, so they run from the checkout: on a pull request, the merge commit GitHub makes of the head and the base; on a push, the commit pushed. They run without -I so a test can import the script beside it. A test file that the base commit has and the head commit lacks fails the job, so deleting a test cannot pass silently.
   script-tests:
     name: script tests
@@ -399,8 +438,10 @@ jobs:
               .claude/hooks/test-hooks.sh | .github/scripts/check_path_classes.py | .github/scripts/test_*.py) ;;
               *) continue ;;
             esac
-            if ! git cat-file -e "$HEAD:$path" 2>/dev/null; then
-              echo "::error::$path exists at the base commit but not at the head commit. Deleting a test needs maintainer approval (ADR 0047 item 6 and its amendment 'merges by the CTO session')."
+            # A folder, a symbolic link or a submodule link at the path is no test, so ask for a regular file.
+            entry="$(git --literal-pathspecs ls-tree --full-tree "$HEAD" -- "$path")"
+            if [[ "$entry" != "100644 blob "* && "$entry" != "100755 blob "* ]]; then
+              echo "::error::$path exists at the base commit but is not a regular file at the head commit. Deleting a test needs maintainer approval (ADR 0047 item 6 and its amendment 'merges by the CTO session')."
               missing=1
             fi
           done < <(git ls-tree -r -z --name-only "$BASE" -- .claude/hooks .github/scripts)
@@ -584,7 +625,7 @@ jobs:
   required:
     name: required
     if: always()
-    needs: [range, harness-paths, commits, secrets, text-lint, pr-body, gate-evidence, workflows, script-tests, experiment-tests, experiment-tests-macos, experiment-crates, experiment-crates-macos]
+    needs: [range, harness-paths, commits, secrets, text-lint, pr-body, gate-evidence, workflows, file-modes, script-tests, experiment-tests, experiment-tests-macos, experiment-crates, experiment-crates-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -593,4 +634,4 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 13 and all(. == "success")' <<< "$RESULTS"
+          jq -e 'length == 14 and all(. == "success")' <<< "$RESULTS"
