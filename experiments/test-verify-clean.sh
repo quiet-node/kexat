@@ -6,9 +6,9 @@
 # their reader through the guide. test-check-report.sh tests the check of the report.
 # Whether the table names every place, and whether a step works on a Mac, is for a
 # reader. It needs a POSIX shell with mktemp, and the command locale with C.UTF-8 or
-# en_US.UTF-8; it calls no git, needs no root, and changes nothing outside its temporary folder. On a Mac verify-clean.sh still lists
-# the names in the real /Library folders, so a spike file that was left there makes the
-# first case fail.
+# en_US.UTF-8, and sha256sum; it calls no git, needs no root, and changes nothing outside
+# its temporary folder. On a Mac verify-clean.sh still lists the names in the real
+# /Library folders, so a spike file that was left there makes the first case fail.
 set -eu
 unset CDPATH
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -134,16 +134,38 @@ repair_faults() {
         part "$guide" '## 5. ' | grep -qE -- "-[pa] $name( |\$)" || echo "section 5 does not pass $name"
         grep -qF -- "\`$name\`" "$1/README.md" || echo "README.md does not name $name"
     done
-    part "$guide" '### 4.21 ' | grep -qF 'experiments/check-report.sh <spike> ~/Public/report ~/private-names.txt' ||
+    part "$guide" '### 4.21 ' | grep -qF '/bin/sh ./check-report.sh <spike> ~/Public/report ~/private-names.txt' ||
         echo "step 4.21 does not run the check of the report"
-    # Each check script is compared with main, by the same command, before it is run.
+    # The owner fetches the scripts and compares them by this one command. The guide has the
+    # values of the files beside it, and names a full commit or, before one is known, none.
+    part "$guide" '## 2. ' | awk '/^```sh$/ { on = 1; next } on && /^```$/ { exit } on' > "$work/fetch"
+    sed "s/^[0-9a-f]\\{64\\}  /<value>  /; s/^commit='[0-9a-f]\\{40\\}'\$/commit='<commit>'/" "$work/fetch" > "$work/masked"
+    cmp -s - "$work/masked" << 'END' || echo "section 2 fetches or compares the scripts in another way"
+commit='<commit>'
+folder="$(mktemp -d "$HOME/kexat-scripts.XXXXXX")" && cd "$folder" &&
+curl --proto '=https' -fsS --remote-name-all "https://raw.githubusercontent.com/quiet-node/kexat/$commit/experiments/{host.sh,verify-clean.sh,check-report.sh}" &&
+shasum -a 256 -c << 'EOF'
+<value>  host.sh
+<value>  verify-clean.sh
+<value>  check-report.sh
+EOF
+echo "exit status $?"
+END
+    # sha256sum and not the shasum of the guide: for this test, which runs in CI on
+    # Linux, ADR 0054 admits only sha256sum.
+    for script in host.sh verify-clean.sh check-report.sh; do
+        value="$(sha256sum < "$here/$script")"
+        grep -qx "${value%% *}  $script" "$work/fetch" || echo "section 2 does not hold the SHA-256 of $script"
+    done
+    part "$guide" '## 2. ' | grep -qF 'Only exit status 0 is accepted. With any other result, run none of the three scripts' ||
+        echo "section 2 does not stop at a script that differs"
+    # The run can have changed the first copies, so each check starts from fresh ones.
     for place in '### 4.21 :check-report.sh' '## 5. :verify-clean.sh'; do
-        script="experiments/${place##*:}"
-        part "$guide" "${place%:*}" | awk -v script="$script" '
-            index($0, "git fetch origin main && git cat-file blob origin/main:" script " | cmp - " script "; echo \"exit status $?\"") { compared = 1 }
-            /only exit status 0 is accepted/ { accepted = 1 }
-            index($0, script " ") && /^ *experiments/ { exit }
-            END { exit !(compared && accepted) }' ||
+        script="${place##*:}"
+        part "$guide" "${place%:*}" | awk -v command="/bin/sh ./$script " '
+            /fetched and compared after the run, as section 2 says; only exit status 0 is accepted there/ { compared = 1 }
+            /^ *\/bin\/sh / && index($0, command) { started = 1; exit }
+            END { exit !(compared && started) }' ||
             echo "$script is run without a look whether the run changed it"
     done
     grep -qF 'do not hold against a program that sets out to deceive' "$guide" ||
@@ -304,9 +326,15 @@ if [ -z "$faults" ]; then
     expect_fault "an open question about dumps" 's/PD-133/OQ-105/' CLEANUP.md
     expect_fault "an end check by the administrator" 's/check script in the test account/check script as the administrator/' CLEANUP.md
     expect_fault "a template that allows \"not applicable\"" 's/ and no "not applicable"//' TEMPLATE.md
-    expect_fault "a check of the report that the run can have changed" 's/cat-file blob origin\/main:experiments\/check-report/log origin\/main:experiments\/check-report/' CLEANUP.md
-    expect_fault "an end check that the run can have changed" 's/cat-file blob origin\/main:experiments\/verify-clean/log origin\/main:experiments\/verify-clean/' CLEANUP.md
+    expect_fault "a check of the report that the run can have changed" '/^### 4\.21 /,/^## 5/s/fetched and compared after the run/fetched before the run/' CLEANUP.md
+    expect_fault "an end check that the run can have changed" '/^## 5\. /,$s/fetched and compared after the run/fetched before the run/' CLEANUP.md
     expect_fault "a comparison with any result" 's/only exit status 0 is accepted/look at the exit status/' CLEANUP.md
+    expect_fault "a script that differs and is run" 's/^Only exit status 0 is accepted/Look at the exit status/' CLEANUP.md
+    for script in host.sh verify-clean.sh check-report.sh; do
+        expect_fault "an old value of $script" "/^[0-9a-f]\\{64\\}  $script\$/s/^......../00000000/" CLEANUP.md
+    done
+    expect_fault "scripts of a branch and not of a commit" "s/^commit='.*/commit='main'/" CLEANUP.md
+    expect_fault "scripts that are fetched and not compared" '/^shasum -a 256 -c /s/ -c / /' CLEANUP.md
     expect_fault "a comparison without its limit" 's/do not hold against a program/hold against a program/' CLEANUP.md
     expect_fault "a report that is not checked" 's/check-report\.sh <spike> ~/cat ~/' CLEANUP.md
     expect_fault "commits that nobody reads" 's/git log --format=raw/git log --oneline/' CLEANUP.md

@@ -2,6 +2,7 @@
 # Checks parts of run.sh and of the admin scripts with stub commands, as an ordinary user, in a temporary folder,
 # and runs probe.pl for real on files of that folder: it creates, renames, links, clones and deletes only there.
 # It makes no account, mounts nothing, asks Finder nothing and needs no guest: ./test-scripts.sh
+# Where it may run: experiments/README.md (PRD PD-98 and PD-152).
 # shellcheck disable=SC2016,SC2319 # quoted patterns are literal; $? is the status of the test just above
 set -u
 cd "$(dirname "$0")" || exit 2
@@ -661,12 +662,24 @@ check "probe.pl idpath fails with the system error for a file number that no fil
 grep -qx 'ACCOUNT=_kxspike' common.sh && grep -qx 'SPIKE_ROOT="/Library/Application Support/KexatSpike"' common.sh
 check "common.sh names the role account and the install root of the spike identity" $?
 
-# No script of this folder calls sudo: the word stands only in comments.
+# Outside comments, sudo stands only in these complete lines: four of guest.sh, which the owner
+# starts, and the stand-in of its test. Any other line with the word fails.
 calls=$(for file in *; do
     if [ "$file" != test-scripts.sh ] && [ "$file" != README.md ]; then grep -w sudo "$file" | sed "s#^#$file:#"; fi
 done | grep -v '^[^:]*:[[:space:]]*#')
-[ -z "$calls" ]
-check "no script of this folder calls sudo" $?
+# Not inside $( ): bash 3.2, which macOS ships, does not find the end of the single quote there.
+cat >"$tmp/allowed" <<'EOF'
+guest.sh:    step check sudo /bin/bash ./admin-verify.sh
+guest.sh:    step setup sudo /bin/bash ./admin-setup.sh
+guest.sh:sudo -k
+guest.sh:if sudo -n true 2> /dev/null; then die "sudo still works without a password: the probe must not run like this"; fi
+test-guest.sh:stub "$tmp/bin/sudo" 'echo "ADMIN $*" >>"$CALLS"
+EOF
+[ "$calls" = "$(cat "$tmp/allowed")" ]
+check "no script of this folder calls sudo, except in the named lines of guest.sh" $?
+awk '$0 == "require_guest" && !guest { guest = NR } /^[[:space:]]*#/ { next } /sudo/ && !first { first = NR }
+    END { exit !(guest && first && guest < first) }' guest.sh
+check "guest.sh refuses outside a guest before its first line with sudo" $?
 
 echo "failed checks: $failures"
 [ "$failures" = 0 ]
