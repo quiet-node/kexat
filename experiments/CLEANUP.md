@@ -26,7 +26,7 @@ commit='<commit>'
 folder="$(mktemp -d "$HOME/kexat-scripts.XXXXXX")" && cd "$folder" &&
 curl --proto '=https' -fsS --remote-name-all "https://raw.githubusercontent.com/quiet-node/kexat/$commit/experiments/{host.sh,verify-clean.sh,check-report.sh}" &&
 shasum -a 256 -c << 'EOF'
-dc8849c4ddf4f31331a6c762301e109f7aab49b7f328785abd5a99821f70041d  host.sh
+c204d9006a909200f107c5341cde5d0181928f758fe14003709404b428ae7d3d  host.sh
 731b8469a86d3be9cb0f32691225c7de9ee9be06d93c178b385a759144aeee00  verify-clean.sh
 de1072cf1d036e2398fe5865823e1161af678087236c784e18fbd731ac5f4c05  check-report.sh
 EOF
@@ -45,7 +45,7 @@ The page and `git fetch origin main` rest on the same two things: GitHub over HT
 /bin/sh ./host.sh before
 ```
 
-It stops if one of the files or folders that a first start of `before`, `results` or `after` makes, or `UTM.app` in `~/Applications` or `/Applications`, is there, and names it. Step 4.16 leaves UTM there, so before a second start delete `~/Applications/UTM.app` by hand first, if it is there.
+It stops if one of these is there already, and names it: `private-names.txt`, `state-before.txt`, `settings-before.txt`, `state-after.txt`, `answers.txt`, `UTM.dmg` or `kexat-results` in the home folder, `~/Applications/UTM.app` or `/Applications/UTM.app`. Step 4.16 leaves UTM there, so before a second start delete `~/Applications/UTM.app` by hand first, if it is there.
 
 **Before the run,** write down the state that a later check compares with. For a host run, all of it is done by hand:
 

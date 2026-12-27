@@ -10,7 +10,7 @@ set -u
 cd "$(dirname "$0")" || exit 2
 tmp=$(mktemp -d) || exit 2
 trap 'rm -rf "$tmp"' EXIT
-export CALLS="$tmp/calls" RIGHT="$tmp/right"
+export CALLS="$tmp/calls" RIGHT="$tmp/right" COUNT="$tmp/count"
 failures=0
 
 check() { # description, status of the test
@@ -28,16 +28,26 @@ stub() { # path, body
 }
 
 mkdir "$tmp/bin" "$tmp/F3-S3"
-for tool in dirname tail; do ln -s "$(command -v "$tool")" "$tmp/bin/$tool"; done
+# If NTH_FAILS is "<tool> <n>", the calls of that tool are counted in the file $COUNT, and call n
+# fails without a word.
+counted='if [ "${NTH_FAILS%% *}" = "${0##*/}" ]; then
+    calls=0
+    [ ! -s "$COUNT" ] || read -r calls <"$COUNT"
+    calls=$((calls + 1))
+    echo "$calls" >"$COUNT"
+    [ "$calls" -ne "${NTH_FAILS#* }" ] || exit 2
+fi
+'
+for tool in dirname tail; do stub "$tmp/bin/$tool" "$counted"'exec '"$(command -v "$tool")"' "$@"'; done
 stub "$tmp/bin/sysctl" 'if [ "$*" = "-n kern.hv_vmm_present" ]; then echo "${GUEST-1}"; else echo "UNEXPECTED sysctl $*" >>"$CALLS"; fi'
 stub "$tmp/bin/id" 'if [ "$*" = -u ]; then echo "${USER_ID-501}"; else echo "UNEXPECTED id $*" >>"$CALLS"; fi'
 # GREP_FAILS is a pattern of the call that fails.
-stub "$tmp/bin/grep" 'case "$*" in ${GREP_FAILS-}) echo "grep: failed" >&2; exit 2 ;; esac
+stub "$tmp/bin/grep" "$counted"'case "$*" in ${GREP_FAILS-}) echo "grep: failed" >&2; exit 2 ;; esac
 exec '"$(command -v grep)"' "$@"'
-stub "$tmp/bin/awk" '[ -z "${AWK_FAILS-}" ] || { echo part; exit 1; }
+stub "$tmp/bin/awk" "$counted"'[ -z "${AWK_FAILS-}" ] || { echo part; exit 1; }
 exec '"$(command -v awk)"' "$@"'
 # TEE_FAILS is the kind of the text that is not saved well, although all of it is in the file.
-stub "$tmp/bin/tee" "$(command -v tee)"' "$@"
+stub "$tmp/bin/tee" "$counted$(command -v tee)"' "$@"
 case "$*" in *-"${TEE_FAILS-none}".txt) exit 1 ;; esac'
 # The administrator's right lasts from a command that ran with it until -k takes it back.
 stub "$tmp/bin/sudo" 'echo "ADMIN $*" >>"$CALLS"
@@ -443,15 +453,47 @@ run baseline
 finished && calls ''
 check "the FAIL ends the use of the guest as soon as the search works" $?
 new_home
-export GRANT=unproven
-export_only 'GREP_FAILS=*unproven*' baseline
-unset GRANT
-refused 'cannot search'
-check "a probe whose text could not be searched for the grant is not done" $?
-new_home
 export_only 'GREP_FAILS=*SETUP DONE*' baseline
 refused 'cannot search' && [ "$(tail -n 1 "$CALLS")" = setup ]
 check "a setup whose text could not be searched does not end the use of the guest" $?
+
+# ---- Each call of a tool fails once ----
+# Call 1 of a tool fails, then call 2, and so on, until a run makes no such call. Each of these
+# runs has to end with a refusal that names the failure, without a package and without DONE. The
+# last one, in which nothing failed, ends as the row says. A row holds the modes that ran before,
+# the mode, one variable of the stand-ins, that exit status, and the tools that are called.
+broken='cannot be opened|cannot read|cannot search|could not be saved|is not whole'
+while IFS='|' read -r before mode setting ends tools; do
+    used=""
+    for tool in awk dirname grep tail tee; do
+        n=1 wrong=""
+        while :; do
+            after $before
+            : >"$COUNT"
+            export "$setting" "NTH_FAILS=$tool $n"
+            run "$mode"
+            unset "${setting%%=*}" NTH_FAILS
+            read -r count <"$COUNT" || count=0
+            [ "$count" -ge "$n" ] || break
+            [ "$status" -eq 1 ] && tail -n 1 "$tmp/said.txt" | grep -qE "^REFUSED: .*($broken)" &&
+                ! grep -qE '^(PACKAGE|DONE): ' "$tmp/said.txt" && [ ! -s "$home/F3-S3-output.txt" ] || wrong="$wrong $n"
+            n=$((n + 1))
+        done
+        [ "$n" -gt 1 ] || continue
+        used="$used $tool"
+        [ -z "$wrong" ] && [ "$status" -eq "$ends" ] && ! grep -qE "$broken" "$tmp/said.txt"
+        check "$mode with $setting stops at each of its $((n - 1)) calls of $tool when that call fails${wrong:+, but not at call$wrong}" $?
+    done
+    [ "$used" = " $tools" ]
+    check "$mode with $setting was tried with a failure of each tool that it calls:$used" $?
+done <<'EOF'
+|baseline|CHECK=intact|0|dirname grep tail tee
+baseline|fda|CHECK=intact|0|dirname grep tail tee
+baseline fda|override|CHECK=intact|0|awk dirname grep tail tee
+baseline|package|CHECK=intact|0|awk dirname
+baseline|fda|CHECK=late|1|dirname grep tail tee
+baseline|fda|RESULT=FAIL|1|awk dirname grep tail tee
+EOF
 
 # ---- Checks and rights ----
 while read -r state words; do

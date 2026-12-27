@@ -17,7 +17,7 @@
 
 set -uC
 umask 077
-cd "$(dirname "$0")" || exit 1
+folder="$(dirname "$0")" && cd "$folder" || { echo "REFUSED: the folder of this script cannot be opened" >&2; exit 1; }
 . ./common.sh || exit 1
 
 case "$#:${1:-}" in
@@ -96,7 +96,12 @@ step() {
 # Whether the screen file $1 is that of a step that ended with status 0, and holds a line of the
 # pattern $2. A later call has only these files. A step that was broken off, or whose text could
 # not be saved, has not the last line, whatever else its file holds.
-went_well() { [ "$(tail -n 1 "$1" 2> /dev/null)" = "$ended 0" ] && holds "$2" "$1"; }
+went_well() {
+    local end
+    [ -f "$1" ] || return 1
+    end="$(tail -n 1 "$1")" || die "cannot read $1"
+    [ "$end" = "$ended 0" ] && holds "$2" "$1"
+}
 
 # Writes the package of README.md step 13, with the plain files of that step that are not
 # empty: a step that was broken off can leave an empty one, and host.sh takes that for a loss.
@@ -128,7 +133,7 @@ check_installation() {
     if holds '^CHANGED: ' "$file"; then finished "the check printed CHANGED"; fi
     if went_well "$file" '^INTACT: '; then return; fi
     local why="the check did not print INTACT"
-    if grep -q '^INTACT: ' "$file"; then why="the check printed INTACT, but ended with status $status"; fi
+    if holds '^INTACT: ' "$file"; then why="the check printed INTACT, but ended with status $status"; fi
     if seen '*-probe' "$failed"; then finished "a run printed a FAIL, and after it $why"; fi
     die "$why. Run guest.sh $mode again"
 }
@@ -149,7 +154,7 @@ case "$mode:$last_mode" in
         newest=""
         for file in "$screen"/*-"$last_mode"-probe.txt; do newest="$file"; done
         went_well "$newest" "$whole" || die "the $last_mode run is not complete"
-        grep -q "^GRANT for mode $last_mode: proven" "$newest" || die "the grant of the $last_mode run is unproven: run guest.sh $last_mode again"
+        holds "^GRANT for mode $last_mode: proven" "$newest" || die "the grant of the $last_mode run is unproven: run guest.sh $last_mode again"
         ;;
     *) die "$mode is not the next run: the last one was ${last_mode:-none}" ;;
 esac
