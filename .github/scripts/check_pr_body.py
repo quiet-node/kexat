@@ -179,7 +179,7 @@ def derive_class(base, head):
     if not listing.startswith(("100644 blob", "100755 blob")):
         raise CheckError(f"{CLASSIFIER} at the base commit is not a regular file")
     merge_base = git("merge-base", base, head).decode("ascii").strip()
-    paths = git("diff", "--no-renames", "--name-only", "-z", merge_base, head, "--")
+    paths = git("diff", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", merge_base, head, "--")
     if not paths.strip(b"\0"):
         raise CheckError("the change has no paths to classify")
     with tempfile.TemporaryDirectory() as root:
