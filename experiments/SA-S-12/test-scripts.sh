@@ -50,7 +50,7 @@ EOF
   awk -v end="$2" '$0 ~ end { found = 1; exit } /^ *export PATH=/ { next } { text = text $0 "\n" } END { if (!found) exit 1; printf "%s", text }' "$1" || return 1
   printf '%s\n' "$3"
 }
-if ! opening build.sh '^build_in genuine ' 'echo STARTED; exit 0' >"$tmp/build.sh" ||
+if ! opening build.sh '^export CARGO_HOME=' 'echo STARTED; exit 0' >"$tmp/build.sh" ||
   ! opening admin-setup.sh '^# 1[.] The programs' 'echo STARTED; exit 0' >"$tmp/admin-setup.sh" ||
   ! opening admin-run.sh '^# The run starts here[.]$' 'echo "STARTED $BUILD $JUDGED $SETTING"; exit 0' >"$tmp/admin-run.sh" ||
   ! opening admin-run.sh '^# The run starts here[.]$' \
@@ -236,7 +236,8 @@ listens() { return 0; }
 pgrep() { return 1; }
 gone=
 launchctl() {
-  if [[ $1 == print ]]; then [[ $gone != *"$2 "* ]]; return; fi
+  # A bare `return` in a trap gives the status from before the trap.
+  if [[ $1 == print ]]; then [[ $gone != *"$2 "* ]]; return $?; fi
   record launchctl "$@"
   if [[ $1 == bootout ]]; then gone="$gone$2 "; fi
 }
