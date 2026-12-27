@@ -62,6 +62,27 @@ EXPERIMENT_JOB = """\
               sys.exit(1)'
       - name: Test the experiment scripts
         run: python3 -I .github/scripts/run_experiment_tests.py "$BASE\""""
+FIRST_STEPS = EXPERIMENT_JOB.partition("    steps:\n")[2].partition("      - name: Test the experiment scripts\n")[0]
+CRATES_JOB = f"""\
+    name: experiment-crates-SYSTEM
+    needs: range
+    runs-on: IMAGE
+    timeout-minutes: 30
+    steps:
+{FIRST_STEPS}\
+      - name: Check the experiment crates
+        env:
+          BASE: ${{{{ needs.range.outputs.base }}}}
+          HEAD: ${{{{ needs.range.outputs.head }}}}
+          SCRIPT: .github/scripts/run_experiment_crates.py
+        run: |
+          git cat-file -e "$BASE^{{commit}}"
+          from="$BASE"
+          git cat-file -e "$BASE:$SCRIPT" 2>/dev/null || from="$HEAD"
+          echo "Running $SCRIPT as the commit $from has it. The base commit is $BASE; the head commit's copy runs only when the base has none (first introduction)."
+          git archive "$from" .github/scripts | tar -x -C "$RUNNER_TEMP"
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          python3 -I "$RUNNER_TEMP/$SCRIPT" build "$BASE" "$HEAD\""""
 
 
 def hermetic_env():
@@ -340,14 +361,17 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual(sorted([*needs, "required"]), sorted(names))
         self.assertIn(f"jq -e 'length == {len(needs)} and all(. == \"success\")'", required)
 
-    def test_the_job_of_the_experiment_code_holds_these_lines_alone(self):
+    def test_the_jobs_of_the_experiment_code_hold_these_lines_alone(self):
         # A comment or a blank line does not end a YAML mapping. Inside a script "#" may be no comment, so only a line above that depth goes.
         lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
         head, jobs = lines.split("\njobs:\n")
         self.assertEqual(head, EXPERIMENT_HEAD)
-        job = re.split(r"\n  (?=[^\s#])", jobs.split("\n  experiment-tests:\n")[1])[0]
-        job = re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job)
-        self.assertEqual(job, EXPERIMENT_JOB)
+        linux, macos = (CRATES_JOB.replace("SYSTEM", system).replace("IMAGE", image) for system, image in (("linux", "ubuntu-24.04"), ("macos", "macos-26")))
+        for name, expected in (("experiment-tests", EXPERIMENT_JOB), ("experiment-crates-linux", linux), ("experiment-crates-macos", macos)):
+            job = re.split(r"\n  (?=[^\s#])", jobs.split(f"\n  {name}:\n")[1])[0]
+            job = re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job)
+            with self.subTest(name):
+                self.assertEqual(job, expected)
 
     def test_a_comment_at_the_job_of_the_experiment_code_says_that_no_rust_test_runs(self):
         self.assertRegex(HARNESS.read_text(encoding="utf-8"), r"\n  #[^\n]* No Rust test runs[^\n]*\n  experiment-tests:\n")

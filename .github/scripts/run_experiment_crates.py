@@ -38,12 +38,13 @@ def entries_at(commit):
 
 
 def read(root, name):
-    """Return the bytes of a file of the tested commit, or None when there is none. A file that Cargo would read with other bytes than the commit holds is refused: one behind a symbolic link, and one that git changed when it checked it out."""
+    """Return the bytes of a file of the tested commit, or None when there is none. A file that Cargo would read with other bytes than the commit holds is refused: one behind a symbolic link, one that git changed when it checked it out, and one that is missing on the disk."""
     path = root / name
-    if not os.path.lexists(path):
+    present = os.path.lexists(path)
+    if not present and not git("ls-tree", "HEAD", "--", name):
         return None
     need(path.resolve() == path, f"{name} is reached through a symbolic link")
-    data = path.read_bytes()
+    data = path.read_bytes() if present else None
     need(data == git("cat-file", "blob", f"HEAD:{name}"), f"{name} is not the file of the tested commit")
     return data
 
@@ -89,6 +90,7 @@ def build(root, base, head):
         print(f"{folder}: {'' if results[folder] == crates.BUILD else 'not tested: '}{reason}")
     for folder, result in results.items():
         need(result != crates.FAIL, f"{folder}: the change touches the folder")
+    for folder, result in results.items():
         need(result != crates.BUILD, f"{folder}: this script does not build yet")
 
 

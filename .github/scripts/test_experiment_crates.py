@@ -67,6 +67,7 @@ class Places(Cases):
         self.assertEqual(ec.toolchain(b'[toolchain]\nchannel = "1.100.1"\n'), "1.100.1")
         for text in (b'[toolchain]\nchannel = "stable"', b'[toolchain]\nchannel = "1.100"', b'[toolchain]\nchannel = "1.100.1-x"', b'[toolchain]\npath = "x"', b"toolchain = 1", b""):
             self.refused("rust-toolchain.toml names no version number", ec.toolchain, text)
+        self.refused("rust-toolchain.toml is not valid TOML", ec.toolchain, b"[toolchain")
 
     def test_cargo_configuration(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -86,6 +87,7 @@ class Places(Cases):
         ec.check_manifest(b"[workspace]\n")
         for text in (b'[package]\nworkspace = "../.."\n', b"workspace = 1\n"):
             self.refused("the manifest has no [workspace] table of its own", ec.check_manifest, text)
+        self.refused("the manifest is not valid TOML", ec.check_manifest, b"[workspace")
 
     def test_typed_values(self):
         self.assertEqual(ec.read_typed(FOLDER, " cc@1.2.60=1.2.50\nwasi@0.11.0+wasi-snapshot-preview1=0.11.1+wasi-snapshot-preview1 "),

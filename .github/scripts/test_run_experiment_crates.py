@@ -96,6 +96,12 @@ class Jobs(unittest.TestCase):
         self.commit(WORKSPACE)
         self.check(1, f"{FOLDER}: not tested: {NO_ENTRY}", f"{OTHER}: not tested: there is no lock file", f"::error::{FOLDER}: the change touches the folder")
 
+    def test_one_folder_is_admitted_and_the_other_fails(self):
+        self.git("update-ref", MAIN, self.commit({ENTRIES: ENTRY}))
+        self.git("checkout", "-q", "-b", "change", self.main)
+        self.commit(WORKSPACE | {f"{OTHER}/Cargo.lock": "version = 4\n"})
+        self.check(1, f"{FOLDER}: an entry on main admits the lock file", f"{OTHER}: not tested: {NO_ENTRY}", f"::error::{OTHER}: the change touches the folder")
+
     def test_change_touches_the_folder(self):
         base = self.commit(WORKSPACE | {f"{FOLDER}/old.rs": "the text of a file\n", ".gitmodules": f'[submodule "x"]\n\tpath = {FOLDER}/x\n\turl = x\n\tignore = all\n'})
         for code, files in ((0, {"docs/other.md": "text"}), (0, {f"{OTHER}/new.rs": "text"}), (0, {f"{FOLDER}0/new.rs": "text"}),
@@ -121,7 +127,7 @@ class Jobs(unittest.TestCase):
         base = self.commit(WORKSPACE | {ENTRIES: ENTRY})
         self.git("tag", "origin/main")
         self.git("branch", "origin/main")
-        self.check(0, f"{FOLDER}: not tested: {NO_ENTRY}", arguments=(base, "HEAD"))
+        self.check(0, f"Tested commit: {base}", f"Entries: {ENTRIES} of main at {self.main}", f"{FOLDER}: not tested: {NO_ENTRY}", arguments=(base, "HEAD"))
 
     def test_entry_of_the_change_has_no_effect(self):
         self.commit(WORKSPACE | {ENTRIES: ENTRY})
@@ -135,8 +141,10 @@ class Jobs(unittest.TestCase):
 
     def test_change_removes_the_entry(self):
         self.git("update-ref", MAIN, self.commit(WORKSPACE | {ENTRIES: ENTRY}))
-        self.commit({ENTRIES: "# none\n"})
+        head = self.commit({ENTRIES: "# none\n"})
         self.check(0, f"{FOLDER}: not tested: the tested change removes the entry")
+        self.commit({ENTRIES: ENTRY})
+        self.check(0, f"{FOLDER}: not tested: the tested change removes the entry", arguments=(MAIN, head))
 
     def test_change_breaks_the_entries(self):
         for text in ("other = 1\n", None, Path("#")):
@@ -150,14 +158,23 @@ class Jobs(unittest.TestCase):
             self.check(0, f"{FOLDER}: not tested: {NO_ENTRY}")
 
     def test_files_are_those_of_the_commit(self):
-        self.commit({".gitattributes": "Cargo.lock ident\n", f"{FOLDER}/Cargo.lock": "# $Id$\n"})
-        (self.root / FOLDER / "Cargo.lock").unlink()
-        self.git("checkout", "--", FOLDER)
-        self.check(1, f"::error::{FOLDER}/Cargo.lock is not the file of the tested commit")
+        build = ("build", self.main, "HEAD")
+        for name, job in (("rust-toolchain.toml", build), (f"{FOLDER}/Cargo.lock", build), (f"{FOLDER}/READING.md", build), (f"{FOLDER}/Cargo.toml", ("lock",))):
+            self.git("checkout", "-q", "--detach", self.main)
+            self.commit(WORKSPACE | {".gitattributes": f"{name} ident\n", name: "# $Id$\n"})
+            (self.root / name).unlink()
+            deleted = self.run_job(*job, WORKSPACE=FOLDER, UPDATES="")
+            self.git("checkout", "--", name)
+            for status, output in (deleted, self.run_job(*job, WORKSPACE=FOLDER, UPDATES="")):
+                with self.subTest(name):
+                    self.assertEqual((status, self.commands()), (1, []))
+                    self.assertIn(f"::error::{name} is not the file of the tested commit\n", output)
 
     def test_symbolic_links(self):
         self.commit({f"{FOLDER}/READING.md": Path("nowhere")})
         self.check(0, f"{FOLDER}: not tested: there is no lock file")
+        self.commit({f"{FOLDER}/Cargo.lock": "version = 4\n"})
+        self.check(1, f"::error::{FOLDER}/READING.md is reached through a symbolic link")
         self.commit({f"{FOLDER}/Cargo.lock": Path("../../rust-toolchain.toml")})
         self.check(1, f"::error::{FOLDER}/Cargo.lock is reached through a symbolic link")
         self.commit({f"{FOLDER}/Cargo.lock": None, "elsewhere/Cargo.lock": "version = 4\n", OTHER: Path("../elsewhere")})
@@ -172,6 +189,10 @@ class Jobs(unittest.TestCase):
         (self.root / ".cargo" / "config").unlink()
         self.commit({"rust-toolchain.toml": '[toolchain]\nchannel = "stable"\n'})
         self.check(1, "::error::rust-toolchain.toml names no version number")
+
+    def test_wrong_arguments(self):
+        for arguments in ((), ("build", "HEAD"), ("lock", "HEAD")):
+            self.assertEqual(self.run_job(*arguments), (1, "::error::usage: run_experiment_crates.py build BASE HEAD, or run_experiment_crates.py lock\n"))
 
     def test_lock_file_job(self):
         self.commit(WORKSPACE)
