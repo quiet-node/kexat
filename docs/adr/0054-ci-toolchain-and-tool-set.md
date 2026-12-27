@@ -706,5 +706,5 @@ Every pull request waits for a macOS runner, so a time without runners holds eve
 
 - **The programs and the line numbers.** VERIFIED 2026-12-27 by reading the three tests and the scripts that they run, at commit `71f021a`; none of them was started by hand for this record, and the Linux job ran the two that it runs. Whether the list is complete is UNVERIFIED until the job has run.
 - **macOS.** No run of any of the three tests on macOS is recorded. Whether they pass there, with its Bash 3.2 and its own tools, and fit in the time limit, is UNVERIFIED.
-- **The image, cost and root rights.** As in the evidence of the amendment of 2026-12-24 on stub script tests. That evidence does not name `shasum`, `stat`, `seq` or `uuidgen`; that macOS brings them is UNVERIFIED, and a missing one fails the job.
+- **The image, cost and root rights.** As in the evidence of the amendment of 2026-12-24 on stub script tests. By that evidence the image list does not name `shasum`, `seq` or `uuidgen`, and it says nothing about `stat`; that macOS brings them is UNVERIFIED, and a missing one fails the job.
 - **A runner that does not come.** A `macos-26` job of this repository waited 15 minutes without a runner and was then cancelled: VERIFIED 2026-12-27 (evidence of the amendment of 2026-12-27 on the experiment crates).
