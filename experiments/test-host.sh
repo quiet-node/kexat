@@ -529,7 +529,7 @@ readings='fingerprints touch-id sleep debugging keychain-files identities trust 
 [ "$(id -u)" -ge 501 ] || stop "this is not an ordinary account"
 account="$(id -un)" && [ -n "$account" ] || stop "the account has no name"
 groups="$(id -Gn)" && [ -n "$groups" ] || stop "the groups of $account cannot be read"
-    again="To start again, first delete by hand what this start made, as far as it is there: $state_before, $settings_before, $names, $utm_dmg and $utm_app. If a disk image of UTM is still open, close it before that: hdiutil info shows its place under /Volumes, and hdiutil detach with that place in quotes closes it"
+    again="To start again, first delete by hand what this start made, as far as it is there: $state_before, $settings_before, $names, $utm_dmg and $utm_app. An empty folder Applications may stay. If a disk image of UTM is still open, close it before that: hdiutil info shows its place under /Volumes, and hdiutil detach with that place in quotes closes it"
     full_name="$(id -F)" || stop "id -F failed"
     for command in hostname 'scutil --get ComputerName' 'scutil --get LocalHostName'; do
     users="$(dscl . -list /Users UniqueID)" || stop "the accounts of this Mac cannot be listed"
@@ -980,6 +980,7 @@ while IFS='|' read -r since change n result code words; do
     [ "$since" = file ] || unset "${change%%=*}"
     [ "$status" -eq "$code" ] && row "$n" "$result" && grep -q "^row $n, .*$words" "$home/answers.txt" &&
         ! grep -q '^row .*: $' "$home/answers.txt" &&
+        { [ "$code" -ne 1 ] || grep -q '^NOT CLEAN: .* row in CLEANUP.md section 4' "$work/said"; } &&
         [ -z "$(made | grep -vxF -e "$(listed a)")" ]
     check "after calls row $n $result, with \"$words\", has no line without a text and makes no other call: $since, $change" $?
 done << 'EOF'

@@ -281,14 +281,14 @@ for name in notes.txt 02-baseline-check.txt 01-other-setup.txt 1-baseline-setup.
     new_home
     echo x >"$home/kexat-screen/$name"
     run baseline
-    refused 'not the file number 1 of this script.* use a new guest if a text of guest.sh is missing' && calls ''
+    refused 'not the file number 1 of this script.* keep this guest and raise it' && calls ''
     check "guest.sh refuses beside a file it did not make: $name" $?
 done
 for target in /nowhere "$tmp/F3-S3/guest.sh"; do
     new_home
     ln -s "$target" "$home/kexat-screen/01-baseline-setup.txt"
     run baseline
-    refused 'not the file number 1 of this script.* use a new guest if a text of guest.sh is missing' && calls ''
+    refused 'not the file number 1 of this script.* keep this guest and raise it' && calls ''
     check "guest.sh refuses beside a link to ${target##*/}" $?
 done
 

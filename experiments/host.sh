@@ -229,7 +229,7 @@ before() {
     for file in "$state_before" "$settings_before" "$names" "$HOME/state-after.txt" "$HOME/answers.txt" "$results" "$utm_dmg" "$utm_app" /Applications/UTM.app; do
         if [ -e "$file" ] || [ -L "$file" ]; then stop "$file exists already, from an earlier run or start. Nothing was changed. CLEANUP.md section 2 says how to go on"; fi
     done
-    again="To start again, first delete by hand what this start made, as far as it is there: $state_before, $settings_before, $names, $utm_dmg and $utm_app. If a disk image of UTM is still open, close it before that: hdiutil info shows its place under /Volumes, and hdiutil detach with that place in quotes closes it"
+    again="To start again, first delete by hand what this start made, as far as it is there: $state_before, $settings_before, $names, $utm_dmg and $utm_app. An empty folder Applications may stay. If a disk image of UTM is still open, close it before that: hdiutil info shows its place under /Volumes, and hdiutil detach with that place in quotes closes it"
 
     echo "Saving the state of the Mac. This takes a few minutes."
     # The names file comes first, and with the account's own name on its first line.
@@ -401,7 +401,7 @@ fetch_results() {
     must_hold "targets.txt of the baseline run" '-baseline/targets\.txt$'
     if [ -n "$missing" ]; then
         printf '%s' "$missing"
-        stop "the results in $results are not those of a whole run. Keep the guest until it is clear why"
+        stop "the results in $results are not those of a whole run. Keep the guest until it is clear why: after a FAIL, CHANGED or a setup that did not finish it is expected, as step 13 of F3-S3/README.md says"
     fi
     echo "The results are in $results, and every expected file is there."
     echo "Read them and copy them into the report before the guest is deleted."
@@ -471,7 +471,7 @@ read_again() {
     old="$(awk -v start="== $2" '/^== / { on = $0 == start; next } on' "$settings_before")" || stop "cannot read $settings_before"
     now="$(reading "$2")" || stop "the reading \"$2\" cannot be made into a text"
     if reading_worked "$2" "$now" && [ -n "$old" ]; then return 0; fi
-    note "$1" FAILED "the reading \"$2\" did not work: $shown"
+    note "$1" FAILED "the reading \"$2\" did not work, or $settings_before does not hold it: $shown"
     return 1
 }
 
@@ -647,8 +647,8 @@ after() {
     printf '%s\n' "$text" > "$sheet" || stop "cannot write $sheet: it is not whole"
     echo "Saved: $state_after and $sheet."
     if [ "$verdict" -eq 1 ]; then
-        echo "NOT CLEAN: remove by hand what each FOUND line names, or write on the sheet why it stays, and settle each FAILED line. After a removal or a settled line run this again. A line that has its reason comes again, and needs no further run."
-        echo "The parts of the sheet marked \"by eye\" remain as well."
+        echo "NOT CLEAN: for each FOUND line follow the step of its row in CLEANUP.md section 4, or section 5 item 3 if that one names it, or write on the newest sheet why it stays. Settle each FAILED line, and raise it by CLEANUP.md rule 8 if it comes again. After a removal or a settled line run this again. A line that has its reason comes again, and needs no further run."
+        echo "The READ lines and the parts of the sheet marked \"by eye\" remain as well."
         return 1
     fi
     echo "The parts of the sheet marked \"by eye\" remain: this script answers none of them."

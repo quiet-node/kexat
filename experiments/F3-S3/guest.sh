@@ -48,7 +48,7 @@ for file in "$screen"/*; do
     count=$((count + 1))
     last="${file##*/}"
     [[ "$last" =~ ^$(printf '%02d' "$count")-(baseline|fda|override)-(setup|check|probe)\.txt$ ]] && [ -f "$file" ] && [ ! -L "$file" ] ||
-        die "$file is not the file number $count of this script. Name a text that you saved by hand as README.md says above the steps, move any other file out of this folder, and use a new guest if a text of guest.sh is missing"
+        die "$file is not the file number $count of this script. Name a text that you saved by hand as README.md says above the steps, and move any other file out of this folder. If a text of guest.sh is missing, keep this guest and raise it by CLEANUP.md rule 8"
     last_mode="${BASH_REMATCH[1]}"
 done
 

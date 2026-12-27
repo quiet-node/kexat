@@ -26,7 +26,7 @@ commit='<commit>'
 folder="$(mktemp -d "$HOME/kexat-scripts.XXXXXX")" && cd "$folder" &&
 curl --proto '=https' -fsS --remote-name-all "https://raw.githubusercontent.com/quiet-node/kexat/$commit/experiments/{host.sh,verify-clean.sh,check-report.sh}" &&
 shasum -a 256 -c << 'EOF'
-a02ae7e663bab649ac61cb062304b7ca346fb5b7a2b76946c4d02a6db4e34841  host.sh
+afa3ca013df19563679504e6d372c7876b717b1c5c04f00c518409637ce28dcc  host.sh
 731b8469a86d3be9cb0f32691225c7de9ee9be06d93c178b385a759144aeee00  verify-clean.sh
 de1072cf1d036e2398fe5865823e1161af678087236c784e18fbd731ac5f4c05  check-report.sh
 EOF
@@ -47,7 +47,7 @@ The page and `git fetch origin main` rest on the same two things: GitHub over HT
 
 It stops if one of these is there already, and names it: `private-names.txt`, `state-before.txt`, `settings-before.txt`, `state-after.txt`, `answers.txt`, `UTM.dmg` or `kexat-results` in the home folder, `~/Applications/UTM.app` or `/Applications/UTM.app`. What to do then depends on where the file comes from:
 
-- **From a start of `host.sh before` that did not reach its end:** if a disk image of UTM is still open, close it. `hdiutil info` shows its place under `/Volumes`, and `hdiutil detach "<place>"` closes it. Then delete by hand each of these that is there: `~/private-names.txt`, `~/state-before.txt`, `~/settings-before.txt`, `~/UTM.dmg` and `~/Applications/UTM.app`.
+- **From a start of `host.sh before` that did not reach its end:** if a disk image of UTM is still open, close it. `hdiutil info` shows its place under `/Volumes`, and `hdiutil detach "<place>"` closes it. Then delete by hand each of these that is there: `~/private-names.txt`, `~/state-before.txt`, `~/settings-before.txt`, `~/UTM.dmg` and `~/Applications/UTM.app`. An empty `~/Applications` may stay.
 - **From an earlier run:** finish its cleanup first, item 8 of section 5 included. Step 4.16 leaves UTM there, so delete `~/Applications/UTM.app` by hand as well.
 - **From the run that is going on:** delete nothing, and do not start `host.sh before` again. The checks after the run compare with these files.
 - **`/Applications/UTM.app`,** which no script of this folder makes: stop and raise it (rule 8).
