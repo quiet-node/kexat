@@ -475,7 +475,7 @@ after() {
     else note 4 FAILED "pbpaste failed"; fi
 
     # Row 5.
-    note 5 clean "the two searches ran"
+    note 5 clean "what the two searches show, and each failure of one, is listed"
     search 5 "$HOME" /Users/Shared -size +1G -print
     note_list 5 FOUND "larger than 1 GB" "$paths"
     # UTM holds firmware with such names, and belongs to row 16.

@@ -346,9 +346,9 @@ unknown_words() { # reads the script
 # Words of texts, patterns and arguments, none of them a command of macOS.
 tr ' ' '\n' > texts <<'EOF'
 "$here/"* $tab" %s '* '*'* * *" *' *'* *-check.txt -$mode-$kind.txt" -iname -path
--print 0 0:* 1 1: 1:baseline 1:fda 1:override 1:package 3 44 Add CLEANUP.md Desktop Documents Downloads EOF
-Extensions FAILED FOUND Password: README.md, Record Saved: Security, The \.Trash \.txt$
-^/Users/Shared/" after" answer:\n", apps apps:* baseline baseline: baseline:baseline by check
+-print 0 0:* 1 1: 1:baseline 1:fda 1:override 1:package 3 44 Add CLEANUP.md EOF
+Extensions FAILED FOUND Password: README.md, Record Saved: Security, The \.txt$
+after" answer:\n", apps apps:* baseline baseline: baseline:baseline by check
 commands: count crash-reports debugging debugging:exit* each fda fda:baseline fda:fda
 fingerprints fingerprints:exit* identities identities:exit* its keychain-files n of outside-home outside-home:* override
 override:fda override:override package" places print probe receipts results setup touch-id
@@ -359,7 +359,6 @@ cat > exact <<'EOF'
         name="$($command)" || stop "$command failed"
     checked="$(/bin/sh "$here/verify-clean.sh" -p invalid.kexat.spike -r '/Library/Application Support/KexatSpike' -a _kxspike -a _kxspike-parse -a _kxspike-courier 2>&1)"
         sleep)
-$2
 . ./common.sh || exit 1
 step() {
     "$@" 2>&1 | tee -a "$file"
@@ -988,8 +987,8 @@ EOF
 fetched
 with 'AWK_FAILS=new {' run after
 for n in 5 6 10 11 14 15 16 18; do
-    row "$n" FAILED
-    check "row $n is never clean when the comparison fails" $?
+    row "$n" FAILED && ! grep -qE "^row $n, clean: .* (ran|worked)\$" "$home/answers.txt"
+    check "row $n is never clean, and names nothing that worked, when the comparison fails" $?
 done
 fetched
 with 'TRUST_SAYS=The trust settings cannot be read.' run after
@@ -1034,6 +1033,13 @@ new_home
 run after
 stopped 'did not finish' && never find
 check "after stops without the note of before" $?
+for file in state-before.txt settings-before.txt private-names.txt; do
+    fetched
+    : > "$home/$file"
+    run after
+    stopped "$file is missing or empty" && never find
+    check "after stops when a file of the note of before is empty: $file" $?
+done
 fetched
 echo x > "$home/state-before.txt"
 run after

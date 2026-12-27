@@ -48,13 +48,15 @@ esac'
 cp guest.sh "$tmp/F3-S3/guest.sh"
 { cat common.sh; printf 'PATH=%s\n' "$tmp/bin"; } >"$tmp/F3-S3/common.sh"
 stub "$tmp/F3-S3/admin-setup.sh" 'echo setup >>"$CALLS"
-[ -z "${SETUP_FAILS-}" ] || { echo "REFUSED: no free id" >&2; exit 1; }
-echo "SETUP DONE: _kxspike has id 450. Next: admin-verify.sh"'
+[ "${SETUP_FAILS-}" != early ] || { echo "REFUSED: no free id" >&2; exit 1; }
+echo "SETUP DONE: _kxspike has id 450. Next: admin-verify.sh"
+[ -z "${SETUP_FAILS-}" ]'
 stub "$tmp/F3-S3/admin-verify.sh" 'echo check >>"$CALLS"
 case "${CHECK-intact}" in
     intact) echo "INTACT: 12 files, owner _kxspike, 0700 and 0600, unchanged since setup" ;;
     changed) echo "CHANGED: wrong owner or mode:"; exit 1 ;;
     refused) echo "REFUSED: not a guest" >&2; exit 1 ;;
+    late) echo "INTACT: 12 files"; exit 1 ;;
     silent) ;;
 esac'
 # RESULT is the verdict of the clause read; GRANT the state of the grant, empty for none.
@@ -391,11 +393,11 @@ refused 'too many screen files' && calls ''
 check "guest.sh stops after 99 texts" $?
 
 # ---- Checks and rights ----
-for state in refused silent; do
+for state in refused late silent; do
     new_home
     export_only "CHECK=$state" baseline
     refused 'did not print INTACT' && ! grep -q probe "$CALLS"
-    check "no probe follows a check that printed no INTACT: $state" $?
+    check "no probe follows a check that printed no INTACT or failed: $state" $?
 done
 run baseline
 [ "$status" -eq 0 ] && [ "$(head -n 2 "$CALLS")" = "ADMIN /bin/bash ./admin-verify.sh
@@ -412,9 +414,13 @@ run override
 [ "$status" -eq 0 ] && ! packed | grep -q -- '-fda/summary' && grep -q '^LEFT OUT.*-fda/summary.txt$' "$tmp/said.txt"
 check "a link stays out of the package, and is named" $?
 new_home
-export_only SETUP_FAILS=1 baseline
+export_only SETUP_FAILS=early baseline
 finished && ! grep -qE 'check|probe' "$CALLS" && rm "$home/F3-S3-output.txt" && run baseline && finished && calls ''
 check "a setup that did not finish: package, finished, and nothing follows" $?
+new_home
+export_only SETUP_FAILS=late baseline
+finished && ! grep -qE 'check|probe' "$CALLS"
+check "a setup that fails after its last line did not finish" $?
 new_home
 : >"$home/kexat-screen/01-baseline-setup.txt"
 run baseline
