@@ -28,9 +28,16 @@ cannot decide (fail closed), including an empty range.
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
+
+# -I keeps the folder of this file off the import path. Appended, so nothing in it hides a standard module.
+sys.dont_write_bytecode = True
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+from log_text import quoted  # noqa: E402
 
 GIT_TIMEOUT_SECONDS = 120
 COMMIT_CAP_BYTES = 1 << 20
@@ -59,7 +66,7 @@ def git(*args):
         raise CheckError(f"git could not run: {err}") from err
     if result.returncode != 0:
         detail = result.stderr.decode("utf-8", "replace").strip()
-        raise CheckError(f"git {args[0]} failed: {detail}")
+        raise CheckError(f"git {args[0]} failed: {quoted(detail)}")
     return result.stdout
 
 
@@ -190,11 +197,6 @@ def commit_problems(sha):
             "rebase, not with the web Update branch button, which makes a merge commit with no sign-off"
         )
     return text.split("\n", 1)[0], problems
-
-
-def quoted(text):
-    """Return the text as a JSON string that holds no "##[", which the runner reads as a command anywhere in a line."""
-    return json.dumps(text).replace("##[", "##\\u005b")
 
 
 def main(argv):

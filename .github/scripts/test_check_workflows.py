@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -66,6 +67,7 @@ EXPERIMENT_JOB = """\
 MACOS_TESTS_JOB = (
     EXPERIMENT_JOB.partition("      - name: Test the experiment scripts\n")[0]
     .replace("name: experiment-tests\n", "name: experiment-tests-macos\n")
+    .replace("needs: range\n", "needs: [range, experiment-tests]\n")
     .replace("runs-on: ubuntu-24.04\n", "runs-on: macos-26\n")
     + """      - name: Test the experiment scripts on macOS
         run: |
@@ -400,6 +402,17 @@ class CheckWorkflowsTest(unittest.TestCase):
                 code, output = run_check(self.repo.root, commit)
                 self.assertEqual(code, expected, output)
 
+    def test_git_error_is_not_printed_as_a_runner_command(self):
+        # git quotes a bad config value, line break included, in its error text.
+        config = Path(self.repo.root, ".git", "config")
+        original = config.read_bytes()
+        self.addCleanup(config.write_bytes, original)
+        config.write_bytes(original + b'[core]\n\tcompression = "bad\\n##[add-mask]x"\n')
+        code, output = run_check(self.repo.root, "HEAD")
+        self.assertEqual((code, "##[" in output, len(output.splitlines())), (2, False, 1), output)
+        self.assertIn("git rev-parse failed: ", output)
+        self.assertIn("add-mask]x", output)
+
     def test_without_caller(self):
         self.check_cases(BASE, CASES)
 
@@ -471,6 +484,44 @@ class HarnessTest(unittest.TestCase):
         self.assertRegex(comment, "^# [ -~]+$")
         self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", lines), LOCK_FILE_WORKFLOW)
 
+    def test_a_job_that_takes_a_script_from_a_commit_takes_the_shared_module_too(self):
+        text = HARNESS.read_text(encoding="utf-8")
+        steps = re.findall(r"(?m)^          SCRIPT: (\S+)\n        run: \|\n((?:          [ -~]*\n)+)", text)
+        steps = [(script, run) for script, run in steps if "git cat-file blob" in run]
+        self.assertTrue(steps)
+        self.assertEqual(text.count('> "$RUNNER_TEMP/check.py"'), 2 * len(steps))
+        stub = "import os, sys\nsys.path.append(os.path.dirname(os.path.abspath(__file__)))\nfrom log_text import WHO\nprint('ran', WHO)\n"
+        helper = ".github/scripts/log_text.py"
+        for script, run in steps:
+            with self.subTest(script), tempfile.TemporaryDirectory() as root:
+                repo = Repo(Path(root))
+                old = {script: "print('ran old')\n"}
+                new = {script: stub, helper: "WHO = 'head'\n"}
+                cases = (
+                    ("both at the base", {script: stub, helper: "WHO = 'base'\n"}, new, "ran base"),
+                    ("first introduction of both", {"README.md": "x\n"}, new, "ran head"),
+                    ("first introduction of the module", old, new, "ran old"),
+                    ("a new script, the same module at both", {helper: "WHO = 'head'\n"}, new, "ran head"),
+                    ("a new script, another module at the base", {helper: "WHO = 'base'\n"}, new, None),
+                )
+                for name, base_files, head_files, expected in cases:
+                    with self.subTest(name), tempfile.TemporaryDirectory() as temp:
+                        env = dict(
+                            ENV, SCRIPT=script, BASE=repo.build(base_files), HEAD=repo.build(head_files),
+                            RUNNER_TEMP=temp, EVENT="pull_request", GITHUB_EVENT_PATH=os.devnull,
+                        )
+                        result = subprocess.run(
+                            ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", textwrap.dedent(run)],
+                            cwd=root, env=env, capture_output=True, timeout=120,
+                        )
+                        output = (result.stdout + result.stderr).decode("utf-8", "replace")
+                        if expected is None:
+                            self.assertEqual(result.returncode, 1, output)
+                            self.assertRegex(output.splitlines()[-1], f"^::error::{re.escape(script)} is not in the base commit.*merge the change of the module first")
+                            continue
+                        self.assertEqual(result.returncode, 0, output)
+                        self.assertEqual(output.splitlines()[-1], expected, output)
+
     def test_both_workflows_use_the_same_pinned_checkout_and_no_other_action(self):
         # Outside the scripts every line is a comment or a plain key, so no quoted or escaped key can hide an action.
         for line in re.sub(r"(?m)(?<=\n        run: \|\n)(?:(?: {10}[ -~]*)?\n)+|^ *#[ -~]*\n|^\n", "", HARNESS.read_text(encoding="utf-8").split("\njobs:\n")[1]).splitlines():
@@ -480,6 +531,32 @@ class HarnessTest(unittest.TestCase):
 
     def test_a_comment_at_the_job_of_the_experiment_code_says_that_no_rust_test_runs(self):
         self.assertRegex(HARNESS.read_text(encoding="utf-8"), r"\n  #[^\n]* No Rust test runs[^\n]*\n  experiment-tests:\n")
+
+
+class SharedModuleImportTest(unittest.TestCase):
+    def test_no_script_but_the_shared_module_defines_the_function(self):
+        # A copy would be left behind by the next change of the shared form.
+        copies = [
+            path.name for path in sorted(CHECK.parent.glob("*.py"))
+            if not path.name.startswith("test_") and re.search(r"(?m)^[ \t]*(?:def quoted\b|quoted[ \t]*=)", path.read_text(encoding="utf-8"))
+        ]
+        self.assertEqual(copies, ["log_text.py"])
+
+    def test_every_script_that_imports_the_shared_module_appends_its_own_folder(self):
+        # Put first, the folder could hide a standard module from every later import.
+        folder = CHECK.parent
+        scripts = [
+            path for path in sorted(folder.glob("*.py"))
+            if not path.name.startswith("test_") and re.search(r"(?m)^from log_text import ", path.read_text(encoding="utf-8"))
+        ]
+        self.assertTrue(scripts)
+        probe = "import runpy, sys\nrunpy.run_path(sys.argv[1])\nprint(sys.path.index(sys.argv[2]) == len(sys.path) - 1)\n"
+        for script in scripts:
+            with self.subTest(script.name):
+                result = subprocess.run(
+                    [sys.executable, "-I", "-B", "-c", probe, str(script), str(folder)], env=ENV, capture_output=True, timeout=120,
+                )
+                self.assertEqual(result.stdout.decode("utf-8", "replace").strip(), "True", result.stderr)
 
 
 if __name__ == "__main__":
