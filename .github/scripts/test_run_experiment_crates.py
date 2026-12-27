@@ -111,7 +111,7 @@ class Jobs(unittest.TestCase):
 
     def test_change_touches_the_folder(self):
         base = self.commit(WORKSPACE | {f"{FOLDER}/old.rs": "the text of a file\n", ".gitmodules": f'[submodule "x"]\n\tpath = {FOLDER}/x\n\turl = x\n\tignore = all\n'})
-        for code, files in ((0, {"docs/other.md": "text"}), (0, {f"{OTHER}/new.rs": "text"}), (0, {f"{FOLDER}0/new.rs": "text"}), (0, {"docs/\udcff.md": "text"}), (1, {f"{FOLDER}/\udcff.rs": "text"}),
+        for code, files in ((0, {"docs/other.md": "text"}), (0, {f"{OTHER}/new.rs": "text"}), (0, {f"{FOLDER}0/new.rs": "text"}), (0, {f"{FOLDER}\udcff/new.rs": "text"}), (1, {f"{FOLDER}/\udcff.rs": "text"}),
                             (1, {f"{FOLDER}/\u00e9.rs": "text"}), (1, {f"{FOLDER}/old.rs": None, "docs/old.rs": "the text of a file\n"})):
             with self.subTest(files):
                 self.git("checkout", "-q", "--detach", base)
@@ -173,9 +173,9 @@ class Jobs(unittest.TestCase):
                     self.assertIn(f"::error::{name} is not the file of the tested commit\n", output)
 
     def test_symbolic_links(self):
-        self.commit({f"{FOLDER}/READING.md": Path("nowhere")})
-        self.check(0, f"{FOLDER}: {NOT_TESTED}: there is no lock file")
-        self.commit({"elsewhere/Cargo.lock": "version = 4\n", OTHER: Path("../elsewhere")})
+        self.commit({f"{FOLDER}/READING.md": Path("nowhere"), OTHER: Path("../elsewhere")})
+        self.check(0, f"{FOLDER}: {NOT_TESTED}: there is no lock file", f"{OTHER}: {NOT_TESTED}: there is no lock file")
+        self.commit({"elsewhere/Cargo.lock": "version = 4\n"})
         self.check(1, f"::error::{OTHER}/Cargo.lock is reached through a symbolic link")
 
     def check_order(self, job, files, variables, steps, printed=""):
