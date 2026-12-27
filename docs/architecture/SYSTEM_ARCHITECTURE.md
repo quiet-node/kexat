@@ -285,7 +285,7 @@ In the first release, built last (PD-63). Chrome first; other browsers, a Chrome
 
 | Field | Content |
 |---|---|
-| Responsibility | Encrypt each backup snapshot, change delta and closed log segment to the vault's single `mlkem768x25519` recipient; decrypt at setup verification and restore (F5 ruling, as amended by ADR 0045). |
+| Responsibility | Encrypt each backup snapshot, change delta and closed log segment to the vault's single `mlkem768x25519` recipient; decrypt at setup verification, restore, re-issue and `verify_backup` (F5 ruling, as amended by ADR 0045). |
 | Implementation | The Rust `age` crate, linked into the core (ADR 0045); there is no child process. The crate's source names the `mlkem768x25519` stanza in its post-quantum recipient types (VERIFIED from source, 2026-12-09, ADR 0045); interoperability with the Go reference binary is UNVERIFIED until the cross-check test passes. The pinned Go reference binary, built from pinned upstream source with vendored modules, is a test-only dependency: tests decrypt every file the crate writes with the reference binary, and the reverse (ADR 0045). It is not installed. |
 | Account | Core account, inside `kexatd`. |
 | Interfaces | 4.11. |
@@ -822,7 +822,7 @@ No ADR or PD row sets a name, a text or an exit code marked recommended, or the 
 | Standard input or standard output of setup is not a TTY | 20 |
 | The recovery key typed back does not match | 16, 20 |
 | Wrong recovery key at restore or `verify-backup` | 16, 19 |
-| `new-recovery-key` or `delete-earlier-backups`: standard input or output is not a TTY, or the vault is `held` or `degraded` | Amendment of 2026-12-27 on a new recovery key (Proposed), points 1 and 10 |
+| `new-recovery-key`: standard input or output is not a TTY; `new-recovery-key` or `delete-earlier-backups`: the vault is `held` or `degraded` | Amendment of 2026-12-27 on a new recovery key (Proposed), points 1 and 10 |
 | `new-recovery-key` or `delete-earlier-backups`: too little room on the disk; the text states the space the step needs | The same, points 3 and 10 |
 | A peer on `run/owner.sock` whose euid is not 0 | 16, 20 |
 | A backup file whose `.hmac` member fails, or whose age header or ustar framing is malformed or over its cap | 12 |
