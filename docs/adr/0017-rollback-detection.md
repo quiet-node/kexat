@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F5, findings RT-3, RT-5). Amended 2026-12-11 (see Amendment; its content is Proposed): high-water mark for a restore on this Mac. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the supersession marker tag and body for release 0.1. Amended 2026-12-22 (see Amendment, rollback detection and failed opens in 0.1; Proposed, pending PRD OQ-169): in 0.1 an older vault stops serving until a restore; its rules on backup names and markers apply to every release. Amended 2026-12-22 (see Amendment, the epoch of a restored vault, and the marker rules that follow from it; Proposed, pending PRD OQ-140 and OQ-169): a marker's new epoch counts only within a bound, so a planted marker cannot block a restore; it applies to every release. Amended 2026-12-23 (see Amendment, "high-water mark for a restore on this Mac" accepted): the amendment of 2026-12-11 is accepted (PRD PD-124); where the earlier entry calls its content Proposed, read: accepted (PRD PD-124).
+Accepted 2026-12-07 (decision panel F5, findings RT-3, RT-5). Amended 2026-12-11 (see Amendment; its content is Proposed): high-water mark for a restore on this Mac. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the supersession marker tag and body for release 0.1. Amended 2026-12-22 (see Amendment, rollback detection and failed opens in 0.1; Proposed, pending PRD OQ-169): in 0.1 an older vault stops serving until a restore; its rules on backup names and markers apply to every release. Amended 2026-12-22 (see Amendment, the epoch of a restored vault, and the marker rules that follow from it; Proposed, pending PRD OQ-140 and OQ-169): a marker's new epoch counts only within a bound, so a planted marker cannot block a restore; it applies to every release. Amended 2026-12-23 (see Amendment, "high-water mark for a restore on this Mac" accepted): the amendment of 2026-12-11 is accepted (PRD PD-124); where the earlier entry calls its content Proposed, read: accepted (PRD PD-124). Amended 2026-12-27 (see Amendment, each retired K_name is stored with its epoch; Proposed, pending PRD OQ-195): a tag counts only for the epoch of the K_name that verifies it.
 
 ## Date
 
@@ -272,3 +272,19 @@ Proposed, pending PRD OQ-140 and PRD OQ-169; it takes effect only when maintaine
 - The maintainers accept the amendment of 2026-12-11 "high-water mark for a restore on this Mac" above (PRD PD-124, answering PRD OQ-52). The acceptance takes effect with the maintainers' approval of the pull request that adds this section. Where that amendment calls its content Proposed, read: accepted (PRD PD-124). Its text is unchanged.
 - The acceptance adds a guard and removes none: the mark warns and does not prove which backup is newest, the restore continues on the owner's explicit confirmation, and an absent or unreadable mark still means "unknown", never "nothing newer".
 - The amendment describes the restore on this Mac after the Touch ID keys are lost, a flow of the app. Release 0.1 (ADR 0059) has no Mac app and no Touch ID keys; what of this amendment applies in 0.1 is as ADR 0059 and the amendment of 2026-12-22 "rollback detection and failed opens in 0.1" (Proposed, pending PRD OQ-169) state, and this acceptance adds nothing to the 0.1 scope and removes nothing from it.
+
+## Amendment (2026-12-27): each retired K_name is stored with its epoch (Proposed)
+
+**Status of this amendment: Proposed.** It waits for PRD OQ-195 and applies to release 0.1.
+
+**Context.** The database keeps the retired K_names, and no record says that it keeps the epoch of each. A name of a lower epoch is checked under every retired K_name. Two vaults can share an epoch number (amendment of 2026-12-22, "Stated cost"), so the number alone does not say which K_name a set of backups belongs to.
+
+**Decision.** Each retired K_name is stored with the epoch in which it was the current one. A record is the pair of both; two records with one epoch number and different K_names are two records. A restore takes over the pairs of the chosen backup and of every generation that it reads, and a pair that is there already is not stored twice. A name or a marker still counts only if its tag verifies, and the core then uses the epoch of the K_name that verified it: when that is not the epoch that the name states, the tag does not count. The rules on the bound B and on the live epoch do not change.
+
+**Security implications.** The check becomes narrower: a holder of one retired K_name can no longer make a name or a marker that counts for another epoch. No guard is loosened and no claim is added.
+
+**Vectors and tests.** Two retired K_names with one epoch number, a name whose stated epoch is not that of the K_name that verifies it, and a marker of the same kind.
+
+**Evidence.** The rule that a lower epoch is checked under each retired K_name: VERIFIED by reading the amendment on the byte layout of the marker, 2026-12-27.
+
+**Revisit conditions.** A ruling on PRD OQ-195.
