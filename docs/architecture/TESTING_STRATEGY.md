@@ -352,7 +352,7 @@ Goal: no secret value, key or code is ever written to disk in plaintext outside 
 | ID | Scan | Gate |
 |---|---|---|
 | SC-01 | The disk-image procedure above, after each operation class: use, change, import, backup, restore, rotation, crash, migration | Gate (F5/SP-2) |
-| SC-02 | SQLite spill: large transactions, big sorts and temporary tables in WAL and rollback modes; verify `SQLITE_TEMP_STORE=3` took effect (runtime assertion and spill scan); runtime guard that `cipher_version` is non-empty and the provider is correct, failing to `degraded` | Gate (F5/SP-1, F5/SP-2, F5 RT-11) |
+| SC-02 | SQLite spill: large transactions, big sorts and temporary tables in WAL and rollback modes; verify `SQLITE_TEMP_STORE=3` took effect (runtime assertion and spill scan); runtime guard that `cipher_version` is non-empty, the provider is correct and the memory setting answers `1` (the last by the ADR 0013 amendment "SQLite is never shut down, and the memory setting is read back at every open", Proposed), failing to `degraded` | Gate (F5/SP-1, F5/SP-2, F5 RT-11) |
 | SC-03 | Core, helper and shim memory after use: the canary lifetime is measured after a use with a process memory snapshot as root; core dumps disabled (`RLIMIT_CORE` zero asserted); the result is reported as a measurement, not a proof, because `zeroize` and `mlock` cannot rule out copies made by the allocator, the OS or a swap file (F2/S-2 informs the SEC 6 wording) | Informs |
 | SC-04 | Plaintext in the vault's directory after a hostile owner-account program runs a scripted read, copy and delete attempt | Part of AC-56 |
 | SC-05 | Crash reports and unified log during deliberate crashes of the core and helper: panic messages never interpolate values, names, places or agent text (SA 10) | Gate |
@@ -566,6 +566,7 @@ A T2 matrix on a copy of the data directory and on backup files. Each row lists 
 | `floor.hint` lower than the anchor | Anchor wins |
 | Keychain keys deleted or invalidated | "Touch ID keys missing" or "fingerprints changed"; never asks for a paper secret by itself (F1/SP-8) |
 | SQLCipher provider wrong or empty `cipher_version` | `degraded` at open; the core stays up so launchd does not respawn it in a loop (REL-07) |
+| The memory setting of SQLCipher is not on when an open reads it back (T1 test of `kexat-store`, in a process of its own; ADR 0013 amendment "SQLite is never shut down, and the memory setting is read back at every open", Proposed, point 6) | The open is refused with the typed error of the runtime guard, as in the row above, and no key was given. The first connection of a process, a second one and several at the same time, each with the setting on, are not refused |
 | Backup damaged, truncated, wrong HMAC, name tag mismatch, content swapped between valid names | Restore refused with reason; immediate new snapshot when content-swapped files are found (SA 8) |
 | Hostile destination files at unlock, restore and import: FIFO, symlink to `/dev/zero`, wrong size, cloud-evicted placeholder | Name-only check bounded at 3 seconds; `fstat` and size checks on descriptors; refused files count as missing; unlock never held (REL-15, review SEC-06) |
 
