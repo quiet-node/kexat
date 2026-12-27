@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. The fields of the fixed lines rest on the Proposed amendments pending PRD OQ-149, OQ-165 and OQ-169. Admits no dependency. No new security claim; in SEC 11.3.1 one stated limit is reworded, since the reply-withheld code of 0.1 says that the request may have been sent (PRD OQ-175, open).
+Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. The fields of the fixed lines rest on the Proposed amendments pending PRD OQ-149, OQ-165 and OQ-169. Admits no dependency. No new security claim; in SEC 11.3.1 one stated limit is reworded, since the reply-withheld code of 0.1 says that the request may have been sent (PRD OQ-175, open). Amended 2026-12-27 (see the amendment "a number for a value that does not open"; Proposed): status number 29.
 
 ## Date
 
@@ -303,3 +303,7 @@ The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the 
 - ADR 0057 is rejected, or changes who checks the header lines or how the response is cut.
 - A call needs more than one frame for one reply.
 - F2/S-1 finds a crash or a hang that comes from the format rather than from a mistake in the code.
+
+## Amendment (2026-12-27): a number for a value that does not open (Proposed)
+
+The code `value_unreadable` (SA 4.12; ADR 0059, amendment of the same date on a restored version whose value does not open) takes the number 29 in the table of status numbers. 28 is left free for another Proposed code, because a number is never used twice. A reply with this code carries the fixed text and no field of the record. Nothing else in the format changes.
