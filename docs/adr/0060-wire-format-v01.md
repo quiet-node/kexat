@@ -306,4 +306,4 @@ The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the 
 
 ## Amendment (2026-12-27): a number for a value that does not open (Proposed)
 
-The code `value_unreadable` (SA 4.12; ADR 0059, amendment of the same date on a restored version whose value does not open) takes the number 29 in the table of status numbers. 28 is left free for another Proposed code, because a number is never used twice. A reply with this code carries the fixed text and no field of the record. The same holds for a hand-over of several values. The exit code of `kexat` is 31 (SA 4.12); 30 is left free as well. Nothing else in the format changes.
+The code `value_unreadable` (SA 4.12; ADR 0059, amendment of the same date on a restored version whose value does not open) takes the number 29 in the table of status numbers. 28 is `random_error`, and a number is never used twice. A reply with this code carries the fixed text and no field of the record. The same holds for a hand-over of several values. The exit code of `kexat` is 31 (SA 4.12); 30 is that of `random_error`. Nothing else in the format changes.
