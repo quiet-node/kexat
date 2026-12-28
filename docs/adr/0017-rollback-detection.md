@@ -286,4 +286,4 @@ Proposed, pending PRD OQ-140 and PRD OQ-169; it takes effect only when maintaine
 
 ## Amendment (2026-12-28): segment files in a copy (Proposed)
 
-**Status of this amendment: Proposed.** For segment files, the sentences on putting back a copy that differs, under "While held" and "Content swapped under a valid name", are changed by item 6 of the ADR 0059 amendment of 2026-12-26 on the segment files, which says when such a file is put back.
+**Status of this amendment: Proposed.** For segment files, the sentences on putting back a copy that differs, under "While held" and "Content swapped under a valid name", are changed by item 6 of the ADR 0059 amendment of 2026-12-26 on the segment files, which says when such a file is put back. Item 3 of that amendment also changes, for segment files, the sentence that the last snapshot of a restore goes only into the backup directory: the segment files written for it reach the copies.
