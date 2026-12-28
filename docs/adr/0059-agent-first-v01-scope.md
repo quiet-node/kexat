@@ -1583,4 +1583,4 @@ If the old key was lost before the step, "the old one" in this table means that 
 
 ## Amendment (2026-12-28): the import set hash joins the reduced list for RG-05 (Proposed)
 
-The reduced list for RG-05 in the amendment of 2026-12-22 on release gates names the compositions that DF-08 covers in 0.1. It gains the import set hash (its layout: amendment of 2026-12-23, Proposed, pending PRD OQ-142 (a)), as ADR 0016 asks for (amendment of 2026-12-22, completed the same day, entry 6). This is Proposed with that layout and is accepted only with it. Nothing else in the list changes.
+The reduced list for RG-05 in the amendment of 2026-12-22 on release gates names the compositions that DF-08 covers in 0.1. It gains the import set hash (its layout: amendment of 2026-12-23, Proposed, pending PRD OQ-142 (a)), as ADR 0016 asks for (amendment of 2026-12-24, "Entry 6"). This is Proposed with that layout and is accepted only with it. Nothing else in the list changes.
