@@ -349,6 +349,6 @@ The content of this amendment is Proposed. It extends the list "Reason code" of 
 
 | Value | Event type | Policy change | Source |
 |---|---|---|---|
-| 45 | Deletion of leftovers of a restore, a setup or a step for a new recovery key confirmed by the owner | No | ADR 0059, amendment of 2026-12-27 on a restore whose commit cannot be made durable, number 4 of the list in rule 3 |
+| 45 | Deletion of leftovers of a restore, a setup or a step for a new recovery key confirmed by the owner | No | ADR 0059, amendment of 2026-12-27 on a restore whose commit cannot be made durable, number 3 of the list in rule 3 |
 
 One entry covers all files that the owner confirmed together, and it is committed before the first one goes. Like type 42 it has no caller, record, version, place or agent text. It is a type of its own, because type 42 stands for a kept set with its mark, and here there is neither.
