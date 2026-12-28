@@ -507,7 +507,7 @@ A stated limit is a property the product does not have and says so. Tests never 
 
 | Operation | Steps killed at | Extra invariant |
 |---|---|---|
-| Setup (6.2) | Every step including after the recovery key is shown and before it is typed back | A crash returns to `uninitialized` with no `CURRENT`; setup starts again with new secrets; no committed state depends on an unwritten paper secret |
+| Setup (6.2) | Every step including after the recovery key is shown and before it is typed back | A crash returns to `uninitialized` with no `CURRENT`; setup starts again with new secrets (in 0.1, if the core cannot prove that a finished setup was never committed, it keeps it and is `degraded`: rule 3 of the ADR 0059 amendment of 2026-12-27 on a restore whose commit cannot be made durable (Proposed)); no committed state depends on an unwritten paper secret |
 | Restore on a new Mac (6.14) | Every step | Either no vault or a fully restored vault; old backup untouched |
 | Recovery-key re-issue (6.15) | Every step | Old backups stay valid until the new generation commits; old-epoch files deleted only after commit and after the final directory fsync of the durability order (SA 5.3.1 step 4) |
 | Writes during a staged operation (SA 5.3.1 step 7; ADR 0016 amendment of 2026-12-11, Proposed) | Every step of re-issue and rotation, with agent requests, owner changes, a guard-level raise, a lock, a seal, `end_grants_and_sessions`, the hold deadline, a segment close and a backup courier acknowledgement arriving between the export and the `CURRENT` rename | Agent requests answer `vault_busy` and release nothing; no write acknowledged before the commit is missing after it; a guard-level raise made in the window cancels the operation and is in force after a crash at any step; a lock, a seal or `end_grants_and_sessions` cancels the operation and then applies, and a seal is never delayed (PD-82 (b)); past the deadline the operation is cancelled and the hold released; other owner changes are refused, never silently dropped |
@@ -560,7 +560,7 @@ A T2 matrix on a copy of the data directory and on backup files. Each row lists 
 | Bit flips in the WAL; truncated or zero-filled WAL | `degraded`, "database damaged". No check in the records reaches this state yet for a WAL that is read after a restart: SQLite drops every commit from the first damaged byte on without an error, and the checks above pass. Ticket #338 decides what the core does about it |
 | Pages swapped between two valid databases, or older pages replayed into the current file | Detected by the anchor MAC (TM/SP-26); `degraded` or rollback refusal |
 | `CURRENT` missing, empty, or naming a missing generation | `degraded`, "data missing"; never `uninitialized` |
-| Generation directory higher than `CURRENT` | Deleted at start (uncommitted) |
+| Generation directory higher than `CURRENT` | Deleted at start (uncommitted); in 0.1 only by the list of rule 3 of the ADR 0059 amendment of 2026-12-27 on a restore whose commit cannot be made durable (Proposed): an unfinished build goes, and a finished one stays while the vault is `held`, while its check fails, or while the core cannot prove that it never served |
 | Slot file altered, older, or from another vault | Fails closed; falls to a restore from backup |
 | `owner.hint` disagrees with the anchor | Relock and Kexat window notice (SA 4.1, SA 8) |
 | `floor.hint` lower than the anchor | Anchor wins |
