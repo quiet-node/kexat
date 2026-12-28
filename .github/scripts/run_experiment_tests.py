@@ -39,17 +39,19 @@ noticed. Other code that `unittest` leaves out, such as a function that gets its
 the tests run, is not looked for. A returned value is not noticed in the function of a
 `FunctionTestCase`, nor when the file turns off the warning of Python for it while its tests
 run. Finding no shell test to run is a failure. A test has no time limit of its own, only that
-of the job, except with --macos. Of the environment of the caller a test gets HOME, LANG, LC_ALL, PATH and TMPDIR and
-nothing else, so that no other variable changes what its commands are before its own checks.
+of the job, except with --macos. Of the environment of the caller a test gets HOME, LANG,
+LC_ALL, PATH and TMPDIR and nothing else, so that no other variable changes what its commands are
+before its own checks.
 
 With --macos the run is that of the macOS job (ADR 0054, amendment of 2026-12-27 on the
-script tests of F3-S3 and of the host scripts). It runs the
-tests of ON_MACOS and no other, and NOT_RUN does not count. A test of the list that is missing
+script tests of F3-S3 and of the host scripts). It runs the tests of ON_MACOS and no other, and
+NOT_RUN does not count. A test of the list that is missing
 fails the run. So does a commit that holds two files or folders, anywhere in it, that differ only
 in letter case: no test starts, because on macOS one of them could take the place of a listed test.
 The tests start together. The output of each is printed whole when it has ended, so the log shows
-nothing of a test before that. A test that still runs after 14 minutes is killed with its process
-group and fails. The other rules hold.
+nothing of a test before that. A test that still runs after 14 minutes is killed and fails. The
+process group of each test is killed when the test has ended or its time is up. The other rules
+hold.
 
 No Rust test runs here. A folder is printed by name with the reason when it holds a lock file of
 Cargo, a manifest with a workspace table or a manifest that lies in no other folder with one, so
@@ -383,10 +385,10 @@ def at_once(paths):
 
     The paths come in the order in which the tests end. The output of a test goes to a file of its
     own. The process group of a test is killed when the test has ended or has run TIME_LIMIT seconds,
-    so that nothing it started runs on.
+    so that nothing left in its group runs on.
     """
     with tempfile.TemporaryDirectory() as folder:
-        running, failures = {}, []
+        running = {}
         for number, path in enumerate(paths):
             print(f"running: {path}", flush=True)
             report = Path(folder, str(number))
@@ -395,10 +397,9 @@ def at_once(paths):
                 with report.open("wb") as file:
                     test = subprocess.Popen(command, env=environment(), stdin=subprocess.DEVNULL, stdout=file, stderr=subprocess.STDOUT, start_new_session=True)
             except (OSError, ValueError) as error:
-                failures.append((path, functools.partial(not_started, error)))
+                yield path, functools.partial(not_started, error)
             else:
                 running[path] = report, test
-        yield from failures
         deadline = time.monotonic() + TIME_LIMIT
         while running:
             for path, (report, test) in list(running.items()):

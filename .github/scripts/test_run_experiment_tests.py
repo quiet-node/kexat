@@ -11,6 +11,7 @@ import string
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -399,7 +400,7 @@ class MacosTests(ExperimentTests):
 
     def test_a_test_that_does_not_end_is_killed_and_hides_no_other_result(self):
         self.listed()
-        self.write(self.LISTED[0], '#!/bin/sh\necho "ok: before"\nsleep 600\necho "ok: after"\n')
+        self.write(self.LISTED[0], '#!/bin/sh\necho "ok: before"\nsleep 600 &\necho $! >child\nwait\necho "ok: after"\n')
         script = CHECK.read_text(encoding="utf-8")
         self.assertIn("\nTIME_LIMIT = 14 * 60\n", script)
         self.write("short.py", script.replace("\nTIME_LIMIT = 14 * 60\n", "\nTIME_LIMIT = 3\n"))
@@ -410,6 +411,19 @@ class MacosTests(ExperimentTests):
         self.assertNotIn("ok: after", output)
         self.assertIn(f"::error::{self.LISTED[0]} did not end within 3 seconds.", output)
         self.assertIn("2 passed, 1 failed, 0 not run", output)
+        # The tests that ended are shown before the one that hangs.
+        self.assertLess(output.index(f"passed: {self.LISTED[2]}\n"), output.index("ok: before\n"))
+        # What the killed test had started is gone too. The system may need a moment to collect it.
+        child = int((self.root / "child").read_text(encoding="utf-8"))
+        for _ in range(50):
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        else:
+            os.kill(child, 9)
+            self.fail("a process of the killed test runs on")
 
     def test_runs_the_listed_tests_and_no_other(self):
         self.listed()
