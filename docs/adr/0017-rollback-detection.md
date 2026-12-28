@@ -272,3 +272,15 @@ Proposed, pending PRD OQ-140 and PRD OQ-169; it takes effect only when maintaine
 - The maintainers accept the amendment of 2026-12-11 "high-water mark for a restore on this Mac" above (PRD PD-124, answering PRD OQ-52). The acceptance takes effect with the maintainers' approval of the pull request that adds this section. Where that amendment calls its content Proposed, read: accepted (PRD PD-124). Its text is unchanged.
 - The acceptance adds a guard and removes none: the mark warns and does not prove which backup is newest, the restore continues on the owner's explicit confirmation, and an absent or unreadable mark still means "unknown", never "nothing newer".
 - The amendment describes the restore on this Mac after the Touch ID keys are lost, a flow of the app. Release 0.1 (ADR 0059) has no Mac app and no Touch ID keys; what of this amendment applies in 0.1 is as ADR 0059 and the amendment of 2026-12-22 "rollback detection and failed opens in 0.1" (Proposed, pending PRD OQ-169) state, and this acceptance adds nothing to the 0.1 scope and removes nothing from it.
+
+## Amendment (2026-12-28): a restore that finds more than one generation (Proposed)
+
+**Status of this amendment: Proposed**, pending PRD OQ-173. It applies to 0.1 only and takes effect with rule 6 of the ADR 0059 amendment of 2026-12-27 on a restore whose commit cannot be made durable. It adds no construction, no label and no field.
+
+The two amendments of 2026-12-22 above assume one vault in force beside the chosen backup. `data/` can hold more than one generation. A restore then applies their rules to each generation that opens, `CURRENT` naming it or not. The two leftovers of an update that rule 3 of that amendment names are left out, because what a restore does with them is open (#445).
+
+1. **Base.** B is the highest of the epoch of the chosen backup, the epoch of every generation that opens, and the epoch of the core's own high-water mark where it can be read.
+2. **Keys for names and markers.** They are those of the chosen backup and of every generation that opens, each for its own epoch and, under its retired K_names, for lower ones. No name then states an epoch above B.
+3. **Markers.** Before the commit, the core prepares one supersession marker for the chosen backup and one for each generation that opens and whose epoch or K_name differs from that of the chosen backup. `<n>` is the log count of that generation when the restore opened it; for the vault in force it stays the log count when the write hold began.
+4. **Largest u64.** The refusal also holds when a generation that `CURRENT` does not name states that epoch, and its error names that generation.
+5. **Stated cost.** There is a third cause: a generation that does not open adds nothing to B, so the restored vault can share its epoch number. The effect is the one stated above.
