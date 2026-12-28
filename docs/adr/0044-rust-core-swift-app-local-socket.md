@@ -320,6 +320,6 @@ What stays as it is: one small reviewed crate holds every `unsafe` and FFI site,
 
 **What REL-07 still says.** The core does not end itself because it hangs. A hang is reported, and the owner restarts the core. This stays.
 
-**What is added.** The core ends itself on purpose in the cases of rule 1: at a Seal and at a logout (0.2), and at the end of the root steps `restore` and `new-recovery-key` (0.1). launchd starts it again. Every connection to it ends, and every peer connects again and is checked again by the rules of this ADR. No session, grant or approval is carried over.
+**What is added.** The core ends itself on purpose in the cases of rule 1: at a Seal and at a logout (0.2), if it has held a key since its start, and at the end of the root steps `restore` and `new-recovery-key` (0.1). launchd starts it again. Every connection to it ends, and every peer connects again and is checked again by the rules of this ADR. No session, grant or approval is carried over.
 
 **One more call in `kexat-sys`.** The standard library has two safe functions that end a process. `std::process::exit` runs the exit handlers first. `std::process::abort` runs none, but it ends the process by a signal, which can cause a crash report that holds key material. `_exit` does neither, so the core calls it through `kexat-sys`. It takes one integer and does not return. It falls under "any other OS call without a safe binding" of "Unsafe and FFI sites" above. No crate joins the allowlist, because `libc` is on it.

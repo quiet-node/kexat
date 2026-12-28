@@ -104,7 +104,7 @@ ADR 0059 items 2 and 17 (PRD OQ-116, OQ-115) propose that the Seal is not part o
 
 This amendment takes the place of the recommendations "Persisted state" and "Order inside a seal" above. They belong to PRD OQ-65, which stays open for them until it is ruled on.
 
-- **The end of the process.** A Seal ends the core process (rule 3), and launchd starts it again, sealed. No close of a database connection is relied on, so one that fails or never returns does not matter.
+- **The end of the process.** A Seal ends the core process (rule 3), if it has held a key since its start (rule 2; a recovery key typed for a restore counts), and launchd starts it again, sealed. No close of a database connection is relied on, so one that fails or never returns does not matter.
 - **The seal state** is one unkeyed marker file in `state/` that counts the Seals since the last unseal (rule 4), which the text above names as the alternative. A keyed marker would need the database, which can be busy or damaged at that moment.
 - **The log entry** is written at the unseal from the marker (rule 5), with the number of Seals and the time and the process id of the peer for the first and the latest. A seal loop stays visible: the marker is durable before the core reports "sealed", and the sealed screen names its time. A Seal during an ordinary unlock or an unseal cancels it, and the marker stays (rules 2 and 5).
 - **Order.** Stop every hand-out, by a `shutdown` of each connection on which a value, a signature or a job is being written; wipe the own buffers; write the marker; end the process, after a bound at the latest.
