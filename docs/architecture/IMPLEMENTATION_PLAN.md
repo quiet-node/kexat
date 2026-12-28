@@ -1056,7 +1056,7 @@ Normative: SA 5.7 and ADR 0035. In short, for the Build agent:
 
 ### 7.2 What can run in parallel
 
-- M0 rows marked host (2.1) run one after another on the owner's Mac in the test account; rows in different groups marked guest run in parallel in a guest, and those that need no machine-wide change also in CI; rows marked blocked wait for PRD OQ-106 (PD-98). Wave 2 rows can start as soon as the Wave 1 rows they depend on resolve.
+- M0 rows marked host (2.1) run one after another on the owner's Mac in the test account; rows in different groups marked guest run in parallel, each at the place that section 2.9 names, and none in ordinary CI; rows marked blocked wait for PRD OQ-106 (PD-98). Wave 2 rows can start as soon as the Wave 1 rows they depend on resolve.
 - M1 can start as soon as its entry criteria hold, while Wave 2 rows continue.
 - Inside M3, WP-10, WP-11 and WP-12 proceed in parallel after the `kexat-store` writer queue interface is fixed; WP-3 setup screens proceed against the test identity and `DeviceKeysSoftware`.
 - The Swift app (WP-3) and the Rust core proceed in parallel against the owner socket contract (SA 4.2) and its shared vectors.
