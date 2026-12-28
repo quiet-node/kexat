@@ -152,40 +152,6 @@ repair_faults() {
         echo "step 4.21 does not read the changes of each commit, a merge commit included"
     part "$guide" '### 4.20 ' | grep -q 'First read\..*Then read the artifacts.*what each cache of the run held.*Only then delete the other artifacts' ||
         echo "step 4.20 deletes before it reads"
-    part "$guide" '### 4.20 ' | grep -qF 'is saved privately first (PD-131)' ||
-        echo "step 4.20 deletes a run before a failing input is saved"
-    part "$guide" '### 4.20 ' | grep -qF 'delete it and the whole run with its artifacts and caches at once' ||
-        echo "step 4.20 does not delete the whole run"
-    part "$guide" '### 4.20 ' | grep -qF 'where nobody could find it out, the whole run was deleted' ||
-        echo "the check of step 4.20 has no end for a cache of unknown content"
-    part "$guide" '## 4. ' | grep -qF 'Save each failing input before the first removal' ||
-        echo "section 4 does not save a failing input first"
-    part "$guide" '## 4. ' | grep -qF 'copy nothing: leave the guest as it is' ||
-        echo "section 4 copies a failing input on another person's Mac"
-    part "$guide" '### 4.5 ' | grep -qF 'that holds a failing input which is not saved yet' ||
-        echo "step 4.5 deletes a guest with a failing input"
-    part "$guide" '### 4.14 ' | grep -qF 'Leave the folder `~/failing-input` where it is' ||
-        echo "step 4.14 deletes a failing input"
-    grep -qF 'Before a guest is deleted or set back to an earlier state' "$guide" ||
-        echo "CLEANUP.md does not save a failing input during the run"
-    grep -qF 'but keep `~/failing-input` until the defect is fixed' "$guide" ||
-        echo "section 5 deletes a failing input"
-    part "$guide" '### 4.21 ' | grep -qF 'without its `Signed-off-by` line' ||
-        echo "step 4.21 searches the sign-off line for private names"
-    part "$guide" '### 4.21 ' | grep -qF 'whoever started them reads the log, the annotations and the job summary of every attempt' ||
-        echo "step 4.21 does not read the logs of the CI tests"
-    part "$guide" '### 4.21 ' |
-        grep -qF 'a failing input is saved privately first (PD-131), as step 4.20 says, then the whole run is deleted' ||
-        echo "step 4.21 does not say what to do with a CI log that shows too much"
-    grep -qF 'until then the fact stays UNVERIFIED' "$1/TEMPLATE.md" ||
-        echo "TEMPLATE.md re-labels a fact before the repeat"
-    grep -qF 'at least one of these keeps the row open, each named here' "$1/TEMPLATE.md" ||
-        echo "TEMPLATE.md has no result for every row that stays open"
-    for reason in 'the rule on guest values' 'a hosted value over a bound' 'the bound that waits for PRD OQ-107' \
-        'a Linux cell that got no machine' 'a failing input that was lost and not found again' \
-        'a folder that a scan could not search' 'is a fail, unless a criterion asks for such an input'; do
-        grep -qF "$reason" "$1/TEMPLATE.md" || echo "TEMPLATE.md lacks a word on a result: $reason"
-    done
     grep -qF '**Place of each cell:**' "$1/TEMPLATE.md" || echo "TEMPLATE.md does not ask for the place of each cell"
     grep -qF '**What a hosted result leaves open:**' "$1/TEMPLATE.md" ||
         echo "TEMPLATE.md does not ask what a hosted result leaves open"
@@ -355,6 +321,70 @@ report_faults() {
     grep -qF 'Cleanup done and verified:' "$1/TEMPLATE.md" || echo "the template lacks the field that the reports name"
 }
 
+# The rules on saving a failing input, on reading public logs and on what a report may record,
+# word for word: the file, the heading of the part that holds the rule (- is the whole file),
+# and the rule.
+kept_rules() {
+    cat << 'EOF'
+CLEANUP.md|-|After the run, save each failing input as the start of section 4 says, then go through the table of section 3
+CLEANUP.md|-|Before a guest is deleted or set back to an earlier state, in the middle of a run too, save each failing input first, as the start of section 4 says.
+CLEANUP.md|## 4. |**Save each failing input before the first removal.**
+CLEANUP.md|## 4. |Copy it from wherever it lies, such as the guest, the host, a drive or a cloud folder, with the corpus of its job, the crash text and the seed, but never a memory dump or a core file (PD-133).
+CLEANUP.md|## 4. |Each failing input goes into a new folder of its own in the home of the test account, which nobody else can read:
+CLEANUP.md|## 4. |Then raise it (rule 8) without showing it in public, and go on with the cleanup.
+CLEANUP.md|## 4. |no step here deletes it: the owner does, once the defect counts as fixed.
+CLEANUP.md|## 4. |Until then the input is not published, except in the pull request that fixes the defect
+CLEANUP.md|## 4. |On a Mac that is not the owner's, copy nothing: leave the guest as it is, stop and raise it (rule 8).
+CLEANUP.md|### 4.5 |Never delete a guest, a clone or a snapshot that holds a failing input which is not saved yet (start of section 4).
+CLEANUP.md|### 4.14 |Leave the folder `~/failing-input` where it is.
+CLEANUP.md|### 4.20 |delete it and the whole run with its artifacts and caches at once, and raise it (rule 8).
+CLEANUP.md|### 4.20 |Only a failing input, with the corpus of its job, the crash text and the seed, is saved privately first (PD-131), outside every repository and in a folder that only the person who reads the run can open.
+CLEANUP.md|### 4.20 |the content of each cache was found out before its deletion or, where nobody could find it out, the whole run was deleted
+CLEANUP.md|### 4.21 |the message of every commit without its `Signed-off-by` line, which the reading before the push checks
+CLEANUP.md|### 4.21 |When they end, whoever started them reads the log, the annotations and the job summary of every attempt: always for a change of spike code, and for any other change when a job with these tests failed.
+CLEANUP.md|### 4.21 |If one shows anything that this step takes out, a failing input is saved privately first (PD-131), as step 4.20 says, then the whole run is deleted with its artifacts and caches, and it is raised (rule 8).
+CLEANUP.md|## 5. |but keep `~/failing-input` until the defect is fixed (PD-131)
+TEMPLATE.md|-|A result from a guest on another person's Mac does this only once its repeat on the owner's Mac, inside a guest, is recorded here; until then the fact stays UNVERIFIED
+TEMPLATE.md|-|only when every other criterion is met and at least one of these keeps the row open, each named here with what closes it:
+TEMPLATE.md|-|the rule on guest values in experiments/README.md
+TEMPLATE.md|-|a hosted value over a bound;
+TEMPLATE.md|-|the bound that waits for PRD OQ-107;
+TEMPLATE.md|-|a Linux cell that "Choosing the place" keeps open, because it got no machine or because SA/S-32 has not passed what the cell needs;
+TEMPLATE.md|-|a failing input that was lost and not found again;
+TEMPLATE.md|-|a folder that a scan could not search
+TEMPLATE.md|-|or a rule of the plan row or of this report that keeps the row open
+TEMPLATE.md|-|A run that found a failing input is a fail, unless a criterion asks for such an input (SA/S-28, QA/S-2) or the input was lost and not found again.
+EOF
+}
+
+# Prints each of these rules that is missing in the guide in folder $1.
+kept_faults() {
+    kept_rules | while IFS='|' read -r file start words; do
+        if [ "$start" = - ]; then cat "$1/$file"; else part "$1/$file" "$start"; fi > "$work/part"
+        grep -qF -- "$words" "$work/part" || echo "$file does not hold the rule: $words"
+    done
+}
+
+# Takes each of these rules out of a copy of the guide, one at a time. kept_faults has to name it.
+expect_kept() {
+    mkdir -p "$work/kept"
+    kept_rules > "$work/rules"
+    while IFS='|' read -r file start words; do
+        cp "$here/CLEANUP.md" "$here/TEMPLATE.md" "$work/kept/"
+        words="$words" awk '{
+            at = index($0, ENVIRON["words"])
+            if (at) $0 = substr($0, 1, at - 1) substr($0, at + length(ENVIRON["words"]))
+            print
+        }' "$here/$file" > "$work/kept/$file"
+        if kept_faults "$work/kept" | grep -qxF -- "$file does not hold the rule: $words"; then
+            echo "ok: $file without this rule is refused: $words"
+        else
+            echo "FAILED: $file without this rule is accepted: $words"
+            failures=1
+        fi
+    done < "$work/rules"
+}
+
 # $1 is a label, $2 a sed script that breaks the file $3 of a copy of the guide.
 expect_fault() {
     mkdir -p "$work/guide"
@@ -372,7 +402,7 @@ expect_fault() {
     fi
 }
 
-faults="$(guide_faults "$here" 2>&1; repair_faults "$here" 2>&1; report_faults "$here" 2>&1)"
+faults="$(guide_faults "$here" 2>&1; repair_faults "$here" 2>&1; report_faults "$here" 2>&1; kept_faults "$here" 2>&1)"
 if [ -z "$faults" ]; then
     echo "ok: rows, steps, script, template and reports belong together, and no repaired fault is back"
     expect_fault "a missing row" '/^| 7 |/d' CLEANUP.md
@@ -401,23 +431,7 @@ if [ -z "$faults" ]; then
     expect_fault "commits whose changes nobody reads" 's/origin\/main..HEAD -p --cc/origin\/main..HEAD/' CLEANUP.md
     expect_fault "a merge commit whose changes nobody reads" 's/HEAD -p --cc/HEAD -p/' CLEANUP.md
     expect_fault "a cache that nobody looks into" 's/what each cache of the run held/each cache of the run/' CLEANUP.md
-    expect_fault "a hosted run deleted with its failing input" 's/is saved privately first (PD-131), outside/is noted, outside/' CLEANUP.md
-    expect_fault "a hosted run that stays with a secret" 's/delete it and the whole run with its artifacts and caches at once/delete it at once/' CLEANUP.md
-    expect_fault "a cache of unknown content that no check accepts" 's/ or, where nobody could find it out, the whole run was deleted//' CLEANUP.md
-    expect_fault "a guest whose failing input is not saved" 's/Save each failing input before the first removal/A run can find a failing input/' CLEANUP.md
-    expect_fault "a failing input copied on another person's Mac" 's/copy nothing: leave the guest as it is/do the same/' CLEANUP.md
-    expect_fault "a guest deleted with its failing input" 's/that holds a failing input which is not saved yet/that is still used/' CLEANUP.md
-    expect_fault "a host run that deletes its failing input" 's/Leave the folder `~\/failing-input` where it is/Start in the home folder/' CLEANUP.md
-    expect_fault "a guest set back with its failing input" 's/Before a guest is deleted or set back to an earlier state/At the end/' CLEANUP.md
-    expect_fault "a failing input deleted with the note" 's/, but keep `~\/failing-input` until the defect is fixed (PD-131)//' CLEANUP.md
-    expect_fault "a sign-off line searched for private names" 's/ without its `Signed-off-by` line//' CLEANUP.md
-    expect_fault "CI logs that nobody reads" 's/whoever started them reads the log, the annotations and the job summary of every attempt/the tests are done/' CLEANUP.md
-    expect_fault "a CI log that shows too much and stays" 's/, as step 4.20 says, then the whole run is deleted/ and noted/' CLEANUP.md
-    expect_fault "a fact re-labelled before its repeat" 's/until then the fact stays UNVERIFIED/the date is that of the first result/' TEMPLATE.md
-    expect_fault "a row that stays open without its reason" 's/at least one of these keeps the row open, each named here/the row stays open/' TEMPLATE.md
-    expect_fault "a Linux cell without a result" 's/a Linux cell that got no machine; //' TEMPLATE.md
-    expect_fault "a lost failing input without a result" 's/a failing input that was lost and not found again; //' TEMPLATE.md
-    expect_fault "a found crash that is no fail" 's/ is a fail, unless a criterion/ is noted, unless a criterion/' TEMPLATE.md
+    expect_kept
     expect_fault "a run whose annotations nobody reads" 's/read the log, the annotations and the job summary/read the log/' CLEANUP.md
     expect_fault "a run whose first attempt nobody reads" 's/, and for every attempt of it, a failed or cancelled one too,/,/' CLEANUP.md
     expect_fault "artifacts that go unread" 's/Then read the artifacts/Then delete the artifacts/' CLEANUP.md
