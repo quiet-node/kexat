@@ -780,3 +780,32 @@ Proposed 2026-12-27. It is accepted under PRD PD-112 with the CTO session's appr
 **Not taken.** A new workflow or tool: the job does this already. A lock file written on a development machine: ticket #349 allows none. Adding the folder to the folders of the build job: it would let an entry on `main` build a list that no ADR admits.
 
 **Evidence.** The facts about `cargo generate-lockfile` and `cargo update` are those of the amendment of 2026-12-25 ("Evidence") and of ADR 0044 ("The first lock file"), which says that both commands read the index only, download no package and run no package code. UNVERIFIED: that Cargo resolves the same list, which is what the run finds out.
+
+## Amendment (2026-12-28, draft): the test of the report check on macOS
+
+Draft, not proposed yet. It widens where a test of experiment code runs, so the maintainers accept or reject it (AGENTS.md section 8). It has no effect before that. Everything above stays as written and is read with this amendment.
+
+### Why
+
+Step 4.21 of `experiments/CLEANUP.md` compares the copy of a report with one command. The command is written for macOS, and `experiments/test-check-report.sh` runs it, but only on Linux. A fault that shows only on macOS would appear when the first report is published. Ticket #316 asks for a try on a standard hosted macOS runner. The amendment of 2026-12-27 on the script tests of F3-S3 and of the host scripts admits `shasum` for this test in the Linux job only, so the try is not allowed today.
+
+### What it would admit
+
+| Image program | Test | Used for |
+|---|---|---|
+| `shasum`, and the `perl` of the image that runs it | `test-check-report.sh`, on `macos-26` | SHA-256 of report files that the test made up and of copies of them, in its temporary folder: in `check-report.sh` and in the command of step 4.21 |
+
+- **Single runs.** The test runs from a draft pull request that never merges and is closed after its run. At most two runs are started, the second only when the first got no machine.
+- **Conditions.** Every condition of the ADR 0042 amendment of 2026-12-25 holds, and so do those of the macOS job in the amendment of 2026-12-27: the label `macos-26`, never a larger runner; at most 15 minutes; a read-only token, no secret, no artifact and no cache; only the pinned `actions/checkout`, which does not keep its credentials; nothing installed; no root.
+- **The same files.** The run counts for #316 only when `experiments/CLEANUP.md`, `check-report.sh` and `test-check-report.sh` have the same bytes in the run and on `main`.
+- **No result for a spike.** A green run is a test of a script and nothing else.
+
+### Why not a standing job
+
+The amendment of 2026-12-27 did not take one run by hand, because a later change of a script would not be tested again. That stays a cost here. Against it stands that a standing macOS job holds up every pull request when no hosted Mac is free. The rule for this test is therefore: when the command of step 4.21 or `check-report.sh` changes, a new run comes before the next report is published.
+
+### Open before this is proposed
+
+- Whether each program that the test starts on macOS meets condition 1 of the ADR 0042 amendment: UNVERIFIED. The test has to be read for it line by line.
+- Whether the test passes with the `sh`, `find` and `shasum` of macOS: UNVERIFIED. The run would show it.
+- Whether two runs are enough when no hosted Mac is free.
