@@ -72,11 +72,13 @@ The four `extra-change` checks (open for writing, create, write an attribute, re
   - `run.sh`: the probe and the only entry command of the probe for the ordinary user. Refuses outside a guest, as root, over SSH, with System Integrity Protection not plainly enabled, and without a fresh stamp from `admin-verify.sh`.
   - `probe.pl`: makes one direct file system call and prints the system's own error text. Used by `run.sh`.
   - `common.sh`: names, refusals and the listing used by the root steps. Never run by itself.
+  - `checked.sh`: one checksum for each script, for `probe.pl` and for `../host.sh`, as their commands were last read against the stand-ins of the tests. A change ends the tests that start the file until its line is updated. Used by the tests only.
   - `admin-setup.sh`: root. Makes the role account and both folders.
   - `admin-verify.sh`: root. Compares `data/` with the state after setup and writes a one-time stamp.
   - `guest.sh`: runs `admin-setup.sh` (the first time only), `admin-verify.sh` and `run.sh` in the order of the steps below, saves their text and packs the results. The owner starts it once for each run; it refuses outside a guest.
   - `test-guest.sh`: test of `guest.sh`, with stand-ins for the scripts and commands it starts; CI runs it on a GitHub-hosted runner.
   - `test-scripts.sh`: checks parts of `run.sh` and of the admin scripts with stub commands, among them that `run.sh` and both admin scripts refuse to start outside their allowed environment, and runs `probe.pl` for real on files of a temporary folder; runs on a Mac, since it calls the macOS `stat` and `ls`, and needs no guest, no root and no build: `./test-scripts.sh`. [Where it may run](../README.md): PRD PD-98 and PD-152.
+  - `test-parts.sh`: runs a copy of `test-scripts.sh` on Linux, with stand-ins for `stat` and `ls` and without `probe.pl`, so that a call with no stand-in is seen; CI runs it on a GitHub-hosted runner.
 - **How to build and run it:** nothing to build. Run command, in this folder in the guest: `/bin/bash ./guest.sh baseline`, then `fda`, then `override`, in the order of the steps below. It starts `./run.sh` with the same word.
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
 
