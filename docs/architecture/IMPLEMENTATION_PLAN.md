@@ -1171,7 +1171,7 @@ Every box is checked, with a pointer to the test or review that proves it, befor
 **Storage and backup**
 
 - [ ] SQLCipher through `rusqlite` with `bundled-sqlcipher`, `SQLITE_TEMP_STORE=3`, the crypto provider F5/SP-1 records, static link, the SA 5.3 pragmas, runtime guard at every open entering `degraded` on failure. SA 5.3.
-- [ ] Generation directories with `CURRENT` as the single commit point; uncommitted generations deleted at start; never fall back to `uninitialized` when `CURRENT` names a missing generation. SA 5.3, 5.3.1.
+- [ ] Generation directories with `CURRENT` as the single commit point; uncommitted generations deleted at start (in 0.1 only by the list of rule 3 of the ADR 0059 amendment of 2026-12-27 on a restore whose commit cannot be made durable (Proposed)); never fall back to `uninitialized` when `CURRENT` names a missing generation. SA 5.3, 5.3.1.
 - [ ] Backup export uses `ATTACH ':memory:'`, never a file path. SA 5.4.
 - [ ] age encryption with the age crate: key material only in secret buffers, never on disk or in argv; exactly one `mlkem768x25519` stanza after encrypt; output cross-checked against the pinned Go reference in tests; manifest HMAC verified before parsing anything after decrypt. If the F5/SP-6 fallback is taken: the age child is checked by code signature and pinned SHA-256 before every exec and takes key material by descriptor or stdin only. SA 3.10, 4.11, ADR 0045.
 - [ ] Backup names parsed in the helper and verified in the core by recomputing the tag and rebuilding the name. SA 4.3 `names`.
