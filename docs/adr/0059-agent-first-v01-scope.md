@@ -1585,7 +1585,7 @@ If the old key was lost before the step, "the old one" in this table means that 
 
 PRD PD-164 settles what 0.1 does with a website name that has letters outside ASCII: Kexat translates nothing itself. By the owner's decision in chat on 2026-12-28, such a name is turned away on arrival, whatever its source, and the message says where a browser shows the ASCII spelling. Labels of the `xn--` kind pass as ordinary labels. Two things that item 26 planned are not built: the Unicode rendering next to what is stored, and a check for labels that mix alphabets. The same decision covers the limits below that narrow what can be saved: no label begins or ends with `-`; an address is written one way only (point 3); and where import refuses a row's website, the row stays out, the checklist names it, and no other address of the row stands in (point 5). The CTO session accepted the rest of the technical form on 2026-12-28. All of it concerns 0.1. It replaces what item 26 says about mixed-script labels and the Unicode form, and it fixes the characters of a stored host, which IMPLEMENTATION_PLAN "Host values" had left open. Item 26 otherwise stands, as does the text above.
 
-**Context.** Item 26 asks for the Unicode form beside the stored Punycode form and for a refusal of mixed-script labels. Both need code that converts between the two forms, and no record names a standard, a table or an allowed library for it. Programs convert the same name differently: the URL Standard, which browsers follow, turns `straße.de` into `xn--strae-oqa.de`, and Python's built-in `idna` codec turns it into `strasse.de`, a different domain name. A secret saved under one reading can then be sent to the other.
+**Context.** Item 26 planned to show each Punycode host together with its Unicode rendering, and to refuse labels of mixed scripts. Both need code that converts between the two forms, and no record names a standard, a table or an allowed library for it. Programs convert the same name differently: the URL Standard, which browsers follow, turns `straße.de` into `xn--strae-oqa.de`, and Python's built-in `idna` codec turns it into `strasse.de`, a different domain name. A secret saved under one reading can then be sent to the other.
 
 **Options considered.**
 
@@ -1604,8 +1604,8 @@ PRD PD-164 settles what 0.1 does with a website name that has letters outside AS
    - an IPv4 address: four decimal numbers from 0 to 255 joined by dots, none with a leading zero;
    - an IPv6 address in square brackets, written as the URL Standard's IPv6 serialiser writes it: lower-case hex, no leading zeros in a group, the first of the longest runs of two or more zero groups written `::`, and no dotted IPv4 part. It has no zone. Every other spelling of the same address is refused.
 
-   A label that starts with `xn--` is a label like any other: it meets the same rules, and it is not decoded and not judged.
-4. **The refusal.** Every refused host gets `bad_host`, with one of two fixed texts. `kexat` picks the text from whether the host as given holds a byte outside ASCII, and from nothing else: the same text answers an agent, an import and the owner, since the core and `kexat` cannot always tell them apart. No text repeats the host or proposes one.
+   Labels beginning `xn--` get no treatment of their own: the rules above apply to them, and nothing decodes or assesses them.
+4. **The refusal.** Every refused host gets `bad_host`, with one of two fixed texts. `kexat` picks the text from whether the host as given holds a byte outside ASCII, and from nothing else: whoever asked gets the same words, since the core and `kexat` cannot always tell an agent from the owner. No text repeats the host or proposes one.
 
    | When | Text |
    |---|---|
