@@ -321,6 +321,35 @@ report_faults() {
     grep -qF 'Cleanup done and verified:' "$1/TEMPLATE.md" || echo "the template lacks the field that the reports name"
 }
 
+# Prints a fault if the text of the guide in folder $1 from the step "Publish" to the heading of
+# section 5 is not the reviewed one. The value is the output of cksum.
+publish_faults() {
+    value="$(sed -n '/^- \*\*Publish\.\*\* /,/^## 5\. /p' "$1/CLEANUP.md" | cksum)"
+    [ "$value" = '3098361619 4470' ] ||
+        echo "the step Publish was changed. Read it again: the full check runs only in the test account; the checksum comes from there; nothing from experiments/ runs on the copy; nothing is published on a difference; and the command is tried before its first use on macOS. Then put the new value, $value, into this test in the same pull request"
+}
+
+# Prints a fault if the lines in folder $1 that hold the text check-report, in capital or small
+# letters, are not exactly these, each in its file. The script may run only in the test account
+# (PD-152), and a new line could tell a reader to run it elsewhere. So read a new or changed line for
+# that before it is listed here. Three tests that name the script are left out by their paths. A name
+# put together from parts or a wildcard is not found.
+call_faults() {
+    (cd "$1" && find . -type f ! -path ./test-check-report.sh ! -path ./test-verify-clean.sh \
+        ! -path ./test-host.sh -exec grep -aiHF check-report {} + | LC_ALL=C sort) > "$work/named"
+    cmp -s - "$work/named" << 'END' || { echo "the lines that name check-report are not the ones that this test lists:"; cat "$work/named"; }
+./CLEANUP.md:  /bin/sh ./check-report.sh <spike> ~/Public/report ~/private-names.txt
+./CLEANUP.md:curl --proto '=https' -fsS --remote-name-all "https://raw.githubusercontent.com/quiet-node/kexat/$commit/experiments/{host.sh,verify-clean.sh,check-report.sh}" &&
+./CLEANUP.md:de1072cf1d036e2398fe5865823e1161af678087236c784e18fbd731ac5f4c05  check-report.sh
+./README.md:  check-report.sh    read-only check of a report before it leaves the test account (CLEANUP.md step 4.21)
+./README.md:  test-check-report.sh  test of that check
+./check-report.sh:    echo "usage: check-report.sh <spike> <report folder> [<names file>]" >&2
+./check-report.sh:#        check-report.sh <spike> <report folder>                 on the copy outside it
+./check-report.sh:# Usage: check-report.sh <spike> <report folder> <names file>    in the test account
+./host.sh:    own="$(printf '%s\n' 'exit status 0' 'exit status 1' "$here" "$here/host.sh" "$here/verify-clean.sh" "$here/check-report.sh" "$state_before" "$settings_before" "$names" "$HOME/Applications" "$utm_app" "$utm_app/Contents")"
+END
+}
+
 # The rules on saving a failing input, on reading public logs and on what a report may record,
 # word for word: the file, the heading of the part that holds the rule (- is the whole file),
 # and the rule.
@@ -409,16 +438,17 @@ expect_kept() {
     done < "$work/rules"
 }
 
-# $1 is a label, $2 a sed script that breaks the file $3 of a copy of the guide.
+# $1 is a label, $2 a sed script that breaks the file $3 of a copy of the guide, $4 the check that
+# has to refuse it. Without $4, one of the checks of the whole guide has to.
 expect_fault() {
     mkdir -p "$work/guide"
-    cp "$here/CLEANUP.md" "$here/TEMPLATE.md" "$here/README.md" "$here/verify-clean.sh" "$work/guide/"
+    cp "$here/CLEANUP.md" "$here/TEMPLATE.md" "$here/README.md" "$here/host.sh" "$here/verify-clean.sh" "$here/check-report.sh" "$work/guide/"
     for spike in $reports; do
         mkdir -p "$work/guide/$spike"
         cp "$here/$spike/README.md" "$work/guide/$spike/"
     done
     sed "$2" "$here/$3" > "$work/guide/$3"
-    if [ -n "$(guide_faults "$work/guide" 2>&1; repair_faults "$work/guide" 2>&1; report_faults "$work/guide" 2>&1)" ]; then
+    if [ -n "$(for check in ${4:-guide_faults repair_faults report_faults}; do "$check" "$work/guide" 2>&1; done)" ]; then
         echo "ok: a guide with $1 is refused"
     else
         echo "FAILED: a guide with $1 is accepted"
@@ -426,7 +456,7 @@ expect_fault() {
     fi
 }
 
-faults="$(guide_faults "$here" 2>&1; repair_faults "$here" 2>&1; report_faults "$here" 2>&1; kept_faults "$here" 2>&1)"
+faults="$(guide_faults "$here" 2>&1; repair_faults "$here" 2>&1; report_faults "$here" 2>&1; kept_faults "$here" 2>&1; publish_faults "$here" 2>&1; call_faults "$here" 2>&1)"
 if [ -z "$faults" ]; then
     echo "ok: rows, steps, script, template and reports belong together, and no repaired fault is back"
     expect_fault "a missing row" '/^| 7 |/d' CLEANUP.md
@@ -472,6 +502,16 @@ if [ -z "$faults" ]; then
     expect_fault "scripts that are fetched and not compared" '/^shasum -a 256 -c /s/ -c / /' CLEANUP.md
     expect_fault "a comparison without its limit" 's/do not hold against a program/hold against a program/' CLEANUP.md
     expect_fault "a report that is not checked" 's/check-report\.sh <spike> ~/cat ~/' CLEANUP.md
+    expect_fault "a step Publish with the checksum of the copy" 's/that the script printed in the test account/of the copy/' CLEANUP.md publish_faults
+    expect_fault "a run of the check of the report on the copy" 's/^1\. After a host run/1. Run `"experiments\/check-report.sh" "<spike>" "<copy>"`. After a host run/' CLEANUP.md call_faults
+    expect_fault "a pipe directly after the name of the check of the report" 's/^1\. After a host run/1. Run `cat experiments\/check-report.sh|sh -s "<spike>" "<copy>"`. After a host run/' CLEANUP.md call_faults
+    expect_fault "a check of the report that a shell reads as its input" 's/^1\. After a host run/1. Run `sh -s "<spike>" "<copy>" < experiments\/check-report.sh`. After a host run/' CLEANUP.md call_faults
+    expect_fault "a run of the check of the report beside the text of a listed line" 's/^1\. After a host run/1. Run `own="$(printf x)"; sh check-report.sh "<spike>" "<copy>"`. After a host run/' CLEANUP.md call_faults
+    expect_fault "a check of the report from a quoted path with a space" 's/^1\. After a host run/1. Run `sh -s "<spike>" "<copy>" < "\/Users\/<test account>\/experiments\/check-report.sh"`. After a host run/' CLEANUP.md call_faults
+    expect_fault "a check of the report from a folder in a variable" 's/^1\. After a host run/1. Run `sh -s "<spike>" "<copy>" < "$folder"\/check-report.sh`. After a host run/' CLEANUP.md call_faults
+    expect_fault "the text of the check of the report as a command" 's/^1\. After a host run/1. Run `sh -c "$(cat check-report.sh)" sh "<spike>" "<copy>"`. After a host run/' CLEANUP.md call_faults
+    expect_fault "the name of the check of the report in capital letters" 's/^1\. After a host run/1. Run `sh .\/Check-Report.sh "<spike>" "<copy>"`. After a host run/' CLEANUP.md call_faults
+    expect_fault "a listed line in another file" '1s|.*|  /bin/sh ./check-report.sh <spike> ~/Public/report ~/private-names.txt|' TEMPLATE.md call_faults
     expect_fault "commits that nobody reads" 's/git log --format=raw/git log --oneline/' CLEANUP.md
     expect_fault "a commit corrected after it is public" 's/corrected before the push/corrected later/' CLEANUP.md
     expect_fault "encoded data that nobody checks" 's/for each encoded block, check/look/' CLEANUP.md
