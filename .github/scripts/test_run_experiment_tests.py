@@ -461,6 +461,29 @@ class MacosTests(ExperimentTests):
                 self.assertIn("0 passed, 0 failed, 3 not run", output)
                 (self.root / twin).unlink()
 
+    def test_a_folder_inside_the_name_of_an_entry_counts_in_the_case_check(self):
+        # git keeps such a name as one entry, and a checkout makes each folder of it.
+        passes = self.file(PASSES)
+        scripts = self.folder((b"test-guest.sh", passes), (b"test-scripts.sh", passes))
+        listed = (b"experiments", self.folder((b"F3-S3", scripts), (b"test-host.sh", passes)))
+        cases = {
+            "a folder of experiments": [(b"experiments/f3-s3/x", passes)],
+            "a folder of the root": [(b"Experiments/x", passes)],
+            "two folders, each inside names only": [(b"experiments/F3-S3/A/b", passes), (b"experiments/F3-S3/a/c", passes)],
+        }
+        base = self.commit()
+        for title, entries in cases.items():
+            with self.subTest(title):
+                self.check_out(base, listed, *entries)
+                status, output = self.start("--macos", base)
+                self.assertEqual(status, 1, output)
+                self.assertIn("differs only in case from another path", output)
+                self.assertIn("0 passed, 0 failed, 3 not run", output)
+        with self.subTest("a name held twice is no pair of twins"):
+            self.check_out(base, listed, (b"outside", self.folder((b"a", passes), (b"a", passes))))
+            status, output = self.start("--macos", base)
+            self.assertEqual(status, 0, output)
+
     def test_a_refused_file_starts_no_listed_test(self):
         self.listed()
         self.write("experiments/note", "\x01\n")
