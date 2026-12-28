@@ -9,12 +9,13 @@ nothing and is not always noticed.
 Every file under `experiments/` must be a regular file of UTF-8 text that holds only the
 characters of PLAIN. Its path must hold only ASCII letters, digits, `.`, `_`, `-` and `/`, and
 the commit must hold no file and no folder there twice. A folder whose name differs in one
-byte, such as `Experiments/`, is another one. When the first or the second line names an
+byte, such as `Experiments/`, is another one. No path of the commit, anywhere, may hold a
+character outside ASCII, because macOS could take it for another path, also for that of this file. When the first or the second line names an
 encoding, in the form that Python looks for there, the name must be `utf-8`, alone or with an
 ending such as `-unix`, where the letter case does not count and `_` is the same as `-`. Every
 other name is refused, also `utf8` and a name that Python does not know. Each of the two lines
-counts, since `python3 -x` skips the first one. No `.gitattributes` may stand under
-`experiments/` or in the root of the repository, where it can make the checkout differ from the
+counts, since `python3 -x` skips the first one. No `.gitattributes`, in any letter case, may
+stand under `experiments/` or in the root of the repository, where it can make the checkout differ from the
 commit. While one of these rules is broken, no test starts and the run fails. The rules do not
 promise that a review sees everything, and they do not judge what a file does. The files are
 checked once, before the first test starts: what one test changes, adds or leaves running for
@@ -194,7 +195,8 @@ def files(commit):
     modes = {}
     for entry in entries.split(b"\0")[:-1]:
         details, path = entry.split(b"\t", 1)
-        if path.split(b"/", 1)[0] in (b"experiments", b".gitattributes"):
+        top = path.split(b"/", 1)[0]
+        if top == b"experiments" or top.lower() == b".gitattributes":
             modes[path] = None if path in modes else details.split()[0]
     return {os.fsdecode(path): mode for path, mode in modes.items() if mode != FOLDER}
 
@@ -203,7 +205,7 @@ def check_file(path, mode):
     """Raise OSError or ValueError unless a file is a regular file of plain text with a plain path."""
     if mode is None:
         raise ValueError("stands twice in the commit.")
-    if ".gitattributes" in path.split("/"):
+    if ".gitattributes" in path.lower().split("/"):
         raise ValueError("can make the checkout differ from the commit.")
     if mode not in REGULAR:
         raise ValueError("is not a regular file.")
@@ -264,10 +266,12 @@ def shown(path):
     return NOT_PLAIN_IN_PATH.sub(lambda other: f"{{U+{ord(other[0]):04X}}}", path)
 
 
-def case_twins(commit):
-    """Return the paths of a commit, folders too, that differ only in case from another one.
+def unclear_names(commit, macos):
+    """Return each path of a commit, folders too, that macOS could take for another one, with the reason.
 
-    A folder counts also when it stands only inside the name of an entry, since a checkout makes it.
+    A path with a character outside ASCII is one of them, and in the run of macOS each path that
+    differs only in case from another one. A folder counts also when it stands only inside the name
+    of an entry, since a checkout makes it.
     """
     command = ["git", "ls-tree", "-r", "-t", "-z", "--name-only", "--full-tree", commit]
     paths = [os.fsdecode(path) for path in subprocess.run(command, stdout=subprocess.PIPE, check=True).stdout.split(b"\0")[:-1]]
@@ -276,7 +280,13 @@ def case_twins(commit):
         parts = path.split("/")
         held.update("/".join(parts[:end]) for end in range(1, len(parts) + 1))
     count = Counter(path.casefold() for path in held)
-    return sorted(path for path in held if count[path.casefold()] > 1)
+    found = {}
+    for path in held:
+        if not path.isascii():
+            found[path] = "has a character outside ASCII in its path"
+        elif macos and count[path.casefold()] > 1:
+            found[path] = "differs only in case from another path"
+    return sorted(found.items())
 
 
 def shell_of(path):
@@ -387,8 +397,10 @@ def not_started(error):
     raise error
 
 
-def at_once(paths):
+def at_once(paths, held):
     """Start the shell tests together and yield each path with the call that shows and judges its test.
+
+    A test starts only when the commit holds its path, among those of `held`, as it is written.
 
     The paths come in the order in which the tests end. The output of a test goes to a file of its
     own. The process group of a test is killed when the test has ended or has run TIME_LIMIT seconds,
@@ -400,6 +412,8 @@ def at_once(paths):
             print(f"running: {path}", flush=True)
             report = Path(folder, str(number))
             try:
+                if path not in held:
+                    raise ValueError("is not a file of the commit.")
                 command = [shell_of(path), path]
                 with report.open("wb") as file:
                     test = subprocess.Popen(command, env=environment(), stdin=subprocess.DEVNULL, stdout=file, stderr=subprocess.STDOUT, start_new_session=True)
@@ -434,8 +448,9 @@ def main():
         return 2
     try:
         head = files("HEAD")
-        # macOS keeps one file for two paths that differ only in case, so a test of the list could be another one.
-        twins = case_twins("HEAD") if macos else []
+        # On the disk of macOS one such path could take the place of another, also that of this file. So the job of Linux
+        # refuses a character outside ASCII too, and the job of macOS starts only when that one has passed.
+        unclear = unclear_names("HEAD", macos)
         shared = subprocess.run(["git", "merge-base", arguments[0], "HEAD"], stdout=subprocess.PIPE, check=True, text=True).stdout.strip()
         gone = sorted(set(tests_in(files(shared))) - set(head))
     except (OSError, subprocess.CalledProcessError):
@@ -454,8 +469,8 @@ def main():
         except (OSError, ValueError) as error:
             print(f"::error::{shown(path)} {error}")
             refused += 1
-    for path in twins:
-        print(f"::error::{shown(path)} differs only in case from another path, and macOS keeps one of the two.")
+    for path, reason in unclear:
+        print(f"::error::{shown(path)} {reason}, so macOS could take it for another one.")
         refused += 1
     if refused:
         print(f"No test was started, because {REFUSED}.")
@@ -465,7 +480,7 @@ def main():
         tests, not_here = ON_MACOS, {}
     passed = failed = not_run = 0
     # On macOS the listed tests run at the same time, so that the job ends within its time limit.
-    calls = at_once(tests) if macos and not refused else ((path, functools.partial(run_test, path, not_here)) for path in tests)
+    calls = at_once(tests, head) if macos and not refused else ((path, functools.partial(run_test, path, not_here)) for path in tests)
     for path, call in calls:
         try:
             if refused and path not in not_here:

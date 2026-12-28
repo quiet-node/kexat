@@ -523,6 +523,34 @@ class MacosTests(ExperimentTests):
         os.kill(process, 9)
         self.fail("a process of an ended test runs on")
 
+    def test_the_linux_run_refuses_a_name_that_macos_could_take_for_another(self):
+        # Also outside experiments/: such a name could take the place of the runner itself.
+        cases = {
+            ("docs/a\u200cb",): "has a character outside ASCII in its path",
+            (".github/scripts/run_experiment_te\u017fts.py",): "has a character outside ASCII in its path",
+            (".GitAttributes",): "can make the checkout differ from the commit",
+        }
+        self.write("experiments/test-a.sh", PASSES)
+        for paths, reason in cases.items():
+            with self.subTest(paths=paths):
+                for path in paths:
+                    self.write(path, "text\n")
+                status, output = self.run_check()
+                self.assertEqual(status, 1, output)
+                self.assertIn(reason, output)
+                self.assertNotIn("running: ", output)
+                for path in paths:
+                    (self.root / path).unlink()
+
+    def test_a_listed_test_that_the_commit_lacks_is_not_started(self):
+        self.listed(self.LISTED[1:])
+        head = self.commit()
+        self.listed(self.LISTED[:1])
+        status, output = self.start("--macos", head)
+        self.assertEqual(status, 1, output)
+        self.assertIn(f"::error::{self.LISTED[0]} is not a file of the commit.", output)
+        self.assertIn("2 passed, 1 failed, 0 not run", output)
+
     def test_a_refused_file_starts_no_listed_test(self):
         self.listed()
         self.write("experiments/note", "\x01\n")
