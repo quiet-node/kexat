@@ -371,7 +371,7 @@ The owner decided on 2026-12-28 that a full disk does not stop the use of secret
 
 | Moment | Use of a secret | Change, create or import |
 |---|---|---|
-| The commit has not begun: 5 seconds have passed, a step before it failed, or another commit returned an error | `storage_error` | `storage_error` |
+| The commit has not begun: 5 seconds have passed, a storage step before it failed (a failed draw of random bytes gives `random_error`), or another commit returned an error | `storage_error` | `storage_error` |
 | The commit is running after 5 seconds | Withdrawn: `storage_error`, nothing is released | Waits for the end |
 | Its own commit returned an error | `storage_error`, nothing is released | Closed: unknown |
 | Its own commit succeeded, another one returned an error before the reply began, and nothing was handed to the courier | `storage_error`, nothing is released | Closed: unknown |
