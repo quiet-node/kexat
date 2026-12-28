@@ -745,7 +745,7 @@ Merged vocabulary (normative; supersedes F4 6.9). Codes are fixed, vault-written
 | `no_second_step` (website fill, ADR 0052) | refusal | PD-17 text (6.9) | no | 12 |
 | `ambiguous_secret`; with website fill (ADR 0052): `ambiguous_page`, `no_matching_page`, `browser_not_connected`, `fill_failed` | refusal | Names the problem and the fix | no | 12 |
 | `unsupported` | refusal | "This secret cannot be used through Kexat this way. Only the owner can allow a labelled hand-over." For a login with no password (PRD PD-135) every release gives the first sentence only, with the same code, and only after steps 1 to 7 of 4.4 have passed. | no | 13 |
-| `upstream_error`, `bad_host`, `invalid_token`, `forbidden_request`, `unscannable_response` | error | Technical detail only. In 0.1 `bad_host` has one of the three fixed texts of the ADR 0059 amendment of 2026-12-28 (PD-164), and none repeats or proposes a host | no | 13 |
+| `upstream_error`, `bad_host`, `invalid_token`, `forbidden_request`, `unscannable_response` | error | Technical detail only. In 0.1 `bad_host` has one of the two fixed texts of the ADR 0059 amendment of 2026-12-28 (PD-164), and none repeats or proposes a host | no | 13 |
 | `session_required` | refusal | "This call is not part of a lasting agent session, so an approval could never be used by your next call. Use Kexat's MCP server, or start your agent with `kexat run -- <command>`." | no | 14 |
 | `rate_limited` | refusal | "Too many requests from this connection, this session or this Mac's agents. Wait `<retry_after_s>` seconds and try again." | no | 15 |
 | `agent_write_limit` | refusal | "The vault-wide limit on agent changes has been reached. Ask the owner." (TM 11.1) | no | 16 |
