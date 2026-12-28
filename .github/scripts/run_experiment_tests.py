@@ -39,14 +39,15 @@ noticed. Other code that `unittest` leaves out, such as a function that gets its
 the tests run, is not looked for. A returned value is not noticed in the function of a
 `FunctionTestCase`, nor when the file turns off the warning of Python for it while its tests
 run. Finding no shell test to run is a failure. A test has no time limit of its own, only that
-of the job. No test gets a variable that can change what its commands are before its own checks: BASH_ENV
-and ENV, which name a file for a shell to read, SHELLOPTS, BASHOPTS, PERL5LIB, PERL5OPT and
-a function that bash exports.
+of the job. Of the environment of the caller a test gets HOME, LANG, LC_ALL, PATH and TMPDIR and
+nothing else, so that no other variable changes what its commands are before its own checks.
 
 With --macos the run is that of the macOS job (ADR 0054, amendment of 2026-12-27 on the
 script tests of F3-S3 and of the host scripts). It runs the
 tests of ON_MACOS and no other, and NOT_RUN does not count. A test of the list that is missing
-fails the run. The other rules hold.
+fails the run. So does a commit that holds two files or folders, anywhere in it, that differ only
+in letter case: no test starts, because on macOS one of them could take the place of a listed test.
+The other rules hold.
 
 No Rust test runs here. A folder is printed by name with the reason when it holds a lock file of
 Cargo, a manifest with a workspace table or a manifest that lies in no other folder with one, so
@@ -103,10 +104,9 @@ NO_CARGO = "no accepted record admits cargo and outside packages for this job (A
 NO_RESULT = "A green run is no spike result, no checked test vector and no evidence for the cryptography gate (ADR 0042)."
 SHELLS = {b"#!/bin/sh": "sh", b"#!/bin/bash": "bash"}
 REGULAR = (b"100644", b"100755")
-# What a test never gets: each can change what its commands are before its own checks. BASH_FUNC_ starts the
-# name under which bash exports a function.
-NOT_FOR_A_TEST = ("BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "PERL5LIB", "PERL5OPT")
-EXPORTED_FUNCTION = "BASH_FUNC_"
+# All that a test gets of the environment of the caller. A list of what to drop is never complete: PERLLIB, CDPATH
+# or a function that bash exports changes what a command of a script is before the checks of its test.
+FOR_A_TEST = ("HOME", "LANG", "LC_ALL", "PATH", "TMPDIR")
 FOLDER = b"040000"
 # The line break, the tab, printable ASCII and the one other letter that the files use.
 PLAIN = r"\n\t -~\u00e9"
@@ -286,7 +286,7 @@ def run(command):
     try:
         with subprocess.Popen(
             command,
-            env={name: value for name, value in os.environ.items() if name not in NOT_FOR_A_TEST and not name.startswith(EXPORTED_FUNCTION)},
+            env={name: os.environ[name] for name in FOR_A_TEST if name in os.environ},
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

@@ -144,8 +144,8 @@ class ScriptTests(ExperimentTests):
         status, output = self.run_check()
         self.assertEqual(status, 0, output)
 
-    def test_no_test_gets_a_variable_that_changes_what_a_shell_or_perl_runs(self):
-        # Each of these can change what the commands of a script are, before the checks of its test.
+    def test_a_test_gets_the_allowed_variables_and_no_other(self):
+        # All but the last can change what the commands of a script are, before the checks of its test.
         self.write("startup", 'echo "FAILED: the start-up file ran"\n')
         startup = str(self.root / "startup")
         changes = {
@@ -156,11 +156,16 @@ class ScriptTests(ExperimentTests):
             "BASHOPTS": "nocasematch",
             "PERL5LIB": str(self.root),
             "PERL5OPT": "-MKexatNone",
+            "PERLLIB": str(self.root),
+            "CDPATH": str(self.root),
+            "KEXAT_UNKNOWN": "a name that no list holds",
         }
-        self.write("experiments/test-a.sh", '#!/bin/sh\necho "ok: ran"\n')
+        allowed = {"HOME": str(self.root), "LANG": "C", "LC_ALL": "C", "TMPDIR": str(self.root)}
+        arrived = " && ".join(f'[ "${name}" = "{value}" ]' for name, value in allowed.items())
+        self.write("experiments/test-a.sh", f'#!/bin/sh\n{arrived} && [ -n "$PATH" ] && echo "ok: ran"\n')
         self.write("experiments/test-b.sh", '#!/bin/bash\necho "ok: ran"\n')
         self.write("experiments/test_c.py", f"import os\nimport unittest\n\n\nclass C(unittest.TestCase):\n    def test_c(self):\n        self.assertEqual({set(changes)!r} & set(os.environ), set())\n")
-        with mock.patch.dict(os.environ, changes):
+        with mock.patch.dict(os.environ, {**changes, **allowed}):
             status, output = self.run_check()
         self.assertEqual(status, 0, output)
         self.assertNotIn("FAILED", output)

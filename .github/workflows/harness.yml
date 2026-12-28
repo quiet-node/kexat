@@ -563,8 +563,8 @@ jobs:
       - name: Test the experiment scripts
         run: python3 -I .github/scripts/run_experiment_tests.py "$BASE"
 
-  # The script tests that also run on macOS (ADR 0054, amendment of 2026-12-27 on the script tests of F3-S3 and of the
-  # host scripts). A green run is no spike result. PATH holds the folders of macOS alone, so that the tests find the shell and the programs of the system.
+  # The script tests that run on macOS (ADR 0054, amendment of 2026-12-27 on the script tests of F3-S3 and of the
+  # host scripts). test-scripts.sh of F3-S3 runs only here. A green run is no spike result. PATH holds the folders of macOS alone, so that the tests find the shell and the programs of the system.
   experiment-tests-macos:
     name: experiment-tests-macos
     needs: [range, experiment-tests]
