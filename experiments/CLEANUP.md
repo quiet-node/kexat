@@ -1,10 +1,10 @@
 # Cleanup after a spike
 
-This guide removes what a spike leaves behind and checks that it is gone. It exists because spikes run on the project's only Mac, which is also the owner's daily machine (PD-46, RISK_REGISTER R-54): a key, permission or program that stays there is a security risk. It covers a run on the host, a run in a guest and a run on GitHub's machines. The rules of [README.md](README.md) and [AGENTS.md](../AGENTS.md) sections 3, 6 and 9 apply in full.
+This guide removes what a spike leaves behind and checks that it is gone. It exists because spikes can run on the project's only Mac, which is also the owner's daily machine (PD-46, RISK_REGISTER R-54): a key, permission or program that stays there is a security risk. It covers a run on the host, a run in a guest and a run on GitHub's machines. The rules of [README.md](README.md) and [AGENTS.md](../AGENTS.md) sections 3, 6 and 9 apply in full.
 
 **How to use it.** Fetch the scripts and write the private note, both as section 2 says, before the run. After the run, go through the table of section 3 from top to bottom, with row 21 last of all, in section 5. For each row that names the place of the run, carry out the step with the same number in section 4: first **Remove**, then **Check**. End with section 5. The order matters: accounts are signed out before the guest is deleted, and keys are deleted while the app that made them still exists.
 
-**Words.** The *host* is the separate test account on the owner's Mac, a Standard account in which no spike uses `sudo`. A *guest* is a disposable macOS guest that is run from that account (PD-98). A *C run* is a run on GitHub-hosted runners (PD-131).
+**Words.** The *host* is the separate test account on the owner's Mac, a Standard account in which no spike uses `sudo`. A *guest* is a disposable macOS guest that is run from that account, or from such an account on another suitable Mac (PD-98, PD-167). On such a Mac "host" means that account, and the person the Mac belongs to does what this guide gives to the owner. A *C run* is a run on GitHub-hosted runners (PD-131, PD-167).
 
 ## 1. Rules
 
