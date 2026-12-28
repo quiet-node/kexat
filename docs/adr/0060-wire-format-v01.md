@@ -182,7 +182,7 @@ This ADR marks one field as secret: the value `0x0019` of the courier's `send` j
 | | | 22 | `owner_channel_busy` (SA 4.1, 4.12) |
 | | | 23 | signup match (name `signup_match` recommended in SA 4.12; PRD AC-85) |
 
-A new code takes the next free number, a number is never reused, and a reader that meets an unknown number treats the reply as malformed. Codes that only 0.2 can give (approvals, Touch ID) get numbers with 0.2; `invalid_token` keeps 11, though 0.1 never gives it. Four more names that SA 4.12 recommends for 0.1 take 24 `storage_full`, 25 `import_too_large`, 26 `remote_session` and 27 `clock_error`; the free-disk floor answers 17.
+A new code takes the next free number, a number is never reused, and a reader that meets an unknown number treats the reply as malformed. Codes that only 0.2 can give (approvals, Touch ID) get numbers with 0.2; `invalid_token` keeps 11, though 0.1 never gives it. Four more names that SA 4.12 recommends for 0.1 take 24 `storage_full`, 25 `import_too_large`, 26 `remote_session` and 27 `clock_error`; 28 is `random_error` (SA 4.12, ADR 0052 amendment of 2026-12-27, Proposed); the free-disk floor answers 17.
 
 ### 3. The hello
 
