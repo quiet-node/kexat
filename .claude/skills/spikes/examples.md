@@ -32,9 +32,9 @@ A row says "0 uses in 20 attempts each". Right: run 20 attempts for each program
 - macOS versions and build: <list>
 - Hardware and keyboard: <model, built-in Touch ID or Magic Keyboard with Touch ID>
 - Toolchain versions: <Rust, Xcode and Swift, others>
-- Account and identity: separate test account; spike identity; ad hoc signed
+- Place, account and identity: <place 1 with every item that "Recording" in the ADR 0042 amendment of 2026-12-28 asks for, such as the run link, number and attempt, the runner label, the image version, `csrutil status` and `fdesetup status`; or place 2 with the separate test account, the `csrutil status` of the guest and, where it applies, the words "on a Mac that is not the owner's"; or place 3 with the separate test account>; spike identity; ad hoc signed
 - Exact steps and commands: <list>
-- Raw outcome: <counts and observations; no secret values>
+- Raw outcome: <counts and observations; no secret values, and nothing that condition 8 of the ADR 0042 amendment of 2026-12-28 keeps out, such as a failing fuzz input>
 - Result: pass | fail (named fallback taken) | fail (stop and escalate)
 ```
 
