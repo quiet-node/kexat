@@ -532,7 +532,7 @@ Their checksums:
 
 **Status.**
 
-Proposed. It changes no version, no feature and no allowlist entry, and it admits no crate. It touches how cryptography is called, so a cryptography decision is recorded for it before the merge.
+Proposed. It changes no version, no feature and no allowlist entry, and it admits no crate. It touches how cryptography is called, so a cryptography decision is recorded for it before the merge. It is for the maintainers to accept, together with the amendment of 2026-12-26 and the admission of the set: it uses `zeroize` beyond the place that the table of this ADR names, and as that may be a change of the dependency allowlist, it is treated as one (AGENTS.md section 8).
 
 **Context and problem.**
 
