@@ -104,8 +104,8 @@ NO_CARGO = "no accepted record admits cargo and outside packages for this job (A
 NO_RESULT = "A green run is no spike result, no checked test vector and no evidence for the cryptography gate (ADR 0042)."
 SHELLS = {b"#!/bin/sh": "sh", b"#!/bin/bash": "bash"}
 REGULAR = (b"100644", b"100755")
-# All that a test gets of the environment of the caller. A list of what to drop is never complete: PERLLIB, CDPATH
-# or a function that bash exports changes what a command of a script is before the checks of its test.
+# All that a test gets of the environment of the caller. The names are those that pass, because any other, such as
+# PERLLIB, CDPATH or a function that bash exports, may change what a command of a script is before the checks of its test.
 FOR_A_TEST = ("HOME", "LANG", "LC_ALL", "PATH", "TMPDIR")
 FOLDER = b"040000"
 # The line break, the tab, printable ASCII and the one other letter that the files use.

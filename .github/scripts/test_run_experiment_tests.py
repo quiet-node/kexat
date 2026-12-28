@@ -161,10 +161,12 @@ class ScriptTests(ExperimentTests):
             "KEXAT_UNKNOWN": "a name that no list holds",
         }
         allowed = {"HOME": str(self.root), "LANG": "C", "LC_ALL": "C", "TMPDIR": str(self.root)}
-        arrived = " && ".join(f'[ "${name}" = "{value}" ]' for name, value in allowed.items())
-        self.write("experiments/test-a.sh", f'#!/bin/sh\n{arrived} && [ -n "$PATH" ] && echo "ok: ran"\n')
+        # A shell sets PATH by itself when it gets none, so its whole value is compared: run_check puts the stubs first.
+        expected = {**allowed, "PATH": f"{self.root / 'stub'}:{os.environ['PATH']}"}
+        arrived = " && ".join(f'[ "${name}" = "{value}" ]' for name, value in expected.items())
+        self.write("experiments/test-a.sh", f'#!/bin/sh\n{arrived} && echo "ok: ran"\n')
         self.write("experiments/test-b.sh", '#!/bin/bash\necho "ok: ran"\n')
-        self.write("experiments/test_c.py", f"import os\nimport unittest\n\n\nclass C(unittest.TestCase):\n    def test_c(self):\n        self.assertEqual({set(changes)!r} & set(os.environ), set())\n")
+        self.write("experiments/test_c.py", f"import os\nimport unittest\n\n\nclass C(unittest.TestCase):\n    def test_c(self):\n        self.assertEqual(sorted(os.environ), {sorted(expected)!r})\n")
         with mock.patch.dict(os.environ, {**changes, **allowed}):
             status, output = self.run_check()
         self.assertEqual(status, 0, output)
