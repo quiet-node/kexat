@@ -86,7 +86,7 @@ What this result confirms or changes in the design, and where the records now sa
 
 ### Facts re-labelled
 
-UNVERIFIED facts that this spike resolves become VERIFIED with the date (AGENTS.md section 6). A result from a Mac that is not the owner's does this only once its repeat in a guest on the owner's Mac is recorded here; until then the fact stays UNVERIFIED (second ADR 0042 amendment of 2026-12-28, rule 2):
+UNVERIFIED facts that this spike resolves become VERIFIED with the date (AGENTS.md section 6). A result from a Mac that is not the owner's does this only once its repeat on the owner's Mac, inside a guest, is recorded here; until then the fact stays UNVERIFIED (second ADR 0042 amendment of 2026-12-28, rule 2):
 
 | Fact | Document and section | Was | Now | Date |
 |---|---|---|---|---|
