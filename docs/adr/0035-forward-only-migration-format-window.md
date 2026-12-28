@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review REL-03, OPE-02, OPE-03). Pending a fault-injection spike on generation promotion and the format compatibility corpus in the release gate. Amended 2026-12-08 (PD-47, see Amendment): access group chain pending F1/SP-14. Amended 2026-12-09 (PD-50, see Amendment): Rust core, socket listener. Amended 2026-12-22 (see Amendment, ADR 0035 read for release 0.1; Proposed, pending PRD OQ-178): in 0.1 the core writes the pre-migration snapshot, "acknowledged" has the 0.1 reading, the crash-loop counter and the `degraded` state apply with no Touch ID and no app, and no keychain access group is used. Amended 2026-12-26 (see Amendment, a start at which SQLCipher did not start; accepted 2026-12-26 with the ADR 0013 amendment "a failed first start of SQLCipher is final"): such a start counts for the crash-loop counter, and when it is the last of the three, `degraded` shows that reason and names no build.
+Accepted 2026-12-07 (design review REL-03, OPE-02, OPE-03). Pending a fault-injection spike on generation promotion and the format compatibility corpus in the release gate. Amended 2026-12-08 (PD-47, see Amendment): access group chain pending F1/SP-14. Amended 2026-12-09 (PD-50, see Amendment): Rust core, socket listener. Amended 2026-12-22 (see Amendment, ADR 0035 read for release 0.1; Proposed, pending PRD OQ-178): in 0.1 the core writes the pre-migration snapshot, "acknowledged" has the 0.1 reading, the crash-loop counter and the `degraded` state apply with no Touch ID and no app, and no keychain access group is used. Amended 2026-12-26 (see Amendment, a start at which SQLCipher did not start; accepted 2026-12-26 with the ADR 0013 amendment "a failed first start of SQLCipher is final"): such a start counts for the crash-loop counter, and when it is the last of the three, `degraded` shows that reason and names no build. Amended 2026-12-28 (see Amendment, a start that waits for disk space; Proposed with the ADR 0014 amendment on a full disk).
 
 ## Date
 
@@ -86,3 +86,7 @@ Forward-only migration, the staged generation, the atomic `CURRENT` rename, the 
 - **A damaged record.** A record that its decoder refuses, one with an unknown note included, is damaged. What the core does then is in point 2 of that ADR 0013 amendment.
 
 This also holds in release 0.1, for which the amendment of 2026-12-22 says that the counter applies unchanged. What the owner can do in this state is in point 2 of that ADR 0013 amendment.
+
+## Amendment (2026-12-28): a start that waits for disk space (Proposed)
+
+For 0.1 the ADR 0014 amendment of 2026-12-28 on a full disk (PRD PD-166), point 2, proposes how the crash-loop counter treats a start at which only disk space is missing: a try that ends in the wait does not count, a try that ends the core does, and with less than 2 GiB free a full count leads to a wait and not to `degraded`. Otherwise the counter applies as the amendment of 2026-12-22 says. This note is accepted only with that amendment.

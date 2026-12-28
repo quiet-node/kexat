@@ -742,4 +742,4 @@ For older policy rows in a database that a running core has open:
 
 ## Amendment (2026-12-28): PRD OQ-196 is answered (Proposed)
 
-The amendment of 2026-12-27 on the restore entry leaves two points open: what a caller is told whose change may be stored, and what the core does when the reopen fails on a full disk (rule 7). The answer is the ADR 0014 amendment of 2026-12-28 on a full disk, and what a request of unknown outcome is told (Proposed; the use of secrets on a full disk is the owner's decision, PRD PD-166). Nothing else changes.
+The amendment of 2026-12-27 on the restore entry leaves two points open: what a caller is told whose change may be stored, and what the core does when the reopen fails on a full disk (rule 7). The answer is the ADR 0014 amendment of 2026-12-28 on a full disk, and what a request of unknown outcome is told (Proposed; the use of secrets on a full disk is the owner's decision, PRD PD-166). It adds a third case in which the open segment, and the walk of it before the first request, can pass 64 MiB: while disk space is short, no segment is closed. The cap of field 7 stays. Nothing else changes.
