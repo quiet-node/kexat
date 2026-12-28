@@ -1081,10 +1081,10 @@ done
 grep -q 'by eye.* remain' "$work/said" && ! grep -q 'answer: .' "$home/answers.txt"
 check "after says that the rows for a person remain, and answers none" $?
 # The table of CLEANUP.md and the sheet have the same rows. Each list is read into a variable first: bash 3.2 of macOS
-# expands the braces of a "$( )" that stands inside quotes in a test.
+# expands the braces of a "$( )" that stands inside quotes in the arguments of a command.
 table="$(sed -n 's/^| \([0-9][0-9]*\) | \([^|]*\) |.*/\1|\2/p' "$here/CLEANUP.md" | sed 's/ *$//' | head -n 21)"
 sheet="$(sed -n "/^rows() {/,/^}/p" "$here/host.sh" | sed -n 's/^\([0-9]*|[^|]*\)|.*/\1/p')"
-[ "$table" = "$sheet" ]
+[ -n "$table" ] && [ "$table" = "$sheet" ]
 check "the rows of the sheet are those of CLEANUP.md section 3" $?
 first="$(cat "$home/state-after.txt" "$home/answers.txt")"
 run after
