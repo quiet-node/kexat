@@ -130,6 +130,15 @@ repair_faults() {
     if part "$1/README.md" '## Not decided yet' | grep -q 'OQ-103'; then
         echo "finding 15 is back: README.md calls the fixed identity values open"
     fi
+    # Where a row runs and what a report leaves out (ADR 0042, amendment of 2026-12-28).
+    grep -qF 'and, once the release candidate exists, the timing parts of PD-134' "$1/README.md" ||
+        echo "README.md allows a timing part on the owner's Mac before the release candidate exists"
+    grep -qF 'everything that "Recording" in the ADR 0042 amendment of 2026-12-28 lists' "$1/TEMPLATE.md" ||
+        echo "TEMPLATE.md does not ask for the record of a hosted run"
+    grep -qF 'Never anything that condition 8 of the ADR 0042 amendment of 2026-12-28 keeps out' "$1/TEMPLATE.md" ||
+        echo "TEMPLATE.md does not keep a failing fuzz input out of the report"
+    part "$guide" '### 4.21 ' | grep -qF 'what condition 8 of the ADR 0042 amendment of 2026-12-28 keeps out' ||
+        echo "step 4.21 does not take a failing fuzz input out of the report"
     for name in invalid.kexat.spike _kxspike _kxspike-parse _kxspike-courier; do
         part "$guide" '## 5. ' | grep -qE -- "-[pa] $name( |\$)" || echo "section 5 does not pass $name"
         grep -qF -- "\`$name\`" "$1/README.md" || echo "README.md does not name $name"
@@ -329,10 +338,14 @@ if [ -z "$faults" ]; then
     expect_fault "app folders removed with a plain rm" 's/rm -R /rm /' CLEANUP.md
     expect_fault "an open question about dumps" 's/PD-133/OQ-105/' CLEANUP.md
     expect_fault "an end check by the administrator" 's/check script in the test account/check script as the administrator/' CLEANUP.md
+    expect_fault "an early timing part on the host" 's/and, once the release candidate exists, the timing parts/and the timing parts/' README.md
+    expect_fault "a template without the record of a hosted run" 's/everything that "Recording" in/what/' TEMPLATE.md
+    expect_fault "a template that lets a failing input in" 's/Never anything that condition 8/Anything that condition 8/' TEMPLATE.md
     expect_fault "a template that allows \"not applicable\"" 's/ and no "not applicable"//' TEMPLATE.md
     expect_fault "a check of the report that the run can have changed" '/^### 4\.21 /,/^## 5/s/fetched and compared after the run/fetched before the run/' CLEANUP.md
     expect_fault "an end check that the run can have changed" '/^## 5\. /,$s/fetched and compared after the run/fetched before the run/' CLEANUP.md
     expect_fault "a comparison with any result" 's/only exit status 0 is accepted/look at the exit status/' CLEANUP.md
+    expect_fault "a last check that lets a failing input through" 's/what condition 8 of the ADR 0042/what the ADR 0042/' CLEANUP.md
     expect_fault "a script that differs and is run" 's/^Only exit status 0 is accepted/Look at the exit status/' CLEANUP.md
     for script in host.sh verify-clean.sh check-report.sh; do
         expect_fault "an old value of $script" "/^[0-9a-f]\\{64\\}  $script\$/s/^......../00000000/" CLEANUP.md
