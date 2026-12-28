@@ -321,6 +321,94 @@ report_faults() {
     grep -qF 'Cleanup done and verified:' "$1/TEMPLATE.md" || echo "the template lacks the field that the reports name"
 }
 
+# The rules on saving a failing input, on reading public logs and on what a report may record,
+# word for word: the file, the heading of the part that holds the rule (- is the whole file),
+# and the rule.
+kept_rules() {
+    cat << 'EOF'
+CLEANUP.md|-|After the run, save each failing input as the start of section 4 says, then go through the table of section 3 from top to bottom
+CLEANUP.md|-|Before a guest is deleted or set back to an earlier state, in the middle of a run too, save each failing input first, as the start of section 4 says.
+CLEANUP.md|## 4. |**Save each failing input before the first removal.**
+CLEANUP.md|## 4. |That is an input that ended in a crash, a trap, a hang, a cap violation, or growth of memory or open files.
+CLEANUP.md|## 4. |Copy it from wherever it lies, such as the guest, the host, a drive or a cloud folder, with the corpus of its job, the crash text and the seed, but never a memory dump or a core file (PD-133).
+CLEANUP.md|## 4. |Each failing input goes into a new folder of its own in the home of the test account, which nobody else can read:
+CLEANUP.md|## 4. |`mkdir -m 700 ~/failing-input` if there is none yet, then `mkdir -m 700 ~/failing-input/<date>-<number>` with the next free number of that day.
+CLEANUP.md|## 4. |No name in it holds `kexat`, because step 4.14 and `host.sh after` search for that.
+CLEANUP.md|## 4. |Then raise it (rule 8) without showing it in public, and go on with the cleanup.
+CLEANUP.md|## 4. |The folder is as private as the note of section 2, but it is not one of its files, and no step here deletes it: the owner does, once the defect counts as fixed.
+CLEANUP.md|## 4. |Until then the input is not published.
+CLEANUP.md|## 4. |The one exception is the pull request that fixes the defect, and only from the moment on which ADR 0054 allows that pull request to be opened (amendment on failing fuzz inputs).
+CLEANUP.md|## 4. |On a Mac that is not the owner's, copy nothing: leave the guest as it is, stop and raise it (rule 8).
+CLEANUP.md|## 4. |For a run on GitHub, step 4.20 names the place.
+CLEANUP.md|### 4.5 |Never delete a guest, a clone or a snapshot that holds a failing input which is not saved yet (start of section 4).
+CLEANUP.md|### 4.14 |Leave the folder `~/failing-input` where it is.
+CLEANUP.md|### 4.14 |Apart from such a clone and the folder `~/failing-input`, the comparison,
+CLEANUP.md|### 4.20 |**Remove.**
+CLEANUP.md|### 4.20 |Everything that a run shows is public while the run exists, and "Run logs" in the table stands for all of it.
+CLEANUP.md|### 4.20 |Work outside the test account, in this order, soon after the run ends, because an artifact goes by itself when its retention ends.
+CLEANUP.md|### 4.20 |First read.
+CLEANUP.md|### 4.20 |For each run of the spike, and for every attempt of it, a failed or cancelled one too, read the log, the annotations and the job summary (`gh run view <id> --attempt <n> --log`, and the page of the attempt), and note what "Recording" in the ADR 0042 amendment of 2026-12-28 asks for.
+CLEANUP.md|### 4.20 |Then read the artifacts, and any test package or draft release, and list the caches (`gh cache list --limit 1000`).
+CLEANUP.md|### 4.20 |A spike run may make no cache (condition 7), so find out from the workflow and the log what each cache of the run held, and raise it (rule 8); if that cannot be found out, treat the cache as one that held a secret.
+CLEANUP.md|### 4.20 |If one of these holds a secret or anything else that condition 8 of that amendment keeps out, delete it and the whole run with its artifacts and caches at once, and raise it (rule 8).
+CLEANUP.md|### 4.20 |Only a failing input, with the corpus of its job, the crash text and the seed, is saved privately first (PD-131), outside every repository and in a folder that only the person who reads the run can open.
+CLEANUP.md|### 4.20 |Only then delete the other artifacts, once no later job of the chain needs them (the run page), the other caches of the run (`gh cache delete <id>`), and any test package or draft release.
+CLEANUP.md|### 4.20 |A run that holds nothing of the kind stays, because the report links to it.
+CLEANUP.md|### 4.20 |The report still lists a deleted run.
+CLEANUP.md|### 4.20 |**Check.**
+CLEANUP.md|### 4.20 |Every attempt of each run that stays was read and holds nothing of the kind, the artifacts were read before they were deleted, the content of each cache was found out before its deletion or, where nobody could find it out, the whole run was deleted, and the page of a deleted run no longer opens.
+CLEANUP.md|### 4.20 |The page of each attempt lists no artifact, `gh cache list --limit 1000` shows no cache of the run, and the release page shows no test package and no draft release.
+CLEANUP.md|### 4.20 |A public attestation cannot be removed; the report names it.
+CLEANUP.md|### 4.21 |the message of every commit without its `Signed-off-by` line, which the reading before the push checks
+CLEANUP.md|### 4.21 |The CI tests of spike code (PD-152) run for every pull request of this repository when it is opened, reopened, edited or pushed to, and for every push to `main`, and their logs are public too.
+CLEANUP.md|### 4.21 |When they end, whoever started them reads the log, the annotations and the job summary of every attempt: always for a change of spike code, and for any other change when a job with these tests failed.
+CLEANUP.md|### 4.21 |If one shows anything that this step takes out, a failing input is saved privately first (PD-131), as step 4.20 says, then the whole run is deleted with its artifacts and caches, and it is raised (rule 8).
+CLEANUP.md|## 5. |but keep `~/failing-input` until the defect is fixed (PD-131)
+TEMPLATE.md|-|A result from a guest on another person's Mac does this only once its repeat on the owner's Mac, inside a guest, is recorded here; until then the fact stays UNVERIFIED (second ADR 0042 amendment of 2026-12-28, rule 2)
+TEMPLATE.md|-|- **Result:** `<pass, fail with the named fallback taken, or fail, stop and escalate (plan 2.1 "Outcome");
+TEMPLATE.md|-|or "no result yet", which is not a pass, so work that the row gates does not start:
+TEMPLATE.md|-|A pass beside an open timing part covers the other criteria only
+TEMPLATE.md|-|only when every other criterion is met and at least one of these keeps the row open, each named here with what closes it:
+TEMPLATE.md|-|the rule on guest values in experiments/README.md ("Where and how a spike runs")
+TEMPLATE.md|-|a hosted value over the bound of F2/S-6 (55 seconds plus 1 second) or of SA/S-23 (one minute)
+TEMPLATE.md|-|the bound that waits for PRD OQ-107
+TEMPLATE.md|-|a Linux cell that "Choosing the place" keeps open, because it got no machine or because SA/S-32 has not passed what the cell needs
+TEMPLATE.md|-|a failing input that a fuzz run on a hosted machine lost with the machine and that the search on the owner's Mac did not find
+TEMPLATE.md|-|a hosted run that broke a condition of the ADR 0042 amendment of 2026-12-28, and so gives no pass
+TEMPLATE.md|-|a folder that a scan could not search (ADR 0042, both amendments of 2026-12-28)
+TEMPLATE.md|-|or another rule of ADR 0042, of the plan row or of this report that keeps the row open, such as a case that cannot run or an inconclusive clause.
+TEMPLATE.md|-|A run that found a failing input is a fail, unless a criterion asks for such an input (SA/S-28, QA/S-2) or the input was lost in that way.
+EOF
+}
+
+# Prints each of these rules that is missing in the guide in folder $1.
+kept_faults() {
+    kept_rules | while IFS='|' read -r file start words; do
+        if [ "$start" = - ]; then cat "$1/$file"; else part "$1/$file" "$start"; fi > "$work/part"
+        grep -qF -- "$words" "$work/part" || echo "$file does not hold the rule: $words"
+    done
+}
+
+# Takes each of these rules out of a copy of the guide, one at a time. kept_faults has to name it.
+expect_kept() {
+    mkdir -p "$work/kept"
+    kept_rules > "$work/rules"
+    while IFS='|' read -r file start words; do
+        cp "$here/CLEANUP.md" "$here/TEMPLATE.md" "$work/kept/"
+        words="$words" awk '{
+            at = index($0, ENVIRON["words"])
+            if (at) $0 = substr($0, 1, at - 1) substr($0, at + length(ENVIRON["words"]))
+            print
+        }' "$here/$file" > "$work/kept/$file"
+        if kept_faults "$work/kept" | grep -qxF -- "$file does not hold the rule: $words"; then
+            echo "ok: $file without this rule is refused: $words"
+        else
+            echo "FAILED: $file without this rule is accepted: $words"
+            failures=1
+        fi
+    done < "$work/rules"
+}
+
 # $1 is a label, $2 a sed script that breaks the file $3 of a copy of the guide.
 expect_fault() {
     mkdir -p "$work/guide"
@@ -338,7 +426,7 @@ expect_fault() {
     fi
 }
 
-faults="$(guide_faults "$here" 2>&1; repair_faults "$here" 2>&1; report_faults "$here" 2>&1)"
+faults="$(guide_faults "$here" 2>&1; repair_faults "$here" 2>&1; report_faults "$here" 2>&1; kept_faults "$here" 2>&1)"
 if [ -z "$faults" ]; then
     echo "ok: rows, steps, script, template and reports belong together, and no repaired fault is back"
     expect_fault "a missing row" '/^| 7 |/d' CLEANUP.md
@@ -367,6 +455,7 @@ if [ -z "$faults" ]; then
     expect_fault "commits whose changes nobody reads" 's/origin\/main..HEAD -p --cc/origin\/main..HEAD/' CLEANUP.md
     expect_fault "a merge commit whose changes nobody reads" 's/HEAD -p --cc/HEAD -p/' CLEANUP.md
     expect_fault "a cache that nobody looks into" 's/what each cache of the run held/each cache of the run/' CLEANUP.md
+    expect_kept
     expect_fault "a run whose annotations nobody reads" 's/read the log, the annotations and the job summary/read the log/' CLEANUP.md
     expect_fault "a run whose first attempt nobody reads" 's/, and for every attempt of it, a failed or cancelled one too,/,/' CLEANUP.md
     expect_fault "artifacts that go unread" 's/Then read the artifacts/Then delete the artifacts/' CLEANUP.md
