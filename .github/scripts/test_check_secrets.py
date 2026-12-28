@@ -11,6 +11,7 @@ import hashlib
 import importlib.util
 import os
 import re
+import resource
 import subprocess
 import sys
 import tempfile
@@ -244,6 +245,11 @@ def hermetic_env():
 ENV = hermetic_env()
 
 
+LINK_A, LINK_B = "1" * 40, "2" * 40
+GITLINK_PATH = "scripts/s"
+GITMODULES = f'[submodule "s"]\n\tpath = {GITLINK_PATH}\n\turl = ./s\n\tignore = all\n'
+
+
 class Repo:
     """A temporary repository whose commits are built from the index alone."""
 
@@ -274,6 +280,8 @@ class Repo:
         for path, change in changes.items():
             if change is None:
                 self.git("rm", "--cached", "-q", "--", path)
+            elif isinstance(change, tuple) and change[0] == "gitlink":
+                self.git("update-index", "--add", "--cacheinfo", f"160000,{change[1]},{path}")
             elif isinstance(change, tuple):
                 self.stage(path, change[1], mode="120000")
             else:
@@ -292,6 +300,12 @@ def run_check(cwd, *args):
     return result.returncode, (result.stdout + result.stderr).decode("utf-8", "replace")
 
 
+def child_processor_seconds():
+    """Return the processor time, user and system, of every child process that has ended and been waited for."""
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return usage.ru_utime + usage.ru_stime
+
+
 class CheckSecretsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -303,9 +317,36 @@ class CheckSecretsTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
+    def test_git_error_is_not_printed_as_a_runner_command(self):
+        # git quotes a bad config value, line break included, in its error text.
+        config = Path(self.repo.root, ".git", "config")
+        original = config.read_bytes()
+        self.addCleanup(config.write_bytes, original)
+        config.write_bytes(original + b'[core]\n\tcompression = "bad\\n##[add-mask]x"\n')
+        code, output = run_check(self.repo.root, self.base, self.base)
+        self.assertEqual(code, 2, output)
+        self.assertIn("git rev-parse failed: ", output)
+        self.assertIn("add-mask]x", output)
+        self.assertNotIn("##[", output)
+        self.assertEqual(len(output.splitlines()), 1, output)
+
     def check(self, changes, message="change"):
         head = self.repo.build(self.base, changes, message)
         return run_check(self.repo.root, self.base, head)
+
+    def gitlink_cases(self):
+        """Return (name, old commit, new commit) for a gitlink added, changed and removed, with the
+        work tree's .gitmodules telling git to ignore it."""
+        linked = self.repo.build(self.base, {GITLINK_PATH: ("gitlink", LINK_A)})
+        cases = (
+            ("added", self.base, linked),
+            ("changed", linked, self.repo.build(linked, {GITLINK_PATH: ("gitlink", LINK_B)})),
+            ("removed", linked, self.repo.build(linked, {GITLINK_PATH: None})),
+        )
+        modules = Path(self.repo.root, ".gitmodules")
+        modules.write_text(GITMODULES, encoding="utf-8")
+        self.addCleanup(modules.unlink)
+        return cases
 
     def assert_not_leaked(self, value, output):
         material = value.strip().split("\n")[0]
@@ -478,10 +519,12 @@ class CheckSecretsTest(unittest.TestCase):
         }
         for name, text in shapes.items():
             with self.subTest(name):
-                start = time.monotonic()
-                code, output = self.check({"big.b64": text})
+                head = self.repo.build(self.base, {"big.b64": text})
+                # Processor time, not elapsed time: a busy machine delays the scan without making it do more work.
+                start = child_processor_seconds()
+                code, output = run_check(self.repo.root, self.base, head)
                 self.assertEqual(code, 0, output)
-                self.assertLess(time.monotonic() - start, 5, "the base64 join search is too slow")
+                self.assertLess(child_processor_seconds() - start, 5, "the base64 join search is too slow")
 
     def test_error_during_a_read_ends_git_quickly(self):
         module = load_check_module()
@@ -522,6 +565,21 @@ class CheckSecretsTest(unittest.TestCase):
                 proc.kill()
             proc.stdin.close()
             proc.wait()
+
+    def test_gitmodules_cannot_hide_a_gitlink(self):
+        # A gitlink is not a blob, so no scan result depends on it: only git's listing shows that it was seen.
+        module = load_check_module()
+        run_git, listings = module.git, []
+        module.git = lambda *args: listings.append(run_git(*args)) or listings[-1]
+        cases = self.gitlink_cases()
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.repo.root)
+        for name, old, new in cases:
+            with self.subTest(name):
+                self.assertEqual(module.changed_entries(old, new), [])
+                self.assertIn(GITLINK_PATH.encode(), listings[-1])
+                code, output = run_check(self.repo.root, old, new)
+                self.assertEqual(code, 0, output)
 
     def test_empty_range_exits_2(self):
         code, output = run_check(self.repo.root, self.base, self.base)
