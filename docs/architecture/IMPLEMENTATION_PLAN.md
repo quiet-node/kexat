@@ -828,7 +828,7 @@ Thirteen work packages. WP-13, the courier, is new (ADR 0050). WP-5 and WP-6 ret
 - **Data entities.** Backup record, log segment (ciphertext hash), Vault (recipient, K_auth, wrapped K_val, K_name current and retired, backup places).
 - **Security requirements.** SEC 2 TB-07, TB-12; SEC 5.1 (age, HMAC), SEC 5.2, 5.3 (what re-issue and restore rotate); SEC 7 (hostile destination files, age decrypt path fuzzed with hostile files); SEC 11 backup claims and their limits.
 - **Acceptance criteria.** AC-31, AC-32, AC-33, AC-34, AC-35.
-- **Depends on.** WP-10, WP-11, WP-12, WP-3 backup courier, WP-2 `names` job. Spikes: F5/SP-4, F5/SP-6, TM/SP-29 (only with the F5/SP-6 fallback), F5/SP-11; production gate F5/SP-7. In 0.1 the restore over a live vault is not built before ticket [#443](https://github.com/quiet-node/kexat/issues/443) is closed, which fixes the file names and orders that the ADR 0059 amendment of 2026-12-27 on a restore whose commit cannot be made durable leaves open (Proposed).
+- **Depends on.** WP-10, WP-11, WP-12, WP-3 backup courier, WP-2 `names` job. Spikes: F5/SP-4, F5/SP-6, TM/SP-29 (only with the F5/SP-6 fallback), F5/SP-11; production gate F5/SP-7. In 0.1 the restore over a live vault and the step for a new recovery key are not built before ticket [#443](https://github.com/quiet-node/kexat/issues/443) is closed, which fixes the file names and orders that the ADR 0059 amendment of 2026-12-27 on a restore whose commit cannot be made durable leaves open (Proposed).
 
 ### WP-9 Installer and update
 
