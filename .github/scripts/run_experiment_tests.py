@@ -56,7 +56,8 @@ hold.
 
 With --macos-no-test the macOS job runs on Linux, because no file that it tests differs from the
 main branch (ADR 0054, amendment of 2026-12-28). Every check that the run with --macos makes of the
-names and the files is made, no test starts, and the output says that no macOS test ran.
+names and the files is made, no test starts, each listed test is named as not run, the workspaces of
+Cargo are printed as on a Mac, and the output says that no macOS test ran.
 
 No Rust test runs here. A folder is printed by name with the reason when it holds a lock file of
 Cargo, a manifest with a workspace table or a manifest that lies in no other folder with one, so
@@ -481,6 +482,10 @@ def main():
         missing = sorted(set(ON_MACOS) - set(head))
         for path in missing:
             print(f"::error::{shown(path)} is not a file of the commit.")
+        for path in ON_MACOS:
+            print(f"not run: {shown(path)}: no file that the macOS job tests differs from the main branch")
+        for folder in workspaces_in(head):
+            print(f"Rust tests not run: {shown(folder)}: {NO_CARGO}")
         print("no macOS test run: no file that the macOS job tests differs from the main branch.")
         return 1 if gone or misnamed or refused or missing else 0
     workspaces = workspaces_in(head)  # Read before a test can change them.

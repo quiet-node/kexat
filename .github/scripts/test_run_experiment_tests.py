@@ -561,7 +561,15 @@ class MacosTests(ExperimentTests):
             self.write(path, '#!/bin/sh\necho "FAILED: it was started"\n')
         status, output = self.run_without_a_test()
         self.assertEqual(status, 0, output)
-        self.assertEqual(output, "no macOS test run: no file that the macOS job tests differs from the main branch.\n")
+        reason = "no file that the macOS job tests differs from the main branch"
+        self.assertEqual(output, "".join(f"not run: {path}: {reason}\n" for path in self.LISTED) + f"no macOS test run: {reason}.\n")
+
+    def test_without_a_test_a_workspace_is_named_as_on_a_mac(self):
+        self.listed()
+        self.write("experiments/one/Cargo.toml", "[workspace]\n")
+        status, output = self.run_without_a_test()
+        self.assertEqual(status, 0, output)
+        self.assertIn("Rust tests not run: experiments/one: ", output)
 
     def test_without_a_test_the_names_and_the_files_are_still_checked(self):
         cases = {
