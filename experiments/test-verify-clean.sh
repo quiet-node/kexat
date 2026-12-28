@@ -143,8 +143,13 @@ repair_faults() {
         echo "step 4.21 does not take a failing fuzz input out of the report"
     part "$guide" '### 4.21 ' | grep -qF "each file of the spike's folder and its file name" ||
         echo "step 4.21 does not cover every file that the pull request publishes"
-    part "$guide" '### 4.20 ' | grep -qF 'the log, the annotations, the job summary, the artifacts and the caches' ||
-        echo "step 4.20 does not name every public output of a run"
+    [ "$(part "$guide" '### 4.21 ' | grep -cF 'the message of every commit')" -eq 2 ] ||
+        echo "step 4.21 does not clean and check the message of every commit"
+    part "$guide" '### 4.20 ' |
+        grep -qF 'for every attempt of it, a failed or cancelled one too, read the log, the annotations and the job summary' ||
+        echo "step 4.20 does not read every public output of every attempt"
+    part "$guide" '### 4.20 ' | grep -q 'First read\..*Then read the artifacts.*Only then delete the other artifacts' ||
+        echo "step 4.20 deletes before it reads"
     grep -qF '**Place of each cell:**' "$1/TEMPLATE.md" || echo "TEMPLATE.md does not ask for the place of each cell"
     grep -qF '**What a hosted result leaves open:**' "$1/TEMPLATE.md" ||
         echo "TEMPLATE.md does not ask what a hosted result leaves open"
@@ -356,7 +361,10 @@ if [ -z "$faults" ]; then
     expect_fault "a comparison with any result" 's/only exit status 0 is accepted/look at the exit status/' CLEANUP.md
     expect_fault "a last check that lets a failing input through" 's/what condition 8 of the ADR 0042/what the ADR 0042/' CLEANUP.md
     expect_fault "a last check of the report alone" "s/each file of the spike's folder and its file name/each report/" CLEANUP.md
-    expect_fault "a run whose annotations nobody reads" 's/the log, the annotations, the job summary, the artifacts/the log, the artifacts/' CLEANUP.md
+    expect_fault "a last check of one commit" 's/the message of every commit, and the title/the commit title, and the title/' CLEANUP.md
+    expect_fault "a run whose annotations nobody reads" 's/read the log, the annotations and the job summary/read the log/' CLEANUP.md
+    expect_fault "a run whose first attempt nobody reads" 's/, and for every attempt of it, a failed or cancelled one too,/,/' CLEANUP.md
+    expect_fault "artifacts that go unread" 's/Then read the artifacts/Then delete the artifacts/' CLEANUP.md
     expect_fault "a template without the place of a cell" '/^- \*\*Place of each cell:/d' TEMPLATE.md
     expect_fault "a template that is silent on a hosted result" '/^- \*\*What a hosted result leaves open:/d' TEMPLATE.md
     expect_fault "a script that differs and is run" 's/^Only exit status 0 is accepted/Look at the exit status/' CLEANUP.md
