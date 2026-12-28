@@ -1412,7 +1412,7 @@ Every discovery decision, accepted proposal and decision made after discovery ma
 | PD-152 Tests of spike code on hosted runners (read with PD-98) | CON-07, NFR-12, PD-98, PD-140 |
 | PD-153 Release test and environment variables of the published derivation script | CON-07, PD-139, PD-143, PD-145 |
 | PD-162 A new recovery key in 0.1 while the Mac still works | FR-33, FR-38, FS-04, CON-07, PD-19, PD-20, PD-108, PD-110, AC-35, AC-73, AC-97, OQ-195 |
-| PD-166 A full disk does not stop the use of secrets that exist | NFR-12, OQ-196, PD-162 |
+| PD-166 A full disk does not stop the use of secrets that exist | FR-31, AC-77, OQ-196, PD-162 |
 
 | Discovery open question (section 8) | Carried as |
 |---|---|

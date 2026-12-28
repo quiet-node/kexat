@@ -790,7 +790,7 @@ Merged vocabulary (normative; supersedes F4 6.9). Codes are fixed, vault-written
 | `unsupported` | "This secret cannot be used through Kexat this way." For a login with no password (PRD PD-135) the refusal is made after step 7 of 4.4 and before step 8: nothing is released, so no release entry is written, and the log gets the fixed-length refusal entry of 5.5, as for every other refusal. |
 | `agent_write_limit` | "A limit on agent changes has been reached, so nothing was written. Check write_headroom before you try again." Given for the limits on writes in 24 hours, per minute and per session, for the daily byte budget, for the undo budget and for the size of one value, which `write_headroom` gives as `value_max`. |
 | `storage_error` | Text unchanged; also given when the free-disk floor refuses a new write and, proposed, while a check waits for disk space. Proposed: given only when nothing was released, sent or changed (ADR 0014 amendment of 2026-12-28 on a full disk) |
-| `vault_unavailable` | Proposed: "Kexat is not running or did not answer in time, so the result of this request is unknown. Look for the record before you create it again, and read its version number before you repeat another change." |
+| `vault_unavailable` | Proposed: "Kexat is not running or did not answer in time, so the result of this request is unknown. Look for the record before you create it again, and read its version number before you repeat another change. A delete can be repeated as it was." |
 
 These codes are never given in 0.1: `granted`, `confirmed`, `not_confirmed`, `pending_owner`, `awaiting_owner`, `queued`, `denied`, `no_answer`, `approvals_paused`, `touch_id_unavailable`, `approval_required`, `session_required`, `owner_away`, `invalid_token` and the website-fill codes.
 
@@ -1373,6 +1373,7 @@ stateDiagram-v2
   unlocking --> held: anchors ok, rollback choice pending
   unlocking --> unlocked: anchors ok, no rollback
   unlocking --> locked: anchor mismatch or core below core floor (fail closed)
+  unlocked --> unlocking: 0.1, proposed: check after a failed commit, or a wait for disk space (7.1)
   held --> unlocked: owner restores or accepts older vault (Touch ID)
   unlocked --> locked: owner logout (SA-D1), seal (PD-64) or core exit
   held --> locked: owner logout, seal or core exit

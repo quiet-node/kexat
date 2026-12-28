@@ -341,32 +341,33 @@ The owner decided on 2026-12-28 that a full disk does not stop the use of secret
 **Decision.**
 
 1. **Space for uses.** `data/` holds a file `use_reserve` of 64 MiB (a starting value, an estimate). It is filled with real blocks, not left sparse.
-   - **Short of space.** Below the free-disk floor of ADR 0059 item 22, and as long as `use_reserve` is not whole, the core refuses every new save, closes no log segment and makes no backup. Uses go on. Refusals wait in memory (SA 5.5).
-   - **Taking from it.** Before a commit of a use, and before a try of point 2, the core looks at the free space of the volume. When less than 32 MiB is free, it shortens `use_reserve` by 1 MiB (both starting values). It does so before the disk is quite full, because freeing space on a full volume can fail too.
-   - **Filling it again.** When the volume is above the floor again, the core fills `use_reserve` up before it accepts a new save. If that fails, new saves stay refused, uses go on, the warning stays, and the core tries again every minute. The same holds when the file is missing at a start.
+   - **Short of space.** Below the free-disk floor of ADR 0059 item 22, and as long as `use_reserve` is not whole, the core refuses every new write of an agent (`create_secret`, `update_secret`, `delete_item`, an import; AC-77) and closes no log segment. Uses go on. Backups follow the ADR 0059 amendment on storage limits: the delta of each accepted change is still written, a full snapshot can be postponed. Refusals are logged as always; the buffer of SA 5.5 stays for a disk that is really full.
+   - **Taking from it.** Before a commit of a use, and before a try of point 2, the core looks at the free space of the volume. When less than 32 MiB is free, it shortens `use_reserve` by 1 MiB (both starting values). It does so before the disk is quite full, because freeing space on a full volume can fail too. If shortening fails, the core tries the commit all the same.
+   - **Filling it again.** As soon as the volume has 1 GiB free (a starting value), the core fills `use_reserve` up. It accepts a new write only when the file is whole and the volume is above the floor. If filling fails, new writes stay refused, uses go on, the warning stays, and the core tries again every minute. The same holds when the file is missing at a start.
    - **Two files, two purposes.** `use_reserve` never serves a restore or another step, and `reserve` never serves a use.
 2. **When it is used up, the core waits.** The check after a commit that returned an error, and the check at a start, have three results:
    - **It passes.** The core serves again.
    - **It finds a difference or a damaged page.** The core fails closed, as today, and does not try again.
-   - **It ends with neither.** If the volume had less than 2 GiB free before or after the try, the core waits: it closes its connections to the database and starts the whole check again after 5 seconds. Otherwise it fails closed, as today. The core measures the free space and does not go by the name of the error, because SQLite can report a full disk under a name other than `SQLITE_FULL`.
-   - **While it waits,** the core is in the state `unlocking`, without the end after 60 seconds, and keeps in memory the pair with which rule 6 of the ADR 0016 amendment of 2026-12-27 on the restore entry compares. It answers every agent request with `storage_error`, reads included. It serves `kexat status`, `restore`, an update and a stop as in any other state, and each of the last three ends the wait. A try is not a failed start, so it adds nothing to the crash-loop record.
-3. **The warning.** Below the floor every reply of `kexat` carries the line on backups that PRD OQ-165 has for it. From the first MiB taken out of `use_reserve` until the file is whole again, the notice for the owner is open (PRD OQ-149), and `kexat status` says how much of `use_reserve` is left. While the core waits, `kexat status` shows state reason 14, "waiting for free disk space" (ADR 0060), the only reason that comes with `unlocking`.
+   - **It ends with neither, because a file operation or SQLite returned an error.** If the volume had less than 2 GiB free before or after the try, the core waits: it closes its connections to the database and starts the whole check again after 5 seconds. Otherwise it fails closed, as today. The core measures the free space and does not go by the name of the error, because SQLite can report a full disk under a name other than `SQLITE_FULL`.
+   - **Every other failure of an unlock,** for example a missing key file, a failed SQLCipher runtime guard or a build that is too old, keeps its own state and reason and is not tried again.
+   - **While it waits,** the core is in the state `unlocking`, without the end after 60 seconds, and keeps in memory the one or two pairs that rule 6 of the ADR 0016 amendment of 2026-12-27 on the restore entry allows. It answers every agent request with `storage_error`, reads included. It serves `kexat status`, `restore`, an update and a stop as in any other state, A restore ends the wait only when it commits; otherwise the core goes on waiting. A try is not a failed start: when the wait begins, the core takes back the entry that this start made in the crash-loop record (SA 5.7 rule 7), and a try adds none. A write of that record that fails for lack of space must leave the earlier record whole.
+3. **The warning.** Below the floor every reply of `kexat` carries the line on backups that PRD OQ-165 has for it. While `use_reserve` is not whole, the notice for the owner is open (PRD OQ-149), and `kexat status` says how much of `use_reserve` is left. While the core waits, `kexat status` shows state reason 14, "waiting for free disk space" (ADR 0060), the only reason that comes with `unlocking`. It then also says that freeing some space anywhere on this disk ends the wait and, when kept backup sets exist, that `delete-earlier-backups` can free more once the core serves again.
 4. **`storage_error` only when nothing happened.** The core gives this code only when it knows that nothing was released or sent and that no record was changed. A log entry alone does not count.
 5. **In every other case it closes the connection without a reply.** `kexat` then says by itself that the result is unknown, as ADR 0060 has it for a connection that closes: the reply-withheld code for `http_request`, and `vault_unavailable` for every other call. No new code is needed.
 6. **The 5 seconds end only a wait before the commit.** A request whose commit has not begun after 5 seconds is withdrawn for good and gets `storage_error`. A change whose commit has begun waits for its end. If that takes longer than the 10 seconds that `kexat` waits (SA 4.1), `kexat` says by itself that the result is unknown.
 
 | Moment | Use of a secret | Change, create or import |
 |---|---|---|
-| The commit has not begun: 5 seconds have passed, or another commit returned an error | `storage_error` | `storage_error` |
+| The commit has not begun: 5 seconds have passed, a step before it failed, or another commit returned an error | `storage_error` | `storage_error` |
 | The commit is running after 5 seconds | Withdrawn: `storage_error`, nothing is released | Waits for the end |
 | Its own commit returned an error | `storage_error`, nothing is released | Closed: unknown |
 | Its own commit succeeded, another one returned an error before the reply began | `storage_error`, nothing is released | Closed: unknown |
-| The reply is partly written | Closed: unknown | Closed: unknown |
-| The courier already has it | Closed: unknown. The answer of the server is dropped unread | Does not occur |
+| Another commit returned an error while the reply was partly written | Closed: unknown | Closed: unknown |
+| Another commit returned an error while the courier had the request | Closed: unknown. The answer of the server is dropped unread | Does not occur |
 
 A repeated use that only raises a count (SA 5.5) needs a commit too and is a use in this table.
 
-**What an agent does with "unknown".** The text of `vault_unavailable` in 0.1 says it: look for the record before creating it again, and read its version number before repeating another change (SA 4.12). An agent that ignores this can create a record twice. This is the price of point 5: the check finds out whether the change was stored, and the agent is not told, because the wait can last for hours and a client has to handle an unknown result after a crash in any case.
+**What an agent does with "unknown".** The text of `vault_unavailable` in 0.1 says it: look for the record before creating it again, and read its version number before repeating another change; a delete can be repeated as it was (SA 4.12). An agent that ignores this can create a record twice. This is the price of point 5: the check finds out whether the change was stored, and the agent is not told, because the wait can last for hours and a client has to handle an unknown result after a crash in any case.
 
 **Stated limits.**
 
@@ -386,7 +387,7 @@ A repeated use that only raises a count (SA 5.5) needs a commit too and is a use
 
 **Evidence.** Read at the source on 2026-12-28 unless another date is given.
 
-- VERIFIED (2026-12-27): `SQLITE_FULL` and `SQLITE_IOERR_SHMSIZE` (https://sqlite.org/rescode.html); a WAL database needs its `-shm` and `-wal` files to exist or to be creatable (https://sqlite.org/wal.html).
+- VERIFIED (2026-12-27): `SQLITE_FULL` and `SQLITE_IOERR_SHMSIZE` (https://sqlite.org/rescode.html); a WAL database is opened only when its `-shm` and `-wal` files exist or can be created, unless it is opened as immutable (https://sqlite.org/wal.html).
 - VERIFIED: a checkpoint does not normally shorten the write-ahead log, SQLite overwrites it from the start (https://sqlite.org/wal.html); an APFS volume can have a reserve against "competition from other Volumes" (manual page of `diskutil`); Time Machine saves a local snapshot about every hour and keeps it for 24 hours (https://support.apple.com/en-us/102154).
 - VERIFIED, how others do it: HashiCorp Vault refuses a request that it cannot log to at least one audit device (https://developer.hashicorp.com/vault/docs/audit). SQL Server can let audited actions fail while the audit cannot be written (`FAIL_OPERATION`) and can allocate the audit file in advance (`RESERVE_DISK_SPACE`) (https://learn.microsoft.com/en-us/sql/t-sql/statements/create-server-audit-transact-sql). CockroachDB makes an emergency ballast file at a start by itself (https://www.cockroachlabs.com/docs/stable/cluster-setup-troubleshooting). Elasticsearch blocks writes when a disk is nearly full and lifts the block by itself (https://www.elastic.co/docs/troubleshoot/elasticsearch/fix-watermark-errors).
 - UNVERIFIED until `SA/S-23` has run: which errors a full APFS volume gives at a commit, a close, a reopen and a start; that shortening `use_reserve` frees space there, with and without a snapshot; how much one use needs; whether free space reads below 2 GiB on every full volume; that a try and its 5 seconds together stay under one minute.
@@ -394,7 +395,10 @@ A repeated use that only raises a count (SA 5.5) needs a commit too and is a use
 **Tests.**
 
 - The volume fills up while uses go on: saves are refused below the floor, uses go on, `use_reserve` shrinks by 1 MiB at a time, the notice opens, and every released use has its entry.
-- `use_reserve` is used up: the core waits and releases nothing. Space returns: the core serves again without a restart and within one minute, fills the file up, and only then accepts a save. Filling fails: saves stay refused and uses go on.
+- `use_reserve` is used up: the core waits and releases nothing. Space returns: the core serves again without a restart and within one minute, fills the file up, and only then accepts a save. Filling fails: saves stay refused and uses go on. The volume stays between 1 GiB and the floor: the file is whole again and saves stay refused.
+- Below the floor: a change that was accepted before still gets its delta, and a refusal is in the log.
+- A missing key file and a failed runtime guard with less than 2 GiB free: each shows its own reason, and nothing is tried again.
+- A `restore` that the space check or the owner stops during the wait: the core goes on waiting and serves again when space returns. Three restarts within 10 minutes during the wait: no crash loop is reported.
 - Another program takes each freed MiB at once: the core waits, and no use is released without its entry.
 - `use_reserve` is missing at a start, with space and without. `reserve` is unchanged after each case here, and `use_reserve` after a restore on a full disk.
 - During the wait: every agent call gets `storage_error`; `kexat status` shows reason 14; `restore`, an update and a stop work.
@@ -403,4 +407,4 @@ A repeated use that only raises a count (SA 5.5) needs a commit too and is a use
 - One case for each cell of the table. No case answers `storage_error` when a record was changed or something was sent.
 - Ten tries in one start leave the crash-loop record unchanged.
 
-**Dependents.** SA 4.12, 5.3, 5.5, 7.1 and 8, ADR 0060 (state reason), IMPLEMENTATION_PLAN (`SA/S-23`, the files outside the database), TESTING_STRATEGY 7.4, PRD PD-166 and OQ-196. For 0.2 the full-disk row of SA 8 releases `reserve` at the first error; in 0.1 it stays for a restore and for the two exceptions of the ADR 0059 amendment on a new recovery key.
+**Dependents.** SA 4.12, 5.3, 5.5, 5.7, 7.1 and 8, TM T-084, ADR 0060 (state reason), IMPLEMENTATION_PLAN (`SA/S-23`, the files outside the database), TESTING_STRATEGY 7.4, PRD PD-166 and OQ-196. For 0.2 the full-disk row of SA 8 releases `reserve` at the first error; in 0.1 it stays for a restore and for the two exceptions of the ADR 0059 amendment on a new recovery key.
