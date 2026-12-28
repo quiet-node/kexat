@@ -10,7 +10,15 @@ set -u
 unset CDPATH
 here="$(cd "$(dirname "$0")" && pwd)" || exit 1
 work="$(mktemp -d)" || exit 1
-trap 'rm -rf "$work"' EXIT
+second=
+trap '[ -z "$second" ] || kill "$second" 2> /dev/null; rm -rf "$work"' EXIT
+# The cases run under the sh of the machine. Where that sh cannot name a program that is missing, they run a second
+# time beside it, with the copy under bash, in a process with its own temporary folder.
+copy_shell="${1:-sh}"
+if [ "$copy_shell" = sh ] && [ "$(uname)" != Darwin ]; then
+    sh "$here/test-host.sh" bash > "$work/second" 2>&1 &
+    second=$!
+fi
 cd "$work" || exit 1
 mkdir -p bin scripts Applications Volumes/UTM/UTM.app/Contents/Resources/qemu
 echo app > Volumes/UTM/UTM.app/Contents/Info.plist
@@ -335,10 +343,28 @@ Guest Computer
 "
 typed="$usual"
 script="$work/scripts/host.sh"
+# A name for which there is no stand-in: in the pass under bash, bash 4 or newer calls command_not_found_handle also
+# where the call discards its error text, and the run then ends the test. The function does not see a name that holds
+# a slash, that exec starts or that a program other than bash starts. bash 3.2 of macOS has no such function: there
+# the pinned file and the reading stand.
+export MISSING="$work/missing"
+caught='command_not_found_handle() {
+    printf "%s\n" "$1" >> "$MISSING"
+    printf "%s: command not found\n" "$1" >&2
+    return 127
+}
+export -f command_not_found_handle
+exec /bin/bash --posix "$0" "$@"'
 run() { # the arguments of host.sh. The caller sets the variables of the stand-ins.
     : > "$CALLS"
+    rm -f "$MISSING"
     status=0
-    printf '%s' "$typed" | env HOME="$home" /bin/sh "$script" "$@" > "$work/said" 2>&1 || status=$?
+    if [ "$copy_shell" = bash ]; then
+        printf '%s' "$typed" | env HOME="$home" /bin/bash --posix -c "$caught" "$script" "$@" > "$work/said" 2>&1 || status=$?
+    else
+        printf '%s' "$typed" | env HOME="$home" /bin/sh "$script" "$@" > "$work/said" 2>&1 || status=$?
+    fi
+    [ ! -e "$MISSING" ] || stop "host.sh $* calls a program that has no stand-in: $(head -n 1 "$MISSING")"
     # A command that is not in bin/ was called: a fault of host.sh, whatever the case expects.
     if grep -qi 'not found$' "$work/said"; then
         stop "host.sh $* calls only the commands that the test knows: $(grep -i 'not found$' "$work/said" | head -n 1)"
@@ -351,6 +377,14 @@ with() { # one variable for a stand-in, then the command
     "$@"
     unset "$given"
 }
+if [ "$copy_shell" = bash ]; then
+    new_home
+    awk '{ print } $0 == "export PATH LC_ALL" { print "kexat-new-call 2> /dev/null" }' "$script" > cases/new-call.sh &&
+        [ "$(grep -c '^kexat-new-call' cases/new-call.sh)" = 1 ] || stop 'cannot write the failing cases'
+    answer="$(script="$work/cases/new-call.sh" && run)"
+    [ $? = 1 ] && case $answer in 'FAILED: '*'no stand-in: kexat-new-call') true ;; *) false ;; esac
+    check 'a call with no stand-in ends the test, also when it discards its error text' $?
+fi
 # The calls of curl, hdiutil, ditto and ssh, in order, with the folders of the test cut out.
 changes() {
     grep -E '^(curl|hdiutil|ditto|ssh) ' "$CALLS" | sed -e "s#$home#HOME#g" -e "s#$work#WORK#g"
@@ -427,6 +461,10 @@ prepared() { # a home in which "before" has run and the disk image is deleted
 # refusal says how to start again if, and only if, this run has made what a second start refuses.
 # The last run, in which nothing failed, ends with the status $good. Sets "used" to the tools that
 # were called.
+# On macOS a run of host.sh takes several times as long as on Linux, and one run for each call does not fit the time
+# limit of the job (ADR 0054). There a tool fails at its calls 1, 11, 21 and so on. Linux fails each call.
+step=1 left=0 # left counts the calls that no run made to fail
+[ "$(uname)" != Darwin ] || step=10
 tools_fail() { # the command that makes the home ready again, then the arguments of host.sh
     ready="$1"; shift; used=""
     case "$1" in
@@ -435,13 +473,14 @@ tools_fail() { # the command that makes the home ready again, then the arguments
         after) trace=none way=none ;;
     esac
     while IFS='|' read -r tool words; do
-        n=1 wrong=""
+        n=1 wrong="" runs=0
         while :; do
             "$ready"
             : > "$work/count"
             with "NTH_FAILS=$tool $n" run "$@"
             read -r count < "$work/count" || count=0
             [ "$count" -ge "$n" ] || break
+            runs=$((runs + 1))
             again=no
             ! grep -qE 'STOP: .* again, first ' "$work/said" || again=yes
             stopped '' && tail -n 1 "$work/said" | grep -qE "STOP: .*($words)" &&
@@ -449,12 +488,16 @@ tools_fail() { # the command that makes the home ready again, then the arguments
                 [ "$(find "$home" | LC_ALL=C sort | grep -v '/F3-S3-output.txt$')" = "$(grep -v '/F3-S3-output.txt$' "$work/then")" ] &&
                 ! ls "$home" | grep -q '^answers' &&
                 if [ -e "$home/$trace" ]; then stopped "$way"; else [ "$again" = no ]; fi || wrong="$wrong $n"
-            n=$((n + 1))
+            n=$((n + step))
         done
         [ "$n" -gt 1 ] || continue
         used="$used $tool"
+        # The last run failed nothing, so "count" holds all the calls that a run makes of the tool.
+        left=$((left + count - runs))
+        tried="each of its $((n - 1)) calls of $tool"
+        [ "$step" -eq 1 ] || tried="$runs of its $count calls of $tool (1, 11, 21 and so on; Linux fails each)"
         [ -z "$wrong" ] && [ "$status" -eq "$good" ] && ! grep -q 'STOP: ' "$work/said"
-        check "$1 stops at each of its $((n - 1)) calls of $tool when that call fails, and does nothing after it${wrong:+, but not at call$wrong}" $?
+        check "$1 stops at $tried when that call fails, and does nothing after it${wrong:+, but not at call$wrong}" $?
     done << 'EOF'
 awk|cannot be (read|checked|noted|compared)|cannot read |not every file arrived whole|table of the answer sheet cannot be made
 cat|cannot read |cannot be shown|something else than the results|table of the answer sheet cannot be made
@@ -1037,8 +1080,11 @@ for n in 1 2 3 7 8 17 19 20 21; do
 done
 grep -q 'by eye.* remain' "$work/said" && ! grep -q 'answer: .' "$home/answers.txt"
 check "after says that the rows for a person remain, and answers none" $?
-# The table of CLEANUP.md and the sheet have the same rows.
-[ "$(sed -n 's/^| \([0-9][0-9]*\) | \([^|]*\) |.*/\1|\2/p' "$here/CLEANUP.md" | sed 's/ *$//' | head -n 21)" = "$(sed -n "/^rows() {/,/^}/p" "$here/host.sh" | sed -n 's/^\([0-9]*|[^|]*\)|.*/\1/p')" ]
+# The table of CLEANUP.md and the sheet have the same rows. Each list is read into a variable first: bash 3.2 of macOS
+# expands the braces of a "$( )" that stands inside quotes in the arguments of a command.
+table="$(sed -n 's/^| \([0-9][0-9]*\) | \([^|]*\) |.*/\1|\2/p' "$here/CLEANUP.md" | sed 's/ *$//' | head -n 21)"
+sheet="$(sed -n "/^rows() {/,/^}/p" "$here/host.sh" | sed -n 's/^\([0-9]*|[^|]*\)|.*/\1/p')"
+[ -n "$table" ] && [ "$table" = "$sheet" ]
 check "the rows of the sheet are those of CLEANUP.md section 3" $?
 first="$(cat "$home/state-after.txt" "$home/answers.txt")"
 run after
@@ -1270,6 +1316,21 @@ stopped 'verify-clean.sh is missing'
 check "after stops when verify-clean.sh is missing" $?
 mv scripts/kept scripts/verify-clean.sh
 
+if [ "$(uname)" = Darwin ]; then
+    echo "not on macOS: $left calls of tools were not made to fail here; Linux fails every one of them. Reason: the time limit of the job (ADR 0054)."
+else
+    [ "$left" -eq 0 ]
+    check 'every call of a tool was made to fail: the sampling of macOS is off here' $?
+fi
+if [ -n "$second" ]; then
+    wait "$second"
+    second_status=$?
+    second=
+    echo '---- the second pass, the copy under bash ----'
+    cat "$work/second"
+    [ "$second_status" -eq 0 ]
+    check 'the second pass, the copy under bash, passed' $?
+fi
 if [ "$failures" -ne 0 ]; then
     echo "$failures checks failed"
     exit 1

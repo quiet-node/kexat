@@ -12,8 +12,8 @@
 | Files it reads | It opens no existing file. It only asks whether `flag_check.c` exists in `OUT_DIR` (:2147) |
 | Files it writes | In `OUT_DIR`: a test file with a random name, which it deletes again (`src/tempfile.rs` :87), `flag_check.c`, the object files and the library |
 | Environment variables it reads | See below |
-| Network | None in the package |
-| Generated source text | `src/target/generated.rs`, a table of names of targets. The package does not hold the generator (:1-2 of that file). The file equals, by SHA-256, the one in the repository `rust-lang/cc-rs` at commit `9eb04d23fd1289713d97ec204460b193c40e68de`, which the package names and which carries the tag `cc-v1.15.0`. That shows only that the published package equals the repository |
+| Network | None in the package. A tool in front of the compiler can use it, see the findings |
+| Generated source text | `src/target/generated.rs`, a table of names of targets. The package does not hold the generator (:1-2 of that file). The file equals, by SHA-256, the one in the repository `rust-lang/cc-rs` at commit `9eb04d23fd1289713d97ec204460b193c40e68de`, which the package names and which carries the tag `cc-v1.15.0`. That shows only that these two files are equal, and nothing about the rest of the package |
 
 ## Programs
 
@@ -29,17 +29,18 @@ All three programs are found through `PATH`. The package starts no shell.
 
 ## Environment variables
 
-The table names the variables that a native C build for macOS can ask for. "Four spellings" is explained in [README.md](README.md#how-to-read-a-record).
+The table names the variables whose values `cc` itself uses in the covered build and, in its last row, variables that nobody sets there and that `cc` looks for. It looks for `CC_KNOWN_WRAPPER_CUSTOM` only when `CC` or `AR` is set, and for `CC_SHELL_ESCAPED_FLAGS` only when a flags variable is set. It looks for `CARGO_CFG_TARGET_FEATURE` only for the MSVC and GNU compiler families (:3244, :3553), and the covered build uses Clang. The compiler, the archiver and `xcrun` read more variables, which it does not name. "Four spellings" is explained in [README.md](README.md#how-to-read-a-record).
 
 | Set by | Variables |
 |---|---|
-| Cargo | `OUT_DIR`, `OPT_LEVEL`, `DEBUG`, `HOST`, `TARGET`, `CARGO_MANIFEST_DIR`, `CARGO_ENCODED_RUSTFLAGS`, `CARGO_CFG_TARGET_ARCH`, `CARGO_CFG_TARGET_VENDOR`, `CARGO_CFG_TARGET_OS`, `CARGO_CFG_TARGET_ENV`, `CARGO_CFG_TARGET_ABI`, `CARGO_CFG_TARGET_FEATURE` |
+| Cargo | `OUT_DIR`, `OPT_LEVEL`, `DEBUG`, `HOST`, `TARGET`, `CARGO_MANIFEST_DIR`, `CARGO_ENCODED_RUSTFLAGS`, `CARGO_CFG_TARGET_ARCH`, `CARGO_CFG_TARGET_VENDOR`, `CARGO_CFG_TARGET_OS`, `CARGO_CFG_TARGET_ENV`, `CARGO_CFG_TARGET_ABI` |
 | The environment of the build | `PATH` |
 | Nobody, in the build that this record covers | `CC`, `AR`, `CFLAGS`, `CPPFLAGS` and `ARFLAGS`, four spellings each; `SDKROOT`, `MACOSX_DEPLOYMENT_TARGET`, `RUSTC_WRAPPER`, `CC_KNOWN_WRAPPER_CUSTOM`, `CC_SHELL_ESCAPED_FLAGS`, `CRATE_CC_NO_DEFAULTS`, `CC_FORCE_DISABLE`, `CC_ENABLE_DEBUG_OUTPUT`, `CARGO_TRIM_PATHS_SCOPE`, `CARGO_TRIM_PATHS_REMAP` |
 
 ## Findings for ticket #221
 
 - **The environment decides what is built.** Variables of the last row can replace the compiler, the archiver and the SDK and can add flags after those of the build script (:3106-3107, :3164-3171), mostly without a warning. The programs that `cc` starts get the variables of the build script too (`src/build_env.rs` :184-187), apart from a few that `cc` sets or removes itself. The environment must therefore hold nothing but listed variables.
+- **A tool in front of the compiler can bring in object files from another machine.** `cc` puts the program that `RUSTC_WRAPPER` names in front of the compiler when its file name, without the extension and in any case of letters, is `sccache`, `cachepot`, `buildcache` or `kache`, so a script named `sccache.sh` counts (:4866-4880). It does this with the default compiler (:4724) and also when `CC` names the compiler, as the path of an existing file or as a command name (:4894-4901, :4956-4959). A comparison of names is therefore no safe check against such a program; only an unset `RUSTC_WRAPPER` is. Cargo sets this variable for a build script from `CARGO_BUILD_RUSTC_WRAPPER` or `build.rustc-wrapper` too. `CC` can name such a tool itself: `cc` knows these four, `ccache`, `distcc` and `icecc`, and one more name from `CC_KNOWN_WRAPPER_CUSTOM` (:4917-4937). Tools of this kind can take compiled files from a shared store or let other machines compile, as the documentation of `sccache`, `distcc` and `icecream` says (read on 2026-12-26). None of these is set in the covered build. An empty `CC` counts as set: it hides the less specific spellings and gives the default compiler (:4888, :5869-5884).
 - **The machine decides the oldest macOS version.** Without `MACOSX_DEPLOYMENT_TARGET`, `cc` passes the version of the installed SDK to the compiler as the oldest macOS version, or 11.0 when `xcrun` gives none (:6091).
 - **Old files in `OUT_DIR` can change the result.** An existing `flag_check.c` is used as it is (:2147-2148). When the old library cannot be deleted, `cc` says nothing (:4136), and the archiver adds to it. A new build folder avoids both.
 - **Values are printed.** `cc` prints the names and the values of variables such as `CC` and `CFLAGS` (:5672-5676), and Cargo keeps this output in a file. No such variable may hold a secret.

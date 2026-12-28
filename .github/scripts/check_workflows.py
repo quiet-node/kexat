@@ -35,9 +35,16 @@ Exit codes: 0 when the rules hold, 1 when one is broken, 2 when the check cannot
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
+
+# -I keeps the folder of this file off the import path. Appended, so nothing in it hides a standard module.
+sys.dont_write_bytecode = True
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+from log_text import quoted  # noqa: E402
 
 GIT_TIMEOUT_SECONDS = 120
 FILE_CAP_BYTES = 1 << 20
@@ -70,7 +77,7 @@ def git(*args):
         raise CheckError(f"git could not run: {err}") from err
     if result.returncode != 0:
         detail = result.stderr.decode("utf-8", "replace").strip()
-        raise CheckError(f"git {args[0]} failed: {detail}")
+        raise CheckError(f"git {args[0]} failed: {quoted(detail)}")
     return result.stdout
 
 
