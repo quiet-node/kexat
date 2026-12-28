@@ -36,6 +36,7 @@ What was done, in enough detail that a maintainer can repeat the run.
 - **Hardware model:** `<model>`
 - **Keyboard:** `<built-in Touch ID or Magic Keyboard with Touch ID, or not applicable>`
 - **Where it ran:** `<host (the separate test account on the owner's Mac) or guest (a disposable local macOS guest, with the guest tool and its version, the output of csrutil status and, where it applies, the words "on a Mac that is not the owner's", without a name), as the plan row is marked (PD-98); or GitHub-hosted runners (PD-131), also for PD-167, with everything that "Recording" in the ADR 0042 amendment of 2026-12-28 lists; for every run on the owner's Mac, in a guest too, also its model and the words that it is one machine>`
+- **Place of each cell:** `<place 1, 2 or 3 of plan section 2.9; for a cell that ran at another place than the one named there, the case of "Choosing the place" in the ADR 0042 amendment of 2026-12-28 that allows it, with the date and link of each start that got no machine>`
 - **Account and spike identity used:** `<the type of account (a Standard account on the host, PD-98), never its name; spike identifier prefix, role accounts, install root, socket paths, keychain identifier; ad hoc signed (PD-47)>`
 - **Guest created fresh and deleted after the run:** `<yes, with both dates, for a guest run (PD-98); not applicable on the host, where no backup is required (PD-98), or on GitHub>`
 - **State of the Mac noted before the run:** `<yes, with the date: the private note of experiments/CLEANUP.md section 2 was written before the run; not applicable for a run on GitHub. The note itself stays out of the repository>`
@@ -64,6 +65,7 @@ The raw results of each step and of each attempt count the criteria ask for (for
 
 - **Result:** `<pass, fail with the named fallback taken, or fail, stop and escalate (plan 2.1 "Outcome"); or "no result yet", which is not a pass, so work that the row gates does not start: only when every other criterion is met and the rule on guest values in experiments/README.md ("Where and how a spike runs") does not allow a pass. A pass beside an open timing part covers the other criteria only>`
 - **Timing part:** `<not applicable; or, for each value that PRD PD-134 (b) names for this row, "open until measured on the owner's Mac in the test account" with its guest value, or the result measured there. Every other guest value goes under the raw outcome, marked as a guest value>`
+- **What a hosted result leaves open:** `<not applicable; or the points of "What a hosted result does not prove" in the ADR 0042 amendment of 2026-12-28 that matter for this row>`
 - **Fallback taken:** `<none, or the fallback from the row's Fallback cell>`
 - **ADR amendment accepted (by the maintainers or, for an engineering matter, the CTO session) before the dependent work package starts:** `<not applicable, or the ADR, amendment date and acceptance (plan 2.1 "Outcome"; plan 2.7)>`
 - **Pre-approved by:** `<the ADR or PD row that pre-approved the fallback; if none, the fallback is not taken and the work stops (AGENTS.md section 6); write the ADR or PRD section 21 entry raised instead>`

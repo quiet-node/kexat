@@ -2,7 +2,8 @@
 # Test of the cleanup guide. It runs verify-clean.sh with stand-ins for the macOS
 # commands it calls, and checks that the table of CLEANUP.md, its steps, the row
 # numbers in verify-clean.sh and the evidence field of TEMPLATE.md belong together,
-# that the repaired faults of the guide stay repaired, and that the older reports send
+# that the repaired faults of the guide stay repaired, that the sentences on where a row
+# runs and on what stays out of public view are there, and that the older reports send
 # their reader through the guide. test-check-report.sh tests the check of the report.
 # Whether the table names every place, and whether a step works on a Mac, is for a
 # reader. It needs a POSIX shell with mktemp, and the command locale with C.UTF-8 or
@@ -101,7 +102,8 @@ says() {
 }
 
 # Prints each repaired finding of #254 that is back in the guide in folder $1, as far
-# as fixed words show it, and each spike name that README.md and section 5 do not share.
+# as fixed words show it, each sentence on where a row runs and on what stays out of
+# public view that is missing, and each spike name that README.md and section 5 do not share.
 repair_faults() {
     guide="$1/CLEANUP.md"
     for row in 1 2 3 4 6 8 9 10 11 12 13 14 15 16 17 18 19 21; do
@@ -139,6 +141,13 @@ repair_faults() {
         echo "TEMPLATE.md does not keep a failing fuzz input out of the report"
     part "$guide" '### 4.21 ' | grep -qF 'what condition 8 of the ADR 0042 amendment of 2026-12-28 keeps out' ||
         echo "step 4.21 does not take a failing fuzz input out of the report"
+    part "$guide" '### 4.21 ' | grep -qF "each file of the spike's folder and its file name" ||
+        echo "step 4.21 does not cover every file that the pull request publishes"
+    part "$guide" '### 4.20 ' | grep -qF 'the log, the annotations, the job summary, the artifacts and the caches' ||
+        echo "step 4.20 does not name every public output of a run"
+    grep -qF '**Place of each cell:**' "$1/TEMPLATE.md" || echo "TEMPLATE.md does not ask for the place of each cell"
+    grep -qF '**What a hosted result leaves open:**' "$1/TEMPLATE.md" ||
+        echo "TEMPLATE.md does not ask what a hosted result leaves open"
     for name in invalid.kexat.spike _kxspike _kxspike-parse _kxspike-courier; do
         part "$guide" '## 5. ' | grep -qE -- "-[pa] $name( |\$)" || echo "section 5 does not pass $name"
         grep -qF -- "\`$name\`" "$1/README.md" || echo "README.md does not name $name"
@@ -346,6 +355,10 @@ if [ -z "$faults" ]; then
     expect_fault "an end check that the run can have changed" '/^## 5\. /,$s/fetched and compared after the run/fetched before the run/' CLEANUP.md
     expect_fault "a comparison with any result" 's/only exit status 0 is accepted/look at the exit status/' CLEANUP.md
     expect_fault "a last check that lets a failing input through" 's/what condition 8 of the ADR 0042/what the ADR 0042/' CLEANUP.md
+    expect_fault "a last check of the report alone" "s/each file of the spike's folder and its file name/each report/" CLEANUP.md
+    expect_fault "a run whose annotations nobody reads" 's/the log, the annotations, the job summary, the artifacts/the log, the artifacts/' CLEANUP.md
+    expect_fault "a template without the place of a cell" '/^- \*\*Place of each cell:/d' TEMPLATE.md
+    expect_fault "a template that is silent on a hosted result" '/^- \*\*What a hosted result leaves open:/d' TEMPLATE.md
     expect_fault "a script that differs and is run" 's/^Only exit status 0 is accepted/Look at the exit status/' CLEANUP.md
     for script in host.sh verify-clean.sh check-report.sh; do
         expect_fault "an old value of $script" "/^[0-9a-f]\\{64\\}  $script\$/s/^......../00000000/" CLEANUP.md
