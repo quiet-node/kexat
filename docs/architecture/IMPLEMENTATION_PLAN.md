@@ -622,7 +622,7 @@ The places are those of 2.1, "Order of places": 1, a GitHub-hosted macOS machine
 - **No machine.** The two passes of F5/SP-11 are reviews by a reader.
 - **Installed product.** Where the production part of a row marked "P0 then production" needs the installed product, that part runs at place 2, except a timing part of PD-134, which is measured at place 3: the product refuses to install while FileVault is off, and its setup stops while automatic login is on (ADR 0059 items 2 and 20). That FileVault can be on in a virtual Mac is UNVERIFIED (QA/S-1).
 - **First run.** SA/S-32 runs before every other row at place 1. No other row runs there before its item (4) has passed, and no other cell with a role account before its items (1) and (2) have passed on that label. "Choosing the place" in the ADR 0042 amendment of 2026-12-28 says which cells may run at place 2 until then.
-- **Another person's Mac.** A Gate or Decides result from there is repeated in a guest on the owner's Mac before the release (ADR 0042 amendment of 2026-12-28). A cell that dumps or searches memory never runs there (second amendment of that day).
+- **Another person's Mac.** A Gate or Decides result from there is repeated in a guest on the owner's Mac before the release (ADR 0042 amendment of 2026-12-28). No memory dump is made there (second amendment of that day); searching memory without a dump is open as PRD OQ-206.
 
 ---
 
