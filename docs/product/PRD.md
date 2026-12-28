@@ -1414,9 +1414,9 @@ Every discovery decision, accepted proposal and decision made after discovery ma
 | PD-152 Tests of spike code on hosted runners (read with PD-98) | CON-07, NFR-12, PD-98, PD-140 |
 | PD-153 Release test and environment variables of the published derivation script | CON-07, PD-139, PD-143, PD-145 |
 | PD-162 A new recovery key in 0.1 while the Mac still works | FR-33, FR-38, FS-04, CON-07, PD-19, PD-20, PD-108, PD-110, AC-35, AC-73, AC-97, OQ-195 |
-| PD-163 An import replaces only what the owner ticks | AC-80, AC-81, OQ-142, OQ-143, OQ-168 |
+| PD-163 An import replaces only what the owner ticks | AC-80, OQ-142, OQ-143, PD-168 |
 | PD-164 Website names are never converted | CON-07, AC-93, PD-25, PD-88 |
-| PD-168 One changed record does not stop an import | AC-80, AC-81, OQ-126, OQ-142, PD-163 |
+| PD-168 One changed record does not stop an import | AC-81, OQ-126, OQ-142, OQ-168, PD-163 |
 
 | Discovery open question (section 8) | Carried as |
 |---|---|
