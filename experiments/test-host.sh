@@ -8,10 +8,18 @@
 # expects of them, and the faults that the cases name.
 set -u
 unset CDPATH
-here="$(cd "$(dirname "$0")" && pwd)" || exit 2
-work="$(mktemp -d)" || exit 2
-trap 'rm -rf "$work"' EXIT
-cd "$work" || exit 2
+here="$(cd "$(dirname "$0")" && pwd)" || exit 1
+work="$(mktemp -d)" || exit 1
+second=
+trap '[ -z "$second" ] || kill "$second" 2> /dev/null; rm -rf "$work"' EXIT
+# The cases run under the sh of the machine. Where that sh cannot name a program that is missing, they run a second
+# time beside it, with the copy under bash, in a process with its own temporary folder.
+copy_shell="${1:-sh}"
+if [ "$copy_shell" = sh ] && [ "$(uname)" != Darwin ]; then
+    sh "$here/test-host.sh" bash > "$work/second" 2>&1 &
+    second=$!
+fi
+cd "$work" || exit 1
 mkdir -p bin scripts Applications Volumes/UTM/UTM.app/Contents/Resources/qemu
 echo app > Volumes/UTM/UTM.app/Contents/Info.plist
 echo firmware > Volumes/UTM/UTM.app/Contents/Resources/qemu/hppa-firmware.img
@@ -27,13 +35,41 @@ check() { # description, status of the test
     fi
 }
 
+# ---- The stops before a script starts (PRD PD-152). Each ends the test with exit 1. ----
+stop() { # what is wrong
+    printf 'FAILED: %s\n' "$1"
+    exit 1
+}
+stood() { # path, the whole text that it must hold
+    [ -n "$2" ] && printf '%s\n' "$2" | cmp -s - "$1" && [ -x "$1" ] ||
+        stop "not the stand-in that the test wrote: $1"
+}
+written() { # path, text. Writes a program, and ends the test unless the file holds just that.
+    printf '%s\n' "$2" > "$1" && chmod +x "$1" || stop "cannot write the stand-in: $1"
+    stood "$1" "$2"
+}
+filed() { # path; the text is the input
+    body="$(cat)" && [ -n "$body" ] || stop "no text for the stand-in: $1"
+    written "$1" "$body"
+}
+temporary() { # the TMPDIR of a shell
+    case $1 in "$work"/?*) [ -d "$1" ] && return ;; esac
+    stop "a shell would keep temporary files outside the folder of the test: $1"
+}
+# Every shell that the test starts gets this TMPDIR. bash 3.2 of macOS does not use it for here-documents:
+# those go to the temporary folder of the system.
+mkdir "$work/tmpdir" && TMPDIR="$work/tmpdir" && export TMPDIR || stop 'no folder for temporary files'
+temporary "$(/bin/sh -c 'printf %s "${TMPDIR-}"')"
+
 # ---- The copy ----
 # Three lines differ: the PATH, where a disk image is mounted, and where an installed UTM lies.
 sed -e "s#^PATH=.*#PATH=$work/bin#" -e 's#/\^\\/Volumes\\//#/\\/Volumes\\//#' \
     -e "s# /Applications/UTM.app; do\$# $work/Applications/UTM.app; do#" "$here/host.sh" > scripts/host.sh
-[ "$(diff "$here/host.sh" scripts/host.sh | grep -c '^>')" = 3 ] && [ "$(grep -c 'PATH=' scripts/host.sh)" = 1 ] &&
+[ "$(diff "$here/host.sh" scripts/host.sh | grep -c '^>')" = 3 ] &&
+    [ "$(diff "$here/host.sh" scripts/host.sh | grep -c '^<')" = 3 ] && [ "$(grep -c 'PATH=' scripts/host.sh)" = 1 ] &&
     grep -qx "PATH=$work/bin" scripts/host.sh && ! grep -q 'command -p' scripts/host.sh &&
-    [ "$(grep -v '^ *#' scripts/host.sh | grep -oE '/(usr|bin|sbin|opt)/[^ "]*')" = /bin/sh ]
+    [ "$(grep -v '^ *#' scripts/host.sh | grep -oE '/(usr|bin|sbin|opt)/[^ "]*')" = /bin/sh ] &&
+    [ "$(grep -cF "$work/Applications/UTM.app; do" scripts/host.sh)" = 1 ] && [ "$(grep -cF '/\/Volumes\//' scripts/host.sh)" = 1 ]
 check "the copy differs from host.sh in the three lines for the test, and finds commands only in bin/" $?
 # Otherwise the copy could reach the real commands of the machine.
 [ "$failures" -eq 0 ] || exit 1
@@ -44,7 +80,7 @@ check "the copy differs from host.sh in the three lines for the test, and finds 
 # and then fails: only its exit status tells. At its end it notes this among the calls, and puts
 # the names in the home into the file "then", so that a case can tell what came later. The shell
 # itself counts, so that it adds no call.
-cat > counted <<'EOF'
+filed counted <<'EOF'
 if [ "${NTH_FAILS%% *}" = "$tool" ]; then
     calls=0
     [ ! -s "$WORK/count" ] || read -r calls < "$WORK/count"
@@ -56,18 +92,22 @@ if [ "${NTH_FAILS%% *}" = "$tool" ]; then
     fi
 fi
 EOF
+[ -x counted ] || stop 'the lines that count the calls are missing'
 for tool in awk cat dirname grep head mkdir sed sort tail tr wc; do
-    printf '#!/bin/sh\ntool=%s real="%s"\n. "$WORK/counted"\nexec "$real" "$@"\n' "$tool" "$(command -v "$tool")" > "bin/$tool"
-    chmod +x "bin/$tool"
+    real="$(command -v "$tool")"
+    case $real in /*) ;; *) stop "no program behind the stand-in of $tool" ;; esac
+    written "bin/$tool" "$(printf '#!/bin/sh\ntool=%s real="%s"\n. "$WORK/counted"\nexec "$real" "$@"\n' "$tool" "$real")"
 done
 
 # ---- Stand-ins. Each notes its call. ----
 # It fails without a word if FAILS is a pattern of the call, and after its work if FAILS_LATE is.
 macos=pbcopy
-stub() {
+stub() { # the name; the body is the input
     macos="$macos|$1"
-    { printf '#!/bin/sh\nPATH=/usr/bin:/bin\necho "%s $*" >> "$CALLS"\n[ -z "${FAILS-}" ] || case "%s $*" in $FAILS) exit 1 ;; esac\n[ -z "${FAILS_LATE-}" ] || case "%s $*" in $FAILS_LATE) trap "exit 1" 0 ;; esac\n' "$1" "$1" "$1"; cat; } > "$work/bin/$1"
-    chmod +x "$work/bin/$1"
+    body="$(cat)" && [ -n "$body" ] || stop "no body for the stand-in of $1"
+    header="$(printf '#!/bin/sh\nPATH=/usr/bin:/bin\necho "%s $*" >> "$CALLS"\n[ -z "${FAILS-}" ] || case "%s $*" in $FAILS) exit 1 ;; esac\n[ -z "${FAILS_LATE-}" ] || case "%s $*" in $FAILS_LATE) trap "exit 1" 0 ;; esac\n' "$1" "$1" "$1")"
+    written "$work/bin/$1" "$header
+$body"
 }
 # Two of them are the real tools.
 stub cmp <<'EOF'
@@ -230,12 +270,65 @@ stub defaults <<'EOF'
 echo "${UTM_VERSION-5.0.9}"
 exit "${DEFAULTS-0}"
 EOF
-cat > scripts/verify-clean.sh <<'EOF'
+filed scripts/verify-clean.sh <<'EOF'
 echo "verify-clean.sh $*" >> "$CALLS"
 echo "summary of the stand-in"
 [ -z "${REVIEW-}" ] || echo "REVIEW: $REVIEW"
 exit "${VERIFY-3}"
 EOF
+[ -x scripts/verify-clean.sh ] || stop 'the stand-in of verify-clean.sh is missing'
+copies() { # a folder. It gets the copy of host.sh and the stand-in that lies beside it.
+    cp scripts/host.sh scripts/verify-clean.sh "$1" && cmp -s scripts/host.sh "$1/host.sh" &&
+        cmp -s scripts/verify-clean.sh "$1/verify-clean.sh" || stop "the copies in $1 are not whole"
+}
+set -- "$work"/bin/*
+[ $# -eq 36 ] || stop 'bin/ does not hold the 36 stand-ins of the test'
+
+# The hostile package with an absolute path names one inside the folder of the test, so that a
+# host.sh that writes it all the same writes there.
+absolute="s#^FILE .*/05-fda#FILE $work/kexat-screen/05-fda#"
+redirect_stays() { # the edit of that case
+    case "$(echo 'FILE kexat-screen/05-fda-probe.txt' | sed "$1")" in
+        "FILE $work/kexat-screen/05-fda-probe.txt") ;;
+        *) stop "the path of the hostile case leaves the folder of the test: $1" ;;
+    esac
+}
+redirect_stays "$absolute"
+
+# Each stop, shown on a case that must end the test.
+stops() { # what is shown, then the command
+    what="$1"
+    shift
+    answer="$("$@")"
+    [ $? = 1 ] && case $answer in FAILED:*) true ;; *) false ;; esac
+    check "$what" $?
+}
+mkdir cases && : > cases/empty && printf '#!/bin/sh\nexit' > cases/cut && chmod +x cases/empty cases/cut ||
+    stop 'cannot write the failing cases'
+whole="$(printf '#!/bin/sh\nexit 0')"
+stops 'a missing stand-in ends the test' stood cases/missing "$whole"
+stops 'an empty stand-in ends the test' stood cases/empty "$whole"
+stops 'a stand-in that is cut short ends the test' stood cases/cut "$whole"
+stops 'an absolute path outside the folder of the test ends it' redirect_stays 's#^FILE .*/05-fda#FILE /kexat-screen/05-fda#'
+stops 'a folder for temporary files outside that of the test ends it' temporary /tmp
+# host.sh is the one whose commands were read against the stand-ins (F3-S3/checked.sh).
+. "$here/F3-S3/checked.sh" || exit 1
+pinned "$here" "$CHECKED_HOST" host.sh
+mkdir changed && cp "$here/host.sh" changed/ && echo 'kexat-new-call 2> /dev/null' >> changed/host.sh ||
+    stop 'cannot write the failing cases'
+stops 'a changed host.sh ends the test' pinned changed "$CHECKED_HOST" host.sh
+# A second net behind it: the lines of host.sh that name PATH or a folder of programs.
+filed named <<'NAMED'
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH LC_ALL
+    checked="$(/bin/sh "$here/verify-clean.sh" -p invalid.kexat.spike -r '/Library/Application Support/KexatSpike' -a _kxspike -a _kxspike-parse -a _kxspike-courier 2>&1)"
+NAMED
+named_lines "$here/host.sh" | cmp -s - named
+check 'the lines of host.sh that name a path are the listed ones' $?
+{ cat "$here/host.sh" && echo 'PATH+=:/bin'; } > changed/path || stop 'cannot write the failing cases'
+! named_lines changed/path | cmp -s - named
+check 'a further line that adds to the PATH of host.sh is refused' $?
+[ "$failures" -eq 0 ] || exit 1
 
 # ---- How a case runs ----
 number=0
@@ -250,13 +343,31 @@ Guest Computer
 "
 typed="$usual"
 script="$work/scripts/host.sh"
+# A name for which there is no stand-in: in the pass under bash, bash 4 or newer calls command_not_found_handle also
+# where the call discards its error text, and the run then ends the test. The function does not see a name that holds
+# a slash, that exec starts or that a program other than bash starts. bash 3.2 of macOS has no such function: there
+# the pinned file and the reading stand.
+export MISSING="$work/missing"
+caught='command_not_found_handle() {
+    printf "%s\n" "$1" >> "$MISSING"
+    printf "%s: command not found\n" "$1" >&2
+    return 127
+}
+export -f command_not_found_handle
+exec /bin/bash --posix "$0" "$@"'
 run() { # the arguments of host.sh. The caller sets the variables of the stand-ins.
     : > "$CALLS"
+    rm -f "$MISSING"
     status=0
-    printf '%s' "$typed" | env HOME="$home" /bin/sh "$script" "$@" > "$work/said" 2>&1 || status=$?
+    if [ "$copy_shell" = bash ]; then
+        printf '%s' "$typed" | env HOME="$home" /bin/bash --posix -c "$caught" "$script" "$@" > "$work/said" 2>&1 || status=$?
+    else
+        printf '%s' "$typed" | env HOME="$home" /bin/sh "$script" "$@" > "$work/said" 2>&1 || status=$?
+    fi
+    [ ! -e "$MISSING" ] || stop "host.sh $* calls a program that has no stand-in: $(head -n 1 "$MISSING")"
     # A command that is not in bin/ was called: a fault of host.sh, whatever the case expects.
     if grep -qi 'not found$' "$work/said"; then
-        check "host.sh $* calls only the commands that the test knows: $(grep -i 'not found$' "$work/said" | head -n 1)" 1
+        stop "host.sh $* calls only the commands that the test knows: $(grep -i 'not found$' "$work/said" | head -n 1)"
     fi
 }
 with() { # one variable for a stand-in, then the command
@@ -266,6 +377,14 @@ with() { # one variable for a stand-in, then the command
     "$@"
     unset "$given"
 }
+if [ "$copy_shell" = bash ]; then
+    new_home
+    awk '{ print } $0 == "export PATH LC_ALL" { print "kexat-new-call 2> /dev/null" }' "$script" > cases/new-call.sh &&
+        [ "$(grep -c '^kexat-new-call' cases/new-call.sh)" = 1 ] || stop 'cannot write the failing cases'
+    answer="$(script="$work/cases/new-call.sh" && run)"
+    [ $? = 1 ] && case $answer in 'FAILED: '*'no stand-in: kexat-new-call') true ;; *) false ;; esac
+    check 'a call with no stand-in ends the test, also when it discards its error text' $?
+fi
 # The calls of curl, hdiutil, ditto and ssh, in order, with the folders of the test cut out.
 changes() {
     grep -E '^(curl|hdiutil|ditto|ssh) ' "$CALLS" | sed -e "s#$home#HOME#g" -e "s#$work#WORK#g"
@@ -342,6 +461,10 @@ prepared() { # a home in which "before" has run and the disk image is deleted
 # refusal says how to start again if, and only if, this run has made what a second start refuses.
 # The last run, in which nothing failed, ends with the status $good. Sets "used" to the tools that
 # were called.
+# On macOS a run of host.sh takes several times as long as on Linux, and one run for each call does not fit the time
+# limit of the job (ADR 0054). There a tool fails at its calls 1, 11, 21 and so on. Linux fails each call.
+step=1 left=0 # left counts the calls that no run made to fail
+[ "$(uname)" != Darwin ] || step=10
 tools_fail() { # the command that makes the home ready again, then the arguments of host.sh
     ready="$1"; shift; used=""
     case "$1" in
@@ -350,13 +473,14 @@ tools_fail() { # the command that makes the home ready again, then the arguments
         after) trace=none way=none ;;
     esac
     while IFS='|' read -r tool words; do
-        n=1 wrong=""
+        n=1 wrong="" runs=0
         while :; do
             "$ready"
             : > "$work/count"
             with "NTH_FAILS=$tool $n" run "$@"
             read -r count < "$work/count" || count=0
             [ "$count" -ge "$n" ] || break
+            runs=$((runs + 1))
             again=no
             ! grep -qE 'STOP: .* again, first ' "$work/said" || again=yes
             stopped '' && tail -n 1 "$work/said" | grep -qE "STOP: .*($words)" &&
@@ -364,12 +488,16 @@ tools_fail() { # the command that makes the home ready again, then the arguments
                 [ "$(find "$home" | LC_ALL=C sort | grep -v '/F3-S3-output.txt$')" = "$(grep -v '/F3-S3-output.txt$' "$work/then")" ] &&
                 ! ls "$home" | grep -q '^answers' &&
                 if [ -e "$home/$trace" ]; then stopped "$way"; else [ "$again" = no ]; fi || wrong="$wrong $n"
-            n=$((n + 1))
+            n=$((n + step))
         done
         [ "$n" -gt 1 ] || continue
         used="$used $tool"
+        # The last run failed nothing, so "count" holds all the calls that a run makes of the tool.
+        left=$((left + count - runs))
+        tried="each of its $((n - 1)) calls of $tool"
+        [ "$step" -eq 1 ] || tried="$runs of its $count calls of $tool (1, 11, 21 and so on; Linux fails each)"
         [ -z "$wrong" ] && [ "$status" -eq "$good" ] && ! grep -q 'STOP: ' "$work/said"
-        check "$1 stops at each of its $((n - 1)) calls of $tool when that call fails, and does nothing after it${wrong:+, but not at call$wrong}" $?
+        check "$1 stops at $tried when that call fails, and does nothing after it${wrong:+, but not at call$wrong}" $?
     done << 'EOF'
 awk|cannot be (read|checked|noted|compared)|cannot read |not every file arrived whole|table of the answer sheet cannot be made
 cat|cannot read |cannot be shown|something else than the results|table of the answer sheet cannot be made
@@ -597,7 +725,8 @@ home="$work/none"
 run before
 stopped 'does not exist' && [ ! -e "$home" ]
 check "before stops when the account has no home folder" $?
-cp -R scripts 'scripts [1]'
+mkdir 'scripts [1]' || stop 'no folder with brackets in its name'
+copies 'scripts [1]'
 mkdir 'home [1]'
 new_home
 script="$work/scripts [1]/host.sh"
@@ -876,7 +1005,7 @@ done << 'EOF'
 an unexpected name|unexpected name: kexat-screen/notes.txt|edit 's#^FILE .*/05-fda-probe.txt#FILE kexat-screen/notes.txt#'
 a "._" file|unexpected name: |edit 's#/05-fda#/._05-fda#'
 a path with ".."|unexpected name: |edit 's#^FILE .*/05-fda#FILE kexat-screen/../05-fda#'
-an absolute path|unexpected name: /|edit 's#^FILE .*/05-fda#FILE /kexat-screen/05-fda#'
+an absolute path|unexpected name: /|edit "$absolute"
 more behind a name|unexpected name: |edit 's#/05-fda-probe.txt$#& x#'
 a name twice|twice: kexat-screen/06-fda-check.txt|edit 's#/05-fda-probe#/06-fda-check#'
 an empty file|empty: kexat-screen/05-fda-probe.txt|edit '/05-fda-probe/{n;d;}'
@@ -951,8 +1080,11 @@ for n in 1 2 3 7 8 17 19 20 21; do
 done
 grep -q 'by eye.* remain' "$work/said" && ! grep -q 'answer: .' "$home/answers.txt"
 check "after says that the rows for a person remain, and answers none" $?
-# The table of CLEANUP.md and the sheet have the same rows.
-[ "$(sed -n 's/^| \([0-9][0-9]*\) | \([^|]*\) |.*/\1|\2/p' "$here/CLEANUP.md" | sed 's/ *$//' | head -n 21)" = "$(sed -n "/^rows() {/,/^}/p" "$here/host.sh" | sed -n 's/^\([0-9]*|[^|]*\)|.*/\1/p')" ]
+# The table of CLEANUP.md and the sheet have the same rows. Each list is read into a variable first: bash 3.2 of macOS
+# expands the braces of a "$( )" that stands inside quotes in the arguments of a command.
+table="$(sed -n 's/^| \([0-9][0-9]*\) | \([^|]*\) |.*/\1|\2/p' "$here/CLEANUP.md" | sed 's/ *$//' | head -n 21)"
+sheet="$(sed -n "/^rows() {/,/^}/p" "$here/host.sh" | sed -n 's/^\([0-9]*|[^|]*\)|.*/\1/p')"
+[ -n "$table" ] && [ "$table" = "$sheet" ]
 check "the rows of the sheet are those of CLEANUP.md section 3" $?
 first="$(cat "$home/state-after.txt" "$home/answers.txt")"
 run after
@@ -1119,7 +1251,7 @@ check "after never shows what the clipboard holds" $?
 # The scripts in a folder of the home, as CLEANUP.md section 2 fetches them.
 fetched
 mkdir "$home/kexat-scripts.abc123"
-cp scripts/host.sh scripts/verify-clean.sh "$home/kexat-scripts.abc123"
+copies "$home/kexat-scripts.abc123"
 echo x > "$home/kexat-scripts.abc123/check-report.sh"
 script="$home/kexat-scripts.abc123/host.sh"
 run after
@@ -1139,7 +1271,7 @@ for file in $left_out; do
     check "after names a file whose name goes on with a line break after $file" $?
 done
 fetched
-cp scripts/host.sh scripts/verify-clean.sh "$home"
+copies "$home"
 script="$home/host.sh"
 run after
 stopped 'folder of their own' && never find
@@ -1184,6 +1316,21 @@ stopped 'verify-clean.sh is missing'
 check "after stops when verify-clean.sh is missing" $?
 mv scripts/kept scripts/verify-clean.sh
 
+if [ "$(uname)" = Darwin ]; then
+    echo "not on macOS: $left calls of tools were not made to fail here; Linux fails every one of them. Reason: the time limit of the job (ADR 0054)."
+else
+    [ "$left" -eq 0 ]
+    check 'every call of a tool was made to fail: the sampling of macOS is off here' $?
+fi
+if [ -n "$second" ]; then
+    wait "$second"
+    second_status=$?
+    second=
+    echo '---- the second pass, the copy under bash ----'
+    cat "$work/second"
+    [ "$second_status" -eq 0 ]
+    check 'the second pass, the copy under bash, passed' $?
+fi
 if [ "$failures" -ne 0 ]; then
     echo "$failures checks failed"
     exit 1

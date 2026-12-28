@@ -51,11 +51,18 @@ Exit codes: 0 when nothing is found, 1 when a secret is found or a file cannot b
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
 import threading
 from collections import Counter
+
+# -I keeps the folder of this file off the import path. Appended, so nothing in it hides a standard module.
+sys.dont_write_bytecode = True
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+from log_text import quoted  # noqa: E402
 
 GIT_TIMEOUT_SECONDS = 120
 FILE_CAP_BYTES = 8 << 20
@@ -178,7 +185,7 @@ def git(*args, input_bytes=None):
         raise CheckError(f"git could not run: {err}") from err
     if result.returncode != 0:
         detail = result.stderr.decode("utf-8", "replace").strip()
-        raise CheckError(f"git {args[0]} failed: {detail}")
+        raise CheckError(f"git {args[0]} failed: {quoted(detail)}")
     return result.stdout
 
 
@@ -202,7 +209,7 @@ def commits_in_range(base, head):
 
 def changed_entries(old_tree, new_tree):
     """Return (path, old blob or None, new blob) for each path whose new version in NEW_TREE is a blob."""
-    out = git("diff-tree", "-r", "--no-renames", "--no-abbrev", "-z", old_tree, new_tree)
+    out = git("diff-tree", "-r", "--no-renames", "--ignore-submodules=none", "--no-abbrev", "-z", old_tree, new_tree)
     fields = out.split(b"\0")
     if fields and fields[-1] == b"":
         fields.pop()

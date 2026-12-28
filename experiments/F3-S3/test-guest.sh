@@ -7,8 +7,8 @@
 # that folder. What the real scripts and macOS print is not tested here.
 # shellcheck disable=SC2016,SC2319 # quoted patterns are literal; $? is the status of the test just above
 set -u
-cd "$(dirname "$0")" || exit 2
-tmp=$(mktemp -d) || exit 2
+cd "$(dirname "$0")" || exit 1
+tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 export CALLS="$tmp/calls" RIGHT="$tmp/right" COUNT="$tmp/count"
 failures=0
@@ -22,12 +22,29 @@ check() { # description, status of the test
     fi
 }
 
-stub() { # path, body
-    printf '#!/bin/sh\n%s\n' "$2" >"$1"
-    chmod +x "$1"
+# ---- The stops before a script starts (PRD PD-152). Each ends the test with exit 1. ----
+stop() { # what is wrong
+    echo "FAILED: $1"
+    exit 1
 }
+stood() { # path, body
+    [ -n "$2" ] && printf '#!/bin/sh\n%s\n' "$2" | cmp -s - "$1" && [ -x "$1" ] ||
+        stop "not the stand-in that the test wrote: $1"
+}
+stub() { # path, body
+    printf '#!/bin/sh\n%s\n' "$2" >"$1" && chmod +x "$1" || stop "cannot write the stand-in: $1"
+    stood "$1" "$2"
+}
+temporary() { # the TMPDIR of a shell
+    case $1 in "$tmp"/?*) [ -d "$1" ] && return ;; esac
+    stop "a shell would keep temporary files outside the folder of the test: $1"
+}
+# Every shell that the test starts gets this TMPDIR. bash 3.2 of macOS does not use it for here-documents:
+# those go to the temporary folder of the system.
+mkdir "$tmp/tmpdir" && export TMPDIR="$tmp/tmpdir" || stop 'no folder for temporary files'
+temporary "$(/bin/sh -c 'printf %s "${TMPDIR-}"')"
 
-mkdir "$tmp/bin" "$tmp/F3-S3"
+mkdir "$tmp/bin" "$tmp/F3-S3" || stop 'no folders for the stand-ins'
 # If NTH_FAILS is "<tool> <n>", the calls of that tool are counted in the file $COUNT, and call n
 # does its work and then fails, so that only its exit status tells. At its end it notes that in
 # $CALLS. "real" is the path of the tool itself.
@@ -42,20 +59,21 @@ counted='if [ "${NTH_FAILS%% *}" = "${0##*/}" ]; then
     fi
 fi
 '
-for tool in dirname tail; do stub "$tmp/bin/$tool" "real=$(command -v "$tool")
-$counted"'exec "$real" "$@"'; done
+wrapper() { # name of a tool, the lines of its stand-in after the counted ones
+    real=$(command -v "$1") && [[ $real == /* ]] || stop "no program behind the stand-in of $1"
+    stub "$tmp/bin/$1" "real=$real
+$counted$2"
+}
+for tool in dirname tail; do wrapper "$tool" 'exec "$real" "$@"'; done
 stub "$tmp/bin/sysctl" 'if [ "$*" = "-n kern.hv_vmm_present" ]; then echo "${GUEST-1}"; else echo "UNEXPECTED sysctl $*" >>"$CALLS"; fi'
 stub "$tmp/bin/id" 'if [ "$*" = -u ]; then echo "${USER_ID-501}"; else echo "UNEXPECTED id $*" >>"$CALLS"; fi'
 # GREP_FAILS is a pattern of the call that fails.
-stub "$tmp/bin/grep" "real=$(command -v grep)
-$counted"'case "$*" in ${GREP_FAILS-}) echo "grep: failed" >&2; exit 2 ;; esac
+wrapper grep 'case "$*" in ${GREP_FAILS-}) echo "grep: failed" >&2; exit 2 ;; esac
 exec "$real" "$@"'
-stub "$tmp/bin/awk" "real=$(command -v awk)
-$counted"'[ -z "${AWK_FAILS-}" ] || { echo part; exit 1; }
+wrapper awk '[ -z "${AWK_FAILS-}" ] || { echo part; exit 1; }
 exec "$real" "$@"'
 # TEE_FAILS is the kind of the text that is not saved well, although all of it is in the file.
-stub "$tmp/bin/tee" "real=$(command -v tee)
-$counted"'"$real" "$@"
+wrapper tee '"$real" "$@"
 case "$*" in *-"${TEE_FAILS-none}".txt) exit 1 ;; esac'
 # The administrator's right lasts from a command that ran with it until -k takes it back.
 stub "$tmp/bin/sudo" 'echo "ADMIN $*" >>"$CALLS"
@@ -101,14 +119,79 @@ done
 echo "Raw output: $2"
 exit "${PROBE_ENDS-0}"'
 
+# The copies are whole, the common.sh copy ends with the PATH of the test, and no stand-in is missing.
+copied() { # a copy of common.sh
+    [ -s "$1" ] && [ "$(tail -n 1 "$1")" = "PATH=$tmp/bin" ] && sed '$d' "$1" | cmp -s - common.sh
+}
+cmp -s guest.sh "$tmp/F3-S3/guest.sh" && copied "$tmp/F3-S3/common.sh" || stop 'not the copies that the test made'
+set -- "$tmp/bin"/*
+[ $# -eq 8 ] || stop 'bin/ does not hold the eight stand-ins'
+set -- "$tmp/F3-S3"/*
+[ $# -eq 5 ] || stop 'F3-S3/ does not hold its five files'
+
+# Each stop, shown on a case that must end the test.
+stops() { # what is shown, then the command
+    status=0
+    said=$(shift && "$@") || status=$?
+    [ "$status" = 1 ] && [[ $said == FAILED:* ]]
+    check "$1" $?
+}
+mkdir "$tmp/cases" && : >"$tmp/cases/empty" && printf '#!/bin/sh\nexit' >"$tmp/cases/cut" &&
+    chmod +x "$tmp/cases/empty" "$tmp/cases/cut" || stop 'cannot write the failing cases'
+stops 'a missing stand-in ends the test' stood "$tmp/cases/missing" 'exit 0'
+stops 'an empty stand-in ends the test' stood "$tmp/cases/empty" 'exit 0'
+stops 'a stand-in that is cut short ends the test' stood "$tmp/cases/cut" 'exit 0'
+stops 'a folder for temporary files outside that of the test ends it' temporary /tmp
+! copied common.sh
+check 'a copy of common.sh without the PATH of the test is refused' $?
+[ "$failures" -eq 0 ] || exit 1
+
+# The scripts of this folder and probe.pl are those whose commands were read against the stand-ins (checked.sh).
+. ./checked.sh || exit 1
+pinned . "$CHECKED"
+mkdir "$tmp/changed" && cp guest.sh common.sh run.sh admin-setup.sh admin-verify.sh probe.pl "$tmp/changed/" &&
+    echo 'kexat-new-call 2> /dev/null' >>"$tmp/changed/guest.sh" || stop 'cannot write the failing cases'
+stops 'a changed script ends the test' pinned "$tmp/changed" "$CHECKED"
+stops 'a line that is missing in checked.sh ends the test' pinned . "$(echo "$CHECKED" | sed 1d)"
+stops 'a line too many in checked.sh ends the test' pinned . "$CHECKED
+1 2 other.sh"
+case "$(changed_scripts "$tmp/changed" "$CHECKED")" in *'(guest.sh)'*'then update the line'*) true ;; *) false ;; esac
+check 'the stop names the changed script and what to do' $?
+[ "$failures" -eq 0 ] || exit 1
+
 # A hosted runner gives root rights without a password, so the copy must find only what is in bin/.
+# The three lines of guest.sh that name a path. The word that gives the administrator's right is left out of them,
+# since test-scripts.sh searches the files of this folder for it.
+listed="$(printf '%s\n' '    step check /bin/bash ./admin-verify.sh' '    step setup /bin/bash ./admin-setup.sh' \
+    'step probe /bin/bash ./run.sh "$mode"')"
+no_path() { # a script. The lines of it that name a path are the listed ones, and no other.
+    [ -r "$1" ] && [ "$(named_lines "$1" | sed -E 's/^( *step (check|setup)) su[d]o /\1 /')" = "$listed" ]
+}
 found="$(. "$tmp/F3-S3/common.sh" && for tool in "$tmp"/bin/*; do
     [ "$(command -v "${tool##*/}")" = "$tool" ] || echo "${tool##*/}"
-done)"
+done)" || stop 'cannot read the copy of common.sh'
 [ -z "$found" ] && [ "$(grep -c '^\. \./common\.sh || exit 1$' guest.sh)" = 1 ] &&
-    ! grep -v '^[[:space:]]*#' guest.sh | sed 's#/bin/bash##g' | grep -qE 'PATH=|command -p|/(usr|bin|sbin)/'
+    no_path guest.sh
 check "the copy of guest.sh finds commands only in bin/" $?
+# Among them each form that the checks before these lists refused.
+for line in 'PATH=/x' 'CDPATH=/x' 'PATH+=:/x' 'SPIKE_ROOT=/x' 'SPIKE_ROOT+=/x' 'command -p x' '/usr/x' '/bin/x' \
+    '/sbin/x' '/opt/x' 'export PATH' '/bin/bashbug x' '/usr/bin/bash x'; do
+    { cat guest.sh && printf '%s\n' "$line"; } >"$tmp/changed/word" || stop 'cannot write the failing cases'
+    ! no_path "$tmp/changed/word"
+    check "a further line that names a path is refused: $line" $?
+done
 [ "$failures" -eq 0 ] || exit 1
+
+# A name for which there is no stand-in: bash 4 or newer calls this function also where the call discards its error
+# text, and the run then ends the test. It does not see a name that holds a slash, that exec starts or that a program
+# other than bash starts. bash 3.2 of macOS has no such function: there the pinned files and the reading stand.
+export MISSING="$tmp/missing"
+command_not_found_handle() {
+    printf '%s\n' "$1" >>"$MISSING"
+    printf '%s: command not found\n' "$1" >&2
+    return 127
+}
+export -f command_not_found_handle
 
 number=0
 new_home() {
@@ -120,14 +203,16 @@ new_home() {
 sentence='override on with Bypass System Protections and not Choose Apps, accessibility off, full disk access off'
 run() { # mode. The variables above change one part of the allowed environment.
     : >"$CALLS"
+    rm -f "$MISSING"
     status=0
     printf '%s\n' "$sentence" | env -u SSH_CONNECTION PATH="$tmp/bin" ${SSH:+"SSH_CONNECTION=$SSH"} HOME="$home" \
         TERM_PROGRAM="${TERMINAL-Apple_Terminal}" /bin/bash "$tmp/F3-S3/guest.sh" "$@" >"$tmp/said.txt" 2>&1 || status=$?
+    [ ! -e "$MISSING" ] || stop "guest.sh $* calls a program that has no stand-in: $(head -n 1 "$MISSING")"
     if grep -q 'command not found' "$tmp/said.txt"; then
-        check "guest.sh $* calls only the commands that the test knows: $(grep -m 1 'command not found' "$tmp/said.txt")" 1
+        stop "guest.sh $* calls only the commands that the test knows: $(grep -m 1 'command not found' "$tmp/said.txt")"
     fi
     if grep -q '^UNEXPECTED ' "$CALLS"; then
-        check "guest.sh $* only reads with sysctl and id: $(grep -m 1 '^UNEXPECTED ' "$CALLS")" 1
+        stop "guest.sh $* only reads with sysctl and id: $(grep -m 1 '^UNEXPECTED ' "$CALLS")"
     fi
 }
 export_only() { # NAME=value, mode
@@ -135,6 +220,15 @@ export_only() { # NAME=value, mode
     run "$2"
     unset "${1%%=*}"
 }
+if [[ $OSTYPE != darwin* ]]; then
+    new_home
+    awk '{ print } $0 == ". ./common.sh || exit 1" { print "kexat-new-call 2> /dev/null" }' guest.sh \
+        >"$tmp/F3-S3/guest.sh" || stop 'cannot write the failing cases'
+    answer=$(run baseline)
+    [ $? = 1 ] && [[ $answer == 'FAILED: '*'no stand-in: kexat-new-call' ]]
+    check 'a call with no stand-in ends the test, also when it discards its error text' $?
+    cp guest.sh "$tmp/F3-S3/guest.sh" && cmp -s guest.sh "$tmp/F3-S3/guest.sh" || stop 'not the copy that the test made'
+fi
 calls() { [ "$(cat "$CALLS")" = "$1" ]; }
 screens() { [ "$(cd "$home/kexat-screen" && printf '%s ' *)" = "$1 " ]; }
 refused() { # words of the refusal, the last line; no package
