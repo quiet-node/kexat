@@ -1844,3 +1844,10 @@ Point 1, and the first sentence of point 2 on a stored seed, are the owner's dec
 - A ticked change with an empty username keeps the stored username. A skipped row with a seed that 0.1 cannot use is counted among the parts left out.
 - A row without a version id that is a change at the commit, and a version id on a row that matches no record: nothing is written for that row.
 - Import set hash vectors: a login row and an API-key row, each with field 11 present and absent; field 10 with a host that names a port, with one that names none (443), and with no host; refused: port 0 and 65,536 in field 10; an empty username in the file gives the same bytes as a missing one.
+
+**Note (2026-12-28, Proposed): which login conflict gets which line of the advice, and three tests.** The text above stays, and where it differs, this note holds.
+
+- *Lines 5 and 6.* Line 5 holds only when the core's answer names the conflict by host and username (the point on matching). Every other conflict of a login gets line 6: a record at another host, more than one matching record, and a saved record of another kind. Otherwise line 5 could tell the owner to delete a saved login and import again although the same conflict would come back. The test with two imported records and a login row without an item id therefore expects line 6, with its look-up and its check of the username.
+- *Test: rows of one import.* Two login rows of one file with the same host and username and different item ids, both ticked: two records, and no conflict at the commit.
+- *Test: a key that Kexat already holds.* An API-key row that holds the stored key of a record with another host, port, header name or prefix: the text "Kexat already holds this key for <host>" and the advice to save the key by hand if that is not the right host, in the closing text and, when the conflict is known at the comparison, in the checklist.
+- *Test: every other conflict of an API key.* Each one gets exactly the advice of line 1 or line 4, and not only no forbidden advice.
