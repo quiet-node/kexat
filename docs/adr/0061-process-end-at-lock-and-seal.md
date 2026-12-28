@@ -1,0 +1,160 @@
+# ADR 0061: The core process ends at every lock, at every Seal and after a key change
+
+## Status
+
+Proposed 2026-12-28. Three parts are open in PRD section 21, and each says below what holds until its question is decided: PRD OQ-198 (a Seal cuts off a request that is on its way), PRD OQ-199 (one more Touch ID in 0.2 after a new recovery key or a restore) and PRD OQ-200 (the spike row SA/S-33 may run). The rest does not depend on their answers. The form of the persisted seal state and the order inside a Seal are proposed here as an answer to those two parts of PRD OQ-65, which stays open, with its other parts, until it is ruled on. Carries dated amendments of 2026-12-28 to ADRs 0012, 0035, 0044, 0048, 0055 and 0059, each proposed with this ADR and accepted only with it. No new security claim: SEC section 11 is unchanged.
+
+## Date
+
+2026-12-28
+
+## Context and problem
+
+A lock and a Seal have to take every key of the vault out of memory (SA 3.1, 6.21, SEC 6). The core wipes its own secret buffers. That does not reach the copies that other code made: the key copies of SQLCipher in each open connection, key schedules inside the cryptography crates, the working memory of the `age` crate, and what is left on stacks and on the heap. ADR 0055 leaves the reach into the connections of other threads to the storage work, and SEC 6 lists the rest as known residual copies.
+
+A close of every connection is no full answer. It can fail or wait: a statement can be unfinished, a backup can be running, a thread can be in the middle of a query. When it succeeds, it still leaves the copies outside SQLCipher. The same holds after a restore and after the step for a new recovery key: the keys that went out of use can stay in a process that goes on running.
+
+The records do not say how it is ensured that no connection keeps its key, or what follows when a close fails.
+
+## Requirements and constraints
+
+- A Seal is applied at once and never delayed, needs no Touch ID, holds across a restart and a reboot, and only Touch ID unseals (PD-64, PD-82 (b), ADR 0048).
+- A courier job in flight at a Seal finishes or hits its deadline, and its reply is withheld (PD-64, PD-82 (a)).
+- Every start of 0.2 is locked (PD-04, FR-40). A logout locks within 5 seconds (`F1/SP-9`).
+- A hung core is reported and not restarted by itself (REL-07, SA-D14).
+- A build that fails at each unlock reaches `degraded` (ADR 0035, SA 5.7 rule 7).
+- After a crash at any moment the vault opens with exactly the old or exactly the new key set (`SA/S-7`, `SA/S-24`).
+- The owner is never left with a vault that cannot be opened by the means that exist today.
+- 0.1 has no lock and no Seal (ADR 0059 items 2 and 17). Its root steps `restore` and `new-recovery-key` replace every key.
+
+## Options considered
+
+1. **The process stays, with a checked close of every database connection.**
+2. **The process ends itself, and launchd starts it again (chosen).**
+3. **The process replaces itself in place with `execve`.**
+4. **A child process alone holds the open vault, and the parent ends it at a lock.**
+
+## Trade-off analysis
+
+| | 1: checked close | 2: end of the process | 3: `execve` in place | 4: child process |
+|---|---|---|---|---|
+| Copies in SQLCipher | Gone if each close succeeds | Gone | Gone | Gone |
+| Copies in crates, on stacks and on the heap | Stay for as long as the process runs | Gone | Gone | Gone |
+| A close that fails or waits | Needs the end of the process as its last step | Does not matter | Does not matter | Does not matter |
+| Time without an answer | None | One start, or the rest of 10 seconds if the last start was that recent | Shorter | None |
+| New parts | A close procedure for each kind of connection, and that last step | The marker file and the rules below | Those of option 2, a lock against old threads and a second watchdog | A second protocol, a second decoder and a new process boundary |
+
+Option 1 keeps the core reachable, but leaves key material in a process that says it is sealed, and still needs option 2 for a close that fails. Option 4 is the strongest, but every request, the log, the grants and the backups would cross a second protocol. Option 2 uses a start that has to work anyway, after every crash, update and reboot.
+
+**Why not in place.** With `execve` the core would come back sooner and would not need launchd. What a reader has to know about the time between the wipe and the new image, and why the option is rejected:
+
+- *What an attacker gains in that time.* No key: the old memory is readable only to root and to code with kernel rights, as before, and it goes when the old task is ended. There is a danger to the data instead. No wait for the other threads of the old image was found in the source of `execve`. A thread that is inside the kernel, for example in the rename of `CURRENT`, could then finish after the new image has started and has deleted that generation as uncommitted. The vault would point at a generation that is gone.
+- *Sockets.* A descriptor that is not marked close-on-exec stays open in the new image. An agent connection from before the Seal could live on there without a session, with bytes that were queued before the Seal. Each one has to be marked, and one that is forgotten fails silently.
+- *Locks.* POSIX record locks belong to the process and pass to the new image, which does not know that it holds them.
+- *Audit tokens.* The process id stays the same and only its version number changes. A program that remembers the id alone cannot tell the two apart. In the other direction every connection that stays open would keep a check that the old image made.
+- *Further faults.* `execve` has to read the program from the disk and can hang there. If another thread crashes at the same moment, the old memory can be kept for the crash report. Whether launchd checks the `SpawnConstraint` of the plist again is not known; it is a rule for a start by launchd, and there is none.
+
+Each of these has a repair. Together they cost more than the few seconds that they save.
+
+## Security and operational implications
+
+**The same points for the chosen option.**
+
+- *Between the wipe and the end.* The bound of rule 3, or up to 55 seconds longer while a courier job runs, until PRD OQ-198 is decided. The core serves nothing in that time. Copies outside its own buffers are still in memory. Only those who could read them before the click can read them now.
+- *Between the end and the new start.* No process holds a key. An agent gets `vault_unavailable` from its own `kexat`, for every request alike, so the answer tells nothing about a record (PD-10).
+- *Sockets.* Every descriptor of the old process is closed before launchd learns of the end. Nobody listens until the new core has bound its sockets. No other account can put its own socket in that place, because only the core account can create a node in `run/` (SA 3.3).
+- *Locks.* They go with the descriptors, before the new process can start, so the two never hold a file at the same time.
+- *Audit tokens.* No connection survives. Each peer connects again and is admitted again by the checks of SA 4.1 on its new connection. The core has a new process id with a new version number. No session, grant or approval is carried over.
+- *The one owner connection.* Another program of the owner that passes admission can take it in this time, as at every restart today (SA 4.1). It gets no key and no approval, but it can delay the unseal. The app connects at once and names the program that holds the connection. This is the real new cost of option 2, because there are more restarts than before.
+
+**What nobody new can do.** Nothing on the agent socket causes a lock, a Seal or an end of the process (INV-03). A program that drives the screen can seal again after each unseal, as before (T-132). It can also make the core absent for a few seconds each time, in which agents would be refused anyway.
+
+**Guards.** None of AGENTS.md section 3 rule 3 is loosened. The Seal reaches a hung actor, which it could not before. The log entry of a Seal is written at the unseal from the marker, so a Seal does not wait for the database.
+
+**What the end of a process gives, and what not.** After it no core process holds a key of the vault, and no other process can read the old memory. It is not an erasure of the memory chips: a freed page keeps its bytes until it is used again, and is filled with zeros before another process gets it. This ADR makes no claim from it. SEC section 11 stays as it is.
+
+## Evidence
+
+Apple's published source, read on 2026-12-27 and 2026-12-28; nothing was run. Kernel files are those of tag `xnu-12377.121.6` (macOS 26.5) at `https://github.com/apple-oss-distributions/xnu`, launchd files those of tag `launchd-842.92.1` at `https://github.com/apple-oss-distributions/launchd`.
+
+- VERIFIED: the exit ends the task and its memory map (`bsd/kern/kern_exit.c:1762`, `osfmk/kern/task.c:3187`) and closes every descriptor (`kern_exit.c:2384`) before it reports the exit (`:2703`). The same functions of `task.c` in tag `xnu-11417.140.69` (macOS 15).
+- VERIFIED: a task that is already marked for a crash report keeps its memory until the report ends (`task.c:3036`).
+- VERIFIED: a new page is filled with zeros before a process gets it (`osfmk/vm/vm_fault.c:1035`, `:1477` to `:1486`, `:2181`). No zeroing was found where a page is freed (`osfmk/vm/vm_resident.c:5728`).
+- VERIFIED: swapped pages are encrypted with a random key of the running system when the kernel is built with `ENCRYPTED_SWAP` (`osfmk/vm/vm_compressor_backing_store.c:263` to `:285`, `:1334`; `config/MASTER:173`). That the shipped kernel is: UNVERIFIED.
+- VERIFIED: a new process gets a new version number beside its process id (`bsd/kern/kern_fork.c:980`). `execve` keeps the id and changes the number (`bsd/kern/kern_exec.c:7786` to `:7796`), keeps each descriptor that is not close-on-exec and hands on the mark for POSIX locks (`bsd/kern/kern_descrip.c:791` to `:850`), and ends the old task with a call after which no wait for its threads was found (`kern_exec.c:5729`). What an old thread can still do then is inferred: UNVERIFIED.
+- VERIFIED: the token that `LOCAL_PEERTOKEN` returns is read from the peer process at the time of the question (`bsd/kern/uipc_usrreq.c:902` to `:921`).
+- VERIFIED: with `KeepAlive` true launchd restarts a job after every exit, and by default starts it at most once in 10 seconds: `launchd.plist(5)`, `KeepAlive` and `ThrottleInterval`. In the published source the 10 seconds count from the last start (`src/core.c:4406` to `:4413`), and no number of restarts was found after which it gives up. Newer versions of launchd have no published source, so how today's behaves is UNVERIFIED until `SA/S-33`.
+- UNVERIFIED: that the exit does not wait for a thread that is stuck in the kernel before it empties the memory; compressed memory and the sleep image; macOS 27, whose kernel source is not published.
+- VERIFIED by reading, 2026-12-28: SQLCipher registers a clean-up that runs when the process ends (ADR 0013, amendment of 2026-12-27, Evidence). `_exit` does not run it. Nothing is lost by that, because the kernel takes the memory back.
+
+## Decision
+
+1. **Which moments end the process.**
+
+   | Moment | Release | Rule | State |
+   |---|---|---|---|
+   | Seal | 0.2 | Rule 3. While a courier job is in flight, the core waits for its end, at most its 55-second deadline | Proposed; whether it waits is PRD OQ-198 |
+   | Logout | 0.2 | Rule 8, at once | Proposed; for a courier job in flight it follows the recommendation of PRD OQ-60 |
+   | End of the root steps `restore` and `new-recovery-key` | 0.1 | Rule 9 | Proposed |
+   | End of a re-issue, a rotation or a restore | 0.2 | No end of the process until PRD OQ-199 is decided. Recommended there: the end, and one more Touch ID | Open |
+   | A start or an unlock that ends in `degraded` | both | No end: the core stays up to give the reason (SA-D14) | Unchanged |
+   | Setup, a check of a backup, a schema migration that keeps the master key | both | No end: no key of the vault goes out of use | Unchanged |
+
+2. **Only a process that has held a key of the vault ends itself.** A Seal on a vault that was not opened since the start writes a marker if there is none, and restarts nothing. So no message can keep the core in a loop of restarts.
+3. **The sequence at a Seal.**
+   1. The thread that reads the owner socket sets one flag. It does not wait for the actor. From then on every request gets `vault_locked`, every grant, session and popup is over, no fill, signature or job is handed out, and every fill-socket connection is shut down. Whoever hands something out registers the connection first and reads the flag after that, so nothing leaves after the flag.
+   2. The core wipes its secret buffers where that needs no waiting.
+   3. A thread that is kept ready writes the marker (rule 4). On a full disk the core releases the `reserve` file first.
+   4. The core removes the open unlock record of the crash-loop counter (rule 6).
+   5. A watchdog thread ends the process when steps 3 and 4 are done, or after a fixed bound if they are not. The starting value is 2 seconds, and `SA/S-33` measures it. It waits for no connection, no query and no other thread. **A close that fails, or that never returns, therefore changes nothing.**
+   6. *Until PRD OQ-198 is decided, and after it if the answer is no:* if a courier job is in flight, the watchdog also waits for the end of the last one, at most for its deadline. Its connection stays open, and its reply is thrown away unread (SA 6.21 step 3). Meanwhile the core closes its database connections where that needs no waiting, and starts no unlock. *If the answer is yes*, there is no such wait: the connections to the courier are shut down in step 1, the courier wipes its value and exits, and the agent gets the reply-withheld code from its own `kexat`.
+4. **The marker.** One small file for each Seal in `state/`, with a random id, the time and the process id of the peer. It is not encrypted and not authenticated, like the crash-loop counter beside it: only the core account and root can write there, and both could stop the core anyway. A forged marker only seals. A deleted one leaves the vault locked, which also needs Touch ID.
+   - It is written under a temporary name, flushed with `F_FULLFSYNC` and renamed; then come a directory fsync and one more `F_FULLFSYNC`, because only the last flush makes the rename durable (ADR 0014, amendment of 2026-12-27 on the restore entry, rule 4).
+   - The vault is sealed for as long as one marker exists. A marker that cannot be read counts as one.
+   - A start that finds a marker repeats the directory fsync and the flush before it reports "sealed". It makes no update check and opens no courier job until the unseal (PD-64).
+   - If there is no `CURRENT`, a marker stops neither a setup nor a restore.
+5. **The unseal.** After the Touch ID unlock the core writes one log entry for each marker, with its time and process id, and then deletes the markers whose entries are durable, and no others. A Seal that arrives in between has a marker of its own, which stays. The log takes each id once, so a crash between the entry and the deletion gives no second entry. If the entry cannot be written, the vault still opens, the marker stays, and the next start is sealed again. Whether a restore clears the Seal stays with PRD OQ-65; if it does, the same order holds: the entries first, then the deletion.
+6. **A planned end is no crash.** The unlock record of SA 5.7 rule 7 also lists the markers that existed when the unlock began. A start that finds an open record and a marker that is not on that list removes the record without counting it, because the owner sealed during that unlock. In every other case an open record counts as today, so a build that crashes at each unseal still reaches `degraded`.
+7. **What the app does.** It shows "Closing" from the click, and "Sealed" only when a core confirms that a marker is durable. Until then it keeps the click and sends the Seal again after each reconnect, before it asks for Touch ID. A Seal whose marker failed is so made good by the next process. The app clears a recovery key that it shows or holds at the click. It connects again at once and then every second for 15 seconds, and after that shows "Kexat not responding" with the restart command of SA 7.1. If the owner picks Unseal while the old process still waits for a courier job, the app says so and unlocks when the new core is there.
+8. **Logout.** The logout watcher runs steps 1, 2, 4 and 5 of rule 3 with a bound of 0.5 seconds and without a marker, so the new process starts locked. Two polls take up to 4 of the 5 seconds of `F1/SP-9`. A courier job in flight ends with its connection, as PRD OQ-60 recommends. If that question is decided otherwise, step 6 of rule 3 holds for a logout too.
+9. **The end of the two root steps in 0.1.** It holds for a step that has held a key which the vault in force does not use: the recovery key that was typed or shown, or a key of another generation or of a backup, whether the step committed or not.
+   - The core first does everything of the step that only this process can do: the check of the new generation against the values in memory, and what the list of rule 3 of the ADR 0059 amendment on a restore whose commit cannot be made durable lets it delete at once. Work that this amendment and point 9 of the amendment on a new recovery key leave to a later try is not waited for, because every start does it too.
+   - The hold does not end in between. From the commit, or from the end of a step without one, agents get `vault_busy` until the process ends. Courier jobs in flight run to their end, at most 55 seconds, and their entries and the refusals held in memory are written to the log.
+   - `kexat` gives its closing message, which also says that Kexat now restarts and that agents wait for a few seconds. The owner connection stays taken until the end, so no second step starts in between.
+   - The process ends, and the new one opens the vault by itself, as at every start of 0.1.
+   - *The process ends only from `unlocked`.* If the step leaves the vault `held` or `degraded`, it stays. A new start decides about `held` anew from what is on the disk (ADR 0017), and must not be a way out of it. In `degraded` the tries of rule 2 of that amendment need the values in memory. Stated limit: the copies then stay until the next start.
+10. **How it ends.** The core calls `_exit` through `kexat-sys` (ADR 0044). No destructor, exit handler or unwinding runs. From the flag of step 1 on, and from the closing message of rule 9 on, a panic calls it too, in place of the abort of ADR 0055 item 9, so that no crash report keeps the memory. launchd starts the core again, because `KeepAlive` is true (SA 3.1).
+11. **Two rules of 0.1 also hold for 0.2.** Every start does the directory fsync and the flush of `CURRENT` before anything else (ADR 0059, amendment of 2026-12-27 on a new recovery key, point 9), so an end between a rename and its flush is safe. A start deletes a half-written file under a temporary name in `tmp/`.
+12. **The gate.** Rules 3 and 8 to 10 are built only after `SA/S-33` has passed. That row runs nothing until PRD OQ-200 is decided. It has no fallback that is approved in advance: if it fails, the work stops and the question goes to PRD section 21.
+
+**What the owner can meet, and the way out.**
+
+| What happens | What the owner sees | Way out |
+|---|---|---|
+| Seal within 10 seconds of the last start | "Closing" for the rest of the 10 seconds | None needed |
+| Crash or power cut before the marker is durable | Locked instead of sealed, until the app sends the Seal again | None needed; Touch ID is asked for in both cases |
+| The marker cannot be deleted after an unseal | The vault works, and is sealed again at the next start | Unseal again; have Disk Utility check the disk |
+| A thread is stuck in the kernel on a broken disk | "Kexat not responding": the end is reported only when that thread ends | Restart the Mac |
+| Another program holds the owner connection | The app names that program | End it, or restart the Mac |
+| The new process does not start | As after every failed start today | The restart command, an installed build, or a restore. The vault files are not touched |
+| Sealed, and Touch ID no longer works | As for every locked vault | Restore with the recovery key |
+| The disk refuses the marker and step 4 at three Seals during an unlock within 10 minutes | `degraded`, "this build cannot open your vault" | Free space or check the disk, and restart the core 10 minutes after the first |
+
+## Consequences and accepted compromises
+
+- After every Seal and every logout of an opened vault, Kexat is away for one start. AC-62 and FR-55 say that every request then gets `vault_locked`. As at every restart, that holds once the core answers again. This is named in PRD OQ-198.
+- The return from a Seal depends on launchd and on a start without a fault. In each case of the table above the vault is closed, which is what the click asked for, and its files are not touched.
+- The refusals held in memory at a Seal or a logout are lost, as at every restart (SA 5.5).
+- A log view while sealed is not possible, so the entry of a Seal becomes readable with the unseal that writes it. The sealed screen takes the time from the marker.
+- In 0.2, until PRD OQ-199 is decided, copies of keys that went out of use can stay after a re-issue, a rotation or a restore until the next lock, Seal or restart. SEC 6 lists them.
+- REL-07 stays: a hung core is reported and not restarted by itself. The planned end is a different case, which the owner, a logout or a root step starts.
+- `kexat-sys` gains one call. It is an OS call without a safe binding, which ADR 0044 already places there. The list in brackets in AGENTS.md section 7.1 names it once this ADR is accepted, by a pull request of its own, because that file is a harness path.
+- **Tests** (TESTING_STRATEGY): SL-12 for the end at a lock and a Seal, FI-21 for the end of the two root steps, and additions to SL-02, SL-04, SL-09, LM-06 and the Seal row of section 7.1. No existing criterion is softened.
+- **Spikes:** the new row `SA/S-33`. `F2/S-2` and `SA/S-21` keep their criteria.
+
+## Revisit conditions
+
+- `SA/S-33` fails, or shows an absence that owners will not accept.
+- PRD OQ-60, OQ-65, OQ-198, OQ-199 or OQ-200 is decided against its recommendation.
+- The product leaves launchd, or runs on a system whose service manager does not restart it.
+- A later release moves the open vault into a process of its own (option 4).

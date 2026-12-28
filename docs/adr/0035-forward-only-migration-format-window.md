@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (design review REL-03, OPE-02, OPE-03). Pending a fault-injection spike on generation promotion and the format compatibility corpus in the release gate. Amended 2026-12-08 (PD-47, see Amendment): access group chain pending F1/SP-14. Amended 2026-12-09 (PD-50, see Amendment): Rust core, socket listener. Amended 2026-12-22 (see Amendment, ADR 0035 read for release 0.1; Proposed, pending PRD OQ-178): in 0.1 the core writes the pre-migration snapshot, "acknowledged" has the 0.1 reading, the crash-loop counter and the `degraded` state apply with no Touch ID and no app, and no keychain access group is used. Amended 2026-12-26 (see Amendment, a start at which SQLCipher did not start; accepted 2026-12-26 with the ADR 0013 amendment "a failed first start of SQLCipher is final"): such a start counts for the crash-loop counter, and when it is the last of the three, `degraded` shows that reason and names no build.
+Accepted 2026-12-07 (design review REL-03, OPE-02, OPE-03). Pending a fault-injection spike on generation promotion and the format compatibility corpus in the release gate. Amended 2026-12-08 (PD-47, see Amendment): access group chain pending F1/SP-14. Amended 2026-12-09 (PD-50, see Amendment): Rust core, socket listener. Amended 2026-12-22 (see Amendment, ADR 0035 read for release 0.1; Proposed, pending PRD OQ-178): in 0.1 the core writes the pre-migration snapshot, "acknowledged" has the 0.1 reading, the crash-loop counter and the `degraded` state apply with no Touch ID and no app, and no keychain access group is used. Amended 2026-12-26 (see Amendment, a start at which SQLCipher did not start; accepted 2026-12-26 with the ADR 0013 amendment "a failed first start of SQLCipher is final"): such a start counts for the crash-loop counter, and when it is the last of the three, `degraded` shows that reason and names no build. Amended 2026-12-28 (see Amendment, a Seal during an unlock is not counted as a crash; Proposed with ADR 0061 and accepted only with it): an unlock that the owner ended with a Seal does not count for the crash-loop counter.
 
 ## Date
 
@@ -86,3 +86,11 @@ Forward-only migration, the staged generation, the atomic `CURRENT` rename, the 
 - **A damaged record.** A record that its decoder refuses, one with an unknown note included, is damaged. What the core does then is in point 2 of that ADR 0013 amendment.
 
 This also holds in release 0.1, for which the amendment of 2026-12-22 says that the counter applies unchanged. What the owner can do in this state is in point 2 of that ADR 0013 amendment.
+
+## Amendment (2026-12-28): a Seal during an unlock is not counted as a crash (ADR 0061, Proposed)
+
+**Status of this amendment: Proposed** with ADR 0061, and accepted only with it. "Rule" means a rule of the Decision of ADR 0061.
+
+ADR 0061 lets a Seal end the core process, also while an unlock is running. The crash-loop counter would take three such Seals within 10 minutes for a build that cannot open the vault. Rule 6 prevents this: the old process removes its open unlock record before it ends, and a start does it when it finds a marker of a Seal that came after the unlock began.
+
+In every other case an open record counts as before, also when the vault is sealed. No number, no time and no reason of `degraded` changes. 0.1 has no Seal; its planned end comes only from `unlocked`, where the record is already removed.
