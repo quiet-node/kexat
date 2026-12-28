@@ -135,7 +135,7 @@ All facts below were read from the cited primary source on 2026-12-13 unless mar
 
 - **Decision item 5.** The Seal is no longer only a message to the actor. The thread that reads the owner socket sets the flag of rule 3 itself and starts the marker thread and the watchdog; the actor learns of it as well. A Seal therefore also works while the actor hangs. The actor still wipes the keys that it holds without waiting for a worker.
 - **The key copies in SQLCipher connections.** What item 5 and the bullet "Actor and the Seal" leave to the storage work is answered: the process ends, and no thread has to reach the connections of another. A thread in the middle of a query is not waited for.
-- **Decision item 8.** The Seal calls `shutdown` on the connections that it closes, as before. With PRD OQ-198 answered yes, the connections to the courier are among them.
+- **Decision item 8.** The Seal calls `shutdown` on the connections that it closes, as before. With PRD OQ-198 (a) answered yes, the connections to the courier are among them.
 - **Decision item 9.** From the flag of a Seal or a logout on, and from the closing message of rule 9 on, a panic ends the process with `_exit` in place of the abort (rule 10). In every other moment the abort stays.
 - **Threads.** The marker thread and the watchdog are two more fixed service threads. The logout watcher exists.
 - **Still owed to the storage work:** the bounds on waits that are not socket waits, for every other case.
