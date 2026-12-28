@@ -345,7 +345,7 @@ Accepted 2026-12-24 by the CTO session under PRD PD-112 (PRD PD-146), with its a
 - **No policy change.** The type does not join the class "Policy change", so it writes no anchor MAC. The comparison with the newest entry holds for it as for every entry (ADR 0016, amendment of this date on the restore entry, rule 7).
 - **No merging.** Two entries of this type are never merged into one row, because each stands for one key.
 
-**Vectors.** An entry of each of the types 41, 42 and 44. The refusal of an event type that is not assigned replaces the refusal "one past the last": it covers 0, every unassigned number below the highest and the number after it.
+**Vectors.** An entry of each of the types 41, 42, 44 and 45. The refusal of an event type that is not assigned replaces the refusal "one past the last": it covers 0, every unassigned number below the highest and the number after it.
 
 **Security implications.** The entry shows the owner a key that they did not ask for. Root can suppress it, as any entry (SA 5.5). No claim is added.
 
@@ -372,4 +372,4 @@ The content of this amendment is Proposed. It extends the list "Reason code" of 
 |---|---|---|---|
 | 45 | Deletion of leftovers of a restore, a setup or a step for a new recovery key confirmed by the owner | No | ADR 0059, amendment of 2026-12-27 on a restore whose commit cannot be made durable, number 3 of the list in rule 3 |
 
-One entry covers all files that the owner confirmed together, and it is committed before the first one goes. Like type 42 it has no caller, record, version, place or agent text. It is a type of its own, because type 42 stands for a kept set with its mark, and here there is neither.
+One entry covers all files that the owner confirmed together, and it is committed before the first one goes. Like type 42 it has no caller, record, version, place or agent text. It is a type of its own, because type 42 stands for a kept set with its mark, and here there is neither. Stated limit: the log shows that leftovers were deleted and when, not which.
