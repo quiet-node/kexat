@@ -334,7 +334,7 @@ Accepted 2026-12-24 by the CTO session under PRD PD-112 (PRD PD-146), with its a
 
 ## Amendment (2026-12-28): a full disk, and what a request of unknown outcome is told (Proposed)
 
-The owner decided on 2026-12-28 that a full disk does not stop the use of secrets that exist (PRD PD-166). This amendment says how, for 0.1, and answers PRD OQ-196. Its content is Proposed and stays so until `SA/S-23` has measured it. It completes rule 5 of the amendment of 2026-12-27 on the restore entry and the first entry of the log; the other text of that rule stands. A migration and a restore that lack space are not covered, and the two steps on `CURRENT` before the database is opened stay as the ADR 0059 amendment on a new recovery key has them (its point 9).
+The owner decided on 2026-12-28 that a full disk does not stop the use of secrets that exist (PRD PD-166). This amendment says how, for 0.1, and answers PRD OQ-196. Its content is Proposed and stays so until `SA/S-23` has measured it. It completes rule 5 of the amendment of 2026-12-27 on the restore entry and the first entry of the log; the other text of that rule stands. A migration and a restore that lack space are not covered, and the two steps on `CURRENT` before the database is opened stay as two ADR 0059 amendments of 2026-12-27 have them: the one on a new recovery key (point 9) and the one on a restore whose commit cannot be made durable (rules 1 and 2).
 
 **Context.** Every use needs a log entry before anything is released (INV-05), and an entry needs a few database pages. On a full disk a commit can fail, and rule 5 then fails closed until a restart or a `restore`. A disk that is full for a minute would stop every agent until somebody acts. And SA 5.5 answers `storage_error` ("did not perform it") after 5 seconds, also when the commit of a change is running and may still take effect.
 
@@ -407,4 +407,4 @@ A repeated use that only raises a count (SA 5.5) needs a commit too and is a use
 - One case for each cell of the table. No case answers `storage_error` when a record was changed or something was sent.
 - Ten tries in one start leave the crash-loop record unchanged.
 
-**Dependents.** SA 4.12, 5.3, 5.5, 5.7, 7.1 and 8, TM T-084, ADR 0060 (state reason), IMPLEMENTATION_PLAN (`SA/S-23`, the files outside the database), TESTING_STRATEGY 7.4, PRD PD-166 and OQ-196. For 0.2 the full-disk row of SA 8 releases `reserve` at the first error; in 0.1 it stays for a restore and for the two exceptions of the ADR 0059 amendment on a new recovery key.
+**Dependents.** SA 4.12, 5.3, 5.5, 5.7, 7.1 and 8, TM T-084, ADR 0060 (state reason), IMPLEMENTATION_PLAN (`SA/S-23`, the files outside the database), TESTING_STRATEGY 7.4, PRD PD-166 and OQ-196. For 0.2 the full-disk row of SA 8 releases `reserve` at the first error; in 0.1 it stays for a restore and for the exceptions that these two ADR 0059 amendments name.
