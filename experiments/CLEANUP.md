@@ -4,7 +4,7 @@ This guide removes what a spike leaves behind and checks that it is gone. It exi
 
 **How to use it.** Fetch the scripts and write the private note, both as section 2 says, before the run. After the run, go through the table of section 3 from top to bottom, with row 21 last of all, in section 5. For each row that names the place of the run, carry out the step with the same number in section 4: first **Remove**, then **Check**. End with section 5. The order matters: accounts are signed out before the guest is deleted, and keys are deleted while the app that made them still exists.
 
-**Words.** The *host* is the separate test account on the owner's Mac, a Standard account in which no spike uses `sudo`. A *guest* is a disposable macOS guest that is run from that account (PD-98). A *C run* is a run on GitHub-hosted runners (PD-131).
+**Words.** The *host* is the separate test account on the owner's Mac, a Standard account in which no spike uses `sudo`. A *guest* is a disposable macOS guest that is run from that account (PD-98). A *C run* is a run on GitHub-hosted runners (PD-131, PD-167).
 
 ## 1. Rules
 
