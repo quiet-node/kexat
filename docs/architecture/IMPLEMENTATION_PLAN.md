@@ -573,7 +573,7 @@ The places are those of 2.1, "Order of places": 1, a GitHub-hosted macOS machine
 | SA/S-25 | 1 | Root, a role account and kills are enough |
 | SA/S-23 | 1 and 2 | Place 1: kills, load, sizes, the full disk. Place 2: the simulated power loss. Its commit latency is a timing part (PD-134) |
 | SA/S-22 | 2 | It needs signed-in cloud accounts and a person at the privacy prompts |
-| F5/SP-6 | 1 | Builds, files and synthetic keys are enough |
+| F5/SP-6 | 1 and 2 | Place 1: builds, files and synthetic keys. Place 2: the check that the identity never touches disk, with the keys of its own run, because it rests on a sandbox and on Full Disk Access |
 | SA/S-13 | 1 | A build and a spike core are enough |
 | QA/S-1 | 2 | The row asks what a virtual Mac can do |
 | SA/S-28 | 1 | A build on macOS and Linux is enough; the Linux part runs on a standard Linux runner |
