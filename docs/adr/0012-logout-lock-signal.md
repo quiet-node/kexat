@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed: the primary design (option 1, the owner `loginwindow` predicate) is pending spike SA/S-1. The fallback (option 2, the root session watcher) is pre-approved for the case that SA/S-1 fails (FND-01; PRD PD-35 (e) of 2026-12-07, formerly PRD OQ-37; finding F3 RT-1, SA-D1). Applies from release 0.2 on, not to release 0.1: release 0.1 has no logout lock, and SA/S-1 gates 0.2, not 0.1 (ADR 0059 items 2 and 18; PRD OQ-116, OQ-129). Amended 2026-12-07 (FND-01, SEC-08; PD-35; see Amendments). Amended 2026-12-09 (PD-50, see Amendment): Rust core; fallback watcher reports over a socket. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; ADR 0059, accepted 2026-12-21): no logout lock in 0.1. Amended 2026-12-22 (see Amendment, status wording): changes no decision.
+Proposed: the primary design (option 1, the owner `loginwindow` predicate) is pending spike SA/S-1. The fallback (option 2, the root session watcher) is pre-approved for the case that SA/S-1 fails (FND-01; PRD PD-35 (e) of 2026-12-07, formerly PRD OQ-37; finding F3 RT-1, SA-D1). Applies from release 0.2 on, not to release 0.1: release 0.1 has no logout lock, and SA/S-1 gates 0.2, not 0.1 (ADR 0059 items 2 and 18; PRD OQ-116, OQ-129). Amended 2026-12-07 (FND-01, SEC-08; PD-35; see Amendments). Amended 2026-12-09 (PD-50, see Amendment): Rust core; fallback watcher reports over a socket. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; ADR 0059, accepted 2026-12-21): no logout lock in 0.1. Amended 2026-12-22 (see Amendment, status wording): changes no decision. Amended 2026-12-28 (see Amendment, a logout ends the core process; Proposed with ADR 0061 and accepted only with it): a lock at logout ends the core process, with a bound of 0.5 seconds.
 
 ## Date
 
@@ -80,3 +80,14 @@ ADR 0059 item 2 (PRD OQ-116) proposes that 0.1 has no lock at every start and no
 ## Amendment (2026-12-22): status wording
 
 Changes no decision. The Status section is reworded because its opening words, "Proposed; fallback accepted (FND-01) and accepted 2026-12-07", could be read as the whole ADR being accepted. It now states three things this record already holds. The primary design (option 1) stays Proposed until spike SA/S-1 passes (Consequences; amendment of 2026-12-07, PD-35). The fallback (option 2) is pre-approved by PRD PD-35 (e) for the case that SA/S-1 fails. The decision applies from release 0.2 on, not to release 0.1: ADR 0059, accepted on 2026-12-21, gives release 0.1 no logout lock and makes SA/S-1 a gate for 0.2, not for 0.1 (ADR 0059 items 2 and 18; PRD OQ-116 and OQ-129, closed on 2026-12-21). The amendment of 2026-12-21 above is read with ADR 0059 as accepted, as the Status section of ADR 0059 says.
+
+## Amendment (2026-12-28): a logout ends the core process (ADR 0061, Proposed)
+
+**Status of this amendment: Proposed** with ADR 0061, and accepted only with it. "Rule" means a rule of the Decision of ADR 0061.
+
+Where the text above says that a lock wipes the VMK and the subkeys, the wipe of the secret buffers stays, and the core process then ends (rule 8). launchd starts it again, and it is locked, as at every start. The reason is that a wipe does not reach the key copies of SQLCipher, of the cryptography crates and of stacks and heap.
+
+- The bound is 0.5 seconds from the moment at which the watcher has decided. Two polls take up to 4 of the 5 seconds of `F1/SP-9`, whose criterion does not change.
+- A core that has not held a key since its start does not end (rule 2).
+- The predicate, the pinned process, `SA/S-1` and the pre-approved fallback stay as they are. The fallback watcher reports, and the core then does the same.
+- What a logout does to a courier job in flight stays with PRD OQ-60, whose recommendation rule 8 follows.
