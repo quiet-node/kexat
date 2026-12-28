@@ -89,7 +89,7 @@ A spike is a short, throwaway experiment with written pass criteria that settles
 
 ## Red Flags
 
-- A spike run in the owner's daily account; a row that needs root or other state outside the test account's home run on the host instead of place 1 or 2 of IMPLEMENTATION_PLAN section 2.9; a hosted run that breaks a condition of the ADR 0042 amendment of 2026-12-28, or a failed cell moved to another place to get a pass; `sudo` on the host; a blocked row (PRD OQ-106) run; the test identity used instead of the spike identity.
+- A spike run in the owner's daily account; a row that needs root or other state outside the test account's home run on the host; a cell run out of the order of places (a GitHub-hosted machine, then a disposable virtual Mac, then the owner's real Mac; IMPLEMENTATION_PLAN section 2.9 names the place of each row); a fuzz run, hostile or damaged input or a memory dump on a Mac that is not the owner's; a hosted run that breaks a condition of the ADR 0042 amendment of 2026-12-28, or a failed cell moved to another place to get a pass; `sudo` on the host; a blocked row (PRD OQ-106) run; the test identity used instead of the spike identity.
 - Spike code outside its folder under `experiments/`, changed after its report was written, or imported by a product crate or target.
 - A pass recorded against criteria that differ from the plan's row.
 - An unqualified spike id.

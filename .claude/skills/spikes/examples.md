@@ -32,7 +32,7 @@ A row says "0 uses in 20 attempts each". Right: run 20 attempts for each program
 - macOS versions and build: <list>
 - Hardware and keyboard: <model, built-in Touch ID or Magic Keyboard with Touch ID>
 - Toolchain versions: <Rust, Xcode and Swift, others>
-- Place, account and identity: <place 1 with runner label, image version and run link; or place 2 or 3 with the separate test account>; spike identity; ad hoc signed
+- Place, account and identity: <place 1 with runner label, image version and run link; or place 2 with the separate test account, the `csrutil status` of the guest and, where it applies, the words "on a Mac that is not the owner's"; or place 3 with the separate test account>; spike identity; ad hoc signed
 - Exact steps and commands: <list>
 - Raw outcome: <counts and observations; no secret values>
 - Result: pass | fail (named fallback taken) | fail (stop and escalate)
