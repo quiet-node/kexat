@@ -158,11 +158,13 @@ repair_faults() {
         echo "step 4.20 does not delete the whole run"
     part "$guide" '### 4.20 ' | grep -qF 'where nobody could find it out, the whole run was deleted' ||
         echo "the check of step 4.20 has no end for a cache of unknown content"
-    part "$guide" '### 4.4 ' | grep -q 'Save a failing input first.*Next copy the results' ||
-        echo "step 4.4 does not save a failing input first"
+    part "$guide" '## 4. ' | grep -qF 'Save each failing input before the first removal' ||
+        echo "section 4 does not save a failing input first"
+    part "$guide" '## 4. ' | grep -qF 'copy nothing: leave the guest as it is' ||
+        echo "section 4 copies a failing input on another person's Mac"
     part "$guide" '### 4.5 ' | grep -qF 'that holds a failing input which is not saved yet' ||
         echo "step 4.5 deletes a guest with a failing input"
-    part "$guide" '### 4.14 ' | grep -qF 'On a host run, save a failing input first' ||
+    part "$guide" '### 4.14 ' | grep -qF 'Leave the folder `~/failing-input` where it is' ||
         echo "step 4.14 deletes a failing input"
     grep -qF 'Before a guest is deleted or set back to an earlier state' "$guide" ||
         echo "CLEANUP.md does not save a failing input during the run"
@@ -170,12 +172,20 @@ repair_faults() {
         echo "section 5 deletes a failing input"
     part "$guide" '### 4.21 ' | grep -qF 'without its `Signed-off-by` line' ||
         echo "step 4.21 searches the sign-off line for private names"
-    part "$guide" '### 4.21 ' | grep -qF 'whoever pushed reads the log, the annotations and the job summary of every attempt' ||
+    part "$guide" '### 4.21 ' | grep -qF 'whoever started them reads the log, the annotations and the job summary of every attempt' ||
         echo "step 4.21 does not read the logs of the CI tests"
+    part "$guide" '### 4.21 ' |
+        grep -qF 'a failing input is saved privately first (PD-131), as step 4.20 says, then the whole run is deleted' ||
+        echo "step 4.21 does not say what to do with a CI log that shows too much"
     grep -qF 'until then the fact stays UNVERIFIED' "$1/TEMPLATE.md" ||
         echo "TEMPLATE.md re-labels a fact before the repeat"
-    grep -qF 'one of these keeps the row open, which is named here' "$1/TEMPLATE.md" ||
+    grep -qF 'at least one of these keeps the row open, each named here' "$1/TEMPLATE.md" ||
         echo "TEMPLATE.md has no result for every row that stays open"
+    for reason in 'the rule on guest values' 'a hosted value over a bound' 'the bound that waits for PRD OQ-107' \
+        'a Linux cell that got no machine' 'a failing input that was lost and not found again' \
+        'a folder that a scan could not search' 'so it is a fail'; do
+        grep -qF "$reason" "$1/TEMPLATE.md" || echo "TEMPLATE.md lacks a word on a result: $reason"
+    done
     grep -qF '**Place of each cell:**' "$1/TEMPLATE.md" || echo "TEMPLATE.md does not ask for the place of each cell"
     grep -qF '**What a hosted result leaves open:**' "$1/TEMPLATE.md" ||
         echo "TEMPLATE.md does not ask what a hosted result leaves open"
@@ -391,18 +401,23 @@ if [ -z "$faults" ]; then
     expect_fault "commits whose changes nobody reads" 's/origin\/main..HEAD -p --cc/origin\/main..HEAD/' CLEANUP.md
     expect_fault "a merge commit whose changes nobody reads" 's/HEAD -p --cc/HEAD -p/' CLEANUP.md
     expect_fault "a cache that nobody looks into" 's/what each cache of the run held/each cache of the run/' CLEANUP.md
-    expect_fault "a hosted run deleted with its failing input" 's/is saved privately first (PD-131)\. Only then/is noted. Only then/' CLEANUP.md
+    expect_fault "a hosted run deleted with its failing input" 's/is saved privately first (PD-131), outside/is noted, outside/' CLEANUP.md
     expect_fault "a hosted run that stays with a secret" 's/delete it and the whole run with its artifacts and caches at once/delete it at once/' CLEANUP.md
     expect_fault "a cache of unknown content that no check accepts" 's/ or, where nobody could find it out, the whole run was deleted//' CLEANUP.md
-    expect_fault "a guest whose failing input is not saved" 's/Save a failing input first, if the run found one/A run can find a failing input/' CLEANUP.md
+    expect_fault "a guest whose failing input is not saved" 's/Save each failing input before the first removal/A run can find a failing input/' CLEANUP.md
+    expect_fault "a failing input copied on another person's Mac" 's/copy nothing: leave the guest as it is/do the same/' CLEANUP.md
     expect_fault "a guest deleted with its failing input" 's/that holds a failing input which is not saved yet/that is still used/' CLEANUP.md
-    expect_fault "a host run that deletes its failing input" 's/On a host run, save a failing input first/On a host run, start here/' CLEANUP.md
+    expect_fault "a host run that deletes its failing input" 's/Leave the folder `~\/failing-input` where it is/Start in the home folder/' CLEANUP.md
     expect_fault "a guest set back with its failing input" 's/Before a guest is deleted or set back to an earlier state/At the end/' CLEANUP.md
     expect_fault "a failing input deleted with the note" 's/, but keep `~\/failing-input` until the defect is fixed (PD-131)//' CLEANUP.md
     expect_fault "a sign-off line searched for private names" 's/ without its `Signed-off-by` line//' CLEANUP.md
-    expect_fault "CI logs that nobody reads" 's/whoever pushed reads the log, the annotations and the job summary of every attempt/the tests are done/' CLEANUP.md
+    expect_fault "CI logs that nobody reads" 's/whoever started them reads the log, the annotations and the job summary of every attempt/the tests are done/' CLEANUP.md
+    expect_fault "a CI log that shows too much and stays" 's/, as step 4.20 says, then the whole run is deleted/ and noted/' CLEANUP.md
     expect_fault "a fact re-labelled before its repeat" 's/until then the fact stays UNVERIFIED/the date is that of the first result/' TEMPLATE.md
-    expect_fault "a row that stays open without its reason" 's/one of these keeps the row open, which is named here/the row stays open/' TEMPLATE.md
+    expect_fault "a row that stays open without its reason" 's/at least one of these keeps the row open, each named here/the row stays open/' TEMPLATE.md
+    expect_fault "a Linux cell without a result" 's/a Linux cell that got no machine; //' TEMPLATE.md
+    expect_fault "a lost failing input without a result" 's/a failing input that was lost and not found again; //' TEMPLATE.md
+    expect_fault "a found crash that is no fail" 's/, so it is a fail//' TEMPLATE.md
     expect_fault "a run whose annotations nobody reads" 's/read the log, the annotations and the job summary/read the log/' CLEANUP.md
     expect_fault "a run whose first attempt nobody reads" 's/, and for every attempt of it, a failed or cancelled one too,/,/' CLEANUP.md
     expect_fault "artifacts that go unread" 's/Then read the artifacts/Then delete the artifacts/' CLEANUP.md
