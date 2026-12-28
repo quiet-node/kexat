@@ -11,6 +11,7 @@ import hashlib
 import importlib.util
 import os
 import re
+import resource
 import subprocess
 import sys
 import tempfile
@@ -299,6 +300,12 @@ def run_check(cwd, *args):
     return result.returncode, (result.stdout + result.stderr).decode("utf-8", "replace")
 
 
+def child_processor_seconds():
+    """Return the processor time, user and system, of every child process that has ended and been waited for."""
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return usage.ru_utime + usage.ru_stime
+
+
 class CheckSecretsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -512,10 +519,12 @@ class CheckSecretsTest(unittest.TestCase):
         }
         for name, text in shapes.items():
             with self.subTest(name):
-                start = time.monotonic()
-                code, output = self.check({"big.b64": text})
+                head = self.repo.build(self.base, {"big.b64": text})
+                # Processor time, not elapsed time: a busy machine delays the scan without making it do more work.
+                start = child_processor_seconds()
+                code, output = run_check(self.repo.root, self.base, head)
                 self.assertEqual(code, 0, output)
-                self.assertLess(time.monotonic() - start, 5, "the base64 join search is too slow")
+                self.assertLess(child_processor_seconds() - start, 5, "the base64 join search is too slow")
 
     def test_error_during_a_read_ends_git_quickly(self):
         module = load_check_module()
