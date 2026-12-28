@@ -780,7 +780,7 @@ Merged vocabulary (normative; supersedes F4 6.9). Codes are fixed, vault-written
 | `import_too_large` | refusal | "This import has `<rows>` rows and `<bytes>` bytes. The limit now allows `<rows_left>` rows and `<bytes_left>` bytes. Nothing was imported." | 27 |
 | `remote_session` | refusal | "This session is not at the Mac's own screen, so Kexat does not hand over or show a value here. API keys used through Kexat still work." | 28 |
 | `clock_error` | refusal | "The clock of this Mac is out of range, so Kexat made no code. Ask the owner to check the date and time." | 29 |
-| `value_unreadable` | refusal | "Kexat cannot open the stored version that this call needs, so it released nothing and changed nothing. Trying again does not help. Tell the owner first: this can be damage or tampering. If the owner agrees, bring back an earlier version with restore_version. If none opens, save the secret again: a login with create_secret, and then delete this record with delete_item; anything else with set_value." Given after steps 1 to 7 of 4.4 and before step 8, and for `http_request` also when the value does not open again as the courier takes the job; not a refusal of the PD-10 set. Proposed, ADR 0059, ADR 0014 and ADR 0060 amendments of 2026-12-27. | 31 |
+| `value_unreadable` | refusal | "Kexat cannot open the stored version that this call needs, so it released nothing and changed nothing. Trying again does not help. Tell the owner first: this can be damage or tampering. If the owner agrees, bring back an earlier version with restore_version. If none opens, save the secret again with the value that the owner or its source gives you: a login with create_secret, and then delete this record with delete_item; anything else with set_value." Given after steps 1 to 7 of 4.4 and before step 8, and for `http_request` also when the value does not open again as the courier takes the job; not a refusal of the PD-10 set. Proposed, ADR 0059, ADR 0014 and ADR 0060 amendments of 2026-12-27. | 31 |
 
 | Code | 0.1 text and use |
 |---|---|
@@ -807,6 +807,7 @@ These codes are never given in 0.1: `granted`, `confirmed`, `not_confirmed`, `pe
 | Match by host alone on more than one record (24) | `ambiguous_secret` | 12 |
 | Write limits per minute, session and day, the byte budget and the undo budget (22, 25) | `agent_write_limit` | 16 |
 | Free-disk floor (22) | `storage_error` | 18 |
+| A stored version whose value does not open (ADR 0059 amendment of 2026-12-27 on a restored version whose value does not open, Proposed) | `value_unreadable` | 31 |
 | Generated password for a site and username that a record already has (10) | `signup_match` (recommended) | 24 (recommended) |
 | Stale `expected_version` (24) | `version_conflict`: the item fixes the name; the text and exit code are recommended here | 25 |
 | Retained ceiling C (22) | `storage_full` (recommended) | 26 (recommended) |

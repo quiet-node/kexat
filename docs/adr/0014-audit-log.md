@@ -358,5 +358,5 @@ Accepted 2026-12-24 by the CTO session under PRD PD-112 (PRD PD-146), with its a
 The content of this amendment is Proposed. It extends the list "Reason code" of the amendment "byte layout of the log entry hash for release 0.1" and applies to release 0.1.
 
 - **Added.** 30 `value_unreadable`: the stored version that the call needs does not open under the value key, while the canary value does (ADR 0059, amendment of the same date on a restored version whose value does not open). SA 4.12 classes the code as a refusal, and every refusal is logged, so it needs a number. The entry has the type of the refused request and names the record and the version. It says nothing about the cause.
-- **The number.** 29 is left free for another Proposed code; a gap in the list does no harm, and no number is used twice.
+- **The number.** 29 is left free for another Proposed code; a gap in the list does no harm, and no number is used twice. The accepted range is now 0 to 28 and 30: 29 and every other value are refused with a typed error, until an amendment assigns them.
 - **Not changed.** Every published number, the layout, the constant shape of a refusal entry and the event types.
