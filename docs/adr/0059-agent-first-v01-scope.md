@@ -1658,7 +1658,7 @@ If the old key was lost before the step, "the old one" in this table means that 
 
 It adds to two amendments of this ADR: the one of 2026-12-22 on restore over a live vault with that of 2026-12-27 on a restore whose commit cannot be made durable, and the one of 2026-12-27 on a new recovery key. It takes effect only with them. Rule 9 of ADR 0061 holds the whole rule; in short:
 
-- When `restore` or `new-recovery-key` has held a key that the vault in force does not use, the core process ends after the step, whether it committed or not. The new process opens the vault by itself.
+- When `restore` or `new-recovery-key` has held a key that the vault in force does not use, the core process ends after the step, whether it committed or not. The new process opens the vault, if there is one, by itself.
 - Everything that only this process can prove or delete comes first. Work that is left for later tries is not waited for.
 - **What changes in the text above.** Point 9 of the amendment on a new recovery key says that the core ends the hold and serves agents again after the commit. Now the hold lasts until the process ends, and the new process serves them. After a step without a commit that ends the process, agents get `vault_busy` until then too. The closing message also says that Kexat restarts.
 - **What does not.** A step that leaves the vault `held` or `degraded` ends no process, so `held` is never left by a restart that Kexat makes, and the tries after a disk error keep the values that they need. The core then closes its connections to the replaced database and checks each result (rule 13).
