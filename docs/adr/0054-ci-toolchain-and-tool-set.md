@@ -780,3 +780,62 @@ Proposed 2026-12-27. It is accepted under PRD PD-112 with the CTO session's appr
 **Not taken.** A new workflow or tool: the job does this already. A lock file written on a development machine: ticket #349 allows none. Adding the folder to the folders of the build job: it would let an entry on `main` build a list that no ADR admits.
 
 **Evidence.** The facts about `cargo generate-lockfile` and `cargo update` are those of the amendment of 2026-12-25 ("Evidence") and of ADR 0044 ("The first lock file"), which says that both commands read the index only, download no package and run no package code. UNVERIFIED: that Cargo resolves the same list, which is what the run finds out.
+
+## Amendment (2026-12-28): the macOS job of the script tests takes a hosted Mac only when what it tests has changed
+
+Proposed 2026-12-28. It loosens a gate that the two amendments named under "Sentences replaced" set, so only the maintainers accept or reject it (AGENTS.md section 8), and it has no effect before that. Everything above stays as written and is read with this amendment.
+
+### Context
+
+The job `experiment-tests-macos` takes the label `macos-26` in every pull request, and the required aggregator counts it. A hosted Mac is not always free. On 2026-12-27 and 2026-12-28, on the branch of the pull request that adds the job, nine attempts of the job asked for one: three got none and were cancelled after about 15 minutes, three waited about 5 minutes and three started within seconds (VERIFIED 2026-12-28 from the job records of the workflow runs 52161697083, 52164220751, 52194127336, 52198358766, 52202714567 and 52208361865). The sample is small and covers two days. Once the job is on `main`, an hour without a Mac stops the merge of every pull request, also of one that changes no script.
+
+### Decision
+
+1. **The inputs.** They are every file under `experiments/F3-S3/`, every file directly in `experiments/`, `.github/scripts/run_experiment_tests.py`, any other file that takes part in the decision of point 2, and `.github/workflows/harness.yml`. A file that is added, removed, renamed or changed, in content or in mode, between the base commit and the checked-out commit is a difference. A pull request that adds a test to this job, such as one that the amendment of 2026-12-24 on stub script tests still owes, adds the files that the test reads to the inputs in the same change.
+2. **What decides.** The first job of the workflow, which runs no file of the pull request, runs the copy of the deciding script that the base commit holds. The job takes `ubuntu-24.04` only when that step answers that no input differs. Everything else takes the Mac: a difference, no answer, an answer of another form, a base commit that is unknown or does not hold the script, and a `git` command that fails. So the pull request that adds the script runs on a Mac.
+3. **A run on Linux says that it tested nothing.** There the job makes every check of the macOS run on the names and the files of the commit, the refusal of two paths that differ only in letter case included, with the pull request's copy of the runner as on a Mac, and starts no test. It fails when one of these checks fails. Its log says `no macOS test run` and names the base commit, and it prints `passed` neither for a test nor for a count. Its name in the list of checks carries the same words, which the name of a job can take from the output of an earlier job.
+4. **A missing Mac.** For a change of an input nothing changes: the job waits for a Mac, and no pass comes without a run. The job is never skipped and stays in the aggregator, which still accepts only `success`.
+5. **A scheduled run.** A workflow of its own runs the tests of this job on `main` once a day on `macos-26`, under the conditions of this job: at most 15 minutes, a read-only token, no secret, no artifact, no cache, only the pinned `actions/checkout`, which does not keep its credentials, nothing installed and no root. It is no required check, and no result of it is a spike result. GitHub sends the notification of a scheduled run to the user who created the workflow or who last changed its schedule. The CTO session also reads the newest scheduled run before it merges a change of an input; a failed run, or none in the last three days, gets a ticket.
+
+### Sentences replaced
+
+In the amendment of 2026-12-27 on the script tests of F3-S3 and of the host scripts:
+
+- "Always reported": the job still runs and is counted in every pull request, but the changed paths now choose its machine and whether it starts a test.
+- "Every test runs": it holds for a run on a Mac.
+- Under "Options not taken", "A macOS runner only when `experiments/` changed. A run that started no test would read as passed.": this amendment takes that option in the form above, in which a run without a test says so.
+- Under "Consequences", "Every pull request waits for a macOS runner": only one that changes an input does.
+- "No runner": its last sentence stays true, and this amendment is such a condition.
+
+In the amendment of 2026-12-24 on stub script tests, the sentence that the job "runs its tests on every pull request, with no filter on the changed paths" is replaced in the same way. That a skipped job fails the aggregator stays.
+
+### What is lost, and what catches it
+
+- **A break that comes with the machine and not with the change.** A new runner image, a new macOS or a new version of one of its programs can break an unchanged script. Today the next pull request shows it. Then the scheduled run does, within a day of the change while GitHub runs the schedule, and it stops no merge.
+- **A file that a test reads and the inputs lack.** A change of it can break a test without any run before the merge. The scheduled run finds it afterwards.
+- **macOS evidence on each pull request.** Most pull requests no longer carry any.
+- **The colour of the check.** A job that tested nothing is green. Only its name, its log and this record say what it means.
+
+The scheduled run costs nothing: standard hosted runners are free on public repositories (VERIFIED 2026-12-24, https://docs.github.com/en/actions/reference/runners/github-hosted-runners). GitHub runs a schedule only from the default branch and disables it in a public repository after 60 days without activity.
+
+### Options not taken
+
+- **Keep the job as it is and accept hours in which nothing merges.** It keeps every check. In the sample one attempt in three got no Mac, each such attempt ended only after about 15 minutes and had to be started again by hand, and until one succeeds nothing merges.
+- **Take the job out of the aggregator, or let it fail without effect.** A change of a script could then merge without any run.
+- **Skip the job when no input differs.** The aggregator accepts only `success` (PRD PD-97), so its rule would have to change too.
+- **A `paths` filter of the workflow.** It comes from the pull request, and a required check that never starts gives no answer.
+
+### Security implications
+
+No secret, no new permission and no new tool. The gate is weaker in the way that "What is lost" says. The copy that decides comes from the base commit, but the workflow file comes from the pull request: a change of it can rewrite the condition, as it can remove the job today. That file is an input, and the review of a harness change holds it.
+
+### Evidence
+
+- **The same shape on `main`.** The job `experiment-crates-macos` takes `macos-26` or `ubuntu-24.04` by the output of an earlier job: VERIFIED 2026-12-28, `.github/workflows/harness.yml` at commit `788e61f6`.
+- **The name of a job.** `jobs.<job_id>.name` can read `needs`: VERIFIED 2026-12-28, table "Context availability" of the contexts reference of GitHub Actions, repository `github/docs` at commit `4810584fb4e8`.
+- **Notifications and the schedule.** VERIFIED 2026-12-28 in the same repository and commit, the pages on notifications for workflow runs and on events that trigger workflows.
+- **What the tests read.** A search of the three tests and of the scripts that they name found no file outside `experiments/F3-S3/` and the files directly in `experiments/`. That the list is complete is UNVERIFIED.
+
+### Revisit when
+
+The scheduled run fails for a reason that a run in the pull request would have shown, or hosted Macs are again free often enough that no merge waits for one.
