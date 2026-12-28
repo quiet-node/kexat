@@ -106,7 +106,7 @@ This amendment takes the place of the recommendations "Persisted state" and "Ord
 
 - **The end of the process.** A Seal ends the core process (rule 3), and launchd starts it again, sealed. No close of a database connection is relied on, so one that fails or never returns does not matter.
 - **The seal state** is an unkeyed marker file for each Seal in `state/` (rule 4), which the text above names as the alternative. A keyed marker would need the database, which can be busy or damaged at that moment.
-- **The log entry** is written at the unseal from the marker (rule 5), with the time of the Seal and the process id of the peer. A seal loop stays visible: the marker is durable before the core reports "sealed", and the sealed screen names its time.
+- **The log entry** is written at the unseal from the marker (rule 5), with the time of the Seal and the process id of the peer. A seal loop stays visible: the marker is durable before the core reports "sealed", and the sealed screen names its time. A Seal during an unseal cancels it and keeps its own marker (rules 2 and 5).
 - **Order.** Stop every hand-out; wipe the own buffers; write the marker; end the process, after a bound at the latest.
 - **Courier jobs.** Whether a job in flight still finishes at a Seal, as PD-64 says, or is cut off, is PRD OQ-198. Until it is decided nothing changes: the job finishes or hits its deadline, its reply is withheld, and the process ends after it, at most 55 seconds later.
 - **Not changed.** No Touch ID to seal, Touch ID to unseal, the menu bar item as the only way, the Seal never delayed, the effect on a staged operation (its uncommitted generation is deleted, by the old process or at the next start), and no claim in SEC section 11.

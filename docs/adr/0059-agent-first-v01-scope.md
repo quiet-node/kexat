@@ -1661,7 +1661,7 @@ It adds to two amendments of this ADR: the one of 2026-12-22 on restore over a l
 - When `restore` or `new-recovery-key` has held a key that the vault in force does not use, the core process ends after the step, whether it committed or not. The new process opens the vault by itself.
 - Everything that only this process can prove or delete comes first. Work that is left for later tries is not waited for.
 - **What changes in the text above.** Point 9 of the amendment on a new recovery key says that the core ends the hold and serves agents again after the commit. Now the hold lasts until the process ends, and the new process serves them. After a step without a commit, agents get `vault_busy` until then too. The closing message also says that Kexat restarts.
-- **What does not.** A step that leaves the vault `held` or `degraded` ends no process, so `held` is never left by a restart that Kexat makes, and the tries after a disk error keep the values that they need.
+- **What does not.** A step that leaves the vault `held` or `degraded` ends no process, so `held` is never left by a restart that Kexat makes, and the tries after a disk error keep the values that they need. The core then closes its connections to the replaced database and checks each result (rule 13).
 - **The gate** is the new row `SA/S-33`. It joins the 0.1 rows and runs nothing until PRD OQ-200 is decided. SA/S-21 and SA/S-24 keep their criteria.
 - **Stated cost.** Agents are refused for one start longer. If the core had started less than 10 seconds before, they wait for the rest of that time.
 
