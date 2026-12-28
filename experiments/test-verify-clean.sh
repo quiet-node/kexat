@@ -335,7 +335,7 @@ publish_faults() {
 # name is prose. The line own= of host.sh lists the script as a file and starts nothing.
 call_faults() {
     calls="$(find "$1" -name .git -prune -o -type f ! -name 'test-*.sh' -exec \
-        grep -ahE "check-report\.sh[\"']?[[:space:]]+[^[:lower:][:space:]]" {} + | grep -vF 'own="$(printf ' | LC_ALL=C sort)"
+        grep -ahE "check-report\.sh[\"']?([[:space:]]+[^[:lower:][:space:]]|[|&;<>])" {} + | grep -vF 'own="$(printf ' | LC_ALL=C sort)"
     [ "$calls" = '    echo "usage: check-report.sh <spike> <report folder> [<names file>]" >&2
   /bin/sh ./check-report.sh <spike> ~/Public/report ~/private-names.txt
 #        check-report.sh <spike> <report folder>                 on the copy outside it
@@ -497,6 +497,7 @@ if [ -z "$faults" ]; then
     expect_fault "a report that is not checked" 's/check-report\.sh <spike> ~/cat ~/' CLEANUP.md
     expect_fault "a step Publish with the checksum of the copy" 's/that the script printed in the test account/of the copy/' CLEANUP.md publish_faults
     expect_fault "a run of the check of the report on the copy" 's/^1\. After a host run/1. Run `"experiments\/check-report.sh" "<spike>" "<copy>"`. After a host run/' CLEANUP.md call_faults
+    expect_fault "a pipe directly after the name of the check of the report" 's/^1\. After a host run/1. Run `cat experiments\/check-report.sh|sh -s "<spike>" "<copy>"`. After a host run/' CLEANUP.md call_faults
     expect_fault "commits that nobody reads" 's/git log --format=raw/git log --oneline/' CLEANUP.md
     expect_fault "a commit corrected after it is public" 's/corrected before the push/corrected later/' CLEANUP.md
     expect_fault "encoded data that nobody checks" 's/for each encoded block, check/look/' CLEANUP.md
