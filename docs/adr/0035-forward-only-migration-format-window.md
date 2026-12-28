@@ -93,4 +93,4 @@ This also holds in release 0.1, for which the amendment of 2026-12-22 says that 
 
 ADR 0061 lets a Seal end the core process, also while an unlock is running. The crash-loop counter would take three such Seals within 10 minutes for a build that cannot open the vault. Rule 6 prevents this: the old process removes its open unlock record before it ends, and a start does it when it finds a marker of a Seal that came after the unlock began.
 
-In every other case an open record counts as before, also when the vault is sealed. No number, no time and no reason of `degraded` changes. 0.1 has no Seal; its planned end comes only from `unlocked`, where the record is already removed.
+A logout during an unlock is not counted either, because the old process removes the record before it ends. In every other case an open record counts as before, also when the vault is sealed. No number, no time and no reason of `degraded` changes. 0.1 has no Seal; its planned end comes only from `unlocked`, where the record is already removed, or from `uninitialized`, where there is none.
