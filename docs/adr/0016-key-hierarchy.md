@@ -759,4 +759,4 @@ The content of this amendment is Proposed with the amendment of the same date on
 
 ## Amendment (2026-12-28): what the import set hash binds (Proposed)
 
-Where this ADR speaks of the parsed set that the owner saw, the hash binds the rows that `kexat` sends (ADR 0059, amendment of 2026-12-23 on the import set hash). A row that the checklist only lists is shown to the owner and is not among them. The text above stays as written.
+Where this ADR speaks of the parsed set that the owner saw, the hash binds the rows that `kexat` sends for the import (ADR 0059, amendment of 2026-12-23 on the import set hash; Proposed, PRD OQ-142 (a)). A row that the checklist only lists is shown to the owner and is not among them. The layout of the import fingerprint is owed as well (ADR 0059, amendment of 2026-12-28 on the display of a host). The text above stays as written.
