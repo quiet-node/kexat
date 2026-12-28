@@ -1593,7 +1593,7 @@ If the old key was lost before the step, "the old one" in this table means that 
 |---|---|---|---|
 | The SQLCipher runtime guard fails before the rename of point 8 | The prior one, now `degraded`, "SQLCipher runtime guard failed", until a restart; the next start deletes what is uncommitted and opens the prior one | The old one | Closes other programs and restarts the core (SA 7.1) or the Mac; if the reason comes back, installs a correct build. Then starts the step again; what the unused key opens is stated in that amendment |
 
-If the guard fails after the rename, neither generation is deleted while the core is `degraded`, and from the restart on the row "Crash or power cut after the rename, before point 9 has succeeded" holds.
+After the rename, the core opens a database only when the directory fsync and the flush of point 9 have succeeded. If the guard fails then, `CURRENT` is durable, and neither generation is deleted while the core is `degraded`. After the restart, the generation that `CURRENT` names and its recovery key are in force; `kexat status` shows the date of that key.
 
 **What passes now that failed before.** Nothing.
 
