@@ -428,3 +428,15 @@ Accepted 2026-12-24 by the CTO session under PRD PD-112 (PRD PD-148), with its a
 **What stays open.** Rule 5 of that amendment (an agent may learn the number), the fields that an edit may change, whether an edit keeps the earlier version, what a version holds of the name, and whether 0.1 has notes and custom fields stay Proposed, pending PRD OQ-161. The serialization of the version payload stays Proposed too, pending PRD OQ-143, OQ-160, OQ-161 and OQ-174 and the review of ADR 0042.
 
 **Security implications.** No guard is loosened, no field becomes readable to an agent and no security claim is added.
+
+## Amendment (2026-12-28): an agent may learn that a version does not open (Proposed)
+
+**Status of this amendment: Proposed, pending the decision of the maintainers in PRD OQ-195 (c), because it narrows PRD PD-10.** It applies to 0.1 only. Everything above stays as written and is read with this amendment.
+
+**Decision.** Rule 5 gets one more exception. A call of an agent that may use a record is refused with `value_unreadable` if the version that it needs does not open. The refusal comes only after steps 1 to 7 of SYSTEM_ARCHITECTURE 4.4, so an agent that may not use the record gets the same reply as before. It names no cause, and for a call with several values it does not say which one failed. The fixed text and the calls are those of the ADR 0059 amendment of 2026-12-27 on a restored version whose value does not open.
+
+**Reason.** Without a reply of its own the agent keeps trying, and the owner may not hear of the damage, which can be a sign of tampering.
+
+**Option not taken.** The reply `nothing_available`: it tells the agent nothing, but it also says that no such secret is available, and an agent could then save a second one. It remains the fallback if the maintainers decide against the exception.
+
+**Security implications.** An agent that may use a record learns one more fact about it. Every other case of PD-10 is unchanged, and no security claim is added.
