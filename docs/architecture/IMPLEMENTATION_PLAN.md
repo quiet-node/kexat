@@ -828,7 +828,7 @@ Thirteen work packages. WP-13, the courier, is new (ADR 0050). WP-5 and WP-6 ret
 - **Data entities.** Backup record, log segment (ciphertext hash), Vault (recipient, K_auth, wrapped K_val, K_name current and retired, backup places).
 - **Security requirements.** SEC 2 TB-07, TB-12; SEC 5.1 (age, HMAC), SEC 5.2, 5.3 (what re-issue and restore rotate); SEC 7 (hostile destination files, age decrypt path fuzzed with hostile files); SEC 11 backup claims and their limits.
 - **Acceptance criteria.** AC-31, AC-32, AC-33, AC-34, AC-35.
-- **Depends on.** WP-10, WP-11, WP-12, WP-3 backup courier, WP-2 `names` job. Spikes: F5/SP-4, F5/SP-6, TM/SP-29 (only with the F5/SP-6 fallback), F5/SP-11; production gate F5/SP-7. In 0.1 the restore over a live vault and the step for a new recovery key are not built before ticket [#443](https://github.com/quiet-node/kexat/issues/443) is closed, which fixes the file names and orders that the ADR 0059 amendment of 2026-12-27 on a restore whose commit cannot be made durable leaves open (Proposed).
+- **Depends on.** WP-10, WP-11, WP-12, WP-3 backup courier, WP-2 `names` job. Spikes: F5/SP-4, F5/SP-6, TM/SP-29 (only with the F5/SP-6 fallback), F5/SP-11; production gate F5/SP-7. In 0.1 the restore over a live vault and the step for a new recovery key are not built before tickets [#445](https://github.com/quiet-node/kexat/issues/445) and [#443](https://github.com/quiet-node/kexat/issues/443) are closed; #443 fixes the file names and orders that the ADR 0059 amendment of 2026-12-27 on a restore whose commit cannot be made durable leaves open (Proposed).
 
 ### WP-9 Installer and update
 
@@ -1171,7 +1171,7 @@ Every box is checked, with a pointer to the test or review that proves it, befor
 **Storage and backup**
 
 - [ ] SQLCipher through `rusqlite` with `bundled-sqlcipher`, `SQLITE_TEMP_STORE=3`, the crypto provider F5/SP-1 records, static link, the SA 5.3 pragmas, runtime guard at every open entering `degraded` on failure. SA 5.3.
-- [ ] Generation directories with `CURRENT` as the single commit point; uncommitted generations deleted at start (in 0.1 only by the list of rule 3 of the ADR 0059 amendment of 2026-12-27 on a restore whose commit cannot be made durable (Proposed)); never fall back to `uninitialized` when `CURRENT` names a missing generation. SA 5.3, 5.3.1.
+- [ ] Generation directories with `CURRENT` as the single commit point; uncommitted generations deleted at start (in 0.1 those of a setup, a restore or the step for a new recovery key only by the list of rule 3 of the ADR 0059 amendment of 2026-12-27 on a restore whose commit cannot be made durable (Proposed)); never fall back to `uninitialized` when `CURRENT` names a missing generation. SA 5.3, 5.3.1.
 - [ ] Backup export uses `ATTACH ':memory:'`, never a file path. SA 5.4.
 - [ ] age encryption with the age crate: key material only in secret buffers, never on disk or in argv; exactly one `mlkem768x25519` stanza after encrypt; output cross-checked against the pinned Go reference in tests; manifest HMAC verified before parsing anything after decrypt. If the F5/SP-6 fallback is taken: the age child is checked by code signature and pinned SHA-256 before every exec and takes key material by descriptor or stdin only. SA 3.10, 4.11, ADR 0045.
 - [ ] Backup names parsed in the helper and verified in the core by recomputing the tag and rebuilding the name. SA 4.3 `names`.
