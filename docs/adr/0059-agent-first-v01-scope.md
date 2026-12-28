@@ -1583,7 +1583,7 @@ If the old key was lost before the step, "the old one" in this table means that 
 
 ## Amendment (2026-12-28): a failed SQLCipher runtime guard while a new recovery key is made or a restore runs (Proposed)
 
-**Status of this amendment: Proposed.** It adds one row to the table "Every state and its outcome" of the amendment of 2026-12-27 "a new recovery key while the Mac still works". Like the form of that amendment it is pending PRD OQ-195, and it takes effect only with it. It changes no other row, except that a failed guard is no case of two of them. It also adds one rule for a restore, which takes effect with the amendment of 2026-12-27 "a restore whose commit cannot be made durable" (Proposed).
+**Status of this amendment: Proposed.** It adds one row to the table "Every state and its outcome" of the amendment of 2026-12-27 "a new recovery key while the Mac still works". Like the form of that amendment it is pending PRD OQ-195, and it takes effect only with it. It changes no other row, except that a failed guard is no case of two of them. It also adds one rule for a restore, which takes effect with the amendment of 2026-12-22 "restore over a live vault in 0.1" (PRD OQ-173) and also holds for rule 6 of the amendment of 2026-12-27 "a restore whose commit cannot be made durable" (Proposed, pull request #438).
 
 **Context.** The step opens new connections while it builds and checks the new generation. The SQLCipher runtime guard runs at each of them (ADR 0013, amendments of 2026-12-27 on the memory setting and of 2026-12-28 on the order of the checks, both Proposed). The table has no row for a guard that fails there. In a correct build, only a lack of memory at that moment leads to it. A restore opens generations and backups, and one that does not open gives nothing and can be deleted after the restore; a guard that fails says nothing about the generation.
 
@@ -1597,10 +1597,10 @@ After the rename, the core opens a database only when the directory fsync and th
 
 A failed guard takes these words only: before the rename it is not a case of the row "With room on the disk and no write error", and after the rename not one of the row "After the rename, the check of the new generation fails".
 
-A guard that fails while a restore opens a generation or a backup does not count as "does not open": the restore ends without a commit, before anything is deleted.
+During a restore, a guard that fails at any open, those for a last snapshot, its check, a backup and the new generation included, never counts as "does not open", as a failed check or as a snapshot that cannot be made, and no second confirmation passes it. Before the rename, the restore ends without a commit, and every generation, key file, stored marker and backup that was there before stays. After the rename, the restore is committed: the core is `degraded` with the reason of the guard, deletes no generation, and completes point 8 of the amendment on restore over a live vault at the next start at which the guard passes, the verification included.
 
 **What passes now that failed before.** Nothing.
 
-**Evidence.** VERIFIED by reading, 2026-12-28: the texts named above and the start-up rule of SA 5.3. UNVERIFIED: the behaviour of the built core. The tests of that amendment cover every row of its table, and so this one (PRD AC-97).
+**Evidence.** VERIFIED by reading, 2026-12-28: the texts named above and the start-up rule of SA 5.3. UNVERIFIED: the behaviour of the built core. The tests of that amendment cover every row of its table, and so this one (PRD AC-97). Tests of the restore rule, before the code: the guard fails at the open of the vault in force, of another generation, for a last snapshot, for its check, of the backup, of the new generation before the rename, and of the new generation after it. Each time no second confirmation is offered and no generation, key file or marker is lost; after a restart with a passing guard, the restore can run again or point 8 completes.
 
-**Revisit conditions.** PRD OQ-195 is decided against its recommendation; one of the two amendments of ADR 0013 is not accepted.
+**Revisit conditions.** PRD OQ-195 or OQ-173 is decided against its recommendation; one of the two amendments of ADR 0013 is not accepted; rule 6 of pull request #438 changes.
