@@ -148,9 +148,9 @@ repair_faults() {
     part "$guide" '### 4.20 ' |
         grep -qF 'for every attempt of it, a failed or cancelled one too, read the log, the annotations and the job summary' ||
         echo "step 4.20 does not read every public output of every attempt"
-    part "$guide" '### 4.21 ' | grep -qF 'git log --format=raw origin/main..HEAD -p' ||
-        echo "step 4.21 does not read the changes of each commit"
-    part "$guide" '### 4.20 ' | grep -q 'First read\..*Then read the artifacts.*Only then delete the other artifacts' ||
+    part "$guide" '### 4.21 ' | grep -qF 'git log --format=raw origin/main..HEAD -p --cc' ||
+        echo "step 4.21 does not read the changes of each commit, a merge commit included"
+    part "$guide" '### 4.20 ' | grep -q 'First read\..*Then read the artifacts.*what each cache of the run held.*Only then delete the other artifacts' ||
         echo "step 4.20 deletes before it reads"
     grep -qF '**Place of each cell:**' "$1/TEMPLATE.md" || echo "TEMPLATE.md does not ask for the place of each cell"
     grep -qF '**What a hosted result leaves open:**' "$1/TEMPLATE.md" ||
@@ -364,7 +364,9 @@ if [ -z "$faults" ]; then
     expect_fault "a last check that lets a failing input through" 's/what condition 8 of the ADR 0042/what the ADR 0042/' CLEANUP.md
     expect_fault "a last check of the report alone" "s/each file of the spike's folder and its file name/each report/" CLEANUP.md
     expect_fault "a last check of one commit" 's/the message of every commit, and the title/the commit title, and the title/' CLEANUP.md
-    expect_fault "commits whose changes nobody reads" 's/origin\/main..HEAD -p/origin\/main..HEAD/' CLEANUP.md
+    expect_fault "commits whose changes nobody reads" 's/origin\/main..HEAD -p --cc/origin\/main..HEAD/' CLEANUP.md
+    expect_fault "a merge commit whose changes nobody reads" 's/HEAD -p --cc/HEAD -p/' CLEANUP.md
+    expect_fault "a cache that nobody looks into" 's/what each cache of the run held/each cache of the run/' CLEANUP.md
     expect_fault "a run whose annotations nobody reads" 's/read the log, the annotations and the job summary/read the log/' CLEANUP.md
     expect_fault "a run whose first attempt nobody reads" 's/, and for every attempt of it, a failed or cancelled one too,/,/' CLEANUP.md
     expect_fault "artifacts that go unread" 's/Then read the artifacts/Then delete the artifacts/' CLEANUP.md
