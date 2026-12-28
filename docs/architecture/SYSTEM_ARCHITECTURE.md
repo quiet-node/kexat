@@ -1047,7 +1047,7 @@ Every format Kexat writes carries a version: database schema, backup manifest, d
 - **High-water mark.** A change delta always starts at the high-water mark kept in `state/` (the newest acknowledged file). At start, if the committed log count is above the mark, a delta is written at once. Restore stops at the first gap in the change deltas and names the records whose latest changes are lost, as lost values.
 - **Cadence.** Every change follows the agent cadence of the 5.4 table (a delta within 60 seconds, a full snapshot at most daily); an import makes one snapshot after its commit. Item 21 states this without exception, while the two stops of 5.4 (ADR 0015) would suspend it; which one holds in 0.1 needs a ruling (5.4, 0.1 note).
 - **Staleness alarm.** Every `kexat` command-line and MCP reply carries a fixed staleness banner while copy 1 is older than 24 hours. The copier also posts a macOS notification; whether a non-bundled binary can post one is UNVERIFIED and SA/S-14 records it.
-- **Stated limit.** Off-Mac copies can be deleted by any program running as the owner; only an unplugged drive survives that (PD-18). SA/S-14 gates the copier in a disposable guest and records the TCC prompts.
+- **Stated limit.** Off-Mac copies can be deleted by any program running as the owner; only an unplugged drive survives that (PD-18). SA/S-14 gates the copier and records the TCC prompts.
 
 ## 6. Key flows
 
