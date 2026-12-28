@@ -17,8 +17,8 @@ counts, since `python3 -x` skips the first one. No `.gitattributes` may stand un
 `experiments/` or in the root of the repository, where it can make the checkout differ from the
 commit. While one of these rules is broken, no test starts and the run fails. The rules do not
 promise that a review sees everything, and they do not judge what a file does. The files are
-checked once, before the first test starts: what one test changes, adds or leaves running for a
-later one is not always noticed.
+checked once, before the first test starts: what one test changes, adds or leaves running for
+another one is not always noticed.
 
 Every file there named `test-*.sh` or `test_*.py`, at any depth, is a test. Another `.sh`,
 `.bash` or `.py` file is a failure when its name, in any letter case, is `test` or `tests`,
@@ -39,7 +39,7 @@ noticed. Other code that `unittest` leaves out, such as a function that gets its
 the tests run, is not looked for. A returned value is not noticed in the function of a
 `FunctionTestCase`, nor when the file turns off the warning of Python for it while its tests
 run. Finding no shell test to run is a failure. A test has no time limit of its own, only that
-of the job. Of the environment of the caller a test gets HOME, LANG, LC_ALL, PATH and TMPDIR and
+of the job, except with --macos. Of the environment of the caller a test gets HOME, LANG, LC_ALL, PATH and TMPDIR and
 nothing else, so that no other variable changes what its commands are before its own checks.
 
 With --macos the run is that of the macOS job (ADR 0054, amendment of 2026-12-27 on the
@@ -47,7 +47,9 @@ script tests of F3-S3 and of the host scripts). It runs the
 tests of ON_MACOS and no other, and NOT_RUN does not count. A test of the list that is missing
 fails the run. So does a commit that holds two files or folders, anywhere in it, that differ only
 in letter case: no test starts, because on macOS one of them could take the place of a listed test.
-The other rules hold.
+The tests start together. The output of each is printed whole when it has ended, so the log shows
+nothing of a test before that. A test that still runs after 14 minutes is killed with its process
+group and fails. The other rules hold.
 
 No Rust test runs here. A folder is printed by name with the reason when it holds a lock file of
 Cargo, a manifest with a workspace table or a manifest that lies in no other folder with one, so
@@ -71,13 +73,17 @@ is no shell test to run or when a file is refused; 2 on a wrong call, another ma
 that git cannot compare.
 """
 
+import contextlib
+import functools
 import io
 import os
 import re
 import secrets
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import tokenize
 import tomllib
 from collections import Counter
@@ -107,6 +113,8 @@ REGULAR = (b"100644", b"100755")
 # All that a test gets of the environment of the caller. The names are those that pass, because any other, such as
 # PERLLIB, CDPATH or a function that bash exports, may change what a command of a script is before the checks of its test.
 FOR_A_TEST = ("HOME", "LANG", "LC_ALL", "PATH", "TMPDIR")
+# How long a test of the macOS job may run, in seconds. The job ends after 15 minutes, and then nothing more is printed.
+TIME_LIMIT = 14 * 60
 FOLDER = b"040000"
 # The line break, the tab, printable ASCII and the one other letter that the files use.
 PLAIN = r"\n\t -~\u00e9"
@@ -271,38 +279,73 @@ def shell_of(path):
     return shell
 
 
+def environment():
+    """Return what a test gets of the environment of the caller."""
+    return {name: os.environ[name] for name in FOR_A_TEST if name in os.environ}
+
+
+@contextlib.contextmanager
+def no_commands():
+    """Have the GitHub runner take no line of what is printed inside as a command.
+
+    The runner takes some lines of a log as commands, so it is told to take none until a line with a
+    new random token. That holds for what a test prints, not for a program that writes to the log or
+    to this process in another way. The page that shows the log can still take `##[group]` in the
+    output and fold what follows, so a group is ended afterwards. Lines of the output itself can
+    still look folded or coloured there.
+    """
+    token = secrets.token_hex(16)
+    print(f"::stop-commands::{token}", flush=True)
+    try:
+        yield
+    finally:
+        print(f"::{token}::\n::endgroup::", flush=True)
+
+
+def show(lines):
+    """Print the lines of a test as they come and return them."""
+    shown_lines = []
+    try:
+        for line in lines:
+            print(line, end="", flush=True)
+            shown_lines.append(line)
+    finally:
+        if shown_lines and not shown_lines[-1].endswith("\n"):
+            print()
+    return shown_lines
+
+
+def check_status(status):
+    """Raise ValueError on another status of a test than 0."""
+    if status != 0:
+        raise ValueError(f"ended with status {status}.")
+
+
 def run(command):
     """Run a command, pass its output on and return its lines; raise ValueError on another status than 0.
 
-    A carriage return ends a line too. The GitHub runner takes some lines of a log as commands, so
-    it is told to take none until a line with a new random token. That holds for what the command
-    prints, not for a program that writes to the log or to this process in another way. The page
-    that shows the log can still take `##[group]` in the output and fold what follows, so a group is
-    ended after the command. Lines of the output itself can still look folded or coloured there.
+    A carriage return ends a line too.
     """
-    token = secrets.token_hex(16)
-    lines = []
-    print(f"::stop-commands::{token}", flush=True)
-    try:
-        with subprocess.Popen(
-            command,
-            env={name: os.environ[name] for name in FOR_A_TEST if name in os.environ},
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            encoding="utf-8",
-            errors="replace",
-        ) as test:
-            for line in test.stdout:
-                print(line, end="", flush=True)
-                lines.append(line)
-    finally:
-        if lines and not lines[-1].endswith("\n"):
-            print()
-        print(f"::{token}::\n::endgroup::", flush=True)
-    if test.returncode != 0:
-        raise ValueError(f"ended with status {test.returncode}.")
+    with no_commands(), subprocess.Popen(
+        command,
+        env=environment(),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        encoding="utf-8",
+        errors="replace",
+    ) as test:
+        lines = show(test.stdout)
+    check_status(test.returncode)
     return lines
+
+
+def judge(lines):
+    """Raise ValueError unless a shell test reports a check that passed and none that failed."""
+    if any(line.startswith("FAILED: ") for line in lines):
+        raise ValueError("reports a check that failed.")
+    if not any(line.startswith("ok: ") for line in lines):
+        raise ValueError("reports no check that passed.")
 
 
 def run_test(path, not_here):
@@ -311,17 +354,62 @@ def run_test(path, not_here):
         raise NotRun(not_here[path])
     print(f"running: {path}", flush=True)
     if path.endswith(".sh"):
-        lines = run([shell_of(path), path])
-        if any(line.startswith("FAILED: ") for line in lines):
-            raise ValueError("reports a check that failed.")
-        if not any(line.startswith("ok: ") for line in lines):
-            raise ValueError("reports no check that passed.")
+        judge(run([shell_of(path), path]))
     else:
         with tempfile.TemporaryDirectory() as folder:
             report = Path(folder, "passed")
             run([*PYTHON, "-X", f"pycache_prefix={folder}", "-c", PYTHON_TEST, path, str(report)])
             if not report.exists():
                 raise ValueError("ended before all of its tests had run.")
+
+
+def ended(report, status, late):
+    """Print what a test of at_once() wrote to the file `report` and judge it as run_test() does."""
+    with no_commands(), report.open(encoding="utf-8", errors="replace") as file:
+        lines = show(file)
+    if late:
+        raise ValueError(f"did not end within {TIME_LIMIT} seconds.")
+    check_status(status)
+    judge(lines)
+
+
+def not_started(error):
+    """Raise the error that kept a test of at_once() from its start."""
+    raise error
+
+
+def at_once(paths):
+    """Start the shell tests together and yield each path with the call that shows and judges its test.
+
+    The paths come in the order in which the tests end. The output of a test goes to a file of its
+    own. The process group of a test is killed when the test has ended or has run TIME_LIMIT seconds,
+    so that nothing it started runs on.
+    """
+    with tempfile.TemporaryDirectory() as folder:
+        running, failures = {}, []
+        for number, path in enumerate(paths):
+            print(f"running: {path}", flush=True)
+            report = Path(folder, str(number))
+            try:
+                command = [shell_of(path), path]
+                with report.open("wb") as file:
+                    test = subprocess.Popen(command, env=environment(), stdin=subprocess.DEVNULL, stdout=file, stderr=subprocess.STDOUT, start_new_session=True)
+            except (OSError, ValueError) as error:
+                failures.append((path, functools.partial(not_started, error)))
+            else:
+                running[path] = report, test
+        yield from failures
+        deadline = time.monotonic() + TIME_LIMIT
+        while running:
+            for path, (report, test) in list(running.items()):
+                late = test.poll() is None
+                if late and time.monotonic() < deadline:
+                    continue
+                with contextlib.suppress(ProcessLookupError, PermissionError):  # The group may be empty.
+                    os.killpg(test.pid, signal.SIGKILL)
+                del running[path]
+                yield path, functools.partial(ended, report, test.wait(), late)
+            time.sleep(0.1)
 
 
 def main():
@@ -368,11 +456,13 @@ def main():
     if macos:
         tests, not_here = ON_MACOS, {}
     passed = failed = not_run = 0
-    for path in tests:
+    # On macOS the listed tests run at the same time, so that the job ends within its time limit.
+    calls = at_once(tests) if macos and not refused else ((path, functools.partial(run_test, path, not_here)) for path in tests)
+    for path, call in calls:
         try:
             if refused and path not in not_here:
                 raise NotRun(REFUSED)
-            run_test(path, not_here)
+            call()
         except NotRun as reason:
             print(f"not run: {shown(path)}: {reason}", flush=True)
             not_run += 1

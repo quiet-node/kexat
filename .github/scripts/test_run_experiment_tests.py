@@ -387,6 +387,30 @@ class MacosTests(ExperimentTests):
         head = self.commit()
         return self.start("--macos", head)
 
+    def test_the_listed_tests_run_together_and_each_output_is_whole(self):
+        # Each test waits for the two others, so tests that run one after the other report a failed check.
+        waits = 'n=0\nwhile [ "$(ls started-* | wc -l)" -lt 3 ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done\n'
+        for number, path in enumerate(self.LISTED):
+            self.write(path, f'#!/bin/sh\necho "ok: start of {number}"\n: >started-{number}\n{waits}[ "$n" -lt 100 ] && echo "ok: end of {number}" || echo "FAILED: alone"\n')
+        status, output = self.run_macos()
+        self.assertEqual(status, 0, output)
+        for number, path in enumerate(self.LISTED):
+            self.assertRegex(output, f"ok: start of {number}\nok: end of {number}\n{RESUME}passed: {path}\n")
+
+    def test_a_test_that_does_not_end_is_killed_and_hides_no_other_result(self):
+        self.listed()
+        self.write(self.LISTED[0], '#!/bin/sh\necho "ok: before"\nsleep 600\necho "ok: after"\n')
+        script = CHECK.read_text(encoding="utf-8")
+        self.assertIn("\nTIME_LIMIT = 14 * 60\n", script)
+        self.write("short.py", script.replace("\nTIME_LIMIT = 14 * 60\n", "\nTIME_LIMIT = 3\n"))
+        with mock.patch.dict(globals(), CHECK=self.root / "short.py"):
+            status, output = self.run_macos()
+        self.assertEqual(status, 1, output)
+        self.assertIn("ok: before\n", output)
+        self.assertNotIn("ok: after", output)
+        self.assertIn(f"::error::{self.LISTED[0]} did not end within 3 seconds.", output)
+        self.assertIn("2 passed, 1 failed, 0 not run", output)
+
     def test_runs_the_listed_tests_and_no_other(self):
         self.listed()
         self.write("experiments/other/test-a.sh", '#!/bin/sh\necho "FAILED: not listed"\n')
