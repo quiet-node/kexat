@@ -16,6 +16,10 @@ The manifests state the licence `MIT OR Apache-2.0`; the one of `vcpkg` writes i
 
 A record here admits nothing. The allowlist entry of a package needs the maintainers (AGENTS.md section 8).
 
+## A build script outside the helpers
+
+[libc-0.2.191.md](libc-0.2.191.md) records the build script of `libc` 0.2.191, the version that `experiments/F5-SP-1/Cargo.lock` pins. `libc` is no build helper of the SQLCipher build. Two agents read the script on 2026-12-27, the second before it read the record; the method under "Who read them, and how" does not apply to it.
+
 ## How to read a record
 
 - A number with a colon, such as (:224), is a line of the file that the text names, in the published package.
@@ -32,4 +36,4 @@ Two separate AI agents read each package on 2026-12-26: every source file in ful
 - **The programs that a helper starts.** The compiler, the archiver, `xcrun`, `pkg-config` and their configuration files are outside the packages.
 - **The public repositories.** The packages were not compared with them, with one exception: the generated files `src/target/generated.rs` of `cc` and `src/windows_sys_bindings.rs` of `find-msvc-tools` equal the ones in their repository, as their records state. No generated file was generated again.
 - **Files that Cargo does not compile here.** Tests, examples, change logs and workflow files were not read, unless a record says so.
-- **Other helpers.** `jobserver`, `cmake` and `dunce`, which only the web part uses, have no record in this folder yet. The same holds for `libc`, which is no helper of the SQLCipher build but has a build script of its own.
+- **Other helpers.** `jobserver`, `cmake` and `dunce`, which only the web part uses, have no record in this folder yet. `libc` is no helper of the SQLCipher build but has a build script of its own; its version 0.2.191 is under "A build script outside the helpers" and its version 0.2.192 is in [the record of the cryptography crates](../crypto-crates/AUDIT.md).
