@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-09 (maintainers; PRD PD-51). Replaces CryptoKit in the core (ADR 0003 superseded by ADR 0044). The no-custom-cryptography rule (AGENTS.md section 3 rule 1) and the review gate of ADR 0042 stand. Open checks listed under Evidence must close before M1. Amended 2026-12-11 (see Amendment, passkey signing and the courier): the passkey signing algorithm is an open gap that needs its own allowlist ADR before use; the courier's TLS crates come with the client-choice ADR. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 accepted (PRD PD-93), keeping their pending conditions; accepted with them: the amendment of 2026-12-11 "passkey signing and the courier". Amended 2026-12-13 (see Amendment, scope of the rejection; Proposed with ADR 0057 and accepted only with it): a proposed scope reading, not a clerical one; the rejection of `aws-lc-rs` and `ring` applies to the core, the helper and the CLI, as the Decision says; the courier's TLS cryptography is admitted by ADR 0057; this set is unchanged. Amended 2026-12-22 (see Amendment, TOTP for 0.1; Proposed): admits `hmac` and `sha1` for HOTP inside TOTP in the core only (ADR 0059 item 11); SHA-1 serves no other purpose; the seed never leaves the vault (PD-109); this amendment needs the ADR 0042 review before the TOTP code is built. Amended 2026-12-22 (see Amendment, byte layout of the TOTP seed record; its content is Proposed): byte layout of the TOTP seed record for release 0.1. Amended 2026-12-22 (see Amendment, facts on `ring` and `aws-lc-rs`; Proposed with ADR 0057 and accepted only with it): a 2020 audit that covers `ring` is recorded; the rejection of `aws-lc-rs` and `ring` for the core, the helper and the CLI stands, and the set is unchanged. Amended 2026-12-22 (see Amendment, corrections to the TOTP amendment; Proposed): the hash crates need their own `zeroize` features and a stack wipe, the seed lengths deviate from the RFCs, no division on the truncated value, and the full transitive crate list; no allowlist change. Amended 2026-12-24 (see Amendment, where the SQLCipher source comes from; accepted 2026-12-24 with the ADR 0013 amendment "the SQLCipher version and its source crate"): the SQLCipher source comes from the crate `sqlcipher-src`, with CommonCrypto as its only provider; the set is unchanged.
+Accepted 2026-12-09 (maintainers; PRD PD-51). Replaces CryptoKit in the core (ADR 0003 superseded by ADR 0044). The no-custom-cryptography rule (AGENTS.md section 3 rule 1) and the review gate of ADR 0042 stand. Open checks listed under Evidence must close before M1. Amended 2026-12-11 (see Amendment, passkey signing and the courier): the passkey signing algorithm is an open gap that needs its own allowlist ADR before use; the courier's TLS crates come with the client-choice ADR. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 accepted (PRD PD-93), keeping their pending conditions; accepted with them: the amendment of 2026-12-11 "passkey signing and the courier". Amended 2026-12-13 (see Amendment, scope of the rejection; Proposed with ADR 0057 and accepted only with it): a proposed scope reading, not a clerical one; the rejection of `aws-lc-rs` and `ring` applies to the core, the helper and the CLI, as the Decision says; the courier's TLS cryptography is admitted by ADR 0057; this set is unchanged. Amended 2026-12-22 (see Amendment, TOTP for 0.1; Proposed): admits `hmac` and `sha1` for HOTP inside TOTP in the core only (ADR 0059 item 11); SHA-1 serves no other purpose; the seed never leaves the vault (PD-109); this amendment needs the ADR 0042 review before the TOTP code is built. Amended 2026-12-22 (see Amendment, byte layout of the TOTP seed record; its content is Proposed): byte layout of the TOTP seed record for release 0.1. Amended 2026-12-22 (see Amendment, facts on `ring` and `aws-lc-rs`; Proposed with ADR 0057 and accepted only with it): a 2020 audit that covers `ring` is recorded; the rejection of `aws-lc-rs` and `ring` for the core, the helper and the CLI stands, and the set is unchanged. Amended 2026-12-22 (see Amendment, corrections to the TOTP amendment; Proposed): the hash crates need their own `zeroize` features and a stack wipe, the seed lengths deviate from the RFCs, no division on the truncated value, and the full transitive crate list; no allowlist change. Amended 2026-12-24 (see Amendment, where the SQLCipher source comes from; accepted 2026-12-24 with the ADR 0013 amendment "the SQLCipher version and its source crate"): the SQLCipher source comes from the crate `sqlcipher-src`, with CommonCrypto as its only provider; the set is unchanged. Amended 2026-12-26 (see Amendment, exact versions of the set and of all that it depends on; Proposed): one version and one checksum for each crate of the set and for the 127 packages that they depend on, the features that Kexat asks for, three younger versions with their reasons, two rows whose choice waits until 2027-01-10, what an admission covers, and conditions for every build with the set; PRD OQ-183 stays open.
 
 ## Date
 
@@ -255,3 +255,275 @@ The content of this amendment is Proposed with the ADR 0013 amendment of 2026-12
 - **Source.** The database encryption row stays `rusqlite` with `bundled-sqlcipher`. At the pinned versions (`rusqlite` `=0.44.0`, `libsqlite3-sys` `=0.41.0`) the SQLCipher amalgamation is no longer inside `libsqlite3-sys`: it comes from the crate `sqlcipher-src` `=421.0.0`, which holds SQLCipher 4.21.0.
 - **Provider.** SQLCipher uses CommonCrypto on macOS and no other provider. The package also holds the source of LibTomCrypt, which is not compiled and does not join this set.
 - **Unchanged.** The set of cryptography crates, and SQLCipher as the only C compiled at build time in the core's binaries.
+
+## Amendment (2026-12-26): exact versions of the set and of all that it depends on
+
+**Status.**
+
+Proposed. It admits no crate. To admit one is to enter it in `third_party/ALLOWLIST.md`, `deny.toml` and `supply-chain/`; M1 makes those entries, and each needs the maintainers (AGENTS.md section 8). Because its subject is cryptography, a cryptography decision has to be recorded for it before the merge.
+
+**Context and problem.**
+
+This ADR names the crates of the set, but most of them without an exact version. AGENTS.md section 3 rule 5 asks for a pinned version of each crate. The code of `F5/SP-10` and of `SA/S-21` can be written only against fixed versions. A name alone also says too little about what would be admitted: the 13 crates below bring in 127 more, and 85 of all 140 are there only because of `age`.
+
+**Requirements and constraints.**
+
+- One exact version and one checksum for each crate, those that come along included.
+- `cpufeatures` stays at 0.3.1 (corrections to the TOTP amendment, "Build scripts"). `rusqlite` and the SQLCipher packages keep the pins of ADR 0013 and are not part of this list.
+- One version of `digest` and one of `rand_core`: a type that implements a trait of one version does not satisfy that trait of a second version.
+- No open security notice for code that is compiled into the product.
+
+**Options considered.**
+
+1. **The newest version of everything on the day of the choice.** Rejected: many of the newest versions were less than three weeks old, which leaves little time for a harmful or broken release to be noticed.
+2. **The versions in the lock file of `experiments/F2-S-5`.** Rejected for the same reason: 22 of its versions of packages in this list were too young. This list takes four of them too (item 2). It also has no `sha1`.
+3. **The newest stable version that the crates asking for it accept and that is at least three weeks old, with a written reason for each exception.** Chosen. The day of the choice is 2026-12-26, so the limit is 2026-12-05. Two rows that item 2 of the decision names are chosen later.
+
+**Trade-off analysis.**
+
+- **Three weeks.** A longer wait catches more bad releases and leaves known faults in place longer. The rule therefore gives way when a version fixes a security fault. `hpke` stays at 0.15.2: 0.15.3 (2026-12-13) fixes a panic of an export-only mode with a SHAKE key derivation, which Kexat does not use. `ml-kem` stays at 0.3.4: the later versions fix faults on processors that Kexat does not run on and in parameter sets that it does not use. `module-lattice` stays at 0.2.4 for the first of these reasons: 0.2.6 removes timing that depends on secrets on processors that Kexat does not run on. `crypto-bigint` stays at 0.7.11: the change log of 0.7.12 lists under "Security" a fix in `BoxedMontyParams::new`, which exists only with the feature `alloc`, and that feature is off in this set.
+- **The translated texts of `age`.** 46 of the 85 packages that only `age` needs serve its translated message texts (`i18n-embed`, `i18n-embed-fl`, `rust-embed` and what they bring in). `age` 0.13.0 has no feature that leaves them out. A copy of `age` without them would need its own upkeep for every release of a crate that handles backup keys, which is the larger risk.
+
+**Security and operational implications.**
+
+- **Notices.** On 2026-12-26 two packages of the list had an open notice. `basic-toml` 0.1.10 is no longer maintained (RUSTSEC-2026-0374, no fault named); only `age` brings it in, and it runs at build time only, on one file that is part of the `age` package. `smallvec` 1.16.6 can stop the program on a hostile length in the `bincode` format (GHSA-qh3p-ghwg-hcr4); that code belongs to the feature `impl_bincode`, which is off, so it is not compiled. In this list only `age` brings `smallvec` in, but `rusqlite` (ADR 0013) needs it too. 1.16.7 closes the notice, but it was one week old.
+- **Licences.** All are permissive or offer a permissive choice. `self_cell` is Apache-2.0 OR GPL-2.0-only: Kexat takes Apache-2.0. `tinystr` (Unicode-3.0) and the tables in `unicode-ident` (Unicode-3.0 beside MIT OR Apache-2.0) need their notice in the licence file of a release.
+- **Toolchain.** The set needs Rust 1.88 or later, and `rusqlite` needs 1.89 (ADR 0013).
+- **Size of the trust.** 109 packages end up in the product. 71 run code during a build: 68 that build scripts and macros consist of, 37 of them also part of the product, and the build scripts of `curve25519-dalek`, `getrandom` and `num-traits`. Without `age` it would be 55 packages, 12 of them with code during a build.
+- **Generated source files.** Twelve packages of the list hold source files that a program outside this repository wrote and that this target compiles, two of them (`mime_guess` and `serde_core`) only in part: both `syn`, `typenum`, `unicode-ident`, `unicase`, `intl_pluralrules`, `p521`, `curve25519-dalek`, `unic-langid-impl`, `memchr`, `mime_guess` and `serde_core`. AGENTS.md section 3 rule 5 does not allow them as it stands. No accepted record says how the rule applies to files that the maker of a published package generated, so the twelve wait for a decision of the maintainers. What was checked for these files, and by what means, is written in the audit record.
+- **Threats and claims.** No threat of the threat model and no claim of SEC section 11 changes. R-60 and R-61 keep their scores.
+
+**Evidence.**
+
+- VERIFIED (index of crates.io, read on 2026-12-26): version, publication date, features, dependencies and SHA-256 of each package. The licences are those of the `Cargo.toml` of each published package, read by script on the same day. The list was resolved from these data for `aarch64-apple-darwin`.
+- VERIFIED (the published packages, whose SHA-256 equals the index, read on 2026-12-26 and 2026-12-27): the build scripts, macros and generated files, as the [audit record](../../third_party/crypto-crates/AUDIT.md) states with its limits.
+- VERIFIED (OSV database, api.osv.dev, and the advisories that the source repositories publish on GitHub, 2026-12-26): the security notices for the exact version of each of the 140 packages. The three `rust-embed` packages have their repository elsewhere, so only OSV covers them. The notices for `block-buffer` and `smallvec` were in the repositories only.
+- VERIFIED (the change logs of `hpke` and `ml-kem` in their source repositories, read on 2026-12-27): what the versions after 0.15.2 and 0.3.4 fix.
+- VERIFIED (by script on 2026-12-27, reading only) against `experiments/F2-S-5/Cargo.lock`, which Cargo wrote: 121 of the 140 packages are there with the same version and checksum, 18 with a younger version ("Consequences" names them) and `sha1` 0.11.0 is not there. Among the dependencies that the lock file gives the 121, seven names are not in the list: `curve25519-dalek-derive`, `fiat-crypto`, `r-efi`, `redox_syscall`, `winapi-util`, `windows-link` and `zerovec`, each named under "Full list" as not compiled for this target. The 12 packages that are named under "Full list" as not compiled are all there with the same version and checksum. This is a second method for those 121 and these 12 packages only. It compares the names of their dependencies, not the versions that they point to, and it shows neither the target nor the features.
+- VERIFIED (GitHub Actions run [52169453120](https://github.com/quiet-node/kexat/actions/runs/52169453120) on `main` at `e1dba2ef`, 2026-12-27; its lock file compared by script with the full list): Cargo 1.100.1 accepts this list: the run's lock file holds the 140 packages and the 12 named below them, each at its listed version and checksum, and no other. Its job set versions by its input, so the run shows that Cargo accepts the list, not that it would choose it. It shows neither features nor licences.
+- UNVERIFIED: that the set compiles and works with these versions and features (`F5/SP-10` and `SA/S-21` test that), and that the code these packages add to a program is sound as cryptography: the audit record covers code that runs during a build, and the product code of 67 packages was not read for it. The audit status of the dalek crates, the behaviour of `getrandom` on every target and the `cargo-vet` entries stay open (ticket [#427](https://github.com/quiet-node/kexat/issues/427)).
+
+**Decision.**
+
+1. **Versions and features of the set.** Kexat asks for each crate with its default features off and with these features only. Other crates of the list turn on more of them: `age`, for example, asks for `sha2` with its defaults. The checksums are in the full list. `sha1`, and `hmac` as a crate that Kexat calls itself, are listed on condition that the TOTP amendment of 2026-12-22 is accepted; accepting this amendment does not accept that one.
+
+   | Crate | Version | Features | Published |
+   |---|---|---|---|
+   | `age` | `=0.13.0` | none | 2026-12-01 |
+   | `chacha20poly1305` | `=0.11.0` | `alloc`, `zeroize` | 2026-06-28 |
+   | `ed25519-dalek` | `=3.0.0` | `fast`, `zeroize` | 2026-07-06 |
+   | `getrandom` | `=0.4.4` | none | 2026-12-07 |
+   | `hkdf` | `=0.13.0` | none | 2026-03-30 |
+   | `hmac` | `=0.13.0` | `zeroize` | 2026-03-29 |
+   | `hpke` | `=0.15.2` | `chacha`, `getrandom`, `x25519` | 2026-11-26 |
+   | `p256` | `=0.14.0` | `ecdsa` | 2026-07-03 |
+   | `sha1` | `=0.11.0` | `zeroize` | 2026-03-27 |
+   | `sha2` | `=0.11.3` | `zeroize` | 2026-11-30 |
+   | `subtle` | `=2.6.1` | none | 2024-06-24 |
+   | `x25519-dalek` | `=3.0.0` | `precomputed-tables`, `zeroize` | 2026-07-06 |
+   | `zeroize` | `=1.9.2` | `alloc` | 2026-11-17 |
+
+   **Two more names in the manifest.** Kexat's manifest also names `poly1305` `=0.9.1` and `cipher` `=0.5.2`, each with the feature `zeroize`, only to switch that feature on: no code of Kexat calls them, and both are among the 127 packages that the set depends on. Without the feature of `poly1305` the authenticator state, which holds the one-time key of a message, is not wiped when it is dropped (`src/lib.rs` :122-130 of the package), and the feature `zeroize` of `chacha20poly1305` does not turn it on (ADR 0013, amendment on the value-seal nonce rule of 2026-12-22, Proposed, which gives the list of the places that stay unwiped to `F2/S-2`). The source does not show whether the wipe takes effect in a built program. A memory search in `F2/S-2` can show whether the key that a message uses once is still there after the drop, run once with the feature and once without; the row of that spike in the implementation plan is to name this search when this amendment is accepted. The audit record was made for the build without this feature of `poly1305`: what the feature adds are the lines named above, and the record gains the feature by its own pull request. The 64-byte buffer of the stream cipher can also keep all but the first byte of that key after the drop, unless `block-buffer` has its `zeroize`, which `chacha20poly1305` does not turn on and other crates of this set turn on only in some programs. The feature of `cipher` turns it on and has the compiler check that the buffer is wiped on drop (`Cargo.toml` :50-54 and `src/stream/wrapper.rs` :213-228 of `cipher`). Not taken: leaving the two features off, which needs no further name but can leave that key in memory until it is overwritten. In the same way the feature `zeroize` of `ed25519-dalek` does not turn on the wipe in `sha2`, so the `zeroize` of `sha2` in the table stays.
+
+   These crates cover what the rows `F5/SP-10` and `SA/S-21` of the implementation plan name, apart from SQLCipher (ADR 0013), the HTTP and TLS client of the courier (ADR 0057, Proposed) and Kexat's own code. Kexat's FFI crate also calls `libc` itself (ADR 0044) and asks for it with its default features off.
+2. **Younger versions, each with its reason.** `ecdsa` 0.17.1 (2026-12-09) and `p521` 0.14.1 (2026-12-10) fix RUSTSEC-2026-0662; 0.17.0 and 0.14.0 were withdrawn from crates.io. `block-buffer` 0.12.2 (2026-12-07) closes GHSA-5pq6-3fh2-3h7f: a function that reads memory without a check could be called from other crates without `unsafe`. The only change in its code is that the function is now marked `unsafe`. `libc` 0.2.192 (published 2026-12-20) and `getrandom` 0.4.4 (2026-12-07) close no security fault and did not meet the three-week rule on 2026-12-26, and no exception is asked for them. Both versions are three weeks old from 2027-01-10 on, and only an acceptance from that day on chooses their two rows. The index and the security notices are read again before that acceptance, and a notice or a better version found then reopens the row.
+3. **One version of each crate.** The newest major versions agree with each other: the set needs one copy of `digest` (0.11.3) and one of `rand_core` (0.10.1). Three packages appear twice, all through `age` only, and none of them handles a secret:
+   - `syn` 2.0.119 (asked for by `zeroize_derive`, `serde_derive`, `rust-embed-impl`, `i18n-embed-fl`, `i18n-embed-impl` and `thiserror-impl` 1.0.69) and 3.0.10 (asked for by `displaydoc`, `futures-macro`, `pin-project-internal`, `proc-macro-error3` and `thiserror-impl` 2.0.21). It runs at build time only. Without `age` only 2.0.119 is left.
+   - `thiserror` and `thiserror-impl` 1.0.69 (asked for by `i18n-embed` and `i18n-config`) and 2.0.21 (asked for by `fluent-syntax`).
+4. **What an admission covers.** An admission of this set covers exactly the 140 packages of the full list below, each at its version and checksum, with the features that item 1 lets Kexat ask for. A package more, a package less, another version, another checksum or another feature that Kexat or a crate outside this list asks for ends the admission until this ADR is amended again. The first lock file that Cargo writes for a product workspace is compared with this list, the 12 packages named below it, each at its version and checksum too, and the lists of other records (ADR 0013, for example). A lock file does not record features: they are read from the `Cargo.toml` files of Kexat and of the crates outside this list. Any other difference is settled by an amendment, not by a new lock file.
+5. **Conditions for compiling this set in a build that a user gets.** "Consequences" gives the reasons. The mechanism comes with the first product build (M1).
+   - **Before the build.** `RUSTUP_TOOLCHAIN` holds the version number of the root file `rust-toolchain.toml`, no command takes a `+toolchain` argument, and `cargo -vV` and `rustc -vV` report that version. Where there is already a record for this toolchain version, `rustc -vV` also reports the commit hash that it holds. No variable that the audit record lists under "Not set" is set, nor `MACOSX_DEPLOYMENT_TARGET`. `SOURCE_DATE_EPOCH` is a whole number of seconds. No variable or Cargo setting names a Rust compiler, a wrapper of it, a linker or a runner (the variables of the C compiler follow ADR 0013 and ADR 0044). The target folder is new and empty.
+   - **The record.** At the first product build: the commit hash of `rustc -vV`, and for each released program the compiler commands of the packages of this set and of Kexat's own crates, as Cargo prints them when asked to be verbose. The record is made anew, and checked against the next point, when this list, a manifest or the lock file of Kexat, the profile or the toolchain changes. When it is made, the features in the commands for the packages of the set are compared with this amendment in both directions: none is on that the full list does not give for that package, and in the code that goes into the program, every `zeroize` feature that item 1 names for a package of it is on, with every `zeroize` feature that such a feature turns on in another package.
+   - **What a recorded command may hold.** It starts the `rustc` of the pinned toolchain. It holds what Cargo adds on its own for its messages and bookkeeping, what it derives from the manifests, the profile, the target and the build scripts of the package and of the packages that it depends on, and beyond that only `--cfg sha1_backend="soft"` (TOTP amendment), which every command for `sha1` must hold, and `--remap-path-prefix` (IMPLEMENTATION_PLAN 3.5), whose value the record holds. `[profile.release]` in the root `Cargo.toml` writes out `opt-level = 3`, `debug-assertions = false` and `overflow-checks = false`, and no other profile table changes these for any package. Every command for code that goes into a released program shows `opt-level=3` and turns on neither debug assertions nor overflow checks.
+   - **The comparison at a release.** A release compares its commands with the record, which must be the same, a missing or changed argument included, and the path of the program that each command starts included. The comparison skips the paths of the checkout, of the package folders and of the target folder. It also skips `--diagnostic-width`, whether a command has it or not, since it sets only how wide messages are.
+   - **The vectors on what ships.** Before each release, the known-answer vectors of the constructions that this set serves pass on `aarch64-apple-darwin` with the release profile and the `--cfg` of this item.
+   - **When the build stops.** It stops if any requirement in the points above fails, and making the first record gives no exception. An argument that this item does not name needs an amendment of this ADR before a command may hold it.
+   - **Every other build** of a Kexat binary chooses no random source, no backend, no arithmetic implementation and no word size of a package of this set, by a `--cfg`, another compiler argument or an environment variable; `sha1_backend="soft"` is the one exception.
+
+6. **What this does not decide.** PRD OQ-183 stays open. `age` turns on the features `alloc`, `mlkem`, `nistp` and `shake` of `hpke` and the feature `ecdh` of `p256`. So `p384`, `p521` and `ml-kem` are in the list and in the binary, although this ADR does not name them and no Kexat code calls them itself. The list shows what the use of `age` means; it does not permit it.
+
+**Consequences and accepted compromises.**
+
+- **Why the build conditions of item 5.** Six packages of the list hold a `rust-toolchain.toml` of their own, and Cargo starts the compiler in the folder of the package (audit record, "Findings"); `rustup` takes `RUSTUP_TOOLCHAIN` before any such file. A compiler argument that item 5 does not allow could, for example, replace the random source of macOS with a function of another crate (`getrandom_backend="custom"`), choose other arithmetic (`curve25519_dalek_backend`, `p384_backend`) or turn the settings of the profile back. With `debug-assertions` on, `age` reads its message texts at run time from the folder on the build machine where its package was unpacked, and stops the process when the folder is missing. The README of `crypto-bigint` 0.7.12 says that its constant-time behaviour assumes an optimized build with `debug-assertions = false` and `overflow-checks = false`, and that either option can introduce branches on secret values even when no assertion fails and no arithmetic overflows; that this holds for 0.7.11 too is an inference. `opt-level = 3` is the default of the release profile, and its being enough for "optimized" is an inference too. Without `SOURCE_DATE_EPOCH` the change and creation times of seven text files go into the code of `age`, and two builds of the same source can differ. `MACOSX_DEPLOYMENT_TARGET` is read by the compiler itself and shows in no argument. Unset, it leaves the oldest macOS of the C code to the installed SDK (the `cc` record says so); setting it needs that record extended and this ADR amended.
+- **Overflow checks.** The condition changes nothing that a release build does without it: the release profile of Cargo has `overflow-checks = false` by default (Cargo book, "Profiles", read on 2026-12-27). Kexat's own calculations on input are to use checked operations (AGENTS.md section 7.3), which do not depend on a trap. Apart from the vector run of item 5, tests and fuzz runs keep the checks on, so that a missed overflow is found there. With the checks off, the lookup of `ctutils` 0.4.8 that the audit record names can give a wrong result where it would stop: no package of the set calls it, and Kexat must not either. Not taken: checks on everywhere, which the README above speaks against, and which turns a missed overflow into a panic, a denial of service for the whole vault (AGENTS.md section 7.3). Also not taken: checks on for Kexat's own crates and off for the cryptography packages alone, which Cargo allows per package. A plain operator in a crate with the checks off gets no check, wherever it is compiled, but a function of the standard library that is marked to take the setting of the crate that compiles it, such as the addition of the integer types through its trait, is checked when a generic or inline function of such a package is compiled inside a crate with the checks on (`rustc_mir_build/src/builder/mod.rs`, `rustc_codegen_ssa/src/mir/block.rs` and `core/src/ops/arith.rs` of Rust 1.100.1, read on 2026-12-27, not tried by a build). So the setting is not certain to hold for all the code of those packages.
+- **What item 5 does not set.** Records set these parts of a product build: how the toolchain is installed (ADR 0054, tool table, row "Rust stable toolchain"); the commands of a release, its packages from `vendor/`, path remapping and the Xcode and SDK versions (IMPLEMENTATION_PLAN 3.5 and 9.3); the comparison of `vendor/` with the published crate files, and what must hold for the C code of SQLCipher (ADR 0013); the variables that the reading of the C code does not cover (`third_party/sqlcipher/AUDIT.md`). For every build of the core, ADR 0013 (amendment "the SQLCipher version and its source crate", item 3, "Closed inputs") closes the environment, the Cargo configuration and the command lines. No accepted record yet does so for the other released programs; ADR 0057 (amendment of 2026-12-22) proposes lists for the courier. That is work of M1, and nothing here covers it.
+- The versions that earlier amendments name for the tree of `hkdf`, `hmac`, `sha1` and `sha2` are replaced: `block-buffer` 0.12.3 by 0.12.2, `ctutils` 0.4.9 by 0.4.8 and `hybrid-array` 0.4.16 by 0.4.15. The corrections amendment already said that the versions may differ. Two are settled there: `digest` 0.11.3, where the TOTP amendment still names 0.11.2, and the pin of `cpufeatures` 0.3.1.
+- `getrandom` 0.2.17, which ADR 0044 names as downloaded with `ring` and never compiled, is not part of this set.
+- The experiments keep the versions in their own lock files. `experiments/F2-S-5` has 18 packages of the list at a younger version. `experiments/F5-SP-6` has the same 18 at the same younger versions, and `sha2` 0.11.0 and `zeroize` 1.8.2, which are older. The 18 are `autocfg`, `block-buffer`, `cipher`, `cpufeatures`, `crypto-bigint`, `ctutils`, `hpke`, `hybrid-array`, `keccak`, `memchr`, `ml-kem`, `module-lattice`, `rand`, `rustc-hash`, `serde`, `serde_core`, `serde_derive` and `smallvec`. `experiments/F5-SP-1` has `libc` 0.2.191, which is older, and `smallvec` 1.16.7, which is younger. A result of these experiments therefore holds for those versions.
+- The 46 packages for translated texts are accepted as the price of the maintained `age` crate, if the maintainers permit `age` as it is (PRD OQ-183).
+- `hpke` 0.15.2 hands out X25519 private keys in clamped form (`src/dhkex/x25519.rs` :80-97 of the package), and the private keys printed in RFC 9180 A.2.1 are not clamped. A vector test therefore compares private keys after clamping, and public keys, `enc` and ciphertexts byte for byte.
+- The pinned crates hold calls that compile and that this ADR does not admit. At M1 a check of the build lets the code of Kexat that a released program links use only what a recorded list allows of the 140 packages, and fails on anything else. The list allows only what an accepted ADR admits, and nothing of `poly1305` or `cipher`. The list and the check come with the rules for calling these crates (ticket [#366](https://github.com/quiet-node/kexat/issues/366)); without them no such code is released.
+
+**Revisit conditions.**
+
+- A security notice for any package of the list.
+- A decision on PRD OQ-183.
+- A version of `age` with a feature that leaves the translated texts out, or without `basic-toml`.
+- A crate that a later ADR admits needs another version of a package of the list.
+
+**Full list.** The 140 packages that are compiled for `aarch64-apple-darwin`. "Used in" says whether a package is part of the product, runs during a build, or both. "Features in this build" lists every feature that is on for a package, with what `age` and the other packages ask for and with what item 1 names. They are resolved by script from the index of crates.io, not by Cargo, and taken together for the product and for the build; Cargo keeps the two apart, so one of the two uses can have fewer.
+
+| Package | Version | Licence | Used in | Only through `age` | Features in this build | SHA-256 of the package |
+|---|---|---|---|---|---|---|
+| `aead` | 0.6.1 | MIT OR Apache-2.0 | product |  | `alloc` | `1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99` |
+| `age` | 0.13.0 | MIT OR Apache-2.0 | product | yes | none | `95f35d5e320f07d2c0119da5394661991ec1044b79501ba52df3605b3da22b28` |
+| `age-core` | 0.13.0 | MIT OR Apache-2.0 | product | yes | none | `4fec8d9af92971545a2b51441bc3d88350efc5ef4b66ab09217fb6837f44c577` |
+| `arc-swap` | 1.9.5 | MIT OR Apache-2.0 | product and build | yes | none | `84a22b5d51209f6de83d37a0b33d320acb8da88823e42a94c075140708f032a5` |
+| `autocfg` | 1.5.1 | Apache-2.0 OR MIT | build |  | none | `f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53` |
+| `base16ct` | 1.0.0 | Apache-2.0 OR MIT | product |  | none | `fd307490d624467aa6f74b0eabb77633d1f758a7b25f12bceb0b22e08d9726f6` |
+| `base64` | 0.23.1 | MIT OR Apache-2.0 | product | yes | `alloc`, `std` | `ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5` |
+| `base64ct` | 1.8.3 | Apache-2.0 OR MIT | product | yes | none | `2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06` |
+| `basic-toml` | 0.1.10 | MIT OR Apache-2.0 | build | yes | none | `ba62675e8242a4c4e806d12f11d136e626e6c8361d6b829310732241652a178a` |
+| `bech32` | 0.12.0 | MIT | product | yes | `alloc`, `default`, `std` | `efbd3e1070bbdf4cd88a75264e18e8a26f7cb5c6949eadf0ceb85fb159cf08f8` |
+| `block-buffer` | 0.12.2 | MIT OR Apache-2.0 | product and build |  | `zeroize` | `b0f73270c90b44a606fe795a9343b4dcdde2ba004e100a2657480afc6c70dfd7` |
+| `cfg-if` | 1.0.5 | MIT OR Apache-2.0 | product and build |  | none | `4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600` |
+| `chacha20` | 0.10.2 | MIT OR Apache-2.0 | product |  | `cipher`, `rng`, `xchacha`, `zeroize` | `65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06` |
+| `chacha20poly1305` | 0.11.0 | Apache-2.0 OR MIT | product |  | `alloc`, `zeroize` | `9b89e1c441e926b9c82a8d023f6e1b7ae0adcfaa7d621814e4d60789bac751cb` |
+| `cipher` | 0.5.2 | MIT OR Apache-2.0 | product |  | `alloc`, `block-buffer`, `stream-wrapper`, `zeroize` | `e8cf2a2c93cd704877c0858356ed03480ff301ee950b43f1cbe4573b088bfa6c` |
+| `cmov` | 0.5.4 | Apache-2.0 OR MIT | product |  | none | `0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a` |
+| `const-oid` | 0.10.3 | Apache-2.0 OR MIT | product and build |  | none | `be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a` |
+| `cookie-factory` | 0.3.3 | MIT | product | yes | `async`, `default`, `futures`, `std` | `9885fa71e26b8ab7855e2ec7cae6e9b380edff76cd052e07c683a0319d51b3a2` |
+| `cpubits` | 0.1.1 | MIT OR Apache-2.0 | product |  | none | `15b85f9c39137c3a891689859392b1bd49812121d0d61c9caf00d46ed5ce06ae` |
+| `cpufeatures` | 0.3.1 | MIT OR Apache-2.0 | product and build |  | none | `5ca28b0ae3115b884660db4118d803791fd6756b6e88f39c0f3f7859060d7566` |
+| `crypto-bigint` | 0.7.11 | Apache-2.0 OR MIT | product |  | `hybrid-array`, `rand_core`, `subtle`, `zeroize` | `914c195c4d7fbc5ed7f88d14cbf85914d5c664967658d43404b263913a477e82` |
+| `crypto-common` | 0.2.2 | MIT OR Apache-2.0 | product and build |  | `rand_core`, `zeroize` | `ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453` |
+| `ctutils` | 0.4.8 | Apache-2.0 OR MIT | product |  | `subtle` | `261af4dc7a06ea8a527a8717d8cbba3417530d6ea14e1edb3de6b67806be474f` |
+| `curve25519-dalek` | 5.1.0 | BSD-3-Clause | product and build |  | `digest`, `precomputed-tables`, `zeroize` | `94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f` |
+| `der` | 0.8.3 | Apache-2.0 OR MIT | product |  | `oid`, `zeroize` | `6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004` |
+| `digest` | 0.11.3 | MIT OR Apache-2.0 | product and build |  | `alloc`, `block-api`, `default`, `mac`, `oid`, `zeroize` | `f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2` |
+| `displaydoc` | 0.2.7 | MIT OR Apache-2.0 | build | yes | none | `c6232dd377dcc64799954cbd3a9bb882e9cdc1308ccd87b1c098f1fb2eaf82a8` |
+| `ecdsa` | 0.17.1 | Apache-2.0 OR MIT | product |  | `algorithm`, `der`, `digest` | `b31635845eb6b8be1cc614f7362b617641f5cac177e88da15cc759461c832d53` |
+| `ed25519` | 3.0.0 | Apache-2.0 OR MIT | product |  | none | `29fcf32e6c73d1079f83ab4d782de2d81620346a5f38c6237a86a22f8368980a` |
+| `ed25519-dalek` | 3.0.0 | BSD-3-Clause | product |  | `fast`, `zeroize` | `6ebaa1a2bf1290ab3bfe5a7b771d050ebffab2711c19a81691c683a5144a25de` |
+| `elliptic-curve` | 0.14.3 | Apache-2.0 OR MIT | product |  | `arithmetic`, `digest`, `ecdh`, `ff`, `group`, `sec1` | `900f37e7e18d74a2347389af6cd69e3a30d5cc9e697f40004865679aa75e9c7c` |
+| `ff` | 0.14.0 | MIT OR Apache-2.0 | product |  | none | `a1f686ab92a9fb0eaf188f6c6c87b89490baa6fdb0db4544ba4dc47f7942489f` |
+| `find-crate` | 0.6.3 | Apache-2.0 OR MIT | build | yes | none | `59a98bbaacea1c0eb6a0876280051b892eb73594fd90cf3b20e9c817029c57d2` |
+| `fluent` | 0.17.0 | Apache-2.0 OR MIT | product and build | yes | none | `8137a6d5a2c50d6b0ebfcb9aaa91a28154e0a70605f112d30cb0cd4a78670477` |
+| `fluent-bundle` | 0.16.0 | Apache-2.0 OR MIT | product and build | yes | `default` | `01203cb8918f5711e73891b347816d932046f95f54207710bda99beaeb423bf4` |
+| `fluent-langneg` | 0.13.1 | Apache-2.0 OR MIT | product and build | yes | `default` | `7eebbe59450baee8282d71676f3bfed5689aeab00b27545e83e5f14b1195e8b0` |
+| `fluent-syntax` | 0.12.0 | Apache-2.0 OR MIT | product and build | yes | `default` | `54f0d287c53ffd184d04d8677f590f4ac5379785529e5e08b1c8083acdd5c198` |
+| `futures` | 0.3.34 | MIT OR Apache-2.0 | product | yes | `alloc`, `async-await`, `default`, `executor`, `futures-executor`, `std` | `9a31d2a3fbaaeb2af2368bbdd904aa8e812d3c04a1ee10d3171f52d556e5d0a3` |
+| `futures-channel` | 0.3.34 | MIT OR Apache-2.0 | product | yes | `alloc`, `futures-sink`, `sink`, `std` | `b1f9e3d69d39e4862ffed03ed071a76f9a13ba1d9109d355b0f0aa6b15e393c4` |
+| `futures-core` | 0.3.34 | MIT OR Apache-2.0 | product | yes | `alloc`, `std` | `92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e` |
+| `futures-executor` | 0.3.34 | MIT OR Apache-2.0 | product | yes | `std` | `031b47cf1a3c6cc8bc2fc76cd437f521619387907d469316e7c0bc278f1f5432` |
+| `futures-io` | 0.3.34 | MIT OR Apache-2.0 | product | yes | `std` | `53c0fa8157de1303bfffdaa1cc2a673bfffb60102f76b0ef4441659124373fed` |
+| `futures-macro` | 0.3.34 | MIT OR Apache-2.0 | build | yes | none | `9fb9654ba8355388abeb8dcb4fc62f511300867002afc858860463bdd9fe0c44` |
+| `futures-sink` | 0.3.34 | MIT OR Apache-2.0 | product | yes | `alloc`, `std` | `1944426bf7d03f1d14f708785e4b33efd750b36d48a157b836b3efc15ede8e1d` |
+| `futures-task` | 0.3.34 | MIT OR Apache-2.0 | product | yes | `alloc`, `std` | `cd417de3d1d015fc3bfd2b1ea46dfc7bab72ef86f1cc7cc9c78e728b34a6d1fd` |
+| `futures-util` | 0.3.34 | MIT OR Apache-2.0 | product | yes | `alloc`, `async-await`, `async-await-macro`, `channel`, `futures-channel`, `futures-io`, `futures-macro`, `futures-sink`, `io`, `memchr`, `sink`, `slab`, `std` | `0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc` |
+| `getrandom` | 0.4.4 | MIT OR Apache-2.0 | product and build |  | `std`, `sys_rng` | `5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f` |
+| `group` | 0.14.0 | MIT OR Apache-2.0 | product |  | none | `7fd1a1c7a5206c5b7a3f5a0d7ccd3ff85d0c8f5133d62a02680255b0004af5f4` |
+| `hkdf` | 0.13.0 | MIT OR Apache-2.0 | product |  | none | `4aaa26c720c68b866f2c96ef5c1264b3e6f473fe5d4ce61cd44bbe913e553018` |
+| `hmac` | 0.13.0 | MIT OR Apache-2.0 | product |  | `zeroize` | `6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f` |
+| `hpke` | 0.15.2 | MIT OR Apache-2.0 | product |  | `alloc`, `chacha`, `getrandom`, `hkdfsha2`, `mlkem`, `nistp`, `shake`, `x25519` | `34d620bb85b79e01a3447fa82ac496a7b8e1c4e63d961c18593f0a80f2f4741b` |
+| `hybrid-array` | 0.4.15 | MIT OR Apache-2.0 | product and build |  | `ctutils`, `extra-sizes`, `subtle`, `zeroize` | `27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17` |
+| `i18n-config` | 0.4.8 | MIT | build | yes | none | `3e06b90c8a0d252e203c94344b21e35a30f3a3a85dc7db5af8f8df9f3e0c63ef` |
+| `i18n-embed` | 0.16.0 | MIT | product and build | yes | `arc-swap`, `default`, `filesystem-assets`, `fluent`, `fluent-syntax`, `fluent-system`, `i18n-embed-impl`, `parking_lot`, `rust-embed`, `walkdir` | `a217bbb075dcaefb292efa78897fc0678245ca67f265d12c351e42268fcb0305` |
+| `i18n-embed-fl` | 0.10.1 | MIT | build | yes | none | `602e6bd30c3db2749e13e38b363a3d98d9d41de1d8de7a79c31bb69e45b47cda` |
+| `i18n-embed-impl` | 0.8.4 | MIT | build | yes | `default`, `find-crate`, `fluent-system`, `i18n-config`, `quote` | `0f2cc0e0523d1fe6fc2c6f66e5038624ea8091b3e7748b5e8e0c84b1698db6c2` |
+| `inout` | 0.2.6 | MIT OR Apache-2.0 | product |  | none | `3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9` |
+| `intl-memoizer` | 0.5.3 | Apache-2.0 OR MIT | product and build | yes | none | `310da2e345f5eb861e7a07ee182262e94975051db9e4223e909ba90f392f163f` |
+| `intl_pluralrules` | 7.0.2 | Apache-2.0 OR MIT | product and build | yes | none | `078ea7b7c29a2b4df841a7f6ac8775ff6074020c6776d48491ce2268e068f972` |
+| `io_tee` | 0.1.1 | MIT OR Apache-2.0 | product | yes | none | `4b3f7cef34251886990511df1c61443aa928499d598a9473929ab5a90a527304` |
+| `keccak` | 0.2.2 | Apache-2.0 OR MIT | product | yes | none | `d8f198d1db720e4940b5a493201d199d9f24f568f8f746bd13706243a2f71598` |
+| `kem` | 0.3.0 | Apache-2.0 OR MIT | product | yes | none | `01737161ba802849cfd486b5bd209d38ba4943494c249a8126005170c7621edd` |
+| `libc` | 0.2.192 | MIT OR Apache-2.0 | product and build |  | `default`, `std` | `8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308` |
+| `lock_api` | 0.4.14 | MIT OR Apache-2.0 | product and build | yes | `atomic_usize`, `default` | `224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965` |
+| `log` | 0.4.35 | MIT OR Apache-2.0 | product and build | yes | none | `5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c` |
+| `memchr` | 2.8.3 | Unlicense OR MIT | product and build | yes | `alloc`, `default`, `std` | `cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98` |
+| `mime` | 0.3.18 | MIT OR Apache-2.0 | build | yes | none | `d5848f5a9e8117cf94f2f90faac24a87ff81600ff8628c1e3deaab572e76bfa1` |
+| `mime_guess` | 2.0.5 | MIT | build | yes | `default`, `rev-mappings` | `f7c44f8e672c00fe5308fa235f821cb4198414e1c77935c1ab6948d3fd78550e` |
+| `ml-kem` | 0.3.4 | Apache-2.0 OR MIT | product | yes | `alloc`, `default`, `hazmat`, `zeroize` | `84ca78b66f46050d49fa21693ae8adab2081d8101b65d8067316b6b70b64a0d1` |
+| `module-lattice` | 0.2.4 | Apache-2.0 OR MIT | product | yes | `alloc`, `ctutils`, `zeroize` | `c4a1e412c8ee83a1c678f427806219c49c96b2511b9f07497514f0e43fb26155` |
+| `nom` | 8.0.0 | MIT | product | yes | `alloc` | `df9761775871bdef83bee530e60050f7e54b1105350d6884eb0fb4f46c2f9405` |
+| `num-traits` | 0.2.19 | MIT OR Apache-2.0 | product and build |  | none | `071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841` |
+| `p256` | 0.14.0 | Apache-2.0 OR MIT | product |  | `arithmetic`, `digest`, `ecdh`, `ecdsa`, `ecdsa-core`, `sha2`, `sha256` | `d2c9239b2dbc807adbbe147e8cf72ea7450c3a0aabe62cb8e75ff4ec22e1f72a` |
+| `p384` | 0.14.0 | Apache-2.0 OR MIT | product | yes | `arithmetic`, `ecdh` | `d17b851e6b3e378ab4ecb07fa2ed23f4d15f075735f8fec9fa1e7bdce5f8301f` |
+| `p521` | 0.14.1 | Apache-2.0 OR MIT | product | yes | `arithmetic`, `ecdh` | `8e6634cd83c1e13e476d1ffefb06c9c070ec60c3f556cd6f5191fe495759dc08` |
+| `parking_lot` | 0.12.5 | MIT OR Apache-2.0 | product and build | yes | `default` | `93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a` |
+| `parking_lot_core` | 0.9.12 | MIT OR Apache-2.0 | product and build | yes | none | `2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1` |
+| `pbkdf2` | 0.13.0 | MIT OR Apache-2.0 | product | yes | `default`, `hmac` | `112d82ceb8c5bf524d9af484d4e4970c9fd5a0cc15ba14ad93dccd28873b0629` |
+| `pin-project` | 1.2.0 | Apache-2.0 OR MIT | product | yes | none | `a6c2123f4708bbd422630a6dae7c03f678b1ce1f1c99e4c4b3beac69c8174cc9` |
+| `pin-project-internal` | 1.2.0 | Apache-2.0 OR MIT | build | yes | none | `358938fd6df944c1e44bb328b60fb275f13c804aac47ba26a1165d45a3f87756` |
+| `pin-project-lite` | 0.2.19 | Apache-2.0 OR MIT | product | yes | none | `f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe` |
+| `poly1305` | 0.9.1 | Apache-2.0 OR MIT | product |  | `zeroize` | `6e2d0073b297041425c7c3df6eb4792d598a15323fe63346852b092eca02904c` |
+| `primefield` | 0.14.0 | Apache-2.0 OR MIT | product |  | none | `c555a6e4eb7d4e158fcb028c835c3b8642206ddc279b5c6b202ef9a8bdb592f4` |
+| `primeorder` | 0.14.0 | Apache-2.0 OR MIT | product |  | none | `5c9f42978c78a00e3d68f69fc03e57a234debae69da4020a4fb588fcdcd07b06` |
+| `proc-macro-error-attr3` | 3.1.1 | MIT OR Apache-2.0 | build | yes | none | `9e564d14133360e1ae169ffde5da25881b5fa47261665b8e5713c212c27799da` |
+| `proc-macro-error3` | 3.1.1 | MIT OR Apache-2.0 | build | yes | `default`, `syn3-error` | `8f0d4471b3436c22106b21913b1dda531558918ae9b7ec55d58aa84b43552233` |
+| `proc-macro2` | 1.0.107 | MIT OR Apache-2.0 | build |  | `default`, `proc-macro` | `985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9` |
+| `quote` | 1.0.47 | MIT OR Apache-2.0 | build |  | `default`, `proc-macro` | `1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001` |
+| `rand` | 0.10.4 | MIT OR Apache-2.0 | product | yes | `alloc`, `default`, `std`, `std_rng`, `sys_rng`, `thread_rng` | `8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11` |
+| `rand_core` | 0.10.1 | MIT OR Apache-2.0 | product |  | none | `63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69` |
+| `rfc6979` | 0.6.0 | Apache-2.0 OR MIT | product |  | none | `b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b` |
+| `rust-embed` | 8.14.0 | MIT | product and build | yes | none | `e98f580cf7a2863aeb6827800283f52cbe6fb3f3bb7c1843783f903c16dcb8ad` |
+| `rust-embed-impl` | 8.14.0 | MIT | build | yes | none | `a93e2f69cf224a6c7df7509aa5ba4a23f56828ee41b040e92ac8762371eb9ba7` |
+| `rust-embed-utils` | 8.14.0 | MIT | product and build | yes | none | `915e33dccbe7deb2b8a342dc4c517503fe85e0230ddbae40a4fb0220493dad9b` |
+| `rustc-hash` | 2.1.4 | Apache-2.0 OR MIT | product and build | yes | `default`, `std` | `ca420ddf5554e546a707e0ecb8bd311d505ee00b40982a7064b8bdc48aa59336` |
+| `rustc_version` | 0.4.1 | MIT OR Apache-2.0 | build |  | none | `cfcb3a22ef46e85b45de6ee7e79d063319ebb6594faafcf1c225ea92ab6e9b92` |
+| `rustversion` | 1.0.23 | MIT OR Apache-2.0 | build | yes | none | `cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f` |
+| `salsa20` | 0.11.0 | MIT OR Apache-2.0 | product | yes | `zeroize` | `2f874456e72520ff1375a06c588eaf074b0f01f9e9e1aada45bd9b7954a6e42c` |
+| `same-file` | 1.0.6 | Unlicense OR MIT | product and build | yes | none | `93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502` |
+| `scopeguard` | 1.2.0 | MIT OR Apache-2.0 | product and build | yes | none | `94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49` |
+| `scrypt` | 0.12.0 | MIT OR Apache-2.0 | product | yes | none | `d87af57419b594aa23fa95f09f0e06d80d84ba01c26148c43844cad6ff4485f0` |
+| `sec1` | 0.8.1 | Apache-2.0 OR MIT | product |  | `ctutils`, `default`, `der`, `point`, `subtle`, `zeroize` | `d56d437c2f19203ce5f7122e507831de96f3d2d4d3be5af44a0b0a09d8a80e4d` |
+| `secrecy` | 0.10.3 | Apache-2.0 OR MIT | product | yes | none | `e891af845473308773346dc847b2c23ee78fe442e0472ac50e22a18a93d3ae5a` |
+| `self_cell` | 1.3.0 | Apache-2.0 OR GPL-2.0-only | product and build | yes | none | `2ab42ca02749e120097e328d91d415325bdf43b1c72c4c8badf37375fe40a813` |
+| `semver` | 1.0.28 | MIT OR Apache-2.0 | build |  | `default`, `std` | `8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd` |
+| `serde` | 1.0.228 | MIT OR Apache-2.0 | build | yes | `default`, `derive`, `serde_derive`, `std` | `9a8e94ea7f378bd32cbbd37198a4a91436180c5bb472411e48b5ec2e2124ae9e` |
+| `serde_core` | 1.0.228 | MIT OR Apache-2.0 | build | yes | `result`, `std` | `41d385c7d4ca58e59fc732af25c3983b67ac852c1a25000afe1175de458b67ad` |
+| `serde_derive` | 1.0.228 | MIT OR Apache-2.0 | build | yes | `default` | `d540f220d3187173da220f885ab66608367b6574e925011a9353e4badda91d79` |
+| `sha1` | 0.11.0 | MIT OR Apache-2.0 | product |  | `zeroize` | `aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214` |
+| `sha2` | 0.11.3 | MIT OR Apache-2.0 | product and build |  | `alloc`, `default`, `oid`, `zeroize` | `820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c` |
+| `sha3` | 0.12.0 | MIT OR Apache-2.0 | product | yes | `alloc`, `default`, `oid`, `zeroize` | `bc9bad02c26382724b2d2692c6f179285e4b54eeecd7968f52a50059c3c11759` |
+| `shake` | 0.1.0 | MIT OR Apache-2.0 | product | yes | `zeroize` | `09057cb2149ad4cbd2da1e26b351f9a4c354219421229c69c3063e6f61947c4a` |
+| `signature` | 3.0.0 | Apache-2.0 OR MIT | product |  | `digest`, `rand_core` | `28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5` |
+| `slab` | 0.4.12 | MIT | product | yes | `std` | `0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5` |
+| `smallvec` | 1.16.6 | MIT OR Apache-2.0 | product and build | yes | none | `3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59` |
+| `sponge-cursor` | 0.1.0 | MIT OR Apache-2.0 | product | yes | `zeroize` | `3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620` |
+| `strsim` | 0.11.1 | MIT | build | yes | none | `7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f` |
+| `subtle` | 2.6.1 | BSD-3-Clause | product |  | `const-generics`, `default`, `i128`, `std` | `13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292` |
+| `syn` | 2.0.119 | MIT OR Apache-2.0 | build |  | `clone-impls`, `default`, `derive`, `extra-traits`, `full`, `parsing`, `printing`, `proc-macro`, `visit` | `872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297` |
+| `syn` | 3.0.10 | MIT OR Apache-2.0 | build | yes | `clone-impls`, `default`, `derive`, `full`, `parsing`, `printing`, `proc-macro`, `visit-mut` | `4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79` |
+| `thiserror` | 1.0.69 | MIT OR Apache-2.0 | product and build | yes | none | `b6aaf5339b578ea85b50e080feb250a3e8ae8cfcdff9a461c9ec2904bc923f52` |
+| `thiserror` | 2.0.21 | MIT OR Apache-2.0 | product and build | yes | `default`, `std` | `09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e` |
+| `thiserror-impl` | 1.0.69 | MIT OR Apache-2.0 | build | yes | none | `4fee6c4efc90059e10f81e6d42c60a18f76588c3d74cb83a0b242a2b6c7504c1` |
+| `thiserror-impl` | 2.0.21 | MIT OR Apache-2.0 | build | yes | none | `fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524` |
+| `tinystr` | 0.8.5 | Unicode-3.0 | product and build | yes | `alloc`, `default` | `abc840c238154d58f9e86b2792261edfde565a17696e1cda1a449de27979801a` |
+| `toml` | 0.5.11 | MIT OR Apache-2.0 | build | yes | `default` | `f4f7f0dd8d50a853a531c426359045b1998f04219d88799810762cd4ad314234` |
+| `turboshake` | 0.7.1 | MIT OR Apache-2.0 | product | yes | `zeroize` | `f892c6904b0bd5a9241eac848347abcbbbd2b9f3892bad23ac3e6efab8d6f06a` |
+| `type-map` | 0.5.1 | MIT OR Apache-2.0 | product and build | yes | none | `cb30dbbd9036155e74adad6812e9898d03ec374946234fbcebd5dfc7b9187b90` |
+| `typenum` | 1.20.1 | MIT OR Apache-2.0 | product and build |  | `const-generics` | `b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20` |
+| `unic-langid` | 0.9.6 | MIT OR Apache-2.0 | product and build | yes | `default`, `serde` | `a28ba52c9b05311f4f6e62d5d9d46f094bd6e84cb8df7b3ef952748d752a7d05` |
+| `unic-langid-impl` | 0.9.6 | MIT OR Apache-2.0 | product and build | yes | `serde` | `dce1bf08044d4b7a94028c93786f8566047edc11110595914de93362559bc658` |
+| `unicase` | 2.10.0 | MIT OR Apache-2.0 | build | yes | none | `357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f` |
+| `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | build |  | none | `a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563` |
+| `universal-hash` | 0.6.1 | MIT OR Apache-2.0 | product |  | none | `f4987bdc12753382e0bec4a65c50738ffaabc998b9cdd1f952fb5f39b0048a96` |
+| `walkdir` | 2.5.1 | Unlicense OR MIT | product and build | yes | none | `b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403` |
+| `wnaf` | 0.14.1 | Apache-2.0 OR MIT | product |  | none | `795ca18b3fdb5e62bf982199278341ddcf7ebf7d32e25e212ad05d496e95f6fa` |
+| `x-wing` | 0.1.1 | Apache-2.0 OR MIT | product | yes | `hazmat`, `zeroize` | `01576e56599d01d75c5efcd5b30fa5de29e776f5a225e43fbf8c92c7302d4c8b` |
+| `x25519-dalek` | 3.0.0 | BSD-3-Clause | product |  | `default`, `precomputed-tables`, `static_secrets`, `zeroize` | `e7e8131a03190127fb2263afc72b322ecadae46b6ff8c6f399ff5d02f5559af6` |
+| `zeroize` | 1.9.2 | Apache-2.0 OR MIT | product |  | `alloc`, `default`, `zeroize_derive` | `85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa` |
+| `zeroize_derive` | 1.5.0 | Apache-2.0 OR MIT | build |  | none | `3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328` |
+
+The resolution also gives 12 packages that a lock file would name and this target does not compile. They are not part of the set.
+
+- Fetched, never compiled: `pkcs8` 0.11.0, `spki` 0.8.1, `zerovec` 0.11.9, `zerofrom` 0.1.8.
+- In the lock file, never fetched for this target: `bitflags` 2.13.2, `curve25519-dalek-derive` 0.1.1, `fiat-crypto` 0.3.0, `r-efi` 7.2.0, `redox_syscall` 0.5.18, `winapi-util` 0.1.11, `windows-link` 0.2.1, `windows-sys` 0.61.2. `bitflags` is compiled when `rusqlite` is in the same workspace; no record admits it for that yet.
+
+Their checksums:
+
+| Package | Version | SHA-256 of the package |
+|---|---|---|
+| `pkcs8` | 0.11.0 | `451913da69c775a56034ea8d9003d27ee8948e12443eae7c038ba100a4f21cb7` |
+| `spki` | 0.8.1 | `7ef958a98b9d5da290cfc78946e9f3e61e1e62a18db0d92cac0b83cc161491a9` |
+| `zerovec` | 0.11.9 | `f58a2799cfe9a1670c7ea8edbd52ef8edb93cb37a7f83bf31ba9e35d9dae6a40` |
+| `zerofrom` | 0.1.8 | `0ec05a11813ea801ff6d75110ad09cd0824ddba17dfe17128ea0d5f68e6c5272` |
+| `bitflags` | 2.13.2 | `3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06` |
+| `curve25519-dalek-derive` | 0.1.1 | `f46882e17999c6cc590af592290432be3bce0428cb0d5f8b6715e4dc7b383eb3` |
+| `fiat-crypto` | 0.3.0 | `64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24` |
+| `r-efi` | 7.2.0 | `985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4` |
+| `redox_syscall` | 0.5.18 | `ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d` |
+| `winapi-util` | 0.1.11 | `c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22` |
+| `windows-link` | 0.2.1 | `f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5` |
+| `windows-sys` | 0.61.2 | `ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc` |
