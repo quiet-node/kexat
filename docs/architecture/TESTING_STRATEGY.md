@@ -516,7 +516,7 @@ A stated limit is a property the product does not have and says so. Tests never 
 | Schema migration (5.7) | Snapshot, build, verification, commit, floor raise, retention of the old generation | Old generation in force until commit; floor raised only after verified promotion; crash loop reaches `degraded` after 3 failed unlocks in 10 minutes |
 | Backup snapshot (after changes and daily) and backup courier (5.4) | During production, after encryption, during the courier write, after the write and before acknowledgement, during retention deletion | No partial file ever looks complete; names bound to manifests; retention deletes at most 3 per destination per day; `tmp/` cap 256 MiB |
 | Log segment close, supersession marker | Each step | Chain verifies; anchored segment heads match |
-| Backup files of closed log segments (ADR 0015 amendment of 2026-12-26 on the segment files, Proposed) | The steps and cases of the tests owed in that amendment, (a) to (m) | As those tests say |
+| Backup files of closed log segments (ADR 0015 amendment of 2026-12-26 on the segment files, Proposed) | The steps and cases of the tests owed in that amendment, (a) to (n) | As those tests say |
 | Installer, postinstall, update, uninstall (both modes) | After each postinstall step (SA/S-8) | Re-run converges; after remove-everything no process, plist, account, keychain key or data remains |
 | Import (Bitwarden) | During decrypt in the helper, during item creation, during guided-sorting writes | All or nothing per import; no partial items at a wrong level |
 | Seal (SA 6.21) | Before and after the commit of the persisted seal state; during the unseal commit | Sealed after the commit; locked if the commit had not happened (PD-04); the unseal clears the state in its commit or not at all (SL-02) |
@@ -582,7 +582,7 @@ On a T2 volume of controlled size mounted at the data path (a sparse disk image)
 | Below 500 MiB | Optional writes stop (aggregate rows beyond the minimum); menu bar badge |
 | `ENOSPC` on log or database write | The 64 MiB `reserve` is released so owner actions and slot rotation can still commit; uses that release a value or signature are refused (`storage_error`); refusals still answered with in-memory buffering bounded at 10,000 entries plus a dropped counter; slot rotation failure keeps the old slot |
 | Space returns | Core recreates the reserve; Free resumes within one minute (F5/SP-3 pass criterion) |
-| Disk fills during a snapshot, the write of a segment file, a migration (expected "cannot back up before upgrading", old generation and floor untouched apart from finished segment files and their records), a restore, an import, a log segment close | No corruption; the operation fails whole; retry later works |
+| Disk fills during a snapshot, the write of a segment file, a migration (expected "cannot back up before upgrading", old generation and floor untouched apart from finished segment files and their records, as the ADR 0015 amendment of 2026-12-26 on the segment files, Proposed, allows), a restore, an import, a log segment close | No corruption; the operation fails whole; retry later works |
 | Backup destination full or signed out | Warning "copy 1 cannot be written" (FS-05); `tmp/` stops at 256 MiB; production stops at the cap |
 
 ### 7.5 Process and component failure (FI-05, FI-06, FI-07)
