@@ -176,7 +176,7 @@ flowchart LR
     FILL["E-34 fill socket"]
     SSHS["E-24 ssh-agent channel"]
     GWS["E-23 gateway socket, day two"]
-    AGE["E-22 age crate, process open"]
+    AGE["E-22 age crate: 0.1 in the core, later open"]
     DB[("E-04 data/ and E-30 anchors, hints")]
   end
   subgraph CB["TB-15 courier account E-33"]
