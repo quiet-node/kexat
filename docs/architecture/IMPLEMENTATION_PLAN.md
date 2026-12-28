@@ -621,7 +621,8 @@ The places are those of 2.1, "Order of places": 1, a GitHub-hosted macOS machine
 - **Not settled.** F1/SP-3, F3/S5, SA/S-5, SA/S-10, F4/S5, SA/S-11, F3/S7, SA/S-1, TM/SP-26, F1/SP-9, F1/SP-13, F3/S2, F2/S-2, F5/SP-8, F4/S6 and F1/SP-12 are blocked and wait for PRD OQ-106.
 - **No machine.** The two passes of F5/SP-11 are reviews by a reader.
 - **Installed product.** Where the production part of a row marked "P0 then production" needs the installed product, that part runs at place 2, except a timing part of PD-134, which is measured at place 3: the product refuses to install while FileVault is off, and its setup stops while automatic login is on (ADR 0059 items 2 and 20). That FileVault can be on in a virtual Mac is UNVERIFIED (QA/S-1).
-- **First run.** SA/S-32 runs before every other row at place 1. No other row runs there before its item (4) has passed, and no other cell with a role account before its items (1) and (2) have passed on that label.
+- **First run.** SA/S-32 runs before every other row at place 1. No other row runs there before its item (4) has passed, and no other cell with a role account before its items (1) and (2) have passed on that label. If it cannot pass item (4) or gets no machine, that amendment sends those rows to place 2.
+- **Another person's Mac.** A Gate or Decides result from there is repeated in a guest on the owner's Mac before the release (ADR 0042 amendment of 2026-12-28).
 
 ---
 
