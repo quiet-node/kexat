@@ -549,11 +549,11 @@ The places are those of 2.1, "Order of places": 1, a GitHub-hosted macOS machine
 | F3/S3 | 2 | SIP is off on place 1, and its newest macOS is 27.0.1, so the Override half has no machine there |
 | SA/S-16 | 2 | A person opens the package, answers the prompt and counts the prompts; the row restarts the machine |
 | SA/S-17 | 1 and 2 | Place 1: the attempts on files, folders and plists. Place 2: the `SpawnConstraint` cells, which need SIP on, and the two cells on a core whose identifiers differ |
-| SA/S-14 | 1 and 2 | Place 1: the plist, the rewrite of a deleted file, the staleness banner. Place 2: start at login, privacy prompts, notification |
-| SA/S-15 | 1 and 2 | Place 1: versions, floors, mixed set, replayed and bad manifests and packages. Place 2: the restart |
+| SA/S-14 | 1 and 2 | Place 1: the plist, the start after a kill, the rewrite of a deleted file, the staleness banner. Place 2: start at login, the copy to the cloud folders, privacy prompts, notification, the search of memory and files |
+| SA/S-15 | 1 and 2 | Place 1: versions, floors, mixed set, `unregister` then `register`, replayed and bad manifests and packages. Place 2: the restart |
 | F2/S-6 | 1 | Its bounds are read as the item on bounds of the ADR 0042 amendment of 2026-12-28 says |
 | SA/S-3 | 1 | Its overhead is a timing part (PD-134) |
-| SA/S-12 | 1 and 2 | Place 1: items (2) to (10) and (13), and of item (1) the file, socket, job and host attempts. Place 2: every attach, task port and memory read of another process (items (1) and (11)), which need SIP on, and the memory searches of item (5) (PD-133). Its latency, launch-delay, waiting and memory values are a timing part (PD-134) |
+| SA/S-12 | 1 and 2 | Place 1: items (2) to (10) and (13), and of item (1) the file, socket, job and host attempts. Place 2: every attach and memory read of item (1) and all of item (11), which need SIP on, and the memory searches of item (5) (PD-133). Its latency, launch-delay, waiting and memory values are a timing part (PD-134), measured on the installed release candidate because launchd and the role account need root |
 | SA/S-30 | 1 | Needs nothing of a Mac but the courier's own code |
 | SA/S-18 | 2 | The timed attempts run while a person holds the Installer open |
 | SA/S-19 | 1 | Root and a role account are enough |
@@ -575,8 +575,8 @@ The places are those of 2.1, "Order of places": 1, a GitHub-hosted macOS machine
 | SA/S-22 | 2 | It needs signed-in cloud accounts and a person at the privacy prompts |
 | F5/SP-6 | 1 | Builds, files and synthetic keys are enough |
 | SA/S-13 | 1 | A build and a spike core are enough |
-| QA/S-1 | 2 | The row asks what a virtual Mac can do; what place 1 can do is asked by SA/S-32 |
-| SA/S-28 | 1 | A build on macOS and Linux is enough |
+| QA/S-1 | 2 | The row asks what a virtual Mac can do |
+| SA/S-28 | 1 | A build on macOS and Linux is enough; the Linux part runs on a standard Linux runner |
 | QA/S-3 | 2 | A virtual Mac has to be stopped from outside, and none can run on place 1. Its 1 ms isolation is a timing part (PD-134) |
 | QA/S-5 | 2 | It reads the disk image of a virtual Mac that is switched off |
 | SA/S-24 | 2 | Passed only by product code, whose setup stops while automatic login is on, as it is on place 1; the hard stop needs a virtual Mac |
@@ -593,7 +593,7 @@ The places are those of 2.1, "Order of places": 1, a GitHub-hosted macOS machine
 | TM/SP-28 | 2 | The attempts need SIP on |
 | F3/S4 | 1 and 2 | Place 1: the other cells. Place 2: library injection and `get-task-allow`, which need SIP on |
 | TR/SP-27 | 1 | Two processes and a socket are enough |
-| TR/SP-29 | 1 | A Node program and a signal are enough |
+| TR/SP-29 | 1 | A signal is enough; that the Node-based agent hosts start without a login is UNVERIFIED |
 | F3/S9 | 1 | Root, a role account, a second account and `sshd` are enough |
 | F3/S12 | 2 | A person uses System Settings |
 | F3/S13 | 1 | A job has a logged-in session, but nobody sees a popup in it |
@@ -608,7 +608,7 @@ The places are those of 2.1, "Order of places": 1, a GitHub-hosted macOS machine
 | F4/S8 | 1 | Chrome is part of the hosted image, and the pages are local |
 | TR/SP-33 | 1 | Real sites may refuse the address of a hosted machine; such a page is then read from place 2 |
 | QA/S-2 | 1 | As SA/S-28 |
-| QA/S-4 | 1 | The hosted image gives its programs the Accessibility permission by a change of the privacy database; whether that meets "without weakening any production check" is open |
+| QA/S-4 | 2 | It rests on privacy permissions, which need SIP on |
 | QA/S-7 | 1 | Its criterion names a disposable macOS guest; a hosted machine is a virtual machine that is used once (ADR 0042 amendment of 2026-12-28) |
 | F4/S7 | 2 | As SA/S-8. Its timing waits on PRD OQ-107 |
 | F4/S4 | 2 | As SA/S-8, if 0.2 keeps the FileVault check |
@@ -616,11 +616,11 @@ The places are those of 2.1, "Order of places": 1, a GitHub-hosted macOS machine
 | F5/SP-7 | 2 | As SA/S-29 |
 | SA/S-32 | 1 | It asks what place 1 can do |
 
-- **Place 3.** F1/SP-1, F1/SP-2, F1/SP-14, F1/SP-4, F1/SP-6, F1/SP-8, F1/SP-10 and SA/S-6, which need Touch ID or the Secure Enclave and no root, and QA/S-6, whose margin comes from the noise of the reference Mac (PRD OQ-107). So do the timing parts that PD-134 (b) lists.
-- **Not settled.** F1/SP-3, F3/S5, SA/S-5, SA/S-10, F4/S5, SA/S-11, F3/S7, SA/S-1, TM/SP-26, F1/SP-9, F1/SP-13, F3/S2, F2/S-2, F5/SP-8, F4/S6 and F1/SP-12 are blocked and wait for PRD OQ-106.
+- **Place 3.** F1/SP-1, F1/SP-2, F1/SP-14, F1/SP-4, F1/SP-6, F1/SP-8, F1/SP-10 and SA/S-6, which need Touch ID or the Secure Enclave and no root. The timing parts that PD-134 (b) lists run there too, without root; those of SA/S-12 wait for the installed release candidate (ADR 0042 amendment of 2026-12-28).
+- **Not settled.** F1/SP-3, F3/S5, SA/S-5, SA/S-10, F4/S5, SA/S-11, F3/S7, SA/S-1, TM/SP-26, F1/SP-9, F1/SP-13, F3/S2, F2/S-2, F5/SP-8, F4/S6 and F1/SP-12 are blocked and wait for PRD OQ-106. QA/S-6 waits for PRD OQ-107.
 - **No machine.** The two passes of F5/SP-11 are reviews by a reader.
 - **Installed product.** Where the production part of a row marked "P0 then production" needs the installed product, that part runs at place 2: the product refuses to install while FileVault is off, and its setup stops while automatic login is on (ADR 0059 items 2 and 20). That FileVault can be on in a virtual Mac is UNVERIFIED (QA/S-1).
-- **Role accounts.** No cell with a role account runs at place 1 before SA/S-32 has passed on that label.
+- **Role accounts.** No other cell with a role account runs at place 1 before SA/S-32 has passed on that label.
 
 ---
 
