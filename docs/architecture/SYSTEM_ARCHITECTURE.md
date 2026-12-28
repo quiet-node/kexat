@@ -1464,7 +1464,7 @@ stateDiagram-v2
 | Failure | Detection | Behaviour | Recovery | Requirement |
 |---|---|---|---|---|
 | Core crashes or is killed (only root can kill it) | launchd | Restart in `locked`; grants, popups and sessions gone; locked-period buffer starts empty; each shim reconnects and registers a new session with no grant (3.5) | Owner unlocks with Touch ID | PD-04, FS-14 |
-| Core trap from agent input | Must not happen: non-trapping input rules, fuzzing with a zero crash budget (F2 RT-2) | If it happens anyway: as above, plus a crash report with no secret (`RLIMIT_CORE` zero); none after a panic once the core has held a key (Proposed, ADR 0061, rule 10) | Fix and raise the peer floor if a client was involved | PD-04, T-007 |
+| Core trap from agent input | Must not happen: non-trapping input rules, fuzzing with a zero crash budget (F2 RT-2) | If it happens anyway: as above, with no core dump (`RLIMIT_CORE` zero). A panic leaves no crash report once the core has held a key (Proposed, ADR 0061, rule 10); a memory fault can leave one, which can hold secret bytes, until the core has opted out of crash reporting (section 10) | Fix and raise the peer floor if a client was involved | PD-04, T-007 |
 | Helper crashes, hangs or lies | Socket close, per-job timeout, re-check failure | That request or connection is refused; nothing else affected | Automatic | F4 RT-12, F2 RT-2 |
 | App killed or crashed | Socket disconnect | Popup on screen ends `no_answer`; unlock and backups wait; Free continues; core logs and shows "app was stopped" | launchd relaunches (`KeepAlive`) | F1 RT-10, FS-14 |
 | Shim or CLI exits | Socket disconnect | Nothing in the core; sessions follow their root process | Agent restarts the tool | AG-01 |
@@ -1593,7 +1593,7 @@ Without log-delta files, a day of use with no change costs one daily snapshot in
   4. **Never included:** the database, log entries' agent text, values, item names of Never secrets, usernames, notes, tokens, statement nonces, the recovery key. A release-gate test seeds known secret strings, produces an export, and fails if any appears.
 
   Builds keep their dSYMs archived by build UUID so a report the owner sends can be symbolicated. The PRD requirement for diagnostics is FR-51, decided as PD-41 (formerly OQ-43).
-- **Crash reports:** `RLIMIT_CORE` zero for core, helper and courier; macOS crash reports contain stack traces only. Panics in the core are treated as security bugs (F2 9, ADR 0005).
+- **Crash reports:** `RLIMIT_CORE` zero for core, helper and courier, so none of them writes a core dump. A macOS crash report is another file: beside the stack traces it lists the CPU registers of the crashed thread, which can hold secret bytes (ADR 0059, amendment of 2026-12-22 on the diagnostics export; SEC 11.3.2), and the core and the courier are to opt out of it (ADR 0059, M3; the mechanism is UNVERIFIED). Panics in the core are treated as security bugs (F2 9, ADR 0005).
 
 0.1 (ADR 0059 item 13): there is no Kexat window. No record sets where 0.1 shows the owner what this section shows there (PRD OQ-149), except the backup warning: the staleness banner in every reply and the copier's macOS notification (item 21).
 
