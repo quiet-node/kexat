@@ -35,7 +35,8 @@ What was done, in enough detail that a maintainer can repeat the run.
 - **macOS version and build:** `<for example 15.x (build), one line per version of the matrix used (plan 2.1 "Matrix")>`
 - **Hardware model:** `<model>`
 - **Keyboard:** `<built-in Touch ID or Magic Keyboard with Touch ID, or not applicable>`
-- **Where it ran:** `<host (the separate test account on the owner's Mac) or guest (a disposable local macOS guest, with the guest tool and its version and the output of csrutil status), as the plan row is marked (PD-98); or GitHub-hosted runners (PD-131), with the runner image and a link to each run>`
+- **Where it ran:** `<host (the separate test account on the owner's Mac) or guest (a disposable local macOS guest, with the guest tool and its version, the output of csrutil status and, where it applies, the words "on a Mac that is not the owner's", without a name), as the plan row is marked (PD-98); or GitHub-hosted runners (PD-131), also for PD-167, with everything that "Recording" in the ADR 0042 amendment of 2026-12-28 lists; for every run on the owner's Mac, in a guest too, also its model and the words that it is one machine>`
+- **Place of each cell:** `<place 1, 2 or 3 of plan section 2.9, or the release workflow of ADR 0027 for the attestations of TM/SP-23; for a cell that ran at another place than the one named there, the case of "Choosing the place" in the ADR 0042 amendment of 2026-12-28 that allows it, with the date and link of each start that got no machine>`
 - **Account and spike identity used:** `<the type of account (a Standard account on the host, PD-98), never its name; spike identifier prefix, role accounts, install root, socket paths, keychain identifier; ad hoc signed (PD-47)>`
 - **Guest created fresh and deleted after the run:** `<yes, with both dates, for a guest run (PD-98); not applicable on the host, where no backup is required (PD-98), or on GitHub>`
 - **State of the Mac noted before the run:** `<yes, with the date: the private note of experiments/CLEANUP.md section 2 was written before the run; not applicable for a run on GitHub. The note itself stays out of the repository>`
@@ -56,14 +57,15 @@ What happened, first as observed, then as judged against the pass criteria.
 
 ### Raw outcome
 
-The raw results of each step and of each attempt count the criteria ask for (for example "0 uses in 20 attempts"), as observed, before any judgment:
+The raw results of each step and of each attempt count the criteria ask for (for example "0 uses in 20 attempts"), as observed, before any judgment. Never anything that condition 8 of the ADR 0042 amendment of 2026-12-28 keeps out, wherever the run was, in the commands and verdicts too:
 
 `<raw output, counts and observations>`
 
 ### Outcome
 
-- **Result:** `<pass, fail with the named fallback taken, or fail, stop and escalate (plan 2.1 "Outcome"); or "no result yet", which is not a pass, so work that the row gates does not start: only when every other criterion is met and the rule on guest values in experiments/README.md ("Where and how a spike runs") does not allow a pass. A pass beside an open timing part covers the other criteria only>`
+- **Result:** `<pass, fail with the named fallback taken, or fail, stop and escalate (plan 2.1 "Outcome"); or "no result yet", which is not a pass, so work that the row gates does not start: only when every other criterion is met and at least one of these keeps the row open, each named here with what closes it: the rule on guest values in experiments/README.md ("Where and how a spike runs"); a hosted value over the bound of F2/S-6 (55 seconds plus 1 second) or of SA/S-23 (one minute); the bound that waits for PRD OQ-107; a Linux cell that "Choosing the place" keeps open, because it got no machine or because SA/S-32 has not passed what the cell needs; a failing input that a fuzz run on a hosted machine lost with the machine and that the search on the owner's Mac did not find; a hosted run that broke a condition of the ADR 0042 amendment of 2026-12-28, and so gives no pass; a folder that a scan could not search (ADR 0042, both amendments of 2026-12-28); or another rule of ADR 0042, of the plan row or of this report that keeps the row open, such as a case that cannot run or an inconclusive clause. A run that found a failing input is a fail, unless a criterion asks for such an input (SA/S-28, QA/S-2) or the input was lost in that way. A pass beside an open timing part covers the other criteria only>`
 - **Timing part:** `<not applicable; or, for each value that PRD PD-134 (b) names for this row, "open until measured on the owner's Mac in the test account" with its guest value, or the result measured there. Every other guest value goes under the raw outcome, marked as a guest value>`
+- **What a hosted result leaves open:** `<not applicable; or the points of "What a hosted result does not prove" in the ADR 0042 amendment of 2026-12-28 that matter for this row>`
 - **Fallback taken:** `<none, or the fallback from the row's Fallback cell>`
 - **ADR amendment accepted (by the maintainers or, for an engineering matter, the CTO session) before the dependent work package starts:** `<not applicable, or the ADR, amendment date and acceptance (plan 2.1 "Outcome"; plan 2.7)>`
 - **Pre-approved by:** `<the ADR or PD row that pre-approved the fallback; if none, the fallback is not taken and the work stops (AGENTS.md section 6); write the ADR or PRD section 21 entry raised instead>`
@@ -84,7 +86,7 @@ What this result confirms or changes in the design, and where the records now sa
 
 ### Facts re-labelled
 
-UNVERIFIED facts that this spike resolves become VERIFIED with the date (AGENTS.md section 6):
+UNVERIFIED facts that this spike resolves become VERIFIED with the date (AGENTS.md section 6). A result from a guest on another person's Mac does this only once its repeat on the owner's Mac, inside a guest, is recorded here; until then the fact stays UNVERIFIED (second ADR 0042 amendment of 2026-12-28, rule 2):
 
 | Fact | Document and section | Was | Now | Date |
 |---|---|---|---|---|

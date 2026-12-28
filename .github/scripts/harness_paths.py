@@ -29,6 +29,7 @@ cannot change the check it is judged by (ADR 0047 item 7).
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -41,6 +42,12 @@ except ModuleNotFoundError:
         f"for tomllib, and this is Python {sys.version.split()[0]}."
     )
     sys.exit(2)
+
+# -I keeps the folder of this file off the import path. Appended, so nothing in it hides a standard module.
+sys.dont_write_bytecode = True
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+from log_text import quoted  # noqa: E402
 
 GIT_TIMEOUT_SECONDS = 120
 MANIFEST_CAP_BYTES = 1 << 20
@@ -122,7 +129,7 @@ def git(*args):
         raise CheckError(f"git could not run: {err}") from err
     if result.returncode != 0:
         detail = result.stderr.decode("utf-8", "replace").strip()
-        raise CheckError(f"git {args[0]} failed: {detail}")
+        raise CheckError(f"git {args[0]} failed: {quoted(detail)}")
     return result.stdout
 
 
@@ -140,7 +147,7 @@ def changed_entries(base, head):
     Renames are off, so a rename lists both names. Paths that are not UTF-8 keep their
     bytes as surrogate escapes, so they are still classified.
     """
-    out = git("diff", "--no-renames", "--no-abbrev", "--raw", "-z", base, head, "--")
+    out = git("diff", "--no-renames", "--ignore-submodules=none", "--no-abbrev", "--raw", "-z", base, head, "--")
     fields = out.split(b"\0")
     if fields and fields[-1] == b"":
         fields.pop()
@@ -280,9 +287,9 @@ def main(argv):
         return 2
     print(f"Changes from the merge base {merge_base} to {head}:")
     for path, kind in harness:
-        print(f"  harness: {json.dumps(path)} ({kind})")
+        print(f"  harness: {quoted(path)} ({kind})")
     for path, kind in other:
-        print(f"  other:   {json.dumps(path)} ({kind})")
+        print(f"  other:   {quoted(path)} ({kind})")
     if not harness or not other:
         print("Harness-path check passed.")
         return 0

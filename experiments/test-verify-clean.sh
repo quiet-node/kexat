@@ -2,13 +2,14 @@
 # Test of the cleanup guide. It runs verify-clean.sh with stand-ins for the macOS
 # commands it calls, and checks that the table of CLEANUP.md, its steps, the row
 # numbers in verify-clean.sh and the evidence field of TEMPLATE.md belong together,
-# that the repaired faults of the guide stay repaired, and that the older reports send
+# that the repaired faults of the guide stay repaired, that the sentences on where a row
+# runs and on what stays out of public view are there, and that the older reports send
 # their reader through the guide. test-check-report.sh tests the check of the report.
 # Whether the table names every place, and whether a step works on a Mac, is for a
 # reader. It needs a POSIX shell with mktemp, and the command locale with C.UTF-8 or
-# en_US.UTF-8; it calls no git, needs no root, and changes nothing outside its temporary folder. On a Mac verify-clean.sh still lists
-# the names in the real /Library folders, so a spike file that was left there makes the
-# first case fail.
+# en_US.UTF-8, and sha256sum; it calls no git, needs no root, and changes nothing outside
+# its temporary folder. On a Mac verify-clean.sh still lists the names in the real
+# /Library folders, so a spike file that was left there makes the first case fail.
 set -eu
 unset CDPATH
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -101,7 +102,8 @@ says() {
 }
 
 # Prints each repaired finding of #254 that is back in the guide in folder $1, as far
-# as fixed words show it, and each spike name that README.md and section 5 do not share.
+# as fixed words show it, each sentence on where a row runs and on what stays out of
+# public view that is missing, and each spike name that README.md and section 5 do not share.
 repair_faults() {
     guide="$1/CLEANUP.md"
     for row in 1 2 3 4 6 8 9 10 11 12 13 14 15 16 17 18 19 21; do
@@ -130,20 +132,69 @@ repair_faults() {
     if part "$1/README.md" '## Not decided yet' | grep -q 'OQ-103'; then
         echo "finding 15 is back: README.md calls the fixed identity values open"
     fi
+    # Where a row runs and what a report leaves out (ADR 0042, amendment of 2026-12-28).
+    grep -qF 'and, once the release candidate exists, the timing parts of PD-134' "$1/README.md" ||
+        echo "README.md allows a timing part on the owner's Mac before the release candidate exists"
+    grep -qF 'everything that "Recording" in the ADR 0042 amendment of 2026-12-28 lists' "$1/TEMPLATE.md" ||
+        echo "TEMPLATE.md does not ask for the record of a hosted run"
+    grep -qF 'Never anything that condition 8 of the ADR 0042 amendment of 2026-12-28 keeps out' "$1/TEMPLATE.md" ||
+        echo "TEMPLATE.md does not keep a failing fuzz input out of the report"
+    part "$guide" '### 4.21 ' | grep -qF 'what condition 8 of the ADR 0042 amendment of 2026-12-28 keeps out' ||
+        echo "step 4.21 does not take a failing fuzz input out of the report"
+    part "$guide" '### 4.21 ' | grep -qF "each file of the spike's folder and its file name" ||
+        echo "step 4.21 does not cover every file that the pull request publishes"
+    [ "$(part "$guide" '### 4.21 ' | grep -cF 'the message of every commit')" -eq 2 ] ||
+        echo "step 4.21 does not clean and check the message of every commit"
+    part "$guide" '### 4.20 ' |
+        grep -qF 'for every attempt of it, a failed or cancelled one too, read the log, the annotations and the job summary' ||
+        echo "step 4.20 does not read every public output of every attempt"
+    part "$guide" '### 4.21 ' | grep -qF 'git log --format=raw origin/main..HEAD -p --cc' ||
+        echo "step 4.21 does not read the changes of each commit, a merge commit included"
+    part "$guide" '### 4.20 ' | grep -q 'First read\..*Then read the artifacts.*what each cache of the run held.*Only then delete the other artifacts' ||
+        echo "step 4.20 deletes before it reads"
+    grep -qF '**Place of each cell:**' "$1/TEMPLATE.md" || echo "TEMPLATE.md does not ask for the place of each cell"
+    grep -qF '**What a hosted result leaves open:**' "$1/TEMPLATE.md" ||
+        echo "TEMPLATE.md does not ask what a hosted result leaves open"
     for name in invalid.kexat.spike _kxspike _kxspike-parse _kxspike-courier; do
         part "$guide" '## 5. ' | grep -qE -- "-[pa] $name( |\$)" || echo "section 5 does not pass $name"
         grep -qF -- "\`$name\`" "$1/README.md" || echo "README.md does not name $name"
     done
-    part "$guide" '### 4.21 ' | grep -qF 'experiments/check-report.sh <spike> ~/Public/report ~/private-names.txt' ||
+    part "$guide" '### 4.21 ' | grep -qF '/bin/sh ./check-report.sh <spike> ~/Public/report ~/private-names.txt' ||
         echo "step 4.21 does not run the check of the report"
-    # Each check script is compared with main, by the same command, before it is run.
+    # The owner fetches the scripts and compares them by this one command. The guide has the
+    # values of the files beside it, and names the commit of main that holds those files.
+    part "$guide" '## 2. ' | awk '/^```sh$/ { on = 1; next } on && /^```$/ { exit } on' > "$work/fetch"
+    sed "s/^[0-9a-f]\\{64\\}  /<value>  /; s/^commit='[0-9a-f]\\{40\\}'\$/commit='<full commit>'/" "$work/fetch" > "$work/masked"
+    cmp -s - "$work/masked" << 'END' || echo "section 2 fetches or compares the scripts in another way"
+commit='<full commit>'
+folder="$(mktemp -d "$HOME/kexat-scripts.XXXXXX")" && cd "$folder" &&
+curl --proto '=https' -fsS --remote-name-all "https://raw.githubusercontent.com/quiet-node/kexat/$commit/experiments/{host.sh,verify-clean.sh,check-report.sh}" &&
+shasum -a 256 -c << 'EOF'
+<value>  host.sh
+<value>  verify-clean.sh
+<value>  check-report.sh
+EOF
+echo "exit status $?"
+END
+    # This test calls no git, so it cannot look into the commit. It names the commit a second
+    # time instead, and the two places change together.
+    grep -qx "commit='853deafb3582f0165e7d6c0510898a0a498a729e'" "$work/fetch" ||
+        echo "section 2 does not name the commit that this test names: change both together, and only after the changed scripts are on main"
+    # sha256sum and not the shasum of the guide: for this test, which runs in CI on
+    # Linux, ADR 0054 admits only sha256sum.
+    for script in host.sh verify-clean.sh check-report.sh; do
+        value="$(sha256sum < "$here/$script")"
+        grep -qx "${value%% *}  $script" "$work/fetch" || echo "section 2 does not hold the SHA-256 of $script"
+    done
+    part "$guide" '## 2. ' | grep -qF 'Only exit status 0 is accepted. With any other result, run none of the three scripts' ||
+        echo "section 2 does not stop at a script that differs"
+    # The run can have changed the first copies, so each check starts from fresh ones.
     for place in '### 4.21 :check-report.sh' '## 5. :verify-clean.sh'; do
-        script="experiments/${place##*:}"
-        part "$guide" "${place%:*}" | awk -v script="$script" '
-            index($0, "git fetch origin main && git cat-file blob origin/main:" script " | cmp - " script "; echo \"exit status $?\"") { compared = 1 }
-            /only exit status 0 is accepted/ { accepted = 1 }
-            index($0, script " ") && /^ *experiments/ { exit }
-            END { exit !(compared && accepted) }' ||
+        script="${place##*:}"
+        part "$guide" "${place%:*}" | awk -v command="/bin/sh ./$script " '
+            /fetched and compared after the run, as section 2 says; only exit status 0 is accepted there/ { compared = 1 }
+            /^ *\/bin\/sh / && index($0, command) { started = 1; exit }
+            END { exit !(compared && started) }' ||
             echo "$script is run without a look whether the run changed it"
     done
     grep -qF 'do not hold against a program that sets out to deceive' "$guide" ||
@@ -274,23 +325,110 @@ report_faults() {
 # section 5 is not the reviewed one. The value is the output of cksum.
 publish_faults() {
     value="$(sed -n '/^- \*\*Publish\.\*\* /,/^## 5\. /p' "$1/CLEANUP.md" | cksum)"
-    [ "$value" = '1937451436 3562' ] ||
+    [ "$value" = '3098361619 4470' ] ||
         echo "the step Publish was changed. Read it again: the full check runs only in the test account; the checksum comes from there; nothing from experiments/ runs on the copy; nothing is published on a difference; and the command is tried before its first use on macOS. Then put the new value, $value, into this test in the same pull request"
 }
 
 # Prints a fault if the lines under folder $1 that give check-report.sh arguments, or send it
-# through a pipe, are not these five. It may run only in the test account (PD-152). Its first
+# through a pipe, are not these four. It may run only in the test account (PD-152). Its first
 # argument is the name of a spike, which starts with a capital letter, so a small letter after its
-# name is prose.
+# name is prose. The line own= of host.sh lists the script as a file and starts nothing.
 call_faults() {
     calls="$(find "$1" -name .git -prune -o -type f ! -name 'test-*.sh' -exec \
-        grep -ahE "check-report\.sh[\"']?[[:space:]]+[^[:lower:][:space:]]" {} + | LC_ALL=C sort)"
+        grep -ahE "check-report\.sh[\"']?[[:space:]]+[^[:lower:][:space:]]" {} + | grep -vF 'own="$(printf ' | LC_ALL=C sort)"
     [ "$calls" = '    echo "usage: check-report.sh <spike> <report folder> [<names file>]" >&2
-  experiments/check-report.sh <spike> ~/Public/report ~/private-names.txt
-  git fetch origin main && git cat-file blob origin/main:experiments/check-report.sh | cmp - experiments/check-report.sh; echo "exit status $?"
-#        check-report.sh <spike> <report folder>                 no search for names
-# Usage: check-report.sh <spike> <report folder> <names file>' ] ||
-        printf 'the lines that give check-report.sh arguments or pipe it are not the five that this test lists:\n%s\n' "$calls"
+  /bin/sh ./check-report.sh <spike> ~/Public/report ~/private-names.txt
+#        check-report.sh <spike> <report folder>                 on the copy outside it
+# Usage: check-report.sh <spike> <report folder> <names file>    in the test account' ] ||
+        printf 'the lines that give check-report.sh arguments or pipe it are not the four that this test lists:\n%s\n' "$calls"
+}
+
+# The rules on saving a failing input, on reading public logs and on what a report may record,
+# word for word: the file, the heading of the part that holds the rule (- is the whole file),
+# and the rule.
+kept_rules() {
+    cat << 'EOF'
+CLEANUP.md|-|After the run, save each failing input as the start of section 4 says, then go through the table of section 3 from top to bottom
+CLEANUP.md|-|Before a guest is deleted or set back to an earlier state, in the middle of a run too, save each failing input first, as the start of section 4 says.
+CLEANUP.md|## 4. |**Save each failing input before the first removal.**
+CLEANUP.md|## 4. |That is an input that ended in a crash, a trap, a hang, a cap violation, or growth of memory or open files.
+CLEANUP.md|## 4. |Copy it from wherever it lies, such as the guest, the host, a drive or a cloud folder, with the corpus of its job, the crash text and the seed, but never a memory dump or a core file (PD-133).
+CLEANUP.md|## 4. |Each failing input goes into a new folder of its own in the home of the test account, which nobody else can read:
+CLEANUP.md|## 4. |`mkdir -m 700 ~/failing-input` if there is none yet, then `mkdir -m 700 ~/failing-input/<date>-<number>` with the next free number of that day.
+CLEANUP.md|## 4. |No name in it holds `kexat`, because step 4.14 and `host.sh after` search for that.
+CLEANUP.md|## 4. |Then raise it (rule 8) without showing it in public, and go on with the cleanup.
+CLEANUP.md|## 4. |The folder is as private as the note of section 2, but it is not one of its files, and no step here deletes it: the owner does, once the defect counts as fixed.
+CLEANUP.md|## 4. |Until then the input is not published.
+CLEANUP.md|## 4. |The one exception is the pull request that fixes the defect, and only from the moment on which ADR 0054 allows that pull request to be opened (amendment on failing fuzz inputs).
+CLEANUP.md|## 4. |On a Mac that is not the owner's, copy nothing: leave the guest as it is, stop and raise it (rule 8).
+CLEANUP.md|## 4. |For a run on GitHub, step 4.20 names the place.
+CLEANUP.md|### 4.5 |Never delete a guest, a clone or a snapshot that holds a failing input which is not saved yet (start of section 4).
+CLEANUP.md|### 4.14 |Leave the folder `~/failing-input` where it is.
+CLEANUP.md|### 4.14 |Apart from such a clone and the folder `~/failing-input`, the comparison,
+CLEANUP.md|### 4.20 |**Remove.**
+CLEANUP.md|### 4.20 |Everything that a run shows is public while the run exists, and "Run logs" in the table stands for all of it.
+CLEANUP.md|### 4.20 |Work outside the test account, in this order, soon after the run ends, because an artifact goes by itself when its retention ends.
+CLEANUP.md|### 4.20 |First read.
+CLEANUP.md|### 4.20 |For each run of the spike, and for every attempt of it, a failed or cancelled one too, read the log, the annotations and the job summary (`gh run view <id> --attempt <n> --log`, and the page of the attempt), and note what "Recording" in the ADR 0042 amendment of 2026-12-28 asks for.
+CLEANUP.md|### 4.20 |Then read the artifacts, and any test package or draft release, and list the caches (`gh cache list --limit 1000`).
+CLEANUP.md|### 4.20 |A spike run may make no cache (condition 7), so find out from the workflow and the log what each cache of the run held, and raise it (rule 8); if that cannot be found out, treat the cache as one that held a secret.
+CLEANUP.md|### 4.20 |If one of these holds a secret or anything else that condition 8 of that amendment keeps out, delete it and the whole run with its artifacts and caches at once, and raise it (rule 8).
+CLEANUP.md|### 4.20 |Only a failing input, with the corpus of its job, the crash text and the seed, is saved privately first (PD-131), outside every repository and in a folder that only the person who reads the run can open.
+CLEANUP.md|### 4.20 |Only then delete the other artifacts, once no later job of the chain needs them (the run page), the other caches of the run (`gh cache delete <id>`), and any test package or draft release.
+CLEANUP.md|### 4.20 |A run that holds nothing of the kind stays, because the report links to it.
+CLEANUP.md|### 4.20 |The report still lists a deleted run.
+CLEANUP.md|### 4.20 |**Check.**
+CLEANUP.md|### 4.20 |Every attempt of each run that stays was read and holds nothing of the kind, the artifacts were read before they were deleted, the content of each cache was found out before its deletion or, where nobody could find it out, the whole run was deleted, and the page of a deleted run no longer opens.
+CLEANUP.md|### 4.20 |The page of each attempt lists no artifact, `gh cache list --limit 1000` shows no cache of the run, and the release page shows no test package and no draft release.
+CLEANUP.md|### 4.20 |A public attestation cannot be removed; the report names it.
+CLEANUP.md|### 4.21 |the message of every commit without its `Signed-off-by` line, which the reading before the push checks
+CLEANUP.md|### 4.21 |The CI tests of spike code (PD-152) run for every pull request of this repository when it is opened, reopened, edited or pushed to, and for every push to `main`, and their logs are public too.
+CLEANUP.md|### 4.21 |When they end, whoever started them reads the log, the annotations and the job summary of every attempt: always for a change of spike code, and for any other change when a job with these tests failed.
+CLEANUP.md|### 4.21 |If one shows anything that this step takes out, a failing input is saved privately first (PD-131), as step 4.20 says, then the whole run is deleted with its artifacts and caches, and it is raised (rule 8).
+CLEANUP.md|## 5. |but keep `~/failing-input` until the defect is fixed (PD-131)
+TEMPLATE.md|-|A result from a guest on another person's Mac does this only once its repeat on the owner's Mac, inside a guest, is recorded here; until then the fact stays UNVERIFIED (second ADR 0042 amendment of 2026-12-28, rule 2)
+TEMPLATE.md|-|- **Result:** `<pass, fail with the named fallback taken, or fail, stop and escalate (plan 2.1 "Outcome");
+TEMPLATE.md|-|or "no result yet", which is not a pass, so work that the row gates does not start:
+TEMPLATE.md|-|A pass beside an open timing part covers the other criteria only
+TEMPLATE.md|-|only when every other criterion is met and at least one of these keeps the row open, each named here with what closes it:
+TEMPLATE.md|-|the rule on guest values in experiments/README.md ("Where and how a spike runs")
+TEMPLATE.md|-|a hosted value over the bound of F2/S-6 (55 seconds plus 1 second) or of SA/S-23 (one minute)
+TEMPLATE.md|-|the bound that waits for PRD OQ-107
+TEMPLATE.md|-|a Linux cell that "Choosing the place" keeps open, because it got no machine or because SA/S-32 has not passed what the cell needs
+TEMPLATE.md|-|a failing input that a fuzz run on a hosted machine lost with the machine and that the search on the owner's Mac did not find
+TEMPLATE.md|-|a hosted run that broke a condition of the ADR 0042 amendment of 2026-12-28, and so gives no pass
+TEMPLATE.md|-|a folder that a scan could not search (ADR 0042, both amendments of 2026-12-28)
+TEMPLATE.md|-|or another rule of ADR 0042, of the plan row or of this report that keeps the row open, such as a case that cannot run or an inconclusive clause.
+TEMPLATE.md|-|A run that found a failing input is a fail, unless a criterion asks for such an input (SA/S-28, QA/S-2) or the input was lost in that way.
+EOF
+}
+
+# Prints each of these rules that is missing in the guide in folder $1.
+kept_faults() {
+    kept_rules | while IFS='|' read -r file start words; do
+        if [ "$start" = - ]; then cat "$1/$file"; else part "$1/$file" "$start"; fi > "$work/part"
+        grep -qF -- "$words" "$work/part" || echo "$file does not hold the rule: $words"
+    done
+}
+
+# Takes each of these rules out of a copy of the guide, one at a time. kept_faults has to name it.
+expect_kept() {
+    mkdir -p "$work/kept"
+    kept_rules > "$work/rules"
+    while IFS='|' read -r file start words; do
+        cp "$here/CLEANUP.md" "$here/TEMPLATE.md" "$work/kept/"
+        words="$words" awk '{
+            at = index($0, ENVIRON["words"])
+            if (at) $0 = substr($0, 1, at - 1) substr($0, at + length(ENVIRON["words"]))
+            print
+        }' "$here/$file" > "$work/kept/$file"
+        if kept_faults "$work/kept" | grep -qxF -- "$file does not hold the rule: $words"; then
+            echo "ok: $file without this rule is refused: $words"
+        else
+            echo "FAILED: $file without this rule is accepted: $words"
+            failures=1
+        fi
+    done < "$work/rules"
 }
 
 # $1 is a label, $2 a sed script that breaks the file $3 of a copy of the guide, $4 the check that
@@ -311,7 +449,7 @@ expect_fault() {
     fi
 }
 
-faults="$(guide_faults "$here" 2>&1; repair_faults "$here" 2>&1; report_faults "$here" 2>&1; publish_faults "$here" 2>&1; call_faults "$here/.." 2>&1)"
+faults="$(guide_faults "$here" 2>&1; repair_faults "$here" 2>&1; report_faults "$here" 2>&1; kept_faults "$here" 2>&1; publish_faults "$here" 2>&1; call_faults "$here/.." 2>&1)"
 if [ -z "$faults" ]; then
     echo "ok: rows, steps, script, template and reports belong together, and no repaired fault is back"
     expect_fault "a missing row" '/^| 7 |/d' CLEANUP.md
@@ -327,10 +465,34 @@ if [ -z "$faults" ]; then
     expect_fault "app folders removed with a plain rm" 's/rm -R /rm /' CLEANUP.md
     expect_fault "an open question about dumps" 's/PD-133/OQ-105/' CLEANUP.md
     expect_fault "an end check by the administrator" 's/check script in the test account/check script as the administrator/' CLEANUP.md
+    expect_fault "an early timing part on the host" 's/and, once the release candidate exists, the timing parts/and the timing parts/' README.md
+    expect_fault "a template without the record of a hosted run" 's/everything that "Recording" in/what/' TEMPLATE.md
+    expect_fault "a template that lets a failing input in" 's/Never anything that condition 8/Anything that condition 8/' TEMPLATE.md
     expect_fault "a template that allows \"not applicable\"" 's/ and no "not applicable"//' TEMPLATE.md
-    expect_fault "a check of the report that the run can have changed" 's/cat-file blob origin\/main:experiments\/check-report/log origin\/main:experiments\/check-report/' CLEANUP.md
-    expect_fault "an end check that the run can have changed" 's/cat-file blob origin\/main:experiments\/verify-clean/log origin\/main:experiments\/verify-clean/' CLEANUP.md
+    expect_fault "a check of the report that the run can have changed" '/^### 4\.21 /,/^## 5/s/fetched and compared after the run/fetched before the run/' CLEANUP.md
+    expect_fault "an end check that the run can have changed" '/^## 5\. /,$s/fetched and compared after the run/fetched before the run/' CLEANUP.md
     expect_fault "a comparison with any result" 's/only exit status 0 is accepted/look at the exit status/' CLEANUP.md
+    expect_fault "a last check that lets a failing input through" 's/what condition 8 of the ADR 0042/what the ADR 0042/' CLEANUP.md
+    expect_fault "a last check of the report alone" "s/each file of the spike's folder and its file name/each report/" CLEANUP.md
+    expect_fault "a last check of one commit" 's/the message of every commit, and the title/the commit title, and the title/' CLEANUP.md
+    expect_fault "commits whose changes nobody reads" 's/origin\/main..HEAD -p --cc/origin\/main..HEAD/' CLEANUP.md
+    expect_fault "a merge commit whose changes nobody reads" 's/HEAD -p --cc/HEAD -p/' CLEANUP.md
+    expect_fault "a cache that nobody looks into" 's/what each cache of the run held/each cache of the run/' CLEANUP.md
+    expect_kept
+    expect_fault "a run whose annotations nobody reads" 's/read the log, the annotations and the job summary/read the log/' CLEANUP.md
+    expect_fault "a run whose first attempt nobody reads" 's/, and for every attempt of it, a failed or cancelled one too,/,/' CLEANUP.md
+    expect_fault "artifacts that go unread" 's/Then read the artifacts/Then delete the artifacts/' CLEANUP.md
+    expect_fault "a template without the place of a cell" '/^- \*\*Place of each cell:/d' TEMPLATE.md
+    expect_fault "a template that is silent on a hosted result" '/^- \*\*What a hosted result leaves open:/d' TEMPLATE.md
+    expect_fault "a script that differs and is run" 's/^Only exit status 0 is accepted/Look at the exit status/' CLEANUP.md
+    for script in host.sh verify-clean.sh check-report.sh; do
+        expect_fault "an old value of $script" "/^[0-9a-f]\\{64\\}  $script\$/s/^......../00000000/" CLEANUP.md
+    done
+    expect_fault "scripts of a branch and not of a commit" "s/^commit='.*/commit='main'/" CLEANUP.md
+    expect_fault "scripts with no commit" "/^commit='/d" CLEANUP.md
+    expect_fault "a commit that is not filled in" "s/^commit='.*/commit='<commit>'/" CLEANUP.md
+    expect_fault "scripts of another commit" "s/^commit='.*/commit='0000000000000000000000000000000000000000'/" CLEANUP.md
+    expect_fault "scripts that are fetched and not compared" '/^shasum -a 256 -c /s/ -c / /' CLEANUP.md
     expect_fault "a comparison without its limit" 's/do not hold against a program/hold against a program/' CLEANUP.md
     expect_fault "a report that is not checked" 's/check-report\.sh <spike> ~/cat ~/' CLEANUP.md
     expect_fault "a step Publish with the checksum of the copy" 's/that the script printed in the test account/of the copy/' CLEANUP.md publish_faults

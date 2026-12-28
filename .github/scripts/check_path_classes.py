@@ -73,28 +73,28 @@ PROBE = "~probe"
 
 # Minimum class and required approval per path. Rows come from ADR 0047
 # (items 2, 6 and 7), AGENTS.md section 8 and the classes the table already
-# sets. The table may be stricter, never weaker. This floor is what makes
-# "lowering a class needs an ADR" checkable: lowering a path below its row
-# fails here, so the row must change too, and this script is a harness path
-# run from the base commit.
+# sets. A test holds each row equal to the table, so a raised class raises its
+# row in the same change. This floor is what makes "lowering a class needs an
+# ADR" checkable: lowering a path below its row fails here, so the row must
+# change too, and this script is a harness path run from the base commit.
 FLOOR = (
     # Harness paths (ADR 0047 item 7, AGENTS.md section 12).
-    ("AGENTS.md", 0, True),
-    (".claude/settings.json", 0, True),
-    (".github/CODEOWNERS", 0, True),
-    (".github/path-classes.txt", 0, True),
-    (".github/review-allowlist.txt", 0, True),
-    (".github/scripts/check_path_classes.py", 0, True),
-    (".github/workflows/ci.yml", 0, True),
-    (".cargo/config.toml", 0, True),
-    ("scripts/build", 0, True),
-    ("deny.toml", 0, True),
-    ("supply-chain/audits.toml", 0, True),
-    ("third_party/ALLOWLIST.md", 0, True),
-    ("rust-toolchain.toml", 0, True),
-    ("clippy.toml", 0, True),
-    ("Cargo.toml", 0, True),
-    ("crates/kexat-wire/Cargo.toml", 0, True),
+    ("AGENTS.md", 2, True),
+    (".claude/settings.json", 2, True),
+    (".github/CODEOWNERS", 2, True),
+    (".github/path-classes.txt", 2, True),
+    (".github/review-allowlist.txt", 2, True),
+    (".github/scripts/check_path_classes.py", 2, True),
+    (".github/workflows/ci.yml", S3, True),
+    (".cargo/config.toml", 2, True),
+    ("scripts/build", S3, True),
+    ("deny.toml", 2, True),
+    ("supply-chain/audits.toml", 2, True),
+    ("third_party/ALLOWLIST.md", 2, True),
+    ("rust-toolchain.toml", 2, True),
+    ("clippy.toml", 2, True),
+    ("Cargo.toml", 2, True),
+    ("crates/kexat-wire/Cargo.toml", 2, True),
     ("docs/adr/0047-engineering-process-and-harness.md", S3, True),
     # Files that define or evidence a gate (ADR 0047 item 6).
     ("docs/product/PRD.md", 0, True),
@@ -105,9 +105,20 @@ FLOOR = (
     ("experiments/F1-SP-14/README.md", 2, True),
     ("experiments/F1-SP-14/main.swift", 2, True),
     ("experiments/CLEANUP.md", 2, True),
-    ("Vectors/statement/format1.json", 0, True),
-    ("vendor/zeroize/src/lib.rs", 0, True),
-    ("third_party/age/main.go", 0, True),
+    # Spikes that are S3 (ADR 0047).
+    ("experiments/F2-S-5/README.md", S3, True),
+    ("experiments/F5-SP-6/README.md", S3, True),
+    ("experiments/F5-SP-1/README.md", S3, True),
+    ("experiments/QA-S-1/README.md", S3, True),
+    ("experiments/SA-S-12/README.md", S3, True),
+    ("experiments/F2-S-6/README.md", S3, True),
+    ("Vectors/statement/format1.json", S3, True),
+    ("vendor/zeroize/src/lib.rs", 2, True),
+    ("third_party/age/main.go", 2, True),
+    # Reading records that may touch cryptography (ADR 0047, amendment of 2026-12-20).
+    ("third_party/build-helpers/cc-1.15.0.md", S3, True),
+    ("third_party/crypto-crates/AUDIT.md", S3, True),
+    ("third_party/sqlcipher/AUDIT.md", S3, True),
     # Derived S3 (ADR 0047 item 2, AGENTS.md section 8).
     ("Packaging/scripts/postinstall", S3, True),
     ("app/Kexat/Kexat.entitlements", S3, True),
@@ -155,6 +166,76 @@ FLOOR = (
     # Fail closed: an unplanned crate or top-level path stays S3.
     ("crates/kexat-unplanned/src/lib.rs", S3, True),
     ("unplanned/file", S3, True),
+    # Single files with a class of their own and no approval mark.
+    (".gitignore", 1, False),
+    ("Cargo.lock", 2, False),
+)
+
+# A row of FLOOR holds one path. A folder or a file name is held by the table
+# rule itself: a rule must name the folder or a parent of it, or name that file
+# name as written, at least at this class. A path takes the highest class of all
+# rules that match it, so no other rule can then lower any part of it. The
+# fail-closed default does not count: a narrower rule could lower it unseen.
+FOLDER_FLOOR = (
+    (".github/workflows", S3, True),
+    ("scripts", S3, True),
+    ("docs/adr", S3, True),
+    ("docs/format", S3, True),
+    ("docs/runbooks", S3, True),
+    ("crates/kexat-types", S3, True),
+    ("crates/kexat-statement", S3, True),
+    ("crates/kexat-policy", S3, True),
+    ("crates/kexat-parsers", S3, True),
+    ("crates/kexat-ssh-rules", S3, True),
+    ("crates/kexat-crypto", S3, True),
+    ("crates/kexat-import", S3, True),
+    ("crates/kexat-sys", S3, True),
+    ("crates/kexat-store", S3, True),
+    ("crates/kexat-backup", S3, True),
+    ("crates/kexat-egress", S3, True),
+    ("crates/kexat-courier", S3, True),
+    ("crates/kexat-bridge", S3, True),
+    ("crates/kexat-ipc-server", S3, True),
+    ("crates/kexat-ipc-client", S3, True),
+    ("crates/kexat-core", S3, True),
+    ("app", S3, True),
+    ("Packaging", S3, True),
+    ("Vectors", S3, True),
+    ("third_party/build-helpers", S3, True),
+    ("third_party/crypto-crates", S3, True),
+    ("third_party/sqlcipher", S3, True),
+    ("experiments/F2-S-5", S3, True),
+    ("experiments/F5-SP-6", S3, True),
+    ("experiments/F5-SP-1", S3, True),
+    ("experiments/QA-S-1", S3, True),
+    ("experiments/SA-S-12", S3, True),
+    ("experiments/F2-S-6", S3, True),
+    (".claude", 2, True),
+    (".github", 2, True),
+    (".cargo", 2, True),
+    ("supply-chain", 2, True),
+    ("docs/product", 0, True),
+    ("docs/architecture", 0, True),
+    ("docs/security", 0, True),
+    ("docs/spikes", 0, True),
+    ("vendor", 2, True),
+    ("third_party", 2, True),
+    ("experiments", 2, True),
+    ("crates/kexat-wire", 2, False),
+    ("crates/kexat-log", 2, False),
+    ("crates/kexat-ipc", 2, False),
+    ("crates/kexat-mcp", 2, False),
+    ("extension", 2, False),
+    ("fuzz", 2, False),
+    ("tests", 2, False),
+    ("Fixtures/compat", 2, False),
+    ("spikes", 2, False),
+)
+NAME_FLOOR = (
+    ("Cargo.toml", 2, True),
+    ("*.entitlements", S3, True),
+    ("project.pbxproj", S3, True),
+    ("*.xcconfig", S3, True),
 )
 
 
@@ -487,8 +568,13 @@ def check_table(rules):
     return errors
 
 
+def _covers(pattern, folder):
+    """Whether an anchored pattern matches every path inside a split folder."""
+    return pattern.kind == "anchored" and folder[: len(pattern.segments)] == pattern.segments
+
+
 def check_floor(rules):
-    """Report floor paths the table classifies below their minimum."""
+    """Report floor paths, folders and file names the table holds too low."""
     errors = []
     for path, minimum, approval in FLOOR:
         cls, needs = classify(rules, path)
@@ -496,6 +582,20 @@ def check_floor(rules):
             errors.append(
                 f"{TABLE_PATH}: floor broken for {path}: needs at least S{minimum}"
                 f"{' with maintainer approval' if approval else ''}, table gives S{cls}{' maintainer' if needs else ''}"
+            )
+    held = [
+        (f"folder {folder}/", [r for r in rules if _covers(r.pattern, split_path(folder))], minimum, approval)
+        for folder, minimum, approval in FOLDER_FLOOR
+    ]
+    held += [
+        (f"name {name}", [r for r in rules if r.pattern.text == name], minimum, approval)
+        for name, minimum, approval in NAME_FLOOR
+    ]
+    for what, matching, minimum, approval in held:
+        if not any(r.cls >= minimum and (r.approval or not approval) for r in matching):
+            errors.append(
+                f"{TABLE_PATH}: floor broken for {what}: no rule of the table holds all of it at S{minimum} or higher"
+                f"{' with maintainer approval' if approval else ''}"
             )
     return errors
 

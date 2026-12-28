@@ -41,9 +41,10 @@ the tests run, is not looked for. A returned value is not noticed in the functio
 run. Finding no shell test to run is a failure. A test has no time limit of its own, only that
 of the job.
 
-No Rust test runs. A folder is printed by name with the reason when it holds a lock file of
+No Rust test runs here. A folder is printed by name with the reason when it holds a lock file of
 Cargo, a manifest with a workspace table or a manifest that lies in no other folder with one, so
 that a green run is not read as tested Rust code. This is no failure.
+run_experiment_crates.py runs the Rust tests of the admitted workspaces.
 
 A new test is found by its name alone. The tests that do not run here are named in NOT_RUN
 with the reason. A test that the base commit has and the checked-out commit lacks is a failure,

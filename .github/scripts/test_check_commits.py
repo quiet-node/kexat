@@ -152,6 +152,36 @@ class CheckCommitsTest(unittest.TestCase):
         self.assertEqual(code, 1, output)
         self.assertNotIn("\n::notice::forged", output)
 
+    def test_title_is_not_printed_as_a_runner_command(self):
+        # A carriage return breaks the commit rules, so only the failing title can hold one.
+        passing = "Add ##[add-mask]x ::add-mask::x"
+        failing = "Add ##[add-mask]x\r::add-mask::x"
+        cases = (
+            ("ok    ", passing, 0, '"Add ##\\u005badd-mask]x ::add-mask::x"'),
+            ("FAIL  ", failing, 1, '"Add ##\\u005badd-mask]x\\r::add-mask::x"'),
+        )
+        for label, title, expected, printed in cases:
+            with self.subTest(label):
+                head = self.repo.commit(message(title, SIGN_OFF), [self.base])
+                code, output = run_check(self.repo.root, self.base, head)
+                self.assertEqual(code, expected, output)
+                self.assertIn(f"{label}{head} {printed}", output)
+                self.assertNotIn("##[", output)
+                self.assertFalse([line for line in output.splitlines() if line.startswith("::add-mask")], output)
+
+    def test_git_error_is_not_printed_as_a_runner_command(self):
+        # git quotes a bad config value, line break included, in its error text.
+        config = Path(self.repo.root, ".git", "config")
+        original = config.read_bytes()
+        self.addCleanup(config.write_bytes, original)
+        config.write_bytes(original + b'[core]\n\tcompression = "bad\\n##[add-mask]x"\n')
+        code, output = run_check(self.repo.root, self.base, self.base)
+        self.assertEqual(code, 2, output)
+        self.assertIn("git rev-parse failed: ", output)
+        self.assertIn("add-mask]x", output)
+        self.assertNotIn("##[", output)
+        self.assertEqual(len(output.splitlines()), 1, output)
+
     def test_merge_commit_needs_a_sign_off(self):
         side = self.repo.commit(message("Side", SIGN_OFF), [self.base])
         for body, expected in ((b"Merge branch 'main'\n", 1), (message("Merge branch 'main'", SIGN_OFF), 0)):
