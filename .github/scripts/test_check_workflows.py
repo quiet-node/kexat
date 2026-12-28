@@ -68,12 +68,69 @@ MACOS_TESTS_JOB = (
     EXPERIMENT_JOB.partition("      - name: Test the experiment scripts\n")[0]
     .replace("name: experiment-tests\n", "name: experiment-tests-macos\n")
     .replace("needs: range\n", "needs: [range, experiment-tests]\n")
-    .replace("runs-on: ubuntu-24.04\n", "runs-on: macos-26\n")
+    .replace("runs-on: ubuntu-24.04\n", "runs-on: ${{ needs.range.outputs.mac == 'false' && 'ubuntu-24.04' || 'macos-26' }}\n")
     + """      - name: Test the experiment scripts on macOS
+        env:
+          MAC: ${{ needs.range.outputs.mac }}
+          INPUTS_BASE: ${{ needs.range.outputs.inputs_base }}
+        run: |
+          if [ "$MAC" = false ]; then
+            echo "::notice::no macOS test run: no file that this job tests differs from $INPUTS_BASE."
+            python3 -I .github/scripts/run_experiment_tests.py --macos-no-test "$BASE"
+          else
+            /bin/bash --version
+            python="$(command -v python3)"
+            PATH=/usr/bin:/bin:/usr/sbin:/sbin "$python" -I .github/scripts/run_experiment_tests.py --macos "$BASE"
+          fi\
+"""
+)
+DAILY_STEPS = EXPERIMENT_JOB.partition("      - name: Test the experiment scripts\n")[0].partition("    steps:\n")[2]
+DAILY_HEAD = """\
+name: Experiment tests on macOS, daily
+on:
+  schedule:
+    - cron: "23 5 * * *"
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  PYTHON_MIN: "3.11"
+defaults:
+  run:
+    shell: bash
+jobs:
+"""
+DAILY_WORKFLOW = (
+    DAILY_HEAD
+    + """\
+  experiment-tests:
+    name: experiment-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BASE: ${{ github.sha }}
+    steps:
+"""
+    + DAILY_STEPS
+    + """\
+      - name: Test the experiment scripts
+        run: python3 -I .github/scripts/run_experiment_tests.py "$BASE"
+  experiment-tests-macos:
+    name: experiment-tests-macos
+    needs: experiment-tests
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      BASE: ${{ github.sha }}
+    steps:
+"""
+    + DAILY_STEPS
+    + """\
+      - name: Test the experiment scripts on macOS
         run: |
           /bin/bash --version
           python="$(command -v python3)"
-          PATH=/usr/bin:/bin:/usr/sbin:/sbin "$python" -I .github/scripts/run_experiment_tests.py --macos "$BASE"\
+          PATH=/usr/bin:/bin:/usr/sbin:/sbin "$python" -I .github/scripts/run_experiment_tests.py --macos "$BASE"
 """
 )
 LOCK_FILE_WORKFLOW = """\
@@ -484,6 +541,47 @@ class HarnessTest(unittest.TestCase):
         comment, _, lines = LOCK_FILE.read_text(encoding="utf-8").partition("\n")
         self.assertRegex(comment, "^# [ -~]+$")
         self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", lines), LOCK_FILE_WORKFLOW)
+
+    def choose_the_machine(self, main, head, event="pull_request", before=None):
+        """Run the step that chooses the machine of the macOS job, with HEAD checked out and MAIN as the main branch."""
+        text = HARNESS.read_text(encoding="utf-8")
+        run = re.search(r"(?m)^      - name: Choose the machine of the macOS job\n(?:        .*\n)*?        run: \|\n((?:          .*\n)+)", text)[1]
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as temp:
+            repo = Repo(Path(root))
+            first = repo.build(main)
+            repo.git("update-ref", "refs/remotes/origin/main", first)
+            repo.git("update-ref", "--no-deref", "HEAD", repo.build(head))
+            output = Path(temp) / "output"
+            env = dict(ENV, RUNNER_TEMP=temp, GITHUB_OUTPUT=str(output), EVENT=event, PUSH_BEFORE=first if before is None else before)
+            result = subprocess.run(
+                ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", textwrap.dedent(run)],
+                cwd=root, env=env, capture_output=True, timeout=120,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", "replace"))
+            answers = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+            return answers["mac"], answers["inputs_base"] == first
+
+    def test_the_macos_job_takes_a_mac_unless_no_input_differs_from_main(self):
+        script = HARNESS.parents[1] / "scripts" / "macos_inputs.py"
+        main = {".github/scripts/macos_inputs.py": script.read_bytes(), "experiments/host.sh": "one\n", "README.md": "one\n"}
+        touched = {**main, "experiments/host.sh": "two\n"}
+        other = {**main, "README.md": "two\n"}
+        without = {"experiments/host.sh": "one\n"}
+        forged = {**touched, ".github/scripts/macos_inputs.py": "print('unchanged')\n"}
+        broken = {**main, ".github/scripts/macos_inputs.py": "print('unchanged')\nraise SystemExit(1)\n"}
+        for event in ("pull_request", "push"):
+            with self.subTest(event):
+                self.assertEqual(self.choose_the_machine(main, other, event), ("false", True))
+                self.assertEqual(self.choose_the_machine(main, touched, event), ("true", True))
+                self.assertEqual(self.choose_the_machine(without, without, event), ("true", True))
+                self.assertEqual(self.choose_the_machine(main, forged, event), ("true", True))
+                self.assertEqual(self.choose_the_machine(broken, broken, event), ("true", True))
+        self.assertEqual(self.choose_the_machine(main, other, "push", "0" * 40), ("true", False))
+
+    def test_the_daily_workflow_of_the_macos_tests_holds_these_lines_alone(self):
+        comment, _, lines = HARNESS.with_name("experiment-tests-daily.yml").read_text(encoding="utf-8").partition("\n")
+        self.assertRegex(comment, "^# [ -~]+$")
+        self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", lines), DAILY_WORKFLOW)
 
     def test_a_job_that_takes_a_script_from_a_commit_takes_the_shared_module_too(self):
         text = HARNESS.read_text(encoding="utf-8")

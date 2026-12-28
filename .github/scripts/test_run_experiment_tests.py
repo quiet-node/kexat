@@ -551,6 +551,41 @@ class MacosTests(ExperimentTests):
         self.assertIn(f"::error::{self.LISTED[0]} is not a file of the commit.", output)
         self.assertIn("2 passed, 1 failed, 0 not run", output)
 
+    def run_without_a_test(self):
+        """Commit and run the script as the macOS job does on Linux."""
+        head = self.commit()
+        return self.start("--macos-no-test", head)
+
+    def test_without_a_test_the_run_says_so_and_reports_nothing_as_passed(self):
+        for path in self.LISTED:
+            self.write(path, '#!/bin/sh\necho "FAILED: it was started"\n')
+        status, output = self.run_without_a_test()
+        self.assertEqual(status, 0, output)
+        self.assertEqual(output, "no macOS test run: no file that the macOS job tests differs from the main branch.\n")
+
+    def test_without_a_test_the_names_and_the_files_are_still_checked(self):
+        cases = {
+            "experiments/f3-s3/other": "differs only in case from another path",
+            "docs/a\u200cb": "has a character outside ASCII in its path",
+            "experiments/note": "holds the character U+0001",
+            "experiments/test.sh": "is named almost like a test",
+        }
+        self.listed()
+        for path, reason in cases.items():
+            with self.subTest(path):
+                self.write(path, "\x01\n" if path == "experiments/note" else "text\n")
+                status, output = self.run_without_a_test()
+                self.assertEqual(status, 1, output)
+                self.assertIn("no macOS test run", output)
+                self.assertNotIn("passed", output)
+                (self.root / path).unlink()
+
+    def test_without_a_test_a_listed_test_that_the_commit_lacks_fails(self):
+        self.listed(self.LISTED[1:])
+        status, output = self.run_without_a_test()
+        self.assertEqual(status, 1, output)
+        self.assertIn(f"::error::{self.LISTED[0]} is not a file of the commit.", output)
+
     def test_a_refused_file_starts_no_listed_test(self):
         self.listed()
         self.write("experiments/note", "\x01\n")
@@ -1134,7 +1169,7 @@ class PlaceTests(ExperimentTests):
         head = self.commit()
         for args in ((), (head, head), ("--independent",), ("--macos",), ("--macos", "--macos"), (head, "--macos")):
             with self.subTest(args=args):
-                self.assertEqual(self.start(*args), (2, "usage: run_experiment_tests.py [--macos] BASE\n"))
+                self.assertEqual(self.start(*args), (2, "usage: run_experiment_tests.py [--macos | --macos-no-test] BASE\n"))
 
     def test_the_commit_is_listed_from_its_root_in_another_folder(self):
         self.write("experiments/test-a.sh", PASSES)

@@ -50,6 +50,8 @@ jobs:
     outputs:
       base: ${{ steps.range.outputs.base }}
       head: ${{ steps.range.outputs.head }}
+      mac: ${{ steps.mac.outputs.mac }}
+      inputs_base: ${{ steps.mac.outputs.inputs_base }}
     steps:
       # fetch-depth: 0 fetches every branch, so origin/<base branch> is the base tip at the start of this job.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,6 +87,24 @@ jobs:
             echo "base=$base"
             echo "head=$head"
           } >> "$GITHUB_OUTPUT"
+      # Whether the macOS job of the script tests needs a Mac (ADR 0054, amendment of 2026-12-28). The script and the
+      # commit that it compares with are those of main, on a push those that main had before. Any other answer than
+      # "unchanged", and none, takes the Mac. No step of this job runs a file of the pull request.
+      - name: Choose the machine of the macOS job
+        id: mac
+        env:
+          EVENT: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          from=refs/remotes/origin/main
+          [ "$EVENT" != push ] || from="$PUSH_BEFORE"
+          mac=true
+          if git cat-file blob "$from:.github/scripts/macos_inputs.py" > "$RUNNER_TEMP/inputs.py" &&
+            answer="$(python3 -I "$RUNNER_TEMP/inputs.py" "$from")" && [ "$answer" = unchanged ]; then
+            mac=false
+          fi
+          echo "mac=$mac" >> "$GITHUB_OUTPUT"
+          echo "inputs_base=$(git rev-parse --verify "$from^{commit}")" >> "$GITHUB_OUTPUT"
 
   # A pull request that touches a harness path changes nothing else, apart from the two sets ADR 0047 item 7 allows.
   harness-paths:
@@ -564,11 +584,11 @@ jobs:
         run: python3 -I .github/scripts/run_experiment_tests.py "$BASE"
 
   # The script tests that run on macOS (ADR 0054, amendment of 2026-12-27 on the script tests of F3-S3 and of the
-  # host scripts). The whole of test-scripts.sh of F3-S3 runs only here; the Linux job runs parts of it through test-parts.sh. A green run is no spike result. PATH holds the folders of macOS alone, so that the tests find the shell and the programs of the system.
+  # host scripts). The whole of test-scripts.sh of F3-S3 runs only here; the Linux job runs parts of it through test-parts.sh. A green run is no spike result. PATH holds the folders of macOS alone, so that the tests find the shell and the programs of the system. The job takes a Mac unless no file that it tests differs from main; then it runs on Linux, checks names and files and tests nothing (ADR 0054, amendment of 2026-12-28).
   experiment-tests-macos:
     name: experiment-tests-macos
     needs: [range, experiment-tests]
-    runs-on: macos-26
+    runs-on: ${{ needs.range.outputs.mac == 'false' && 'ubuntu-24.04' || 'macos-26' }}
     timeout-minutes: 15
     env:
       BASE: ${{ needs.range.outputs.base }}
@@ -590,10 +610,18 @@ jobs:
               print("::error::python3 is older than the minimum the harness scripts need.")
               sys.exit(1)'
       - name: Test the experiment scripts on macOS
+        env:
+          MAC: ${{ needs.range.outputs.mac }}
+          INPUTS_BASE: ${{ needs.range.outputs.inputs_base }}
         run: |
-          /bin/bash --version
-          python="$(command -v python3)"
-          PATH=/usr/bin:/bin:/usr/sbin:/sbin "$python" -I .github/scripts/run_experiment_tests.py --macos "$BASE"
+          if [ "$MAC" = false ]; then
+            echo "::notice::no macOS test run: no file that this job tests differs from $INPUTS_BASE."
+            python3 -I .github/scripts/run_experiment_tests.py --macos-no-test "$BASE"
+          else
+            /bin/bash --version
+            python="$(command -v python3)"
+            PATH=/usr/bin:/bin:/usr/sbin:/sbin "$python" -I .github/scripts/run_experiment_tests.py --macos "$BASE"
+          fi
 
   # The job for the F2/S-6 and SA/S-12 experiment crates (ADR 0054, amendment of 2026-12-25). It decides for the two workspaces whether an entry in .github/experiment-crates.toml of main admits the lock file, prints the result, and fetches, builds and tests an admitted workspace for the Linux target as the record of its reading says. The first checkout notes the commit that main has when the job starts: on a push run the second one sets its main back to the pushed commit. The scripts run as the base tip has them.
   experiment-crates:

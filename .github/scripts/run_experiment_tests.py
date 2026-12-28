@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Find the tests of the code under `experiments/` and run them on a GitHub-hosted runner.
 
-Usage: run_experiment_tests.py [--macos] BASE
+Usage: run_experiment_tests.py [--macos | --macos-no-test] BASE
 
 The CI job starts this file in the root of the repository. A start in another folder proves
 nothing and is not always noticed.
@@ -53,6 +53,10 @@ The tests start together. The output of each is printed whole when it has ended,
 nothing of a test before that. A test that still runs after 14 minutes is killed and fails. The
 process group of each test is killed when the test has ended or its time is up. The other rules
 hold.
+
+With --macos-no-test the macOS job runs on Linux, because no file that it tests differs from the
+main branch (ADR 0054, amendment of 2026-12-28). Every check that the run with --macos makes of the
+names and the files is made, no test starts, and the output says that no macOS test ran.
 
 No Rust test runs here. A folder is printed by name with the reason when it holds a lock file of
 Cargo, a manifest with a workspace table or a manifest that lies in no other folder with one, so
@@ -437,11 +441,10 @@ def at_once(paths, held):
 def main():
     """Run the tests and return the exit code."""
     arguments = sys.argv[1:]
-    macos = arguments[:1] == ["--macos"]
-    if macos:
-        del arguments[0]
+    option = arguments.pop(0) if arguments[:1] in (["--macos"], ["--macos-no-test"]) else None
+    macos = option is not None
     if len(arguments) != 1 or arguments[0].startswith("-"):
-        print("usage: run_experiment_tests.py [--macos] BASE", file=sys.stderr)
+        print("usage: run_experiment_tests.py [--macos | --macos-no-test] BASE", file=sys.stderr)
         return 2
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
         print("::error::The tests of experiments/ run only on a GitHub-hosted runner (ADR 0042).")
@@ -474,6 +477,12 @@ def main():
         refused += 1
     if refused:
         print(f"No test was started, because {REFUSED}.")
+    if option == "--macos-no-test":
+        missing = sorted(set(ON_MACOS) - set(head))
+        for path in missing:
+            print(f"::error::{shown(path)} is not a file of the commit.")
+        print("no macOS test run: no file that the macOS job tests differs from the main branch.")
+        return 1 if gone or misnamed or refused or missing else 0
     workspaces = workspaces_in(head)  # Read before a test can change them.
     not_here = NOT_RUN
     if macos:
