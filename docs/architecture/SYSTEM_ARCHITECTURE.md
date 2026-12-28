@@ -1464,7 +1464,7 @@ stateDiagram-v2
 | Failure | Detection | Behaviour | Recovery | Requirement |
 |---|---|---|---|---|
 | Core crashes or is killed (only root can kill it) | launchd | Restart in `locked`; grants, popups and sessions gone; locked-period buffer starts empty; each shim reconnects and registers a new session with no grant (3.5) | Owner unlocks with Touch ID | PD-04, FS-14 |
-| Core trap from agent input | Must not happen: non-trapping input rules, fuzzing with a zero crash budget (F2 RT-2) | If it happens anyway: as above, plus a crash report with no secret (`RLIMIT_CORE` zero) | Fix and raise the peer floor if a client was involved | PD-04, T-007 |
+| Core trap from agent input | Must not happen: non-trapping input rules, fuzzing with a zero crash budget (F2 RT-2) | If it happens anyway: as above, plus a crash report with no secret (`RLIMIT_CORE` zero); none after a panic once the core has held a key (Proposed, ADR 0061, rule 10) | Fix and raise the peer floor if a client was involved | PD-04, T-007 |
 | Helper crashes, hangs or lies | Socket close, per-job timeout, re-check failure | That request or connection is refused; nothing else affected | Automatic | F4 RT-12, F2 RT-2 |
 | App killed or crashed | Socket disconnect | Popup on screen ends `no_answer`; unlock and backups wait; Free continues; core logs and shows "app was stopped" | launchd relaunches (`KeepAlive`) | F1 RT-10, FS-14 |
 | Shim or CLI exits | Socket disconnect | Nothing in the core; sessions follow their root process | Agent restarts the tool | AG-01 |
