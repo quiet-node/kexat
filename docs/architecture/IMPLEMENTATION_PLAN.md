@@ -577,7 +577,7 @@ The places are those of 2.1, "Order of places": 1, a GitHub-hosted macOS machine
 | SA/S-13 | 1 | A build and a spike core are enough |
 | QA/S-1 | 2 | The row asks what a virtual Mac can do |
 | SA/S-28 | 1 | A build on macOS and Linux is enough; the Linux part runs on a standard Linux runner |
-| QA/S-3 | 2 | A virtual Mac has to be stopped from outside, and none can run on place 1. Its 1 ms isolation is a timing part (PD-134) |
+| QA/S-3 | 2 | A virtual Mac has to be stopped from outside, and none can run on place 1. Its 1 ms isolation is a timing part (PD-134), measured on the installed release candidate |
 | QA/S-5 | 2 | It reads the disk image of a virtual Mac that is switched off |
 | SA/S-24 | 2 | Passed only by product code, whose setup stops while automatic login is on, as it is on place 1; the hard stop needs a virtual Mac |
 | SA/S-8 | 2 | Passed only by the installed product, which refuses to install while FileVault is off, as it is on place 1 |
@@ -608,7 +608,7 @@ The places are those of 2.1, "Order of places": 1, a GitHub-hosted macOS machine
 | F4/S8 | 1 | Chrome is part of the hosted image, and the pages are local |
 | TR/SP-33 | 1 | Real sites may refuse the address of a hosted machine; such a page is then read from place 2 |
 | QA/S-2 | 1 | As SA/S-28 |
-| QA/S-4 | 2 | It rests on privacy permissions, which need SIP on |
+| QA/S-4 | 2 | It rests on privacy permissions, and such a pass counts only with SIP on |
 | QA/S-7 | 1 | Its criterion names a disposable macOS guest; a hosted machine is a virtual machine that is used once (ADR 0042 amendment of 2026-12-28) |
 | F4/S7 | 2 | As SA/S-8. Its timing waits on PRD OQ-107 |
 | F4/S4 | 2 | As SA/S-8, if 0.2 keeps the FileVault check |
@@ -616,7 +616,7 @@ The places are those of 2.1, "Order of places": 1, a GitHub-hosted macOS machine
 | F5/SP-7 | 2 | As SA/S-29 |
 | SA/S-32 | 1 | It asks what place 1 can do |
 
-- **Place 3.** F1/SP-1, F1/SP-2, F1/SP-14, F1/SP-4, F1/SP-6, F1/SP-8, F1/SP-10 and SA/S-6, which need Touch ID or the Secure Enclave and no root. The timing parts that PD-134 (b) lists run there too, without root; those of SA/S-12 wait for the installed release candidate (ADR 0042 amendment of 2026-12-28).
+- **Place 3.** F1/SP-1, F1/SP-2, F1/SP-14, F1/SP-4, F1/SP-6, F1/SP-8, F1/SP-10 and SA/S-6, which need Touch ID or the Secure Enclave and no root. The timing parts that PD-134 (b) lists run there too, once the release candidate exists; those of SA/S-12 and QA/S-3 need root and are measured on the installed candidate (ADR 0042 amendment of 2026-12-28).
 - **Not settled.** F1/SP-3, F3/S5, SA/S-5, SA/S-10, F4/S5, SA/S-11, F3/S7, SA/S-1, TM/SP-26, F1/SP-9, F1/SP-13, F3/S2, F2/S-2, F5/SP-8, F4/S6 and F1/SP-12 are blocked and wait for PRD OQ-106. QA/S-6 waits for PRD OQ-107.
 - **No machine.** The two passes of F5/SP-11 are reviews by a reader.
 - **Installed product.** Where the production part of a row marked "P0 then production" needs the installed product, that part runs at place 2: the product refuses to install while FileVault is off, and its setup stops while automatic login is on (ADR 0059 items 2 and 20). That FileVault can be on in a virtual Mac is UNVERIFIED (QA/S-1).
