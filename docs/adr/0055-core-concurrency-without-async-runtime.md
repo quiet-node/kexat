@@ -133,9 +133,9 @@ All facts below were read from the cited primary source on 2026-12-13 unless mar
 
 **Status of this amendment: Proposed** with ADR 0061, and accepted only with it. "Rule" means a rule of the Decision of ADR 0061.
 
-- **Decision item 5.** The Seal is no longer only a message to the actor. The thread that reads the owner socket sets the flag of rule 3 itself and starts the marker thread and the watchdog; the actor learns of it as well. A Seal therefore also works while the actor hangs. The actor still wipes the keys that it holds without waiting for a worker.
+- **Decision item 5.** The Seal is no longer only a message to the actor. The thread that reads the owner socket sets the flag of rule 3 itself and starts the marker thread and the watchdog; the actor learns of it as well. A Seal therefore also works while the actor hangs. The actor still wipes the keys that it holds without waiting for a worker. If it hangs, these keys, the master key included, stay until the process ends, and the process then ends at the bound without a wait for a courier job (rule 3).
 - **The key copies in SQLCipher connections.** What item 5 and the bullet "Actor and the Seal" leave to the storage work is answered: the process ends, and no thread has to reach the connections of another. A thread in the middle of a query is not waited for.
-- **Decision item 8.** The Seal calls `shutdown` on the connections that it closes, as before. With PRD OQ-198 (a) answered yes, the connections to the courier are among them.
+- **Decision item 8.** The Seal calls `shutdown` on every connection that can carry a value, a signature or a job (rule 3, step 1), and not only on the fill-socket connections. With PRD OQ-198 (a) answered yes, the connections to the courier are among them.
 - **Decision item 9.** From the flag of a Seal or a logout on, and from the closing message of rule 9 on, a panic ends the process with `_exit` in place of the abort (rule 10). In every other moment the abort stays.
 - **Threads.** The marker thread and the watchdog are two more fixed service threads. The logout watcher exists.
 - **Still owed to the storage work:** the bounds on waits that are not socket waits, for every other case.
