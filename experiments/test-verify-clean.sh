@@ -2,7 +2,8 @@
 # Test of the cleanup guide. It runs verify-clean.sh with stand-ins for the macOS
 # commands it calls, and checks that the table of CLEANUP.md, its steps, the row
 # numbers in verify-clean.sh and the evidence field of TEMPLATE.md belong together,
-# that the repaired faults of the guide stay repaired, and that the older reports send
+# that the repaired faults of the guide stay repaired, that the sentences on where a row
+# runs and on what stays out of public view are there, and that the older reports send
 # their reader through the guide. test-check-report.sh tests the check of the report.
 # Whether the table names every place, and whether a step works on a Mac, is for a
 # reader. It needs a POSIX shell with mktemp, and the command locale with C.UTF-8 or
@@ -101,7 +102,8 @@ says() {
 }
 
 # Prints each repaired finding of #254 that is back in the guide in folder $1, as far
-# as fixed words show it, and each spike name that README.md and section 5 do not share.
+# as fixed words show it, each sentence on where a row runs and on what stays out of
+# public view that is missing, and each spike name that README.md and section 5 do not share.
 repair_faults() {
     guide="$1/CLEANUP.md"
     for row in 1 2 3 4 6 8 9 10 11 12 13 14 15 16 17 18 19 21; do
@@ -130,6 +132,29 @@ repair_faults() {
     if part "$1/README.md" '## Not decided yet' | grep -q 'OQ-103'; then
         echo "finding 15 is back: README.md calls the fixed identity values open"
     fi
+    # Where a row runs and what a report leaves out (ADR 0042, amendment of 2026-12-28).
+    grep -qF 'and, once the release candidate exists, the timing parts of PD-134' "$1/README.md" ||
+        echo "README.md allows a timing part on the owner's Mac before the release candidate exists"
+    grep -qF 'everything that "Recording" in the ADR 0042 amendment of 2026-12-28 lists' "$1/TEMPLATE.md" ||
+        echo "TEMPLATE.md does not ask for the record of a hosted run"
+    grep -qF 'Never anything that condition 8 of the ADR 0042 amendment of 2026-12-28 keeps out' "$1/TEMPLATE.md" ||
+        echo "TEMPLATE.md does not keep a failing fuzz input out of the report"
+    part "$guide" '### 4.21 ' | grep -qF 'what condition 8 of the ADR 0042 amendment of 2026-12-28 keeps out' ||
+        echo "step 4.21 does not take a failing fuzz input out of the report"
+    part "$guide" '### 4.21 ' | grep -qF "each file of the spike's folder and its file name" ||
+        echo "step 4.21 does not cover every file that the pull request publishes"
+    [ "$(part "$guide" '### 4.21 ' | grep -cF 'the message of every commit')" -eq 2 ] ||
+        echo "step 4.21 does not clean and check the message of every commit"
+    part "$guide" '### 4.20 ' |
+        grep -qF 'for every attempt of it, a failed or cancelled one too, read the log, the annotations and the job summary' ||
+        echo "step 4.20 does not read every public output of every attempt"
+    part "$guide" '### 4.21 ' | grep -qF 'git log --format=raw origin/main..HEAD -p --cc' ||
+        echo "step 4.21 does not read the changes of each commit, a merge commit included"
+    part "$guide" '### 4.20 ' | grep -q 'First read\..*Then read the artifacts.*what each cache of the run held.*Only then delete the other artifacts' ||
+        echo "step 4.20 deletes before it reads"
+    grep -qF '**Place of each cell:**' "$1/TEMPLATE.md" || echo "TEMPLATE.md does not ask for the place of each cell"
+    grep -qF '**What a hosted result leaves open:**' "$1/TEMPLATE.md" ||
+        echo "TEMPLATE.md does not ask what a hosted result leaves open"
     for name in invalid.kexat.spike _kxspike _kxspike-parse _kxspike-courier; do
         part "$guide" '## 5. ' | grep -qE -- "-[pa] $name( |\$)" || echo "section 5 does not pass $name"
         grep -qF -- "\`$name\`" "$1/README.md" || echo "README.md does not name $name"
@@ -329,10 +354,24 @@ if [ -z "$faults" ]; then
     expect_fault "app folders removed with a plain rm" 's/rm -R /rm /' CLEANUP.md
     expect_fault "an open question about dumps" 's/PD-133/OQ-105/' CLEANUP.md
     expect_fault "an end check by the administrator" 's/check script in the test account/check script as the administrator/' CLEANUP.md
+    expect_fault "an early timing part on the host" 's/and, once the release candidate exists, the timing parts/and the timing parts/' README.md
+    expect_fault "a template without the record of a hosted run" 's/everything that "Recording" in/what/' TEMPLATE.md
+    expect_fault "a template that lets a failing input in" 's/Never anything that condition 8/Anything that condition 8/' TEMPLATE.md
     expect_fault "a template that allows \"not applicable\"" 's/ and no "not applicable"//' TEMPLATE.md
     expect_fault "a check of the report that the run can have changed" '/^### 4\.21 /,/^## 5/s/fetched and compared after the run/fetched before the run/' CLEANUP.md
     expect_fault "an end check that the run can have changed" '/^## 5\. /,$s/fetched and compared after the run/fetched before the run/' CLEANUP.md
     expect_fault "a comparison with any result" 's/only exit status 0 is accepted/look at the exit status/' CLEANUP.md
+    expect_fault "a last check that lets a failing input through" 's/what condition 8 of the ADR 0042/what the ADR 0042/' CLEANUP.md
+    expect_fault "a last check of the report alone" "s/each file of the spike's folder and its file name/each report/" CLEANUP.md
+    expect_fault "a last check of one commit" 's/the message of every commit, and the title/the commit title, and the title/' CLEANUP.md
+    expect_fault "commits whose changes nobody reads" 's/origin\/main..HEAD -p --cc/origin\/main..HEAD/' CLEANUP.md
+    expect_fault "a merge commit whose changes nobody reads" 's/HEAD -p --cc/HEAD -p/' CLEANUP.md
+    expect_fault "a cache that nobody looks into" 's/what each cache of the run held/each cache of the run/' CLEANUP.md
+    expect_fault "a run whose annotations nobody reads" 's/read the log, the annotations and the job summary/read the log/' CLEANUP.md
+    expect_fault "a run whose first attempt nobody reads" 's/, and for every attempt of it, a failed or cancelled one too,/,/' CLEANUP.md
+    expect_fault "artifacts that go unread" 's/Then read the artifacts/Then delete the artifacts/' CLEANUP.md
+    expect_fault "a template without the place of a cell" '/^- \*\*Place of each cell:/d' TEMPLATE.md
+    expect_fault "a template that is silent on a hosted result" '/^- \*\*What a hosted result leaves open:/d' TEMPLATE.md
     expect_fault "a script that differs and is run" 's/^Only exit status 0 is accepted/Look at the exit status/' CLEANUP.md
     for script in host.sh verify-clean.sh check-report.sh; do
         expect_fault "an old value of $script" "/^[0-9a-f]\\{64\\}  $script\$/s/^......../00000000/" CLEANUP.md
