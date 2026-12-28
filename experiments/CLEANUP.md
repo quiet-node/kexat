@@ -28,7 +28,7 @@ curl --proto '=https' -fsS --remote-name-all "https://raw.githubusercontent.com/
 shasum -a 256 -c << 'EOF'
 228d0d397e0c02d5c61eea5c71d6b834400241e6b52cda389dc0faf798aa071c  host.sh
 731b8469a86d3be9cb0f32691225c7de9ee9be06d93c178b385a759144aeee00  verify-clean.sh
-de1072cf1d036e2398fe5865823e1161af678087236c784e18fbd731ac5f4c05  check-report.sh
+6824445cfffa465114b38edb4a298cfdf7ced520b597324ea71f61b1c24711b1  check-report.sh
 EOF
 echo "exit status $?"
 ```
@@ -244,7 +244,7 @@ The options of `launchctl`, `tccutil`, `bioutil`, `DevToolsSecurity`, `ps` and o
   Then read the files, because the script finds no secret and nothing else that condition 8 keeps out, and decodes nothing: for each encoded block, check in the run where it came from, and take it out if that is not certain. Note the checksum that the script printed.
 - **Publish.** Outside the test account, copy the folder with `cp -R "/Users/<test account>/Public/report" "<copy>"`. For `<copy>`, take a full path that does not exist yet and lies outside every clone. The other accounts of the Mac can read the folder (Apple, "Share files with others who use your Mac", read on 2026-12-24; not tried on the project's Mac). Open or run nothing in the copy, and leave the Finder away from it, because it can add a file.
 
-  The check script does not run here, because AGENTS.md section 6 allows nothing from `experiments/` to run in this account. The line at the head of the script that names a run on the copy no longer applies. So compare the copy with this command, which uses only programs that are part of macOS. For `<checksum>`, put the checksum that the script printed in the test account:
+  The check script does not run here, because AGENTS.md section 6 allows nothing from `experiments/` to run in this account. So compare the copy with this command, which uses only programs that are part of macOS. For `<checksum>`, put the checksum that the script printed in the test account:
 
   ```sh
   /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C /bin/sh -c '
