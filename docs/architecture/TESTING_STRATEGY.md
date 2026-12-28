@@ -578,7 +578,7 @@ On a T2 volume of controlled size mounted at the data path (a sparse disk image)
 |---|---|
 | Below 2 GiB | Kexat window notice; backup production paused except the newest snapshot |
 | Below 500 MiB | Optional writes stop (aggregate rows beyond the minimum); menu bar badge |
-| `ENOSPC` on log or database write | The 64 MiB `reserve` is released so owner actions and slot rotation can still commit; uses that release a value or signature are refused (`storage_error`); refusals still answered with in-memory buffering bounded at 10,000 entries plus a dropped counter (proposed: except `signup_match`, SA 5.5); slot rotation failure keeps the old slot |
+| `ENOSPC` on log or database write | The 64 MiB `reserve` is released so owner actions and slot rotation can still commit; uses that release a value or signature are refused (`storage_error`); refusals still answered with in-memory buffering bounded at 10,000 entries plus a dropped counter; slot rotation failure keeps the old slot |
 | Space returns | Core recreates the reserve; Free resumes within one minute (F5/SP-3 pass criterion) |
 | Disk fills during a snapshot, a migration (expected "cannot back up before upgrading", old generation and floor untouched), a restore, an import, a log segment close | No corruption; the operation fails whole; retry later works |
 | Backup destination full or signed out | Warning "copy 1 cannot be written" (FS-05); `tmp/` stops at 256 MiB; production stops at the cap |
