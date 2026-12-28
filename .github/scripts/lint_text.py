@@ -26,10 +26,17 @@ decide (fail closed).
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
 from collections import Counter
+
+# -I keeps the folder of this file off the import path. Appended, so nothing in it hides a standard module.
+sys.dont_write_bytecode = True
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+from log_text import quoted  # noqa: E402
 
 GIT_TIMEOUT_SECONDS = 120
 FILE_CAP_BYTES = 8 << 20
@@ -62,7 +69,7 @@ def git(*args):
         raise CheckError(f"git could not run: {err}") from err
     if result.returncode != 0:
         detail = result.stderr.decode("utf-8", "replace").strip()
-        raise CheckError(f"git {args[0]} failed: {detail}")
+        raise CheckError(f"git {args[0]} failed: {quoted(detail)}")
     return result.stdout
 
 
@@ -76,7 +83,7 @@ def resolve_commit(rev):
 
 def changed_entries(base, head):
     """Return (path, old mode, new mode, old blob, new blob) for each changed path."""
-    out = git("diff", "--no-renames", "--no-abbrev", "--raw", "-z", base, head, "--")
+    out = git("diff", "--no-renames", "--ignore-submodules=none", "--no-abbrev", "--raw", "-z", base, head, "--")
     fields = out.split(b"\0")
     if fields and fields[-1] == b"":
         fields.pop()
@@ -126,7 +133,7 @@ def lint_entry(path, old_mode, new_mode, old_blob, new_blob):
         if b"\0" in new:
             problems.append(f"{json.dumps(path)}: NUL byte in a text file")
     elif b"\0" in new:
-        return [], f"skipped binary file {json.dumps(path)}"
+        return [], f"skipped binary file {quoted(path)}"
     old = b""
     if old_mode in REGULAR_MODES and blob_size(old_blob) <= FILE_CAP_BYTES:
         old = git("cat-file", "blob", old_blob)

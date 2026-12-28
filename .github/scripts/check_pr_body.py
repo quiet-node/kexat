@@ -44,6 +44,12 @@ import subprocess
 import sys
 import tempfile
 
+# -I keeps the folder of this file off the import path. Appended, so nothing in it hides a standard module.
+sys.dont_write_bytecode = True
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+from log_text import quoted  # noqa: E402
+
 EVENT_CAP_BYTES = 5 << 20
 TEXT_CAP_CHARS = 131072
 GIT_TIMEOUT_SECONDS = 120
@@ -107,7 +113,7 @@ def git(*args):
         raise CheckError(f"git could not run: {err}") from err
     if result.returncode != 0:
         detail = result.stderr.decode("utf-8", "replace").strip()
-        raise CheckError(f"git {args[0]} failed: {detail}")
+        raise CheckError(f"git {args[0]} failed: {quoted(detail)}")
     return result.stdout
 
 
@@ -179,7 +185,7 @@ def derive_class(base, head):
     if not listing.startswith(("100644 blob", "100755 blob")):
         raise CheckError(f"{CLASSIFIER} at the base commit is not a regular file")
     merge_base = git("merge-base", base, head).decode("ascii").strip()
-    paths = git("diff", "--no-renames", "--name-only", "-z", merge_base, head, "--")
+    paths = git("diff", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", merge_base, head, "--")
     if not paths.strip(b"\0"):
         raise CheckError("the change has no paths to classify")
     with tempfile.TemporaryDirectory() as root:

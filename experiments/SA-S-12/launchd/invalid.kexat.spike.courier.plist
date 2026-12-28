@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- admin-setup.sh puts the uid of the core's account in the place of @CORE_UID@. The mode 384 is 0600. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>invalid.kexat.spike.courier</string>
+  <key>UserName</key>
+  <string>_kxspike-courier</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Library/Application Support/KexatSpike/bin/kexat-courier</string>
+  </array>
+  <key>Sockets</key>
+  <dict>
+    <key>Job</key>
+    <dict>
+      <key>SockPathName</key>
+      <string>/Library/Application Support/KexatSpike/courier/job.sock</string>
+      <key>SockPathOwner</key>
+      <integer>@CORE_UID@</integer>
+      <key>SockPathMode</key>
+      <integer>384</integer>
+    </dict>
+  </dict>
+  <key>inetdCompatibility</key>
+  <dict>
+    <key>Wait</key>
+    <false/>
+  </dict>
+</dict>
+</plist>
