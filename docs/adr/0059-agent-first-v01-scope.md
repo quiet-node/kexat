@@ -1642,17 +1642,3 @@ If the old key was lost before the step, "the old one" in this table means that 
 **Evidence.** The gaps: VERIFIED by reading the texts named above, 2026-12-27. Nothing was run. The time of the added pass on the project's Mac: UNVERIFIED (SA/S-23).
 
 **Revisit conditions.** A ruling on PRD OQ-195, a finding of the ADR 0042 review, or a time in SA/S-23 that makes the write hold too long.
-
-## Amendment (2026-12-27): a date on every recovery key (Proposed, waits for the owner)
-
-**Status of this amendment: Proposed.** It changes what setup and a restore show, so it waits for a decision of maintainers and does not apply until then. It applies to 0.1 only.
-
-**Context.** The step for a new recovery key asks the owner to write a date and time on the paper, and `kexat status` shows the date of the key in force. Setup and a restore show a recovery key without such a request. An owner with two papers of which one has no date cannot tell which one is in force.
-
-**Decision, recommended.** Setup and a restore show the date and time at which the key was made beside the key and ask the owner to write both on the paper. The log entry of type 27 or 31 carries the same time, so the paper and `kexat status` agree to the second. Nothing else about the two changes: no further question, no further confirmation, and a paper without a date stays valid.
-
-**Security implications.** No guard and no security claim changes. The date is not secret.
-
-**Evidence.** That only the new step asks for a date: VERIFIED by reading, 2026-12-27.
-
-**Revisit conditions.** Maintainers decide against it.

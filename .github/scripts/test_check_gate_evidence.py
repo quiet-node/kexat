@@ -273,6 +273,19 @@ class GateEvidenceTest(unittest.TestCase):
         self.addCleanup(modules.unlink)
         return cases
 
+    def test_git_error_is_not_printed_as_a_runner_command(self):
+        # git quotes a bad config value, line break included, in its error text.
+        config = Path(self.repo.root, ".git", "config")
+        original = config.read_bytes()
+        self.addCleanup(config.write_bytes, original)
+        config.write_bytes(original + b'[core]\n\tcompression = "bad\\n##[add-mask]x"\n')
+        code, output = run_check(self.repo.root, self.base, self.base)
+        self.assertEqual(code, 2, output)
+        self.assertIn("git rev-parse failed: ", output)
+        self.assertIn("add-mask]x", output)
+        self.assertNotIn("##[", output)
+        self.assertEqual(len(output.splitlines()), 1, output)
+
     def test_cases(self):
         for name, changes, expected in CASES:
             with self.subTest(name):
