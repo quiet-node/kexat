@@ -152,6 +152,30 @@ repair_faults() {
         echo "step 4.21 does not read the changes of each commit, a merge commit included"
     part "$guide" '### 4.20 ' | grep -q 'First read\..*Then read the artifacts.*what each cache of the run held.*Only then delete the other artifacts' ||
         echo "step 4.20 deletes before it reads"
+    part "$guide" '### 4.20 ' | grep -qF 'is saved privately first (PD-131)' ||
+        echo "step 4.20 deletes a run before a failing input is saved"
+    part "$guide" '### 4.20 ' | grep -qF 'delete it and the whole run with its artifacts and caches at once' ||
+        echo "step 4.20 does not delete the whole run"
+    part "$guide" '### 4.20 ' | grep -qF 'where nobody could find it out, the whole run was deleted' ||
+        echo "the check of step 4.20 has no end for a cache of unknown content"
+    part "$guide" '### 4.4 ' | grep -q 'Save a failing input first.*Next copy the results' ||
+        echo "step 4.4 does not save a failing input first"
+    part "$guide" '### 4.5 ' | grep -qF 'that holds a failing input which is not saved yet' ||
+        echo "step 4.5 deletes a guest with a failing input"
+    part "$guide" '### 4.14 ' | grep -qF 'On a host run, save a failing input first' ||
+        echo "step 4.14 deletes a failing input"
+    grep -qF 'Before a guest is deleted or set back to an earlier state' "$guide" ||
+        echo "CLEANUP.md does not save a failing input during the run"
+    grep -qF 'but keep `~/failing-input` until the defect is fixed' "$guide" ||
+        echo "section 5 deletes a failing input"
+    part "$guide" '### 4.21 ' | grep -qF 'without its `Signed-off-by` line' ||
+        echo "step 4.21 searches the sign-off line for private names"
+    part "$guide" '### 4.21 ' | grep -qF 'whoever pushed reads the log, the annotations and the job summary of every attempt' ||
+        echo "step 4.21 does not read the logs of the CI tests"
+    grep -qF 'until then the fact stays UNVERIFIED' "$1/TEMPLATE.md" ||
+        echo "TEMPLATE.md re-labels a fact before the repeat"
+    grep -qF 'one of these keeps the row open, which is named here' "$1/TEMPLATE.md" ||
+        echo "TEMPLATE.md has no result for every row that stays open"
     grep -qF '**Place of each cell:**' "$1/TEMPLATE.md" || echo "TEMPLATE.md does not ask for the place of each cell"
     grep -qF '**What a hosted result leaves open:**' "$1/TEMPLATE.md" ||
         echo "TEMPLATE.md does not ask what a hosted result leaves open"
@@ -367,6 +391,18 @@ if [ -z "$faults" ]; then
     expect_fault "commits whose changes nobody reads" 's/origin\/main..HEAD -p --cc/origin\/main..HEAD/' CLEANUP.md
     expect_fault "a merge commit whose changes nobody reads" 's/HEAD -p --cc/HEAD -p/' CLEANUP.md
     expect_fault "a cache that nobody looks into" 's/what each cache of the run held/each cache of the run/' CLEANUP.md
+    expect_fault "a hosted run deleted with its failing input" 's/is saved privately first (PD-131)\. Only then/is noted. Only then/' CLEANUP.md
+    expect_fault "a hosted run that stays with a secret" 's/delete it and the whole run with its artifacts and caches at once/delete it at once/' CLEANUP.md
+    expect_fault "a cache of unknown content that no check accepts" 's/ or, where nobody could find it out, the whole run was deleted//' CLEANUP.md
+    expect_fault "a guest whose failing input is not saved" 's/Save a failing input first, if the run found one/A run can find a failing input/' CLEANUP.md
+    expect_fault "a guest deleted with its failing input" 's/that holds a failing input which is not saved yet/that is still used/' CLEANUP.md
+    expect_fault "a host run that deletes its failing input" 's/On a host run, save a failing input first/On a host run, start here/' CLEANUP.md
+    expect_fault "a guest set back with its failing input" 's/Before a guest is deleted or set back to an earlier state/At the end/' CLEANUP.md
+    expect_fault "a failing input deleted with the note" 's/, but keep `~\/failing-input` until the defect is fixed (PD-131)//' CLEANUP.md
+    expect_fault "a sign-off line searched for private names" 's/ without its `Signed-off-by` line//' CLEANUP.md
+    expect_fault "CI logs that nobody reads" 's/whoever pushed reads the log, the annotations and the job summary of every attempt/the tests are done/' CLEANUP.md
+    expect_fault "a fact re-labelled before its repeat" 's/until then the fact stays UNVERIFIED/the date is that of the first result/' TEMPLATE.md
+    expect_fault "a row that stays open without its reason" 's/one of these keeps the row open, which is named here/the row stays open/' TEMPLATE.md
     expect_fault "a run whose annotations nobody reads" 's/read the log, the annotations and the job summary/read the log/' CLEANUP.md
     expect_fault "a run whose first attempt nobody reads" 's/, and for every attempt of it, a failed or cancelled one too,/,/' CLEANUP.md
     expect_fault "artifacts that go unread" 's/Then read the artifacts/Then delete the artifacts/' CLEANUP.md

@@ -63,7 +63,7 @@ The raw results of each step and of each attempt count the criteria ask for (for
 
 ### Outcome
 
-- **Result:** `<pass, fail with the named fallback taken, or fail, stop and escalate (plan 2.1 "Outcome"); or "no result yet", which is not a pass, so work that the row gates does not start: only when every other criterion is met and the rule on guest values in experiments/README.md ("Where and how a spike runs") does not allow a pass. A pass beside an open timing part covers the other criteria only>`
+- **Result:** `<pass, fail with the named fallback taken, or fail, stop and escalate (plan 2.1 "Outcome"); or "no result yet", which is not a pass, so work that the row gates does not start: only when every other criterion is met and one of these keeps the row open, which is named here with what closes it: the rule on guest values in experiments/README.md ("Where and how a spike runs"); a hosted value over a bound, or a bound that no value can meet yet; a failing input that was lost, or whose defect is not fixed; a folder that a scan could not search (ADR 0042, both amendments of 2026-12-28). A pass beside an open timing part covers the other criteria only>`
 - **Timing part:** `<not applicable; or, for each value that PRD PD-134 (b) names for this row, "open until measured on the owner's Mac in the test account" with its guest value, or the result measured there. Every other guest value goes under the raw outcome, marked as a guest value>`
 - **What a hosted result leaves open:** `<not applicable; or the points of "What a hosted result does not prove" in the ADR 0042 amendment of 2026-12-28 that matter for this row>`
 - **Fallback taken:** `<none, or the fallback from the row's Fallback cell>`
@@ -86,7 +86,7 @@ What this result confirms or changes in the design, and where the records now sa
 
 ### Facts re-labelled
 
-UNVERIFIED facts that this spike resolves become VERIFIED with the date (AGENTS.md section 6):
+UNVERIFIED facts that this spike resolves become VERIFIED with the date (AGENTS.md section 6). A result from a Mac that is not the owner's does this only once its repeat in a guest on the owner's Mac is recorded here; until then the fact stays UNVERIFIED (second ADR 0042 amendment of 2026-12-28, rule 2):
 
 | Fact | Document and section | Was | Now | Date |
 |---|---|---|---|---|
