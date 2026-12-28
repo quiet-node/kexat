@@ -57,7 +57,8 @@ rootp=$(pwd -P) || fail_closed "the stop hook cannot resolve $root."
 
 base=$(git merge-base HEAD origin/main 2>/dev/null) || fail_closed "$root has no merge base with origin/main, so the changed paths are unknown. Run \`git fetch origin\`, then stop again."
 # --no-renames lists both paths of a move, so a file moved out of a package still counts for that package.
-changed=$(git -c core.quotePath=false diff --no-renames --name-only "$base" --) || fail_closed "\`git diff\` failed in $root."
+# --ignore-submodules=none lists a changed gitlink that .gitmodules would otherwise hide.
+changed=$(git -c core.quotePath=false diff --no-renames --ignore-submodules=none --name-only "$base" --) || fail_closed "\`git diff\` failed in $root."
 untracked=$(git -c core.quotePath=false ls-files --others --exclude-standard) || fail_closed "\`git ls-files\` failed in $root."
 
 tmp=$(mktemp -d) || fail_closed "the stop hook cannot create a temporary folder."
