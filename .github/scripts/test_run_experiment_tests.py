@@ -146,7 +146,7 @@ class ScriptTests(ExperimentTests):
         self.assertEqual(status, 0, output)
 
     def test_a_test_gets_the_allowed_variables_and_no_other(self):
-        # All but the last can change what the commands of a script are, before the checks of its test.
+        # None of these arrives: most steer what a shell or perl runs, and the last stands for any other name.
         self.write("startup", 'echo "FAILED: the start-up file ran"\n')
         startup = str(self.root / "startup")
         changes = {
@@ -413,17 +413,8 @@ class MacosTests(ExperimentTests):
         self.assertIn("2 passed, 1 failed, 0 not run", output)
         # The tests that ended are shown before the one that hangs.
         self.assertLess(output.index(f"passed: {self.LISTED[2]}\n"), output.index("ok: before\n"))
-        # What the killed test had started is gone too. The system may need a moment to collect it.
-        child = int((self.root / "child").read_text(encoding="utf-8"))
-        for _ in range(50):
-            try:
-                os.kill(child, 0)
-            except ProcessLookupError:
-                break
-            time.sleep(0.1)
-        else:
-            os.kill(child, 9)
-            self.fail("a process of the killed test runs on")
+        # What the killed test had started is gone too.
+        self.assert_gone(int((self.root / "child").read_text(encoding="utf-8")))
 
     def test_runs_the_listed_tests_and_no_other(self):
         self.listed()
@@ -483,6 +474,54 @@ class MacosTests(ExperimentTests):
             self.check_out(base, listed, (b"outside", self.folder((b"a", passes), (b"a", passes))))
             status, output = self.start("--macos", base)
             self.assertEqual(status, 0, output)
+
+    def test_a_listed_test_gets_the_allowed_variables_and_no_other(self):
+        self.listed()
+        allowed = {"HOME": str(self.root), "LANG": "C", "LC_ALL": "C", "TMPDIR": str(self.root)}
+        # A shell adds names of its own to the environment of what it starts, so these are left out.
+        names = "env | cut -d= -f1 | grep -vxE 'PWD|OLDPWD|SHLVL|_' | sort | tr '\\n' ' '"
+        values = " && ".join(f'[ "${name}" = "{value}" ]' for name, value in allowed.items())
+        self.write(self.LISTED[0], f'#!/bin/sh\nhave="$({names})"\n[ "$have" = "HOME LANG LC_ALL PATH TMPDIR " ] && {values} && echo "ok: allowed" || echo "FAILED: $have"\n')
+        with mock.patch.dict(os.environ, {**allowed, "KEXAT_UNKNOWN": "x", "CDPATH": str(self.root), "PERLLIB": str(self.root)}):
+            status, output = self.run_macos()
+        self.assertEqual(status, 0, output)
+        self.assertIn("ok: allowed\n", output)
+
+    def test_a_listed_test_with_another_status_than_0_fails(self):
+        self.listed()
+        self.write(self.LISTED[1], '#!/bin/sh\necho "ok: one"\nexit 3\n')
+        status, output = self.run_macos()
+        self.assertEqual(status, 1, output)
+        self.assertIn(f"::error::{self.LISTED[1]} ended with status 3.", output)
+        self.assertIn("2 passed, 1 failed, 0 not run", output)
+
+    def test_a_listed_test_has_an_empty_input_and_its_error_output_is_judged(self):
+        self.listed()
+        self.write(self.LISTED[2], '#!/bin/sh\n[ -z "$(cat)" ] && echo "ok: empty input"\necho "::error::forged" >&2\necho "FAILED: on error output" >&2\n')
+        status, output = self.run_macos()
+        self.assertEqual(status, 1, output)
+        self.assertIn("ok: empty input\n", output)
+        self.assertIn(f"::error::{self.LISTED[2]} reports a check that failed.", output)
+        # The runner is told to take no command before the line, and again only after it.
+        self.assertRegex(output, r"::stop-commands::([0-9a-f]{32})\n(?:(?!::\1::).*\n)*?::error::forged\n")
+
+    def test_what_a_listed_test_left_running_is_killed_when_it_ends(self):
+        self.listed()
+        self.write(self.LISTED[0], '#!/bin/sh\nsleep 600 &\necho $! >child\necho "ok: one"\n')
+        status, output = self.run_macos()
+        self.assertEqual(status, 0, output)
+        self.assert_gone(int((self.root / "child").read_text(encoding="utf-8")))
+
+    def assert_gone(self, process):
+        """Fail unless the process ends. The system may need a moment to collect a killed one."""
+        for _ in range(50):
+            try:
+                os.kill(process, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.1)
+        os.kill(process, 9)
+        self.fail("a process of an ended test runs on")
 
     def test_a_refused_file_starts_no_listed_test(self):
         self.listed()

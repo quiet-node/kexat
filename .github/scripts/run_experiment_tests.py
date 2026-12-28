@@ -265,11 +265,18 @@ def shown(path):
 
 
 def case_twins(commit):
-    """Return the paths of a commit, folders too, that differ only in case from another one."""
+    """Return the paths of a commit, folders too, that differ only in case from another one.
+
+    A folder counts also when it stands only inside the name of an entry, since a checkout makes it.
+    """
     command = ["git", "ls-tree", "-r", "-t", "-z", "--name-only", "--full-tree", commit]
     paths = [os.fsdecode(path) for path in subprocess.run(command, stdout=subprocess.PIPE, check=True).stdout.split(b"\0")[:-1]]
-    count = Counter(path.casefold() for path in paths)
-    return sorted({path for path in paths if count[path.casefold()] > 1})
+    held = set()
+    for path in paths:
+        parts = path.split("/")
+        held.update("/".join(parts[:end]) for end in range(1, len(parts) + 1))
+    count = Counter(path.casefold() for path in held)
+    return sorted(path for path in held if count[path.casefold()] > 1)
 
 
 def shell_of(path):
