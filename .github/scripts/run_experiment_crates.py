@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The hosted cargo jobs for the F2/S-6 and SA/S-12 experiment crates (ADR 0054, amendment of 2026-12-25).
+"""The hosted cargo jobs for the F2/S-6 and SA/S-12 experiment crates (ADR 0054, amendment of 2026-12-25); the lock-file job also takes the crate list (amendment of 2026-12-27).
 
 Usage, in the root folder of the checkout, on a GitHub-hosted runner only (PRD PD-152):
 
@@ -87,17 +87,20 @@ def output_of(command, environment):
     return subprocess.run(command, env=environment, stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
 
 
-def cargo(command_line, environment):
-    """Run a cargo command line of the record that compiles and return Cargo's messages. Every line that holds the start of a message counts as one, so that no other output can hide one."""
+def cargo(root, command_line, environment):
+    """Run a cargo command line of the record that compiles and return Cargo's messages. Every line that holds the start of a message counts as one, so that no other output can hide one. The features and profiles of the messages read so far are printed however the step ends."""
     process, messages = output_of(command_line.split(), environment), []
-    for line in process.stdout.split("\n"):
-        if '{"reason":' not in line:
-            print(line)
-            continue
-        messages.append(json.loads(line))
-        if messages[-1]["reason"] == "compiler-message":
-            print(messages[-1]["message"]["rendered"])
-    process.check_returncode()
+    try:
+        for line in process.stdout.split("\n"):
+            if '{"reason":' not in line:
+                print(line)
+                continue
+            messages.append(json.loads(line))
+            if messages[-1]["reason"] == "compiler-message":
+                print(messages[-1]["message"]["rendered"])
+        process.check_returncode()
+    finally:
+        show_compiled(root, messages)
     return messages
 
 
@@ -125,9 +128,27 @@ def check_downloaded(cargo_home, packages):
         need(not differ, f"downloaded packages ({kind}) and record differ: {', '.join(differ)}")
 
 
+def own_packages(root):
+    """Return the beginnings of the names that Cargo gives to the packages of the two folders."""
+    return tuple(f"path+file://{root}/{folder}{end}" for folder in crates.FOLDERS for end in "/#")
+
+
+def show_compiled(root, messages):
+    """Print the features and the build profile that Cargo's messages report for each package from outside the two folders. No check reads them: a refusal would need a list in ADR 0044, so the review of the entry keeps them. This log exists only in runs after the entry is on main, so they can be judged only after admission or in a later review."""
+    own, lines = own_packages(root), {}
+    for message in (message for message in messages if isinstance(message, dict)):
+        name, target = message.get("package_id"), message.get("target")
+        if message.get("reason") == "compiler-artifact" and isinstance(name, str) and not name.startswith(own):
+            # A program of the tests can print a line in the form of a message, so no value here has a sure type or holds only characters that can be printed.
+            label = json.dumps(name.removeprefix(f"{crates.CRATES_IO}#"))[1:-1]
+            kind = target.get("kind") if isinstance(target, dict) else None
+            lines[f"  {label}: kind {json.dumps(kind)}, features {json.dumps(message.get('features'))}, profile {json.dumps(message.get('profile'), sort_keys=True)}"] = None
+    print("Features and build profile of each outside package that Cargo compiled:", *lines, sep="\n")
+
+
 def check_compiled(root, messages, compiled):
     """Stop when Cargo's messages name a package that is neither in one of the two folders nor on the list."""
-    own = tuple(f"path+file://{root}/{folder}{end}" for folder in crates.FOLDERS for end in "/#")
+    own = own_packages(root)
     listed = {f"{crates.CRATES_IO}#{package.replace(' ', '@')}" for package in compiled}
     for name in (message["package_id"] for message in messages if "package_id" in message):
         need(name.startswith(own) or name in listed, f"Cargo compiled {name}, which is not on the list of the record")
@@ -155,7 +176,8 @@ def make(root, record, one, target, version):
         static.check_object_files(sources, record["object_files"])
         brought = {*record["object_files"].values(), *static.archive_members(sources, target)}
     for command in ("build", "test"):
-        messages = cargo(one[command], environment)
+        # cargo test runs the build scripts and the test programs before the checks below read what it did, so a later stop does not undo what they ran; the review of the entry covers that code.
+        messages = cargo(root, one[command], environment)
         check_compiled(root, messages, one["compiled"])
         if tls:
             check_tls(messages, brought, target)
@@ -200,7 +222,10 @@ def lock(root):
     """Write the lock file of the typed workspace, with the typed versions, to the log."""
     version, folder = check_place(root), os.environ["WORKSPACE"]
     updates = crates.read_typed(folder, os.environ["UPDATES"])
-    crates.check_manifest(read(root, f"{folder}/Cargo.toml") or b"")
+    manifest_data = read(root, f"{folder}/Cargo.toml") or b""
+    crates.check_manifest(manifest_data)
+    if folder in crates.LOCK_ONLY:
+        crates.check_list_manifest(manifest_data)
     lock_file = root / folder / "Cargo.lock"
     read(root, f"{folder}/Cargo.lock")  # A symbolic link in its place stops the job.
     lock_file.unlink(missing_ok=True)  # Cargo would keep the comment lines at the top of the old file.
