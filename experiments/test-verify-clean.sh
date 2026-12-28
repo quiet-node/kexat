@@ -183,7 +183,7 @@ repair_faults() {
         echo "TEMPLATE.md has no result for every row that stays open"
     for reason in 'the rule on guest values' 'a hosted value over a bound' 'the bound that waits for PRD OQ-107' \
         'a Linux cell that got no machine' 'a failing input that was lost and not found again' \
-        'a folder that a scan could not search' 'so it is a fail'; do
+        'a folder that a scan could not search' 'is a fail, unless a criterion asks for such an input'; do
         grep -qF "$reason" "$1/TEMPLATE.md" || echo "TEMPLATE.md lacks a word on a result: $reason"
     done
     grep -qF '**Place of each cell:**' "$1/TEMPLATE.md" || echo "TEMPLATE.md does not ask for the place of each cell"
@@ -417,7 +417,7 @@ if [ -z "$faults" ]; then
     expect_fault "a row that stays open without its reason" 's/at least one of these keeps the row open, each named here/the row stays open/' TEMPLATE.md
     expect_fault "a Linux cell without a result" 's/a Linux cell that got no machine; //' TEMPLATE.md
     expect_fault "a lost failing input without a result" 's/a failing input that was lost and not found again; //' TEMPLATE.md
-    expect_fault "a found crash that is no fail" 's/, so it is a fail//' TEMPLATE.md
+    expect_fault "a found crash that is no fail" 's/ is a fail, unless a criterion/ is noted, unless a criterion/' TEMPLATE.md
     expect_fault "a run whose annotations nobody reads" 's/read the log, the annotations and the job summary/read the log/' CLEANUP.md
     expect_fault "a run whose first attempt nobody reads" 's/, and for every attempt of it, a failed or cancelled one too,/,/' CLEANUP.md
     expect_fault "artifacts that go unread" 's/Then read the artifacts/Then delete the artifacts/' CLEANUP.md
