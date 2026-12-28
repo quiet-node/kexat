@@ -407,4 +407,4 @@ A repeated use that only raises a count (SA 5.5) needs a commit too and is a use
 - One case for each cell of the table. No case answers `storage_error` when a record was changed or something was sent.
 - Ten tries in one start leave the crash-loop record unchanged.
 
-**Dependents.** SA 4.12, 5.3, 5.5, 5.7, 7.1 and 8, TM T-084, ADR 0060 (state reason), IMPLEMENTATION_PLAN (`SA/S-23`, the files outside the database), TESTING_STRATEGY 7.4, PRD PD-166 and OQ-196. For 0.2 the full-disk row of SA 8 releases `reserve` at the first error; in 0.1 it stays for a restore and for the exceptions that these two ADR 0059 amendments name.
+**Dependents.** SA 4.12, 5.3, 5.5, 5.7, 7.1 and 8, TM T-084, SEC 4.6, ADR 0016 and ADR 0059 (which named the question open), ADR 0060 (state reason), IMPLEMENTATION_PLAN (`SA/S-23`, the files outside the database), TESTING_STRATEGY 7.4, PRD PD-166 and OQ-196. For 0.2 the full-disk row of SA 8 releases `reserve` at the first error; in 0.1 it stays for a restore and for the exceptions that these two ADR 0059 amendments name.
