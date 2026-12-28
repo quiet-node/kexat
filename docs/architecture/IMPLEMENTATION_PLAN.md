@@ -923,7 +923,7 @@ From SA 5.1. One SQLCipher database per committed generation, plus closed log se
 | Pending aggregate | window key, count, first and last times | Outside the chain. Sealed into the chain when its window closes, at start and on restore (SA 5.5). |
 | Log segment | segment id, first and last sequence, head hash, state, ciphertext SHA-256 of its backup file | Closed segments are read-only files `log-<n>.db`. |
 | Backup record | file name, kind, epoch, log count, ciphertext SHA-256, size, written at, per-destination acknowledgements, restore-tested at | Drives warnings, retention and the content-swap check. |
-| Agent write counters | rolling 24-hour count, retained agent-originated records and bytes | Checked at step 2 for write operations (L-1 to L-3). |
+| Agent write counters | rolling 24-hour count, retained agent-originated records and bytes | Checked at step 2 for write operations (L-1 to L-3). Proposed: compared at step 2, and compared again and counted in the transaction that stores the write or logs a `signup_match` refusal; only the per-minute cap takes its token at step 2 (ADR 0016 amendment of 2026-12-27, corrections to rules 6 and 7). |
 
 Memory only, never persisted: grants, popup queue, statement store, helper jobs, courier jobs and the courier wait queue, gateway tokens (day two).
 
@@ -1144,7 +1144,7 @@ Every box is checked, with a pointer to the test or review that proves it, befor
 - [ ] Grants are memory only, scoped to (session, secret, purpose), last no longer than SEC 4.2 allows (one popup per session per secret for Ask, PD-52), and end on any lock, at session end, and on any policy or value change of that secret. SEC 4.2.
 - [ ] The hand-over switch is re-read at check step 7 on every hand-over. SA 4.4.
 - [ ] Log before act per request with group commit; `storage_error` if the batch has not committed in 5 seconds; nothing released before its own fsync. SA 5.5.
-- [ ] Rate and growth limits of SEC 4.6, charged by operation kind, never by outcome.
+- [ ] Rate and growth limits of SEC 4.6: rates charged by operation kind, never by outcome; writes counted as SA 4.4 step 2 says (Proposed, ADR 0016 amendment of 2026-12-27, corrections to rules 6 and 7).
 - [ ] Injected header allowlist and prefix rules checked when the place is recorded and at every injection. SEC 4.8.
 - [ ] No device code, no break-glass and no 24-hour wait (PD-45): after a Touch ID outage, fingerprint change or missing keys Kexat stays locked, Free included, until Touch ID works or the owner restores from backup with the recovery key; no `unlocked_breakglass` state exists. SEC 4.9.
 - [ ] Kexat locks on restart, logout, crash and update, and seals on the owner's Seal; there is no idle auto-lock (PD-52 as amended by PD-64). Logout lock uses the pinned session `loginwindow`; app disconnect never locks. SEC 4.9, SA 3.1.
