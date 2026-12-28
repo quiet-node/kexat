@@ -365,6 +365,9 @@ CLEANUP.md|### 4.21 |When they end, whoever started them reads the log, the anno
 CLEANUP.md|### 4.21 |If one shows anything that this step takes out, a failing input is saved privately first (PD-131), as step 4.20 says, then the whole run is deleted with its artifacts and caches, and it is raised (rule 8).
 CLEANUP.md|## 5. |but keep `~/failing-input` until the defect is fixed (PD-131)
 TEMPLATE.md|-|A result from a guest on another person's Mac does this only once its repeat on the owner's Mac, inside a guest, is recorded here; until then the fact stays UNVERIFIED (second ADR 0042 amendment of 2026-12-28, rule 2)
+TEMPLATE.md|-|- **Result:** `<pass, fail with the named fallback taken, or fail, stop and escalate (plan 2.1 "Outcome");
+TEMPLATE.md|-|or "no result yet", which is not a pass, so work that the row gates does not start:
+TEMPLATE.md|-|A pass beside an open timing part covers the other criteria only
 TEMPLATE.md|-|only when every other criterion is met and at least one of these keeps the row open, each named here with what closes it:
 TEMPLATE.md|-|the rule on guest values in experiments/README.md ("Where and how a spike runs")
 TEMPLATE.md|-|a hosted value over the bound of F2/S-6 (55 seconds plus 1 second) or of SA/S-23 (one minute)
