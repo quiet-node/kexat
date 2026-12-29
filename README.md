@@ -6,7 +6,7 @@ Kexat is the agent vault only. The owner keeps their existing password manager f
 
 ## Status
 
-**The design is complete. Nothing is built, there is no release, and Kexat is not usable yet.** The repository holds the design documents and the engineering rules. Building of release 0.1 may start before all of the design's gate experiments have passed; no real secret goes into Kexat before those that PD-174 of the [PRD](docs/product/PRD.md) names have passed.
+**The design is complete. Nothing is built, there is no release, and Kexat is not usable yet.** The repository holds the design documents and the engineering rules. Building of release 0.1 may start before all of the design's gate experiments have passed; no real secret goes into Kexat before the experiments that PD-174 (e) of the [PRD](docs/product/PRD.md) lists have passed.
 
 ## Not independently audited, no warranty
 
