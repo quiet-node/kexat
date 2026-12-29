@@ -231,7 +231,16 @@ reset; NO_RUN=constrained-foreign LOG_LINE=''; no_record 'refused with no sign' 
 reset; NO_RUN=constrained-foreign LOG_LINE='kernel: an unknown message about /Library/Application Support/KexatSpike'
 no_record 'refused with an unknown message' 'the foreign program did not run and the log shows no sign'
 reset; FAIL_CALL='sudo -n launchctl kickstart *'; no_record 'the second start fails with no sign' 'the foreign program did not run'
-reset; FAIL_CALL='launchctl print *'; no_record 'no state from launchctl' 'launchctl print gave no state'
-reset; FAIL_CALL='log *'; no_record 'the log is not read' 'the unified log was not read'
+reset; NO_RUN=constrained-foreign LOG_LINE='kernel: AMFI: Launch Constraint Violation (enforcing), launching proc: /usr/libexec/another'
+run
+check 'a violation of another program is no sign, and its line is shown' 1 "item 3: NO RECORD the foreign program did not run and the log shows no sign" '/usr/libexec/another'
+reset; NO_RUN=constrained-foreign LOG_LINE="${ours/enforcing/not enforcing}"; no_record 'a violation that is not enforced is no sign' 'the foreign program did not run and the log shows no sign'
+reset; NO_RUN=constrained-foreign FAIL_CALL='log *'; no_record 'refused and the log is not read' 'the unified log was not read'
+
+# Records that decide nothing.
+reset; FAIL_CALL='log *'; run
+check 'the foreign program ran and the log is not read' 0 'the unified log was not read' 'item 3: RECORDED the genuine program ran, the foreign program ran'
+reset; FAIL_CALL='launchctl print *'; run
+check 'no state from launchctl' 0 'launchctl print gave no state' 'item 3: RECORDED the genuine program ran, the foreign program ran'
 
 exit "$failed"

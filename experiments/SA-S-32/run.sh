@@ -132,16 +132,17 @@ item2() {
 
 # Recorded with no pass or fail. It fails only when there is nothing to record.
 item3() {
-    local label="$PREFIX.sas32.constraint" cdhash data since lines sign='' ran=''
+    local label="$PREFIX.sas32.constraint" cdhash data since sign='' ran=''
     [ -n "$prepared" ] || { why='the programs were not built, signed or put in place'; return 1; }
     cdhash=$(codesign -d -vvv "$work/genuine" 2>&1 | sed -n 's/^CDHash=\([0-9a-f]\{40\}\)$/\1/p') && [ ${#cdhash} -eq 40 ] ||
         { why='no CDHash of the genuine program'; return 1; }
     data=$(printf '%s' "$cdhash" | xxd -r -p | base64) && [ ${#data} -eq 28 ] ||
         { why='the CDHash was not turned into plist data'; return 1; }
+    since=$(date '+%Y-%m-%d %H:%M:%S') || { why='no start time for the log'; return 1; }
     install_program genuine constrained && start_daemon "$label" constrained constrained "$data" ||
         { why='the daemon with the SpawnConstraint was not installed and started'; return 1; }
     wait_for constrained && [ "$said" = "genuine account=$ACCOUNT uid=$uid" ] ||
-        { why='the genuine program did not run under the SpawnConstraint'; launchd_state "$label"; return 1; }
+        { why='the genuine program did not run under the SpawnConstraint'; launchd_state "$label"; constraint_lines "$since"; return 1; }
     echo "the genuine program wrote: $said"
 
     # A move gives the path a new file. Writing into the old one could be refused for its cached signature, not for the constraint.
@@ -158,13 +159,16 @@ item3() {
         [ "$said" = "foreign account=$ACCOUNT uid=$uid" ] || { why='the output after the second start is not of the foreign program'; return 1; }
         ran=1
     fi
-    launchd_state "$label" || { why='launchctl print gave no state'; return 1; }
+    # The state is recorded and decides nothing: the output of launchctl has no fixed format.
+    launchd_state "$label"
     sleep 5 # the unified log is written with a delay
-    lines=$(log show --style compact --start "$since" --predicate 'eventMessage CONTAINS "Launch Constraint"') ||
-        { why='the unified log was not read'; return 1; }
-    # The line of a refusal may name no path, so it is not filtered by the spike's folder; the window starts at the second start, on a machine made for this run.
-    sign=$(grep -F 'AMFI: Launch Constraint Violation' <<<"$lines")
-    [ -z "$sign" ] || echo "$sign"
+    if constraint_lines "$since"; then
+        # A refusal counts only when an enforced violation names the program that the constraint is on.
+        sign=$(grep -F 'AMFI: Launch Constraint Violation' <<<"$lines" | grep -v -F 'not enforcing' | grep -F "$ROOT/constrained")
+    elif [ -z "$ran" ]; then
+        why='the unified log was not read'
+        return 1
+    fi
     if [ -n "$ran" ]; then
         why='the genuine program ran, the foreign program ran'
     elif [ -n "$sign" ]; then
@@ -178,7 +182,15 @@ item3() {
 launchd_state() { # label
     local state
     state=$(launchctl print "system/$1") &&
-        grep -E '^[[:space:]]*(state|runs|last exit code|last exit reason|job state) = ' <<<"$state"
+        grep -E '^[[:space:]]*(state|runs|last exit code|last exit reason|job state) = ' <<<"$state" ||
+        echo "launchctl print gave no state for $1"
+}
+
+# Sets lines to the launch constraint lines of the unified log since the given time, and shows all of them: the machine is gone after the job.
+constraint_lines() { # start time
+    lines=$(log show --style compact --start "$1" --predicate 'eventMessage CONTAINS "Launch Constraint"') ||
+        { echo 'the unified log was not read'; return 1; }
+    echo "$lines"
 }
 
 status=0
