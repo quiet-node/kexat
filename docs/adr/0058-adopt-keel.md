@@ -245,7 +245,8 @@ Accepted by the maintainers (PRD PD-144); it takes effect when the pull request 
 Accepted by the maintainers (PRD PD-175). It records the owner's decision in chat on 2026-12-29 and takes effect when the pull request that adds it merges. Everything above stays as written and is read with this amendment.
 
 - **Seats and models.** The revisit condition "M1 entry, before the first pull request with product code" asks whether the Sonnet seats suffice for S2 and S3 changes. The answer: the seats and models of a round stay as they are.
-- **One more reader for secrets.** Before a change to code that handles a secret or a key value merges, a fresh Opus agent that did not write the change reads it. This happens outside the round. Its result is a plain comment on the pull request that names the head commit; it is no round review and carries no Keel marker (a detail from the CTO session).
+- **One more reader for secrets.** Before a change to code that handles a secret or a key value merges, a fresh Opus agent that did not write the change reads it. This happens outside the round. It is no round review and carries no Keel marker.
+- **How that check works (details from the CTO session).** The result is a plain comment on the pull request that names the head commit. A real defect is fixed before the merge. The CTO session rules on a disputed finding and gives the reason in a comment, but it cannot accept a known weakness that exposes a secret: that decision is the maintainers'. When a later commit changes the code that was read, the change is read again.
 - **Unchanged.** Every rule of Keel at the pinned commit (PRD PD-114), the merge rule and the cryptography decision. The new check replaces none of them.
 - **Evidence.** The owner's decision in chat on 2026-12-29: UNVERIFIED in the repository, since the chat is not in it.
 - **Revisit.** A merged defect in code that handles secrets, which both the round and this reader missed.

@@ -454,7 +454,7 @@ A further exception to what the paragraph above says of the rows of sections 2.3
 **Order for 0.1 (PRD PD-174, ADR 0059 amendment of 2026-12-29).** The amendment holds the full rule. No pass criterion changes; the Override part of F3/S3 is not needed for 0.1.
 
 - **Before the first real secret and the release, not before building:** F3/S3 without its Override part, SA/S-16 and SA/S-17.
-- **Before the courier, its launch and job channel and the core's hand-off of jobs to it, and also before the first real secret:** SA/S-12, F2/S-6 and, where it runs, SA/S-3. Also before the courier: ADR 0057 accepted, and the design review of the certificate verifier and the TLS configuration with no blocking finding.
+- **Before the courier, its launch and job channel and the core's hand-off of jobs to it, and also before the first real secret:** SA/S-12, F2/S-6 and, where it runs, SA/S-3. Also before the courier: ADR 0057 accepted, and the design review of the certificate verifier and the TLS configuration with no blocking finding. An open timing part (PRD PD-134) does not hold back the courier, only the first real secret and the release.
 - **Before the code they cover:** F5/SP-10 and the F5/SP-11 design pass before `kexat-crypto` and before code that writes or reads a format the design pass reviews; the P0 part of F2/S-5 before the first outside crate enters the product workspace.
 - **Until all rows of the first two points have passed:** made-up data only, and the Kexat programs run only on a hosted machine or in a virtual Mac, with the one exception for the timing run of SA/S-12 that the amendment names.
 
@@ -1189,7 +1189,7 @@ This table gives the 0.1 reading of the acceptance criteria AC-01 to AC-70 of PR
 | AC-53 | 0.2 | View and copy with Touch ID in the Mac app (items 13, 17, 19) |
 | AC-54 | Applies in part | Applies: the key format, the look-alike letters and the new key on a working Mac, as a root step without Touch ID (PD-162, AC-97) |
 | AC-55 | Applies in part | Applies to the install instructions and the downloaded package. Waits for 0.2: the app (item 13) |
-| AC-56 | Applies as written | No change |
+| AC-56 | Applies as written | The Override cases of MS-17 are left out (PRD PD-174) |
 | AC-57 | Applies as written | No change |
 | AC-58 | Applies as written | No change |
 | AC-59 | Applies as written | No change |
