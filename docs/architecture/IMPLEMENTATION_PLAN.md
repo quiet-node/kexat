@@ -551,7 +551,7 @@ A further exception to what the paragraph above says of the rows of sections 2.3
 | F5/SP-7 | Gates 0.2 only, with SA/S-29 as its 0.1 gate (ADR 0059 amendment of 2026-12-22, PRD PD-144) | Derived, not named in item 18 |
 | SA/S-29 (new) | Gates 0.1 before its work package, in place of F5/SP-7 | ADR 0059 amendment of 2026-12-22 (PRD PD-144): the F5/SP-7 criteria, re-issue included since the amendment of 2026-12-27 (PD-162), plus the earlier-epoch files |
 | TM/SP-23 | Gates 0.1 before its work package; for 0.1 (PRD PD-144): keeps its ID and runs without the app, which comes back before 0.2 | Derived, not named in item 18 |
-| F5/SP-11 code pass | Gates 0.1 (unchanged), and passes before the first real secret (PRD PD-174) | Item 18 |
+| F5/SP-11 code pass | Gates 0.1 before its work package (unchanged), and passes before the first real secret (PRD PD-174) | Item 18 |
 
 Note on F5/SP-4: item 16 moves the copy of the finished backup ciphertext from the app to `kexat` under the owner's user. The row's criteria are not changed here. Under the ADR 0059 amendment of 2026-12-22 (PRD PD-144), F5/SP-4 stays as written and gates 0.2 only, and SA/S-22 carries the 0.1 copy step with the `kexat` copier.
 
