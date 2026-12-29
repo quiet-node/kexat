@@ -163,7 +163,6 @@ item3() {
     wait_for constrained
     # The state is recorded and decides nothing: the output of launchctl has no fixed format.
     launchd_state "$label"
-    sleep 5 # the unified log is written with a delay
     constraint_lines "$since" || unread=1
     # A violation counts only when it was enforced and names the program that the constraint is on.
     [ -n "$unread" ] || sign=$(grep -F 'AMFI: Launch Constraint Violation (enforcing)' <<<"$lines" | grep -F "$ROOT/constrained")
@@ -198,6 +197,7 @@ launchd_state() { # label
 
 # Sets lines to the launch constraint lines of the unified log since the given time, and shows all of them: the machine is gone after the job.
 constraint_lines() { # start time
+    sleep 5 # the unified log is written with a delay
     lines=$(log show --style compact --start "$1" --predicate 'eventMessage CONTAINS "Launch Constraint"') ||
         { echo 'the unified log was not read'; return 1; }
     echo "$lines"

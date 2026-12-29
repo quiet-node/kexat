@@ -14,6 +14,14 @@ stop() { # what is wrong
     exit 1
 }
 [[ $OSTYPE == linux* ]] || stop 'this test is for Linux'
+# run.sh as it was when its commands were last read against the stand-ins (ADR 0042, the condition on stand-ins), as
+# cksum prints it. cksum finds a change, not an intent to deceive: after a change, read every command, see that each has
+# a stand-in where it could change the machine, then update this line. The pattern below is a second net.
+[ "$(cksum run.sh)" = '2310245095 10192 run.sh' ] ||
+    stop 'run.sh changed since its commands were read against the stand-ins'
+# daemon.c writes the line that run.sh compares with.
+grep -q -F 'fprintf(out, "%s account=%s uid=%u\n", SPIKE_TAG, account->pw_name, (unsigned)uid)' daemon.c ||
+    stop 'daemon.c does not write the line that run.sh expects'
 # A call by a path, or a change of PATH, would pass the stand-ins by. The two paths left are the first line and the shell of the account.
 ! grep -v -x -F -e '#!/bin/bash' -e '        sudo -n dscl . -create "/Users/$ACCOUNT" UserShell /usr/bin/false &&' run.sh | grep -q -E '/s?bin/|/usr/|PATH=|command -p|(^|[;&| ])exec ' ||
     stop 'run.sh calls a program by its path or changes PATH'
@@ -54,7 +62,13 @@ start() { # label
     fi
     [ "$kind" != constrained-foreign ] || [ -z "$SECOND_SAYS" ] || tag=$SECOND_SAYS
     [ "$kind" != constrained-genuine ] || [ -z "$FIRST_SAYS" ] || tag=$FIRST_SAYS
-    echo "$tag account=$SAYS_ACCOUNT uid=$(/bin/cat "$STATE/uid")" >"$FAKE$out"
+    if [ -z "$SLOW" ]; then
+        echo "$tag account=$SAYS_ACCOUNT uid=$(/bin/cat "$STATE/uid")" >"$FAKE$out"
+    else # the program writes its line only after that many waits
+        echo "$tag account=$SAYS_ACCOUNT uid=$(/bin/cat "$STATE/uid")" >"$STATE/pending"
+        echo "$FAKE$out" >"$STATE/pending.path"
+        echo "$SLOW" >"$STATE/pending.waits"
+    fi
 }
 case $name in
     uname) echo "$SYSTEM" ;;
@@ -88,7 +102,7 @@ case $name in
         ;;
     codesign)
         case $1 in
-            -f) ;;
+            -f) [ $# = 6 ] && [ "$1 $2 $3 $4 $5" = '-f -s - -i invalid.kexat.spike.sas32' ] || unknown ;;
             -d) # the CDHash depends on the content of the file
                 case $(/bin/cat "${!#}") in
                     genuine) h=1111111111111111111111111111111111111111 ;;
@@ -116,7 +130,13 @@ case $name in
             *) unknown ;;
         esac
         ;;
-    sleep) ;;
+    sleep)
+        if [ "$*" = 1 ] && [ -f "$STATE/pending" ]; then
+            n=$(($(/bin/cat "$STATE/pending.waits") - 1))
+            echo "$n" >"$STATE/pending.waits"
+            [ "$n" -gt 0 ] || /bin/mv "$STATE/pending" "$(/bin/cat "$STATE/pending.path")"
+        fi
+        ;;
     date)
         [ "$*" = '+%Y-%m-%d %H:%M:%S' ] || unknown
         n=$(($(/bin/cat "$STATE/dates" 2>/dev/null || echo 0) + 1))
@@ -181,7 +201,7 @@ reset() {
     USERS=$'root   0\n_first   450\n' GIDS=$'wheel   0\n_second   451\n'
     CDHASH='' LOG_LINE=$ours LATE='' USER_NAME=runner
     SECOND_SAYS='' FIRST_SAYS='' SILENT_CALL='' SAME_BUILD='' FAIL_DATE='' FAIL_PLIST='' NO_TMP=''
-    DATA=''
+    DATA='' SLOW=''
 }
 run() {
     count=$((count + 1))
@@ -191,7 +211,7 @@ run() {
     : >"$STATE/calls"
     out=$(PATH="$tmp/bin" TMPDIR="${NO_TMP:-$STATE}" GITHUB_ACTIONS="$ACTIONS" RUNNER_ENVIRONMENT="$ENVIRONMENT" \
         STATE="$STATE" FAKE="$FAKE" MISSING="$MISSING" SYSTEM="$SYSTEM" FAIL_CALL="$FAIL_CALL" NO_RUN="$NO_RUN" \
-        ID_SAYS="$ID_SAYS" SAYS_ACCOUNT="$SAYS_ACCOUNT" USERS="$USERS" GIDS="$GIDS" CDHASH="$CDHASH" LOG_LINE="$LOG_LINE" SECOND_SAYS="$SECOND_SAYS" FIRST_SAYS="$FIRST_SAYS" SILENT_CALL="$SILENT_CALL" DATA="$DATA" LATE="$LATE" USER_NAME="$USER_NAME" SAME_BUILD="$SAME_BUILD" FAIL_DATE="$FAIL_DATE" FAIL_PLIST="$FAIL_PLIST" \
+        ID_SAYS="$ID_SAYS" SAYS_ACCOUNT="$SAYS_ACCOUNT" USERS="$USERS" GIDS="$GIDS" CDHASH="$CDHASH" LOG_LINE="$LOG_LINE" SECOND_SAYS="$SECOND_SAYS" FIRST_SAYS="$FIRST_SAYS" SILENT_CALL="$SILENT_CALL" DATA="$DATA" SLOW="$SLOW" LATE="$LATE" USER_NAME="$USER_NAME" SAME_BUILD="$SAME_BUILD" FAIL_DATE="$FAIL_DATE" FAIL_PLIST="$FAIL_PLIST" \
         /bin/bash ./run.sh 2>&1)
     status=$?
 }
@@ -208,6 +228,22 @@ check() { # name of the case, wanted status, then each text that the output must
     else
         echo "FAILED: $name: $bad"
         printf '%s\n' "$out" | sed 's/^/    /'
+        failed=1
+    fi
+}
+lacks() { # name of the case, text that the output must not hold
+    if [[ $out == *"$2"* ]]; then
+        echo "FAILED: $1: the output holds '$2'"
+        failed=1
+    else
+        echo "ok: $1"
+    fi
+}
+delayed() { # name of the case: the log is read once, right after a wait of 5 seconds
+    if [ "$(grep -B1 '^log show ' "$STATE/calls" | grep -v '^log show ')" = 'sleep 5' ]; then
+        echo "ok: $1: the log is read after the delay"
+    else
+        echo "FAILED: $1: the log is not read right after a wait of 5 seconds"
         failed=1
     fi
 }
@@ -237,7 +273,10 @@ reset; NO_TMP="$tmp/absent"; run; check 'no temporary folder' 1 'REFUSED: no tem
 # Every item passes or is recorded.
 reset; run
 check 'the foreign program runs' 0 'item 1: PASS _kxspike has the UID 452' 'item 2: PASS' \
-    'item 3: RECORDED the genuine program ran, the foreign program ran' 'status: disabled' 'FileVault is Off'
+    'item 3: RECORDED the genuine program ran, the foreign program ran' 'status: disabled' 'FileVault is Off' \
+    'the daemon wrote: genuine account=_kxspike uid=452' 'the genuine program wrote: genuine account=_kxspike uid=452' \
+    'launchctl kickstart ended with status 0' 'after the second start the output is: foreign account=_kxspike uid=452'
+delayed 'the foreign program runs'
 reset; NO_RUN=constrained-foreign; run
 check 'the foreign program is refused with a sign' 0 'item 2: PASS' \
     'item 3: RECORDED the genuine program ran, the foreign program was refused' "$ours"
@@ -293,6 +332,7 @@ done
 reset; FAIL_CALL='sudo -n launchctl bootstrap system */invalid.kexat.spike.sas32.plist'; run
 check 'the daemon is not started' 1 'item 2: FAIL the daemon was not installed' 'item 3: RECORDED'
 reset; NO_RUN=genuine; run; check 'the daemon writes nothing, and the state is recorded' 1 'item 2: FAIL the daemon wrote nothing' 'state = not running [invalid.kexat.spike.sas32]'
+lacks 'only the state fields of launchctl are printed' 'program = not shown'
 reset; FAIL_PLIST=1; run; check 'the plist of the daemon is not written' 1 'item 2: FAIL the daemon was not installed'
 reset; SAYS_ACCOUNT=root; run; check 'the daemon runs as another account, and the state is recorded' 1 'item 2: FAIL the daemon did not write the expected line' 'state = not running [invalid.kexat.spike.sas32]'
 
@@ -309,12 +349,15 @@ reset; DATA=AAAA; no_record 'plist data of the wrong length' 'the CDHash was not
 reset; FIRST_SAYS=other; run
 check 'the constrained program writes an unexpected line, and the state and the log are recorded' 1 \
     'item 3: NO RECORD the output under the SpawnConstraint is not the expected line' 'state = not running' 'Filtering the log data'
+delayed 'the constrained program writes an unexpected line'
 reset; FAIL_CALL='sudo -n launchctl bootstrap system *.constraint.plist'; run
 check 'the constrained daemon is not started, and the state and the log are recorded' 1 'item 3: NO RECORD the daemon with the SpawnConstraint' \
     'state = not running [invalid.kexat.spike.sas32.constraint]' 'Filtering the log data'
+delayed 'the constrained daemon is not started'
 reset; NO_RUN=constrained-genuine; run
 check 'the genuine program does not run, and the state and the log are still recorded' 1 'item 3: NO RECORD the genuine program did not run' \
     'state = not running' 'Filtering the log data'
+delayed 'the genuine program does not run'
 reset; FAIL_DATE=1; no_record 'no time for the first start' 'no start time for the log'
 reset; FAIL_DATE=2; no_record 'no time for the second start' 'no start time for the log'
 reset; SECOND_SAYS=genuine; run
@@ -326,7 +369,8 @@ reset; FAIL_CALL='sudo -n mv *'; no_record 'the foreign program is not put in pl
 reset; NO_RUN=constrained-foreign LOG_LINE=''; no_record 'refused with no sign' 'the foreign program did not run and the log shows no sign'
 reset; NO_RUN=constrained-foreign LOG_LINE='kernel: an unknown message about /Library/Application Support/KexatSpike/constrained'
 no_record 'refused with an unknown message' 'the foreign program did not run and the log shows no sign'
-reset; FAIL_CALL='sudo -n launchctl kickstart *'; no_record 'the second start fails with no sign' 'the foreign program did not run'
+reset; FAIL_CALL='sudo -n launchctl kickstart *'; run
+check 'the second start fails with no sign, and its status is recorded' 1 'item 3: NO RECORD the foreign program did not run' 'launchctl kickstart ended with status 1'
 reset; NO_RUN=constrained-foreign LOG_LINE='kernel: AMFI: Launch Constraint Violation (enforcing), launching proc: /usr/libexec/another'
 run
 check 'a violation of another program is no sign, and its line is shown' 1 "item 3: NO RECORD the foreign program did not run and the log shows no sign" '/usr/libexec/another'
@@ -344,12 +388,9 @@ check 'no state from launchctl' 0 'launchctl print gave no state' 'item 3: RECOR
 reset; run
 check 'the CDHash and the property list are printed' 0 'CDHash of the genuine program: 1111111111111111111111111111111111111111' \
     '<data>111111111111111111111111111=</data>'
-if [[ $out == *'enforced violation'* ]]; then
-    echo 'FAILED: a run with no violation names none'
-    failed=1
-else
-    echo 'ok: a run with no violation names none'
-fi
+lacks 'a run with no violation names none' 'enforced violation'
+reset; SLOW=5; run
+check 'a program that writes late is waited for' 0 'item 2: PASS' 'item 3: RECORDED the genuine program ran, the foreign program ran'
 reset; NO_RUN=constrained-foreign LATE=1; run
 check 'a start refused first and allowed later names both' 0 'item 3: RECORDED the genuine program ran, the foreign program ran, and the log shows an enforced violation'
 
