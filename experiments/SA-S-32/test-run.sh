@@ -42,12 +42,15 @@ start() { # label
     { read -r program && read -r out; } < <(/bin/sed -n 's:^<string>\(/Library/.*\)</string>$:\1:p' "$plist")
     tag=$(/bin/cat "$FAKE$program")
     /bin/grep -q -F '<string>_kxspike</string>' "$plist" || unknown
+    # The constraint must hold the CDHash of the genuine program, not of another.
     ! /bin/grep -q SpawnConstraint "$plist" || { /bin/grep -q -F '<key>cdhash</key>' "$plist" &&
-        /bin/grep -q -F '<data>AAAAAAAAAAAAAAAAAAAAAAAAAAA=</data>' "$plist"; } || unknown
+        /bin/grep -q -F '<data>111111111111111111111111111=</data>' "$plist"; } || unknown
     local kind=$tag
     ! /bin/grep -q SpawnConstraint "$plist" || kind=constrained-$tag
+    [[ $program != */control ]] || kind=control-$tag
     if [[ " $NO_RUN " == *" $kind "* ]]; then
         [ "$kind" != constrained-foreign ] || : >"$STATE/refused"
+        [ "$kind" != control-foreign ] || : >"$STATE/control-refused"
         return 0
     fi
     [ "$kind" != constrained-foreign ] || [ -z "$SECOND_SAYS" ] || tag=$SECOND_SAYS
@@ -86,12 +89,22 @@ case $name in
     codesign)
         case $1 in
             -f) ;;
-            -d) echo "CDHash=$CDHASH" >&2 ;;
+            -d) # the CDHash depends on the content of the file
+                case $(/bin/cat "${!#}") in
+                    genuine) h=1111111111111111111111111111111111111111 ;;
+                    foreign) h=2222222222222222222222222222222222222222 ;;
+                    *) h=3333333333333333333333333333333333333333 ;;
+                esac
+                echo "CDHash=${CDHASH:-$h}" >&2
+                ;;
             *) unknown ;;
         esac
         ;;
     xxd) /bin/cat ;;
-    base64) /bin/cat >/dev/null; echo "$DATA" ;;
+    base64) # the value depends on the input, which the xxd stand-in passes through
+        in=$(/bin/cat)
+        echo "${DATA:-${in:0:27}=}"
+        ;;
     cat)
         case ${1:-} in
             /Library/*) exec /bin/cat "$FAKE$1" ;;
@@ -115,10 +128,14 @@ case $name in
     log)
         echo "Filtering the log data using a predicate"
         [ ! -f "$STATE/refused" ] || printf '%s\n' "$LOG_LINE"
+        [ ! -f "$STATE/control-refused" ] || printf '%s\n' "$CONTROL_LINE"
+        # A start that comes after the wait ended: the program writes its line while the log is read.
+        [ -z "$LATE" ] || [ ! -f "$STATE/refused" ] ||
+            echo "foreign account=$SAYS_ACCOUNT uid=$(/bin/cat "$STATE/uid")" >"$FAKE/Library/Application Support/KexatSpike/out/constrained"
         ;;
     launchctl)
         [ "$1" = print ] || unknown
-        printf '\tstate = not running\n\tprogram = not shown\n'
+        printf '\tstate = not running [%s]\n\tprogram = not shown\n' "${2##*/}"
         ;;
     sudo)
         [ "$1" = -n ] || unknown
@@ -164,9 +181,9 @@ ours='kernel: AMFI: Launch Constraint Violation (enforcing), launching proc: /Li
 reset() {
     SYSTEM=Darwin ACTIONS=true ENVIRONMENT=github-hosted FAIL_CALL='' NO_RUN='' ID_SAYS='' SAYS_ACCOUNT=_kxspike
     USERS=$'root   0\n_first   450\n' GIDS=$'wheel   0\n_second   451\n'
-    CDHASH=0123456789012345678901234567890123456789 LOG_LINE=$ours
+    CDHASH='' LOG_LINE=$ours CONTROL_LINE=${ours/constrained/control} LATE=''
     SECOND_SAYS='' FIRST_SAYS='' SILENT_CALL='' SAME_BUILD='' FAIL_DATE='' FAIL_PLIST='' NO_TMP=''
-    DATA='AAAAAAAAAAAAAAAAAAAAAAAAAAA='
+    DATA=''
 }
 run() {
     count=$((count + 1))
@@ -176,7 +193,7 @@ run() {
     : >"$STATE/calls"
     out=$(PATH="$tmp/bin" TMPDIR="${NO_TMP:-$STATE}" GITHUB_ACTIONS="$ACTIONS" RUNNER_ENVIRONMENT="$ENVIRONMENT" \
         STATE="$STATE" FAKE="$FAKE" MISSING="$MISSING" SYSTEM="$SYSTEM" FAIL_CALL="$FAIL_CALL" NO_RUN="$NO_RUN" \
-        ID_SAYS="$ID_SAYS" SAYS_ACCOUNT="$SAYS_ACCOUNT" USERS="$USERS" GIDS="$GIDS" CDHASH="$CDHASH" LOG_LINE="$LOG_LINE" SECOND_SAYS="$SECOND_SAYS" FIRST_SAYS="$FIRST_SAYS" SILENT_CALL="$SILENT_CALL" DATA="$DATA" SAME_BUILD="$SAME_BUILD" FAIL_DATE="$FAIL_DATE" FAIL_PLIST="$FAIL_PLIST" \
+        ID_SAYS="$ID_SAYS" SAYS_ACCOUNT="$SAYS_ACCOUNT" USERS="$USERS" GIDS="$GIDS" CDHASH="$CDHASH" LOG_LINE="$LOG_LINE" SECOND_SAYS="$SECOND_SAYS" FIRST_SAYS="$FIRST_SAYS" SILENT_CALL="$SILENT_CALL" DATA="$DATA" CONTROL_LINE="$CONTROL_LINE" LATE="$LATE" SAME_BUILD="$SAME_BUILD" FAIL_DATE="$FAIL_DATE" FAIL_PLIST="$FAIL_PLIST" \
         /bin/bash ./run.sh 2>&1)
     status=$?
 }
@@ -276,9 +293,9 @@ for call in 'clang *' 'codesign -f *' 'sudo -n mkdir *' 'sudo -n chown _kxspike:
 done
 reset; FAIL_CALL='sudo -n launchctl bootstrap system */invalid.kexat.spike.sas32.plist'; run
 check 'the daemon is not started' 1 'item 2: FAIL the daemon was not installed' 'item 3: RECORDED'
-reset; NO_RUN=genuine; run; check 'the daemon writes nothing, and the state is recorded' 1 'item 2: FAIL the daemon wrote nothing' 'state = not running'
+reset; NO_RUN=genuine; run; check 'the daemon writes nothing, and the state is recorded' 1 'item 2: FAIL the daemon wrote nothing' 'state = not running [invalid.kexat.spike.sas32]'
 reset; FAIL_PLIST=1; run; check 'the plist of the daemon is not written' 1 'item 2: FAIL the daemon was not installed'
-reset; SAYS_ACCOUNT=root; run; check 'the daemon runs as another account' 1 'item 2: FAIL the daemon did not write the expected line'
+reset; SAYS_ACCOUNT=root; run; check 'the daemon runs as another account, and the state is recorded' 1 'item 2: FAIL the daemon did not write the expected line' 'state = not running [invalid.kexat.spike.sas32]'
 
 reset; SAME_BUILD=1; run; check 'two builds that are the same' 1 'item 2: FAIL the programs'
 
@@ -292,8 +309,10 @@ reset; FAIL_CALL='base64 *'; no_record 'no plist data' 'the CDHash was not turne
 reset; DATA=AAAA; no_record 'plist data of the wrong length' 'the CDHash was not turned'
 reset; FIRST_SAYS=other; run
 check 'the constrained program writes an unexpected line, and the state and the log are recorded' 1 \
-    'item 3: NO RECORD the output under the SpawnConstraint is not the expected line' 'state = not running' 'Filtering the log data'
-reset; FAIL_CALL='sudo -n launchctl bootstrap system *.constraint.plist'; no_record 'the constrained daemon is not started' 'the daemon with the SpawnConstraint'
+    'item 3: NO RECORD the output with the SpawnConstraint is not the expected line' 'state = not running' 'Filtering the log data'
+reset; FAIL_CALL='sudo -n launchctl bootstrap system *.constraint.plist'; run
+check 'the constrained daemon is not started, and the state and the log are recorded' 1 'item 3: NO RECORD the daemon with the SpawnConstraint' \
+    'state = not running [invalid.kexat.spike.sas32.constraint]' 'Filtering the log data'
 reset; NO_RUN=constrained-genuine; run
 check 'the genuine program does not run, and the state and the log are still recorded' 1 'item 3: NO RECORD the genuine program did not run' \
     'state = not running' 'Filtering the log data'
@@ -303,7 +322,7 @@ reset; SECOND_SAYS=genuine; run
 check 'the second start writes another line, and the state and the log are recorded' 1 \
     'item 3: NO RECORD the output after the second start is not the expected line' 'state = not running' 'Filtering the log data'
 reset; FAIL_PLIST=2; run
-check 'the plist of the constrained daemon is not written, and the log is recorded' 1 'item 3: NO RECORD the daemon with the SpawnConstraint' 'Filtering the log data'
+check 'the plist of the constrained daemon is not written, and the log is recorded' 1 'item 3: NO RECORD the daemon with the SpawnConstraint' 'state = not running [invalid.kexat.spike.sas32.constraint]' 'Filtering the log data'
 reset; FAIL_CALL='sudo -n mv *'; no_record 'the foreign program is not put in place' 'the foreign program was not put'
 reset; NO_RUN=constrained-foreign LOG_LINE=''; no_record 'refused with no sign' 'the foreign program did not run and the log shows no sign'
 reset; NO_RUN=constrained-foreign LOG_LINE='kernel: an unknown message about /Library/Application Support/KexatSpike/constrained'
@@ -321,5 +340,25 @@ reset; FAIL_CALL='log *'; run
 check 'the foreign program ran and the log is not read' 0 'the unified log was not read' 'item 3: RECORDED the genuine program ran, the foreign program ran'
 reset; FAIL_CALL='launchctl print *'; run
 check 'no state from launchctl' 0 'launchctl print gave no state' 'item 3: RECORDED the genuine program ran, the foreign program ran'
+
+# The control: the same swap with no SpawnConstraint. It has its own verdict and decides no status.
+reset; NO_RUN=constrained-foreign; run
+check 'refused with the constraint, ran without it' 0 'item 3: RECORDED the genuine program ran, the foreign program was refused' \
+    'item 3 control: RECORDED the genuine program ran, the foreign program ran' 'CDHash of the genuine program: 1111111111111111111111111111111111111111' \
+    'CDHash of the foreign program: 2222222222222222222222222222222222222222' '<data>111111111111111111111111111=</data>'
+reset; NO_RUN='constrained-foreign control-foreign'; run
+check 'refused with and without the constraint' 0 'item 3: RECORDED the genuine program ran, the foreign program was refused' \
+    'item 3 control: RECORDED the genuine program ran, the foreign program was refused'
+reset; NO_RUN=control-foreign CONTROL_LINE=''; run
+check 'a control with no sign has no record and changes no status' 0 'item 3: RECORDED' \
+    'item 3 control: NO RECORD the foreign program did not run and the log shows no sign'
+reset; NO_RUN=control-genuine; run
+check 'the genuine program of the control does not run' 0 'item 3: RECORDED' 'item 3 control: NO RECORD the genuine program did not run without the SpawnConstraint'
+reset; FAIL_PLIST=3; run
+check 'the plist of the control is not written' 0 'item 3: RECORDED' 'item 3 control: NO RECORD the daemon without the SpawnConstraint'
+reset; FAIL_CALL='sudo -n rm -f */out/control'; run
+check 'the swap of the control fails' 0 'item 3: RECORDED' 'item 3 control: NO RECORD the foreign program was not put'
+reset; NO_RUN=constrained-foreign LATE=1; run
+check 'a start refused first and allowed later names both' 0 'item 3: RECORDED the genuine program ran, the foreign program ran, and the log shows an enforced violation'
 
 exit "$failed"

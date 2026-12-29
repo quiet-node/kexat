@@ -47,12 +47,26 @@ Copied exactly from the plan row, not widened or softened (AGENTS.md section 6; 
 3. In each `items` job, on each label, the script records `sw_vers`, `csrutil status` and `fdesetup status`. Then it does the following.
    1. Item (1): it creates the group and the account `_kxspike` with a UID from 450 to 499 that neither a user nor a group has, and asks `id -u _kxspike`.
    2. Item (2): it builds both programs, signs them ad hoc under `invalid.kexat.spike`, installs the genuine one under `/Library/Application Support/KexatSpike/`, starts it as a LaunchDaemon of `_kxspike`, and reads what it wrote.
-   3. Item (3): it starts a copy of the genuine program under a `SpawnConstraint` that holds its CDHash, moves the foreign program to the same path, starts the service again, and records whether each ran, the state that `launchctl print` gives and every launch constraint line of the unified log from the second start on, or from the first where the genuine program did not run or wrote another line than expected. The foreign program counts as refused only where an enforced violation line of the second start names its path; the state of `launchctl`, and the log where the foreign program ran, decide nothing. It gives no record where the genuine program did not run, where either program wrote another line than expected, where the foreign one did not run and no such line shows a refusal, or where a step before these records failed.
+   3. Item (3): it starts a copy of the genuine program under a `SpawnConstraint` that holds its CDHash, moves the foreign program to the same path, starts the service again, and records whether each ran, the state that `launchctl print` gives and every launch constraint line of the unified log from the second start on, or from the first where the genuine program did not run or wrote another line than expected. Then it makes the same swap once more without the `SpawnConstraint`, as a control with its own verdict line, `item 3 control`. It prints the CDHash of both programs and each property list that it installs. The foreign program counts as refused only where an enforced violation line of the second start names its path, and it counts as having run where its line is there after the log was read; the state of `launchctl`, and the log where the foreign program ran, decide nothing. It gives no record where the genuine program did not run, where either program wrote another line than expected, where the foreign one did not run and no such line shows a refusal, or where a step before these records failed.
 4. Item (4), judged by a person after the run, for each label:
    1. The log of the `cache-write` job holds `cache write denied:`.
    2. The cache list of the repository, `gh cache list --key sa-s-32-`, shows no entry with the key `sa-s-32-<run number>-<attempt>-<label>`.
    3. Both must hold. A skipped save, a network error, any other message or a green step alone is no pass. An entry that was written is a fail and is deleted.
    4. The action prints the service's `cache write denied:` only where the answer of the service starts with it. A refusal that arrives as an HTTP error would show another message, and would be no pass although nothing was written.
+
+### What item (3) and its control say together
+
+The criterion of the row is item (3) alone, and the control decides no verdict of the row. The control only says whether a refusal can be tied to the `SpawnConstraint`.
+
+| Item (3), with the constraint | Control, without it | What it means |
+|---|---|---|
+| Foreign program refused | Foreign program ran | The refusal comes with the constraint: the `SpawnConstraint` does something on that label |
+| Foreign program refused | Foreign program refused | The refusal cannot be tied to the `SpawnConstraint`: something refuses the swap without it |
+| Foreign program ran | Foreign program ran | The constraint did not stop the foreign program. Unclear whether macOS does not enforce it there or did not read it as meant; the printed CDHashes and property list show what was asked for |
+| Foreign program ran | Foreign program refused | Contradicting; unclear |
+| Any | No record | Unclear: a refusal in item (3) is not tied to the constraint |
+
+A verdict that says the program ran and the log shows an enforced violation means that one start was refused and another was allowed; what that says about the constraint stays unclear unless the property list and the log lines settle it.
 
 ## Result
 
