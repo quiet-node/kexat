@@ -38,12 +38,16 @@ start() { # label
     local plist="$FAKE/Library/LaunchDaemons/$1.plist" program out tag
     { read -r program && read -r out; } < <(/bin/sed -n 's:^<string>\(/Library/.*\)</string>$:\1:p' "$plist")
     tag=$(/bin/cat "$FAKE$program")
+    /bin/grep -q -F '<string>_kxspike</string>' "$plist" || unknown
+    ! /bin/grep -q SpawnConstraint "$plist" || { /bin/grep -q -F '<key>cdhash</key>' "$plist" &&
+        /bin/grep -q -F '<data>AAAAAAAAAAAAAAAAAAAAAAAAAAA=</data>' "$plist"; } || unknown
     local kind=$tag
     ! /bin/grep -q SpawnConstraint "$plist" || kind=constrained-$tag
     if [[ " $NO_RUN " == *" $kind "* ]]; then
         [ "$kind" != constrained-foreign ] || : >"$STATE/refused"
         return 0
     fi
+    [ "$kind" != constrained-foreign ] || [ -z "$SECOND_SAYS" ] || tag=$SECOND_SAYS
     echo "$tag account=$SAYS_ACCOUNT uid=$(/bin/cat "$STATE/uid")" >"$FAKE$out"
 }
 case $name in
@@ -72,6 +76,7 @@ case $name in
             esac
             shift
         done
+        [ -z "$SAME_BUILD" ] || tag=same
         echo "$tag" >"$out"
         ;;
     codesign)
@@ -91,6 +96,13 @@ case $name in
         esac
         ;;
     sleep) ;;
+    date)
+        [ "$*" = '+%Y-%m-%d %H:%M:%S' ] || unknown
+        n=$(($(/bin/cat "$STATE/dates" 2>/dev/null || echo 0) + 1))
+        echo "$n" >"$STATE/dates"
+        [ "$n" != "$FAIL_DATE" ] || exit 1
+        echo "2026-01-01 00:00:0$n"
+        ;;
     log)
         echo "Filtering the log data using a predicate"
         [ ! -f "$STATE/refused" ] || printf '%s\n' "$LOG_LINE"
@@ -118,10 +130,10 @@ case $name in
 esac
 EOS
 chmod +x "$tmp/stand-in" || stop 'cannot make the stand-in executable'
-for name in uname sw_vers csrutil fdesetup dscl id clang codesign xxd base64 cat sleep log launchctl sudo; do
+for name in uname sw_vers csrutil fdesetup dscl id clang codesign xxd base64 cat sleep date log launchctl sudo; do
     ln -s "$tmp/stand-in" "$tmp/bin/$name" && [ "$tmp/bin/$name" -ef "$tmp/stand-in" ] || stop "no stand-in: $name"
 done
-for name in grep sed date cmp mktemp; do
+for name in grep sed cmp mktemp; do
     real=$(command -v "$name") && [[ $real == /* ]] && ln -s "$real" "$tmp/bin/$name" || stop "no link to: $name"
 done
 for name in sudo dscl launchctl; do
@@ -139,11 +151,12 @@ export -f command_not_found_handle
 failed=0
 count=0
 ours='kernel: AMFI: Launch Constraint Violation (enforcing), launching proc: /Library/Application Support/KexatSpike/constrained'
-# Each case starts from a machine where everything works; "with" changes one thing.
+# Each case starts from a machine where everything works, and then changes one thing.
 reset() {
     SYSTEM=Darwin ACTIONS=true ENVIRONMENT=github-hosted FAIL_CALL='' NO_RUN='' ID_SAYS='' SAYS_ACCOUNT=_kxspike
     USERS=$'root   0\n_first   450\n' GIDS=$'wheel   0\n_second   451\n'
     CDHASH=0123456789012345678901234567890123456789 LOG_LINE=$ours
+    SECOND_SAYS='' SAME_BUILD='' FAIL_DATE='' NO_TMP=''
 }
 run() {
     count=$((count + 1))
@@ -151,9 +164,9 @@ run() {
     FAKE="$STATE/root" MISSING="$STATE/unknown"
     mkdir -p "$FAKE/Library/LaunchDaemons" || stop 'no folder for the case'
     : >"$STATE/calls"
-    out=$(PATH="$tmp/bin" TMPDIR="$STATE" GITHUB_ACTIONS="$ACTIONS" RUNNER_ENVIRONMENT="$ENVIRONMENT" \
+    out=$(PATH="$tmp/bin" TMPDIR="${NO_TMP:-$STATE}" GITHUB_ACTIONS="$ACTIONS" RUNNER_ENVIRONMENT="$ENVIRONMENT" \
         STATE="$STATE" FAKE="$FAKE" MISSING="$MISSING" SYSTEM="$SYSTEM" FAIL_CALL="$FAIL_CALL" NO_RUN="$NO_RUN" \
-        ID_SAYS="$ID_SAYS" SAYS_ACCOUNT="$SAYS_ACCOUNT" USERS="$USERS" GIDS="$GIDS" CDHASH="$CDHASH" LOG_LINE="$LOG_LINE" \
+        ID_SAYS="$ID_SAYS" SAYS_ACCOUNT="$SAYS_ACCOUNT" USERS="$USERS" GIDS="$GIDS" CDHASH="$CDHASH" LOG_LINE="$LOG_LINE" SECOND_SAYS="$SECOND_SAYS" SAME_BUILD="$SAME_BUILD" FAIL_DATE="$FAIL_DATE" \
         /bin/bash ./run.sh 2>&1)
     status=$?
 }
@@ -190,6 +203,8 @@ for record in sw_vers csrutil fdesetup; do
     reset; FAIL_CALL="$record *"; run; check "no answer from $record" 1 "REFUSED: no answer from: $record"; untouched "no answer from $record"
 done
 
+reset; NO_TMP="$tmp/absent"; run; check 'no temporary folder' 1 'REFUSED: no temporary folder'; untouched 'no temporary folder'
+
 # Every item passes or is recorded.
 reset; run
 check 'the foreign program runs' 0 'item 1: PASS _kxspike has the UID 452' 'item 2: PASS' \
@@ -197,11 +212,19 @@ check 'the foreign program runs' 0 'item 1: PASS _kxspike has the UID 452' 'item
 reset; NO_RUN=constrained-foreign; run
 check 'the foreign program is refused with a sign' 0 'item 2: PASS' \
     'item 3: RECORDED the genuine program ran, the foreign program was refused' "$ours"
+# The log is asked for the launch constraint lines from the second start on.
+if grep -q -F -x 'log show --style compact --start 2026-01-01 00:00:02 --predicate eventMessage CONTAINS "Launch Constraint"' "$STATE/calls"; then
+    echo 'ok: the log is read from the second start on'
+else
+    echo 'FAILED: the log is read from the second start on'
+    failed=1
+fi
 
 # Item 1.
 reset; FAIL_CALL='dscl . -list /Users*'; run; check 'the users are not listed' 1 'item 1: FAIL the used UIDs' 'item 2: FAIL not attempted' 'item 3: NO RECORD not attempted'
 reset; GIDS=''; run; check 'an empty list of groups' 1 'item 1: FAIL the used UIDs'
 reset; USERS=$'_kxspike   450\n'; run; check 'the account exists already' 1 'item 1: FAIL _kxspike exists already'
+reset; GIDS=$'_kxspike   450\n'; run; check 'the group exists already' 1 'item 1: FAIL _kxspike exists already'
 reset; USERS=''; for ((n = 450; n <= 499; n++)); do USERS+="_u$n   $n"$'\n'; done
 run; check 'no free UID' 1 'item 1: FAIL no free UID'
 reset; FAIL_CALL='sudo -n dscl . -create /Users/_kxspike UniqueID *'; run; check 'the account is not created' 1 'item 1: FAIL dscl did not create'
@@ -217,6 +240,8 @@ check 'the daemon is not started' 1 'item 2: FAIL the daemon was not installed' 
 reset; NO_RUN=genuine; run; check 'the daemon writes nothing' 1 'item 2: FAIL the daemon wrote nothing'
 reset; SAYS_ACCOUNT=root; run; check 'the daemon runs as another account' 1 'item 2: FAIL the daemon does not run as'
 
+reset; SAME_BUILD=1; run; check 'two builds that are the same' 1 'item 2: FAIL the programs'
+
 # Item 3. Items 1 and 2 pass in each case, and the script still fails.
 no_record() { # name of the case, reason
     run
@@ -225,16 +250,22 @@ no_record() { # name of the case, reason
 reset; CDHASH=abc; no_record 'no CDHash' 'no CDHash'
 reset; FAIL_CALL='base64 *'; no_record 'no plist data' 'the CDHash was not turned'
 reset; FAIL_CALL='sudo -n launchctl bootstrap system *.constraint.plist'; no_record 'the constrained daemon is not started' 'the daemon with the SpawnConstraint'
-reset; NO_RUN=constrained-genuine; no_record 'the genuine program does not run' 'the genuine program did not run'
+reset; NO_RUN=constrained-genuine; run
+check 'the genuine program does not run, and the state and the log are still recorded' 1 'item 3: NO RECORD the genuine program did not run' \
+    'state = not running' 'Filtering the log data'
+reset; FAIL_DATE=1; no_record 'no time for the first start' 'no start time for the log'
+reset; FAIL_DATE=2; no_record 'no time for the second start' 'no start time for the log'
+reset; SECOND_SAYS=genuine; no_record 'the second start is not of the foreign program' 'the output after the second start is not of the foreign program'
 reset; FAIL_CALL='sudo -n mv *'; no_record 'the foreign program is not put in place' 'the foreign program was not put'
 reset; NO_RUN=constrained-foreign LOG_LINE=''; no_record 'refused with no sign' 'the foreign program did not run and the log shows no sign'
-reset; NO_RUN=constrained-foreign LOG_LINE='kernel: an unknown message about /Library/Application Support/KexatSpike'
+reset; NO_RUN=constrained-foreign LOG_LINE='kernel: an unknown message about /Library/Application Support/KexatSpike/constrained'
 no_record 'refused with an unknown message' 'the foreign program did not run and the log shows no sign'
 reset; FAIL_CALL='sudo -n launchctl kickstart *'; no_record 'the second start fails with no sign' 'the foreign program did not run'
 reset; NO_RUN=constrained-foreign LOG_LINE='kernel: AMFI: Launch Constraint Violation (enforcing), launching proc: /usr/libexec/another'
 run
 check 'a violation of another program is no sign, and its line is shown' 1 "item 3: NO RECORD the foreign program did not run and the log shows no sign" '/usr/libexec/another'
 reset; NO_RUN=constrained-foreign LOG_LINE="${ours/enforcing/not enforcing}"; no_record 'a violation that is not enforced is no sign' 'the foreign program did not run and the log shows no sign'
+reset; NO_RUN=constrained-foreign LOG_LINE="${ours/ (enforcing)/}"; no_record 'a violation that does not say it was enforced is no sign' 'the foreign program did not run and the log shows no sign'
 reset; NO_RUN=constrained-foreign FAIL_CALL='log *'; no_record 'refused and the log is not read' 'the unified log was not read'
 
 # Records that decide nothing.
