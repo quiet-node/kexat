@@ -780,3 +780,59 @@ Proposed 2026-12-27. It is accepted under PRD PD-112 with the CTO session's appr
 **Not taken.** A new workflow or tool: the job does this already. A lock file written on a development machine: ticket #349 allows none. Adding the folder to the folders of the build job: it would let an entry on `main` build a list that no ADR admits.
 
 **Evidence.** The facts about `cargo generate-lockfile` and `cargo update` are those of the amendment of 2026-12-25 ("Evidence") and of ADR 0044 ("The first lock file"), which says that both commands read the index only, download no package and run no package code. UNVERIFIED: that Cargo resolves the same list, which is what the run finds out.
+
+## Amendment (2026-12-29): programs for the experiment SA/S-32
+
+Proposed until the CTO session accepts it under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. Everything above stays as written and is read with this amendment.
+
+SA/S-32 (IMPLEMENTATION_PLAN section 2) shows what a GitHub-hosted macOS machine allows, and every other hosted experiment waits for it (section 2.9). Condition 9 of the ADR 0042 amendment of 2026-12-28 leaves the programs and actions of a hosted run to this ADR. This amendment admits them for two things and nothing else: the workflow of SA/S-32, started by hand under that amendment, and the test of its scripts with stand-ins. It admits no crate and nothing that is installed.
+
+### Actions
+
+| Action | Pin | Licence | Used for |
+|---|---|---|---|
+| `actions/checkout` | As the other workflows pin it | MIT | Checkout; its token is not kept |
+| `actions/cache/save` | v6.1.0, `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` | MIT | Item (4) of the row only: one attempt to save a harmless file that the job makes itself, in a job of its own with `cache-mode: none`. The attempt is meant to be refused |
+
+The use of `actions/cache/save` here is a test of the refusal and no caching, so it is outside the use that the tool table gives that action. No step restores a cache.
+
+**Why v6.1.0.** The row asks for a pinned version that does not read `ACTIONS_CACHE_MODE`, so that the call really reaches the service, and for the message `cache write denied:`. v6.1.0 is the newest release, does both, and runs on Node 24. The toolkit library reads the variable from version 6.2.0, which no release of the action carried on 2026-12-29. A later move of this pin is another amendment.
+
+### Image programs, for the workflow
+
+Each program is provided by the macOS image of the labels `macos-15`, `macos-26` and `xcode-27`, is not pinned (item 1), and is admitted for the use named here and no other. The shell and the base utilities keep the use that item 1 gives them, and `bash` runs the script of the experiment. Licences are UNVERIFIED (recalled).
+
+| Image program | Licence | Used for |
+|---|---|---|
+| `bash` | GPL (the version on the image) | Runs the script of the experiment |
+| `sudo` | ISC style | Root for the steps of items (1) to (3) that need it, as condition 6 of the ADR 0042 amendment of 2026-12-28 allows |
+| `sw_vers`, `csrutil`, `fdesetup` | Apple, part of macOS | Records the macOS version, `csrutil status` and `fdesetup status` |
+| `dscl` | Apple, part of macOS | Lists the used UIDs, and creates the group and the account `_kxspike` |
+| `launchctl` | Apple, part of macOS | Starts the LaunchDaemons of items (2) and (3) and prints their state |
+| `clang`, with the linker it calls | Apache-2.0 with LLVM exception | Compiles the small programs of the experiment |
+| `codesign` | Apple, part of macOS | Signs those programs ad hoc and reads the CDHash of the genuine one |
+| `log` | Apple, part of macOS | Reads the launch constraint lines of the unified log, for item (3) |
+| `xxd`, `base64` | Vim licence; Apple, part of macOS | Turn the CDHash into the data value of the `SpawnConstraint` |
+
+### The test with stand-ins
+
+`bash` is admitted in the Linux job of the tests of experiment code (amendment of 2026-12-25 on tests of experiment code on Linux) for the test of SA/S-32, which runs the script against stand-ins for every program of the table above. The test also uses the shell utilities that item 1 admits. It reaches no real program of that table, the `sudo` of the runner included.
+
+### Conditions
+
+- Every condition of the ADR 0042 amendment of 2026-12-28 holds for the workflow. A run needs the yes that its condition 3 asks for.
+- The workflow installs nothing and uses no other action.
+- A workflow of any other experiment takes nothing from this amendment.
+
+### Not taken
+
+- **An older version of the cache action.** v5.1.0 also prints the message, and v4.3.0 and v5.0.5 do not. None is needed while the newest release does not read the variable.
+- **A script that calls the cache service itself.** It would have to read the runtime token of the runner, which condition 5 of the ADR 0042 amendment of 2026-12-28 allows only inside an admitted action.
+
+### Evidence
+
+- VERIFIED 2026-12-29: the tag v6.1.0 of `actions/cache` points to the commit above (GitHub API); the release is the latest one, of 2026-06-26, with `node24` and `@actions/cache` 6.1.0 (https://github.com/actions/cache/releases/tag/v6.1.0).
+- VERIFIED 2026-12-29 by reading the built file `dist/save-only/index.js` of that tag: it does not name `ACTIONS_CACHE_MODE`, and it prints the service's `cache write denied:` message as a warning, without failing the step.
+- VERIFIED 2026-12-29: the toolkit's release notes of the cache package give 6.2.0 as the version that reads the variable (https://github.com/actions/toolkit/blob/main/packages/cache/RELEASES.md).
+- VERIFIED 2026-12-29: `SpawnConstraint` in a launchd property list is enforced from macOS 14 (https://developer.apple.com/videos/play/wwdc2023/10266/).
+- UNVERIFIED: that a save under `cache-mode: none` is answered with that message and not with another error (no public log of that case was found); how the constraint behaves with SIP off. The run of SA/S-32 finds both out.
