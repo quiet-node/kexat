@@ -796,7 +796,7 @@ SA/S-32 (IMPLEMENTATION_PLAN section 2) shows what a GitHub-hosted macOS machine
 
 The use of `actions/cache/save` here is a test of the refusal and no caching, so it is outside the use that the tool table gives that action. No step restores a cache.
 
-**Why v6.1.0.** The row asks for a pinned version that does not read `ACTIONS_CACHE_MODE`, so that the call really reaches the service, and for the message `cache write denied:`. v6.1.0 is the newest release, does both, and runs on Node 24. The toolkit library reads the variable from version 6.2.0, which no release of the action carried on 2026-12-29. A later move of this pin is another amendment.
+**Why v6.1.0.** The row asks for a pinned version that does not read `ACTIONS_CACHE_MODE`, so that the call really reaches the service, and for the message `cache write denied:`. v6.1.0 is the newest release, does both, and runs on Node 24. The toolkit library reads the variable from version 6.2.0, and from 5.2.0 in its 5.x line. A later move of this pin is another amendment.
 
 ### Image programs, for the workflow
 
@@ -816,7 +816,7 @@ Each program is provided by the macOS image of the labels `macos-15`, `macos-26`
 
 ### The test with stand-ins
 
-`bash` is admitted in the Linux job of the tests of experiment code (amendment of 2026-12-25 on tests of experiment code on Linux) for the test of SA/S-32, which runs the script against stand-ins for every program of the table above. The test also uses the shell utilities that item 1 admits. It reaches no real program of that table, the `sudo` of the runner included.
+`bash` is admitted in the Linux job of the tests of experiment code (amendment of 2026-12-25 on tests of experiment code on Linux) for the test of SA/S-32, which runs the script against stand-ins for every program of the table above except `bash`. The test also uses the shell utilities that item 1 admits. Apart from `bash` it reaches no real program of that table, the `sudo` of the runner included.
 
 ### Conditions
 
@@ -833,6 +833,6 @@ Each program is provided by the macOS image of the labels `macos-15`, `macos-26`
 
 - VERIFIED 2026-12-29: the tag v6.1.0 of `actions/cache` points to the commit above (GitHub API); the release is the latest one, of 2026-06-26, with `node24` and `@actions/cache` 6.1.0 (https://github.com/actions/cache/releases/tag/v6.1.0).
 - VERIFIED 2026-12-29 by reading the built file `dist/save-only/index.js` of that tag: it does not name `ACTIONS_CACHE_MODE`, and it prints the service's `cache write denied:` message as a warning, without failing the step.
-- VERIFIED 2026-12-29: the toolkit's release notes of the cache package give 6.2.0 as the version that reads the variable (https://github.com/actions/toolkit/blob/main/packages/cache/RELEASES.md).
+- VERIFIED 2026-12-29: the toolkit's release notes of the cache package give 6.2.0 and 5.2.0 as the versions that begin to read the variable (https://github.com/actions/toolkit/blob/main/packages/cache/RELEASES.md).
 - VERIFIED 2026-12-29: `SpawnConstraint` in a launchd property list is enforced from macOS 14 (https://developer.apple.com/videos/play/wwdc2023/10266/).
 - UNVERIFIED: that a save under `cache-mode: none` is answered with that message and not with another error (no public log of that case was found); how the constraint behaves with SIP off. The run of SA/S-32 finds both out.
