@@ -78,6 +78,13 @@ jobs:
           [ "$VISIBILITY" = public ] && [ "$REF" = refs/heads/main ] && [ "${version%%.*}" = "$major" ] ||
             { echo "::error::Refused: visibility $VISIBILITY, ref $REF, macOS $version on the label $LABEL."; exit 1; }
 
+      # The row and the recording rule ask for the state of the machine of this job too.
+      - name: Record the state of the machine
+        run: |
+          sw_vers
+          csrutil status
+          fdesetup status
+
       - name: Make a harmless file
         run: echo 'a harmless value of SA/S-32' > sa-s-32.txt
 
