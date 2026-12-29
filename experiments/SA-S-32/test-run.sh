@@ -29,6 +29,9 @@ echo "$call" >>"$STATE/calls"
 # The case under test makes one call fail.
 # shellcheck disable=SC2053 # a pattern
 [[ $call == $FAIL_CALL ]] && exit 1
+# Or makes it succeed without doing or printing anything.
+# shellcheck disable=SC2053
+[[ $call == $SILENT_CALL ]] && exit 0
 unknown() {
     echo "$call" >>"$MISSING"
     exit 64
@@ -48,6 +51,7 @@ start() { # label
         return 0
     fi
     [ "$kind" != constrained-foreign ] || [ -z "$SECOND_SAYS" ] || tag=$SECOND_SAYS
+    [ "$kind" != constrained-genuine ] || [ -z "$FIRST_SAYS" ] || tag=$FIRST_SAYS
     echo "$tag account=$SAYS_ACCOUNT uid=$(/bin/cat "$STATE/uid")" >"$FAKE$out"
 }
 case $name in
@@ -87,7 +91,7 @@ case $name in
         esac
         ;;
     xxd) /bin/cat ;;
-    base64) /bin/cat >/dev/null; echo 'AAAAAAAAAAAAAAAAAAAAAAAAAAA=' ;;
+    base64) /bin/cat >/dev/null; echo "$DATA" ;;
     cat)
         case ${1:-} in
             /Library/*) exec /bin/cat "$FAKE$1" ;;
@@ -156,7 +160,8 @@ reset() {
     SYSTEM=Darwin ACTIONS=true ENVIRONMENT=github-hosted FAIL_CALL='' NO_RUN='' ID_SAYS='' SAYS_ACCOUNT=_kxspike
     USERS=$'root   0\n_first   450\n' GIDS=$'wheel   0\n_second   451\n'
     CDHASH=0123456789012345678901234567890123456789 LOG_LINE=$ours
-    SECOND_SAYS='' SAME_BUILD='' FAIL_DATE='' NO_TMP=''
+    SECOND_SAYS='' FIRST_SAYS='' SILENT_CALL='' SAME_BUILD='' FAIL_DATE='' NO_TMP=''
+    DATA='AAAAAAAAAAAAAAAAAAAAAAAAAAA='
 }
 run() {
     count=$((count + 1))
@@ -166,7 +171,7 @@ run() {
     : >"$STATE/calls"
     out=$(PATH="$tmp/bin" TMPDIR="${NO_TMP:-$STATE}" GITHUB_ACTIONS="$ACTIONS" RUNNER_ENVIRONMENT="$ENVIRONMENT" \
         STATE="$STATE" FAKE="$FAKE" MISSING="$MISSING" SYSTEM="$SYSTEM" FAIL_CALL="$FAIL_CALL" NO_RUN="$NO_RUN" \
-        ID_SAYS="$ID_SAYS" SAYS_ACCOUNT="$SAYS_ACCOUNT" USERS="$USERS" GIDS="$GIDS" CDHASH="$CDHASH" LOG_LINE="$LOG_LINE" SECOND_SAYS="$SECOND_SAYS" SAME_BUILD="$SAME_BUILD" FAIL_DATE="$FAIL_DATE" \
+        ID_SAYS="$ID_SAYS" SAYS_ACCOUNT="$SAYS_ACCOUNT" USERS="$USERS" GIDS="$GIDS" CDHASH="$CDHASH" LOG_LINE="$LOG_LINE" SECOND_SAYS="$SECOND_SAYS" FIRST_SAYS="$FIRST_SAYS" SILENT_CALL="$SILENT_CALL" DATA="$DATA" SAME_BUILD="$SAME_BUILD" FAIL_DATE="$FAIL_DATE" \
         /bin/bash ./run.sh 2>&1)
     status=$?
 }
@@ -203,6 +208,9 @@ for record in sw_vers csrutil fdesetup; do
     reset; FAIL_CALL="$record *"; run; check "no answer from $record" 1 "REFUSED: no answer from: $record"; untouched "no answer from $record"
 done
 
+for record in sw_vers csrutil fdesetup; do
+    reset; SILENT_CALL="$record *"; run; check "an empty answer from $record" 1 "REFUSED: no answer from: $record"; untouched "an empty answer from $record"
+done
 reset; NO_TMP="$tmp/absent"; run; check 'no temporary folder' 1 'REFUSED: no temporary folder'; untouched 'no temporary folder'
 
 # Every item passes or is recorded.
@@ -231,6 +239,32 @@ reset; FAIL_CALL='sudo -n dscl . -create /Users/_kxspike UniqueID *'; run; check
 reset; ID_SAYS=501; run; check 'id returns another UID' 1 'item 1: FAIL id does not return'
 reset; FAIL_CALL='id *'; run; check 'id gives no answer' 1 'item 1: FAIL id does not return'
 
+reset; USERS=''; run; check 'an empty list of users' 1 'item 1: FAIL the used UIDs'
+reset; FAIL_CALL='dscl . -list /Groups*'; run; check 'the groups are not listed' 1 'item 1: FAIL the used UIDs'
+
+# Every step that changes the machine or prepares it: when one fails, its item says so.
+step() { # wanted verdict, then each call that must lead to it
+    local want=$1 call
+    shift
+    for call in "$@"; do
+        reset; FAIL_CALL=$call; run; check "a failed step: $call" 1 "$want"
+    done
+}
+g='sudo -n dscl . -create /Groups/_kxspike' u='sudo -n dscl . -create /Users/_kxspike'
+step 'item 1: FAIL dscl did not create' "$g" "$g PrimaryGroupID *" "$u" "$u PrimaryGroupID *" "$u UserShell *" "$u NFSHomeDirectory *"
+step 'item 2: FAIL the programs' 'clang *-o */foreign *' 'codesign -f * */foreign' \
+    'sudo -n chown root:wheel */KexatSpike' 'sudo -n chmod 755 */KexatSpike */KexatSpike/out'
+daemon=invalid.kexat.spike.sas32.plist
+step 'item 2: FAIL the daemon was not installed' 'sudo -n cp */genuine */KexatSpike/daemon' 'sudo -n chown root:wheel */KexatSpike/daemon' \
+    'sudo -n chmod 755 */KexatSpike/daemon' "sudo -n cp */$daemon *" "sudo -n chown root:wheel */$daemon" "sudo -n chmod 644 */$daemon"
+step 'item 3: NO RECORD the CDHash was not turned' 'xxd *'
+plist=invalid.kexat.spike.sas32.constraint.plist
+step 'item 3: NO RECORD the daemon with the SpawnConstraint' 'sudo -n cp */genuine */KexatSpike/constrained' \
+    'sudo -n chown root:wheel */KexatSpike/constrained' 'sudo -n chmod 755 */KexatSpike/constrained' \
+    "sudo -n cp */$plist *" "sudo -n chown root:wheel */$plist" "sudo -n chmod 644 */$plist"
+step 'item 3: NO RECORD the foreign program was not put' 'sudo -n cp */foreign */KexatSpike/foreign' \
+    'sudo -n chown root:wheel */KexatSpike/foreign' 'sudo -n chmod 755 */KexatSpike/foreign' 'sudo -n rm -f */out/constrained'
+
 # Item 2.
 for call in 'clang *' 'codesign -f *' 'sudo -n mkdir *' 'sudo -n chown _kxspike:*'; do
     reset; FAIL_CALL=$call; run; check "not prepared: $call" 1 'item 1: PASS' 'item 2: FAIL the programs' 'item 3: NO RECORD the programs'
@@ -249,6 +283,10 @@ no_record() { # name of the case, reason
 }
 reset; CDHASH=abc; no_record 'no CDHash' 'no CDHash'
 reset; FAIL_CALL='base64 *'; no_record 'no plist data' 'the CDHash was not turned'
+reset; DATA=AAAA; no_record 'plist data of the wrong length' 'the CDHash was not turned'
+reset; FIRST_SAYS=other; run
+check 'the constrained program writes an unexpected line, and the state and the log are recorded' 1 \
+    'item 3: NO RECORD the output under the SpawnConstraint is not of the genuine program' 'state = not running' 'Filtering the log data'
 reset; FAIL_CALL='sudo -n launchctl bootstrap system *.constraint.plist'; no_record 'the constrained daemon is not started' 'the daemon with the SpawnConstraint'
 reset; NO_RUN=constrained-genuine; run
 check 'the genuine program does not run, and the state and the log are still recorded' 1 'item 3: NO RECORD the genuine program did not run' \
