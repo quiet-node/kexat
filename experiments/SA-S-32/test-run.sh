@@ -258,7 +258,7 @@ reset; USERS=''; for ((n = 450; n <= 499; n++)); do USERS+="_u$n   $n"$'\n'; don
 run; check 'no free UID' 1 'item 1: FAIL no free UID'
 reset; FAIL_CALL='sudo -n dscl . -create /Users/_kxspike UniqueID *'; run; check 'the account is not created' 1 'item 1: FAIL dscl did not create'
 reset; ID_SAYS=501; run; check 'id returns another UID' 1 'item 1: FAIL id does not return'
-reset; FAIL_CALL='id *'; run; check 'id gives no answer' 1 'item 1: FAIL id does not return'
+reset; FAIL_CALL='id -u *'; run; check 'id gives no answer' 1 'item 1: FAIL id does not return'
 
 reset; USERS=''; run; check 'an empty list of users' 1 'item 1: FAIL the used UIDs'
 reset; FAIL_CALL='dscl . -list /Groups*'; run; check 'the groups are not listed' 1 'item 1: FAIL the used UIDs'
