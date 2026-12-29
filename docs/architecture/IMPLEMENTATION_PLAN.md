@@ -455,7 +455,8 @@ A further exception to what the paragraph above says of the rows of sections 2.3
 
 - **Before the first real secret and the release, not before building:** F3/S3 without its Override part, SA/S-16 and SA/S-17.
 - **Before the courier, its launch and job channel and the core's hand-off of jobs to it, and also before the first real secret:** SA/S-12, F2/S-6 and, where it runs, SA/S-3. Also before the courier: ADR 0057 accepted, and the design review of the certificate verifier and the TLS configuration with no blocking finding. An open timing part (PRD PD-134) does not hold back the courier, only the first real secret and the release.
-- **Before the code they cover:** F5/SP-10 and the F5/SP-11 design pass before `kexat-crypto` and before code that writes or reads a format the design pass reviews; the P0 part of F2/S-5 before the first outside crate enters the product workspace.
+- **Before the code they cover:** F5/SP-10 and the F5/SP-11 design pass before `kexat-crypto` and before product code that writes or reads a format the design pass reviews; F5/SP-10 also before the recovery key codec and the fixed-width encodings in `kexat-wire`; the P0 part of F2/S-5 before the first outside crate enters the product workspace.
+- **Also before the first real secret:** the F5/SP-11 code pass with no blocking finding open, and the test vault removed, so that a new setup makes new keys.
 - **Until all rows of the first two points have passed:** made-up data only; the Kexat programs are installed and started only on a GitHub-hosted machine or in a disposable virtual Mac; and no text promises what these rows test. One exception (PRD OQ-209, decided 2026-12-29): the timing parts of SA/S-12 and SA/S-3, and the 1 ms isolation check of QA/S-3 (not its forced stops, which stay in a virtual Mac), may be measured on the owner's Mac before that, with the finished release candidate installed there (the timing part of SA/S-3 needs no installed Kexat), made-up data only, in the separate test account, and with an approval of its own for each run; none is given yet.
 - **Moved in time or place, with no check dropped:** SA/S-15 and SA/S-18 come before the update path, no later than M7 entry. The T3 exit steps of M3, M4 and M7 run first in a virtual Mac, except the step of AC-32 with real cloud folders, which runs only on T3, and all of them run on T3 before the first real secret. The M2 exit criteria that test only the courier are met with the courier (all three in section 7.4). The CTO session names the commit of the first hosted runs (section 2.9).
 
@@ -487,7 +488,7 @@ A further exception to what the paragraph above says of the rows of sections 2.3
 | SA/S-2 | Not gating 0.1 (work cut or later) | Item 18: parser helper |
 | TM/SP-28 | Not gating 0.1 (work cut or later) | Item 18: parser helper |
 | SA/S-1 | Gates 0.2 only | Item 18: logout lock |
-| F5/SP-11 design pass | Gates 0.1 before `kexat-crypto` and before code that writes or reads a format it reviews (PRD PD-174); for 0.1 (PRD PD-144): keeps its ID and covers its inputs without slot D and the approval statement, which come back before 0.2 | Item 18 |
+| F5/SP-11 design pass | Gates 0.1 before `kexat-crypto` and before product code that writes or reads a format it reviews (PRD PD-174); for 0.1 (PRD PD-144): keeps its ID and covers its inputs without slot D and the approval statement, which come back before 0.2 | Item 18 |
 | F1/SP-4 | Gates 0.2 only | Item 18: marked host |
 | F1/SP-6 | Gates 0.2 only | Item 18: marked host |
 | TM/SP-26 | Gates 0.2 only, with SA/S-19 as its 0.1 gate (ADR 0059 amendment of 2026-12-22, PRD PD-144) | Derived, not named in item 18: storage rollback and hints; ruled with OQ-129 |
@@ -497,7 +498,7 @@ A further exception to what the paragraph above says of the rows of sections 2.3
 | F1/SP-10 | Gates 0.2 only | Item 18: marked host |
 | F1/SP-13 | Gates 0.2 only | Derived, not named in item 18: Touch ID outage |
 | SA/S-6 | Gates 0.2 only | Item 18: marked host |
-| F5/SP-10 | Gates 0.1 before `kexat-crypto` and before code that writes or reads a format that the design pass reviews (PRD PD-174) | Item 18 |
+| F5/SP-10 | Gates 0.1 before `kexat-crypto` and before product code that writes or reads a format that the design pass reviews, and before the recovery key codec and the fixed-width encodings in `kexat-wire` (PRD PD-174) | Item 18 |
 | F3/S4 | Gates 0.2 only: its method is the F1/SP-16 admission rule (unchanged) | Item 18 |
 | F4/S3 | Gates 0.1 before its work package (unchanged) | Item 18 |
 | TR/SP-27 | Not gating 0.1 (work cut or later) | Derived, not named in item 18: ssh-agent labels, later |
@@ -550,7 +551,7 @@ A further exception to what the paragraph above says of the rows of sections 2.3
 | F5/SP-7 | Gates 0.2 only, with SA/S-29 as its 0.1 gate (ADR 0059 amendment of 2026-12-22, PRD PD-144) | Derived, not named in item 18 |
 | SA/S-29 (new) | Gates 0.1 before its work package, in place of F5/SP-7 | ADR 0059 amendment of 2026-12-22 (PRD PD-144): the F5/SP-7 criteria, re-issue included since the amendment of 2026-12-27 (PD-162), plus the earlier-epoch files |
 | TM/SP-23 | Gates 0.1 before its work package; for 0.1 (PRD PD-144): keeps its ID and runs without the app, which comes back before 0.2 | Derived, not named in item 18 |
-| F5/SP-11 code pass | Gates 0.1 before its work package (unchanged) | Item 18 |
+| F5/SP-11 code pass | Gates 0.1 (unchanged), and passes before the first real secret (PRD PD-174) | Item 18 |
 
 Note on F5/SP-4: item 16 moves the copy of the finished backup ciphertext from the app to `kexat` under the owner's user. The row's criteria are not changed here. Under the ADR 0059 amendment of 2026-12-22 (PRD PD-144), F5/SP-4 stays as written and gates 0.2 only, and SA/S-22 carries the 0.1 copy step with the `kexat` copier.
 
