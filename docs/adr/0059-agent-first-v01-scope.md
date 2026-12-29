@@ -6,6 +6,8 @@ Accepted 2026-12-21, by the owner's decision in chat on that date, on every item
 
 Amended 2026-12-26 (see the amendment "segment files in the restore and the staged backup of 0.1"; Proposed): the first backup of a restore holds a new file for each closed log segment that is not a gap, and the last snapshot first writes the segment files that are missing.
 
+Amended 2026-12-29 (see the amendment "building starts before five experiments, and Override is not tested for 0.1"; accepted by the maintainers, PRD PD-174): F3/S3 without its Override part, SA/S-16 and SA/S-17 no longer hold back building but come before the first real secret, the release and every claim that rests on them; SA/S-12 and F2/S-6 come before the courier, and also before the first real secret; F5/SP-10, the design pass of F5/SP-11 and the P0 part of F2/S-5 come before the code that the amendment names; the Override part of F3/S3 is not tested for 0.1, and what a program with that permission can do is a stated limit.
+
 ## Date
 
 2026-12-21
@@ -1882,3 +1884,47 @@ It adds to two amendments of this ADR: the one of 2026-12-22 on restore over a l
 - **Stated cost.** Agents are refused for one start longer. If the core had started less than 10 seconds before, they wait for the rest of that time.
 
 No guard is loosened and no security claim is added.
+
+## Amendment (2026-12-29, PD-174): building starts before five experiments, and Override is not tested for 0.1
+
+Accepted by the maintainers (PRD PD-174). It records the owner's decision in chat on 2026-12-29 and takes effect when the pull request that adds it merges. It applies to 0.1 only; for 0.2 everything stays as written. The text above is kept and is read with this amendment.
+
+**Context.** Item 18 and the ruling "Build gate" put every 0.1 gate of the first wave before all product code. No spike has run. F3/S3, SA/S-16 and SA/S-17 need a virtual Mac and a person in front of it, and SA/S-12 and F2/S-6 test a courier that is not built before milestone M2. What the first three protect is what is stored in the vault, not the code while it is written.
+
+**Decision.** For 0.1:
+
+1. **Three rows no longer hold back code.** F3/S3 without the part of item 2, SA/S-16 and SA/S-17 block no work package and no milestone before the release, M1 entry included. Each of them still has to pass before the first real secret (item 5), before the release, and before any claim that rests on it. "Real secret" is defined in item 5.
+2. **Override is not tested.** F3/S3 has two parts: a program with Full Disk Access, and a program with the System & App Protection Override permission. 0.1 does not need the second part, and neither do the Override cases of the release test MS-17 for AC-56. The first part stays required in full. The second part stays in the row as written and gates 0.2.
+   - **What this means.** If the owner gives a program the Override permission, nobody knows whether that program can list, read, rename or delete the vault's files. The vault key file is one of them (item 2 of the Decision above), and the key file and the database together open the vault and every secret in it, blind keys and authenticator seeds included.
+   - **Where it is said.** SEC 11.3.1 and 11.3.2 carry it as a limit, and every text that states the limits of 0.1 names it.
+   - **If the answer becomes known.** The ruling "Open check on the key file" and the first revisit condition stay. If it turns out before a release that a program with Override can read the key file, the maintainers decide before that release.
+3. **The courier waits for its two rows.** SA/S-12 and F2/S-6 leave the entry condition of M1. Each passes before the work that its Gates cell names is started: the courier (WP-13), its launch and its job channel, and the part of the core that hands jobs to it. This covers the courier parts of M2 as well. The exit criteria of M2 that test only those parts are met when the parts are built, no later than M4 exit. The stop that PRD PD-134 (c) keeps for SA/S-12 stands.
+4. **Three gates stay ahead of the code they cover.**
+   - F5/SP-10 and the design pass of F5/SP-11: before any code of `kexat-crypto`, and before any code that writes or reads a format that the design pass reviews, the vault key file included.
+   - The P0 part of F2/S-5: before the first crate from outside this repository enters the product workspace.
+5. **Until the five rows have passed.** The five are F3/S3 without its Override part, SA/S-16, SA/S-17, SA/S-12 and F2/S-6. Until every one of them has passed:
+   - Kexat holds made-up data only. A real key of an account that was opened only for tests is a real secret, and is not allowed either.
+   - The Kexat programs are installed and started only on a machine that GitHub hosts or in a disposable virtual Mac. A virtual Mac may sit on the owner's Mac under PRD PD-98, but each such use needs an approval of its own, and this decision gives none. Unit tests of pure logic with generated values run where AGENTS.md section 4 allows them.
+   - No text promises any protection that one of the five tests.
+
+   SA/S-12 passes only with its timing part, and PRD PD-134 leaves that part to the installed release candidate on the owner's Mac. So the candidate runs there with made-up data first, as the one exception to the second point, and that run needs its own approval when it is due.
+6. **Order of the first users.** After the five rows have passed, the owner is the first tester, with a few real secrets whose loss would do little harm. The public installer comes after that, once every release gate is met.
+7. **Everything else stays.** Every other gate of 0.1 and every guard is as it was. The rows that section 7.4 of IMPLEMENTATION_PLAN places at the entry of M3 and M7 stay there. No pass criterion changes, and none is dropped except for 0.1 the Override part of item 2.
+
+**Not decided here.** Which TLS provider the courier uses (PRD OQ-111), whether a later macOS release meets a row that names a point release (PRD OQ-145), and how the results of F3/S3 on macOS 15 and 26 are recorded.
+
+**What this changes in earlier texts.** For 0.1, the lines of item 18 on the design-changing gates and on M1 entry, the ruling "Build gate", and the sentence in the consequences of the amendment of 2026-12-22 on open spike rows that the 0.1 build waits for F3/S3 are read with items 1 to 4. "It blocks the work it gates" in the amendment of 2026-12-24 (PRD PD-147) does not hold for the three rows of item 1; that an open row is not passed and blocks the release and its claims does. "Every other Wave 1 row that gates 0.1 keeps its M1 entry condition" in the amendment of 2026-12-22 on the backup and update spikes no longer covers the five rows.
+
+**Options considered.**
+
+- All five rows before all code, as before: rejected by the owner. It gives the earliest warning, but nothing can be built or shown until a person has run three of them by hand.
+- Test the Override part for 0.1 as well: rejected by the owner. It needs macOS 27.3 or later in a virtual Mac.
+- Start with real secrets while the rows are open: not considered. The order of PRD PD-46 (b) stands.
+
+**Security implications.** This loosens when five gates apply, not what they ask. The vault layout and the key file are now built on a base that nobody has seen pass, which the amendment of 2026-12-22 on open spike rows had rejected. The risk is taken in work, not in secrets, because no real secret goes in before the rows pass. The Override limit is new and stays with every user of 0.1. No claim is added. The claim on the vault's files is narrowed: it leaves out a program with that permission (SEC 11.3.1).
+
+**Consequences.** If F3/S3, SA/S-16 or SA/S-17 fails, its row says what happens: the work stops and the question goes to the maintainers. Code that was built by then may have to change, and no real secret goes in meanwhile.
+
+**Evidence.** The owner's decision in chat on 2026-12-29: UNVERIFIED in the repository, since the chat is not in it. Which work each row gates: VERIFIED 2026-12-29 against IMPLEMENTATION_PLAN sections 2.3, 2.4, 2.8, 7.1 and 7.4. That Override exists from macOS 27.3 on: VERIFIED in the amendment of 2026-12-22 on open spike rows.
+
+**Revisit conditions.** One of the five rows fails; the Override part of F3/S3 is run; or 0.2 planning starts.
