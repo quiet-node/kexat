@@ -1,0 +1,237 @@
+#!/bin/bash
+# Runs run.sh of SA/S-32 against stand-ins, on Linux. CI starts it on a GitHub-hosted runner: bash experiments/SA-S-32/test-run.sh
+# It is not run on a development machine (ADR 0042, amendment of 2026-12-25).
+# run.sh gets a PATH that holds one folder: the stand-ins and links to a few programs that only read, compare or make a temporary folder. So the sudo of the runner, and every program of macOS, cannot be reached by name.
+# A green test says nothing about macOS and is no spike result.
+# shellcheck disable=SC2016 # quoted patterns are literal
+set -u
+cd "$(dirname "$0")" || exit 1
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+
+stop() { # what is wrong
+    echo "FAILED: $1"
+    exit 1
+}
+[[ $OSTYPE == linux* ]] || stop 'this test is for Linux'
+# A call by a path, or a change of PATH, would pass the stand-ins by. The two paths left are the first line and the shell of the account.
+! grep -v -e '^#!/bin/bash$' -e 'UserShell /usr/bin/false' run.sh | grep -q -E '/s?bin/|/usr/|PATH=|command -p|(^|[;&| ])exec ' ||
+    stop 'run.sh calls a program by its path or changes PATH'
+
+# ---- The stand-ins ----
+# Files under /Library are kept under $FAKE. A call that no stand-in knows is noted in $MISSING.
+mkdir "$tmp/bin" || stop 'no folder for the stand-ins'
+cat >"$tmp/stand-in" <<'EOS' || stop 'cannot write the stand-in'
+#!/bin/bash
+name=${0##*/}
+call="$name $*"
+echo "$call" >>"$STATE/calls"
+# The case under test makes one call fail.
+# shellcheck disable=SC2053 # a pattern
+[[ $call == $FAIL_CALL ]] && exit 1
+unknown() {
+    echo "$call" >>"$MISSING"
+    exit 64
+}
+# What a start by launchd does: the program writes its line, unless the case says that it does not.
+start() { # label
+    local plist="$FAKE/Library/LaunchDaemons/$1.plist" program out tag
+    { read -r program && read -r out; } < <(/bin/sed -n 's:^<string>\(/Library/.*\)</string>$:\1:p' "$plist")
+    tag=$(/bin/cat "$FAKE$program")
+    local kind=$tag
+    ! /bin/grep -q SpawnConstraint "$plist" || kind=constrained-$tag
+    if [[ " $NO_RUN " == *" $kind "* ]]; then
+        [ "$kind" != constrained-foreign ] || : >"$STATE/refused"
+        return 0
+    fi
+    echo "$tag account=$SAYS_ACCOUNT uid=$(/bin/cat "$STATE/uid")" >"$FAKE$out"
+}
+case $name in
+    uname) echo "$SYSTEM" ;;
+    sw_vers) echo 'ProductVersion: 15.0' ;;
+    csrutil) echo 'System Integrity Protection status: disabled.' ;;
+    fdesetup) echo 'FileVault is Off.' ;;
+    dscl)
+        case $* in
+            '. -list /Users UniqueID') printf '%s' "$USERS" ;;
+            '. -list /Groups PrimaryGroupID') printf '%s' "$GIDS" ;;
+            *) unknown ;;
+        esac
+        ;;
+    id)
+        [ "$*" = '-u _kxspike' ] || unknown
+        [ -f "$STATE/uid" ] || exit 1
+        if [ -n "$ID_SAYS" ]; then echo "$ID_SAYS"; else /bin/cat "$STATE/uid"; fi
+        ;;
+    clang)
+        tag='' out=''
+        while [ $# -gt 0 ]; do
+            case $1 in
+                -DSPIKE_TAG=*) tag=${1#*=\"} tag=${tag%\"} ;;
+                -o) out=$2; shift ;;
+            esac
+            shift
+        done
+        echo "$tag" >"$out"
+        ;;
+    codesign)
+        case $1 in
+            -f) ;;
+            -d) echo "CDHash=$CDHASH" >&2 ;;
+            *) unknown ;;
+        esac
+        ;;
+    xxd) /bin/cat ;;
+    base64) /bin/cat >/dev/null; echo 'AAAAAAAAAAAAAAAAAAAAAAAAAAA=' ;;
+    cat)
+        case ${1:-} in
+            /Library/*) exec /bin/cat "$FAKE$1" ;;
+            '') exec /bin/cat ;;
+            *) unknown ;;
+        esac
+        ;;
+    sleep) ;;
+    log)
+        echo "Filtering the log data using a predicate"
+        [ ! -f "$STATE/refused" ] || printf '%s\n' "$LOG_LINE"
+        ;;
+    launchctl)
+        [ "$1" = print ] || unknown
+        printf '\tstate = not running\n\tprogram = not shown\n'
+        ;;
+    sudo)
+        [ "$1" = -n ] || unknown
+        shift
+        case "$1 ${2:-} ${3:-}" in
+            'dscl . -create') [ "${5:-}" != UniqueID ] || echo "$6" >"$STATE/uid" ;;
+            'mkdir -p /Library/'*) /bin/mkdir -p "$FAKE$3" ;;
+            'chown '* | 'chmod '*) ;;
+            'cp '*' /Library/'*) /bin/cp "$2" "$FAKE$3" ;;
+            'mv -f /Library/'*) [[ $4 == /Library/* ]] || unknown; /bin/mv -f "$FAKE$3" "$FAKE$4" ;;
+            'rm -f /Library/'*) /bin/rm -f "$FAKE$3" ;;
+            'launchctl bootstrap system') label=${4##*/}; start "${label%.plist}" ;;
+            'launchctl kickstart system/'*) start "${3#system/}" ;;
+            *) unknown ;;
+        esac
+        ;;
+    *) unknown ;;
+esac
+EOS
+chmod +x "$tmp/stand-in" || stop 'cannot make the stand-in executable'
+for name in uname sw_vers csrutil fdesetup dscl id clang codesign xxd base64 cat sleep log launchctl sudo; do
+    ln -s "$tmp/stand-in" "$tmp/bin/$name" && [ "$tmp/bin/$name" -ef "$tmp/stand-in" ] || stop "no stand-in: $name"
+done
+for name in grep sed date cmp mktemp; do
+    real=$(command -v "$name") && [[ $real == /* ]] && ln -s "$real" "$tmp/bin/$name" || stop "no link to: $name"
+done
+for name in sudo dscl launchctl; do
+    [ "$(PATH="$tmp/bin" command -v "$name")" = "$tmp/bin/$name" ] || stop "not the stand-in: $name"
+done
+
+# A name with no stand-in and no link is noted, also where the call discards its error text.
+command_not_found_handle() {
+    printf '%s\n' "$1" >>"$MISSING"
+    return 127
+}
+export -f command_not_found_handle
+
+# ---- The cases ----
+failed=0
+count=0
+ours='kernel: AMFI: Launch Constraint Violation (enforcing), launching proc: /Library/Application Support/KexatSpike/constrained'
+# Each case starts from a machine where everything works; "with" changes one thing.
+reset() {
+    SYSTEM=Darwin ACTIONS=true ENVIRONMENT=github-hosted FAIL_CALL='' NO_RUN='' ID_SAYS='' SAYS_ACCOUNT=_kxspike
+    USERS=$'root   0\n_first   450\n' GIDS=$'wheel   0\n_second   451\n'
+    CDHASH=0123456789012345678901234567890123456789 LOG_LINE=$ours
+}
+run() {
+    count=$((count + 1))
+    STATE="$tmp/case$count"
+    FAKE="$STATE/root" MISSING="$STATE/unknown"
+    mkdir -p "$FAKE/Library/LaunchDaemons" || stop 'no folder for the case'
+    : >"$STATE/calls"
+    out=$(PATH="$tmp/bin" TMPDIR="$STATE" GITHUB_ACTIONS="$ACTIONS" RUNNER_ENVIRONMENT="$ENVIRONMENT" \
+        STATE="$STATE" FAKE="$FAKE" MISSING="$MISSING" SYSTEM="$SYSTEM" FAIL_CALL="$FAIL_CALL" NO_RUN="$NO_RUN" \
+        ID_SAYS="$ID_SAYS" SAYS_ACCOUNT="$SAYS_ACCOUNT" USERS="$USERS" GIDS="$GIDS" CDHASH="$CDHASH" LOG_LINE="$LOG_LINE" \
+        /bin/bash ./run.sh 2>&1)
+    status=$?
+}
+check() { # name of the case, wanted status, then each text that the output must hold
+    local name=$1 want=$2 text bad=''
+    shift 2
+    [ "$status" = "$want" ] || bad="status $status, wanted $want"
+    for text in "$@"; do
+        [[ $out == *"$text"* ]] || bad="$bad; no '$text'"
+    done
+    [ ! -e "$MISSING" ] || bad="$bad; calls with no stand-in: $(tr '\n' ' ' <"$MISSING")"
+    if [ -z "$bad" ]; then
+        echo "ok: $name"
+    else
+        echo "FAILED: $name: $bad"
+        printf '%s\n' "$out" | sed 's/^/    /'
+        failed=1
+    fi
+}
+untouched() { # name of the case
+    if grep -q -E '^(sudo|dscl) ' "$STATE/calls"; then
+        echo "FAILED: $1: the machine was changed or read for accounts"
+        failed=1
+    else
+        echo "ok: $1: no call of sudo or dscl"
+    fi
+}
+
+# Refusals.
+reset; ACTIONS=''; run; check 'refused outside GitHub Actions' 1 'REFUSED: not a GitHub Actions job'; untouched 'outside GitHub Actions'
+reset; ENVIRONMENT=self-hosted; run; check 'refused on a self-hosted runner' 1 'REFUSED: not a GitHub-hosted runner'; untouched 'self-hosted runner'
+reset; SYSTEM=Linux; run; check 'refused on another system' 1 'REFUSED: not macOS'; untouched 'another system'
+for record in sw_vers csrutil fdesetup; do
+    reset; FAIL_CALL="$record *"; run; check "no answer from $record" 1 "REFUSED: no answer from: $record"; untouched "no answer from $record"
+done
+
+# Every item passes or is recorded.
+reset; run
+check 'the foreign program runs' 0 'item 1: PASS _kxspike has the UID 452' 'item 2: PASS' \
+    'item 3: RECORDED the genuine program ran, the foreign program ran' 'status: disabled' 'FileVault is Off'
+reset; NO_RUN=constrained-foreign; run
+check 'the foreign program is refused with a sign' 0 'item 2: PASS' \
+    'item 3: RECORDED the genuine program ran, the foreign program was refused' "$ours"
+
+# Item 1.
+reset; FAIL_CALL='dscl . -list /Users*'; run; check 'the users are not listed' 1 'item 1: FAIL the used UIDs' 'item 2: FAIL not attempted' 'item 3: NO RECORD not attempted'
+reset; GIDS=''; run; check 'an empty list of groups' 1 'item 1: FAIL the used UIDs'
+reset; USERS=$'_kxspike   450\n'; run; check 'the account exists already' 1 'item 1: FAIL _kxspike exists already'
+reset; USERS=''; for ((n = 450; n <= 499; n++)); do USERS+="_u$n   $n"$'\n'; done
+run; check 'no free UID' 1 'item 1: FAIL no free UID'
+reset; FAIL_CALL='sudo -n dscl . -create /Users/_kxspike UniqueID *'; run; check 'the account is not created' 1 'item 1: FAIL dscl did not create'
+reset; ID_SAYS=501; run; check 'id returns another UID' 1 'item 1: FAIL id does not return'
+reset; FAIL_CALL='id *'; run; check 'id gives no answer' 1 'item 1: FAIL id does not return'
+
+# Item 2.
+for call in 'clang *' 'codesign -f *' 'sudo -n mkdir *' 'sudo -n chown _kxspike:*'; do
+    reset; FAIL_CALL=$call; run; check "not prepared: $call" 1 'item 1: PASS' 'item 2: FAIL the programs' 'item 3: NO RECORD the programs'
+done
+reset; FAIL_CALL='sudo -n launchctl bootstrap system */invalid.kexat.spike.sas32.plist'; run
+check 'the daemon is not started' 1 'item 2: FAIL the daemon was not installed' 'item 3: RECORDED'
+reset; NO_RUN=genuine; run; check 'the daemon writes nothing' 1 'item 2: FAIL the daemon wrote nothing'
+reset; SAYS_ACCOUNT=root; run; check 'the daemon runs as another account' 1 'item 2: FAIL the daemon does not run as'
+
+# Item 3. Items 1 and 2 pass in each case, and the script still fails.
+no_record() { # name of the case, reason
+    run
+    check "$1" 1 'item 1: PASS' 'item 2: PASS' "item 3: NO RECORD $2"
+}
+reset; CDHASH=abc; no_record 'no CDHash' 'no CDHash'
+reset; FAIL_CALL='base64 *'; no_record 'no plist data' 'the CDHash was not turned'
+reset; FAIL_CALL='sudo -n launchctl bootstrap system *.constraint.plist'; no_record 'the constrained daemon is not started' 'the daemon with the SpawnConstraint'
+reset; NO_RUN=constrained-genuine; no_record 'the genuine program does not run' 'the genuine program did not run'
+reset; FAIL_CALL='sudo -n mv *'; no_record 'the foreign program is not put in place' 'the foreign program was not put'
+reset; NO_RUN=constrained-foreign LOG_LINE=''; no_record 'refused with no sign' 'the foreign program did not run and the log shows no sign'
+reset; NO_RUN=constrained-foreign LOG_LINE='kernel: an unknown message about /Library/Application Support/KexatSpike'
+no_record 'refused with an unknown message' 'the foreign program did not run and the log shows no sign'
+reset; FAIL_CALL='sudo -n launchctl kickstart *'; no_record 'the second start fails with no sign' 'the foreign program did not run'
+reset; FAIL_CALL='launchctl print *'; no_record 'no state from launchctl' 'launchctl print gave no state'
+reset; FAIL_CALL='log *'; no_record 'the log is not read' 'the unified log was not read'
+
+exit "$failed"
