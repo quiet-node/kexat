@@ -125,14 +125,14 @@ item2() {
     prepare || { why='the programs were not built, signed or put in place'; return 1; }
     install_program genuine daemon && start_daemon "$PREFIX.sas32" daemon daemon '' ||
         { why='the daemon was not installed and started'; return 1; }
-    wait_for daemon || { why='the daemon wrote nothing'; return 1; }
+    wait_for daemon || { why='the daemon wrote nothing'; launchd_state "$PREFIX.sas32"; return 1; }
     echo "the daemon wrote: $said"
-    [ "$said" = "genuine account=$ACCOUNT uid=$uid" ] || { why="the daemon does not run as $ACCOUNT"; return 1; }
+    [ "$said" = "genuine account=$ACCOUNT uid=$uid" ] || { why="the daemon did not write the expected line for $ACCOUNT"; launchd_state "$PREFIX.sas32"; return 1; }
 }
 
-# Recorded with no pass or fail. It is NO RECORD where a step failed, the genuine program did not run or wrote another line, or the foreign program did not run and the log shows no enforced violation.
+# Recorded with no pass or fail. It is NO RECORD where a step failed, where the genuine program did not run, where either program wrote another line than expected, or where the foreign program did not run and the log shows no enforced violation that names the constrained program.
 item3() {
-    local label="$PREFIX.sas32.constraint" cdhash data since sign='' ran=''
+    local label="$PREFIX.sas32.constraint" cdhash data since sign='' ran='' other='' unread=''
     [ -n "$prepared" ] || { why='the programs were not built, signed or put in place'; return 1; }
     cdhash=$(codesign -d -vvv "$work/genuine" 2>&1 | sed -n 's/^CDHash=\([0-9a-f]\{40\}\)$/\1/p') && [ ${#cdhash} -eq 40 ] ||
         { why='no CDHash of the genuine program'; return 1; }
@@ -140,11 +140,11 @@ item3() {
         { why='the CDHash was not turned into plist data'; return 1; }
     since=$(date '+%Y-%m-%d %H:%M:%S') || { why='no start time for the log'; return 1; }
     install_program genuine constrained && start_daemon "$label" constrained constrained "$data" ||
-        { why='the daemon with the SpawnConstraint was not installed and started'; return 1; }
+        { why='the daemon with the SpawnConstraint was not installed and started'; launchd_state "$label"; constraint_lines "$since"; return 1; }
     wait_for constrained ||
         { why='the genuine program did not run under the SpawnConstraint'; launchd_state "$label"; constraint_lines "$since"; return 1; }
     [ "$said" = "genuine account=$ACCOUNT uid=$uid" ] ||
-        { why="the output under the SpawnConstraint is not of the genuine program: $said"; launchd_state "$label"; constraint_lines "$since"; return 1; }
+        { why="the output under the SpawnConstraint is not the expected line: $said"; launchd_state "$label"; constraint_lines "$since"; return 1; }
     echo "the genuine program wrote: $said"
 
     # A move gives the path a new file. Writing into the old one could be refused for its cached signature, not for the constraint.
@@ -157,27 +157,26 @@ item3() {
     sudo -n launchctl kickstart "system/$label"
     echo "launchctl kickstart ended with status $?"
     if wait_for constrained; then
-        echo "the foreign program wrote: $said"
-        [ "$said" = "foreign account=$ACCOUNT uid=$uid" ] || { why='the output after the second start is not of the foreign program'; return 1; }
-        ran=1
+        echo "after the second start the output is: $said"
+        if [ "$said" = "foreign account=$ACCOUNT uid=$uid" ]; then ran=1; else other=1; fi
     fi
     # The state is recorded and decides nothing: the output of launchctl has no fixed format.
     launchd_state "$label"
     sleep 5 # the unified log is written with a delay
-    if constraint_lines "$since"; then
-        # A refusal counts only when an enforced violation names the program that the constraint is on.
-        sign=$(grep -F 'AMFI: Launch Constraint Violation (enforcing)' <<<"$lines" | grep -F "$ROOT/constrained")
-    elif [ -z "$ran" ]; then
+    constraint_lines "$since" || unread=1
+    if [ -n "$other" ]; then
+        why="the output after the second start is not the expected line: $said"
+        return 1
+    elif [ -n "$ran" ]; then
+        why='the genuine program ran, the foreign program ran'
+    elif [ -n "$unread" ]; then
         why='the unified log was not read'
         return 1
-    fi
-    if [ -n "$ran" ]; then
-        why='the genuine program ran, the foreign program ran'
-    elif [ -n "$sign" ]; then
-        why='the genuine program ran, the foreign program was refused and the log shows the violation'
     else
-        why='the foreign program did not run and the log shows no sign of a refusal'
-        return 1
+        # A refusal counts only when an enforced violation names the program that the constraint is on.
+        sign=$(grep -F 'AMFI: Launch Constraint Violation (enforcing)' <<<"$lines" | grep -F "$ROOT/constrained")
+        [ -n "$sign" ] || { why='the foreign program did not run and the log shows no sign of a refusal'; return 1; }
+        why='the genuine program ran, the foreign program was refused and the log shows the violation'
     fi
 }
 
