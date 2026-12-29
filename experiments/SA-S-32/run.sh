@@ -164,7 +164,7 @@ item3() {
     sleep 5 # the unified log is written with a delay
     if constraint_lines "$since"; then
         # A refusal counts only when an enforced violation names the program that the constraint is on.
-        sign=$(grep -F 'AMFI: Launch Constraint Violation' <<<"$lines" | grep -v -F 'not enforcing' | grep -F "$ROOT/constrained")
+        sign=$(grep -F 'AMFI: Launch Constraint Violation (enforcing)' <<<"$lines" | grep -F "$ROOT/constrained")
     elif [ -z "$ran" ]; then
         why='the unified log was not read'
         return 1
