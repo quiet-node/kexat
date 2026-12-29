@@ -252,6 +252,6 @@ Accepted by the maintainers (PRD PD-174). It records the owner's decision in cha
 - **What it does not cover.** A second run after a failed one, any other row, and any run on the owner's Mac or in a virtual Mac. Each of these needs a yes of its own under the rules above.
 - **Unchanged.** Every other condition of a hosted run, SA/S-32 before the runs that wait for it, and every pass criterion.
 - **When the design pass is due.** For 0.1, F5/SP-11 (the internal review of the design) has to have no open blocking finding before the code that the ADR 0059 amendment of 2026-12-29, item 4, names. A blocking finding still blocks build and release.
-- **Security implications.** If the item on naming the commit is accepted, the owner no longer sees the exact commit before these four runs start. The runs hold generated values only, and conditions 4 to 9 still bind them. No security claim changes.
+- **Security implications.** If the item on naming the commit is accepted, the owner no longer sees the exact commit before these four runs start. The runs hold only values generated for the run or published test values, and conditions 4 to 9 still bind them. No security claim changes.
 - **Evidence.** The owner's decision in chat on 2026-12-29: UNVERIFIED in the repository, since the chat is not in it.
 - **Revisit.** One of the four runs breaks a condition of a hosted run.
