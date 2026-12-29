@@ -130,7 +130,7 @@ item2() {
     [ "$said" = "genuine account=$ACCOUNT uid=$uid" ] || { why="the daemon does not run as $ACCOUNT"; return 1; }
 }
 
-# Recorded with no pass or fail. It fails only when there is nothing to record.
+# Recorded with no pass or fail. It is NO RECORD where a step failed, the genuine program did not run or wrote another line, or the foreign program did not run and the log shows no enforced violation.
 item3() {
     local label="$PREFIX.sas32.constraint" cdhash data since sign='' ran=''
     [ -n "$prepared" ] || { why='the programs were not built, signed or put in place'; return 1; }
@@ -141,8 +141,10 @@ item3() {
     since=$(date '+%Y-%m-%d %H:%M:%S') || { why='no start time for the log'; return 1; }
     install_program genuine constrained && start_daemon "$label" constrained constrained "$data" ||
         { why='the daemon with the SpawnConstraint was not installed and started'; return 1; }
-    wait_for constrained && [ "$said" = "genuine account=$ACCOUNT uid=$uid" ] ||
+    wait_for constrained ||
         { why='the genuine program did not run under the SpawnConstraint'; launchd_state "$label"; constraint_lines "$since"; return 1; }
+    [ "$said" = "genuine account=$ACCOUNT uid=$uid" ] ||
+        { why="the output under the SpawnConstraint is not of the genuine program: $said"; launchd_state "$label"; constraint_lines "$since"; return 1; }
     echo "the genuine program wrote: $said"
 
     # A move gives the path a new file. Writing into the old one could be refused for its cached signature, not for the constraint.

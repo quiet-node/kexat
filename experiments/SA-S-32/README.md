@@ -43,7 +43,7 @@ Copied exactly from the plan row, not widened or softened (AGENTS.md section 6; 
 ### Steps
 
 1. The maintainers say yes to the row, naming the commit of `main`.
-2. An owner login starts the workflow by hand on `main`: `gh workflow run experiment-sa-s-32.yml --ref main`. It takes no input.
+2. An owner login starts the workflow by hand on `main`: `gh workflow run experiment-sa-s-32.yml --ref main`. It takes no input. A separate change adds that workflow, because a harness path cannot travel with an experiment (AGENTS.md section 12).
 3. In each `items` job, on each label, the script records `sw_vers`, `csrutil status` and `fdesetup status`. Then it does the following.
    1. Item (1): it creates the group and the account `_kxspike` with a UID from 450 to 499 that neither a user nor a group has, and asks `id -u _kxspike`.
    2. Item (2): it builds both programs, signs them ad hoc under `invalid.kexat.spike`, installs the genuine one under `/Library/Application Support/KexatSpike/`, starts it as a LaunchDaemon of `_kxspike`, and reads what it wrote.
