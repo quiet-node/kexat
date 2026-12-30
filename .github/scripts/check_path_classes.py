@@ -605,15 +605,17 @@ def check_floor(rules):
 
 
 def check_codeowners(rules, lines):
-    """Report paths where CODEOWNERS and the table disagree on approval."""
+    """Report paths where CODEOWNERS and the table disagree on approval, and packages that CODEOWNERS does not list.
+
+    A marked row under crates/ needs an owned line of its package or of a place inside it that covers the row.
+    The catch-all line and a line for all of crates/ gate a package too, so neither shows that the file lists it.
+    """
     errors = []
-    # The catch-all line gates a package too, so only a line by name shows that the file lists it.
-    listed = {line.pattern.text for line in lines if line.owned}
-    errors += [
-        f"{CODEOWNERS_PATH}: the table marks {rule.pattern.text} for maintainer approval, so it needs its own line"
-        for rule in rules
-        if rule.approval and rule.pattern.text.startswith("/crates/") and rule.pattern.text not in listed
-    ]
+    listed = [line.pattern for line in lines if line.owned and line.pattern.kind == "anchored" and len(line.pattern.segments) > 1]
+    for rule in rules:
+        pattern = rule.pattern
+        if rule.approval and pattern.kind == "anchored" and pattern.segments[0] == "crates" and not any(_covers(line, pattern.segments) for line in listed):
+            errors.append(f"{CODEOWNERS_PATH}: the table marks {pattern.text} for maintainer approval, so it needs a line of its package")
     patterns = [r.pattern for r in rules] + [line.pattern for line in lines]
     all_probes = probes(patterns)
     for segs in all_probes:
