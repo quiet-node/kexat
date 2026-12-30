@@ -141,6 +141,8 @@ Read with ADR 0044 and ADR 0045. The storage design is unchanged: one SQLCipher 
 
 **Status of this amendment: Proposed.** It decides nothing: OQ-109 stays open in PRD section 21 until the ADR 0042 review and the maintainers rule. Until then the text above stands unchanged.
 
+*Note (2026-12-30).* The ADR 0042 review meant here is the cryptography record on the pull request that carries the ruling. That pull request merges before the design pass of F5/SP-11 starts (ADR 0042, amendment of 2026-12-30, item 1).
+
 **Context.** This ADR seals each item version with ChaCha20-Poly1305 under K_val and a random 12-byte nonce. ADR 0045 and ADR 0051 rule 2 repeat that rule, and ADR 0045 gives it to the inner slot D wrap (ADR 0008) too. The ADR 0016 amendment of 2026-12-22 (Proposed, Decision 3) gives it to the K_val wrap under K_bk as well, until OQ-109 is ruled. RFC 8439 says such a nonce must not be randomly generated. This amendment gives fresh evidence, the collision arithmetic, the options and a recommendation. No code and no sealed data exist, so no option needs a data migration today.
 
 **Evidence.**

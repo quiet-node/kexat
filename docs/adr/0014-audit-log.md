@@ -353,7 +353,7 @@ The content of this amendment is Proposed. It extends the list "Reason code" of 
 
 One entry covers all files that the owner confirmed together, and it is committed before the first one goes. Like type 42 it has no caller, record, version, place or agent text. It is a type of its own, because type 42 stands for a kept set with its mark, and here there is neither.
 
-*Note (2026-12-30, Proposed).* The event types 43 and 44 are assigned to nothing. A verifier refuses them like every value outside the table. The vectors of the byte-layout amendment of 2026-12-22 gain one entry for each of the types 39 to 42 and 45, and the refusal of 43, 44 and 46, which is the one past the last.
+*Note (2026-12-30, Proposed).* The event types 43 and 44 are assigned to nothing. A verifier refuses them like every value outside the table. The vectors of the byte-layout amendment of 2026-12-22 gain one entry for each of the types 39 to 42 and 45, and the refusal of 43, 44 and 46, which is the one past the last. If the amendment that adds one of these types is rejected, that type is refused too and has no entry.
 
 ## Amendment (2026-12-28): when a segment file is written (Proposed)
 
