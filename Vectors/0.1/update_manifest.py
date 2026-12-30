@@ -74,6 +74,8 @@ TIME = 1_798_588_800
 # Made-up bytes that stand for public keys: this program checks no signature.
 KEY, OTHER_KEY = made_up(0x10, HASH_SIZE), made_up(0x50, HASH_SIZE)
 CORE = Core(KEY, 5, TIME - 900_000, (TIME + 3_600, 0), Mark(KEY, 8, TIME - 86_400))
+# The key of the build with one bit changed, in its first and in its last byte: the whole key counts.
+FIRST_BYTE_KEY, LAST_BYTE_KEY = bytes([KEY[0] ^ 1]) + KEY[1:], KEY[:-1] + bytes([KEY[-1] ^ 1])
 FILE_HASH = made_up(0xA0, HASH_SIZE)
 
 
@@ -182,6 +184,10 @@ def _add_accepted(document: Document) -> None:
         ("mark: first install", pack(), replace(CORE, stored_mark=None)),
         ("mark: a stored mark of another key, with higher values", pack(),
          replace(CORE, stored_mark=Mark(OTHER_KEY, 900, TIME + 900))),
+        ("mark: a stored mark whose key differs in the first byte only, with higher values", pack(),
+         replace(CORE, stored_mark=Mark(FIRST_BYTE_KEY, 900, TIME + 900))),
+        ("mark: a stored mark whose key differs in the last byte only, with higher values", pack(),
+         replace(CORE, stored_mark=Mark(LAST_BYTE_KEY, 900, TIME + 900))),
         ("mark: higher build number, equal issue time", pack(), replace(CORE, stored_mark=Mark(KEY, 9, TIME))),
         ("mark: equal build number, later issue time", pack(), replace(CORE, stored_mark=Mark(KEY, 10, TIME - 1))),
         ("mark: higher build number, later issue time", pack(), replace(CORE, stored_mark=Mark(KEY, 9, TIME - 1))),
@@ -335,14 +341,18 @@ def _add_not_made(document: Document) -> None:
         "every refusal with manifest_helper", "The helper job reads the manifest in 0.2. In 0.1 the core reads it."
     )
     core = "It is a test of the running core and has no bytes to compare."
+    document.not_made(
+        "a stored mark that is missing although an earlier start had written it",
+        "What the core does then is open (PRD OQ-189). A stored_mark of null stands for a first install only.",
+    )
     document.not_made("the newest accepted manifest stays as it is after every refusal", core)
     document.not_made("a write of the mark that fails (manifest_mark), before and after its rename", core)
     document.not_made("kexat update refuses while the core holds no accepted manifest of the mark", core)
     document.not_made(
         "the signing step refuses each body that fails step 1, 3, 4 or 5 (a), and an issue time 86,401 seconds ahead of"
         " its own clock",
-        "It is a test of the release tool. The bodies are the refusals of this file with any error other than"
-        " manifest_time_ahead, manifest_below_running, manifest_older_build and manifest_older_time.",
+        "It is a test of the release tool. The bodies are the refusals of this file that have bytes and any"
+        " error other than manifest_time_ahead, manifest_below_running, manifest_older_build and manifest_older_time.",
     )
 
 

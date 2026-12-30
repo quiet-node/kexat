@@ -194,6 +194,8 @@ def _add_sets(document: Document) -> None:
     add("a login and an API key with every field that their kinds allow", FULL_LOGIN | versioned, FULL_KEY | versioned)
     add("a login with no optional field and an API key with only its export item id absent",
         BARE_LOGIN, KEY_WITHOUT_ID | versioned)
+    add("a login with no optional field and an API key with neither an export item id nor an expected version id",
+        BARE_LOGIN, KEY_WITHOUT_ID)
     order = add("two rows", FULL_LOGIN, KEY_WITHOUT_ID)
     if order == add("the same two rows in the other order", KEY_WITHOUT_ID, FULL_LOGIN):
         raise AssertionError("the order of the rows does not change the digest")
@@ -288,12 +290,16 @@ def _add_limits(document: Document) -> None:
                     {"row": row, "changed": _filled_by(path, size)},
                 )
     exported_host = ("exported", "host", "host")
-    for host in ("x", LONGEST_HOST):
+    # One label of 253 bytes is no stored host, but the set takes it as the file gives it.
+    for host, form in (("x", ""), (LONGEST_HOST, ""), ("x" * 253, " in one label")):
         values = {"rows": [_with(KEY_WITHOUT_ID, exported_host, host)]}
-        document.vector(f"exported host of {_bytes(len(host))}", IMPORT_SET, values,
+        document.vector(f"exported host of {_bytes(len(host))}{form}", IMPORT_SET, values,
                         digest=sha256(IMPORT_SET.build(values)))
-    for host, check in (("", "under_length_minimum"), (LONGEST_HOST + "d", "over_length_cap")):
-        document.refuse_values(f"exported host of {_bytes(len(host))}", check, IMPORT_SET,
+    for host, form, check in (
+        ("", "", "under_length_minimum"), (LONGEST_HOST + "d", "", "over_length_cap"),
+        ("x" * 254, " in one label", "over_length_cap"),
+    ):
+        document.refuse_values(f"exported host of {_bytes(len(host))}{form}", check, IMPORT_SET,
                                {"rows": [_with(KEY_WITHOUT_ID, exported_host, host)]})
     text = "\u00e9" * (CAP // 2) + "x"
     _refuse_both(document, "name of 65,537 bytes in 32,769 characters", "over_length_cap",
