@@ -260,6 +260,84 @@ def hermetic_env():
     return env
 
 
+# The eight checks are one template: one condition and time limit, the two commits, the script as the base commit has it and its call.
+CHECK_STEP = """\
+      - name: {name}
+        if: ${{{{ !cancelled() && steps.python.outcome == 'success' }}}}
+        timeout-minutes: 5
+        env:
+{event}          BASE: ${{{{ needs.range.outputs.base }}}}
+          HEAD: ${{{{ needs.range.outputs.head }}}}
+          SCRIPT: .github/scripts/{script}
+        run: |
+{guard}          if ! git cat-file -e "$BASE^{{commit}}" || ! git cat-file -e "$HEAD^{{commit}}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          if git cat-file -e "$BASE:$SCRIPT" 2>/dev/null; then
+            echo "Running $SCRIPT as the base commit $BASE has it."
+            git cat-file blob "$BASE:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          else
+            echo "Running $SCRIPT as the head commit $HEAD has it: the file is absent at the base commit (first introduction)."
+            git cat-file blob "$HEAD:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          fi
+          module=.github/scripts/log_text.py
+          from="$BASE"
+          git cat-file -e "$BASE:$module" 2>/dev/null || from="$HEAD"
+          if [ "$from" = "$BASE" ] && ! git cat-file -e "$BASE:$SCRIPT" 2>/dev/null && [ "$(git rev-parse --verify -q "$BASE:$module")" != "$(git rev-parse --verify -q "$HEAD:$module")" ]; then
+            echo "::error::$SCRIPT is not in the base commit, and $module differs between the base and the head commit: merge the change of the module first, or take the base branch in."
+            exit 1
+          fi
+          echo "Taking $module as the commit $from has it."
+          git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
+          python3 -I "$RUNNER_TEMP/check.py" {call}
+"""
+BOTH = '"$BASE" "$HEAD"'
+PR_GUARD = """\
+          if [ "$EVENT" != pull_request ]; then
+            echo "A push to main has no pull request description to check."
+            exit 0
+          fi
+"""
+CHECKS = (
+    ("Check that a harness change stands alone", "harness_paths.py", BOTH),
+    ("Check commit messages and sign-offs", "check_commits.py", BOTH),
+    ("Scan the added lines and messages for secrets", "check_secrets.py", BOTH),
+    ("Lint the added lines", "lint_text.py", BOTH),
+    ("Check the pull request description and class", "check_pr_body.py", '"$GITHUB_EVENT_PATH" ' + BOTH),
+    ("Check that no gate evidence is removed or weakened", "check_gate_evidence.py", BOTH),
+    ("Check the workflows and the Keel pin", "check_workflows.py", '"$HEAD"'),
+    ("Check that every entry is a regular file", "check_file_modes.py", '"$HEAD"'),
+)
+# The checkout and the Python assert have no condition: every check reads the checkout, and its condition reads the assert's outcome.
+CHECKS_JOB = (
+    "    name: checks\n    needs: range\n    runs-on: ubuntu-24.04\n    timeout-minutes: 45\n    steps:\n"
+    + FIRST_STEPS.replace("      - name: Assert the python3 version\n", "      - name: Assert the python3 version\n        id: python\n")
+    + "".join(
+        CHECK_STEP.format(
+            name=name,
+            script=script,
+            call=call,
+            event="          EVENT: ${{ github.event_name }}\n" if script == "check_pr_body.py" else "",
+            guard=PR_GUARD if script == "check_pr_body.py" else "",
+        )
+        for name, script, call in CHECKS
+    )
+).rstrip("\n")
+
+
+# The one required check of the branch rules. Without "if: always()" GitHub would skip it when a needed job fails, and a skipped check counts as passed.
+REQUIRED_JOB = """\
+    name: required
+    if: always()
+    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, rust]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every needed job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          jq -e 'length == 7 and all(. == "success")' <<< "$RESULTS\""""
+
 ENV = hermetic_env()
 
 
@@ -544,6 +622,13 @@ class HarnessTest(unittest.TestCase):
         self.assertIn("experiment-tests", needs)
         self.assertEqual(sorted([*needs, "required"]), sorted(names))
         self.assertIn(f"jq -e 'length == {len(needs)} and all(. == \"success\")'", required)
+        self.assertEqual(re.sub(r"(?m)^(?: {0,6}#[ -~]*| *)\n", "", required).rstrip("\n"), REQUIRED_JOB)
+
+    def test_the_checks_job_holds_these_lines_alone(self):
+        """Anything more or less could hide a check or take away its weight: a condition, continue-on-error, a shell, a right of the job or another script."""
+        lines = re.sub(r"(?m)^(?: {0,6}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
+        job = re.split(r"\n  (?=[^\s#])", lines.split("\n  checks:\n")[1])[0]
+        self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), CHECKS_JOB)
 
     def test_the_jobs_of_the_experiment_code_hold_these_lines_alone(self):
         # A comment or a blank line does not end a YAML mapping. Inside a script "#" may be no comment, so only a line above that depth goes.
