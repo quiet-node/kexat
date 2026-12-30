@@ -231,6 +231,7 @@ def lock(root):
     read(root, f"{folder}/Cargo.lock")  # A symbolic link in its place stops the job.
     lock_file.unlink(missing_ok=True)  # Cargo would keep the comment lines at the top of the old file.
     variables = {name: value for name, value in crates.variables("x86_64-unknown-linux-gnu", version).items() if name in ("PATH", "HOME", "CARGO_HOME", "RUSTUP_TOOLCHAIN")}
+    variables["CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE"] = "21 days"  # The waiting time of the settings file that is deleted (ADR 0054, amendment of 2026-12-30, items 8 and 12).
     environment, manifest = install(variables), ["--manifest-path", f"{folder}/Cargo.toml"]
     run(["cargo", "generate-lockfile", *manifest], environment)
     for package, new in updates:

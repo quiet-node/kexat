@@ -531,7 +531,7 @@ class Jobs(unittest.TestCase):
         home = str(self.top / "home")
         for _, environment, folder in commands:
             environment.pop("LC_CTYPE", None)  # Python itself sets it in the stand-in when no locale is given.
-            self.assertEqual(environment, {"PATH": f"{home}/.cargo/bin:/usr/bin:/bin", "HOME": home, "CARGO_HOME": f"{temporary}/cargo-home", "RUSTUP_TOOLCHAIN": "1.100.1"})
+            self.assertEqual(environment, {"PATH": f"{home}/.cargo/bin:/usr/bin:/bin", "HOME": home, "CARGO_HOME": f"{temporary}/cargo-home", "RUSTUP_TOOLCHAIN": "1.100.1", "CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE": "21 days"})
             self.assertEqual(folder, str(self.root))
             self.assertIn("".join(f"  {name}={value}\n" for name, value in environment.items()), output)
         written = "generated\ncc@1.2.60 --precise 1.2.50\nring@0.17.15 --precise 0.17.14\n"
