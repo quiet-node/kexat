@@ -36,4 +36,4 @@ See [SECURITY.md](SECURITY.md) to report a vulnerability and [CONTRIBUTING.md](C
 
 ## Licence
 
-[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0).
+[GNU Affero General Public License, version 3 only](LICENSE) (SPDX `AGPL-3.0-only`).
