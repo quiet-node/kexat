@@ -20,6 +20,7 @@ import version_payload
 import current_file
 import policy_digest
 import log_entry
+import import_set
 from codec import Document
 from plain_text import prove_guards
 
@@ -35,6 +36,7 @@ MODULES = (
     current_file,
     policy_digest,
     log_entry,
+    import_set,
 )
 
 
