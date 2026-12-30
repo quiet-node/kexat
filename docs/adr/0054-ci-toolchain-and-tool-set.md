@@ -872,7 +872,7 @@ The amendment of 2026-12-24 admits the C compiler of the image as the linker of 
 
 **Context.** The amendment of 2026-12-27 on the crate list let the lock-file job take the folder `third_party/crypto-crates/lock/`. The one run it was written for has been made, and its result is in the [audit record](../../third_party/crypto-crates/AUDIT.md). The folder holds the manifest of another workspace, which ADR 0013 does not allow there. `check-allowlist` (ticket #510) will refuse it for that reason.
 
-**Decision.** The amendment of 2026-12-27 "the lock-file job also writes the lock file of the crate list" no longer applies, and the folder is deleted. The job takes the folders of F2/S-6 and SA/S-12 only. The option in the workflow, `LOCK_ONLY` and `check_list_manifest` in the script, and the tests that belong only to them are removed in a harness pull request right after this one. Until then the option finds no manifest and the job stops.
+**Decision.** The amendment of 2026-12-27 "the lock-file job also writes the lock file of the crate list" no longer applies, and the folder is deleted in a pull request of its own right after this one. The job takes the folders of F2/S-6 and SA/S-12 only. The option in the workflow, `LOCK_ONLY` and `check_list_manifest` in the script, and the tests that belong only to them are removed in a harness pull request after that. Until then the option finds no manifest and the job stops.
 
 **Not taken.** A record that allows the folder: `check-allowlist` would need an exception for a second workspace, for a run that nobody plans to repeat.
 
