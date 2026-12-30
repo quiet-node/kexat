@@ -1,0 +1,207 @@
+{
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
+ "sources": [
+  "ADR 0013, amendment of 2026-12-22 (byte layout of the value seal), items 2, 3 and 5",
+  "ADR 0013, amendment of 2026-12-30 (XChaCha20-Poly1305 with a random 24-byte nonce)"
+ ],
+ "vectors": [
+  {
+   "name": "associated data",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "item_id": "101112131415161718191a1b1c1d1e1f",
+    "version_id": "505152535455565758595a5b5c5d5e5f",
+    "format_byte": 2
+   },
+   "bytes": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02"
+  },
+  {
+   "name": "associated data with another vault_id",
+   "inputs": {
+    "vault_id": "0102030405060708090a0b0c0d0e0f10",
+    "item_id": "101112131415161718191a1b1c1d1e1f",
+    "version_id": "505152535455565758595a5b5c5d5e5f",
+    "format_byte": 2
+   },
+   "bytes": "6974656d2d7061796c6f61642f7631000102030405060708090a0b0c0d0e0f10101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02"
+  },
+  {
+   "name": "associated data with another item_id",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "item_id": "0102030405060708090a0b0c0d0e0f10",
+    "version_id": "505152535455565758595a5b5c5d5e5f",
+    "format_byte": 2
+   },
+   "bytes": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f0102030405060708090a0b0c0d0e0f10505152535455565758595a5b5c5d5e5f02"
+  },
+  {
+   "name": "associated data with another version_id",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "item_id": "101112131415161718191a1b1c1d1e1f",
+    "version_id": "0102030405060708090a0b0c0d0e0f10",
+    "format_byte": 2
+   },
+   "bytes": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f0102030405060708090a0b0c0d0e0f1002"
+  },
+  {
+   "name": "inputs of a seal of 3 bytes",
+   "key": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+   "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+   "associated_data": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02",
+   "plaintext": "616263",
+   "stored_size": 44
+  },
+  {
+   "name": "inputs of a seal of no byte",
+   "key": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+   "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+   "associated_data": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02",
+   "plaintext": "",
+   "stored_size": 41
+  },
+  {
+   "name": "inputs of a seal of 1,048,576 bytes",
+   "key": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+   "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+   "associated_data": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02",
+   "plaintext": {
+    "rule": "1,048,576 bytes 0x00.",
+    "size": 1048576,
+    "sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58"
+   },
+   "stored_size": 1048617
+  },
+  {
+   "name": "parts of a stored form with a ciphertext of 3 bytes (ciphertext and tag are made up and do not verify)",
+   "bytes": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf010203f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+   "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+   "ciphertext": "010203",
+   "tag": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+  },
+  {
+   "name": "parts of a stored form with a ciphertext of no byte (ciphertext and tag are made up and do not verify)",
+   "bytes": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+   "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+   "ciphertext": "",
+   "tag": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+  },
+  {
+   "name": "the longest stored form",
+   "bytes": {
+    "rule": "The 25 bytes before the ciphertext of the vectors above, 1,048,576 bytes 0x00, the 16 bytes of their tag.",
+    "size": 1048617,
+    "sha256": "b87dfc3e6965522069564bb96daf135687c2450828faef7de5f5df6a7a064f76"
+   }
+  }
+ ],
+ "refusals": [
+  {
+   "name": "a zero vault_id",
+   "inputs": {
+    "vault_id": "00000000000000000000000000000000",
+    "item_id": "101112131415161718191a1b1c1d1e1f",
+    "version_id": "505152535455565758595a5b5c5d5e5f",
+    "format_byte": 2
+   },
+   "bytes": "6974656d2d7061796c6f61642f76310000000000000000000000000000000000101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02",
+   "refused_by": "zero_identifier"
+  },
+  {
+   "name": "a zero item_id",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "item_id": "00000000000000000000000000000000",
+    "version_id": "505152535455565758595a5b5c5d5e5f",
+    "format_byte": 2
+   },
+   "bytes": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f00000000000000000000000000000000505152535455565758595a5b5c5d5e5f02",
+   "refused_by": "zero_identifier"
+  },
+  {
+   "name": "a zero version_id",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "item_id": "101112131415161718191a1b1c1d1e1f",
+    "version_id": "00000000000000000000000000000000",
+    "format_byte": 2
+   },
+   "bytes": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f0000000000000000000000000000000002",
+   "refused_by": "zero_identifier"
+  },
+  {
+   "name": "a plaintext of 1,048,577 bytes",
+   "plaintext": {
+    "rule": "1,048,577 bytes 0x00.",
+    "size": 1048577,
+    "sha256": "2cb74edba754a81d121c9db6833704a8e7d417e5b13d1a19f4a52f007d644264"
+   },
+   "refused_by": "plaintext_cap"
+  },
+  {
+   "name": "format byte 0x00",
+   "bytes": "00c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+   "refused_by": "seal_format"
+  },
+  {
+   "name": "format byte 0x01",
+   "bytes": "01c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+   "refused_by": "seal_format"
+  },
+  {
+   "name": "format byte 0x03",
+   "bytes": "03c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+   "refused_by": "seal_format"
+  },
+  {
+   "name": "a form of 40 bytes that begins with 0x01",
+   "bytes": "01c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedff0f1f2f3f4f5f6f7f8f9fafbfcfdfe",
+   "refused_by": "seal_length"
+  },
+  {
+   "name": "a stored form of 40 bytes",
+   "bytes": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedff0f1f2f3f4f5f6f7f8f9fafbfcfdfe",
+   "refused_by": "seal_length"
+  },
+  {
+   "name": "a stored form of 1 byte",
+   "bytes": "02",
+   "refused_by": "seal_length"
+  },
+  {
+   "name": "no byte",
+   "bytes": "",
+   "refused_by": "seal_length"
+  },
+  {
+   "name": "a stored form of 1,048,618 bytes",
+   "bytes": {
+    "rule": "The longest stored form above, then a byte 0x00.",
+    "size": 1048618,
+    "sha256": "abb50a9174076a848cdbea18dae64906c202b1b131d245935bf64f48ae8263b0"
+   },
+   "refused_by": "seal_length"
+  }
+ ],
+ "checks": {
+  "zero_identifier": "The identifier is 16 zero bytes, which the core never issues.",
+  "seal_format": "The first byte is not 0x02.",
+  "seal_length": "The stored form has fewer than 41 bytes or more than 1,048,617.",
+  "plaintext_cap": "The plaintext has more than 1,048,576 bytes. Nothing is sealed."
+ },
+ "not_made": [
+  {
+   "name": "ciphertext and tag of each seal",
+   "reason": "This program has no cipher. The known-answer test of ADR 0042 (amendment of 2026-12-30, item 4) makes the stored bytes from the inputs above with a library that shares no code with the crate."
+  },
+  {
+   "name": "the published vectors of the construction itself",
+   "reason": "They follow the rows of F5/SP-10 (ADR 0042, amendment of 2026-12-30, item 4)."
+  },
+  {
+   "name": "a changed identifier, nonce, ciphertext or tag, a form with a byte less or more",
+   "reason": "This program has no cipher. The known-answer test of ADR 0042 (amendment of 2026-12-30, item 4) makes the stored bytes from the inputs above with a library that shares no code with the crate."
+  }
+ ]
+}

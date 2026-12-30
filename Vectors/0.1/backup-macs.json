@@ -199,6 +199,23 @@
    "tag": "30d0c79a29fe3295de72557209a3314f"
   },
   {
+   "name": "delta chain: the first delta on a snapshot of an empty log",
+   "inputs": {
+    "extended_file": {
+     "kind": "snapshot",
+     "vault_id": "808182838485868788898a8b8c8d8e8f",
+     "epoch": 3,
+     "log_count": 0,
+     "time": 1798588740,
+     "log_head": "0000000000000000000000000000000000000000000000000000000000000000",
+     "schema_version": 1
+    },
+    "k_name": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+    "json": "{\"format_version\":\"1\",\"vault_id\":\"808182838485868788898a8b8c8d8e8f\",\"epoch\":\"3\",\"first_seq\":\"1\",\"last_seq\":\"10\",\"previous_head\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"log_head\":\"e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff\",\"time\":\"1798588800\",\"extends_tag\":\"5f11de54f554242ad635d431e965f4bc\",\"database_sha256\":\"272a14e9e40dd040ca5eb6fdf5c69e4ef94861722f78f83123257efecfafc1f5\",\"schema_version\":\"1\"}"
+   },
+   "tag": "5f11de54f554242ad635d431e965f4bc"
+  },
+  {
    "name": "delta chain: two deltas offered, the first one names no file of the chain",
    "inputs": {
     "extended_file": {
@@ -525,6 +542,16 @@
    "refused_by": "format_version"
   },
   {
+   "name": "delta file: format version 2 is found before a byte outside ASCII",
+   "inputs": {
+    "file_name": "80818283-e3-d5310-20261230T000000Z-e0e1e2e3-30d0c79a29fe3295de72557209a3314f.age",
+    "json": "{\"format_version\":\"2\",\"vault_id\":\"808182838485868788898a8b8c8d8e8f\",\"epoch\":\"\u0663\",\"first_seq\":\"5301\",\"last_seq\":\"5310\",\"previous_head\":\"303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f\",\"log_head\":\"e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff\",\"time\":\"1798588800\",\"extends_tag\":\"44fa59f54efbe49e1f13dc37e36c8934\",\"database_sha256\":\"272a14e9e40dd040ca5eb6fdf5c69e4ef94861722f78f83123257efecfafc1f5\",\"schema_version\":\"1\"}",
+    "hmac_member": "3283b3da09617b8704b5da587b11dd45cd104ec06fdecdba39f2cee9ddc5163d",
+    "database": "6d6164652d75702064656c74612e73716c6974652c206e6f742061206461746162617365"
+   },
+   "refused_by": "format_version"
+  },
+  {
    "name": "delta file: epoch 0",
    "inputs": {
     "file_name": "80818283-e3-d5310-20261230T000000Z-e0e1e2e3-30d0c79a29fe3295de72557209a3314f.age",
@@ -575,6 +602,16 @@
    "refused_by": "sequence_order"
   },
   {
+   "name": "delta file: a log head of zero bytes",
+   "inputs": {
+    "file_name": "80818283-e3-d5310-20261230T000000Z-e0e1e2e3-30d0c79a29fe3295de72557209a3314f.age",
+    "json": "{\"format_version\":\"1\",\"vault_id\":\"808182838485868788898a8b8c8d8e8f\",\"epoch\":\"3\",\"first_seq\":\"5301\",\"last_seq\":\"5310\",\"previous_head\":\"303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f\",\"log_head\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"time\":\"1798588800\",\"extends_tag\":\"44fa59f54efbe49e1f13dc37e36c8934\",\"database_sha256\":\"272a14e9e40dd040ca5eb6fdf5c69e4ef94861722f78f83123257efecfafc1f5\",\"schema_version\":\"1\"}",
+    "hmac_member": "543091736b3d54151491d51e8657036c8fcdfbe932968d70c8e1c668a8129b7c",
+    "database": "6d6164652d75702064656c74612e73716c6974652c206e6f742061206461746162617365"
+   },
+   "refused_by": "zero_head"
+  },
+  {
    "name": "delta file: a line feed after the closing brace",
    "inputs": {
     "file_name": "80818283-e3-d5310-20261230T000000Z-e0e1e2e3-30d0c79a29fe3295de72557209a3314f.age",
@@ -603,6 +640,16 @@
     "database": "6c6164652d75702064656c74612e73716c6974652c206e6f742061206461746162617365"
    },
    "refused_by": "database_digest"
+  },
+  {
+   "name": "delta file: schema version 0",
+   "inputs": {
+    "file_name": "80818283-e3-d5310-20261230T000000Z-e0e1e2e3-30d0c79a29fe3295de72557209a3314f.age",
+    "json": "{\"format_version\":\"1\",\"vault_id\":\"808182838485868788898a8b8c8d8e8f\",\"epoch\":\"3\",\"first_seq\":\"5301\",\"last_seq\":\"5310\",\"previous_head\":\"303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f\",\"log_head\":\"e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff\",\"time\":\"1798588800\",\"extends_tag\":\"44fa59f54efbe49e1f13dc37e36c8934\",\"database_sha256\":\"272a14e9e40dd040ca5eb6fdf5c69e4ef94861722f78f83123257efecfafc1f5\",\"schema_version\":\"0\"}",
+    "hmac_member": "0ca4139d791f60ce4cced2440e997c0307034a60070e40054bd9121828be820f",
+    "database": "6d6164652d75702064656c74612e73716c6974652c206e6f742061206461746162617365"
+   },
+   "refused_by": "out_of_range"
   },
   {
    "name": "delta file: the name of a snapshot with the same fields",
@@ -943,6 +990,16 @@
    "refused_by": "format_version"
   },
   {
+   "name": "segment file: format version 2 is found before a byte outside ASCII",
+   "inputs": {
+    "file_name": "80818283-s7-6588018d8c892ca4a672065ccbdee61c.age",
+    "json": "{\"format_version\":\"2\",\"vault_id\":\"808182838485868788898a8b8c8d8e8f\",\"epoch\":\"\u0663\",\"segment_id\":\"7\",\"first_seq\":\"4001\",\"last_seq\":\"5300\",\"log_head\":\"303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f\",\"database_sha256\":\"2e42203ee816e2b71ca23d5a672c701e5143249e7f3921fe7c85a7822e0bf92d\"}",
+    "hmac_member": "393e3ea61569b9c2c7a43ce98ee969adce8a81f10c3a6cb4b12ace80969c8118",
+    "database": "6d6164652d7570207365676d656e742e73716c6974652c206e6f742061206461746162617365"
+   },
+   "refused_by": "format_version"
+  },
+  {
    "name": "segment file: epoch 0",
    "inputs": {
     "file_name": "80818283-s7-6588018d8c892ca4a672065ccbdee61c.age",
@@ -991,6 +1048,16 @@
     "database": "6d6164652d7570207365676d656e742e73716c6974652c206e6f742061206461746162617365"
    },
    "refused_by": "sequence_order"
+  },
+  {
+   "name": "segment file: a log head of zero bytes",
+   "inputs": {
+    "file_name": "80818283-s7-6588018d8c892ca4a672065ccbdee61c.age",
+    "json": "{\"format_version\":\"1\",\"vault_id\":\"808182838485868788898a8b8c8d8e8f\",\"epoch\":\"3\",\"segment_id\":\"7\",\"first_seq\":\"4001\",\"last_seq\":\"5300\",\"log_head\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"database_sha256\":\"2e42203ee816e2b71ca23d5a672c701e5143249e7f3921fe7c85a7822e0bf92d\"}",
+    "hmac_member": "1a0fa876adf9ea8c7b8783f88749dd1d62094a5c842d00f56d1e0cab1f149d27",
+    "database": "6d6164652d7570207365676d656e742e73716c6974652c206e6f742061206461746162617365"
+   },
+   "refused_by": "zero_head"
   },
   {
    "name": "segment file: a line feed after the closing brace",
@@ -1090,23 +1157,6 @@
     },
     "k_name": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
     "json": "{\"format_version\":\"1\",\"vault_id\":\"808182838485868788898a8b8c8d8e8f\",\"epoch\":\"3\",\"first_seq\":\"5301\",\"last_seq\":\"5310\",\"previous_head\":\"303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f\",\"log_head\":\"e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff\",\"time\":\"1798588800\",\"extends_tag\":\"44fa59f54efbe49e1f13dc37e36c8934\",\"database_sha256\":\"272a14e9e40dd040ca5eb6fdf5c69e4ef94861722f78f83123257efecfafc1f5\",\"schema_version\":\"2\"}"
-   },
-   "refused_by": "schema_differs"
-  },
-  {
-   "name": "delta chain: a schema version below that of the snapshot",
-   "inputs": {
-    "extended_file": {
-     "kind": "snapshot",
-     "vault_id": "808182838485868788898a8b8c8d8e8f",
-     "epoch": 3,
-     "log_count": 5300,
-     "time": 1798588740,
-     "log_head": "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
-     "schema_version": 1
-    },
-    "k_name": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
-    "json": "{\"format_version\":\"1\",\"vault_id\":\"808182838485868788898a8b8c8d8e8f\",\"epoch\":\"3\",\"first_seq\":\"5301\",\"last_seq\":\"5310\",\"previous_head\":\"303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f\",\"log_head\":\"e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff\",\"time\":\"1798588800\",\"extends_tag\":\"44fa59f54efbe49e1f13dc37e36c8934\",\"database_sha256\":\"272a14e9e40dd040ca5eb6fdf5c69e4ef94861722f78f83123257efecfafc1f5\",\"schema_version\":\"0\"}"
    },
    "refused_by": "schema_differs"
   },
@@ -1213,6 +1263,23 @@
    "refused_by": "extends_other_tag"
   },
   {
+   "name": "delta chain: a schema version below that of the snapshot",
+   "inputs": {
+    "extended_file": {
+     "kind": "snapshot",
+     "vault_id": "808182838485868788898a8b8c8d8e8f",
+     "epoch": 3,
+     "log_count": 5300,
+     "time": 1798588740,
+     "log_head": "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+     "schema_version": 2
+    },
+    "k_name": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+    "json": "{\"format_version\":\"1\",\"vault_id\":\"808182838485868788898a8b8c8d8e8f\",\"epoch\":\"3\",\"first_seq\":\"5301\",\"last_seq\":\"5310\",\"previous_head\":\"303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f\",\"log_head\":\"e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff\",\"time\":\"1798588800\",\"extends_tag\":\"44fa59f54efbe49e1f13dc37e36c8934\",\"database_sha256\":\"272a14e9e40dd040ca5eb6fdf5c69e4ef94861722f78f83123257efecfafc1f5\",\"schema_version\":\"1\"}"
+   },
+   "refused_by": "schema_differs"
+  },
+  {
    "name": "delta chain: a second delta of the snapshot after another one has been applied",
    "inputs": {
     "extended_file": {
@@ -1243,6 +1310,7 @@
   "format_version": "The format version is not 1.",
   "counter_form": "A counter is not decimal digits without a leading zero.",
   "hex_form": "A value is not lower-case hexadecimal of its exact length.",
+  "zero_head": "The log head is 32 zero bytes, which stand for no entry.",
   "sequence_order": "first_seq is greater than last_seq.",
   "name_differs": "The file name does not show the values of the member.",
   "database_digest": "The database member does not have the SHA-256 that the JSON member states.",
@@ -1253,22 +1321,5 @@
   "extends_other_head": "previous_head is not the log_head of the extended file.",
   "extends_other_tag": "extends_tag is not the name tag of the last file applied."
  },
- "not_made": [
-  {
-   "name": "manifest.hmac, with an empty member, a member at 1 MiB and one byte over it",
-   "reason": "The manifest waits for the record of the K_val wrap with a nonce of 24 bytes."
-  },
-  {
-   "name": "manifest.json: every refused form and value, 4,097, repeated and unordered segments",
-   "reason": "The manifest waits for the record of the K_val wrap with a nonce of 24 bytes."
-  },
-  {
-   "name": "one byte string as manifest.json, beside delta.json and segment.json",
-   "reason": "The manifest waits for the record of the K_val wrap with a nonce of 24 bytes."
-  },
-  {
-   "name": "a changed byte in vault.sqlite",
-   "reason": "The manifest waits for the record of the K_val wrap with a nonce of 24 bytes."
-  }
- ]
+ "not_made": []
 }

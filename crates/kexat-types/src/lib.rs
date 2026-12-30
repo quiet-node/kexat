@@ -1,5 +1,256 @@
-//! The pure types that the other Kexat packages share: identifiers, guard levels, envelope types,
-//! the refusal and status vocabulary with exact messages and exit codes, limit constants and the
-//! clock trait (IMPLEMENTATION_PLAN 3.2 and 3.6).
+//! The types that the other Kexat crates share: the identifiers, the kind of a record, the key epoch
+//! and the version number. Each checks its value when it is made, so a value that exists is valid.
 
 #![forbid(unsafe_code)]
+
+use std::num::NonZeroU64;
+
+/// The rule that a refused value breaks. It holds nothing of the value itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InvalidValue {
+    /// An identifier is never all zero bytes.
+    ZeroId,
+    /// The number belongs to no kind of record.
+    UnknownRecordKind,
+    /// A key epoch or version number is never 0.
+    ZeroCounter,
+    /// The largest key epoch or version number has no next one.
+    CounterExhausted,
+}
+
+/// Defines an identifier: 16 raw bytes that are not all zero (ADR 0016, amendment of 2026-12-13,
+/// rule 8; ADR 0013, amendment of 2026-12-22). Each is a type of its own, so that one cannot be
+/// passed for another.
+macro_rules! id {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct $name([u8; 16]);
+
+        impl $name {
+            /// Takes the 16 raw bytes of the identifier.
+            ///
+            /// # Errors
+            ///
+            /// [`InvalidValue::ZeroId`] if all bytes are zero.
+            pub fn from_bytes(bytes: [u8; 16]) -> Result<Self, InvalidValue> {
+                if bytes == [0; 16] {
+                    return Err(InvalidValue::ZeroId);
+                }
+                Ok(Self(bytes))
+            }
+
+            /// The 16 raw bytes.
+            pub fn as_bytes(&self) -> &[u8; 16] {
+                &self.0
+            }
+        }
+    };
+}
+
+id! {
+    /// Identifies a vault.
+    VaultId
+}
+
+id! {
+    /// Identifies a record of a vault.
+    ///
+    /// It is not interchangeable with the other identifiers:
+    ///
+    /// ```
+    /// # use kexat_types::{InvalidValue, ItemId};
+    /// fn open(_: ItemId) {}
+    /// open(ItemId::from_bytes([1; 16])?);
+    /// # Ok::<(), InvalidValue>(())
+    /// ```
+    ///
+    /// ```compile_fail,E0308
+    /// # use kexat_types::{InvalidValue, ItemId, VaultId};
+    /// fn open(_: ItemId) {}
+    /// open(VaultId::from_bytes([1; 16])?);
+    /// # Ok::<(), InvalidValue>(())
+    /// ```
+    ItemId
+}
+
+id! {
+    /// Identifies a version of a record.
+    VersionId
+}
+
+/// The kind of a record in release 0.1 (PRD PD-178).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordKind {
+    /// An API key.
+    ApiKey,
+    /// A website login.
+    Login,
+}
+
+impl RecordKind {
+    /// Takes the stored number of the kind.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidValue::UnknownRecordKind`] if no kind of release 0.1 has the number.
+    pub fn from_number(number: u8) -> Result<Self, InvalidValue> {
+        match number {
+            1 => Ok(Self::ApiKey),
+            3 => Ok(Self::Login),
+            _ => Err(InvalidValue::UnknownRecordKind),
+        }
+    }
+
+    /// The stored number (ADR 0016, amendment of 2026-12-22, Decision 4).
+    pub fn number(self) -> u8 {
+        match self {
+            Self::ApiKey => 1,
+            Self::Login => 3,
+        }
+    }
+}
+
+/// Defines a counter that starts at 1 and never wraps.
+macro_rules! counter {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct $name(NonZeroU64);
+
+        impl $name {
+            /// The first value, 1.
+            pub const FIRST: Self = Self(NonZeroU64::MIN);
+
+            /// Takes a stored value.
+            ///
+            /// # Errors
+            ///
+            /// [`InvalidValue::ZeroCounter`] if it is 0.
+            pub fn new(value: u64) -> Result<Self, InvalidValue> {
+                NonZeroU64::new(value)
+                    .map(Self)
+                    .ok_or(InvalidValue::ZeroCounter)
+            }
+
+            /// The value as a number.
+            pub fn get(self) -> u64 {
+                self.0.get()
+            }
+
+            /// The value that follows this one.
+            ///
+            /// # Errors
+            ///
+            /// [`InvalidValue::CounterExhausted`] if this is the largest value.
+            pub fn next(self) -> Result<Self, InvalidValue> {
+                self.0
+                    .checked_add(1)
+                    .map(Self)
+                    .ok_or(InvalidValue::CounterExhausted)
+            }
+        }
+    };
+}
+
+counter! {
+    /// Counts the generations of the vault's keys (ADR 0016, amendment of 2026-12-22, Decision 3).
+    KeyEpoch
+}
+
+counter! {
+    /// Counts the versions of one record (ADR 0013, amendment of 2026-12-22).
+    VersionNumber
+}
+
+#[cfg(test)]
+mod tests {
+    use std::any::TypeId;
+    use std::collections::HashSet;
+    use std::fmt::Debug;
+
+    use super::*;
+
+    /// Checks the rules that every identifier type follows.
+    fn check_id<T: Debug + PartialEq>(
+        from_bytes: fn([u8; 16]) -> Result<T, InvalidValue>,
+        as_bytes: fn(&T) -> &[u8; 16],
+    ) {
+        assert_eq!(from_bytes([0; 16]), Err(InvalidValue::ZeroId));
+        for position in 0..16 {
+            for byte in [0x01, 0x80] {
+                let mut bytes = [0; 16];
+                bytes[position] = byte;
+                assert_eq!(as_bytes(&from_bytes(bytes).unwrap()), &bytes);
+            }
+        }
+    }
+
+    #[test]
+    fn every_id_and_counter_is_a_type_of_its_own() {
+        let types = HashSet::from([
+            TypeId::of::<VaultId>(),
+            TypeId::of::<ItemId>(),
+            TypeId::of::<VersionId>(),
+            TypeId::of::<KeyEpoch>(),
+            TypeId::of::<VersionNumber>(),
+        ]);
+        assert_eq!(types.len(), 5);
+    }
+
+    #[test]
+    fn an_id_refuses_zero_and_returns_its_bytes_unchanged() {
+        check_id(VaultId::from_bytes, VaultId::as_bytes);
+        check_id(ItemId::from_bytes, ItemId::as_bytes);
+        check_id(VersionId::from_bytes, VersionId::as_bytes);
+    }
+
+    #[test]
+    fn a_record_kind_is_1_or_3_and_nothing_else() {
+        for number in 0..=u8::MAX {
+            let expected = match number {
+                1 => Ok(RecordKind::ApiKey),
+                3 => Ok(RecordKind::Login),
+                _ => Err(InvalidValue::UnknownRecordKind),
+            };
+            assert_eq!(RecordKind::from_number(number), expected);
+            if let Ok(kind) = expected {
+                assert_eq!(kind.number(), number);
+            }
+        }
+    }
+
+    /// Checks the rules that every counter type follows.
+    fn check_counter<T: Copy + Debug + PartialEq>(
+        first: T,
+        new: fn(u64) -> Result<T, InvalidValue>,
+        get: fn(T) -> u64,
+        next: fn(T) -> Result<T, InvalidValue>,
+    ) {
+        assert_eq!(new(0), Err(InvalidValue::ZeroCounter));
+        assert_eq!(new(1), Ok(first));
+        assert_eq!(get(first), 1);
+        assert_eq!(next(first), new(2));
+
+        let largest = new(u64::MAX).unwrap();
+        assert_eq!(get(largest), u64::MAX);
+        assert_eq!(next(new(u64::MAX - 1).unwrap()), Ok(largest));
+        assert_eq!(next(largest), Err(InvalidValue::CounterExhausted));
+    }
+
+    #[test]
+    fn a_counter_starts_at_1_and_ends_at_the_largest_number() {
+        check_counter(
+            KeyEpoch::FIRST,
+            KeyEpoch::new,
+            KeyEpoch::get,
+            KeyEpoch::next,
+        );
+        check_counter(
+            VersionNumber::FIRST,
+            VersionNumber::new,
+            VersionNumber::get,
+            VersionNumber::next,
+        );
+    }
+}

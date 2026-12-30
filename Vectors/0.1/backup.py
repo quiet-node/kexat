@@ -338,16 +338,58 @@ def hexadecimal(length: int) -> Callable[[str], None]:
     return check
 
 
-def _vault_id(text: str) -> None:
+def entry_hash(text: str) -> None:
+    """Refuse what is not the hash of an entry in hexadecimal, 32 zero bytes included."""
+    hexadecimal(2 * HASH_SIZE)(text)
+    if text == "00" * HASH_SIZE:
+        raise Refused("zero_head")
+
+
+def identifier(text: str) -> None:
     """Refuse what is not the hexadecimal form of an identifier that the core can issue."""
     hexadecimal(32)(text)
     check_identifier(text)
 
 
-def _version(text: str) -> None:
-    """Refuse every format version but 1."""
-    if text != "1":
-        raise Refused("format_version")
+# The name and the check of each string field of a JSON object, in order.
+Fields = tuple[tuple[str, Callable[[str], None]], ...]
+
+
+def version(expected: str) -> Callable[[str], None]:
+    """Return the check of the one format version."""
+    def check(text: str) -> None:
+        """Refuse every other version."""
+        if text != expected:
+            raise Refused("format_version")
+    return check
+
+
+def read_object(text: str, at: int, fields: Fields) -> tuple[dict[str, str], int]:
+    """Return the checked string fields of a JSON object that begins at `at`, and the place after the last of them."""
+    values = {}
+    for name, check in fields:
+        head = ("," if values else "{") + f'"{name}":"'
+        end = text.find('"', at + len(head))
+        if not text.startswith(head, at) or end < 0:
+            raise Refused("json_form")
+        values[name] = text[at + len(head) : end]
+        check(values[name])
+        at = end + 1
+    return values, at
+
+
+def write_object(values: dict[str, str]) -> str:
+    """Return the string fields of a JSON object in the one spelling, without the closing brace."""
+    return "{" + ",".join(f'"{name}":"{value}"' for name, value in values.items())
+
+
+def member_text(data: bytes, fields: Fields) -> str:
+    """Return the text of a member whose first field, the format version, is right. Then refuse a byte outside ASCII."""
+    text = data.decode("latin-1")
+    read_object(text, 0, fields[:1])
+    if not text.isascii():
+        raise Refused("json_form")
+    return text
 
 
 @dataclass(frozen=True)
@@ -356,32 +398,21 @@ class Member:
 
     kind: str
     layout: Layout
-    fields: tuple[tuple[str, Callable[[str], None]], ...]
+    fields: Fields
     size: int
 
     def write(self, values: dict[str, str]) -> bytes:
         """Return the exact bytes of the member after checking every value."""
         if list(values) != [name for name, _ in self.fields]:
             raise ValueError("field names of the member expected")
-        data = ("{" + ",".join(f'"{name}":"{value}"' for name, value in values.items()) + "}").encode()
+        data = (write_object(values) + "}").encode()
         self.read(data)
         return data
 
     def read(self, data: bytes) -> dict[str, str]:
         """Return the values of a member, and refuse every byte string that `write` does not give."""
-        try:
-            text = data.decode("ascii")
-        except UnicodeDecodeError:
-            raise Refused("json_form") from None
-        values, at = {}, 0
-        for name, check in self.fields:
-            head = ("," if values else "{") + f'"{name}":"'
-            end = text.find('"', at + len(head))
-            if not text.startswith(head, at) or end < 0:
-                raise Refused("json_form")
-            values[name] = text[at + len(head) : end]
-            check(values[name])
-            at = end + 1
+        text = member_text(data, self.fields)
+        values, at = read_object(text, 0, self.fields)
         if text[at:] != "}":
             raise Refused("json_form")
         if int(values["first_seq"]) > int(values["last_seq"]):
@@ -395,27 +426,27 @@ def _mac_layout(label: str) -> Layout:
 
 
 DELTA = Member("delta", _mac_layout("backup-delta/v1"), (
-    ("format_version", _version),
-    ("vault_id", _vault_id),
+    ("format_version", version("1")),
+    ("vault_id", identifier),
     ("epoch", counter(1)),
     ("first_seq", counter(1)),
     ("last_seq", counter()),
     ("previous_head", hexadecimal(64)),
-    ("log_head", hexadecimal(64)),
+    ("log_head", entry_hash),
     ("time", counter(0, TIME_MAX)),
     ("extends_tag", hexadecimal(32)),
     ("database_sha256", hexadecimal(64)),
-    ("schema_version", counter()),
+    ("schema_version", counter(1)),
 ), 525)
 
 SEGMENT = Member("segment", _mac_layout("backup-segment/v1"), (
-    ("format_version", _version),
-    ("vault_id", _vault_id),
+    ("format_version", version("1")),
+    ("vault_id", identifier),
     ("epoch", counter(1)),
     ("segment_id", counter(1)),
     ("first_seq", counter(1)),
     ("last_seq", counter()),
-    ("log_head", hexadecimal(64)),
+    ("log_head", entry_hash),
     ("database_sha256", hexadecimal(64)),
 ), 367)
 
@@ -446,7 +477,10 @@ def mac_of(kind: Member, member: bytes) -> bytes:
 
 
 def verify_file(kind: Member, file: BackupFile) -> dict[str, str]:
-    """Return the values of the JSON member after the checks (b) to (f) of item 5, in that order."""
+    """Return the values of the JSON member after the checks (b) to (f) of item 5, in that order.
+
+    `kind` is a `Member` or the manifest, which has the same `kind`, `layout` and `read`.
+    """
     if len(file.tag) != HASH_SIZE:
         raise Refused("hmac_size")
     if not hmac.compare_digest(mac_of(kind, file.member), file.tag):
@@ -457,8 +491,10 @@ def verify_file(kind: Member, file: BackupFile) -> dict[str, str]:
     if kind is SEGMENT:
         stated["segment_id"] = int(values["segment_id"])
     else:
+        # The last number of a change delta is the log count that its name shows.
+        log_count = values["last_seq"] if kind is DELTA else values["log_count"]
         stated |= {
-            "epoch": int(values["epoch"]), "log_count": int(values["last_seq"]), "time": int(values["time"]),
+            "epoch": int(values["epoch"]), "log_count": int(log_count), "time": int(values["time"]),
             "log_head8": values["log_head"][:8],
         }
     if (shown_kind, fields) != (kind.kind, stated):
@@ -513,6 +549,7 @@ MAC_CHECKS = {
     "format_version": "The format version is not 1.",
     "counter_form": "A counter is not decimal digits without a leading zero.",
     "hex_form": "A value is not lower-case hexadecimal of its exact length.",
+    "zero_head": "The log head is 32 zero bytes, which stand for no entry.",
     "sequence_order": "first_seq is greater than last_seq.",
     "name_differs": "The file name does not show the values of the member.",
     "database_digest": "The database member does not have the SHA-256 that the JSON member states.",
@@ -638,6 +675,8 @@ def _add_file_refusals(document: Document, kind: Member, good: BackupFile) -> No
         ("a vault id that differs from the file name", "name_differs", vault, f'"vault_id":"{made_up(1, 16).hex()}"'),
         ("format version 2", "format_version", '"format_version":"1"', '"format_version":"2"'),
         ("format version 0", "format_version", '"format_version":"1"', '"format_version":"0"'),
+        ("format version 2 is found before a byte outside ASCII", "format_version", text,
+         text.replace('"format_version":"1"', '"format_version":"2"').replace(epoch, '"epoch":"\u0663"')),
         ("epoch 0", "out_of_range", epoch, '"epoch":"0"'),
         ("first_seq 0", "out_of_range", first, '"first_seq":"0"'),
     ):
@@ -652,6 +691,8 @@ def _add_file_refusals(document: Document, kind: Member, good: BackupFile) -> No
     # In a delta the file name shows last_seq, so there first_seq is the value that changes.
     above = edited(first, '"first_seq":"5311"') if kind is DELTA else edited(last, '"last_seq":"4000"')
     refuse("first_seq above last_seq", "sequence_order", above)
+    head = f'"log_head":"{LOG_HEAD.hex() if kind is DELTA else SECOND_HEAD.hex()}"'
+    refuse("a log head of zero bytes", "zero_head", edited(head, f'"log_head":"{bytes(HASH_SIZE).hex()}"'))
     refuse("a line feed after the closing brace", "json_form", with_member(text + "\n"))
     refuse("a byte order mark", "json_form", with_member("\ufeff" + text))
     changed_database = bytes([good.database[0] ^ 1]) + good.database[1:]
@@ -662,6 +703,7 @@ def _add_file_refusals(document: Document, kind: Member, good: BackupFile) -> No
         refuse("a segment id that differs from the file name", "name_differs",
                edited('"segment_id":"7"', '"segment_id":"8"'))
         return
+    refuse("schema version 0", "out_of_range", edited('"schema_version":"1"', '"schema_version":"0"'))
     refuse("the name of a snapshot with the same fields", "name_differs",
            replace(good, name=good.name.replace("-d5310-", "-5310-")))
     refuse("a time after the year 9999", "out_of_range", edited(f'"time":"{START_OF_DAY}"', f'"time":"{TIME_MAX + 1}"'))
@@ -684,17 +726,20 @@ def _add_chain(document: Document, values: dict[str, str]) -> None:
         """Return the parts that show one case."""
         return {"extended_file": asdict(extended), "k_name": KEYS.current.hex(), "json": DELTA.write(delta).decode()}
 
-    for extended, delta in ((SNAPSHOT_BEFORE, values), (delta_before, second)):
+    empty = replace(SNAPSHOT_BEFORE, log_count=0, log_head=bytes(HASH_SIZE).hex())
+    first = values | {"first_seq": "1", "last_seq": "10", "previous_head": empty.log_head, "extends_tag": empty.tag()}
+    for name, extended, delta in (
+        ("a delta that extends a snapshot", SNAPSHOT_BEFORE, values),
+        ("a delta that extends a delta", delta_before, second),
+        ("the first delta on a snapshot of an empty log", empty, first),
+    ):
         extended.check(delta)
-        document.record(
-            f"delta chain: a delta that extends a {extended.kind}", inputs=shown(extended, delta), tag=extended.tag()
-        )
+        document.record(f"delta chain: {name}", inputs=shown(extended, delta), tag=extended.tag())
     other_vault = (VAULT_ID[:4] + made_up(0x01, 12)).hex()
     for name, check, changed in (
         ("first_seq repeats an entry of the extended file", "not_the_next_entry", {"first_seq": "5300"}),
         ("first_seq leaves one entry out", "not_the_next_entry", {"first_seq": "5302"}),
         ("a schema version above that of the snapshot", "schema_differs", {"schema_version": "2"}),
-        ("a schema version below that of the snapshot", "schema_differs", {"schema_version": "0"}),
         ("another vault id with the same first 4 bytes", "extends_other_vault", {"vault_id": other_vault}),
         ("another epoch", "extends_other_epoch", {"epoch": "4"}),
         ("another previous_head", "extends_other_head", {"previous_head": bytes(HASH_SIZE).hex()}),
@@ -709,6 +754,11 @@ def _add_chain(document: Document, values: dict[str, str]) -> None:
         document.refuse_call(
             f"delta chain: {name}", check, lambda: SNAPSHOT_BEFORE.check(delta), inputs=shown(SNAPSHOT_BEFORE, delta)
         )
+    migrated = replace(SNAPSHOT_BEFORE, schema_version=2)
+    document.refuse_call(
+        "delta chain: a schema version below that of the snapshot", "schema_differs", lambda: migrated.check(values),
+        inputs=shown(migrated, values),
+    )
     document.refuse_call(
         "delta chain: a second delta of the snapshot after another one has been applied", "extends_other_tag",
         lambda: delta_before.check(values), inputs=shown(delta_before, values),
@@ -750,11 +800,6 @@ def _macs() -> Document:
                     bytes=encoded_label(SEGMENT.layout.label) + prefixed(good.member), key=K_AUTH, hmac=same)
 
     _add_chain(document, delta.read(good.member))
-    manifest = "The manifest waits for the record of the K_val wrap with a nonce of 24 bytes."
-    document.not_made("manifest.hmac, with an empty member, a member at 1 MiB and one byte over it", manifest)
-    document.not_made("manifest.json: every refused form and value, 4,097, repeated and unordered segments", manifest)
-    document.not_made("one byte string as manifest.json, beside delta.json and segment.json", manifest)
-    document.not_made("a changed byte in vault.sqlite", manifest)
     return document
 
 

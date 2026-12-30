@@ -5,8 +5,8 @@ import hmac
 import re
 
 from codec import (
-    U64, U64_MAX, Bytes, Document, Enum, Layout, Refused, Struct, decode_utf8, described, encode_utf8,
-    made_up, prefixed,
+    U64, U64_MAX, Bytes, Document, Enum, Layout, Reader, Refused, Struct, decode_utf8, described, encode_utf8,
+    made_up, prefixed, refusal_of,
 )
 
 HASHES = {1: "sha1", 2: "sha256", 3: "sha512"}
@@ -46,6 +46,22 @@ SEED_RECORD = Layout(
     ),
     minimum=RECORD_HEAD,
 )
+
+
+class SeedRecord(Bytes):
+    """A byte string that holds a whole TOTP seed record."""
+
+    def check(self, value: str) -> None:
+        """Refuse a length outside the bounds and bytes that are no seed record."""
+        super().check(value)
+        if refusal_of(lambda: SEED_RECORD.read(bytes.fromhex(value))):
+            raise Refused("seed_record_form")
+
+    def read(self, reader: Reader) -> str:
+        """Read the prefix and the record."""
+        value = super().read(reader)
+        self.check(value)
+        return value
 
 
 def hotp(algorithm: int, seed: bytes, counter: int, digits: int) -> str:
@@ -435,6 +451,7 @@ def _codes() -> Document:
         [
             "ADR 0045, amendment of 2026-12-22 (TOTP for 0.1), items 2, 4 and 9, and its corrections of the same date",
             "ADR 0045, amendment of 2026-12-22 (byte layout of the TOTP seed record), item 5",
+            "ADR 0045, amendment of 2026-12-30 (the clock range of a TOTP code)",
             "RFC 2202 section 3, RFC 4226 appendix D and RFC 6238 appendix B. The values of RFC 6238 for SHA-256 and"
             " SHA-512 use the seed repeated to 32 and 64 bytes (erratum 2866), not the 20 bytes that its text names.",
             "Implementation of the other codes: this program, over hmac and hashlib of CPython, first run with 3.14.4.",
@@ -449,14 +466,17 @@ def _codes() -> Document:
         for size in (SEED_MIN, SEED_MAX):
             name = f"{hash_name}, a seed of {size} bytes"
             _add_code(document, name, _record_values(algorithm, seed=made_up(0x41, size)), 1_798_588_825)
-    for period, times in ((30, (0, 29, 30, 59, 60)), (60, (59, 60))):
+    for period, times in ((30, (29, 30, 59, 60)), (60, (59, 60))):
         for time in times:
             _add_code(document, f"step boundary, {period} seconds, time {time}", _record_values(period=period), time)
     for name, time in (("after 2038", 2**31), ("a counter over 32 bits", 30 * 2**32)):
         _add_code(document, name, _record_values(), time)
+    for name, time in (("the first second of the clock", 0), ("the last second of the clock, 2^64 - 1", U64_MAX)):
+        for period in sorted(PERIODS):
+            _add_code(document, f"{name}, {period} seconds", _record_values(period=period), time)
     document.not_made(
-        "a code, or a refusal, at the greatest clock values such as 2^64 - 1",
-        "It waits for a text that gives the range of the clock (ADR 0045, TOTP amendment, item 5).",
+        "clock_error for a reading one second before 1970 and for a reading that failed",
+        "They are tests of the core with a test clock, not vectors (ADR 0045, amendment of 2026-12-30).",
     )
     return document
 

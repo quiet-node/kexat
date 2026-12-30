@@ -1,0 +1,1251 @@
+{
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
+ "sources": [
+  "ADR 0051, amendment of 2026-12-23 (serialization of the version payload in 0.1), with its notes",
+  "ADR 0051, amendment of 2026-12-24 (a login with no password), the additional cut",
+  "ADR 0051, amendment of 2026-12-30 (the kinds of a record and the edit of a record)"
+ ],
+ "vectors": [
+  {
+   "name": "api_key",
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 1,
+    "name": "made-up record",
+    "value": "6d6164652d75702d6170692d6b65792d30303031"
+   },
+   "bytes": "01010000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031",
+   "row_type": 1
+  },
+  {
+   "name": "login with every field",
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "row_type": 3
+  },
+  {
+   "name": "login with no password",
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": null,
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "01030000000e6d6164652d7570207265636f726400010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "row_type": 3
+  },
+  {
+   "name": "login with no username",
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": null,
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264000100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "row_type": 3
+  },
+  {
+   "name": "login with an empty username",
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f726401000000000100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "row_type": 3
+  },
+  {
+   "name": "login with no seed",
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": null
+   },
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c6500",
+   "row_type": 3
+  },
+  {
+   "name": "login with none of the three",
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": null,
+    "username": null,
+    "seed_record": null
+   },
+   "bytes": "01030000000e6d6164652d7570207265636f7264000000",
+   "row_type": 3
+  },
+  {
+   "name": "api_key with an empty name",
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 1,
+    "name": "",
+    "value": "6d6164652d75702d6170692d6b65792d30303031"
+   },
+   "bytes": "010100000000000000146d6164652d75702d6170692d6b65792d30303031",
+   "row_type": 1
+  },
+  {
+   "name": "login with an empty name",
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "01030000000001000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "row_type": 3
+  },
+  {
+   "name": "api_key with a value of 1 byte",
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 1,
+    "name": "made-up record",
+    "value": "00"
+   },
+   "bytes": "01010000000e6d6164652d7570207265636f72640000000100",
+   "row_type": 1
+  },
+  {
+   "name": "login with a password of 1 byte that is no text",
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": "ff",
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "01030000000e6d6164652d7570207265636f72640100000001ff010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "row_type": 3
+  },
+  {
+   "name": "login with a seed record of 79 bytes",
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80"
+   },
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c65010000004f010106000000000000001e000000404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80",
+   "row_type": 3
+  },
+  {
+   "name": "api_key with its name at the cap",
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 1,
+    "name": {
+     "rule": "65,536 bytes 0x78.",
+     "size": 65536,
+     "sha256": "1f8745f0d2d1387ec1af2211a3cf417b2e9e885e853472649c1d979d0e9370e3"
+    },
+    "value": "6d6164652d75702d6170692d6b65792d30303031"
+   },
+   "row_type": 1,
+   "bytes": {
+    "rule": "The bytes of the inputs.",
+    "size": 65566,
+    "sha256": "a3410002310ed04e77968f7aa94f8493d5bb87c67bf1c4343ad25e7cafe85286"
+   }
+  },
+  {
+   "name": "api_key with its value at the cap",
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 1,
+    "name": "made-up record",
+    "value": {
+     "rule": "65,536 bytes 0x78.",
+     "size": 65536,
+     "sha256": "1f8745f0d2d1387ec1af2211a3cf417b2e9e885e853472649c1d979d0e9370e3"
+    }
+   },
+   "row_type": 1,
+   "bytes": {
+    "rule": "The bytes of the inputs.",
+    "size": 65560,
+    "sha256": "fd56c44a07c1bd48cfb3b562d1c0640e52f6c32f85a1c27ffb72855c7aa63ef8"
+   }
+  },
+  {
+   "name": "login with its password at the cap",
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": {
+     "rule": "65,536 bytes 0x78.",
+     "size": 65536,
+     "sha256": "1f8745f0d2d1387ec1af2211a3cf417b2e9e885e853472649c1d979d0e9370e3"
+    },
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "row_type": 3,
+   "bytes": {
+    "rule": "The bytes of the inputs.",
+    "size": 65621,
+    "sha256": "f463177324ded92323ab22c928880d6f2c62e503aeeb15b32f0e4c1fc4ca4693"
+   }
+  },
+  {
+   "name": "login with its username at the cap",
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": {
+     "rule": "65,536 bytes 0x78.",
+     "size": 65536,
+     "sha256": "1f8745f0d2d1387ec1af2211a3cf417b2e9e885e853472649c1d979d0e9370e3"
+    },
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "row_type": 3,
+   "bytes": {
+    "rule": "The bytes of the inputs.",
+    "size": 65622,
+    "sha256": "59618b4350749310059ba8e1a1e22ee8b80814be5023bcdbe38d1c5e72811d06"
+   }
+  },
+  {
+   "name": "the largest payload: a login with every field at its cap",
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": {
+     "rule": "65,536 bytes 0x78.",
+     "size": 65536,
+     "sha256": "1f8745f0d2d1387ec1af2211a3cf417b2e9e885e853472649c1d979d0e9370e3"
+    },
+    "password": {
+     "rule": "65,536 bytes 0x78.",
+     "size": 65536,
+     "sha256": "1f8745f0d2d1387ec1af2211a3cf417b2e9e885e853472649c1d979d0e9370e3"
+    },
+    "username": {
+     "rule": "65,536 bytes 0x78.",
+     "size": 65536,
+     "sha256": "1f8745f0d2d1387ec1af2211a3cf417b2e9e885e853472649c1d979d0e9370e3"
+    },
+    "seed_record": "010106000000000000001e000000404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80"
+   },
+   "row_type": 3,
+   "bytes": {
+    "rule": "The bytes of the inputs.",
+    "size": 196708,
+    "sha256": "052cb01c9cf34f28754c895a0d253d1a9c92ac6db63e5b9f472810487c04be81"
+   }
+  }
+ ],
+ "refusals": [
+  {
+   "name": "api_key: payload version 0",
+   "row_type": 1,
+   "bytes": "00010000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031",
+   "refused_by": "payload_version"
+  },
+  {
+   "name": "api_key: payload version 2",
+   "row_type": 1,
+   "bytes": "02010000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031",
+   "refused_by": "payload_version"
+  },
+  {
+   "name": "api_key: item type 0 (encoder only)",
+   "row_type": 1,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 0,
+    "name": "made-up record",
+    "value": "6d6164652d75702d6170692d6b65792d30303031"
+   },
+   "refused_by": "item_type"
+  },
+  {
+   "name": "api_key: item type 0",
+   "row_type": 1,
+   "bytes": "01000000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031",
+   "refused_by": "item_type"
+  },
+  {
+   "name": "api_key: item type 2 (encoder only)",
+   "row_type": 1,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 2,
+    "name": "made-up record",
+    "value": "6d6164652d75702d6170692d6b65792d30303031"
+   },
+   "refused_by": "item_type"
+  },
+  {
+   "name": "api_key: item type 2",
+   "row_type": 1,
+   "bytes": "01020000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031",
+   "refused_by": "item_type"
+  },
+  {
+   "name": "api_key: item type 4 (encoder only)",
+   "row_type": 1,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 4,
+    "name": "made-up record",
+    "value": "6d6164652d75702d6170692d6b65792d30303031"
+   },
+   "refused_by": "item_type"
+  },
+  {
+   "name": "api_key: item type 4",
+   "row_type": 1,
+   "bytes": "01040000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031",
+   "refused_by": "item_type"
+  },
+  {
+   "name": "api_key: item type 5 (encoder only)",
+   "row_type": 1,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 5,
+    "name": "made-up record",
+    "value": "6d6164652d75702d6170692d6b65792d30303031"
+   },
+   "refused_by": "item_type"
+  },
+  {
+   "name": "api_key: item type 5",
+   "row_type": 1,
+   "bytes": "01050000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031",
+   "refused_by": "item_type"
+  },
+  {
+   "name": "api_key: item type 6 (encoder only)",
+   "row_type": 1,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 6,
+    "name": "made-up record",
+    "value": "6d6164652d75702d6170692d6b65792d30303031"
+   },
+   "refused_by": "item_type"
+  },
+  {
+   "name": "api_key: item type 6",
+   "row_type": 1,
+   "bytes": "01060000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031",
+   "refused_by": "item_type"
+  },
+  {
+   "name": "api_key: item type 7 (encoder only)",
+   "row_type": 1,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 7,
+    "name": "made-up record",
+    "value": "6d6164652d75702d6170692d6b65792d30303031"
+   },
+   "refused_by": "item_type"
+  },
+  {
+   "name": "api_key: item type 7",
+   "row_type": 1,
+   "bytes": "01070000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031",
+   "refused_by": "item_type"
+  },
+  {
+   "name": "api_key: item type 8 (encoder only)",
+   "row_type": 1,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 8,
+    "name": "made-up record",
+    "value": "6d6164652d75702d6170692d6b65792d30303031"
+   },
+   "refused_by": "item_type"
+  },
+  {
+   "name": "api_key: item type 8",
+   "row_type": 1,
+   "bytes": "01080000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031",
+   "refused_by": "item_type"
+  },
+  {
+   "name": "api_key: item type 10 (encoder only)",
+   "row_type": 1,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 10,
+    "name": "made-up record",
+    "value": "6d6164652d75702d6170692d6b65792d30303031"
+   },
+   "refused_by": "item_type"
+  },
+  {
+   "name": "api_key: item type 10",
+   "row_type": 1,
+   "bytes": "010a0000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031",
+   "refused_by": "item_type"
+  },
+  {
+   "name": "api_key for a row of type 9 (encoder only)",
+   "row_type": 9,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 1,
+    "name": "made-up record",
+    "value": "6d6164652d75702d6170692d6b65792d30303031"
+   },
+   "refused_by": "other_row_type"
+  },
+  {
+   "name": "api_key in a row of type 9",
+   "row_type": 9,
+   "bytes": "01010000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031",
+   "refused_by": "other_row_type"
+  },
+  {
+   "name": "api_key for a row of type 3 (encoder only)",
+   "row_type": 3,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 1,
+    "name": "made-up record",
+    "value": "6d6164652d75702d6170692d6b65792d30303031"
+   },
+   "refused_by": "other_row_type"
+  },
+  {
+   "name": "api_key in a row of type 3",
+   "row_type": 3,
+   "bytes": "01010000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031",
+   "refused_by": "other_row_type"
+  },
+  {
+   "name": "api_key: a byte after the last field",
+   "row_type": 1,
+   "bytes": "01010000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d3030303100",
+   "refused_by": "trailing_bytes"
+  },
+  {
+   "name": "api_key: cut before the version",
+   "row_type": 1,
+   "bytes": "",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "api_key: cut after the version",
+   "row_type": 1,
+   "bytes": "01",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "api_key: cut before name",
+   "row_type": 1,
+   "bytes": "0101",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "api_key: cut after 1 bytes of the length of name",
+   "row_type": 1,
+   "bytes": "010100",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "api_key: cut after 2 bytes of the length of name",
+   "row_type": 1,
+   "bytes": "01010000",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "api_key: cut after 3 bytes of the length of name",
+   "row_type": 1,
+   "bytes": "0101000000",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "api_key: cut after 4 bytes of the length of name",
+   "row_type": 1,
+   "bytes": "01010000000e",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "api_key: cut after 1 byte of name",
+   "row_type": 1,
+   "bytes": "01010000000e6d",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "api_key: cut before value",
+   "row_type": 1,
+   "bytes": "01010000000e6d6164652d7570207265636f7264",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "api_key: cut after 1 bytes of the length of value",
+   "row_type": 1,
+   "bytes": "01010000000e6d6164652d7570207265636f726400",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "api_key: cut after 2 bytes of the length of value",
+   "row_type": 1,
+   "bytes": "01010000000e6d6164652d7570207265636f72640000",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "api_key: cut after 3 bytes of the length of value",
+   "row_type": 1,
+   "bytes": "01010000000e6d6164652d7570207265636f7264000000",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "api_key: cut after 4 bytes of the length of value",
+   "row_type": 1,
+   "bytes": "01010000000e6d6164652d7570207265636f726400000014",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "api_key: cut after 1 byte of value",
+   "row_type": 1,
+   "bytes": "01010000000e6d6164652d7570207265636f7264000000146d",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "api_key: cut before the last byte",
+   "row_type": 1,
+   "bytes": "01010000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d303030",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "api_key: name one byte over its cap",
+   "row_type": 1,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 1,
+    "name": {
+     "rule": "65,537 bytes 0x78.",
+     "size": 65537,
+     "sha256": "1abe08ebecf1c18cab71f6fe28aaddf20268f85bad78bb9a72f88ca47c874662"
+    },
+    "value": "6d6164652d75702d6170692d6b65792d30303031"
+   },
+   "bytes": {
+    "rule": "The bytes of the inputs.",
+    "size": 65567,
+    "sha256": "af190fb96abd5115892f6dab971eafc23c6e3a6bf7177d08121c9bf308160930"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "api_key: a name that is not valid UTF-8",
+   "row_type": 1,
+   "bytes": "01010000000ec32864652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031",
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "login: payload version 0",
+   "row_type": 3,
+   "bytes": "00030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "payload_version"
+  },
+  {
+   "name": "login: payload version 2",
+   "row_type": 3,
+   "bytes": "02030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "payload_version"
+  },
+  {
+   "name": "login: item type 0 (encoder only)",
+   "row_type": 3,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 0,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "refused_by": "item_type"
+  },
+  {
+   "name": "login: item type 0",
+   "row_type": 3,
+   "bytes": "01000000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "item_type"
+  },
+  {
+   "name": "login: item type 2 (encoder only)",
+   "row_type": 3,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 2,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "refused_by": "item_type"
+  },
+  {
+   "name": "login: item type 2",
+   "row_type": 3,
+   "bytes": "01020000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "item_type"
+  },
+  {
+   "name": "login: item type 4 (encoder only)",
+   "row_type": 3,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 4,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "refused_by": "item_type"
+  },
+  {
+   "name": "login: item type 4",
+   "row_type": 3,
+   "bytes": "01040000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "item_type"
+  },
+  {
+   "name": "login: item type 5 (encoder only)",
+   "row_type": 3,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 5,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "refused_by": "item_type"
+  },
+  {
+   "name": "login: item type 5",
+   "row_type": 3,
+   "bytes": "01050000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "item_type"
+  },
+  {
+   "name": "login: item type 6 (encoder only)",
+   "row_type": 3,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 6,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "refused_by": "item_type"
+  },
+  {
+   "name": "login: item type 6",
+   "row_type": 3,
+   "bytes": "01060000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "item_type"
+  },
+  {
+   "name": "login: item type 7 (encoder only)",
+   "row_type": 3,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 7,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "refused_by": "item_type"
+  },
+  {
+   "name": "login: item type 7",
+   "row_type": 3,
+   "bytes": "01070000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "item_type"
+  },
+  {
+   "name": "login: item type 8 (encoder only)",
+   "row_type": 3,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 8,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "refused_by": "item_type"
+  },
+  {
+   "name": "login: item type 8",
+   "row_type": 3,
+   "bytes": "01080000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "item_type"
+  },
+  {
+   "name": "login: item type 10 (encoder only)",
+   "row_type": 3,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 10,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "refused_by": "item_type"
+  },
+  {
+   "name": "login: item type 10",
+   "row_type": 3,
+   "bytes": "010a0000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "item_type"
+  },
+  {
+   "name": "login for a row of type 1 (encoder only)",
+   "row_type": 1,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "refused_by": "other_row_type"
+  },
+  {
+   "name": "login in a row of type 1",
+   "row_type": 1,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "other_row_type"
+  },
+  {
+   "name": "login for a row of type 9 (encoder only)",
+   "row_type": 9,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "refused_by": "other_row_type"
+  },
+  {
+   "name": "login in a row of type 9",
+   "row_type": 9,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "other_row_type"
+  },
+  {
+   "name": "login: a byte after the last field",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400",
+   "refused_by": "trailing_bytes"
+  },
+  {
+   "name": "login: cut before the version",
+   "row_type": 3,
+   "bytes": "",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after the version",
+   "row_type": 3,
+   "bytes": "01",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut before name",
+   "row_type": 3,
+   "bytes": "0103",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 1 bytes of the length of name",
+   "row_type": 3,
+   "bytes": "010300",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 2 bytes of the length of name",
+   "row_type": 3,
+   "bytes": "01030000",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 3 bytes of the length of name",
+   "row_type": 3,
+   "bytes": "0103000000",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 4 bytes of the length of name",
+   "row_type": 3,
+   "bytes": "01030000000e",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 1 byte of name",
+   "row_type": 3,
+   "bytes": "01030000000e6d",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut before password",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f7264",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after the presence byte of password",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 1 bytes of the length of password",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f72640100",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 2 bytes of the length of password",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f7264010000",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 3 bytes of the length of password",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 4 bytes of the length of password",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f72640100000010",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 1 byte of password",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut before username",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after the presence byte of username",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f726401",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 1 bytes of the length of username",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f72640100",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 2 bytes of the length of username",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 3 bytes of the length of username",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f726401000000",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 4 bytes of the length of username",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 1 byte of username",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut before seed_record",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c65",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after the presence byte of seed_record",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c6501",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 1 bytes of the length of seed_record",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 2 bytes of the length of seed_record",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c65010000",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 3 bytes of the length of seed_record",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c6501000000",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 4 bytes of the length of seed_record",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after 1 byte of seed_record",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c65010000002301",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut before the last byte",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f50515253",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: name one byte over its cap",
+   "row_type": 3,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": {
+     "rule": "65,537 bytes 0x78.",
+     "size": 65537,
+     "sha256": "1abe08ebecf1c18cab71f6fe28aaddf20268f85bad78bb9a72f88ca47c874662"
+    },
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": {
+    "rule": "The bytes of the inputs.",
+    "size": 65624,
+    "sha256": "ef2023885dc7d6a493bf6d8b97dc7782b660e55f50ed2f1e5bac6590c2fa4635"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "login: a name that is not valid UTF-8",
+   "row_type": 3,
+   "bytes": "01030000000ec32864652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "api_key: a value of 0 bytes",
+   "row_type": 1,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 1,
+    "name": "made-up record",
+    "value": ""
+   },
+   "bytes": "01010000000e6d6164652d7570207265636f726400000000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "api_key: a value one byte over its cap",
+   "row_type": 1,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 1,
+    "name": "made-up record",
+    "value": {
+     "rule": "65,537 bytes 0x78.",
+     "size": 65537,
+     "sha256": "1abe08ebecf1c18cab71f6fe28aaddf20268f85bad78bb9a72f88ca47c874662"
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the inputs.",
+    "size": 65561,
+    "sha256": "3746061a8fb03ba3118f6aaf920f1c1766908e15560d34a411356bd496d49cc2"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "login: a password that is present with 0 bytes",
+   "row_type": 3,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": "",
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "01030000000e6d6164652d7570207265636f72640100000000010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "login: a password one byte over its cap",
+   "row_type": 3,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": {
+     "rule": "65,537 bytes 0x78.",
+     "size": 65537,
+     "sha256": "1abe08ebecf1c18cab71f6fe28aaddf20268f85bad78bb9a72f88ca47c874662"
+    },
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": {
+    "rule": "The bytes of the inputs.",
+    "size": 65622,
+    "sha256": "12f9928ae3ff2c380185520b0a9df38bb93c97b1da05df88784f0391ea559809"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "login: a username one byte over its cap",
+   "row_type": 3,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": {
+     "rule": "65,537 bytes 0x78.",
+     "size": 65537,
+     "sha256": "1abe08ebecf1c18cab71f6fe28aaddf20268f85bad78bb9a72f88ca47c874662"
+    },
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": {
+    "rule": "The bytes of the inputs.",
+    "size": 65623,
+    "sha256": "e699f691163dc4d61ccdec14cb6fd02489eb103ea838e2366659c00a3e99c452"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "login: a username over its cap in bytes and under it in characters",
+   "row_type": 3,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": {
+     "rule": "32,768 times the bytes 0xC3A9, then a byte 0x78.",
+     "size": 65537,
+     "sha256": "a3e35c29cc7cbe0f31b93b7946d22b637e33bdb038332b69ac3569c4efe6b3e3"
+    },
+    "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": {
+    "rule": "The bytes of the inputs.",
+    "size": 65623,
+    "sha256": "06b76485edf8421baac8633a805e446a676793bfc35a1d9cbafe1ec1c736ed84"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "login: a seed record of 24 bytes",
+   "row_type": 3,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": "010106000000000000001e00000014414243444546474849"
+   },
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000018010106000000000000001e00000014414243444546474849",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "login: a seed record of 80 bytes",
+   "row_type": 3,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": "0101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101"
+   },
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c6501000000500101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "login: 25 zero bytes as the seed record",
+   "row_type": 3,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": "00000000000000000000000000000000000000000000000000"
+   },
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c65010000001900000000000000000000000000000000000000000000000000",
+   "refused_by": "seed_record_form"
+  },
+  {
+   "name": "login: a seed record of version 2",
+   "row_type": 3,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 3,
+    "name": "made-up record",
+    "password": "6d6164652d75702070617373776f7264",
+    "username": "made.up@example",
+    "seed_record": "020106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023020106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "seed_record_form"
+  },
+  {
+   "name": "api_key: a name with a surrogate (encoder only)",
+   "row_type": 1,
+   "inputs": {
+    "field": "name",
+    "code_point": "U+D800"
+   },
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "login: a name with a surrogate (encoder only)",
+   "row_type": 3,
+   "inputs": {
+    "field": "name",
+    "code_point": "U+D800"
+   },
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "login: a username with a surrogate (encoder only)",
+   "row_type": 3,
+   "inputs": {
+    "field": "username",
+    "code_point": "U+D800"
+   },
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "item type 9 with the fields of an api_key (encoder only)",
+   "row_type": 9,
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 9,
+    "name": "made-up record",
+    "value": "6d6164652d75702d6170692d6b65792d30303031"
+   },
+   "refused_by": "item_type"
+  },
+  {
+   "name": "login: a username that is not valid UTF-8",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000fc32864652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "login: presence byte 0x02 of password",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726402000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "bad_presence_byte"
+  },
+  {
+   "name": "login: presence byte 0x02 of username",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264020000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "bad_presence_byte"
+  },
+  {
+   "name": "login: presence byte 0x02 of seed_record",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650200000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "bad_presence_byte"
+  },
+  {
+   "name": "api_key: length of the value one short",
+   "row_type": 1,
+   "bytes": "01010000000e6d6164652d7570207265636f7264000000136d6164652d75702d6170692d6b65792d30303031",
+   "refused_by": "trailing_bytes"
+  },
+  {
+   "name": "api_key: length of the value one long",
+   "row_type": 1,
+   "bytes": "01010000000e6d6164652d7570207265636f7264000000156d6164652d75702d6170692d6b65792d30303031",
+   "refused_by": "truncated"
+  }
+ ],
+ "checks": {
+  "truncated": "The bytes end before the field does.",
+  "trailing_bytes": "Bytes are left over after the last field.",
+  "bad_presence_byte": "The presence byte is neither 0x00 nor 0x01.",
+  "over_length_cap": "The length is over the cap of its field.",
+  "under_length_minimum": "The length is under the minimum of its field.",
+  "not_utf8": "The bytes of a text are not valid UTF-8.",
+  "payload_version": "The payload version is not 1.",
+  "item_type": "The item type is not 1, 3 or 9.",
+  "other_row_type": "The item type of the payload is not that of the row.",
+  "seed_record_form": "The bytes are not a TOTP seed record."
+ },
+ "not_made": [
+  {
+   "name": "the empty username stored as absent and the empty name refused by a save, an edit and an import",
+   "reason": "They are tests of the running core. The payload takes both forms."
+  }
+ ]
+}

@@ -14,11 +14,14 @@ import encoding_rules
 import key_schedule
 import key_file
 import anchor
+import totp
+import value_seal
+import version_payload
+import current_file
+import policy_digest
+import log_entry
 import archive
 import backup
-import restore
-import totp
-import log_entry
 from codec import Document
 
 FOLDER = Path(__file__).resolve().parent
@@ -27,11 +30,14 @@ MODULES = (
     key_schedule,
     key_file,
     anchor,
+    totp,
+    value_seal,
+    version_payload,
+    current_file,
+    policy_digest,
+    log_entry,
     archive,
     backup,
-    restore,
-    totp,
-    log_entry,
 )
 
 
