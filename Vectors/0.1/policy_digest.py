@@ -116,8 +116,7 @@ def _add(document: Document, name: str, policy: dict[str, Any]) -> bytes:
     if POLICY.read(data) != ordered:
         raise AssertionError(f"{name}: the bytes do not parse back")
     digest = sha256(data)
-    shown = data if len(data) <= 4096 else described("The bytes of the inputs.", data)
-    document.record(name, inputs=policy, bytes=shown, size=len(data), digest=digest)
+    document.record(name, inputs=policy, bytes=data, size=len(data), digest=digest)
     return digest
 
 
@@ -233,7 +232,7 @@ def _add_refusals(document: Document) -> None:
     rule = "The vector 'an item with 64 places' with the count 65 and a 65th place."
     for side, action in (("values", lambda: POLICY.build(many)), ("bytes", lambda: POLICY.read(data))):
         document.refuse_call(f"65 places, as {side}", "over_count_cap", action, bytes=described(rule, data),
-                             place_65=many["items"][0]["places"][64])
+                             inputs={"place_65": many["items"][0]["places"][64]})
     document.refuse_bytes(
         "1,048,577 items (only the label and the count are shown)", "over_count_cap", POLICY,
         encoded_label(LABEL) + (ITEM_CAP + 1).to_bytes(4, "big"),

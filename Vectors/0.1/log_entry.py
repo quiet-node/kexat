@@ -208,6 +208,11 @@ def _add_accepted(document: Document, previous: str) -> None:
         previous, U64_MAX, 1, item=ITEM, version=U64_MAX, place={"host": "example.com", "port": PORT_MAX},
         count=U64_MAX, time=U64_MAX, first_time=U64_MAX, last_time=U64_MAX, program_start_time=U64_MAX,
         audit_session_id=U32_MAX))
+    # The form in which a host is stored is no check of an entry (note of 2026-12-30 on the place).
+    _add(document, "a host in capital letters", _entry(
+        previous, 7, 1, item=ITEM, version=1, place={"host": "EXAMPLE.COM", "port": 443}))
+    _add(document, "a host with a line feed, which only a display escapes", _entry(
+        previous, 7, 1, item=ITEM, version=1, place={"host": "example.com\n", "port": 443}))
     _add(document, "a caller whose program cannot be read", _entry(
         previous, 7, 21, reason_code=3, program_label="unknown program"))
     for reason, meaning, event_type, changed in (
@@ -415,7 +420,7 @@ def _chain(chain: list[dict[str, Any]]) -> Document:
         (after_gap, data[5:], closed),
     ):
         check_chain(entries, **before)
-        document.record(name, **shown(entries, before))
+        document.record(name, inputs=shown(entries, before))
 
     def altered(index: int, **changed: Any) -> bytes:
         """Return one entry of the chain with other values."""
@@ -435,7 +440,8 @@ def _chain(chain: list[dict[str, Any]]) -> Document:
         (f"{after_gap}: the two values of a first entry", [altered(5, previous_hash=ZERO_HASH, sequence_number=1)],
          closed),
     ):
-        document.refuse_call(name, "broken_chain", lambda: check_chain(entries, **before), **shown(entries, before))
+        document.refuse_call(name, "broken_chain", lambda: check_chain(entries, **before),
+                             inputs=shown(entries, before))
     document.refuse_call(
         "an entry whose stored hash belongs to another entry", "hash_differs",
         lambda: check_stored_hash(data[0], entry_hash(chain[1])),

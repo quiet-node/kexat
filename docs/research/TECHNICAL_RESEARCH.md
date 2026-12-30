@@ -75,7 +75,7 @@
 
 ### 2.8 Storage and log
 
-- SQLCipher at rest plus per-value ChaCha20-Poly1305 under an HKDF subkey, AAD binding item and version (R5 C2; F5). Raw 256-bit key, no password KDF.
+- SQLCipher at rest plus per-value encryption under an HKDF subkey, AAD binding item and version (R5 C2; F5). The cipher is XChaCha20-Poly1305 (PRD PD-180, ADR 0013 amendment of 2026-12-30); the two sources named ChaCha20-Poly1305. Raw 256-bit key, no password KDF.
 - Build with `SQLITE_TEMP_STORE=3` because the compile-time setting overrides the pragma; SQLCipher 4.21.x now, 5.x when stable; plaintext spill UNVERIFIED (SP-17). Backup export must use `ATTACH ':memory:'`, not the documented `plaintext.db` example (R5 C7).
 - Whole-file rollback is undetected: stated limit (R5 C6). Log head rides in the HMAC manifest; the Enclave checkpoint signature was dropped for v1. Last log entries can be lost with the Mac (E-5).
 
