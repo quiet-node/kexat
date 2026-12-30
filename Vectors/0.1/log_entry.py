@@ -431,7 +431,6 @@ def _chain(chain: list[dict[str, Any]]) -> Document:
             "broken_chain": "A previous hash or a sequence number does not follow from the entry or segment before.",
             "hash_differs": "The stored hash of an entry is not the SHA-256 of its input.",
         },
-        text_form=False,
     )
     data = [ENTRY.build(entry) for entry in chain]
     # The first segment of the chain holds five entries; the sixth opens the next one.
@@ -492,7 +491,6 @@ def documents() -> list[Document]:
          "ADR 0059, amendments of 2026-12-22 (event types 39 and 40)",
          "ADR 0016, amendment of 2026-12-13, rules 16 and 17"],
         ENTRY_CHECKS,
-        text_form=False,
     )
     chain = _add_chain(document)
     previous = entry_hash(chain[-1])
