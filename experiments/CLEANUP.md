@@ -22,7 +22,7 @@ This guide removes what a spike leaves behind and checks that it is gone. It exi
 **The scripts** of the owner are fetched into a new folder and compared with the SHA-256 values below before one of them is run: once before the run, and once more after it, before anything else of this guide, because the run can have changed the first copies. No clone and no git is needed. Copy the command from this page on `main` at github.com, opened in the browser: not from a chat message, a ticket, a comment or a file in the test account. Paste it into a Terminal window of the test account:
 
 ```sh
-commit='853deafb3582f0165e7d6c0510898a0a498a729e'
+commit='cc4740c196f08a26104fb7f8bdc4611c7bdf7a7c'
 folder="$(mktemp -d "$HOME/kexat-scripts.XXXXXX")" && cd "$folder" &&
 curl --proto '=https' -fsS --remote-name-all "https://raw.githubusercontent.com/quiet-node/kexat/$commit/experiments/{host.sh,verify-clean.sh,check-report.sh}" &&
 shasum -a 256 -c << 'EOF'
