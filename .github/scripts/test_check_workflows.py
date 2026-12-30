@@ -30,6 +30,7 @@ on:
     branches: [main]
 permissions:
   contents: read
+cache-mode: none
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -176,22 +177,41 @@ RUST_JOB = """\
         include:
           - os: ubuntu-24.04
           - os: macos-26
+            macos: 26
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
       CARGO_NET_OFFLINE: true
     steps:
+      # Fail closed: a private repository, a start other than a pull request against main or a push to main, or a macOS leg on another major version ends the job here.
+      - name: Check the machine and the start of the run
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+          REF: ${{ github.ref }}
+          MACOS: ${{ matrix.macos }}
+        run: |
+          [ "$PRIVATE" = false ] || { echo "::error::The repository is not public."; exit 1; }
+          if ! { [ "$EVENT" = pull_request ] && [ "$BASE" = main ]; } && ! { [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; }; then
+            echo "::error::The run starts neither from a pull request against main nor from main."
+            exit 1
+          fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            sw_vers
+            [ "$(sw_vers -productVersion | cut -d. -f1)" = "$MACOS" ] || { echo "::error::The macOS major version is not the one this leg names."; exit 1; }
+          fi
       - uses: actions/checkout@PIN
         with:
           persist-credentials: false
       - name: Install the pinned toolchain
         run: rustup toolchain install --profile minimal --no-self-update
-      # A rustfmt settings file in the tree could switch the format check off.
+      # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.
       - name: Check the format
         run: |
-          found=$(git ls-files -- ':(icase)*rustfmt.toml')
-          if [ -n "$found" ]; then
-            echo "::error::The repository holds a rustfmt settings file, which could switch the format check off."
+          found=$(git ls-files -- ':(icase)*rustfmt.toml' ':(icase)*clippy.toml')
+          if [ -n "$(grep -v -x -F clippy.toml <<<"$found" || true)" ]; then
+            echo "::error::The repository holds a settings file that could switch the format check or a clippy lint off."
             exit 1
           fi
           cargo fmt --all --check
@@ -521,8 +541,30 @@ class HarnessTest(unittest.TestCase):
         job = re.split(r"\n  (?=[^\s#])", lines.split("\n  rust:\n")[1])[0]
         self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), RUST_JOB)
 
-    def test_the_format_step_refuses_a_rustfmt_settings_file(self):
-        """The format step passes a clean tree and fails one that tracks a rustfmt settings file, or that git cannot list."""
+    def test_the_first_rust_step_admits_only_the_runs_it_names(self):
+        """The step passes a public pull request against main and a push to main, on the macOS version of the leg, and nothing else."""
+        step = HARNESS.read_text(encoding="utf-8").split("      - name: Check the machine and the start of the run\n")[1]
+        script = textwrap.dedent(step.split("        run: |\n")[1].split("      - uses:")[0])
+        fake = 'sw_vers() { [ "$1" = -productVersion ] && echo 26.1; :; }\n'
+        admitted = {"PRIVATE": "false", "EVENT": "pull_request", "BASE": "main", "REF": "refs/pull/1/merge", "MACOS": "26", "RUNNER_OS": "macOS"}
+        for change, code in (
+            ({}, 0),
+            ({"EVENT": "push", "BASE": "", "REF": "refs/heads/main"}, 0),
+            ({"RUNNER_OS": "Linux", "MACOS": ""}, 0),
+            ({"PRIVATE": "true"}, 1),
+            ({"PRIVATE": ""}, 1),
+            ({"BASE": "other"}, 1),
+            ({"EVENT": "push", "BASE": "", "REF": "refs/heads/other"}, 1),
+            ({"EVENT": "workflow_dispatch", "BASE": "", "REF": "refs/heads/main"}, 1),
+            ({"MACOS": "15"}, 1),
+            ({"MACOS": ""}, 1),
+        ):
+            with self.subTest(change):
+                result = subprocess.run(["bash", "-eo", "pipefail", "-c", fake + script], env={**ENV, **admitted, **change}, capture_output=True, timeout=60)
+                self.assertEqual(result.returncode, code, result.stdout)
+
+    def test_the_format_step_refuses_a_settings_file_that_switches_a_check_off(self):
+        """The format step passes a tree with the root clippy.toml alone and fails one that tracks any other settings file of rustfmt or clippy, or that git cannot list."""
         step = HARNESS.read_text(encoding="utf-8").split("      - name: Check the format\n        run: |\n")[1].split("      - name:")[0]
         script = "cargo() { :; }\n" + textwrap.dedent(step)
         for name, repository, code in (
@@ -530,6 +572,11 @@ class HarnessTest(unittest.TestCase):
             ("rustfmt.toml", True, 1),
             (".rustfmt.toml", True, 1),
             ("crates/a/RustFmt.toml", True, 1),
+            ("clippy.toml", True, 0),
+            (".clippy.toml", True, 1),
+            ("Clippy.toml", True, 1),
+            ("crates/a/clippy.toml", True, 1),
+            ("crates/a/.clippy.toml", True, 1),
             (None, False, 128),
         ):
             with self.subTest(name, repository=repository), tempfile.TemporaryDirectory() as root:
