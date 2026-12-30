@@ -232,7 +232,7 @@ def _add_refusals(document: Document) -> None:
     rule = "The vector 'an item with 64 places' with the count 65 and a 65th place."
     for side, action in (("values", lambda: POLICY.build(many)), ("bytes", lambda: POLICY.read(data))):
         document.refuse_call(f"65 places, as {side}", "over_count_cap", action, bytes=described(rule, data),
-                             place_65=many["items"][0]["places"][64])
+                             inputs={"place_65": many["items"][0]["places"][64]})
     document.refuse_bytes(
         "1,048,577 items (only the label and the count are shown)", "over_count_cap", POLICY,
         encoded_label(LABEL) + (ITEM_CAP + 1).to_bytes(4, "big"),

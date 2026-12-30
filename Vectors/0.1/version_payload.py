@@ -189,7 +189,7 @@ def _add_cuts_after_absent(document: Document, bare: bytes) -> None:
 
 
 def _add_two_faults(document: Document) -> None:
-    """Add payloads with two faults. The first one in the order of the payload gives the error."""
+    """Add payloads whose refusal shows which check comes first: two faults, or the form of another type."""
     long = LAYOUTS[API_KEY].pack(KEY_VALUES | {"value": "78" * (FIELD_CAP + 1)}) + b"\0"
     document.refuse_call(
         "api_key: a value one byte over its cap and a byte after the last field", "over_length_cap",

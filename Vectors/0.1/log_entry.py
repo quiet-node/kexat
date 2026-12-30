@@ -420,7 +420,7 @@ def _chain(chain: list[dict[str, Any]]) -> Document:
         (after_gap, data[5:], closed),
     ):
         check_chain(entries, **before)
-        document.record(name, **shown(entries, before))
+        document.record(name, inputs=shown(entries, before))
 
     def altered(index: int, **changed: Any) -> bytes:
         """Return one entry of the chain with other values."""
@@ -440,7 +440,8 @@ def _chain(chain: list[dict[str, Any]]) -> Document:
         (f"{after_gap}: the two values of a first entry", [altered(5, previous_hash=ZERO_HASH, sequence_number=1)],
          closed),
     ):
-        document.refuse_call(name, "broken_chain", lambda: check_chain(entries, **before), **shown(entries, before))
+        document.refuse_call(name, "broken_chain", lambda: check_chain(entries, **before),
+                             inputs=shown(entries, before))
     document.refuse_call(
         "an entry whose stored hash belongs to another entry", "hash_differs",
         lambda: check_stored_hash(data[0], entry_hash(chain[1])),
