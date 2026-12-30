@@ -32,7 +32,8 @@ Walk this list before a commit and in a review. It passes only when each questio
 ## Crates and build code (section 3 rule 5)
 
 - Is every new runtime crate on the ADR 0044 allowlist, with a pinned version, written reason, second reviewer and licence check, and are the proc macros and `build.rs` of every dependency audited? If not on the allowlist, is there an ADR?
-- Is there no build script that fetches code, and no postinstall hook? Does the review record of each outside package name every compiled source file that a program wrote (ADR 0044, amendment of 2026-12-30)?
+- Is there no build script, postinstall hook or generated code that fetches from outside this repo?
+- Is there no generated code from outside this repo, apart from source files inside a package on the allowlist? Does the review record of that exact version name each such file that a build of Kexat compiles, what wrote it and what was checked (ADR 0044, amendment of 2026-12-30)?
 - Is no code vendored or copied with an unknown licence?
 
 ## Engineering standard
