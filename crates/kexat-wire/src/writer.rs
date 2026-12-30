@@ -14,20 +14,27 @@ pub enum EncodeError {
 /// Writes fields one after another into a buffer of the caller.
 ///
 /// It never allocates, so a secret goes straight into the caller's locked memory and leaves no copy
-/// in a buffer that grew. After an error the content of the buffer has no meaning, and
-/// [`Writer::finish`] does not report the error again.
+/// in a buffer that grew.
+///
+/// It keeps its first error: every later call and [`Writer::finish`] return that error and write
+/// nothing, so a field that is missing cannot go unnoticed. The content of the buffer then has no
+/// meaning.
 pub struct Writer<'a> {
     buffer: &'a mut [u8],
-    length: usize,
+    /// The number of bytes written, or the first error.
+    written: Result<usize, EncodeError>,
 }
 
 impl<'a> Writer<'a> {
     /// Starts at the first byte of `buffer`.
     pub fn new(buffer: &'a mut [u8]) -> Self {
-        Self { buffer, length: 0 }
+        Self {
+            buffer,
+            written: Ok(0),
+        }
     }
 
-    /// Writes one byte.
+    /// Writes one byte. The caller checks that an enumeration or a boolean has a value of its layout.
     ///
     /// # Errors
     ///
@@ -48,6 +55,7 @@ impl<'a> Writer<'a> {
     /// Writes a field of `N` bytes, such as an identifier or a hash, with no prefix (rule 8).
     ///
     /// The width is part of the type, so a field of variable length cannot go in without its length.
+    /// An identifier comes from its type in `kexat-types`, which refuses 16 zero bytes.
     ///
     /// # Errors
     ///
@@ -64,10 +72,10 @@ impl<'a> Writer<'a> {
     /// [`EncodeError::LengthOutOfBounds`] if the length is outside `bounds`,
     /// [`EncodeError::BufferTooSmall`] if the field does not fit.
     pub fn bytes(&mut self, value: &[u8], bounds: RangeInclusive<u32>) -> Result<(), EncodeError> {
-        let length = u32::try_from(value.len()).map_err(|_| EncodeError::LengthOutOfBounds)?;
-        if !bounds.contains(&length) {
-            return Err(EncodeError::LengthOutOfBounds);
-        }
+        let length = u32::try_from(value.len()).ok();
+        let Some(length) = length.filter(|length| bounds.contains(length)) else {
+            return self.refuse(EncodeError::LengthOutOfBounds);
+        };
         self.put(&length.to_be_bytes())?;
         self.put(value)
     }
@@ -97,22 +105,23 @@ impl<'a> Writer<'a> {
             None => self.u8(0),
             Some(value) => {
                 self.u8(1)?;
-                write(self, value)
+                write(self, value).or_else(|error| self.refuse(error))
             }
         }
     }
 
-    /// Writes the number of elements of a list, which the caller writes next (rule 10).
+    /// Writes the number of elements of a list (rule 10). The caller writes that many elements next,
+    /// in the order of the layout and without a duplicate where it asks for a set.
     ///
     /// # Errors
     ///
     /// [`EncodeError::TooManyElements`] if `elements` is over `largest`,
     /// [`EncodeError::BufferTooSmall`] if the number does not fit.
     pub fn count(&mut self, elements: usize, largest: u32) -> Result<(), EncodeError> {
-        let count = u32::try_from(elements).map_err(|_| EncodeError::TooManyElements)?;
-        if count > largest {
-            return Err(EncodeError::TooManyElements);
-        }
+        let count = u32::try_from(elements).ok();
+        let Some(count) = count.filter(|count| *count <= largest) else {
+            return self.refuse(EncodeError::TooManyElements);
+        };
         self.put(&count.to_be_bytes())
     }
 
@@ -120,26 +129,31 @@ impl<'a> Writer<'a> {
     ///
     /// # Errors
     ///
-    /// [`EncodeError::BufferTooSmall`] if more bytes were written than the buffer holds, which
-    /// no write allows.
+    /// The first error of the writer.
     pub fn finish(self) -> Result<&'a [u8], EncodeError> {
         self.buffer
-            .get(..self.length)
+            .get(..self.written?)
             .ok_or(EncodeError::BufferTooSmall)
     }
 
     /// Copies `bytes` to the next free place of the buffer.
     fn put(&mut self, bytes: &[u8]) -> Result<(), EncodeError> {
-        let end = self
-            .length
-            .checked_add(bytes.len())
-            .ok_or(EncodeError::BufferTooSmall)?;
-        self.buffer
-            .get_mut(self.length..end)
-            .ok_or(EncodeError::BufferTooSmall)?
-            .copy_from_slice(bytes);
-        self.length = end;
+        let start = self.written?;
+        let rest = self.buffer.get_mut(start..);
+        let field = rest.and_then(|rest| rest.get_mut(..bytes.len()));
+        let (Some(field), Some(end)) = (field, start.checked_add(bytes.len())) else {
+            return self.refuse(EncodeError::BufferTooSmall);
+        };
+        field.copy_from_slice(bytes);
+        self.written = Ok(end);
         Ok(())
+    }
+
+    /// Keeps `error`, unless there is an earlier one, and returns the one kept.
+    fn refuse(&mut self, error: EncodeError) -> Result<(), EncodeError> {
+        let first = self.written.err().unwrap_or(error);
+        self.written = Err(first);
+        Err(first)
     }
 }
 
@@ -255,6 +269,35 @@ mod tests {
             written(|w| w.count(usize::MAX, u32::MAX)),
             Err(EncodeError::TooManyElements)
         );
+    }
+
+    #[test]
+    fn a_dropped_error_comes_back_from_every_later_call() {
+        type Write = fn(&mut Writer) -> Result<(), EncodeError>;
+        let refused: [(Write, EncodeError); 6] = [
+            (|w| w.u64(1), EncodeError::BufferTooSmall),
+            (|w| w.bytes(&[], 1..=3), EncodeError::LengthOutOfBounds),
+            (|w| w.bytes(&[7; 3], 1..=3), EncodeError::BufferTooSmall),
+            (|w| w.text("abcd", 1..=3), EncodeError::LengthOutOfBounds),
+            (|w| w.count(2, 1), EncodeError::TooManyElements),
+            (
+                |w| w.optional(Some(2), |_, _| Err(EncodeError::TooManyElements)),
+                EncodeError::TooManyElements,
+            ),
+        ];
+        for (write, error) in refused {
+            let mut buffer = [0xee; 14];
+            let mut writer = Writer::new(&mut buffer);
+            assert_eq!(writer.u64(1), Ok(()));
+            assert_eq!(write(&mut writer), Err(error));
+            assert_eq!(writer.u8(5), Err(error));
+            assert_eq!(writer.optional(None::<u8>, Writer::u8), Err(error));
+            for (later, _) in refused {
+                assert_eq!(later(&mut writer), Err(error));
+            }
+            assert_eq!(writer.finish(), Err(error));
+            assert!(!buffer.contains(&5));
+        }
     }
 
     #[test]

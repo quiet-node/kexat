@@ -80,11 +80,21 @@ fn encode(layout: &str, values: &str) -> Option<Vec<u8>> {
     writer.finish().ok().map(<[u8]>::to_vec)
 }
 
-/// Reads the values back into the form of the file, or `None` if the reader has no such field.
+/// Reads the values back into the form of the file, or `None` for a list, which the reader does not
+/// have.
 fn decode(layout: &str, bytes: &[u8]) -> Option<Result<String, DecodeError>> {
     let mut reader = Reader::new(bytes);
     assert_eq!(reader.array(), Ok(LABEL));
+    let number = |field: &[u8; 8]| u64::from_be_bytes(*field).to_string();
     let values = match layout {
+        "u64" => reader.array().map(number),
+        "u64, u64" => reader.array().and_then(|a| {
+            let b = reader.array()?;
+            Ok(format!("{};{}", number(a), number(b)))
+        }),
+        "optional u64" => reader
+            .optional(|reader| reader.array().map(number))
+            .map(|value| value.unwrap_or("-".to_owned())),
         "identifier" => reader.array::<16>().map(|field| hex(field)),
         "raw 32" => reader.array::<32>().map(|field| hex(field)),
         "bytes 0 to 8" => reader.bytes(0..=8).map(hex),
@@ -93,14 +103,15 @@ fn decode(layout: &str, bytes: &[u8]) -> Option<Result<String, DecodeError>> {
             let b = reader.text(0..=8)?;
             Ok(format!("{};{}", hex(a.as_bytes()), hex(b.as_bytes())))
         }),
-        _ => return None,
+        "ascending list 0 to 4 of u64" | "optional ascending list 0 to 4 of u64" => return None,
+        _ => panic!("a layout that this test does not know: {layout}"),
     };
     Some(values.and_then(|values| reader.finish().map(|()| values)))
 }
 
 #[test]
 fn the_vectors_of_the_encoding_rules_hold() {
-    let (mut accepted, mut refused) = (0, 0);
+    let (mut accepted, mut refused, mut left_out) = (0, 0, 0);
     for line in VECTORS.lines().filter(|line| !line.starts_with('#')) {
         let columns: Vec<&str> = line.split('\t').collect();
         let [result, bytes, layout, values, case] = columns[..] else {
@@ -111,6 +122,7 @@ fn the_vectors_of_the_encoding_rules_hold() {
             continue;
         }
         if OTHER_LAYOUTS.contains(&layout) || OTHER_REFUSALS.contains(&result) {
+            left_out += 1;
             continue;
         }
         if result == "ok" {
@@ -121,16 +133,17 @@ fn the_vectors_of_the_encoding_rules_hold() {
             }
         } else {
             refused += 1;
+            let read = match bytes {
+                "-" => None,
+                _ => decode(layout, &unhex(bytes)),
+            };
+            assert!(read.is_some() || values != "?", "nothing to check: {case}");
+            assert!(read.is_none_or(|read| read.is_err()), "{case}");
             if values != "?" {
                 assert_eq!(encode(layout, values), None, "{case}");
             }
-            if bytes != "-"
-                && let Some(read) = decode(layout, &unhex(bytes))
-            {
-                assert!(read.is_err(), "{case}");
-            }
         }
     }
-    // A vector file that lost its cases would pass without this.
-    assert!(accepted > 0 && refused > 0);
+    // A case that is lost or left out by mistake changes one of the numbers.
+    assert_eq!((accepted, refused, left_out), (20, 16, 24));
 }
