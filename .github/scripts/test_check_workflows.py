@@ -194,6 +194,8 @@ RUST_JOB = """\
             exit 1
           fi
           cargo fmt --all --check
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Run clippy with the lint levels
         run: scripts/lint
       - name: Show that the script fails where the environment switches the levels off
@@ -529,7 +531,7 @@ class HarnessTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 1 if name else 0, result.stdout)
 
     def test_the_lint_script_refuses_an_allow_the_lints_miss(self):
-        """Clippy passes a reasoned inner allow and an oddly spaced allow, so the script's own search has to fail on them."""
+        """Clippy passes some allow attributes, so the script's own search has to fail on them."""
         check = re.search(r"(?ms)^status=0\n.*?^fi\n", LINT.read_text(encoding="utf-8"))[0]
         inner = '#![allow(clippy::unwrap_used, reason = "r")]\n'
         for name, text, code in (
@@ -540,6 +542,9 @@ class HarnessTest(unittest.TestCase):
             ("crates/a/src/lib.rs", "#![cfg_attr(unix, allow(unsafe_code))]\n", 1),
             ("crates/a/src/lib.rs", "#![ allow(unsafe_code)]\n", 1),
             ("crates/a/src/lib.rs", "#[rustfmt::skip]\n# [ allow (unused)]\nfn f() {}\n", 1),
+            ("crates/a/src/lib.rs", "#![/* c */ allow(unsafe_code)]\n", 1),
+            ("crates/a/src/lib.rs", "#![\n    allow(unsafe_code)\n]\n", 1),
+            ("crates/a/src/lib.rs", "fn disallow() {}\n", 0),
         ):
             with self.subTest(text, name=name), tempfile.TemporaryDirectory() as root:
                 subprocess.run(["git", "init", "-q"], cwd=root, env=ENV, check=True)
@@ -550,6 +555,26 @@ class HarnessTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             result = subprocess.run(["bash", "-euo", "pipefail", "-c", check], cwd=root, env=ENV, capture_output=True, timeout=60)
             self.assertEqual(result.returncode, 1, "a search that cannot run must fail")
+
+    def test_the_lint_script_runs_twice_and_fails_on_a_warning(self):
+        """Both clippy runs happen with the levels, and a source warning or a failure of clippy fails the script."""
+        runs = re.search(r"(?ms)^log=target/lint\.log\n.*\Z", LINT.read_text(encoding="utf-8"))[0]
+        levels = "levels=(-D warnings)\n"
+        command = "clippy --color never --message-format=short --workspace --all-targets {}--locked -- -D warnings\n"
+        both = command.format("") + command.format("--all-features ")
+        for stub, code, calls in (
+            ("", 0, both),
+            ("echo 'src/lib.rs:1:1: warning: unused variable'", 1, command.format("")),
+            ("echo 'warning: unused dependency'", 0, both),
+            ('case "$*" in *--all-features*) echo "src/lib.rs:1:1: warning: w" ;; esac', 1, both),
+            ("return 101", 101, command.format("")),
+        ):
+            with self.subTest(stub), tempfile.TemporaryDirectory() as root:
+                Path(root, "target").mkdir()
+                script = levels + 'cargo() { echo "$*" >>calls; ' + (stub or ":") + "; }\n" + runs
+                result = subprocess.run(["bash", "-euo", "pipefail", "-c", script], cwd=root, env=ENV, capture_output=True, timeout=60)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(Path(root, "calls").read_text(encoding="utf-8"), calls)
 
     def test_the_lint_script_and_its_settings_deny_these_lints(self):
         """The levels, the flags and the settings that the script relies on are all in place."""
@@ -569,7 +594,6 @@ class HarnessTest(unittest.TestCase):
         self.assertIn('\nfor code in "${lints[@]/#/clippy::}" "${forbidden[@]/#/clippy::}" unsafe_code; do\n', script)
         self.assertIn('\ncd "$(dirname "$0")/.."\n', script)
         self.assertIn('\nexport CLIPPY_CONF_DIR="$PWD"\n', script)
-        self.assertTrue(script.endswith('\ncargo clippy --workspace --all-targets --all-features --locked -- "${levels[@]}"\n'))
         # Clippy reads .clippy.toml before clippy.toml, so that file would replace the settings below.
         self.assertFalse(LINT.parents[1].joinpath(".clippy.toml").exists())
         settings = LINT.parents[1].joinpath("clippy.toml").read_text(encoding="utf-8")

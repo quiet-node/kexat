@@ -687,6 +687,8 @@ jobs:
             exit 1
           fi
           cargo fmt --all --check
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Run clippy with the lint levels
         run: scripts/lint
       - name: Show that the script fails where the environment switches the levels off

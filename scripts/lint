@@ -4,17 +4,16 @@
 # The environment can switch such arguments off (RUSTFLAGS="--cap-lints=allow" does), so the script first runs clippy on a
 # probe package that breaks every rule, and fails unless each rule is reported as an error.
 # Not seen, and left to review: a panic, unwrap or print inside a macro or passed as a path (map(Option::unwrap)), code
-# that only a release build compiles, an #[expect] with a reason at a wide scope, and an allow attribute that is split
-# over lines.
+# that only a release build compiles, an #[expect] with a reason at a wide scope, and an allow split before its parenthesis.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Clippy would otherwise take its settings from this variable or from a clippy.toml nested in a package, which can loosen a lint.
 export CLIPPY_CONF_DIR="$PWD"
 
-# The allow_attributes lints pass a reasoned inner allow and an allow written with unusual spacing, so both are searched for
-# as text. A search that fails also stops the run.
+# The allow_attributes lints pass a reasoned inner allow, so "allow(" is searched for as text: no Rust file may hold it.
+# A search that fails also stops the run.
 status=0
-git grep --untracked -nE '# *!? *\[ *(cfg_attr *\(.*)?allow *\(' -- '*.rs' ':!experiments' ':!third_party' ':!vendor' >&2 || status=$?
+git grep --untracked -nE '(^|[^_[:alnum:]])allow[[:space:]]*\(' -- '*.rs' ':!experiments' ':!third_party' ':!vendor' >&2 || status=$?
 if [ "$status" != 1 ]; then
     echo "error: an allow attribute, or the search for one failed; use #[expect] with a reason at the smallest scope" >&2
     exit 1
@@ -79,4 +78,14 @@ for code in "${lints[@]/#/clippy::}" "${forbidden[@]/#/clippy::}" unsafe_code; d
     fi
 done
 
-cargo clippy --workspace --all-targets --all-features --locked -- "${levels[@]}"
+# A source attribute can lower the warnings group, which turns a denied lint back into a warning, so any warning in a source
+# file fails too. The short format starts such a line with the place, which tells it from a warning of cargo about a manifest.
+# The second run adds the code that only a feature compiles; the first keeps the code that a feature leaves out.
+log=target/lint.log
+for features in "" --all-features; do
+    cargo clippy --color never --message-format=short --workspace --all-targets $features --locked -- "${levels[@]}" 2>&1 | tee "$log"
+    if grep -q -E '^[^ :]+:[0-9]+:[0-9]+: warning' "$log"; then
+        echo "error: clippy printed a warning, so a level may have been lowered in the source" >&2
+        exit 1
+    fi
+done
