@@ -343,8 +343,9 @@ def _add_not_made(document: Document) -> None:
     )
     core = "It is a test of the running core and has no bytes to compare."
     document.not_made(
-        "a stored mark that is missing although an earlier start had written it",
-        "What the core does then is open (PRD OQ-189). A stored_mark of null stands for a first install only.",
+        "a stored mark that is missing although an earlier start had written it, and one that cannot be read",
+        "In both cases no update counts as available. How the core tells the first one from a first install, and what"
+        " it does with a manifest then, is open (PRD OQ-189). A stored_mark of null stands for a first install only.",
     )
     document.not_made("the newest accepted manifest stays as it is after every refusal", core)
     document.not_made("a write of the mark that fails (manifest_mark), before and after its rename", core)

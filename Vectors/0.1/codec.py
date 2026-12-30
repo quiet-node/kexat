@@ -573,7 +573,7 @@ class Document:
         """Return the content of the JSON file and, where there is one, of its plain text form by file name."""
         made = {f"{self.name}.json": self.text().encode()}
         if self._text_form:
-            made[f"{self.name}.txt"] = plain_text(self.name, self._vectors, self._refusals).encode()
+            made[f"{self.name}.txt"] = plain_text(self.name, self._vectors + self._refusals).encode()
         return made
 
     def text(self) -> str:

@@ -8,8 +8,8 @@ from typing import Any
 
 # The fields that hold text. Their UTF-8 bytes are written, so that no text can hold a tab or a line end.
 TEXT_FIELDS = frozenset({
-    "address", "agent_text", "code", "core_floor", "first", "host", "label", "name", "peer_floor", "place", "printed",
-    "program_label", "record", "second", "text", "typed", "username",
+    "address", "code", "core_floor", "first", "label", "name", "peer_floor", "place", "printed", "record", "second",
+    "text", "typed", "username",
 })
 ABSENT, UNSTATED, NO_ELEMENT = "-", "?", "[]"
 # Inputs of another type than the field, which would look like a right value in a row.
@@ -66,19 +66,6 @@ def _flat(fields: dict[str, Any]) -> dict[str, str]:
     return cells
 
 
-def _written_out(entry: dict[str, Any], vectors: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """Return an entry that names another vector with all its inputs, and its bytes by their size and SHA-256."""
-    inputs = entry.get("inputs", {})
-    if "as_in_vector" not in inputs:
-        return entry
-    base = vectors[inputs["as_in_vector"]]["inputs"]
-    if not inputs["changed"].keys() <= base.keys():
-        raise ValueError(f"{entry['name']}: a changed field that the named vector does not have")
-    whole = entry | {"inputs": base | inputs["changed"]}
-    shown = whole.pop("bytes", None)
-    return whole if shown is None else whole | {"bytes": UNSTATED, "size": shown["size"], "sha256": shown["sha256"]}
-
-
 def _is_plain(entry: dict[str, Any]) -> bool:
     """Return whether a row can hold an entry: every value is given in full and can be written as a cell."""
     values = [entry.get("bytes"), *_fields(entry).values()]
@@ -86,10 +73,8 @@ def _is_plain(entry: dict[str, Any]) -> bool:
     return not shortened and entry["name"] not in JSON_ONLY and "code_point" not in entry.get("inputs", {})
 
 
-def plain_text(name: str, vectors: list[dict[str, Any]], refusals: list[dict[str, Any]]) -> str:
+def plain_text(name: str, entries: list[dict[str, Any]]) -> str:
     """Return the text form of the entries of `name`.json."""
-    by_name = {entry["name"]: entry for entry in vectors}
-    entries = [_written_out(entry, by_name) for entry in vectors + refusals]
     plain = [entry for entry in entries if _is_plain(entry)]
     rows = [_flat(_fields(entry)) for entry in plain]
     with_layout = any("layout" in entry for entry in plain)
@@ -107,7 +92,7 @@ def plain_text(name: str, vectors: list[dict[str, Any]], refusals: list[dict[str
             middle = [entry.get("layout", UNSTATED), ";".join(row.values()) if "inputs" in entry else UNSTATED]
         else:
             middle = [row.get(column, row.get(column.split(".")[0], UNSTATED)) for column in columns]
-        data = UNSTATED if entry.get("bytes") == UNSTATED else _cell("bytes", entry.get("bytes"))
+        data = _cell("bytes", entry.get("bytes"))
         table.append([entry.get("refused_by", "ok"), data, *middle, entry["name"]])
     only = [entry["name"] for entry in entries if not _is_plain(entry)]
     if not all(cell.isascii() and cell.isprintable() for line in [*table, only] for cell in line):
@@ -131,8 +116,6 @@ def prove_guards() -> None:
         {"name": "a compound field with no parts", "inputs": {"item": {}}},
         {"name": "a compound list whose element has no parts", "inputs": {"item": [{}]}},
         {"name": "an input and an output with one name", "inputs": {"size": 1}, "size": 2},
-        {"name": "a change of a field that the vector does not have",
-         "inputs": {"as_in_vector": "a vector", "changed": {"count": 2}}},
         {"name": "a text in a field for bytes", "inputs": {"seed": "not hexadecimal"}},
         {"name": "a tab in\tthe name"},
         {"name": "a line end in\nthe name"},
@@ -144,7 +127,7 @@ def prove_guards() -> None:
         {"name": "a tab in the name of a field", "inputs": {"a\tfield": 1}},
     ):
         try:
-            plain_text("guards", [{"name": "a vector", "inputs": {"size": 1}}], [entry])
+            plain_text("guards", [entry])
         except ValueError:
             continue
         raise AssertionError(f"the text form takes {entry}")
