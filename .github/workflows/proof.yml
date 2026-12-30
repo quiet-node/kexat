@@ -35,7 +35,7 @@ jobs:
             red: "compare"
           - name: git-source
             change: |
-              sed -i 's|^cfg-if = .*|cfg-if = { git = "https://github.com/rust-lang/cfg-if", rev = "3510ca6abea34cbbc702509a4e50ea9709925eda" }|' crates/kexat-types/Cargo.toml && python3 -c 'import re; s=open("Cargo.lock").read(); s=re.sub(r"(name = .cfg-if.\nversion = .1.0.4.\n)source = .*\nchecksum = .*\n", r"\1source = \"git+https://github.com/rust-lang/cfg-if?rev=3510ca6abea34cbbc702509a4e50ea9709925eda#3510ca6abea34cbbc702509a4e50ea9709925eda\"\n", s); open("Cargo.lock","w").write(s)'
+              sed -i 's|^cfg-if = .*|cfg-if = { git = "https://github.com/rust-lang/cfg-if", rev = "3510ca6abea34cbbc702509a4e50ea9709925eda" }|' crates/kexat-types/Cargo.toml && sed -i '/^name = "cfg-if"$/,/^$/{s|^source = .*|source = "git+https://github.com/rust-lang/cfg-if?rev=3510ca6abea34cbbc702509a4e50ea9709925eda#3510ca6abea34cbbc702509a4e50ea9709925eda"|;/^checksum/d}' Cargo.lock
             red: "lists tools compare tree"
           - name: licence-test-only
             change: |
@@ -127,6 +127,8 @@ jobs:
         id: compare
         if: always()
         continue-on-error: true
+        env:
+          CARGO_NET_OFFLINE: true
         run: |
           if [ ! -e vendor ] && ! grep -qs '^source = ' Cargo.lock fuzz/Cargo.lock; then exit 0; fi
           published=$RUNNER_TEMP/published
