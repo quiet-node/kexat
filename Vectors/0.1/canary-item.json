@@ -47,6 +47,12 @@
    "refused_by": "other_row_type"
   },
   {
+   "name": "item type 8",
+   "row_type": 9,
+   "bytes": "0108000000126b657861742073657475702063616e617279",
+   "refused_by": "item_type"
+  },
+  {
    "name": "one byte of the name changed",
    "row_type": 9,
    "bytes": "0109000000126b657861742073657475702063616e61727a",
@@ -85,6 +91,7 @@
  ],
  "checks": {
   "payload_version": "The payload version is not 1.",
+  "item_type": "The item type is not 1, 3 or 9.",
   "other_row_type": "The item type of the payload is not that of the row.",
   "canary_payload": "The bytes are not exactly the 24 bytes of the canary."
  },
@@ -100,6 +107,10 @@
   {
    "name": "a manifest that names another item as the canary",
    "reason": "It is a test of the running core on its database and has no bytes to compare."
+  },
+  {
+   "name": "the ciphertext and the tag of the sealed canary",
+   "reason": "This program has no cipher. The known-answer test of ADR 0042 (amendment of 2026-12-30, item 4) makes the stored bytes from the inputs above with a library that shares no code with the crate."
   },
   {
    "name": "sealed canaries that are refused: a byte short or long, a wrong key, a wrong name or an api_key inside",

@@ -75,18 +75,19 @@ def plain_text(name: str, entries: list[dict[str, Any]]) -> str:
         column for field in dict.fromkeys(name.split(".")[0] for name in names)
         for column in [name for name in names if name.startswith(f"{field}.")] or [field]
     ]
-    lines = ["# " + "\t".join(["result", "bytes", *(["layout", "values"] if with_layout else columns), "case"])]
-    lines += [f"# Only in {name}.json: {entry['name']}" for entry in entries if not _is_plain(entry)]
+    table = [["result", "bytes", *(["layout", "values"] if with_layout else columns), "case"]]
     for entry, row in zip(plain, rows):
         if with_layout:
             middle = [entry.get("layout", UNSTATED), ";".join(row.values()) if "inputs" in entry else UNSTATED]
         else:
             middle = [row.get(column, row.get(column.split(".")[0], UNSTATED)) for column in columns]
         data = _cell("bytes", entry.get("bytes"))
-        lines.append("\t".join([entry.get("refused_by", "ok"), data, *middle, entry["name"]]))
-    if not all(entry["name"].isascii() and entry["name"].isprintable() for entry in entries):
-        raise ValueError(f"{name}: a case name with a character that is not printable ASCII")
-    return "\n".join(lines) + "\n"
+        table.append([entry.get("refused_by", "ok"), data, *middle, entry["name"]])
+    only = [entry["name"] for entry in entries if not _is_plain(entry)]
+    if not all(cell.isascii() and cell.isprintable() for line in [*table, only] for cell in line):
+        raise ValueError(f"{name}: a cell or a case name with a character that is not printable ASCII")
+    head, *lines = ["\t".join(line) for line in table]
+    return "\n".join([f"# {head}", *(f"# Only in {name}.json: {case}" for case in only), *lines]) + "\n"
 
 
 def prove_guards() -> None:
@@ -98,6 +99,11 @@ def prove_guards() -> None:
         {"name": "a tab in\tthe name"},
         {"name": "a line end in\nthe name"},
         {"name": "a letter outside ASCII in the name: \u00e9"},
+        {"name": "a line end in the name\nof a case that only the JSON file holds", "bytes": {"sha256": ""}},
+        {"name": "a tab in the layout", "layout": "u64\tu64"},
+        {"name": "a letter outside ASCII in the layout", "layout": "\u00e9"},
+        {"name": "a line end in the check", "refused_by": "a\ncheck"},
+        {"name": "a tab in the name of a field", "inputs": {"a\tfield": 1}},
     ):
         try:
             plain_text("guards", [entry])

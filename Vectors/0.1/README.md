@@ -18,7 +18,7 @@ python3 -B layouts.py write   # write the files again after a layout has changed
 `codec.py` holds the encoding rules of ADR 0016, HKDF and the form of a vector file. `layouts.py` runs the modules, and `plain_text.py` writes the text form below. Each other module holds the layouts that its first line names. A JSON file holds one layout, a few related ones or a rule over them:
 
 - `sources`: the ADR sections that the layout was written from.
-- `vectors`: the `inputs`, the exact bytes in hexadecimal and, where there is one, the output. A case of a rule that takes no single byte string has no bytes. Two inputs stand beside `inputs`: `key`, the key of the HMAC over `bytes`, and `row_type`, the item type of the row that holds a payload.
+- `vectors`: the `inputs`, the exact bytes in hexadecimal and, where there is one, the output. A case of a rule that takes no single byte string has no bytes. Three inputs stand beside `inputs`: `key`, the key of the HMAC over `bytes`; `row_type`, the item type of the row that holds a payload; and `address`, the `otpauth` address that a stored seed record comes from, with its UTF-8 form in `address_bytes`.
 - `refusals`: bytes or inputs that must be refused, and in `refused_by` the check that refuses them. `checks` explains the names. The names belong to this program: product code has to refuse the same input, not to use the same name. Where a record gives the order of its checks, the first one that fails is the one shown, and product code keeps that order.
 - `not_made`: a vector that a record asks for and that this program cannot make, with the reason.
 

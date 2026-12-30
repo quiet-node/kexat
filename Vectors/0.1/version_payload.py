@@ -135,7 +135,7 @@ def _add_both(document: Document, name: str, check: str, base: dict[str, Any], c
 
 
 def _add_accepted(document: Document) -> None:
-    """Add a payload of each type, each optional field alone and absent, and each field at its cap."""
+    """Add a payload of each type, with each optional field alone and each one left out, and each field at its cap."""
     for name, values in (
         ("api_key", KEY_VALUES),
         ("login with every field", LOGIN_VALUES),
@@ -144,6 +144,9 @@ def _add_accepted(document: Document) -> None:
         ("login with an empty username", LOGIN_VALUES | {"username": ""}),
         ("login with no seed", LOGIN_VALUES | {"seed_record": None}),
         ("login with none of the three", LOGIN_VALUES | ABSENT),
+        ("login with only a password", LOGIN_VALUES | ABSENT | {"password": LOGIN_VALUES["password"]}),
+        ("login with only a username", LOGIN_VALUES | ABSENT | {"username": LOGIN_VALUES["username"]}),
+        ("login with only a seed", LOGIN_VALUES | ABSENT | {"seed_record": LOGIN_VALUES["seed_record"]}),
         ("api_key with an empty name", KEY_VALUES | {"name": ""}),
         ("login with an empty name", LOGIN_VALUES | {"name": ""}),
         ("api_key with a value of 1 byte", KEY_VALUES | {"value": "00"}),
@@ -315,6 +318,7 @@ def _canary() -> Document:
         ("the payload in a row of type 1", "other_row_type", CANARY_PAYLOAD, API_KEY),
         ("the payload in a row of type 3", "other_row_type", CANARY_PAYLOAD, LOGIN),
         ("the payload of an api_key in a row of type 9", "other_row_type", LAYOUTS[API_KEY].build(KEY_VALUES), CANARY),
+        ("item type 8", "item_type", b"\1\x08" + CANARY_PAYLOAD[2:], CANARY),
         ("one byte of the name changed", "canary_payload", name_changed, CANARY),
         ("a well-formed name of 19 bytes", "canary_payload", longer_name, CANARY),
         ("one byte short", "canary_payload", CANARY_PAYLOAD[:-1], CANARY),
@@ -327,6 +331,7 @@ def _canary() -> Document:
     document.not_made("the canary check: no item or two of type 9, a second version, a place, each row field", core)
     document.not_made("a change delta that holds a row of the canary", core)
     document.not_made("a manifest that names another item as the canary", core)
+    document.not_made("the ciphertext and the tag of the sealed canary", NO_CIPHER)
     document.not_made(
         "sealed canaries that are refused: a byte short or long, a wrong key, a wrong name or an api_key inside",
         NO_CIPHER,
