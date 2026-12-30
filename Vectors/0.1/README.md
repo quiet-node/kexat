@@ -15,21 +15,21 @@ python3 -B layouts.py write   # write the files again after a layout has changed
 
 ## Files
 
-`codec.py` holds the encoding rules of ADR 0016, HKDF and the form of a vector file. Each other module holds the layouts that its first line names. There is one JSON file for each layout:
+`codec.py` holds the encoding rules of ADR 0016, HKDF and the form of a vector file. `layouts.py` runs the modules, and `plain_text.py` writes the text form below. Each other module holds the layouts that its first line names. There is one JSON file for each layout:
 
 - `sources`: the ADR sections that the layout was written from.
 - `vectors`: the inputs, the exact bytes in hexadecimal and, where there is one, the output.
 - `refusals`: bytes or inputs that must be refused, and in `refused_by` the check that refuses them. `checks` explains the names. The names belong to this program: product code has to refuse the same input, not to use the same name. Where a record gives the order of its checks, the first one that fails is the one shown, and product code keeps that order.
 - `not_made`: a vector that a record asks for and that this program cannot make, with the reason.
 
-Beside each JSON file stands the same content as a plain text file, `<name>.txt`, for tests that have no JSON reader. The program makes both from one source:
+Beside each JSON file stands `<name>.txt`, which holds the same cases as plain text for tests that have no JSON reader. The program makes both from one list of cases:
 
-- The first line names the columns, separated by tabs. Every other line that begins with `#` is a comment, for example the name of a case that only the JSON file holds: one with more than 1,024 bytes, or with a value that a typed test cannot write.
-- `result` is `ok` or the check that refuses the row. `bytes` is the byte string. `case` is the name in the JSON file. Between them stands one column for each input field and each output, and a part of a compound field has a column of its own, `field.part`.
-- Numbers are decimal, booleans 0 or 1, and byte strings and texts hexadecimal. `-` is an absent value, an empty column a value of length 0, `[]` an empty list, and `?` a value that the row does not state. The elements of a list are separated by commas.
-- `encoding-rules.txt` has more than one layout. Its column `layout` describes the fields, and `values` holds them, separated by semicolons.
+- The first line names the columns, separated by tabs. Every other line that begins with `#` is a comment. Such a line names each case that only the JSON file holds, because a value of it is given by a rule and not in full, is a surrogate, or has another type than its field.
+- `result` is `ok` or the check that refuses the row. `bytes` holds the bytes of the case, as in the JSON file: in `recovery-key` and `totp-otpauth` the stored form in an `ok` row and the typed text in a refused one, and in `label-registry` more than one byte string where the case has a list of labels. `case` is the name in the JSON file. Between them stands one column for each input field and each output, and a part of a compound field has a column of its own, `field.part`. Which of them are inputs stands in the JSON file, under `inputs`.
+- Numbers are decimal, booleans 0 or 1, and byte strings and texts hexadecimal. `-` is an absent value, an empty column a value of length 0, `[]` an empty list, and `?` a value that the row does not state. A refused row can hold a number that its field cannot hold, such as -1, or 2 for a boolean. The elements of a list are separated by commas.
+- `encoding-rules.txt` has more than one layout. Its column `layout` describes the fields, and `values` holds them, separated by semicolons. The bytes begin with the label `example/v1` in its encoded form, which the row `the label of this file` gives.
 
-Raw bytes are lower-case hexadecimal text. Texts are JSON text and stand for their UTF-8 bytes. Bytes that are too long to list are given by a rule that makes them, their size and their SHA-256. A refusal of the encoder alone has no bytes.
+In the JSON files, raw bytes are lower-case hexadecimal text. Texts are JSON text and stand for their UTF-8 bytes. Bytes that are too long to list are given by a rule that makes them, their size and their SHA-256. A refusal of the encoder alone has no bytes.
 
 There is no cipher and no signature here.
 

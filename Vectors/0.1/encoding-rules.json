@@ -6,6 +6,7 @@
  "vectors": [
   {
    "name": "the label of this file",
+   "bytes": "6578616d706c652f763100",
    "note": "example/v1 is a label for these vectors only and not registered."
   },
   {

@@ -239,10 +239,13 @@
   },
   {
    "name": "a version that begins another version is no prefix after encoding",
-   "inputs": [
-    "x/v1",
-    "x/v10"
-   ],
+   "inputs": {
+    "label": [
+     "x/v1",
+     "x/v10"
+    ],
+    "salt": false
+   },
    "bytes": [
     "782f763100",
     "782f76313000"
@@ -365,6 +368,16 @@
   },
   {
    "name": "a label that one record names twice",
+   "inputs": {
+    "label": [
+     "x/v1",
+     "x/v1"
+    ],
+    "record": [
+     "first record",
+     "first record"
+    ]
+   },
    "bytes": [
     "782f763100",
     "782f763100"
@@ -373,9 +386,37 @@
   },
   {
    "name": "a label that two records name",
+   "inputs": {
+    "label": [
+     "x/v1",
+     "y/v1",
+     "x/v1"
+    ],
+    "record": [
+     "first record",
+     "second record",
+     "second record"
+    ]
+   },
    "bytes": [
     "782f763100",
+    "792f763100",
     "782f763100"
+   ],
+   "refused_by": "label_prefix"
+  },
+  {
+   "name": "a label that is the prefix of the approval statement",
+   "inputs": {
+    "label": [
+     "VAULT-APPROVAL"
+    ],
+    "record": [
+     "first record"
+    ]
+   },
+   "bytes": [
+    "5641554c542d415050524f56414c00"
    ],
    "refused_by": "label_prefix"
   }

@@ -45,7 +45,7 @@ def check_prefix_free(encoded: list[bytes]) -> None:
 
 
 def named_labels(groups: tuple[tuple[str, tuple[str, ...]], ...]) -> list[tuple[str, str]]:
-    """Return each label with its record, or refuse a list in which a label stands twice or begins another (rule 3)."""
+    """Return each label with its record, or refuse a list with two equal encoded labels or one that begins another."""
     named = [(label, record) for record, labels in groups for label in labels]
     check_prefix_free([*(encoded_label(label) for label, _ in named), STATEMENT_PREFIX])
     return named
@@ -69,7 +69,7 @@ def _registry() -> Document:
     document.record("domain prefix of the approval statement, not a label", bytes=STATEMENT_PREFIX)
     document.record(
         "a version that begins another version is no prefix after encoding",
-        inputs=["x/v1", "x/v10"],
+        inputs={"label": ["x/v1", "x/v10"], "salt": False},
         bytes=[encoded_label("x/v1").hex(), encoded_label("x/v10").hex()],
     )
     check_prefix_free([encoded_label("x/v1"), encoded_label("x/v10")])
@@ -104,11 +104,14 @@ def _registry() -> Document:
         )
     for name, groups in (
         ("a label that one record names twice", (("first record", ("x/v1", "x/v1")),)),
-        ("a label that two records name", (("first record", ("x/v1",)), ("second record", ("x/v1",)))),
+        ("a label that two records name", (("first record", ("x/v1",)), ("second record", ("y/v1", "x/v1")))),
+        ("a label that is the prefix of the approval statement", (("first record", ("VAULT-APPROVAL",)),)),
     ):
+        pairs = [(label, record) for record, labels in groups for label in labels]
         document.refuse_call(
             name, "label_prefix", lambda: named_labels(groups),
-            bytes=[encoded_label(label).hex() for _, labels in groups for label in labels],
+            inputs={"label": [label for label, _ in pairs], "record": [record for _, record in pairs]},
+            bytes=[encoded_label(label).hex() for label, _ in pairs],
         )
     return document
 
@@ -124,7 +127,8 @@ def _rules() -> Document:
         "encoding-rules",
         ["ADR 0016, amendment of 2026-12-13, rules 4 to 12, 16 and 17, with the note of 2026-12-30 in rule 8"],
     )
-    document.record("the label of this file", note="example/v1 is a label for these vectors only and not registered.")
+    document.record("the label of this file", bytes=encoded_label("example/v1"),
+                    note="example/v1 is a label for these vectors only and not registered.")
     counters = _field_layout("u64, u64", epoch=U64(), log_count=U64())
     first = document.vector("rule 4: epoch 1 and log count 23", counters, {"epoch": 1, "log_count": 23})
     second = document.vector("rule 4: epoch 12 and log count 3", counters, {"epoch": 12, "log_count": 3})

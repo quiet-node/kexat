@@ -1,9 +1,6 @@
 """The plain text form of a vector file, for tests that have no JSON reader.
 
-The first line names the columns, separated by tabs, and every other line that begins with `#` is a comment. `result` is
-`ok` or the check that refuses the row, `bytes` the byte string, `case` the name in the JSON file. Between them stands
-one column for each input field and output. A layout that a rule vector uses is a column too, and its fields then stand
-in one column `values`, separated by semicolons.
+README.md describes the form for its readers.
 """
 
 import re
@@ -11,16 +8,16 @@ from typing import Any
 
 # The fields that hold text. Their UTF-8 bytes are written, so that no text can hold a tab or a line end.
 TEXT_FIELDS = frozenset({
-    "address", "code", "core_floor", "first", "label", "peer_floor", "place", "printed", "second", "text", "typed",
+    "address", "code", "core_floor", "first", "label", "peer_floor", "place", "printed", "record", "second", "text",
+    "typed",
 })
 ABSENT, UNSTATED, NO_ELEMENT = "-", "?", "[]"
-# A number or a boolean of another type than the field, which a typed test cannot write.
+# Inputs of another type than the field, which would look like a right value in a row.
 JSON_ONLY = frozenset({
     "rule 5: a floating-point number", "rule 5: a number as a text", "rule 5: a boolean for a number",
 })
-LISTED_MAX = 1024
 _HEX = re.compile(r"(?:[0-9a-f]{2})*")
-_NOT_COLUMNS = frozenset({"name", "inputs", "bytes", "refused_by", "layout", "named_in"})
+_NOT_COLUMNS = frozenset({"name", "inputs", "bytes", "refused_by", "layout", "named_in", "note"})
 
 
 def _fields(entry: dict[str, Any]) -> dict[str, Any]:
@@ -57,12 +54,10 @@ def _flat(fields: dict[str, Any]) -> dict[str, str]:
 
 
 def _is_plain(entry: dict[str, Any]) -> bool:
-    """Return whether the text form can hold an entry: short bytes, and inputs that a field of the layout can hold."""
-    data, inputs = entry.get("bytes", ""), entry.get("inputs", {})
-    if not isinstance(data, str) or not isinstance(inputs, dict) or "note" in entry or entry["name"] in JSON_ONLY:
-        return False
-    shortened = any(isinstance(value, dict) and "sha256" in value for value in _fields(entry).values())
-    return len(data) <= 2 * LISTED_MAX and not shortened and "code_point" not in inputs
+    """Return whether a row can hold an entry: every value is given in full and can be written as a cell."""
+    values = [entry.get("bytes"), *_fields(entry).values()]
+    shortened = any(isinstance(value, dict) and "sha256" in value for value in values)
+    return not shortened and entry["name"] not in JSON_ONLY and "code_point" not in entry.get("inputs", {})
 
 
 def plain_text(name: str, entries: list[dict[str, Any]]) -> str:
@@ -82,10 +77,11 @@ def plain_text(name: str, entries: list[dict[str, Any]]) -> str:
     lines += [f"# Only in {name}.json: {entry['name']}" for entry in entries if not _is_plain(entry)]
     for entry, row in zip(plain, rows):
         if with_layout:
-            middle = [entry["layout"], ";".join(row.values()) if "inputs" in entry else UNSTATED]
+            middle = [entry.get("layout", UNSTATED), ";".join(row.values()) if "inputs" in entry else UNSTATED]
         else:
             middle = [row.get(column, row.get(column.split(".")[0], UNSTATED)) for column in columns]
-        lines.append("\t".join([entry.get("refused_by", "ok"), entry.get("bytes", ABSENT), *middle, entry["name"]]))
+        data = _cell("bytes", entry.get("bytes"))
+        lines.append("\t".join([entry.get("refused_by", "ok"), data, *middle, entry["name"]]))
     text = "\n".join(lines) + "\n"
     if not text.isascii():
         raise ValueError(f"{name}: a case name outside ASCII")

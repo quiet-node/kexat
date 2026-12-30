@@ -1,10 +1,10 @@
 # result	bytes	layout	values	case
-# Only in encoding-rules.json: the label of this file
 # Only in encoding-rules.json: rule 5: a floating-point number
 # Only in encoding-rules.json: rule 5: a number as a text
 # Only in encoding-rules.json: rule 5: a boolean for a number
 # Only in encoding-rules.json: rule 11: a surrogate (encoder only)
 # Only in encoding-rules.json: rule 17: a place with a surrogate (encoder only)
+ok	6578616d706c652f763100	?	?	the label of this file
 ok	6578616d706c652f76310000000000000000010000000000000017	u64, u64	1;23	rule 4: epoch 1 and log count 23
 ok	6578616d706c652f763100000000000000000c0000000000000003	u64, u64	12;3	rule 4: epoch 12 and log count 3
 ok	6578616d706c652f7631000000000261620000000163	text 0 to 8, text 0 to 8	6162;63	rule 4: ab and c
