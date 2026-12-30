@@ -216,8 +216,8 @@ RUST_JOB = """\
       # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.
       - name: Check the format
         run: |
-          found=$(git ls-files -- ':(icase)*rustfmt.toml' ':(icase)*clippy.toml')
-          if [ -n "$(grep -v -x -F clippy.toml <<<"$found" || true)" ]; then
+          found=$(git ls-files -- ':(icase)*rustfmt.toml' ':(icase)*clippy.toml' ':(exclude,literal)clippy.toml')
+          if [ -n "$found" ]; then
             echo "::error::The repository holds a settings file that could switch the format check or a clippy lint off."
             exit 1
           fi
@@ -587,7 +587,7 @@ class HarnessTest(unittest.TestCase):
         """The format step passes a tree with the root clippy.toml alone and fails one that tracks any other settings file of rustfmt or clippy, or that git cannot list."""
         step = HARNESS.read_text(encoding="utf-8").split("      - name: Check the format\n        run: |\n")[1].split("      - name:")[0]
         script = "cargo() { :; }\n" + textwrap.dedent(step)
-        for name, repository, code in (
+        cases = (
             (None, True, 0),
             ("rustfmt.toml", True, 1),
             (".rustfmt.toml", True, 1),
@@ -598,11 +598,13 @@ class HarnessTest(unittest.TestCase):
             ("crates/a/clippy.toml", True, 1),
             ("crates/a/.clippy.toml", True, 1),
             (None, False, 128),
-        ):
-            with self.subTest(name, repository=repository), tempfile.TemporaryDirectory() as root:
-                if name:
-                    Path(root, name).parent.mkdir(parents=True, exist_ok=True)
-                    Path(root, name).write_text("disable_all_formatting = true\n", encoding="utf-8")
+        )
+        for name, repository, code, root_settings in [(*case, False) for case in cases] + [(*case, True) for case in cases if case[0] not in (None, "clippy.toml", "Clippy.toml")]:
+            with self.subTest(name, repository=repository, root_settings=root_settings), tempfile.TemporaryDirectory() as root:
+                for file in (name, "clippy.toml" if root_settings else None):
+                    if file:
+                        Path(root, file).parent.mkdir(parents=True, exist_ok=True)
+                        Path(root, file).write_text("disable_all_formatting = true\n", encoding="utf-8")
                 if repository:
                     subprocess.run(["git", "init", "-q"], cwd=root, env=ENV, check=True)
                     subprocess.run(["git", "add", "-A"], cwd=root, env=ENV, check=True)

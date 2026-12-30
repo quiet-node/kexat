@@ -710,8 +710,8 @@ jobs:
       # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.
       - name: Check the format
         run: |
-          found=$(git ls-files -- ':(icase)*rustfmt.toml' ':(icase)*clippy.toml')
-          if [ -n "$(grep -v -x -F clippy.toml <<<"$found" || true)" ]; then
+          found=$(git ls-files -- ':(icase)*rustfmt.toml' ':(icase)*clippy.toml' ':(exclude,literal)clippy.toml')
+          if [ -n "$found" ]; then
             echo "::error::The repository holds a settings file that could switch the format check or a clippy lint off."
             exit 1
           fi
