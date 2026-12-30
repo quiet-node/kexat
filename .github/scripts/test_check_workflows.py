@@ -16,6 +16,7 @@ from pathlib import Path
 CHECK = Path(__file__).resolve().with_name("check_workflows.py")
 HARNESS = Path(__file__).resolve().parents[1] / "workflows" / "harness.yml"
 LOCK_FILE = HARNESS.with_name("experiment-lockfile.yml")
+LINT = HARNESS.parents[2] / "scripts" / "lint"
 REF = "".join("0123456789abcdef"[i % 16] for i in range(7, 47))
 OTHER_REF = "".join("0123456789abcdef"[i % 16] for i in range(3, 43))
 CALLER_PATH = ".github/workflows/keel-pr-check.yml"
@@ -187,8 +188,15 @@ RUST_JOB = """\
         run: rustup toolchain install --profile minimal --no-self-update
       - name: Check the format
         run: cargo fmt --all --check
-      - name: Run clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Run clippy with the lint levels
+        run: scripts/lint
+      - name: Show that the script fails where the environment switches the levels off
+        run: |
+          if output=$(RUSTFLAGS=--cap-lints=allow scripts/lint 2>&1); then
+            echo "::error::scripts/lint passed with the lint levels switched off."
+            exit 1
+          fi
+          grep -F 'the lint levels are not in force' <<< "$output"
       - name: Build
         run: cargo build --workspace --locked
       - name: Test
@@ -497,6 +505,21 @@ class HarnessTest(unittest.TestCase):
         lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
         job = re.split(r"\n  (?=[^\s#])", lines.split("\n  rust:\n")[1])[0]
         self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), RUST_JOB)
+
+    def test_the_lint_script_and_its_settings_deny_these_lints(self):
+        script = LINT.read_text(encoding="utf-8")
+        self.assertEqual(
+            re.search(r"(?ms)^lints=\((.*?)\)$", script)[1].split(),
+            "unwrap_used expect_used panic unreachable todo unimplemented indexing_slicing "
+            "arithmetic_side_effects as_conversions print_stdout print_stderr dbg_macro".split(),
+        )
+        self.assertIn('\nlevels=(-D warnings)\nfor lint in "${lints[@]}"; do\n    levels+=(-D "clippy::$lint")\ndone\n', script)
+        self.assertTrue(script.endswith('\ncargo clippy --workspace --all-targets --locked -- "${levels[@]}"\n'))
+        settings = LINT.parents[1].joinpath("clippy.toml").read_text(encoding="utf-8")
+        self.assertEqual(
+            [line for line in settings.splitlines() if not line.startswith("#")],
+            [f"allow-{what}-in-tests = true" for what in ("unwrap", "expect", "panic", "indexing-slicing")],
+        )
 
     def test_the_lock_file_workflow_holds_these_lines_alone(self):
         comment, _, lines = LOCK_FILE.read_text(encoding="utf-8").partition("\n")
