@@ -6,7 +6,7 @@ Accepted 2026-12-21, by the owner's decision in chat on that date, on every item
 
 Amended 2026-12-26 (see the amendment "segment files in the restore and the staged backup of 0.1"; Proposed): the first backup of a restore holds a new file for each closed log segment that is not a gap, and the last snapshot first writes the segment files that are missing.
 
-Amended 2026-12-29 (see the amendment "building starts before some experiments, and Override is not tested for 0.1"; accepted by the maintainers, PRD PD-174): F3/S3 without its Override part, SA/S-16 and SA/S-17 no longer hold back building but come before the first real secret, the release and every claim that rests on them; SA/S-12, F2/S-6, SA/S-3 where it runs, and the acceptance of ADR 0057 with its design review come before the courier, and the three rows also before the first real secret; F5/SP-10, the design pass of F5/SP-11 and the P0 part of F2/S-5 come before the code that the amendment names; the Override part of F3/S3 is not tested for 0.1, and what a program with that permission can do is a stated limit; the amendments of 2026-12-22 that PRD OQ-148 and OQ-164 name are accepted.
+Amended 2026-12-29 (see the amendment "building starts before some experiments, and Override is not tested for 0.1"; accepted by the maintainers, PRD PD-174): F3/S3 without its Override part, SA/S-16 and SA/S-17 no longer hold back building but come before the first real secret, the release and every claim that rests on them; SA/S-12, F2/S-6, SA/S-3 where it runs, and the acceptance of ADR 0057 with its design review come before the courier, and the three rows also before the first real secret; F5/SP-10, the design pass of F5/SP-11 and the P0 part of F2/S-5 come before the code that the amendment names; the Override part of F3/S3 is not tested for 0.1, and what a program with that permission can do is a stated limit; the amendments of 2026-12-22 that PRD OQ-148 and OQ-164 name are accepted. Amended 2026-12-30 (see the amendment "a third condition before the first real secret"; accepted by the maintainers, PRD PD-176): every package that handles a key or a secret has a recorded review first.
 
 Amended 2026-12-30 (PRD PD-177, accepted by the maintainers): the amendment on the new times for the 0.1 rows says when the rows that it lists are met in 0.1. It is read ahead of anything in this section that says otherwise.
 
@@ -1980,3 +1980,9 @@ Accepted by the maintainers (PRD PD-177). It records the owner's decision in cha
 **Evidence.** The owner's decision in chat on 2026-12-30: UNVERIFIED in the repository, since the chat is not in it. Which rows gate 0.1 and where each runs: VERIFIED 2026-12-30 against IMPLEMENTATION_PLAN sections 2.3, 2.4, 2.5, 2.8 and 2.9. That a hosted machine can show the cells of item 1: UNVERIFIED until the tests run.
 
 **Revisit conditions.** A cell of item 1 proves to need a virtual Mac; a late failure costs much rework; or planning for 0.2 begins.
+
+## Amendment (2026-12-30): a third condition before the first real secret
+
+**Status of this amendment: Accepted** by the owner's decision in chat on 2026-12-30, which is the maintainers' approval of its substance (PRD PD-176, PD-129). It takes effect with the merge of the pull request that adds it.
+
+Item 6 of the amendment of 2026-12-29 names two things that come before the first real secret, beside the postponed rows. There is a third: the reviews of all packages that handle a key or a secret are on record. An exemption is not enough for such a package. Item 6 of the ADR 0044 amendment of 2026-12-30 holds the rule and says which packages it means. Everything else in the order stays.
