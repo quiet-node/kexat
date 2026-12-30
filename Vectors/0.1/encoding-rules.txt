@@ -58,6 +58,7 @@ wrong_label	6578616d706c652f76320000000000	text 0 to 16	?	rule 3: another label
 wrong_label	6578616d706c652f76310100000000	text 0 to 16	?	rule 3: label without its terminator
 nonzero_padding	6578616d706c652f763100000000026162630000000000	padded text 0 to 8 in 12	?	rule 17: a byte after the text
 over_length_cap	6578616d706c652f76310000000009c3a9c3a9c3a9c3a978	padded text 0 to 8 in 12	c3a9c3a9c3a9c3a978	rule 17: place over its cap in bytes
+not_utf8	6578616d706c652f76310000000003eda0800000000000	padded text 0 to 8 in 12	?	rule 17: a place with a surrogate
 truncated	6578616d706c652f763100101112131415161718191a1b1c1d1e000000000000000102	raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero	101112131415161718191a1b1c1d1e;1;2	rule 17: a present item of 15 bytes
 zero_value	-	raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero	00000000000000000000000000000000;1;2	rule 17: a present item of zero (encoder only)
 zero_value	-	raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero	101112131415161718191a1b1c1d1e1f;0;2	rule 17: a present version of zero (encoder only)

@@ -10,8 +10,8 @@ from codec import (
 STATEMENT_PREFIX = b"VAULT-APPROVAL\0"
 SALT_LABELS = frozenset({"recovery-salt/v1"})
 
-# The labels by the record that names them. Whether a registration is in force is for that record to say, not for this
-# list.
+# The labels by the record that names them. This list does not say whether a registration is in force: the registry in
+# SA 5.2 records the status of each label (ADR 0016, amendment of 2026-12-13, rules 2 and 14).
 LABELS = (
     ("ADR 0016, amendment of 2026-12-13, Evidence", (
         "anchor-mac/v1", "backup-age-identity/v1", "backup-auth/v1", "backup-delta/v1", "backup-kval-wrap/v1",
@@ -22,7 +22,7 @@ LABELS = (
         "kval-wrap/v1", "anchor-input/v1", "policy-digest/v1", "backup-segment/v1", "backup-name-delta/v1",
         "backup-name-segment/v1", "backup-superseded/v1",
     )),
-    ("ADR 0059, amendment of 2026-12-23", ("import-set/v1",)),
+    ("ADR 0059, amendment of 2026-12-23 (the import set hash)", ("import-set/v1",)),
     ("ADR 0041, amendment of 2026-12-25", ("update-manifest/v1",)),
 )
 
@@ -226,6 +226,9 @@ def _add_constant_shape(document: Document) -> None:
     document.refuse_call(
         "rule 17: a place with a surrogate (encoder only)", "not_utf8", lambda: place.build({"place": "\ud800"}),
         inputs={"code_point": "U+D800"},
+    )
+    document.refuse_bytes(
+        "rule 17: a place with a surrogate", "not_utf8", place, head + b"\0\0\0\3\xed\xa0\x80" + bytes(5)
     )
     subject = _field_layout(
         "raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero",

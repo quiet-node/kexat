@@ -490,6 +490,12 @@
    "refused_by": "not_utf8"
   },
   {
+   "name": "rule 17: a place with a surrogate",
+   "layout": "padded text 0 to 8 in 12",
+   "bytes": "6578616d706c652f76310000000003eda0800000000000",
+   "refused_by": "not_utf8"
+  },
+  {
    "name": "rule 17: a present item of 15 bytes",
    "layout": "raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero",
    "inputs": {
