@@ -137,6 +137,16 @@
    "bytes": "616e63686f722d696e7075742f76310000000000000001f500000001370000000130606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
    "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
    "output": "8cba33b931aafe34c33b1609b27e9c1891a1614b3734c294ec7b417a793a7432"
+  },
+  {
+   "name": "4,096 segment heads",
+   "bytes": {
+    "rule": "The bytes of the vector 'no policy change and no closed segment' without their last 4, the count 4,096 as a u32, then for each number n from 1 to 4,096: n as a u64, n as a u64, 32 bytes 0x11, the byte 0x01.",
+    "size": 200781,
+    "sha256": "a02cd0c085e8b63c544f53977a466fd883b3cad1ad09aef15888a1b9d47fa2dc"
+   },
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "output": "c845e41d2da71f42e63587c95aa9a417e349fe0ade8e095c71933dd4dd50716d"
   }
  ],
  "refusals": [
