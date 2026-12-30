@@ -681,8 +681,15 @@ jobs:
         run: rustup toolchain install --profile minimal --no-self-update
       - name: Check the format
         run: cargo fmt --all --check
-      - name: Run clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Run clippy with the lint levels
+        run: scripts/lint
+      - name: Show that the script fails where the environment switches the levels off
+        run: |
+          if output=$(RUSTFLAGS=--cap-lints=allow scripts/lint 2>&1); then
+            echo "::error::scripts/lint passed with the lint levels switched off."
+            exit 1
+          fi
+          grep -F 'the lint levels are not in force' <<< "$output"
       - name: Build
         run: cargo build --workspace --locked
       - name: Test
