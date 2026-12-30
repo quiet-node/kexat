@@ -1,4 +1,4 @@
-"""Say whether a change holds only documents, so that the macOS leg of the Rust checks may be left out.
+"""Say whether a change and its merged result hold only documents, so that the macOS leg of the Rust checks may be left out.
 
 Usage: docs_only.py BASE HEAD, both full commit hashes. Prints "docs_only=true" or "docs_only=false", as a line for GITHUB_OUTPUT, and exits 0. Whatever cannot be read or is not expected gives false, so the leg runs.
 """
@@ -33,15 +33,21 @@ def docs_only(diff: bytes) -> bool:
     return True
 
 
+def _git(*args: str) -> bytes:
+    """Run git in the current repository and return what it prints."""
+    return subprocess.run(["git", *args], capture_output=True, check=True, timeout=120).stdout
+
+
 def changed_only_documents(base: str, head: str) -> bool:
-    """Return whether what head changed since it left base is only documents; false when git cannot say."""
+    """Return whether what head changed since it left base, and what merging head changes in base, are only documents; false when git cannot say or the two conflict."""
     if not (COMMIT.fullmatch(base) and COMMIT.fullmatch(head)):
         return False
-    # Without renames, both paths of a rename are judged. Submodules count whatever the settings of the repository say.
-    command = ["git", "diff", "--raw", "-z", "--no-renames", "--ignore-submodules=none", f"{base}...{head}", "--"]
     try:
-        return docs_only(subprocess.run(command, capture_output=True, check=True, timeout=120).stdout)
-    except (OSError, subprocess.SubprocessError):
+        # The merge can touch other paths than the change does: it follows a rename that the base made.
+        merged = _git("merge-tree", "--write-tree", "--no-messages", base, head).decode("ascii").strip()
+        # Without renames, both paths of a rename are judged. Submodules count whatever the settings of the repository say.
+        return all(docs_only(_git("diff", "--raw", "-z", "--no-renames", "--ignore-submodules=none", *commits, "--")) for commits in ((f"{base}...{head}",), (base, merged)))
+    except (OSError, UnicodeError, subprocess.SubprocessError):
         return False
 
 

@@ -2,7 +2,8 @@
  "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
  "sources": [
   "ADR 0051, amendment of 2026-12-24 (the canary item of setup)",
-  "ADR 0051, amendment of 2026-12-30 (the kinds of a record and the edit of a record)"
+  "ADR 0051, amendment of 2026-12-30 (the kinds of a record and the edit of a record)",
+  "ADR 0013, amendments of 2026-12-22 (byte layout of the value seal) and 2026-12-30 (the nonce of 24 bytes)"
  ],
  "vectors": [
   {
