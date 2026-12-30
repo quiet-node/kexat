@@ -285,7 +285,7 @@ check "fda: probe, check, with the check of the run before" $?
 packed | grep -q -- '-fda/summary.txt$' && ! packed | grep -q override && grep -q '^PACKAGE: ' "$tmp/said.txt"
 check "the package after fda holds that run and no override run" $?
 run override
-[ "$status" -eq 1 ] && calls '' && grep -q 'guest.sh starts nothing.*first rename this one' "$tmp/said.txt"
+[ "$status" -eq 1 ] && calls '' && grep -q 'guest.sh starts nothing.*first rename this one (README.md, steps 11 and 13)$' "$tmp/said.txt"
 check "override does not start beside the package of the fda run, and says to rename it" $?
 keep_package
 run override
@@ -515,7 +515,7 @@ export CHECK=changed
 export_only AWK_FAILS=1 baseline
 unset CHECK
 [ "$status" -eq 1 ] && ! grep -q '^PACKAGE: ' "$tmp/said.txt" && tail -n 1 "$tmp/said.txt" | grep -q '^REFUSED: .* is not whole: rename it, then run guest.sh package$' &&
-    [ "$(tail -n 1 "$CALLS")" = check ] && run baseline && [ "$status" -eq 1 ] && calls '' && tail -n 1 "$tmp/said.txt" | grep -q '^REFUSED: .*first rename this one'
+    [ "$(tail -n 1 "$CALLS")" = check ] && run baseline && [ "$status" -eq 1 ] && calls '' && tail -n 1 "$tmp/said.txt" | grep -q '^REFUSED: .*first rename this one (README.md, steps 11 and 13)$'
 check "a package that is not whole is not reported as one" $?
 mv "$home/F3-S3-output.txt" "$home/first.txt" && run package
 [ "$status" -eq 0 ] && calls '' && [ "$(packed | wc -l)" -eq 2 ]
