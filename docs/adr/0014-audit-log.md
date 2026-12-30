@@ -209,8 +209,9 @@ The verifier rebuilds the input from the stored fields, computes SHA-256 and com
 - the sequence number is 1 to the largest u64;
 - a version number other than 0 needs an item other than the empty case, and the host and the port of the place are both present or both empty;
 - with a count of 1, the time, the first time and the last time are equal; with a higher count, the time equals the first time;
+- a program label that is present has 1 to 1,024 bytes, in every type;
 - an entry of types 1 to 21, 39 and 40 with a count of 1 has a program label, because it stands for a request of one caller;
-- the fields of an entry fit its event type by this table. "Filled" means present, or not the empty case; "empty" means absent, the empty case, or length 0. A field or count that a row does not name is not checked against the type.
+- the fields of an entry fit its event type by this table. For the three actor fields, "filled" means present and "empty" means absent. For the four constant-shape fields, "empty" means the empty case and "filled" any other value. For the agent text, "empty" means length 0. A field or count that a row does not name is not checked against the type.
 
 | Event types | Filled | Empty | Count |
 |---|---|---|---|
@@ -224,7 +225,7 @@ The verifier rebuilds the input from the stored fields, computes SHA-256 and com
 | 41, 42 and 45, steps of the owner | | All three actor fields, item, version, place, reason, agent text | 1 |
 | Every other type | | | 1 |
 
-The version of types 5 to 10 and 39 is the current version number of the record after the action. When the core cannot read which program a caller is, the label is the fixed text `unknown program`, so a caller always has one; a program path begins with `/` and is never equal to it. The counts follow SA 5.5 and, for types 39 and 40, ADR 0059: uses, refusals, the counted rows, repeated deletes and import comparisons merge, and changes and owner actions never do. A refusal that is logged and for which SA 4.12 lists no code yet, such as the one for a wrong import set hash, gets its reason code before it is built.
+The version of types 5 to 10 and 39 is the current version number of the record after the action. When the core cannot read which program a caller is, or reads an empty text, the label is the fixed text `unknown program`, so a caller always has one; a program path begins with `/` and is never equal to it. The counts follow SA 5.5 and, for types 39 and 40, ADR 0059: uses, refusals, the counted rows, repeated deletes and import comparisons merge, and changes and owner actions never do. A refusal that is logged and for which SA 4.12 lists no code yet, such as the one for a wrong import set hash, gets its reason code before it is built.
 
 What the table does not check depends on the event and binds the writer only: for example whether a refused request named an item, whether the callers of a merged entry differed, and whether the core found a start time. Of the refusals of rule 16 on an empty item, version or reason, these and no others run against the writer only: the item and the version in types 11 to 23 and 27 to 38, and the reason in types 1 to 10, 22, 23 and 27 to 39.
 
