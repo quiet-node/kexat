@@ -1937,3 +1937,31 @@ Accepted by the maintainers (PRD PD-174). It records the owner's decision in cha
 **Evidence.** The owner's decision in chat on 2026-12-29: UNVERIFIED in the repository, since the chat is not in it. Which work each row gates: VERIFIED 2026-12-29 against IMPLEMENTATION_PLAN sections 2.3, 2.4, 2.8, 7.1 and 7.4. That Override exists from macOS 27.3 on: VERIFIED in the amendment of 2026-12-22 on open spike rows.
 
 **Revisit conditions.** One of the postponed rows fails; the Override part of F3/S3 is run; or 0.2 planning starts.
+
+## Amendment (2026-12-30, PD-177, Proposed): a row that the real code can answer is tested with that code
+
+**Status.** Proposed. It waits for the maintainers (PRD PD-177), and nothing rests on it until they accept it. It applies to 0.1 only. The text above is kept.
+
+**Context.** After the amendment of 2026-12-29, most 0.1 rows of the second wave still block the work package they gate until a throwaway experiment has passed. No spike has run. For many of these rows the experiment would first have to imitate the code that the row is about, and its pass would say nothing about the code that ships.
+
+**Decision.** For 0.1:
+
+1. **Rows passed by tests of the product code.** SA/S-13, SA/S-14, SA/S-15, SA/S-19, SA/S-23, SA/S-25, SA/S-26, SA/S-27, SA/S-28, SA/S-30, F2/S-4, the production part of F2/S-5, the `http_request` part of F4/S2, F4/S3, F5/SP-1, F5/SP-6 and TM/SP-23. The pull request that brings the code brings the automated test of every criterion of the row that a hosted machine can show, and merges only with it green. The test runs on GitHub-hosted machines under the test identity, which stands where the row names the spike identity; product code stands where the row names a spike core or a spike program. It is a product test, not a spike run, and needs no yes of its own. A failed criterion fails the row: its fallback or stop applies as written. A test with a role account waits for SA/S-32 as IMPLEMENTATION_PLAN section 2.9 says for such a cell. The 24-hour fuzzing stays under PRD PD-131.
+2. **First pull request.** The tests of F5/SP-1 and F5/SP-6 are in the first pull request of the storage and of the backup. No later code builds on the database or the backup format before they pass.
+3. **Rows that wait for a virtual Mac.** SA/S-8, SA/S-18, SA/S-20, SA/S-21, SA/S-22, SA/S-24, SA/S-29, SA/S-31, F4/S1, TM/SP-27, QA/S-1, QA/S-3 and QA/S-5 no longer hold back code or a milestone before the release. The same holds for these cells of the rows of item 1: in SA/S-14 the start at login, the copy to the cloud folders, the privacy prompts, the notification and the search of memory and files; in SA/S-15 the restart; in SA/S-23 the simulated power loss; in F2/S-4 the agent programs; in F5/SP-6 the check that the identity never touches disk; and in F4/S3 a launch method that a hosted job cannot use. All of them pass before the first real secret, before the release and before any claim that rests on them.
+4. **When they run.** In batches at the end of the step whose code they test, in as few virtual Mac sessions as can carry them. SA/S-31 runs in the same virtual Mac as F3/S3: if its criterion fails, the place of the vault key file has to change.
+5. **Until then.** Item 5 of the amendment of 2026-12-29 (PD-174) covers these rows as well: made-up data only, the Kexat programs only on a hosted machine or in a disposable virtual Mac, and no text that promises what an open row tests.
+6. **Everything else stays.** What that amendment puts before named code (F5/SP-10, the design pass of F5/SP-11, the P0 part of F2/S-5) or before the courier (SA/S-12, F2/S-6, SA/S-3), the code pass of F5/SP-11, the timing parts (PRD PD-134), SA/S-33 and every guard are unchanged.
+
+**Options considered.**
+
+- Each row as a spike ahead of its code, as before: not chosen. It gives the earliest warning, but it writes throwaway code for a question that the product code answers better, and most of the vault waits for it.
+- Move every row to the end, before the first real secret: not chosen. A failure of the storage or the backup format would then be found after all code rests on it.
+
+**Security implications.** This loosens when these gates apply, not what they ask. Code is written on points that nobody has seen pass, against made-up data only. No claim is added and no guard changes.
+
+**Consequences.** A failure found late can cost rework of code that is already written. Where the records name one of these rows as an entry condition of a milestone or work package, read item 1 or item 3 in its place; this also replaces the times that the amendment of 2026-12-29 gives SA/S-14, SA/S-15, SA/S-18 and SA/S-22.
+
+**Evidence.** Which rows gate 0.1 and where each runs: VERIFIED 2026-12-30 against IMPLEMENTATION_PLAN sections 2.4, 2.5, 2.8 and 2.9. That a hosted machine can show the cells of item 1: UNVERIFIED until the tests run.
+
+**Revisit conditions.** A row of item 1 turns out to need a virtual Mac; a row fails late and the rework is large; or 0.2 planning starts.
