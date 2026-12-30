@@ -151,6 +151,15 @@ class DocsOnlyTest(unittest.TestCase):
                 change()
                 self.assertEqual(self.answer(self.commit(), head), "docs_only=false\n")
 
+    def test_the_change_itself_is_still_judged(self):
+        """Code that the base holds too is no part of the merged difference, but it stays part of the change."""
+        self.write("src/lib.rs", "new\n")
+        base = self.commit()
+        self.git("checkout", "-q", "--detach", self.base)
+        self.write("src/lib.rs", "new\n")
+        self.write("docs/a.md", "new\n")
+        self.assertEqual(self.answer(base, self.commit()), "docs_only=false\n")
+
     def test_a_diff_that_cannot_be_read_runs_the_leg(self):
         """An unknown commit or an argument that is no commit hash gives false."""
         for base, head in (("0" * 40, self.base), (self.base, "--output=x"), ("HEAD", self.base)):
