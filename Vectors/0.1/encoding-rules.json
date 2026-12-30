@@ -427,6 +427,23 @@
    "refused_by": "over_length_cap"
   },
   {
+   "name": "rule 17: a place with a surrogate (encoder only)",
+   "inputs": {
+    "code_point": "U+D800"
+   },
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "rule 17: a present item of 15 bytes",
+   "inputs": {
+    "item": "101112131415161718191a1b1c1d1e",
+    "version": 1,
+    "reason_code": 2
+   },
+   "bytes": "6578616d706c652f763100101112131415161718191a1b1c1d1e000000000000000102",
+   "refused_by": "truncated"
+  },
+  {
    "name": "rule 17: a present item of zero (encoder only)",
    "inputs": {
     "item": "00000000000000000000000000000000",
@@ -452,15 +469,6 @@
     "reason_code": 0
    },
    "refused_by": "zero_value"
-  },
-  {
-   "name": "rule 17: a present item of 15 bytes (encoder only)",
-   "inputs": {
-    "item": "101112131415161718191a1b1c1d1e",
-    "version": 1,
-    "reason_code": 2
-   },
-   "refused_by": "truncated"
   },
   {
    "name": "rule 17: a present item of 17 bytes (encoder only)",

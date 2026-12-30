@@ -105,6 +105,10 @@ def _recovery_key() -> Document:
         document.refuse_call(
             name, check, lambda: decode_recovery_key(typed), inputs={"typed": typed}, bytes=typed.encode()
         )
+    document.refuse_call(
+        "a surrogate, which has no UTF-8 bytes", "not_utf8", lambda: decode_recovery_key("\ud800"),
+        inputs={"code_point": "U+D800"},
+    )
     return document
 
 

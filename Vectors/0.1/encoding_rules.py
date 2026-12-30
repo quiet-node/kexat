@@ -10,16 +10,21 @@ from codec import (
 STATEMENT_PREFIX = b"VAULT-APPROVAL\0"
 SALT_LABELS = frozenset({"recovery-salt/v1"})
 
-# The labels that the Evidence of 2026-12-13 lists, those of Decision 1 of 2026-12-22, and the later registrations.
+# The labels that the Evidence of 2026-12-13 lists as registered.
 LABELS = (
     "anchor-mac/v1", "backup-age-identity/v1", "backup-auth/v1", "backup-delta/v1", "backup-kval-wrap/v1",
     "backup-manifest/v1", "backup-name/v1", "item-payload/v1", "log-entry/v1", "op-digest/v1", "recovery-salt/v1",
-    "sqlcipher-key/v1", "vault/slot-D/v1", "break-glass-wrap/v1", "device-code-hpke/v1", "vault/slot-L/v1",
-    "kval-wrap/v1", "anchor-input/v1", "policy-digest/v1", "backup-segment/v1", "backup-name-delta/v1",
-    "backup-name-segment/v1", "backup-superseded/v1",
+    "sqlcipher-key/v1", "vault/slot-D/v1",
 )
-# Labels that ADR 0016 does not register yet, with the record that proposes each.
+# The same list names these as retired or not in the first release.
+UNUSED_LABELS = ("break-glass-wrap/v1", "device-code-hpke/v1", "vault/slot-L/v1")
+_DECISION_1 = "ADR 0016, amendment of 2026-12-22, Decision 1"
+# Labels whose registration is not in force yet, with the record that proposes each.
 PROPOSED_LABELS = {
+    **dict.fromkeys((
+        "kval-wrap/v1", "anchor-input/v1", "policy-digest/v1", "backup-segment/v1", "backup-name-delta/v1",
+        "backup-name-segment/v1", "backup-superseded/v1",
+    ), _DECISION_1),
     "import-set/v1": "ADR 0059, amendment of 2026-12-23",
     "update-manifest/v1": "ADR 0041, amendment of 2026-12-25",
 }
@@ -47,10 +52,7 @@ def _registry() -> Document:
     """Return the registry vectors: every label with its state and encoded form, and what the registry test refuses."""
     document = Document(
         "label-registry",
-        [
-            "ADR 0016, amendment of 2026-12-13, rules 2 and 3", "ADR 0016, amendment of 2026-12-22, Decision 1",
-            *PROPOSED_LABELS.values(),
-        ],
+        ["ADR 0016, amendment of 2026-12-13, rules 2 and 3, with its Evidence", *dict.fromkeys(PROPOSED_LABELS.values())],
         {
             "label_length": "The label is shorter than 4 bytes or longer than 64, or 63 for a salt label.",
             "label_form": "The label has a character outside 0x21 to 0x7E or no version suffix of the right form.",
@@ -60,11 +62,15 @@ def _registry() -> Document:
     for label in LABELS:
         check_label(label, label in SALT_LABELS)
         document.record(label, state="registered in ADR 0016", bytes=encoded_label(label))
+    for label in UNUSED_LABELS:
+        check_label(label)
+        state = "registered in ADR 0016, retired or not in the first release"
+        document.record(label, state=state, bytes=encoded_label(label))
     for label, record in PROPOSED_LABELS.items():
         check_label(label)
-        document.record(label, state=f"proposed by {record}, not registered in ADR 0016", bytes=encoded_label(label))
+        document.record(label, state=f"proposed by {record}, not in force", bytes=encoded_label(label))
     document.record("domain prefix of the approval statement, not a label", bytes=STATEMENT_PREFIX)
-    check_prefix_free([*map(encoded_label, (*LABELS, *PROPOSED_LABELS)), STATEMENT_PREFIX])
+    check_prefix_free([*map(encoded_label, (*LABELS, *UNUSED_LABELS, *PROPOSED_LABELS)), STATEMENT_PREFIX])
     document.record(
         "a version that begins another version is no prefix after encoding",
         inputs=["x/v1", "x/v10"],
@@ -205,7 +211,7 @@ def _rules() -> Document:
     document.refuse_bytes("rule 11: a surrogate", "not_utf8", text, head + b"\0\0\0\3\xed\xa0\x80")
     document.refuse_call(
         "rule 11: a surrogate (encoder only)", "not_utf8", lambda: text.build({"text": "\ud800"}),
-        # JSON readers refuse a lone surrogate, so the file names the code point.
+        # Some JSON readers refuse a lone surrogate, so the file names the code point.
         inputs={"code_point": "U+D800"},
     )
     document.refuse_bytes("rule 3: another label", "wrong_label", text, encoded_label("example/v2") + bytes(4))
@@ -228,6 +234,10 @@ def _add_constant_shape(document: Document) -> None:
     document.refuse_values(
         "rule 17: place over its cap in bytes", "over_length_cap", place, {"place": "\u00e9" * 4 + "x"}
     )
+    document.refuse_call(
+        "rule 17: a place with a surrogate (encoder only)", "not_utf8", lambda: place.build({"place": "\ud800"}),
+        inputs={"code_point": "U+D800"},
+    )
     subject = _field_layout(
         item=ZeroWhenEmpty(Raw(16), 16), version=ZeroWhenEmpty(U64(), 8),
         # The 0 stands in the table so that the check of the empty case, and not of the table, refuses it.
@@ -238,12 +248,14 @@ def _add_constant_shape(document: Document) -> None:
     )
     filled = {"item": made_up(0x10, 16).hex(), "version": 1, "reason_code": 2}
     document.vector("rule 17: item, version and reason code", subject, filled)
-    # In the bytes a zero is the empty case and the width is fixed, so only the encoder can refuse these.
+    document.refuse_values("rule 17: a present item of 15 bytes", "truncated", subject,
+                           filled | {"item": made_up(0x10, 15).hex()})
+    # In the bytes a zero is the empty case, and a value that is too wide moves the fields after it. So the decoder
+    # does not refuse these by the same check.
     for name, check, change in (
         ("item of zero", "zero_value", {"item": "00" * 16}),
         ("version of zero", "zero_value", {"version": 0}),
         ("reason code of zero", "zero_value", {"reason_code": 0}),
-        ("item of 15 bytes", "truncated", {"item": made_up(0x10, 15).hex()}),
         ("item of 17 bytes", "over_width", {"item": made_up(0x10, 17).hex()}),
         ("version over 8 bytes", "over_width", {"version": U64_MAX + 1}),
     ):

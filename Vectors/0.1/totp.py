@@ -355,6 +355,10 @@ def _address() -> Document:
         document.refuse_call(
             name, check, lambda: read_address(address), inputs={"address": address}, bytes=_shown(address)
         )
+    document.refuse_call(
+        "a surrogate, which has no UTF-8 bytes", "not_utf8", lambda: read_address("\ud800"),
+        inputs={"code_point": "U+D800"},
+    )
     return document
 
 

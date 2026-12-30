@@ -166,9 +166,17 @@
    },
    "bytes": "c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9",
    "refused_by": "typed_length"
+  },
+  {
+   "name": "a surrogate, which has no UTF-8 bytes",
+   "inputs": {
+    "code_point": "U+D800"
+   },
+   "refused_by": "not_utf8"
   }
  ],
  "checks": {
+  "not_utf8": "The bytes of a text are not valid UTF-8.",
   "typed_length": "The typed text is longer than 64 bytes.",
   "symbol": "A character is outside the Crockford alphabet after the substitutions.",
   "symbol_count": "The text does not hold exactly 26 symbols."

@@ -13,7 +13,7 @@ FILE_SIZE = 57
 def encode(vault_id: bytes, mk: bytes) -> bytes:
     """Return the file: magic, format version, vault id, MK."""
     if len(vault_id) != VAULT_ID_SIZE or len(mk) != MK_SIZE:
-        raise ValueError("a vault id of 16 bytes and an MK of 32 bytes expected")
+        raise Refused("part_size")
     check_identifier(vault_id.hex())
     return MAGIC + bytes([VERSION]) + vault_id + mk
 
@@ -44,6 +44,7 @@ def documents() -> list[Document]:
             "magic": "The file does not begin with KEXATKEY.",
             "version": "The format version is not 1.",
             "length": "The file does not have exactly 57 bytes.",
+            "part_size": "The vault id does not have 16 bytes, or the MK does not have 32 (encoder only).",
         },
     )
     vault_id, mk = made_up(0x80, VAULT_ID_SIZE), made_up(0x20, MK_SIZE)
@@ -67,6 +68,12 @@ def documents() -> list[Document]:
         ("a wrong length is found before a zero vault id", "length", good[:9] + bytes(VAULT_ID_SIZE) + good[25:-1]),
     ):
         document.refuse_call(name, check, lambda: decode(data), bytes=data)
+    for id_size, mk_size in ((15, 33), (17, 31)):
+        parts = made_up(0x80, id_size), made_up(0x20, mk_size)
+        document.refuse_call(
+            f"a vault id of {id_size} bytes and an MK of {mk_size} (encoder only)", "part_size", lambda: encode(*parts),
+            inputs={"vault_id": parts[0].hex(), "mk": parts[1].hex()},
+        )
     zero = bytes(VAULT_ID_SIZE)
     document.refuse_call(
         "a vault id of zero bytes, encoder", "zero_identifier", lambda: encode(zero, mk),

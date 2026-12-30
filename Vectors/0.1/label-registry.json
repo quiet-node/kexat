@@ -1,7 +1,7 @@
 {
  "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
  "sources": [
-  "ADR 0016, amendment of 2026-12-13, rules 2 and 3",
+  "ADR 0016, amendment of 2026-12-13, rules 2 and 3, with its Evidence",
   "ADR 0016, amendment of 2026-12-22, Decision 1",
   "ADR 0059, amendment of 2026-12-23",
   "ADR 0041, amendment of 2026-12-25"
@@ -74,62 +74,62 @@
   },
   {
    "name": "break-glass-wrap/v1",
-   "state": "registered in ADR 0016",
+   "state": "registered in ADR 0016, retired or not in the first release",
    "bytes": "627265616b2d676c6173732d777261702f763100"
   },
   {
    "name": "device-code-hpke/v1",
-   "state": "registered in ADR 0016",
+   "state": "registered in ADR 0016, retired or not in the first release",
    "bytes": "6465766963652d636f64652d68706b652f763100"
   },
   {
    "name": "vault/slot-L/v1",
-   "state": "registered in ADR 0016",
+   "state": "registered in ADR 0016, retired or not in the first release",
    "bytes": "7661756c742f736c6f742d4c2f763100"
   },
   {
    "name": "kval-wrap/v1",
-   "state": "registered in ADR 0016",
+   "state": "proposed by ADR 0016, amendment of 2026-12-22, Decision 1, not in force",
    "bytes": "6b76616c2d777261702f763100"
   },
   {
    "name": "anchor-input/v1",
-   "state": "registered in ADR 0016",
+   "state": "proposed by ADR 0016, amendment of 2026-12-22, Decision 1, not in force",
    "bytes": "616e63686f722d696e7075742f763100"
   },
   {
    "name": "policy-digest/v1",
-   "state": "registered in ADR 0016",
+   "state": "proposed by ADR 0016, amendment of 2026-12-22, Decision 1, not in force",
    "bytes": "706f6c6963792d6469676573742f763100"
   },
   {
    "name": "backup-segment/v1",
-   "state": "registered in ADR 0016",
+   "state": "proposed by ADR 0016, amendment of 2026-12-22, Decision 1, not in force",
    "bytes": "6261636b75702d7365676d656e742f763100"
   },
   {
    "name": "backup-name-delta/v1",
-   "state": "registered in ADR 0016",
+   "state": "proposed by ADR 0016, amendment of 2026-12-22, Decision 1, not in force",
    "bytes": "6261636b75702d6e616d652d64656c74612f763100"
   },
   {
    "name": "backup-name-segment/v1",
-   "state": "registered in ADR 0016",
+   "state": "proposed by ADR 0016, amendment of 2026-12-22, Decision 1, not in force",
    "bytes": "6261636b75702d6e616d652d7365676d656e742f763100"
   },
   {
    "name": "backup-superseded/v1",
-   "state": "registered in ADR 0016",
+   "state": "proposed by ADR 0016, amendment of 2026-12-22, Decision 1, not in force",
    "bytes": "6261636b75702d737570657273656465642f763100"
   },
   {
    "name": "import-set/v1",
-   "state": "proposed by ADR 0059, amendment of 2026-12-23, not registered in ADR 0016",
+   "state": "proposed by ADR 0059, amendment of 2026-12-23, not in force",
    "bytes": "696d706f72742d7365742f763100"
   },
   {
    "name": "update-manifest/v1",
-   "state": "proposed by ADR 0041, amendment of 2026-12-25, not registered in ADR 0016",
+   "state": "proposed by ADR 0041, amendment of 2026-12-25, not in force",
    "bytes": "7570646174652d6d616e69666573742f763100"
   },
   {

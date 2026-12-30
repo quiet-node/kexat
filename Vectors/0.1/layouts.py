@@ -1,6 +1,6 @@
 """Build the byte layouts of release 0.1 from the ADR texts and write or check their test vectors.
 
-Usage: python3 layouts.py write | check
+Usage: python3 -B layouts.py write | check
 
 `write` makes every JSON file of this folder again. `check` makes them in memory, runs every refusal and compares each
 byte with the files; it exits 1 when a file differs, is missing or has no layout. Python standard library only.

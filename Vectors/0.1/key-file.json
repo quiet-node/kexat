@@ -81,6 +81,22 @@
    "refused_by": "length"
   },
   {
+   "name": "a vault id of 15 bytes and an MK of 33 (encoder only)",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e",
+    "mk": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40"
+   },
+   "refused_by": "part_size"
+  },
+  {
+   "name": "a vault id of 17 bytes and an MK of 31 (encoder only)",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f90",
+    "mk": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e"
+   },
+   "refused_by": "part_size"
+  },
+  {
    "name": "a vault id of zero bytes, encoder",
    "inputs": {
     "vault_id": "00000000000000000000000000000000",
@@ -94,7 +110,8 @@
   "too_short": "The file has fewer than 9 bytes.",
   "magic": "The file does not begin with KEXATKEY.",
   "version": "The format version is not 1.",
-  "length": "The file does not have exactly 57 bytes."
+  "length": "The file does not have exactly 57 bytes.",
+  "part_size": "The vault id does not have 16 bytes, or the MK does not have 32 (encoder only)."
  },
  "not_made": [
   {
