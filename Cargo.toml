@@ -1,0 +1,5 @@
+# The workspace of release 0.1 (IMPLEMENTATION_PLAN 3.6). Each member is named, with no glob, and is added with its first code.
+[workspace]
+resolver = "3"
+members = ["crates/kexat-types", "crates/kexat-wire"]
+exclude = ["fuzz"]
