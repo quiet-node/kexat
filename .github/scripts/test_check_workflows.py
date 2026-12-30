@@ -223,6 +223,24 @@ def hermetic_env():
 ENV = hermetic_env()
 
 
+def lints_of_packages(root):
+    """Map the manifest of each package of the workspace at root to its [lints] table, or None without one.
+
+    A package counts when git tracks its manifest, at any depth, or when the root manifest names it.
+    experiments/ and third_party/ hold workspaces of their own, so theirs count only when named.
+    """
+    tracked = subprocess.run(["git", "ls-files", "-z"], cwd=root, env=ENV, capture_output=True, check=True, timeout=60).stdout
+    paths = {
+        path
+        for path in tracked.decode().split("\0")
+        if Path(path).name == "Cargo.toml" and not path.startswith(("experiments/", "third_party/"))
+    }
+    workspace = tomllib.loads(root.joinpath("Cargo.toml").read_text(encoding="utf-8"))["workspace"]
+    paths |= {f"{member}/Cargo.toml" for member in workspace["members"]}
+    manifests = {path: tomllib.loads(root.joinpath(path).read_text(encoding="utf-8")) for path in sorted(paths)}
+    return {path: manifest.get("lints") for path, manifest in manifests.items() if "package" in manifest}
+
+
 class Repo:
     """A temporary repository whose commits are built from the index alone."""
 
@@ -529,14 +547,56 @@ class HarnessTest(unittest.TestCase):
 
     def test_every_workspace_member_takes_the_workspace_lints(self):
         """A package that does not inherit the levels of the root manifest would be linted without them."""
+        tables = lints_of_packages(HARNESS.parents[2])
+        self.assertIn("crates/kexat-types/Cargo.toml", tables)
+        for manifest, lints in tables.items():
+            with self.subTest(manifest):
+                self.assertEqual(lints, {"workspace": True})
+
+    def test_a_package_at_any_depth_is_read_for_its_lints(self):
+        """The member test sees a package in any folder, and spike or lock-only code only when the workspace names it."""
+        package = '[package]\nname = "x"\n'
+        files = {
+            "Cargo.toml": '[workspace]\nmembers = ["crates/a", "experiments/named"]\n',
+            "crates/a/Cargo.toml": package + "[lints]\nworkspace = true\n",
+            "crates/a/b/Cargo.toml": package,
+            "tools/c/Cargo.toml": package,
+            "experiments/named/Cargo.toml": package,
+            "experiments/spike/Cargo.toml": package,
+            "third_party/lock/Cargo.toml": package,
+        }
+        with tempfile.TemporaryDirectory() as root:
+            for name, text in files.items():
+                Path(root, name).parent.mkdir(parents=True, exist_ok=True)
+                Path(root, name).write_text(text, encoding="utf-8")
+            subprocess.run(["git", "init", "-q"], cwd=root, env=ENV, check=True)
+            subprocess.run(["git", "add", "-A"], cwd=root, env=ENV, check=True)
+            self.assertEqual(
+                lints_of_packages(Path(root)),
+                {
+                    "crates/a/Cargo.toml": {"workspace": True},
+                    "crates/a/b/Cargo.toml": None,
+                    "experiments/named/Cargo.toml": None,
+                    "tools/c/Cargo.toml": None,
+                },
+            )
+
+    def test_the_lint_levels_and_the_freedom_of_test_code_are_these_alone(self):
+        """A level that is dropped or lowered, or a further freedom for test code, fails here."""
         root = HARNESS.parents[2]
-        members = tomllib.loads(root.joinpath("Cargo.toml").read_text(encoding="utf-8"))["workspace"]["members"]
-        # A package under crates/ that is only a path dependency is a member too.
-        manifests = {root / member / "Cargo.toml" for member in members} | set(root.glob("crates/*/Cargo.toml"))
-        self.assertTrue(manifests)
-        for manifest in sorted(manifests):
-            with self.subTest(manifest.parent.name):
-                self.assertEqual(tomllib.loads(manifest.read_text(encoding="utf-8")).get("lints"), {"workspace": True})
+        denied = (
+            "unwrap_used", "expect_used", "panic", "unreachable", "indexing_slicing", "string_slice",
+            "arithmetic_side_effects", "as_conversions", "print_stdout", "print_stderr",
+        )
+        forbidden = ("todo", "unimplemented", "dbg_macro", "allow_attributes", "allow_attributes_without_reason")
+        self.assertEqual(
+            tomllib.loads(root.joinpath("Cargo.toml").read_text(encoding="utf-8"))["workspace"]["lints"],
+            {"rust": {"unsafe_code": "forbid"}, "clippy": {**dict.fromkeys(denied, "deny"), **dict.fromkeys(forbidden, "forbid")}},
+        )
+        self.assertEqual(
+            tomllib.loads(root.joinpath("clippy.toml").read_text(encoding="utf-8")),
+            {f"allow-{call}-in-tests": True for call in ("unwrap", "expect", "panic", "indexing-slicing")},
+        )
 
     def test_the_lock_file_workflow_holds_these_lines_alone(self):
         comment, _, lines = LOCK_FILE.read_text(encoding="utf-8").partition("\n")
