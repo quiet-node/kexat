@@ -15,6 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from plain_text import plain_text
+
 U8_MAX = 2**8 - 1
 U32_MAX = 2**32 - 1
 U64_MAX = 2**64 - 1
@@ -430,12 +432,14 @@ def encoded_label(label: str) -> bytes:
 class Layout:
     """A whole byte string: an encoded label, or no label for a stored form, then the fields.
 
-    `minimum` is the fewest bytes that a layout names as a check before any field is read.
+    `minimum` is the fewest bytes that a layout names as a check before any field is read. `shown` describes the fields
+    in words in a file that has more than one layout.
     """
 
     label: str | None
     body: Struct
     minimum: int = 0
+    shown: str = ""
 
     @property
     def _head(self) -> bytes:
@@ -532,7 +536,7 @@ class Document:
         data = layout.build(values)
         if layout.read(data) != values:
             raise AssertionError(f"{self.name}: {name}: the bytes do not parse back")
-        self.record(name, inputs=values, bytes=data, **outputs)
+        self.record(name, **self._layout(layout), inputs=values, bytes=data, **outputs)
         return data
 
     def record(self, name: str, **parts: Any) -> None:
@@ -546,7 +550,11 @@ class Document:
 
     def refuse_bytes(self, name: str, check: str, layout: Layout, data: bytes, **shown: Any) -> None:
         """Add bytes that the decoder refuses."""
-        self.refuse_call(name, check, lambda: layout.read(data), **shown, bytes=data)
+        self.refuse_call(name, check, lambda: layout.read(data), **self._layout(layout), **shown, bytes=data)
+
+    def refuse_encoding(self, name: str, check: str, layout: Layout, values: dict[str, Any]) -> None:
+        """Add values that only the encoder refuses, or refuses by another check than the decoder."""
+        self.refuse_call(name, check, lambda: layout.build(values), **self._layout(layout), inputs=values)
 
     def refuse_call(self, name: str, check: str, action: Callable[[], object], **shown: Any) -> None:
         """Add a refusal of any other function, with the inputs that show it."""
@@ -556,6 +564,13 @@ class Document:
     def not_made(self, name: str, reason: str) -> None:
         """Name a vector that a record lists and that this program cannot make."""
         self._not_made.append({"name": name, "reason": reason})
+
+    def files(self) -> dict[str, bytes]:
+        """Return the content of the JSON file and of its plain text form by file name."""
+        return {
+            f"{self.name}.json": self.text().encode(),
+            f"{self.name}.txt": plain_text(self.name, self._vectors + self._refusals).encode(),
+        }
 
     def text(self) -> str:
         """Return the whole file as JSON text."""
@@ -569,6 +584,11 @@ class Document:
             "not_made": self._not_made,
         }
         return json.dumps(content, indent=1) + "\n"
+
+    @staticmethod
+    def _layout(layout: Layout) -> dict[str, str]:
+        """Return the words that describe a layout, if it has them."""
+        return {"layout": layout.shown} if layout.shown else {}
 
     def _prove(self, name: str, check: str, action: Callable[[], object]) -> None:
         """Fail unless exactly the named check refuses the action."""
