@@ -61,6 +61,7 @@ def read(root, name):
 def check_place(root):
     """Make the checks that come before any command and return the version number of the toolchain."""
     need(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted", "this is not a GitHub-hosted runner")
+    crates.delete_cargo_settings(root)
     crates.refuse_cargo_configuration(root)
     return crates.toolchain(read(root, "rust-toolchain.toml") or b"")
 

@@ -425,7 +425,7 @@ class Jobs(unittest.TestCase):
 
     def check_order(self, job, files, variables, steps, printed=""):
         """Walk through a table of (reason, repair). Every fault of the table is in place at the start, except where another fault hides it, as a symbolic link or an earlier fault in the same file does: it then comes with the repair of that one. After each repair the job must name the reason of the next row, and after the last one it must pass. A folder has one result at a time, so a repair can also give a folder the result that the next step expects."""
-        self.commit(files | {".cargo/config": "", "rust-toolchain.toml": '[toolchain]\nchannel = "stable"\n'})
+        self.commit(files | {".cargo/config": "", ".cargo/config.toml": "[registry]\n", "rust-toolchain.toml": '[toolchain]\nchannel = "stable"\n'})
         variables |= {"GITHUB_ACTIONS": ""}
         for number, (end, repair) in enumerate((
             ("##[error]this is not a GitHub-hosted runner", lambda: variables.update(GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="self-hosted")),
@@ -435,6 +435,7 @@ class Jobs(unittest.TestCase):
             ("##[error]rust-toolchain.toml names no version number", lambda: self.commit({"rust-toolchain.toml": '[toolchain]\nchannel = "1.100.1"\n'})),
             *steps)):
             status, output = self.run_job(*job, **variables)
+            self.assertEqual((self.root / ".cargo" / "config.toml").exists(), number < 2)  # Only a GitHub-hosted runner deletes it.
             self.assertEqual((status, self.commands()), (1, []), output)
             self.assertRegex(output, rf"\A{printed if number > 4 else ''}{re.escape(end)}\n\Z")
             repair()
