@@ -18,10 +18,12 @@
   },
   {
    "name": "inputs of the seal of the canary",
-   "key": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
-   "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
-   "associated_data": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02",
-   "plaintext": "0109000000126b657861742073657475702063616e617279",
+   "inputs": {
+    "key": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "associated_data": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02",
+    "plaintext": "0109000000126b657861742073657475702063616e617279"
+   },
    "stored_size": 65
   }
  ],
@@ -43,6 +45,12 @@
    "row_type": 9,
    "bytes": "01010000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031",
    "refused_by": "other_row_type"
+  },
+  {
+   "name": "item type 8",
+   "row_type": 9,
+   "bytes": "0108000000126b657861742073657475702063616e617279",
+   "refused_by": "item_type"
   },
   {
    "name": "one byte of the name changed",
@@ -83,6 +91,7 @@
  ],
  "checks": {
   "payload_version": "The payload version is not 1.",
+  "item_type": "The item type is not 1, 3 or 9.",
   "other_row_type": "The item type of the payload is not that of the row.",
   "canary_payload": "The bytes are not exactly the 24 bytes of the canary."
  },
@@ -98,6 +107,10 @@
   {
    "name": "a manifest that names another item as the canary",
    "reason": "It is a test of the running core on its database and has no bytes to compare."
+  },
+  {
+   "name": "the ciphertext and the tag of the sealed canary",
+   "reason": "This program has no cipher. The known-answer test of ADR 0042 (amendment of 2026-12-30, item 4) makes the stored bytes from the inputs above with a library that shares no code with the crate."
   },
   {
    "name": "sealed canaries that are refused: a byte short or long, a wrong key, a wrong name or an api_key inside",
