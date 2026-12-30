@@ -1,22 +1,21 @@
-# Reviewer allowlist (ADR 0047 item 5 as amended on 2026-12-20, AGENTS.md
-# section 10).
+# Reviewer allowlist (ADR 0047 item 5 as amended on 2026-12-20 and 2026-12-30,
+# AGENTS.md section 10).
 #
-# The review-record check accepts a Keel round review on a pull request
-# (ADR 0058) only when it is submitted by an identity listed here and its
-# marker names the full head commit hash and gives the result "clean". The author of a change never counts as its
-# reviewer, even when listed. A record from any other account, including any
-# outside GitHub user, counts for nothing.
+# The review-record check (.github/scripts/check_review_record.py) counts a
+# Keel round review, a cryptography decision and a maintainer ruling on a pull
+# request only when a login listed here posted it. A record from any other
+# account counts for nothing. The login may be the one that opened the pull
+# request: the project has one account, and the reviewers are fresh agents that
+# did not write the change. So the check shows that a clean record exists for
+# the head commit, not who made it.
 #
-# How the reviewer identities are set up is settled by the change that
-# switches the rulesets on (ADR 0047 item 5, UNVERIFIED until then).
-#
-# While this list is empty, no review record counts for the review-record
-# check, which is not built. Until it is, the CTO session merges on the bar
-# and confirms each round by process (ADR 0047, amendment "merges by the CTO
-# session").
+# CI reads this file from the base commit. A login listed here must also be in
+# project.owners of .claude/keel.toml.
 #
 # Grammar: one GitHub login per line, without "@": letters, digits and
 # single hyphens, not starting or ending with a hyphen, at most 39
 # characters. Logins are compared without regard to case; a duplicate is an
 # error. Lines starting with "#" and blank lines are ignored. No trailing
 # comments.
+
+quiet-node

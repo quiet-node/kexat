@@ -9,7 +9,10 @@ open. A maintainer ruling to merge that names HEAD covers a stopped round or an 
 finding. Only logins in review-allowlist.txt count, read from the commit this script comes from.
 
 What it proves: a listed login posted such a record for this commit. It cannot prove that a review
-ran, because agent sessions post under the same login. Exit 0 passes, 1 refuses, 2 cannot decide.
+ran or who made the record, because all agent sessions share one login, and that login may also be
+the author's (ADR 0047, amendment "the review-record check"). It stops mistakes, not forgery.
+
+Exit 0 passes, 1 refuses, 2 cannot decide.
 """
 
 import json
@@ -51,16 +54,10 @@ def names_head(item, field, head):
     return [line for line in lines_of(item) if line.startswith(field)] == [f"{field} `{head}`"]
 
 
-def may_review(login, author):
-    """Return whether a listed login may review: the author of the pull request may not (ADR 0047 item 5)."""
-    return login.lower() != author.lower()
-
-
-def problems(head, merge_base, derived, author, allowed, reviews, comments):
+def problems(head, merge_base, derived, allowed, reviews, comments):
     """Return what keeps the head commit from merging, as a list of sentences."""
     allowed = {login.lower() for login in allowed}
     reviews, comments = ([item for item in items if (item["login"] or "").lower() in allowed] for items in (reviews, comments))
-    reviews = [item for item in reviews if may_review(item["login"], author)]
 
     def ruled(item, subject):
         """Return whether a later maintainer ruling for head covers the subject."""
@@ -118,10 +115,9 @@ def main(argv):
         derived, note = derive_class(base, head)
         allowed = check_path_classes.parse_allowlist(check_path_classes.read_capped(ALLOWLIST))
         repository = f"repos/{os.environ['GITHUB_REPOSITORY']}"
-        [author] = fetch(f"{repository}/pulls/{argv[1]}", ".user.login | tojson")
         reviews = fetch(f"{repository}/pulls/{argv[1]}/reviews?per_page=100", f".[] | {FIELDS} | tojson")
         comments = fetch(f"{repository}/issues/{argv[1]}/comments?per_page=100", f".[] | {FIELDS} | tojson")
-        found = problems(head, merge_base, derived, author, allowed, reviews, comments)
+        found = problems(head, merge_base, derived, allowed, reviews, comments)
     except (CheckError, check_path_classes.CheckError, KeyError, ValueError) as err:
         print(f"::error::The review-record check could not decide: {err}")
         return 2

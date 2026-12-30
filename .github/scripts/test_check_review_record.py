@@ -45,8 +45,8 @@ def ruling(covers, head=HEAD, at="2026-01-01T12:00:00Z", **kwargs):
     return comment(f"## Maintainer ruling to merge\n\nHead commit: `{head}`\n{lines}\n", at=at, **kwargs)
 
 
-def problems(reviews=(), comments=(), derived=0, author="author"):
-    return check.problems(HEAD, BASE, derived, author, ALLOWED, list(reviews), list(comments))
+def problems(reviews=(), comments=(), derived=0):
+    return check.problems(HEAD, BASE, derived, ALLOWED, list(reviews), list(comments))
 
 
 class Round(unittest.TestCase):
@@ -100,9 +100,6 @@ class Round(unittest.TestCase):
 
     def test_a_comment_is_no_round(self):
         self.assertEqual(len(problems(comments=[comment(marker())])), 1)
-
-    def test_the_author_of_the_pull_request_is_no_reviewer(self):
-        self.assertEqual(len(problems([review()], author="REVIEWER")), 1)
 
 
 class Cryptography(unittest.TestCase):
@@ -237,9 +234,8 @@ class WholeRun(unittest.TestCase):
         self.git("commit", "-q", "-m", title)
         return self.git("rev-parse", "HEAD")
 
-    def run_check(self, reviews=(), comments=(), number="7", drop=None, author="author"):
+    def run_check(self, reviews=(), comments=(), number="7", drop=None):
         data = {
-            "repos/o/r/pulls/7": json.dumps(author),
             "repos/o/r/pulls/7/reviews?per_page=100": "\n".join(json.dumps(item) for item in reviews),
             "repos/o/r/issues/7/comments?per_page=100": "\n".join(json.dumps(item) for item in comments),
         }
@@ -265,7 +261,7 @@ class WholeRun(unittest.TestCase):
         self.assertEqual(self.run_check([self.clean()], [decision(head=self.head)]).returncode, 0)
 
     def test_what_cannot_be_read_fails(self):
-        for path in ("repos/o/r/pulls/7", "repos/o/r/pulls/7/reviews?per_page=100", "repos/o/r/issues/7/comments?per_page=100"):
+        for path in ("repos/o/r/pulls/7/reviews?per_page=100", "repos/o/r/issues/7/comments?per_page=100"):
             with self.subTest(path):
                 self.assertEqual(self.run_check([self.clean()], drop=path).returncode, 2)
         self.assertEqual(self.run_check([self.clean()], number="7/../8").returncode, 2)
