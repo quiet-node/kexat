@@ -1279,6 +1279,22 @@
    "row_type": 1,
    "bytes": "01010000000e6d6164652d7570207265636f7264000000156d6164652d75702d6170692d6b65792d30303031",
    "refused_by": "truncated"
+  },
+  {
+   "name": "api_key: a value one byte over its cap and a byte after the last field",
+   "row_type": 1,
+   "bytes": {
+    "rule": "The bytes of the case 'api_key: a value one byte over its cap', then a byte 0x00.",
+    "size": 65562,
+    "sha256": "e5efe3a9151611ac6c409266d1084449635eee4300ad6e9783fe120eb6339b4b"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "login: presence byte 0x02 of password and a username that is not valid UTF-8",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726402000000106d6164652d75702070617373776f7264010000000fc32864652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "bad_presence_byte"
   }
  ],
  "checks": {

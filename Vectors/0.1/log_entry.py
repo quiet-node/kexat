@@ -208,6 +208,9 @@ def _add_accepted(document: Document, previous: str) -> None:
         previous, U64_MAX, 1, item=ITEM, version=U64_MAX, place={"host": "example.com", "port": PORT_MAX},
         count=U64_MAX, time=U64_MAX, first_time=U64_MAX, last_time=U64_MAX, program_start_time=U64_MAX,
         audit_session_id=U32_MAX))
+    # The form in which a host is stored is no check of an entry (note of 2026-12-30 on the place).
+    _add(document, "a host in capital letters", _entry(
+        previous, 7, 1, item=ITEM, version=1, place={"host": "EXAMPLE.COM", "port": 443}))
     _add(document, "a caller whose program cannot be read", _entry(
         previous, 7, 21, reason_code=3, program_label="unknown program"))
     for reason, meaning, event_type, changed in (
