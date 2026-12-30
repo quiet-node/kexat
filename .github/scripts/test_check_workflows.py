@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -185,8 +186,15 @@ RUST_JOB = """\
           persist-credentials: false
       - name: Install the pinned toolchain
         run: rustup toolchain install --profile minimal --no-self-update
+      # A rustfmt settings file in the tree could switch the format check off.
       - name: Check the format
-        run: cargo fmt --all --check
+        run: |
+          found=$(git ls-files -- ':(icase)*rustfmt.toml')
+          if [ -n "$found" ]; then
+            echo "::error::The repository holds a rustfmt settings file, which could switch the format check off."
+            exit 1
+          fi
+          cargo fmt --all --check
       - name: Run clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Build
@@ -497,6 +505,38 @@ class HarnessTest(unittest.TestCase):
         lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
         job = re.split(r"\n  (?=[^\s#])", lines.split("\n  rust:\n")[1])[0]
         self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), RUST_JOB)
+
+    def test_the_format_step_refuses_a_rustfmt_settings_file(self):
+        """The format step passes a clean tree and fails one that tracks a rustfmt settings file, or that git cannot list."""
+        step = HARNESS.read_text(encoding="utf-8").split("      - name: Check the format\n        run: |\n")[1].split("      - name:")[0]
+        script = "cargo() { :; }\n" + textwrap.dedent(step)
+        for name, repository, code in (
+            (None, True, 0),
+            ("rustfmt.toml", True, 1),
+            (".rustfmt.toml", True, 1),
+            ("crates/a/RustFmt.toml", True, 1),
+            (None, False, 128),
+        ):
+            with self.subTest(name, repository=repository), tempfile.TemporaryDirectory() as root:
+                if name:
+                    Path(root, name).parent.mkdir(parents=True, exist_ok=True)
+                    Path(root, name).write_text("disable_all_formatting = true\n", encoding="utf-8")
+                if repository:
+                    subprocess.run(["git", "init", "-q"], cwd=root, env=ENV, check=True)
+                    subprocess.run(["git", "add", "-A"], cwd=root, env=ENV, check=True)
+                result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=root, env=ENV, capture_output=True, timeout=60)
+                self.assertEqual(result.returncode, code, result.stderr)
+
+    def test_every_workspace_member_takes_the_workspace_lints(self):
+        """A package that does not inherit the levels of the root manifest would be linted without them."""
+        root = HARNESS.parents[2]
+        members = tomllib.loads(root.joinpath("Cargo.toml").read_text(encoding="utf-8"))["workspace"]["members"]
+        # A package under crates/ that is only a path dependency is a member too.
+        manifests = {root / member / "Cargo.toml" for member in members} | set(root.glob("crates/*/Cargo.toml"))
+        self.assertTrue(manifests)
+        for manifest in sorted(manifests):
+            with self.subTest(manifest.parent.name):
+                self.assertEqual(tomllib.loads(manifest.read_text(encoding="utf-8")).get("lints"), {"workspace": True})
 
     def test_the_lock_file_workflow_holds_these_lines_alone(self):
         comment, _, lines = LOCK_FILE.read_text(encoding="utf-8").partition("\n")

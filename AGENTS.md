@@ -54,7 +54,7 @@ These are not style. A change that breaks one is rejected, whatever else it does
 
 The harness checks and the Rust checks of the workspace have commands today. Every other command (coverage, fuzzing, scans, supply-chain checks, release builds) is TBD until milestone M1 builds it (M0 holds the spikes and the harness, ADR 0047). Do not invent or guess commands; add each exact command here with the change that builds it and keep this section as the single list.
 
-Rust checks, with the toolchain that `rust-toolchain.toml` pins. The `rust` job of the harness workflow runs them on Linux and macOS:
+Rust checks, with the toolchain that `rust-toolchain.toml` pins. The `rust` job of the harness workflow runs them on Linux and macOS, and refuses a rustfmt settings file in the repository:
 
 ```bash
 cargo fmt --all --check
@@ -62,6 +62,8 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo build --workspace --locked
 cargo test --workspace --locked
 ```
+
+The lint levels for the rules of sections 7.1 to 7.3 are in `[workspace.lints]` of the root `Cargo.toml`, which every member inherits, and `clippy.toml` relaxes unwrap, expect, panic and indexing in test code only. A program that must print or convert states a reasoned `#[expect]` at the smallest scope. Clippy counts as test code a `#[test]` function and what a `#[cfg(test)]` item holds, so a file under `tests/` that has helper functions starts with `#![cfg(test)]`. The levels catch mistakes; source written to evade them, such as a lint attribute that lowers a level, is left to review.
 
 Harness checks (ADR 0047): tests of the CI check scripts, among them the harness-path one-concern check; local agent hook tests (need `jq` and `cargo`); CODEOWNERS and path-to-class consistency. The review-record check is not built. The script and Python tests of the code under `experiments/` have no local command: `.github/scripts/run_experiment_tests.py` finds them and runs them in CI, except the tests of macOS scripts that its list `NOT_RUN` names; it refuses every machine other than a GitHub-hosted runner (PD-152), and it runs no Rust test. The Rust tests of the F2/S-6 and SA/S-12 crates have no local command either: `.github/scripts/run_experiment_crates.py` fetches, builds and runs them in CI, only for a workspace whose lock file and record of the reading an entry in `.github/experiment-crates.toml` on `main` admits (ADR 0054, amendment of 2026-12-25). A green run is no spike result, no checked test vector and no evidence for the cryptography gate. The review of a new or changed test there checks every condition of the ADR 0042 amendment of 2026-12-25.
 
