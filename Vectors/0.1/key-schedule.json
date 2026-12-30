@@ -1,0 +1,164 @@
+{
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
+ "sources": [
+  "ADR 0016, amendment of 2026-12-22, Decision 2",
+  "ADR 0016, amendment of 2026-12-24 (backup identity seed)",
+  "ADR 0016, amendment of 2026-12-13, rule 8 with its note of 2026-12-30"
+ ],
+ "vectors": [
+  {
+   "name": "salt of the keys from RK",
+   "bytes": "7265636f766572792d73616c742f763100"
+  },
+  {
+   "name": "info of backup_identity_seed",
+   "bytes": "6261636b75702d6167652d6964656e746974792f763100"
+  },
+  {
+   "name": "info of k_auth",
+   "bytes": "6261636b75702d617574682f763100"
+  },
+  {
+   "name": "info of k_bk",
+   "bytes": "6261636b75702d6b76616c2d777261702f763100"
+  },
+  {
+   "name": "info of k_db",
+   "bytes": "73716c6369706865722d6b65792f763100"
+  },
+  {
+   "name": "info of k_val",
+   "bytes": "6974656d2d7061796c6f61642f763100"
+  },
+  {
+   "name": "info of k_anchor",
+   "bytes": "616e63686f722d6d61632f763100"
+  },
+  {
+   "name": "first set: backup_identity_seed",
+   "inputs": {
+    "ikm": "000108864298e84a96c6b9f08ca74adaf8",
+    "salt": "7265636f766572792d73616c742f763100",
+    "info": "6261636b75702d6167652d6964656e746974792f763100"
+   },
+   "output": "df4fc689ccf31b15ff1d0d96f67f695de54da50ff77f45f5a43d8a7d950d834f"
+  },
+  {
+   "name": "first set: k_auth",
+   "inputs": {
+    "ikm": "000108864298e84a96c6b9f08ca74adaf8",
+    "salt": "7265636f766572792d73616c742f763100",
+    "info": "6261636b75702d617574682f763100"
+   },
+   "output": "0bd7e862e2c8eac0f096c4fcf49b4703f748b3ef807b84ed7b8df13fdcb90fd1"
+  },
+  {
+   "name": "first set: k_bk",
+   "inputs": {
+    "ikm": "000108864298e84a96c6b9f08ca74adaf8",
+    "salt": "7265636f766572792d73616c742f763100",
+    "info": "6261636b75702d6b76616c2d777261702f763100"
+   },
+   "output": "038b97ec2fba862860c37ae83d4640d08c17e347049ae75cda8629a2c01e4a7b"
+  },
+  {
+   "name": "first set: k_db",
+   "inputs": {
+    "ikm": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "salt": "808182838485868788898a8b8c8d8e8f",
+    "info": "73716c6369706865722d6b65792f763100"
+   },
+   "output": "5125c48abbdc861abec5d01488e2e52f1c01c3fc75cca50e5076bc01c793d078"
+  },
+  {
+   "name": "first set: k_val",
+   "inputs": {
+    "ikm": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "salt": "808182838485868788898a8b8c8d8e8f",
+    "info": "6974656d2d7061796c6f61642f763100"
+   },
+   "output": "0bd80461f4d2ebe220a167116b205c23e062d0b7ea6d95298240fd95098b1a5e"
+  },
+  {
+   "name": "first set: k_anchor",
+   "inputs": {
+    "ikm": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "salt": "808182838485868788898a8b8c8d8e8f",
+    "info": "616e63686f722d6d61632f763100"
+   },
+   "output": "67d158f3c776aade9219866f05bf3ff2007a004532e5803d3b69e135682dc5d9"
+  },
+  {
+   "name": "second set: backup_identity_seed",
+   "inputs": {
+    "ikm": "03ffffffffffffffffffffffffffffffff",
+    "salt": "7265636f766572792d73616c742f763100",
+    "info": "6261636b75702d6167652d6964656e746974792f763100"
+   },
+   "output": "253d412d20b4348b023936caabbb70a133754fdcc28fa8ea6fa7bf0071d6a15e"
+  },
+  {
+   "name": "second set: k_auth",
+   "inputs": {
+    "ikm": "03ffffffffffffffffffffffffffffffff",
+    "salt": "7265636f766572792d73616c742f763100",
+    "info": "6261636b75702d617574682f763100"
+   },
+   "output": "b22f0146864025337a467cef9d836b6d9608c968b3a8bdf4d3b96dd6358f386f"
+  },
+  {
+   "name": "second set: k_bk",
+   "inputs": {
+    "ikm": "03ffffffffffffffffffffffffffffffff",
+    "salt": "7265636f766572792d73616c742f763100",
+    "info": "6261636b75702d6b76616c2d777261702f763100"
+   },
+   "output": "62471aaa5eb6dd2e6b4834e53e321cfac3b3ca394f2abbf2b37f9ba8ef89f9d2"
+  },
+  {
+   "name": "second set: k_db",
+   "inputs": {
+    "ikm": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "salt": "404142434445464748494a4b4c4d4e4f",
+    "info": "73716c6369706865722d6b65792f763100"
+   },
+   "output": "6920be09e3856c4f5826b964918cb4960da7b124698da7cfd05f57efa33c4431"
+  },
+  {
+   "name": "second set: k_val",
+   "inputs": {
+    "ikm": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "salt": "404142434445464748494a4b4c4d4e4f",
+    "info": "6974656d2d7061796c6f61642f763100"
+   },
+   "output": "e32a1a4d83e110a10c34ebec73ddde393ae7692cc463cde9b65a61996d659521"
+  },
+  {
+   "name": "second set: k_anchor",
+   "inputs": {
+    "ikm": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "salt": "404142434445464748494a4b4c4d4e4f",
+    "info": "616e63686f722d6d61632f763100"
+   },
+   "output": "3497061cc2d4310a93e99518e7eb1cc5971d612eee1f1b2daab81475a72a203f"
+  },
+  {
+   "name": "output length of every key",
+   "length": 32
+  }
+ ],
+ "refusals": [
+  {
+   "name": "a vault id of zero bytes as the salt",
+   "inputs": {
+    "mk": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "vault_id": "00000000000000000000000000000000"
+   },
+   "refused_by": "zero_identifier"
+  }
+ ],
+ "checks": {
+  "zero_identifier": "The identifier is 16 zero bytes, which the core never issues."
+ },
+ "not_made": []
+}
