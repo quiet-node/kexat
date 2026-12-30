@@ -32,21 +32,25 @@ class LayoutVectorsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_a_difference_is_found(self) -> None:
-        """A changed, a missing and an added file each turn the check red and are named."""
-        with tempfile.TemporaryDirectory() as temporary:
-            folder = Path(temporary) / "0.1"
-            shutil.copytree(VECTORS, folder)
-            changed = folder / "key-file.json"
-            stored = changed.read_bytes()
-            changed.write_bytes(stored.replace(b"4b45584154", b"4b45584155", 1))
-            self.assertNotEqual(changed.read_bytes(), stored)
-            (folder / "anchor-mac.json").unlink()
-            (folder / "added.json").write_text("{}\n")
-            result = run_check(folder)
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertEqual(
-            result.stdout.splitlines(), ["added.json: no layout", "anchor-mac.json: missing", "key-file.json: differs"]
-        )
+        """A changed, a missing and an added file each turn the check red on their own and are named."""
+        stored = (VECTORS / "key-file.json").read_bytes()
+        changed = stored.replace(b"4b45584154", b"4b45584155", 1)
+        self.assertNotEqual(changed, stored)
+        for name, content, line in (
+            ("key-file.json", changed, "key-file.json: differs"),
+            ("anchor-mac.json", None, "anchor-mac.json: missing"),
+            ("added.json", b"{}\n", "added.json: no layout"),
+        ):
+            with self.subTest(line), tempfile.TemporaryDirectory() as temporary:
+                folder = Path(temporary) / "0.1"
+                shutil.copytree(VECTORS, folder)
+                if content is None:
+                    (folder / name).unlink()
+                else:
+                    (folder / name).write_bytes(content)
+                result = run_check(folder)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertEqual(result.stdout.splitlines(), [line])
 
 
 if __name__ == "__main__":
