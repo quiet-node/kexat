@@ -21,6 +21,8 @@ VAULT_ID = made_up(0x80, 16)
 LOG_HEAD = made_up(0xE0, HASH_SIZE)
 SECOND_HEAD = made_up(0x30, HASH_SIZE)
 START_OF_DAY = 1_798_588_800
+LEAP_DAY = 1_835_395_200
+FIRST_OF_MARCH_2100 = 4_107_542_400
 
 NAME_CHECKS = {
     "name_form": "The file name is not the canonical spelling of any backup name.",
@@ -219,7 +221,7 @@ def _names() -> Document:
     )
     _add_names(document)
 
-    document.record("keys of the verifier in the cases below", inputs=KEYS.shown())
+    document.record("keys of the verifier in each case below that names no others", inputs=KEYS.shown())
     snapshot, delta, segment = (
         build_name(kind, KEYS.current, values)
         for kind, values in (
@@ -243,6 +245,10 @@ def _names() -> Document:
         ("verified: conflict suffix 1", f"{stem} 1.age"),
         ("verified: conflict suffix 2", f"{stem} 2.age"),
         ("verified: conflict suffix 999", f"{stem} 999.age"),
+        ("verified: conflict suffix of a change delta", delta.replace(".age", " 1.age")),
+        ("verified: conflict suffix of a segment", segment.replace(".age", " 1.age")),
+        ("verified: 29 February of a leap year",
+         build_name("snapshot", KEYS.current, snapshot_values(time=LEAP_DAY))),
     ):
         document.record(name, inputs={"file_name": file_name}, fields=verify_name(file_name, KEYS))
 
@@ -293,6 +299,10 @@ def _names() -> Document:
         ("upper-case hexadecimal in the log head", "name_form", edited("-e0e1e2e3-", "-E0E1E2E3-")),
         ("upper-case hexadecimal in the tag", "name_form",
          stem[: -2 * TAG_SIZE] + stem[-2 * TAG_SIZE:].upper() + ".age"),
+        ("epoch over the largest u64, tagged as its low 64 bits", "name_form",
+         forged(counted(epoch=2**64 + 3), "snapshot", epoch=3)),
+        ("29 February of 2100, which is no leap year, tagged as 1 March", "name_time",
+         forged(counted(time="21000229T000000Z"), "snapshot", time=FIRST_OF_MARCH_2100)),
         ("30 February, tagged as 2 March", "name_time",
          forged(counted(time="20260230T000000Z"), "snapshot", time=second_of_march)),
         ("second 60, tagged as the next minute", "name_time",
@@ -302,6 +312,12 @@ def _names() -> Document:
         ("a second before 1970, tagged as 2^64 - 1", "name_time",
          forged(counted(time="19691231T235959Z"), "snapshot", time=U64_MAX)),
         ("the time with lower-case letters", "name_form", edited("T000000Z", "t000000z")),
+        ("an upper-case E before the epoch", "name_form", edited("-e3-", "-E3-")),
+        ("an upper-case D before the log count", "name_form", edited("-d5310-", "-D5310-", delta)),
+        ("an upper-case S before the segment id", "name_form", edited("-s7-", "-S7-", segment)),
+        ("an upper-case extension", "name_form", edited(".age", ".AGE")),
+        ("upper-case hexadecimal in the tag of a segment", "name_form",
+         segment[: -2 * TAG_SIZE - 4] + segment[-2 * TAG_SIZE - 4 : -4].upper() + ".age"),
         ("conflict suffix 0", "name_form", f"{stem} 0.age"),
         ("conflict suffix 02", "name_form", f"{stem} 02.age"),
         ("conflict suffix 1000", "name_form", f"{stem} 1000.age"),
@@ -312,6 +328,12 @@ def _names() -> Document:
         ("a line feed at the end", "name_form", f"{snapshot}\n"),
     ):
         document.refuse_call(name, check, lambda: verify_name(file_name, KEYS), inputs={"file_name": file_name})
+    keys = replace(KEYS, vault_id=made_up(0xA0, 16))
+    file_name = build_name("snapshot", keys.current, snapshot_values(vault_id=keys.vault_id.hex()))
+    verify_name(file_name, keys)
+    upper = file_name.replace("a0a1a2a3-", "A0A1A2A3-", 1)
+    document.refuse_call("upper-case hexadecimal in the vault id", "name_form", lambda: verify_name(upper, keys),
+                         inputs={"file_name": upper} | keys.shown())
     return document
 
 
@@ -650,6 +672,8 @@ def _add_file_refusals(document: Document, kind: Member, good: BackupFile) -> No
     changed = text.replace(old, new).encode()
     refuse("a changed byte in the member under the old MAC", "mac_mismatch",
            BackupFile(good.name, changed, good.tag, good.database))
+    refuse("a member that is no JSON under the old MAC", "mac_mismatch",
+           BackupFile(good.name, b"{", good.tag, good.database))
     for size, tag in ((31, good.tag[:31]), (33, good.tag + b"\0"), (64, good.tag.hex().encode())):
         refuse(f"an .hmac member of {size} bytes", "hmac_size", BackupFile(good.name, good.member, tag, good.database))
     epoch, vault = '"epoch":"3"', f'"vault_id":"{VAULT_ID.hex()}"'
@@ -675,6 +699,9 @@ def _add_file_refusals(document: Document, kind: Member, good: BackupFile) -> No
         ("a vault id that differs from the file name", "name_differs", vault, f'"vault_id":"{made_up(1, 16).hex()}"'),
         ("format version 2", "format_version", '"format_version":"1"', '"format_version":"2"'),
         ("format version 0", "format_version", '"format_version":"1"', '"format_version":"0"'),
+        ("format version 01", "format_version", '"format_version":"1"', '"format_version":"01"'),
+        ("format version 2 is found before a JSON number", "format_version", text,
+         text.replace('"format_version":"1"', '"format_version":"2"').replace(epoch, '"epoch":3')),
         ("format version 2 is found before a byte outside ASCII", "format_version", text,
          text.replace('"format_version":"1"', '"format_version":"2"').replace(epoch, '"epoch":"\u0663"')),
         ("epoch 0", "out_of_range", epoch, '"epoch":"0"'),
@@ -698,6 +725,14 @@ def _add_file_refusals(document: Document, kind: Member, good: BackupFile) -> No
     changed_database = bytes([good.database[0] ^ 1]) + good.database[1:]
     refuse("a changed byte in the database member", "database_digest",
            BackupFile(good.name, good.member, good.tag, changed_database))
+    other_name = '"segment_id":"8"' if kind is SEGMENT else '"epoch":"2"'
+    refuse("a member that differs from the file name is found before a changed database", "name_differs", replace(
+        edited('"segment_id":"7"' if kind is SEGMENT else epoch, other_name), database=changed_database))
+    values = kind.read(good.member)
+    for name in ("previous_head", "log_head", "extends_tag", "database_sha256"):
+        if name in values:
+            refuse(f"{name} two characters short", "hex_form",
+                   edited(f'"{name}":"{values[name]}"', f'"{name}":"{values[name][:-2]}"'))
     if kind is SEGMENT:
         refuse("segment id 0", "out_of_range", edited('"segment_id":"7"', '"segment_id":"0"'))
         refuse("a segment id that differs from the file name", "name_differs",
@@ -741,7 +776,8 @@ def _add_chain(document: Document, values: dict[str, str]) -> None:
         ("first_seq leaves one entry out", "not_the_next_entry", {"first_seq": "5302"}),
         ("a schema version above that of the snapshot", "schema_differs", {"schema_version": "2"}),
         ("another vault id with the same first 4 bytes", "extends_other_vault", {"vault_id": other_vault}),
-        ("another epoch", "extends_other_epoch", {"epoch": "4"}),
+        ("an epoch above that of the snapshot", "extends_other_epoch", {"epoch": "4"}),
+        ("an epoch below that of the snapshot", "extends_other_epoch", {"epoch": "2"}),
         ("another previous_head", "extends_other_head", {"previous_head": bytes(HASH_SIZE).hex()}),
         ("extends_tag of a change delta with the same values", "extends_other_tag",
          {"extends_tag": replace(SNAPSHOT_BEFORE, kind="delta").tag()}),

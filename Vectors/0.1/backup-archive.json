@@ -844,6 +844,50 @@
    "refused_by": "header"
   },
   {
+   "name": "first header, changed with a right checksum: size, a space for its first zero",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 124,
+      "bytes": "20"
+     },
+     {
+      "offset": 152,
+      "bytes": "33"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "d5b8a5d9b1570d8a9b5c07e5cb93dac6a8d665943eba847f1e2f32daf35bd871"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: the byte after the size",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 135,
+      "bytes": "20"
+     },
+     {
+      "offset": 151,
+      "bytes": "3231"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "6d8cff89da3c52e54a440778a0600c07f445a5499e3cdb6d52602acc7f8806cf"
+   },
+   "refused_by": "header"
+  },
+  {
    "name": "first header, changed with a right checksum: mtime",
    "inputs": {
     "as_in_vector": "archive with delta.json",
@@ -1126,6 +1170,24 @@
    "refused_by": "not_zero"
   },
   {
+   "name": "another last byte in the fill of member 1",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 1023,
+      "bytes": "78"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "34524a68bba25663edbc9ab3c6f1d71c4906b76a04a966ff88b49f919ed51d03"
+   },
+   "refused_by": "not_zero"
+  },
+  {
    "name": "header 2, changed with a right checksum: devminor",
    "inputs": {
     "as_in_vector": "archive with delta.json",
@@ -1166,6 +1228,24 @@
    "refused_by": "not_zero"
   },
   {
+   "name": "another last byte in the fill of member 2",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 2047,
+      "bytes": "78"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "e5329b5fc1baf7afef7561de5a6fe4adf2755cd528f5dfbd49857aca7cc42c4f"
+   },
+   "refused_by": "not_zero"
+  },
+  {
    "name": "header 3, changed with a right checksum: devminor",
    "inputs": {
     "as_in_vector": "archive with delta.json",
@@ -1202,6 +1282,24 @@
     "rule": "The bytes of the archive that the inputs describe.",
     "size": 65536,
     "sha256": "dd7e0d2d9165b30c69727b2aab1213d98603db9f716d0549d41d138a841f7a57"
+   },
+   "refused_by": "not_zero"
+  },
+  {
+   "name": "another last byte in the fill of member 3",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 3071,
+      "bytes": "78"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "983931cce381fd1f9e4d4ceaa573995b5ec215374637de762342c63ea3714e2c"
    },
    "refused_by": "not_zero"
   },

@@ -132,7 +132,9 @@ def _add_refusals(document: Document, contents: tuple[bytes, ...]) -> None:
     # A reader that compares only the name, the size and the checksum would take most of these.
     for field, at, byte in (
         ("name", 0, b"e"), ("the byte after the name", 10, b"x"), ("mode", 104, b"7"), ("uid", 114, b"1"),
-        ("gid", 122, b"1"), ("size, not octal", 134, b"9"), ("mtime", 146, b"1"), ("typeflag", 156, b"5"),
+        ("gid", 122, b"1"), ("size, not octal", 134, b"9"),
+        ("size, a space for its first zero", 124, b" "), ("the byte after the size", 135, b" "),
+        ("mtime", 146, b"1"), ("typeflag", 156, b"5"),
         ("linkname", 157, b"x"), ("magic", 257, b"U"), ("the NUL after the magic", 262, b" "), ("version", 264, b"1"),
         ("uname", 265, b"r"), ("gname", 297, b"w"), ("devmajor", 335, b"1"), ("devminor", 343, b"1"),
         ("prefix", 345, b"x"), ("the last byte", 511, b"x"),
@@ -143,8 +145,9 @@ def _add_refusals(document: Document, contents: tuple[bytes, ...]) -> None:
     at = 0
     for number, content in enumerate(contents, start=2):
         fill = at + RECORD + len(content)
-        refuse(f"a byte other than zero in the fill of member {number - 1}", "not_zero", changed(fill, b"x"))
         at = fill + fill_size(len(content))
+        refuse(f"a byte other than zero in the fill of member {number - 1}", "not_zero", changed(fill, b"x"))
+        refuse(f"another last byte in the fill of member {number - 1}", "not_zero", changed(at - 1, b"x"))
         # The last byte of the field devminor.
         data = changed(at + 343, b"1")
         refuse(f"header {number}, changed with a right checksum: devminor", "header",

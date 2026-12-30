@@ -150,7 +150,7 @@
    "file_name": "80818283-e12-3-20261230T000000Z-e0e1e2e3-52a6bb107296a888f02a7be39edb5d79.age"
   },
   {
-   "name": "keys of the verifier in the cases below",
+   "name": "keys of the verifier in each case below that names no others",
    "inputs": {
     "vault_id": "808182838485868788898a8b8c8d8e8f",
     "live_epoch": 3,
@@ -289,6 +289,45 @@
     "epoch": 3,
     "log_count": 5310,
     "time": 1798588800,
+    "log_head8": "e0e1e2e3"
+   }
+  },
+  {
+   "name": "verified: conflict suffix of a change delta",
+   "inputs": {
+    "file_name": "80818283-e3-d5310-20261230T000000Z-e0e1e2e3-30d0c79a29fe3295de72557209a3314f 1.age"
+   },
+   "fields": {
+    "kind": "delta",
+    "vid8": "80818283",
+    "epoch": 3,
+    "log_count": 5310,
+    "time": 1798588800,
+    "log_head8": "e0e1e2e3"
+   }
+  },
+  {
+   "name": "verified: conflict suffix of a segment",
+   "inputs": {
+    "file_name": "80818283-s7-6588018d8c892ca4a672065ccbdee61c 1.age"
+   },
+   "fields": {
+    "kind": "segment",
+    "vid8": "80818283",
+    "segment_id": 7
+   }
+  },
+  {
+   "name": "verified: 29 February of a leap year",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20280229T000000Z-e0e1e2e3-c65eab4243dd34cd28bd6addb897f7ae.age"
+   },
+   "fields": {
+    "kind": "snapshot",
+    "vid8": "80818283",
+    "epoch": 3,
+    "log_count": 5310,
+    "time": 1835395200,
     "log_head8": "e0e1e2e3"
    }
   }
@@ -501,6 +540,20 @@
    "refused_by": "name_form"
   },
   {
+   "name": "epoch over the largest u64, tagged as its low 64 bits",
+   "inputs": {
+    "file_name": "80818283-e18446744073709551619-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "29 February of 2100, which is no leap year, tagged as 1 March",
+   "inputs": {
+    "file_name": "80818283-e3-5310-21000229T000000Z-e0e1e2e3-377fd104a1012c4606a48189b6977ccd.age"
+   },
+   "refused_by": "name_time"
+  },
+  {
    "name": "30 February, tagged as 2 March",
    "inputs": {
     "file_name": "80818283-e3-5310-20260230T000000Z-e0e1e2e3-5fd7b8d366201d1bee907d4850172ab0.age"
@@ -532,6 +585,41 @@
    "name": "the time with lower-case letters",
    "inputs": {
     "file_name": "80818283-e3-5310-20261230t000000z-e0e1e2e3-351b62762036766f4cd9dc92233ef588.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "an upper-case E before the epoch",
+   "inputs": {
+    "file_name": "80818283-E3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "an upper-case D before the log count",
+   "inputs": {
+    "file_name": "80818283-e3-D5310-20261230T000000Z-e0e1e2e3-30d0c79a29fe3295de72557209a3314f.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "an upper-case S before the segment id",
+   "inputs": {
+    "file_name": "80818283-S7-6588018d8c892ca4a672065ccbdee61c.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "an upper-case extension",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588.AGE"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "upper-case hexadecimal in the tag of a segment",
+   "inputs": {
+    "file_name": "80818283-s7-6588018D8C892CA4A672065CCBDEE61C.age"
    },
    "refused_by": "name_form"
   },
@@ -588,6 +676,20 @@
    "name": "a line feed at the end",
    "inputs": {
     "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588.age\n"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "upper-case hexadecimal in the vault id",
+   "inputs": {
+    "file_name": "A0A1A2A3-e3-5310-20261230T000000Z-e0e1e2e3-34988cb732d018e74a8fca589baada46.age",
+    "vault_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+    "live_epoch": 3,
+    "current_k_name": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+    "retired_k_names": [
+     "b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+     "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf"
+    ]
    },
    "refused_by": "name_form"
   }
