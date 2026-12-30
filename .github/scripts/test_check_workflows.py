@@ -183,7 +183,7 @@ RUST_JOB = """\
     env:
       CARGO_NET_OFFLINE: true
     steps:
-      # Fail closed: a private repository, a start other than a pull request against main or a push to main, or a macOS leg on another major version ends the job here.
+      # Fail closed: a private repository, a start other than a pull request against main or a push to main, or a leg on another macOS major version, or on another Linux distribution or version, ends the job here.
       - name: Check the machine and the start of the run
         env:
           PRIVATE: ${{ github.event.repository.private }}
@@ -191,6 +191,7 @@ RUST_JOB = """\
           BASE: ${{ github.base_ref }}
           REF: ${{ github.ref }}
           MACOS: ${{ matrix.macos }}
+          LABEL: ${{ matrix.os }}
         run: |
           [ "$PRIVATE" = false ] || { echo "::error::The repository is not public."; exit 1; }
           if ! { [ "$EVENT" = pull_request ] && [ "$BASE" = main ]; } && ! { [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; }; then
@@ -198,8 +199,14 @@ RUST_JOB = """\
             exit 1
           fi
           if [ "$RUNNER_OS" = macOS ]; then
-            sw_vers
-            [ "$(sw_vers -productVersion | cut -d. -f1)" = "$MACOS" ] || { echo "::error::The macOS major version is not the one this leg names."; exit 1; }
+            version=$(sed -n '/<key>ProductVersion<\\/key>/{n;s/.*<string>\\(.*\\)<\\/string>.*/\\1/p;}' /System/Library/CoreServices/SystemVersion.plist)
+            build=$(sed -n '/<key>ProductBuildVersion<\\/key>/{n;s/.*<string>\\(.*\\)<\\/string>.*/\\1/p;}' /System/Library/CoreServices/SystemVersion.plist)
+            echo "macOS $version build $build"
+            [ -n "$MACOS" ] && [ "${version%%.*}" = "$MACOS" ] || { echo "::error::The macOS major version is not the one this leg names."; exit 1; }
+          else
+            found=$(sed -n 's/^ID=//p' /etc/os-release)-$(sed -n 's/^VERSION_ID="\\(.*\\)"$/\\1/p' /etc/os-release)
+            echo "Linux $found"
+            [ "$found" = "$LABEL" ] || { echo "::error::The distribution and version are not the ones this leg names."; exit 1; }
           fi
       - uses: actions/checkout@PIN
         with:
@@ -542,26 +549,39 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), RUST_JOB)
 
     def test_the_first_rust_step_admits_only_the_runs_it_names(self):
-        """The step passes a public pull request against main and a push to main, on the macOS version of the leg, and nothing else."""
+        """The step passes a public pull request against main and a push to main, on the version that the leg names, and nothing else."""
         step = HARNESS.read_text(encoding="utf-8").split("      - name: Check the machine and the start of the run\n")[1]
         script = textwrap.dedent(step.split("        run: |\n")[1].split("      - uses:")[0])
-        fake = 'sw_vers() { [ "$1" = -productVersion ] && echo 26.1; :; }\n'
-        admitted = {"PRIVATE": "false", "EVENT": "pull_request", "BASE": "main", "REF": "refs/pull/1/merge", "MACOS": "26", "RUNNER_OS": "macOS"}
-        for change, code in (
-            ({}, 0),
-            ({"EVENT": "push", "BASE": "", "REF": "refs/heads/main"}, 0),
-            ({"RUNNER_OS": "Linux", "MACOS": ""}, 0),
-            ({"PRIVATE": "true"}, 1),
-            ({"PRIVATE": ""}, 1),
-            ({"BASE": "other"}, 1),
-            ({"EVENT": "push", "BASE": "", "REF": "refs/heads/other"}, 1),
-            ({"EVENT": "workflow_dispatch", "BASE": "", "REF": "refs/heads/main"}, 1),
-            ({"MACOS": "15"}, 1),
-            ({"MACOS": ""}, 1),
-        ):
-            with self.subTest(change):
-                result = subprocess.run(["bash", "-eo", "pipefail", "-c", fake + script], env={**ENV, **admitted, **change}, capture_output=True, timeout=60)
-                self.assertEqual(result.returncode, code, result.stdout)
+        # The case's own files stand in for the two files of the machine.
+        for real, stand_in in (("/System/Library/CoreServices/SystemVersion.plist", '"$PLIST"'), ("/etc/os-release", '"$RELEASE"')):
+            self.assertEqual(script.count(real), 2)
+            script = script.replace(real, stand_in)
+        mac = "\t<key>ProductBuildVersion</key>\n\t<string>25B1</string>\n\t<key>ProductVersion</key>\n\t<string>26.1</string>\n"
+        with tempfile.TemporaryDirectory() as folder:
+            for name, content in (("mac", mac), ("no-version", "<plist/>\n"), ("linux", 'NAME="Ubuntu"\nVERSION_ID="24.04"\nID=ubuntu\n'), ("debian", 'VERSION_ID="24.04"\nID=debian\n')):
+                Path(folder, name).write_text(content, encoding="utf-8")
+            admitted = {"PRIVATE": "false", "EVENT": "pull_request", "BASE": "main", "REF": "refs/pull/1/merge", "MACOS": "26", "RUNNER_OS": "macOS", "LABEL": "macos-26", "PLIST": "mac", "RELEASE": "missing"}
+            linux = {"RUNNER_OS": "Linux", "MACOS": "", "LABEL": "ubuntu-24.04", "PLIST": "missing", "RELEASE": "linux"}
+            for change, passes in (
+                ({}, True),
+                ({"EVENT": "push", "BASE": "", "REF": "refs/heads/main"}, True),
+                (linux, True),
+                ({"PRIVATE": "true"}, False),
+                ({"PRIVATE": ""}, False),
+                ({"BASE": "other"}, False),
+                ({"EVENT": "push", "BASE": "", "REF": "refs/heads/other"}, False),
+                ({"EVENT": "workflow_dispatch", "BASE": "", "REF": "refs/heads/main"}, False),
+                ({"MACOS": "15"}, False),
+                ({"MACOS": ""}, False),
+                ({"MACOS": "", "PLIST": "no-version"}, False),
+                ({"PLIST": "missing"}, False),
+                ({**linux, "LABEL": "ubuntu-22.04"}, False),
+                ({**linux, "RELEASE": "debian"}, False),
+                ({**linux, "RELEASE": "missing"}, False),
+            ):
+                with self.subTest(change):
+                    result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=folder, env={**ENV, **admitted, **change}, capture_output=True, timeout=60)
+                    self.assertEqual(result.returncode == 0, passes, result.stdout + result.stderr)
 
     def test_the_format_step_refuses_a_settings_file_that_switches_a_check_off(self):
         """The format step passes a tree with the root clippy.toml alone and fails one that tracks any other settings file of rustfmt or clippy, or that git cannot list."""
