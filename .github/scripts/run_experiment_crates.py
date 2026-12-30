@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The hosted cargo jobs for the F2/S-6 and SA/S-12 experiment crates (ADR 0054, amendment of 2026-12-25); the lock-file job also takes the crate list (amendment of 2026-12-27).
+"""The hosted cargo jobs for the F2/S-6 and SA/S-12 experiment crates (ADR 0054, amendment of 2026-12-25).
 
 Usage, in the root folder of the checkout, on a GitHub-hosted runner only (PRD PD-152):
 
@@ -222,10 +222,7 @@ def lock(root):
     """Write the lock file of the typed workspace, with the typed versions, to the log."""
     version, folder = check_place(root), os.environ["WORKSPACE"]
     updates = crates.read_typed(folder, os.environ["UPDATES"])
-    manifest_data = read(root, f"{folder}/Cargo.toml") or b""
-    crates.check_manifest(manifest_data)
-    if folder in crates.LOCK_ONLY:
-        crates.check_list_manifest(manifest_data)
+    crates.check_manifest(read(root, f"{folder}/Cargo.toml") or b"")
     lock_file = root / folder / "Cargo.lock"
     read(root, f"{folder}/Cargo.lock")  # A symbolic link in its place stops the job.
     lock_file.unlink(missing_ok=True)  # Cargo would keep the comment lines at the top of the old file.

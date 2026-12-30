@@ -108,7 +108,7 @@ class Entries(Cases):
                      swap(self.GOOD, "lock =", "extra = 1\nlock =").encode(), swap(self.GOOD, '"experiments/F2-S-6/Cargo.lock"', "[]").encode(), swap(self.GOOD, "a" * 64, "A" * 64).encode(),
                      swap(self.GOOD, "b" * 64, "b" * 65).encode(), swap(self.GOOD, '"' + "a" * 64 + '"', "1").encode(), swap(self.GOOD, 'record_sha256 = "' + "b" * 64 + '"\n', "").encode(),
                      swap(self.GOOD, "F2-S-6/Cargo.lock", "SA-S-12/Cargo.lock").encode(), self.GOOD.replace("F2-S-6", "F1-SP-1").encode(),
-                     self.GOOD.replace("experiments/F2-S-6", "third_party/crypto-crates/lock").encode()):
+                     self.GOOD.replace("experiments/F2-S-6", "third_party/crates").encode()):
             self.assertIsNone(ec.read_entries(data), data)
 
     def test_file_of_this_repository(self):
@@ -168,29 +168,13 @@ class Places(Cases):
             self.refused("the manifest has no [workspace] table of its own", ec.check_manifest, text)
         self.refused("the manifest is not valid TOML", ec.check_manifest, b"[workspace")
 
-    def test_manifest_of_the_crate_list(self):
-        good = '[package]\nname = "crate-list"\n[workspace]\n[dependencies]\nsha2 = { version = "=0.11.3", default-features = false, features = ["zeroize"] }\n'
-        ec.check_list_manifest(good.encode())
-        more = "the manifest of the crate list holds more than a package, an empty workspace and dependencies"
-        for text in (good + "[patch.crates-io]\n", good + "[replace]\n", good + "[build-dependencies]\n", good + "[target.a.dependencies]\n", swap(good, "[workspace]\n", '[workspace]\nmembers = ["../x"]\n')):
-            self.refused(more, ec.check_list_manifest, text.encode())
-        table = '[package]\nname = "crate-list"\n'
-        for other in ("", "package = 1\n", '[[package]]\nname = "crate-list"\n'):
-            self.refused(more, ec.check_list_manifest, swap(good, table, other).encode())
-        version = 'version = "=0.11.3"'
-        for other in (version + ', git = "https://x.invalid/a"', version + ', path = "../x"', version + ', registry = "x"', 'version = "0.11.3"', 'version = "^0.11.3"', 'version = "~0.11.3"', 'version = ">0.11.3"', 'version = "10.11.3"', 'version = "=0.11"', 'version = "=0"', 'path = "../x"'):
-            self.refused("a dependency of the crate list is not one version from crates.io", ec.check_list_manifest, swap(good, version, other).encode())
-        self.refused("a dependency of the crate list is not one version from crates.io", ec.check_list_manifest, (good + 'sha1 = "=0.11.0"\n').encode())
-
     def test_typed_values(self):
         self.assertEqual(ec.read_typed(FOLDER, " cc@1.2.60=1.2.50\nwasi@0.11.0+wasi-snapshot-preview1=0.11.1+wasi-snapshot-preview1 "),
                          [("cc@1.2.60", "1.2.50"), ("wasi@0.11.0+wasi-snapshot-preview1", "0.11.1+wasi-snapshot-preview1")])
         self.assertEqual(ec.read_typed(FOLDER, "aws-lc-sys@0.1.0=0.1.1 A_2@1.0.0=1.0.1"), [("aws-lc-sys@0.1.0", "0.1.1"), ("A_2@1.0.0", "1.0.1")])
         self.assertEqual(ec.read_typed(FOLDER, ""), [])
-        self.assertEqual(ec.read_typed("third_party/crypto-crates/lock", "cc@1.2.60=1.2.50"), [("cc@1.2.60", "1.2.50")])
-        self.assertNotIn("third_party/crypto-crates/lock", ec.FOLDERS)
         for folder, typed, reason in (
-            ("experiments/F1-SP-1", "", "the typed workspace is not one of the three"),
+            ("experiments/F1-SP-1", "", "the typed workspace is not one of the two"),
             (FOLDER, "--config@1.0.0=1.0.0", "'--config@1.0.0=1.0.0': not a package name"),
             (FOLDER, "@1.0.0=1.0.0", "'@1.0.0=1.0.0': not a package name"),
             (FOLDER, "https://x/#cc@1.0.0=1.0.0", "'https://x/#cc@1.0.0=1.0.0': not a package name"),

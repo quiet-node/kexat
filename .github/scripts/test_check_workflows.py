@@ -78,9 +78,8 @@ on:
         options:
           - experiments/F2-S-6
           - experiments/SA-S-12
-          - third_party/crypto-crates/lock
       updates:
-        description: Versions to set after the lock file is made, from the tables of ADR 0044, or of the crate list for ADR 0045 for third_party/crypto-crates/lock, as name@current=new with spaces between them
+        description: Versions to set after the lock file is made, from the tables of ADR 0044, as name@current=new with spaces between them
         required: false
         type: string
 
