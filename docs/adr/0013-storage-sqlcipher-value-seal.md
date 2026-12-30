@@ -783,7 +783,7 @@ By the owner's decision in chat on 2026-12-30 (PRD PD-180), option (b) of the am
 | Associated data | The five fields of item 2, 65 bytes; field 5, the format byte, is `0x02` | The four fields of Decision 3, 38 bytes; field 2, the format version, is 2 |
 | Stored form, in order | Format byte `0x02`; nonce, 24 bytes; ciphertext; tag, 16 bytes | Format version 2, 1 byte; nonce, 24 bytes; ciphertext, 32 bytes; tag, 16 bytes |
 | Stored length | 41 to 1,048,617 bytes; the ciphertext is the stored length minus 41 | Exactly 73 bytes |
-| Refused before the key is used | A first byte other than `0x02`, a length under 41 or over the cap | A length other than 73, a version other than 2 |
+| Refused before the key is used, in this order | A length under 41 or over the cap; a first byte other than `0x02` | A length other than 73; a version other than 2 |
 
 - **Nonce rule.** Each seal draws 24 bytes from `getrandom` for itself alone, a restored version and a value sealed again under a new K_val included. If `getrandom` returns an error, nothing is sealed. No counter is kept and there is no limit on the number of seals.
 - **Retired values.** Format byte `0x01` and wrap version 1 were never used and never will be.
