@@ -178,7 +178,7 @@ echo "exit status $?"
 END
     # This test calls no git, so it cannot look into the commit. It names the commit a second
     # time instead, and the two places change together.
-    grep -qx "commit='853deafb3582f0165e7d6c0510898a0a498a729e'" "$work/fetch" ||
+    grep -qx "commit='cc4740c196f08a26104fb7f8bdc4611c7bdf7a7c'" "$work/fetch" ||
         echo "section 2 does not name the commit that this test names: change both together, and only after the changed scripts are on main"
     # sha256sum and not the shasum of the guide: for this test, which runs in CI on
     # Linux, ADR 0054 admits only sha256sum.

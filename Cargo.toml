@@ -3,3 +3,25 @@
 resolver = "3"
 members = ["crates/kexat-types", "crates/kexat-wire"]
 exclude = ["fuzz"]
+
+# The rules of AGENTS.md sections 7.1 to 7.3 that the compiler and clippy can check, for every member: each sets `lints.workspace = true`.
+# A level that code may relax with a reasoned #[expect] is "deny"; a level with no exception is "forbid".
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+arithmetic_side_effects = "deny"
+as_conversions = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+todo = "forbid"
+unimplemented = "forbid"
+dbg_macro = "forbid"
+allow_attributes = "forbid"
+allow_attributes_without_reason = "forbid"
