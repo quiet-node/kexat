@@ -201,6 +201,14 @@ def _add_two_faults(document: Document) -> None:
     wrong = login[:at] + b"\2" + login[at + 1 :].replace(b"made.up@", b"\xc3\x28de.up@")
     _add_refused(document, "login: presence byte 0x02 of password and a username that is not valid UTF-8",
                  "bad_presence_byte", wrong, LOGIN)
+    value = LAYOUTS[API_KEY].build(KEY_VALUES)
+    at = 2 + 4 + len(NAME)
+    too_long = (FIELD_CAP + 1).to_bytes(4, "big")
+    _add_refused(document, "api_key: a length of value over its cap and past the end of the payload",
+                 "over_length_cap", value[:at] + too_long + value[at + 4 :], API_KEY)
+    _add_refused(document, "api_key: a name that is not valid UTF-8 and a length of value past the end of the payload",
+                 "not_utf8", value[:6] + b"\xff" + value[7:at] + (FIELD_CAP).to_bytes(4, "big") + value[at + 4 :],
+                 API_KEY)
 
 
 def _add_refusals(document: Document) -> None:
