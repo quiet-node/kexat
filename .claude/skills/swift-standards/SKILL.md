@@ -34,7 +34,7 @@ The rules that bind the Swift app, each quoted or closely paraphrased from the r
 
 - "Swift 6 language mode with strict concurrency checking. Apple system frameworks only (section 3 rule 5). CryptoKit is used only for the Secure Enclave keys." (7.5)
 - "The Swift app uses Apple system frameworks only: no third-party Swift packages, SwiftPM plugins or macros. Sparkle is not allowed (ADR 0041)." (section 3 rule 5)
-- "No third-party build-time code. No build scripts that fetch code, package postinstall hooks or generated code from outside this repo." (section 3 rule 5)
+- "No third-party build-time code. No build scripts that fetch code and no package postinstall hooks. No generated code from outside this repo, except as ADR 0044 allows: a package on the allowlist may contain source files that a program wrote, when the review record of that exact version names each such file that a build of Kexat compiles, what wrote it and what was checked (amendment of 2026-12-30, which holds the full conditions); exception 1 of the amendment of 2026-12-25 covers two experiments only and never the product." (section 3 rule 5)
 - Cryptography: CryptoKit "in the Swift app for the Secure Enclave keys only" (section 3 rule 1). Never invent a primitive, a mode, a KDF, a padding scheme or a MAC construction.
 - "Test installs use the test identity ... Never sign a test build with an Apple Development identity on a Mac that holds a production vault (F1 RT-5)." (section 4, standing rules)
 
