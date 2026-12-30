@@ -390,7 +390,7 @@ The reader refuses a file whose `first_seq` is 0 or greater than `last_seq`. `fi
 
 - `vault_id` and `epoch` equal those of that file;
 - `previous_head` equals its `log_head`;
-- `extends_tag` equals its name tag, computed from its own JSON fields (item 7 for a snapshot, item 8 for a delta) and not read from its file name.
+- `extends_tag` equals its name tag, computed from its own JSON fields (item 7 for a snapshot, item 8 for a delta) and not read from its file name. The key is the K_name that the Vault row in the snapshot at the start of the chain holds as the current one, for every delta of the chain. The core makes a new K_name whenever the epoch rises (SA 5.2, SA 6.14), and `epoch` is the same along the chain, so this one key made every tag in it. The reader has the key once the snapshot has verified. It tries no retired K_name and no key of the generation that the restore builds.
 
 Only the delta is refused, as for a wrong `first_seq`. The restore keeps what it has applied so far. In 0.1 the chain then ends there, and the restore names the records whose latest changes are lost (ADR 0059 item 21).
 
