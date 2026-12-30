@@ -215,12 +215,12 @@ The ADR texts named here are not edited in place; this table records what the ru
 
 ### Documents updated
 
-- [x] The spike's row in IMPLEMENTATION_PLAN section 2 (status no longer "not run"), and any other table that lists it: the row carries no status of its own, so the status sentence at the head of the plan and the line of R-45 in the risk register say that this row has passed. AGENTS.md section 1 still says that no spike has run; it is a harness path and changes in its own pull request
+- [x] The spike's row in IMPLEMENTATION_PLAN section 2 (status no longer "not run"), and any other table that lists it: the row carries no status of its own, so the status sentence at the head of the plan and the line of R-45 in the risk register say that this row has passed, in the pull request that follows the one with this report, since a change to those files stands alone. AGENTS.md section 1 still says that no spike has run; it is a harness path and changes in its own pull request
 - [ ] SA (section 14 and the affected section): none needed, no design change
 - [ ] SEC, and SEC 11 first if a claim is narrowed (AGENTS.md section 6): none needed, no claim depends on this row
 - [ ] TM rows: none needed
 - [ ] ADRs: the dated amendment, if a fallback was taken (plan 2.1 "Outcome"): none needed, no fallback was taken
-- [ ] PRD, RISK_REGISTER, and PRD section 21 if the result is raised to maintainers: RISK_REGISTER R-45 updated; nothing added to PRD section 21
+- [ ] PRD, RISK_REGISTER, and PRD section 21 if the result is raised to maintainers: RISK_REGISTER R-45 updated in the same following pull request; nothing added to PRD section 21
 
 ### Regression owner
 
