@@ -8,13 +8,13 @@
 # change the machine, then update the line of the file below, in the same pull request.
 
 # One line for each file, as cksum prints it.
-CHECKED='1658093912 9010 guest.sh
+CHECKED='1614068807 9043 guest.sh
 3603790317 1154 common.sh
 2846779667 18807 run.sh
 1305195802 3306 admin-setup.sh
 1007453153 1131 admin-verify.sh
 3837785228 2680 probe.pl'
-CHECKED_HOST='3345323446 39025 host.sh'
+CHECKED_HOST='960012554 39326 host.sh'
 
 # A second net behind the lines above: each test lists the lines of a script that name PATH, command -p, an assignment
 # of SPIKE_ROOT or a folder of programs, and a form that this pattern misses rests on cksum and the reading.
