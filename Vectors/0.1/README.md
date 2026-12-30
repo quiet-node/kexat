@@ -9,8 +9,8 @@ Every value is made up for the tests or copied from a published RFC. None is or 
 Python 3 and its standard library are enough.
 
 ```bash
-python3 layouts.py check   # make every vector again, run every refusal, compare each byte with the files
-python3 layouts.py write   # write the files again after a layout has changed
+python3 -B layouts.py check   # make every vector again, run every refusal, compare each byte with the files
+python3 -B layouts.py write   # write the files again after a layout has changed
 ```
 
 ## Files

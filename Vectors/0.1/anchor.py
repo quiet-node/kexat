@@ -141,12 +141,15 @@ def documents() -> list[Document]:
         ("an empty floor", "under_length_minimum", {"peer_floor": ""}),
         ("a floor of 33 bytes", "over_length_cap", {"peer_floor": "1" * 33}),
         ("a floor with a leading zero", "floor_form", {"peer_floor": "1.02"}),
+        ("a floor with a leading zero in its first integer", "floor_form", {"peer_floor": "01.2"}),
+        ("a floor with a leading zero in its third integer", "floor_form", {"peer_floor": "1.2.03"}),
         ("a floor of four integers", "floor_form", {"core_floor": "1.2.3.4"}),
         ("a floor with an integer of 4,294,967,296", "floor_form", {"core_floor": "1.4294967296"}),
         ("a floor that ends with a period", "floor_form", {"core_floor": "1.2."}),
         ("a floor with a letter", "floor_form", {"core_floor": "1.2b3"}),
         ("a floor with a line feed at its end", "floor_form", {"core_floor": "1.2\n"}),
         ("a floor with a digit outside ASCII", "floor_form", {"core_floor": "1.\u0662"}),
+        ("a floor with a digit outside ASCII in its first integer", "floor_form", {"core_floor": "\u0661.2"}),
     ):
         document.refuse_values(name, check, ANCHOR_INPUT, base | change)
     over = base | {"segment_heads": [

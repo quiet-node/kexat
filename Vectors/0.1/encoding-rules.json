@@ -98,6 +98,13 @@
    "bytes": "6578616d706c652f76310000000000000000000000000000000001"
   },
   {
+   "name": "rule 8: hash",
+   "inputs": {
+    "hash": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+   },
+   "bytes": "6578616d706c652f763100202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+  },
+  {
    "name": "rule 9: absent",
    "inputs": {
     "pending_epoch": null
@@ -178,20 +185,22 @@
    "bytes": "6578616d706c652f763100000000036162000000000000"
   },
   {
-   "name": "rule 17: empty item and version",
+   "name": "rule 17: empty item, version and reason code",
    "inputs": {
     "item": null,
-    "version": null
+    "version": null,
+    "reason_code": null
    },
-   "bytes": "6578616d706c652f763100000000000000000000000000000000000000000000000000"
+   "bytes": "6578616d706c652f76310000000000000000000000000000000000000000000000000000"
   },
   {
-   "name": "rule 17: item and version",
+   "name": "rule 17: item, version and reason code",
    "inputs": {
     "item": "101112131415161718191a1b1c1d1e1f",
-    "version": 1
+    "version": 1,
+    "reason_code": 2
    },
-   "bytes": "6578616d706c652f763100101112131415161718191a1b1c1d1e1f0000000000000001"
+   "bytes": "6578616d706c652f763100101112131415161718191a1b1c1d1e1f000000000000000102"
   }
  ],
  "refusals": [
@@ -216,6 +225,27 @@
    "name": "rule 5: a negative value",
    "inputs": {
     "number": -1
+   },
+   "refused_by": "not_unsigned_integer"
+  },
+  {
+   "name": "rule 5: a floating-point number",
+   "inputs": {
+    "number": 1.0
+   },
+   "refused_by": "not_unsigned_integer"
+  },
+  {
+   "name": "rule 5: a number as a text",
+   "inputs": {
+    "number": "1"
+   },
+   "refused_by": "not_unsigned_integer"
+  },
+  {
+   "name": "rule 5: a boolean for a number",
+   "inputs": {
+    "number": true
    },
    "refused_by": "not_unsigned_integer"
   },
@@ -289,6 +319,20 @@
    "refused_by": "zero_identifier"
   },
   {
+   "name": "rule 8: identifier of 17 bytes (encoder only)",
+   "inputs": {
+    "identifier": "101112131415161718191a1b1c1d1e1f20"
+   },
+   "refused_by": "over_width"
+  },
+  {
+   "name": "rule 8: hash of 33 bytes (encoder only)",
+   "inputs": {
+    "hash": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40"
+   },
+   "refused_by": "over_width"
+  },
+  {
    "name": "rule 9: presence byte 0x02",
    "bytes": "6578616d706c652f763100020000000000000001",
    "refused_by": "bad_presence_byte"
@@ -353,6 +397,13 @@
    "refused_by": "not_utf8"
   },
   {
+   "name": "rule 11: a surrogate (encoder only)",
+   "inputs": {
+    "code_point": "U+D800"
+   },
+   "refused_by": "not_utf8"
+  },
+  {
    "name": "rule 3: another label",
    "bytes": "6578616d706c652f76320000000000",
    "refused_by": "wrong_label"
@@ -379,7 +430,8 @@
    "name": "rule 17: a present item of zero (encoder only)",
    "inputs": {
     "item": "00000000000000000000000000000000",
-    "version": 1
+    "version": 1,
+    "reason_code": 2
    },
    "refused_by": "zero_value"
   },
@@ -387,9 +439,46 @@
    "name": "rule 17: a present version of zero (encoder only)",
    "inputs": {
     "item": "101112131415161718191a1b1c1d1e1f",
-    "version": 0
+    "version": 0,
+    "reason_code": 2
    },
    "refused_by": "zero_value"
+  },
+  {
+   "name": "rule 17: a present reason code of zero (encoder only)",
+   "inputs": {
+    "item": "101112131415161718191a1b1c1d1e1f",
+    "version": 1,
+    "reason_code": 0
+   },
+   "refused_by": "zero_value"
+  },
+  {
+   "name": "rule 17: a present item of 15 bytes (encoder only)",
+   "inputs": {
+    "item": "101112131415161718191a1b1c1d1e",
+    "version": 1,
+    "reason_code": 2
+   },
+   "refused_by": "truncated"
+  },
+  {
+   "name": "rule 17: a present item of 17 bytes (encoder only)",
+   "inputs": {
+    "item": "101112131415161718191a1b1c1d1e1f20",
+    "version": 1,
+    "reason_code": 2
+   },
+   "refused_by": "over_width"
+  },
+  {
+   "name": "rule 17: a present version over 8 bytes (encoder only)",
+   "inputs": {
+    "item": "101112131415161718191a1b1c1d1e1f",
+    "version": 18446744073709551616,
+    "reason_code": 2
+   },
+   "refused_by": "over_width"
   }
  ],
  "checks": {

@@ -12,11 +12,10 @@ FILE_SIZE = 57
 
 def encode(vault_id: bytes, mk: bytes) -> bytes:
     """Return the file: magic, format version, vault id, MK."""
-    check_identifier(vault_id.hex())
-    data = MAGIC + bytes([VERSION]) + vault_id + mk
-    if len(data) != FILE_SIZE:
+    if len(vault_id) != VAULT_ID_SIZE or len(mk) != MK_SIZE:
         raise ValueError("a vault id of 16 bytes and an MK of 32 bytes expected")
-    return data
+    check_identifier(vault_id.hex())
+    return MAGIC + bytes([VERSION]) + vault_id + mk
 
 
 def decode(data: bytes) -> tuple[bytes, bytes]:

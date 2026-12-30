@@ -400,6 +400,32 @@
    "refused_by": "floor_form"
   },
   {
+   "name": "a floor with a leading zero in its first integer",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "01.2",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f50000000430312e3200000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
+   "refused_by": "floor_form"
+  },
+  {
+   "name": "a floor with a leading zero in its third integer",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.03",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000006312e322e303300000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
+   "refused_by": "floor_form"
+  },
+  {
    "name": "a floor of four integers",
    "inputs": {
     "owner_uid": 501,
@@ -475,6 +501,19 @@
     "segment_heads": []
    },
    "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000004312ed9a2606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
+   "refused_by": "floor_form"
+  },
+  {
+   "name": "a floor with a digit outside ASCII in its first integer",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "\u0661.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000004d9a12e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
    "refused_by": "floor_form"
   },
   {

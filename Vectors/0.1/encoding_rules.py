@@ -17,9 +17,12 @@ LABELS = (
     "sqlcipher-key/v1", "vault/slot-D/v1", "break-glass-wrap/v1", "device-code-hpke/v1", "vault/slot-L/v1",
     "kval-wrap/v1", "anchor-input/v1", "policy-digest/v1", "backup-segment/v1", "backup-name-delta/v1",
     "backup-name-segment/v1", "backup-superseded/v1",
-    # Proposed by ADR 0059 (2026-12-23) and ADR 0041 (2026-12-25), not registered in ADR 0016 yet.
-    "import-set/v1", "update-manifest/v1",
 )
+# Labels that ADR 0016 does not register yet, with the record that proposes each.
+PROPOSED_LABELS = {
+    "import-set/v1": "ADR 0059, amendment of 2026-12-23",
+    "update-manifest/v1": "ADR 0041, amendment of 2026-12-25",
+}
 
 _LABEL_FORM = re.compile(r"[\x21-\x7e]+/v[1-9][0-9]*", re.ASCII)
 
@@ -41,10 +44,13 @@ def check_prefix_free(encoded: list[bytes]) -> None:
 
 
 def _registry() -> Document:
-    """Return the registry vectors: the encoded form of every label, and what the registry test refuses."""
+    """Return the registry vectors: every label with its state and encoded form, and what the registry test refuses."""
     document = Document(
         "label-registry",
-        ["ADR 0016, amendment of 2026-12-13, rules 2 and 3", "ADR 0016, amendment of 2026-12-22, Decision 1"],
+        [
+            "ADR 0016, amendment of 2026-12-13, rules 2 and 3", "ADR 0016, amendment of 2026-12-22, Decision 1",
+            *PROPOSED_LABELS.values(),
+        ],
         {
             "label_length": "The label is shorter than 4 bytes or longer than 64, or 63 for a salt label.",
             "label_form": "The label has a character outside 0x21 to 0x7E or no version suffix of the right form.",
@@ -53,9 +59,12 @@ def _registry() -> Document:
     )
     for label in LABELS:
         check_label(label, label in SALT_LABELS)
-        document.record(label, bytes=encoded_label(label))
+        document.record(label, state="registered in ADR 0016", bytes=encoded_label(label))
+    for label, record in PROPOSED_LABELS.items():
+        check_label(label)
+        document.record(label, state=f"proposed by {record}, not registered in ADR 0016", bytes=encoded_label(label))
     document.record("domain prefix of the approval statement, not a label", bytes=STATEMENT_PREFIX)
-    check_prefix_free([*map(encoded_label, LABELS), STATEMENT_PREFIX])
+    check_prefix_free([*map(encoded_label, (*LABELS, *PROPOSED_LABELS)), STATEMENT_PREFIX])
     document.record(
         "a version that begins another version is no prefix after encoding",
         inputs=["x/v1", "x/v10"],
@@ -122,6 +131,9 @@ def _rules() -> Document:
     for name, check, value in (
         ("rule 6: a value over 8 bytes", "over_width", U64_MAX + 1),
         ("rule 5: a negative value", "not_unsigned_integer", -1),
+        ("rule 5: a floating-point number", "not_unsigned_integer", 1.0),
+        ("rule 5: a number as a text", "not_unsigned_integer", "1"),
+        ("rule 5: a boolean for a number", "not_unsigned_integer", True),
     ):
         document.refuse_call(name, check, lambda: number.build({"number": value}), inputs={"number": value})
 
@@ -150,6 +162,16 @@ def _rules() -> Document:
     )
     document.refuse_values("rule 8: identifier of zero bytes", "zero_identifier", identifier, {"identifier": "00" * 16})
     document.vector("rule 8: identifier with only its last byte set", identifier, {"identifier": "00" * 15 + "01"})
+
+    digest = _field_layout(hash=Raw(32))
+    document.vector("rule 8: hash", digest, {"hash": made_up(0x20, 32).hex()})
+    for name, layout, values in (
+        ("identifier of 17 bytes", identifier, {"identifier": made_up(0x10, 17).hex()}),
+        ("hash of 33 bytes", digest, {"hash": made_up(0x20, 33).hex()}),
+    ):
+        document.refuse_call(
+            f"rule 8: {name} (encoder only)", "over_width", lambda: layout.build(values), inputs=values
+        )
 
     optional = _field_layout(pending_epoch=Optional(U64()))
     document.vector("rule 9: absent", optional, {"pending_epoch": None})
@@ -181,6 +203,11 @@ def _rules() -> Document:
     )
     document.refuse_bytes("rule 11: invalid UTF-8", "not_utf8", text, head + b"\0\0\0\2\xc3\x28")
     document.refuse_bytes("rule 11: a surrogate", "not_utf8", text, head + b"\0\0\0\3\xed\xa0\x80")
+    document.refuse_call(
+        "rule 11: a surrogate (encoder only)", "not_utf8", lambda: text.build({"text": "\ud800"}),
+        # JSON readers refuse a lone surrogate, so the file names the code point.
+        inputs={"code_point": "U+D800"},
+    )
     document.refuse_bytes("rule 3: another label", "wrong_label", text, encoded_label("example/v2") + bytes(4))
     document.refuse_bytes("rule 3: label without its terminator", "wrong_label", text, head[:-1] + b"\1" + bytes(4))
     _add_constant_shape(document)
@@ -188,7 +215,7 @@ def _rules() -> Document:
 
 
 def _add_constant_shape(document: Document) -> None:
-    """Add rule 17: a place, an identifier and a number that have one width whether they are empty or not."""
+    """Add rule 17: a place, an item, a version and a reason code that keep their width when they are empty."""
     place = _field_layout(place=PaddedText(12, 8))
     packed = {
         document.vector(f"rule 17: {name}", place, {"place": value})
@@ -201,16 +228,28 @@ def _add_constant_shape(document: Document) -> None:
     document.refuse_values(
         "rule 17: place over its cap in bytes", "over_length_cap", place, {"place": "\u00e9" * 4 + "x"}
     )
-    subject = _field_layout(item=ZeroWhenEmpty(Raw(16), 16), version=ZeroWhenEmpty(U64(), 8))
-    document.vector("rule 17: empty item and version", subject, {"item": None, "version": None})
-    filled = {"item": made_up(0x10, 16).hex(), "version": 1}
-    document.vector("rule 17: item and version", subject, filled)
-    # In the bytes a zero is the empty case, so only the encoder can refuse it. Such a refusal has no bytes.
-    for name, value in (("item", "00" * 16), ("version", 0)):
-        values = filled | {name: value}
+    subject = _field_layout(
+        item=ZeroWhenEmpty(Raw(16), 16), version=ZeroWhenEmpty(U64(), 8),
+        # The 0 stands in the table so that the check of the empty case, and not of the table, refuses it.
+        reason_code=ZeroWhenEmpty(Enum(frozenset({0, 1, 2})), 1),
+    )
+    document.vector(
+        "rule 17: empty item, version and reason code", subject, {"item": None, "version": None, "reason_code": None}
+    )
+    filled = {"item": made_up(0x10, 16).hex(), "version": 1, "reason_code": 2}
+    document.vector("rule 17: item, version and reason code", subject, filled)
+    # In the bytes a zero is the empty case and the width is fixed, so only the encoder can refuse these.
+    for name, check, change in (
+        ("item of zero", "zero_value", {"item": "00" * 16}),
+        ("version of zero", "zero_value", {"version": 0}),
+        ("reason code of zero", "zero_value", {"reason_code": 0}),
+        ("item of 15 bytes", "truncated", {"item": made_up(0x10, 15).hex()}),
+        ("item of 17 bytes", "over_width", {"item": made_up(0x10, 17).hex()}),
+        ("version over 8 bytes", "over_width", {"version": U64_MAX + 1}),
+    ):
+        values = filled | change
         document.refuse_call(
-            f"rule 17: a present {name} of zero (encoder only)", "zero_value", lambda: subject.build(values),
-            inputs=values,
+            f"rule 17: a present {name} (encoder only)", check, lambda: subject.build(values), inputs=values
         )
 
 

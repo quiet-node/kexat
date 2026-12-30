@@ -97,12 +97,11 @@ class U64:
     """An unsigned integer of 8 bytes, big-endian (rules 5 and 6)."""
 
     minimum: int = 0
-    maximum: int = U64_MAX
 
     def check(self, value: Any) -> None:
-        """Refuse a value outside the width or the range."""
+        """Refuse a value outside the width or under the minimum."""
         _check_unsigned(value, U64_MAX)
-        if not self.minimum <= value <= self.maximum:
+        if value < self.minimum:
             raise Refused("out_of_range")
 
     def pack(self, value: int) -> bytes:
@@ -250,12 +249,12 @@ class Text:
 
     def check(self, value: str) -> None:
         """Refuse a length outside the bounds and what the rule of the field refuses."""
-        _check_length(len(value.encode()), self.minimum, self.maximum)
+        _check_length(len(encode_utf8(value)), self.minimum, self.maximum)
         self.rule(value)
 
     def pack(self, value: str) -> bytes:
         """Return the prefix and the UTF-8 bytes."""
-        return prefixed(value.encode())
+        return prefixed(encode_utf8(value))
 
     def read(self, reader: Reader) -> str:
         """Read the prefix and the text."""
@@ -264,6 +263,14 @@ class Text:
         value = decode_utf8(reader.take(size))
         self.rule(value)
         return value
+
+
+def encode_utf8(text: str) -> bytes:
+    """Return the UTF-8 bytes, or refuse a text that has none: one with a surrogate."""
+    try:
+        return text.encode()
+    except UnicodeEncodeError:
+        raise Refused("not_utf8") from None
 
 
 def decode_utf8(data: bytes) -> str:
@@ -283,11 +290,11 @@ class PaddedText:
 
     def check(self, value: str) -> None:
         """Refuse a text over the cap."""
-        _check_length(len(value.encode()), 0, self.maximum)
+        _check_length(len(encode_utf8(value)), 0, self.maximum)
 
     def pack(self, value: str) -> bytes:
         """Return exactly `width` bytes for every text that the width holds."""
-        return prefixed(value.encode()).ljust(self.width, b"\0")
+        return prefixed(encode_utf8(value)).ljust(self.width, b"\0")
 
     def read(self, reader: Reader) -> str:
         """Read `width` bytes and refuse a byte other than zero after the text."""

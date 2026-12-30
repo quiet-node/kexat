@@ -1,6 +1,8 @@
 """The recovery key form and the key schedule of release 0.1 (ADR 0016, amendments of 2026-12-22 and 2026-12-24)."""
 
-from codec import HASH_SIZE, Document, Refused, check_identifier, encoded_label, hkdf_sha256, made_up
+from codec import (
+    HASH_SIZE, Document, Refused, check_identifier, encode_utf8, encoded_label, hkdf_sha256, made_up,
+)
 
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 SYMBOL_COUNT = 26
@@ -29,7 +31,7 @@ SCHEDULE = (
 
 def decode_recovery_key(typed: str) -> bytes:
     """Return RK as 17 bytes, big-endian, from its typed form, by the five steps of the amendment of 2026-12-24."""
-    if len(typed.encode()) > TYPED_CAP:
+    if len(encode_utf8(typed)) > TYPED_CAP:
         raise Refused("typed_length")
     symbols = typed.replace("-", "")
     if any(symbol not in _SYMBOL_VALUES for symbol in symbols):

@@ -5,7 +5,8 @@ import hmac
 import re
 
 from codec import (
-    U64, U64_MAX, Bytes, Document, Enum, Layout, Refused, Struct, decode_utf8, described, made_up, prefixed,
+    U64, U64_MAX, Bytes, Document, Enum, Layout, Refused, Struct, decode_utf8, described, encode_utf8,
+    made_up, prefixed,
 )
 
 HASHES = {1: "sha1", 2: "sha256", 3: "sha512"}
@@ -118,7 +119,7 @@ def _choice(value: bytes, choices: dict[bytes, int], check: str) -> int:
 
 def read_address(address: str) -> dict[str, object]:
     """Return the values of the seed record from an `otpauth` address, by the note of 2026-12-27."""
-    data = address.encode()
+    data = encode_utf8(address)
     if len(data) > ADDRESS_CAP:
         raise Refused("address_length")
     if b"#" in data:
