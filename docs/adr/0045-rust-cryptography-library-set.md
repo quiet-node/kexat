@@ -681,7 +681,7 @@ No threat of the threat model and no claim of SEC section 11 changes.
 
 **Status.**
 
-Proposed. It adds two rows to the list of the amendment of 2026-12-27 and takes effect only together with that amendment. It changes no version, no feature and no allowlist entry: `libc` stays as ADR 0044 and the amendment of 2026-12-26 have it.
+Proposed. It adds two rows to the list of the amendment of 2026-12-27 and takes effect only together with that amendment. It changes no version, no feature and no allowlist entry of `libc`.
 
 **Context and problem.**
 
@@ -708,7 +708,7 @@ No threat of the threat model and no claim of SEC section 11 changes. A lock is 
 
 **Evidence.**
 
-- VERIFIED (published package `libc` 0.2.192, read on 2026-12-30): `src/unix/mod.rs` :98 (`rlimit` with its two fields), :1306 (`mlock`), :1316 (`mmap`), :1328 (`munmap`); for macOS `src/unix/bsd/mod.rs` :625 (`setrlimit`) and `src/unix/bsd/apple/mod.rs` :2384, :2385, :2415, :2417, :2534, :2802 (the constants); for Linux the same names in `src/unix/linux_like/`. `src/lib.rs` :232 hands on `c_void` from `core::ffi`.
+- VERIFIED (published packages `libc` 0.2.191 and 0.2.192, read on 2026-12-30): both hold every item, with the same values for macOS. The lines of 0.2.191: `src/unix/mod.rs` :98 (`rlimit` with its two fields), :1295 (`mlock`), :1305 (`mmap`), :1317 (`munmap`); for macOS `src/unix/bsd/mod.rs` :591 (`setrlimit`) and `src/unix/bsd/apple/mod.rs` :2353, :2354, :2384, :2386, :2503, :2771 (the constants); for Linux the same names in `src/unix/linux_like/`. `src/lib.rs` :232 hands on `c_void` from `core::ffi`.
 - VERIFIED (manual pages of macOS in Apple's published xnu source, read on 2026-12-30): `mlock` rounds the length up to whole pages, and `munmap` unlocks (`mlock(2)`); `mmap` reports an error with `MAP_FAILED`, refuses a length of zero, and takes -1 as the file descriptor of anonymous memory (`mmap(2)`); a user may lower the hard limit but not raise it again, and the limits also hold for each process that the program creates (`getrlimit(2)`).
 - VERIFIED (Linux man-pages 6.20, read on 2026-12-30): `munmap` removes a lock, locks do not stack, a child process does not inherit them, and suspending the computer writes its memory to disk regardless of them (`mlock(2)`); `munmap` can fail for lack of memory (`mmap(2)`); `MAP_ANON` is another name for `MAP_ANONYMOUS`, and portable code passes -1 and an offset of 0 with it (`mmap(2)`).
 - UNVERIFIED: how much memory macOS lets a process of a role account lock. The manual page names a limit for the process and one for the system, and no number.
