@@ -128,16 +128,37 @@ class Allowlist(unittest.TestCase):
                 self.red("rare 0.2.0: its copy in vendor/", files | {"vendor/rare/Cargo.toml": files["vendor/rare/Cargo.toml"].replace("MIT", "GPL-3.0-only")})
                 self.red("rare 0.2.0: its copy in vendor/", files | {"vendor/rare/Cargo.toml": None})
 
-    def test_packages_in_a_build(self):
+    def build(self, tree, changes=None):
         with tempfile.TemporaryDirectory() as folder:
-            lists = Path(folder, "third_party", "ALLOWLIST.md")
-            lists.parent.mkdir()
-            lists.write_text(GOOD["third_party/ALLOWLIST.md"])
-            self.assertEqual(ca.check_build(Path(folder), "kexat-types v0.1.0 (/x/crates/kexat-types)\nzeroize v1.8.1\nwasm-x v0.2.0\n\n"), [])
-            self.assertEqual(len(ca.check_build(Path(folder), "zeroize v1.8.1\nwasm-x v0.1.0 (proc-macro)\n")), 1)
-            for text in ("", "error: no such target\n"):
-                with self.assertRaises(ca.CheckError):
-                    ca.check_build(Path(folder), text)
+            files = {name: GOOD[name] for name in ("Cargo.lock", "fuzz/Cargo.lock", "third_party/ALLOWLIST.md")} | (changes or {})
+            for name, text in files.items():
+                path = Path(folder, name)
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(text)
+            return ca.check_build(Path(folder), tree)
+
+    def test_packages_in_a_build(self):
+        self.assertEqual(self.build("kexat-types v0.1.0 (/x/crates/kexat-types)\nzeroize v1.8.1\nwasm-x v0.2.0\n\n"), [])
+        self.assertEqual(self.build("zeroize v1.8.1\nwasm-x v0.1.0 (proc-macro)\n"), ["wasm-x 0.1.0: it is never to be built, and this build needs it"])
+        for text in ("", "error: no such target\n"):
+            with self.assertRaises(ca.CheckError):
+                self.build(text)
+
+    def test_the_packages_that_build_sqlcipher(self):
+        record = next(Path(__file__).resolve().parents[2].glob("docs/adr/0013-*.md")).read_text(encoding="utf-8")
+        self.assertEqual(set(ca.SQLCIPHER), {"rusqlite", "libsqlite3-sys", "sqlcipher-src"})
+        for name, (version, checksum) in ca.SQLCIPHER.items():
+            self.assertRegex(record, rf"(?m)^\| `{name}`[^|]* \| `={version}` \| `{checksum}` \|$")
+            for lock in ("Cargo.lock", "fuzz/Cargo.lock"):
+                with self.subTest(name=name, lock=lock):
+                    self.assertEqual(self.build("a v1.0.0\n", {lock: GOOD[lock] + package(name, version, checksum=checksum)}), [])
+                    for other in (package(name, version), package(name, "9.9.9", checksum=checksum), package(name, "9.9.9")):
+                        found = self.build("a v1.0.0\n", {lock: GOOD[lock] + other})
+                        self.assertEqual(len(found), 1)
+                        self.assertIn(f"{lock}: {name} ", found[0])
+        never = {"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("| `wasm-x` | 0.1.0 |", f"| `sqlcipher-src` | 422.0.0 | `{SUM}` | no | x | MIT |\n| `wasm-x` | 0.1.0 |")}
+        self.assertEqual(self.build("a v1.0.0\n", never | {"Cargo.lock": GOOD["Cargo.lock"] + package("sqlcipher-src", "422.0.0")}), [])
+        self.assertEqual(len(self.build("a v1.0.0\n", never | {"Cargo.lock": GOOD["Cargo.lock"] + package("sqlcipher-src", "422.0.0", checksum="b" * 64)})), 1)
 
     def test_lists(self):
         self.red("zeroize 1.8.1: it is in the tables Product and Never built, or", {"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("wasm-x` | 0.1.0", "zeroize` | 1.8.1")})

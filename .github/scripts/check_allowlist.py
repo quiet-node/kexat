@@ -3,7 +3,7 @@
 
 Usage, in the root folder of the checkout:
   check_allowlist.py            check the tracked files; no Cargo is started
-  check_allowlist.py build      read the output of `cargo tree --prefix none` for a build, and refuse a package that is never built
+  check_allowlist.py build      read the output of `cargo tree --prefix none` for a build, and refuse a package that is never built and a SQLCipher package that ADR 0013 does not record
 
 Exit codes: 0 when every rule holds, 1 when one is broken, 2 when the check cannot decide (fail closed).
 """
@@ -32,6 +32,12 @@ WAITING_TIME = {"registry": {"global-min-publish-age": "21 days"}}
 VENDORED = {"source": {"crates-io": {"replace-with": "vendored-sources"}, "vendored-sources": {"directory": "vendor"}}}
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?")
 SHA256 = re.compile(r"[0-9a-f]{64}")
+# The versions and checksums that ADR 0013 records in item 1 of its amendment on the SQLCipher pin.
+SQLCIPHER = {
+    "rusqlite": ("0.44.0", "18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9"),
+    "libsqlite3-sys": ("0.41.0", "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"),
+    "sqlcipher-src": ("421.0.0", "dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899"),
+}
 TREE_LINE = re.compile(r"([A-Za-z0-9_-]+) v([0-9][0-9A-Za-z.+-]*)(?: \(.*\))*")
 
 
@@ -98,7 +104,7 @@ def check_licences(root, licences, locked):
 
 
 def check_build(root, tree):
-    """Return one line for each package of the list of packages that are never built in the output of `cargo tree` (ADR 0013, item 6). An empty or unknown output decides nothing."""
+    """Return one line for each package of the list of packages that are never built in the output of `cargo tree` (ADR 0013, item 6), and for each SQLCipher package of a lockfile that is neither the recorded one nor on that list (item 5). An empty or unknown output decides nothing."""
     never, found = packages(read(root, LISTS), "Never built"), set()
     lines = [line for line in tree.splitlines() if line]
     for line in lines:
@@ -109,6 +115,12 @@ def check_build(root, tree):
             found.add(f"{match[1]} {match[2]}: it is never to be built, and this build needs it")
     if not lines:
         raise CheckError("cargo tree printed nothing")
+    for lock in ("Cargo.lock", "fuzz/Cargo.lock"):
+        if lock == "Cargo.lock" or (root / lock).exists():
+            for package in toml(root, lock).get("package", []):
+                name, version, checksum = (package.get(key) for key in ("name", "version", "checksum"))
+                if name in SQLCIPHER and (version, checksum) != SQLCIPHER[name] and (checksum is None or never.get((name, version)) != checksum):
+                    found.add(f"{lock}: {name} {version} has another version or checksum than ADR 0013 records")
     return sorted(found)
 
 
