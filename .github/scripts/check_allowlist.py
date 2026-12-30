@@ -112,8 +112,16 @@ def folders_named(manifest):
                 yield from (value["path"] for value in dependencies.values() if isinstance(value, dict) and "path" in value)
 
 
+def sources_named(manifest):
+    """Yield each source file that a manifest names for a build script or a target. Cargo accepts a list for the build script and still reads the old table `project`."""
+    build = [manifest.get(table, {}).get("build") for table in ("package", "project")]
+    targets = [manifest.get(kind, []) for kind in ("lib", "bin", "test", "bench", "example")]
+    named = [*build, *(target.get("path") for value in targets for target in (value if isinstance(value, list) else [value]))]
+    yield from (path for value in named for path in (value if isinstance(value, list) else [value]) if isinstance(path, str))
+
+
 def check_manifest(root, name, own):
-    """Yield a line for each thing in a manifest of Kexat that brings in code from elsewhere: a replaced package, a further workspace, or a folder that is not one of Kexat's own packages (ADR 0013, item 5)."""
+    """Yield a line for each thing in a manifest of Kexat that brings in code from elsewhere: a replaced package, a further workspace, a folder that is not one of Kexat's own packages, or a source file outside the folder of the manifest (ADR 0013, item 5). Code that a source file includes is left to review."""
     manifest = toml(root, name)
     if {"patch", "replace"} & manifest.keys():
         yield f"{name}: it replaces a package"
@@ -122,6 +130,9 @@ def check_manifest(root, name, own):
     for folder in folders_named(manifest):
         if os.path.normpath(os.path.join(os.path.dirname(name), folder)) not in own:
             yield f"{name}: it takes code from {folder}, which is no package of Kexat"
+    for path in sources_named(manifest):
+        if path.startswith("/") or ".." in path.split("/"):
+            yield f"{name}: it takes code from {path}, outside its own folder"
 
 
 def check_licences(root, licences, locked):

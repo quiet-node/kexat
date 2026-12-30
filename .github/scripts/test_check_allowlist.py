@@ -92,6 +92,15 @@ class Allowlist(unittest.TestCase):
         for members in ('["crates/kexat-types", "experiments/x"]', '["crates/*"]'):
             self.red(f"{name}: it takes code from ", {name: GOOD[name].replace('["crates/kexat-types"]', members)})
         self.red(f"{name}: it takes code from experiments/x", {name: GOOD[name] + 'default-members = ["experiments/x"]\n'})
+        for path in ("../../experiments/x/a.rs", "src/../../a.rs", "/tmp/a.rs"):
+            for text in (f"[lib]\npath = '{path}'\n", *(f"[[{kind}]]\nname = 'a'\npath = '{path}'\n" for kind in ("bin", "test", "bench", "example")), f"[project]\nbuild = '{path}'\n"):
+                with self.subTest(text=text):
+                    self.red(f"{own}: it takes code from {path}", {own: GOOD[own] + text})
+            for build in (f"'{path}'", f"['build.rs', '{path}']"):
+                self.red(f"{own}: it takes code from {path}", {own: GOOD[own].replace("[package]\n", f"[package]\nbuild = {build}\n")})
+        inside = "[lib]\npath = 'src/a.rs'\n[[bin]]\nname = 'b'\n"
+        for build in ("'src/build.rs'", "false", "['a.rs']"):
+            self.assertEqual(self.problems({own: GOOD[own].replace("[package]\n", f"[package]\nbuild = {build}\n") + inside}), [])
         self.red(f"{own}: it is the manifest of another workspace", {own: GOOD[own] + "[workspace]\n"})
 
     def test_lockfiles(self):
