@@ -14,7 +14,9 @@ and `.GitHub/x` are harness paths.
 A changed `Cargo.toml`, at any depth, is split by meaning: its `[lints]`, `[profile.*]` and
 `[workspace.lints]` tables are harness settings and the rest of the file is not. A change to
 a `Cargo.toml` that alters no parsed setting at all, such as a comment, cannot be attributed
-and counts as a harness change, so the check fails closed.
+and counts as a harness change, so the check fails closed. The one exception is a new package
+that takes on the lint levels of the workspace with `[lints]` and `workspace = true`: it sets no
+level (ADR 0047, amendment of 2026-12-30 on new packages).
 
 ADR 0047 item 7 allows two sets of paths to travel with a harness change: (i) an ADR pull
 request with its dependents, and (ii) a dependency admission with `Cargo.toml` and
@@ -111,6 +113,10 @@ PATH = "path"
 SYMLINK = "symbolic link"
 MANIFEST_HARNESS = "[lints], [profile.*] or [workspace.lints]"
 MANIFEST_REST = "outside [lints], [profile.*] and [workspace.lints]"
+NEW_PACKAGE = "new package that takes on the workspace lints"
+
+# The only spelling that a new package may take on the lints of the workspace with.
+WORKSPACE_LINTS = "\n[lints]\nworkspace = true\n"
 
 
 class CheckError(Exception):
@@ -217,6 +223,23 @@ def manifest_parts(old_mode, new_mode, old_blob, new_blob):
     return harness, rest
 
 
+def is_new_package(path, old_mode, new_mode, new_blob):
+    """Say whether a Cargo.toml is new and its only harness setting is WORKSPACE_LINTS.
+
+    A renamed manifest is not covered: the old name counts as a deleted manifest of its own.
+    """
+    if old_mode != ABSENT_MODE or path == MANIFEST:
+        return False
+    doc = load_manifest(new_mode, new_blob)
+    if "package" not in doc or "profile" in doc or "workspace" in doc:
+        return False
+    if canonical(doc.get("lints")) != canonical({"workspace": True}):
+        return False
+    # Without the one spelling no lint setting may be left, so another spelling is refused.
+    text = git("cat-file", "blob", new_blob).decode("utf-8")
+    return "lints" not in tomllib.loads(text.replace(WORKSPACE_LINTS, "\n", 1))
+
+
 def basename(path):
     return path.rsplit("/", 1)[-1]
 
@@ -242,6 +265,8 @@ def classify(base, head):
             # The directory rule comes first: a Cargo.toml inside a harness directory is a
             # harness file as a whole, not split by table.
             harness.append((path, PATH))
+        elif basename(path) == MANIFEST and is_new_package(path, old_mode, new_mode, new_blob):
+            other.append((path, NEW_PACKAGE))
         elif basename(path) == MANIFEST:
             lints_or_profile, rest = manifest_parts(old_mode, new_mode, old_blob, new_blob)
             if lints_or_profile:

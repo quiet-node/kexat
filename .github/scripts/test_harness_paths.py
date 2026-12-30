@@ -148,6 +148,7 @@ GH = {".github/workflows/harness.yml": "name: Harness 2\n"}
 CRATE_LINT = CRATE_CARGO.replace('"deny"', '"allow"')
 CRATE_DEP = CRATE_CARGO.replace("[dependencies]\n", '[dependencies]\nlibc = "0.2"\n')
 CRATE_LINT_AND_DEP = CRATE_DEP.replace('"deny"', '"allow"')
+NEW_CRATE = CRATE_CARGO.replace('[lints.clippy]\nunwrap_used = "deny"\n', "[lints]\nworkspace = true\n")
 CRATE_COMMENT = CRATE_CARGO.replace("[lints.clippy]\n", "[lints.clippy]\n# A comment.\n")
 WS_LINT = ROOT_CARGO.replace('"forbid"', '"allow"')
 WS_MEMBERS = ROOT_CARGO.replace('["crates/core"]', '["crates/core", "crates/x"]')
@@ -283,6 +284,30 @@ CASE_VARIANTS = [
 ]
 
 
+# A new crate takes on the lint levels of the workspace only in this one form (ADR 0047, amendment of 2026-12-30).
+NOT_ONLY_THE_WORKSPACE_LINTS = {
+    "no lint line but levels": CRATE_CARGO,
+    "a level beside the line": NEW_CRATE + 'rust.unsafe_code = "allow"\n',
+    "a second lint table": NEW_CRATE + "[lints.clippy]\nunwrap_used = \"allow\"\n",
+    "false": NEW_CRATE.replace("true", "false"),
+    "a number": NEW_CRATE.replace("true", "1"),
+    "a string": NEW_CRATE.replace("true", '"true"'),
+    "a dotted key": NEW_CRATE.replace("[lints]\nworkspace = true\n", "").replace(
+        "[package]", "lints.workspace = true\n[package]"),
+    "an inline table": NEW_CRATE.replace("[lints]\nworkspace = true\n", "").replace(
+        "[package]", "lints = { workspace = true }\n[package]"),
+    "a quoted key": NEW_CRATE.replace("workspace = true", '"workspace" = true'),
+    "a comment on the line": NEW_CRATE.replace("true", "true # levels"),
+    "the line only in a text": NEW_CRATE.replace("[lints]\nworkspace = true\n", "").replace(
+        "[package]", "lints.workspace = true\n[package]\ndescription = \"\"\"\n[lints]\nworkspace = true\n\"\"\""),
+    "a profile": NEW_CRATE + "[profile.release]\noverflow-checks = false\n",
+    "an empty profile": NEW_CRATE + "[profile]\n",
+    "a workspace of its own": NEW_CRATE + "[workspace]\n",
+    "a workspace with levels": NEW_CRATE + '[workspace.lints.rust]\nunsafe_code = "allow"\n',
+    "no package": "[lints]\nworkspace = true\n",
+}
+
+
 class HarnessPathsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -317,6 +342,47 @@ class HarnessPathsTest(unittest.TestCase):
             with self.subTest(name):
                 code, output = self.check(changes)
                 self.assertEqual(code, expected, output)
+
+    def test_new_crate_with_the_workspace_lints_passes(self):
+        members = ROOT_CARGO.replace('["crates/core"]', '["crates/core", "crates/x"]')
+        crate = {"crates/x/Cargo.toml": NEW_CRATE, "crates/x/src/lib.rs": "//! X.\n"}
+        code, output = self.check({"Cargo.toml": members, "Cargo.lock": "version = 4\n# x\n", **crate})
+        self.assertEqual(code, 0, output)
+        self.assertIn('other:   "crates/x/Cargo.toml" (new package that takes on the workspace lints)', output)
+        self.assertNotIn("harness: ", output)
+
+    def test_new_crate_with_any_other_setting_is_harness(self):
+        for name, manifest in NOT_ONLY_THE_WORKSPACE_LINTS.items():
+            with self.subTest(name):
+                code, output = self.check({"crates/x/Cargo.toml": manifest, **SRC})
+                self.assertEqual(code, 1, output)
+                self.assertIn('harness: "crates/x/Cargo.toml"', output)
+
+    def test_new_crate_does_not_travel_with_another_harness_path(self):
+        for path in ("clippy.toml", "deny.toml", ".github/workflows/harness.yml"):
+            with self.subTest(path):
+                code, output = self.check({"crates/x/Cargo.toml": NEW_CRATE, path: "x = 1\n"})
+                self.assertEqual(code, 1, output)
+
+    def test_workspace_lints_in_a_manifest_that_is_not_new_are_harness(self):
+        """A rename also deletes the old manifest, and that deletion is a harness change."""
+        base = self.repo.build(self.base, {"crates/x/Cargo.toml": NEW_CRATE})
+        without = NEW_CRATE.replace("[lints]\nworkspace = true\n", "")
+        cases = {
+            "added to a crate": (self.base, {"crates/core/Cargo.toml": NEW_CRATE}),
+            "taken out": (base, {"crates/x/Cargo.toml": without}),
+            "renamed": (base, {"crates/x/Cargo.toml": ("rename", "crates/y/Cargo.toml")}),
+            "deleted": (base, {"crates/x/Cargo.toml": None}),
+        }
+        for name, (parent, changes) in cases.items():
+            with self.subTest(name):
+                code, output = run_check(self.repo.root, parent, self.repo.build(parent, {**changes, **SRC}))
+                self.assertEqual(code, 1, output)
+
+    def test_new_root_manifest_with_the_workspace_lints_is_harness(self):
+        base = self.repo.build(self.base, {"Cargo.toml": None})
+        code, output = run_check(self.repo.root, base, self.repo.build(base, {"Cargo.toml": NEW_CRATE, **SRC}))
+        self.assertEqual(code, 1, output)
 
     def test_case_variants_are_harness(self):
         for path in CASE_VARIANTS:
