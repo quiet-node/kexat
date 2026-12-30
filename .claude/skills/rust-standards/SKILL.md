@@ -101,7 +101,8 @@ Harness guidance, no record source: no AGENTS.md or ADR text defines these rules
 
 ## Verification
 
-- Run the Rust checks that AGENTS.md section 4 names. While developing, use the fast check and targeted tests; full suites, coverage and release builds belong to the hardening phase after the owner of the change confirms it works (AGENTS.md section 4, standing rules).
+- The build commands are TBD until M1 (AGENTS.md section 4): "Do not invent or guess commands". Until then there is no fast check to run; walk [checklist.md](checklist.md) by reading the code.
+- When M1 lands and section 4 names the commands: use the fast check and targeted tests while developing; full suites, coverage and release builds belong to the hardening phase after the owner of the change confirms it works (AGENTS.md section 4, standing rules).
 - Test-first list: "security-sensitive and data-loss code gets its failing tests, vectors or fuzz harness before the code. If you are unsure whether code is on the list, treat it as test-first. No silent exceptions to coverage or test rules; any exception is written and justified in the pull request (PD-54)." (AGENTS.md section 4, TESTING_STRATEGY section 1)
 - Gate evidence (AGENTS.md section 8, merge rule; ADR 0047, amendment "merges by the CTO session"): maintainer approval is required "for any change that loosens a gate: one that deletes, disables, skips or weakens a check, a test, a hook, a required status check, a ruleset or a CODEOWNERS entry, shrinks a corpus, a fixture or a vector (deleting or shrinking a file under `fuzz/`, `Fixtures/compat/`, `Vectors/` or `tests/`, or disabling or ignoring a test, included), or lowers a path class". "Adding corpus files, fixtures or tests needs no maintainer approval."
 - Every question in [checklist.md](checklist.md) is answered by reading the changed code. A search only points at code to read; an empty result proves nothing.

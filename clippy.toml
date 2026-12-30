@@ -1,5 +1,0 @@
-# Test code may unwrap, expect, panic and index: a test that meets the unexpected has to fail. Other code may not (AGENTS.md section 7.3).
-allow-unwrap-in-tests = true
-allow-expect-in-tests = true
-allow-panic-in-tests = true
-allow-indexing-slicing-in-tests = true
