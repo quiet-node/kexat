@@ -22,6 +22,13 @@ python3 -B layouts.py write   # write the files again after a layout has changed
 - `refusals`: bytes or inputs that must be refused, and in `refused_by` the check that refuses them. `checks` explains the names. The names belong to this program: product code has to refuse the same input, not to use the same name. Where a record gives the order of its checks, the first one that fails is the one shown, and product code keeps that order.
 - `not_made`: a vector that a record asks for and that this program cannot make, with the reason.
 
+Beside each JSON file stands the same content as a plain text file, `<name>.txt`, for tests that have no JSON reader. The program makes both from one source:
+
+- The first line names the columns, separated by tabs. Every other line that begins with `#` is a comment, for example the name of a case that only the JSON file holds: one with more than 1,024 bytes, or with a value that a typed test cannot write.
+- `result` is `ok` or the check that refuses the row. `bytes` is the byte string. `case` is the name in the JSON file. Between them stands one column for each input field and each output, and a part of a compound field has a column of its own, `field.part`.
+- Numbers are decimal, booleans 0 or 1, and byte strings and texts hexadecimal. `-` is an absent value, an empty column a value of length 0, `[]` an empty list, and `?` a value that the row does not state. The elements of a list are separated by commas.
+- `encoding-rules.txt` has more than one layout. Its column `layout` describes the fields, and `values` holds them, separated by semicolons.
+
 Raw bytes are lower-case hexadecimal text. Texts are JSON text and stand for their UTF-8 bytes. Bytes that are too long to list are given by a rule that makes them, their size and their SHA-256. A refusal of the encoder alone has no bytes.
 
 There is no cipher and no signature here.

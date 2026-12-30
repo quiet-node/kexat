@@ -1,0 +1,66 @@
+# result	bytes	layout	values	case
+# Only in encoding-rules.json: the label of this file
+# Only in encoding-rules.json: rule 5: a floating-point number
+# Only in encoding-rules.json: rule 5: a number as a text
+# Only in encoding-rules.json: rule 5: a boolean for a number
+# Only in encoding-rules.json: rule 11: a surrogate (encoder only)
+# Only in encoding-rules.json: rule 17: a place with a surrogate (encoder only)
+ok	6578616d706c652f76310000000000000000010000000000000017	u64, u64	1;23	rule 4: epoch 1 and log count 23
+ok	6578616d706c652f763100000000000000000c0000000000000003	u64, u64	12;3	rule 4: epoch 12 and log count 3
+ok	6578616d706c652f7631000000000261620000000163	text 0 to 8, text 0 to 8	6162;63	rule 4: ab and c
+ok	6578616d706c652f7631000000000161000000026263	text 0 to 8, text 0 to 8	61;6263	rule 4: a and bc
+ok	6578616d706c652f7631000102030405060708	u64	72623859790382856	rules 5 and 6: byte order of a u64
+ok	6578616d706c652f763100ffffffffffffffff	u64	18446744073709551615	rule 6: greatest u64
+ok	6578616d706c652f763100000000006b344980	u64	1798588800	rule 12: time in seconds since the Unix epoch
+ok	6578616d706c652f7631000201	enumeration 1 2, boolean	2;1	rule 6: enumeration and boolean
+ok	6578616d706c652f76310000000000	bytes 0 to 8		rule 7: empty field
+ok	6578616d706c652f76310000000003616263	bytes 0 to 8	616263	rule 7: three bytes
+ok	6578616d706c652f763100101112131415161718191a1b1c1d1e1f	identifier	101112131415161718191a1b1c1d1e1f	rule 8: identifier
+ok	6578616d706c652f76310000000000000000000000000000000001	identifier	00000000000000000000000000000001	rule 8: identifier with only its last byte set
+ok	6578616d706c652f763100202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f	raw 32	202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f	rule 8: hash
+ok	6578616d706c652f76310000	optional u64	-	rule 9: absent
+ok	6578616d706c652f763100010000000000000000	optional u64	0	rule 9: present with value 0
+ok	6578616d706c652f76310000000000	ascending list 0 to 4 of u64	[]	rule 10: empty list
+ok	6578616d706c652f7631000000000200000000000000010000000000000100	ascending list 0 to 4 of u64	1,256	rule 10: two elements
+ok	6578616d706c652f76310000	optional ascending list 0 to 4 of u64	-	rule 10: optional list, absent
+ok	6578616d706c652f7631000100000000	optional ascending list 0 to 4 of u64	[]	rule 10: optional list, empty
+ok	6578616d706c652f76310000000002c3a9	text 0 to 16	c3a9	rule 11: precomposed letter
+ok	6578616d706c652f7631000000000365cc81	text 0 to 16	65cc81	rule 11: the same letter with a combining accent
+ok	6578616d706c652f763100000000000000000000000000	padded text 0 to 8 in 12		rule 17: empty place
+ok	6578616d706c652f763100000000026162000000000000	padded text 0 to 8 in 12	6162	rule 17: place
+ok	6578616d706c652f763100000000036162000000000000	padded text 0 to 8 in 12	616200	rule 17: the same place followed by 0x00
+ok	6578616d706c652f76310000000000000000000000000000000000000000000000000000	raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero	-;-;-	rule 17: empty item, version and reason code
+ok	6578616d706c652f763100101112131415161718191a1b1c1d1e1f000000000000000102	raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero	101112131415161718191a1b1c1d1e1f;1;2	rule 17: item, version and reason code
+truncated	6578616d706c652f76310000000000000000	u64	?	rule 6: u64 of 7 bytes
+trailing_bytes	6578616d706c652f763100000000000000000100	u64	?	rule 6: u64 of 9 bytes
+over_width	-	u64	18446744073709551616	rule 6: a value over 8 bytes
+not_unsigned_integer	-	u64	-1	rule 5: a negative value
+bad_enumeration	6578616d706c652f7631000000	enumeration 1 2, boolean	0;0	rule 6: enumeration 0
+bad_enumeration	6578616d706c652f7631000300	enumeration 1 2, boolean	3;0	rule 6: enumeration past the table
+bad_boolean	6578616d706c652f7631000102	enumeration 1 2, boolean	1;2	rule 6: boolean 0x02
+over_width	-	enumeration 1 2, boolean	256;0	rule 6: an enumeration over 1 byte
+trailing_bytes	6578616d706c652f76310000000002616263	bytes 0 to 8	?	rule 7: length one short
+truncated	6578616d706c652f76310000000004616263	bytes 0 to 8	?	rule 7: length one long
+over_length_cap	6578616d706c652f76310000000009000000000000000000	bytes 0 to 8	000000000000000000	rule 7: a value over its cap
+truncated	6578616d706c652f763100101112131415161718191a1b1c1d1e	identifier	101112131415161718191a1b1c1d1e	rule 8: identifier of 15 bytes
+zero_identifier	6578616d706c652f76310000000000000000000000000000000000	identifier	00000000000000000000000000000000	rule 8: identifier of zero bytes
+over_width	-	identifier	101112131415161718191a1b1c1d1e1f20	rule 8: identifier of 17 bytes (encoder only)
+over_width	-	raw 32	202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40	rule 8: hash of 33 bytes (encoder only)
+bad_presence_byte	6578616d706c652f763100020000000000000001	optional u64	?	rule 9: presence byte 0x02
+trailing_bytes	6578616d706c652f763100000000000000000000	optional u64	?	rule 9: absent with a value after it
+duplicate	6578616d706c652f7631000000000200000000000000070000000000000007	ascending list 0 to 4 of u64	7,7	rule 10: repeated element
+wrong_order	6578616d706c652f7631000000000200000000000001000000000000000001	ascending list 0 to 4 of u64	256,1	rule 10: elements out of order
+over_count_cap	6578616d706c652f7631000000000500000000000000010000000000000002000000000000000300000000000000040000000000000005	ascending list 0 to 4 of u64	1,2,3,4,5	rule 10: count over the cap
+over_length_cap	6578616d706c652f76310000000011c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a978	text 0 to 16	c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a978	rule 7: a text over its cap in bytes
+not_utf8	6578616d706c652f76310000000002c328	text 0 to 16	?	rule 11: invalid UTF-8
+not_utf8	6578616d706c652f76310000000003eda080	text 0 to 16	?	rule 11: a surrogate
+wrong_label	6578616d706c652f76320000000000	text 0 to 16	?	rule 3: another label
+wrong_label	6578616d706c652f76310100000000	text 0 to 16	?	rule 3: label without its terminator
+nonzero_padding	6578616d706c652f763100000000026162630000000000	padded text 0 to 8 in 12	?	rule 17: a byte after the text
+over_length_cap	6578616d706c652f76310000000009c3a9c3a9c3a9c3a978	padded text 0 to 8 in 12	c3a9c3a9c3a9c3a978	rule 17: place over its cap in bytes
+truncated	6578616d706c652f763100101112131415161718191a1b1c1d1e000000000000000102	raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero	101112131415161718191a1b1c1d1e;1;2	rule 17: a present item of 15 bytes
+zero_value	-	raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero	00000000000000000000000000000000;1;2	rule 17: a present item of zero (encoder only)
+zero_value	-	raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero	101112131415161718191a1b1c1d1e1f;0;2	rule 17: a present version of zero (encoder only)
+zero_value	-	raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero	101112131415161718191a1b1c1d1e1f;1;0	rule 17: a present reason code of zero (encoder only)
+over_width	-	raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero	101112131415161718191a1b1c1d1e1f20;1;2	rule 17: a present item of 17 bytes (encoder only)
+over_width	-	raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero	101112131415161718191a1b1c1d1e1f;18446744073709551616;2	rule 17: a present version over 8 bytes (encoder only)
