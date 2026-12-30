@@ -29,7 +29,7 @@ Beside each JSON file stands `<name>.txt`, which holds the same cases as plain t
 - Numbers are decimal, booleans 0 or 1, and byte strings and texts hexadecimal. `-` is an absent value, an empty column a value of length 0, `[]` an empty list, and `?` a value that the row does not state. A refused row can hold a number that its field cannot hold, such as -1, or 2 for a boolean. The elements of a list are separated by commas.
 - `encoding-rules.txt` has more than one layout. Its column `layout` describes the fields, and `values` holds them, separated by semicolons. A range such as 0 to 8 counts the bytes of a text, the bytes of a byte string or the elements of a list, without the length or count of 4 bytes before them; in `padded text 0 to 8 in 12` the 12 bytes hold that length, the text and the fill. Bytes that a row gives begin with the label `example/v1` in its encoded form, which the row `the label of this file` holds, except in the two `wrong_label` rows.
 
-A case of a JSON file that differs little from another vector names it in `as_in_vector` and lists what is `changed`.
+A case of `log-entry.json` that differs little from another vector names it in `as_in_vector` and lists what is `changed`.
 
 In the JSON files, raw bytes are lower-case hexadecimal text. Texts are JSON text and stand for their UTF-8 bytes. Bytes that are too long to list are given by a rule that makes them, their size and their SHA-256. A refusal of the encoder alone has no bytes.
 

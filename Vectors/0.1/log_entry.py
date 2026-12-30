@@ -159,6 +159,14 @@ def _add(document: Document, name: str, entry: dict[str, Any]) -> bytes:
     return data
 
 
+def _add_changed(document: Document, name: str, like: str, entry: dict[str, Any], changed: dict[str, Any]) -> None:
+    """Add a passing entry as its difference from the vector `like`, whose values are `entry`."""
+    data = ENTRY.build(entry | changed)
+    if ENTRY.read(data) != entry | changed:
+        raise AssertionError(f"{name}: the bytes do not parse back")
+    document.record(name, inputs={"as_in_vector": like, "changed": changed}, bytes=described(CHANGED, data))
+
+
 def _add_chain(document: Document) -> list[dict[str, Any]]:
     """Add the six entries that the ADR names as one chain, and return them."""
     chain: list[dict[str, Any]] = []
@@ -182,7 +190,7 @@ def _add_chain(document: Document) -> list[dict[str, Any]]:
 
 
 def _add_accepted(document: Document, previous: str) -> None:
-    """Add the sizes at both ends, the split pair, four special entries and the reason codes."""
+    """Add the sizes at both ends, the split pair, special entries and the reason codes."""
     smallest = _add(document, "smallest input", _entry(previous, 7, 36, **NO_CALLER))
     longest_host = ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 61])
     largest = _add(document, "largest input: program label, host and agent text at their caps", _entry(
@@ -226,9 +234,7 @@ def _add_accepted(document: Document, previous: str) -> None:
             previous, 7, event_type, reason_code=reason, **changed))
     refusal = _typed_entry(previous, 21)
     for reason in range(4, 24):
-        changed = {"reason_code": reason}
-        document.record(f"reason code {reason}", inputs={"as_in_vector": "event type 21", "changed": changed},
-                        bytes=described(CHANGED, ENTRY.build(refusal | changed)))
+        _add_changed(document, f"reason code {reason}", "event type 21", refusal, {"reason_code": reason})
 
 
 def _add_places(document: Document) -> None:
@@ -266,8 +272,7 @@ def _add_types(document: Document, previous: str) -> None:
         if event_type in REQUEST_TYPES and passing and "program_label" not in rule.filled:
             passing["count 2 and no program label"] = merged | NO_CALLER
         for title, changed in passing.items():
-            document.record(f"{like} with {title}", inputs={"as_in_vector": like, "changed": changed},
-                            bytes=described(CHANGED, ENTRY.build(entry | changed)))
+            _add_changed(document, f"{like} with {title}", like, entry, changed)
         if rule.only_one:
             _refuse(document, f"{like} with count 2", "count_not_one", like, entry, merged)
         if event_type in REQUEST_TYPES and "program_label" not in rule.filled:
@@ -350,6 +355,11 @@ def _add_refusals(document: Document, previous: str) -> None:
             raise AssertionError(f"{name}: the verifier refuses it too")
         document.refuse_call(f"{name} (encoder only)", "zero_value", lambda: ENTRY.build(refused),
                              inputs={"as_in_vector": base, "changed": values})
+
+    for field in ("sequence_number", "time", "program_start_time", "version", "count", "first_time", "last_time"):
+        wide = {field: U64_MAX + 1}
+        document.refuse_call(f"{field} over 8 bytes (encoder only)", "over_width", lambda: ENTRY.build(filled | wide),
+                             inputs={"as_in_vector": like, "changed": wide})
 
     text = ENTRY.build(filled | {"agent_text": "abc"})
     tail = len(b"\0\0\0\3abc")
