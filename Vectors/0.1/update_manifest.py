@@ -339,8 +339,10 @@ def _add_not_made(document: Document) -> None:
     document.not_made("a write of the mark that fails (manifest_mark), before and after its rename", core)
     document.not_made("kexat update refuses while the core holds no accepted manifest of the mark", core)
     document.not_made(
-        "the signing step refuses every body listed here and an issue time 86,401 seconds ahead of its own clock",
-        "It is a test of the release tool. The bodies are the ones of this file.",
+        "the signing step refuses each body that fails step 1, 3, 4 or 5 (a), and an issue time 86,401 seconds ahead of"
+        " its own clock",
+        "It is a test of the release tool. The bodies are the refusals of this file with any error other than"
+        " manifest_time_ahead, manifest_below_running, manifest_older_build and manifest_older_time.",
     )
 
 
