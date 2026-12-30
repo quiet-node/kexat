@@ -296,6 +296,14 @@ NOT_ONLY_THE_WORKSPACE_LINTS = {
         "[package]", "lints.workspace = true\n[package]"),
     "an inline table": NEW_CRATE.replace("[lints]\nworkspace = true\n", "").replace(
         "[package]", "lints = { workspace = true }\n[package]"),
+    "an indented header": NEW_CRATE.replace("[lints]", " [lints]"),
+    "spaces in the header": NEW_CRATE.replace("[lints]", "[ lints ]"),
+    "a quoted header": NEW_CRATE.replace("[lints]", '["lints"]'),
+    "an indented line": NEW_CRATE.replace("workspace = true", " workspace = true"),
+    "no spaces in the line": NEW_CRATE.replace("workspace = true", "workspace=true"),
+    "a space after the line": NEW_CRATE.replace("workspace = true", "workspace = true "),
+    "an empty line between the two": NEW_CRATE.replace("[lints]\n", "[lints]\n\n"),
+    "Windows line ends": NEW_CRATE.replace("\n", "\r\n"),
     "a quoted key": NEW_CRATE.replace("workspace = true", '"workspace" = true'),
     "a comment on the line": NEW_CRATE.replace("true", "true # levels"),
     "the line only in a text": NEW_CRATE.replace("[lints]\nworkspace = true\n", "").replace(
@@ -358,11 +366,14 @@ class HarnessPathsTest(unittest.TestCase):
                 self.assertEqual(code, 1, output)
                 self.assertIn('harness: "crates/x/Cargo.toml"', output)
 
-    def test_new_crate_with_the_lint_lines_at_either_end_passes(self):
+    def test_new_crate_with_the_lint_lines_in_any_place_passes(self):
         table = "[lints]\nworkspace = true\n"
         for name, manifest in {
             "no line end after the last line": NEW_CRATE.rstrip("\n"),
             "at the start": table + NEW_CRATE.replace(table, ""),
+            "after the same lines in a text": NEW_CRATE.replace(
+                "[dependencies]", 'description = """\n' + table + '"""\n[dependencies]'),
+            "before the same lines in a text": NEW_CRATE + '[package.metadata]\nx = """\n' + table + '"""\n',
         }.items():
             with self.subTest(name):
                 code, output = self.check({"crates/x/Cargo.toml": manifest, **SRC})

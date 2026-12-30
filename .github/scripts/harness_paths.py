@@ -224,7 +224,11 @@ def manifest_parts(old_mode, new_mode, old_blob, new_blob):
 
 
 def is_new_package(path, old_mode, new_mode, new_blob):
-    """Say whether a Cargo.toml is new and its only harness setting is WORKSPACE_LINTS."""
+    """Say whether a Cargo.toml is the new manifest of a package that sets no lint level and no profile.
+
+    It is not the manifest at the root, it has no `[profile]` and no `[workspace]` table, and its
+    lint table is exactly WORKSPACE_LINTS.
+    """
     if old_mode != ABSENT_MODE or path == MANIFEST:
         return False
     doc = load_manifest(new_mode, new_blob)
@@ -232,9 +236,11 @@ def is_new_package(path, old_mode, new_mode, new_blob):
         return False
     if canonical(doc.get("lints")) != canonical({"workspace": True}):
         return False
-    # Without the one spelling no lint setting may be left, so another spelling is refused.
+    # Changing the value in the one spelling changes the table only if the table is written that way.
+    # The same lines inside a text value do not count.
     text = git("cat-file", "blob", new_blob).decode("utf-8")
-    return "lints" not in tomllib.loads(WORKSPACE_LINTS.sub("", text, count=1))
+    changed = tomllib.loads(WORKSPACE_LINTS.sub("[lints]\nworkspace = false", text))
+    return canonical(changed.get("lints")) == canonical({"workspace": False})
 
 
 def basename(path):
