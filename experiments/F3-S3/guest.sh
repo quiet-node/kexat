@@ -3,8 +3,8 @@
 # the Terminal window of the guest, in this folder, as the guest's own account.
 #
 # Usage: /bin/bash ./guest.sh baseline    setup, check, probe, check
-#        /bin/bash ./guest.sh fda         probe, check
-#        /bin/bash ./guest.sh override    probe, check, and the package for the host
+#        /bin/bash ./guest.sh fda         probe, check, and the package for the host
+#        /bin/bash ./guest.sh override    the same, for 0.2 only (PRD PD-174)
 #        /bin/bash ./guest.sh package     only the package, again, after runs by hand
 #
 # The privacy switches between the runs are the owner's (README.md). The setup and the
@@ -37,7 +37,7 @@ screen="$HOME/kexat-screen"
 output=kexat-spike-F3-S3
 package="$HOME/F3-S3-output.txt"
 [ -d "$screen" ] && [ ! -L "$screen" ] || die "$screen is missing: README.md step 2 makes it"
-if [ -e "$package" ] || [ -L "$package" ]; then die "$package exists, so guest.sh starts nothing. To make the package again, first rename this one, then run guest.sh package (README.md, step 13)"; fi
+if [ -e "$package" ] || [ -L "$package" ]; then die "$package exists, so guest.sh starts nothing. Before the override run, or to make the package again, first rename this one (README.md, steps 11 and 13)"; fi
 
 # The screen texts are the record of what was done: NN-<mode>-<setup, check or probe>.txt.
 count=0
@@ -183,5 +183,5 @@ went_well "$probe" "$whole" || die "the $mode run did not finish, or not with st
 if holds '^GRANT for mode .*: unproven' "$probe"; then
     die "the grant is unproven. Follow README.md for this run, then run guest.sh $mode again"
 fi
-if [ "$mode" = override ]; then pack; fi
+if [ "$mode" != baseline ]; then pack; fi
 echo "DONE: $mode. Next: the step after this run in README.md."

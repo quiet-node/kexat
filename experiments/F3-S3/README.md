@@ -11,7 +11,7 @@ The vault keeps its files in a folder that belongs to a separate system account 
 - **Qualified ID (the ID of record, with its slash):** F3/S3
 - **Aliases:** TM/SP-01, TR/SP-01, F1/SP-11
 - **Row type:** Gate (P0 gate: a prototype answers it before WP-9 continues). Runs in a guest.
-- **Plan reference:** IMPLEMENTATION_PLAN section 2.3 (Group B), row line 131, and section 2.8, line 421, at the commit `e4e058b`. Update the lines and the commit if the plan has moved when the run happens.
+- **Plan reference:** IMPLEMENTATION_PLAN section 2.3 (Group B), row line 133, and section 2.8, line 471, at the commit `03c37c02`. Update the lines and the commit if the plan has moved when the run happens.
 
 ### Pass criteria
 
@@ -31,13 +31,13 @@ A setup step that needs root makes the role account `_kxspike` and two folders w
 
 **Identity of the probe.** The logged-in guest user, an administrator account, because that is what a typical owner account is. The probe never uses `sudo`. Becoming root with `sudo` and a password is outside this row: the goal says "non-root owner process", SEC 11.1 states that the separate account does not protect against anyone with the administrator password and that root defeats it (PD-35 (a)), and MS-17 step 2 covers root as a stated limit. For the same reason a password window of Finder is answered with Cancel.
 
-**Three runs, one command each.**
+**Three runs, one command each. 0.1 needs the first two; the third, and every step that names Override alone, is for 0.2 (PRD PD-174 (b)).**
 
 | Run | Setting for Terminal | What it is for |
 |---|---|---|
 | `run.sh baseline` | no Full Disk Access, no Override, no Accessibility | Comparison. It records which protected Apple folders are closed, so the next runs can show that a permission is really on. It does not answer the row. |
 | `run.sh fda` | Full Disk Access on, for everything | First half of the criterion |
-| `run.sh override` | System & App Protection Override on, Accessibility off, Full Disk Access off | Second half. Needs macOS 27.3 or later. On an older guest every clause prints INCONCLUSIVE, never PASS. |
+| `run.sh override` | System & App Protection Override on, Accessibility off, Full Disk Access off | Second half, for 0.2. Needs macOS 27.3 or later. On an older guest every clause prints INCONCLUSIVE, never PASS. |
 
 **Access paths tried**
 
@@ -79,13 +79,13 @@ The four `extra-change` checks (open for writing, create, write an attribute, re
   - `test-guest.sh`: test of `guest.sh`, with stand-ins for the scripts and commands it starts; CI runs it on a GitHub-hosted runner.
   - `test-scripts.sh`: checks parts of `run.sh` and of the admin scripts with stub commands, among them that `run.sh` and both admin scripts refuse to start outside their allowed environment, and runs `probe.pl` for real on files of a temporary folder; runs on a Mac, since it calls the macOS `stat` and `ls`, and needs no guest, no root and no build: `./test-scripts.sh`. [Where it may run](../README.md): PRD PD-98 and PD-152.
   - `test-parts.sh`: runs a copy of `test-scripts.sh` on Linux, with stand-ins for `stat` and `ls` and without `probe.pl`, so that a call with no stand-in is seen; CI runs it on a GitHub-hosted runner.
-- **How to build and run it:** nothing to build. Run command, in this folder in the guest: `/bin/bash ./guest.sh baseline`, then `fda`, then `override`, in the order of the steps below. It starts `./run.sh` with the same word.
+- **How to build and run it:** nothing to build. Run command, in this folder in the guest: `/bin/bash ./guest.sh baseline`, then `fda`, and for 0.2 then `override`, in the order of the steps below. It starts `./run.sh` with the same word.
 - **Imported by product code:** no. Nothing in `crates/` or `app/` depends on, builds or imports this folder (plan 2.1 "Throwaway code"). Once this report is written, the code stays here unchanged as the archive of what was run (ADR 0047, amendment of 2026-12-14).
 
 ### Environment
 
 - **Date of the run:** empty until the run
-- **macOS version and build:** empty until the run. The row touches the privacy permission system, so the plan asks for macOS 15, 26 and 27 (2.1 "Matrix"). The Override half needs 27.3 or later. If the guest can only be older or newer than a named version, record the version and keep that part of the row open until it is run on the named one (PRD OQ-130). `run.sh` prints the version and build.
+- **macOS version and build:** empty until the run. The row touches the privacy permission system, so the plan asks for macOS 15, 26 and 27 (2.1 "Matrix"). The Override half, which 0.1 does not need, needs 27.3 or later. If the guest can only be older or newer than a named version, record the version and keep that part of the row open until it is run on the named one (PRD OQ-130). `run.sh` prints the version and build.
 - **Hardware model:** empty until the run
 - **Keyboard:** not applicable
 - **Where it ran:** a disposable local macOS guest (PD-98). Guest tool, its version and the output of `csrutil status`: empty until the run. System Integrity Protection must be enabled, as on an owner's Mac; `run.sh` refuses to start otherwise.
@@ -104,7 +104,7 @@ The exact commands, in order, with the working directory of each:
 
 "Person" is the owner, who types the administrator password of the guest. "Anyone" is whoever sits at the guest. Minutes are estimates for planning, not criteria. No timing is measured here (PRD OQ-107). Use one Terminal window of the guest: `guest.sh` runs the root steps and the probe one after the other, and gives up the administrator right with `sudo -k` before each probe. It needs that right again for the check after the probe, so for some minutes after it has ended, a command in the same window can still become administrator without a password. **Each time `guest.sh` has ended, type `sudo -k` in that window before you do anything else there.**
 
-`guest.sh` is started once for each of the three runs, in steps 5, 8 and 11, and it does steps 3, 6, 9 and 12 as part of them. It prints `DONE:` when the run is over. After any other ending read the last lines it printed. `GUEST FINISHED:` means that `guest.sh` starts no further run in this guest, so go on with step 13 and with the table under "How to judge the runs". Otherwise do what the text says, and start the same run again if the text names nothing to do. If the next start ends with the same text, do not try a third time. For a grant that stays `unproven`, go on as step 13 and the last paragraph of "How to judge the runs" say. For anything else, do what that paragraph says after a FAIL, and raise it to maintainers (AGENTS.md section 9) if step 13 cannot be done or if the new guest ends in the same way. If the setup itself did not finish, use a new guest, as step 6 says.
+`guest.sh` is started once for each run, in steps 5, 8 and, for 0.2, 11, and it does steps 3, 6, 9 and 12 as part of them. It prints `DONE:` when the run is over. After any other ending read the last lines it printed. `GUEST FINISHED:` means that `guest.sh` starts no further run in this guest, so go on with step 13 and with the table under "How to judge the runs". Otherwise do what the text says, and start the same run again if the text names nothing to do. If the next start ends with the same text, do not try a third time. For a grant that stays `unproven`, go on as step 13 and the last paragraph of "How to judge the runs" say. For anything else, do what that paragraph says after a FAIL, and raise it to maintainers (AGENTS.md section 9) if step 13 cannot be done or if the new guest ends in the same way. If the setup itself did not finish, use a new guest, as step 6 says.
 
 **`guest.sh` saves the text of each script that it starts,** in a new file each time in `~/kexat-screen`, for example `03-baseline-probe.txt`. Only for a script that you start by hand, save it yourself before you go on: Shell, Export Text As, with the next number and a name of the same form. `guest.sh` ends each text with the line `STEP ENDED with status` and a number, and its next call counts a step as done only when that is the last line, with the number 0. A text without that last line, of a step that was broken off or one that you saved by hand, is never a finished step. Its name still counts for the order of the runs, and `CHANGED` in the text of a check or a FAIL in the text of a probe still ends the use of the guest. The line that says why a grant is `unproven` and the error of a failed control are not in the output files that step 13 copies, later steps quit Terminal, and the last step deletes the guest. Step 13 brings the saved text to the host.
 
@@ -147,7 +147,7 @@ The exact commands, in order, with the working directory of each:
    ```
 
 7. **Person, 2 minutes.** Turn on Full Disk Access for Terminal in System Settings, Privacy & Security. On 27.3 or later choose the full grant ("Bypass System Protections", then "Turn On Full Disk Access"), not "Choose Folder". Quit Terminal and open it again. Take a screenshot of the setting on the host, not in the guest, so that it is not deleted with the guest.
-8. **Person, 5 minutes.** Run the probe with Full Disk Access, and step 9 after it. The tester must see `GRANT for mode fda: proven`. If it says `unproven`, no clause can pass; the lines above it say why. Then repeat this step: `guest.sh` starts the first `override` run only after a complete `fda` run with a proven grant.
+8. **Person, 5 minutes.** Run the probe with Full Disk Access, and step 9 after it. The tester must see `GRANT for mode fda: proven`. If it says `unproven`, no clause can pass; the lines above it say why. Then repeat this step: `guest.sh` starts the first `override` run only after a complete `fda` run with a proven grant. After such an `fda` run it packs the results: for 0.1, go on with step 13.
 
    ```bash
    cd "$HOME/kexat-src/experiments/F3-S3"
@@ -155,16 +155,17 @@ The exact commands, in order, with the working directory of each:
    ```
 
 9. **Person, 1 minute, at the end of step 8.** `guest.sh` repeats step 6.
-10. **Person, 2 minutes, only on macOS 27.3 or later.** Turn Full Disk Access for Terminal off. Turn System & App Protection Override on for Terminal, again the full grant: choose "Bypass System Protections", not "Choose Apps", confirm each action it lists, then choose "Allow System & App Protection Override", enter the administrator password of the guest and choose "Modify Settings". If macOS offers "Ask First" or "At Any Time", this is the limited grant: go back. Leave Accessibility off. Quit Terminal and open it again. Take a screenshot of all three settings on the host, as in step 7.
-11. **Person, 5 minutes.** Run the probe with Override, and step 12 after it. When it asks, read the three settings and type the sentence it shows only if it is true. On an older guest run it as well: it prints INCONCLUSIVE for every clause and that is recorded. A typing error gives `GRANT for mode override: unproven` with no line above it that starts with `GRANT:`. Then run this step again: `guest.sh` makes sure of a fresh stamp first.
+10. **Person, 2 minutes, only for 0.2, and only on macOS 27.3 or later.** Turn Full Disk Access for Terminal off. Turn System & App Protection Override on for Terminal, again the full grant: choose "Bypass System Protections", not "Choose Apps", confirm each action it lists, then choose "Allow System & App Protection Override", enter the administrator password of the guest and choose "Modify Settings". If macOS offers "Ask First" or "At Any Time", this is the limited grant: go back. Leave Accessibility off. Quit Terminal and open it again. Take a screenshot of all three settings on the host, as in step 7.
+11. **Person, 5 minutes, only for 0.2.** Rename the package of step 8, run the probe with Override, and step 12 after it. When it asks, read the three settings and type the sentence it shows only if it is true. On an older guest run it as well: it prints INCONCLUSIVE for every clause and that is recorded. A typing error gives `GRANT for mode override: unproven` with no line above it that starts with `GRANT:`. Then run this step again: `guest.sh` makes sure of a fresh stamp first.
 
    ```bash
+   mv -n "$HOME/F3-S3-output.txt" "$HOME/F3-S3-output-fda.txt"
    cd "$HOME/kexat-src/experiments/F3-S3"
    /bin/bash ./guest.sh override
    ```
 
 12. **Person, 1 minute, at the end of step 11.** `guest.sh` repeats step 6.
-13. **Person, 10 minutes.** `guest.sh` packs the results when the override run is done or the guest is finished, and prints a line that starts with `PACKAGE:`. The package holds the saved screen text, `environment.txt`, `checks.txt` and `summary.txt` of each run, and `targets.txt` of the baseline run. They hold no canary value. Leave the rest of the output in the guest. The package is one plain text, `~/F3-S3-output.txt`: a byte of a file that is no plain text, such as an accent or an arrow key, stands there as `?`, and the files in the guest keep it. Only if no such line was printed, for example because the override grant stays `unproven` on 27.3 or later, or if a script was started by hand after it, make the package in the guest with these commands. `guest.sh` overwrites no package, so if `~/F3-S3-output.txt` is there already, first give it another name:
+13. **Person, 10 minutes.** `guest.sh` packs the results when the `fda` run or the `override` run is done or the guest is finished, and prints a line that starts with `PACKAGE:`. The package holds the saved screen text, `environment.txt`, `checks.txt` and `summary.txt` of each run, and `targets.txt` of the baseline run. They hold no canary value. Leave the rest of the output in the guest. The package is one plain text, `~/F3-S3-output.txt`: a byte of a file that is no plain text, such as an accent or an arrow key, stands there as `?`, and the files in the guest keep it. Only if no such line was printed, for example because the `fda` grant stays `unproven`, or if a script was started by hand after it, make the package in the guest with these commands. `guest.sh` overwrites no package, so if `~/F3-S3-output.txt` is there already, first give it another name:
 
    ```bash
    cd "$HOME/kexat-src/experiments/F3-S3"
@@ -191,7 +192,7 @@ The exact commands, in order, with the working directory of each:
    /bin/sh ./host.sh results <guest address>
    ```
 
-   It asks for the account name and the computer name of the guest, adds both to `~/private-names.txt`, writes the files into `~/kexat-results` and names each file that a whole run leaves and that is missing. It writes none of them if the package holds anything else than these texts, more than 200 files or more than 20 MB. After a FAIL, `CHANGED` or a setup that did not finish, the files of the runs that were not started are missing, and that is expected. If `~/kexat-results` is there already, from another guest, from another package or from a start that stopped, first rename it.
+   It asks for the account name and the computer name of the guest, adds both to `~/private-names.txt`, writes the files into `~/kexat-results` and names each file that a whole run leaves and that is missing. A package with no `override` file is whole without one, and `host.sh` says that it holds none; if it holds any `override` file, all of them must be there. It writes none of them if the package holds anything else than these texts, more than 200 files or more than 20 MB. After a FAIL, `CHANGED` or a setup that did not finish, the files of the runs that were not started are missing, and that is expected. If `~/kexat-results` is there already, from another guest, from another package or from a start that stopped, first rename it.
 
    Read the files, check that the screen text of every script is there, and copy them into "Raw outcome". Do not delete the guest before that is done.
 14. **Person, 2 minutes for the deletion; the other rows are not estimated.** Clean up: rows 1 to 4 of [CLEANUP.md](../CLEANUP.md) section 3 first, then delete the guest (row 5), then the other rows that name a guest run, and last its section 5. Before the first of these rows, fetch and compare the scripts again, as section 2 of that guide says. Deleting the guest removes only what the run made inside it. Each guest is used for one run of these steps only. The paper with its password is destroyed in row 17.
@@ -202,9 +203,10 @@ The exact commands, in order, with the working directory of each:
 |---|---|
 | A FAIL in list, read, rename or delete, in any run | The criterion is not met. Stop and escalate. |
 | `fda` and `override` both show PASS for all four clauses, and `admin-verify.sh` printed `INTACT` after each | The criterion is met on that macOS version only |
-| Anything else: an INCONCLUSIVE clause (a refused snapshot mount included), an unproven grant, a missing run, `CHANGED` | The row stays open |
+| `fda` shows PASS for all four clauses with a proven grant and `INTACT` after it, no run shows a FAIL or `CHANGED`, and `override` was not run or did not show PASS for all four clauses | Only the Full Disk Access part, which is the part that 0.1 needs (PRD PD-174 (b)), is met, on that macOS version only. The row stays open for 0.2 |
+| Anything else: an INCONCLUSIVE `fda` clause (a refused snapshot mount included), an unproven `baseline` or `fda` grant, a missing `baseline` or `fda` run, `CHANGED` | The row stays open, its Full Disk Access part included |
 
-After any FAIL copy the files as step 13 says, then do rows 1 to 5 as step 14 says, and use a new guest for the next run with the same private note, because the tree may have changed. The baseline record is in the old guest, so do steps 1 to 5 again in the new one, then step 6 for a fresh stamp, before you go on with the next run. `guest.sh` does not start the first `override` run in a guest that has no complete `fda` run with a proven grant: after a FAIL in `fda`, or if its grant stays `unproven`, start `./run.sh override` there by hand, with the commands of step 6 before and after it. In the same way it does not start `fda` in a guest whose baseline ended with a FAIL: if the baseline of the new guest shows a FAIL again, start `./run.sh fda` and `./run.sh override` there by hand, each with the commands of step 6 before and after it, although `guest.sh` has printed `GUEST FINISHED`. Save the text of every command that you start by hand, as said above the steps. The package that `guest.sh` made before these runs does not hold them: make it again as step 13 says before you go on. If the grant of the baseline itself stays `unproven`, start no further run in this guest: copy the files as step 13 says, keep the guest and raise it to maintainers (AGENTS.md section 9).
+After any FAIL copy the files as step 13 says, then do rows 1 to 5 as step 14 says, and use a new guest for the next run with the same private note, because the tree may have changed. The baseline record is in the old guest, so do steps 1 to 5 again in the new one, then step 6 for a fresh stamp, before you go on with the next run. `guest.sh` does not start the first `override` run in a guest that has no complete `fda` run with a proven grant: after a FAIL in `fda`, or if its grant stays `unproven`, start `./run.sh override`, needed for 0.2 only, there by hand, with the commands of step 6 before and after it. In the same way it does not start `fda` in a guest whose baseline ended with a FAIL: if the baseline of the new guest shows a FAIL again, start `./run.sh fda`, and for 0.2 `./run.sh override`, there by hand, each with the commands of step 6 before and after it, although `guest.sh` has printed `GUEST FINISHED`. Save the text of every command that you start by hand, as said above the steps. The package that `guest.sh` made before these runs does not hold them: make it again as step 13 says before you go on. If the grant of the baseline itself stays `unproven`, start no further run in this guest: copy the files as step 13 says, keep the guest and raise it to maintainers (AGENTS.md section 9).
 
 **Facts this method relies on**
 

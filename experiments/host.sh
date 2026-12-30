@@ -391,7 +391,10 @@ fetch_results() {
 
     missing=""
     must_hold "the screen text of the setup" '^kexat-screen/..-baseline-setup\.txt$'
-    for mode in baseline fda override; do
+    # 0.1 needs no override run (PRD PD-174 (b)). A package with any file of one must hold them all.
+    modes="baseline fda"
+    if pick "$list" -qE -- '-override[-/]'; then modes="$modes override"; fi
+    for mode in $modes; do
         for kind in probe check; do must_hold "the screen text of the $mode $kind" "^kexat-screen/..-$mode-$kind\.txt\$"; done
         for file in environment checks summary; do must_hold "$file.txt of the $mode run" "-$mode/$file\.txt\$"; done
     done
@@ -404,6 +407,7 @@ fetch_results() {
         stop "the results in $results are not those of a whole run. Keep the guest until it is clear why: after a FAIL, CHANGED or a setup that did not finish it is expected, as step 13 of F3-S3/README.md says"
     fi
     echo "The results are in $results, and every expected file is there."
+    [ "$modes" != "baseline fda" ] || echo "No override run is in them, which 0.1 does not need, by PRD PD-174."
     echo "Read them and copy them into the report before the guest is deleted."
 }
 
