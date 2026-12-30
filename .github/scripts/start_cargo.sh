@@ -28,11 +28,13 @@ if [ -z "$toolchain" ]; then
   exit 1
 fi
 
+printf '#!/bin/bash\necho "$*" >> /tmp/rustc.log\nexec rustc "$@"\n' > /tmp/rustc-proof; chmod +x /tmp/rustc-proof
 exec env -i \
   PATH="$HOME/.cargo/bin:/usr/bin:/bin" \
   HOME="$HOME" \
   RUSTUP_HOME="$HOME/.rustup" \
   RUSTUP_TOOLCHAIN="$toolchain" \
   CARGO_HOME="$cargo_home" \
+  RUSTC=/tmp/rustc-proof \
   CARGO_NET_OFFLINE="${CARGO_NET_OFFLINE:-false}" \
   "$@"

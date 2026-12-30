@@ -2,3 +2,9 @@
 [registry]
 global-min-publish-age = "21 days"
 # This file also applies to a spike that starts Cargo inside the checkout. Such a spike runs from a copy outside the checkout.
+
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "vendor"

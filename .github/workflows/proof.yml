@@ -1,0 +1,175 @@
+name: Proof
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: proof
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  proof:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - name: green
+            change: |
+              true
+            red: ""
+          - name: no-review-entry
+            change: |
+              sed -i '/exemptions.cfg-if/,/^criteria/d' supply-chain/config.toml && sed -i '/^$/N;/^\n$/D' supply-chain/config.toml
+            red: "tools"
+          - name: changed-file
+            change: |
+              echo '// x' >> vendor/cfg-if/src/lib.rs
+            red: "compare"
+          - name: added-file
+            change: |
+              echo x > vendor/cfg-if/src/more.rs
+            red: "compare"
+          - name: git-source
+            change: |
+              sed -i 's|^cfg-if = .*|cfg-if = { git = "https://github.com/rust-lang/cfg-if", rev = "3510ca6abea34cbbc702509a4e50ea9709925eda" }|' crates/kexat-types/Cargo.toml && python3 -c 'import re; s=open("Cargo.lock").read(); s=re.sub(r"(name = .cfg-if.\nversion = .1.0.4.\n)source = .*\nchecksum = .*\n", r"\1source = \"git+https://github.com/rust-lang/cfg-if?rev=3510ca6abea34cbbc702509a4e50ea9709925eda#3510ca6abea34cbbc702509a4e50ea9709925eda\"\n", s); open("Cargo.lock","w").write(s)'
+            red: "lists tools compare tree"
+          - name: licence-test-only
+            change: |
+              sed -i '/"ISC"/d' deny.toml
+            red: "tools"
+          - name: licence-behind-cfg
+            change: |
+              sed -i '/"ISC"/d' deny.toml && sed -i '/^untrusted/d' crates/kexat-types/Cargo.toml && printf '\n[target."cfg(fuzzing)".dependencies]\nuntrusted = "=0.9.0"\n' >> crates/kexat-types/Cargo.toml
+            red: "tools"
+          - name: known-notice
+            change: |
+              sed -i 's/^ignore = .*/ignore = []/' deny.toml
+            red: "tools"
+          - name: never-built
+            change: |
+              python3 -c 's=open("third_party/ALLOWLIST.md").read(); r=[l for l in s.splitlines() if l.startswith("| `cfg-if`")][0]; i=[l for l in s.splitlines() if l.startswith("| `instant`")][0]; open("third_party/ALLOWLIST.md","w").write(s.replace(r+"\n","").replace(i,i+"\n"+r+" none | x |"))'
+            red: "tree"
+          - name: letter-case
+            change: |
+              cp Cargo.lock cargo.lock
+            red: "names lists"
+          - name: licence-exception-file
+            change: |
+              echo > crates/deny.exceptions.toml
+            red: "names"
+          - name: settings-above
+            change: |
+              mkdir -p ../../.cargo && touch ../../.cargo/config.toml
+            red: "tools compare tree"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CARGO_NET_OFFLINE: ${{ 'false' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make the one change of this case
+        env:
+          CHANGE: ${{ matrix.change }}
+        run: |
+          bash -euo pipefail -c "$CHANGE"
+          git add -A
+          git diff --cached --stat
+      - name: Refuse paths that macOS reads as another file, and licence exceptions outside deny.toml
+        id: names
+        if: always()
+        continue-on-error: true
+        run: |
+          git ls-files -- ':!vendor/' > "$RUNNER_TEMP/paths"
+          if grep '^"' "$RUNNER_TEMP/paths" || grep -iE '(^|/)\.?deny\.exceptions\.toml$' "$RUNNER_TEMP/paths"; then exit 1; fi
+          awk -F/ '{ path = ""; for (i = 1; i <= NF; i++) { path = path "/" $i; print path } }' "$RUNNER_TEMP/paths" | sort -u | tr '[:upper:]' '[:lower:]' | sort | uniq -d > "$RUNNER_TEMP/twice"
+          cat "$RUNNER_TEMP/twice"
+          test ! -s "$RUNNER_TEMP/twice"
+      - name: Check the lists of packages, the manifests and the settings files
+        id: lists
+        if: always()
+        continue-on-error: true
+        run: python3 -I .github/scripts/check_allowlist.py
+      - name: Install the pinned toolchain
+        run: rustup toolchain install --profile minimal --no-self-update
+      - name: Install cargo-deny and cargo-vet
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL --proto '=https' -o deny.tar.gz https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
+          curl -sSfL --proto '=https' -o vet.tar.xz https://github.com/mozilla/cargo-vet/releases/download/v0.10.5/cargo-vet-x86_64-unknown-linux-gnu.tar.xz
+          sha256sum -c - <<< 'f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  deny.tar.gz
+          b4f365ae6acf5f4600e3d4f39102e1ea01228e8b91690ca928324a0aadc267ae  vet.tar.xz'
+          mkdir tools
+          tar -xzf deny.tar.gz -C tools --strip-components=1
+          tar -xJf vet.tar.xz -C tools --strip-components=1
+      - name: Check every package
+        id: tools
+        if: always()
+        continue-on-error: true
+        run: |
+          root=$PWD
+          cargo=$(rustup which cargo)
+          start() { bash "$root/.github/scripts/start_cargo.sh" "$@"; }
+          # cargo-vet stops without the variable CARGO when it is started by its own name.
+          mkdir "$RUNNER_TEMP/empty"
+          cd "$RUNNER_TEMP/empty"
+          for manifest in "$root/Cargo.toml" "$root/fuzz/Cargo.toml"; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            start "$RUNNER_TEMP/tools/cargo-deny" --manifest-path "$manifest" --config "$root/deny.toml" --locked check -D index-failure
+            start env CARGO="$cargo" "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
+          done
+      - name: Compare vendor/ with the published packages
+        id: compare
+        if: always()
+        continue-on-error: true
+        run: |
+          if [ ! -e vendor ] && ! grep -qs '^source = ' Cargo.lock fuzz/Cargo.lock; then exit 0; fi
+          published=$RUNNER_TEMP/published
+          if [ -e fuzz/Cargo.toml ]; then set -- --sync fuzz/Cargo.toml; fi
+          CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh env CARGO_HOME="$published" cargo vendor --locked "$@" "$published/vendor" > "$published.log"
+          diff -r --no-dereference "$published/vendor" vendor
+          for crate in "$published"/registry/cache/*/*.crate; do
+            if tar -tzf "$crate" | grep -E '^[^/]+/.+/\.cargo-ok$'; then exit 1; fi
+          done
+      - name: Refuse a package that is never built
+        id: tree
+        if: always()
+        continue-on-error: true
+        env:
+          CARGO_NET_OFFLINE: true
+        run: bash .github/scripts/start_cargo.sh cargo tree --workspace --locked --prefix none | python3 -I .github/scripts/check_allowlist.py build
+      - name: Compare with what this case expects
+        if: always()
+        env:
+          RED: ${{ matrix.red }}
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          red=$(jq -r '[("names","lists","tools","compare","tree") as $s | select(.[$s].outcome != "success") | $s] | join(" ")' <<< "$STEPS")
+          echo "red steps: $red"
+          echo "calls of rustc:"; cat /tmp/rustc.log || true
+          test "$red" = "$RED"
+          ! grep -E -- '--emit|\.rs( |$)' /tmp/rustc.log
+  time:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Download about 140 packages
+        env:
+          MANIFEST: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mkdir -p list/src "$RUNNER_TEMP/home" && touch list/src/lib.rs
+          curl -sSfL -o list/Cargo.toml "https://raw.githubusercontent.com/quiet-node/kexat/$MANIFEST/third_party/crypto-crates/lock/Cargo.toml"
+          cd list
+          export CARGO_HOME="$RUNNER_TEMP/home"
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          export RUSTUP_TOOLCHAIN=1.100.1
+          cargo generate-lockfile
+          rm -r "$RUNNER_TEMP/home"
+          time cargo vendor --locked "$RUNNER_TEMP/vendor" > /dev/null
+          find "$RUNNER_TEMP/vendor" -mindepth 1 -maxdepth 1 | wc -l
+          du -sh "$RUNNER_TEMP/vendor"
