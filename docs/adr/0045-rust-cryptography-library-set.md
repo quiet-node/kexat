@@ -686,6 +686,7 @@ PRD OQ-109 is answered (PRD PD-180, 2026-12-30): XChaCha20-Poly1305 with a fresh
 Item 5 of the amendment of 2026-12-22 on TOTP refuses a clock that is out of range and gives no number. This is the range.
 
 - **In range.** Every whole number of seconds since 1970-01-01 00:00:00 UTC from 0 to the largest u64. The time step is that number divided by the period of 30 or 60 seconds, rounded down. It is never larger than the number itself, so it always fits the 8-byte counter, and no step of the calculation can overflow.
+- **Whole seconds.** A reading with a fraction is rounded down, toward the past, before the check. Half a second before 1970 is then second -1 and out of range.
 - **Refused with `clock_error`.** A reading before 1970, a reading that failed, and a reading that does not fit a u64. No code is made and no time step is guessed.
 - **No smaller limit.** A clock that is wrong but in range gives a wrong code, which the website refuses. A limit such as a latest year would not find that error and could refuse a right clock.
 - **Vectors.** Second 0 and the largest u64, each with both periods, give a code. Tests with a test clock, not vectors: a reading one second before 1970 and a failed reading are each refused, and no code leaves the core.
