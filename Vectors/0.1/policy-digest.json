@@ -1,0 +1,3648 @@
+{
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
+ "sources": [
+  "ADR 0016, amendment of 2026-12-22 (byte layouts), Decision 4",
+  "ADR 0016, amendment of 2026-12-23 (the backup place and the write limits in the policy digest)",
+  "ADR 0016, amendment of 2026-12-24 (the canary item in the policy digest)",
+  "ADR 0016, amendment of 2026-12-30 (the rulings on the nonce and on the kinds of a record)"
+ ],
+ "vectors": [
+  {
+   "name": "no item, no backup place and no write limit",
+   "inputs": {
+    "items": [],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000000000000000000",
+   "size": 27,
+   "digest": "90011414e12fd271e9efc8f6ca540727d821796409dd13a370b1bda7ee812136"
+  },
+  {
+   "name": "an API key with a header and a place",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "size": 127,
+   "digest": "b880604b632f6546b1b9a59166f8b561780be70c7ef20fe313044fc85a24fe2a"
+  },
+  {
+   "name": "the same item without a header",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": null,
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f010101010000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "size": 99,
+   "digest": "3ca2b34f5b939d167add4fbed5d6b8311c4d4c261f466df822da017db106f2d8"
+  },
+  {
+   "name": "a header with an empty prefix",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": ""
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e0000000000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "size": 120,
+   "digest": "c0bf1001eeb7a8be1807d4219c912fce7fc47e0c110131c4949f12a8e892eca1"
+  },
+  {
+   "name": "a header with its name and its prefix at their caps",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+       "prefix": "pppppppppppppppppppppppppppppppp"
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f0101010101000000406e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e00000020707070707070707070707070707070707070707070707070707070707070707000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "size": 203,
+   "digest": "c5f73ae3cf31550f9bffb4f6dbe73b317126c1142931883cffe87e2ad4494317"
+  },
+  {
+   "name": "a header name of 1 byte",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "n",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f0101010101000000016e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "size": 115,
+   "digest": "c67ed24c532cee52f876d45040d06f227500514f7836199b21ce0495e8b1c9e9"
+  },
+  {
+   "name": "a website login",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "202122232425262728292a2b2c2d2e2f",
+      "item_type": 3,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 2,
+      "header": null,
+      "places": [
+       {
+        "place_id": "707172737475767778797a7b7c7d7e7f",
+        "kind": 2,
+        "scheme": 1,
+        "host": "www.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001202122232425262728292a2b2c2d2e2f030101020000000001707172737475767778797a7b7c7d7e7f02010000000f7777772e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "size": 99,
+   "digest": "6ff1e63fa1df968d3474d28a8732168107e184dd9c1dfe62bca2c62f7fafaf56"
+  },
+  {
+   "name": "a login with no place",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "202122232425262728292a2b2c2d2e2f",
+      "item_type": 3,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 2,
+      "header": null,
+      "places": []
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001202122232425262728292a2b2c2d2e2f030101020000000000000000000000",
+   "size": 52,
+   "digest": "4bb5376a98a35c902b85a1fc2ecfb89cd27c297146ee5002540f0008c321af5d"
+  },
+  {
+   "name": "an item that is pending owner confirmation",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 2,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01020101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "size": 127,
+   "digest": "ae2dbc1eb2547b0d4cfecb0d64ab0fcc203c959ec54e72e99c82ed7b998e9834"
+  },
+  {
+   "name": "an item that is deleted",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 3,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01030101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "size": 127,
+   "digest": "ce89507754b0cff19c5530d533e9670b64d1bd1bd622cc928e32fafde33b879b"
+  },
+  {
+   "name": "place status 2",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 2
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0002000000000000",
+   "size": 127,
+   "digest": "0d98a5f879cdf5c43c6d5c01dfa1a10eac2fa5677d6a4bd705998e5dffc32790"
+  },
+  {
+   "name": "place status 3",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 3
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0003000000000000",
+   "size": 127,
+   "digest": "8ad6b27d1cb04319b1d80af4d019b02ecd91554af1fb3deea33d7720ac8f4bdf"
+  },
+  {
+   "name": "place status 4",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 4
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0004000000000000",
+   "size": 127,
+   "digest": "8d09feeece76895e796e8ce62e6a8e4135e0c103291688933425fbd1ab2735b8"
+  },
+  {
+   "name": "a place that is recorded as private",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 8443,
+        "recorded_as_private": true,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000020fb0101000000000000",
+   "size": 127,
+   "digest": "d2647b633d02da37c79fd322e205534bbe6b514f93bf4d86b696463217cee965"
+  },
+  {
+   "name": "a host of 1 byte and port 1",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "a",
+        "port": 1,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f0101000000016100000000000000010001000000000000",
+   "size": 113,
+   "digest": "95b36fa70d731e653e07e25e20ea1091297e39451f3f1e0a899fdaf9adc7f6e0"
+  },
+  {
+   "name": "a host of 253 bytes and port 65,535",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "port": 65535,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f0101000000fd6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161612e6262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262622e6363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363632e64646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464000000000000ffff0001000000000000",
+   "size": 365,
+   "digest": "a4e7c51d7c522a06bf490a43ff3cb24a1d37f3ab77989a95db58e5663a8ddfdf"
+  },
+  {
+   "name": "an item with 64 places",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "202122232425262728292a2b2c2d2e2f",
+      "item_type": 3,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 2,
+      "header": null,
+      "places": [
+       {
+        "place_id": "0102030405060708090a0b0c0d0e0f10",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "02030405060708090a0b0c0d0e0f1011",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "030405060708090a0b0c0d0e0f101112",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "0405060708090a0b0c0d0e0f10111213",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "05060708090a0b0c0d0e0f1011121314",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "060708090a0b0c0d0e0f101112131415",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "0708090a0b0c0d0e0f10111213141516",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "08090a0b0c0d0e0f1011121314151617",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "090a0b0c0d0e0f101112131415161718",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "0a0b0c0d0e0f10111213141516171819",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "0b0c0d0e0f101112131415161718191a",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "0c0d0e0f101112131415161718191a1b",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "0d0e0f101112131415161718191a1b1c",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "0e0f101112131415161718191a1b1c1d",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "0f101112131415161718191a1b1c1d1e",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "101112131415161718191a1b1c1d1e1f",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "1112131415161718191a1b1c1d1e1f20",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "12131415161718191a1b1c1d1e1f2021",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "131415161718191a1b1c1d1e1f202122",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "1415161718191a1b1c1d1e1f20212223",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "15161718191a1b1c1d1e1f2021222324",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "161718191a1b1c1d1e1f202122232425",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "1718191a1b1c1d1e1f20212223242526",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "18191a1b1c1d1e1f2021222324252627",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "191a1b1c1d1e1f202122232425262728",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "1a1b1c1d1e1f20212223242526272829",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "1b1c1d1e1f202122232425262728292a",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "1c1d1e1f202122232425262728292a2b",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "1d1e1f202122232425262728292a2b2c",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "1e1f202122232425262728292a2b2c2d",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "1f202122232425262728292a2b2c2d2e",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "202122232425262728292a2b2c2d2e2f",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "2122232425262728292a2b2c2d2e2f30",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "22232425262728292a2b2c2d2e2f3031",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "232425262728292a2b2c2d2e2f303132",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "2425262728292a2b2c2d2e2f30313233",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "25262728292a2b2c2d2e2f3031323334",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "262728292a2b2c2d2e2f303132333435",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "2728292a2b2c2d2e2f30313233343536",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "28292a2b2c2d2e2f3031323334353637",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "292a2b2c2d2e2f303132333435363738",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "2a2b2c2d2e2f30313233343536373839",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "2b2c2d2e2f303132333435363738393a",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "2c2d2e2f303132333435363738393a3b",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "2d2e2f303132333435363738393a3b3c",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "2e2f303132333435363738393a3b3c3d",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "2f303132333435363738393a3b3c3d3e",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "303132333435363738393a3b3c3d3e3f",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "3132333435363738393a3b3c3d3e3f40",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "32333435363738393a3b3c3d3e3f4041",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "333435363738393a3b3c3d3e3f404142",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "3435363738393a3b3c3d3e3f40414243",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "35363738393a3b3c3d3e3f4041424344",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "363738393a3b3c3d3e3f404142434445",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "3738393a3b3c3d3e3f40414243444546",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "38393a3b3c3d3e3f4041424344454647",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "393a3b3c3d3e3f404142434445464748",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "3a3b3c3d3e3f40414243444546474849",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "3b3c3d3e3f404142434445464748494a",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "3c3d3e3f404142434445464748494a4b",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "3d3e3f404142434445464748494a4b4c",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "3e3f404142434445464748494a4b4c4d",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "3f404142434445464748494a4b4c4d4e",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "404142434445464748494a4b4c4d4e4f",
+        "kind": 2,
+        "scheme": 1,
+        "host": "a",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001202122232425262728292a2b2c2d2e2f0301010200000000400102030405060708090a0b0c0d0e0f100201000000016100000000000001bb000102030405060708090a0b0c0d0e0f10110201000000016100000000000001bb0001030405060708090a0b0c0d0e0f1011120201000000016100000000000001bb00010405060708090a0b0c0d0e0f101112130201000000016100000000000001bb000105060708090a0b0c0d0e0f10111213140201000000016100000000000001bb0001060708090a0b0c0d0e0f1011121314150201000000016100000000000001bb00010708090a0b0c0d0e0f101112131415160201000000016100000000000001bb000108090a0b0c0d0e0f10111213141516170201000000016100000000000001bb0001090a0b0c0d0e0f1011121314151617180201000000016100000000000001bb00010a0b0c0d0e0f101112131415161718190201000000016100000000000001bb00010b0c0d0e0f101112131415161718191a0201000000016100000000000001bb00010c0d0e0f101112131415161718191a1b0201000000016100000000000001bb00010d0e0f101112131415161718191a1b1c0201000000016100000000000001bb00010e0f101112131415161718191a1b1c1d0201000000016100000000000001bb00010f101112131415161718191a1b1c1d1e0201000000016100000000000001bb0001101112131415161718191a1b1c1d1e1f0201000000016100000000000001bb00011112131415161718191a1b1c1d1e1f200201000000016100000000000001bb000112131415161718191a1b1c1d1e1f20210201000000016100000000000001bb0001131415161718191a1b1c1d1e1f2021220201000000016100000000000001bb00011415161718191a1b1c1d1e1f202122230201000000016100000000000001bb000115161718191a1b1c1d1e1f20212223240201000000016100000000000001bb0001161718191a1b1c1d1e1f2021222324250201000000016100000000000001bb00011718191a1b1c1d1e1f202122232425260201000000016100000000000001bb000118191a1b1c1d1e1f20212223242526270201000000016100000000000001bb0001191a1b1c1d1e1f2021222324252627280201000000016100000000000001bb00011a1b1c1d1e1f202122232425262728290201000000016100000000000001bb00011b1c1d1e1f202122232425262728292a0201000000016100000000000001bb00011c1d1e1f202122232425262728292a2b0201000000016100000000000001bb00011d1e1f202122232425262728292a2b2c0201000000016100000000000001bb00011e1f202122232425262728292a2b2c2d0201000000016100000000000001bb00011f202122232425262728292a2b2c2d2e0201000000016100000000000001bb0001202122232425262728292a2b2c2d2e2f0201000000016100000000000001bb00012122232425262728292a2b2c2d2e2f300201000000016100000000000001bb000122232425262728292a2b2c2d2e2f30310201000000016100000000000001bb0001232425262728292a2b2c2d2e2f3031320201000000016100000000000001bb00012425262728292a2b2c2d2e2f303132330201000000016100000000000001bb000125262728292a2b2c2d2e2f30313233340201000000016100000000000001bb0001262728292a2b2c2d2e2f3031323334350201000000016100000000000001bb00012728292a2b2c2d2e2f303132333435360201000000016100000000000001bb000128292a2b2c2d2e2f30313233343536370201000000016100000000000001bb0001292a2b2c2d2e2f3031323334353637380201000000016100000000000001bb00012a2b2c2d2e2f303132333435363738390201000000016100000000000001bb00012b2c2d2e2f303132333435363738393a0201000000016100000000000001bb00012c2d2e2f303132333435363738393a3b0201000000016100000000000001bb00012d2e2f303132333435363738393a3b3c0201000000016100000000000001bb00012e2f303132333435363738393a3b3c3d0201000000016100000000000001bb00012f303132333435363738393a3b3c3d3e0201000000016100000000000001bb0001303132333435363738393a3b3c3d3e3f0201000000016100000000000001bb00013132333435363738393a3b3c3d3e3f400201000000016100000000000001bb000132333435363738393a3b3c3d3e3f40410201000000016100000000000001bb0001333435363738393a3b3c3d3e3f4041420201000000016100000000000001bb00013435363738393a3b3c3d3e3f404142430201000000016100000000000001bb000135363738393a3b3c3d3e3f40414243440201000000016100000000000001bb0001363738393a3b3c3d3e3f4041424344450201000000016100000000000001bb00013738393a3b3c3d3e3f404142434445460201000000016100000000000001bb000138393a3b3c3d3e3f40414243444546470201000000016100000000000001bb0001393a3b3c3d3e3f4041424344454647480201000000016100000000000001bb00013a3b3c3d3e3f404142434445464748490201000000016100000000000001bb00013b3c3d3e3f404142434445464748494a0201000000016100000000000001bb00013c3d3e3f404142434445464748494a4b0201000000016100000000000001bb00013d3e3f404142434445464748494a4b4c0201000000016100000000000001bb00013e3f404142434445464748494a4b4c4d0201000000016100000000000001bb00013f404142434445464748494a4b4c4d4e0201000000016100000000000001bb0001404142434445464748494a4b4c4d4e4f0201000000016100000000000001bb0001000000000000",
+   "size": 2164,
+   "digest": "4910561e2bf5db7e2914567ddb56158b046081ee536c697dac515a0c9ef6fbcf"
+  },
+  {
+   "name": "the canary alone",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "303132333435363738393a3b3c3d3e3f",
+      "item_type": 9,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": null,
+      "places": []
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001303132333435363738393a3b3c3d3e3f090101010000000000000000000000",
+   "size": 52,
+   "digest": "52d55e577581bdcd0425d1a81927f59912356cc886b553225df00aefa64c36fb"
+  },
+  {
+   "name": "two items, read in ascending order",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     },
+     {
+      "item_id": "202122232425262728292a2b2c2d2e2f",
+      "item_type": 3,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 2,
+      "header": null,
+      "places": [
+       {
+        "place_id": "707172737475767778797a7b7c7d7e7f",
+        "kind": 2,
+        "scheme": 1,
+        "host": "www.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000002101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001202122232425262728292a2b2c2d2e2f030101020000000001707172737475767778797a7b7c7d7e7f02010000000f7777772e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "size": 199,
+   "digest": "6fbad0eac12d878e2e396e0f817819957bee2f041a79dcace4056489af526640"
+  },
+  {
+   "name": "two items, read in the other order",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "202122232425262728292a2b2c2d2e2f",
+      "item_type": 3,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 2,
+      "header": null,
+      "places": [
+       {
+        "place_id": "707172737475767778797a7b7c7d7e7f",
+        "kind": 2,
+        "scheme": 1,
+        "host": "www.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     },
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000002101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001202122232425262728292a2b2c2d2e2f030101020000000001707172737475767778797a7b7c7d7e7f02010000000f7777772e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "size": 199,
+   "digest": "6fbad0eac12d878e2e396e0f817819957bee2f041a79dcace4056489af526640"
+  },
+  {
+   "name": "two places, read in ascending order",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "6162636465666768696a6b6c6d6e6f70",
+        "kind": 1,
+        "scheme": 1,
+        "host": "b.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000002606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb00016162636465666768696a6b6c6d6e6f7001010000000d622e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "size": 172,
+   "digest": "04cb73690a97207afd39029c0b574be76af6625f377ec8f44cd5a91ce2448cc0"
+  },
+  {
+   "name": "two places, read in the other order",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "6162636465666768696a6b6c6d6e6f70",
+        "kind": 1,
+        "scheme": 1,
+        "host": "b.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000002606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb00016162636465666768696a6b6c6d6e6f7001010000000d622e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "size": 172,
+   "digest": "04cb73690a97207afd39029c0b574be76af6625f377ec8f44cd5a91ce2448cc0"
+  },
+  {
+   "name": "the canary and an API key, read in ascending order",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     },
+     {
+      "item_id": "303132333435363738393a3b3c3d3e3f",
+      "item_type": 9,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": null,
+      "places": []
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000002101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001303132333435363738393a3b3c3d3e3f090101010000000000000000000000",
+   "size": 152,
+   "digest": "3ea048773387905bb0454f7f9d001efb349aa3e5551a9f75b9bfaa3af82fdb4a"
+  },
+  {
+   "name": "the canary and an API key, read in the other order",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "303132333435363738393a3b3c3d3e3f",
+      "item_type": 9,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": null,
+      "places": []
+     },
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000002101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001303132333435363738393a3b3c3d3e3f090101010000000000000000000000",
+   "size": 152,
+   "digest": "3ea048773387905bb0454f7f9d001efb349aa3e5551a9f75b9bfaa3af82fdb4a"
+  },
+  {
+   "name": "backup place: copy 1 alone",
+   "inputs": {
+    "items": [],
+    "backup_place_1": "/Volumes/made-up/Kexat",
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f7631000000000001000000162f566f6c756d65732f6d6164652d75702f4b657861740000000000",
+   "size": 53,
+   "digest": "48b735f7b15dc082fcf6a2194f073679d9b6df1b5b23ce9122436945aade0328"
+  },
+  {
+   "name": "backup place: both copies",
+   "inputs": {
+    "items": [],
+    "backup_place_1": "/Volumes/made-up/Kexat",
+    "backup_place_2": "/Users/made-up/Kexat",
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f7631000000000001000000162f566f6c756d65732f6d6164652d75702f4b6578617401000000142f55736572732f6d6164652d75702f4b6578617400000000",
+   "size": 77,
+   "digest": "6f888a1aa9905d6346b874e12bbc3abfc7544047884e69f9d9ec060c46204a9a"
+  },
+  {
+   "name": "backup place: the same path in both copies",
+   "inputs": {
+    "items": [],
+    "backup_place_1": "/Volumes/made-up/Kexat",
+    "backup_place_2": "/Volumes/made-up/Kexat",
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f7631000000000001000000162f566f6c756d65732f6d6164652d75702f4b6578617401000000162f566f6c756d65732f6d6164652d75702f4b6578617400000000",
+   "size": 79,
+   "digest": "b0518313bfb9f7ed58e7a7f44096c186658af954c52683388c0bcb9a499e2565"
+  },
+  {
+   "name": "backup place: copy 2 alone",
+   "inputs": {
+    "items": [],
+    "backup_place_1": null,
+    "backup_place_2": "/Users/made-up/Kexat",
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f763100000000000001000000142f55736572732f6d6164652d75702f4b6578617400000000",
+   "size": 51,
+   "digest": "28a6bb4dde87aa97e1349eb042b59920745a710731f725e68a2710f9156fc3e2"
+  },
+  {
+   "name": "backup place: a path of 1 byte in both copies",
+   "inputs": {
+    "items": [],
+    "backup_place_1": "/",
+    "backup_place_2": "/",
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f7631000000000001000000012f01000000012f00000000",
+   "size": 37,
+   "digest": "2f496858f4a53e47dd180fc001a20b68b277594bb66a5f9e36a2493cac3304b2"
+  },
+  {
+   "name": "backup place: a path of 1,024 bytes",
+   "inputs": {
+    "items": [],
+    "backup_place_1": "/ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f7631000000000001000004002f7070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070700000000000",
+   "size": 1055,
+   "digest": "a2ffb1f63287bc1c339996ca1573516dc8b56013f43b1c8bf5a81f7b5fc43159"
+  },
+  {
+   "name": "backup place: a relative path, encoded as stored",
+   "inputs": {
+    "items": [],
+    "backup_place_1": "made-up/Kexat",
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000000010000000d6d6164652d75702f4b657861740000000000",
+   "size": 44,
+   "digest": "a2ca0fe2a20d3f498ba8ebacf839d7925686b7bc90f7c42cfb73caf30650cb8e"
+  },
+  {
+   "name": "write limits: all 16",
+   "inputs": {
+    "items": [],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": [
+     {
+      "kind": 1,
+      "value": 1000
+     },
+     {
+      "kind": 2,
+      "value": 2000
+     },
+     {
+      "kind": 3,
+      "value": 3000
+     },
+     {
+      "kind": 4,
+      "value": 4000
+     },
+     {
+      "kind": 5,
+      "value": 5000
+     },
+     {
+      "kind": 6,
+      "value": 6000
+     },
+     {
+      "kind": 7,
+      "value": 7000
+     },
+     {
+      "kind": 8,
+      "value": 8000
+     },
+     {
+      "kind": 9,
+      "value": 9000
+     },
+     {
+      "kind": 10,
+      "value": 10000
+     },
+     {
+      "kind": 11,
+      "value": 11000
+     },
+     {
+      "kind": 12,
+      "value": 12000
+     },
+     {
+      "kind": 13,
+      "value": 13000
+     },
+     {
+      "kind": 14,
+      "value": 14000
+     },
+     {
+      "kind": 15,
+      "value": 15000
+     },
+     {
+      "kind": 16,
+      "value": 16000
+     }
+    ]
+   },
+   "bytes": "706f6c6963792d6469676573742f763100000000000000000000100100000000000003e80200000000000007d0030000000000000bb8040000000000000fa0050000000000001388060000000000001770070000000000001b58080000000000001f400900000000000023280a00000000000027100b0000000000002af80c0000000000002ee00d00000000000032c80e00000000000036b00f0000000000003a98100000000000003e80",
+   "size": 171,
+   "digest": "72925c138714a087545ded5f287091af52a00c4f6e4e80495acc6335dbc941d5"
+  },
+  {
+   "name": "write limits: two, read in ascending order",
+   "inputs": {
+    "items": [],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": [
+     {
+      "kind": 1,
+      "value": 200
+     },
+     {
+      "kind": 8,
+      "value": 10
+     }
+    ]
+   },
+   "bytes": "706f6c6963792d6469676573742f763100000000000000000000020100000000000000c808000000000000000a",
+   "size": 45,
+   "digest": "564d06686d715342c5f1d9f0a9b2f6d69b7ed6dc284b1689d8c58cc85a932a37"
+  },
+  {
+   "name": "write limits: the same two, read in the other order",
+   "inputs": {
+    "items": [],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": [
+     {
+      "kind": 8,
+      "value": 10
+     },
+     {
+      "kind": 1,
+      "value": 200
+     }
+    ]
+   },
+   "bytes": "706f6c6963792d6469676573742f763100000000000000000000020100000000000000c808000000000000000a",
+   "size": 45,
+   "digest": "564d06686d715342c5f1d9f0a9b2f6d69b7ed6dc284b1689d8c58cc85a932a37"
+  },
+  {
+   "name": "write limits: the value 0",
+   "inputs": {
+    "items": [],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": [
+     {
+      "kind": 1,
+      "value": 0
+     }
+    ]
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000000000000000001010000000000000000",
+   "size": 36,
+   "digest": "23b93897cad193c9e46d0c6dd2fd8cac7c77db2272fad56d910471963dc7d5da"
+  },
+  {
+   "name": "write limits: the value 2^63 - 1, the greatest that can be stored",
+   "inputs": {
+    "items": [],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": [
+     {
+      "kind": 1,
+      "value": 9223372036854775807
+     }
+    ]
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000000000000000001017fffffffffffffff",
+   "size": 36,
+   "digest": "b5f9783634f2d9a7d7a9f2332881a3a3176eae60e6aa5e1d74c4a1733d1ba655"
+  },
+  {
+   "name": "write limits: the value 2^64 - 1, which only a direct call of the encoder can give",
+   "inputs": {
+    "items": [],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": [
+     {
+      "kind": 1,
+      "value": 18446744073709551615
+     }
+    ]
+   },
+   "bytes": "706f6c6963792d6469676573742f7631000000000000000000000101ffffffffffffffff",
+   "size": 36,
+   "digest": "eef8eb2f9b274bfedea78b72b1facae2f40bcd4b3068a6167bff1f33f6afce0c"
+  },
+  {
+   "name": "items, both backup places and all limits together",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     },
+     {
+      "item_id": "202122232425262728292a2b2c2d2e2f",
+      "item_type": 3,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 2,
+      "header": null,
+      "places": [
+       {
+        "place_id": "707172737475767778797a7b7c7d7e7f",
+        "kind": 2,
+        "scheme": 1,
+        "host": "www.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     },
+     {
+      "item_id": "303132333435363738393a3b3c3d3e3f",
+      "item_type": 9,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": null,
+      "places": []
+     }
+    ],
+    "backup_place_1": "/Volumes/made-up/Kexat",
+    "backup_place_2": "/Users/made-up/Kexat",
+    "write_limits": [
+     {
+      "kind": 1,
+      "value": 1000
+     },
+     {
+      "kind": 2,
+      "value": 2000
+     },
+     {
+      "kind": 3,
+      "value": 3000
+     },
+     {
+      "kind": 4,
+      "value": 4000
+     },
+     {
+      "kind": 5,
+      "value": 5000
+     },
+     {
+      "kind": 6,
+      "value": 6000
+     },
+     {
+      "kind": 7,
+      "value": 7000
+     },
+     {
+      "kind": 8,
+      "value": 8000
+     },
+     {
+      "kind": 9,
+      "value": 9000
+     },
+     {
+      "kind": 10,
+      "value": 10000
+     },
+     {
+      "kind": 11,
+      "value": 11000
+     },
+     {
+      "kind": 12,
+      "value": 12000
+     },
+     {
+      "kind": 13,
+      "value": 13000
+     },
+     {
+      "kind": 14,
+      "value": 14000
+     },
+     {
+      "kind": 15,
+      "value": 15000
+     },
+     {
+      "kind": 16,
+      "value": 16000
+     }
+    ]
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000003101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001202122232425262728292a2b2c2d2e2f030101020000000001707172737475767778797a7b7c7d7e7f02010000000f7777772e6578616d706c652e636f6d00000000000001bb0001303132333435363738393a3b3c3d3e3f09010101000000000001000000162f566f6c756d65732f6d6164652d75702f4b6578617401000000142f55736572732f6d6164652d75702f4b65786174000000100100000000000003e80200000000000007d0030000000000000bb8040000000000000fa0050000000000001388060000000000001770070000000000001b58080000000000001f400900000000000023280a00000000000027100b0000000000002af80c0000000000002ee00d00000000000032c80e00000000000036b00f0000000000003a98100000000000003e80",
+   "size": 418,
+   "digest": "9c98cd605f61eb1c91147bfe663d45fc59111f4d6312f5c7755f7d1a78f3761c"
+  }
+ ],
+ "refusals": [
+  {
+   "name": "item type 0",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 0,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f00010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "item type 2",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 2,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f02010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "item type 4",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 4,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f04010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "item type 5",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 5,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f05010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "item type 6",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 6,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f06010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "item type 7",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 7,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f07010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "item type 8",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 8,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f08010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "item type 10",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 10,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f0a010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "item status 0",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 0,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01000101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "item status 4",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 4,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01040101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "guard level 0",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 0,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010001010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "guard level 4",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 4,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010401010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "guard level 2, which 0.1 does not have",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 2,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010201010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "guard_level"
+  },
+  {
+   "name": "guard level 3, which 0.1 does not have",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 3,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010301010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "guard_level"
+  },
+  {
+   "name": "mark 0",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 0,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010100010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "mark 3",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 3,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010103010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "a header with an empty name",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f010101010100000000000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "a header name of 65 bytes",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f0101010101000000416e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "a header prefix of 33 bytes",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "ppppppppppppppppppppppppppppppppp"
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e0000002170707070707070707070707070707070707070707070707070707070707070707000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "an item id of zero bytes",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "00000000000000000000000000000000",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f763100000000010000000000000000000000000000000001010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "zero_identifier"
+  },
+  {
+   "name": "a place id repeated in one item",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       },
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "b.example",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000002606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001606162636465666768696a6b6c6d6e6f010100000009622e6578616d706c6500000000000001bb0001000000000000",
+   "refused_by": "duplicate"
+  },
+  {
+   "name": "an api_key with mark 2",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 2,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010102010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "record_form"
+  },
+  {
+   "name": "an api_key with a place of kind 2",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 2,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f02010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "record_form"
+  },
+  {
+   "name": "a login with mark 1",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "202122232425262728292a2b2c2d2e2f",
+      "item_type": 3,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": null,
+      "places": [
+       {
+        "place_id": "707172737475767778797a7b7c7d7e7f",
+        "kind": 2,
+        "scheme": 1,
+        "host": "www.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001202122232425262728292a2b2c2d2e2f030101010000000001707172737475767778797a7b7c7d7e7f02010000000f7777772e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "record_form"
+  },
+  {
+   "name": "a login with an injected header",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "202122232425262728292a2b2c2d2e2f",
+      "item_type": 3,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 2,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "707172737475767778797a7b7c7d7e7f",
+        "kind": 2,
+        "scheme": 1,
+        "host": "www.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001202122232425262728292a2b2c2d2e2f03010102010000000d417574686f72697a6174696f6e000000074265617265722000000001707172737475767778797a7b7c7d7e7f02010000000f7777772e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "record_form"
+  },
+  {
+   "name": "a login with a place of kind 1",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "202122232425262728292a2b2c2d2e2f",
+      "item_type": 3,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 2,
+      "header": null,
+      "places": [
+       {
+        "place_id": "707172737475767778797a7b7c7d7e7f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001202122232425262728292a2b2c2d2e2f030101020000000001707172737475767778797a7b7c7d7e7f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "record_form"
+  },
+  {
+   "name": "place kind 0",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 0,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f00010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "place kind 3",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 3,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f03010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "scheme 0",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 0,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01000000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "scheme 2",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 2,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01020000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "place status 0",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 0
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0000000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "place status 5",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 5
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0005000000000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "a place that is recorded as private by the byte 0x02",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": 2,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0201000000000000",
+   "refused_by": "bad_boolean"
+  },
+  {
+   "name": "an empty host",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000000000000000001bb0001000000000000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "a host of 254 bytes",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f0101000000fe686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686868686800000000000001bb0001000000000000",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "port 0",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 0,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000000000001000000000000",
+   "refused_by": "out_of_range"
+  },
+  {
+   "name": "port 65,536",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 65536,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000100000001000000000000",
+   "refused_by": "out_of_range"
+  },
+  {
+   "name": "a place id of zero bytes",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "00000000000000000000000000000000",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e0000000742656172657220000000010000000000000000000000000000000001010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "zero_identifier"
+  },
+  {
+   "name": "a host that is not valid UTF-8",
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000fc328692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "a header name that is not valid UTF-8",
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000dc32874686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "a header prefix that is not valid UTF-8",
+   "bytes": "706f6c6963792d6469676573742f76310000000001101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e00000007c328617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "65 places, as values",
+   "bytes": {
+    "rule": "The vector 'an item with 64 places' with the count 65 and a 65th place.",
+    "size": 2197,
+    "sha256": "8197934bbeafd672ba48c61b92cc25fe313ea2edc548a8362dfd8f92ccb14ca7"
+   },
+   "place_65": {
+    "place_id": "4142434445464748494a4b4c4d4e4f50",
+    "kind": 2,
+    "scheme": 1,
+    "host": "a",
+    "port": 443,
+    "recorded_as_private": false,
+    "status": 1
+   },
+   "refused_by": "over_count_cap"
+  },
+  {
+   "name": "65 places, as bytes",
+   "bytes": {
+    "rule": "The vector 'an item with 64 places' with the count 65 and a 65th place.",
+    "size": 2197,
+    "sha256": "8197934bbeafd672ba48c61b92cc25fe313ea2edc548a8362dfd8f92ccb14ca7"
+   },
+   "place_65": {
+    "place_id": "4142434445464748494a4b4c4d4e4f50",
+    "kind": 2,
+    "scheme": 1,
+    "host": "a",
+    "port": 443,
+    "recorded_as_private": false,
+    "status": 1
+   },
+   "refused_by": "over_count_cap"
+  },
+  {
+   "name": "1,048,577 items (only the label and the count are shown)",
+   "bytes": "706f6c6963792d6469676573742f76310000100001",
+   "refused_by": "over_count_cap"
+  },
+  {
+   "name": "a place id that stands in two items",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     },
+     {
+      "item_id": "202122232425262728292a2b2c2d2e2f",
+      "item_type": 3,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 2,
+      "header": null,
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 2,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000002101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001202122232425262728292a2b2c2d2e2f030101020000000001606162636465666768696a6b6c6d6e6f02010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "duplicate"
+  },
+  {
+   "name": "a repeated item id",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     },
+     {
+      "item_id": "101112131415161718191a1b1c1d1e1f",
+      "item_type": 1,
+      "status": 3,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": []
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000002101112131415161718191a1b1c1d1e1f01010101010000000d417574686f72697a6174696f6e000000074265617265722000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001101112131415161718191a1b1c1d1e1f01030101010000000d417574686f72697a6174696f6e000000074265617265722000000000000000000000",
+   "refused_by": "duplicate"
+  },
+  {
+   "name": "the canary with status 2",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "303132333435363738393a3b3c3d3e3f",
+      "item_type": 9,
+      "status": 2,
+      "guard_level": 1,
+      "mark": 1,
+      "header": null,
+      "places": []
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001303132333435363738393a3b3c3d3e3f090201010000000000000000000000",
+   "refused_by": "canary_form"
+  },
+  {
+   "name": "the canary with status 3",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "303132333435363738393a3b3c3d3e3f",
+      "item_type": 9,
+      "status": 3,
+      "guard_level": 1,
+      "mark": 1,
+      "header": null,
+      "places": []
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001303132333435363738393a3b3c3d3e3f090301010000000000000000000000",
+   "refused_by": "canary_form"
+  },
+  {
+   "name": "the canary with guard level 2",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "303132333435363738393a3b3c3d3e3f",
+      "item_type": 9,
+      "status": 1,
+      "guard_level": 2,
+      "mark": 1,
+      "header": null,
+      "places": []
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001303132333435363738393a3b3c3d3e3f090102010000000000000000000000",
+   "refused_by": "guard_level"
+  },
+  {
+   "name": "the canary with guard level 3",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "303132333435363738393a3b3c3d3e3f",
+      "item_type": 9,
+      "status": 1,
+      "guard_level": 3,
+      "mark": 1,
+      "header": null,
+      "places": []
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001303132333435363738393a3b3c3d3e3f090103010000000000000000000000",
+   "refused_by": "guard_level"
+  },
+  {
+   "name": "the canary with mark 2",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "303132333435363738393a3b3c3d3e3f",
+      "item_type": 9,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 2,
+      "header": null,
+      "places": []
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001303132333435363738393a3b3c3d3e3f090101020000000000000000000000",
+   "refused_by": "canary_form"
+  },
+  {
+   "name": "the canary with a header",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "303132333435363738393a3b3c3d3e3f",
+      "item_type": 9,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "places": []
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001303132333435363738393a3b3c3d3e3f09010101010000000d417574686f72697a6174696f6e000000074265617265722000000000000000000000",
+   "refused_by": "canary_form"
+  },
+  {
+   "name": "the canary with a place",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "303132333435363738393a3b3c3d3e3f",
+      "item_type": 9,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": null,
+      "places": [
+       {
+        "place_id": "606162636465666768696a6b6c6d6e6f",
+        "kind": 1,
+        "scheme": 1,
+        "host": "api.example.com",
+        "port": 443,
+        "recorded_as_private": false,
+        "status": 1
+       }
+      ]
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000001303132333435363738393a3b3c3d3e3f090101010000000001606162636465666768696a6b6c6d6e6f01010000000f6170692e6578616d706c652e636f6d00000000000001bb0001000000000000",
+   "refused_by": "canary_form"
+  },
+  {
+   "name": "two items of type 9",
+   "inputs": {
+    "items": [
+     {
+      "item_id": "303132333435363738393a3b3c3d3e3f",
+      "item_type": 9,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": null,
+      "places": []
+     },
+     {
+      "item_id": "404142434445464748494a4b4c4d4e4f",
+      "item_type": 9,
+      "status": 1,
+      "guard_level": 1,
+      "mark": 1,
+      "header": null,
+      "places": []
+     }
+    ],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000002303132333435363738393a3b3c3d3e3f090101010000000000404142434445464748494a4b4c4d4e4f090101010000000000000000000000",
+   "refused_by": "second_canary"
+  },
+  {
+   "name": "backup_place_1: an empty path",
+   "inputs": {
+    "items": [],
+    "backup_place_1": "",
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f7631000000000001000000000000000000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "backup_place_1: a path of 1,025 bytes",
+   "inputs": {
+    "items": [],
+    "backup_place_1": "/pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f7631000000000001000004012f707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070700000000000",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "backup_place_2: an empty path",
+   "inputs": {
+    "items": [],
+    "backup_place_1": null,
+    "backup_place_2": "",
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f7631000000000000010000000000000000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "backup_place_2: a path of 1,025 bytes",
+   "inputs": {
+    "items": [],
+    "backup_place_1": null,
+    "backup_place_2": "/pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f763100000000000001000004012f7070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707000000000",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "backup_place_1: a path of 1,025 bytes in 513 characters",
+   "inputs": {
+    "items": [],
+    "backup_place_1": "/\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+    "backup_place_2": null,
+    "write_limits": []
+   },
+   "bytes": "706f6c6963792d6469676573742f7631000000000001000004012fc3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a90000000000",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "backup_place_1: a path that is not valid UTF-8",
+   "bytes": "706f6c6963792d6469676573742f7631000000000001000000162fc3286c756d65732f6d6164652d75702f4b657861740000000000",
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "limit kind 0",
+   "inputs": {
+    "items": [],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": [
+     {
+      "kind": 0,
+      "value": 1
+     }
+    ]
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000000000000000001000000000000000001",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "limit kind 17",
+   "inputs": {
+    "items": [],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": [
+     {
+      "kind": 17,
+      "value": 1
+     }
+    ]
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000000000000000001110000000000000001",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "a limit over 8 bytes",
+   "inputs": {
+    "items": [],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": [
+     {
+      "kind": 1,
+      "value": 18446744073709551616
+     }
+    ]
+   },
+   "refused_by": "over_width"
+  },
+  {
+   "name": "a repeated limit kind",
+   "inputs": {
+    "items": [],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": [
+     {
+      "kind": 1,
+      "value": 1
+     },
+     {
+      "kind": 1,
+      "value": 2
+     }
+    ]
+   },
+   "bytes": "706f6c6963792d6469676573742f76310000000000000000000002010000000000000001010000000000000002",
+   "refused_by": "duplicate"
+  },
+  {
+   "name": "a limit value of -1 (encoder only)",
+   "inputs": {
+    "items": [],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": [
+     {
+      "kind": 1,
+      "value": -1
+     }
+    ]
+   },
+   "refused_by": "not_unsigned_integer"
+  },
+  {
+   "name": "a limit value of 1.5 (encoder only)",
+   "inputs": {
+    "items": [],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": [
+     {
+      "kind": 1,
+      "value": 1.5
+     }
+    ]
+   },
+   "refused_by": "not_unsigned_integer"
+  },
+  {
+   "name": "a limit value of the text 1 (encoder only)",
+   "inputs": {
+    "items": [],
+    "backup_place_1": null,
+    "backup_place_2": null,
+    "write_limits": [
+     {
+      "kind": 1,
+      "value": "1"
+     }
+    ]
+   },
+   "refused_by": "not_unsigned_integer"
+  }
+ ],
+ "checks": {
+  "not_unsigned_integer": "The value is not an integer of 0 or more.",
+  "over_width": "The value does not fit the width of its field.",
+  "out_of_range": "The integer is outside the range of its field.",
+  "bad_boolean": "The boolean byte is neither 0x00 nor 0x01.",
+  "bad_enumeration": "The value is not in the table of its field.",
+  "over_length_cap": "The length is over the cap of its field.",
+  "under_length_minimum": "The length is under the minimum of its field.",
+  "over_count_cap": "The count of elements is over the cap of the list.",
+  "not_utf8": "The bytes of a text are not valid UTF-8.",
+  "duplicate": "An element of the list is repeated.",
+  "zero_identifier": "The identifier is 16 zero bytes, which the core never issues.",
+  "guard_level": "The guard level is not Free, the one level of 0.1.",
+  "record_form": "The mark, the header or the kind of a place is not one that the item type has in 0.1.",
+  "canary_form": "An item of type 9 has another status or mark, a header or a place.",
+  "second_canary": "There are two items of type 9."
+ },
+ "not_made": []
+}
