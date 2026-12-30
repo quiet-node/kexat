@@ -361,11 +361,16 @@ def lints_of_packages(root):
     }
 
 
+# The one source of outside crates: the lock entry of any other package names code that the workspace would have to hold.
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+
+
 def packages_outside_workspace(root):
     """List each tracked manifest of a package and each local package of Cargo.lock that is no member of the workspace at root.
 
     Cargo.lock gives no source for a package that it takes from a path, whatever table names the path, and no registry crate is needed to read it.
-    The rust job builds with --locked, which refuses a lock file that does not match the manifests.
+    The rust job builds with --locked, which refuses a lock file that does not match the manifests. It still takes an entry written by hand
+    as [root], or with the path as its source, so only an entry of crates.io is taken as an outside one, and another table is listed.
     """
     members = members_of_workspace(root)
     manifests = {Path(package["manifest_path"]) for package in members}
@@ -375,8 +380,9 @@ def packages_outside_workspace(root):
     others = [name for name in tracked if root.resolve() / name not in manifests]
     # Cargo still reads [project], the old name of [package].
     outside = [name for name in others if {"package", "project"} & tomllib.loads(root.joinpath(name).read_text(encoding="utf-8")).keys()]
-    locked = tomllib.loads(root.joinpath("Cargo.lock").read_text(encoding="utf-8"))["package"]
-    local = {(package["name"], package["version"]) for package in locked if "source" not in package}
+    lock = tomllib.loads(root.joinpath("Cargo.lock").read_text(encoding="utf-8"))
+    outside += [f"Cargo.lock [{table}]" for table in sorted(lock.keys() - {"version", "package", "patch"})]
+    local = {(package["name"], package["version"]) for package in lock["package"] if package.get("source") != CRATES_IO}
     return outside + [" ".join(package) for package in sorted(local - {(member["name"], member["version"]) for member in members})]
 
 
@@ -837,12 +843,20 @@ class HarnessTest(unittest.TestCase):
             ("patch", {"Cargo.toml": '[patch.crates-io]\nf = { path = "fuzz" }\n', member: 'f = "1"\n'}, ["f 1.0.0"]),
             ("outside the repository", {member: 'o = { path = "../../../o" }\n'}, ["o 1.0.0"]),
         )
-        for name, added, expected in cases:
+        # Lock files that cargo build --locked takes although no manifest writes them so.
+        dependency = {member: "f = " + fuzz}
+        edited = (
+            ("entry renamed to root", dependency, lambda lock: lock.replace('[[package]]\nname = "f"', '[root]\nname = "f"'), ["Cargo.lock [root]"]),
+            ("entry with a path as its source", dependency, lambda lock: lock.replace('name = "f"\nversion = "1.0.0"\n', 'name = "f"\nversion = "1.0.0"\nsource = "path+file:///x/fuzz"\n'), ["f 1.0.0"]),
+        )
+        for name, added, edit, expected in [(name, added, str, expected) for name, added, expected in cases] + list(edited):
             with self.subTest(name), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder, "repository")
                 write_packages(root, {file: valid.get(file, "") + added.get(file, "") for file in {**valid, **added}})
                 for command in (["cargo", "generate-lockfile", "--offline"], ["git", "init", "-q"], ["git", "add", "-A"]):
                     subprocess.run(command, cwd=root, env=ENV, capture_output=True, check=True, timeout=60)
+                lock = root / "Cargo.lock"
+                lock.write_text(edit(lock.read_text(encoding="utf-8")), encoding="utf-8")
                 self.assertEqual(packages_outside_workspace(root), expected)
 
     def test_the_lint_levels_and_the_freedom_of_test_code_are_these_alone(self):
