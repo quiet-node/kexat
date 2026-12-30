@@ -308,7 +308,7 @@ CHECKS = (
 )
 # The checkout and the Python assert have no condition: every check reads the checkout, and its condition reads the assert's outcome.
 CHECKS_JOB = (
-    "    name: checks\n    needs: range\n    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n    steps:\n"
+    "    name: checks\n    needs: range\n    runs-on: ubuntu-24.04\n    timeout-minutes: 45\n    steps:\n"
     + FIRST_STEPS.replace("      - name: Assert the python3 version\n", "      - name: Assert the python3 version\n        id: python\n")
     + "".join(
         CHECK_STEP.format(
@@ -322,6 +322,21 @@ CHECKS_JOB = (
     )
 ).rstrip("\n")
 
+
+# The one required check of the branch rules. Without "if: always()" GitHub would skip it when a needed job fails, and a skipped check counts as passed.
+REQUIRED_JOB = """\
+    name: required
+    if: always()
+    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, rust]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every needed job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          jq -e 'length == 7 and all(. == "success")' <<< "$RESULTS\""""
 
 ENV = hermetic_env()
 
@@ -607,6 +622,7 @@ class HarnessTest(unittest.TestCase):
         self.assertIn("experiment-tests", needs)
         self.assertEqual(sorted([*needs, "required"]), sorted(names))
         self.assertIn(f"jq -e 'length == {len(needs)} and all(. == \"success\")'", required)
+        self.assertEqual(re.sub(r"(?m)^(?: {0,6}#[ -~]*| *)\n", "", required).rstrip("\n"), REQUIRED_JOB)
 
     def test_the_checks_job_holds_these_lines_alone(self):
         """Anything more or less could hide a check or take away its weight: a condition, continue-on-error, a shell, a right of the job or another script."""
