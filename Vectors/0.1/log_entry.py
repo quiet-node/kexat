@@ -1,11 +1,11 @@
-"""Vectors of the log entry hash and of the chain (ADR 0014, amendments of 2026-12-22 to 2026-12-28)."""
+"""Vectors of the log entry hash and of the chain (ADR 0014, amendments of 2026-12-22 to 2026-12-30)."""
 
 from dataclasses import dataclass
 from typing import Any
 
 from codec import (
     HASH_SIZE, U32_MAX, U64, U64_MAX, Document, Enum, Layout, Optional, PaddedText, Raw, Refused, Struct, Text,
-    ZeroWhenEmpty, described, encoded_label, made_up, refusal_of, sha256,
+    ZeroWhenEmpty, described, encoded_label, made_up, prefixed, refusal_of, sha256,
 )
 
 LABEL = "log-entry/v1"
@@ -217,6 +217,8 @@ def _add_accepted(document: Document, previous: str) -> None:
         count=U64_MAX, time=U64_MAX, first_time=U64_MAX, last_time=U64_MAX, program_start_time=U64_MAX,
         audit_session_id=U32_MAX))
     # The form in which a host is stored is no check of an entry (note of 2026-12-30 on the place).
+    _add(document, "a host of 253 bytes in 127 characters", _entry(
+        previous, 7, 1, item=ITEM, version=1, place={"host": "\u00e9" * (HOST_CAP // 2) + "h", "port": 443}))
     _add(document, "a host in capital letters", _entry(
         previous, 7, 1, item=ITEM, version=1, place={"host": "EXAMPLE.COM", "port": 443}))
     _add(document, "a host with a line feed, which only a display escapes", _entry(
@@ -321,6 +323,8 @@ def _add_refusals(document: Document, previous: str) -> None:
          {"first_time": START_OF_DAY + 8, "last_time": START_OF_DAY + 8}),
         ("count 1 with an earlier first and last time", "times_differ",
          {"first_time": START_OF_DAY + 6, "last_time": START_OF_DAY + 6}),
+        ("count 1 with a later first time alone", "times_differ", {"first_time": START_OF_DAY + 8}),
+        ("count 1 with an earlier first time alone", "times_differ", {"first_time": START_OF_DAY + 6}),
         ("count 1 with a later last time", "times_differ", {"last_time": START_OF_DAY + 8}),
         ("count 1 with an earlier last time", "times_differ", {"last_time": START_OF_DAY + 6}),
         ("count 2 with a time after the first time", "times_differ", {"count": 2, "time": START_OF_DAY + 8}),
@@ -336,6 +340,8 @@ def _add_refusals(document: Document, previous: str) -> None:
         ("agent text one byte over its cap, in half as many characters", "over_length_cap",
          {"agent_text": "\u00e9" * (AGENT_TEXT_CAP // 2) + "t"}),
         ("host of 254 bytes", "over_length_cap", {"place": {"host": "h" * (HOST_CAP + 1), "port": 443}}),
+        ("host of 254 bytes in 127 characters", "over_length_cap",
+         {"place": {"host": "\u00e9" * ((HOST_CAP + 1) // 2), "port": 443}}),
         ("port 0 with a host", "host_without_port", {"place": {"host": "example.com", "port": 0}}),
         ("port with an empty host", "port_without_host", {"place": {"host": "", "port": 443}}),
         ("port 65,536", "out_of_range", {"place": {"host": "example.com", "port": PORT_MAX + 1}}),
@@ -370,6 +376,22 @@ def _add_refusals(document: Document, previous: str) -> None:
     document.refuse_bytes(
         "program label: presence byte 0x02", "bad_presence_byte", ENTRY, text[:presence] + b"\2" + text[presence + 1:]
     )
+    label = len(filled["program_label"].encode())
+    start_time = presence + 1 + 4 + label
+    session_id = start_time + 1 + 8
+    for name, at in (("program start time", start_time), ("audit session id", session_id)):
+        if text[at] != 1:
+            raise AssertionError(f"no presence byte of the {name} at {at}")
+        document.refuse_bytes(
+            f"{name}: presence byte 0x02", "bad_presence_byte", ENTRY, text[:at] + b"\2" + text[at + 1 :]
+        )
+    for name, right in (("program label", filled["program_label"]), ("place", PLACE_443["host"])):
+        right = prefixed(right.encode())
+        if text.count(right) != 1:
+            raise AssertionError(f"the {name} does not stand in the bytes once")
+        document.refuse_bytes(
+            f"{name}: invalid UTF-8", "not_utf8", ENTRY, text.replace(right, right[:4] + b"\xc3\x28" + right[6:])
+        )
     host = PLACE_443["host"].encode()
     place = len(host).to_bytes(4, "big") + host
     short = (len(host) - 1).to_bytes(4, "big") + host

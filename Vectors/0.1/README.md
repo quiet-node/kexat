@@ -31,6 +31,8 @@ Beside each JSON file stands `<name>.txt`, which holds the same cases as plain t
 
 A case of `log-entry.json` that differs little from another vector names it in `as_in_vector` and lists what is `changed`.
 
+The chain of `log-chain.json` does not show that entries are missing at its end: a log that is cut off after any entry passes. The log head and the log count that a vault keeps outside the log show the cut.
+
 In the JSON files, raw bytes are lower-case hexadecimal text. Texts are JSON text and stand for their UTF-8 bytes. Bytes that are too long to list are given by a rule that makes them, their size and their SHA-256. A refusal of the encoder alone has no bytes.
 
 There is no cipher and no signature here. For the value seal and the wrap of K_val the vectors give the inputs of the seal and the order of the stored parts. For the update manifest the vectors end at the signed body. The sealed bytes are still owed: the known-answer test of ADR 0042 makes them with another library.

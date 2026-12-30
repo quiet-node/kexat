@@ -872,7 +872,7 @@ From F5 6.3, with the changes the rulings and red-team items require. Entities, 
 
 ### 5.2 Key hierarchy
 
-Every derivation uses HKDF-SHA256 (the `hkdf` and `sha2` crates, ADR 0045) with the labels below. One registry, published with test vectors in the format document, shared by F1 and F5 (F5 RT-2). Every MAC, AAD and HKDF info input in it is an injective encoding of its fields (fixed-width integers, length-prefixed variable fields, one fixed time encoding), recorded per label before its vectors, by the one encoding rule of the ADR 0016 amendment of 2026-12-13 (accepted 2026-12-30). A label enters each input with a 0x00 byte at its end (its rule 3), here, in sections 5.4 and 5.5 and in SEC 5. Beside the labels below, the registry holds `backup-manifest/v1` and `backup-delta/v1` (HMAC messages under K_auth), `backup-name/v1` (HMAC message under K_name) and `log-entry/v1` (hash). The 0.1 layouts, seven further labels, the byte form of RK for the labels other than `backup-age-identity/v1`, the output lengths and the absence of K_opd in 0.1 are in the ADR 0016 amendment of 2026-12-22, Proposed; the input bytes of `backup-age-identity/v1`, RK included, are in the ADR 0016 amendment of 2026-12-24, accepted; the other owning ADRs are 0008, 0013, 0014, 0015, 0017 and 0045 (amendments of 2026-12-22, Proposed).
+Every derivation uses HKDF-SHA256 (the `hkdf` and `sha2` crates, ADR 0045) with the labels below. One registry, published with test vectors in the format document, shared by F1 and F5 (F5 RT-2). Every MAC, AAD and HKDF info input in it is an injective encoding of its fields (fixed-width integers, length-prefixed variable fields, one fixed time encoding), recorded per label before its vectors, by the one encoding rule of the ADR 0016 amendment of 2026-12-13 (accepted 2026-12-30). A label enters each input with a 0x00 byte at its end (its rule 3), here, in sections 5.4 and 5.5 and in SEC 5. The table "Labels" at the end of this section is the registry. The 0.1 layouts, seven further labels, the byte form of RK for the labels other than `backup-age-identity/v1`, the output lengths and the absence of K_opd in 0.1 are in the ADR 0016 amendment of 2026-12-22, Proposed; the input bytes of `backup-age-identity/v1`, RK included, are in the ADR 0016 amendment of 2026-12-24, accepted; the other owning ADRs are 0008, 0013, 0014, 0015, 0017 and 0045 (amendments of 2026-12-22, Proposed).
 
 | Key | Origin | Held by | Purpose |
 |---|---|---|---|
@@ -893,6 +893,36 @@ Every derivation uses HKDF-SHA256 (the `hkdf` and `sha2` crates, ADR 0045) with 
 | Gateway tokens (day two) | 256 bits per session | Core memory | Session authentication on the gateway |
 
 Retired from F1 and F5: local `slot_r.bin` and the reserved label `break-glass-wrap/v1` (SA-D4). Retired from the first release by PD-45 (2026-12-08): the device-local unlock code DC, its key pair and slot L (HPKE wrap), the re-enrolment state row (24-hour wait, break-glass use count) and the `device-code-hpke/v1` label; they return only through a new ADR if break-glass is added later.
+
+**Labels.** This is the one registry of labels (ADR 0016, amendment of 2026-12-13, rules 2 and 14). A label that is not here is not used. Active: an accepted record uses the name; its byte layout can still be Proposed. Proposed: the record that brings the label is not accepted, and the label becomes active when it is. Reserved: the name is taken and nothing in 0.1 uses it. Retired: never used again; a construction that returns takes a new label. The salt of each derivation (rule 2) is in the table of keys above.
+
+| Label | Kind of use | Key | Purpose | Status |
+|---|---|---|---|---|
+| `recovery-salt/v1` | HKDF salt | RK | Salt of the three derivations from RK | Active |
+| `backup-age-identity/v1` | HKDF info | RK | Backup identity seed | Active |
+| `backup-auth/v1` | HKDF info | RK | Derives K_auth | Active |
+| `backup-kval-wrap/v1` | HKDF info | RK | Derives K_bk | Active |
+| `sqlcipher-key/v1` | HKDF info | MK | Derives K_db | Active |
+| `item-payload/v1` | HKDF info; AEAD associated data | MK; K_val | Derives K_val; first field of the associated data of the value seal (ADR 0013). The two uses cannot meet: they differ in the function and in the key, HKDF under MK and the AEAD under K_val | Active, both uses |
+| `anchor-mac/v1` | HKDF info | MK | Derives K_anchor | Active |
+| `op-digest/v1` | HKDF info | MK | Derives K_opd | Reserved for 0.2; not derived in 0.1 |
+| `backup-manifest/v1` | HMAC message | K_auth | `manifest.hmac` | Active |
+| `backup-delta/v1` | HMAC message | K_auth | `delta.hmac` | Active |
+| `backup-segment/v1` | HMAC message | K_auth | `segment.hmac` | Proposed (ADR 0015, amendment of 2026-12-22) |
+| `backup-name/v1` | HMAC message | K_name | Name tag of a snapshot; in the accepted text (5.4) of a change delta too | Active; for snapshots alone once `backup-name-delta/v1` is accepted |
+| `backup-name-delta/v1` | HMAC message | K_name | Name tag of a change delta | Proposed (ADR 0015, amendment of 2026-12-22) |
+| `backup-name-segment/v1` | HMAC message | K_name | Name tag of a log segment | Proposed (ADR 0015, amendment of 2026-12-22) |
+| `backup-superseded/v1` | HMAC message | K_name of the old epoch | Tag of the supersession marker | Proposed (ADR 0017, amendment of 2026-12-22) |
+| `log-entry/v1` | Hash | None | Hash of a log entry (ADR 0014) | Active |
+| `policy-digest/v1` | Hash | None | Digest of the policy rows, a field of the anchor MAC | Proposed (ADR 0016, amendment of 2026-12-22) |
+| `anchor-input/v1` | HMAC message | K_anchor | The anchor MAC | Proposed (ADR 0016, amendment of 2026-12-22) |
+| `kval-wrap/v1` | AEAD associated data | K_bk | The wrap of K_val | Proposed (ADR 0016, amendment of 2026-12-22) |
+| `import-set/v1` | Hash | None | Digest of the rows of a 0.1 import | Proposed (ADR 0059, the amendment on the import set hash; PRD OQ-142); by that amendment it becomes active only with a dated amendment of ADR 0016 |
+| `update-manifest/v1` | Signature message (a kind of use that rule 2 does not list yet) | The manifest signing key (Ed25519, ADR 0041) | First field of the signed update manifest | Proposed (ADR 0041, amendment of 2026-12-25); by that amendment it becomes active only with a dated amendment of ADR 0016 |
+| `vault/slot-D/v1` | HPKE info | Unlock key | Outer seal of slot D, only if the HPKE fallback is used (SEC 5.1) | Reserved for 0.2 |
+| `vault/slot-L/v1` | HPKE info | Key pair of the device code | Slot L | Reserved: not in the first release (PD-45), returns only through a new ADR |
+| `device-code-hpke/v1` | HKDF info | Device code DC | Key pair of slot L | Reserved: not in the first release (PD-45), returns only through a new ADR |
+| `break-glass-wrap/v1` | None recorded | None recorded | Break-glass wrap, never specified | Retired (SA-D4) |
 
 **Why no local recovery slot (SA-D4).** F1 kept slot R for re-enrolment and break-glass. Keeping it means a found recovery key plus a read of the core account's files opens the live vault (the F5 RT-2 seam). The recovery key opens backups only; on the same Mac, an owner who lost the Touch ID keys, or whose fingerprints changed, restores from backup, which rotates everything. The F5 ruling's "including F1 slot R" is satisfied because there is no slot R to leave stale. This deviates from F1 6.1 text and was acknowledged as FND-04.
 
