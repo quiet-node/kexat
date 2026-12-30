@@ -1,0 +1,322 @@
+{
+ "note": "Every value in this file is made up for the test. None is or was a real key, secret, name or address.",
+ "sources": [
+  "ADR 0016, amendment of 2026-12-13, rules 4 to 12 and 16. The vectors of rule 17 are in log-entry.json."
+ ],
+ "vectors": [
+  {
+   "name": "the label of this file",
+   "note": "example/v1 is a label for these vectors only and not registered."
+  },
+  {
+   "name": "rule 4: epoch 1 and log count 23",
+   "inputs": {
+    "epoch": 1,
+    "log_count": 23
+   },
+   "bytes": "6578616d706c652f76310000000000000000010000000000000017"
+  },
+  {
+   "name": "rule 4: epoch 12 and log count 3",
+   "inputs": {
+    "epoch": 12,
+    "log_count": 3
+   },
+   "bytes": "6578616d706c652f763100000000000000000c0000000000000003"
+  },
+  {
+   "name": "rule 4: ab and c",
+   "inputs": {
+    "first": "ab",
+    "second": "c"
+   },
+   "bytes": "6578616d706c652f7631000000000261620000000163"
+  },
+  {
+   "name": "rule 4: a and bc",
+   "inputs": {
+    "first": "a",
+    "second": "bc"
+   },
+   "bytes": "6578616d706c652f7631000000000161000000026263"
+  },
+  {
+   "name": "rules 5 and 6: byte order of a u64",
+   "inputs": {
+    "number": 72623859790382856
+   },
+   "bytes": "6578616d706c652f7631000102030405060708"
+  },
+  {
+   "name": "rule 6: greatest u64",
+   "inputs": {
+    "number": 18446744073709551615
+   },
+   "bytes": "6578616d706c652f763100ffffffffffffffff"
+  },
+  {
+   "name": "rule 12: time in seconds since the Unix epoch",
+   "inputs": {
+    "number": 1798588800
+   },
+   "bytes": "6578616d706c652f763100000000006b344980"
+  },
+  {
+   "name": "rule 6: enumeration and boolean",
+   "inputs": {
+    "kind": 2,
+    "flag": true
+   },
+   "bytes": "6578616d706c652f7631000201"
+  },
+  {
+   "name": "rule 7: empty field",
+   "inputs": {
+    "value": ""
+   },
+   "bytes": "6578616d706c652f76310000000000"
+  },
+  {
+   "name": "rule 7: three bytes",
+   "inputs": {
+    "value": "616263"
+   },
+   "bytes": "6578616d706c652f76310000000003616263"
+  },
+  {
+   "name": "rule 8: identifier",
+   "inputs": {
+    "identifier": "101112131415161718191a1b1c1d1e1f"
+   },
+   "bytes": "6578616d706c652f763100101112131415161718191a1b1c1d1e1f"
+  },
+  {
+   "name": "rule 9: absent",
+   "inputs": {
+    "pending_epoch": null
+   },
+   "bytes": "6578616d706c652f76310000"
+  },
+  {
+   "name": "rule 9: present with value 0",
+   "inputs": {
+    "pending_epoch": 0
+   },
+   "bytes": "6578616d706c652f763100010000000000000000"
+  },
+  {
+   "name": "rule 10: empty list",
+   "inputs": {
+    "numbers": []
+   },
+   "bytes": "6578616d706c652f76310000000000"
+  },
+  {
+   "name": "rule 10: two elements",
+   "inputs": {
+    "numbers": [
+     1,
+     256
+    ]
+   },
+   "bytes": "6578616d706c652f7631000000000200000000000000010000000000000100"
+  },
+  {
+   "name": "rule 10: optional list, absent",
+   "inputs": {
+    "numbers": null
+   },
+   "bytes": "6578616d706c652f76310000"
+  },
+  {
+   "name": "rule 10: optional list, empty",
+   "inputs": {
+    "numbers": []
+   },
+   "bytes": "6578616d706c652f7631000100000000"
+  },
+  {
+   "name": "rule 11: precomposed letter",
+   "inputs": {
+    "text": "\u00e9"
+   },
+   "bytes": "6578616d706c652f76310000000002c3a9"
+  },
+  {
+   "name": "rule 11: the same letter with a combining accent",
+   "inputs": {
+    "text": "e\u0301"
+   },
+   "bytes": "6578616d706c652f7631000000000365cc81"
+  }
+ ],
+ "refusals": [
+  {
+   "name": "rule 6: u64 of 7 bytes",
+   "bytes": "6578616d706c652f76310000000000000000",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "rule 6: u64 of 9 bytes",
+   "bytes": "6578616d706c652f763100000000000000000100",
+   "refused_by": "trailing_bytes"
+  },
+  {
+   "name": "rule 6: a value over 8 bytes",
+   "inputs": {
+    "number": 18446744073709551616
+   },
+   "refused_by": "over_width"
+  },
+  {
+   "name": "rule 5: a negative value",
+   "inputs": {
+    "number": -1
+   },
+   "refused_by": "not_unsigned_integer"
+  },
+  {
+   "name": "rule 6: enumeration 0",
+   "inputs": {
+    "kind": 0,
+    "flag": false
+   },
+   "bytes": "6578616d706c652f7631000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "rule 6: enumeration past the table",
+   "inputs": {
+    "kind": 3,
+    "flag": false
+   },
+   "bytes": "6578616d706c652f7631000300",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "rule 6: boolean 0x02",
+   "inputs": {
+    "kind": 1,
+    "flag": 2
+   },
+   "bytes": "6578616d706c652f7631000102",
+   "refused_by": "bad_boolean"
+  },
+  {
+   "name": "rule 6: an enumeration over 1 byte",
+   "inputs": {
+    "kind": 256,
+    "flag": false
+   },
+   "refused_by": "over_width"
+  },
+  {
+   "name": "rule 7: length one short",
+   "bytes": "6578616d706c652f76310000000002616263",
+   "refused_by": "trailing_bytes"
+  },
+  {
+   "name": "rule 7: length one long",
+   "bytes": "6578616d706c652f76310000000004616263",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "rule 7: a value over its cap",
+   "inputs": {
+    "value": "000000000000000000"
+   },
+   "bytes": "6578616d706c652f76310000000009000000000000000000",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "rule 8: identifier of 15 bytes",
+   "inputs": {
+    "identifier": "101112131415161718191a1b1c1d1e"
+   },
+   "bytes": "6578616d706c652f763100101112131415161718191a1b1c1d1e",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "rule 9: presence byte 0x02",
+   "bytes": "6578616d706c652f763100020000000000000001",
+   "refused_by": "bad_presence_byte"
+  },
+  {
+   "name": "rule 9: absent with a value after it",
+   "bytes": "6578616d706c652f763100000000000000000000",
+   "refused_by": "trailing_bytes"
+  },
+  {
+   "name": "rule 10: repeated element",
+   "inputs": {
+    "numbers": [
+     7,
+     7
+    ]
+   },
+   "bytes": "6578616d706c652f7631000000000200000000000000070000000000000007",
+   "refused_by": "duplicate"
+  },
+  {
+   "name": "rule 10: elements out of order",
+   "inputs": {
+    "numbers": [
+     256,
+     1
+    ]
+   },
+   "bytes": "6578616d706c652f7631000000000200000000000001000000000000000001",
+   "refused_by": "wrong_order"
+  },
+  {
+   "name": "rule 10: count over the cap",
+   "inputs": {
+    "numbers": [
+     1,
+     2,
+     3,
+     4,
+     5
+    ]
+   },
+   "bytes": "6578616d706c652f7631000000000500000000000000010000000000000002000000000000000300000000000000040000000000000005",
+   "refused_by": "over_count_cap"
+  },
+  {
+   "name": "rule 11: invalid UTF-8",
+   "bytes": "6578616d706c652f76310000000002c328",
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "rule 11: a surrogate",
+   "bytes": "6578616d706c652f76310000000003eda080",
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "rule 3: another label",
+   "bytes": "6578616d706c652f76320000000000",
+   "refused_by": "wrong_label"
+  },
+  {
+   "name": "rule 3: label without its terminator",
+   "bytes": "6578616d706c652f76310100000000",
+   "refused_by": "wrong_label"
+  }
+ ],
+ "checks": {
+  "truncated": "The bytes end before the field does.",
+  "trailing_bytes": "Bytes are left over after the last field.",
+  "wrong_label": "The bytes do not begin with the encoded label.",
+  "not_unsigned_integer": "The value is not an integer of 0 or more.",
+  "over_width": "The value does not fit the width of its field.",
+  "bad_boolean": "The boolean byte is neither 0x00 nor 0x01.",
+  "bad_enumeration": "The value is not in the table of its field.",
+  "bad_presence_byte": "The presence byte is neither 0x00 nor 0x01.",
+  "over_length_cap": "The length is over the cap of its field.",
+  "over_count_cap": "The count of elements is over the cap of the list.",
+  "not_utf8": "The bytes of a text are not valid UTF-8.",
+  "duplicate": "An element of the list is repeated.",
+  "wrong_order": "The elements of the list are not in the recorded order."
+ },
+ "not_made": []
+}

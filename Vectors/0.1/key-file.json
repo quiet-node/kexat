@@ -1,0 +1,105 @@
+{
+ "note": "Every value in this file is made up for the test. None is or was a real key, secret, name or address.",
+ "sources": [
+  "ADR 0008, amendment of 2026-12-22 (byte layout of the 0.1 key file)",
+  "ADR 0016, amendment of 2026-12-13, rule 8 with its note of 2026-12-30"
+ ],
+ "vectors": [
+  {
+   "name": "a key file",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "mk": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+   },
+   "bytes": "4b455841544b455901808182838485868788898a8b8c8d8e8f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+  }
+ ],
+ "refusals": [
+  {
+   "name": "0 bytes",
+   "bytes": "",
+   "refused_by": "too_short"
+  },
+  {
+   "name": "8 bytes",
+   "bytes": "4b455841544b4559",
+   "refused_by": "too_short"
+  },
+  {
+   "name": "9 bytes",
+   "bytes": "4b455841544b455901",
+   "refused_by": "length"
+  },
+  {
+   "name": "56 bytes",
+   "bytes": "4b455841544b455901808182838485868788898a8b8c8d8e8f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e",
+   "refused_by": "length"
+  },
+  {
+   "name": "58 bytes",
+   "bytes": "4b455841544b455901808182838485868788898a8b8c8d8e8f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f0a",
+   "refused_by": "length"
+  },
+  {
+   "name": "a wrong magic",
+   "bytes": "4b455841544b455801808182838485868788898a8b8c8d8e8f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+   "refused_by": "magic"
+  },
+  {
+   "name": "a magic in lower case",
+   "bytes": "6b657861746b657901808182838485868788898a8b8c8d8e8f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+   "refused_by": "magic"
+  },
+  {
+   "name": "format version 0",
+   "bytes": "4b455841544b455900808182838485868788898a8b8c8d8e8f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+   "refused_by": "version"
+  },
+  {
+   "name": "format version 2",
+   "bytes": "4b455841544b455902808182838485868788898a8b8c8d8e8f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+   "refused_by": "version"
+  },
+  {
+   "name": "a vault id of zero bytes",
+   "bytes": "4b455841544b45590100000000000000000000000000000000202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+   "refused_by": "zero_identifier"
+  },
+  {
+   "name": "a wrong magic is found before a wrong version and length",
+   "bytes": "4b455841544b455802808182838485868788898a8b8c8d8e8f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e",
+   "refused_by": "magic"
+  },
+  {
+   "name": "a wrong version is found before a wrong length",
+   "bytes": "4b455841544b455902808182838485868788898a8b8c8d8e8f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e",
+   "refused_by": "version"
+  },
+  {
+   "name": "a wrong length is found before a zero vault id",
+   "bytes": "4b455841544b45590100000000000000000000000000000000202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e",
+   "refused_by": "length"
+  },
+  {
+   "name": "a vault id of zero bytes, encoder",
+   "inputs": {
+    "vault_id": "00000000000000000000000000000000",
+    "mk": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+   },
+   "refused_by": "zero_identifier"
+  }
+ ],
+ "checks": {
+  "zero_identifier": "The identifier is 16 zero bytes, which the core never issues.",
+  "too_short": "The file has fewer than 9 bytes.",
+  "magic": "The file does not begin with KEXATKEY.",
+  "version": "The format version is not 1.",
+  "length": "The file does not have exactly 57 bytes."
+ },
+ "not_made": [
+  {
+   "name": "the opening checks (link, file type, owner, mode, link count, access control list) and the writer in a directory with an inheritable entry",
+   "reason": "They test calls of the operating system on a file, not the bytes in it."
+  }
+ ]
+}

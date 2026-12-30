@@ -1,0 +1,528 @@
+{
+ "note": "Every value in this file is made up for the test. None is or was a real key, secret, name or address.",
+ "sources": [
+  "ADR 0016, amendment of 2026-12-22, Decision 5, with its note of 2026-12-30",
+  "ADR 0016, amendments of 2026-12-24 and 2026-12-27 on the anchors"
+ ],
+ "vectors": [
+  {
+   "name": "no policy change and no closed segment",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "output": "220b5a07d1d2fc3de5e36b32a56064511e39e5f46679f6d32ac72095add30655"
+  },
+  {
+   "name": "a policy change",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": {
+     "sequence_number": 42,
+     "entry_hash": "909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf"
+    },
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f01000000000000002a909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf00000000",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "output": "6025c43ec4444e6c4ac8ba24c43ca9f36af56f7756f9d649ed15344c2483dfd1"
+  },
+  {
+   "name": "two closed segments",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": {
+     "sequence_number": 42,
+     "entry_hash": "909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf"
+    },
+    "segment_heads": [
+     {
+      "segment_id": 1,
+      "last_sequence_number": 17,
+      "head_hash": "3132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50",
+      "state": 1
+     },
+     {
+      "segment_id": 2,
+      "last_sequence_number": 40,
+      "head_hash": "32333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f5051",
+      "state": 1
+     }
+    ]
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f01000000000000002a909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf00000002000000000000000100000000000000113132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50010000000000000002000000000000002832333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505101",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "output": "61da6a34a73e012e3c2d2b3962b41a5291325722caa16dbc241cf6aa504d5ea1"
+  },
+  {
+   "name": "a flagged gap before a present segment",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": {
+     "sequence_number": 42,
+     "entry_hash": "909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf"
+    },
+    "segment_heads": [
+     {
+      "segment_id": 1,
+      "last_sequence_number": 17,
+      "head_hash": "3132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50",
+      "state": 2
+     },
+     {
+      "segment_id": 2,
+      "last_sequence_number": 40,
+      "head_hash": "32333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f5051",
+      "state": 1
+     }
+    ]
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f01000000000000002a909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf00000002000000000000000100000000000000113132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50020000000000000002000000000000002832333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505101",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "output": "67851156e9d0dbc38d6df94a4d67a1898ad8563988084c39b0b489074de6f693"
+  },
+  {
+   "name": "a raised core floor",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.3",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000003312e33606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "output": "5328d57bf2014f2651d830fbaf1b00765d41d2363bab23408cb16600431d7f7e"
+  },
+  {
+   "name": "the longest floor",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "4294967295.4294967295.4294967295",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000020343239343936373239352e343239343936373239352e3432393439363732393500000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "output": "72ec0c5916737a89a24ecdf47028e31ec8e80389525f40e5c415e9a57408575b"
+  },
+  {
+   "name": "floors of one integer and of 0",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "7",
+    "core_floor": "0",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000001370000000130606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "output": "8cba33b931aafe34c33b1609b27e9c1891a1614b3734c294ec7b417a793a7432"
+  }
+ ],
+ "refusals": [
+  {
+   "name": "segment state 0",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": [
+     {
+      "segment_id": 1,
+      "last_sequence_number": 17,
+      "head_hash": "3132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50",
+      "state": 0
+     }
+    ]
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000001000000000000000100000000000000113132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f5000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "segment state 3",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": [
+     {
+      "segment_id": 1,
+      "last_sequence_number": 17,
+      "head_hash": "3132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50",
+      "state": 3
+     }
+    ]
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000001000000000000000100000000000000113132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f5003",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "segment id 0",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": [
+     {
+      "segment_id": 0,
+      "last_sequence_number": 17,
+      "head_hash": "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+      "state": 1
+     }
+    ]
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f000000000100000000000000000000000000000011303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f01",
+   "refused_by": "out_of_range"
+  },
+  {
+   "name": "a repeated segment id",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": [
+     {
+      "segment_id": 1,
+      "last_sequence_number": 17,
+      "head_hash": "3132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50",
+      "state": 1
+     },
+     {
+      "segment_id": 1,
+      "last_sequence_number": 40,
+      "head_hash": "3132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50",
+      "state": 1
+     }
+    ]
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000002000000000000000100000000000000113132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f5001000000000000000100000000000000283132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f5001",
+   "refused_by": "duplicate"
+  },
+  {
+   "name": "segment heads out of order",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": [
+     {
+      "segment_id": 2,
+      "last_sequence_number": 17,
+      "head_hash": "32333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f5051",
+      "state": 1
+     },
+     {
+      "segment_id": 1,
+      "last_sequence_number": 40,
+      "head_hash": "3132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50",
+      "state": 1
+     }
+    ]
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f00000000020000000000000002000000000000001132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505101000000000000000100000000000000283132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f5001",
+   "refused_by": "wrong_order"
+  },
+  {
+   "name": "latest policy change with sequence number 0",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": {
+     "sequence_number": 0,
+     "entry_hash": "909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf"
+    },
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f010000000000000000909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf00000000",
+   "refused_by": "out_of_range"
+  },
+  {
+   "name": "last sequence number 0",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": [
+     {
+      "segment_id": 1,
+      "last_sequence_number": 0,
+      "head_hash": "3132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50",
+      "state": 1
+     }
+    ]
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000001000000000000000100000000000000003132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f5001",
+   "refused_by": "out_of_range"
+  },
+  {
+   "name": "last sequence number 0 in a flagged gap",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": [
+     {
+      "segment_id": 1,
+      "last_sequence_number": 0,
+      "head_hash": "3132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50",
+      "state": 2
+     }
+    ]
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000001000000000000000100000000000000003132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f5002",
+   "refused_by": "out_of_range"
+  },
+  {
+   "name": "two segments with the same last sequence number",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": [
+     {
+      "segment_id": 1,
+      "last_sequence_number": 17,
+      "head_hash": "3132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50",
+      "state": 1
+     },
+     {
+      "segment_id": 2,
+      "last_sequence_number": 17,
+      "head_hash": "32333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f5051",
+      "state": 1
+     }
+    ]
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000002000000000000000100000000000000113132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50010000000000000002000000000000001132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505101",
+   "refused_by": "last_number_not_rising"
+  },
+  {
+   "name": "a last sequence number below that of the flagged gap before it",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": [
+     {
+      "segment_id": 1,
+      "last_sequence_number": 17,
+      "head_hash": "3132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50",
+      "state": 2
+     },
+     {
+      "segment_id": 2,
+      "last_sequence_number": 16,
+      "head_hash": "32333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f5051",
+      "state": 1
+     }
+    ]
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000002000000000000000100000000000000113132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50020000000000000002000000000000001032333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505101",
+   "refused_by": "last_number_not_rising"
+  },
+  {
+   "name": "an empty floor",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f50000000000000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "a floor of 33 bytes",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "111111111111111111111111111111111",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f50000002131313131313131313131313131313131313131313131313131313131313131313100000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "a floor with a leading zero",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.02",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000004312e303200000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
+   "refused_by": "floor_form"
+  },
+  {
+   "name": "a floor of four integers",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2.3.4",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000007312e322e332e34606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
+   "refused_by": "floor_form"
+  },
+  {
+   "name": "a floor with an integer of 4,294,967,296",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.4294967296",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e300000000c312e34323934393637323936606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
+   "refused_by": "floor_form"
+  },
+  {
+   "name": "a floor that ends with a period",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2.",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000004312e322e606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
+   "refused_by": "floor_form"
+  },
+  {
+   "name": "a floor with a letter",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2b3",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000005312e326233606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
+   "refused_by": "floor_form"
+  },
+  {
+   "name": "a floor with a line feed at its end",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2\n",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000004312e320a606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
+   "refused_by": "floor_form"
+  },
+  {
+   "name": "a floor with a digit outside ASCII",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.\u0662",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000004312ed9a2606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
+   "refused_by": "floor_form"
+  },
+  {
+   "name": "4,097 segment heads, as values",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": "4,097 heads: segment id and last sequence number 1, 2 and so on, any head hash, state 1"
+   },
+   "refused_by": "over_count_cap"
+  },
+  {
+   "name": "4,097 segment heads, as bytes",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2.0",
+    "core_floor": "1.2",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": "4,097 heads: segment id and last sequence number 1, 2 and so on, any head hash, state 1"
+   },
+   "refused_by": "over_count_cap"
+  },
+  {
+   "name": "presence byte 0x02 before the latest policy change",
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f02000000000000002a909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf00000000",
+   "refused_by": "bad_presence_byte"
+  }
+ ],
+ "checks": {
+  "out_of_range": "The integer is outside the range of its field.",
+  "bad_enumeration": "The value is not in the table of its field.",
+  "bad_presence_byte": "The presence byte is neither 0x00 nor 0x01.",
+  "over_length_cap": "The length is over the cap of its field.",
+  "under_length_minimum": "The length is under the minimum of its field.",
+  "over_count_cap": "The count of elements is over the cap of the list.",
+  "duplicate": "An element of the list is repeated.",
+  "wrong_order": "The elements of the list are not in the recorded order.",
+  "floor_form": "The floor is not one to three integers of at most 4,294,967,295, with no leading zero.",
+  "last_number_not_rising": "A segment does not end after the segment before it."
+ },
+ "not_made": [
+  {
+   "name": "the unlock checks (an older anchor row put back, a missing or flagged segment)",
+   "reason": "They test what a running core does with its database, not the bytes of a layout."
+  }
+ ]
+}

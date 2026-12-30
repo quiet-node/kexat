@@ -1,0 +1,244 @@
+{
+ "note": "Every value in this file is made up for the test. None is or was a real key, secret, name or address.",
+ "sources": [
+  "ADR 0045, amendment of 2026-12-22 (byte layout of the TOTP seed record), item 6",
+  "RFC 4648, section 6"
+ ],
+ "vectors": [
+  {
+   "name": "plain form, 18 symbols",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJM"
+   },
+   "output": "4142434445464748494a4b"
+  },
+  {
+   "name": "lower case",
+   "inputs": {
+    "text": "ifbegrcfizduqskkjm"
+   },
+   "output": "4142434445464748494a4b"
+  },
+  {
+   "name": "mixed case",
+   "inputs": {
+    "text": "ifbegrcfiZDUQSKKJM"
+   },
+   "output": "4142434445464748494a4b"
+  },
+  {
+   "name": "spaces between groups",
+   "inputs": {
+    "text": "IFBE GRCF IZDU QSKK JM"
+   },
+   "output": "4142434445464748494a4b"
+  },
+  {
+   "name": "spaces at both ends",
+   "inputs": {
+    "text": "  IFBEGRCFIZDUQSKKJM "
+   },
+   "output": "4142434445464748494a4b"
+  },
+  {
+   "name": "exact padding",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJM======"
+   },
+   "output": "4142434445464748494a4b"
+  },
+  {
+   "name": "exact padding with spaces in it",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJM === ==="
+   },
+   "output": "4142434445464748494a4b"
+  },
+  {
+   "name": "16 symbols",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKK"
+   },
+   "output": "4142434445464748494a"
+  },
+  {
+   "name": "103 symbols",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2UKVLFOWCZLJNVYXK6L5QGCYTDMRSWMZ3INFVGW3DNNZXXA4LSON2HK5TXPB4XU634PV7H7AA"
+   },
+   "output": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80"
+  },
+  {
+   "name": "256 bytes, 103 symbols and 153 spaces",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2UKVLFOWCZLJNVYXK6L5QGCYTDMRSWMZ3INFVGW3DNNZXXA4LSON2HK5TXPB4XU634PV7H7AA                                                                                                                                                         "
+   },
+   "output": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80"
+  }
+ ],
+ "refusals": [
+  {
+   "name": "a hyphen",
+   "inputs": {
+    "text": "IFBE-GRCFIZDUQSKKJM"
+   },
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "a tab",
+   "inputs": {
+    "text": "IFBE\tGRCFIZDUQSKKJM"
+   },
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "a line feed at the end",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJM\n"
+   },
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "the digit 0",
+   "inputs": {
+    "text": "0FBEGRCFIZDUQSKKJM"
+   },
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "the digit 1",
+   "inputs": {
+    "text": "1FBEGRCFIZDUQSKKJM"
+   },
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "the digit 8",
+   "inputs": {
+    "text": "8FBEGRCFIZDUQSKKJM"
+   },
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "a letter outside ASCII",
+   "inputs": {
+    "text": "\u00c4FBEGRCFIZDUQSKKJM"
+   },
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "the dotless i, whose upper case is I",
+   "inputs": {
+    "text": "\u0131FBEGRCFIZDUQSKKJM"
+   },
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "a no-break space",
+   "inputs": {
+    "text": "IFBE\u00a0GRCFIZDUQSKKJM"
+   },
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "padding too short",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJM====="
+   },
+   "refused_by": "base32_padding"
+  },
+  {
+   "name": "padding too long",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJM======="
+   },
+   "refused_by": "base32_padding"
+  },
+  {
+   "name": "padding where none belongs",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKK========"
+   },
+   "refused_by": "base32_padding"
+  },
+  {
+   "name": "padding in the middle",
+   "inputs": {
+    "text": "IFBEGRCF=IZDUQSKKJM"
+   },
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "a final group of 1 symbol",
+   "inputs": {
+    "text": "AAAAAAAAAAAAAAAAA"
+   },
+   "refused_by": "base32_group"
+  },
+  {
+   "name": "a final group of 3 symbols",
+   "inputs": {
+    "text": "AAAAAAAAAAAAAAAAAAA"
+   },
+   "refused_by": "base32_group"
+  },
+  {
+   "name": "a final group of 6 symbols",
+   "inputs": {
+    "text": "AAAAAAAAAAAAAAAAAAAAAA"
+   },
+   "refused_by": "base32_group"
+  },
+  {
+   "name": "an unused bit that is not zero",
+   "inputs": {
+    "text": "AAAAAAAAAAAAAAAAAB"
+   },
+   "refused_by": "base32_unused_bits"
+  },
+  {
+   "name": "a result of 9 bytes",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSI"
+   },
+   "refused_by": "seed_length"
+  },
+  {
+   "name": "a result of 65 bytes",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2UKVLFOWCZLJNVYXK6L5QGCYTDMRSWMZ3INFVGW3DNNZXXA4LSON2HK5TXPB4XU634PV7H7AEB"
+   },
+   "refused_by": "seed_length"
+  },
+  {
+   "name": "an empty text",
+   "inputs": {
+    "text": ""
+   },
+   "refused_by": "seed_length"
+  },
+  {
+   "name": "spaces only",
+   "inputs": {
+    "text": "                "
+   },
+   "refused_by": "seed_length"
+  },
+  {
+   "name": "257 bytes, 103 symbols and 154 spaces",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2UKVLFOWCZLJNVYXK6L5QGCYTDMRSWMZ3INFVGW3DNNZXXA4LSON2HK5TXPB4XU634PV7H7AA                                                                                                                                                          "
+   },
+   "refused_by": "base32_length"
+  }
+ ],
+ "checks": {
+  "base32_length": "The text is longer than 256 bytes.",
+  "base32_character": "A character is outside the base32 alphabet.",
+  "base32_padding": "The padding is neither absent nor exactly that of RFC 4648.",
+  "base32_group": "The final group has 1, 3 or 6 symbols.",
+  "base32_unused_bits": "The unused bits of the final group are not all zero.",
+  "seed_length": "The seed is shorter than 10 or longer than 64 bytes."
+ },
+ "not_made": []
+}

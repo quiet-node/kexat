@@ -1,0 +1,733 @@
+{
+ "note": "Every value in this file is made up for the test. None is or was a real key, secret, name or address.",
+ "sources": [
+  "ADR 0045, amendment of 2026-12-22 (TOTP for 0.1), items 2, 4 and 9, and its corrections of the same date",
+  "ADR 0045, amendment of 2026-12-22 (byte layout of the TOTP seed record), item 5",
+  "RFC 2202 section 3, RFC 4226 appendix D and RFC 6238 appendix B. The values of RFC 6238 for SHA-256 and SHA-512 use the seed repeated to 32 and 64 bytes (erratum 2866), not the 20 bytes that its text names.",
+  "Implementation of the other codes: this program, over hmac and hashlib of CPython, first run with 3.14.4."
+ ],
+ "vectors": [
+  {
+   "name": "RFC 2202, HMAC-SHA-1 case 1",
+   "key": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+   "bytes": "4869205468657265",
+   "output": "b617318655057264e28bc0b6fb378c8ef146be00"
+  },
+  {
+   "name": "RFC 2202, HMAC-SHA-1 case 2",
+   "key": "4a656665",
+   "bytes": "7768617420646f2079612077616e7420666f72206e6f7468696e673f",
+   "output": "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79"
+  },
+  {
+   "name": "RFC 2202, HMAC-SHA-1 case 3",
+   "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "bytes": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+   "output": "125d7342b9ac11cd91a39af48aa17b4f63f175d3"
+  },
+  {
+   "name": "RFC 2202, HMAC-SHA-1 case 4",
+   "key": "0102030405060708090a0b0c0d0e0f10111213141516171819",
+   "bytes": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+   "output": "4c9007f4026250c6bc8414f9bf50c86c2d7235da"
+  },
+  {
+   "name": "RFC 2202, HMAC-SHA-1 case 5",
+   "key": "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c",
+   "bytes": "546573742057697468205472756e636174696f6e",
+   "output": "4c1a03424b55e07fe7f27be1d58bb9324a9a5a04"
+  },
+  {
+   "name": "RFC 2202, HMAC-SHA-1 case 6",
+   "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "bytes": "54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a65204b6579202d2048617368204b6579204669727374",
+   "output": "aa4ae5e15272d00e95705637ce8a3b55ed402112"
+  },
+  {
+   "name": "RFC 2202, HMAC-SHA-1 case 7",
+   "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "bytes": "54657374205573696e67204c6172676572205468616e20426c6f636b2d53697a65204b657920616e64204c6172676572205468616e204f6e6520426c6f636b2d53697a652044617461",
+   "output": "e8e99d0f45237d786d6bbaa7965c7808bbff1a91"
+  },
+  {
+   "name": "RFC 4226 appendix D, counter 0",
+   "key": "3132333435363738393031323334353637383930",
+   "bytes": "0000000000000000",
+   "code": "755224"
+  },
+  {
+   "name": "RFC 4226 appendix D, counter 1",
+   "key": "3132333435363738393031323334353637383930",
+   "bytes": "0000000000000001",
+   "code": "287082"
+  },
+  {
+   "name": "RFC 4226 appendix D, counter 2",
+   "key": "3132333435363738393031323334353637383930",
+   "bytes": "0000000000000002",
+   "code": "359152"
+  },
+  {
+   "name": "RFC 4226 appendix D, counter 3",
+   "key": "3132333435363738393031323334353637383930",
+   "bytes": "0000000000000003",
+   "code": "969429"
+  },
+  {
+   "name": "RFC 4226 appendix D, counter 4",
+   "key": "3132333435363738393031323334353637383930",
+   "bytes": "0000000000000004",
+   "code": "338314"
+  },
+  {
+   "name": "RFC 4226 appendix D, counter 5",
+   "key": "3132333435363738393031323334353637383930",
+   "bytes": "0000000000000005",
+   "code": "254676"
+  },
+  {
+   "name": "RFC 4226 appendix D, counter 6",
+   "key": "3132333435363738393031323334353637383930",
+   "bytes": "0000000000000006",
+   "code": "287922"
+  },
+  {
+   "name": "RFC 4226 appendix D, counter 7",
+   "key": "3132333435363738393031323334353637383930",
+   "bytes": "0000000000000007",
+   "code": "162583"
+  },
+  {
+   "name": "RFC 4226 appendix D, counter 8",
+   "key": "3132333435363738393031323334353637383930",
+   "bytes": "0000000000000008",
+   "code": "399871"
+  },
+  {
+   "name": "RFC 4226 appendix D, counter 9",
+   "key": "3132333435363738393031323334353637383930",
+   "bytes": "0000000000000009",
+   "code": "520489"
+  },
+  {
+   "name": "RFC 6238 appendix B, time 59, sha1",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 8,
+    "period": 30,
+    "seed": "3132333435363738393031323334353637383930",
+    "time": 59
+   },
+   "bytes": "0000000000000001",
+   "code": "94287082"
+  },
+  {
+   "name": "RFC 6238 appendix B, time 59, sha256",
+   "inputs": {
+    "algorithm": 2,
+    "digits": 8,
+    "period": 30,
+    "seed": "3132333435363738393031323334353637383930313233343536373839303132",
+    "time": 59
+   },
+   "bytes": "0000000000000001",
+   "code": "46119246"
+  },
+  {
+   "name": "RFC 6238 appendix B, time 59, sha512",
+   "inputs": {
+    "algorithm": 3,
+    "digits": 8,
+    "period": 30,
+    "seed": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+    "time": 59
+   },
+   "bytes": "0000000000000001",
+   "code": "90693936"
+  },
+  {
+   "name": "RFC 6238 appendix B, time 1111111109, sha1",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 8,
+    "period": 30,
+    "seed": "3132333435363738393031323334353637383930",
+    "time": 1111111109
+   },
+   "bytes": "00000000023523ec",
+   "code": "07081804"
+  },
+  {
+   "name": "RFC 6238 appendix B, time 1111111109, sha256",
+   "inputs": {
+    "algorithm": 2,
+    "digits": 8,
+    "period": 30,
+    "seed": "3132333435363738393031323334353637383930313233343536373839303132",
+    "time": 1111111109
+   },
+   "bytes": "00000000023523ec",
+   "code": "68084774"
+  },
+  {
+   "name": "RFC 6238 appendix B, time 1111111109, sha512",
+   "inputs": {
+    "algorithm": 3,
+    "digits": 8,
+    "period": 30,
+    "seed": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+    "time": 1111111109
+   },
+   "bytes": "00000000023523ec",
+   "code": "25091201"
+  },
+  {
+   "name": "RFC 6238 appendix B, time 1111111111, sha1",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 8,
+    "period": 30,
+    "seed": "3132333435363738393031323334353637383930",
+    "time": 1111111111
+   },
+   "bytes": "00000000023523ed",
+   "code": "14050471"
+  },
+  {
+   "name": "RFC 6238 appendix B, time 1111111111, sha256",
+   "inputs": {
+    "algorithm": 2,
+    "digits": 8,
+    "period": 30,
+    "seed": "3132333435363738393031323334353637383930313233343536373839303132",
+    "time": 1111111111
+   },
+   "bytes": "00000000023523ed",
+   "code": "67062674"
+  },
+  {
+   "name": "RFC 6238 appendix B, time 1111111111, sha512",
+   "inputs": {
+    "algorithm": 3,
+    "digits": 8,
+    "period": 30,
+    "seed": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+    "time": 1111111111
+   },
+   "bytes": "00000000023523ed",
+   "code": "99943326"
+  },
+  {
+   "name": "RFC 6238 appendix B, time 1234567890, sha1",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 8,
+    "period": 30,
+    "seed": "3132333435363738393031323334353637383930",
+    "time": 1234567890
+   },
+   "bytes": "000000000273ef07",
+   "code": "89005924"
+  },
+  {
+   "name": "RFC 6238 appendix B, time 1234567890, sha256",
+   "inputs": {
+    "algorithm": 2,
+    "digits": 8,
+    "period": 30,
+    "seed": "3132333435363738393031323334353637383930313233343536373839303132",
+    "time": 1234567890
+   },
+   "bytes": "000000000273ef07",
+   "code": "91819424"
+  },
+  {
+   "name": "RFC 6238 appendix B, time 1234567890, sha512",
+   "inputs": {
+    "algorithm": 3,
+    "digits": 8,
+    "period": 30,
+    "seed": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+    "time": 1234567890
+   },
+   "bytes": "000000000273ef07",
+   "code": "93441116"
+  },
+  {
+   "name": "RFC 6238 appendix B, time 2000000000, sha1",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 8,
+    "period": 30,
+    "seed": "3132333435363738393031323334353637383930",
+    "time": 2000000000
+   },
+   "bytes": "0000000003f940aa",
+   "code": "69279037"
+  },
+  {
+   "name": "RFC 6238 appendix B, time 2000000000, sha256",
+   "inputs": {
+    "algorithm": 2,
+    "digits": 8,
+    "period": 30,
+    "seed": "3132333435363738393031323334353637383930313233343536373839303132",
+    "time": 2000000000
+   },
+   "bytes": "0000000003f940aa",
+   "code": "90698825"
+  },
+  {
+   "name": "RFC 6238 appendix B, time 2000000000, sha512",
+   "inputs": {
+    "algorithm": 3,
+    "digits": 8,
+    "period": 30,
+    "seed": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+    "time": 2000000000
+   },
+   "bytes": "0000000003f940aa",
+   "code": "38618901"
+  },
+  {
+   "name": "RFC 6238 appendix B, time 20000000000, sha1",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 8,
+    "period": 30,
+    "seed": "3132333435363738393031323334353637383930",
+    "time": 20000000000
+   },
+   "bytes": "0000000027bc86aa",
+   "code": "65353130"
+  },
+  {
+   "name": "RFC 6238 appendix B, time 20000000000, sha256",
+   "inputs": {
+    "algorithm": 2,
+    "digits": 8,
+    "period": 30,
+    "seed": "3132333435363738393031323334353637383930313233343536373839303132",
+    "time": 20000000000
+   },
+   "bytes": "0000000027bc86aa",
+   "code": "77737706"
+  },
+  {
+   "name": "RFC 6238 appendix B, time 20000000000, sha512",
+   "inputs": {
+    "algorithm": 3,
+    "digits": 8,
+    "period": 30,
+    "seed": "31323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334",
+    "time": 20000000000
+   },
+   "bytes": "0000000027bc86aa",
+   "code": "47863826"
+  },
+  {
+   "name": "sha1, 6 digits, 30 seconds",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 1798588825
+   },
+   "bytes": "000000000392cf40",
+   "code": "922861"
+  },
+  {
+   "name": "sha1, 6 digits, 60 seconds",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 6,
+    "period": 60,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 1798588825
+   },
+   "bytes": "0000000001c967a0",
+   "code": "602217"
+  },
+  {
+   "name": "sha1, 7 digits, 30 seconds",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 7,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 1798588825
+   },
+   "bytes": "000000000392cf40",
+   "code": "8922861"
+  },
+  {
+   "name": "sha1, 7 digits, 60 seconds",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 7,
+    "period": 60,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 1798588825
+   },
+   "bytes": "0000000001c967a0",
+   "code": "8602217"
+  },
+  {
+   "name": "sha1, 8 digits, 30 seconds",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 8,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 1798588825
+   },
+   "bytes": "000000000392cf40",
+   "code": "98922861"
+  },
+  {
+   "name": "sha1, 8 digits, 60 seconds",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 8,
+    "period": 60,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 1798588825
+   },
+   "bytes": "0000000001c967a0",
+   "code": "38602217"
+  },
+  {
+   "name": "sha1, a seed of 10 bytes",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a",
+    "time": 1798588825
+   },
+   "bytes": "000000000392cf40",
+   "code": "686587"
+  },
+  {
+   "name": "sha1, a seed of 64 bytes",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80",
+    "time": 1798588825
+   },
+   "bytes": "000000000392cf40",
+   "code": "079264"
+  },
+  {
+   "name": "sha256, 6 digits, 30 seconds",
+   "inputs": {
+    "algorithm": 2,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 1798588825
+   },
+   "bytes": "000000000392cf40",
+   "code": "061913"
+  },
+  {
+   "name": "sha256, 6 digits, 60 seconds",
+   "inputs": {
+    "algorithm": 2,
+    "digits": 6,
+    "period": 60,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 1798588825
+   },
+   "bytes": "0000000001c967a0",
+   "code": "936047"
+  },
+  {
+   "name": "sha256, 7 digits, 30 seconds",
+   "inputs": {
+    "algorithm": 2,
+    "digits": 7,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 1798588825
+   },
+   "bytes": "000000000392cf40",
+   "code": "5061913"
+  },
+  {
+   "name": "sha256, 7 digits, 60 seconds",
+   "inputs": {
+    "algorithm": 2,
+    "digits": 7,
+    "period": 60,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 1798588825
+   },
+   "bytes": "0000000001c967a0",
+   "code": "3936047"
+  },
+  {
+   "name": "sha256, 8 digits, 30 seconds",
+   "inputs": {
+    "algorithm": 2,
+    "digits": 8,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 1798588825
+   },
+   "bytes": "000000000392cf40",
+   "code": "25061913"
+  },
+  {
+   "name": "sha256, 8 digits, 60 seconds",
+   "inputs": {
+    "algorithm": 2,
+    "digits": 8,
+    "period": 60,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 1798588825
+   },
+   "bytes": "0000000001c967a0",
+   "code": "03936047"
+  },
+  {
+   "name": "sha256, a seed of 10 bytes",
+   "inputs": {
+    "algorithm": 2,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a",
+    "time": 1798588825
+   },
+   "bytes": "000000000392cf40",
+   "code": "487212"
+  },
+  {
+   "name": "sha256, a seed of 64 bytes",
+   "inputs": {
+    "algorithm": 2,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80",
+    "time": 1798588825
+   },
+   "bytes": "000000000392cf40",
+   "code": "027577"
+  },
+  {
+   "name": "sha512, 6 digits, 30 seconds",
+   "inputs": {
+    "algorithm": 3,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 1798588825
+   },
+   "bytes": "000000000392cf40",
+   "code": "196863"
+  },
+  {
+   "name": "sha512, 6 digits, 60 seconds",
+   "inputs": {
+    "algorithm": 3,
+    "digits": 6,
+    "period": 60,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 1798588825
+   },
+   "bytes": "0000000001c967a0",
+   "code": "870277"
+  },
+  {
+   "name": "sha512, 7 digits, 30 seconds",
+   "inputs": {
+    "algorithm": 3,
+    "digits": 7,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 1798588825
+   },
+   "bytes": "000000000392cf40",
+   "code": "5196863"
+  },
+  {
+   "name": "sha512, 7 digits, 60 seconds",
+   "inputs": {
+    "algorithm": 3,
+    "digits": 7,
+    "period": 60,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 1798588825
+   },
+   "bytes": "0000000001c967a0",
+   "code": "7870277"
+  },
+  {
+   "name": "sha512, 8 digits, 30 seconds",
+   "inputs": {
+    "algorithm": 3,
+    "digits": 8,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 1798588825
+   },
+   "bytes": "000000000392cf40",
+   "code": "15196863"
+  },
+  {
+   "name": "sha512, 8 digits, 60 seconds",
+   "inputs": {
+    "algorithm": 3,
+    "digits": 8,
+    "period": 60,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 1798588825
+   },
+   "bytes": "0000000001c967a0",
+   "code": "87870277"
+  },
+  {
+   "name": "sha512, a seed of 10 bytes",
+   "inputs": {
+    "algorithm": 3,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a",
+    "time": 1798588825
+   },
+   "bytes": "000000000392cf40",
+   "code": "790127"
+  },
+  {
+   "name": "sha512, a seed of 64 bytes",
+   "inputs": {
+    "algorithm": 3,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80",
+    "time": 1798588825
+   },
+   "bytes": "000000000392cf40",
+   "code": "709006"
+  },
+  {
+   "name": "step boundary, 30 seconds, time 0",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 0
+   },
+   "bytes": "0000000000000000",
+   "code": "650423"
+  },
+  {
+   "name": "step boundary, 30 seconds, time 29",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 29
+   },
+   "bytes": "0000000000000000",
+   "code": "650423"
+  },
+  {
+   "name": "step boundary, 30 seconds, time 30",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 30
+   },
+   "bytes": "0000000000000001",
+   "code": "797827"
+  },
+  {
+   "name": "step boundary, 30 seconds, time 59",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 59
+   },
+   "bytes": "0000000000000001",
+   "code": "797827"
+  },
+  {
+   "name": "step boundary, 30 seconds, time 60",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 60
+   },
+   "bytes": "0000000000000002",
+   "code": "458263"
+  },
+  {
+   "name": "step boundary, 60 seconds, time 59",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 6,
+    "period": 60,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 59
+   },
+   "bytes": "0000000000000000",
+   "code": "650423"
+  },
+  {
+   "name": "step boundary, 60 seconds, time 60",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 6,
+    "period": 60,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 60
+   },
+   "bytes": "0000000000000001",
+   "code": "797827"
+  },
+  {
+   "name": "after 2038",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 2147483648
+   },
+   "bytes": "0000000004444444",
+   "code": "225724"
+  },
+  {
+   "name": "a counter over 32 bits",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 128849018880
+   },
+   "bytes": "0000000100000000",
+   "code": "200921"
+  }
+ ],
+ "refusals": [],
+ "checks": {},
+ "not_made": [
+  {
+   "name": "a code, or a refusal, at the greatest clock values such as 2^64 - 1",
+   "reason": "It waits for a text that gives the range of the clock (ADR 0045, TOTP amendment, item 5)."
+  }
+ ]
+}

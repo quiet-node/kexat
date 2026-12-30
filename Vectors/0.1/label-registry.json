@@ -1,0 +1,212 @@
+{
+ "note": "Every value in this file is made up for the test. None is or was a real key, secret, name or address.",
+ "sources": [
+  "ADR 0016, amendment of 2026-12-13, rules 2 and 3",
+  "ADR 0016, amendment of 2026-12-22, Decision 1"
+ ],
+ "vectors": [
+  {
+   "name": "anchor-mac/v1",
+   "bytes": "616e63686f722d6d61632f763100"
+  },
+  {
+   "name": "backup-age-identity/v1",
+   "bytes": "6261636b75702d6167652d6964656e746974792f763100"
+  },
+  {
+   "name": "backup-auth/v1",
+   "bytes": "6261636b75702d617574682f763100"
+  },
+  {
+   "name": "backup-delta/v1",
+   "bytes": "6261636b75702d64656c74612f763100"
+  },
+  {
+   "name": "backup-kval-wrap/v1",
+   "bytes": "6261636b75702d6b76616c2d777261702f763100"
+  },
+  {
+   "name": "backup-manifest/v1",
+   "bytes": "6261636b75702d6d616e69666573742f763100"
+  },
+  {
+   "name": "backup-name/v1",
+   "bytes": "6261636b75702d6e616d652f763100"
+  },
+  {
+   "name": "item-payload/v1",
+   "bytes": "6974656d2d7061796c6f61642f763100"
+  },
+  {
+   "name": "log-entry/v1",
+   "bytes": "6c6f672d656e7472792f763100"
+  },
+  {
+   "name": "op-digest/v1",
+   "bytes": "6f702d6469676573742f763100"
+  },
+  {
+   "name": "recovery-salt/v1",
+   "bytes": "7265636f766572792d73616c742f763100"
+  },
+  {
+   "name": "sqlcipher-key/v1",
+   "bytes": "73716c6369706865722d6b65792f763100"
+  },
+  {
+   "name": "vault/slot-D/v1",
+   "bytes": "7661756c742f736c6f742d442f763100"
+  },
+  {
+   "name": "break-glass-wrap/v1",
+   "bytes": "627265616b2d676c6173732d777261702f763100"
+  },
+  {
+   "name": "device-code-hpke/v1",
+   "bytes": "6465766963652d636f64652d68706b652f763100"
+  },
+  {
+   "name": "vault/slot-L/v1",
+   "bytes": "7661756c742f736c6f742d4c2f763100"
+  },
+  {
+   "name": "kval-wrap/v1",
+   "bytes": "6b76616c2d777261702f763100"
+  },
+  {
+   "name": "anchor-input/v1",
+   "bytes": "616e63686f722d696e7075742f763100"
+  },
+  {
+   "name": "policy-digest/v1",
+   "bytes": "706f6c6963792d6469676573742f763100"
+  },
+  {
+   "name": "backup-segment/v1",
+   "bytes": "6261636b75702d7365676d656e742f763100"
+  },
+  {
+   "name": "backup-name-delta/v1",
+   "bytes": "6261636b75702d6e616d652d64656c74612f763100"
+  },
+  {
+   "name": "backup-name-segment/v1",
+   "bytes": "6261636b75702d6e616d652d7365676d656e742f763100"
+  },
+  {
+   "name": "backup-superseded/v1",
+   "bytes": "6261636b75702d737570657273656465642f763100"
+  },
+  {
+   "name": "import-set/v1",
+   "bytes": "696d706f72742d7365742f763100"
+  },
+  {
+   "name": "update-manifest/v1",
+   "bytes": "7570646174652d6d616e69666573742f763100"
+  },
+  {
+   "name": "domain prefix of the approval statement, not a label",
+   "bytes": "5641554c542d415050524f56414c00"
+  },
+  {
+   "name": "a version that begins another version is no prefix after encoding",
+   "inputs": [
+    "x/v1",
+    "x/v10"
+   ],
+   "bytes": [
+    "782f763100",
+    "782f76313000"
+   ]
+  },
+  {
+   "name": "label of 64 bytes",
+   "inputs": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/v1",
+   "bytes": "787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878782f763100"
+  },
+  {
+   "name": "salt label of 63 bytes",
+   "inputs": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/v1",
+   "bytes": "7878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878782f763100"
+  }
+ ],
+ "refusals": [
+  {
+   "name": "label of 3 bytes",
+   "inputs": "/v1",
+   "bytes": "2f7631",
+   "refused_by": "label_length"
+  },
+  {
+   "name": "label of 65 bytes",
+   "inputs": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/v1",
+   "bytes": "78787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878782f7631",
+   "refused_by": "label_length"
+  },
+  {
+   "name": "no version suffix",
+   "inputs": "example",
+   "bytes": "6578616d706c65",
+   "refused_by": "label_form"
+  },
+  {
+   "name": "version 0",
+   "inputs": "example/v0",
+   "bytes": "6578616d706c652f7630",
+   "refused_by": "label_form"
+  },
+  {
+   "name": "version with a leading zero",
+   "inputs": "example/v01",
+   "bytes": "6578616d706c652f763031",
+   "refused_by": "label_form"
+  },
+  {
+   "name": "a space",
+   "inputs": "exam ple/v1",
+   "bytes": "6578616d20706c652f7631",
+   "refused_by": "label_form"
+  },
+  {
+   "name": "a character outside ASCII",
+   "inputs": "ex\u00e4mple/v1",
+   "bytes": "6578c3a46d706c652f7631",
+   "refused_by": "label_form"
+  },
+  {
+   "name": "a zero byte",
+   "inputs": "exam\u0000ple/v1",
+   "bytes": "6578616d00706c652f7631",
+   "refused_by": "label_form"
+  },
+  {
+   "name": "salt label of 64 bytes",
+   "inputs": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/v1",
+   "bytes": "787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878782f7631",
+   "refused_by": "label_length"
+  },
+  {
+   "name": "the same label twice",
+   "bytes": [
+    "782f763100",
+    "782f763100"
+   ],
+   "refused_by": "label_prefix"
+  },
+  {
+   "name": "labels without their terminator",
+   "bytes": [
+    "782f7631",
+    "782f763130"
+   ],
+   "refused_by": "label_prefix"
+  }
+ ],
+ "checks": {
+  "label_length": "The label is shorter than 4 bytes or longer than 64, or 63 for a salt label.",
+  "label_form": "The label has a character outside 0x21 to 0x7E or no version suffix of the right form.",
+  "label_prefix": "Two encoded labels are equal, or one begins another."
+ },
+ "not_made": []
+}
