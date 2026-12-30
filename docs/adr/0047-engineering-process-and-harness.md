@@ -685,7 +685,7 @@ Accepted by the maintainers (2026-12-30, PRD PD-183); it takes effect when the p
 - **Cryptography.** The advance ruling never reaches a blocking finding that a cryptography review record holds open. That finding is for the maintainers to rule on, after any round.
 - **What stays.** Every other condition of the merge rule, the maintainer-approval cases included. When Keel ends an earlier round `stopped`, a merge still needs a ruling of the maintainers for that pull request.
 
-**Detail from the CTO session.** A merge counts as unsafe while an open finding concerns cryptography, could expose a secret or a key, weaken a guard of AGENTS.md section 3 rule 3, lose data, or loosen a gate.
+**Detail from the CTO session.** A merge counts as unsafe while an open finding could expose a secret or a key, weaken a guard of AGENTS.md section 3 rule 3, lose data, or loosen a gate. The same holds for an open finding about cryptography, except one that the cryptography review record for this head commit names and rates as not blocking.
 
 **Proposed by the CTO session, in force only once the maintainers accept it.** A repeated round is left out of the count if the round before it was clean and the branch has since changed by a merge of `main` alone.
 
