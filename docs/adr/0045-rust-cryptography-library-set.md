@@ -689,6 +689,6 @@ Item 5 of the amendment of 2026-12-22 on TOTP refuses a clock that is out of ran
 - **Whole seconds.** A reading with a fraction is rounded down, toward the past, before the check. Half a second before 1970 is then second -1 and out of range.
 - **Refused with `clock_error`.** A reading before 1970, a reading that failed, and a reading that does not fit a u64. No code is made and no time step is guessed.
 - **No smaller limit.** A clock that is wrong but in range gives a wrong code, which the website refuses. A limit such as a latest year would not find that error and could refuse a right clock.
-- **Vectors.** Second 0 and the largest u64, each with both periods, give a code. Tests with a test clock, not vectors: a reading one second before 1970 and a failed reading are each refused, and no code leaves the core.
+- **Vectors.** Second 0 and the largest u64, each with both periods, give a code. Tests with a test clock, not vectors: a reading one second before 1970, one half a second before 1970 and a failed reading are each refused, and no code leaves the core; a reading of 59.5 seconds gives the code of second 59.
 
 No construction, key or guard changes, and no security claim is added.
