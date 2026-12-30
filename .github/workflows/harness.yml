@@ -661,11 +661,54 @@ jobs:
           git worktree add --quiet --detach "$RUNNER_TEMP/source" "$from"
           python3 -I "$RUNNER_TEMP/source/$SCRIPT" build "$MAIN" "$BASE" "$HEAD"
 
+  # The head commit of a pull request has a clean Keel round and, for class S3, a cryptography decision (ADR 0047 item 5). The job is red until then; review-record-rerun.yml runs it again when a record arrives. The script proves that a listed login posted the record, not that a review ran, so the CTO session still confirms each round.
+  review-record:
+    name: review record
+    needs: range
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Assert the python3 version
+        run: |
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
+          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
+          if sys.version_info[:2] < (major, minor):
+              print("::error::python3 is older than the minimum the harness scripts need.")
+              sys.exit(1)'
+      - name: Check the review record of the head commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+          SCRIPT: .github/scripts/check_review_record.py
+        run: |
+          if [ "$EVENT" != pull_request ]; then echo "Not a pull request: there is no review record to check."; exit 0; fi
+          git cat-file -e "$BASE^{commit}"
+          from="$BASE"
+          git cat-file -e "$BASE:$SCRIPT" 2>/dev/null || from="$HEAD"
+          echo "Running $SCRIPT as the commit $from has it. The base commit is $BASE; the head commit's copy runs only when the base has none (first introduction)."
+          git worktree add --quiet --detach "$RUNNER_TEMP/source" "$from"
+          python3 -I "$RUNNER_TEMP/source/$SCRIPT" "$NUMBER" "$BASE" "$HEAD"
+
   # The one check the branch ruleset on main requires (ADR 0047 item 1, PD-97; see the header). It always runs and passes only when every job it needs succeeded, so a failed, cancelled or skipped job fails it. The length test stops an empty result list from passing.
   required:
     name: required
     if: always()
-    needs: [range, harness-paths, commits, secrets, text-lint, pr-body, gate-evidence, workflows, file-modes, script-tests, experiment-tests, experiment-crates, experiment-crates-macos]
+    needs: [range, harness-paths, review-record, commits, secrets, text-lint, pr-body, gate-evidence, workflows, file-modes, script-tests, experiment-tests, experiment-crates, experiment-crates-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -674,4 +717,4 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 13 and all(. == "success")' <<< "$RESULTS"
+          jq -e 'length == 14 and all(. == "success")' <<< "$RESULTS"
