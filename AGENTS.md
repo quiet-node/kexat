@@ -52,7 +52,23 @@ These are not style. A change that breaks one is rejected, whatever else it does
 
 ## 4. Build and test commands
 
-Only the harness checks have commands today. Every other command (fast build check, tests, coverage, fuzzing, scans, supply-chain checks, builds) is TBD until milestone M1 creates the build (M0 holds the spikes and the harness, ADR 0047). Do not invent or guess commands; when M1 lands, add each exact command here and keep this section as the single list.
+The harness checks and the Rust checks of the workspace have commands today. Every other command (coverage, fuzzing, scans, supply-chain checks, release builds) is TBD until milestone M1 builds it (M0 holds the spikes and the harness, ADR 0047). Do not invent or guess commands; add each exact command here with the change that builds it and keep this section as the single list.
+
+Rust checks, with the toolchain that `rust-toolchain.toml` pins. The `rust` job of the harness workflow runs them on Linux and macOS:
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo build --workspace --locked
+cargo test --workspace --locked
+```
+
+Package check (ADR 0054, amendment of 2026-12-30, the package check). The `packages` job of the harness workflow runs it for the root workspace and for `fuzz/`, with the two tools at the versions and SHA-256 that the job names, and the `rust` job starts only after it is green. Before the `rust` job compiles anything, it compares `vendor/` with the published packages (the step "Compare vendor/ with the published packages"). `cargo-vet` needs the variable `CARGO` with the path of the pinned Cargo.
+
+```bash
+cargo-deny --manifest-path Cargo.toml --config deny.toml --locked check -D index-failure
+cargo-vet vet --manifest-path Cargo.toml --locked --store-path supply-chain
+```
 
 Harness checks (ADR 0047): tests of the CI check scripts, among them the harness-path one-concern check; local agent hook tests (need `jq` and `cargo`); CODEOWNERS and path-to-class consistency. The review-record check is not built. The script and Python tests of the code under `experiments/` have no local command: `.github/scripts/run_experiment_tests.py` finds them and runs them in CI, except the tests of macOS scripts that its list `NOT_RUN` names; it refuses every machine other than a GitHub-hosted runner (PD-152), and it runs no Rust test. The Rust tests of the F2/S-6 and SA/S-12 crates have no local command either: `.github/scripts/run_experiment_crates.py` fetches, builds and runs them in CI, only for a workspace whose lock file and record of the reading an entry in `.github/experiment-crates.toml` on `main` admits (ADR 0054, amendment of 2026-12-25). A green run is no spike result, no checked test vector and no evidence for the cryptography gate. The review of a new or changed test there checks every condition of the ADR 0042 amendment of 2026-12-25.
 
