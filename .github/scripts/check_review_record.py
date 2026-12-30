@@ -5,8 +5,9 @@ Usage: check_review_record.py PULL_REQUEST_NUMBER BASE HEAD, in a checkout that 
 
 It passes when the newest Keel round is clean for HEAD and its merge base and, for class S3 or once
 a cryptography decision was posted, the newest decision names HEAD and leaves no blocking finding
-open. A maintainer ruling to merge that names HEAD covers a stopped round or an open blocking
-finding. Only logins in review-allowlist.txt count, read from the commit this script comes from.
+open. A maintainer ruling to merge that names HEAD covers an open blocking finding, and a round that
+is not clean when Keel ended it stopped or at least six rounds were posted. Only logins in
+review-allowlist.txt count, read from the commit this script comes from.
 
 What it proves: a listed login posted such a record for this commit. It cannot prove that a review
 ran or who made the record, because all agent sessions share one login, and that login may also be
@@ -35,7 +36,9 @@ ROUND = re.compile(r"<!-- keel-review round=[1-9][0-9]* head=([0-9a-f]{40}) base
 STATEMENT, RECORD, RULING = "## Cryptography decision", "## Cryptography review record", "## Maintainer ruling to merge"
 NO_CRYPTOGRAPHY = "Decision: the change touches no cryptography."
 NO_FINDING = re.compile(r"- Blocking findings: none\.?( A blocking internal finding blocks build and release \(ADR 0042\)\.)?")
-COVERS_ROUND, COVERS_CRYPTOGRAPHY = "stopped review round", "open blocking cryptography finding"
+COVERS_ROUND, COVERS_CRYPTOGRAPHY = "review round that is not clean", "open blocking cryptography finding"
+# From this round on, the maintainers have ruled in advance (ADR 0047, amendment "at most six review rounds").
+LAST_ROUND = 6
 FIELDS = "{login: .user.login, body: (.body // \"\"), commit: .commit_id, state: .state, at: (.submitted_at // .created_at // \"\")}"
 
 
@@ -65,6 +68,7 @@ def problems(head, merge_base, derived, allowed, reviews, comments):
                    and ruling["at"] > item["at"] for ruling in comments)
 
     found = []
+    rounds = [item for item in reviews if ROUND.fullmatch(lines_of(item)[0])]
     latest = newest(reviews, lambda line: line.startswith(ROUND_START))
     marker = latest and ROUND.fullmatch(lines_of(latest)[0])
     if latest is None:
@@ -73,7 +77,7 @@ def problems(head, merge_base, derived, allowed, reviews, comments):
         found.append("the newest Keel round cannot be read or was dismissed")
     elif (marker[1], marker[2], latest["commit"]) != (head, merge_base, head):
         found.append("the newest Keel round is for another head commit or merge base")
-    elif marker[3] != "clean" and not (marker[3] == "stopped" and ruled(latest, COVERS_ROUND)):
+    elif marker[3] != "clean" and not ((marker[3] == "stopped" or len(rounds) >= LAST_ROUND) and ruled(latest, COVERS_ROUND)):
         found.append(f"the newest Keel round ended {marker[3]}")
 
     decision = newest(comments, lambda line: line.lower().startswith("## cryptography"))

@@ -180,6 +180,16 @@ class Ruling(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(len(problems([self.stopped], [item])), 1)
 
+    def test_a_ruling_covers_a_sixth_round_that_ended_not_clean(self):
+        """Keel starts at round 1 again after a clean round, so the sixth round of a pull request can end not_clean."""
+        rounds = [review(marker("not_clean" if number != 3 else "clean", number=number)) for number in (1, 2, 3, 1, 2, 3)]
+        rounds[-1] = review(marker("not_clean", number=3))
+        ruled = ruling([check.COVERS_ROUND])
+        self.assertEqual(problems(rounds, [ruled]), [])
+        self.assertEqual(len(problems(rounds)), 1)
+        self.assertEqual(len(problems(rounds[1:], [ruled])), 1)
+        self.assertEqual(len(problems([review(marker(), login="stranger")] + rounds[1:], [ruled])), 1)
+
     def test_a_ruling_replaces_no_missing_record(self):
         item = ruling([check.COVERS_ROUND, check.COVERS_CRYPTOGRAPHY])
         self.assertEqual(len(problems([], [item])), 1)
