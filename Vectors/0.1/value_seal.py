@@ -1,5 +1,7 @@
 """Vectors of the value seal and of the K_val wrap, up to the inputs of the AEAD (ADR 0013, ADR 0016)."""
 
+from typing import Any
+
 from codec import (
     U64, U64_MAX, Document, Enum, Identifier, Layout, Raw, Reader, Refused, Struct, described, made_up,
 )
@@ -47,6 +49,11 @@ def split_stored(stored: bytes) -> dict[str, bytes]:
     return parts | {"tag": reader.take(TAG_SIZE)}
 
 
+def seal_inputs(associated_data: bytes, plaintext: Any, key: bytes = made_up(0x20, KEY_SIZE)) -> dict[str, Any]:
+    """Return the four inputs of the cipher as they stand in a vector."""
+    return {"key": key.hex(), "nonce": NONCE.hex(), "associated_data": associated_data.hex(), "plaintext": plaintext}
+
+
 def check_plaintext(plaintext: bytes) -> None:
     """Refuse a plaintext that the seal does not take."""
     if len(plaintext) > PLAINTEXT_CAP:
@@ -88,18 +95,18 @@ def _seal() -> Document:
         document.refuse_values(f"a zero {name}", "zero_identifier", SEAL_AAD, values | {name: "00" * 16})
     for name, plaintext in (("3 bytes", b"abc"), ("no byte", b"")):
         document.record(
-            f"inputs of a seal of {name}", key=made_up(0x20, KEY_SIZE), nonce=NONCE, associated_data=aad,
-            plaintext=plaintext, stored_size=len(plaintext) + OVERHEAD,
+            f"inputs of a seal of {name}", inputs=seal_inputs(aad, plaintext.hex()),
+            stored_size=len(plaintext) + OVERHEAD,
         )
     check_plaintext(bytes(PLAINTEXT_CAP))
     document.record(
-        "inputs of a seal of 1,048,576 bytes", key=made_up(0x20, KEY_SIZE), nonce=NONCE, associated_data=aad,
-        plaintext=described("1,048,576 bytes 0x00.", bytes(PLAINTEXT_CAP)), stored_size=STORED_CAP,
+        "inputs of a seal of 1,048,576 bytes",
+        inputs=seal_inputs(aad, described("1,048,576 bytes 0x00.", bytes(PLAINTEXT_CAP))), stored_size=STORED_CAP,
     )
     over = bytes(PLAINTEXT_CAP + 1)
     document.refuse_call(
         "a plaintext of 1,048,577 bytes", "plaintext_cap", lambda: check_plaintext(over),
-        plaintext=described("1,048,577 bytes 0x00.", over),
+        inputs={"plaintext": described("1,048,577 bytes 0x00.", over)},
     )
     head = bytes([SEAL_FORMAT]) + NONCE
     for name, ciphertext in (("3 bytes", made_up(0x01, 3)), ("no byte", b"")):
@@ -157,8 +164,8 @@ def _wrap() -> Document:
     document.refuse_values("a zero vault id", "zero_identifier", WRAP_AAD, values | {"vault_id": "00" * 16})
     document.refuse_values("key epoch 0", "out_of_range", WRAP_AAD, values | {"key_epoch": 0})
     document.record(
-        "inputs of a wrap", key=made_up(0x60, KEY_SIZE), nonce=NONCE, associated_data=aad,
-        plaintext=made_up(0x20, KEY_SIZE), stored_size=WRAP_SIZE,
+        "inputs of a wrap", inputs=seal_inputs(aad, made_up(0x20, KEY_SIZE).hex(), made_up(0x60, KEY_SIZE)),
+        stored_size=WRAP_SIZE,
     )
     wrap = document.vector("parts of a stored wrap (ciphertext and tag are made up and do not verify)", WRAP, {
         "format_version": WRAP_VERSION, "nonce": NONCE.hex(), "ciphertext": made_up(0x01, KEY_SIZE).hex(),
