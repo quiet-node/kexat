@@ -89,6 +89,9 @@ class DocsOnlyTest(unittest.TestCase):
             ("readme of a package", lambda: self.write("crates/a/README.md", "new\n")),
             ("other file under docs", lambda: self.write("docs/c.png", "new\n")),
             ("similar folder", lambda: self.write("docsx/a.md", "new\n")),
+            ("test vectors", lambda: self.write("Vectors/a.md", "new\n")),
+            ("experiment", lambda: self.write("experiments/a/README.md", "new\n")),
+            ("docs folder under another", lambda: self.write("x/docs/a.md", "new\n")),
             ("format document", lambda: self.write("docs/format/vectors.md", "new\n")),
             ("line break in a name", lambda: self.write("docs/a.md\nsrc.rs", "new\n")),
             ("name that is too long", lambda: self.write(f"docs/{'a' * 100}/{'b' * 100}.md", "new\n")),
@@ -134,6 +137,19 @@ class DocsOnlyTest(unittest.TestCase):
         self.git("checkout", "-q", "--detach", self.base)
         self.write("src/lib.rs", "newer\n")
         self.assertEqual(self.answer(self.commit(), head), "docs_only=true\n")
+
+    def test_the_merged_result_is_judged_too(self):
+        """A document that the base moved off the list is no document once merged, and a change that conflicts with the base has no merged result."""
+        self.write("docs/a.md", "new\n")
+        head = self.commit()
+        for name, change in (
+            ("moved off the list", lambda: (self.root / "docs/a.md").rename(self.root / "src/a.txt")),
+            ("conflict", lambda: self.write("docs/a.md", "other\n")),
+        ):
+            with self.subTest(name):
+                self.git("checkout", "-q", "--detach", self.base)
+                change()
+                self.assertEqual(self.answer(self.commit(), head), "docs_only=false\n")
 
     def test_a_diff_that_cannot_be_read_runs_the_leg(self):
         """An unknown commit or an argument that is no commit hash gives false."""
