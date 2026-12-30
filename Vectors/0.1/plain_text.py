@@ -67,7 +67,7 @@ def _flat(fields: dict[str, Any]) -> dict[str, str]:
 
 
 def _written_out(entry: dict[str, Any], vectors: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """Return an entry that names another vector with all its inputs, and its bytes by their size and SHA-256."""
+    """Return an entry that names another vector with all its inputs, and its bytes, if any, as size and SHA-256."""
     inputs = entry.get("inputs", {})
     if "as_in_vector" not in inputs:
         return entry
@@ -86,10 +86,10 @@ def _is_plain(entry: dict[str, Any]) -> bool:
     return not shortened and entry["name"] not in JSON_ONLY and "code_point" not in entry.get("inputs", {})
 
 
-def plain_text(name: str, vectors: list[dict[str, Any]], refusals: list[dict[str, Any]]) -> str:
+def plain_text(name: str, entries: list[dict[str, Any]]) -> str:
     """Return the text form of the entries of `name`.json."""
-    by_name = {entry["name"]: entry for entry in vectors}
-    entries = [_written_out(entry, by_name) for entry in vectors + refusals]
+    vectors = {entry["name"]: entry for entry in entries if "refused_by" not in entry}
+    entries = [_written_out(entry, vectors) for entry in entries]
     plain = [entry for entry in entries if _is_plain(entry)]
     rows = [_flat(_fields(entry)) for entry in plain]
     with_layout = any("layout" in entry for entry in plain)
@@ -144,7 +144,7 @@ def prove_guards() -> None:
         {"name": "a tab in the name of a field", "inputs": {"a\tfield": 1}},
     ):
         try:
-            plain_text("guards", [{"name": "a vector", "inputs": {"size": 1}}], [entry])
+            plain_text("guards", [{"name": "a vector", "inputs": {"size": 1}}, entry])
         except ValueError:
             continue
         raise AssertionError(f"the text form takes {entry}")
