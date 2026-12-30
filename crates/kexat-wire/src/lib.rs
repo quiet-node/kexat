@@ -5,6 +5,8 @@
 #![forbid(unsafe_code)]
 
 mod reader;
+#[cfg(test)]
+mod vectors;
 mod writer;
 
 pub use reader::{DecodeError, Reader};
