@@ -26,6 +26,7 @@ LISTS = "third_party/ALLOWLIST.md"
 SETTINGS = ".cargo/config.toml"
 TOOLCHAIN = "rust-toolchain.toml"
 NOT_CHECKED = ("vendor", "experiments")
+CAP_BYTES = 8 << 20
 WAITING_TIME = {"registry": {"global-min-publish-age": "21 days"}}
 VENDORED = {"source": {"crates-io": {"replace-with": "vendored-sources"}, "vendored-sources": {"directory": "vendor"}}}
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?")
@@ -36,11 +37,24 @@ class CheckError(Exception):
     """The check cannot decide; the script exits 2."""
 
 
-def toml(root, name):
+def read(root, name):
+    """Return the text of a file up to the size cap."""
     try:
-        return tomllib.loads((root / name).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
+        with open(root / name, "rb") as file:
+            data = file.read(CAP_BYTES + 1)
+        if len(data) > CAP_BYTES:
+            raise CheckError(f"{name} is larger than {CAP_BYTES} bytes")
+        return data.decode("utf-8")
+    except (OSError, UnicodeDecodeError) as error:
         raise CheckError(f"{name} cannot be read") from error
+
+
+def toml(root, name):
+    """Return the table of a TOML file. Nesting that is too deep for the parser counts as a file that cannot be read."""
+    try:
+        return tomllib.loads(read(root, name))
+    except (tomllib.TOMLDecodeError, RecursionError) as error:
+        raise CheckError(f"{name} is not valid TOML") from error
 
 
 def rows(text, heading):
@@ -61,7 +75,7 @@ def packages(text, heading):
 
 
 def check_names(tracked, manifests):
-    """Settings files, toolchain files, manifests and lockfiles exist only where they are known. Letter case makes no difference, because macOS makes none."""
+    """Yield a line for each file with a name that is not allowed at its place. Settings files, toolchain files, manifests and lockfiles exist only where they are known. Letter case makes no difference, because macOS makes none."""
     for name in tracked:
         *folders, last = name.lower().split("/")
         if folders and name.split("/")[0] in NOT_CHECKED:
@@ -73,7 +87,7 @@ def check_names(tracked, manifests):
 
 
 def check_licences(root, text):
-    """The licence that the list records for a package that is never built is the one that its copy in vendor/ declares."""
+    """Yield a line for each package without this match: the licence that the list records for a package that is never built is the one that its copy in vendor/ declares."""
     for name, version, *cells in rows(text, "Never built"):
         copies = [toml(root, path)["package"] for path in (f"vendor/{name}/Cargo.toml", f"vendor/{name}-{version}/Cargo.toml") if (root / path).is_file()]
         if [copy.get("license") for copy in copies if copy.get("version") == version] != cells[3:4]:
@@ -81,6 +95,7 @@ def check_licences(root, text):
 
 
 def check_lockfile(root, name, own, allowed):
+    """Yield a line for each package that is neither Kexat's own nor one of crates.io with the version and checksum of a list."""
     for package in toml(root, name).get("package", []):
         key = package.get("name"), package.get("version")
         if "source" not in package:
@@ -93,7 +108,7 @@ def check_lockfile(root, name, own, allowed):
 
 def check(root, tracked):
     """Return one line for each broken rule."""
-    text = (root / LISTS).read_text(encoding="utf-8")
+    text = read(root, LISTS)
     own = {cells[0]: cells[1] for cells in rows(text, "Kexat")}
     product, never, test_only = (packages(text, heading) for heading in ("Product", "Never built", "Test only (fuzz)"))
     manifests = {"Cargo.toml", *(f"{folder}/Cargo.toml" for folder in own.values())}
@@ -118,6 +133,7 @@ def check(root, tracked):
 
 
 def main():
+    """Check the tracked files of the current folder, print the result and return the exit code."""
     try:
         listing = subprocess.run(["git", "ls-files", "-z"], check=True, capture_output=True, timeout=120).stdout
         found = check(Path.cwd(), [os.fsdecode(name) for name in listing.split(b"\0") if name])

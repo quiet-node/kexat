@@ -91,8 +91,6 @@ class Allowlist(unittest.TestCase):
         self.red("copied 1.0.0", {"Cargo.lock": lock + '[[package]]\nname = "copied"\nversion = "1.0.0"\n'})
         for source in ("git+https://example.org/x#1", "registry+https://example.org/index"):
             self.red("zeroize 1.8.1", {"Cargo.lock": lock.replace(CRATES, source, 1)})
-        with self.assertRaises(ca.CheckError):
-            self.problems({"Cargo.lock": None})
 
     def test_licences_of_packages_that_are_never_built(self):
         name = "vendor/wasm-x/Cargo.toml"
@@ -101,6 +99,15 @@ class Allowlist(unittest.TestCase):
         self.red("wasm-x 0.1.0", {name: GOOD[name].replace("0.1.0", "0.2.0")})
         self.red("wasm-x 0.1.0", {name: None})
         self.assertEqual(self.problems({name: None, "vendor/wasm-x-0.1.0/Cargo.toml": GOOD[name]}), [])
+
+    def test_a_file_that_cannot_be_read_stops_the_check(self):
+        for name in ("Cargo.lock", "third_party/ALLOWLIST.md"):
+            for text in (None, "x" * (ca.CAP_BYTES + 1)):
+                with self.assertRaises(ca.CheckError):
+                    self.problems({name: text})
+        for text in ("[[package]", "a = " + "[" * 100000):
+            with self.assertRaises(ca.CheckError):
+                self.problems({"Cargo.lock": text})
 
     def test_lists(self):
         for allow in ('["zeroize@1.8.1"]', '["zeroize@1.8.1", "libfuzzer-sys@0.4.10", "wasm-x@0.1.0"]', '["zeroize", "libfuzzer-sys@0.4.10"]', "[]"):
