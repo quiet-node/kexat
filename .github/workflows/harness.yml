@@ -700,7 +700,7 @@ jobs:
           cd "$RUNNER_TEMP/empty"
           for manifest in "$root/Cargo.toml" "$root/fuzz/Cargo.toml"; do
             if [ ! -e "$manifest" ]; then continue; fi
-            start "$RUNNER_TEMP/tools/cargo-deny" --manifest-path "$manifest" --config "$root/deny.toml" --locked check -D index-failure
+            start "$RUNNER_TEMP/tools/cargo-deny" --workspace --manifest-path "$manifest" --config "$root/deny.toml" --locked check -D index-failure
             start env CARGO="$cargo" "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
           done
 
@@ -731,7 +731,8 @@ jobs:
           CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh env CARGO_HOME="$published" cargo vendor --locked "$@" "$published/vendor" > "$published.log"
           diff -r --no-dereference "$published/vendor" vendor
           for crate in "$published"/registry/cache/*/*.crate; do
-            if tar -tzf "$crate" | grep -E '^[^/]+/.+/\.cargo-ok$'; then exit 1; fi
+            tar -tzf "$crate" > "$published.list"
+            if grep -E '^[^/]+/.+/\.cargo-ok$' "$published.list"; then exit 1; fi
           done
       - name: Refuse a package that is never built
         run: bash .github/scripts/start_cargo.sh cargo tree --workspace --locked --prefix none | python3 -I .github/scripts/check_allowlist.py build

@@ -68,7 +68,7 @@ The lint levels for the rules of sections 7.1 to 7.3 are in `[workspace.lints]` 
 Package check (ADR 0054, amendment of 2026-12-30, the package check). The `packages` job of the harness workflow runs it for the root workspace and for `fuzz/`, with the two tools at the versions and SHA-256 that the job names, and the `rust` job starts only after it is green. Before the `rust` job compiles anything, it compares `vendor/` with the published packages (the step "Compare vendor/ with the published packages"). `cargo-vet` needs the variable `CARGO` with the path of the pinned Cargo.
 
 ```bash
-cargo-deny --manifest-path Cargo.toml --config deny.toml --locked check -D index-failure
+cargo-deny --workspace --manifest-path Cargo.toml --config deny.toml --locked check -D index-failure
 cargo-vet vet --manifest-path Cargo.toml --locked --store-path supply-chain
 ```
 

@@ -81,6 +81,19 @@ class Allowlist(unittest.TestCase):
         self.red("crates/z/Cargo.lock", {"crates/z/Cargo.lock": ""})
         self.red("tools/cargo.toml", {"tools/cargo.toml": ""})
 
+    def test_code_from_other_folders(self):
+        """Code of a folder that is no package of Kexat is refused, however a manifest names it."""
+        own, name = "crates/kexat-types/Cargo.toml", "Cargo.toml"
+        for kind in ("dependencies.a", "dev-dependencies.a", "build-dependencies.a", "build_dependencies.a", "target.'cfg(unix)'.dependencies.a", "target.x86_64-apple-darwin.dev-dependencies.a"):
+            for folder in ("../../experiments/x", "../../vendor/y", "../kexat-types/../other", "/tmp/x"):
+                with self.subTest(kind=kind, folder=folder):
+                    self.red(f"{own}: it takes code from {folder}", {own: GOOD[own] + f'[{kind}]\npath = "{folder}"\n'})
+        self.red(f"{name}: it takes code from experiments/x", {name: GOOD[name] + '[workspace.dependencies]\na = { path = "experiments/x" }\n'})
+        for members in ('["crates/kexat-types", "experiments/x"]', '["crates/*"]'):
+            self.red(f"{name}: it takes code from ", {name: GOOD[name].replace('["crates/kexat-types"]', members)})
+        self.red(f"{name}: it takes code from experiments/x", {name: GOOD[name] + 'default-members = ["experiments/x"]\n'})
+        self.red(f"{own}: it is the manifest of another workspace", {own: GOOD[own] + "[workspace]\n"})
+
     def test_lockfiles(self):
         lock = GOOD["Cargo.lock"]
         self.red("syn 2.0.1", {"Cargo.lock": lock + package("syn", "2.0.1")})
@@ -110,9 +123,12 @@ class Allowlist(unittest.TestCase):
             for text in (None, "x" * (ca.CAP_BYTES + 1)):
                 with self.assertRaises(ca.CheckError):
                     self.problems({name: text})
-        for text in ("[[package]", "a = " + "[" * 100000):
+        hidden = GOOD["Cargo.lock"] + package("sqlcipher-src", "9.9.9").replace("[[package]]", "[root]")
+        for text in ("[[package]", "a = " + "[" * 100000, hidden):
             with self.assertRaises(ca.CheckError):
                 self.problems({"Cargo.lock": text})
+        with self.assertRaises(ca.CheckError):
+            self.build("a v1.0.0\n", {"Cargo.lock": hidden})
 
     def test_licences_of_packages_that_few_builds_bring_in(self):
         base = GOOD["crates/kexat-types/Cargo.toml"]

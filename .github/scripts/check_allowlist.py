@@ -65,6 +65,14 @@ def toml(root, name):
         raise CheckError(f"{name} is not valid TOML") from error
 
 
+def lock_packages(root, name):
+    """Return the packages of a lockfile. Cargo still reads a package from the old table `root`, so any other table than `package` stops the check."""
+    lock = toml(root, name)
+    if lock.keys() - {"version", "package"}:
+        raise CheckError(f"{name} holds more than a version and packages")
+    return lock.get("package", [])
+
+
 def rows(text, heading):
     """Return the cells of each row of the table under a heading, without the two rows at its top; none when there is no such heading."""
     section = re.search(rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", text, re.DOTALL | re.MULTILINE)
@@ -94,6 +102,28 @@ def check_names(tracked, manifests):
             yield f"{name}: no such file is allowed here"
 
 
+def folders_named(manifest):
+    """Yield each folder that a manifest takes code from: the members of its workspace and its path dependencies of every kind."""
+    workspace = manifest.get("workspace", {})
+    yield from workspace.get("members", []) + workspace.get("default-members", [])
+    for table in (manifest, workspace, *manifest.get("target", {}).values()):
+        for kind, dependencies in table.items():
+            if kind.replace("_", "-") in ("dependencies", "dev-dependencies", "build-dependencies"):
+                yield from (value["path"] for value in dependencies.values() if isinstance(value, dict) and "path" in value)
+
+
+def check_manifest(root, name, own):
+    """Yield a line for each thing in a manifest of Kexat that brings in code from elsewhere: a replaced package, a further workspace, or a folder that is not one of Kexat's own packages (ADR 0013, item 5)."""
+    manifest = toml(root, name)
+    if {"patch", "replace"} & manifest.keys():
+        yield f"{name}: it replaces a package"
+    if "workspace" in manifest and name not in ("Cargo.toml", "fuzz/Cargo.toml"):
+        yield f"{name}: it is the manifest of another workspace"
+    for folder in folders_named(manifest):
+        if os.path.normpath(os.path.join(os.path.dirname(name), folder)) not in own:
+            yield f"{name}: it takes code from {folder}, which is no package of Kexat"
+
+
 def check_licences(root, licences, locked):
     """Yield a line for each package of a lockfile whose copy in vendor/ does not declare the licence that its row records. A row that no lockfile lists yet has no copy."""
     for (name, version), licence in licences.items():
@@ -117,7 +147,7 @@ def check_build(root, tree):
         raise CheckError("cargo tree printed nothing")
     for lock in ("Cargo.lock", "fuzz/Cargo.lock"):
         if lock == "Cargo.lock" or (root / lock).exists():
-            for package in toml(root, lock).get("package", []):
+            for package in lock_packages(root, lock):
                 name, version, checksum = (package.get(key) for key in ("name", "version", "checksum"))
                 if name in SQLCIPHER and (version, checksum) != SQLCIPHER[name] and (checksum is None or never.get((name, version)) != checksum):
                     found.add(f"{lock}: {name} {version} has another version or checksum than ADR 0013 records")
@@ -147,8 +177,8 @@ def check(root, tracked):
     for name in sorted(manifests):
         if name not in tracked:
             found.append(f"{name}: {LISTS} names it, and it does not exist")
-        elif {"patch", "replace"} & toml(root, name).keys():
-            found.append(f"{name}: it replaces a package")
+        else:
+            found += check_manifest(root, name, own.values())
     if SETTINGS in tracked and toml(root, SETTINGS) not in (WAITING_TIME, WAITING_TIME | VENDORED):
         found.append(f"{SETTINGS}: it holds more or less than the waiting time and the source replacement of ADR 0013")
     toolchain = toml(root, TOOLCHAIN)
@@ -160,7 +190,7 @@ def check(root, tracked):
         locks["fuzz/Cargo.lock"] = product | never | test_only
     locked = set()
     for name, allowed in locks.items():
-        listed = toml(root, name).get("package", [])
+        listed = lock_packages(root, name)
         locked |= {(package.get("name"), package.get("version")) for package in listed}
         found += check_lockfile(name, listed, own, allowed)
     licences = {(cells[0], cells[1]): cells[5] for heading in LISTED for cells in rows(text, heading)}

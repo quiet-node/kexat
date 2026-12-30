@@ -195,7 +195,8 @@ RUST_JOB = """\
           CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh env CARGO_HOME="$published" cargo vendor --locked "$@" "$published/vendor" > "$published.log"
           diff -r --no-dereference "$published/vendor" vendor
           for crate in "$published"/registry/cache/*/*.crate; do
-            if tar -tzf "$crate" | grep -E '^[^/]+/.+/\\.cargo-ok$'; then exit 1; fi
+            tar -tzf "$crate" > "$published.list"
+            if grep -E '^[^/]+/.+/\\.cargo-ok$' "$published.list"; then exit 1; fi
           done
       - name: Refuse a package that is never built
         run: bash .github/scripts/start_cargo.sh cargo tree --workspace --locked --prefix none | python3 -I .github/scripts/check_allowlist.py build
