@@ -5,9 +5,9 @@
 # Keel round review, a cryptography decision and a maintainer ruling on a pull
 # request only when a login listed here posted it. A record from any other
 # account counts for nothing. The login may be the one that opened the pull
-# request: the project has one account, and the reviewers are fresh agents that
-# did not write the change. So the check shows that a clean record exists for
-# the head commit, not who made it.
+# request, because the project has one account. So the check shows that a listed
+# login posted a clean record, or a ruling, for the head commit. It does not
+# show who made it.
 #
 # CI reads this file from the base commit. A login listed here must also be in
 # project.owners of .claude/keel.toml.

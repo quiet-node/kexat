@@ -9,9 +9,11 @@ open. A maintainer ruling to merge that names HEAD covers an open blocking findi
 is not clean when Keel ended it stopped or at least six rounds were posted. Only logins in
 review-allowlist.txt count, read from the commit this script comes from.
 
-What it proves: a listed login posted such a record for this commit. It cannot prove that a review
-ran or who made the record, because all agent sessions share one login, and that login may also be
-the author's (ADR 0047, amendment "the review-record check"). It stops mistakes, not forgery.
+What it proves: a listed login posted such a record, or a ruling that covers what is not clean, for
+this commit. It cannot prove that a review ran or who made the record, because all agent sessions
+share one login, and that login may also be the author's. It stops mistakes, not forgery. It does
+not notice a decision that is missing below class S3 when none was ever posted (ADR 0047, amendment
+"the review-record check").
 
 Exit 0 passes, 1 refuses, 2 cannot decide.
 """

@@ -750,7 +750,7 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
-  # The head commit of a pull request has a clean Keel round and, for class S3, a cryptography decision (ADR 0047 item 5). The job is red until then; review-record-rerun.yml runs it again when a record arrives. The script proves that a listed login posted the record, not that a review ran, so the CTO session still confirms each round.
+  # The head commit of a pull request has a clean Keel round and, for class S3, a cryptography decision (ADR 0047 item 5). The job is red until then; review-record-rerun.yml runs it again when a record arrives. The script proves that a listed login posted the record, not that a review ran. A pull request that changes this file runs its own copy of this job, so a green result there proves nothing. The CTO session therefore still confirms each round (ADR 0047, amendment "the review-record check").
   review-record:
     name: review record
     needs: range
