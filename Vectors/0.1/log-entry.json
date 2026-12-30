@@ -345,6 +345,34 @@
    "sha256": "3a1cc101d3ef37461a73cb1140fccd99de65dc5b12174e89e8c7fac92f167887"
   },
   {
+   "name": "every number at the greatest value of its field",
+   "inputs": {
+    "previous_hash": "348df0b7dd794e4f01504f1f74562d273147c5426786fb69d589226f7a0991e9",
+    "layout_version": 1,
+    "sequence_number": 18446744073709551615,
+    "time": 18446744073709551615,
+    "program_label": "/made-up/agent",
+    "program_start_time": 18446744073709551615,
+    "audit_session_id": 4294967295,
+    "event_type": 1,
+    "item": "101112131415161718191a1b1c1d1e1f",
+    "version": 18446744073709551615,
+    "place": {
+     "host": "example.com",
+     "port": 65535
+    },
+    "reason_code": null,
+    "count": 18446744073709551615,
+    "first_time": 18446744073709551615,
+    "last_time": 18446744073709551615,
+    "approval_reference": "00000000000000000000000000000000",
+    "agent_text": ""
+   },
+   "bytes": "6c6f672d656e7472792f763100348df0b7dd794e4f01504f1f74562d273147c5426786fb69d589226f7a0991e901ffffffffffffffffffffffffffffffff010000000e2f6d6164652d75702f6167656e7401ffffffffffffffff0100000000ffffffff01101112131415161718191a1b1c1d1e1fffffffffffffffff0000000b6578616d706c652e636f6d0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ffff00ffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000",
+   "size": 434,
+   "sha256": "1be7a97b9af05169ea1d249e839597a89380bd03e4bdbbab0d00ba11f8c9d54f"
+  },
+  {
    "name": "a caller whose program cannot be read",
    "inputs": {
     "previous_hash": "348df0b7dd794e4f01504f1f74562d273147c5426786fb69d589226f7a0991e9",
@@ -511,6 +539,286 @@
    "bytes": "6c6f672d656e7472792f763100348df0b7dd794e4f01504f1f74562d273147c5426786fb69d589226f7a0991e9010000000000000007000000006b344987010000000e2f6d6164652d75702f6167656e7401000000006b3449440100000000000186a410000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001d0000000000000001000000006b344987000000006b3449870000000000000000000000000000000000000000",
    "size": 434,
    "sha256": "01a06574f9f6b6b9e7b261ab82eb28c62e49573869db5a68498c600cef73c995"
+  },
+  {
+   "name": "reason code 4",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 4
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "a6d471fe3f4c94c9c82d30c8f348a793750cc7bed17391e41976fa4a0f042a7b"
+   }
+  },
+  {
+   "name": "reason code 5",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 5
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "f8c4fd51f63cc6d90b959ae966742dceb2689862037be622790862a5de328024"
+   }
+  },
+  {
+   "name": "reason code 6",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 6
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "ce78613341d918cea41697050a478cdc1edf6cb2a2186a2f7bf47ab4d5002260"
+   }
+  },
+  {
+   "name": "reason code 7",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 7
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "bd07de4b0623449bb41ad4f1688d582ca5a4d5f42e7029a9174b4ea3816b9ed7"
+   }
+  },
+  {
+   "name": "reason code 8",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 8
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "40830141379427eb581e2ee54751080186f01351f2a8997a8591b75bf618b494"
+   }
+  },
+  {
+   "name": "reason code 9",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 9
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "b4d20f175baa21ea27ecd9a5702415f584e67f7deae2b3a50e5de5c1253bdb24"
+   }
+  },
+  {
+   "name": "reason code 10",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 10
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "2dc4264ea98d0e0bb2dca54621c9de4b7ec353acedae8312a9044d5818df2257"
+   }
+  },
+  {
+   "name": "reason code 11",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 11
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "4c3830f64bedc2bee9ed9a0a75e0d3a89e95ec4545ff34666c722f782cd867db"
+   }
+  },
+  {
+   "name": "reason code 12",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 12
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "2a13d21bf0d22eab306bde69bc58df7be6465cbaca4f0f9e3a3126210e6246e4"
+   }
+  },
+  {
+   "name": "reason code 13",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 13
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "fddf0fb1336ac400609b4ff71815df5ca9237e8b3b6d2fe49068adb0b3cb7b9d"
+   }
+  },
+  {
+   "name": "reason code 14",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 14
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "1beaacd919cf94f924878b50a482ff230d91a8379cec8e1be0fdbed699931b35"
+   }
+  },
+  {
+   "name": "reason code 15",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 15
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "b39c995d4677a14beb6dc5936b64411f3487c5ae291ff3ce9c49245815b9688d"
+   }
+  },
+  {
+   "name": "reason code 16",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 16
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "69463a97de215e762b7947fcf08773c30157ef4a9bc6cb01d10b2ec035887c8a"
+   }
+  },
+  {
+   "name": "reason code 17",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 17
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "29560e8d7f681d259e8271eae9558e3dcaf3cf708d236c0c31e799d097dcf34a"
+   }
+  },
+  {
+   "name": "reason code 18",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 18
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "6e338a73aa54253786a30f49f161f8c6b7540e088a16aa60a7883edc277ccd93"
+   }
+  },
+  {
+   "name": "reason code 19",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 19
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "6801754ad589fb8141480953166ded298377d583643b5b7b05682010a3b62e2d"
+   }
+  },
+  {
+   "name": "reason code 20",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 20
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "38429d94de2fa216676467c95621e06868ec199ec031f042ccfd3ade174edaa4"
+   }
+  },
+  {
+   "name": "reason code 21",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 21
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "aa1345b23cd128c8a7ae14c4ed95745a53536784a6325b6e0785a99ccbfe025a"
+   }
+  },
+  {
+   "name": "reason code 22",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 22
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "db5b8eb7074f542e740a4239e6345007bbda5c5d156568f46288b16bec29421d"
+   }
+  },
+  {
+   "name": "reason code 23",
+   "inputs": {
+    "as_in_vector": "event type 21",
+    "changed": {
+     "reason_code": 23
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "a67638c37d4387caba5ae775cfdec7240274c3f80e207f2f3223492154c86121"
+   }
   },
   {
    "name": "rule 17, host part of the place only: empty place",
@@ -2176,6 +2484,23 @@
  ],
  "refusals": [
   {
+   "name": "event type 1 with no program label",
+   "inputs": {
+    "as_in_vector": "event type 1",
+    "changed": {
+     "program_label": null,
+     "program_start_time": null,
+     "audit_session_id": null
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 400,
+    "sha256": "5e82fdbd133341c65a3fb7c7b56b3c12d5edc92ed7dcc247beacca0af0cf0839"
+   },
+   "refused_by": "caller_missing"
+  },
+  {
    "name": "event type 1 without item",
    "inputs": {
     "as_in_vector": "event type 1",
@@ -2224,6 +2549,23 @@
    "refused_by": "field_empty"
   },
   {
+   "name": "event type 2 with no program label",
+   "inputs": {
+    "as_in_vector": "event type 2",
+    "changed": {
+     "program_label": null,
+     "program_start_time": null,
+     "audit_session_id": null
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 400,
+    "sha256": "2ac72099e4e4f8fe40b96e5613dcea48b15c9ef2c374d27bfe041f734d1d7f0c"
+   },
+   "refused_by": "caller_missing"
+  },
+  {
    "name": "event type 2 without item",
    "inputs": {
     "as_in_vector": "event type 2",
@@ -2254,6 +2596,23 @@
    "refused_by": "field_empty"
   },
   {
+   "name": "event type 3 with no program label",
+   "inputs": {
+    "as_in_vector": "event type 3",
+    "changed": {
+     "program_label": null,
+     "program_start_time": null,
+     "audit_session_id": null
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 400,
+    "sha256": "1606abcda3c4f96c3363fce3f0e3bcdda2409a578b997e1f6a5d41f8cfc0eb48"
+   },
+   "refused_by": "caller_missing"
+  },
+  {
    "name": "event type 3 without item",
    "inputs": {
     "as_in_vector": "event type 3",
@@ -2282,6 +2641,23 @@
     "sha256": "d05b19f6b928caa088bd5c9071e2c00f8e865dc0e6a63a5c90c789a097c50890"
    },
    "refused_by": "field_empty"
+  },
+  {
+   "name": "event type 4 with no program label",
+   "inputs": {
+    "as_in_vector": "event type 4",
+    "changed": {
+     "program_label": null,
+     "program_start_time": null,
+     "audit_session_id": null
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 400,
+    "sha256": "970ab02e3e4cd632818c9b44cc41adfa5446ddf5ea881d82326918c013bae2ed"
+   },
+   "refused_by": "caller_missing"
   },
   {
    "name": "event type 4 without item",
@@ -2330,6 +2706,23 @@
    "refused_by": "count_not_one"
   },
   {
+   "name": "event type 5 with no program label",
+   "inputs": {
+    "as_in_vector": "event type 5",
+    "changed": {
+     "program_label": null,
+     "program_start_time": null,
+     "audit_session_id": null
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 400,
+    "sha256": "d4666990057cdef6e9073d9ed2a0358fc5dd527907d6df7e835b2d3d5d94d4cf"
+   },
+   "refused_by": "caller_missing"
+  },
+  {
    "name": "event type 5 without item",
    "inputs": {
     "as_in_vector": "event type 5",
@@ -2374,6 +2767,23 @@
     "sha256": "26de537d1b5fedd16b1e514c1931ab3a985bfcac3fff4eae224ad75c6f8a85b7"
    },
    "refused_by": "count_not_one"
+  },
+  {
+   "name": "event type 6 with no program label",
+   "inputs": {
+    "as_in_vector": "event type 6",
+    "changed": {
+     "program_label": null,
+     "program_start_time": null,
+     "audit_session_id": null
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 400,
+    "sha256": "d3cca09e3b1e072ed4ee78130019215d8662ba408f65cc5f7cc8d27623a53e56"
+   },
+   "refused_by": "caller_missing"
   },
   {
    "name": "event type 6 without item",
@@ -2422,6 +2832,23 @@
    "refused_by": "count_not_one"
   },
   {
+   "name": "event type 7 with no program label",
+   "inputs": {
+    "as_in_vector": "event type 7",
+    "changed": {
+     "program_label": null,
+     "program_start_time": null,
+     "audit_session_id": null
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 400,
+    "sha256": "ad71b4064fa7bd7830e1d6fc042f499a4d4be092c3e871274585426d049cd2eb"
+   },
+   "refused_by": "caller_missing"
+  },
+  {
    "name": "event type 7 without item",
    "inputs": {
     "as_in_vector": "event type 7",
@@ -2466,6 +2893,23 @@
     "sha256": "1d5206f81dc43282f734385ca7870fe7e9ef8b5bbcd39968330af83fe1e70707"
    },
    "refused_by": "count_not_one"
+  },
+  {
+   "name": "event type 8 with no program label",
+   "inputs": {
+    "as_in_vector": "event type 8",
+    "changed": {
+     "program_label": null,
+     "program_start_time": null,
+     "audit_session_id": null
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 400,
+    "sha256": "4808d598249fa811807900fb2efadb130d72f01aaca05944da5bb358ba4438db"
+   },
+   "refused_by": "caller_missing"
   },
   {
    "name": "event type 8 without item",
@@ -2514,6 +2958,23 @@
    "refused_by": "count_not_one"
   },
   {
+   "name": "event type 9 with no program label",
+   "inputs": {
+    "as_in_vector": "event type 9",
+    "changed": {
+     "program_label": null,
+     "program_start_time": null,
+     "audit_session_id": null
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 400,
+    "sha256": "6ab2d812bd7c7cdc1902e3b96b6c4b2144bbb46b5ed2a6bf6fafe98ee391d6f0"
+   },
+   "refused_by": "caller_missing"
+  },
+  {
    "name": "event type 9 without item",
    "inputs": {
     "as_in_vector": "event type 9",
@@ -2558,6 +3019,23 @@
     "sha256": "8157f7eb2b340a544da436e36d7cd7e542fe7a79598b070bd1b7dc842e8b4928"
    },
    "refused_by": "count_not_one"
+  },
+  {
+   "name": "event type 10 with no program label",
+   "inputs": {
+    "as_in_vector": "event type 10",
+    "changed": {
+     "program_label": null,
+     "program_start_time": null,
+     "audit_session_id": null
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 400,
+    "sha256": "d5d256b6f06b18b174c5a75900b48ace2cd8e8473fc9afc5b9c5d27b8dc09592"
+   },
+   "refused_by": "caller_missing"
   },
   {
    "name": "event type 10 without item",
@@ -3537,6 +4015,23 @@
    "refused_by": "count_not_one"
   },
   {
+   "name": "event type 39 with no program label",
+   "inputs": {
+    "as_in_vector": "event type 39",
+    "changed": {
+     "program_label": null,
+     "program_start_time": null,
+     "audit_session_id": null
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 400,
+    "sha256": "ae10efb5cd33a417de00ea4eb59ca3e5f1205b5d1595852796a5cabab9e348bd"
+   },
+   "refused_by": "caller_missing"
+  },
+  {
    "name": "event type 39 without item",
    "inputs": {
     "as_in_vector": "event type 39",
@@ -3565,6 +4060,23 @@
     "sha256": "9a19c4762e2e929a6ca828d8ccc5da40dcf89dbff31b3408af1f55ef22f5a5ef"
    },
    "refused_by": "field_empty"
+  },
+  {
+   "name": "event type 40 with no program label",
+   "inputs": {
+    "as_in_vector": "event type 40",
+    "changed": {
+     "program_label": null,
+     "program_start_time": null,
+     "audit_session_id": null
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 400,
+    "sha256": "ff8bfdfa1e851ab84751d8991dbcd7b61eaa03329da1f25535b4ee0fa03a6a49"
+   },
+   "refused_by": "caller_missing"
   },
   {
    "name": "event type 40 with item",
@@ -4182,22 +4694,54 @@
    "refused_by": "out_of_range"
   },
   {
-   "name": "count 1 with another first time",
+   "name": "reason code 24, without a settled meaning",
    "inputs": {
     "as_in_vector": "a refusal with every constant-shape field filled",
     "changed": {
-     "first_time": 1798588808
+     "reason_code": 24
     }
    },
    "bytes": {
     "rule": "The bytes of the named vector with the changed fields.",
     "size": 434,
-    "sha256": "6a754ab66ee4895584356dd34aa0cd806ad980e3eaac08cab160d42d27f9c351"
+    "sha256": "65e651edfd6d0de663bf39990ec4a529ccb462a0523c7a9d5e4984f194ecebea"
+   },
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "count 1 with a later first and last time",
+   "inputs": {
+    "as_in_vector": "a refusal with every constant-shape field filled",
+    "changed": {
+     "first_time": 1798588808,
+     "last_time": 1798588808
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "24c0ccd5d21de51d17307e258384ad254588663428aa1b41ae87136f3d07837b"
    },
    "refused_by": "times_differ"
   },
   {
-   "name": "count 1 with another last time",
+   "name": "count 1 with an earlier first and last time",
+   "inputs": {
+    "as_in_vector": "a refusal with every constant-shape field filled",
+    "changed": {
+     "first_time": 1798588806,
+     "last_time": 1798588806
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "4b9ebcc9a7c25e66760c4660d240e3a7c8cdfb077471b0d0f2054d0582746bba"
+   },
+   "refused_by": "times_differ"
+  },
+  {
+   "name": "count 1 with a later last time",
    "inputs": {
     "as_in_vector": "a refusal with every constant-shape field filled",
     "changed": {
@@ -4212,7 +4756,22 @@
    "refused_by": "times_differ"
   },
   {
-   "name": "count 2 with a time that is not the first time",
+   "name": "count 1 with an earlier last time",
+   "inputs": {
+    "as_in_vector": "a refusal with every constant-shape field filled",
+    "changed": {
+     "last_time": 1798588806
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "7fc48744b2caeff43677dee477736b8763513ab8e1808be3b37a1432b18cdc0b"
+   },
+   "refused_by": "times_differ"
+  },
+  {
+   "name": "count 2 with a time after the first time",
    "inputs": {
     "as_in_vector": "a refusal with every constant-shape field filled",
     "changed": {
@@ -4224,6 +4783,22 @@
     "rule": "The bytes of the named vector with the changed fields.",
     "size": 434,
     "sha256": "6d70ecb23092f6fdef43a785b0b92ae0e632cee80987a5717e6045d104badc31"
+   },
+   "refused_by": "times_differ"
+  },
+  {
+   "name": "count 2 with a time before the first time",
+   "inputs": {
+    "as_in_vector": "a refusal with every constant-shape field filled",
+    "changed": {
+     "count": 2,
+     "time": 1798588806
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of the named vector with the changed fields.",
+    "size": 434,
+    "sha256": "5932368a430964df9fb4d0ef72423f8c0150b9d0fc032bc0cc37224c17b21c4e"
    },
    "refused_by": "times_differ"
   },
@@ -4420,26 +4995,27 @@
    "refused_by": "out_of_range"
   },
   {
-   "name": "one request with no program label",
+   "name": "a program label of length 0 in an entry without a caller",
    "inputs": {
-    "as_in_vector": "event type 40",
+    "as_in_vector": "event type 27",
     "changed": {
-     "program_label": null
+     "program_label": ""
     }
    },
    "bytes": {
     "rule": "The bytes of the named vector with the changed fields.",
-    "size": 416,
-    "sha256": "6664e58a21aa4911e02f36c2cd5e1bd11a3e87b4cb66d087a2439fa396eb5f25"
+    "size": 404,
+    "sha256": "5958e4d6dfd18ad02b7eaf10826e1c617ef6858c0a96fbfbebdd23d7a248842f"
    },
-   "refused_by": "caller_missing"
+   "refused_by": "under_length_minimum"
   },
   {
    "name": "item id of zeros where an item exists (encoder only)",
    "inputs": {
     "as_in_vector": "a refusal with every constant-shape field filled",
     "changed": {
-     "item": "00000000000000000000000000000000"
+     "item": "00000000000000000000000000000000",
+     "version": null
     }
    },
    "refused_by": "zero_value"

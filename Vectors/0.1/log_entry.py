@@ -1,11 +1,11 @@
-"""Vectors of the log entry hash and of the chain (ADR 0014, amendments of 2026-12-22 to 2026-12-30)."""
+"""Vectors of the log entry hash and of the chain (ADR 0014, amendments of 2026-12-22 to 2026-12-28)."""
 
 from dataclasses import dataclass
 from typing import Any
 
 from codec import (
-    HASH_SIZE, U32_MAX, U64, Document, Enum, Layout, Optional, PaddedText, Raw, Refused, Struct, Text, ZeroWhenEmpty,
-    described, encoded_label, made_up, refusal_of, sha256,
+    HASH_SIZE, U32_MAX, U64, U64_MAX, Document, Enum, Layout, Optional, PaddedText, Raw, Refused, Struct, Text,
+    ZeroWhenEmpty, described, encoded_label, made_up, refusal_of, sha256,
 )
 
 LABEL = "log-entry/v1"
@@ -20,7 +20,8 @@ SMALLEST, LARGEST = 400, 2_564
 
 # 43 and 44 are assigned to nothing (note of 2026-12-30).
 EVENT_TYPES = frozenset({*range(1, 43), 45})
-REASON_CODES = range(1, 30)
+# 24 is refused as long as PRD OQ-169 is open, because its meaning rests on that ruling (note of 2026-12-30).
+REASON_CODES = frozenset(range(1, 30)) - {24}
 
 
 NO_PLACE = {"host": "", "port": 0}
@@ -181,7 +182,7 @@ def _add_chain(document: Document) -> list[dict[str, Any]]:
 
 
 def _add_accepted(document: Document, previous: str) -> None:
-    """Add the sizes at both ends, the split pair, two special entries, and one for each later reason code."""
+    """Add the sizes at both ends, the split pair, four special entries and the reason codes."""
     smallest = _add(document, "smallest input", _entry(previous, 7, 36, **NO_CALLER))
     longest_host = ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 61])
     largest = _add(document, "largest input: program label, host and agent text at their caps", _entry(
@@ -203,6 +204,10 @@ def _add_accepted(document: Document, previous: str) -> None:
     _add(document, "program label and agent text at their caps, in half as many characters", _entry(
         previous, 7, 21, reason_code=3, program_label="\u00e9" * (PROGRAM_CAP // 2),
         agent_text="\u00e9" * (AGENT_TEXT_CAP // 2)))
+    _add(document, "every number at the greatest value of its field", _entry(
+        previous, U64_MAX, 1, item=ITEM, version=U64_MAX, place={"host": "example.com", "port": PORT_MAX},
+        count=U64_MAX, time=U64_MAX, first_time=U64_MAX, last_time=U64_MAX, program_start_time=U64_MAX,
+        audit_session_id=U32_MAX))
     _add(document, "a caller whose program cannot be read", _entry(
         previous, 7, 21, reason_code=3, program_label="unknown program"))
     for reason, meaning, event_type, changed in (
@@ -214,6 +219,11 @@ def _add_accepted(document: Document, previous: str) -> None:
     ):
         _add(document, f"reason code {reason}: {meaning}", _entry(
             previous, 7, event_type, reason_code=reason, **changed))
+    refusal = _typed_entry(previous, 21)
+    for reason in range(4, 24):
+        changed = {"reason_code": reason}
+        document.record(f"reason code {reason}", inputs={"as_in_vector": "event type 21", "changed": changed},
+                        bytes=described(CHANGED, ENTRY.build(refusal | changed)))
 
 
 def _add_places(document: Document) -> None:
@@ -255,6 +265,8 @@ def _add_types(document: Document, previous: str) -> None:
                             bytes=described(CHANGED, ENTRY.build(entry | changed)))
         if rule.only_one:
             _refuse(document, f"{like} with count 2", "count_not_one", like, entry, merged)
+        if event_type in REQUEST_TYPES and "program_label" not in rule.filled:
+            _refuse(document, f"{like} with no program label", "caller_missing", like, entry, NO_CALLER)
         for name in rule.filled:
             # With a count of 2 the rule on the caller of one request does not hide the row of the table.
             changed = {name: _EMPTY[name]} | (merged if name == "program_label" else {})
@@ -294,9 +306,15 @@ def _add_refusals(document: Document, previous: str) -> None:
         ("reason code 30, one past the last", "bad_enumeration", {"reason_code": 30}),
         ("sequence number 0", "out_of_range", {"sequence_number": 0}),
         ("count 0", "out_of_range", {"count": 0}),
-        ("count 1 with another first time", "times_differ", {"first_time": START_OF_DAY + 8}),
-        ("count 1 with another last time", "times_differ", {"last_time": START_OF_DAY + 8}),
-        ("count 2 with a time that is not the first time", "times_differ", {"count": 2, "time": START_OF_DAY + 8}),
+        ("reason code 24, without a settled meaning", "bad_enumeration", {"reason_code": 24}),
+        ("count 1 with a later first and last time", "times_differ",
+         {"first_time": START_OF_DAY + 8, "last_time": START_OF_DAY + 8}),
+        ("count 1 with an earlier first and last time", "times_differ",
+         {"first_time": START_OF_DAY + 6, "last_time": START_OF_DAY + 6}),
+        ("count 1 with a later last time", "times_differ", {"last_time": START_OF_DAY + 8}),
+        ("count 1 with an earlier last time", "times_differ", {"last_time": START_OF_DAY + 6}),
+        ("count 2 with a time after the first time", "times_differ", {"count": 2, "time": START_OF_DAY + 8}),
+        ("count 2 with a time before the first time", "times_differ", {"count": 2, "time": START_OF_DAY + 6}),
         ("audit session id of 4,294,967,296", "out_of_range", {"audit_session_id": U32_MAX + 1}),
         ("version number with an empty item", "version_without_item", {"item": None}),
         ("approval reference that is not zero", "approval_reference", {"approval_reference": "00" * 15 + "01"}),
@@ -313,15 +331,18 @@ def _add_refusals(document: Document, previous: str) -> None:
         ("port 65,536", "out_of_range", {"place": {"host": "example.com", "port": PORT_MAX + 1}}),
     ):
         _refuse(document, name, check, like, filled, values)
-    _refuse(document, "one request with no program label", "caller_missing", "event type 40",
-            _typed_entry(previous, 40), {"program_label": None})
+    _refuse(document, "a program label of length 0 in an entry without a caller", "under_length_minimum",
+            "event type 27", _typed_entry(previous, 27), {"program_label": ""})
     # In the bytes a zero is the empty case, so where the table names no filled field only the encoder can refuse it.
     for name, base, entry, values in (
-        ("item id of zeros where an item exists", like, filled, {"item": bytes(16).hex()}),
+        ("item id of zeros where an item exists", like, filled,
+         {"item": bytes(16).hex(), "version": None}),
         ("version number 0 where a version exists", like, filled, {"version": 0}),
         ("reason code 0 where a reason exists", "event type 22", _typed_entry(previous, 22), {"reason_code": 0}),
     ):
         refused = entry | values
+        if refusal_of(lambda: ENTRY.read(ENTRY.pack(refused))):
+            raise AssertionError(f"{name}: the verifier refuses it too")
         document.refuse_call(f"{name} (encoder only)", "zero_value", lambda: ENTRY.build(refused),
                              inputs={"as_in_vector": base, "changed": values})
 
@@ -348,6 +369,12 @@ def _add_refusals(document: Document, previous: str) -> None:
     document.refuse_bytes("a byte after the last field", "trailing_bytes", ENTRY, text + b"\0")
 
 
+def check_stored_hash(data: bytes, stored: str) -> None:
+    """Refuse an entry whose stored hash is not the one of its input."""
+    if sha256(data).hex() != stored:
+        raise Refused("hash_differs")
+
+
 def check_chain(entries: list[bytes], head: str, last: int) -> None:
     """Refuse a chain that does not go on from `head` and `last`: the start of a log, or the segment before it."""
     for data in entries:
@@ -363,7 +390,11 @@ def _chain(chain: list[dict[str, Any]]) -> Document:
         "log-chain",
         ["ADR 0014, amendment of 2026-12-22 (byte layout), sections 2 and 5",
          "ADR 0014, amendment of 2026-12-27 (the restore entry and the first entry of the log), rules 2 and 3"],
-        {"broken_chain": "A previous hash or a sequence number does not follow from the entry or segment before."},
+        {
+            "broken_chain": "A previous hash or a sequence number does not follow from the entry or segment before.",
+            "hash_differs": "The stored hash of an entry is not the SHA-256 of its input.",
+        },
+        text_form=False,
     )
     data = [ENTRY.build(entry) for entry in chain]
     # The first segment of the chain holds five entries; the sixth opens the next one.
@@ -405,6 +436,11 @@ def _chain(chain: list[dict[str, Any]]) -> Document:
          closed),
     ):
         document.refuse_call(name, "broken_chain", lambda: check_chain(entries, **before), **shown(entries, before))
+    document.refuse_call(
+        "an entry whose stored hash belongs to another entry", "hash_differs",
+        lambda: check_stored_hash(data[0], entry_hash(chain[1])),
+        inputs={"entry": data[0].hex(), "stored_hash": entry_hash(chain[1])},
+    )
     return document
 
 
