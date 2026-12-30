@@ -1,0 +1,3 @@
+# Cargo leaves out versions younger than 21 days when it chooses new ones (ADR 0054, amendment of 2026-12-30, the package check, item 8). No other setting belongs here except the source replacement of ADR 0013 (item 9 there).
+[registry]
+global-min-publish-age = "21 days"
