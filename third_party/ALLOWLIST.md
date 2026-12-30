@@ -11,8 +11,8 @@
 
 ## Product
 
-| Package | Version | SHA-256 | Key or secret | Reason |
-|---|---|---|---|---|
+| Package | Version | SHA-256 | Key or secret | Reason | Declared licence |
+|---|---|---|---|---|---|
 
 ## Never built
 
@@ -21,5 +21,5 @@
 
 ## Test only (fuzz)
 
-| Package | Version | SHA-256 | Key or secret | Reason |
-|---|---|---|---|---|
+| Package | Version | SHA-256 | Key or secret | Reason | Declared licence |
+|---|---|---|---|---|---|

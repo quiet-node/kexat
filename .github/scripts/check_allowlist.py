@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Check which packages and package sources the repository names (ADR 0054, amendment of 2026-12-30, the package check, item 9; ADR 0013, amendment "conditions and checks for the SQLCipher pin", items 5 and 6).
 
-Usage, in the root folder of the checkout: check_allowlist.py
-
-It reads tracked files only and starts no Cargo. What only Cargo can answer is left to cargo-deny, and what a job can only see of itself to that job.
+Usage, in the root folder of the checkout:
+  check_allowlist.py            check the tracked files; no Cargo is started
+  check_allowlist.py build      read the output of `cargo tree --prefix none` for a build, and refuse a package that is never built
 
 Exit codes: 0 when every rule holds, 1 when one is broken, 2 when the check cannot decide (fail closed).
 """
@@ -23,6 +23,7 @@ from log_text import quoted  # noqa: E402
 
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 LISTS = "third_party/ALLOWLIST.md"
+LISTED = ("Product", "Never built", "Test only (fuzz)")
 SETTINGS = ".cargo/config.toml"
 TOOLCHAIN = "rust-toolchain.toml"
 NOT_CHECKED = ("vendor", "experiments")
@@ -31,6 +32,7 @@ WAITING_TIME = {"registry": {"global-min-publish-age": "21 days"}}
 VENDORED = {"source": {"crates-io": {"replace-with": "vendored-sources"}, "vendored-sources": {"directory": "vendor"}}}
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?")
 SHA256 = re.compile(r"[0-9a-f]{64}")
+TREE_LINE = re.compile(r"([A-Za-z0-9_-]+) v([0-9][0-9A-Za-z.+-]*)(?: \(.*\))*")
 
 
 class CheckError(Exception):
@@ -68,7 +70,7 @@ def packages(text, heading):
     """Return {(name, version): SHA-256} of one list."""
     found = {}
     for cells in rows(text, heading):
-        if len(cells) < 5 or not VERSION.fullmatch(cells[1]) or not SHA256.fullmatch(cells[2]) or tuple(cells[:2]) in found:
+        if len(cells) < 6 or not VERSION.fullmatch(cells[1]) or not SHA256.fullmatch(cells[2]) or tuple(cells[:2]) in found:
             raise CheckError(f"{LISTS}, {heading}: a row that cannot be read or stands there twice: {cells[0]}")
         found[cells[0], cells[1]] = cells[2]
     return found
@@ -86,19 +88,33 @@ def check_names(tracked, manifests):
             yield f"{name}: no such file is allowed here"
 
 
-def check_licences(root, text, locked):
-    """Yield a line for each package of a lockfile without this match: the licence that the list of packages that are never built records is the one that the copy in vendor/ declares. A row whose package no lockfile lists yet has no copy."""
-    for name, version, *cells in rows(text, "Never built"):
-        if (name, version) not in locked:
-            continue
-        copies = [toml(root, path)["package"] for path in (f"vendor/{name}/Cargo.toml", f"vendor/{name}-{version}/Cargo.toml") if (root / path).is_file()]
-        if [copy.get("license") for copy in copies if copy.get("version") == version] != cells[3:4]:
-            yield f"{name} {version}: its copy in vendor/ does not declare the licence of {LISTS}"
+def check_licences(root, licences, locked):
+    """Yield a line for each package of a lockfile whose copy in vendor/ does not declare the licence that its row records. A row that no lockfile lists yet has no copy."""
+    for (name, version), licence in licences.items():
+        if (name, version) in locked:
+            copies = [toml(root, path)["package"] for path in (f"vendor/{name}/Cargo.toml", f"vendor/{name}-{version}/Cargo.toml") if (root / path).is_file()]
+            if [copy.get("license") for copy in copies if copy.get("version") == version] != [licence]:
+                yield f"{name} {version}: its copy in vendor/ does not declare the licence of {LISTS}"
 
 
-def check_lockfile(name, packages, own, allowed):
+def check_build(root, tree):
+    """Return one line for each package of the list of packages that are never built in the output of `cargo tree` (ADR 0013, item 6). An empty or unknown output decides nothing."""
+    never, found = packages(read(root, LISTS), "Never built"), set()
+    lines = [line for line in tree.splitlines() if line]
+    for line in lines:
+        match = TREE_LINE.fullmatch(line)
+        if not match:
+            raise CheckError(f"a line that is not of cargo tree: {line}")
+        if match.groups() in never:
+            found.add(f"{match[1]} {match[2]}: it is never to be built, and this build needs it")
+    if not lines:
+        raise CheckError("cargo tree printed nothing")
+    return sorted(found)
+
+
+def check_lockfile(name, listed, own, allowed):
     """Yield a line for each package that is neither Kexat's own nor one of crates.io with the version and checksum of a list."""
-    for package in packages:
+    for package in listed:
         key = package.get("name"), package.get("version")
         if "source" not in package:
             fine = key[0] in own
@@ -112,9 +128,10 @@ def check(root, tracked):
     """Return one line for each broken rule."""
     text = read(root, LISTS)
     own = {cells[0]: cells[1] for cells in rows(text, "Kexat")}
-    product, never, test_only = (packages(text, heading) for heading in ("Product", "Never built", "Test only (fuzz)"))
+    product, never, test_only = (packages(text, heading) for heading in LISTED)
+    twice = [(name, version) for name, version in never if (name, version) in product | test_only]
     manifests = {"Cargo.toml", *(f"{folder}/Cargo.toml" for folder in own.values())}
-    found = list(check_names(tracked, manifests))
+    found = [*check_names(tracked, manifests), *(f"{name} {version}: it is in the tables Product and Never built, or Test only and Never built" for name, version in twice)]
     for name in sorted(manifests):
         if name not in tracked:
             found.append(f"{name}: {LISTS} names it, and it does not exist")
@@ -134,17 +151,21 @@ def check(root, tracked):
         listed = toml(root, name).get("package", [])
         locked |= {(package.get("name"), package.get("version")) for package in listed}
         found += check_lockfile(name, listed, own, allowed)
-    found += check_licences(root, text, locked)
-    if set(toml(root, "deny.toml").get("bans", {}).get("allow", [])) != {f"{name}@{version}" for name, version in product | test_only}:
-        found.append(f"deny.toml: `allow` is not the list of the versions in {LISTS} that may be built")
+    licences = {(cells[0], cells[1]): cells[5] for heading in LISTED for cells in rows(text, heading)}
+    found += check_licences(root, licences, locked)
     return found
 
 
 def main():
     """Check the tracked files of the current folder, print the result and return the exit code."""
     try:
-        listing = subprocess.run(["git", "ls-files", "-z"], check=True, capture_output=True, timeout=120).stdout
-        found = check(Path.cwd(), [os.fsdecode(name) for name in listing.split(b"\0") if name])
+        if sys.argv[1:] == ["build"]:
+            found = check_build(Path.cwd(), sys.stdin.read(CAP_BYTES))
+        elif sys.argv[1:]:
+            raise CheckError("usage: check_allowlist.py [build]")
+        else:
+            listing = subprocess.run(["git", "ls-files", "-z"], check=True, capture_output=True, timeout=120).stdout
+            found = check(Path.cwd(), [os.fsdecode(name) for name in listing.split(b"\0") if name])
     except (CheckError, OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"::error::{quoted(str(error))}")
         return 2

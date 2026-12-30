@@ -21,7 +21,7 @@ def package(name, version, source=CRATES, checksum=SUM):
 
 
 def table(heading, *rows):
-    return f"## {heading}\n\n| Package | Version | SHA-256 | Key or secret | Reason |\n|---|---|---|---|---|\n" + "".join(f"| `{n}` | {v} | `{s}` | no | x |\n" for n, v, s in rows) + "\n"
+    return f"## {heading}\n\n| Package | Version | SHA-256 | Key or secret | Reason | Declared licence |\n|---|---|---|---|---|---|\n" + "".join(f"| `{n}` | {v} | `{s}` | no | x | MIT |\n" for n, v, s in rows) + "\n"
 
 
 GOOD = {
@@ -32,13 +32,12 @@ GOOD = {
     "fuzz/Cargo.lock": "version = 4\n" + OWN + '[[package]]\nname = "kexat-fuzz"\nversion = "0.0.0"\n' + package("libfuzzer-sys", "0.4.10") + package("zeroize", "1.8.1"),
     "rust-toolchain.toml": '[toolchain]\nchannel = "1.100.1"\ncomponents = ["clippy"]\n',
     ".cargo/config.toml": WAIT + VENDOR,
-    "deny.toml": '[bans]\nallow = ["zeroize@1.8.1", "libfuzzer-sys@0.4.10"]\n',
     "third_party/ALLOWLIST.md": "## Kexat\n\n| Package | Folder |\n|---|---|\n| `kexat-types` | `crates/kexat-types` |\n| `kexat-fuzz` | `fuzz` |\n\n"
-    + table("Product", ("zeroize", "1.8.1", SUM)) + table("Never built", ("wasm-x", "0.1.0", SUM)).replace("| x |", "| x | MIT | none | y |") + table("Test only (fuzz)", ("libfuzzer-sys", "0.4.10", SUM)),
+    + table("Product", ("zeroize", "1.8.1", SUM)) + table("Never built", ("wasm-x", "0.1.0", SUM)) + table("Test only (fuzz)", ("libfuzzer-sys", "0.4.10", SUM)),
     "experiments/x/Cargo.toml": "[workspace]\n[patch.crates-io]\n",
     "experiments/x/.cargo/config.toml": "[net]\n",
     "vendor/y/rust-toolchain": "nightly",
-    "vendor/wasm-x/Cargo.toml": '[package]\nname = "wasm-x"\nversion = "0.1.0"\nlicense = "MIT"\n',
+    **{f"vendor/{name}/Cargo.toml": f'[package]\nname = "{name}"\nversion = "{version}"\nlicense = "MIT"\n' for name, version in (("wasm-x", "0.1.0"), ("zeroize", "1.8.1"), ("libfuzzer-sys", "0.4.10"))},
 }
 
 
@@ -63,7 +62,7 @@ class Allowlist(unittest.TestCase):
     def test_green_before_the_first_package(self):
         lists = "## Kexat\n\n| Package | Folder |\n|---|---|\n| `kexat-types` | `crates/kexat-types` |\n"
         gone = dict.fromkeys(("fuzz/Cargo.toml", "fuzz/Cargo.lock", ".cargo/config.toml"))
-        self.assertEqual(self.problems(gone | {"Cargo.lock": "version = 4\n" + OWN, "deny.toml": "[bans]\nallow = []\n", "third_party/ALLOWLIST.md": lists}), [])
+        self.assertEqual(self.problems(gone | {"Cargo.lock": "version = 4\n" + OWN, "third_party/ALLOWLIST.md": lists}), [])
 
     def test_settings_and_toolchain_files(self):
         for name in ("fuzz/.cargo/config.toml", "fuzz/.CARGO/config.toml", ".cargo/config", ".Cargo/Config.toml", "crates/.cargo/CONFIG", "fuzz/rust-toolchain.toml", "rust-toolchain", "crates/Rust-Toolchain"):
@@ -92,7 +91,8 @@ class Allowlist(unittest.TestCase):
         for source in ("git+https://example.org/x#1", "registry+https://example.org/index"):
             self.red("zeroize 1.8.1", {"Cargo.lock": lock.replace(CRATES, source, 1)})
 
-    def test_licences_of_packages_that_are_never_built(self):
+    def test_licences(self):
+        self.red("zeroize 1.8.1", {"vendor/zeroize/Cargo.toml": GOOD["vendor/zeroize/Cargo.toml"].replace("MIT", "GPL-3.0-only")})
         name = "vendor/wasm-x/Cargo.toml"
         self.red("wasm-x 0.1.0", {name: GOOD[name].replace("MIT", "GPL-3.0-only")})
         self.red("wasm-x 0.1.0", {name: GOOD[name].replace('license = "MIT"\n', "")})
@@ -114,9 +114,33 @@ class Allowlist(unittest.TestCase):
             with self.assertRaises(ca.CheckError):
                 self.problems({"Cargo.lock": text})
 
+    def test_licences_of_packages_that_few_builds_bring_in(self):
+        base = GOOD["crates/kexat-types/Cargo.toml"]
+        for section in ("dev-dependencies", "target.'cfg(fuzzing)'.dependencies"):
+            files = {
+                "crates/kexat-types/Cargo.toml": base + f'[{section}]\nrare = "=0.2.0"\n',
+                "Cargo.lock": GOOD["Cargo.lock"] + package("rare", "0.2.0"),
+                "vendor/rare/Cargo.toml": '[package]\nname = "rare"\nversion = "0.2.0"\nlicense = "MIT"\n',
+            }
+            files["third_party/ALLOWLIST.md"] = GOOD["third_party/ALLOWLIST.md"].replace("| `zeroize` | 1.8.1 |", f"| `rare` | 0.2.0 | `{SUM}` | no | x | MIT |\n| `zeroize` | 1.8.1 |")
+            with self.subTest(section):
+                self.assertEqual(self.problems(files), [])
+                self.red("rare 0.2.0: its copy in vendor/", files | {"vendor/rare/Cargo.toml": files["vendor/rare/Cargo.toml"].replace("MIT", "GPL-3.0-only")})
+                self.red("rare 0.2.0: its copy in vendor/", files | {"vendor/rare/Cargo.toml": None})
+
+    def test_packages_in_a_build(self):
+        with tempfile.TemporaryDirectory() as folder:
+            lists = Path(folder, "third_party", "ALLOWLIST.md")
+            lists.parent.mkdir()
+            lists.write_text(GOOD["third_party/ALLOWLIST.md"])
+            self.assertEqual(ca.check_build(Path(folder), "kexat-types v0.1.0 (/x/crates/kexat-types)\nzeroize v1.8.1\nwasm-x v0.2.0\n\n"), [])
+            self.assertEqual(len(ca.check_build(Path(folder), "zeroize v1.8.1\nwasm-x v0.1.0 (proc-macro)\n")), 1)
+            for text in ("", "error: no such target\n"):
+                with self.assertRaises(ca.CheckError):
+                    ca.check_build(Path(folder), text)
+
     def test_lists(self):
-        for allow in ('["zeroize@1.8.1"]', '["zeroize@1.8.1", "libfuzzer-sys@0.4.10", "wasm-x@0.1.0"]', '["zeroize", "libfuzzer-sys@0.4.10"]', "[]"):
-            self.red("deny.toml", {"deny.toml": f"[bans]\nallow = {allow}\n"})
+        self.red("zeroize 1.8.1: it is in the tables Product and Never built, or", {"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("wasm-x` | 0.1.0", "zeroize` | 1.8.1")})
         self.red("crates/kexat-types", {"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("`crates/kexat-types`", "`crates/other`")})
         with self.assertRaises(ca.CheckError):
             self.problems({"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("| 1.8.1 |", "| ^1.8 |")})
