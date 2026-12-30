@@ -60,7 +60,7 @@ The record also names faults in product code that the readers came across. They 
 - 12 packages are macro crates. Three of them read files, and only files of the package `age`.
 - Two of the 140 versions have an open security notice: `basic-toml` 0.1.10 and `smallvec` 1.16.6. See "Security notices".
 - No package is admitted on this record. Two readers read all build-time code of the set, as ADR 0044 asks for the packages of its two experiments; "How it was read" has the details.
-- Twelve packages hold compiled source files that a program wrote, `mime_guess` and `serde_core` only in part. Rule 5 of AGENTS.md section 3 does not allow them as it stands. How the rule is to be read for them is open with the maintainers, and these packages cannot be admitted before they decide.
+- Twelve packages hold compiled source files that a program wrote, `mime_guess` and `serde_core` only in part. ADR 0044, amendment of 2026-12-30 (PRD PD-176), allows such a file when the review record of that exact version names it, what wrote it and what was checked. That admits no package: each one still needs its own admission.
 
 ## Build scripts
 

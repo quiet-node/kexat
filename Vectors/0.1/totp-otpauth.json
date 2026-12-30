@@ -1,0 +1,533 @@
+{
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
+ "sources": [
+  "ADR 0045, amendment of 2026-12-22 (byte layout of the TOTP seed record), item 6 with its note of 2026-12-27"
+ ],
+ "vectors": [
+  {
+   "name": "Digits=8",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 8,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010108000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&Digits=8",
+   "address_bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255264469676974733d38"
+  },
+  {
+   "name": "every parameter",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 3,
+    "digits": 7,
+    "period": 60,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010307000000000000003c000000144142434445464748494a4b4c4d4e4f5051525354",
+   "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&algorithm=SHA512&digits=7&period=60&issuer=Example",
+   "address_bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b4249564555325526616c676f726974686d3d534841353132266469676974733d3726706572696f643d3630266973737565723d4578616d706c65"
+  },
+  {
+   "name": "capitals in the scheme and the type, and sha1",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "address": "OTPAUTH://ToTp/x?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&algorithm=sha1",
+   "address_bytes": "4f5450415554483a2f2f546f54702f783f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b4249564555325526616c676f726974686d3d73686131"
+  },
+  {
+   "name": "a trailing &",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&",
+   "address_bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b4249564555325526"
+  },
+  {
+   "name": "two & in a row",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "address": "otpauth://totp/Example:made-up@example.com?&&secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U",
+   "address_bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f26267365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255"
+  },
+  {
+   "name": "a piece without = and an unknown name",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&flag&issuer=Example",
+   "address_bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b4249564555325526666c6167266973737565723d4578616d706c65"
+  },
+  {
+   "name": "an empty label",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "address": "otpauth://totp/?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U",
+   "address_bytes": "6f7470617574683a2f2f746f74702f3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255"
+  },
+  {
+   "name": "no algorithm, digits and period",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U",
+   "address_bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255"
+  },
+  {
+   "name": "a second ? in a value",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&note=a?b",
+   "address_bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255266e6f74653d613f62"
+  },
+  {
+   "name": "a second = in a value",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&note=a=b",
+   "address_bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255266e6f74653d613d62"
+  },
+  {
+   "name": "an address of 4,096 bytes",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&note=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "address_bytes": {
+    "rule": "The UTF-8 bytes of the address.",
+    "size": 4096,
+    "sha256": "be286616ec6889878b7efe842b51a201f6ad9f73901fecfe48813c48b8ce2e8e"
+   }
+  },
+  {
+   "name": "103 symbols and 153 spaces as %20",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80"
+   },
+   "bytes": "010106000000000000001e000000404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80",
+   "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2UKVLFOWCZLJNVYXK6L5QGCYTDMRSWMZ3INFVGW3DNNZXXA4LSON2HK5TXPB4XU634PV7H7AA%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20",
+   "address_bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b424956455532554b564c464f57435a4c4a4e5659584b364c355147435954444d5253574d5a33494e4656475733444e4e5a585841344c534f4e32484b355458504234585536333450563748374141253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230"
+  },
+  {
+   "name": "exact padding as %3D",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b"
+   },
+   "bytes": "010106000000000000001e0000000b4142434445464748494a4b",
+   "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJM%3D%3D%3D%3D%3D%3D",
+   "address_bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4d253344253344253344253344253344253344"
+  },
+  {
+   "name": "%26 in the value of an unknown name",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&issuer=A%26digits=8",
+   "address_bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255266973737565723d412532366469676974733d38"
+  },
+  {
+   "name": "a name in percent-encoding",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "address": "otpauth://totp/Example:made-up@example.com?%73ecret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U",
+   "address_bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f25373365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255"
+  },
+  {
+   "name": "a label that is no valid percent-encoding",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "address": "otpauth://totp/100%?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U",
+   "address_bytes": "6f7470617574683a2f2f746f74702f313030253f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255"
+  }
+ ],
+ "refusals": [
+  {
+   "name": "secret and Secret",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&Secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255265365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255",
+   "refused_by": "repeated_name"
+  },
+  {
+   "name": "secret and %73ecret",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&%73ecret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b424956455532552625373365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255",
+   "refused_by": "repeated_name"
+  },
+  {
+   "name": "secret twice",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255267365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255",
+   "refused_by": "repeated_name"
+  },
+  {
+   "name": "algorithm twice",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&algorithm=SHA1&algorithm=SHA1"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b4249564555325526616c676f726974686d3d5348413126616c676f726974686d3d53484131",
+   "refused_by": "repeated_name"
+  },
+  {
+   "name": "digits twice",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&digits=6&digits=6"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255266469676974733d36266469676974733d36",
+   "refused_by": "repeated_name"
+  },
+  {
+   "name": "period twice",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&period=30&period=30"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b4249564555325526706572696f643d333026706572696f643d3330",
+   "refused_by": "repeated_name"
+  },
+  {
+   "name": "an unknown name twice",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&issuer=A&issuer=A"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255266973737565723d41266973737565723d41",
+   "refused_by": "repeated_name"
+  },
+  {
+   "name": "an unknown name twice in another letter case",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&issuer=A&Issuer=B"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255266973737565723d41264973737565723d42",
+   "refused_by": "repeated_name"
+  },
+  {
+   "name": "a + in the secret",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U+"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b424956455532552b",
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "an address of 4,097 bytes",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&note=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "bytes": {
+    "rule": "The UTF-8 bytes of the address.",
+    "size": 4097,
+    "sha256": "9c8c6e6e55fd328a66d3705b910883f29398e79f096b9cd149e65d610c9dfa0b"
+   },
+   "refused_by": "address_length"
+  },
+  {
+   "name": "an address of 4,097 bytes in 4,096 characters",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&note=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u00e9"
+   },
+   "bytes": {
+    "rule": "The UTF-8 bytes of the address.",
+    "size": 4097,
+    "sha256": "d31c786655181d9e1a674224ced21e415124edca110a41a7e6e93fbfb8614e06"
+   },
+   "refused_by": "address_length"
+  },
+  {
+   "name": "another scheme",
+   "inputs": {
+    "address": "https://totp/x?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U"
+   },
+   "bytes": "68747470733a2f2f746f74702f783f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255",
+   "refused_by": "address_form"
+  },
+  {
+   "name": "hotp",
+   "inputs": {
+    "address": "otpauth://hotp/x?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&counter=1"
+   },
+   "bytes": "6f7470617574683a2f2f686f74702f783f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b4249564555325526636f756e7465723d31",
+   "refused_by": "address_form"
+  },
+  {
+   "name": "another type",
+   "inputs": {
+    "address": "otpauth://totpx/x?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U"
+   },
+   "bytes": "6f7470617574683a2f2f746f7470782f783f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255",
+   "refused_by": "address_form"
+  },
+  {
+   "name": "no slash after totp",
+   "inputs": {
+    "address": "otpauth://totp?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U"
+   },
+   "bytes": "6f7470617574683a2f2f746f74703f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255",
+   "refused_by": "address_form"
+  },
+  {
+   "name": "a fragment",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&note=a#x"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255266e6f74653d612378",
+   "refused_by": "fragment"
+  },
+  {
+   "name": "a # in the label",
+   "inputs": {
+    "address": "otpauth://totp/a#b?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f6123623f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255",
+   "refused_by": "fragment"
+  },
+  {
+   "name": "no ?",
+   "inputs": {
+    "address": "otpauth://totp/x"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f78",
+   "refused_by": "no_parameters"
+  },
+  {
+   "name": "nothing after ?",
+   "inputs": {
+    "address": "otpauth://totp/x?"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f783f",
+   "refused_by": "no_parameters"
+  },
+  {
+   "name": "no secret",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?digits=6"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f6469676974733d36",
+   "refused_by": "no_secret"
+  },
+  {
+   "name": "an unknown algorithm",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&algorithm=MD5"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b4249564555325526616c676f726974686d3d4d4435",
+   "refused_by": "algorithm"
+  },
+  {
+   "name": "an empty algorithm",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&algorithm="
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b4249564555325526616c676f726974686d3d",
+   "refused_by": "algorithm"
+  },
+  {
+   "name": "digits of 5",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&digits=5"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255266469676974733d35",
+   "refused_by": "digits"
+  },
+  {
+   "name": "digits of 06",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&digits=06"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255266469676974733d3036",
+   "refused_by": "digits"
+  },
+  {
+   "name": "empty digits",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&digits="
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255266469676974733d",
+   "refused_by": "digits"
+  },
+  {
+   "name": "digits without =",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&digits"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b4249564555325526646967697473",
+   "refused_by": "digits"
+  },
+  {
+   "name": "period of 29",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&period=29"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b4249564555325526706572696f643d3239",
+   "refused_by": "period"
+  },
+  {
+   "name": "period of 030",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&period=030"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b4249564555325526706572696f643d303330",
+   "refused_by": "period"
+  },
+  {
+   "name": "empty period",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&period="
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b4249564555325526706572696f643d",
+   "refused_by": "period"
+  },
+  {
+   "name": "a percent sign with one digit",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&note=%4"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255266e6f74653d2534",
+   "refused_by": "percent_encoding"
+  },
+  {
+   "name": "a percent sign with one digit and another character",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&note=%4g"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255266e6f74653d253467",
+   "refused_by": "percent_encoding"
+  },
+  {
+   "name": "a percent sign with no digit",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&note=%"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255266e6f74653d25",
+   "refused_by": "percent_encoding"
+  },
+  {
+   "name": "a value that is not valid UTF-8",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U&note=%C3%28"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b42495645553255266e6f74653d254333253238",
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "%2541 in place of a symbol",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=%2541FBEGRCFIZDUQSKKJNGE2TSPKBIVEU2U"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d253235343146424547524346495a445551534b4b4a4e4745325453504b42495645553255",
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "103 symbols and 154 spaces",
+   "inputs": {
+    "address": "otpauth://totp/Example:made-up@example.com?secret=IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2UKVLFOWCZLJNVYXK6L5QGCYTDMRSWMZ3INFVGW3DNNZXXA4LSON2HK5TXPB4XU634PV7H7AA%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20"
+   },
+   "bytes": "6f7470617574683a2f2f746f74702f4578616d706c653a6d6164652d7570406578616d706c652e636f6d3f7365637265743d4946424547524346495a445551534b4b4a4e4745325453504b424956455532554b564c464f57435a4c4a4e5659584b364c355147435954444d5253574d5a33494e4656475733444e4e5a585841344c534f4e32484b355458504234585536333450563748374141253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230253230",
+   "refused_by": "base32_length"
+  },
+  {
+   "name": "a surrogate, which has no UTF-8 bytes",
+   "inputs": {
+    "code_point": "U+D800"
+   },
+   "refused_by": "not_utf8"
+  }
+ ],
+ "checks": {
+  "not_utf8": "The bytes of a text are not valid UTF-8.",
+  "address_length": "The address is longer than 4,096 bytes.",
+  "address_form": "The address does not begin with otpauth://totp/.",
+  "fragment": "The address holds a #.",
+  "no_parameters": "The address has no parameters.",
+  "percent_encoding": "A percent sign is not followed by two hexadecimal digits.",
+  "repeated_name": "A parameter name is present twice.",
+  "no_secret": "The parameter secret is missing.",
+  "algorithm": "The algorithm is not SHA1, SHA256 or SHA512.",
+  "digits": "The digit count is not 6, 7 or 8.",
+  "period": "The period is not 30 or 60.",
+  "base32_length": "The secret is longer than 256 bytes after percent-decoding.",
+  "base32_character": "A character of the secret is outside the base32 alphabet."
+ },
+ "not_made": []
+}
