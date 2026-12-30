@@ -9,7 +9,7 @@ Other experiments are to run on macOS machines that GitHub hosts. Before they do
 - **Qualified ID (the ID of record, with its slash):** SA/S-32
 - **Aliases:** none
 - **Row type:** Decides
-- **Plan reference:** IMPLEMENTATION_PLAN section 2, row line 278 at the commit `e26defb0` of the plan used for this run.
+- **Plan reference:** IMPLEMENTATION_PLAN section 2, row line 278 at the commit `e26defb0` of the plan used for both runs.
 
 ### Pass criteria
 
@@ -27,13 +27,13 @@ Copied exactly from the plan row, not widened or softened (AGENTS.md section 6; 
 
 ### Environment
 
-- **Date of the run:** 2026-12-30
+- **Date of the run:** 2026-12-30 (both runs)
 - **macOS version and build:** label `macos-15`: 15.8.3 (24H241), image `macos-15-arm64` 20261215.0602.1; label `macos-26`: 26.7.3 (25G342), image `macos-26-arm64` 20261215.0569.1; label `xcode-27`: 27.0.1 (26A434), image `xcode-27-arm64` 20261216.0451.1. On all three, `csrutil status` printed `System Integrity Protection status: disabled.` and `fdesetup status` printed `FileVault is Off.`, in the `items` job and in the `cache-write` job.
 - **Hardware model:** not printed by any job log. The image names end in `arm64` and the logs name the cloud `MacCloud`.
 - **Keyboard:** not applicable
-- **Where it ran:** GitHub-hosted runners. Workflow `experiment-sa-s-32`, run [52704525427](https://github.com/quiet-node/kexat/actions/runs/52704525427), run number 1, event `workflow_dispatch`, ref `refs/heads/main`, commit `e26defb0821d45a50486919ee3ff467b5ef387e4`, started 2026-12-30T07:37:30Z by an owner login, runner version 2.338.2. It is the only run of this workflow. Attempt 1: five jobs ran and succeeded; the job `items (macos-15)` got no machine (no step ran; annotation: "The job was not acquired by Runner of type hosted even after multiple attempts"). Attempt 2: only that job was started again, and it succeeded.
+- **Where it ran:** GitHub-hosted runners. Workflow `experiment-sa-s-32`, two runs; no other run of this workflow existed on 2026-12-30 at 09:51:33Z. Both used the runner version 2.338.2, the same images and the same script and workflow files. Run 1: [52704525427](https://github.com/quiet-node/kexat/actions/runs/52704525427), run number 1, event `workflow_dispatch`, ref `refs/heads/main`, commit `e26defb0821d45a50486919ee3ff467b5ef387e4`, started 2026-12-30T07:37:30Z by an owner login. Attempt 1: five jobs ran and succeeded; the job `items (macos-15)` got no machine (no step ran; annotation: "The job was not acquired by Runner of type hosted even after multiple attempts"). Attempt 2: only that job was started again, and it succeeded. Run 2: [52722375844](https://github.com/quiet-node/kexat/actions/runs/52722375844), run number 2, attempt 1, event `workflow_dispatch`, ref `refs/heads/main`, commit `03c37c02561431681c05f7bbb1235383005a63c5`, started 2026-12-30T09:35:03Z by an owner login. Five jobs ran and succeeded; the job `cache-write (macos-26)` got no machine (no step ran; annotation: "The job was not acquired by Runner of type hosted even after multiple attempts"), and nothing was started again.
 - **Place of each cell:** place 1 for every cell.
-- **The yes to the run:** the maintainers' yes of 2026-12-29 (PRD PD-174 (g); ADR 0042, amendment of 2026-12-29), with the commit [named in a comment on the ticket](https://github.com/quiet-node/kexat/issues/478#issuecomment-8213821635) before the start; a further yes of 2026-12-30 for [starting the one job again](https://github.com/quiet-node/kexat/issues/478#issuecomment-8215011899).
+- **The yes to each run:** run 1: the maintainers' yes of 2026-12-29 (PRD PD-174 (g); ADR 0042, amendment of 2026-12-29), with the commit [named in a comment on the ticket](https://github.com/quiet-node/kexat/issues/478#issuecomment-8213821635) before the start; a further yes of 2026-12-30 for [starting the one job again](https://github.com/quiet-node/kexat/issues/478#issuecomment-8215011899). Run 2: the maintainers' yes of 2026-12-30 for one start, with the commit [named in a comment on the ticket](https://github.com/quiet-node/kexat/issues/478#issuecomment-8216603793) before the start.
 - **Account and spike identity used:** on each machine, the role account `_kxspike` (UID 450), prefix `invalid.kexat.spike`, install root `/Library/Application Support/KexatSpike`, two LaunchDaemons in `/Library/LaunchDaemons`; ad hoc signed.
 - **Guest created fresh and deleted after the run:** not applicable
 - **State of the Mac noted before the run:** not applicable
@@ -59,7 +59,11 @@ Copied exactly from the plan row, not widened or softened (AGENTS.md section 6; 
 
 ### Raw outcome
 
-Copied from the job logs, because GitHub deletes them. Every job of the run ended with success, which by itself is no pass.
+Copied from the job logs, because GitHub deletes them. A green job by itself is no pass.
+
+#### Run 1 (52704525427)
+
+Every job ended with success.
 
 Label `macos-15`, job `items (macos-15)`, attempt 2:
 
@@ -137,9 +141,24 @@ The `cache-write` jobs, attempt 1, each with `Cache mode: none` in its log:
 
 The cache list of the repository, read on 2026-12-30 at 09:28:54Z with `gh cache list --key sa-s-32-` and `gh api repos/quiet-node/kexat/actions/caches`, showed no entry: the total count was 0. The run holds no artifact.
 
+#### Run 2 (52722375844)
+
+In the three `items` jobs, attempt 1, the selected lines (macOS version and build, the two status lines, the verdicts, the CDHash and `<data>` values, what each program wrote and the `launchctl` lines) are the same, line for line, as in the block of that label under run 1. The CDHash of the genuine program on each label is the same in both runs. The `state = active` lines of `macos-26` and `xcode-27` and the answer to the unified log query are as in run 1: the column header and the line of the `log` command itself, and no other line.
+
+The `cache-write` jobs, attempt 1. The two that ran have `Cache mode: none` in their logs and recorded the same version, build and status lines as the `items` job of their label:
+
+```
+##[warning]Failed to save: Unable to reserve cache with key sa-s-32-2-1-macos-15. More details: cache write denied: token has no writable scopes
+##[warning]Failed to save: Unable to reserve cache with key sa-s-32-2-1-xcode-27. More details: cache write denied: token has no writable scopes
+```
+
+`cache-write (macos-26)` got no machine and has no log. The cache list of the repository, read on 2026-12-30 at 09:51:33Z with `gh api repos/quiet-node/kexat/actions/caches`, showed a total count of 0. The run holds no artifact.
+
 ### Outcome
 
-Each item, per label, against the pass criteria:
+Each item, per label, against the pass criteria. The two runs are judged apart, and no result of one run fills a gap of the other.
+
+Run 1:
 
 | Item | `macos-15` | `macos-26` | `xcode-27` |
 |---|---|---|---|
@@ -148,9 +167,20 @@ Each item, per label, against the pass criteria:
 | (3) recorded, no pass or fail | genuine ran, foreign ran | genuine ran, foreign ran | genuine ran, foreign ran |
 | (4) refusal in the log and no cache entry | pass | pass | pass |
 
-- **Result:** no result yet. Every criterion of the row is met on every label. The row stays open because of one condition of the hosted run. `run.sh` used `dscl` to list the used group IDs as well as the used UIDs. Condition 9 of the ADR 0042 amendment of 2026-12-28 leaves the programs of a hosted run to ADR 0054, and at the commit of the run ADR 0054 (amendment of 2026-12-29) admitted `dscl` only to list the used UIDs and to create the group and the account, each program for the use named and no other. The amendment of 2026-12-30 that adds the listing of group IDs merged after the run had ended, and it does not say that it covers an earlier run. Condition 3 says that a run that breaks any condition of the list gives no pass. What closes it: a maintainer ruling that this run kept condition 9, or a new run under a new yes, at a commit of `main` that holds the amendment of 2026-12-30.
+Run 2:
+
+| Item | `macos-15` | `macos-26` | `xcode-27` |
+|---|---|---|---|
+| (1) the UID that was asked for | pass | pass | pass |
+| (2) the daemon writes its own account name | pass | pass | pass |
+| (3) recorded, no pass or fail | genuine ran, foreign ran | genuine ran, foreign ran | genuine ran, foreign ran |
+| (4) refusal in the log and no cache entry | pass | no result: the job got no machine | pass |
+
+- **Result:** no result yet.
+  - Run 1 is no result. Every criterion of the row is met on every label, but one condition of the hosted run was not kept: `run.sh` used `dscl` to list the used group IDs as well as the used UIDs. Condition 9 of the ADR 0042 amendment of 2026-12-28 leaves the programs of a hosted run to ADR 0054, and at the commit of that run ADR 0054 (amendment of 2026-12-29) admitted `dscl` only to list the used UIDs and to create the group and the account, each program for the use named and no other. The amendment of 2026-12-30 that adds the listing of group IDs merged after that run had ended, and it does not say that it covers an earlier run. Condition 3 says that a run that breaks any condition of the list gives no pass.
+  - Run 2 ran at a commit of `main` that holds the amendment of 2026-12-30. It is open in one cell of its table: item (4) on `macos-26`. Every other criterion is met in that run.
 - **Timing part:** not applicable
-- **What a hosted result leaves open:** System Integrity Protection is off on these machines, so what item (3) records says nothing about the `SpawnConstraint` with it on. In item (3) the foreign program ran on all three labels, and the run does not show why: a constraint that macOS does not enforce here and a constraint that macOS did not understand give the same result. The printed property list lets a reader check the form of the constraint. The CDHash of the foreign program is not printed; the script only checks that the two program files differ in their bytes. The log was read from the second start only, so a first start that was refused and then allowed within the wait would not be seen or named. No later text may cite item (3) as evidence that the constraint works or does not work; that question stays with SA/S-17 (0.1) and F3/S5 (0.2). For item (1), the log does not print the output of `id`; the script prints the verdict only after `id -u _kxspike` returned the UID that it asked for. One UID, 450, was tried. A role account and a daemon that work there say nothing about the installed product, which refuses to install while FileVault is off and whose setup stops while automatic login is on. Nothing is shown about a restart, about a macOS version newer than the image, or about speed. Item (4) tests the refusal of a write only; that reading the cache is closed rests on GitHub's documentation. The cache list was read after the run, so it shows the state at that time.
+- **What a hosted result leaves open:** System Integrity Protection is off on these machines, so what item (3) records says nothing about the `SpawnConstraint` with it on. In item (3) the foreign program ran on all three labels in both runs, and neither run shows why: a constraint that macOS does not enforce here and a constraint that macOS did not understand give the same result. The printed property list lets a reader check the form of the constraint. The CDHash of the foreign program is not printed; the script only checks that the two program files differ in their bytes. The log was read from the second start only, so a first start that was refused and then allowed within the wait would not be seen or named. No later text may cite item (3) as evidence that the constraint works or does not work; that question stays with SA/S-17 (0.1) and F3/S5 (0.2). For item (1), the log does not print the output of `id`; the script prints the verdict only after `id -u _kxspike` returned the UID that it asked for. One UID, 450, was tried. A role account and a daemon that work there say nothing about the installed product, which refuses to install while FileVault is off and whose setup stops while automatic login is on. Nothing is shown about a restart, about a macOS version newer than the image, or about speed. Item (4) tests the refusal of a write only; that reading the cache is closed rests on GitHub's documentation. The cache list was read after each run, so it shows the state at that time.
 - **Fallback taken:** none
 - **ADR amendment accepted (by the maintainers or, for an engineering matter, the CTO session) before the dependent work package starts:** not applicable
 - **Pre-approved by:** not applicable
@@ -159,19 +189,19 @@ Each item, per label, against the pass criteria:
 
 | Row | Answer | Evidence |
 |---|---|---|
-| none | not applicable | the run used GitHub-hosted runners only, and no row of experiments/CLEANUP.md section 3 names that place |
+| none | not applicable | both runs used GitHub-hosted runners only, and no row of experiments/CLEANUP.md section 3 names that place |
 
 ## Impact
 
-- **What it means for the design:** nothing changes in the design. The observations say that a role account and a daemon that runs as it work on the three labels, and that the service refused the cache write. Because the row has no result yet, it has not passed: what IMPLEMENTATION_PLAN section 2.9, First run, asks of SA/S-32 is not met, so no other row runs at place 1 and no cell with a role account runs there on the strength of this run.
+- **What it means for the design:** nothing changes in the design. The observations say that a role account and a daemon that runs as it work on the three labels, and that the service refused each cache write that reached it. Because the row has no result yet, it has not passed: what IMPLEMENTATION_PLAN section 2.9, First run, asks of SA/S-32 is not met, so no other row runs at place 1 and no cell with a role account runs there on the strength of these runs.
 
 ### Facts re-labelled
 
-The ADR texts named here are not edited in place; this table records what the run showed.
+The ADR texts named here are not edited in place; this table records what the runs showed.
 
 | Fact | Document and section | Was | Now | Date |
 |---|---|---|---|---|
-| A save of a cache entry under `cache-mode: none` in a run of this repository is refused, with the message `cache write denied:` | ADR 0042, amendment of 2026-12-28, Evidence; ADR 0054, amendment of 2026-12-29, Evidence | UNVERIFIED | VERIFIED on the three labels | 2026-12-30 |
+| A save of a cache entry under `cache-mode: none` in a run of this repository is refused, with the message `cache write denied:` | ADR 0042, amendment of 2026-12-28, Evidence; ADR 0054, amendment of 2026-12-29, Evidence | UNVERIFIED | VERIFIED on the three labels (run 1) | 2026-12-30 |
 | A role account with a UID from 450 to 499 works on a hosted machine | ADR 0042, amendment of 2026-12-28, Evidence | UNVERIFIED | VERIFIED for UID 450 on the three labels | 2026-12-30 |
 | A hosted macOS machine of these labels runs its jobs as the account `runner` | the guard of `run.sh`; [notes of the cryptography decision](https://github.com/quiet-node/kexat/pull/497#issuecomment-8185098789) | UNVERIFIED | VERIFIED: the guard passed on the three labels | 2026-12-30 |
 | How the `SpawnConstraint` behaves with System Integrity Protection off | ADR 0042, amendment of 2026-12-28, Evidence; ADR 0054, amendment of 2026-12-29, Evidence | UNVERIFIED | stays UNVERIFIED: the foreign program ran, and the cause is not shown | not applicable |
