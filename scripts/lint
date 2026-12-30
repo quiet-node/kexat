@@ -4,18 +4,19 @@
 # The environment can switch such arguments off (RUSTFLAGS="--cap-lints=allow" does), so the script first runs clippy on a
 # probe package that breaks every rule, and fails unless each rule is reported as an error.
 # Not seen, and left to review: a panic, unwrap or print inside a macro or passed as a path (map(Option::unwrap)), code
-# that only a release build compiles, an #[expect] with a reason at a wide scope, and an inner allow that does not start
-# on the line of its #![ .
+# that only a release build compiles, an #[expect] with a reason at a wide scope, and an allow attribute that is split
+# over lines.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Clippy would otherwise take its settings from this variable or from a clippy.toml nested in a package, which can loosen a lint.
 export CLIPPY_CONF_DIR="$PWD"
 
-# The allow_attributes lints pass a reasoned inner allow, so it is searched for as text. A search that fails also stops the run.
+# The allow_attributes lints pass a reasoned inner allow and an allow written with unusual spacing, so both are searched for
+# as text. A search that fails also stops the run.
 status=0
-git grep --untracked -nE '#!\[(cfg_attr\(.*)?allow\(' -- '*.rs' ':!experiments' ':!third_party' ':!vendor' >&2 || status=$?
+git grep --untracked -nE '# *!? *\[ *(cfg_attr *\(.*)?allow *\(' -- '*.rs' ':!experiments' ':!third_party' ':!vendor' >&2 || status=$?
 if [ "$status" != 1 ]; then
-    echo "error: an inner allow attribute, or the search for one failed; use #[expect] with a reason at the smallest scope" >&2
+    echo "error: an allow attribute, or the search for one failed; use #[expect] with a reason at the smallest scope" >&2
     exit 1
 fi
 

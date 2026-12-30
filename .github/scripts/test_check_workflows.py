@@ -528,8 +528,8 @@ class HarnessTest(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 1 if name else 0, result.stdout)
 
-    def test_the_lint_script_refuses_an_inner_allow(self):
-        """Clippy passes a reasoned inner allow, so the script's own search has to fail on it."""
+    def test_the_lint_script_refuses_an_allow_the_lints_miss(self):
+        """Clippy passes a reasoned inner allow and an oddly spaced allow, so the script's own search has to fail on them."""
         check = re.search(r"(?ms)^status=0\n.*?^fi\n", LINT.read_text(encoding="utf-8"))[0]
         inner = '#![allow(clippy::unwrap_used, reason = "r")]\n'
         for name, text, code in (
@@ -538,6 +538,8 @@ class HarnessTest(unittest.TestCase):
             ("crates/a/src/lib.rs", inner, 1),
             ("crates/a/src/lib.rs", "mod m {\n    #![allow(unsafe_code)]\n}\n", 1),
             ("crates/a/src/lib.rs", "#![cfg_attr(unix, allow(unsafe_code))]\n", 1),
+            ("crates/a/src/lib.rs", "#![ allow(unsafe_code)]\n", 1),
+            ("crates/a/src/lib.rs", "#[rustfmt::skip]\n# [ allow (unused)]\nfn f() {}\n", 1),
         ):
             with self.subTest(text, name=name), tempfile.TemporaryDirectory() as root:
                 subprocess.run(["git", "init", "-q"], cwd=root, env=ENV, check=True)
