@@ -611,3 +611,27 @@ Item 10 makes a live review-record check a condition for the start of M1. That c
 **Evidence.** Ticket #95 asked for a CI report that blocks nothing, and it was closed as not planned on 2026-12-22 by the decision that its last comment records: VERIFIED 2026-12-25 from the GitHub REST API (`GET /repos/quiet-node/kexat/issues/95` and its comments). The review-record check is not built: VERIFIED 2026-12-25 from the files under `.github/` on `main`. The maintainers' decision of 2026-12-25 was given in chat: UNVERIFIED in the repository, since the chat is not in it.
 
 **Revisit conditions.** A pull request merged with neither a clean round nor such a ruling on its head commit, or the review-record check is built.
+
+## Amendment (2026-12-30): no macOS leg for a change of documents alone
+
+Accepted by the maintainers (2026-12-30); it takes effect when the pull request that adds it merges, and the workflow changes only after that. Everything above stays as written and is read with this amendment.
+
+**Context.** The `rust` job of the harness workflow runs the Rust checks on Linux and on macOS for every pull request. macOS runners are scarce: a job has waited up to an hour for one, or got none. A change of text alone then waits for a test of code that it does not touch.
+
+**Decision.** By the maintainers' decision of 2026-12-30, the `rust` job leaves out its macOS legs for a pull request that changes only documents, within these limits:
+
+- **A closed list that fails closed.** The documents are the `.md` files under `docs/`, and `README.md`, `CONTRIBUTING.md` and `SECURITY.md` at the root, each as a plain file, and both paths of a rename are judged. Every other path is not a document: settings, checks, workflows, scripts, code, test vectors and everything that the build or a test reads are never documents. A mixed change, a rename out of the list, an empty change or a diff that cannot be read runs the macOS legs.
+- **Every other check still runs** on such a pull request, the Linux leg included. No other job changes.
+- **`main` is always tested on macOS**, whatever changed.
+- **The rule has tests, and a run takes it from the base commit,** not from the pull request.
+- **The required check stays as item 1 sets it.** A left-out leg is not created, so no job is skipped. A job that is skipped, cancelled or failed still fails the required check.
+- **A macOS failure on `main` after such a merge is handled at once,** before the next merge.
+- **A path leaves the list with the code that reads it.** A later code or test on macOS that reads one of these files takes that path off the list in the same change. A test fails on a plain reference to one of them from the code of the workspace; it does not see a path that the code builds at run time.
+
+**Details from the CTO session.** The exact list of files, the rule on plain files and renames, and the form of the rule: a choice of the legs of the matrix, so that the required check needs no exception.
+
+**Not chosen.** A macOS job of its own that the workflow skips: the required check would then have to accept a skipped job.
+
+**Consequences.** Such a pull request merges without a macOS run of its own. It changes no code, so the code it is merged onto is that of `main`, which every push run tests on macOS.
+
+**Evidence.** The maintainers' decision of 2026-12-30: UNVERIFIED in the repository, since it was given outside it.
