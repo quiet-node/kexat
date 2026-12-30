@@ -116,18 +116,20 @@ jobs:
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # A pull request that touches a harness path changes nothing else, apart from the two sets ADR 0047 item 7 allows.
-  harness-paths:
-    name: harness paths
+  # The checks that each read the two commits and run one script of the base commit, in one job so that a run takes fewer machines.
+  # Every check is its own step and runs whatever the others found; a failed step fails the job.
+  checks:
+    name: checks
     needs: range
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
       - name: Assert the python3 version
+        id: python
         run: |
           python3 -I -c 'import os, re, sys
           expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
@@ -139,7 +141,9 @@ jobs:
           if sys.version_info[:2] < (major, minor):
               print("::error::python3 is older than the minimum the harness scripts need.")
               sys.exit(1)'
+      # A pull request that touches a harness path changes nothing else, apart from the two sets ADR 0047 item 7 allows.
       - name: Check that a harness change stands alone
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
         env:
           BASE: ${{ needs.range.outputs.base }}
           HEAD: ${{ needs.range.outputs.head }}
@@ -163,31 +167,9 @@ jobs:
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
-
-  # Every commit carries the author's DCO sign-off and a title-only message (AGENTS.md section 3 rule 6). Cryptographic signatures are left to the ruleset on main.
-  commits:
-    name: commits
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Assert the python3 version
-        run: |
-          python3 -I -c 'import os, re, sys
-          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
-          if expected is None:
-              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
-              sys.exit(1)
-          major, minor = int(expected[1]), int(expected[2])
-          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
-          if sys.version_info[:2] < (major, minor):
-              print("::error::python3 is older than the minimum the harness scripts need.")
-              sys.exit(1)'
+      # Every commit carries the author's DCO sign-off and a title-only message (AGENTS.md section 3 rule 6). Cryptographic signatures are left to the ruleset on main.
       - name: Check commit messages and sign-offs
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
         env:
           BASE: ${{ needs.range.outputs.base }}
           HEAD: ${{ needs.range.outputs.head }}
@@ -211,31 +193,9 @@ jobs:
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
-
-  # No secret in any line a commit adds or in any commit message (AGENTS.md section 3 rule 4). An in-house scan; GitHub push protection is the second control.
-  secrets:
-    name: secrets
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Assert the python3 version
-        run: |
-          python3 -I -c 'import os, re, sys
-          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
-          if expected is None:
-              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
-              sys.exit(1)
-          major, minor = int(expected[1]), int(expected[2])
-          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
-          if sys.version_info[:2] < (major, minor):
-              print("::error::python3 is older than the minimum the harness scripts need.")
-              sys.exit(1)'
+      # No secret in any line a commit adds or in any commit message (AGENTS.md section 3 rule 4). An in-house scan; GitHub push protection is the second control.
       - name: Scan the added lines and messages for secrets
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
         env:
           BASE: ${{ needs.range.outputs.base }}
           HEAD: ${{ needs.range.outputs.head }}
@@ -259,31 +219,9 @@ jobs:
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
-
-  # No em dash and no to-do marker without an issue reference in the lines the change adds.
-  text-lint:
-    name: text lint
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Assert the python3 version
-        run: |
-          python3 -I -c 'import os, re, sys
-          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
-          if expected is None:
-              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
-              sys.exit(1)
-          major, minor = int(expected[1]), int(expected[2])
-          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
-          if sys.version_info[:2] < (major, minor):
-              print("::error::python3 is older than the minimum the harness scripts need.")
-              sys.exit(1)'
+      # No em dash and no to-do marker without an issue reference in the lines the change adds.
       - name: Lint the added lines
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
         env:
           BASE: ${{ needs.range.outputs.base }}
           HEAD: ${{ needs.range.outputs.head }}
@@ -307,31 +245,9 @@ jobs:
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
-
-  # The description declares the class the base tip's path-to-class table derives and, for S2 and S3, answers the checklist of AGENTS.md section 8. The description is read from the event JSON file, so the job needs no pull-requests permission. A push to main has no description; the step says so and passes, because a skipped job would fail the required check.
-  pr-body:
-    name: pull request description
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Assert the python3 version
-        run: |
-          python3 -I -c 'import os, re, sys
-          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
-          if expected is None:
-              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
-              sys.exit(1)
-          major, minor = int(expected[1]), int(expected[2])
-          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
-          if sys.version_info[:2] < (major, minor):
-              print("::error::python3 is older than the minimum the harness scripts need.")
-              sys.exit(1)'
+      # The description declares the class the base tip's path-to-class table derives and, for S2 and S3, answers the checklist of AGENTS.md section 8. The description is read from the event JSON file, so the step needs no pull-requests permission. A push to main has no description; the step says so and passes.
       - name: Check the pull request description and class
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ needs.range.outputs.base }}
@@ -360,31 +276,9 @@ jobs:
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$GITHUB_EVENT_PATH" "$BASE" "$HEAD"
-
-  # Removing or weakening gate evidence needs maintainer approval (ADR 0047 item 6 and its amendment "merges by the CTO session"). The approval mechanism is not defined yet (owed with the agent-identity ticket), so the check fails on any finding.
-  gate-evidence:
-    name: gate evidence
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Assert the python3 version
-        run: |
-          python3 -I -c 'import os, re, sys
-          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
-          if expected is None:
-              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
-              sys.exit(1)
-          major, minor = int(expected[1]), int(expected[2])
-          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
-          if sys.version_info[:2] < (major, minor):
-              print("::error::python3 is older than the minimum the harness scripts need.")
-              sys.exit(1)'
+      # Removing or weakening gate evidence needs maintainer approval (ADR 0047 item 6 and its amendment "merges by the CTO session"). The approval mechanism is not defined yet (owed with the agent-identity ticket), so the check fails on any finding.
       - name: Check that no gate evidence is removed or weakened
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
         env:
           BASE: ${{ needs.range.outputs.base }}
           HEAD: ${{ needs.range.outputs.head }}
@@ -408,31 +302,9 @@ jobs:
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
-
-  # Only .github/workflows/keel-pr-check.yml may report the required check pr-check / check, it runs only on pull_request_target, and it calls Keel at the commit .claude/settings.json pins (ADR 0058). The files are read as git objects of the head commit.
-  workflows:
-    name: workflows
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Assert the python3 version
-        run: |
-          python3 -I -c 'import os, re, sys
-          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
-          if expected is None:
-              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
-              sys.exit(1)
-          major, minor = int(expected[1]), int(expected[2])
-          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
-          if sys.version_info[:2] < (major, minor):
-              print("::error::python3 is older than the minimum the harness scripts need.")
-              sys.exit(1)'
+      # Only .github/workflows/keel-pr-check.yml may report the required check pr-check / check, it runs only on pull_request_target, and it calls Keel at the commit .claude/settings.json pins (ADR 0058). The files are read as git objects of the head commit.
       - name: Check the workflows and the Keel pin
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
         env:
           BASE: ${{ needs.range.outputs.base }}
           HEAD: ${{ needs.range.outputs.head }}
@@ -456,31 +328,9 @@ jobs:
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$HEAD"
-
-  # Every entry that git lists for the head commit is a regular file (mode 100644 or 100755): the check scripts and the reviews are written for files. git lists no empty folder, so one passes.
-  file-modes:
-    name: file modes
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Assert the python3 version
-        run: |
-          python3 -I -c 'import os, re, sys
-          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
-          if expected is None:
-              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
-              sys.exit(1)
-          major, minor = int(expected[1]), int(expected[2])
-          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
-          if sys.version_info[:2] < (major, minor):
-              print("::error::python3 is older than the minimum the harness scripts need.")
-              sys.exit(1)'
+      # Every entry that git lists for the head commit is a regular file (mode 100644 or 100755): the check scripts and the reviews are written for files. git lists no empty folder, so one passes.
       - name: Check that every entry is a regular file
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
         env:
           BASE: ${{ needs.range.outputs.base }}
           HEAD: ${{ needs.range.outputs.head }}
@@ -754,7 +604,7 @@ jobs:
   required:
     name: required
     if: always()
-    needs: [range, harness-paths, commits, secrets, text-lint, pr-body, gate-evidence, workflows, file-modes, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, rust]
+    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, rust]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -763,4 +613,4 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 14 and all(. == "success")' <<< "$RESULTS"
+          jq -e 'length == 7 and all(. == "success")' <<< "$RESULTS"
