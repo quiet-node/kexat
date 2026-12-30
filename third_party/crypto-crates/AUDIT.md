@@ -190,7 +190,7 @@ UNVERIFIED: whether a program wrote `src/psp.rs` and `src/unix/hurd/mod.rs` of `
 
 A further reading, on 2026-12-27, went through every package that the table names as only searched, and the library code of `curve25519-dalek`, `getrandom` and `num-traits`, by a second method beside a wider word search: the shape of each `.rs` file (repeated lines, number of literals, line length, tables of literals) and the generators that a package or its repository names. It added rows to the second table of "Generated source files", the one of files whose generated part this target does not compile, and found no further generated file that this build compiles. For five packages the list of files in the repository could not be read, so only their package files were searched: `bech32` names no commit, the three `rust-embed` packages name no GitHub repository, and GitHub did not find the commit of `i18n-embed-fl`.
 
-The product code of 25 packages of the set was read later, on 2026-12-27, for another purpose; [PRODUCT_CODE.md](PRODUCT_CODE.md) records that reading. For this record the table above stays as it is: of 18 of these packages the library code was only searched.
+The product code of 28 packages of the set was read later, on 2026-12-27 and 2026-12-30, for another purpose; [PRODUCT_CODE.md](PRODUCT_CODE.md) records that reading. For this record the table above stays as it is: of 18 of these packages the library code was only searched.
 
 ## Findings
 
