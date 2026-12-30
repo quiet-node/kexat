@@ -1,18 +1,19 @@
 # Settings of cargo-deny for the package check (ADR 0054, amendment of 2026-12-30, the package check, item 6). Every entry that lets something pass needs a reason and the maintainers' approval.
 
 [graph]
-# The targets that Kexat builds or tests. A package that none of them brings in is on the list of packages that are never built (third_party/ALLOWLIST.md).
-targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"]
+# No `targets`: with that filter, packages behind a `--cfg` flag or for another platform are not looked at.
 all-features = true
 
 [advisories]
 yanked = "deny"
 unsound = "all"
+unmaintained = "all"
 ignore = []
 
 [licenses]
 # The licences of ADR 0032. Kexat's own packages are not published and are left out.
 private = { ignore = true }
+include-dev = true
 unused-allowed-license = "allow"
 allow = [
     "Apache-2.0",
@@ -28,10 +29,8 @@ allow = [
 
 [bans]
 multiple-versions = "deny"
+multiple-versions-include-dev = true
 skip = []
-# The versions from outside that may be in a build, each as "name@version". An empty list allows every package.
-allow = []
-allow-workspace = true
 
 [sources]
 unknown-registry = "deny"
