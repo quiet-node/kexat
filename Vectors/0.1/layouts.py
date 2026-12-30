@@ -20,6 +20,8 @@ import version_payload
 import current_file
 import policy_digest
 import log_entry
+import import_set
+import update_manifest
 import archive
 import backup
 from codec import Document
@@ -37,6 +39,8 @@ MODULES = (
     current_file,
     policy_digest,
     log_entry,
+    import_set,
+    update_manifest,
     archive,
     backup,
 )
