@@ -679,8 +679,15 @@ jobs:
           persist-credentials: false
       - name: Install the pinned toolchain
         run: rustup toolchain install --profile minimal --no-self-update
+      # A rustfmt settings file in the tree could switch the format check off.
       - name: Check the format
-        run: cargo fmt --all --check
+        run: |
+          found=$(git ls-files -- ':(icase)*rustfmt.toml')
+          if [ -n "$found" ]; then
+            echo "::error::The repository holds a rustfmt settings file, which could switch the format check off."
+            exit 1
+          fi
+          cargo fmt --all --check
       - name: Run clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Build
