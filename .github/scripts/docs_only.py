@@ -12,8 +12,8 @@ ROOT_DOCUMENTS = frozenset({b"README.md", b"CONTRIBUTING.md", b"SECURITY.md"})
 # The modes of a side of a change that a document may have: absent, or a plain file. A link, an executable or a submodule is not one.
 PLAIN_MODES = frozenset({b"000000", b"100644"})
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
-# Plain ASCII and a bounded length, so that a name which a Mac cannot check out is never a document.
-DOCUMENT = re.compile(rb"docs/[A-Za-z0-9._/-]{1,200}\.md")
+# Plain ASCII and a bounded length, so that a name which a Mac cannot check out is never a document. docs/format/ is to hold test vectors (ADR 0016 rule 14); its name is matched in any case, as a Mac folds it.
+DOCUMENT = re.compile(rb"docs/(?!(?i:format)/)[A-Za-z0-9._/-]{1,200}\.md")
 
 
 def is_document(path: bytes) -> bool:

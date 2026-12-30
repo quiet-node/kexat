@@ -85,6 +85,8 @@ class DocsOnlyTest(unittest.TestCase):
             ("readme of a package", lambda: self.write("crates/a/README.md", "new\n")),
             ("other file under docs", lambda: self.write("docs/c.png", "new\n")),
             ("similar folder", lambda: self.write("docsx/a.md", "new\n")),
+            ("format document", lambda: self.write("docs/format/vectors.md", "new\n")),
+            ("format document in another case", lambda: self.write("docs/Format/vectors.md", "new\n")),
             ("other case", lambda: self.write("Docs/e.md", "new\n")),
             ("line break in a name", lambda: self.write("docs/a.md\nsrc.rs", "new\n")),
             ("name that is not ASCII", lambda: self.write("docs/\udcff.md", "new\n")),
