@@ -9,6 +9,3 @@ version = "0.1.0"
 [[package]]
 name = "kexat-wire"
 version = "0.1.0"
-dependencies = [
- "kexat-types",
-]
