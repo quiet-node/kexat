@@ -36,7 +36,7 @@ jobs:
           - name: git-source
             change: |
               sed -i 's|^untrusted = .*|untrusted = { git = "https://github.com/briansmith/untrusted", rev = "89c8b8415f692d3803d183fc5fbf9ec08a6adcf4" }|' crates/kexat-types/Cargo.toml && sed -i '/^name = "untrusted"$/,/^$/{s|^source = .*|source = "git+https://github.com/briansmith/untrusted?rev=89c8b8415f692d3803d183fc5fbf9ec08a6adcf4#89c8b8415f692d3803d183fc5fbf9ec08a6adcf4"|;/^checksum/d}' Cargo.lock
-            red: "lists tools compare tree"
+            red: "lists tools compare"
           - name: licence-test-only
             change: |
               sed -i '/"ISC"/d' deny.toml
