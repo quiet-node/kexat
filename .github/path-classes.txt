@@ -97,8 +97,10 @@ S3 maintainer /docs/runbooks/
 # Rust crates, by role in IMPLEMENTATION_PLAN section 3.2. A crate not listed
 # here falls through to S3. kexat-store keys SQLCipher with the database key,
 # re-keys on rotation and stores the slot D wrap (key hierarchy and wraps).
+# kexat-wire holds the recovery key codec and the fixed-width encodings
+# (IMPLEMENTATION_PLAN section 3.6, PRD PD-174 (d)).
 S3 maintainer /crates/kexat-types/
-S2 - /crates/kexat-wire/
+S3 maintainer /crates/kexat-wire/
 S3 maintainer /crates/kexat-statement/
 S3 maintainer /crates/kexat-policy/
 S3 maintainer /crates/kexat-parsers/

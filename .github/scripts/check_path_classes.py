@@ -94,7 +94,7 @@ FLOOR = (
     ("rust-toolchain.toml", 2, True),
     ("clippy.toml", 2, True),
     ("Cargo.toml", 2, True),
-    ("crates/kexat-wire/Cargo.toml", 2, True),
+    ("crates/kexat-wire/Cargo.toml", 3, True),
     ("docs/adr/0047-engineering-process-and-harness.md", S3, True),
     # Files that define or evidence a gate (ADR 0047 item 6).
     ("docs/product/PRD.md", 0, True),
@@ -158,7 +158,7 @@ FLOOR = (
     ("docs/runbooks/release.md", S3, True),
     # Derived at least S2 (AGENTS.md section 8: parsers, socket code, logging;
     # guard-carrying code).
-    ("crates/kexat-wire/src/lib.rs", 2, False),
+    ("crates/kexat-wire/src/lib.rs", 3, True),
     ("crates/kexat-log/src/lib.rs", 2, False),
     ("crates/kexat-ipc/src/lib.rs", 2, False),
     ("crates/kexat-mcp/src/lib.rs", 2, False),
@@ -221,7 +221,7 @@ FOLDER_FLOOR = (
     ("vendor", 2, True),
     ("third_party", 2, True),
     ("experiments", 2, True),
-    ("crates/kexat-wire", 2, False),
+    ("crates/kexat-wire", 3, True),
     ("crates/kexat-log", 2, False),
     ("crates/kexat-ipc", 2, False),
     ("crates/kexat-mcp", 2, False),

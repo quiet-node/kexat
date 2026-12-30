@@ -46,6 +46,7 @@ EXPECTED = [
     ("spikes/f1-sp-16/peer.entitlements", 3, M),  # entitlements anywhere
     ("experiments/F1-SP-16/peer.entitlements", 3, M),
     ("crates/kexat-wire/fixtures/test.entitlements", 3, M),
+    ("crates/kexat-log/fixtures/test.entitlements", 3, M),  # raised inside an S2 crate
     ("app/Kexat.xcodeproj/project.pbxproj", 3, M),  # code-signing settings
     ("experiments/F1-SP-16/Peer.xcodeproj/project.pbxproj", 3, M),  # code-signing settings anywhere
     ("experiments/F1-SP-16/Signing.xcconfig", 3, M),  # code-signing settings anywhere
@@ -80,11 +81,13 @@ EXPECTED = [
     ("rust-toolchain.toml", 2, M),
     ("clippy.toml", 2, M),
     ("Cargo.toml", 2, M),
-    ("crates/kexat-wire/Cargo.toml", 2, M),  # [lints] and [profile.*] tables
+    ("crates/kexat-wire/Cargo.toml", 3, M),  # [lints] and [profile.*] tables
+    ("crates/kexat-log/Cargo.toml", 2, M),  # the same tables in an S2 crate
     ("crates/kexat-crypto/Cargo.toml", 3, M),
     ("docs/adr/0047-engineering-process-and-harness.md", 3, M),
     # Pure-logic crates and other code.
-    ("crates/kexat-wire/src/reader.rs", 2, N),
+    ("crates/kexat-wire/src/reader.rs", 3, M),
+    ("crates/kexat-log/src/reader.rs", 2, N),
     ("crates/kexat-parsers/src/restore.rs", 3, M),  # backup and recovery parsers
     ("crates/kexat-mcp/src/server.rs", 2, N),
     ("crates/kexat-ipc/src/frames.rs", 2, N),
@@ -310,7 +313,8 @@ class Floor(unittest.TestCase):
         text = cpc.read_capped(REPO / cpc.TABLE_PATH)
         for old, new in (
             ("S3 maintainer /Packaging/", "S2 maintainer /Packaging/"),
-            ("S2 - /crates/kexat-wire/", "S2 - /crates/kexat-wire/\nS1 - /crates/"),
+            ("S3 maintainer /crates/kexat-wire/", "S3 maintainer /crates/kexat-wire/\nS1 - /crates/"),
+            ("S3 maintainer /crates/kexat-wire/", "S2 - /crates/kexat-wire/"),
             ("S3 maintainer /docs/adr/", "S2 maintainer /docs/adr/"),
             ("S3 maintainer /docs/adr/", "S0 maintainer /docs/adr/"),
             ("S3 maintainer *.entitlements", "S2 maintainer *.entitlements"),
@@ -603,9 +607,12 @@ class ClassifyMode(unittest.TestCase):
         self.assertEqual(self.run_mode(data, nul=True), (0, self.expected_output(EXPECTED), ""))
 
     def test_highest_class(self):
-        code, out, _ = self.run_mode(b"docs/research/a.md\ncrates/kexat-wire/src/a.rs\n")
+        code, out, _ = self.run_mode(b"docs/research/a.md\ncrates/kexat-log/src/a.rs\n")
         self.assertEqual(code, 0)
         self.assertTrue(out.endswith("HIGHEST\tS2\t-\n"))
+        code, out, _ = self.run_mode(b"docs/research/a.md\ncrates/kexat-wire/src/a.rs\n")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.endswith("HIGHEST\tS3\tmaintainer\n"))
 
     def test_summary_reports_approval_for_low_class(self):
         code, out, _ = self.run_mode(b"docs/product/PRD.md\ndocs/research/a.md\n")
@@ -617,7 +624,8 @@ class ClassifyMode(unittest.TestCase):
             ("docs/research/a b.md", 0, N),
             ("-rf", 3, M),
             ("--root", 3, M),
-            ("crates/kexat-wire/src/$(touch x).rs", 2, N),
+            ("crates/kexat-wire/src/$(touch x).rs", 3, M),
+            ("crates/kexat-log/src/$(touch x).rs", 2, N),
         ]
         for nul in (False, True):
             with self.subTest(nul=nul):
