@@ -15,7 +15,11 @@ import key_schedule
 import key_file
 import anchor
 import totp
+import value_seal
+import version_payload
+import current_file
 from codec import Document
+from plain_text import prove_guards
 
 FOLDER = Path(__file__).resolve().parent
 MODULES = (
@@ -24,6 +28,9 @@ MODULES = (
     key_file,
     anchor,
     totp,
+    value_seal,
+    version_payload,
+    current_file,
 )
 
 
@@ -33,7 +40,8 @@ def documents() -> list[Document]:
 
 
 def files() -> dict[str, bytes]:
-    """Return the content of every file by its name."""
+    """Return the content of every file by its name, after the guards of the text form are proved."""
+    prove_guards()
     return {name: content for document in documents() for name, content in document.files().items()}
 
 
