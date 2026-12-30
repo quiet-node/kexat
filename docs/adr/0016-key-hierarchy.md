@@ -330,6 +330,14 @@ This ADR (amendment of 2026-12-07) requires "a canonical digest of every policy 
 | 6 | Latest policy-change log entry | Optional (rule 9): when present, its sequence number, u64, then its entry hash, 32 raw bytes | 1 byte, then 40 bytes when present |
 | 7 | Verified heads of closed log segments | List (rule 10), ascending by segment id; a repeated id or one out of order is refused. Each element is the segment id, u64, the last sequence number, u64, the head hash, 32 raw bytes, and the state, u8: 1 present, 2 gap flagged by a restore, any other value refused (proposed) | u32 count, at most 4,096; then 49 bytes for each element |
 
+*Note (2026-12-30, Proposed): the sequence numbers in fields 6 and 7.* The first entry of a log has number 1 (ADR 0014, amendment of 2026-12-22, field 4), so no entry has number 0, and "no such entry" is written only by the presence byte of field 6. A closed segment holds at least one entry, because its `first_seq` is at least 1 and its `last_seq` is not below it (ADR 0015, amendment of 2026-12-22, item 12), and the segments follow one another without overlap. Therefore the encoder refuses with a typed error, and the verifier refuses the anchors, when:
+
+- field 6 is present with sequence number 0;
+- an element of field 7 has the last sequence number 0, or one that is not greater than that of the element before it. This holds for both states;
+- an element of field 7 has the segment id 0, as Decision 3 already says for every layout.
+
+The vectors of the anchor MAC gain one refusal for each of these, and one for two elements with the same last sequence number.
+
 **Which fields, and why.** The three coverage lists differ. An Accepted ADR outranks SA and SEC (AGENTS.md section 2), so this ADR's list is the base, and ADR 0014 (amendment of 2026-12-07), also Accepted, adds the segment heads.
 
 | Field | This ADR | SA 5.1 | SEC 5.8 | 0.1 layout |
