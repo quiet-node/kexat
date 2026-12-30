@@ -14,7 +14,8 @@ pub enum EncodeError {
 /// Writes fields one after another into a buffer of the caller.
 ///
 /// It never allocates, so a secret goes straight into the caller's locked memory and leaves no copy
-/// in a buffer that grew. After an error the content of the buffer has no meaning.
+/// in a buffer that grew. After an error the content of the buffer has no meaning, and
+/// [`Writer::finish`] does not report the error again.
 pub struct Writer<'a> {
     buffer: &'a mut [u8],
     length: usize,
@@ -32,7 +33,7 @@ impl<'a> Writer<'a> {
     ///
     /// [`EncodeError::BufferTooSmall`] if the buffer is full.
     pub fn u8(&mut self, value: u8) -> Result<(), EncodeError> {
-        self.raw(&[value])
+        self.put(&[value])
     }
 
     /// Writes a number as 8 bytes, the most significant first (rules 5 and 6).
@@ -41,25 +42,18 @@ impl<'a> Writer<'a> {
     ///
     /// [`EncodeError::BufferTooSmall`] if fewer than 8 bytes are left.
     pub fn u64(&mut self, value: u64) -> Result<(), EncodeError> {
-        self.raw(&value.to_be_bytes())
+        self.put(&value.to_be_bytes())
     }
 
-    /// Writes a field of fixed width, such as an identifier or a hash, with no prefix (rule 8).
+    /// Writes a field of `N` bytes, such as an identifier or a hash, with no prefix (rule 8).
+    ///
+    /// The width is part of the type, so a field of variable length cannot go in without its length.
     ///
     /// # Errors
     ///
-    /// [`EncodeError::BufferTooSmall`] if the bytes do not fit.
-    pub fn raw(&mut self, bytes: &[u8]) -> Result<(), EncodeError> {
-        let end = self
-            .length
-            .checked_add(bytes.len())
-            .ok_or(EncodeError::BufferTooSmall)?;
-        self.buffer
-            .get_mut(self.length..end)
-            .ok_or(EncodeError::BufferTooSmall)?
-            .copy_from_slice(bytes);
-        self.length = end;
-        Ok(())
+    /// [`EncodeError::BufferTooSmall`] if fewer than `N` bytes are left.
+    pub fn array<const N: usize>(&mut self, field: &[u8; N]) -> Result<(), EncodeError> {
+        self.put(field)
     }
 
     /// Writes a byte string after its length (rule 7). `bounds` holds the smallest and the largest
@@ -74,8 +68,8 @@ impl<'a> Writer<'a> {
         if !bounds.contains(&length) {
             return Err(EncodeError::LengthOutOfBounds);
         }
-        self.raw(&length.to_be_bytes())?;
-        self.raw(value)
+        self.put(&length.to_be_bytes())?;
+        self.put(value)
     }
 
     /// Writes the UTF-8 bytes of a text, unchanged, as a byte string (rule 11). `bounds` counts
@@ -119,7 +113,7 @@ impl<'a> Writer<'a> {
         if count > largest {
             return Err(EncodeError::TooManyElements);
         }
-        self.raw(&count.to_be_bytes())
+        self.put(&count.to_be_bytes())
     }
 
     /// Ends the writing and returns the bytes written.
@@ -127,11 +121,25 @@ impl<'a> Writer<'a> {
     /// # Errors
     ///
     /// [`EncodeError::BufferTooSmall`] if more bytes were written than the buffer holds, which
-    /// [`Writer::raw`] rules out.
+    /// no write allows.
     pub fn finish(self) -> Result<&'a [u8], EncodeError> {
         self.buffer
             .get(..self.length)
             .ok_or(EncodeError::BufferTooSmall)
+    }
+
+    /// Copies `bytes` to the next free place of the buffer.
+    fn put(&mut self, bytes: &[u8]) -> Result<(), EncodeError> {
+        let end = self
+            .length
+            .checked_add(bytes.len())
+            .ok_or(EncodeError::BufferTooSmall)?;
+        self.buffer
+            .get_mut(self.length..end)
+            .ok_or(EncodeError::BufferTooSmall)?
+            .copy_from_slice(bytes);
+        self.length = end;
+        Ok(())
     }
 }
 
@@ -164,9 +172,9 @@ mod tests {
     }
 
     #[test]
-    fn raw_bytes_have_no_prefix() {
-        assert_eq!(written(|w| w.raw(&[7; 16])), Ok(vec![7; 16]));
-        assert_eq!(written(|w| w.raw(&[7; 32])), Ok(vec![7; 32]));
+    fn a_field_of_fixed_width_has_no_prefix() {
+        assert_eq!(written(|w| w.array(&[7; 16])), Ok(vec![7; 16]));
+        assert_eq!(written(|w| w.array(&[7; 32])), Ok(vec![7; 32]));
     }
 
     #[test]
@@ -188,6 +196,22 @@ mod tests {
     }
 
     #[test]
+    fn a_length_and_a_count_keep_their_high_bytes() {
+        let prefix = |length: usize| {
+            let mut buffer = vec![0xee; length + 4];
+            let mut writer = Writer::new(&mut buffer);
+            writer.bytes(&vec![7; length], 0..=u32::MAX)?;
+            writer.finish().map(|bytes| bytes[..4].to_vec())
+        };
+        assert_eq!(prefix(0x0102), Ok(vec![0, 0, 1, 2]));
+        assert_eq!(prefix(0x0001_0000), Ok(vec![0, 1, 0, 0]));
+        assert_eq!(
+            written(|w| w.count(0x0102_0304, u32::MAX)),
+            Ok(vec![1, 2, 3, 4])
+        );
+    }
+
+    #[test]
     fn a_text_is_counted_in_bytes_and_never_normalized() {
         assert_eq!(
             written(|w| w.text("\u{e9}", 2..=2)),
@@ -198,7 +222,15 @@ mod tests {
             Ok(vec![0, 0, 0, 3, 0x65, 0xcc, 0x81])
         );
         assert_eq!(
+            written(|w| w.text(" A\0 ", 4..=4)),
+            Ok(vec![0, 0, 0, 4, 0x20, 0x41, 0x00, 0x20])
+        );
+        assert_eq!(
             written(|w| w.text("\u{e9}", 1..=1)),
+            Err(EncodeError::LengthOutOfBounds)
+        );
+        assert_eq!(
+            written(|w| w.text("", 1..=3)),
             Err(EncodeError::LengthOutOfBounds)
         );
     }

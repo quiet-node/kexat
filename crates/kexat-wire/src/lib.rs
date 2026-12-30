@@ -45,7 +45,7 @@ mod tests {
     fn write_sample<'b>(sample: &Sample, buffer: &'b mut [u8]) -> Result<&'b [u8], EncodeError> {
         let mut writer = Writer::new(buffer);
         writer.u8(sample.kind)?;
-        writer.raw(sample.id)?;
+        writer.array(sample.id)?;
         writer.text(sample.name, 1..=8)?;
         writer.optional(sample.absent, |writer, text| writer.text(text, 1..=8))?;
         writer.optional(sample.value, |writer, bytes| writer.bytes(bytes, 1..=8))?;

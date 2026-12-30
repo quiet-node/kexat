@@ -162,6 +162,10 @@ mod tests {
             read(&[0xff, 0xff, 0xff, 0xff, 7, 8, 9], u32::MAX),
             Err(DecodeError::UnexpectedEnd)
         );
+        for input in [[1, 0, 0, 1, 7], [0, 1, 0, 1, 7], [0, 0, 1, 1, 7]] {
+            let bytes = Reader::new(&input).bytes(0..=u32::MAX);
+            assert_eq!(bytes, Err(DecodeError::UnexpectedEnd));
+        }
     }
 
     #[test]
@@ -175,7 +179,12 @@ mod tests {
             read(&[0, 0, 0, 1, 0xc3, 0xa9]),
             Err(DecodeError::InvalidText)
         );
+        assert_eq!(read(&[0, 0, 0, 3, 0x20, 0x41, 0x20]), Ok(" A "));
         assert_eq!(read(&[0, 0, 0, 4]), Err(DecodeError::LengthOutOfBounds));
+        assert_eq!(
+            Reader::new(&[0, 0, 0, 0]).text(1..=3),
+            Err(DecodeError::LengthOutOfBounds)
+        );
     }
 
     #[test]
