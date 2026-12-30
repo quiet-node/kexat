@@ -70,7 +70,9 @@ def plain_text(name: str, entries: list[dict[str, Any]]) -> str:
     plain = [entry for entry in entries if _is_plain(entry)]
     rows = [_flat(_fields(entry)) for entry in plain]
     with_layout = any("layout" in entry for entry in plain)
-    names = dict.fromkeys(column for row in rows for column in row)
+    # The input fields of all rows come first, then the outputs.
+    inputs = [_flat(entry.get("inputs", {})) for entry in plain]
+    names = dict.fromkeys(column for row in [*inputs, *rows] for column in row)
     # An absent or empty compound field has no parts of its own, so its columns come from the rows that have parts.
     columns = [
         column for field in dict.fromkeys(name.split(".")[0] for name in names)
