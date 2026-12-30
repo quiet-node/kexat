@@ -427,6 +427,25 @@ class CodeOwners(unittest.TestCase):
         errors = self.check(self.GOOD[1:])
         self.assertTrue(any("not gated" in e for e in errors))
 
+    def test_a_marked_package_needs_its_own_line(self):
+        rules = cpc.parse_table("S3 maintainer /crates/a/\nS3 maintainer /crates/a/src/\n")
+        for owners, listed in (
+            ("", False),
+            ("/crates/ @quiet-node\n", False),
+            ("/crates/b/ @quiet-node\n", False),
+            ("/crates/a/src/ @quiet-node\n", False),
+            ("/crates/a/\n", False),
+            ("/crates/a/ @quiet-node\n", True),
+            ("/crates/a @quiet-node\n", True),
+        ):
+            with self.subTest(owners):
+                errors = cpc.check_codeowners(rules, cpc.parse_codeowners("* @quiet-node\n" + owners))
+                self.assertEqual([error for error in errors if "line of its package" in error] == [], listed, errors)
+        # A row for all of crates/ is no package: the probes of the gate judge it.
+        owners = cpc.parse_codeowners("* @quiet-node\n/crates/ @quiet-node\n")
+        errors = cpc.check_codeowners(cpc.parse_table("S3 maintainer /crates/\n"), owners)
+        self.assertEqual([error for error in errors if "line of its package" in error], [])
+
     def test_missing_gate_fails(self):
         errors = self.check(("* @quiet-node", "/a/", "*.x @quiet-node"))
         self.assertTrue(any(e.startswith("a/b/") and "not gated" in e for e in errors))

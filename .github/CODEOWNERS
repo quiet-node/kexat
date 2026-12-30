@@ -87,6 +87,10 @@
 /crates/kexat-ipc-server/ @quiet-node
 /crates/kexat-ipc-client/ @quiet-node
 /crates/kexat-core/ @quiet-node
+/crates/kexatd/ @quiet-node
+/crates/kexat/ @quiet-node
+/crates/kexat-uninstall/ @quiet-node
+/crates/kexat-files/ @quiet-node
 
 # App, extension manifest, install path, vectors, vendored and third-party code.
 /app/ @quiet-node
