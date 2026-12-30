@@ -382,8 +382,10 @@ def packages_outside_workspace(root):
     outside = [name for name in others if {"package", "project"} & tomllib.loads(root.joinpath(name).read_text(encoding="utf-8")).keys()]
     lock = tomllib.loads(root.joinpath("Cargo.lock").read_text(encoding="utf-8"))
     outside += [f"Cargo.lock [{table}]" for table in sorted(lock.keys() - {"version", "package", "patch"})]
-    local = {(package["name"], package["version"]) for package in lock["package"] if package.get("source") != CRATES_IO}
-    return outside + [" ".join(package) for package in sorted(local - {(member["name"], member["version"]) for member in members})]
+    known = {(member["name"], member["version"]) for member in members}
+    # Name and version speak for a member only where the entry has no source: a foreign package chooses its own.
+    local = [(package["name"], package["version"]) for package in lock["package"] if package.get("source") != CRATES_IO and ("source" in package or (package["name"], package["version"]) not in known)]
+    return outside + sorted(" ".join(package) for package in local)
 
 
 def write_packages(root, files):
@@ -834,6 +836,7 @@ class HarnessTest(unittest.TestCase):
             ("valid", {}, []),
             ("excluded", {"crates/x/Cargo.toml": package.format("x", 1)}, ["crates/x/Cargo.toml"]),
             ("below a member", {"crates/a/fuzz/Cargo.toml": package.format("x", 1)}, ["crates/a/fuzz/Cargo.toml"]),
+            ("folder named experiments below a member", {"crates/a/experiments/Cargo.toml": package.format("x", 1)}, ["crates/a/experiments/Cargo.toml"]),
             ("old table name", {"x/Cargo.toml": '[project]\nname = "x"\n'}, ["x/Cargo.toml"]),
             ("dependency with the name of a member", {member: "c = " + experiment}, ["b 2.0.0"]),
             ("build dependency", {member: "[build-dependencies]\nf = " + fuzz}, ["f 1.0.0"]),
@@ -843,11 +846,15 @@ class HarnessTest(unittest.TestCase):
             ("patch", {"Cargo.toml": '[patch.crates-io]\nf = { path = "fuzz" }\n', member: 'f = "1"\n'}, ["f 1.0.0"]),
             ("outside the repository", {member: 'o = { path = "../../../o" }\n'}, ["o 1.0.0"]),
         )
-        # Lock files that cargo build --locked takes although no manifest writes them so.
+        # Lock files edited by hand: an entry as no manifest writes it.
         dependency = {member: "f = " + fuzz}
+        entry = '\n[[package]]\nname = "{}"\nversion = "1.0.0"\nsource = "{}"\n'
         edited = (
             ("entry renamed to root", dependency, lambda lock: lock.replace('[[package]]\nname = "f"', '[root]\nname = "f"'), ["Cargo.lock [root]"]),
             ("entry with a path as its source", dependency, lambda lock: lock.replace('name = "f"\nversion = "1.0.0"\n', 'name = "f"\nversion = "1.0.0"\nsource = "path+file:///x/fuzz"\n'), ["f 1.0.0"]),
+            ("crate of crates.io", {}, lambda lock: lock + entry.format("z", CRATES_IO), []),
+            ("git package with the name of a member", {}, lambda lock: lock + entry.format("b", "git+https://example.invalid/b#0"), ["b 1.0.0"]),
+            ("other registry with the name of a member", {}, lambda lock: lock + entry.format("b", "registry+https://example.invalid/index"), ["b 1.0.0"]),
         )
         for name, added, edit, expected in [(name, added, str, expected) for name, added, expected in cases] + list(edited):
             with self.subTest(name), tempfile.TemporaryDirectory() as folder:
