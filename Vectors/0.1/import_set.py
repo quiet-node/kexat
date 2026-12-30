@@ -218,9 +218,11 @@ def _add_sets(document: Document) -> None:
         ("neither a host nor a username", {"host": None, "username": None}),
     ):
         add(f"API key without an export item id, the file gives {name}", KEY_WITHOUT_ID | {"exported": exported})
-    for host in ("a", LONGEST_HOST, "a_b.example", "_dmarc.example", "a_.example", "_.example", "1.example",
-                 "example.1a", "example.0xg", "0x1f.example", "xn--strae-oqa.de", "192.0.2.7",
-                 "255.255.255.255", "[1:0:0:2::3]", "[1::2:3:0:0:4]", "[2001:db8::7]", "[::]", "[::1]", "[::ffff:c000:207]"):
+    for host in (
+        "a", LONGEST_HOST, "a_b.example", "_dmarc.example", "a_.example", "_.example", "1.example", "example.1a",
+        "example.0xg", "0x1f.example", "xn--strae-oqa.de", "192.0.2.7", "255.255.255.255", "[1:0:0:2::3]",
+        "[1::2:3:0:0:4]", "[2001:db8::7]", "[::]", "[::1]", "[::ffff:c000:207]",
+    ):
         add(f"login with the host {host}", FULL_LOGIN | {"host": _host(host)})
     for port in (1, 65_535):
         add(f"port {port} of the host", _with(FULL_LOGIN, ("host", "port"), port))
