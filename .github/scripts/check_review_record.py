@@ -95,7 +95,7 @@ def problems(head, merge_base, derived, allowed, reviews, comments):
     record = newest(comments, lambda line: line.lower().startswith(RECORD.lower()))
     results = [line for line in lines_of(record) if line.startswith("- Blocking findings:")] if record else []
     closed = len(results) == 1 and NO_FINDING.fullmatch(results[0])
-    if record and not closed and not (results and ruled(record, COVERS_CRYPTOGRAPHY)):
+    if record and not closed and not (results and names_head(record, "Reviewed commit:", head) and ruled(record, COVERS_CRYPTOGRAPHY)):
         found.append("the newest cryptography review record does not say that no blocking finding is open")
     return found
 

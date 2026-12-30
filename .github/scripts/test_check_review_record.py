@@ -143,7 +143,9 @@ class Cryptography(unittest.TestCase):
         self.assertEqual(len(self.with_round(blocked, late)), 1)
         other_heading = decision(line="- Blocking findings: F1.", heading="## Cryptography review record (round 2)")
         self.assertEqual(len(self.with_round(other_heading, late)), 1)
-        self.assertEqual(self.with_round(blocked, late, ruling([check.COVERS_CRYPTOGRAPHY])), [])
+        ruled = ruling([check.COVERS_CRYPTOGRAPHY])
+        self.assertEqual(self.with_round(record(line="- Blocking findings: F1."), late, ruled), [])
+        self.assertEqual(len(self.with_round(blocked, late, ruled)), 1, "a ruling covers no record of another head")
 
     def test_a_newer_decision_with_another_heading_fails(self):
         for heading in ("## Cryptography review record (round 2)", "## cryptography review record"):
