@@ -936,7 +936,7 @@ Proposed until the CTO session accepts it under PRD PD-112, with an approval com
 | `gh`, from the image, not pinned (MIT) | `gh api` reads of `pulls/<n>/reviews` and `issues/<n>/comments` | Job `review-record` of `harness.yml`, through `check_review_record.py` | `contents: read`, `pull-requests: read` |
 | `gh`, from the image, not pinned (MIT) | `gh api` reads of `pulls/<n>`, `actions/workflows/harness.yml/runs` and `actions/runs/<id>/jobs`; one `POST` to `actions/jobs/<id>/rerun` | Job `rerun` of `review-record-rerun.yml` | `actions: write`, `pull-requests: read` |
 
-- **Write right.** GitHub starts a job again only with `actions: write`. The job that holds this right checks out nothing, runs no code of the pull request and takes only the pull request number from the event, checked as a number.
+- **Write right.** GitHub starts a job again only with `actions: write`. The job that holds this right checks out nothing, runs no code of the pull request and takes only the pull request number from the event, checked as a number. For a review event GitHub takes the workflow file from the pull request, so this protects as long as that file is unchanged. A pull request that changes it changes a harness path and is reviewed as one, and one from a fork gets no write right.
 - **No version assertion.** Item 1 asks for one where a gate depends on a version. Here a `gh` that lacks an option or prints another format ends the check red.
 
 ## Amendment (2026-12-30): the lock-file job no longer takes the crate list
