@@ -3,6 +3,18 @@
 
 #![forbid(unsafe_code)]
 
+// Without `sha3`, `cpufeatures` 0.3.1 asks macOS about the processor at the first SHA-512 or Keccak
+// and panics when macOS refuses the question. The check stands here because every program of Kexat
+// links this crate (ADR 0045, amendment of 2026-12-27, rule 1).
+#[cfg(all(
+    target_vendor = "apple",
+    target_arch = "aarch64",
+    not(target_feature = "sha3")
+))]
+compile_error!(
+    "the compiler does not set `sha3` for Apple silicon: do not remove this check, raise it as a question (ADR 0045, rule 1)"
+);
+
 use std::num::NonZeroU64;
 
 /// The rule that a refused value breaks. It holds nothing of the value itself.
