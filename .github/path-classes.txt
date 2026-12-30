@@ -118,6 +118,10 @@ S2 - /crates/kexat-ipc/
 S3 maintainer /crates/kexat-ipc-server/
 S3 maintainer /crates/kexat-ipc-client/
 S3 maintainer /crates/kexat-core/
+S3 maintainer /crates/kexatd/
+S3 maintainer /crates/kexat/
+S3 maintainer /crates/kexat-uninstall/
+S3 maintainer /crates/kexat-files/
 S2 - /crates/kexat-mcp/
 
 # Swift app: Touch ID, Secure Enclave keys, the statement decoder, the pinned
