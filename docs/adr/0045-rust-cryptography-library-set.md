@@ -764,7 +764,7 @@ These two rows join the list in item 2 of the amendment of 2026-12-27, under all
 | `kexat-sys` | Open a private file or folder | `libc::O_NOFOLLOW`, `O_NONBLOCK` | none | It opens read-only through the standard library with both flags. It makes the checks of ADR 0008 on the open descriptor, in their order, and gives back the open file or the check that failed. It never looks at the path a second time |
 | `kexat-sys` | Own account | `libc::geteuid` | none | It takes nothing and cannot fail. The result is only compared with the owner of an open file |
 
-The read of an access control list is not in `libc`. `kexat-sys` declares `acl_get_fd_np` and `acl_free` of macOS itself, as ADR 0008 asks. Both are OS calls without a safe binding, which ADR 0044 ("Unsafe and FFI sites") puts into the one reviewed crate. The functions of the first row and of that read are the only callers.
+The read of an access control list is not in `libc`. `kexat-sys` declares `acl_get_fd_np` and `acl_free` of macOS itself, as ADR 0008 asks. Both are OS calls without a safe binding, which ADR 0044 ("Unsafe and FFI sites") puts into the one reviewed crate. This part stays Proposed until the maintainers have ruled on it, because the list in AGENTS.md section 7.1 does not name this read. The functions of the first row and of that read are the only callers.
 
 **Security and operational implications.**
 
