@@ -125,6 +125,34 @@
    "output": "72ec0c5916737a89a24ecdf47028e31ec8e80389525f40e5c415e9a57408575b"
   },
   {
+   "name": "the floors 1.23 and 4",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.23",
+    "core_floor": "4",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000004312e32330000000134606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "output": "c06be4a21479907e31c721e02401d4298bc2616f33b55a2ccf413fc73c245ea5"
+  },
+  {
+   "name": "the floors 1.2 and 34, the same digits in the same order",
+   "inputs": {
+    "owner_uid": 501,
+    "peer_floor": "1.2",
+    "core_floor": "34",
+    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "latest_policy_change": null,
+    "segment_heads": []
+   },
+   "bytes": "616e63686f722d696e7075742f76310000000000000001f500000003312e32000000023334606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "output": "5f75dba8a7b1f5eb70e134523ddada761c5e80edbb82db3fabc6510c0f67e770"
+  },
+  {
    "name": "floors of one integer and of 0",
    "inputs": {
     "owner_uid": 501,

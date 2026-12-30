@@ -142,6 +142,8 @@ def documents() -> list[Document]:
         ),
         ("a raised core floor", {"core_floor": "1.3"}),
         ("the longest floor", {"peer_floor": "4294967295.4294967295.4294967295"}),
+        ("the floors 1.23 and 4", {"peer_floor": "1.23", "core_floor": "4"}),
+        ("the floors 1.2 and 34, the same digits in the same order", {"peer_floor": "1.2", "core_floor": "34"}),
         ("floors of one integer and of 0", {"peer_floor": "7", "core_floor": "0"}),
     ):
         data = ANCHOR_INPUT.build(base | change)
