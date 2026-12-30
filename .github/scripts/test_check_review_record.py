@@ -144,12 +144,14 @@ class Cryptography(unittest.TestCase):
         blocked = record(head=OTHER, line="- Blocking findings: F1.")
         late = decision(at="2026-01-01T11:30:00Z")
         self.assertEqual(len(self.with_round(blocked, late)), 1)
+        other_heading = decision(line="- Blocking findings: F1.", heading="## Cryptography review record (round 2)")
+        self.assertEqual(len(self.with_round(other_heading, late)), 1)
         self.assertEqual(self.with_round(blocked, late, ruling([check.COVERS_CRYPTOGRAPHY])), [])
 
     def test_a_newer_decision_with_another_heading_fails(self):
         for heading in ("## Cryptography review record (round 2)", "## cryptography review record"):
             with self.subTest(heading):
-                self.assertEqual(len(self.with_round(record(), decision(heading=heading, at="2026-01-01T11:30:00Z"))), 1)
+                self.assertEqual(len(self.with_round(record(), decision(line=NO_FINDING, heading=heading, at="2026-01-01T11:30:00Z"))), 1)
 
     def test_a_decision_once_posted_is_needed_for_every_later_head(self):
         self.assertEqual(len(self.with_round(decision(head=OTHER), derived=0)), 1)

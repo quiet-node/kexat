@@ -89,7 +89,7 @@ def problems(head, merge_base, derived, author, allowed, reviews, comments):
         found.append("the newest cryptography decision has no readable result")
 
     # A statement closes no finding: only a newer record or a ruling does (AGENTS.md section 10).
-    record = newest(comments, lambda line: line == RECORD)
+    record = newest(comments, lambda line: line.lower().startswith(RECORD.lower()))
     results = [line for line in lines_of(record) if line.startswith("- Blocking findings:")] if record else []
     closed = len(results) == 1 and NO_FINDING.fullmatch(results[0])
     if record and not closed and not (results and ruled(record, COVERS_CRYPTOGRAPHY)):
