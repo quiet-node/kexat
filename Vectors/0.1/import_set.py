@@ -267,7 +267,6 @@ def _add_limits(document: Document) -> None:
         ("API key value", FULL_KEY, ("api_key",), 8, CAP),
         ("header name", FULL_KEY, ("header", "name"), 1, 64),
         ("header prefix", FULL_KEY, ("header", "prefix"), 0, 32),
-        ("exported host", KEY_WITHOUT_ID, ("exported", "host", "host"), 1, 253),
         ("exported username", KEY_WITHOUT_ID, ("exported", "username"), 1, CAP),
     ):
         def values(size: int) -> dict[str, Any]:
@@ -288,6 +287,14 @@ def _add_limits(document: Document) -> None:
                     document, f"{title} of {_bytes(size)}", check, values(size),
                     {"row": row, "changed": _filled_by(path, size)},
                 )
+    exported_host = ("exported", "host", "host")
+    for host in ("x", LONGEST_HOST):
+        values = {"rows": [_with(KEY_WITHOUT_ID, exported_host, host)]}
+        document.vector(f"exported host of {_bytes(len(host))}", IMPORT_SET, values,
+                        digest=sha256(IMPORT_SET.build(values)))
+    for host, check in (("", "under_length_minimum"), (LONGEST_HOST + "d", "over_length_cap")):
+        document.refuse_values(f"exported host of {_bytes(len(host))}", check, IMPORT_SET,
+                               {"rows": [_with(KEY_WITHOUT_ID, exported_host, host)]})
     text = "\u00e9" * (CAP // 2) + "x"
     _refuse_both(document, "name of 65,537 bytes in 32,769 characters", "over_length_cap",
                  {"rows": [FULL_LOGIN | {"name": text}]},
@@ -348,7 +355,7 @@ def _add_refusals(document: Document) -> None:
         """Add a set of one refused row."""
         document.refuse_values(name, check, IMPORT_SET, {"rows": [row]})
 
-    for kind in (0, 2, 4):
+    for kind in (0, 2, 4, 8):
         refuse(f"kind {kind} with the fields of a login", "bad_enumeration", FULL_LOGIN | {"kind": kind})
         refuse(f"kind {kind} with the fields of an API key", "bad_enumeration", FULL_KEY | {"kind": kind})
     for title, row, path in (
@@ -451,7 +458,8 @@ def documents() -> list[Document]:
          "ADR 0059, amendment of 2026-12-28 (website names are never converted), point 3",
          "ADR 0016, amendment of 2026-12-13, rule 8 with its note of 2026-12-30",
          "ADR 0059, amendment of 2026-12-28 (the host bytes of an import row), items 1 and 2",
-         "ADR 0059, amendment of 2026-12-27 (an import replaces only what the owner ticks), items 3 and 5"],
+         "ADR 0059, amendment of 2026-12-27 (an import replaces only what the owner ticks), items 3 and 5",
+         "ADR 0045, amendment of 2026-12-22 (byte layout of the TOTP seed record), items 1 to 3"],
         {
             "under_count_minimum": "The set holds no row.",
             "row_presence": "The row holds a field that its kind does not allow, or lacks one that it needs.",
@@ -472,6 +480,6 @@ def documents() -> list[Document]:
         "It is a test of the running core and has no bytes to compare.",
     )
     document.not_made(
-        "two rows with one import fingerprint", "The core refuses them by its rows and the vault, not by the set hash."
+        "two rows with one import fingerprint", "The core refuses them by its rows, not by the set hash."
     )
     return [document]
