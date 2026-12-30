@@ -434,6 +434,11 @@
    "refused_by": "not_utf8"
   },
   {
+   "name": "rule 17: a place with a surrogate",
+   "bytes": "6578616d706c652f76310000000003eda0800000000000",
+   "refused_by": "not_utf8"
+  },
+  {
    "name": "rule 17: a present item of 15 bytes",
    "inputs": {
     "item": "101112131415161718191a1b1c1d1e",

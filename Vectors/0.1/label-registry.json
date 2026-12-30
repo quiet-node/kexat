@@ -4,7 +4,7 @@
   "ADR 0016, amendment of 2026-12-13, rules 2 and 3",
   "ADR 0016, amendment of 2026-12-13, Evidence",
   "ADR 0016, amendment of 2026-12-22, Decision 1",
-  "ADR 0059, amendment of 2026-12-23",
+  "ADR 0059, amendment of 2026-12-23 (the import set hash)",
   "ADR 0041, amendment of 2026-12-25"
  ],
  "vectors": [
@@ -125,7 +125,7 @@
   },
   {
    "name": "import-set/v1",
-   "named_in": "ADR 0059, amendment of 2026-12-23",
+   "named_in": "ADR 0059, amendment of 2026-12-23 (the import set hash)",
    "bytes": "696d706f72742d7365742f763100"
   },
   {
