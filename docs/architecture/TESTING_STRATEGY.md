@@ -54,7 +54,7 @@ The tiers are fixed by ADR 0036 as amended by PD-54. This section adds what each
 
 | Trigger | T1 | T2 | Fuzz | Other |
 |---|---|---|---|---|
-| Every pull request | Full on Linux and macOS | Smoke subset (install, unlock, Free use, Ask approval with software keys, one kill-at-step operation) | 5 minutes per target, corpus replay (`cargo-fuzz`) | Format, clippy, claim lint, `cargo deny`, `cargo vet`, secret-leak scan, dependency allowlist diff, coverage floor |
+| Every pull request | Full on Linux and macOS | Smoke subset (install, unlock, Free use, Ask approval with software keys, one kill-at-step operation) | 5 minutes per target, corpus replay (`cargo-fuzz`) | Format, clippy, claim lint, `cargo deny`, `cargo vet` with the comparison of `vendor/` (both when a package path changed, ADR 0054 amendment of 2026-12-30), secret-leak scan, dependency allowlist diff, coverage floor |
 | Nightly | Full | Full, including the real 5-minute popup wait and the disk-full and corruption matrices | 1 hour per target | Performance trend on the reference Mac, spill scan, differential suite |
 | Weekly | | Kill-at-step full process matrix, 500 iterations per operation | 8 hours per target group | |
 | Release candidate | Full | Full on every supported macOS | 24 hours per target group in process with `cargo-fuzz` and sanitizers, built from the candidate's commit, plus the same 24 hours in T2 against the candidate's binaries over their real sockets (RG-04, 6.1), both in chained jobs on GitHub-hosted runners (PD-131) | Everything in section 9, then T3 |
@@ -425,7 +425,7 @@ These are integration cases (type IT), not scans, except the three source checks
 ### 6.10 Secret hygiene and other checks
 
 - **Log and operational-log hygiene.** A canary in every input must not appear in the audit log (values are never logged) or in operational logging (SA 10). `println!`, `eprintln!` and `dbg!` are banned in the core and helper; clippy lints (`print_stdout`, `print_stderr`, `dbg_macro`) enforce it and a test greps the binaries for the symbols.
-- **Dependency and build-time-code ceiling (F2/S-5).** A CI check lists every third-party crate, proc macro, `build.rs` and C dependency; the build fails on anything not on the allowlist of ADR 0044 and ADR 0045 (SEC 8). `cargo deny` (licences, advisories, sources, bans) and `cargo vet` run on every pull request.
+- **Dependency and build-time-code ceiling (F2/S-5).** A CI check lists every third-party crate, proc macro, `build.rs` and C dependency; the build fails on anything not on the allowlist of ADR 0044 and ADR 0045 (SEC 8). `cargo deny` (licences, advisories, sources, bans) runs on every pull request. `cargo vet` and the comparison of `vendor/` with the published packages run when a package path changed (ADR 0054, amendment of 2026-12-30).
 - **Rust memory safety and panics.** `unsafe` is confined to one reviewed crate (ADR 0044); every other crate carries `#![forbid(unsafe_code)]`, and a CI check fails on `unsafe` anywhere else. Clippy denies `unwrap_used`, `expect_used`, `indexing_slicing`, `panic` and `arithmetic_side_effects` on every crate that handles input-derived data. Concurrency tests run under the sanitizers the toolchain supports (UNVERIFIED which).
 - **Known-answer tests.** Every primitive of ADR 0045 has known-answer vectors from the published specifications (RFC 8439, RFC 5869, RFC 9180, RFC 8032 and RFC 7748, recalled and UNVERIFIED until the vectors are fetched and pinned at M0), run in T1 on Linux and macOS; they feed DF-03, DF-04 and DF-07.
 
