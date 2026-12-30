@@ -216,8 +216,8 @@ RUST_JOB = """\
       # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.
       - name: Check the format
         run: |
-          found=$(git ls-files -- ':(icase)*rustfmt.toml' ':(icase)*clippy.toml' ':(exclude,literal)clippy.toml')
-          if [ -n "$found" ]; then
+          found=$(git ls-files -- ':(icase)*rustfmt.toml' ':(icase)*clippy.toml')
+          if [ -n "$found" ] && [ "$found" != clippy.toml ]; then
             echo "::error::The repository holds a settings file that could switch the format check or a clippy lint off."
             exit 1
           fi
@@ -586,7 +586,7 @@ class HarnessTest(unittest.TestCase):
     def test_the_format_step_refuses_a_settings_file_that_switches_a_check_off(self):
         """The format step passes a tree with the root clippy.toml alone and fails one that tracks any other settings file of rustfmt or clippy, or that git cannot list."""
         step = HARNESS.read_text(encoding="utf-8").split("      - name: Check the format\n        run: |\n")[1].split("      - name:")[0]
-        script = "cargo() { :; }\n" + textwrap.dedent(step)
+        script = "cargo() { :; }\ngrep() { return 2; }\n" + textwrap.dedent(step)
         cases = (
             (None, True, 0),
             ("rustfmt.toml", True, 1),
@@ -597,9 +597,10 @@ class HarnessTest(unittest.TestCase):
             ("Clippy.toml", True, 1),
             ("crates/a/clippy.toml", True, 1),
             ("crates/a/.clippy.toml", True, 1),
+            ("clippy.toml/rustfmt.toml", True, 1),
             (None, False, 128),
         )
-        for name, repository, code, root_settings in [(*case, False) for case in cases] + [(*case, True) for case in cases if case[0] not in (None, "clippy.toml", "Clippy.toml")]:
+        for name, repository, code, root_settings in [(*case, False) for case in cases] + [(*case, True) for case in cases if case[0] not in (None, "clippy.toml", "Clippy.toml", "clippy.toml/rustfmt.toml")]:
             with self.subTest(name, repository=repository, root_settings=root_settings), tempfile.TemporaryDirectory() as root:
                 for file in (name, "clippy.toml" if root_settings else None):
                     if file:
