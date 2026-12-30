@@ -125,6 +125,13 @@ def toolchain(data):
     return channel
 
 
+def delete_cargo_settings(root):
+    """Delete the one Cargo configuration file that the repository may hold, so that no setting in it has an effect in these jobs (ADR 0054, amendment of 2026-12-30, item 12). One reached through a link stays and is refused."""
+    path = root / ".cargo" / "config.toml"
+    if path.is_file() and os.path.realpath(path) == str(path):
+        path.unlink()
+
+
 def refuse_cargo_configuration(root):
     """Stop when Cargo, started in the root folder, would read a configuration file there or in a folder above it."""
     for folder in (root, *root.parents):

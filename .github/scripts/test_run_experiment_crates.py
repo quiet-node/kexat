@@ -425,7 +425,7 @@ class Jobs(unittest.TestCase):
 
     def check_order(self, job, files, variables, steps, printed=""):
         """Walk through a table of (reason, repair). Every fault of the table is in place at the start, except where another fault hides it, as a symbolic link or an earlier fault in the same file does: it then comes with the repair of that one. After each repair the job must name the reason of the next row, and after the last one it must pass. A folder has one result at a time, so a repair can also give a folder the result that the next step expects."""
-        self.commit(files | {".cargo/config": "", "rust-toolchain.toml": '[toolchain]\nchannel = "stable"\n'})
+        self.commit(files | {".cargo/config": "", ".cargo/config.toml": "[registry]\n", "rust-toolchain.toml": '[toolchain]\nchannel = "stable"\n'})
         variables |= {"GITHUB_ACTIONS": ""}
         for number, (end, repair) in enumerate((
             ("##[error]this is not a GitHub-hosted runner", lambda: variables.update(GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="self-hosted")),
@@ -435,6 +435,7 @@ class Jobs(unittest.TestCase):
             ("##[error]rust-toolchain.toml names no version number", lambda: self.commit({"rust-toolchain.toml": '[toolchain]\nchannel = "1.100.1"\n'})),
             *steps)):
             status, output = self.run_job(*job, **variables)
+            self.assertEqual((self.root / ".cargo" / "config.toml").exists(), number < 2)  # Only a GitHub-hosted runner deletes it.
             self.assertEqual((status, self.commands()), (1, []), output)
             self.assertRegex(output, rf"\A{printed if number > 4 else ''}{re.escape(end)}\n\Z")
             repair()
@@ -518,7 +519,7 @@ class Jobs(unittest.TestCase):
         home = str(self.top / "home")
         for _, environment, folder in commands:
             environment.pop("LC_CTYPE", None)  # Python itself sets it in the stand-in when no locale is given.
-            self.assertEqual(environment, {"PATH": f"{home}/.cargo/bin:/usr/bin:/bin", "HOME": home, "CARGO_HOME": f"{temporary}/cargo-home", "RUSTUP_TOOLCHAIN": "1.100.1"})
+            self.assertEqual(environment, {"PATH": f"{home}/.cargo/bin:/usr/bin:/bin", "HOME": home, "CARGO_HOME": f"{temporary}/cargo-home", "RUSTUP_TOOLCHAIN": "1.100.1", "CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE": "21 days"})
             self.assertEqual(folder, str(self.root))
             self.assertIn("".join(f"  {name}={value}\n" for name, value in environment.items()), output)
         written = "generated\ncc@1.2.60 --precise 1.2.50\nring@0.17.15 --precise 0.17.14\n"
