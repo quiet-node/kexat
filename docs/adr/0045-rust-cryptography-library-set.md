@@ -710,7 +710,7 @@ No threat of the threat model and no claim of SEC section 11 changes. A lock is 
 
 - VERIFIED (published packages `libc` 0.2.191 and 0.2.192, read on 2026-12-30): both hold every item, with the same values for macOS. The lines of 0.2.191: `src/unix/mod.rs` :98 (`rlimit` with its two fields), :1295 (`mlock`), :1305 (`mmap`), :1317 (`munmap`); for macOS `src/unix/bsd/mod.rs` :591 (`setrlimit`) and `src/unix/bsd/apple/mod.rs` :2353, :2354, :2384, :2386, :2503, :2771 (the constants); for Linux the same names in `src/unix/linux_like/`. `src/lib.rs` :232 hands on `c_void` from `core::ffi`.
 - VERIFIED (manual pages of macOS in Apple's published xnu source, read on 2026-12-30): `mlock` rounds the length up to whole pages, and `munmap` unlocks (`mlock(2)`); `mmap` reports an error with `MAP_FAILED`, refuses a length of zero, and takes -1 as the file descriptor of anonymous memory (`mmap(2)`); a user may lower the hard limit but not raise it again, and the limits also hold for each process that the program creates (`getrlimit(2)`).
-- VERIFIED (Linux man-pages 6.20, read on 2026-12-30): `munmap` removes a lock, locks do not stack, a child process does not inherit them, and suspending the computer writes its memory to disk regardless of them (`mlock(2)`); `munmap` can fail for lack of memory (`mmap(2)`); `MAP_ANON` is another name for `MAP_ANONYMOUS`, and portable code passes -1 and an offset of 0 with it (`mmap(2)`).
+- VERIFIED (Linux man-pages 6.20, read on 2026-12-30): `munmap` removes a lock, locks do not stack, a child process does not inherit them, and suspending the computer writes its memory to disk regardless of them (`mlock(2)`); `munmap` can fail for lack of memory (`mmap(2)`); `MAP_ANON` is another name for `MAP_ANONYMOUS`, and portable code passes -1 and an offset of 0 with it (`mmap(2)`); the limit for core dumps is not enforced for a dump that is piped to a program (`core(5)`).
 - UNVERIFIED: how much memory macOS lets a process of a role account lock. The manual page names a limit for the process and one for the system, and no number.
 
 **Decision.**
@@ -730,7 +730,8 @@ Three items are left out on purpose:
 
 **Consequences and accepted compromises.**
 
-- A program that Kexat starts inherits the limit of 0 and writes no core dump either.
+- A program that Kexat starts inherits the limit of 0. On macOS it writes no core dump either.
+- On Linux the limit does not stop a core dump that the system pipes to a program. The product does not run there; the tests that do hold only made-up values.
 - When the system refuses to lock more memory, Kexat gets no buffer, and the operation that asked for it fails.
 
 **Revisit conditions.**
