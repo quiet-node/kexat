@@ -91,6 +91,9 @@ class Round(unittest.TestCase):
             with self.subTest(body):
                 self.assertEqual(len(problems([review(body, at=late), review()])), 1)
 
+    def test_of_two_rounds_in_one_second_the_later_one_decides(self):
+        self.assertEqual(len(problems([review(), review(marker("not_clean", number=2))])), 1)
+
     def test_other_reviews_after_the_round_change_nothing(self):
         late = "2026-01-01T10:30:00Z"
         self.assertEqual(problems([review(), review("Thanks", at=late), review(marker("not_clean"), login="stranger", at=late)]), [])
@@ -135,7 +138,18 @@ class Cryptography(unittest.TestCase):
     def test_the_newest_decision_decides(self):
         late = "2026-01-01T11:30:00Z"
         self.assertEqual(len(self.with_round(record(line="- Blocking findings: F1.", at=late), decision())), 1)
-        self.assertEqual(self.with_round(record(line="- Blocking findings: F1."), decision(at=late)), [])
+        self.assertEqual(self.with_round(record(line="- Blocking findings: F1."), record(at=late)), [])
+
+    def test_a_statement_closes_no_blocking_finding(self):
+        blocked = record(head=OTHER, line="- Blocking findings: F1.")
+        late = decision(at="2026-01-01T11:30:00Z")
+        self.assertEqual(len(self.with_round(blocked, late)), 1)
+        self.assertEqual(self.with_round(blocked, late, ruling([check.COVERS_CRYPTOGRAPHY])), [])
+
+    def test_a_newer_decision_with_another_heading_fails(self):
+        for heading in ("## Cryptography review record (round 2)", "## cryptography review record"):
+            with self.subTest(heading):
+                self.assertEqual(len(self.with_round(record(), decision(heading=heading, at="2026-01-01T11:30:00Z"))), 1)
 
     def test_a_decision_once_posted_is_needed_for_every_later_head(self):
         self.assertEqual(len(self.with_round(decision(head=OTHER), derived=0)), 1)

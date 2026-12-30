@@ -42,8 +42,8 @@ def lines_of(item):
 
 
 def newest(items, wanted):
-    """Return the newest item whose first line is wanted, or None."""
-    return max((item for item in items if wanted(lines_of(item)[0])), key=lambda item: item["at"], default=None)
+    """Return the newest item whose first line is wanted, or None. Of two in one second, the later in the API's order counts."""
+    return next(reversed(sorted((item for item in items if wanted(lines_of(item)[0])), key=lambda item: item["at"])), None)
 
 
 def names_head(item, field, head):
@@ -63,6 +63,7 @@ def problems(head, merge_base, derived, author, allowed, reviews, comments):
     reviews = [item for item in reviews if may_review(item["login"], author)]
 
     def ruled(item, subject):
+        """Return whether a later maintainer ruling for head covers the subject."""
         return any(lines_of(ruling)[0] == RULING and names_head(ruling, "Head commit:", head) and f"Covers: {subject}" in lines_of(ruling)
                    and ruling["at"] > item["at"] for ruling in comments)
 
@@ -78,20 +79,21 @@ def problems(head, merge_base, derived, author, allowed, reviews, comments):
     elif marker[3] != "clean" and not (marker[3] == "stopped" and ruled(latest, COVERS_ROUND)):
         found.append(f"the newest Keel round ended {marker[3]}")
 
-    decision = newest(comments, lambda line: line in (STATEMENT, RECORD))
+    decision = newest(comments, lambda line: line.lower().startswith("## cryptography"))
     if decision is None:
         if derived == 3:
             found.append("class S3 needs a cryptography decision")
     elif not names_head(decision, "Reviewed commit:", head):
         found.append("the newest cryptography decision is for another head commit")
-    elif lines_of(decision)[0] == STATEMENT:
-        if NO_CRYPTOGRAPHY not in lines_of(decision):
-            found.append("the newest cryptography decision has no readable result")
-    else:
-        results = [line for line in lines_of(decision) if line.startswith("- Blocking findings:")]
-        closed = len(results) == 1 and NO_FINDING.fullmatch(results[0])
-        if not closed and not (results and ruled(decision, COVERS_CRYPTOGRAPHY)):
-            found.append("the newest cryptography review record does not say that no blocking finding is open")
+    elif lines_of(decision)[0] != RECORD and (lines_of(decision)[0] != STATEMENT or NO_CRYPTOGRAPHY not in lines_of(decision)):
+        found.append("the newest cryptography decision has no readable result")
+
+    # A statement closes no finding: only a newer record or a ruling does (AGENTS.md section 10).
+    record = newest(comments, lambda line: line == RECORD)
+    results = [line for line in lines_of(record) if line.startswith("- Blocking findings:")] if record else []
+    closed = len(results) == 1 and NO_FINDING.fullmatch(results[0])
+    if record and not closed and not (results and ruled(record, COVERS_CRYPTOGRAPHY)):
+        found.append("the newest cryptography review record does not say that no blocking finding is open")
     return found
 
 
