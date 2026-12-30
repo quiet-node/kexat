@@ -88,6 +88,18 @@ jobs:
             echo "base=$base"
             echo "head=$head"
           } >> "$GITHUB_OUTPUT"
+      - name: Assert the python3 version
+        run: |
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
+          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
+          if sys.version_info[:2] < (major, minor):
+              print("::error::python3 is older than the minimum the harness scripts need.")
+              sys.exit(1)'
       # A pull request of documents alone runs the Rust checks without macOS. The rule is read from the base commit, so a pull request cannot widen it for itself; a push, or a base without the script, leaves nothing out.
       - name: Say whether the change is documents only
         id: docs

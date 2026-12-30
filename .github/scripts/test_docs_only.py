@@ -1,12 +1,17 @@
 """Tests of docs_only.py: only a change of listed documents may leave out the macOS leg."""
 
 import os
+import re
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("docs_only.py")
+REPOSITORY = SCRIPT.parents[2]
+# A string in code or in a manifest that names a listed document. A path that is built at run time is not seen.
+REFERENCE = re.compile(r'"[^"\n]*(?:\bdocs/[^"\n]*\.md|\.\./\.\./(?:README|CONTRIBUTING|SECURITY)\.md)')
 ENV = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")} | {
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_CONFIG_NOSYSTEM": "1",
@@ -64,7 +69,7 @@ class DocsOnlyTest(unittest.TestCase):
         for name, change in (
             ("edit under docs", lambda: self.write("docs/a.md", "new\n")),
             ("edit of the root documents", lambda: [self.write(n, "new\n") for n in ("README.md", "CONTRIBUTING.md", "SECURITY.md")]),
-            ("new nested file with a space", lambda: self.write("docs/x/y z.md", "new\n")),
+            ("new nested file", lambda: self.write("docs/x/y-z_1.md", "new\n")),
             ("removal", lambda: (self.root / "docs/a.md").unlink()),
             ("rename within the list", lambda: (self.root / "docs/a.md").rename(self.root / "docs/d.md")),
         ):
@@ -82,6 +87,8 @@ class DocsOnlyTest(unittest.TestCase):
             ("similar folder", lambda: self.write("docsx/a.md", "new\n")),
             ("other case", lambda: self.write("Docs/e.md", "new\n")),
             ("line break in a name", lambda: self.write("docs/a.md\nsrc.rs", "new\n")),
+            ("name that is not ASCII", lambda: self.write("docs/\udcff.md", "new\n")),
+            ("name that is too long", lambda: self.write(f"docs/{'a' * 100}/{'b' * 100}.md", "new\n")),
             ("rename out of the list", lambda: (self.root / "docs/a.md").rename(self.root / "src/a.md")),
             ("rename into the list", lambda: (self.root / "src/lib.rs").rename(self.root / "docs/lib.md")),
             ("symbolic link", lambda: (self.root / "docs/link.md").symlink_to("../src/lib.rs")),
@@ -114,6 +121,32 @@ class DocsOnlyTest(unittest.TestCase):
         for base, head in (("0" * 40, self.base), (self.base, "--output=x"), ("HEAD", self.base)):
             with self.subTest(base=base, head=head):
                 self.assertEqual(self.answer(base, head), "docs_only=false\n")
+
+
+class WorkspaceReadsNoDocumentTest(unittest.TestCase):
+    """A listed document that the code of the workspace reads must leave the list in the same change."""
+
+    def test_no_file_of_the_workspace_names_a_listed_document(self):
+        """No tracked file of a member of the workspace, and not its root manifest, names a document in a string."""
+        manifest = tomllib.loads((REPOSITORY / "Cargo.toml").read_text(encoding="utf-8"))
+        listed = subprocess.run(["git", "ls-files", "-z", "--", "Cargo.toml", *manifest["workspace"]["members"]], cwd=REPOSITORY, env=ENV, check=True, capture_output=True, text=True).stdout
+        names = [name for name in listed.split("\0") if name]
+        self.assertGreater(len(names), 1)
+        found = [name for name in names if REFERENCE.search((REPOSITORY / name).read_text(encoding="utf-8", errors="replace"))]
+        self.assertEqual(found, [], "take the document off the list of docs_only.py")
+
+    def test_the_pattern_sees_the_plain_forms(self):
+        """The forms of a reference that Rust and Cargo use are found, and a readme of a package is not one."""
+        for text, found in (
+            ('include_str!("../../../docs/a.md")', True),
+            ('concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/adr/b.md")', True),
+            ('readme = "../../README.md"', True),
+            ('include_str!("../../../SECURITY.md")', True),
+            ('#![doc = include_str!("../README.md")]', False),
+            ("// see docs/adr/b.md", False),
+        ):
+            with self.subTest(text):
+                self.assertEqual(REFERENCE.search(text) is not None, found)
 
 
 if __name__ == "__main__":
