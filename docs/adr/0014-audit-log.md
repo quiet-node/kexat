@@ -204,6 +204,17 @@ Fields 10 to 13 depend on the outcome of a request. For example, a refusal for a
 
 The verifier rebuilds the input from the stored fields, computes SHA-256 and compares it with the stored entry hash. It also checks that field 2 equals the entry hash of the entry before, and that the sequence number is one higher. A stored field that breaks a rule above, including a non-zero byte in the place after its text, fails the check with a typed error. When the checks run stays as SA 5.5 sets it. Across a gap that a restore has flagged (SA 6.14 step 4) the missing entries themselves cannot be checked, and the verifier reports the gap. The first entry after the gap is still checked: its previous hash equals the head hash, and its sequence number is one higher than the last sequence number that the trust anchors hold for the missing segment just before it (ADR 0016 amendment of 2026-12-22, field 7, state 2, Proposed). A difference fails the check, so a flagged gap hides no change to the entries around it.
 
+*Note (2026-12-30, Proposed): one set of refusals for the encoder and the verifier.* Both run the same check of an entry, the encoder before it builds the input, so an entry that the core wrote always passes the verifier. Besides the widths, caps and values of the tables above, the check covers these rules and no others about the content of an entry:
+
+- the sequence number is 1 to the largest u64;
+- with a count of 1, the time, the first time and the last time are equal; with a higher count, the time equals the first time;
+- type 24 has no start time and no audit session id, an empty item, version and place, a reason code other than 0, and agent text of length 0;
+- types 25 and 26 have all three actor fields absent, the four constant-shape fields empty, and agent text of length 0;
+- type 40 has an empty item, version, place and reason;
+- types 41, 42 and 45 have a count of 1, all three actor fields absent, the four constant-shape fields empty, and agent text of length 0.
+
+Every other rule about what an entry says needs knowledge of the event, for example whether a request named an item or whether the callers of a merged entry differed. Such a rule binds the writer only, and so does the refusal of an empty item, version or reason where the event has one (item 3). The check finds mistakes of the writer. It is no protection against a changed log: whoever can compute the chain again can also write entries that pass, and what stops them is the comparison of the log head with the backups and the trust anchors (SA 5.5). The check of layout version 1 is fixed with that version: a later rule about content comes with a new layout version, so that no update can make an older log fail.
+
 ### Test vectors needed
 
 None is written here. They wait for M1 and belong to spike F5/SP-10.
@@ -214,6 +225,7 @@ None is written here. They wait for M1 and belong to spike F5/SP-10.
 - The rule 17 cases: a place and the same place followed by 0x00 give different bytes; a host of 253 bytes is accepted and one of 254 is refused; port 0 with a host, a port with an empty host and port 65,536 are refused; an all-zero item id, a version number 0 and a reason code 0 are refused where they are not the empty case.
 - Refusal cases: layout versions 0 and 2, a presence byte 0x02, a length prefix one byte short and one byte long, invalid UTF-8, a program label and an agent text one byte over their caps, a count of 0, a non-zero approval reference, event types 0 and one past the last, a reason code one past the last, an audit session id of 4,294,967,296, and a version number with an empty item.
 - Chain checks: a changed previous hash, a sequence number that repeats or skips one, and, after a gap that a restore flagged, a first entry with the right head hash and sequence number, which passes, and one with either of them wrong, which fails.
+- *Note (2026-12-30, Proposed).* One refusal each, by the encoder and by the verifier: sequence number 0; count 1 with another last time; count 2 with a time that is not the first time; type 24 with an audit session id, and with reason code 0; type 25 with an item; type 26 with a program label; type 40 with a reason code; type 41 with a program label, and with count 2; type 42 with an item; and type 45 with an agent text. One entry with a last time before its first time and count 2, which passes.
 
 ### Evidence
 

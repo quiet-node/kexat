@@ -245,6 +245,7 @@ Item 12 lists the fields of the three JSON members, the two digests included.
 - **Size of `pad`.** The whole archive, end records included, is a multiple of the unit U (1 MiB or 64 KiB). Let B be the headers, contents and fill of the first three members, plus 512 bytes for the header of `pad`, plus 1,024 bytes for the two end records. The size of `pad` is (U - B mod U) mod U. `pad` is always present, also at size 0.
 - **Header values.** Each of the four headers is 512 bytes: name, the member name; mode `0000600`, uid, gid, devmajor and devminor `0000000`, each followed by one NUL; size, 11 octal digits and one NUL; mtime, 11 zeros and one NUL; checksum, 6 octal digits, one NUL and one space; typeflag `0`; magic `ustar` and one NUL; version `00`; every other byte NUL.
 - **Reader.** It holds exactly the four members in the order of SA 5.4. Before the MAC check it reads only the headers and the bytes it needs to reach the `.hmac` member; for each header it rebuilds the 512 bytes from the expected name and the size, and refuses a difference, or a size that runs past the end of the archive. Once the MAC has verified, it refuses, with a typed error, a `pad` of any other size, a byte other than zero in `pad`, in the fill or in the end records, and any byte after them.
+- *Note (2026-12-30, Proposed): the order of the members.* It is the same for the three kinds: the JSON member, its `.hmac` member, the database member, `pad`. A snapshot holds `manifest.json`, `manifest.hmac`, `vault.sqlite`, `pad`; a change delta `delta.json`, `delta.hmac`, `delta.sqlite`, `pad`; and a segment `segment.json`, `segment.hmac`, `segment.sqlite`, `pad`. This is the order of SA 5.4, repeated here so that this ADR is complete without it.
 
 #### 7. Snapshot name tag
 
@@ -324,6 +325,7 @@ The letters `e`, `d` and `s` are lowercase and stand directly before their numbe
 
 - **Writer.** It builds the name and the tag from the same values, and writes the same values in the JSON member. A time outside `19700101T000000Z` to `99991231T235959Z` (0 to 253402300799 Unix seconds) is refused, by the writer and by the verifier.
 - **Verifier.** The parsed text becomes integers and raw bytes before the input is built, so no decimal or hexadecimal text enters it (rule 5). The verifier checks that `<vid8>` matches its own vault id and uses that full vault id in the input. It selects the label from the kind the name shows, and compares the 16 tag bytes in constant time. A snapshot or delta name that shows the live epoch is checked under the current K_name only, one that shows a lower epoch under each retired K_name only (SA 5.2), and one that shows a higher epoch is an "unrecognised file", because a genuine one is tagged under a K_name that this database does not hold. A segment name shows no epoch, so it is checked under the current K_name and then each retired one, and it never changes state. It also rebuilds the canonical name from the fields and compares it byte for byte (SA 4.3), so a leading zero, an upper-case hexadecimal digit, an invalid date or any other second spelling is refused. A known conflict suffix is stripped first (SA 4.3). Proposed: the only known suffix in version 1 is one space and a decimal number of 1 to 3 digits, with no leading zero, directly before `.age` or, for a marker (ADR 0017), `.marker`. A name with any other extra text is not recognised: it holds no request, and the file stays a restore candidate that is accepted only on its MAC. The names that each sync service really writes are UNVERIFIED.
+  - *Note (2026-12-30, Proposed).* The number of a known conflict suffix is 1 to 999, so ` 0` is not one. This holds for `.age` and for `.marker`.
 - **New Mac.** The vault id and the K_name list are unknown until the first snapshot is open, so names only rank candidates until then (ADR 0017). That first file is accepted on its MAC, not on its name tag.
 
 #### 12. The three JSON members
@@ -359,6 +361,11 @@ SA 5.4 lists the contents of `manifest.json` and `delta.json`, and no record lis
 
 Each object of `segments` holds `segment_id` (counter), `last_seq` (counter, the sequence number of its last entry), `log_head` (hex, 64, the head of that segment) and `file_sha256` (hex, 64, the SHA-256 of the age file), in that order. A segment that a restore flagged as a gap (state 2 of the ADR 0016 amendment of 2026-12-22, field 7, Proposed) stays listed in every later manifest with the same four values, `file_sha256` included, which the restore copies from the verified manifest into the segment row (SA 5.1). A later restore therefore flags the same gap again and still has the head and the last sequence number that the entry after the gap is checked against (Proposed). The limit of 4,096 is the one that the ADR 0016 amendment of 2026-12-22 (Proposed) sets for the verified segment heads. A manifest with 4,096 segments and every other field at its greatest length is 946,894 bytes, under the 1 MiB cap.
 
+*Note (2026-12-30, Proposed): values of the manifest that are refused.* The writer writes no such manifest, and the reader refuses it with a typed error, when:
+
+- `last_seq` of an object of `segments` is 0, is not greater than the `last_seq` of the object before it, or is greater than `log_count`. It can equal `log_count`, because the open segment can be empty. The rule holds for a flagged gap too. The reason for the first two is in the note of the same date in ADR 0016, Decision 5; for the third, that the log count is the sequence number of the newest entry;
+- `writer_build` does not have the form that the ADR 0016 amendment of 2026-12-22 gives a floor string: one to three decimal integers joined by periods, each at most 4,294,967,295 and with no leading zero. A restore can raise the core floor to this value, so another text never reaches that comparison.
+
 The exact file-name fields that SA 5.4 asks for are fields 2 to 6; they are not repeated.
 
 **`delta.json`.**
@@ -378,6 +385,14 @@ The exact file-name fields that SA 5.4 asks for are fields 2 to 6; they are not 
 | 11 | `schema_version` | Counter | Schema version of the rows in `delta.sqlite` |
 
 The reader refuses a file whose `first_seq` is 0 or greater than `last_seq`. `first_seq` is one more than the log count of the extended file, and the reader refuses any other value. It also refuses a delta whose `schema_version` differs from that of the snapshot at the start of its chain, so the first backup after a migration is a full snapshot (proposed).
+
+*Note (2026-12-30, Proposed): a delta must fit the file that it extends.* Before the reader applies a delta, it compares four more fields with the verified JSON member of the extended file, and refuses the delta when one differs:
+
+- `vault_id` and `epoch` equal those of that file;
+- `previous_head` equals its `log_head`;
+- `extends_tag` equals its name tag, computed from its own JSON fields (item 7 for a snapshot, item 8 for a delta) and not read from its file name.
+
+Only the delta is refused, as for a wrong `first_seq`. The restore keeps what it has applied so far. In 0.1 the chain then ends there, and the restore names the records whose latest changes are lost (ADR 0059 item 21).
 
 **`segment.json`.**
 
@@ -405,8 +420,8 @@ None is written here; they wait for M1 and belong to spike F5/SP-10.
 - Name forms refused by item 11: a leading zero, upper-case hexadecimal, a number over the largest u64, an invalid date, the second 60, a date before 1970, an epoch or segment id of 0, and a delta name with its `d` removed.
 - JSON forms refused by item 12, each under a valid MAC: a repeated, unknown, missing or out-of-order field, a JSON number, whitespace, an escape sequence, a leading zero, upper-case hexadecimal, a byte after the closing brace, format version 2, a null, a wrong length, a number over the largest u64, a repeated segment id, segments out of order, and 4,097 segments.
 - Field values refused, each under a valid MAC: `first_seq` 0, and `first_seq` above `last_seq`, in a delta and in a segment; a delta whose `schema_version` differs from that of the snapshot its chain starts from; a delta whose `first_seq` is not one more than the log count of the file it extends; epoch 0 in each of the three files; segment id 0 in `segment.json` and in `segments`; and a name field that differs from the file name.
-  - *Note (2026-12-30, Proposed).* Also refused in `segments`: a `last_seq` of 0, and one that is not greater than the `last_seq` of the object before it. The reason is in the note of the same date in ADR 0016, Decision 5.
-- Conflict suffixes of item 11: ` 1`, ` 2` and ` 999` before `.age` are stripped and the name verifies. Not recognised: ` 02`, ` 1000`, ` (1)`, two spaces, a suffix after `.age`, and two suffixes.
+  - *Note (2026-12-30, Proposed).* Also refused, by the notes of the same date in item 12: in `segments`, a `last_seq` of 0, one equal to that of the object before it, and one above `log_count`; `writer_build` as `made-up`, `1.2.3.4`, `01` and `4294967296`; and a delta that differs from the file it extends in `vault_id`, `epoch`, `previous_head` or `extends_tag`, once each. A manifest whose newest `last_seq` equals `log_count` passes.
+- Conflict suffixes of item 11: ` 1`, ` 2` and ` 999` before `.age` are stripped and the name verifies. Not recognised: ` 0`, ` 02`, ` 1000`, ` (1)`, two spaces, a suffix after `.age`, and two suffixes.
 - Epochs of item 11: a snapshot or delta name that shows the live epoch but is tagged under a retired K_name, and one that shows a higher epoch, are not recognised; one of a lower epoch verifies under its retired K_name.
 - Framing refused by item 6: a changed byte in each header field, a non-zero byte in the fill and in the end records, a byte after the end records, a fifth member, and a `pad` one record too long. One archive whose first three members already end on the boundary gives the size of `pad` at the edge.
 - With item 6: a changed byte in each database member with an unchanged JSON member, which is refused before SQLite opens it, and a `pad` that holds a byte other than zero.
