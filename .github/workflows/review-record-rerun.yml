@@ -1,0 +1,52 @@
+# Runs the job "review record" of harness.yml again when a review or a comment of the repository owner arrives, so the required check follows the records of a pull request by itself (ADR 0047 item 5).
+#
+# Security: it checks out nothing and runs no code of the pull request. The only value it takes from the event is the pull request number, as an environment variable that must be a number. Its token can start a run again and read pull requests, nothing else. A pull request from a fork gets a read-only token, so the job fails there and the required check stays as it was.
+#
+# Stated limit: when this job fails, the required check keeps its last result. Run the job "review record" again by hand.
+name: Review record rerun
+
+on:
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions:
+  actions: write
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: rerun
+    if: >-
+      (github.event.review.user.login == github.repository_owner) ||
+      (github.event.issue.pull_request && github.event.comment.user.login == github.repository_owner &&
+      (github.event.action != 'created' || startsWith(github.event.comment.body, '## Cryptography ') ||
+      startsWith(github.event.comment.body, '## Maintainer ruling to merge')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Run the review record job of the current head again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        shell: bash
+        run: |
+          [[ "$NUMBER" =~ ^[1-9][0-9]{0,9}$ ]] || { echo "::error::The event has no pull request number."; exit 1; }
+          api="repos/$GITHUB_REPOSITORY"
+          head="$(gh api "$api/pulls/$NUMBER" --jq .head.sha)"
+          # GitHub refuses to run a job again while its run is in progress.
+          while true; do
+            read -r run status <<< "$(gh api "$api/actions/workflows/harness.yml/runs?event=pull_request&head_sha=$head&per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status)"')"
+            [ "$status" = completed ] && break
+            echo "Harness run $run is $status."
+            sleep 20
+          done
+          job="$(gh api "$api/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.name == "review record") | .id')"
+          [[ "$job" =~ ^[0-9]+$ ]] || { echo "::error::Harness run $run has no single job named review record."; exit 1; }
+          gh api --method POST "$api/actions/jobs/$job/rerun"
+          echo "Started the job review record of Harness run $run again for $head."
