@@ -11,6 +11,10 @@ SEGMENT_CAP = 4096
 SMALLEST_INPUT = 71
 GREATEST_INPUT = 200_877
 
+LONG_RULE = (
+    "The bytes of the vector 'no policy change and no closed segment' without their last 4, the count {0} as a"
+    " u32, then for each number n from 1 to {0}: n as a u64, n as a u64, 32 bytes 0x11, the byte 0x01."
+)
 STATE_PRESENT = 1
 STATE_GAP = 2
 
@@ -66,6 +70,14 @@ def _segment(segment_id: int, last: int, state: int = STATE_PRESENT) -> dict[str
         "head_hash": made_up(0x30 + segment_id % 16, 32).hex(),
         "state": state,
     }
+
+
+def _many_segments(count: int) -> list[dict[str, object]]:
+    """Return the segment heads that LONG_RULE describes."""
+    return [
+        {"segment_id": number, "last_sequence_number": number, "head_hash": "11" * 32, "state": STATE_PRESENT}
+        for number in range(1, count + 1)
+    ]
 
 
 def _check_sizes(base: dict[str, object]) -> None:
@@ -124,6 +136,11 @@ def documents() -> list[Document]:
     ):
         data = ANCHOR_INPUT.build(base | change)
         document.vector(name, ANCHOR_INPUT, base | change, key=key, output=hmac_sha256(key, data))
+    data = ANCHOR_INPUT.build(base | {"segment_heads": _many_segments(SEGMENT_CAP)})
+    ANCHOR_INPUT.read(data)
+    document.record(
+        "4,096 segment heads", bytes=described(LONG_RULE.format("4,096"), data), key=key, output=hmac_sha256(key, data)
+    )
     for name, check, change in (
         ("segment state 0", "bad_enumeration", {"segment_heads": [_segment(1, 17, 0)]}),
         ("segment state 3", "bad_enumeration", {"segment_heads": [_segment(1, 17, 3)]}),
@@ -152,15 +169,9 @@ def documents() -> list[Document]:
         ("a floor with a digit outside ASCII in its first integer", "floor_form", {"core_floor": "\u0661.2"}),
     ):
         document.refuse_values(name, check, ANCHOR_INPUT, base | change)
-    over = base | {"segment_heads": [
-        {"segment_id": number, "last_sequence_number": number, "head_hash": "11" * 32, "state": STATE_PRESENT}
-        for number in range(1, SEGMENT_CAP + 2)
-    ]}
+    over = base | {"segment_heads": _many_segments(SEGMENT_CAP + 1)}
     data = ANCHOR_INPUT.pack(over)
-    shown = described(
-        "The bytes of the vector 'no policy change and no closed segment' without their last 4, the count 4,097 as a"
-        " u32, then for each number n from 1 to 4,097: n as a u64, n as a u64, 32 bytes 0x11, the byte 0x01.", data,
-    )
+    shown = described(LONG_RULE.format("4,097"), data)
     for side, action in (("values", lambda: ANCHOR_INPUT.build(over)), ("bytes", lambda: ANCHOR_INPUT.read(data))):
         document.refuse_call(f"4,097 segment heads, as {side}", "over_count_cap", action, bytes=shown)
     present = ANCHOR_INPUT.build(base | {"latest_policy_change": entry})

@@ -1,0 +1,107 @@
+{
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
+ "sources": [
+  "ADR 0051, amendment of 2026-12-24 (the canary item of setup)",
+  "ADR 0051, amendment of 2026-12-30 (the kinds of a record and the edit of a record)"
+ ],
+ "vectors": [
+  {
+   "name": "the payload of every canary",
+   "inputs": {
+    "payload_version": 1,
+    "item_type": 9,
+    "name": "kexat setup canary"
+   },
+   "row_type": 9,
+   "bytes": "0109000000126b657861742073657475702063616e617279",
+   "sealed_size": 65
+  },
+  {
+   "name": "inputs of the seal of the canary",
+   "key": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+   "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+   "associated_data": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02",
+   "plaintext": "0109000000126b657861742073657475702063616e617279",
+   "stored_size": 65
+  }
+ ],
+ "refusals": [
+  {
+   "name": "the payload in a row of type 1",
+   "row_type": 1,
+   "bytes": "0109000000126b657861742073657475702063616e617279",
+   "refused_by": "other_row_type"
+  },
+  {
+   "name": "the payload in a row of type 3",
+   "row_type": 3,
+   "bytes": "0109000000126b657861742073657475702063616e617279",
+   "refused_by": "other_row_type"
+  },
+  {
+   "name": "the payload of an api_key in a row of type 9",
+   "row_type": 9,
+   "bytes": "01010000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031",
+   "refused_by": "other_row_type"
+  },
+  {
+   "name": "one byte of the name changed",
+   "row_type": 9,
+   "bytes": "0109000000126b657861742073657475702063616e61727a",
+   "refused_by": "canary_payload"
+  },
+  {
+   "name": "a well-formed name of 19 bytes",
+   "row_type": 9,
+   "bytes": "0109000000136b657861742073657475702063616e61727973",
+   "refused_by": "canary_payload"
+  },
+  {
+   "name": "one byte short",
+   "row_type": 9,
+   "bytes": "0109000000126b657861742073657475702063616e6172",
+   "refused_by": "canary_payload"
+  },
+  {
+   "name": "one byte long",
+   "row_type": 9,
+   "bytes": "0109000000126b657861742073657475702063616e61727900",
+   "refused_by": "canary_payload"
+  },
+  {
+   "name": "payload version 0",
+   "row_type": 9,
+   "bytes": "0009000000126b657861742073657475702063616e617279",
+   "refused_by": "payload_version"
+  },
+  {
+   "name": "payload version 2",
+   "row_type": 9,
+   "bytes": "0209000000126b657861742073657475702063616e617279",
+   "refused_by": "payload_version"
+  }
+ ],
+ "checks": {
+  "payload_version": "The payload version is not 1.",
+  "other_row_type": "The item type of the payload is not that of the row.",
+  "canary_payload": "The bytes are not exactly the 24 bytes of the canary."
+ },
+ "not_made": [
+  {
+   "name": "the canary check: no item or two of type 9, a second version, a place, each row field",
+   "reason": "It is a test of the running core on its database and has no bytes to compare."
+  },
+  {
+   "name": "a change delta that holds a row of the canary",
+   "reason": "It is a test of the running core on its database and has no bytes to compare."
+  },
+  {
+   "name": "a manifest that names another item as the canary",
+   "reason": "It is a test of the running core on its database and has no bytes to compare."
+  },
+  {
+   "name": "sealed canaries that are refused: a byte short or long, a wrong key, a wrong name or an api_key inside",
+   "reason": "This program has no cipher. The known-answer test of ADR 0042 (amendment of 2026-12-30, item 4) makes the stored bytes from the inputs above with a library that shares no code with the crate."
+  }
+ ]
+}

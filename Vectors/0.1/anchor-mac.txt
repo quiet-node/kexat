@@ -1,4 +1,5 @@
 # result	bytes	owner_uid	peer_floor	core_floor	policy_digest	latest_policy_change.sequence_number	latest_policy_change.entry_hash	segment_heads.segment_id	segment_heads.last_sequence_number	segment_heads.head_hash	segment_heads.state	key	output	case
+# Only in anchor-mac.json: 4,096 segment heads
 # Only in anchor-mac.json: 4,097 segment heads, as values
 # Only in anchor-mac.json: 4,097 segment heads, as bytes
 ok	616e63686f722d696e7075742f76310000000000000001f500000005312e322e3000000003312e32606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0000000000	501	312e322e30	312e32	606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f	-	-	[]	[]	[]	[]	a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf	220b5a07d1d2fc3de5e36b32a56064511e39e5f46679f6d32ac72095add30655	no policy change and no closed segment

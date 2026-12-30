@@ -15,6 +15,10 @@ import key_schedule
 import key_file
 import anchor
 import totp
+import value_seal
+import version_payload
+import current_file
+import policy_digest
 import log_entry
 from codec import Document
 
@@ -25,6 +29,10 @@ MODULES = (
     key_file,
     anchor,
     totp,
+    value_seal,
+    version_payload,
+    current_file,
+    policy_digest,
     log_entry,
 )
 
