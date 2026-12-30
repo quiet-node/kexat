@@ -1,0 +1,185 @@
+{
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
+ "sources": [
+  "ADR 0016, amendment of 2026-12-22, Decision 2, byte form of RK",
+  "ADR 0016, amendment of 2026-12-24 (seed)"
+ ],
+ "vectors": [
+  {
+   "name": "printed form",
+   "inputs": {
+    "typed": "01123456789ABCDEFGHJKMNPQR"
+   },
+   "bytes": "000108864298e84a96c6b9f08ca74adaf8",
+   "printed": "01123456789ABCDEFGHJKMNPQR"
+  },
+  {
+   "name": "O, I and L, lower case and hyphens",
+   "inputs": {
+    "typed": "Oil2-3456-789a-bcde-fghj-kmnp-qr"
+   },
+   "bytes": "000108864298e84a96c6b9f08ca74adaf8",
+   "printed": "01123456789ABCDEFGHJKMNPQR"
+  },
+  {
+   "name": "o, I and L in the other case",
+   "inputs": {
+    "typed": "oIL23456789abcdefghjkmnpqr"
+   },
+   "bytes": "000108864298e84a96c6b9f08ca74adaf8",
+   "printed": "01123456789ABCDEFGHJKMNPQR"
+  },
+  {
+   "name": "64 bytes, hyphens at both ends",
+   "inputs": {
+    "typed": "-------------------------------------01123456789ABCDEFGHJKMNPQR-"
+   },
+   "bytes": "000108864298e84a96c6b9f08ca74adaf8",
+   "printed": "01123456789ABCDEFGHJKMNPQR"
+  },
+  {
+   "name": "smallest number",
+   "inputs": {
+    "typed": "00000000000000000000000000"
+   },
+   "bytes": "0000000000000000000000000000000000",
+   "printed": "00000000000000000000000000"
+  },
+  {
+   "name": "greatest number",
+   "inputs": {
+    "typed": "ZZZZZZZZZZZZZZZZZZZZZZZZZZ"
+   },
+   "bytes": "03ffffffffffffffffffffffffffffffff",
+   "printed": "ZZZZZZZZZZZZZZZZZZZZZZZZZZ"
+  },
+  {
+   "name": "only the last symbol set",
+   "inputs": {
+    "typed": "00000000000000000000000001"
+   },
+   "bytes": "0000000000000000000000000000000001",
+   "printed": "00000000000000000000000001"
+  },
+  {
+   "name": "only the first symbol set",
+   "inputs": {
+    "typed": "10000000000000000000000000"
+   },
+   "bytes": "0020000000000000000000000000000000",
+   "printed": "10000000000000000000000000"
+  }
+ ],
+ "refusals": [
+  {
+   "name": "U",
+   "inputs": {
+    "typed": "U1123456789ABCDEFGHJKMNPQR"
+   },
+   "bytes": "553131323334353637383941424344454647484a4b4d4e505152",
+   "refused_by": "symbol"
+  },
+  {
+   "name": "lower-case u",
+   "inputs": {
+    "typed": "u1123456789ABCDEFGHJKMNPQR"
+   },
+   "bytes": "753131323334353637383941424344454647484a4b4d4e505152",
+   "refused_by": "symbol"
+  },
+  {
+   "name": "a space between symbols",
+   "inputs": {
+    "typed": "0112 3456789ABCDEFGHJKMNPQR"
+   },
+   "bytes": "30313132203334353637383941424344454647484a4b4d4e505152",
+   "refused_by": "symbol"
+  },
+  {
+   "name": "a line feed after the symbols",
+   "inputs": {
+    "typed": "01123456789ABCDEFGHJKMNPQR\n"
+   },
+   "bytes": "303131323334353637383941424344454647484a4b4d4e5051520a",
+   "refused_by": "symbol"
+  },
+  {
+   "name": "the Kelvin sign, whose lower case is k",
+   "inputs": {
+    "typed": "01123456789ABCDEFGHJ\u212aMNPQR"
+   },
+   "bytes": "303131323334353637383941424344454647484ae284aa4d4e505152",
+   "refused_by": "symbol"
+  },
+  {
+   "name": "the long s, whose upper case is S",
+   "inputs": {
+    "typed": "01123456789ABCDEFGHJKMNPQ\u017f"
+   },
+   "bytes": "303131323334353637383941424344454647484a4b4d4e5051c5bf",
+   "refused_by": "symbol"
+  },
+  {
+   "name": "an en dash",
+   "inputs": {
+    "typed": "0112\u20133456789ABCDEFGHJKMNPQR"
+   },
+   "bytes": "30313132e280933334353637383941424344454647484a4b4d4e505152",
+   "refused_by": "symbol"
+  },
+  {
+   "name": "25 symbols",
+   "inputs": {
+    "typed": "1123456789ABCDEFGHJKMNPQR"
+   },
+   "bytes": "3131323334353637383941424344454647484a4b4d4e505152",
+   "refused_by": "symbol_count"
+  },
+  {
+   "name": "27 symbols",
+   "inputs": {
+    "typed": "01123456789ABCDEFGHJKMNPQR0"
+   },
+   "bytes": "303131323334353637383941424344454647484a4b4d4e50515230",
+   "refused_by": "symbol_count"
+  },
+  {
+   "name": "no symbol",
+   "inputs": {
+    "typed": ""
+   },
+   "bytes": "",
+   "refused_by": "symbol_count"
+  },
+  {
+   "name": "65 bytes",
+   "inputs": {
+    "typed": "---------------------------------------01123456789ABCDEFGHJKMNPQR"
+   },
+   "bytes": "2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d303131323334353637383941424344454647484a4b4d4e505152",
+   "refused_by": "typed_length"
+  },
+  {
+   "name": "66 bytes in 33 characters",
+   "inputs": {
+    "typed": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+   },
+   "bytes": "c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9",
+   "refused_by": "typed_length"
+  },
+  {
+   "name": "a surrogate, which has no UTF-8 bytes",
+   "inputs": {
+    "code_point": "U+D800"
+   },
+   "refused_by": "not_utf8"
+  }
+ ],
+ "checks": {
+  "not_utf8": "The bytes of a text are not valid UTF-8.",
+  "typed_length": "The typed text is longer than 64 bytes.",
+  "symbol": "A character is outside the Crockford alphabet after the substitutions.",
+  "symbol_count": "The text does not hold exactly 26 symbols."
+ },
+ "not_made": []
+}
