@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Check which packages and package sources the repository names (ADR 0054, amendment of 2026-12-30, the package check, item 9; ADR 0013, amendment "conditions and checks for the SQLCipher pin", items 5 and 6).
+
+Usage, in the root folder of the checkout: check_allowlist.py
+
+It reads tracked files only and starts no Cargo. What only Cargo can answer is left to cargo-deny, and what a job can only see of itself to that job.
+
+Exit codes: 0 when every rule holds, 1 when one is broken, 2 when the check cannot decide (fail closed).
+"""
+
+import os
+import re
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+# -I keeps the folder of this file off the import path. Appended, so nothing in it hides a standard module.
+sys.dont_write_bytecode = True
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+from log_text import quoted  # noqa: E402
+
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+LISTS = "third_party/ALLOWLIST.md"
+SETTINGS = ".cargo/config.toml"
+TOOLCHAIN = "rust-toolchain.toml"
+NOT_CHECKED = ("vendor", "experiments")
+WAITING_TIME = {"registry": {"global-min-publish-age": "21 days"}}
+VENDORED = {"source": {"crates-io": {"replace-with": "vendored-sources"}, "vendored-sources": {"directory": "vendor"}}}
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+class CheckError(Exception):
+    """The check cannot decide; the script exits 2."""
+
+
+def toml(root, name):
+    try:
+        return tomllib.loads((root / name).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise CheckError(f"{name} cannot be read") from error
+
+
+def rows(text, heading):
+    """Return the cells of each row of the table under a heading, without the two rows at its top; none when there is no such heading."""
+    section = re.search(rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", text, re.DOTALL | re.MULTILINE)
+    lines = [line for line in section[1].splitlines() if line.startswith("|")] if section else []
+    return [[cell.strip().strip("`") for cell in line.strip("|").split("|")] for line in lines[2:]]
+
+
+def packages(text, heading):
+    """Return {(name, version): SHA-256} of one list."""
+    found = {}
+    for cells in rows(text, heading):
+        if len(cells) < 5 or not VERSION.fullmatch(cells[1]) or not SHA256.fullmatch(cells[2]) or tuple(cells[:2]) in found:
+            raise CheckError(f"{LISTS}, {heading}: a row that cannot be read or stands there twice: {cells[0]}")
+        found[cells[0], cells[1]] = cells[2]
+    return found
+
+
+def check_names(tracked, manifests):
+    """Settings files, toolchain files, manifests and lockfiles exist only where they are known. Letter case makes no difference, because macOS makes none."""
+    for name in tracked:
+        *folders, last = name.lower().split("/")
+        if folders and name.split("/")[0] in NOT_CHECKED:
+            continue
+        settings = folders[-1:] == [".cargo"] and last in ("config", "config.toml") and name != SETTINGS
+        toolchain = last in ("rust-toolchain", "rust-toolchain.toml") and name != TOOLCHAIN
+        if settings or toolchain or (last == "cargo.toml" and name not in manifests) or (last == "cargo.lock" and name not in ("Cargo.lock", "fuzz/Cargo.lock")):
+            yield f"{name}: no such file is allowed here"
+
+
+def check_licences(root, text):
+    """The licence that the list records for a package that is never built is the one that its copy in vendor/ declares."""
+    for name, version, *cells in rows(text, "Never built"):
+        copies = [toml(root, path)["package"] for path in (f"vendor/{name}/Cargo.toml", f"vendor/{name}-{version}/Cargo.toml") if (root / path).is_file()]
+        if [copy.get("license") for copy in copies if copy.get("version") == version] != cells[3:4]:
+            yield f"{name} {version}: its copy in vendor/ does not declare the licence of {LISTS}"
+
+
+def check_lockfile(root, name, own, allowed):
+    for package in toml(root, name).get("package", []):
+        key = package.get("name"), package.get("version")
+        if "source" not in package:
+            fine = key[0] in own
+        else:
+            fine = package["source"] == CRATES_IO and key in allowed and package.get("checksum") == allowed[key]
+        if not fine:
+            yield f"{name}: {key[0]} {key[1]} is on no list with this source and checksum"
+
+
+def check(root, tracked):
+    """Return one line for each broken rule."""
+    text = (root / LISTS).read_text(encoding="utf-8")
+    own = {cells[0]: cells[1] for cells in rows(text, "Kexat")}
+    product, never, test_only = (packages(text, heading) for heading in ("Product", "Never built", "Test only (fuzz)"))
+    manifests = {"Cargo.toml", *(f"{folder}/Cargo.toml" for folder in own.values())}
+    found = [*check_names(tracked, manifests), *check_licences(root, text)]
+    for name in sorted(manifests):
+        if name not in tracked:
+            found.append(f"{name}: {LISTS} names it, and it does not exist")
+        elif {"patch", "replace"} & toml(root, name).keys():
+            found.append(f"{name}: it replaces a package")
+    if SETTINGS in tracked and toml(root, SETTINGS) not in (WAITING_TIME, WAITING_TIME | VENDORED):
+        found.append(f"{SETTINGS}: it holds more or less than the waiting time and the source replacement of ADR 0013")
+    toolchain = toml(root, TOOLCHAIN)
+    table = toolchain.get("toolchain", {})
+    if toolchain.keys() != {"toolchain"} or table.keys() - {"channel", "profile", "components", "targets"} or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", str(table.get("channel"))):
+        found.append(f"{TOOLCHAIN}: it holds more than a version number, a profile, components and targets")
+    found += check_lockfile(root, "Cargo.lock", own, product | never)
+    if "fuzz/Cargo.toml" in tracked:
+        found += check_lockfile(root, "fuzz/Cargo.lock", own, product | never | test_only)
+    if set(toml(root, "deny.toml").get("bans", {}).get("allow", [])) != {f"{name}@{version}" for name, version in product | test_only}:
+        found.append(f"deny.toml: `allow` is not the list of the versions in {LISTS} that may be built")
+    return found
+
+
+def main():
+    try:
+        listing = subprocess.run(["git", "ls-files", "-z"], check=True, capture_output=True, timeout=120).stdout
+        found = check(Path.cwd(), [os.fsdecode(name) for name in listing.split(b"\0") if name])
+    except (CheckError, OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f"::error::{quoted(str(error))}")
+        return 2
+    for line in found:
+        print(f"::error::{quoted(line)}")
+    if not found:
+        print("Allowlist check passed.")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,114 @@
+"""Tests of check_allowlist.py. Each case changes one thing in a repository that passes."""
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import check_allowlist as ca  # noqa: E402
+
+SUM = "a" * 64
+CRATES = "registry+https://github.com/rust-lang/crates.io-index"
+WAIT = '[registry]\nglobal-min-publish-age = "21 days"\n'
+VENDOR = '[source.crates-io]\nreplace-with = "vendored-sources"\n[source.vendored-sources]\ndirectory = "vendor"\n'
+OWN = '[[package]]\nname = "kexat-types"\nversion = "0.1.0"\n'
+
+
+def package(name, version, source=CRATES, checksum=SUM):
+    return f'[[package]]\nname = "{name}"\nversion = "{version}"\nsource = "{source}"\nchecksum = "{checksum}"\n'
+
+
+def table(heading, *rows):
+    return f"## {heading}\n\n| Package | Version | SHA-256 | Key or secret | Reason |\n|---|---|---|---|---|\n" + "".join(f"| `{n}` | {v} | `{s}` | no | x |\n" for n, v, s in rows) + "\n"
+
+
+GOOD = {
+    "Cargo.toml": '[workspace]\nmembers = ["crates/kexat-types"]\nexclude = ["fuzz"]\n',
+    "Cargo.lock": "version = 4\n" + OWN + package("zeroize", "1.8.1") + package("wasm-x", "0.1.0"),
+    "crates/kexat-types/Cargo.toml": '[package]\nname = "kexat-types"\n[dependencies]\nzeroize = "=1.8.1"\n',
+    "fuzz/Cargo.toml": '[workspace]\n[package]\nname = "kexat-fuzz"\n[dependencies]\nkexat-types = { path = "../crates/kexat-types" }\n',
+    "fuzz/Cargo.lock": "version = 4\n" + OWN + '[[package]]\nname = "kexat-fuzz"\nversion = "0.0.0"\n' + package("libfuzzer-sys", "0.4.10") + package("zeroize", "1.8.1"),
+    "rust-toolchain.toml": '[toolchain]\nchannel = "1.100.1"\ncomponents = ["clippy"]\n',
+    ".cargo/config.toml": WAIT + VENDOR,
+    "deny.toml": '[bans]\nallow = ["zeroize@1.8.1", "libfuzzer-sys@0.4.10"]\n',
+    "third_party/ALLOWLIST.md": "## Kexat\n\n| Package | Folder |\n|---|---|\n| `kexat-types` | `crates/kexat-types` |\n| `kexat-fuzz` | `fuzz` |\n\n"
+    + table("Product", ("zeroize", "1.8.1", SUM)) + table("Never built", ("wasm-x", "0.1.0", SUM)).replace("| x |", "| x | MIT | none | y |") + table("Test only (fuzz)", ("libfuzzer-sys", "0.4.10", SUM)),
+    "experiments/x/Cargo.toml": "[workspace]\n[patch.crates-io]\n",
+    "experiments/x/.cargo/config.toml": "[net]\n",
+    "vendor/y/rust-toolchain": "nightly",
+    "vendor/wasm-x/Cargo.toml": '[package]\nname = "wasm-x"\nversion = "0.1.0"\nlicense = "MIT"\n',
+}
+
+
+class Allowlist(unittest.TestCase):
+    def problems(self, changes):
+        with tempfile.TemporaryDirectory() as folder:
+            files = {name: text for name, text in (GOOD | changes).items() if text is not None}
+            for name, text in files.items():
+                path = Path(folder, name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+            return ca.check(Path(folder), sorted(files))
+
+    def red(self, part, changes):
+        found = self.problems(changes)
+        self.assertTrue(any(part in line for line in found), (part, found))
+
+    def test_green(self):
+        self.assertEqual(self.problems({}), [])
+        self.assertEqual(self.problems({".cargo/config.toml": WAIT}), [])
+
+    def test_green_before_the_first_package(self):
+        lists = "## Kexat\n\n| Package | Folder |\n|---|---|\n| `kexat-types` | `crates/kexat-types` |\n"
+        gone = dict.fromkeys(("fuzz/Cargo.toml", "fuzz/Cargo.lock", ".cargo/config.toml"))
+        self.assertEqual(self.problems(gone | {"Cargo.lock": "version = 4\n" + OWN, "deny.toml": "[bans]\nallow = []\n", "third_party/ALLOWLIST.md": lists}), [])
+
+    def test_settings_and_toolchain_files(self):
+        for name in ("fuzz/.cargo/config.toml", "fuzz/.CARGO/config.toml", ".cargo/config", ".Cargo/Config.toml", "crates/.cargo/CONFIG", "fuzz/rust-toolchain.toml", "rust-toolchain", "crates/Rust-Toolchain"):
+            self.red(name, {name: ""})
+        for more in ('[build]\nrustc-wrapper = "x"\n', '[env]\nA = "1"\n', "include = 'x.toml'\n" + WAIT, '[source.other]\ndirectory = "x"\n', '[registry]\nglobal-min-publish-age = "0 days"\n'):
+            self.red(".cargo/config.toml", {".cargo/config.toml": more if "registry" in more else WAIT + more})
+        self.red(".cargo/config.toml", {".cargo/config.toml": WAIT + VENDOR.replace('"vendor"', '"other"')})
+        for text in ('[toolchain]\npath = "x"\n', '[toolchain]\nchannel = "stable"\n', '[toolchain]\nchannel = "1.100.1"\npath = "x"\n', '[toolchain]\nchannel = "1.100.1"\n[other]\n'):
+            self.red("rust-toolchain.toml", {"rust-toolchain.toml": text})
+
+    def test_manifests(self):
+        for key in ("patch.crates-io", "replace"):
+            self.red("Cargo.toml", {"Cargo.toml": GOOD["Cargo.toml"] + f"[{key}]\n"})
+            self.red("fuzz/Cargo.toml", {"fuzz/Cargo.toml": GOOD["fuzz/Cargo.toml"] + f"[{key}]\n"})
+        self.red("third_party/a/Cargo.toml", {"third_party/a/Cargo.toml": "[workspace]\n"})
+        self.red("crates/z/Cargo.lock", {"crates/z/Cargo.lock": ""})
+        self.red("tools/cargo.toml", {"tools/cargo.toml": ""})
+
+    def test_lockfiles(self):
+        lock = GOOD["Cargo.lock"]
+        self.red("syn 2.0.1", {"Cargo.lock": lock + package("syn", "2.0.1")})
+        self.red("zeroize 1.8.1", {"Cargo.lock": lock.replace(SUM, "b" * 64, 1)})
+        self.red("zeroize 1.8.2", {"Cargo.lock": lock.replace("1.8.1", "1.8.2")})
+        self.red("libfuzzer-sys 0.4.10", {"Cargo.lock": lock + package("libfuzzer-sys", "0.4.10")})
+        self.red("copied 1.0.0", {"Cargo.lock": lock + '[[package]]\nname = "copied"\nversion = "1.0.0"\n'})
+        for source in ("git+https://example.org/x#1", "registry+https://example.org/index"):
+            self.red("zeroize 1.8.1", {"Cargo.lock": lock.replace(CRATES, source, 1)})
+        with self.assertRaises(ca.CheckError):
+            self.problems({"Cargo.lock": None})
+
+    def test_licences_of_packages_that_are_never_built(self):
+        name = "vendor/wasm-x/Cargo.toml"
+        self.red("wasm-x 0.1.0", {name: GOOD[name].replace("MIT", "GPL-3.0-only")})
+        self.red("wasm-x 0.1.0", {name: GOOD[name].replace('license = "MIT"\n', "")})
+        self.red("wasm-x 0.1.0", {name: GOOD[name].replace("0.1.0", "0.2.0")})
+        self.red("wasm-x 0.1.0", {name: None})
+        self.assertEqual(self.problems({name: None, "vendor/wasm-x-0.1.0/Cargo.toml": GOOD[name]}), [])
+
+    def test_lists(self):
+        for allow in ('["zeroize@1.8.1"]', '["zeroize@1.8.1", "libfuzzer-sys@0.4.10", "wasm-x@0.1.0"]', '["zeroize", "libfuzzer-sys@0.4.10"]', "[]"):
+            self.red("deny.toml", {"deny.toml": f"[bans]\nallow = {allow}\n"})
+        self.red("crates/kexat-types", {"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("`crates/kexat-types`", "`crates/other`")})
+        with self.assertRaises(ca.CheckError):
+            self.problems({"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("| 1.8.1 |", "| ^1.8 |")})
+
+
+if __name__ == "__main__":
+    unittest.main()
