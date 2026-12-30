@@ -446,6 +446,14 @@ CASES = [
     ("job named pr-check / check", {".github/workflows/o.yml": other("  x:\n    name: 'pr-check / check'\n    runs-on: ubuntu-24.04\n")}, 1),
     ("job named in other case", {".github/workflows/o.yml": other("  x:\n    name: \"PR-Check / check\"\n    runs-on: ubuntu-24.04\n")}, 1),
     ("caller name with .yaml is not exempt", {CALLER_PATH: None, ".github/workflows/keel-pr-check.yaml": caller()}, 1),
+    # Job ids and names that report the required check of the branch rules.
+    ("job id required in another workflow", {".github/workflows/o.yml": other("  required:\n    runs-on: ubuntu-24.04\n")}, 1),
+    ("job named required in another workflow", {".github/workflows/o.yml": other("  x:\n    runs-on: ubuntu-24.04\n    name: 'Required'\n")}, 1),
+    ("job named required with a trailing space", {".github/workflows/o.yml": other("  x:\n    name: \"required \"\n    runs-on: ubuntu-24.04\n")}, 1),
+    ("job id required in a .yaml copy of the harness", {".github/workflows/harness.yaml": other("  required:\n    runs-on: ubuntu-24.04\n")}, 1),
+    ("second job named required in the harness", {".github/workflows/harness.yml": other("  required:\n    runs-on: a\n  x:\n    name: required\n    runs-on: a\n")}, 1),
+    ("job id required under another name", {".github/workflows/o.yml": other("  required:\n    name: build\n    runs-on: ubuntu-24.04\n")}, 0),
+    ("job whose name holds required", {".github/workflows/o.yml": other("  x:\n    name: required tools\n    runs-on: ubuntu-24.04\n")}, 0),
     # Names that cannot be read as literal text fail closed.
     ("job name with an expression", {".github/workflows/o.yml": other("  x:\n    name: ${{ format('pr-{0}', 'check') }}\n    runs-on: ubuntu-24.04\n")}, 2),
     ("job name with an escape", {".github/workflows/o.yml": other("  x:\n    name: \"pr\\x2dcheck\"\n    runs-on: ubuntu-24.04\n")}, 2),

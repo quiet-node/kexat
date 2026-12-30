@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Check the workflow files of a commit against the Keel pull request check (ADR 0058).
+"""Check that no workflow file of a commit can stand in for a required check (ADR 0047, ADR 0058).
 
 Usage: check_workflows.py COMMIT
 
-The branch ruleset requires the check `pr-check / check` from GitHub Actions and matches it
-by name and app only, so two rules hold for the tree of COMMIT:
+The branch ruleset requires the checks `required` and `pr-check / check` from GitHub Actions and
+matches them by name and app only, so three rules hold for the tree of COMMIT:
 
 - No workflow file other than `.github/workflows/keel-pr-check.yml` mentions `pr-check`
   outside a full-line comment, in any letter case. A job id `pr-check`, a job named
   `pr-check`, a job named `pr-check / check` and a caller job whose called workflow has a
   job `check` all need that text, so none of them can report the required check from a
   pull request's own head (ADR 0058, Security and operational implications 1).
+- Only the job `required` of `.github/workflows/harness.yml` reports a check named `required`,
+  in any letter case: no other job there or in another workflow file has that name, or that id
+  without a name (ADR 0047, amendment "the review-record check").
 - When `.github/workflows/keel-pr-check.yml` exists, its only trigger is
   `pull_request_target`, so it runs as the default branch has it, and its one `uses:` line
   calls `quiet-node/keel/.github/workflows/pr-check.yml` at the commit that
@@ -52,6 +55,8 @@ WORKFLOWS = ".github/workflows"
 CALLER = ".github/workflows/keel-pr-check.yml"
 SETTINGS = ".claude/settings.json"
 RESERVED = "pr-check"
+HARNESS = ".github/workflows/harness.yml"
+AGGREGATOR = "required"
 REGULAR_MODES = ("100644", "100755")
 CALLER_KEYS = {"name", "run-name", "on", "permissions", "concurrency", "env", "defaults", "jobs"}
 FULL_HASH = re.compile(r"[0-9a-f]{40}")
@@ -249,6 +254,18 @@ def reserved_mentions(path, lines):
     ]
 
 
+def aggregator_copies(path, lines, top):
+    """Return a problem for each job that reports the aggregator's check name and is not the aggregator."""
+    sig = significant(lines)
+    problems = []
+    for job, _, i in direct_keys(path, lines, children(sig, lines, top["jobs"][1], 0)):
+        keys = direct_keys(path, lines, children(sig, lines, i, indent(lines[i])))
+        name = next((job_name(path, lines, sig, j, indent(lines[j])) for key, _, j in keys if key == "name"), job)
+        if name.strip().casefold() == AGGREGATOR and (path, job) != (HARNESS, AGGREGATOR):
+            problems.append(f"{json.dumps(path)}:{i + 1}: reports the check {AGGREGATOR}; only the job {AGGREGATOR} of {HARNESS} may")
+    return problems
+
+
 def settings_ref(commit):
     """Return the Keel ref that .claude/settings.json pins."""
     data = read_blob(commit, SETTINGS)
@@ -356,7 +373,7 @@ def check(commit):
         if path == CALLER:
             problems += caller_problems(lines, top, settings_ref(commit))
         else:
-            problems += reserved_mentions(path, lines)
+            problems += reserved_mentions(path, lines) + aggregator_copies(path, lines, top)
     return problems
 
 
