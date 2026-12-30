@@ -607,6 +607,13 @@ def check_floor(rules):
 def check_codeowners(rules, lines):
     """Report paths where CODEOWNERS and the table disagree on approval."""
     errors = []
+    # The catch-all line gates a package too, so only a line by name shows that the file lists it.
+    listed = {line.pattern.text for line in lines if line.owned}
+    errors += [
+        f"{CODEOWNERS_PATH}: the table marks {rule.pattern.text} for maintainer approval, so it needs its own line"
+        for rule in rules
+        if rule.approval and rule.pattern.text.startswith("/crates/") and rule.pattern.text not in listed
+    ]
     patterns = [r.pattern for r in rules] + [line.pattern for line in lines]
     all_probes = probes(patterns)
     for segs in all_probes:
