@@ -46,6 +46,7 @@ EXPECTED = [
     ("spikes/f1-sp-16/peer.entitlements", 3, M),  # entitlements anywhere
     ("experiments/F1-SP-16/peer.entitlements", 3, M),
     ("crates/kexat-wire/fixtures/test.entitlements", 3, M),
+    ("crates/kexat-log/fixtures/test.entitlements", 3, M),  # raised inside an S2 crate
     ("app/Kexat.xcodeproj/project.pbxproj", 3, M),  # code-signing settings
     ("experiments/F1-SP-16/Peer.xcodeproj/project.pbxproj", 3, M),  # code-signing settings anywhere
     ("experiments/F1-SP-16/Signing.xcconfig", 3, M),  # code-signing settings anywhere
@@ -81,10 +82,12 @@ EXPECTED = [
     ("clippy.toml", 2, M),
     ("Cargo.toml", 2, M),
     ("crates/kexat-wire/Cargo.toml", 3, M),  # [lints] and [profile.*] tables
+    ("crates/kexat-log/Cargo.toml", 2, M),  # the same tables in an S2 crate
     ("crates/kexat-crypto/Cargo.toml", 3, M),
     ("docs/adr/0047-engineering-process-and-harness.md", 3, M),
     # Pure-logic crates and other code.
     ("crates/kexat-wire/src/reader.rs", 3, M),
+    ("crates/kexat-log/src/reader.rs", 2, N),
     ("crates/kexat-parsers/src/restore.rs", 3, M),  # backup and recovery parsers
     ("crates/kexat-mcp/src/server.rs", 2, N),
     ("crates/kexat-ipc/src/frames.rs", 2, N),
@@ -622,6 +625,7 @@ class ClassifyMode(unittest.TestCase):
             ("-rf", 3, M),
             ("--root", 3, M),
             ("crates/kexat-wire/src/$(touch x).rs", 3, M),
+            ("crates/kexat-log/src/$(touch x).rs", 2, N),
         ]
         for nul in (False, True):
             with self.subTest(nul=nul):
