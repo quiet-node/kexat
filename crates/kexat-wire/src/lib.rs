@@ -1,8 +1,12 @@
 //! The byte forms of the fields that Kexat hashes, authenticates, seals and stores (ADR 0016,
 //! amendment of 2026-12-13, rules 5 to 11): one [`Writer`] and one [`Reader`], both bounded. The
 //! layouts built from these fields belong to the crates that own them.
+//!
+//! Outside its tests the crate has no allocator, so a copy of a secret in a `Vec` or a `String` does
+//! not compile.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), no_std)]
 
 mod reader;
 #[cfg(test)]

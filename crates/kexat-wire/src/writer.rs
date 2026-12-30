@@ -1,4 +1,4 @@
-use std::ops::RangeInclusive;
+use core::ops::RangeInclusive;
 
 /// The rule that a refused write breaks. It holds nothing of the field, which can be a secret.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,7 +55,8 @@ impl<'a> Writer<'a> {
     /// Writes a field of `N` bytes, such as an identifier or a hash, with no prefix (rule 8).
     ///
     /// The width is part of the type, so a field of variable length cannot go in without its length.
-    /// An identifier comes from its type in `kexat-types`, which refuses 16 zero bytes.
+    /// The writer takes an identifier of 16 zero bytes. The layout refuses it: for a vault, an item and
+    /// a version by their types in `kexat-types`.
     ///
     /// # Errors
     ///
@@ -274,10 +275,36 @@ mod tests {
     }
 
     #[test]
+    fn each_field_needs_its_whole_width() {
+        type Write = fn(&mut Writer) -> Result<(), EncodeError>;
+        let fields: [(Write, usize); 7] = [
+            (|w| w.u8(7), 1),
+            (|w| w.u64(7), 8),
+            (|w| w.array(&[7; 16]), 16),
+            (|w| w.bytes(&[7; 3], 0..=3), 7),
+            (|w| w.text("abc", 0..=3), 7),
+            (|w| w.optional(Some(7), Writer::u64), 9),
+            (|w| w.count(3, 3), 4),
+        ];
+        let too_small = Err(EncodeError::BufferTooSmall);
+        for (write, width) in fields {
+            let mut buffer = [0; 16];
+            assert_eq!(write(&mut Writer::new(&mut buffer[..width])), Ok(()));
+            for size in 0..width {
+                let mut writer = Writer::new(&mut buffer[..size]);
+                assert_eq!(write(&mut writer), too_small);
+                assert_eq!(writer.array(&[]), too_small);
+                assert_eq!(writer.finish(), Err(EncodeError::BufferTooSmall));
+            }
+        }
+    }
+
+    #[test]
     fn a_dropped_error_comes_back_from_every_later_call() {
         type Write = fn(&mut Writer) -> Result<(), EncodeError>;
-        let refused: [(Write, EncodeError); 6] = [
+        let refused: [(Write, EncodeError); 7] = [
             (|w| w.u64(1), EncodeError::BufferTooSmall),
+            (|w| w.array(&[7; 7]), EncodeError::BufferTooSmall),
             (|w| w.bytes(&[], 1..=3), EncodeError::LengthOutOfBounds),
             (|w| w.bytes(&[7; 3], 1..=3), EncodeError::BufferTooSmall),
             (|w| w.text("abcd", 1..=3), EncodeError::LengthOutOfBounds),

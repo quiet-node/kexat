@@ -118,6 +118,7 @@ fn the_vectors_of_the_encoding_rules_hold() {
             panic!("a line without five columns: {line}");
         };
         if case == "the label of this file" {
+            accepted += 1;
             assert_eq!(unhex(bytes), LABEL);
             continue;
         }
@@ -145,5 +146,5 @@ fn the_vectors_of_the_encoding_rules_hold() {
         }
     }
     // A case that is lost or left out by mistake changes one of the numbers.
-    assert_eq!((accepted, refused, left_out), (20, 16, 24));
+    assert_eq!((accepted, refused, left_out), (21, 16, 24));
 }

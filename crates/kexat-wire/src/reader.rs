@@ -1,4 +1,4 @@
-use std::ops::RangeInclusive;
+use core::ops::RangeInclusive;
 
 /// The rule that refused input breaks. It holds nothing of the input, which can be a secret.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,7 +76,7 @@ impl<'a> Reader<'a> {
     ///
     /// Those of [`Reader::bytes`], and [`DecodeError::InvalidText`] if the bytes are not UTF-8.
     pub fn text(&mut self, bounds: RangeInclusive<u32>) -> Result<&'a str, DecodeError> {
-        std::str::from_utf8(self.bytes(bounds)?).or_else(|_| self.refuse(DecodeError::InvalidText))
+        core::str::from_utf8(self.bytes(bounds)?).or_else(|_| self.refuse(DecodeError::InvalidText))
     }
 
     /// Reads the presence byte of an optional field and, if it is 1, the field itself by `read`
@@ -189,7 +189,8 @@ mod tests {
     #[test]
     fn a_dropped_error_comes_back_from_every_later_call() {
         type Read = fn(&mut Reader) -> Option<DecodeError>;
-        let refused: [(&[u8], Read, DecodeError); 6] = [
+        let refused: [(&[u8], Read, DecodeError); 7] = [
+            (&[], |r| r.u8().err(), DecodeError::UnexpectedEnd),
             (&[1], |r| r.array::<2>().err(), DecodeError::UnexpectedEnd),
             (
                 &[0, 0, 0, 4, 1, 1, 1, 1],
