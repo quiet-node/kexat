@@ -474,7 +474,7 @@
    "refused_by": "truncated"
   },
   {
-   "name": "api_key: cut after 1 bytes of the length of name",
+   "name": "api_key: cut after 1 byte of the length of name",
    "row_type": 1,
    "bytes": "010100",
    "refused_by": "truncated"
@@ -510,7 +510,7 @@
    "refused_by": "truncated"
   },
   {
-   "name": "api_key: cut after 1 bytes of the length of value",
+   "name": "api_key: cut after 1 byte of the length of value",
    "row_type": 1,
    "bytes": "01010000000e6d6164652d7570207265636f726400",
    "refused_by": "truncated"
@@ -798,7 +798,7 @@
    "refused_by": "truncated"
   },
   {
-   "name": "login: cut after 1 bytes of the length of name",
+   "name": "login: cut after 1 byte of the length of name",
    "row_type": 3,
    "bytes": "010300",
    "refused_by": "truncated"
@@ -840,7 +840,7 @@
    "refused_by": "truncated"
   },
   {
-   "name": "login: cut after 1 bytes of the length of password",
+   "name": "login: cut after 1 byte of the length of password",
    "row_type": 3,
    "bytes": "01030000000e6d6164652d7570207265636f72640100",
    "refused_by": "truncated"
@@ -882,7 +882,7 @@
    "refused_by": "truncated"
   },
   {
-   "name": "login: cut after 1 bytes of the length of username",
+   "name": "login: cut after 1 byte of the length of username",
    "row_type": 3,
    "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f72640100",
    "refused_by": "truncated"
@@ -924,7 +924,7 @@
    "refused_by": "truncated"
   },
   {
-   "name": "login: cut after 1 bytes of the length of seed_record",
+   "name": "login: cut after 1 byte of the length of seed_record",
    "row_type": 3,
    "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100",
    "refused_by": "truncated"
@@ -957,6 +957,18 @@
    "name": "login: cut before the last byte",
    "row_type": 3,
    "bytes": "01030000000e6d6164652d7570207265636f726401000000106d6164652d75702070617373776f7264010000000f6d6164652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f50515253",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after the presence byte 0x00 of password",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f726400",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "login: cut after the presence byte 0x00 of username",
+   "row_type": 3,
+   "bytes": "01030000000e6d6164652d7570207265636f72640000",
    "refused_by": "truncated"
   },
   {

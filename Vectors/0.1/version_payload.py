@@ -7,7 +7,7 @@ from codec import (
 )
 from totp import SEED_RECORD, SeedRecord
 from value_seal import (
-    ITEM_ID, KEY_SIZE, NO_CIPHER, NONCE, OVERHEAD, SEAL_AAD, SEAL_FORMAT, VAULT_ID, VERSION_ID,
+    ITEM_ID, NO_CIPHER, OVERHEAD, SEAL_AAD, SEAL_FORMAT, VAULT_ID, VERSION_ID, seal_inputs,
 )
 
 API_KEY, LOGIN, CANARY = 1, 3, 9
@@ -80,6 +80,7 @@ LOGIN_VALUES = {
     "payload_version": PAYLOAD_VERSION, "item_type": LOGIN, "name": NAME, "password": b"made-up password".hex(),
     "username": "made.up@example", "seed_record": SEED,
 }
+ABSENT = {"password": None, "username": None, "seed_record": None}
 
 
 def _cuts(values: dict[str, Any]) -> list[tuple[int, str]]:
@@ -91,7 +92,9 @@ def _cuts(values: dict[str, Any]) -> list[tuple[int, str]]:
         if isinstance(field, Optional):
             at, size = at + 1, size - 1
             places.append((at, f"after the presence byte of {name}"))
-        places += [(at + count, f"after {count} bytes of the length of {name}") for count in (1, 2, 3, 4)]
+        places += [
+            (at + count, f"after {count} byte{'s' * (count > 1)} of the length of {name}") for count in (1, 2, 3, 4)
+        ]
         places.append((at + 5, f"after 1 byte of {name}"))
         at += size
     return [*places, (at - 1, "before the last byte")]
@@ -106,7 +109,7 @@ def _add_refused(document: Document, name: str, check: str, data: bytes, row_typ
 
 
 def _shown(values: dict[str, Any]) -> dict[str, Any]:
-    """Return the fields with each long one, which is one byte or one letter repeated, given by its rule."""
+    """Return the fields, each long one by its rule: the byte 0x78 repeated, or U+00E9 repeated and then one 0x78."""
     shown = {}
     for field, value in values.items():
         if len(str(value)) <= 1024:
@@ -133,7 +136,6 @@ def _add_both(document: Document, name: str, check: str, base: dict[str, Any], c
 
 def _add_accepted(document: Document) -> None:
     """Add a payload of each type, each optional field alone and absent, and each field at its cap."""
-    absent = {"password": None, "username": None, "seed_record": None}
     for name, values in (
         ("api_key", KEY_VALUES),
         ("login with every field", LOGIN_VALUES),
@@ -141,7 +143,7 @@ def _add_accepted(document: Document) -> None:
         ("login with no username", LOGIN_VALUES | {"username": None}),
         ("login with an empty username", LOGIN_VALUES | {"username": ""}),
         ("login with no seed", LOGIN_VALUES | {"seed_record": None}),
-        ("login with none of the three", LOGIN_VALUES | absent),
+        ("login with none of the three", LOGIN_VALUES | ABSENT),
         ("api_key with an empty name", KEY_VALUES | {"name": ""}),
         ("login with an empty name", LOGIN_VALUES | {"name": ""}),
         ("api_key with a value of 1 byte", KEY_VALUES | {"value": "00"}),
@@ -174,6 +176,15 @@ def _add_accepted(document: Document) -> None:
         raise AssertionError(f"the largest payload has {len(data)} bytes")
 
 
+def _add_cuts_after_absent(document: Document, bare: bytes) -> None:
+    """Add the cuts of a login whose last three bytes are the presence bytes 0x00 of its three optional fields."""
+    for count, place in ((2, "password"), (1, "username")):
+        _add_refused(document, f"login: cut after the presence byte 0x00 of {place}", "truncated", bare[:-count], LOGIN)
+    for size in range(len(bare)):
+        if refusal_of(lambda: decode(bare[:size], LOGIN)) != "truncated":
+            raise AssertionError(f"login with no optional field: the first {size} bytes are taken")
+
+
 def _add_refusals(document: Document) -> None:
     """Add what the decoder refuses and, where the encoder can be given it, what the encoder refuses too."""
     for title, values in (("api_key", KEY_VALUES), ("login", LOGIN_VALUES)):
@@ -198,6 +209,8 @@ def _add_refusals(document: Document) -> None:
         for size in range(len(good)):
             if refusal_of(lambda: decode(good[:size], row_type)) != "truncated":
                 raise AssertionError(f"{title}: the first {size} bytes are taken")
+        if row_type == LOGIN:
+            _add_cuts_after_absent(document, layout.build(values | ABSENT))
         _add_both(document, f"{title}: name one byte over its cap", "over_length_cap", values,
                   {"name": "x" * (FIELD_CAP + 1)})
         text = good.replace(NAME.encode(), b"\xc3\x28" + NAME.encode()[2:], 1)
@@ -294,8 +307,8 @@ def _canary() -> Document:
         "vault_id": VAULT_ID.hex(), "item_id": ITEM_ID.hex(), "version_id": VERSION_ID.hex(),
         "format_byte": SEAL_FORMAT,
     })
-    document.record("inputs of the seal of the canary", key=made_up(0x20, KEY_SIZE), nonce=NONCE, associated_data=aad,
-                    plaintext=CANARY_PAYLOAD, stored_size=len(CANARY_PAYLOAD) + OVERHEAD)
+    document.record("inputs of the seal of the canary", inputs=seal_inputs(aad, CANARY_PAYLOAD.hex()),
+                    stored_size=len(CANARY_PAYLOAD) + OVERHEAD)
     name_changed = CANARY_PAYLOAD[:-1] + b"z"
     longer_name = CANARY_PAYLOAD[:2] + (19).to_bytes(4, "big") + size + b"s"
     for name, check, data, row_type in (

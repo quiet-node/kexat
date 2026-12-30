@@ -87,3 +87,20 @@ def plain_text(name: str, entries: list[dict[str, Any]]) -> str:
     if not all(entry["name"].isascii() and entry["name"].isprintable() for entry in entries):
         raise ValueError(f"{name}: a case name with a character that is not printable ASCII")
     return "\n".join(lines) + "\n"
+
+
+def prove_guards() -> None:
+    """Show that every entry that a row cannot hold without doubt is refused."""
+    for entry in (
+        {"name": "a list with one empty text", "inputs": {"text": [""]}},
+        {"name": "a list with one absent value", "inputs": {"text": [None]}},
+        {"name": "a text in a field for bytes", "inputs": {"seed": "not hexadecimal"}},
+        {"name": "a tab in\tthe name"},
+        {"name": "a line end in\nthe name"},
+        {"name": "a letter outside ASCII in the name: \u00e9"},
+    ):
+        try:
+            plain_text("guards", [entry])
+        except ValueError:
+            continue
+        raise AssertionError(f"the text form takes {entry}")
