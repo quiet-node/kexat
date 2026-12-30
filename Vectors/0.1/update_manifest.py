@@ -328,7 +328,7 @@ def _add_cuts(document: Document, good: bytes) -> None:
 
 
 def _add_not_made(document: Document) -> None:
-    """Name the vectors that need a signature, the later helper job, the running core, the release tool or a decision."""
+    """Name each vector that needs a signature, the helper job, the running core, the release tool or a decision."""
     signature = "It needs Ed25519, which the Python standard library does not have (ADR 0042, amendment of 2026-12-30)."
     for name in (
         "the 64 signature bytes of every accepted response",
