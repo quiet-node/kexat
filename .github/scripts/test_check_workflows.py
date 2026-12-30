@@ -168,6 +168,32 @@ MACOS_JOB = f"""\
           TARGET: aarch64-apple-darwin
 {CRATES_RUN}"""
 
+RUST_JOB = """\
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+          - os: macos-26
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      CARGO_NET_OFFLINE: true
+    steps:
+      - uses: actions/checkout@PIN
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install --profile minimal --no-self-update
+      - name: Check the format
+        run: cargo fmt --all --check
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build
+        run: cargo build --workspace --locked
+      - name: Test
+        run: cargo test --workspace --locked"""
+
 
 def hermetic_env():
     """Return an environment that ignores the user's git configuration and hooks."""
@@ -466,6 +492,11 @@ class HarnessTest(unittest.TestCase):
             job = re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job)
             with self.subTest(name):
                 self.assertEqual(job, expected)
+
+    def test_the_job_of_the_rust_checks_holds_these_lines_alone(self):
+        lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
+        job = re.split(r"\n  (?=[^\s#])", lines.split("\n  rust:\n")[1])[0]
+        self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), RUST_JOB)
 
     def test_the_lock_file_workflow_holds_these_lines_alone(self):
         comment, _, lines = LOCK_FILE.read_text(encoding="utf-8").partition("\n")
