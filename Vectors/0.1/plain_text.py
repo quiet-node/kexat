@@ -8,8 +8,8 @@ from typing import Any
 
 # The fields that hold text. Their UTF-8 bytes are written, so that no text can hold a tab or a line end.
 TEXT_FIELDS = frozenset({
-    "address", "code", "core_floor", "first", "label", "peer_floor", "place", "printed", "record", "second", "text",
-    "typed",
+    "address", "code", "core_floor", "first", "label", "name", "peer_floor", "place", "printed", "record", "second",
+    "text", "typed", "username",
 })
 ABSENT, UNSTATED, NO_ELEMENT = "-", "?", "[]"
 # Inputs of another type than the field, which would look like a right value in a row.

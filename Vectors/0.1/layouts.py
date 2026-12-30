@@ -15,6 +15,9 @@ import key_schedule
 import key_file
 import anchor
 import totp
+import value_seal
+import version_payload
+import current_file
 from codec import Document
 
 FOLDER = Path(__file__).resolve().parent
@@ -24,6 +27,9 @@ MODULES = (
     key_file,
     anchor,
     totp,
+    value_seal,
+    version_payload,
+    current_file,
 )
 
 
