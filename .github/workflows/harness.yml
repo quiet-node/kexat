@@ -26,6 +26,8 @@ on:
 
 permissions:
   contents: read
+# No job reads or writes the cache: a hosted test of the product may not (ADR 0042, amendment of 2026-12-28, condition 4).
+cache-mode: none
 
 # A new run for a pull request cancels the run it replaces. A push to main has a group of its own and is never cancelled.
 concurrency:
@@ -661,7 +663,7 @@ jobs:
           git worktree add --quiet --detach "$RUNNER_TEMP/source" "$from"
           python3 -I "$RUNNER_TEMP/source/$SCRIPT" build "$MAIN" "$BASE" "$HEAD"
 
-  # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS. No secret, no cache, and the read-only token of the workflow. Cargo runs offline, so a package that is not in the repository fails the job instead of being fetched and run.
+  # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS. The first step holds the start conditions under which the product's own tests may run on a hosted machine (ADR 0059, amendment of 2026-12-30, item 1); the other macOS versions of 0.1 join before the first such test. No secret, no cache, and the read-only token of the workflow. Cargo runs offline, so a package that is not in the repository fails the job instead of being fetched and run.
   rust:
     strategy:
       fail-fast: false
@@ -669,22 +671,48 @@ jobs:
         include:
           - os: ubuntu-24.04
           - os: macos-26
+            macos: 26
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
       CARGO_NET_OFFLINE: true
     steps:
+      # Fail closed: a private repository, a start other than a pull request against main or a push to main, or a leg on another macOS major version, or on another Linux distribution or version, ends the job here.
+      - name: Check the machine and the start of the run
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+          REF: ${{ github.ref }}
+          MACOS: ${{ matrix.macos }}
+          LABEL: ${{ matrix.os }}
+        run: |
+          [ "$PRIVATE" = false ] || { echo "::error::The repository is not public."; exit 1; }
+          if ! { [ "$EVENT" = pull_request ] && [ "$BASE" = main ]; } && ! { [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; }; then
+            echo "::error::The run starts neither from a pull request against main nor from main."
+            exit 1
+          fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            version=$(sed -n '/<key>ProductVersion<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' /System/Library/CoreServices/SystemVersion.plist)
+            build=$(sed -n '/<key>ProductBuildVersion<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' /System/Library/CoreServices/SystemVersion.plist)
+            echo "macOS $version build $build"
+            [ -n "$MACOS" ] && [ "${version%%.*}" = "$MACOS" ] || { echo "::error::The macOS major version is not the one this leg names."; exit 1; }
+          else
+            found=$(sed -n 's/^ID=//p' /etc/os-release)-$(sed -n 's/^VERSION_ID="\(.*\)"$/\1/p' /etc/os-release)
+            echo "Linux $found"
+            [ "$found" = "$LABEL" ] || { echo "::error::The distribution and version are not the ones this leg names."; exit 1; }
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install the pinned toolchain
         run: rustup toolchain install --profile minimal --no-self-update
-      # A rustfmt settings file in the tree could switch the format check off.
+      # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.
       - name: Check the format
         run: |
-          found=$(git ls-files -- ':(icase)*rustfmt.toml')
-          if [ -n "$found" ]; then
-            echo "::error::The repository holds a rustfmt settings file, which could switch the format check off."
+          found=$(git ls-files -- ':(icase)*rustfmt.toml' ':(icase)*clippy.toml')
+          if [ -n "$found" ] && [ "$found" != clippy.toml ]; then
+            echo "::error::The repository holds a settings file that could switch the format check or a clippy lint off."
             exit 1
           fi
           cargo fmt --all --check
