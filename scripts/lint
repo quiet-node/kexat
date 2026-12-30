@@ -1,16 +1,34 @@
 #!/usr/bin/env bash
-# Runs clippy on the workspace with the lint levels for the rules of AGENTS.md sections 7.1 to 7.3. CI and developers run this script.
+# Runs clippy on the workspace with the lint levels for those rules of AGENTS.md sections 7.1 to 7.3 that clippy can check. CI and developers run this script.
 # The levels are arguments of cargo clippy, so they bind the workspace packages only, and a new package needs no change.
 # The environment can switch such arguments off (RUSTFLAGS="--cap-lints=allow" does), so the script first runs clippy on a
 # probe package that breaks every rule, and fails unless each rule is reported as an error.
+# Not seen, and left to review: a panic, unwrap or print inside a macro or passed as a path (map(Option::unwrap)), code
+# that only a release build compiles, an #[expect] with a reason at a wide scope, and an inner allow that does not start
+# on the line of its #![ .
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Clippy would otherwise take its settings from this variable or from a clippy.toml nested in a package, which can loosen a lint.
+export CLIPPY_CONF_DIR="$PWD"
+
+# The allow_attributes lints pass a reasoned inner allow, so it is searched for as text. A search that fails also stops the run.
+status=0
+git grep --untracked -nE '#!\[(cfg_attr\(.*)?allow\(' -- '*.rs' ':!experiments' ':!third_party' ':!vendor' >&2 || status=$?
+if [ "$status" != 1 ]; then
+    echo "error: an inner allow attribute, or the search for one failed; use #[expect] with a reason at the smallest scope" >&2
+    exit 1
+fi
 
 lints=(unwrap_used expect_used panic unreachable todo unimplemented indexing_slicing
-    arithmetic_side_effects as_conversions print_stdout print_stderr dbg_macro)
-levels=(-D warnings)
+    arithmetic_side_effects as_conversions print_stdout print_stderr dbg_macro string_slice)
+# Forbidden, not denied: no source attribute may switch these two off, so a level above is relaxed only by a reasoned #[expect].
+forbidden=(allow_attributes allow_attributes_without_reason)
+levels=(-D warnings -D unsafe_code)
 for lint in "${lints[@]}"; do
     levels+=(-D "clippy::$lint")
+done
+for lint in "${forbidden[@]}"; do
+    levels+=(-F "clippy::$lint")
 done
 
 # The probe is a workspace of its own below target/, so the settings of this tree reach it too.
@@ -39,19 +57,25 @@ pub fn probe(bytes: &[u8], first: Option<u8>, second: Result<u8, ()>, at: usize,
         _ => bytes[at] + wide as u8,
     }
 }
+pub fn sliced(text: &str, at: usize) -> &str {
+    &text[at..]
+}
+pub unsafe fn raw() {}
+#[allow(dead_code)]
+fn unused() {}
 PROBE
 
 if report=$(cargo clippy --manifest-path "$probe/Cargo.toml" --target-dir "$probe/target" --message-format=json -- "${levels[@]}" 2>"$probe/cargo.log"); then
     echo "error: the lint levels are not in force: clippy passed a package that breaks them" >&2
     exit 1
 fi
-for lint in "${lints[@]}"; do
-    found=$(grep -F "\"code\":\"clippy::$lint\"" <<<"$report" || true)
+for code in "${lints[@]/#/clippy::}" "${forbidden[@]/#/clippy::}" unsafe_code; do
+    found=$(grep -F "\"code\":\"$code\"" <<<"$report" || true)
     if ! grep -q -F '"level":"error"' <<<"$found"; then
         cat "$probe/cargo.log" >&2
-        echo "error: the lint levels are not in force: no error for clippy::$lint" >&2
+        echo "error: the lint levels are not in force: no error for $code" >&2
         exit 1
     fi
 done
 
-cargo clippy --workspace --all-targets --locked -- "${levels[@]}"
+cargo clippy --workspace --all-targets --all-features --locked -- "${levels[@]}"

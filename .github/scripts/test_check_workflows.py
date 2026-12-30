@@ -186,8 +186,14 @@ RUST_JOB = """\
           persist-credentials: false
       - name: Install the pinned toolchain
         run: rustup toolchain install --profile minimal --no-self-update
+      # A rustfmt settings file in the tree could switch the format check off.
       - name: Check the format
-        run: cargo fmt --all --check
+        run: |
+          if [ -n "$(git ls-files -- ':(icase)*rustfmt.toml')" ]; then
+            echo "::error::The repository holds a rustfmt settings file, which could switch the format check off."
+            exit 1
+          fi
+          cargo fmt --all --check
       - name: Run clippy with the lint levels
         run: scripts/lint
       - name: Show that the script fails where the environment switches the levels off
@@ -506,15 +512,64 @@ class HarnessTest(unittest.TestCase):
         job = re.split(r"\n  (?=[^\s#])", lines.split("\n  rust:\n")[1])[0]
         self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), RUST_JOB)
 
+    def test_the_format_step_refuses_a_rustfmt_settings_file(self):
+        """The format step passes a clean tree and fails one that tracks a rustfmt settings file."""
+        step = HARNESS.read_text(encoding="utf-8").split("      - name: Check the format\n        run: |\n")[1].split("      - name:")[0]
+        for name in (None, "rustfmt.toml", ".rustfmt.toml", "crates/a/RustFmt.toml"):
+            with self.subTest(name), tempfile.TemporaryDirectory() as root:
+                if name:
+                    Path(root, name).parent.mkdir(parents=True, exist_ok=True)
+                    Path(root, name).write_text("disable_all_formatting = true\n", encoding="utf-8")
+                subprocess.run(["git", "init", "-q"], cwd=root, env=ENV, check=True)
+                subprocess.run(["git", "add", "-A"], cwd=root, env=ENV, check=True)
+                result = subprocess.run(
+                    ["bash", "-eo", "pipefail", "-c", "cargo() { :; }\n" + textwrap.dedent(step)],
+                    cwd=root, env=ENV, capture_output=True, timeout=60,
+                )
+                self.assertEqual(result.returncode, 1 if name else 0, result.stdout)
+
+    def test_the_lint_script_refuses_an_inner_allow(self):
+        """Clippy passes a reasoned inner allow, so the script's own search has to fail on it."""
+        check = re.search(r"(?ms)^status=0\n.*?^fi\n", LINT.read_text(encoding="utf-8"))[0]
+        inner = '#![allow(clippy::unwrap_used, reason = "r")]\n'
+        for name, text, code in (
+            ("crates/a/src/lib.rs", "#![forbid(unsafe_code)]\n", 0),
+            ("experiments/a/src/lib.rs", inner, 0),
+            ("crates/a/src/lib.rs", inner, 1),
+            ("crates/a/src/lib.rs", "mod m {\n    #![allow(unsafe_code)]\n}\n", 1),
+            ("crates/a/src/lib.rs", "#![cfg_attr(unix, allow(unsafe_code))]\n", 1),
+        ):
+            with self.subTest(text, name=name), tempfile.TemporaryDirectory() as root:
+                subprocess.run(["git", "init", "-q"], cwd=root, env=ENV, check=True)
+                Path(root, name).parent.mkdir(parents=True)
+                Path(root, name).write_text(text, encoding="utf-8")
+                result = subprocess.run(["bash", "-euo", "pipefail", "-c", check], cwd=root, env=ENV, capture_output=True, timeout=60)
+                self.assertEqual(result.returncode, code, result.stderr)
+        with tempfile.TemporaryDirectory() as root:
+            result = subprocess.run(["bash", "-euo", "pipefail", "-c", check], cwd=root, env=ENV, capture_output=True, timeout=60)
+            self.assertEqual(result.returncode, 1, "a search that cannot run must fail")
+
     def test_the_lint_script_and_its_settings_deny_these_lints(self):
+        """The levels, the flags and the settings that the script relies on are all in place."""
         script = LINT.read_text(encoding="utf-8")
         self.assertEqual(
             re.search(r"(?ms)^lints=\((.*?)\)$", script)[1].split(),
             "unwrap_used expect_used panic unreachable todo unimplemented indexing_slicing "
-            "arithmetic_side_effects as_conversions print_stdout print_stderr dbg_macro".split(),
+            "arithmetic_side_effects as_conversions print_stdout print_stderr dbg_macro string_slice".split(),
         )
-        self.assertIn('\nlevels=(-D warnings)\nfor lint in "${lints[@]}"; do\n    levels+=(-D "clippy::$lint")\ndone\n', script)
-        self.assertTrue(script.endswith('\ncargo clippy --workspace --all-targets --locked -- "${levels[@]}"\n'))
+        self.assertIn(
+            '\nforbidden=(allow_attributes allow_attributes_without_reason)\nlevels=(-D warnings -D unsafe_code)\n'
+            'for lint in "${lints[@]}"; do\n    levels+=(-D "clippy::$lint")\ndone\n'
+            'for lint in "${forbidden[@]}"; do\n    levels+=(-F "clippy::$lint")\ndone\n',
+            script,
+        )
+        # The probe has to ask for every level, or a level could be off unnoticed.
+        self.assertIn('\nfor code in "${lints[@]/#/clippy::}" "${forbidden[@]/#/clippy::}" unsafe_code; do\n', script)
+        self.assertIn('\ncd "$(dirname "$0")/.."\n', script)
+        self.assertIn('\nexport CLIPPY_CONF_DIR="$PWD"\n', script)
+        self.assertTrue(script.endswith('\ncargo clippy --workspace --all-targets --all-features --locked -- "${levels[@]}"\n'))
+        # Clippy reads .clippy.toml before clippy.toml, so that file would replace the settings below.
+        self.assertFalse(LINT.parents[1].joinpath(".clippy.toml").exists())
         settings = LINT.parents[1].joinpath("clippy.toml").read_text(encoding="utf-8")
         self.assertEqual(
             [line for line in settings.splitlines() if not line.startswith("#")],

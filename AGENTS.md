@@ -54,7 +54,7 @@ These are not style. A change that breaks one is rejected, whatever else it does
 
 The harness checks and the Rust checks of the workspace have commands today. Every other command (coverage, fuzzing, scans, supply-chain checks, release builds) is TBD until milestone M1 builds it (M0 holds the spikes and the harness, ADR 0047). Do not invent or guess commands; add each exact command here with the change that builds it and keep this section as the single list.
 
-Rust checks, with the toolchain that `rust-toolchain.toml` pins. The `rust` job of the harness workflow runs them on Linux and macOS:
+Rust checks, with the toolchain that `rust-toolchain.toml` pins. The `rust` job of the harness workflow runs them on Linux and macOS, and refuses a rustfmt settings file in the repository:
 
 ```bash
 cargo fmt --all --check
