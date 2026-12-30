@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F1: option C2 with every red-team change). Pending spikes F1/SP-1, F1/SP-3, SA/S-6; internal cryptography review (ADR 0042). Amended 2026-12-07 (REL-01, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment). External review gate superseded by ADR 0042 (2026-12-08, PD-46); the no-custom-cryptography rule stands. Amended 2026-12-08 (PD-47, see Amendment): access group barrier pending F1/SP-14. Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust core; the outer seal has no library in ADR 0045 yet. Amended 2026-12-11 (see Amendment): what the M0 outer-seal decision must record about verification by the core. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the 0.1 key file. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 the key that opens the vault is held in a key file, with no Secure Enclave wrap and no per-unlock inner key rotation. Amended 2026-12-27 (see the note in the amendment on the byte layout of the 0.1 key file; Proposed): the exact permission bits of the key file and the order of its checks.
+Accepted 2026-12-07 (decision panel F1: option C2 with every red-team change). Pending spikes F1/SP-1, F1/SP-3, SA/S-6; internal cryptography review (ADR 0042). Amended 2026-12-07 (REL-01, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment). External review gate superseded by ADR 0042 (2026-12-08, PD-46); the no-custom-cryptography rule stands. Amended 2026-12-08 (PD-47, see Amendment): access group barrier pending F1/SP-14. Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust core; the outer seal has no library in ADR 0045 yet. Amended 2026-12-11 (see Amendment): what the M0 outer-seal decision must record about verification by the core. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the 0.1 key file. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 the key that opens the vault is held in a key file, with no Secure Enclave wrap and no per-unlock inner key rotation. Amended 2026-12-27 (see the note in the amendment on the byte layout of the 0.1 key file; Proposed): the exact permission bits of the key file and the order of its checks. Amended 2026-12-30 (see Amendment, no access control list on the files that open the vault; Proposed): any access control list refuses the key file, an empty one too, the same checks hold for the folders `data/` and `g<n>/`, the message names the way out, and the full flush of a folder is checked on a hosted Mac.
 
 ## Date
 
@@ -193,3 +193,45 @@ A refusal at opening or at decoding fails closed. The core repairs nothing (it c
 - **Accepted compromise:** a changed bit inside the vault id or MK passes the decoder. The derived K_db is then wrong and the database does not open, so the failure is closed, but the core cannot tell this case from a damaged database.
 - **Dependents at acceptance:** SA 5.2 and SEC 5.2 (the key file also holds the vault id), SA 5.3 and SA section 11 (file name and content), SA 5.3.1 (the check before the commit in step 3, the restore case in step 5), SA 7.1 (a refused key file under "data missing"), IMPLEMENTATION_PLAN 6.1 (the file list), AGENTS.md section 7.1, the `rust-standards` skill, SA 3.13 item 5 and the `kexat-sys` row of IMPLEMENTATION_PLAN (their lists of FFI sites gain the read of the access control list), SA 5.7 and IMPLEMENTATION_PLAN 6.2 (the key file joins the list of versioned formats), TESTING_STRATEGY FZ-11 (the key file joins its inputs), and the format document that is derived from the ADRs (ADR 0016 rule 14).
 - **Unchanged:** the custody design of this ADR for 0.2, every guard, and SEC section 11.
+
+## Amendment (2026-12-30): no access control list on the files that open the vault
+
+**Status of this amendment: Proposed.** It makes one check of the amendment of 2026-12-22 on the key file stricter, extends the checks to two folders and says how the owner gets out of a refusal. It counts only with a cryptography decision that covers it, and only together with the amendment that it changes.
+
+**Context and problem.** The amendment of 2026-12-22 refuses `vault.key` when its access control list has an entry. To tell an empty list from one with entries, the code needs one more foreign function. The bytes of `CURRENT` (ADR 0016, amendment of 2026-12-30) take over the checks of the key file, but no record says what the core checks on the folders `data/` and `g<n>/`. A folder can hand an entry on to every file that is created in it.
+
+**Options considered.**
+
+1. **Refuse any list, an empty one too.** Chosen: one rule, one function less, and nothing is let through that was refused before.
+2. **Read the entries and refuse only a list that has one.** Rejected: more code for a case that no step of Kexat makes.
+3. **Remove a list without asking.** Rejected: the owner would not learn that another account may have read the key.
+
+**Decision.**
+
+1. **No access control list at all.** Where the amendment of 2026-12-22 refuses a list with an entry, at the create and at the opening, read: any list. The core calls `acl_get_fd_np` with `ACL_TYPE_EXTENDED`. Only the answer "no list" with the error `ENOENT` passes. A list that comes back is freed with `acl_free` and is a refusal, and so is any other error.
+2. **The open file is the checked file.** Every check runs on the descriptor that the core then reads from, never on the path, so nobody can swap the file between the check and the read.
+3. **The folders.** Before the core uses `data/`, and then `g<n>/`, it opens the folder read-only with the same two flags and checks on that descriptor, in this order: a folder, owned by the core's account, permission bits exactly 0700, no access control list. It makes no check of the link count. After it has created `g<n>/`, it makes the same check before it creates a file in it.
+   - A `g<n>/` that fails counts as a generation that is missing (SA 5.3): `degraded`, "data missing".
+   - With a `data/` that fails, the core is `degraded` with "data missing" too, reads and writes nothing in it, and refuses a restore before it writes anything.
+   - The state detail of ADR 0060 stays 0 in both cases, because its numbers speak of the key file.
+4. **The way out.** The message to the owner (an agent never gets it) names the file or folder and the check that failed. For an access control list it also gives the command that removes it, `sudo chmod -N <path>`, and says that an account named in the list may have read the file. Kexat does not remove the list itself.
+5. **Where a list can come from.** macOS gives a new file or folder no list of its own: it has one only when the program that creates it asks for one, or when the parent folder has an entry that is inherited. The core asks for none in `data/`. The install step that creates `data/` removes a list that the new folder has inherited, in the same run and before anything is in it. A later install or update removes nothing. The check of point 3 confirms the result before each use. Entries that the folders above gain later do not reach an existing `data/` by themselves.
+6. **The full flush of a folder.** The core flushes files and folders with the `sync_all` of the Rust standard library, which on macOS is `F_FULLFSYNC` for both. That is stricter than the plain fsync that ADR 0016 and SA 5.3.1 ask for on a folder. An error is an error of the step: the core never falls back to a weaker flush by itself.
+
+**Security and operational implications.** No claim of SEC section 11 changes. Root can add a list at any time, also after the check; that stays outside of what a check can stop. If the full flush of a folder does not work, no setup and no restore can finish, so the test below comes before any code that rests on it.
+
+**Evidence.** Read on 2026-12-30 as text; nothing was run.
+
+- VERIFIED (Apple `xnu`, main branch, `bsd/kern/kern_authorization.c`, `kauth_acl_inherit`): with no list from the caller and no entry to inherit, the new object is created with no list at all. A list for the whole process, like a umask, is only planned there.
+- VERIFIED (`xnu`, `bsd/vfs/vfs_syscalls.c`): the plain `mkdir` and `open` hand over the mode only; only the extended calls take a list.
+- VERIFIED (Apple `Libc`, `posix1e/acl_file.c` and `gen/filesec.c`): `acl_get_fd_np` reads from the descriptor and gives `ENOENT` when there is no list. `chmod -N` removes a list (`chmod(1)`).
+- VERIFIED (Rust 1.100.1, `library/std/src/sys/fs/unix.rs` :1266-1278): `sync_all` calls `F_FULLFSYNC` on Apple systems and hands an error on. `fcntl(2)` of macOS: `F_FULLFSYNC` does the same as `fsync` and then flushes the drive.
+- VERIFIED (`xnu`, `bsd/kern/kern_descrip.c`): the kernel hands `F_FULLFSYNC` to the file system for a file and for a folder alike.
+- UNVERIFIED: that APFS carries it out for a folder. A test on the hosted Mac decides it: it creates a folder and a file in it, and flushes both with `sync_all` without an error. If it fails, plain `fsync` for folders needs its own row in the list of ADR 0045.
+- UNVERIFIED: whether macOS keeps an empty list after its last entry is removed. Under point 1 the answer changes nothing in the code.
+
+**Tests.** On the hosted Mac: a file with an entry, a file that inherits one, and a folder with one are refused; after `chmod -N` each passes; a new file in a folder without a list has none. On both systems: wrong mode, a link, a FIFO and a file in place of a folder are refused.
+
+**Consequences and accepted compromises.** Software that puts an access control list on `data/` or on a file in it stops the vault until the owner removes the list.
+
+**Revisit conditions.** A version of macOS that gives new files a list by itself; a failed test of the full flush.

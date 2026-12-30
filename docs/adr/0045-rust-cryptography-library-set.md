@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-09 (maintainers; PRD PD-51). Replaces CryptoKit in the core (ADR 0003 superseded by ADR 0044). The no-custom-cryptography rule (AGENTS.md section 3 rule 1) and the review gate of ADR 0042 stand. Open checks listed under Evidence must close before M1. Amended 2026-12-11 (see Amendment, passkey signing and the courier): the passkey signing algorithm is an open gap that needs its own allowlist ADR before use; the courier's TLS crates come with the client-choice ADR. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 accepted (PRD PD-93), keeping their pending conditions; accepted with them: the amendment of 2026-12-11 "passkey signing and the courier". Amended 2026-12-13 (see Amendment, scope of the rejection; Proposed with ADR 0057 and accepted only with it): a proposed scope reading, not a clerical one; the rejection of `aws-lc-rs` and `ring` applies to the core, the helper and the CLI, as the Decision says; the courier's TLS cryptography is admitted by ADR 0057; this set is unchanged. Amended 2026-12-22 (see Amendment, TOTP for 0.1; Proposed): admits `hmac` and `sha1` for HOTP inside TOTP in the core only (ADR 0059 item 11); SHA-1 serves no other purpose; the seed never leaves the vault (PD-109); this amendment needs the ADR 0042 review before the TOTP code is built. Amended 2026-12-22 (see Amendment, byte layout of the TOTP seed record; its content is Proposed): byte layout of the TOTP seed record for release 0.1. Amended 2026-12-22 (see Amendment, facts on `ring` and `aws-lc-rs`; Proposed with ADR 0057 and accepted only with it): a 2020 audit that covers `ring` is recorded; the rejection of `aws-lc-rs` and `ring` for the core, the helper and the CLI stands, and the set is unchanged. Amended 2026-12-22 (see Amendment, corrections to the TOTP amendment; Proposed): the hash crates need their own `zeroize` features and a stack wipe, the seed lengths deviate from the RFCs, no division on the truncated value, and the full transitive crate list; no allowlist change. Amended 2026-12-24 (see Amendment, where the SQLCipher source comes from; accepted 2026-12-24 with the ADR 0013 amendment "the SQLCipher version and its source crate"): the SQLCipher source comes from the crate `sqlcipher-src`, with CommonCrypto as its only provider; the set is unchanged. Amended 2026-12-26 (see Amendment, exact versions of the set and of all that it depends on; Proposed): one version and one checksum for each crate of the set and for the 127 packages that they depend on, the features that Kexat asks for, three younger versions with their reasons, two rows whose choice waits until 2027-01-10, what an admission covers, and conditions for every build with the set; PRD OQ-183 stays open. Amended 2026-12-27 (see Amendment, what Kexat's code may call; Proposed): in 0.1 only `kexat-crypto`, `kexat-sys`, `kexat-backup` and the program `kexat` may name a package of the set, one function for each use; the list of items they may use, what the check of the build at M1 has to show, and seven rules for calls of `cpufeatures`, `subtle`, `zeroize`, `libc` and `rusqlite` that nothing else catches; no version and no allowlist entry changes, and the wider use of `zeroize` is treated as an allowlist change, for the maintainers to accept. Amended 2026-12-27 (see the note on base32 text in the amendment on the TOTP seed record; Proposed): how an `otpauth` address is read. Amended 2026-12-30 (see Amendment, the `libc` calls of the secret buffer; Proposed): the eleven items of `libc` that `kexat-sys` may use for locked memory and against core dumps; no version, no feature and no allowlist entry changes.
+Accepted 2026-12-09 (maintainers; PRD PD-51). Replaces CryptoKit in the core (ADR 0003 superseded by ADR 0044). The no-custom-cryptography rule (AGENTS.md section 3 rule 1) and the review gate of ADR 0042 stand. Open checks listed under Evidence must close before M1. Amended 2026-12-11 (see Amendment, passkey signing and the courier): the passkey signing algorithm is an open gap that needs its own allowlist ADR before use; the courier's TLS crates come with the client-choice ADR. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 accepted (PRD PD-93), keeping their pending conditions; accepted with them: the amendment of 2026-12-11 "passkey signing and the courier". Amended 2026-12-13 (see Amendment, scope of the rejection; Proposed with ADR 0057 and accepted only with it): a proposed scope reading, not a clerical one; the rejection of `aws-lc-rs` and `ring` applies to the core, the helper and the CLI, as the Decision says; the courier's TLS cryptography is admitted by ADR 0057; this set is unchanged. Amended 2026-12-22 (see Amendment, TOTP for 0.1; Proposed): admits `hmac` and `sha1` for HOTP inside TOTP in the core only (ADR 0059 item 11); SHA-1 serves no other purpose; the seed never leaves the vault (PD-109); this amendment needs the ADR 0042 review before the TOTP code is built. Amended 2026-12-22 (see Amendment, byte layout of the TOTP seed record; its content is Proposed): byte layout of the TOTP seed record for release 0.1. Amended 2026-12-22 (see Amendment, facts on `ring` and `aws-lc-rs`; Proposed with ADR 0057 and accepted only with it): a 2020 audit that covers `ring` is recorded; the rejection of `aws-lc-rs` and `ring` for the core, the helper and the CLI stands, and the set is unchanged. Amended 2026-12-22 (see Amendment, corrections to the TOTP amendment; Proposed): the hash crates need their own `zeroize` features and a stack wipe, the seed lengths deviate from the RFCs, no division on the truncated value, and the full transitive crate list; no allowlist change. Amended 2026-12-24 (see Amendment, where the SQLCipher source comes from; accepted 2026-12-24 with the ADR 0013 amendment "the SQLCipher version and its source crate"): the SQLCipher source comes from the crate `sqlcipher-src`, with CommonCrypto as its only provider; the set is unchanged. Amended 2026-12-26 (see Amendment, exact versions of the set and of all that it depends on; Proposed): one version and one checksum for each crate of the set and for the 127 packages that they depend on, the features that Kexat asks for, three younger versions with their reasons, two rows whose choice waits until 2027-01-10, what an admission covers, and conditions for every build with the set; PRD OQ-183 stays open. Amended 2026-12-27 (see Amendment, what Kexat's code may call; Proposed): in 0.1 only `kexat-crypto`, `kexat-sys`, `kexat-backup` and the program `kexat` may name a package of the set, one function for each use; the list of items they may use, what the check of the build at M1 has to show, and seven rules for calls of `cpufeatures`, `subtle`, `zeroize`, `libc` and `rusqlite` that nothing else catches; no version and no allowlist entry changes, and the wider use of `zeroize` is treated as an allowlist change, for the maintainers to accept. Amended 2026-12-27 (see the note on base32 text in the amendment on the TOTP seed record; Proposed): how an `otpauth` address is read. Amended 2026-12-30 (see Amendment, the `libc` calls of the secret buffer; Proposed): the eleven items of `libc` that `kexat-sys` may use for locked memory and against core dumps; no version, no feature and no allowlist entry changes. Amended 2026-12-30 (see Amendment, the `libc` items for opening a private file; Proposed): three more items of `libc` for `kexat-sys`; no version, no feature and no allowlist entry changes.
 
 ## Date
 
@@ -737,4 +737,50 @@ Three items are left out on purpose:
 **Revisit conditions.**
 
 - macOS refuses to lock the memory that the vault needs.
+- A new version of `libc`.
+
+## Amendment (2026-12-30): the `libc` items for opening a private file
+
+**Status.**
+
+Proposed. It adds two rows to the list of the amendment of 2026-12-27. The rows allow nothing until both amendments are accepted. It changes no version, no feature and no allowlist entry of `libc`.
+
+**Context and problem.**
+
+The core has to open the key file, `CURRENT` and their folders without following a link, and has to know that they belong to its own account (ADR 0008, amendments of 2026-12-22 and 2026-12-30; ADR 0016, amendment of 2026-12-30 on `CURRENT`). The Rust standard library offers a safe way to pass flags to an open call, but not the values of the flags, and it has no call for the own user id.
+
+**Options considered.**
+
+1. **Three items of `libc`, and the standard library for the rest.** Chosen.
+2. **Calls relative to an open folder (`openat`, `renameat`).** Rejected: they guard against another account that swaps a folder in the path. Only the core's account and root can do that here, and neither is stopped by it. The standard library has such calls only in an unstable form.
+3. **The numbers of the flags in Kexat's own code.** Rejected: they differ between macOS and Linux, and between two processors on Linux.
+
+**Decision.**
+
+These two rows join the list in item 2 of the amendment of 2026-12-27, under all of its rules.
+
+| Crate | Function | Items | Condition | What the function makes sure of |
+|---|---|---|---|---|
+| `kexat-sys` | Open a private file or folder | `libc::O_NOFOLLOW`, `O_NONBLOCK` | none | It opens read-only through the standard library with both flags. It makes the checks of ADR 0008 on the open descriptor, in their order, and gives back the open file or the check that failed. It never looks at the path a second time |
+| `kexat-sys` | Own account | `libc::geteuid` | none | It takes nothing and cannot fail. The result is only compared with the owner of an open file |
+
+The read of an access control list is not in `libc`. `kexat-sys` declares `acl_get_fd_np` and `acl_free` of macOS itself, as ADR 0008 asks. Both are OS calls without a safe binding, which ADR 0044 ("Unsafe and FFI sites") puts into the one reviewed crate. The functions of the first row and of that read are the only callers.
+
+**Security and operational implications.**
+
+No threat of the threat model and no claim of SEC section 11 changes. `O_NOFOLLOW` looks at the last part of the path only; the folders above it are checked on their own (ADR 0008).
+
+**Evidence.** Read on 2026-12-30.
+
+- VERIFIED (`libc` 0.2.191): `src/unix/mod.rs` :1182 (`geteuid`); for macOS `src/unix/bsd/mod.rs` :275 and :276 (the flags); for Linux the values differ between `x86_64` and `aarch64` (`src/unix/linux_like/linux/gnu/b64/`).
+- VERIFIED (Rust 1.100.1, `library/std/src`): a new file with a mode and without replacing one, `O_CLOEXEC` on every open, the facts of an open file from its descriptor, rename and flush are all in the standard library (`sys/fs/unix.rs` :1235, :1247, :1266-1278, :1884). `fs::Dir` is unstable (`fs.rs` :187).
+- VERIFIED (macOS `open(2)`, `xnu` main branch, and Linux `open(2)`): with `O_NOFOLLOW` the open fails when the last part of the path is a symbolic link.
+
+**Consequences and accepted compromises.**
+
+- On Linux there is no such access control list. A test there checks owner, mode and links only; with an exact mode of 0600 or 0700 a POSIX list gives no other account access, because its mask shows in the group bits (`acl(5)`).
+
+**Revisit conditions.**
+
+- The standard library gets a stable way to open relative to a folder, or to read an access control list.
 - A new version of `libc`.
