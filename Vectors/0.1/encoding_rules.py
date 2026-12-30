@@ -10,8 +10,7 @@ from codec import (
 STATEMENT_PREFIX = b"VAULT-APPROVAL\0"
 SALT_LABELS = frozenset({"recovery-salt/v1"})
 
-# The labels by the record that names them. This list does not say whether a registration is in force: the registry in
-# SA 5.2 records the status of each label (ADR 0016, amendment of 2026-12-13, rules 2 and 14).
+# The labels by the record that names them. The list says nothing about the status of a label.
 LABELS = (
     ("ADR 0016, amendment of 2026-12-13, Evidence", (
         "anchor-mac/v1", "backup-age-identity/v1", "backup-auth/v1", "backup-delta/v1", "backup-kval-wrap/v1",
@@ -45,6 +44,13 @@ def check_prefix_free(encoded: list[bytes]) -> None:
         raise Refused("label_prefix")
 
 
+def named_labels(groups: tuple[tuple[str, tuple[str, ...]], ...]) -> list[tuple[str, str]]:
+    """Return each label with its record, or refuse a list with two equal encoded labels or one that begins another."""
+    named = [(label, record) for record, labels in groups for label in labels]
+    check_prefix_free([*(encoded_label(label) for label, _ in named), STATEMENT_PREFIX])
+    return named
+
+
 def _registry() -> Document:
     """Return the registry vectors: every label with its record and encoded form, and what the registry test refuses."""
     document = Document(
@@ -56,23 +62,23 @@ def _registry() -> Document:
             "label_prefix": "Two encoded labels are equal, or one begins another.",
         },
     )
-    named = [(label, record) for record, labels in LABELS for label in labels]
-    for label, record in named:
+    for label, record in named_labels(LABELS):
         check_label(label, label in SALT_LABELS)
-        document.record(label, named_in=record, bytes=encoded_label(label))
+        document.record(label, named_in=record, inputs={"label": label, "salt": label in SALT_LABELS},
+                        bytes=encoded_label(label))
     document.record("domain prefix of the approval statement, not a label", bytes=STATEMENT_PREFIX)
-    check_prefix_free([*(encoded_label(label) for label, _ in named), STATEMENT_PREFIX])
     document.record(
         "a version that begins another version is no prefix after encoding",
-        inputs=["x/v1", "x/v10"],
+        inputs={"label": ["x/v1", "x/v10"], "salt": False},
         bytes=[encoded_label("x/v1").hex(), encoded_label("x/v10").hex()],
     )
     check_prefix_free([encoded_label("x/v1"), encoded_label("x/v10")])
     longest, longest_salt = "x" * 61 + "/v1", "x" * 60 + "/v1"
     check_label(longest)
-    document.record("label of 64 bytes", inputs=longest, bytes=encoded_label(longest))
+    document.record("label of 64 bytes", inputs={"label": longest, "salt": False}, bytes=encoded_label(longest))
     check_label(longest_salt, is_salt=True)
-    document.record("salt label of 63 bytes", inputs=longest_salt, bytes=encoded_label(longest_salt))
+    document.record("salt label of 63 bytes", inputs={"label": longest_salt, "salt": True},
+                    bytes=encoded_label(longest_salt))
     for name, check, label in (
         ("label of 3 bytes", "label_length", "/v1"),
         ("label of 65 bytes", "label_length", "x" + longest),
@@ -83,10 +89,11 @@ def _registry() -> Document:
         ("a character outside ASCII", "label_form", "ex\u00e4mple/v1"),
         ("a zero byte", "label_form", "exam\0ple/v1"),
     ):
-        document.refuse_call(name, check, lambda: check_label(label), inputs=label, bytes=label.encode())
+        document.refuse_call(name, check, lambda: check_label(label), inputs={"label": label, "salt": False},
+                             bytes=label.encode())
     document.refuse_call(
-        "salt label of 64 bytes", "label_length", lambda: check_label(longest, is_salt=True), inputs=longest,
-        bytes=longest.encode(),
+        "salt label of 64 bytes", "label_length", lambda: check_label(longest, is_salt=True),
+        inputs={"label": longest, "salt": True}, bytes=longest.encode(),
     )
     for name, pair in (
         ("the same label twice", [encoded_label("x/v1")] * 2),
@@ -95,12 +102,23 @@ def _registry() -> Document:
         document.refuse_call(
             name, "label_prefix", lambda: check_prefix_free(pair), bytes=[data.hex() for data in pair]
         )
+    for name, groups in (
+        ("a label that one record names twice", (("first record", ("x/v1", "x/v1")),)),
+        ("a label that two records name", (("first record", ("x/v1",)), ("second record", ("y/v1", "x/v1")))),
+        ("a label that is the prefix of the approval statement", (("first record", ("VAULT-APPROVAL",)),)),
+    ):
+        pairs = [(label, record) for record, labels in groups for label in labels]
+        document.refuse_call(
+            name, "label_prefix", lambda: named_labels(groups),
+            inputs={"label": [label for label, _ in pairs], "record": [record for _, record in pairs]},
+            bytes=[encoded_label(label).hex() for label, _ in pairs],
+        )
     return document
 
 
-def _field_layout(**fields: object) -> Layout:
-    """Return a layout with the label `example/v1`, which only these vectors use."""
-    return Layout("example/v1", Struct(tuple(fields.items())))
+def _field_layout(shown: str, **fields: object) -> Layout:
+    """Return a layout with the label `example/v1`, which only these vectors use, and its description."""
+    return Layout("example/v1", Struct(tuple(fields.items())), shown=shown)
 
 
 def _rules() -> Document:
@@ -109,17 +127,18 @@ def _rules() -> Document:
         "encoding-rules",
         ["ADR 0016, amendment of 2026-12-13, rules 4 to 12, 16 and 17, with the note of 2026-12-30 in rule 8"],
     )
-    document.record("the label of this file", note="example/v1 is a label for these vectors only and not registered.")
-    counters = _field_layout(epoch=U64(), log_count=U64())
+    document.record("the label of this file", bytes=encoded_label("example/v1"),
+                    note="example/v1 is a label for these vectors only and not registered.")
+    counters = _field_layout("u64, u64", epoch=U64(), log_count=U64())
     first = document.vector("rule 4: epoch 1 and log count 23", counters, {"epoch": 1, "log_count": 23})
     second = document.vector("rule 4: epoch 12 and log count 3", counters, {"epoch": 12, "log_count": 3})
-    pair = _field_layout(first=Text(0, 8), second=Text(0, 8))
+    pair = _field_layout("text 0 to 8, text 0 to 8", first=Text(0, 8), second=Text(0, 8))
     third = document.vector("rule 4: ab and c", pair, {"first": "ab", "second": "c"})
     fourth = document.vector("rule 4: a and bc", pair, {"first": "a", "second": "bc"})
     if first == second or third == fourth:
         raise AssertionError("two field tuples give the same bytes")
 
-    number = _field_layout(number=U64())
+    number = _field_layout("u64", number=U64())
     document.vector("rules 5 and 6: byte order of a u64", number, {"number": 0x0102030405060708})
     document.vector("rule 6: greatest u64", number, {"number": U64_MAX})
     document.vector("rule 12: time in seconds since the Unix epoch", number, {"number": 1_798_588_800})
@@ -132,19 +151,16 @@ def _rules() -> Document:
         ("rule 5: a number as a text", "not_unsigned_integer", "1"),
         ("rule 5: a boolean for a number", "not_unsigned_integer", True),
     ):
-        document.refuse_call(name, check, lambda: number.build({"number": value}), inputs={"number": value})
+        document.refuse_encoding(name, check, number, {"number": value})
 
-    small = _field_layout(kind=Enum(frozenset({1, 2})), flag=Bool())
+    small = _field_layout("enumeration 1 2, boolean", kind=Enum(frozenset({1, 2})), flag=Bool())
     document.vector("rule 6: enumeration and boolean", small, {"kind": 2, "flag": True})
     document.refuse_values("rule 6: enumeration 0", "bad_enumeration", small, {"kind": 0, "flag": False})
     document.refuse_values("rule 6: enumeration past the table", "bad_enumeration", small, {"kind": 3, "flag": False})
     document.refuse_values("rule 6: boolean 0x02", "bad_boolean", small, {"kind": 1, "flag": 2})
-    document.refuse_call(
-        "rule 6: an enumeration over 1 byte", "over_width", lambda: small.build({"kind": 256, "flag": False}),
-        inputs={"kind": 256, "flag": False},
-    )
+    document.refuse_encoding("rule 6: an enumeration over 1 byte", "over_width", small, {"kind": 256, "flag": False})
 
-    string = _field_layout(value=Bytes(0, 8))
+    string = _field_layout("bytes 0 to 8", value=Bytes(0, 8))
     document.vector("rule 7: empty field", string, {"value": ""})
     document.vector("rule 7: three bytes", string, {"value": "616263"})
     head = encoded_label("example/v1")
@@ -152,7 +168,7 @@ def _rules() -> Document:
     document.refuse_bytes("rule 7: length one long", "truncated", string, head + b"\0\0\0\4abc")
     document.refuse_values("rule 7: a value over its cap", "over_length_cap", string, {"value": "00" * 9})
 
-    identifier = _field_layout(identifier=Identifier())
+    identifier = _field_layout("identifier", identifier=Identifier())
     document.vector("rule 8: identifier", identifier, {"identifier": made_up(0x10, 16).hex()})
     document.refuse_values(
         "rule 8: identifier of 15 bytes", "truncated", identifier, {"identifier": made_up(0x10, 15).hex()}
@@ -160,17 +176,15 @@ def _rules() -> Document:
     document.refuse_values("rule 8: identifier of zero bytes", "zero_identifier", identifier, {"identifier": "00" * 16})
     document.vector("rule 8: identifier with only its last byte set", identifier, {"identifier": "00" * 15 + "01"})
 
-    digest = _field_layout(hash=Raw(32))
+    digest = _field_layout("raw 32", hash=Raw(32))
     document.vector("rule 8: hash", digest, {"hash": made_up(0x20, 32).hex()})
     for name, layout, values in (
         ("identifier of 17 bytes", identifier, {"identifier": made_up(0x10, 17).hex()}),
         ("hash of 33 bytes", digest, {"hash": made_up(0x20, 33).hex()}),
     ):
-        document.refuse_call(
-            f"rule 8: {name} (encoder only)", "over_width", lambda: layout.build(values), inputs=values
-        )
+        document.refuse_encoding(f"rule 8: {name} (encoder only)", "over_width", layout, values)
 
-    optional = _field_layout(pending_epoch=Optional(U64()))
+    optional = _field_layout("optional u64", pending_epoch=Optional(U64()))
     document.vector("rule 9: absent", optional, {"pending_epoch": None})
     document.vector("rule 9: present with value 0", optional, {"pending_epoch": 0})
     document.refuse_bytes(
@@ -179,17 +193,17 @@ def _rules() -> Document:
     document.refuse_bytes("rule 9: absent with a value after it", "trailing_bytes", optional, head + bytes(9))
 
     ascending = List(U64(), 4, key=lambda value: value)
-    numbers = _field_layout(numbers=ascending)
+    numbers = _field_layout("ascending list 0 to 4 of u64", numbers=ascending)
     document.vector("rule 10: empty list", numbers, {"numbers": []})
     document.vector("rule 10: two elements", numbers, {"numbers": [1, 256]})
-    optional_list = _field_layout(numbers=Optional(ascending))
+    optional_list = _field_layout("optional ascending list 0 to 4 of u64", numbers=Optional(ascending))
     document.vector("rule 10: optional list, absent", optional_list, {"numbers": None})
     document.vector("rule 10: optional list, empty", optional_list, {"numbers": []})
     document.refuse_values("rule 10: repeated element", "duplicate", numbers, {"numbers": [7, 7]})
     document.refuse_values("rule 10: elements out of order", "wrong_order", numbers, {"numbers": [256, 1]})
     document.refuse_values("rule 10: count over the cap", "over_count_cap", numbers, {"numbers": [1, 2, 3, 4, 5]})
 
-    text = _field_layout(text=Text(0, 16))
+    text = _field_layout("text 0 to 16", text=Text(0, 16))
     composed = document.vector("rule 11: precomposed letter", text, {"text": "\u00e9"})
     decomposed = document.vector("rule 11: the same letter with a combining accent", text, {"text": "e\u0301"})
     if composed == decomposed:
@@ -213,7 +227,7 @@ def _rules() -> Document:
 
 def _add_constant_shape(document: Document) -> None:
     """Add rule 17: a place, an item, a version and a reason code that keep their width when they are empty."""
-    place = _field_layout(place=PaddedText(12, 8))
+    place = _field_layout("padded text 0 to 8 in 12", place=PaddedText(12, 8))
     packed = {
         document.vector(f"rule 17: {name}", place, {"place": value})
         for name, value in (("empty place", ""), ("place", "ab"), ("the same place followed by 0x00", "ab\0"))
@@ -233,6 +247,7 @@ def _add_constant_shape(document: Document) -> None:
         "rule 17: a place with a surrogate", "not_utf8", place, head + b"\0\0\0\3\xed\xa0\x80" + bytes(5)
     )
     subject = _field_layout(
+        "raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero",
         item=ZeroWhenEmpty(Raw(16), 16), version=ZeroWhenEmpty(U64(), 8),
         # The 0 stands in the table so that the check of the empty case, and not of the table, refuses it.
         reason_code=ZeroWhenEmpty(Enum(frozenset({0, 1, 2})), 1),
@@ -253,10 +268,7 @@ def _add_constant_shape(document: Document) -> None:
         ("item of 17 bytes", "over_width", {"item": made_up(0x10, 17).hex()}),
         ("version over 8 bytes", "over_width", {"version": U64_MAX + 1}),
     ):
-        values = filled | change
-        document.refuse_call(
-            f"rule 17: a present {name} (encoder only)", check, lambda: subject.build(values), inputs=values
-        )
+        document.refuse_encoding(f"rule 17: a present {name} (encoder only)", check, subject, filled | change)
 
 
 # RFC 5869 appendix A.1 to A.3, the SHA-256 cases: IKM, salt, info, length, PRK, OKM.
