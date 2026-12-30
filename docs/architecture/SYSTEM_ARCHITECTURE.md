@@ -1652,7 +1652,7 @@ Every binary: ad hoc signature (no Developer ID, PD-47), hardened runtime, secur
 | Copier LaunchAgent plist under `/Library/LaunchAgents/` | root | not set | not set; not writable by the owner account | Package | Starts `bin/kexat` as the backup copier in the owner's session (5.4); the only LaunchAgent the package installs |
 | `…/data/` | `_kexat` | not set | 0700 | Package (postinstall) creates it, with no access control list (ADR 0008 amendment of 2026-12-30, Proposed), core writes in it | Vault state (5.3); the root install step excludes it from Time Machine |
 | `…/data/CURRENT` | `_kexat` | not set | 0600 | Core | Names the committed generation (5.3) |
-| `…/data/g<n>/` | `_kexat` | not set | not set | Core | The committed generation: database, closed log segments, `floor.hint`, `owner.hint` and the vault key file of the next row |
+| `…/data/g<n>/` | `_kexat` | not set | 0700 (ADR 0008 amendment of 2026-12-30, Proposed) | Core | The committed generation: database, closed log segments, `floor.hint`, `owner.hint` and the vault key file of the next row |
 | Vault key file in `…/data/g<n>/` | `_kexat` | not set | 0600 | Core | Opens the vault without the owner; takes the place of `slot_d.bin` (5.3) |
 | `…/data/tmp/` | `_kexat` | not set | not set | Core | Finished backup ciphertext, never plaintext (5.3) |
 | `…/data/state/` | `_kexat` | not set | not set | Core | State files: crash-loop counter, last `degraded` reason, backup high-water mark (5.3); for 0.2 the seal marker (ADR 0061, Proposed) |
