@@ -676,10 +676,10 @@ jobs:
           awk -F/ '{ path = ""; for (i = 1; i <= NF; i++) { path = path "/" $i; print path } }' "$RUNNER_TEMP/paths" | sort -u | tr '[:upper:]' '[:lower:]' | sort | uniq -d > "$RUNNER_TEMP/twice"
           cat "$RUNNER_TEMP/twice"
           test ! -s "$RUNNER_TEMP/twice"
+      - name: Check the lists of packages, the manifests and the settings files
+        run: python3 -I .github/scripts/check_allowlist.py
       - name: Install the pinned toolchain
-        run: |
-          rustup toolchain install --profile minimal --no-self-update
-          echo "RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\([0-9.]*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_ENV"
+        run: rustup toolchain install --profile minimal --no-self-update
       - name: Install cargo-deny and cargo-vet
         run: |
           cd "$RUNNER_TEMP"
@@ -693,13 +693,15 @@ jobs:
       - name: Check every package
         run: |
           root=$PWD
-          export CARGO; CARGO=$(rustup which cargo) # cargo-vet stops without it when it is started by its own name.
+          cargo=$(rustup which cargo)
+          start() { bash "$root/.github/scripts/start_cargo.sh" "$@"; }
+          # cargo-vet stops without the variable CARGO when it is started by its own name.
           mkdir "$RUNNER_TEMP/empty"
           cd "$RUNNER_TEMP/empty"
           for manifest in "$root/Cargo.toml" "$root/fuzz/Cargo.toml"; do
             if [ ! -e "$manifest" ]; then continue; fi
-            "$RUNNER_TEMP/tools/cargo-deny" --manifest-path "$manifest" --config "$root/deny.toml" --locked check -D index-failure
-            "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
+            start "$RUNNER_TEMP/tools/cargo-deny" --manifest-path "$manifest" --config "$root/deny.toml" --locked check -D index-failure
+            start env CARGO="$cargo" "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
           done
 
   # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS. No secret, no cache, and the read-only token of the workflow. Cargo runs offline, so a package that is not in the repository fails the job instead of being fetched and run.
@@ -724,21 +726,23 @@ jobs:
       - name: Compare vendor/ with the published packages
         run: |
           if [ ! -e vendor ] && ! grep -qs '^source = ' Cargo.lock fuzz/Cargo.lock; then exit 0; fi
-          export CARGO_HOME="$RUNNER_TEMP/published" CARGO_NET_OFFLINE=false
+          published=$RUNNER_TEMP/published
           if [ -e fuzz/Cargo.toml ]; then set -- --sync fuzz/Cargo.toml; fi
-          cargo vendor --locked "$@" "$CARGO_HOME/vendor" > "$CARGO_HOME.log"
-          diff -r --no-dereference "$CARGO_HOME/vendor" vendor
-          for crate in "$CARGO_HOME"/registry/cache/*/*.crate; do
+          CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh env CARGO_HOME="$published" cargo vendor --locked "$@" "$published/vendor" > "$published.log"
+          diff -r --no-dereference "$published/vendor" vendor
+          for crate in "$published"/registry/cache/*/*.crate; do
             if tar -tzf "$crate" | grep -E '^[^/]+/.+/\.cargo-ok$'; then exit 1; fi
           done
+      - name: Refuse a package that is never built
+        run: bash .github/scripts/start_cargo.sh cargo tree --workspace --locked --prefix none | python3 -I .github/scripts/check_allowlist.py build
       - name: Check the format
-        run: cargo fmt --all --check
+        run: bash .github/scripts/start_cargo.sh cargo fmt --all --check
       - name: Run clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: bash .github/scripts/start_cargo.sh cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Build
-        run: cargo build --workspace --locked
+        run: bash .github/scripts/start_cargo.sh cargo build --workspace --locked
       - name: Test
-        run: cargo test --workspace --locked
+        run: bash .github/scripts/start_cargo.sh cargo test --workspace --locked
 
   # The one check the branch ruleset on main requires (ADR 0047 item 1, PD-97; see the header). It always runs and passes only when every job it needs succeeded, so a failed, cancelled or skipped job fails it. The length test stops an empty result list from passing.
   required:

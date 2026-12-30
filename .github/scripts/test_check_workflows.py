@@ -189,21 +189,23 @@ RUST_JOB = """\
       - name: Compare vendor/ with the published packages
         run: |
           if [ ! -e vendor ] && ! grep -qs '^source = ' Cargo.lock fuzz/Cargo.lock; then exit 0; fi
-          export CARGO_HOME="$RUNNER_TEMP/published" CARGO_NET_OFFLINE=false
+          published=$RUNNER_TEMP/published
           if [ -e fuzz/Cargo.toml ]; then set -- --sync fuzz/Cargo.toml; fi
-          cargo vendor --locked "$@" "$CARGO_HOME/vendor" > "$CARGO_HOME.log"
-          diff -r --no-dereference "$CARGO_HOME/vendor" vendor
-          for crate in "$CARGO_HOME"/registry/cache/*/*.crate; do
+          CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh env CARGO_HOME="$published" cargo vendor --locked "$@" "$published/vendor" > "$published.log"
+          diff -r --no-dereference "$published/vendor" vendor
+          for crate in "$published"/registry/cache/*/*.crate; do
             if tar -tzf "$crate" | grep -E '^[^/]+/.+/\\.cargo-ok$'; then exit 1; fi
           done
+      - name: Refuse a package that is never built
+        run: bash .github/scripts/start_cargo.sh cargo tree --workspace --locked --prefix none | python3 -I .github/scripts/check_allowlist.py build
       - name: Check the format
-        run: cargo fmt --all --check
+        run: bash .github/scripts/start_cargo.sh cargo fmt --all --check
       - name: Run clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: bash .github/scripts/start_cargo.sh cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Build
-        run: cargo build --workspace --locked
+        run: bash .github/scripts/start_cargo.sh cargo build --workspace --locked
       - name: Test
-        run: cargo test --workspace --locked"""
+        run: bash .github/scripts/start_cargo.sh cargo test --workspace --locked"""
 
 
 def hermetic_env():

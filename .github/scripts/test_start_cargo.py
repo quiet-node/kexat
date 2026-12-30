@@ -1,0 +1,58 @@
+"""Tests of start_cargo.sh."""
+
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parent / "start_cargo.sh"
+
+
+class StartCargo(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.top = Path(folder.name).resolve()
+        self.checkout = self.top / "work" / "checkout"
+        self.checkout.mkdir(parents=True)
+        (self.checkout / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.100.1"\n')
+        (self.top / "temp").mkdir()
+
+    def start(self, *command, **variables):
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.top), "RUNNER_TEMP": str(self.top / "temp"), "GITHUB_WORKSPACE": str(self.checkout)}
+        return subprocess.run(["bash", str(SCRIPT), *command], cwd=self.checkout, env=env | variables, capture_output=True, text=True, timeout=60)
+
+    def test_only_the_listed_variables_reach_the_command(self):
+        result = self.start("/usr/bin/env", RUSTFLAGS="-C x", CARGO_BUILD_RUSTC="x", RUSTC_WRAPPER="x", RUSTUP_TOOLCHAIN="nightly", CARGO_HOME="/x", CARGO_NET_OFFLINE="true")
+        self.assertEqual(dict(line.split("=", 1) for line in result.stdout.splitlines()), {
+            "PATH": f"{self.top}/.cargo/bin:/usr/bin:/bin", "HOME": str(self.top), "RUSTUP_HOME": f"{self.top}/.rustup",
+            "RUSTUP_TOOLCHAIN": "1.100.1", "CARGO_HOME": f"{self.top}/temp/cargo-home", "CARGO_NET_OFFLINE": "true",
+        }, result.stderr)
+        self.assertIn("CARGO_NET_OFFLINE=false\n", self.start("/usr/bin/env").stdout)
+
+    def test_a_settings_file_above_the_checkout_or_in_the_cargo_home_stops_it(self):
+        own = self.checkout / ".cargo" / "config.toml"
+        own.parent.mkdir()
+        own.write_text("")
+        self.assertEqual(self.start("true").returncode, 0)
+        for path in ("work/.cargo/config.toml", "work/.cargo/config", ".cargo/config.toml", "temp/cargo-home/config.toml", "temp/cargo-home/config"):
+            with self.subTest(path):
+                file = self.top / path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.symlink_to("nowhere")
+                result = self.start("echo", "started")
+                self.assertEqual((result.returncode, result.stdout), (1, f"::error::Cargo settings file outside the checkout: {file}\n"))
+                file.unlink()
+
+    def test_a_toolchain_that_is_no_version_stops_it(self):
+        (self.checkout / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "stable"\n')
+        result = self.start("echo", "started")
+        self.assertEqual((result.returncode, result.stdout), (1, "::error::rust-toolchain.toml names no version\n"))
+
+    def test_the_exit_code_of_the_command_is_kept(self):
+        self.assertEqual(self.start("bash", "-c", "exit 7").returncode, 7)
+
+
+if __name__ == "__main__":
+    unittest.main()
