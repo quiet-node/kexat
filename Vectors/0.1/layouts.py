@@ -22,6 +22,8 @@ import policy_digest
 import log_entry
 import archive
 import backup
+import restore
+import backup_manifest
 from codec import Document
 
 FOLDER = Path(__file__).resolve().parent
@@ -38,6 +40,8 @@ MODULES = (
     log_entry,
     archive,
     backup,
+    restore,
+    backup_manifest,
 )
 
 
