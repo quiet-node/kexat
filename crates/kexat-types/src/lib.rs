@@ -3,3 +3,8 @@
 //! clock trait (IMPLEMENTATION_PLAN 3.2 and 3.6).
 
 #![forbid(unsafe_code)]
+
+/// Deliberately calls a forbidden method.
+pub fn forbidden(value: Option<u8>) -> u8 {
+    value.unwrap()
+}
