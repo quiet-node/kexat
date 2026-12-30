@@ -224,21 +224,17 @@ ENV = hermetic_env()
 
 
 def lints_of_packages(root):
-    """Map the manifest of each package of the workspace at root to its [lints] table, or None without one.
+    """Map the manifest of each member of the workspace at root to its [lints] table, or None without one.
 
-    A package counts when git tracks its manifest, at any depth, or when the root manifest names it.
-    experiments/ and third_party/ hold workspaces of their own, so theirs count only when named.
+    Cargo names the members, so a package that joins as a path dependency counts, in any folder.
     """
-    tracked = subprocess.run(["git", "ls-files", "-z"], cwd=root, env=ENV, capture_output=True, check=True, timeout=60).stdout
-    paths = {
-        path
-        for path in tracked.decode().split("\0")
-        if Path(path).name == "Cargo.toml" and not path.startswith(("experiments/", "third_party/"))
+    command = ["cargo", "metadata", "--no-deps", "--offline", "--format-version", "1"]
+    listed = subprocess.run(command, cwd=root, env=ENV, capture_output=True, check=True, timeout=600).stdout
+    manifests = sorted(Path(package["manifest_path"]) for package in json.loads(listed)["packages"])
+    return {
+        manifest.relative_to(root.resolve()).as_posix(): tomllib.loads(manifest.read_text(encoding="utf-8")).get("lints")
+        for manifest in manifests
     }
-    workspace = tomllib.loads(root.joinpath("Cargo.toml").read_text(encoding="utf-8"))["workspace"]
-    paths |= {f"{member}/Cargo.toml" for member in workspace["members"]}
-    manifests = {path: tomllib.loads(root.joinpath(path).read_text(encoding="utf-8")) for path in sorted(paths)}
-    return {path: manifest.get("lints") for path, manifest in manifests.items() if "package" in manifest}
 
 
 class Repo:
@@ -553,32 +549,25 @@ class HarnessTest(unittest.TestCase):
             with self.subTest(manifest):
                 self.assertEqual(lints, {"workspace": True})
 
-    def test_a_package_at_any_depth_is_read_for_its_lints(self):
-        """The member test sees a package in any folder, and spike or lock-only code only when the workspace names it."""
-        package = '[package]\nname = "x"\n'
+    def test_a_path_dependency_is_read_for_its_lints(self):
+        """A package that only a path dependency brings into the workspace is a member, wherever it sits."""
+        package = '[package]\nname = "{}"\n'
+        dependencies = '[dependencies]\nb = {{ path = "b" }}\nc = {{ path = "../../experiments/c" }}\n'
         files = {
-            "Cargo.toml": '[workspace]\nmembers = ["crates/a", "experiments/named"]\n',
-            "crates/a/Cargo.toml": package + "[lints]\nworkspace = true\n",
-            "crates/a/b/Cargo.toml": package,
-            "tools/c/Cargo.toml": package,
-            "experiments/named/Cargo.toml": package,
-            "experiments/spike/Cargo.toml": package,
-            "third_party/lock/Cargo.toml": package,
+            "Cargo.toml": '[workspace]\nmembers = ["crates/a"]\n[workspace.lints.rust]\n',
+            "crates/a/Cargo.toml": (package + dependencies + "[lints]\nworkspace = true\n").format("a"),
+            "crates/a/b/Cargo.toml": package.format("b"),
+            "experiments/c/Cargo.toml": package.format("c"),
         }
         with tempfile.TemporaryDirectory() as root:
             for name, text in files.items():
-                Path(root, name).parent.mkdir(parents=True, exist_ok=True)
+                source = Path(root, name).parent / "src"
+                source.mkdir(parents=True, exist_ok=True)
+                source.joinpath("lib.rs").touch()
                 Path(root, name).write_text(text, encoding="utf-8")
-            subprocess.run(["git", "init", "-q"], cwd=root, env=ENV, check=True)
-            subprocess.run(["git", "add", "-A"], cwd=root, env=ENV, check=True)
             self.assertEqual(
                 lints_of_packages(Path(root)),
-                {
-                    "crates/a/Cargo.toml": {"workspace": True},
-                    "crates/a/b/Cargo.toml": None,
-                    "experiments/named/Cargo.toml": None,
-                    "tools/c/Cargo.toml": None,
-                },
+                {"crates/a/Cargo.toml": {"workspace": True}, "crates/a/b/Cargo.toml": None, "experiments/c/Cargo.toml": None},
             )
 
     def test_the_lint_levels_and_the_freedom_of_test_code_are_these_alone(self):
