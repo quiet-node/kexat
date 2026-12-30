@@ -150,8 +150,8 @@ class Jobs(unittest.TestCase):
             self.assertIn(line + "\n", output)
         self.assertEqual(self.commands(), [])
 
-    def test_the_build_job_does_not_take_the_folder_of_the_crate_list(self):
-        folder = "third_party/crypto-crates/lock"
+    def test_the_build_job_takes_no_other_folder(self):
+        folder = "third_party/crates"
         self.commit({f"{folder}/Cargo.toml": "[workspace]\n", f"{folder}/Cargo.lock": "version = 4\n"})
         self.check(0, *(f"{name}: not tested for {TARGET}: there is no lock file" for name in (FOLDER, OTHER)))  # No command started.
 
@@ -425,7 +425,7 @@ class Jobs(unittest.TestCase):
 
     def check_order(self, job, files, variables, steps, printed=""):
         """Walk through a table of (reason, repair). Every fault of the table is in place at the start, except where another fault hides it, as a symbolic link or an earlier fault in the same file does: it then comes with the repair of that one. After each repair the job must name the reason of the next row, and after the last one it must pass. A folder has one result at a time, so a repair can also give a folder the result that the next step expects."""
-        self.commit(files | {".cargo/config": "", "rust-toolchain.toml": '[toolchain]\nchannel = "stable"\n'})
+        self.commit(files | {".cargo/config": "", ".cargo/config.toml": "[registry]\n", "rust-toolchain.toml": '[toolchain]\nchannel = "stable"\n'})
         variables |= {"GITHUB_ACTIONS": ""}
         for number, (end, repair) in enumerate((
             ("##[error]this is not a GitHub-hosted runner", lambda: variables.update(GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="self-hosted")),
@@ -435,6 +435,7 @@ class Jobs(unittest.TestCase):
             ("##[error]rust-toolchain.toml names no version number", lambda: self.commit({"rust-toolchain.toml": '[toolchain]\nchannel = "1.100.1"\n'})),
             *steps)):
             status, output = self.run_job(*job, **variables)
+            self.assertEqual((self.root / ".cargo" / "config.toml").exists(), number < 2)  # Only a GitHub-hosted runner deletes it.
             self.assertEqual((status, self.commands()), (1, []), output)
             self.assertRegex(output, rf"\A{printed if number > 4 else ''}{re.escape(end)}\n\Z")
             repair()
@@ -470,7 +471,7 @@ class Jobs(unittest.TestCase):
     def test_order_of_the_lock_file_job(self):
         variables, manifest = {"WORKSPACE": f"{FOLDER}/.", "UPDATES": "--quiet"}, f"{FOLDER}/Cargo.toml"
         self.check_order(("lock",), {manifest: Path("nowhere"), f"{FOLDER}/Cargo.lock": Path("nowhere")}, variables, (
-            ("##[error]the typed workspace is not one of the three", lambda: variables.update(WORKSPACE=FOLDER)),
+            ("##[error]the typed workspace is not one of the two", lambda: variables.update(WORKSPACE=FOLDER)),
             ("##[error]'--quiet': not a package name", lambda: variables.update(UPDATES="")),
             (f"##[error]{manifest} is reached through a symbolic link", lambda: self.commit({manifest: '[package]\nname = "member"\n'})),
             ("##[error]the manifest has no [workspace] table of its own", lambda: self.commit({manifest: "[workspace]\n"})),
@@ -498,18 +499,6 @@ class Jobs(unittest.TestCase):
             self.assertEqual(self.run_job(*arguments), (1, "##[error]usage: run_experiment_crates.py build MAIN BASE HEAD, or run_experiment_crates.py lock\n"))
         self.assertEqual(len(set(self.tokens)), 4)
 
-    def test_lock_file_job_and_the_manifest_of_the_crate_list(self):
-        folder = "third_party/crypto-crates/lock"
-        good = '[package]\nname = "crate-list"\n[workspace]\n[dependencies]\nsha2 = { version = "=0.11.3" }\n'
-        self.commit({f"{folder}/Cargo.toml": good.replace('"=0.11.3"', '"=0.11.3", git = "https://x.invalid/a"')})
-        status, output = self.run_job("lock", WORKSPACE=folder, UPDATES="")
-        self.assertEqual((status, self.commands()), (1, []), output)
-        self.assertIn("##[error]a dependency of the crate list is not one version from crates.io\n", output)
-        self.commit({f"{folder}/Cargo.toml": good})
-        status, output = self.run_job("lock", WORKSPACE=folder, UPDATES="")
-        self.assertEqual(status, 0, output)
-        self.assertEqual([command for command, _, _ in self.commands()][-1], ["cargo", "generate-lockfile", "--manifest-path", f"{folder}/Cargo.toml"])
-
     def test_lock_file_job(self):
         self.commit(WORKSPACE | {f"{FOLDER}/Cargo.lock": "##[group]text of the branch\nversion = 4\n"})
         status, output = self.run_job("lock", WORKSPACE=FOLDER, UPDATES="cc@1.2.60=1.2.50 ring@0.17.15=0.17.14")
@@ -530,7 +519,7 @@ class Jobs(unittest.TestCase):
         home = str(self.top / "home")
         for _, environment, folder in commands:
             environment.pop("LC_CTYPE", None)  # Python itself sets it in the stand-in when no locale is given.
-            self.assertEqual(environment, {"PATH": f"{home}/.cargo/bin:/usr/bin:/bin", "HOME": home, "CARGO_HOME": f"{temporary}/cargo-home", "RUSTUP_TOOLCHAIN": "1.100.1"})
+            self.assertEqual(environment, {"PATH": f"{home}/.cargo/bin:/usr/bin:/bin", "HOME": home, "CARGO_HOME": f"{temporary}/cargo-home", "RUSTUP_TOOLCHAIN": "1.100.1", "CARGO_REGISTRY_GLOBAL_MIN_PUBLISH_AGE": "21 days"})
             self.assertEqual(folder, str(self.root))
             self.assertIn("".join(f"  {name}={value}\n" for name, value in environment.items()), output)
         written = "generated\ncc@1.2.60 --precise 1.2.50\nring@0.17.15 --precise 0.17.14\n"

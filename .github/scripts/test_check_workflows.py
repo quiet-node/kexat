@@ -30,6 +30,7 @@ on:
     branches: [main]
 permissions:
   contents: read
+cache-mode: none
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -78,9 +79,8 @@ on:
         options:
           - experiments/F2-S-6
           - experiments/SA-S-12
-          - third_party/crypto-crates/lock
       updates:
-        description: Versions to set after the lock file is made, from the tables of ADR 0044, or of the crate list for ADR 0045 for third_party/crypto-crates/lock, as name@current=new with spaces between them
+        description: Versions to set after the lock file is made, from the tables of ADR 0044, as name@current=new with spaces between them
         required: false
         type: string
 
@@ -169,29 +169,69 @@ MACOS_JOB = f"""\
           TARGET: aarch64-apple-darwin
 {CRATES_RUN}"""
 
+DOCUMENTS_STEP = """\
+        id: docs
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ steps.range.outputs.base }}
+          HEAD: ${{ steps.range.outputs.head }}
+        run: |
+          script=.github/scripts/docs_only.py
+          if [ "$EVENT" = pull_request ] && git cat-file -e "$BASE:$script" 2>/dev/null; then
+            git cat-file blob "$BASE:$script" > "$RUNNER_TEMP/docs_only.py"
+            python3 -I "$RUNNER_TEMP/docs_only.py" "$BASE" "$HEAD" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi"""
+
 RUST_JOB = """\
+    needs: [range]
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-          - os: macos-26
+        # Only an answer that reads true, in any letter case, leaves the macOS leg out.
+        include: ${{ fromJSON(needs.range.outputs.docs_only == 'true' && '[{"os":"ubuntu-24.04"}]' || '[{"os":"ubuntu-24.04"},{"os":"macos-26","macos":26}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
       CARGO_NET_OFFLINE: true
     steps:
+      # Fail closed: a private repository, a start other than a pull request against main or a push to main, or a leg on another macOS major version, or on another Linux distribution or version, ends the job here.
+      - name: Check the machine and the start of the run
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+          REF: ${{ github.ref }}
+          MACOS: ${{ matrix.macos }}
+          LABEL: ${{ matrix.os }}
+        run: |
+          [ "$PRIVATE" = false ] || { echo "::error::The repository is not public."; exit 1; }
+          if ! { [ "$EVENT" = pull_request ] && [ "$BASE" = main ]; } && ! { [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; }; then
+            echo "::error::The run starts neither from a pull request against main nor from main."
+            exit 1
+          fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            version=$(sed -n '/<key>ProductVersion<\\/key>/{n;s/.*<string>\\(.*\\)<\\/string>.*/\\1/p;}' /System/Library/CoreServices/SystemVersion.plist)
+            build=$(sed -n '/<key>ProductBuildVersion<\\/key>/{n;s/.*<string>\\(.*\\)<\\/string>.*/\\1/p;}' /System/Library/CoreServices/SystemVersion.plist)
+            echo "macOS $version build $build"
+            [ -n "$MACOS" ] && [ "${version%%.*}" = "$MACOS" ] || { echo "::error::The macOS major version is not the one this leg names."; exit 1; }
+          else
+            found=$(sed -n 's/^ID=//p' /etc/os-release)-$(sed -n 's/^VERSION_ID="\\(.*\\)"$/\\1/p' /etc/os-release)
+            echo "Linux $found"
+            [ "$found" = "$LABEL" ] || { echo "::error::The distribution and version are not the ones this leg names."; exit 1; }
+          fi
       - uses: actions/checkout@PIN
         with:
           persist-credentials: false
       - name: Install the pinned toolchain
         run: rustup toolchain install --profile minimal --no-self-update
-      # A rustfmt settings file in the tree could switch the format check off.
+      # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.
       - name: Check the format
         run: |
-          found=$(git ls-files -- ':(icase)*rustfmt.toml')
-          if [ -n "$found" ]; then
-            echo "::error::The repository holds a rustfmt settings file, which could switch the format check off."
+          found=$(git ls-files -- ':(icase)*rustfmt.toml' ':(icase)*clippy.toml')
+          if [ -n "$found" ] && [ "$found" != clippy.toml ]; then
+            echo "::error::The repository holds a settings file that could switch the format check or a clippy lint off."
             exit 1
           fi
           cargo fmt --all --check
@@ -521,21 +561,104 @@ class HarnessTest(unittest.TestCase):
         job = re.split(r"\n  (?=[^\s#])", lines.split("\n  rust:\n")[1])[0]
         self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), RUST_JOB)
 
-    def test_the_format_step_refuses_a_rustfmt_settings_file(self):
-        """The format step passes a clean tree and fails one that tracks a rustfmt settings file, or that git cannot list."""
+    def test_the_first_rust_step_admits_only_the_runs_it_names(self):
+        """The step passes a public pull request against main and a push to main, on the version that the leg names, and nothing else."""
+        step = HARNESS.read_text(encoding="utf-8").split("      - name: Check the machine and the start of the run\n")[1]
+        script = textwrap.dedent(step.split("        run: |\n")[1].split("      - uses:")[0])
+        # The case's own files stand in for the two files of the machine.
+        for real, stand_in in (("/System/Library/CoreServices/SystemVersion.plist", '"$PLIST"'), ("/etc/os-release", '"$RELEASE"')):
+            self.assertEqual(script.count(real), 2)
+            script = script.replace(real, stand_in)
+        mac = "\t<key>ProductBuildVersion</key>\n\t<string>25B1</string>\n\t<key>ProductVersion</key>\n\t<string>26.1</string>\n"
+        with tempfile.TemporaryDirectory() as folder:
+            for name, content in (("mac", mac), ("no-version", "<plist/>\n"), ("linux", 'NAME="Ubuntu"\nVERSION_ID="24.04"\nID=ubuntu\n'), ("debian", 'VERSION_ID="24.04"\nID=debian\n')):
+                Path(folder, name).write_text(content, encoding="utf-8")
+            admitted = {"PRIVATE": "false", "EVENT": "pull_request", "BASE": "main", "REF": "refs/pull/1/merge", "MACOS": "26", "RUNNER_OS": "macOS", "LABEL": "macos-26", "PLIST": "mac", "RELEASE": "missing"}
+            linux = {"RUNNER_OS": "Linux", "MACOS": "", "LABEL": "ubuntu-24.04", "PLIST": "missing", "RELEASE": "linux"}
+            for change, passes in (
+                ({}, True),
+                ({"EVENT": "push", "BASE": "", "REF": "refs/heads/main"}, True),
+                (linux, True),
+                ({"PRIVATE": "true"}, False),
+                ({"PRIVATE": ""}, False),
+                ({"BASE": "other"}, False),
+                ({"EVENT": "push", "BASE": "", "REF": "refs/heads/other"}, False),
+                ({"EVENT": "workflow_dispatch", "BASE": "", "REF": "refs/heads/main"}, False),
+                ({"MACOS": "15"}, False),
+                ({"MACOS": ""}, False),
+                ({"MACOS": "", "PLIST": "no-version"}, False),
+                ({"PLIST": "missing"}, False),
+                ({**linux, "LABEL": "ubuntu-22.04"}, False),
+                ({**linux, "RELEASE": "debian"}, False),
+                ({**linux, "RELEASE": "missing"}, False),
+            ):
+                with self.subTest(change):
+                    result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=folder, env={**ENV, **admitted, **change}, capture_output=True, timeout=60)
+                    self.assertEqual(result.returncode == 0, passes, result.stdout + result.stderr)
+
+    def test_the_documents_step_runs_the_rule_of_the_base_commit(self):
+        """The step takes docs_only.py from the base commit, so a head that changes it is judged by the old rule; a push, or a base without the script, leaves nothing out."""
+        text = HARNESS.read_text(encoding="utf-8")
+        self.assertIn("    outputs:\n      base: ${{ steps.range.outputs.base }}\n      head: ${{ steps.range.outputs.head }}\n      docs_only: ${{ steps.docs.outputs.docs_only }}\n    steps:\n", text)
+        step = text.split("      - name: Say whether the change is documents only\n")[1].split("\n\n")[0]
+        self.assertEqual(step, DOCUMENTS_STEP)
+        script = textwrap.dedent(step.split("        run: |\n")[1])
+        rule = HARNESS.parents[1] / "scripts/docs_only.py"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder, "repository")
+            root.mkdir()
+
+            def commit(files):
+                """Write the files, commit them and return the commit."""
+                for name, content in files.items():
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(content, encoding="utf-8")
+                for args in (("add", "-A"), ("commit", "-q", "-m", "change")):
+                    subprocess.run(["git", *args], cwd=root, env=ENV, check=True)
+                return subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, env=ENV, check=True, capture_output=True, text=True).stdout.strip()
+
+            subprocess.run(["git", "init", "-q"], cwd=root, env=ENV, check=True)
+            without = commit({"docs/a.md": "a\n"})
+            with_rule = commit({".github/scripts/docs_only.py": rule.read_text(encoding="utf-8")})
+            documents = commit({"docs/a.md": "b\n"})
+            widened = commit({".github/scripts/docs_only.py": 'print("docs_only=true")\n'})
+            for name, event, base, head, answer in (
+                ("documents", "pull_request", with_rule, documents, "true"),
+                ("a head that widens the rule", "pull_request", documents, widened, "false"),
+                ("a base without the script", "pull_request", without, documents, "false"),
+                ("a push", "push", with_rule, documents, "false"),
+            ):
+                with self.subTest(name):
+                    output = Path(folder, "output")
+                    output.write_text("", encoding="utf-8")
+                    env = {**ENV, "EVENT": event, "BASE": base, "HEAD": head, "RUNNER_TEMP": folder, "GITHUB_OUTPUT": str(output)}
+                    subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=root, env=env, check=True, capture_output=True, timeout=60)
+                    self.assertEqual(output.read_text(encoding="utf-8"), f"docs_only={answer}\n")
+
+    def test_the_format_step_refuses_a_settings_file_that_switches_a_check_off(self):
+        """The format step passes a tree with the root clippy.toml alone and fails one that tracks any other settings file of rustfmt or clippy, or that git cannot list."""
         step = HARNESS.read_text(encoding="utf-8").split("      - name: Check the format\n        run: |\n")[1].split("      - name:")[0]
-        script = "cargo() { :; }\n" + textwrap.dedent(step)
-        for name, repository, code in (
+        script = "cargo() { :; }\ngrep() { return 2; }\n" + textwrap.dedent(step)
+        cases = (
             (None, True, 0),
             ("rustfmt.toml", True, 1),
             (".rustfmt.toml", True, 1),
             ("crates/a/RustFmt.toml", True, 1),
+            ("clippy.toml", True, 0),
+            (".clippy.toml", True, 1),
+            ("Clippy.toml", True, 1),
+            ("crates/a/clippy.toml", True, 1),
+            ("crates/a/.clippy.toml", True, 1),
+            ("clippy.toml/rustfmt.toml", True, 1),
             (None, False, 128),
-        ):
-            with self.subTest(name, repository=repository), tempfile.TemporaryDirectory() as root:
-                if name:
-                    Path(root, name).parent.mkdir(parents=True, exist_ok=True)
-                    Path(root, name).write_text("disable_all_formatting = true\n", encoding="utf-8")
+        )
+        for name, repository, code, root_settings in [(*case, False) for case in cases] + [(*case, True) for case in cases if case[0] not in (None, "clippy.toml", "Clippy.toml", "clippy.toml/rustfmt.toml")]:
+            with self.subTest(name, repository=repository, root_settings=root_settings), tempfile.TemporaryDirectory() as root:
+                for file in (name, "clippy.toml" if root_settings else None):
+                    if file:
+                        Path(root, file).parent.mkdir(parents=True, exist_ok=True)
+                        Path(root, file).write_text("disable_all_formatting = true\n", encoding="utf-8")
                 if repository:
                     subprocess.run(["git", "init", "-q"], cwd=root, env=ENV, check=True)
                     subprocess.run(["git", "add", "-A"], cwd=root, env=ENV, check=True)
