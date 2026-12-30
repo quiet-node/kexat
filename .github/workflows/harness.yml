@@ -697,7 +697,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Only the exact answer true leaves the macOS leg out.
+        # Only an answer that reads true, in any letter case, leaves the macOS leg out.
         include: ${{ fromJSON(needs.range.outputs.docs_only == 'true' && '[{"os":"ubuntu-24.04"}]' || '[{"os":"ubuntu-24.04"},{"os":"macos-26","macos":26}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20

@@ -8,10 +8,14 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from docs_only import docs_only
+
 SCRIPT = Path(__file__).with_name("docs_only.py")
 REPOSITORY = SCRIPT.parents[2]
 # A string in code or in a manifest that names a listed document. A path that is built at run time is not seen.
 REFERENCE = re.compile(r'"[^"\n]*(?:\bdocs/[^"\n]*\.md|\.\./\.\./(?:README|CONTRIBUTING|SECURITY)\.md)')
+# The root manifest can name a root document with no folder before it.
+ROOT_REFERENCE = re.compile(r'"(?:\./)?(?:README|CONTRIBUTING|SECURITY)\.md"')
 ENV = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")} | {
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_CONFIG_NOSYSTEM": "1",
@@ -86,10 +90,7 @@ class DocsOnlyTest(unittest.TestCase):
             ("other file under docs", lambda: self.write("docs/c.png", "new\n")),
             ("similar folder", lambda: self.write("docsx/a.md", "new\n")),
             ("format document", lambda: self.write("docs/format/vectors.md", "new\n")),
-            ("format document in another case", lambda: self.write("docs/Format/vectors.md", "new\n")),
-            ("other case", lambda: self.write("Docs/e.md", "new\n")),
             ("line break in a name", lambda: self.write("docs/a.md\nsrc.rs", "new\n")),
-            ("name that is not ASCII", lambda: self.write("docs/\udcff.md", "new\n")),
             ("name that is too long", lambda: self.write(f"docs/{'a' * 100}/{'b' * 100}.md", "new\n")),
             ("rename out of the list", lambda: (self.root / "docs/a.md").rename(self.root / "src/a.md")),
             ("rename into the list", lambda: (self.root / "src/lib.rs").rename(self.root / "docs/lib.md")),
@@ -99,6 +100,22 @@ class DocsOnlyTest(unittest.TestCase):
         ):
             with self.subTest(name):
                 self.assert_after(change, "false")
+
+    def test_names_and_modes_are_judged_as_git_prints_them(self):
+        """Each side of a change must be absent or a plain file, and a name of another letter case or with other bytes is no document."""
+        for old, new, path, answer in (
+            (b"100644", b"100644", b"docs/a.md", True),
+            (b"100755", b"100644", b"docs/a.md", False),
+            (b"100755", b"000000", b"docs/a.md", False),
+            (b"120000", b"100644", b"docs/a.md", False),
+            (b"120000", b"000000", b"docs/a.md", False),
+            (b"160000", b"000000", b"docs/a.md", False),
+            (b"100644", b"100644", b"Docs/a.md", False),
+            (b"100644", b"100644", b"docs/Format/vectors.md", False),
+            (b"100644", b"100644", b"docs/\xff.md", False),
+        ):
+            with self.subTest(old=old, new=new, path=path):
+                self.assertEqual(docs_only(b":" + b" ".join((old, new, b"a" * 40, b"b" * 40, b"M")) + b"\0" + path + b"\0"), answer)
 
     def test_a_submodule_is_never_hidden(self):
         """A submodule entry counts even where the settings of the repository tell git to overlook it."""
@@ -123,18 +140,26 @@ class DocsOnlyTest(unittest.TestCase):
         for base, head in (("0" * 40, self.base), (self.base, "--output=x"), ("HEAD", self.base)):
             with self.subTest(base=base, head=head):
                 self.assertEqual(self.answer(base, head), "docs_only=false\n")
+        self.write("docs/a.md", "new\n")
+        head = self.commit()
+        self.assertEqual(self.answer(self.base, head), "docs_only=true\n")
+        # The same change under a name that is no hash gives false.
+        self.assertEqual(self.answer(self.base, "HEAD"), "docs_only=false\n")
 
 
 class WorkspaceReadsNoDocumentTest(unittest.TestCase):
     """A listed document that the code of the workspace reads must leave the list in the same change."""
 
     def test_no_file_of_the_workspace_names_a_listed_document(self):
-        """No tracked file of a member of the workspace, and not its root manifest, names a document in a string."""
+        """No tracked file of a member of the workspace, no Rust file or manifest outside the trees that are not part of it, and not its root manifest, names a document in a string."""
         manifest = tomllib.loads((REPOSITORY / "Cargo.toml").read_text(encoding="utf-8"))
-        listed = subprocess.run(["git", "ls-files", "-z", "--", "Cargo.toml", *manifest["workspace"]["members"]], cwd=REPOSITORY, env=ENV, check=True, capture_output=True, text=True).stdout
-        names = [name for name in listed.split("\0") if name]
+        listed = subprocess.run(["git", "ls-files", "-z", "--", "Cargo.toml", *manifest["workspace"]["members"], ":(glob)**/*.rs", ":(glob)**/Cargo.toml"], cwd=REPOSITORY, env=ENV, check=True, capture_output=True, text=True).stdout
+        # A path dependency makes a member of a package that the manifest does not list.
+        names = [name for name in listed.split("\0") if name and not name.startswith(("experiments/", "fuzz/"))]
         self.assertGreater(len(names), 1)
         found = [name for name in names if REFERENCE.search((REPOSITORY / name).read_text(encoding="utf-8", errors="replace"))]
+        if ROOT_REFERENCE.search((REPOSITORY / "Cargo.toml").read_text(encoding="utf-8")):
+            found.append("Cargo.toml")
         self.assertEqual(found, [], "take the document off the list of docs_only.py")
 
     def test_the_pattern_sees_the_plain_forms(self):
@@ -149,6 +174,9 @@ class WorkspaceReadsNoDocumentTest(unittest.TestCase):
         ):
             with self.subTest(text):
                 self.assertEqual(REFERENCE.search(text) is not None, found)
+        for text, found in (('readme = "README.md"', True), ('license-file = "./SECURITY.md"', True), ('readme = "crates/a/README.md"', False)):
+            with self.subTest(text):
+                self.assertEqual(ROOT_REFERENCE.search(text) is not None, found)
 
 
 if __name__ == "__main__":

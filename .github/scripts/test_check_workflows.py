@@ -170,12 +170,27 @@ MACOS_JOB = f"""\
           TARGET: aarch64-apple-darwin
 {CRATES_RUN}"""
 
+DOCUMENTS_STEP = """\
+        id: docs
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ steps.range.outputs.base }}
+          HEAD: ${{ steps.range.outputs.head }}
+        run: |
+          script=.github/scripts/docs_only.py
+          if [ "$EVENT" = pull_request ] && git cat-file -e "$BASE:$script" 2>/dev/null; then
+            git cat-file blob "$BASE:$script" > "$RUNNER_TEMP/docs_only.py"
+            python3 -I "$RUNNER_TEMP/docs_only.py" "$BASE" "$HEAD" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi"""
+
 RUST_JOB = """\
     needs: [range]
     strategy:
       fail-fast: false
       matrix:
-        # Only the exact answer true leaves the macOS leg out.
+        # Only an answer that reads true, in any letter case, leaves the macOS leg out.
         include: ${{ fromJSON(needs.range.outputs.docs_only == 'true' && '[{"os":"ubuntu-24.04"}]' || '[{"os":"ubuntu-24.04"},{"os":"macos-26","macos":26}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -584,8 +599,11 @@ class HarnessTest(unittest.TestCase):
 
     def test_the_documents_step_runs_the_rule_of_the_base_commit(self):
         """The step takes docs_only.py from the base commit, so a head that changes it is judged by the old rule; a push, or a base without the script, leaves nothing out."""
-        step = HARNESS.read_text(encoding="utf-8").split("      - name: Say whether the change is documents only\n")[1]
-        script = textwrap.dedent(step.split("        run: |\n")[1].split("\n\n")[0])
+        text = HARNESS.read_text(encoding="utf-8")
+        self.assertIn("    outputs:\n      base: ${{ steps.range.outputs.base }}\n      head: ${{ steps.range.outputs.head }}\n      docs_only: ${{ steps.docs.outputs.docs_only }}\n    steps:\n", text)
+        step = text.split("      - name: Say whether the change is documents only\n")[1].split("\n\n")[0]
+        self.assertEqual(step, DOCUMENTS_STEP)
+        script = textwrap.dedent(step.split("        run: |\n")[1])
         rule = HARNESS.parents[1] / "scripts/docs_only.py"
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder, "repository")

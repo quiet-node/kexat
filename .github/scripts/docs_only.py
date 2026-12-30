@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-# The documents, besides the Markdown files under docs/. Nothing that a build or a test reads belongs here.
+# The documents, besides the Markdown files under docs/. Nothing that the Rust build or a Rust test reads belongs here.
 ROOT_DOCUMENTS = frozenset({b"README.md", b"CONTRIBUTING.md", b"SECURITY.md"})
 # The modes of a side of a change that a document may have: absent, or a plain file. A link, an executable or a submodule is not one.
 PLAIN_MODES = frozenset({b"000000", b"100644"})
