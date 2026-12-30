@@ -1,5 +1,5 @@
 {
- "note": "Every value in this file is made up for the test. None is or was a real key, secret, name or address.",
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
  "sources": [
   "ADR 0008, amendment of 2026-12-22 (byte layout of the 0.1 key file)",
   "ADR 0016, amendment of 2026-12-13, rule 8 with its note of 2026-12-30"

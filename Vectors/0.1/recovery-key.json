@@ -1,5 +1,5 @@
 {
- "note": "Every value in this file is made up for the test. None is or was a real key, secret, name or address.",
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
  "sources": [
   "ADR 0016, amendment of 2026-12-22, Decision 2, byte form of RK",
   "ADR 0016, amendment of 2026-12-24 (seed)"
@@ -22,9 +22,9 @@
    "printed": "01123456789ABCDEFGHJKMNPQR"
   },
   {
-   "name": "o, i and L in the other case",
+   "name": "o, I and L in the other case",
    "inputs": {
-    "typed": "oiL23456789abcdefghjkmnpqr"
+    "typed": "oIL23456789abcdefghjkmnpqr"
    },
    "bytes": "000108864298e84a96c6b9f08ca74adaf8",
    "printed": "01123456789ABCDEFGHJKMNPQR"
@@ -157,6 +157,14 @@
     "typed": "---------------------------------------01123456789ABCDEFGHJKMNPQR"
    },
    "bytes": "2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d303131323334353637383941424344454647484a4b4d4e505152",
+   "refused_by": "typed_length"
+  },
+  {
+   "name": "66 bytes in 33 characters",
+   "inputs": {
+    "typed": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+   },
+   "bytes": "c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9",
    "refused_by": "typed_length"
   }
  ],

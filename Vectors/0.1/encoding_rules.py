@@ -3,8 +3,8 @@
 import re
 
 from codec import (
-    U64, U64_MAX, Bool, Bytes, Document, Enum, Layout, List, Optional, Raw, Refused, Struct, Text, encoded_label,
-    hkdf_expand, hkdf_extract, made_up,
+    U64, U64_MAX, Bool, Bytes, Document, Enum, Identifier, Layout, List, Optional, PaddedText, Raw, Refused, Struct,
+    Text, ZeroWhenEmpty, encoded_label, hkdf_expand, hkdf_extract, made_up,
 )
 
 STATEMENT_PREFIX = b"VAULT-APPROVAL\0"
@@ -98,10 +98,10 @@ def _field_layout(**fields: object) -> Layout:
 
 
 def _rules() -> Document:
-    """Return one vector and the refusals for each of rules 4 to 12."""
+    """Return the vectors and the refusals for each of rules 4 to 12 and 17."""
     document = Document(
         "encoding-rules",
-        ["ADR 0016, amendment of 2026-12-13, rules 4 to 12 and 16. The vectors of rule 17 are in log-entry.json."],
+        ["ADR 0016, amendment of 2026-12-13, rules 4 to 12, 16 and 17, with the note of 2026-12-30 in rule 8"],
     )
     document.record("the label of this file", note="example/v1 is a label for these vectors only and not registered.")
     counters = _field_layout(epoch=U64(), log_count=U64())
@@ -143,11 +143,13 @@ def _rules() -> Document:
     document.refuse_bytes("rule 7: length one long", "truncated", string, head + b"\0\0\0\4abc")
     document.refuse_values("rule 7: a value over its cap", "over_length_cap", string, {"value": "00" * 9})
 
-    identifier = _field_layout(identifier=Raw(16))
+    identifier = _field_layout(identifier=Identifier())
     document.vector("rule 8: identifier", identifier, {"identifier": made_up(0x10, 16).hex()})
     document.refuse_values(
         "rule 8: identifier of 15 bytes", "truncated", identifier, {"identifier": made_up(0x10, 15).hex()}
     )
+    document.refuse_values("rule 8: identifier of zero bytes", "zero_identifier", identifier, {"identifier": "00" * 16})
+    document.vector("rule 8: identifier with only its last byte set", identifier, {"identifier": "00" * 15 + "01"})
 
     optional = _field_layout(pending_epoch=Optional(U64()))
     document.vector("rule 9: absent", optional, {"pending_epoch": None})
@@ -173,11 +175,43 @@ def _rules() -> Document:
     decomposed = document.vector("rule 11: the same letter with a combining accent", text, {"text": "e\u0301"})
     if composed == decomposed:
         raise AssertionError("a text was normalized")
+    # 17 bytes in 9 characters: the cap counts bytes.
+    document.refuse_values(
+        "rule 7: a text over its cap in bytes", "over_length_cap", text, {"text": "\u00e9" * 8 + "x"}
+    )
     document.refuse_bytes("rule 11: invalid UTF-8", "not_utf8", text, head + b"\0\0\0\2\xc3\x28")
     document.refuse_bytes("rule 11: a surrogate", "not_utf8", text, head + b"\0\0\0\3\xed\xa0\x80")
     document.refuse_bytes("rule 3: another label", "wrong_label", text, encoded_label("example/v2") + bytes(4))
     document.refuse_bytes("rule 3: label without its terminator", "wrong_label", text, head[:-1] + b"\1" + bytes(4))
+    _add_constant_shape(document)
     return document
+
+
+def _add_constant_shape(document: Document) -> None:
+    """Add rule 17: a place, an identifier and a number that have one width whether they are empty or not."""
+    place = _field_layout(place=PaddedText(12, 8))
+    packed = {
+        document.vector(f"rule 17: {name}", place, {"place": value})
+        for name, value in (("empty place", ""), ("place", "ab"), ("the same place followed by 0x00", "ab\0"))
+    }
+    if len(packed) != 3 or len({len(data) for data in packed}) != 1:
+        raise AssertionError("two places give the same bytes or another width")
+    head = encoded_label("example/v1")
+    document.refuse_bytes("rule 17: a byte after the text", "nonzero_padding", place, head + b"\0\0\0\2abc" + bytes(5))
+    document.refuse_values(
+        "rule 17: place over its cap in bytes", "over_length_cap", place, {"place": "\u00e9" * 4 + "x"}
+    )
+    subject = _field_layout(item=ZeroWhenEmpty(Raw(16), 16), version=ZeroWhenEmpty(U64(), 8))
+    document.vector("rule 17: empty item and version", subject, {"item": None, "version": None})
+    filled = {"item": made_up(0x10, 16).hex(), "version": 1}
+    document.vector("rule 17: item and version", subject, filled)
+    # In the bytes a zero is the empty case, so only the encoder can refuse it. Such a refusal has no bytes.
+    for name, value in (("item", "00" * 16), ("version", 0)):
+        values = filled | {name: value}
+        document.refuse_call(
+            f"rule 17: a present {name} of zero (encoder only)", "zero_value", lambda: subject.build(values),
+            inputs=values,
+        )
 
 
 # RFC 5869 appendix A.1 to A.3, the SHA-256 cases: IKM, salt, info, length, PRK, OKM.

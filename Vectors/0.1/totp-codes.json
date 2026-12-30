@@ -1,5 +1,5 @@
 {
- "note": "Every value in this file is made up for the test. None is or was a real key, secret, name or address.",
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
  "sources": [
   "ADR 0045, amendment of 2026-12-22 (TOTP for 0.1), items 2, 4 and 9, and its corrections of the same date",
   "ADR 0045, amendment of 2026-12-22 (byte layout of the TOTP seed record), item 5",

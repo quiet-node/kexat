@@ -1,5 +1,5 @@
 {
- "note": "Every value in this file is made up for the test. None is or was a real key, secret, name or address.",
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
  "sources": [
   "RFC 5869, appendix A.1 to A.3, https://www.rfc-editor.org/rfc/rfc5869.txt"
  ],

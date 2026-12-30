@@ -3,7 +3,7 @@
 import re
 
 from codec import (
-    U32_MAX, U64, Document, Enum, Layout, List, Optional, Raw, Refused, Struct, Text, hmac_sha256, made_up,
+    U32_MAX, U64, Document, Enum, Layout, List, Optional, Raw, Refused, Struct, Text, described, hmac_sha256, made_up,
 )
 
 FLOOR_CAP = 32
@@ -149,13 +149,17 @@ def documents() -> list[Document]:
         ("a floor with a digit outside ASCII", "floor_form", {"core_floor": "1.\u0662"}),
     ):
         document.refuse_values(name, check, ANCHOR_INPUT, base | change)
-    over = base | {"segment_heads": [_segment(number, number) for number in range(1, SEGMENT_CAP + 2)]}
+    over = base | {"segment_heads": [
+        {"segment_id": number, "last_sequence_number": number, "head_hash": "11" * 32, "state": STATE_PRESENT}
+        for number in range(1, SEGMENT_CAP + 2)
+    ]}
     data = ANCHOR_INPUT.pack(over)
-    shown = base | {
-        "segment_heads": "4,097 heads: segment id and last sequence number 1, 2 and so on, any head hash, state 1",
-    }
+    shown = described(
+        "The bytes of the vector 'no policy change and no closed segment' without their last 4, the count 4,097 as a"
+        " u32, then for each number n from 1 to 4,097: n as a u64, n as a u64, 32 bytes 0x11, the byte 0x01.", data,
+    )
     for side, action in (("values", lambda: ANCHOR_INPUT.build(over)), ("bytes", lambda: ANCHOR_INPUT.read(data))):
-        document.refuse_call(f"4,097 segment heads, as {side}", "over_count_cap", action, inputs=shown)
+        document.refuse_call(f"4,097 segment heads, as {side}", "over_count_cap", action, bytes=shown)
     present = ANCHOR_INPUT.build(base | {"latest_policy_change": entry})
     # Behind the presence byte stand the entry of 40 bytes and the empty list of 4 bytes.
     at = len(present) - 45

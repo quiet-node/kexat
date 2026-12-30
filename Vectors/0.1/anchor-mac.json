@@ -1,5 +1,5 @@
 {
- "note": "Every value in this file is made up for the test. None is or was a real key, secret, name or address.",
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
  "sources": [
   "ADR 0016, amendment of 2026-12-22, Decision 5, with its note of 2026-12-30",
   "ADR 0016, amendments of 2026-12-24 and 2026-12-27 on the anchors"
@@ -479,25 +479,19 @@
   },
   {
    "name": "4,097 segment heads, as values",
-   "inputs": {
-    "owner_uid": 501,
-    "peer_floor": "1.2.0",
-    "core_floor": "1.2",
-    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
-    "latest_policy_change": null,
-    "segment_heads": "4,097 heads: segment id and last sequence number 1, 2 and so on, any head hash, state 1"
+   "bytes": {
+    "rule": "The bytes of the vector 'no policy change and no closed segment' without their last 4, the count 4,097 as a u32, then for each number n from 1 to 4,097: n as a u64, n as a u64, 32 bytes 0x11, the byte 0x01.",
+    "size": 200830,
+    "sha256": "0fd924d510574e60f29a94bb0b298a76898e7bd42b9d4596fbe5adbfce4ed00b"
    },
    "refused_by": "over_count_cap"
   },
   {
    "name": "4,097 segment heads, as bytes",
-   "inputs": {
-    "owner_uid": 501,
-    "peer_floor": "1.2.0",
-    "core_floor": "1.2",
-    "policy_digest": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
-    "latest_policy_change": null,
-    "segment_heads": "4,097 heads: segment id and last sequence number 1, 2 and so on, any head hash, state 1"
+   "bytes": {
+    "rule": "The bytes of the vector 'no policy change and no closed segment' without their last 4, the count 4,097 as a u32, then for each number n from 1 to 4,097: n as a u64, n as a u64, 32 bytes 0x11, the byte 0x01.",
+    "size": 200830,
+    "sha256": "0fd924d510574e60f29a94bb0b298a76898e7bd42b9d4596fbe5adbfce4ed00b"
    },
    "refused_by": "over_count_cap"
   },

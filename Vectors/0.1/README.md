@@ -19,11 +19,11 @@ python3 layouts.py write   # write the files again after a layout has changed
 
 - `sources`: the ADR sections that the layout was written from.
 - `vectors`: the inputs, the exact bytes in hexadecimal and, where there is one, the output.
-- `refusals`: bytes or inputs that must be refused, and in `refused_by` the check that refuses them. `checks` explains the names. The names belong to this program: product code has to refuse the same input, not to use the same name. The errors of the update manifest are the exception: ADR 0041 names them. Where a record gives the order of its checks, the first one that fails is the one shown, and product code keeps that order.
+- `refusals`: bytes or inputs that must be refused, and in `refused_by` the check that refuses them. `checks` explains the names. The names belong to this program: product code has to refuse the same input, not to use the same name. Where a record gives the order of its checks, the first one that fails is the one shown, and product code keeps that order.
 - `not_made`: a vector that a record asks for and that this program cannot make, with the reason.
 
-Raw bytes are lower-case hexadecimal text. Texts are JSON text and stand for their UTF-8 bytes.
+Raw bytes are lower-case hexadecimal text. Texts are JSON text and stand for their UTF-8 bytes. Bytes that are too long to list are given by a rule that makes them, their size and their SHA-256. A refusal of the encoder alone has no bytes.
 
-There is no cipher and no signature here. For the update manifest the vectors end at the signed body.
+There is no cipher and no signature here.
 
 A layout of 0.1 that has no file here is not built yet.

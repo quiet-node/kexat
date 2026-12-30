@@ -4,7 +4,9 @@ import base64
 import hmac
 import re
 
-from codec import U64, U64_MAX, Bytes, Document, Enum, Layout, Refused, Struct, decode_utf8, made_up, prefixed
+from codec import (
+    U64, U64_MAX, Bytes, Document, Enum, Layout, Refused, Struct, decode_utf8, described, made_up, prefixed,
+)
 
 HASHES = {1: "sha1", 2: "sha256", 3: "sha512"}
 ALGORITHM_NAMES = {b"sha1": 1, b"sha256": 2, b"sha512": 3}
@@ -16,6 +18,7 @@ RECORD_HEAD = 15
 
 BASE32_CAP = 256
 ADDRESS_CAP = 4096
+LISTED_MAX = 1024
 _BASE32_VALUES = {symbol: value for value, symbol in enumerate(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")}
 # A final group of 1, 3 or 6 symbols holds no whole number of bytes (RFC 4648 section 6).
 _IMPOSSIBLE_GROUPS = frozenset({1, 3, 6})
@@ -223,7 +226,7 @@ def _base32() -> Document:
     ):
         if decode_base32(text.encode()) != result:
             raise AssertionError(f"{name}: the text decodes to another seed")
-        document.record(name, inputs={"text": text}, output=result)
+        document.record(name, inputs={"text": text}, bytes=text.encode(), output=result)
     for name, check, text in (
         ("a hyphen", "base32_character", plain[:4] + "-" + plain[4:]),
         ("a tab", "base32_character", plain[:4] + "\t" + plain[4:]),
@@ -247,14 +250,23 @@ def _base32() -> Document:
         ("an empty text", "seed_length", ""),
         ("spaces only", "seed_length", " " * 16),
         ("257 bytes, 103 symbols and 154 spaces", "base32_length", _symbols(greatest) + " " * 154),
+        ("257 bytes in 256 characters", "base32_length", _symbols(greatest) + " " * 152 + "\u00e9"),
     ):
-        document.refuse_call(name, check, lambda: decode_base32(text.encode()), inputs={"text": text})
+        document.refuse_call(
+            name, check, lambda: decode_base32(text.encode()), inputs={"text": text}, bytes=text.encode()
+        )
     return document
 
 
 def _symbols(seed: bytes) -> str:
     """Return the base32 text of a seed without padding."""
     return base64.b32encode(seed).decode().rstrip("=")
+
+
+def _shown(address: str) -> bytes | dict[str, object]:
+    """Return the bytes of an address, or for a long one, whose text stands beside them, their size and hash."""
+    data = address.encode()
+    return data if len(data) <= LISTED_MAX else described("The UTF-8 bytes of the address.", data)
 
 
 def _address() -> Document:
@@ -301,7 +313,7 @@ def _address() -> Document:
         ("a name in percent-encoding", head + "%73ecret=" + _symbols(made_up(0x41, 20))),
         ("a label that is no valid percent-encoding", "otpauth://totp/100%?" + secret),
     ):
-        document.vector(name, SEED_RECORD, read_address(address), address=address)
+        document.vector(name, SEED_RECORD, read_address(address), address=address, address_bytes=_shown(address))
     for name, check, address in (
         ("secret and Secret", "repeated_name", good + "&S" + secret[1:]),
         ("secret and %73ecret", "repeated_name", good + "&%73" + secret[1:]),
@@ -313,6 +325,7 @@ def _address() -> Document:
         ("an unknown name twice in another letter case", "repeated_name", good + "&issuer=A&Issuer=B"),
         ("a + in the secret", "base32_character", good + "+"),
         ("an address of 4,097 bytes", "address_length", full + "x"),
+        ("an address of 4,097 bytes in 4,096 characters", "address_length", full[:-1] + "\u00e9"),
         ("another scheme", "address_form", "https://totp/x?" + secret),
         ("hotp", "address_form", "otpauth://hotp/x?" + secret + "&counter=1"),
         ("another type", "address_form", "otpauth://totpx/x?" + secret),
@@ -338,7 +351,9 @@ def _address() -> Document:
         ("%2541 in place of a symbol", "base32_character", head + "secret=%2541" + _symbols(made_up(0x41, 20))[1:]),
         ("103 symbols and 154 spaces", "base32_length", head + "secret=" + greatest + "%20" * 154),
     ):
-        document.refuse_call(name, check, lambda: read_address(address), inputs={"address": address})
+        document.refuse_call(
+            name, check, lambda: read_address(address), inputs={"address": address}, bytes=_shown(address)
+        )
     return document
 
 

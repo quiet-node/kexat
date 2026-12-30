@@ -34,11 +34,11 @@ CHECKS = {
     "over_length_cap": "The length is over the cap of its field.",
     "under_length_minimum": "The length is under the minimum of its field.",
     "over_count_cap": "The count of elements is over the cap of the list.",
-    "under_count_minimum": "The count of elements is under the minimum of the list.",
     "not_utf8": "The bytes of a text are not valid UTF-8.",
     "duplicate": "An element of the list is repeated.",
     "wrong_order": "The elements of the list are not in the recorded order.",
     "nonzero_padding": "A byte after the text of a constant-width field is not zero.",
+    "zero_value": "A present value of a constant-width field is zero, which is the empty case.",
     "zero_identifier": "The identifier is 16 zero bytes, which the core never issues.",
 }
 
@@ -301,6 +301,30 @@ class PaddedText:
 
 
 @dataclass(frozen=True)
+class ZeroWhenEmpty:
+    """A constant-shape field of `size` bytes whose empty case, None, is all zeros (rule 17)."""
+
+    field: Field
+    size: int
+
+    def check(self, value: Any) -> None:
+        """Refuse a present value that would be written as the empty case."""
+        if value is not None:
+            self.field.check(value)
+            if not any(self.field.pack(value)):
+                raise Refused("zero_value")
+
+    def pack(self, value: Any) -> bytes:
+        """Return zeros, or the bytes of the value."""
+        return bytes(self.size) if value is None else self.field.pack(value)
+
+    def read(self, reader: Reader) -> Any:
+        """Read the constant width; all zeros is the empty case."""
+        data = reader.take(self.size)
+        return self.field.read(Reader(data)) if any(data) else None
+
+
+@dataclass(frozen=True)
 class Optional:
     """A presence byte, then the field when it is present (rule 9). None is the absent value."""
 
@@ -330,14 +354,11 @@ class List:
     element: Field
     maximum: int
     key: Callable[[Any], Any]
-    minimum: int = 0
 
     def _check_count(self, count: int) -> None:
-        """Refuse a count outside the bounds."""
+        """Refuse a count over the cap."""
         if count > self.maximum:
             raise Refused("over_count_cap")
-        if count < self.minimum:
-            raise Refused("under_count_minimum")
 
     def _check_order(self, values: list[Any]) -> None:
         """Refuse a repeated key, then an order that does not ascend."""
@@ -359,7 +380,7 @@ class List:
         return len(value).to_bytes(4, "big") + b"".join(map(self.element.pack, value))
 
     def read(self, reader: Reader) -> list[Any]:
-        """Read the count, refuse it when it is out of bounds, then read the elements."""
+        """Read the count, refuse it when it is over the cap, then read the elements."""
         count = int.from_bytes(reader.take(4), "big")
         self._check_count(count)
         values = [self.element.read(reader) for _ in range(count)]
@@ -471,6 +492,11 @@ def made_up(first: int, size: int) -> bytes:
     return bytes((first + step) % 256 for step in range(size))
 
 
+def described(rule: str, data: bytes) -> dict[str, Any]:
+    """Return the form in which a file shows bytes that are too long to list: how to make them, their size and hash."""
+    return {"rule": rule, "size": len(data), "sha256": sha256(data).hex()}
+
+
 def refusal_of(action: Callable[[], object]) -> str | None:
     """Return the check that refuses the action, or None when nothing refuses it."""
     try:
@@ -483,7 +509,7 @@ def refusal_of(action: Callable[[], object]) -> str | None:
 class Document:
     """One vector file. Every vector and every refusal is proved when it is added."""
 
-    NOTE = "Every value in this file is made up for the test. None is or was a real key, secret, name or address."
+    NOTE = "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret."
 
     def __init__(self, name: str, sources: list[str], checks: dict[str, str] | None = None) -> None:
         """Start the file `name`.json, made from the named sections, with the checks that only it uses."""

@@ -74,7 +74,7 @@ def _recovery_key() -> Document:
     for name, typed in (
         ("printed form", plain),
         ("O, I and L, lower case and hyphens", "Oil2-3456-789a-bcde-fghj-kmnp-qr"),
-        ("o, i and L in the other case", "oiL2" + plain[4:].lower()),
+        ("o, I and L in the other case", "oIL2" + plain[4:].lower()),
         ("64 bytes, hyphens at both ends", "-" * (hyphens - 1) + plain + "-"),
         ("smallest number", "0" * SYMBOL_COUNT),
         ("greatest number", "Z" * SYMBOL_COUNT),
@@ -98,6 +98,7 @@ def _recovery_key() -> Document:
         ("27 symbols", "symbol_count", plain + "0"),
         ("no symbol", "symbol_count", ""),
         ("65 bytes", "typed_length", "-" * (hyphens + 1) + plain),
+        ("66 bytes in 33 characters", "typed_length", "\u00e9" * 33),
     ):
         document.refuse_call(
             name, check, lambda: decode_recovery_key(typed), inputs={"typed": typed}, bytes=typed.encode()
