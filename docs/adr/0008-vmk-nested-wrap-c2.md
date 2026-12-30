@@ -206,7 +206,7 @@ PRD OQ-109 is answered (PRD PD-180, 2026-12-30): XChaCha20-Poly1305 with a fresh
 
 **Options considered.**
 
-1. **Refuse any list, an empty one too.** Chosen: one rule, one function less, and nothing is let through that was refused before.
+1. **Refuse any list, an empty one too.** Chosen: one rule, one function less for these files, and nothing is let through that was refused before.
 2. **Read the entries and refuse only a list that has one.** Rejected: more code for a case that no step of Kexat makes.
 3. **Remove a list without asking.** Rejected: the owner would not learn that another account may have read the key.
 
@@ -223,11 +223,12 @@ PRD OQ-109 is answered (PRD PD-180, 2026-12-30): XChaCha20-Poly1305 with a fresh
 4. **The way out.** Kexat repairs nothing by itself. The message to the owner has these parts, in this order:
    - Another account or program may have read or changed the file or, for a folder, anything in it, and a repair does not undo that.
    - The command `/bin/ls -lde "<full path>"`, run through `sudo` in the form below, shows who is named in the list. The owner notes it first, because the repair deletes this trace.
-   - The repair comes before a restore, because a restore can lose the newest changes. For a list: `/usr/bin/sudo -k /bin/chmod -h -N "<full path>"`. For the permission bits: the same with `0700`, or `0600` for a file, in place of `-N`. For the owner of `data/`: installing the same package again. For a wrong owner deeper inside, a link or another file type there is no repair, and the message offers the restore. After a repair the owner restarts the Mac, and the core checks again.
+   - The repair comes before a restore, because a restore can lose the newest changes. For a list: `/usr/bin/sudo -k /bin/chmod -h -N "<full path>"`. For the permission bits, or an open that was denied: the same with `0700`, or `0600` for a file, in place of `-N`. For a wrong owner of `data/` or of anything in it: installing the same package again, which sets the owners (ADR 0036, amendment of 2026-12-22, Proposed; UNVERIFIED until test IA-20). After a repair the owner restarts the Mac, and the core checks again.
+   - What no repair helps. For a link, another file type or a second hard link below `data/`, the message offers the restore. A folder at `CURRENT` or `CURRENT.tmp` is moved out of `data/` before that (ADR 0016). If `data/` itself is missing, a link or not a folder, the owner moves such an entry away and installs the same package again, which creates `data/`. Then a restore is possible.
    - If the owner does not know where the change came from: the step `new-recovery-key`, which gives the vault new keys, and new values for the saved secrets at their services.
 
    The commands have absolute paths, the path in quotes because it holds a space, and `-k`, so that no administrator credential stays cached (ADR 0059, amendment of 2026-12-22 on the cached credential of sudo). `-h` keeps `chmod` from following a link. They run from `zsh -f` like every root step.
-5. **Where a list can come from.** macOS gives a new file or folder no list of its own: it has one only when the program that creates it asks for one, or when the parent folder has an entry that is inherited. The core asks for none in `data/`. The install step that creates `data/` removes a list that the new folder has inherited, in the same run and before anything is in it. A later install or update removes nothing.
+5. **Where a list can come from.** macOS gives a new file or folder no list of its own: it has one only when the program that creates it asks for one, or when the parent folder has an entry that is inherited. The core asks for none in `data/`. The install step that creates `data/` removes a list that the new folder has inherited, in the same run and before anything is in it. An install or update removes a list from `data/` only while the folder is empty, so that a first install that was interrupted can be repeated. Otherwise it leaves the list, and the core refuses the folder.
 6. **The full flush of a folder.** The core flushes files and folders with the `sync_all` of the Rust standard library, which on macOS is `F_FULLFSYNC` for both. That is stricter than the plain fsync that ADR 0016 and SA 5.3.1 ask for on a folder. An error is an error of the step: the core never falls back to a weaker flush by itself.
 
 **Security and operational implications.** No claim of SEC section 11 changes. Root can add a list at any time, also after the check; that stays outside of what a check can stop. If the full flush of a folder does not work, no setup and no restore can finish, so the test below comes before any code that rests on it.
@@ -240,12 +241,13 @@ PRD OQ-109 is answered (PRD PD-180, 2026-12-30): XChaCha20-Poly1305 with a fresh
 - VERIFIED (Apple `file_cmds`, `chmod_acl.c`): `chmod -N` removes a list. It follows a link unless `-h` is given.
 - VERIFIED (Rust 1.100.1, `library/std/src/sys/fs/unix.rs` :1266-1278): `sync_all` calls `F_FULLFSYNC` on Apple systems and hands an error on. `fcntl(2)` of macOS: `F_FULLFSYNC` does the same as `fsync` and then flushes the drive.
 - VERIFIED (`xnu`, `bsd/kern/kern_descrip.c`): the kernel hands `F_FULLFSYNC` to the file system for a file and for a folder alike.
+- VERIFIED (`xnu`, `bsd/vfs/vfs_lookup.c` :1041 and :1638): a slash at the end of a path makes the system follow a link.
 - UNVERIFIED: that APFS carries it out for a folder. A test on the hosted Mac decides it: it creates a folder and a file in it, and flushes both with `sync_all` without an error. If it fails, plain `fsync` for folders needs its own row in the list of ADR 0045.
 - UNVERIFIED: whether macOS keeps an empty list after its last entry is removed. A comment in `chmod_acl.c` says so. Under point 1 the answer changes nothing in the code.
 
-**Tests.** On the hosted Mac: a file with an entry, a file that inherits one, and a folder with one are refused; after `chmod -N` each passes; a new file in a folder without a list has none. On both systems: wrong mode, a link, a FIFO and a file in place of a folder are refused, and so is a link in place of a folder. With two generations on the disk and a wrong mode on the one that `CURRENT` names, the core is `degraded`, opens neither and deletes neither. With a wrong mode on `data/`, nothing in it is read or written.
+**Tests.** On the hosted Mac: a file with an entry, a file that inherits one, and a folder with one are refused; after `chmod -N` each passes; a new file in a folder without a list has none. On both systems: wrong mode, a link, a FIFO and a file in place of a folder are refused. With two generations on the disk and a wrong mode on the one that `CURRENT` names, the core is `degraded`, opens neither and deletes neither. With a wrong mode on `data/`, nothing in it is read or written. A missing `data/` is `degraded`, not `uninitialized`.
 
-**Dependents at acceptance.** Beside the list of the amendment of 2026-12-22: the start-up rule of SA 5.3, step 4 of SA 5.3.1 (the flush of a folder), the reasons in SA 7.1, SA 3.13 item 5, and AGENTS.md section 7.1, whose list gains the read of an access control list and the own user id.
+**Dependents at acceptance.** Beside the list of the amendment of 2026-12-22: the start-up rule of SA 5.3, step 4 of SA 5.3.1 (the flush of a folder), the reasons in SA 7.1, SA 3.13 item 5, rule 7 of SA 5.7 (a start that cannot be counted), and AGENTS.md section 7.1, whose list gains the read of an access control list and the own user id.
 
 **Consequences and accepted compromises.** Software that puts an access control list on `data/`, on `g<n>/`, on `CURRENT` or on `vault.key` stops the vault until the owner removes the list. The check of `g<n>/` adds little while `data/` is sound; it stays because an entry there would be inherited by every file that is created later.
 

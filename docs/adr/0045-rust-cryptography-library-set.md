@@ -779,11 +779,11 @@ These two rows join the list in item 2 of the amendment of 2026-12-27, under all
 | `kexat-sys` | Open a private file or folder | `libc::O_NOFOLLOW`, `O_NONBLOCK` | none | It opens read-only through the standard library with both flags. It makes the checks of ADR 0008 on the open descriptor, in their order, and gives back the open file or the check that failed. It never looks at the path a second time |
 | `kexat-sys` | Own account | `libc::geteuid` | none | It takes nothing and cannot fail. The result is only compared, with the owner of an open file or with the recorded user id of the core's account |
 
-The read of an access control list is not in `libc`. `kexat-sys` declares `acl_get_fd_np` and `acl_free` of macOS itself, as ADR 0008 asks. Both are OS calls without a safe binding, which ADR 0044 ("Unsafe and FFI sites") puts into the one reviewed crate. This part and the call `geteuid` stay Proposed until the maintainers have ruled on them, because the list in AGENTS.md section 7.1 names neither. The function that reads the list takes an open file. Its only callers are the function of the first row and the code that creates `vault.key`, `CURRENT.tmp` and `g<n>/`.
+The read of an access control list is not in `libc`. `kexat-sys` declares `acl_get_fd_np` and `acl_free` of macOS itself, as ADR 0008 asks. Both are OS calls without a safe binding, which ADR 0044 ("Unsafe and FFI sites") puts into the one reviewed crate. This part and the call `geteuid` stay Proposed until the maintainers have ruled on them, because the list in AGENTS.md section 7.1 names neither. The function that reads the list takes an open file. Its only callers are the function of the first row and the code that creates `vault.key`, `CURRENT.tmp` and `g<n>/`. The checks of the ADR 0036 amendment of 2026-12-22 on the install identity files and the folders above them have to read the entries of a list; they get their own row with that amendment.
 
 **Security and operational implications.**
 
-No threat of the threat model and no claim of SEC section 11 changes. `O_NOFOLLOW` looks at the last part of the path only, and only without a slash at its end. `data/` and `g<n>/` are checked on their own (ADR 0008); the folders above them belong to root.
+No threat of the threat model and no claim of SEC section 11 changes. `O_NOFOLLOW` looks at the last part of the path only, and only without a slash at its end. `data/` and `g<n>/` are checked on their own (ADR 0008); the install root and the folders above it are the subject of the ADR 0036 amendment of 2026-12-22 (Proposed).
 
 **Evidence.** Read on 2026-12-30.
 
