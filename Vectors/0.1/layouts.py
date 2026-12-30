@@ -21,6 +21,7 @@ import current_file
 import policy_digest
 import log_entry
 from codec import Document
+from plain_text import prove_guards
 
 FOLDER = Path(__file__).resolve().parent
 MODULES = (
@@ -43,7 +44,8 @@ def documents() -> list[Document]:
 
 
 def files() -> dict[str, bytes]:
-    """Return the content of every file by its name."""
+    """Return the content of every file by its name, after the guards of the text form are proved."""
+    prove_guards()
     return {name: content for document in documents() for name, content in document.files().items()}
 
 

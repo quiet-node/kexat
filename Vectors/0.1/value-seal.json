@@ -47,29 +47,35 @@
   },
   {
    "name": "inputs of a seal of 3 bytes",
-   "key": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
-   "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
-   "associated_data": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02",
-   "plaintext": "616263",
+   "inputs": {
+    "key": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "associated_data": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02",
+    "plaintext": "616263"
+   },
    "stored_size": 44
   },
   {
    "name": "inputs of a seal of no byte",
-   "key": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
-   "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
-   "associated_data": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02",
-   "plaintext": "",
+   "inputs": {
+    "key": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "associated_data": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02",
+    "plaintext": ""
+   },
    "stored_size": 41
   },
   {
    "name": "inputs of a seal of 1,048,576 bytes",
-   "key": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
-   "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
-   "associated_data": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02",
-   "plaintext": {
-    "rule": "1,048,576 bytes 0x00.",
-    "size": 1048576,
-    "sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58"
+   "inputs": {
+    "key": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "associated_data": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02",
+    "plaintext": {
+     "rule": "1,048,576 bytes 0x00.",
+     "size": 1048576,
+     "sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58"
+    }
    },
    "stored_size": 1048617
   },
@@ -132,10 +138,12 @@
   },
   {
    "name": "a plaintext of 1,048,577 bytes",
-   "plaintext": {
-    "rule": "1,048,577 bytes 0x00.",
-    "size": 1048577,
-    "sha256": "2cb74edba754a81d121c9db6833704a8e7d417e5b13d1a19f4a52f007d644264"
+   "inputs": {
+    "plaintext": {
+     "rule": "1,048,577 bytes 0x00.",
+     "size": 1048577,
+     "sha256": "2cb74edba754a81d121c9db6833704a8e7d417e5b13d1a19f4a52f007d644264"
+    }
    },
    "refused_by": "plaintext_cap"
   },
