@@ -3,11 +3,3 @@
 //! clock trait (IMPLEMENTATION_PLAN 3.2 and 3.6).
 
 #![forbid(unsafe_code)]
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn required_turns_red() {
-        assert_eq!(std::hint::black_box(1), 2, "a deliberately failing test");
-    }
-}
