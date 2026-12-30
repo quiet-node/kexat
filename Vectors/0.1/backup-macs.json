@@ -293,115 +293,655 @@
    "name": "delta order: the longer of two deltas with one start",
    "inputs": {
     "log_count_of_the_snapshot": 5300,
-    "first_seq_and_last_seq": [
-     [
-      5301,
-      5305
-     ],
-     [
-      5301,
-      5310
-     ]
+    "deltas": [
+     {
+      "first_seq": 5301,
+      "last_seq": 5305,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5301,
+      "last_seq": 5310,
+      "other_log_from": null,
+      "canary_row": false
+     }
     ]
    },
-   "applied": [
-    1
+   "applied_for_each_history": [
+    [
+     1
+    ]
    ]
   },
   {
    "name": "delta order: the longer of two deltas with one start, offered first",
    "inputs": {
     "log_count_of_the_snapshot": 5300,
-    "first_seq_and_last_seq": [
-     [
-      5301,
-      5310
-     ],
-     [
-      5301,
-      5305
-     ]
+    "deltas": [
+     {
+      "first_seq": 5301,
+      "last_seq": 5310,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5301,
+      "last_seq": 5305,
+      "other_log_from": null,
+      "canary_row": false
+     }
     ]
    },
-   "applied": [
-    0
+   "applied_for_each_history": [
+    [
+     0
+    ]
    ]
   },
   {
    "name": "delta order: the shorter delta and the one after it, the longer one missing",
    "inputs": {
     "log_count_of_the_snapshot": 5300,
-    "first_seq_and_last_seq": [
-     [
-      5301,
-      5305
-     ],
-     [
-      5306,
-      5312
-     ]
+    "deltas": [
+     {
+      "first_seq": 5301,
+      "last_seq": 5305,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5306,
+      "last_seq": 5312,
+      "other_log_from": null,
+      "canary_row": false
+     }
     ]
    },
-   "applied": [
-    0,
-    1
+   "applied_for_each_history": [
+    [
+     0,
+     1
+    ]
    ]
   },
   {
    "name": "delta order: a delta over the end of the longest one",
    "inputs": {
     "log_count_of_the_snapshot": 5300,
-    "first_seq_and_last_seq": [
-     [
-      5301,
-      5310
-     ],
-     [
-      5306,
-      5320
-     ],
-     [
-      5301,
-      5305
-     ]
+    "deltas": [
+     {
+      "first_seq": 5301,
+      "last_seq": 5310,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5306,
+      "last_seq": 5320,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5301,
+      "last_seq": 5305,
+      "other_log_from": null,
+      "canary_row": false
+     }
     ]
    },
-   "applied": [
-    0,
-    1
+   "applied_for_each_history": [
+    [
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "delta order: a delta that begins below the snapshot",
+   "inputs": {
+    "log_count_of_the_snapshot": 5300,
+    "deltas": [
+     {
+      "first_seq": 5297,
+      "last_seq": 5301,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5302,
+      "last_seq": 5305,
+      "other_log_from": null,
+      "canary_row": false
+     }
+    ]
+   },
+   "applied_for_each_history": [
+    [
+     0,
+     1
+    ]
    ]
   },
   {
    "name": "delta order: a delta missing in the middle",
    "inputs": {
     "log_count_of_the_snapshot": 5300,
-    "first_seq_and_last_seq": [
-     [
-      5301,
-      5305
-     ],
-     [
-      5311,
-      5320
-     ]
+    "deltas": [
+     {
+      "first_seq": 5301,
+      "last_seq": 5305,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5311,
+      "last_seq": 5320,
+      "other_log_from": null,
+      "canary_row": false
+     }
     ]
    },
-   "applied": [
-    0
+   "applied_for_each_history": [
+    [
+     0
+    ]
    ]
   },
   {
-   "name": "delta order: no delta that fits",
+   "name": "delta order: no delta that continues the snapshot",
    "inputs": {
     "log_count_of_the_snapshot": 5300,
-    "first_seq_and_last_seq": [
-     [
-      5302,
-      5310
-     ]
+    "deltas": [
+     {
+      "first_seq": 5302,
+      "last_seq": 5310,
+      "other_log_from": null,
+      "canary_row": false
+     }
     ]
    },
-   "applied": []
+   "applied_for_each_history": []
+  },
+  {
+   "name": "delta order: no delta",
+   "inputs": {
+    "log_count_of_the_snapshot": 5300,
+    "deltas": []
+   },
+   "applied_for_each_history": []
+  },
+  {
+   "name": "delta order: another log that split off before the snapshot, with the higher count",
+   "inputs": {
+    "log_count_of_the_snapshot": 5300,
+    "deltas": [
+     {
+      "first_seq": 5296,
+      "last_seq": 5320,
+      "other_log_from": 5298,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5301,
+      "last_seq": 5305,
+      "other_log_from": null,
+      "canary_row": false
+     }
+    ]
+   },
+   "applied_for_each_history": [
+    [
+     1
+    ]
+   ]
+  },
+  {
+   "name": "delta order: another log that split off at the last entry of the snapshot",
+   "inputs": {
+    "log_count_of_the_snapshot": 5300,
+    "deltas": [
+     {
+      "first_seq": 5301,
+      "last_seq": 5320,
+      "other_log_from": 5300,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5301,
+      "last_seq": 5305,
+      "other_log_from": null,
+      "canary_row": false
+     }
+    ]
+   },
+   "applied_for_each_history": [
+    [
+     1
+    ]
+   ]
+  },
+  {
+   "name": "delta order: two histories that split off after the snapshot",
+   "inputs": {
+    "log_count_of_the_snapshot": 5300,
+    "deltas": [
+     {
+      "first_seq": 5301,
+      "last_seq": 5310,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5301,
+      "last_seq": 5312,
+      "other_log_from": 5306,
+      "canary_row": false
+     }
+    ]
+   },
+   "applied_for_each_history": [
+    [
+     0
+    ],
+    [
+     1
+    ]
+   ]
+  },
+  {
+   "name": "delta order: two histories from the first entry after the snapshot on",
+   "inputs": {
+    "log_count_of_the_snapshot": 5300,
+    "deltas": [
+     {
+      "first_seq": 5301,
+      "last_seq": 5310,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5301,
+      "last_seq": 5312,
+      "other_log_from": 5301,
+      "canary_row": false
+     }
+    ]
+   },
+   "applied_for_each_history": [
+    [
+     0
+    ],
+    [
+     1
+    ]
+   ]
+  },
+  {
+   "name": "delta order: two histories with one delta before the split",
+   "inputs": {
+    "log_count_of_the_snapshot": 5300,
+    "deltas": [
+     {
+      "first_seq": 5301,
+      "last_seq": 5305,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5306,
+      "last_seq": 5310,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5306,
+      "last_seq": 5312,
+      "other_log_from": 5306,
+      "canary_row": false
+     }
+    ]
+   },
+   "applied_for_each_history": [
+    [
+     0,
+     1
+    ],
+    [
+     0,
+     2
+    ]
+   ]
+  },
+  {
+   "name": "delta order: two histories, only one of the two deltas links to the snapshot",
+   "inputs": {
+    "log_count_of_the_snapshot": 5300,
+    "deltas": [
+     {
+      "first_seq": 5301,
+      "last_seq": 5303,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5304,
+      "last_seq": 5309,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5301,
+      "last_seq": 5307,
+      "other_log_from": 5304,
+      "canary_row": false
+     }
+    ]
+   },
+   "applied_for_each_history": [
+    [
+     0,
+     1
+    ],
+    [
+     2
+    ]
+   ]
+  },
+  {
+   "name": "delta order: two histories, and a delta of the longer one that the shorter one refuses",
+   "inputs": {
+    "log_count_of_the_snapshot": 5300,
+    "deltas": [
+     {
+      "first_seq": 5301,
+      "last_seq": 5304,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5303,
+      "last_seq": 5308,
+      "other_log_from": 5305,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5305,
+      "last_seq": 5312,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5309,
+      "last_seq": 5311,
+      "other_log_from": 5305,
+      "canary_row": false
+     }
+    ]
+   },
+   "applied_for_each_history": [
+    [
+     0,
+     1,
+     3
+    ],
+    [
+     0,
+     2
+    ]
+   ]
+  },
+  {
+   "name": "delta order: a row of the canary in the last delta",
+   "inputs": {
+    "log_count_of_the_snapshot": 5300,
+    "deltas": [
+     {
+      "first_seq": 5301,
+      "last_seq": 5305,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5306,
+      "last_seq": 5310,
+      "other_log_from": null,
+      "canary_row": true
+     }
+    ]
+   },
+   "applied_for_each_history": [
+    [
+     0
+    ]
+   ]
+  },
+  {
+   "name": "delta order: a row of the canary, and a delta that ends inside the range of that one",
+   "inputs": {
+    "log_count_of_the_snapshot": 5300,
+    "deltas": [
+     {
+      "first_seq": 5301,
+      "last_seq": 5305,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5306,
+      "last_seq": 5310,
+      "other_log_from": null,
+      "canary_row": true
+     },
+     {
+      "first_seq": 5301,
+      "last_seq": 5306,
+      "other_log_from": null,
+      "canary_row": false
+     }
+    ]
+   },
+   "applied_for_each_history": [
+    [
+     0
+    ]
+   ]
+  },
+  {
+   "name": "delta order: a row of the canary, and later deltas",
+   "inputs": {
+    "log_count_of_the_snapshot": 5300,
+    "deltas": [
+     {
+      "first_seq": 5301,
+      "last_seq": 5305,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5306,
+      "last_seq": 5310,
+      "other_log_from": null,
+      "canary_row": true
+     },
+     {
+      "first_seq": 5311,
+      "last_seq": 5315,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5301,
+      "last_seq": 5312,
+      "other_log_from": null,
+      "canary_row": false
+     }
+    ]
+   },
+   "applied_for_each_history": [
+    [
+     0
+    ]
+   ]
+  },
+  {
+   "name": "delta order: a row of the canary in the first delta",
+   "inputs": {
+    "log_count_of_the_snapshot": 5300,
+    "deltas": [
+     {
+      "first_seq": 5301,
+      "last_seq": 5305,
+      "other_log_from": null,
+      "canary_row": true
+     },
+     {
+      "first_seq": 5306,
+      "last_seq": 5310,
+      "other_log_from": null,
+      "canary_row": false
+     }
+    ]
+   },
+   "applied_for_each_history": []
+  },
+  {
+   "name": "delta order: a row of the canary in a delta that the snapshot covers",
+   "inputs": {
+    "log_count_of_the_snapshot": 5300,
+    "deltas": [
+     {
+      "first_seq": 5291,
+      "last_seq": 5300,
+      "other_log_from": null,
+      "canary_row": true
+     },
+     {
+      "first_seq": 5301,
+      "last_seq": 5305,
+      "other_log_from": null,
+      "canary_row": false
+     }
+    ]
+   },
+   "applied_for_each_history": [
+    [
+     1
+    ]
+   ]
+  },
+  {
+   "name": "delta order: a row of the canary in a delta after a gap",
+   "inputs": {
+    "log_count_of_the_snapshot": 5300,
+    "deltas": [
+     {
+      "first_seq": 5301,
+      "last_seq": 5305,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5308,
+      "last_seq": 5310,
+      "other_log_from": null,
+      "canary_row": true
+     },
+     {
+      "first_seq": 5306,
+      "last_seq": 5307,
+      "other_log_from": null,
+      "canary_row": false
+     }
+    ]
+   },
+   "applied_for_each_history": [
+    [
+     0,
+     2
+    ]
+   ]
+  },
+  {
+   "name": "delta order: a row of the canary in a delta after a gap that stays",
+   "inputs": {
+    "log_count_of_the_snapshot": 5300,
+    "deltas": [
+     {
+      "first_seq": 5301,
+      "last_seq": 5305,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5308,
+      "last_seq": 5310,
+      "other_log_from": null,
+      "canary_row": true
+     }
+    ]
+   },
+   "applied_for_each_history": [
+    [
+     0
+    ]
+   ]
+  },
+  {
+   "name": "delta order: a row of the canary in another log that split off before the snapshot",
+   "inputs": {
+    "log_count_of_the_snapshot": 5300,
+    "deltas": [
+     {
+      "first_seq": 5296,
+      "last_seq": 5309,
+      "other_log_from": 5298,
+      "canary_row": true
+     },
+     {
+      "first_seq": 5301,
+      "last_seq": 5310,
+      "other_log_from": null,
+      "canary_row": false
+     }
+    ]
+   },
+   "applied_for_each_history": [
+    [
+     1
+    ]
+   ]
+  },
+  {
+   "name": "delta order: a row of the canary in one of two histories",
+   "inputs": {
+    "log_count_of_the_snapshot": 5300,
+    "deltas": [
+     {
+      "first_seq": 5301,
+      "last_seq": 5305,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5306,
+      "last_seq": 5310,
+      "other_log_from": null,
+      "canary_row": false
+     },
+     {
+      "first_seq": 5306,
+      "last_seq": 5312,
+      "other_log_from": 5306,
+      "canary_row": true
+     }
+    ]
+   },
+   "applied_for_each_history": [
+    [
+     0
+    ]
+   ]
   }
  ],
  "refusals": [
@@ -824,7 +1364,7 @@
    "refused_by": "name_differs"
   },
   {
-   "name": "delta file: the field extends_tag, which the format had before",
+   "name": "delta file: an unknown field, extends_tag",
    "inputs": {
     "file_name": "80818283-e3-d5310-20261230T000000Z-e0e1e2e3-30d0c79a29fe3295de72557209a3314f.age",
     "json": "{\"format_version\":\"1\",\"vault_id\":\"808182838485868788898a8b8c8d8e8f\",\"epoch\":\"3\",\"first_seq\":\"5301\",\"last_seq\":\"5310\",\"previous_head\":\"303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f\",\"log_head\":\"e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff\",\"time\":\"1798588800\",\"extends_tag\":\"202122232425262728292a2b2c2d2e2f\",\"database_sha256\":\"272a14e9e40dd040ca5eb6fdf5c69e4ef94861722f78f83123257efecfafc1f5\",\"schema_version\":\"1\"}",
