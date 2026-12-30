@@ -1,4 +1,4 @@
-# The harness-only CI workflow: the merge-gate layer of ADR 0047 item 1 for a repository that holds documents, the harness and experiment code, with no product code yet.
+# The CI workflow: the merge-gate layer of ADR 0047 item 1. It checks the documents, the harness, the experiment code and the Rust workspace of the product.
 #
 # This file is a harness path (AGENTS.md section 12, ADR 0047 item 7), and a change to it merges by the merge rule of AGENTS.md section 8 (PD-104), including that rule's maintainer-approval cases. A pull request runs this file as the pull request has it, so a pull request could rewrite or delete the jobs that judge it, and nothing in CI can stop that. The control is review, and its state on main is:
 #   1. CODEOWNERS is in place, but code-owner review is not enforced by the branch rules.
@@ -12,7 +12,7 @@
 #
 # The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047 item 7; required there for harness_paths.py, applied here to every check). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
 #
-# Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25); untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
+# Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25), and by the job rust, which lets rustup fetch the pinned toolchain where the image does not hold it (ADR 0054 section 2); untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
 #
 # Local test command: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 name: Harness
@@ -661,11 +661,36 @@ jobs:
           git worktree add --quiet --detach "$RUNNER_TEMP/source" "$from"
           python3 -I "$RUNNER_TEMP/source/$SCRIPT" build "$MAIN" "$BASE" "$HEAD"
 
+  # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS. No secret, no cache, and the read-only token of the workflow.
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-24.04
+          - macos-26
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install --profile minimal --no-self-update
+      - name: Check the format
+        run: cargo fmt --all --check
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build
+        run: cargo build --workspace --locked
+      - name: Test
+        run: cargo test --workspace --locked
+
   # The one check the branch ruleset on main requires (ADR 0047 item 1, PD-97; see the header). It always runs and passes only when every job it needs succeeded, so a failed, cancelled or skipped job fails it. The length test stops an empty result list from passing.
   required:
     name: required
     if: always()
-    needs: [range, harness-paths, commits, secrets, text-lint, pr-body, gate-evidence, workflows, file-modes, script-tests, experiment-tests, experiment-crates, experiment-crates-macos]
+    needs: [range, harness-paths, commits, secrets, text-lint, pr-body, gate-evidence, workflows, file-modes, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, rust]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -674,4 +699,4 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 13 and all(. == "success")' <<< "$RESULTS"
+          jq -e 'length == 14 and all(. == "success")' <<< "$RESULTS"
