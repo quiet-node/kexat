@@ -32,7 +32,9 @@ def _cell(name: str, value: Any) -> str:
     if isinstance(value, int):
         return str(int(value))
     if isinstance(value, list):
-        return ",".join(_cell(name, element) for element in value) or NO_ELEMENT
+        if value in ([""], [None]):
+            raise ValueError(f"{name}: a list with one empty value, which a row cannot tell from another value")
+        return ",".join(_cell(name, element) for element in value) if value else NO_ELEMENT
     if name in TEXT_FIELDS:
         return value.encode().hex()
     if not _HEX.fullmatch(value):
@@ -82,7 +84,6 @@ def plain_text(name: str, entries: list[dict[str, Any]]) -> str:
             middle = [row.get(column, row.get(column.split(".")[0], UNSTATED)) for column in columns]
         data = _cell("bytes", entry.get("bytes"))
         lines.append("\t".join([entry.get("refused_by", "ok"), data, *middle, entry["name"]]))
-    text = "\n".join(lines) + "\n"
-    if not text.isascii():
-        raise ValueError(f"{name}: a case name outside ASCII")
-    return text
+    if not all(entry["name"].isascii() and entry["name"].isprintable() for entry in entries):
+        raise ValueError(f"{name}: a case name with a character that is not printable ASCII")
+    return "\n".join(lines) + "\n"
