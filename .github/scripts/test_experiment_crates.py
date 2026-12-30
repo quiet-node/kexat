@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import os
 import re
 import sys
 import tempfile
@@ -161,6 +162,36 @@ class Places(Cases):
             (root / ".cargo").unlink()
             (root / ".cargo").touch()
             self.refused(f"could not look for a Cargo configuration file: {root}/.cargo/config.toml", ec.refuse_cargo_configuration, root)
+
+    def test_the_one_configuration_file_that_is_deleted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve() / "above" / "checkout"
+            settings = root / ".cargo" / "config.toml"
+            settings.parent.mkdir(parents=True)
+            ec.delete_cargo_settings(root)
+            settings.write_text("[registry]\n")
+            ec.delete_cargo_settings(root)
+            self.assertFalse(os.path.lexists(settings))
+            ec.refuse_cargo_configuration(root)
+            for path in (root / ".cargo" / "config", root.parent / ".cargo" / "config.toml", root.parent / ".cargo" / "config"):
+                path.parent.mkdir(exist_ok=True)
+                path.touch()
+                ec.delete_cargo_settings(root)
+                self.refused(f"Cargo configuration file: {path}", ec.refuse_cargo_configuration, root)
+                path.unlink()
+            target = root / "target.toml"
+            target.touch()
+            settings.symlink_to(target)
+            ec.delete_cargo_settings(root)
+            self.refused(f"Cargo configuration file: {settings}", ec.refuse_cargo_configuration, root)
+            settings.unlink()
+            settings.parent.rmdir()
+            (root / "other").mkdir()
+            (root / "other" / "config.toml").touch()
+            settings.parent.symlink_to("other")
+            ec.delete_cargo_settings(root)
+            self.refused(f"Cargo configuration file: {settings}", ec.refuse_cargo_configuration, root)
+            self.assertTrue(target.exists() and (root / "other" / "config.toml").exists())
 
     def test_workspace(self):
         ec.check_manifest(b"[workspace]\n")
