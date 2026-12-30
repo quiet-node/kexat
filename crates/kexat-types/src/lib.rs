@@ -165,6 +165,8 @@ counter! {
 
 #[cfg(test)]
 mod tests {
+    use std::any::TypeId;
+    use std::collections::HashSet;
     use std::fmt::Debug;
 
     use super::*;
@@ -182,6 +184,18 @@ mod tests {
                 assert_eq!(as_bytes(&from_bytes(bytes).unwrap()), &bytes);
             }
         }
+    }
+
+    #[test]
+    fn every_id_and_counter_is_a_type_of_its_own() {
+        let types = HashSet::from([
+            TypeId::of::<VaultId>(),
+            TypeId::of::<ItemId>(),
+            TypeId::of::<VersionId>(),
+            TypeId::of::<KeyEpoch>(),
+            TypeId::of::<VersionNumber>(),
+        ]);
+        assert_eq!(types.len(), 5);
     }
 
     #[test]
