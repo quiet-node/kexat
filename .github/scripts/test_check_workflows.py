@@ -341,19 +341,52 @@ REQUIRED_JOB = """\
 ENV = hermetic_env()
 
 
-def lints_of_packages(root):
-    """Map the manifest of each member of the workspace at root to its [lints] table, or None without one.
+def members_of_workspace(root):
+    """Return what Cargo says of each member of the workspace at root.
 
     Cargo names the members, so a package that joins as a path dependency counts, in any folder.
     It runs outside the checkout, where rustup takes the installed toolchain and fetches none.
     """
     command = ["cargo", "metadata", "--no-deps", "--offline", "--format-version", "1", "--manifest-path", str(root.resolve() / "Cargo.toml")]
     listed = subprocess.run(command, cwd=root.resolve().anchor, env=ENV, capture_output=True, check=True, timeout=60).stdout
-    manifests = sorted(Path(package["manifest_path"]) for package in json.loads(listed)["packages"])
+    return json.loads(listed)["packages"]
+
+
+def lints_of_packages(root):
+    """Map the manifest of each member of the workspace at root to its [lints] table, or None without one."""
+    manifests = sorted(Path(package["manifest_path"]) for package in members_of_workspace(root))
     return {
         manifest.relative_to(root.resolve()).as_posix(): tomllib.loads(manifest.read_text(encoding="utf-8")).get("lints")
         for manifest in manifests
     }
+
+
+def packages_outside_workspace(root):
+    """List each tracked manifest of a package and each local package of Cargo.lock that is no member of the workspace at root.
+
+    Cargo.lock gives no source for a package that it takes from a path, whatever table names the path, and no registry crate is needed to read it.
+    The rust job builds with --locked, which refuses a lock file that does not match the manifests.
+    """
+    members = members_of_workspace(root)
+    manifests = {Path(package["manifest_path"]) for package in members}
+    # The root manifest excludes fuzz/ on purpose, and no code of experiments/ is part of the product.
+    command = ["git", "ls-files", "-z", "--", ":(glob)**/Cargo.toml", ":(exclude)experiments/", ":(exclude)fuzz/"]
+    tracked = subprocess.run(command, cwd=root, env=ENV, capture_output=True, check=True, timeout=60).stdout.decode("utf-8").split("\0")[:-1]
+    others = [name for name in tracked if root.resolve() / name not in manifests]
+    # Cargo still reads [project], the old name of [package].
+    outside = [name for name in others if {"package", "project"} & tomllib.loads(root.joinpath(name).read_text(encoding="utf-8")).keys()]
+    locked = tomllib.loads(root.joinpath("Cargo.lock").read_text(encoding="utf-8"))["package"]
+    local = {(package["name"], package["version"]) for package in locked if "source" not in package}
+    return outside + [" ".join(package) for package in sorted(local - {(member["name"], member["version"]) for member in members})]
+
+
+def write_packages(root, files):
+    """Write the manifests in files below root, each with an empty library beside it."""
+    for name, text in files.items():
+        source = Path(root, name).parent / "src"
+        source.mkdir(parents=True, exist_ok=True)
+        source.joinpath("lib.rs").touch()
+        Path(root, name).write_text(text, encoding="utf-8")
 
 
 class Repo:
@@ -769,15 +802,48 @@ class HarnessTest(unittest.TestCase):
             "experiments/c/Cargo.toml": package.format("c"),
         }
         with tempfile.TemporaryDirectory() as root:
-            for name, text in files.items():
-                source = Path(root, name).parent / "src"
-                source.mkdir(parents=True, exist_ok=True)
-                source.joinpath("lib.rs").touch()
-                Path(root, name).write_text(text, encoding="utf-8")
+            write_packages(root, files)
             self.assertEqual(
                 lints_of_packages(Path(root)),
                 {"crates/a/Cargo.toml": {"workspace": True}, "crates/a/b/Cargo.toml": None, "experiments/c/Cargo.toml": None},
             )
+
+    def test_no_package_is_outside_the_workspace(self):
+        """The lint levels reach members alone, so any other package would be built without them."""
+        self.assertEqual(packages_outside_workspace(HARNESS.parents[2]), [])
+
+    def test_a_package_outside_the_workspace_is_found(self):
+        """Each case adds its text to the files of a valid workspace, which the first case leaves as they are."""
+        package = '[package]\nname = "{}"\nversion = "{}.0.0"\n'
+        valid = {
+            "Cargo.toml": '[workspace]\nmembers = ["crates/*"]\nexclude = ["crates/x", "experiments", "fuzz"]\n',
+            "crates/a/Cargo.toml": package.format("a", 1) + '[dependencies]\nb = { path = "../b" }\n',
+            "crates/b/Cargo.toml": package.format("b", 1),
+            "experiments/b/Cargo.toml": package.format("b", 2),
+            "fuzz/Cargo.toml": package.format("f", 1),
+            "../o/Cargo.toml": package.format("o", 1),
+        }
+        member, experiment, fuzz = "crates/a/Cargo.toml", '{ path = "../../experiments/b", package = "b" }\n', '{ path = "../../fuzz" }\n'
+        cases = (
+            ("valid", {}, []),
+            ("excluded", {"crates/x/Cargo.toml": package.format("x", 1)}, ["crates/x/Cargo.toml"]),
+            ("below a member", {"crates/a/fuzz/Cargo.toml": package.format("x", 1)}, ["crates/a/fuzz/Cargo.toml"]),
+            ("old table name", {"x/Cargo.toml": '[project]\nname = "x"\n'}, ["x/Cargo.toml"]),
+            ("dependency with the name of a member", {member: "c = " + experiment}, ["b 2.0.0"]),
+            ("build dependency", {member: "[build-dependencies]\nf = " + fuzz}, ["f 1.0.0"]),
+            ("development dependency", {member: "[dev-dependencies]\nf = " + fuzz}, ["f 1.0.0"]),
+            ("dependency of one target", {member: "[target.'cfg(windows)'.dependencies]\nf = " + fuzz}, ["f 1.0.0"]),
+            ("inherited", {"Cargo.toml": '[workspace.dependencies]\nf = { path = "fuzz" }\n', member: "f.workspace = true\n"}, ["f 1.0.0"]),
+            ("patch", {"Cargo.toml": '[patch.crates-io]\nf = { path = "fuzz" }\n', member: 'f = "1"\n'}, ["f 1.0.0"]),
+            ("outside the repository", {member: 'o = { path = "../../../o" }\n'}, ["o 1.0.0"]),
+        )
+        for name, added, expected in cases:
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder, "repository")
+                write_packages(root, {file: valid.get(file, "") + added.get(file, "") for file in {**valid, **added}})
+                for command in (["cargo", "generate-lockfile", "--offline"], ["git", "init", "-q"], ["git", "add", "-A"]):
+                    subprocess.run(command, cwd=root, env=ENV, capture_output=True, check=True, timeout=60)
+                self.assertEqual(packages_outside_workspace(root), expected)
 
     def test_the_lint_levels_and_the_freedom_of_test_code_are_these_alone(self):
         """A level that is dropped or lowered, or a further freedom for test code, fails here."""
