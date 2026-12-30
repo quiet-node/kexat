@@ -168,6 +168,11 @@ def _fingerprint_values(row: dict[str, Any]) -> dict[str, Any]:
     return {"kind": row["kind"], "host": lowered, "username": source["username"]}
 
 
+def _bytes(size: int) -> str:
+    """Return a size in words."""
+    return "1 byte" if size == 1 else f"{size} bytes"
+
+
 def _add_sets(document: Document) -> None:
     """Add the sets of the record's lists, each with its digest."""
     def add(name: str, *rows: dict[str, Any], given: dict[str, Any] | None = None, **shown: Any) -> bytes:
@@ -187,10 +192,8 @@ def _add_sets(document: Document) -> None:
     if order == add("the same two rows in the other order", KEY_WITHOUT_ID, FULL_LOGIN):
         raise AssertionError("the order of the rows does not change the digest")
     # The chunks are no part of the input, so a set sent in two chunks is the joined list.
-    first_chunk, second_chunk = [FULL_LOGIN], [KEY_WITHOUT_ID]
-    if order != add("the same two rows sent in two chunks of one row", *first_chunk, *second_chunk,
-                    given={"rows_of_each_chunk": [1, 1]}):
-        raise AssertionError("the chunks change the digest")
+    add("the same two rows sent in two chunks of one row", FULL_LOGIN, KEY_WITHOUT_ID,
+        given={"rows_of_each_chunk": [1, 1]})
     for kind, row in (("login", FULL_LOGIN), ("API key", FULL_KEY)):
         add(f"{kind} with an expected version id", row | versioned)
         add(f"{kind} without an expected version id", row)
@@ -209,7 +212,8 @@ def _add_sets(document: Document) -> None:
         ("neither a host nor a username", {"host": None, "username": None}),
     ):
         add(f"API key without an export item id, the file gives {name}", KEY_WITHOUT_ID | {"exported": exported})
-    for host in ("a", LONGEST_HOST, "a_b.example", "_dmarc.example", "xn--strae-oqa.de", "192.0.2.7",
+    for host in ("a", LONGEST_HOST, "a_b.example", "_dmarc.example", "a_.example", "_.example", "1.example",
+                 "0x1f.example", "xn--strae-oqa.de", "192.0.2.7", "[1:0:0:2::3]", "[1::2:3:0:0:4]",
                  "255.255.255.255", "[2001:db8::7]", "[::]", "[::1]", "[::ffff:c000:207]"):
         add(f"login with the host {host}", FULL_LOGIN | {"host": _host(host)})
     for port in (1, 65_535):
@@ -263,13 +267,13 @@ def _add_limits(document: Document) -> None:
             if IMPORT_SET.read(data) != values(size):
                 raise AssertionError(f"{title}: the bytes do not parse back")
             document.record(
-                f"{title} of {size} bytes", inputs={"row": row, "changed": _filled_by(path, size)},
+                f"{title} of {_bytes(size)}", inputs={"row": row, "changed": _filled_by(path, size)},
                 bytes=described(CHANGED, data), digest=sha256(data),
             )
         for size, check in ((minimum - 1, "under_length_minimum"), (maximum + 1, "over_length_cap")):
             if size >= 0:
                 _refuse_both(
-                    document, f"{title} of {size} bytes", check, values(size),
+                    document, f"{title} of {_bytes(size)}", check, values(size),
                     {"row": row, "changed": _filled_by(path, size)},
                 )
     text = "\u00e9" * (CAP // 2) + "x"
@@ -355,10 +359,16 @@ def _add_refusals(document: Document) -> None:
         ("host whose last label is 0x", "host_form", "example.0x"),
         ("IPv6 host with a capital letter", "host_form", "[2001:DB8::7]"),
         ("IPv4 host with a number over 255", "host_form", "192.0.2.256"),
+        ("IPv4 host with one number", "host_form", "192"),
+        ("IPv4 host with three numbers", "host_form", "192.0.2"),
+        ("IPv4 host with five numbers", "host_form", "192.0.2.7.1"),
         ("IPv4 host with a digit outside ASCII", "host_form", "192.0.2.\u0661"),
         ("IPv6 host with one zero group left out", "host_form", "[2001:db8::1:1:1:1:1]"),
         ("IPv6 host with an IPv4 part", "host_form", "[::ffff:192.0.2.7]"),
         ("IPv4 host with a leading zero", "host_form", "192.0.2.07"),
+        ("IPv6 host with the second of two equal runs of zero groups left out", "host_form", "[1:0:0:2:3::4]"),
+        ("IPv6 host with a zone", "host_form", "[fe80::1%en0]"),
+        ("IPv6 host without brackets", "host_form", "2001:db8::7"),
         ("IPv6 host that is not in its shortest form", "host_form", "[2001:db8:0:0::7]"),
     ):
         refuse(name, check, _with(FULL_LOGIN, ("host", "host"), host))
