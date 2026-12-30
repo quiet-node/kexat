@@ -647,8 +647,9 @@ Proposed. It counts as accepted once the maintainers' approval is recorded on th
 - The table is the header `[lints]` and the one line `workspace = true`, in exactly this spelling.
 - The manifest describes a package, and has no `[profile]` and no `[workspace]` table.
 - It is not the manifest at the root.
+- The change deletes no `Cargo.toml`, because a deleted one can be the old name of the new one.
 
-Every other `[lints]` and `[profile.*]` table stays a harness path, `[workspace.lints]` in any manifest included, and so does each change to such a table in a manifest that exists. A rename of a manifest that has a lint table is still refused beside code, because the deletion of the old one is a harness change. The check decides this from the content of the file, and a run takes the check from the base commit, as before.
+Every other `[lints]` and `[profile.*]` table stays a harness path, `[workspace.lints]` in any manifest included, and so does each change to such a table in a manifest that exists. The two sets that item 7 lets travel together do not grow: a new package with these lines stays out of a dependency admission. The check decides this from the content of the file, and a run takes the check from the base commit, as before.
 
 **Why this is safe.** The two lines set no level. They put the package under the levels of its workspace, and a change to those stays a harness change with a pull request of its own.
 

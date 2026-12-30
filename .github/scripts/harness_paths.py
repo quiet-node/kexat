@@ -116,7 +116,7 @@ MANIFEST_REST = "outside [lints], [profile.*] and [workspace.lints]"
 NEW_PACKAGE = "new package that takes on the workspace lints"
 
 # The only spelling that a new package may take on the lints of the workspace with.
-WORKSPACE_LINTS = "\n[lints]\nworkspace = true\n"
+WORKSPACE_LINTS = re.compile(r"^\[lints\]\nworkspace = true$", re.MULTILINE)
 
 
 class CheckError(Exception):
@@ -224,10 +224,7 @@ def manifest_parts(old_mode, new_mode, old_blob, new_blob):
 
 
 def is_new_package(path, old_mode, new_mode, new_blob):
-    """Say whether a Cargo.toml is new and its only harness setting is WORKSPACE_LINTS.
-
-    The old name of a renamed manifest counts by itself: its deletion takes a lint table away.
-    """
+    """Say whether a Cargo.toml is new and its only harness setting is WORKSPACE_LINTS."""
     if old_mode != ABSENT_MODE or path == MANIFEST:
         return False
     doc = load_manifest(new_mode, new_blob)
@@ -237,7 +234,7 @@ def is_new_package(path, old_mode, new_mode, new_blob):
         return False
     # Without the one spelling no lint setting may be left, so another spelling is refused.
     text = git("cat-file", "blob", new_blob).decode("utf-8")
-    return "lints" not in tomllib.loads(text.replace(WORKSPACE_LINTS, "\n", 1))
+    return "lints" not in tomllib.loads(WORKSPACE_LINTS.sub("", text, count=1))
 
 
 def basename(path):
@@ -258,14 +255,17 @@ def is_harness(path):
 def classify(base, head):
     """Split the changed paths into harness items and other items, each (path, kind)."""
     harness, other = [], []
-    for path, old_mode, new_mode, old_blob, new_blob in changed_entries(base, head):
+    entries = changed_entries(base, head)
+    # A deleted manifest can be the old name of a new one, so beside it no package counts as new.
+    may_be_new = not any(basename(path) == MANIFEST and new_mode == ABSENT_MODE for path, _, new_mode, _, _ in entries)
+    for path, old_mode, new_mode, old_blob, new_blob in entries:
         if SYMLINK_MODE in (old_mode, new_mode):
             harness.append((path, SYMLINK))
         elif is_harness(path):
             # The directory rule comes first: a Cargo.toml inside a harness directory is a
             # harness file as a whole, not split by table.
             harness.append((path, PATH))
-        elif basename(path) == MANIFEST and is_new_package(path, old_mode, new_mode, new_blob):
+        elif basename(path) == MANIFEST and may_be_new and is_new_package(path, old_mode, new_mode, new_blob):
             other.append((path, NEW_PACKAGE))
         elif basename(path) == MANIFEST:
             lints_or_profile, rest = manifest_parts(old_mode, new_mode, old_blob, new_blob)

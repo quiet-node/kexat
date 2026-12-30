@@ -358,6 +358,30 @@ class HarnessPathsTest(unittest.TestCase):
                 self.assertEqual(code, 1, output)
                 self.assertIn('harness: "crates/x/Cargo.toml"', output)
 
+    def test_new_crate_with_the_lint_lines_at_either_end_passes(self):
+        table = "[lints]\nworkspace = true\n"
+        for name, manifest in {
+            "no line end after the last line": NEW_CRATE.rstrip("\n"),
+            "at the start": table + NEW_CRATE.replace(table, ""),
+        }.items():
+            with self.subTest(name):
+                code, output = self.check({"crates/x/Cargo.toml": manifest, **SRC})
+                self.assertEqual(code, 0, output)
+
+    def test_new_crate_beside_a_deleted_manifest_is_harness(self):
+        """Git records no rename, so a manifest that goes away can be the old name of the new one."""
+        plain = NEW_CRATE.replace("[lints]\nworkspace = true\n", "")
+        base = self.repo.build(self.base, {"crates/x/Cargo.toml": plain})
+        head = self.repo.build(base, {"crates/x/Cargo.toml": None, "crates/y/Cargo.toml": NEW_CRATE, **SRC})
+        code, output = run_check(self.repo.root, base, head)
+        self.assertEqual(code, 1, output)
+
+    def test_new_manifest_that_is_a_symbolic_link_is_harness(self):
+        for target in ("../core/Cargo.toml", NEW_CRATE):
+            with self.subTest(target):
+                code, output = self.check({"crates/x/Cargo.toml": ("symlink", target), **SRC})
+                self.assertEqual(code, 1, output)
+
     def test_new_crate_inside_a_harness_directory_is_harness(self):
         code, output = self.check({".github/x/Cargo.toml": NEW_CRATE, **SRC})
         self.assertEqual(code, 1, output)
