@@ -4,6 +4,8 @@
 #![forbid(unsafe_code)]
 
 mod generation;
+#[cfg(test)]
+mod vectors;
 
 pub use generation::{
     GenerationNameError, LONGEST_GENERATION_NAME, generation_name, parse_generation_name,
