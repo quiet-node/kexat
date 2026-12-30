@@ -1291,6 +1291,16 @@
    "refused_by": "over_length_cap"
   },
   {
+   "name": "a login that has the form of an api_key in a row of type 1",
+   "row_type": 1,
+   "bytes": {
+    "rule": "A login with the name 'made-up record', no password, a username of 65,533 letters u and no seed.",
+    "size": 65560,
+    "sha256": "404b1441f096cd3250a326743e1ba9d473d3f41343d0cf5305f4f0e59d80a965"
+   },
+   "refused_by": "other_row_type"
+  },
+  {
    "name": "login: presence byte 0x02 of password and a username that is not valid UTF-8",
    "row_type": 3,
    "bytes": "01030000000e6d6164652d7570207265636f726402000000106d6164652d75702070617373776f7264010000000fc32864652e7570406578616d706c650100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",

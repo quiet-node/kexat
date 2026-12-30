@@ -196,6 +196,15 @@ def _add_two_faults(document: Document) -> None:
         lambda: decode(long, API_KEY), row_type=API_KEY,
         bytes=described("The bytes of the case 'api_key: a value one byte over its cap', then a byte 0x00.", long),
     )
+    # The presence bytes and the length of this login read as the length 65,536 of an api_key value that ends there.
+    both = LAYOUTS[LOGIN].build(LOGIN_VALUES | ABSENT | {"username": "u" * (FIELD_CAP - 3)})
+    if LAYOUTS[API_KEY].read(both[:1] + bytes([API_KEY]) + both[2:])["name"] != NAME:
+        raise AssertionError("the login does not have the form of an api_key")
+    document.refuse_call(
+        "a login that has the form of an api_key in a row of type 1", "other_row_type", lambda: decode(both, API_KEY),
+        row_type=API_KEY, bytes=described(
+            f"A login with the name '{NAME}', no password, a username of 65,533 letters u and no seed.", both),
+    )
     login = LAYOUTS[LOGIN].build(LOGIN_VALUES)
     at = 2 + 4 + len(NAME)
     wrong = login[:at] + b"\2" + login[at + 1 :].replace(b"made.up@", b"\xc3\x28de.up@")
