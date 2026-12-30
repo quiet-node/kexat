@@ -894,6 +894,8 @@ prepared
 with "PACKAGE=$work/whole.txt" run results 192.168.64.5
 [ "$status" -eq 0 ] && [ "$(find "$home/kexat-results" -type f | wc -l)" -eq 19 ] && diff -r -x F3-S3-output.txt "$work/whole" "$home/kexat-results" > /dev/null
 check "results fetches a whole package and writes each file of it, byte for byte" $?
+! grep -q '^No override run' "$work/said"
+check "results says nothing of a missing override run when the package holds one" $?
 [ "$(made)" = "$(listed r)" ]
 check "results makes exactly the calls that the test lists, one of them to the guest" $?
 prepared
@@ -1030,23 +1032,41 @@ unset CMP
 stopped 'not every file arrived whole.*first rename the folder'
 check "results stops when the files that it wrote are not those of the package" $?
 
-# Each file of a whole run, left out in turn: it is named, and no other.
-sed -n 's/^FILE //p' "$work/whole.txt" > "$work/expected"
-while read -r file; do
-    part="${file##*[-/]}"
-    case "$file" in *baseline*) mode=baseline ;; *fda*) mode=fda ;; *) mode=override ;; esac
-    case "$file" in
-        */01-*) text="the screen text of the setup" ;;
-        *-baseline-check.txt) text="a second screen text of the baseline check" ;;
-        kexat-screen/*) text="the screen text of the $mode ${part%.txt}" ;;
-        *) text="$part of the $mode run" ;;
-    esac
-    awk -v out="FILE $file" '/^(FILE |END$)/ { skip = ($0 == out) } !skip' "$work/whole.txt" > "$work/less.txt"
+# 0.1 ends after the fda run, so a package with no override file is whole.
+awk '/^(FILE |END$)/ { skip = /-override[-\/]/ } !skip' "$work/whole.txt" > "$work/short.txt"
+prepared
+with "PACKAGE=$work/short.txt" run results 192.168.64.5
+[ "$status" -eq 0 ] && grep -q 'every expected file is there' "$work/said" && grep -q '^No override run is in them' "$work/said" &&
+    [ ! -e "$home/kexat-results/kexat-spike-F3-S3/$stamp-override" ]
+check "results accepts a package with no override file, and says so" $?
+# Any file of an override run asks for all of them: its screen texts alone, or its run folder alone.
+for part in '-override-|missing: the screen text of the override probe' '-override[/]|missing: environment.txt of the override run'; do
+    awk -v part="${part%%|*}" '/^(FILE |END$)/ { skip = ($0 ~ part) } !skip' "$work/whole.txt" > "$work/less.txt"
     prepared
     with "PACKAGE=$work/less.txt" run results 192.168.64.5
-    stopped 'Keep the guest' && [ "$(grep '^missing: ' "$work/said")" = "missing: $text" ]
-    check "results names a missing file: $file" $?
-done < "$work/expected"
+    stopped 'Keep the guest' && grep -qx "${part#*|}" "$work/said"
+    check "results names what an override run lacks when the package holds only a part: ${part%%|*} left out" $?
+done
+
+# Each file of a package with and without an override run, left out in turn: it is named, and no other.
+for package in whole.txt short.txt; do
+    sed -n 's/^FILE //p' "$work/$package" > "$work/expected"
+    while read -r file; do
+        part="${file##*[-/]}"
+        case "$file" in *baseline*) mode=baseline ;; *fda*) mode=fda ;; *) mode=override ;; esac
+        case "$file" in
+            */01-*) text="the screen text of the setup" ;;
+            *-baseline-check.txt) text="a second screen text of the baseline check" ;;
+            kexat-screen/*) text="the screen text of the $mode ${part%.txt}" ;;
+            *) text="$part of the $mode run" ;;
+        esac
+        awk -v out="FILE $file" '/^(FILE |END$)/ { skip = ($0 == out) } !skip' "$work/$package" > "$work/less.txt"
+        prepared
+        with "PACKAGE=$work/less.txt" run results 192.168.64.5
+        stopped 'Keep the guest' && [ "$(grep '^missing: ' "$work/said")" = "missing: $text" ]
+        check "results names a missing file of $package: $file" $?
+    done < "$work/expected"
+done
 
 # ---- after ----
 fetched() { # a home as after a run whose results were taken away again

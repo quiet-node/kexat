@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -168,6 +169,39 @@ MACOS_JOB = f"""\
           TARGET: aarch64-apple-darwin
 {CRATES_RUN}"""
 
+RUST_JOB = """\
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+          - os: macos-26
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      CARGO_NET_OFFLINE: true
+    steps:
+      - uses: actions/checkout@PIN
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install --profile minimal --no-self-update
+      # A rustfmt settings file in the tree could switch the format check off.
+      - name: Check the format
+        run: |
+          found=$(git ls-files -- ':(icase)*rustfmt.toml')
+          if [ -n "$found" ]; then
+            echo "::error::The repository holds a rustfmt settings file, which could switch the format check off."
+            exit 1
+          fi
+          cargo fmt --all --check
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build
+        run: cargo build --workspace --locked
+      - name: Test
+        run: cargo test --workspace --locked"""
+
 
 def hermetic_env():
     """Return an environment that ignores the user's git configuration and hooks."""
@@ -187,6 +221,21 @@ def hermetic_env():
 
 
 ENV = hermetic_env()
+
+
+def lints_of_packages(root):
+    """Map the manifest of each member of the workspace at root to its [lints] table, or None without one.
+
+    Cargo names the members, so a package that joins as a path dependency counts, in any folder.
+    It runs outside the checkout, where rustup takes the installed toolchain and fetches none.
+    """
+    command = ["cargo", "metadata", "--no-deps", "--offline", "--format-version", "1", "--manifest-path", str(root.resolve() / "Cargo.toml")]
+    listed = subprocess.run(command, cwd=root.resolve().anchor, env=ENV, capture_output=True, check=True, timeout=60).stdout
+    manifests = sorted(Path(package["manifest_path"]) for package in json.loads(listed)["packages"])
+    return {
+        manifest.relative_to(root.resolve()).as_posix(): tomllib.loads(manifest.read_text(encoding="utf-8")).get("lints")
+        for manifest in manifests
+    }
 
 
 class Repo:
@@ -466,6 +515,78 @@ class HarnessTest(unittest.TestCase):
             job = re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job)
             with self.subTest(name):
                 self.assertEqual(job, expected)
+
+    def test_the_job_of_the_rust_checks_holds_these_lines_alone(self):
+        lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
+        job = re.split(r"\n  (?=[^\s#])", lines.split("\n  rust:\n")[1])[0]
+        self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), RUST_JOB)
+
+    def test_the_format_step_refuses_a_rustfmt_settings_file(self):
+        """The format step passes a clean tree and fails one that tracks a rustfmt settings file, or that git cannot list."""
+        step = HARNESS.read_text(encoding="utf-8").split("      - name: Check the format\n        run: |\n")[1].split("      - name:")[0]
+        script = "cargo() { :; }\n" + textwrap.dedent(step)
+        for name, repository, code in (
+            (None, True, 0),
+            ("rustfmt.toml", True, 1),
+            (".rustfmt.toml", True, 1),
+            ("crates/a/RustFmt.toml", True, 1),
+            (None, False, 128),
+        ):
+            with self.subTest(name, repository=repository), tempfile.TemporaryDirectory() as root:
+                if name:
+                    Path(root, name).parent.mkdir(parents=True, exist_ok=True)
+                    Path(root, name).write_text("disable_all_formatting = true\n", encoding="utf-8")
+                if repository:
+                    subprocess.run(["git", "init", "-q"], cwd=root, env=ENV, check=True)
+                    subprocess.run(["git", "add", "-A"], cwd=root, env=ENV, check=True)
+                result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=root, env=ENV, capture_output=True, timeout=60)
+                self.assertEqual(result.returncode, code, result.stderr)
+
+    def test_every_workspace_member_takes_the_workspace_lints(self):
+        """A package that does not inherit the levels of the root manifest would be linted without them."""
+        tables = lints_of_packages(HARNESS.parents[2])
+        self.assertIn("crates/kexat-types/Cargo.toml", tables)
+        for manifest, lints in tables.items():
+            with self.subTest(manifest):
+                self.assertEqual(lints, {"workspace": True})
+
+    def test_a_path_dependency_is_read_for_its_lints(self):
+        """A package that only a path dependency brings into the workspace is a member, wherever it sits."""
+        package = '[package]\nname = "{}"\n'
+        dependencies = '[dependencies]\nb = {{ path = "b" }}\nc = {{ path = "../../experiments/c" }}\n'
+        files = {
+            "Cargo.toml": '[workspace]\nmembers = ["crates/a"]\n[workspace.lints.rust]\n',
+            "crates/a/Cargo.toml": (package + dependencies + "[lints]\nworkspace = true\n").format("a"),
+            "crates/a/b/Cargo.toml": package.format("b"),
+            "experiments/c/Cargo.toml": package.format("c"),
+        }
+        with tempfile.TemporaryDirectory() as root:
+            for name, text in files.items():
+                source = Path(root, name).parent / "src"
+                source.mkdir(parents=True, exist_ok=True)
+                source.joinpath("lib.rs").touch()
+                Path(root, name).write_text(text, encoding="utf-8")
+            self.assertEqual(
+                lints_of_packages(Path(root)),
+                {"crates/a/Cargo.toml": {"workspace": True}, "crates/a/b/Cargo.toml": None, "experiments/c/Cargo.toml": None},
+            )
+
+    def test_the_lint_levels_and_the_freedom_of_test_code_are_these_alone(self):
+        """A level that is dropped or lowered, or a further freedom for test code, fails here."""
+        root = HARNESS.parents[2]
+        denied = (
+            "unwrap_used", "expect_used", "panic", "unreachable", "indexing_slicing", "string_slice",
+            "arithmetic_side_effects", "as_conversions", "print_stdout", "print_stderr",
+        )
+        forbidden = ("todo", "unimplemented", "dbg_macro", "allow_attributes", "allow_attributes_without_reason")
+        self.assertEqual(
+            tomllib.loads(root.joinpath("Cargo.toml").read_text(encoding="utf-8"))["workspace"]["lints"],
+            {"rust": {"unsafe_code": "forbid"}, "clippy": {**dict.fromkeys(denied, "deny"), **dict.fromkeys(forbidden, "forbid")}},
+        )
+        self.assertEqual(
+            tomllib.loads(root.joinpath("clippy.toml").read_text(encoding="utf-8")),
+            {f"allow-{call}-in-tests": True for call in ("unwrap", "expect", "panic", "indexing-slicing")},
+        )
 
     def test_the_lock_file_workflow_holds_these_lines_alone(self):
         comment, _, lines = LOCK_FILE.read_text(encoding="utf-8").partition("\n")

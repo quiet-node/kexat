@@ -242,12 +242,17 @@ packed() { # the names in the package
 }
 begins_with_check() { [ "$(head -n 2 "$CALLS")" = "ADMIN /bin/bash ./admin-verify.sh
 check" ]; }
-after() { # the modes that have run, with status 0, in a new home
+# README.md, step 11: the package of the fda run is renamed before a further run.
+keep_package() {
+    [ ! -e "$home/F3-S3-output.txt" ] || mv "$home/F3-S3-output.txt" "$home/F3-S3-output-fda.txt"
+}
+after() { # the modes that have run, with status 0, in a new home, and no package left
     new_home
     local mode
     for mode in "$@"; do
         run "$mode"
         [ "$status" -eq 0 ] || check "the preparation of a case: $mode" 1
+        keep_package
     done
 }
 
@@ -277,6 +282,12 @@ check "baseline makes no package" $?
 run fda
 [ "$status" -eq 0 ] && calls "${probe_calls/MODE/fda}"
 check "fda: probe, check, with the check of the run before" $?
+packed | grep -q -- '-fda/summary.txt$' && ! packed | grep -q override && grep -q '^PACKAGE: ' "$tmp/said.txt"
+check "the package after fda holds that run and no override run" $?
+run override
+[ "$status" -eq 1 ] && calls '' && grep -q 'guest.sh starts nothing.*first rename this one (README.md, steps 11 and 13)$' "$tmp/said.txt"
+check "override does not start beside the package of the fda run, and says to rename it" $?
+keep_package
 run override
 [ "$status" -eq 0 ] && calls "ADMIN -k
 ADMIN -n true
@@ -407,7 +418,7 @@ while IFS='|' read -r before fault mode words next; do
     after $before
     export_only "$fault" "$mode"
     run "$next"
-    refused "$mode run is $words: run guest.sh $mode again" && calls '' && run "$mode" && [ "$status" -eq 0 ] && run "$next" && [ "$status" -eq 0 ]
+    refused "$mode run is $words: run guest.sh $mode again" && calls '' && run "$mode" && [ "$status" -eq 0 ] && keep_package && run "$next" && [ "$status" -eq 0 ]
     check "$next does not follow a $mode with $fault after \"$before\", and $mode can be repeated" $?
 done <<'EOF'
 |GRANT=unproven|baseline|unproven|fda
@@ -485,7 +496,7 @@ refused 'did not finish' && run fda && [ "$status" -eq 0 ]
 check "a probe that was broken off without a FAIL can be repeated" $?
 after baseline
 export_only RESULT=INCONCLUSIVE fda
-[ "$status" -eq 0 ]
+[ "$status" -eq 0 ] && grep -q ':CLAUSE read  *INCONCLUSIVE' "$home/F3-S3-output.txt"
 check "an INCONCLUSIVE clause does not end the use of the guest" $?
 after baseline
 export_only CHECK=changed fda
@@ -504,7 +515,7 @@ export CHECK=changed
 export_only AWK_FAILS=1 baseline
 unset CHECK
 [ "$status" -eq 1 ] && ! grep -q '^PACKAGE: ' "$tmp/said.txt" && tail -n 1 "$tmp/said.txt" | grep -q '^REFUSED: .* is not whole: rename it, then run guest.sh package$' &&
-    [ "$(tail -n 1 "$CALLS")" = check ] && run baseline && [ "$status" -eq 1 ] && calls '' && tail -n 1 "$tmp/said.txt" | grep -q '^REFUSED: .*first rename this one, then run guest.sh package'
+    [ "$(tail -n 1 "$CALLS")" = check ] && run baseline && [ "$status" -eq 1 ] && calls '' && tail -n 1 "$tmp/said.txt" | grep -q '^REFUSED: .*first rename this one (README.md, steps 11 and 13)$'
 check "a package that is not whole is not reported as one" $?
 mv "$home/F3-S3-output.txt" "$home/first.txt" && run package
 [ "$status" -eq 0 ] && calls '' && [ "$(packed | wc -l)" -eq 2 ]
@@ -603,7 +614,7 @@ while IFS='|' read -r before mode setting ends tools; do
     check "$mode with $setting was tried with a failure of each tool that it calls:$used" $?
 done <<'EOF'
 |baseline|CHECK=intact|0|dirname grep tail tee
-baseline|fda|CHECK=intact|0|dirname grep tail tee
+baseline|fda|CHECK=intact|0|awk dirname grep tail tee
 baseline fda|override|CHECK=intact|0|awk dirname grep tail tee
 baseline|package|CHECK=intact|0|awk dirname
 baseline|fda|CHECK=late|1|dirname grep tail tee
@@ -626,6 +637,7 @@ late printed INTACT, but ended with status 1
 EOF
 : >"$home/kexat-screen/02-baseline-check.txt"
 run fda
+keep_package
 run override
 [ -f "$home/kexat-screen/02-baseline-check.txt" ] && [ ! -s "$home/kexat-screen/02-baseline-check.txt" ] && [ "$status" -eq 0 ] &&
     [ "$(packed | grep -c .)" -eq 18 ] && ! packed | grep -q '02-baseline-check' && grep -q '^LEFT OUT.*: kexat-screen/02-baseline-check.txt$' "$tmp/said.txt"
