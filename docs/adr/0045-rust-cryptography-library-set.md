@@ -704,13 +704,13 @@ Option 1 has more names on the list but fewer calls that can fail at the end of 
 
 **Security and operational implications.**
 
-No threat of the threat model and no claim of SEC section 11 changes. A lock keeps the pages out of swap while the buffer lives. It says nothing about copies elsewhere.
+No threat of the threat model and no claim of SEC section 11 changes. A lock is meant to keep the pages out of swap while the buffer lives. It does not cover the sleep image or copies elsewhere, and SEC section 11.1 rules out neither the swap file nor the sleep image.
 
 **Evidence.**
 
-- VERIFIED (published package `libc` 0.2.192, read on 2026-12-30): `src/unix/mod.rs` :98 (`rlimit`), :1306 (`mlock`), :1316 (`mmap`), :1328 (`munmap`); for macOS `src/unix/bsd/mod.rs` :625 (`setrlimit`) and `src/unix/bsd/apple/mod.rs` :2384, :2385, :2415, :2417, :2534, :2802 (the constants); for Linux the same names in `src/unix/linux_like/`. `src/lib.rs` :232 hands on `c_void` from `core::ffi`.
+- VERIFIED (published package `libc` 0.2.192, read on 2026-12-30): `src/unix/mod.rs` :98 (`rlimit` with its two fields), :1306 (`mlock`), :1316 (`mmap`), :1328 (`munmap`); for macOS `src/unix/bsd/mod.rs` :625 (`setrlimit`) and `src/unix/bsd/apple/mod.rs` :2384, :2385, :2415, :2417, :2534, :2802 (the constants); for Linux the same names in `src/unix/linux_like/`. `src/lib.rs` :232 hands on `c_void` from `core::ffi`.
 - VERIFIED (manual pages of macOS in Apple's published xnu source, read on 2026-12-30): `mlock` rounds the length up to whole pages, and `munmap` unlocks (`mlock(2)`); `mmap` reports an error with `MAP_FAILED`, refuses a length of zero, and takes -1 as the file descriptor of anonymous memory (`mmap(2)`); a user may lower the hard limit but not raise it again, and the limits also hold for each process that the program creates (`getrlimit(2)`).
-- VERIFIED (Linux man-pages 6.20, read on 2026-12-30): `munmap` removes a lock, locks do not stack, and a child process does not inherit them (`mlock(2)`); `MAP_ANON` is another name for `MAP_ANONYMOUS`, and portable code passes -1 and an offset of 0 with it (`mmap(2)`).
+- VERIFIED (Linux man-pages 6.20, read on 2026-12-30): `munmap` removes a lock, locks do not stack, a child process does not inherit them, and suspending the computer writes its memory to disk regardless of them (`mlock(2)`); `munmap` can fail for lack of memory (`mmap(2)`); `MAP_ANON` is another name for `MAP_ANONYMOUS`, and portable code passes -1 and an offset of 0 with it (`mmap(2)`).
 - UNVERIFIED: how much memory macOS lets a process of a role account lock. The manual page names a limit for the process and one for the system, and no number.
 
 **Decision.**
@@ -719,8 +719,8 @@ These two rows join the list in item 2 of the amendment of 2026-12-27, under all
 
 | Crate | Function | Items | Condition | What the function makes sure of |
 |---|---|---|---|---|
-| `kexat-sys` | Locked memory of the secret buffer | `libc::mmap`, `munmap`, `mlock`, `PROT_READ`, `PROT_WRITE`, `MAP_PRIVATE`, `MAP_ANON`, `MAP_FAILED` | none | It refuses a length of zero and one over its cap before any call. It asks for new memory only: a null address, -1 as the file descriptor, an offset of 0, and no flag or protection beyond the ones listed. It compares the result with `MAP_FAILED`, not with null. When `mlock` fails, it gives the memory back and returns an error, never an unlocked buffer. At the end it wipes first and calls `munmap` after that, with the address and length of the `mmap` call |
-| `kexat-sys` | No core dump | `libc::setrlimit`, `rlimit`, `RLIMIT_CORE` | none | It sets the soft and the hard limit to 0 and returns an error when the call fails. The program calls it before it holds a secret and does not go on after an error |
+| `kexat-sys` | Locked memory of the secret buffer | `libc::mmap`, `munmap`, `mlock`, `PROT_READ`, `PROT_WRITE`, `MAP_PRIVATE`, `MAP_ANON`, `MAP_FAILED` | none | It refuses a length of zero and one over its cap before any call. It asks for new memory only: a null address, -1 as the file descriptor, an offset of 0, and no flag or protection beyond the ones listed. It compares the result with `MAP_FAILED`, not with null. When `mlock` fails, it gives the memory back and returns an error, never an unlocked buffer. At the end it wipes first, by the function of the row "Drop of the secret buffer", and calls `munmap` after that, with the address and length of the `mmap` call. When `munmap` fails, the wiped memory stays where it is: the code does not panic and does not use it again |
+| `kexat-sys` | No core dump | `libc::setrlimit`, `rlimit` with its fields `rlim_cur` and `rlim_max`, `RLIMIT_CORE` | none | It sets the soft and the hard limit to 0 and returns an error when the call fails. The program calls it before it holds a secret and does not go on after an error |
 
 Three items are left out on purpose:
 
