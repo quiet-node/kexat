@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-09 (maintainers; PRD PD-51). Replaces CryptoKit in the core (ADR 0003 superseded by ADR 0044). The no-custom-cryptography rule (AGENTS.md section 3 rule 1) and the review gate of ADR 0042 stand. Open checks listed under Evidence must close before M1. Amended 2026-12-11 (see Amendment, passkey signing and the courier): the passkey signing algorithm is an open gap that needs its own allowlist ADR before use; the courier's TLS crates come with the client-choice ADR. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 accepted (PRD PD-93), keeping their pending conditions; accepted with them: the amendment of 2026-12-11 "passkey signing and the courier". Amended 2026-12-13 (see Amendment, scope of the rejection; Proposed with ADR 0057 and accepted only with it): a proposed scope reading, not a clerical one; the rejection of `aws-lc-rs` and `ring` applies to the core, the helper and the CLI, as the Decision says; the courier's TLS cryptography is admitted by ADR 0057; this set is unchanged. Amended 2026-12-22 (see Amendment, TOTP for 0.1; Proposed): admits `hmac` and `sha1` for HOTP inside TOTP in the core only (ADR 0059 item 11); SHA-1 serves no other purpose; the seed never leaves the vault (PD-109); this amendment needs the ADR 0042 review before the TOTP code is built. Amended 2026-12-22 (see Amendment, byte layout of the TOTP seed record; its content is Proposed): byte layout of the TOTP seed record for release 0.1. Amended 2026-12-22 (see Amendment, facts on `ring` and `aws-lc-rs`; Proposed with ADR 0057 and accepted only with it): a 2020 audit that covers `ring` is recorded; the rejection of `aws-lc-rs` and `ring` for the core, the helper and the CLI stands, and the set is unchanged. Amended 2026-12-22 (see Amendment, corrections to the TOTP amendment; Proposed): the hash crates need their own `zeroize` features and a stack wipe, the seed lengths deviate from the RFCs, no division on the truncated value, and the full transitive crate list; no allowlist change. Amended 2026-12-24 (see Amendment, where the SQLCipher source comes from; accepted 2026-12-24 with the ADR 0013 amendment "the SQLCipher version and its source crate"): the SQLCipher source comes from the crate `sqlcipher-src`, with CommonCrypto as its only provider; the set is unchanged. Amended 2026-12-26 (see Amendment, exact versions of the set and of all that it depends on; Proposed): one version and one checksum for each crate of the set and for the 127 packages that they depend on, the features that Kexat asks for, three younger versions with their reasons, two rows whose choice waits until 2027-01-10, what an admission covers, and conditions for every build with the set; PRD OQ-183 stays open. Amended 2026-12-27 (see Amendment, what Kexat's code may call; Proposed): in 0.1 only `kexat-crypto`, `kexat-sys`, `kexat-backup` and the program `kexat` may name a package of the set, one function for each use; the list of items they may use, what the check of the build at M1 has to show, and seven rules for calls of `cpufeatures`, `subtle`, `zeroize`, `libc` and `rusqlite` that nothing else catches; no version and no allowlist entry changes, and the wider use of `zeroize` is treated as an allowlist change, for the maintainers to accept. Amended 2026-12-27 (see the note on base32 text in the amendment on the TOTP seed record; Proposed): how an `otpauth` address is read. Amended 2026-12-30 (see Amendment, admission in groups; Proposed): the set is admitted in groups instead of all 140 packages at once; the first group holds the 23 packages that the vault needs, with `libc` 0.2.191 and with `hmac` for `hkdf` and the anchor MAC, which no longer waits for the TOTP amendments; `age`, `hpke`, `x25519-dalek`, `p256`, `ed25519-dalek` and `sha1` wait for later groups.
+Accepted 2026-12-09 (maintainers; PRD PD-51). Replaces CryptoKit in the core (ADR 0003 superseded by ADR 0044). The no-custom-cryptography rule (AGENTS.md section 3 rule 1) and the review gate of ADR 0042 stand. Open checks listed under Evidence must close before M1. Amended 2026-12-11 (see Amendment, passkey signing and the courier): the passkey signing algorithm is an open gap that needs its own allowlist ADR before use; the courier's TLS crates come with the client-choice ADR. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 accepted (PRD PD-93), keeping their pending conditions; accepted with them: the amendment of 2026-12-11 "passkey signing and the courier". Amended 2026-12-13 (see Amendment, scope of the rejection; Proposed with ADR 0057 and accepted only with it): a proposed scope reading, not a clerical one; the rejection of `aws-lc-rs` and `ring` applies to the core, the helper and the CLI, as the Decision says; the courier's TLS cryptography is admitted by ADR 0057; this set is unchanged. Amended 2026-12-22 (see Amendment, TOTP for 0.1; Proposed): admits `hmac` and `sha1` for HOTP inside TOTP in the core only (ADR 0059 item 11); SHA-1 serves no other purpose; the seed never leaves the vault (PD-109); this amendment needs the ADR 0042 review before the TOTP code is built. Amended 2026-12-22 (see Amendment, byte layout of the TOTP seed record; its content is Proposed): byte layout of the TOTP seed record for release 0.1. Amended 2026-12-22 (see Amendment, facts on `ring` and `aws-lc-rs`; Proposed with ADR 0057 and accepted only with it): a 2020 audit that covers `ring` is recorded; the rejection of `aws-lc-rs` and `ring` for the core, the helper and the CLI stands, and the set is unchanged. Amended 2026-12-22 (see Amendment, corrections to the TOTP amendment; Proposed): the hash crates need their own `zeroize` features and a stack wipe, the seed lengths deviate from the RFCs, no division on the truncated value, and the full transitive crate list; no allowlist change. Amended 2026-12-24 (see Amendment, where the SQLCipher source comes from; accepted 2026-12-24 with the ADR 0013 amendment "the SQLCipher version and its source crate"): the SQLCipher source comes from the crate `sqlcipher-src`, with CommonCrypto as its only provider; the set is unchanged. Amended 2026-12-26 (see Amendment, exact versions of the set and of all that it depends on; Proposed): one version and one checksum for each crate of the set and for the 127 packages that they depend on, the features that Kexat asks for, three younger versions with their reasons, two rows whose choice waits until 2027-01-10, what an admission covers, and conditions for every build with the set; PRD OQ-183 stays open. Amended 2026-12-27 (see Amendment, what Kexat's code may call; Proposed): in 0.1 only `kexat-crypto`, `kexat-sys`, `kexat-backup` and the program `kexat` may name a package of the set, one function for each use; the list of items they may use, what the check of the build at M1 has to show, and seven rules for calls of `cpufeatures`, `subtle`, `zeroize`, `libc` and `rusqlite` that nothing else catches; no version and no allowlist entry changes, and the wider use of `zeroize` is treated as an allowlist change, for the maintainers to accept. Amended 2026-12-27 (see the note on base32 text in the amendment on the TOTP seed record; Proposed): how an `otpauth` address is read. Amended 2026-12-30 (see Amendment, the AEAD of the value seal; accepted 2026-12-30, PRD PD-180): XChaCha20-Poly1305 with 24-byte nonces for the value seal, the K_val wrap and the inner slot D wrap; no package, version or feature changes. Amended 2026-12-30 (see Amendment, the clock range of a TOTP code; Proposed): every time from 1970 on that fits a u64 gives a code, and every other clock reading is refused with `clock_error`. Amended 2026-12-30 (see Amendment, the `libc` calls of the secret buffer; Proposed): the eleven items of `libc` that `kexat-sys` may use for locked memory and against core dumps; no version, no feature and no allowlist entry changes. Amended 2026-12-30 (see Amendment, admission in groups; Proposed): the set is admitted in groups instead of all 140 packages at once; the first group holds the 23 packages that the vault needs, with `libc` 0.2.191 and with `hmac` for `hkdf` and the anchor MAC, which no longer waits for the TOTP amendments; `age`, `hpke`, `x25519-dalek`, `p256`, `ed25519-dalek` and `sha1` wait for later groups.
 
 ## Date
 
@@ -677,6 +677,84 @@ No threat of the threat model and no claim of SEC section 11 changes.
 - Release 0.2, which needs rows for the approval signature and SSH.
 - Another crate of the list starts to ask `cpufeatures` for a feature that macOS has to answer.
 
+## Amendment (2026-12-30): the AEAD of the value seal (PD-180)
+
+PRD OQ-109 is answered (PRD PD-180, 2026-12-30): XChaCha20-Poly1305 with a fresh random 24-byte nonce from `getrandom`. It applies to the value seal, the K_val wrap and, in 0.2, the inner slot D wrap. The AEAD row of this ADR, item 7 of its TOTP amendment and item 1 of its amendment on the TOTP seed record are read with it. The type is `XChaCha20Poly1305` of the pinned `chacha20poly1305`. No package, version or feature changes, and HPKE and `age` keep their own ciphers. In the list of what Kexat's code may call (amendment of 2026-12-27, Proposed), the type that the ruling names is `XChaCha20Poly1305`; `ChaCha20Poly1305` is then not on the list. The bytes are in the ADR 0013 amendment of 2026-12-30.
+
+## Amendment (2026-12-30): the clock range of a TOTP code (Proposed)
+
+Item 5 of the amendment of 2026-12-22 on TOTP refuses a clock that is out of range and gives no number. This is the range.
+
+- **In range.** Every whole number of seconds since 1970-01-01 00:00:00 UTC from 0 to the largest u64. The time step is that number divided by the period of 30 or 60 seconds, rounded down. It is never larger than the number itself, so it always fits the 8-byte counter, and no step of the calculation can overflow.
+- **Whole seconds.** A reading with a fraction is rounded down, toward the past, before the check. Half a second before 1970 is then second -1 and out of range.
+- **Refused with `clock_error`.** A reading before 1970, a reading that failed, and a reading that does not fit a u64. No code is made and no time step is guessed.
+- **No smaller limit.** A clock that is wrong but in range gives a wrong code, which the website refuses. A limit such as a latest year would not find that error and could refuse a right clock.
+- **Vectors.** Second 0 and the largest u64, each with both periods, give a code. Tests with a test clock, not vectors: a reading one second before 1970, one half a second before 1970 and a failed reading are each refused, and no code leaves the core; a reading of 59.5 seconds gives the code of second 59.
+
+No construction, key or guard changes, and no security claim is added.
+
+## Amendment (2026-12-30): the `libc` calls of the secret buffer
+
+**Status.**
+
+Proposed. It adds two rows to the list of the amendment of 2026-12-27. Each of the two amendments is accepted on its own, and these rows allow nothing until both are accepted. It changes no version, no feature and no allowlist entry of `libc`.
+
+**Context and problem.**
+
+The list of the amendment of 2026-12-27 settles no item of `libc`, and an item that is not on the list may not be called. The secret buffer of `kexat-sys` has to lock its memory (AGENTS.md section 7.2), and a program that holds a secret has to switch core dumps off. Without these rows neither can be written.
+
+**Requirements and constraints.**
+
+- Only what the first code of the vault needs. Every other call of macOS still waits for its own amendment.
+- The same items work on macOS, where the product runs, and on Linux, where the T1 tests run.
+
+**Options considered.**
+
+1. **Pages of its own for each buffer, from `mmap`.** Chosen.
+2. **Memory of the Rust allocator, aligned to a page, with `mlock` and `munlock`.** It needs fewer items of `libc`. Rejected: the code would have to know the page size of each system, and a failed `munlock` would leave locked memory in the hands of the allocator.
+3. **`mlock` on ordinary heap memory.** Rejected: two secrets can share a page. On Linux one `munlock` ends every lock on that page, so the end of one buffer would unlock the other.
+
+**Trade-off analysis.**
+
+Option 1 has more names on the list but fewer calls that can fail at the end of a buffer: `munmap` gives the memory back and ends the lock in one step. The price is at least one page for each buffer, however short the secret is.
+
+**Security and operational implications.**
+
+No threat of the threat model and no claim of SEC section 11 changes. A lock is meant to keep the pages out of swap while the buffer lives. It does not cover the sleep image or copies elsewhere, and SEC section 11.1 rules out neither the swap file nor the sleep image. A child process that `fork` makes holds a copy of the memory without the lock until it starts its own program, and the wipe in the parent does not reach that copy; the list holds no `fork`. The core dump limit stops only the dump that the system writes. It does not stop a crash report, a debugger or root.
+
+**Evidence.**
+
+- VERIFIED (published packages `libc` 0.2.191 and 0.2.192, read on 2026-12-30): both hold every item, with the same values for macOS. The lines of 0.2.191: `src/unix/mod.rs` :98 (`rlimit` with its two fields), :1295 (`mlock`), :1305 (`mmap`), :1317 (`munmap`); for macOS `src/unix/bsd/mod.rs` :591 (`setrlimit`) and `src/unix/bsd/apple/mod.rs` :2353, :2354, :2384, :2386, :2503, :2771 (the constants); for Linux the same names in `src/unix/linux_like/`. `src/lib.rs` :232 hands on `c_void` from `core::ffi`.
+- VERIFIED (manual pages of macOS in Apple's published xnu source, read on 2026-12-30): `mlock` rounds the length up to whole pages, and `munmap` unlocks (`mlock(2)`); `mmap` reports an error with `MAP_FAILED`, refuses a length of zero, and takes -1 as the file descriptor of anonymous memory (`mmap(2)`); a user may lower the hard limit but not raise it again, and the limits also hold for each process that the program creates (`getrlimit(2)`).
+- VERIFIED (Linux man-pages 6.20, read on 2026-12-30): `munmap` removes a lock, locks do not stack, a child process does not inherit them, and the suspend mode of laptops and some desktop computers writes the memory to disk regardless of them (`mlock(2)`); `munmap` can fail for lack of memory (`mmap(2)`); `MAP_ANON` is another name for `MAP_ANONYMOUS`, and portable code passes -1 and an offset of 0 with it (`mmap(2)`); the limit for core dumps is not enforced for a dump that is piped to a program (`core(5)`).
+- UNVERIFIED: how much memory macOS lets a process of a role account lock. The manual page names a limit for the process and one for the system, and no number.
+
+**Decision.**
+
+These two rows join the list in item 2 of the amendment of 2026-12-27, under all of its rules. One point differs: the first row covers two functions, because `munmap` is needed when the constructor fails and in `Drop`. Its row "Calls of macOS" stays for every other call.
+
+| Crate | Function | Items | Condition | What the function makes sure of |
+|---|---|---|---|---|
+| `kexat-sys` | Locked memory of the secret buffer: its constructor and its `Drop` | `libc::mmap`, `munmap`, `mlock`, `PROT_READ`, `PROT_WRITE`, `MAP_PRIVATE`, `MAP_ANON`, `MAP_FAILED` | none | It refuses a length of zero and one over its cap before any call. It asks for new memory only: a null address, -1 as the file descriptor, an offset of 0, and no flag or protection beyond the ones listed. It compares the result with `MAP_FAILED`, not with null. It hands the memory out only after `mlock` has succeeded. When `mlock` fails, it gives the memory back and returns an error, never an unlocked buffer. At the end it first wipes the whole length that was asked for, used or not, by the function of the row "Drop of the secret buffer", and calls `munmap` after that, with the address and length of the `mmap` call. When `munmap` fails, the wiped memory stays where it is: the code does not panic and does not use it again |
+| `kexat-sys` | No core dump | `libc::setrlimit`, `rlimit` with its fields `rlim_cur` and `rlim_max`, `RLIMIT_CORE` | none | It sets the soft and the hard limit to 0 and returns an error when the call fails. Every Kexat program that can hold a secret calls it before it holds one, and does not go on after an error |
+
+Three items are left out on purpose:
+
+- **`munlock`**, because `munmap` ends the lock on both systems.
+- **`getrlimit`**, because `setrlimit` reports a failure itself. A test may read the limit back: tests are not bound by the list.
+- **`c_void`**, because `core::ffi::c_void` is the same type.
+
+**Consequences and accepted compromises.**
+
+- A program that Kexat starts inherits the limit of 0. With the default settings of macOS it writes no core dump there either.
+- On Linux the limit does not stop a core dump that the system pipes to a program. The product does not run there; the tests that do hold only made-up values.
+- When the system refuses to lock more memory, Kexat gets no buffer, and the operation that asked for it fails.
+
+**Revisit conditions.**
+
+- macOS refuses to lock the memory that the vault needs.
+- A new version of `libc`.
+
 ## Amendment (2026-12-30): admission in groups, and the first group
 
 **Status of this amendment: Proposed.** It changes what an admission of packages covers, so the maintainers accept it, together with the admission of the first group (AGENTS.md section 8). Because its subject is cryptography, a cryptography decision is recorded for it before the merge. It admits nothing by itself: the entries in `third_party/ALLOWLIST.md`, `deny.toml` and `supply-chain/` do.
@@ -736,7 +814,7 @@ The table is for `aarch64-apple-darwin`. "Key or secret" is the mark of item 6 o
 - VERIFIED: no version of the table is yanked, and each published package has the checksum of the table.
 - VERIFIED: neither RustSec (commit `55fbfd28`) nor OSV has an open notice for a version of the table.
 - VERIFIED: of the notices in the source repositories, one describes code of a version in the table: `block-buffer` 0.12.2 ([pull request 1642](https://github.com/RustCrypto/utils/pull/1642)). It does not reach Kexat (reading record), so 0.12.2 stays, for the reason that the amendment of 2026-12-26 gives for `hpke`: 0.12.3 was 12 days old on 2026-12-30. The other notices for `block-buffer`, `cmov`, `inout` and `sha2` are fixed in the versions of the table.
-- VERIFIED by reading: XChaCha20-Poly1305 is part of `chacha20poly1305` 0.11.0 without a feature of its own, so the table covers both ciphers of PRD OQ-109.
+- VERIFIED by reading: XChaCha20-Poly1305 is part of `chacha20poly1305` 0.11.0 without a feature of its own, so the table covers the cipher of PRD PD-180.
 - UNVERIFIED: that the group compiles and gives the right results. The first build and the known-answer vectors show that.
 
 **Consequences and accepted compromises.** The vault can be built while the questions on the backup, the update check and one-time codes are open. The maintainers are asked once for each group. A package that two groups share can gain features with the second one, so its reading may have to be extended then.
