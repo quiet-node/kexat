@@ -18,6 +18,7 @@ import totp
 import value_seal
 import version_payload
 import current_file
+import policy_digest
 from codec import Document
 
 FOLDER = Path(__file__).resolve().parent
@@ -30,6 +31,7 @@ MODULES = (
     value_seal,
     version_payload,
     current_file,
+    policy_digest,
 )
 
 
