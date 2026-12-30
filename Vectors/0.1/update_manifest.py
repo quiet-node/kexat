@@ -253,6 +253,7 @@ def _add_refused(document: Document) -> None:
         ("build 10 with one byte added", "manifest_trailing", good + b"\0"),
         ("name of build 11 for build 10", "manifest_name", pack(name=name_11)),
         ("name with one more byte at its end", "manifest_name", pack(name=file_name(10) + b"x")),
+        ("name with a zero byte at its end", "manifest_name", pack(name=file_name(10) + b"\0")),
         ("name with a leading zero", "manifest_name", pack(name=b"Kexat-010.pkg")),
         ("name in lower case", "manifest_name", pack(name=b"kexat-10.pkg")),
         ("name with 0xFF as its first byte", "manifest_name", pack(name=b"\xff" + file_name(10)[1:])),
