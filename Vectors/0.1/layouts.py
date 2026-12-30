@@ -14,6 +14,9 @@ import encoding_rules
 import key_schedule
 import key_file
 import anchor
+import archive
+import backup
+import restore
 import totp
 import log_entry
 from codec import Document
@@ -24,6 +27,9 @@ MODULES = (
     key_schedule,
     key_file,
     anchor,
+    archive,
+    backup,
+    restore,
     totp,
     log_entry,
 )

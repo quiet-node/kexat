@@ -1,0 +1,321 @@
+{
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
+ "sources": [
+  "ADR 0017, amendment of 2026-12-22 (the epoch of a restored vault)",
+  "ADR 0017, amendment of 2026-12-28 (a restore that finds more than one generation), items 1 and 2"
+ ],
+ "vectors": [
+  {
+   "name": "no marker",
+   "inputs": {
+    "chosen_backup": 3,
+    "generations_that_open": [
+     3
+    ],
+    "high_water_mark": 3,
+    "new_epochs_of_verified_markers": []
+   },
+   "base": 3,
+   "counted": [],
+   "restored_epoch": 4
+  },
+  {
+   "name": "the vault in force does not open and the mark cannot be read",
+   "inputs": {
+    "chosen_backup": 1,
+    "generations_that_open": [],
+    "high_water_mark": null,
+    "new_epochs_of_verified_markers": [
+     2
+    ]
+   },
+   "base": 1,
+   "counted": [
+    2
+   ],
+   "restored_epoch": 3
+  },
+  {
+   "name": "the mark is the highest",
+   "inputs": {
+    "chosen_backup": 2,
+    "generations_that_open": [
+     3
+    ],
+    "high_water_mark": 5,
+    "new_epochs_of_verified_markers": []
+   },
+   "base": 5,
+   "counted": [],
+   "restored_epoch": 6
+  },
+  {
+   "name": "more than one generation opens",
+   "inputs": {
+    "chosen_backup": 2,
+    "generations_that_open": [
+     3,
+     6,
+     4
+    ],
+    "high_water_mark": 5,
+    "new_epochs_of_verified_markers": []
+   },
+   "base": 6,
+   "counted": [],
+   "restored_epoch": 7
+  },
+  {
+   "name": "a marker at B + 1,024 counts",
+   "inputs": {
+    "chosen_backup": 3,
+    "generations_that_open": [
+     3
+    ],
+    "high_water_mark": 3,
+    "new_epochs_of_verified_markers": [
+     1027
+    ]
+   },
+   "base": 3,
+   "counted": [
+    1027
+   ],
+   "restored_epoch": 1028
+  },
+  {
+   "name": "a marker at B + 1,025 is left out",
+   "inputs": {
+    "chosen_backup": 3,
+    "generations_that_open": [
+     3
+    ],
+    "high_water_mark": 3,
+    "new_epochs_of_verified_markers": [
+     1028
+    ]
+   },
+   "base": 3,
+   "counted": [],
+   "restored_epoch": 4
+  },
+  {
+   "name": "a marker at the largest u64 is left out",
+   "inputs": {
+    "chosen_backup": 3,
+    "generations_that_open": [
+     3
+    ],
+    "high_water_mark": 3,
+    "new_epochs_of_verified_markers": [
+     18446744073709551615
+    ]
+   },
+   "base": 3,
+   "counted": [],
+   "restored_epoch": 4
+  },
+  {
+   "name": "one marker counts and one is left out",
+   "inputs": {
+    "chosen_backup": 3,
+    "generations_that_open": [
+     3
+    ],
+    "high_water_mark": 3,
+    "new_epochs_of_verified_markers": [
+     7,
+     18446744073709551615
+    ]
+   },
+   "base": 3,
+   "counted": [
+    7
+   ],
+   "restored_epoch": 8
+  },
+  {
+   "name": "B one below the largest u64",
+   "inputs": {
+    "chosen_backup": 3,
+    "generations_that_open": [
+     18446744073709551614
+    ],
+    "high_water_mark": 3,
+    "new_epochs_of_verified_markers": []
+   },
+   "base": 18446744073709551614,
+   "counted": [],
+   "restored_epoch": 18446744073709551615
+  },
+  {
+   "name": "B one below the largest u64, with a marker at the largest u64",
+   "inputs": {
+    "chosen_backup": 3,
+    "generations_that_open": [
+     18446744073709551614
+    ],
+    "high_water_mark": 3,
+    "new_epochs_of_verified_markers": [
+     18446744073709551615
+    ]
+   },
+   "base": 18446744073709551614,
+   "counted": [],
+   "restored_epoch": 18446744073709551615
+  },
+  {
+   "name": "B 1,025 below the largest u64, with a marker at its bound",
+   "inputs": {
+    "chosen_backup": 3,
+    "generations_that_open": [
+     18446744073709550590
+    ],
+    "high_water_mark": 3,
+    "new_epochs_of_verified_markers": [
+     18446744073709551614
+    ]
+   },
+   "base": 18446744073709550590,
+   "counted": [
+    18446744073709551614
+   ],
+   "restored_epoch": 18446744073709551615
+  },
+  {
+   "name": "rotation without a restore",
+   "inputs": {
+    "epoch": 3
+   },
+   "new_epoch": 4
+  },
+  {
+   "name": "both markers after a restore of a backup of an earlier epoch",
+   "inputs": {
+    "chosen_backup": {
+     "epoch": 2,
+     "log_count_carried_over": 4000
+    },
+    "vault_in_force": {
+     "epoch": 3,
+     "log_count_at_the_write_hold": 5310
+    }
+   },
+   "new_epoch": 4,
+   "markers": {
+    "chosen_backup": {
+     "k_name": "505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f",
+     "body": "epoch 2 superseded by 4 at log count 4000",
+     "bytes": "6261636b75702d737570657273656465642f763100808182838485868788898a8b8c8d8e8f00000000000000020000002965706f6368203220737570657273656465642062792034206174206c6f6720636f756e742034303030",
+     "file_name": "80818283-e2-superseded-812ad146bbdba9237447aa91cb337e1b.marker"
+    },
+    "vault_in_force": {
+     "k_name": "707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f",
+     "body": "epoch 3 superseded by 4 at log count 5310",
+     "bytes": "6261636b75702d737570657273656465642f763100808182838485868788898a8b8c8d8e8f00000000000000030000002965706f6368203320737570657273656465642062792034206174206c6f6720636f756e742035333130",
+     "file_name": "80818283-e3-superseded-e07bb9da76d9653126cccdd6b7c7db9e.marker"
+    }
+   }
+  },
+  {
+   "name": "both markers after a restore of a backup of a later epoch",
+   "inputs": {
+    "chosen_backup": {
+     "epoch": 5,
+     "log_count_carried_over": 9000
+    },
+    "vault_in_force": {
+     "epoch": 3,
+     "log_count_at_the_write_hold": 5310
+    }
+   },
+   "new_epoch": 6,
+   "markers": {
+    "chosen_backup": {
+     "k_name": "505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f",
+     "body": "epoch 5 superseded by 6 at log count 9000",
+     "bytes": "6261636b75702d737570657273656465642f763100808182838485868788898a8b8c8d8e8f00000000000000050000002965706f6368203520737570657273656465642062792036206174206c6f6720636f756e742039303030",
+     "file_name": "80818283-e5-superseded-5c85c50e22f4282ce8b3e649c6f15268.marker"
+    },
+    "vault_in_force": {
+     "k_name": "707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f",
+     "body": "epoch 3 superseded by 6 at log count 5310",
+     "bytes": "6261636b75702d737570657273656465642f763100808182838485868788898a8b8c8d8e8f00000000000000030000002965706f6368203320737570657273656465642062792036206174206c6f6720636f756e742035333130",
+     "file_name": "80818283-e3-superseded-7a71017be31c73c48c3371990a602dfb.marker"
+    }
+   }
+  }
+ ],
+ "refusals": [
+  {
+   "name": "restore: the chosen backup has the largest u64",
+   "inputs": {
+    "chosen_backup": 18446744073709551615,
+    "generations_that_open": [
+     3
+    ],
+    "high_water_mark": 3,
+    "new_epochs_of_verified_markers": []
+   },
+   "source_that_the_error_names": "the chosen backup",
+   "refused_by": "no_epoch_above"
+  },
+  {
+   "name": "restore: a generation that opens has the largest u64",
+   "inputs": {
+    "chosen_backup": 3,
+    "generations_that_open": [
+     18446744073709551615
+    ],
+    "high_water_mark": 3,
+    "new_epochs_of_verified_markers": []
+   },
+   "source_that_the_error_names": "a generation",
+   "refused_by": "no_epoch_above"
+  },
+  {
+   "name": "restore: the mark has the largest u64",
+   "inputs": {
+    "chosen_backup": 3,
+    "generations_that_open": [
+     3
+    ],
+    "high_water_mark": 18446744073709551615,
+    "new_epochs_of_verified_markers": []
+   },
+   "source_that_the_error_names": "the high-water mark",
+   "refused_by": "no_epoch_above"
+  },
+  {
+   "name": "rotation: the epoch is the largest u64",
+   "inputs": {
+    "epoch": 18446744073709551615
+   },
+   "refused_by": "no_epoch_above"
+  },
+  {
+   "name": "a backup name above the live epoch 3, tagged under a retired K_name, does not verify and adds nothing",
+   "inputs": {
+    "file_name": "80818283-e4-5310-20261230T000000Z-e0e1e2e3-4601013cbd0f9d469f32fd3241ca9273.age",
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "live_epoch": 3,
+    "current_k_name": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+    "retired_k_names": [
+     "b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+     "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf"
+    ]
+   },
+   "refused_by": "epoch_above_live"
+  }
+ ],
+ "checks": {
+  "no_epoch_above": "The epoch that counts is the largest u64, so there is none above it.",
+  "epoch_above_live": "The file name shows an epoch above the live one, so no key is tried."
+ },
+ "not_made": [
+  {
+   "name": "nothing is written after a refusal at the largest u64",
+   "reason": "It is a test of the core and has no bytes to compare."
+  }
+ ]
+}

@@ -1,0 +1,605 @@
+{
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
+ "sources": [
+  "ADR 0015, amendment of 2026-12-22 (byte layouts), items 7 to 9 and 11 with their notes of 2026-12-30",
+  "ADR 0016, amendment of 2026-12-13, rule 8 with its note of 2026-12-30"
+ ],
+ "vectors": [
+  {
+   "name": "snapshot",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "epoch": 3,
+    "log_count": 5310,
+    "time": 1798588800,
+    "log_head8": "e0e1e2e3"
+   },
+   "bytes": "6261636b75702d6e616d652f763100808182838485868788898a8b8c8d8e8f000000000000000300000000000014be000000006b344980e0e1e2e3",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "hmac": "351b62762036766f4cd9dc92233ef588ff3fa325b3f417fb6f93c00358e20393",
+   "tag": "351b62762036766f4cd9dc92233ef588",
+   "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588.age"
+  },
+  {
+   "name": "change delta with the same fields",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "epoch": 3,
+    "log_count": 5310,
+    "time": 1798588800,
+    "log_head8": "e0e1e2e3"
+   },
+   "bytes": "6261636b75702d6e616d652d64656c74612f763100808182838485868788898a8b8c8d8e8f000000000000000300000000000014be000000006b344980e0e1e2e3",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "hmac": "30d0c79a29fe3295de72557209a3314f886c226dfb2cb47f20602f0d33e92080",
+   "tag": "30d0c79a29fe3295de72557209a3314f",
+   "file_name": "80818283-e3-d5310-20261230T000000Z-e0e1e2e3-30d0c79a29fe3295de72557209a3314f.age"
+  },
+  {
+   "name": "log segment",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "segment_id": 7
+   },
+   "bytes": "6261636b75702d6e616d652d7365676d656e742f763100808182838485868788898a8b8c8d8e8f0000000000000007",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "hmac": "6588018d8c892ca4a672065ccbdee61cb76ee326d8e0f2e8ea5302703defcae0",
+   "tag": "6588018d8c892ca4a672065ccbdee61c",
+   "file_name": "80818283-s7-6588018d8c892ca4a672065ccbdee61c.age"
+  },
+  {
+   "name": "snapshot of an empty log, first second of 1970",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "epoch": 1,
+    "log_count": 0,
+    "time": 0,
+    "log_head8": "00000000"
+   },
+   "bytes": "6261636b75702d6e616d652f763100808182838485868788898a8b8c8d8e8f00000000000000010000000000000000000000000000000000000000",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "hmac": "e1b2cc05fd18676b356ae4945d48c468c7e06581ec4301d1e88d7750ff5750e0",
+   "tag": "e1b2cc05fd18676b356ae4945d48c468",
+   "file_name": "80818283-e1-0-19700101T000000Z-00000000-e1b2cc05fd18676b356ae4945d48c468.age"
+  },
+  {
+   "name": "longest snapshot name",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "epoch": 18446744073709551615,
+    "log_count": 18446744073709551615,
+    "time": 253402300799,
+    "log_head8": "ffffffff"
+   },
+   "bytes": "6261636b75702d6e616d652f763100808182838485868788898a8b8c8d8e8fffffffffffffffffffffffffffffffff0000003afff4417fffffffff",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "hmac": "8f3612bcf642e260833fd8e5b1ec0f35ee228d7331777d8d232df3c77dfae971",
+   "tag": "8f3612bcf642e260833fd8e5b1ec0f35",
+   "file_name": "80818283-e18446744073709551615-18446744073709551615-99991231T235959Z-ffffffff-8f3612bcf642e260833fd8e5b1ec0f35.age"
+  },
+  {
+   "name": "longest change delta name",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "epoch": 18446744073709551615,
+    "log_count": 18446744073709551615,
+    "time": 253402300799,
+    "log_head8": "ffffffff"
+   },
+   "bytes": "6261636b75702d6e616d652d64656c74612f763100808182838485868788898a8b8c8d8e8fffffffffffffffffffffffffffffffff0000003afff4417fffffffff",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "hmac": "5cc17db0f0bde07b9fa01aee239389a35997d2c16ae0757c7a62cd16c3a37de9",
+   "tag": "5cc17db0f0bde07b9fa01aee239389a3",
+   "file_name": "80818283-e18446744073709551615-d18446744073709551615-99991231T235959Z-ffffffff-5cc17db0f0bde07b9fa01aee239389a3.age"
+  },
+  {
+   "name": "longest log segment name",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "segment_id": 18446744073709551615
+   },
+   "bytes": "6261636b75702d6e616d652d7365676d656e742f763100808182838485868788898a8b8c8d8e8fffffffffffffffff",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "hmac": "34c79f1cf8e29122543289b88fa57ee9efce831b242c2f28e9955a86a76ecba4",
+   "tag": "34c79f1cf8e29122543289b88fa57ee9",
+   "file_name": "80818283-s18446744073709551615-34c79f1cf8e29122543289b88fa57ee9.age"
+  },
+  {
+   "name": "vault id whose first 4 bytes are zero",
+   "inputs": {
+    "vault_id": "000000008485868788898a8b8c8d8e8f",
+    "epoch": 3,
+    "log_count": 5310,
+    "time": 1798588800,
+    "log_head8": "e0e1e2e3"
+   },
+   "bytes": "6261636b75702d6e616d652f763100000000008485868788898a8b8c8d8e8f000000000000000300000000000014be000000006b344980e0e1e2e3",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "hmac": "d4afa457b4c856aa7cc52c4afb621f42dbe3c5d6331dd414c6ed72238dfd5ed7",
+   "tag": "d4afa457b4c856aa7cc52c4afb621f42",
+   "file_name": "00000000-e3-5310-20261230T000000Z-e0e1e2e3-d4afa457b4c856aa7cc52c4afb621f42.age"
+  },
+  {
+   "name": "re-parse pair: epoch 1 and log count 23",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "epoch": 1,
+    "log_count": 23,
+    "time": 1798588800,
+    "log_head8": "e0e1e2e3"
+   },
+   "bytes": "6261636b75702d6e616d652f763100808182838485868788898a8b8c8d8e8f00000000000000010000000000000017000000006b344980e0e1e2e3",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "hmac": "29e31313f07294e5387b71230491a9063629883a935d204d3ddb68c4bc0297df",
+   "tag": "29e31313f07294e5387b71230491a906",
+   "file_name": "80818283-e1-23-20261230T000000Z-e0e1e2e3-29e31313f07294e5387b71230491a906.age"
+  },
+  {
+   "name": "re-parse pair: epoch 12 and log count 3",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "epoch": 12,
+    "log_count": 3,
+    "time": 1798588800,
+    "log_head8": "e0e1e2e3"
+   },
+   "bytes": "6261636b75702d6e616d652f763100808182838485868788898a8b8c8d8e8f000000000000000c0000000000000003000000006b344980e0e1e2e3",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "hmac": "52a6bb107296a888f02a7be39edb5d795e53d9a943cd4a0613e32e4aaab6a679",
+   "tag": "52a6bb107296a888f02a7be39edb5d79",
+   "file_name": "80818283-e12-3-20261230T000000Z-e0e1e2e3-52a6bb107296a888f02a7be39edb5d79.age"
+  },
+  {
+   "name": "keys of the verifier in the cases below",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "live_epoch": 3,
+    "current_k_name": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+    "retired_k_names": [
+     "b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+     "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf"
+    ]
+   }
+  },
+  {
+   "name": "verified: snapshot of the live epoch",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588.age"
+   },
+   "fields": {
+    "kind": "snapshot",
+    "vid8": "80818283",
+    "epoch": 3,
+    "log_count": 5310,
+    "time": 1798588800,
+    "log_head8": "e0e1e2e3"
+   }
+  },
+  {
+   "name": "verified: change delta of the live epoch",
+   "inputs": {
+    "file_name": "80818283-e3-d5310-20261230T000000Z-e0e1e2e3-30d0c79a29fe3295de72557209a3314f.age"
+   },
+   "fields": {
+    "kind": "delta",
+    "vid8": "80818283",
+    "epoch": 3,
+    "log_count": 5310,
+    "time": 1798588800,
+    "log_head8": "e0e1e2e3"
+   }
+  },
+  {
+   "name": "verified: snapshot of a lower epoch under the first retired K_name",
+   "inputs": {
+    "file_name": "80818283-e2-5310-20261230T000000Z-e0e1e2e3-773f9018dc089fa74aadf22a9ba11040.age"
+   },
+   "fields": {
+    "kind": "snapshot",
+    "vid8": "80818283",
+    "epoch": 2,
+    "log_count": 5310,
+    "time": 1798588800,
+    "log_head8": "e0e1e2e3"
+   }
+  },
+  {
+   "name": "verified: snapshot of a lower epoch under the second retired K_name",
+   "inputs": {
+    "file_name": "80818283-e2-5310-20261230T000000Z-e0e1e2e3-d94709aecfd656ab7f2ddabddd52a250.age"
+   },
+   "fields": {
+    "kind": "snapshot",
+    "vid8": "80818283",
+    "epoch": 2,
+    "log_count": 5310,
+    "time": 1798588800,
+    "log_head8": "e0e1e2e3"
+   }
+  },
+  {
+   "name": "verified: segment under the current K_name",
+   "inputs": {
+    "file_name": "80818283-s7-6588018d8c892ca4a672065ccbdee61c.age"
+   },
+   "fields": {
+    "kind": "segment",
+    "vid8": "80818283",
+    "segment_id": 7
+   }
+  },
+  {
+   "name": "verified: segment under the first retired K_name",
+   "inputs": {
+    "file_name": "80818283-s7-2adf0b45e26202841355df545f0a65ba.age"
+   },
+   "fields": {
+    "kind": "segment",
+    "vid8": "80818283",
+    "segment_id": 7
+   }
+  },
+  {
+   "name": "verified: segment under the second retired K_name",
+   "inputs": {
+    "file_name": "80818283-s7-dcd8710a959784d902ce028f8e641f85.age"
+   },
+   "fields": {
+    "kind": "segment",
+    "vid8": "80818283",
+    "segment_id": 7
+   }
+  },
+  {
+   "name": "verified: conflict suffix 1",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588 1.age"
+   },
+   "fields": {
+    "kind": "snapshot",
+    "vid8": "80818283",
+    "epoch": 3,
+    "log_count": 5310,
+    "time": 1798588800,
+    "log_head8": "e0e1e2e3"
+   }
+  },
+  {
+   "name": "verified: conflict suffix 2",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588 2.age"
+   },
+   "fields": {
+    "kind": "snapshot",
+    "vid8": "80818283",
+    "epoch": 3,
+    "log_count": 5310,
+    "time": 1798588800,
+    "log_head8": "e0e1e2e3"
+   }
+  },
+  {
+   "name": "verified: conflict suffix 999",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588 999.age"
+   },
+   "fields": {
+    "kind": "snapshot",
+    "vid8": "80818283",
+    "epoch": 3,
+    "log_count": 5310,
+    "time": 1798588800,
+    "log_head8": "e0e1e2e3"
+   }
+  }
+ ],
+ "refusals": [
+  {
+   "name": "tag input: epoch 0",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "epoch": 0,
+    "log_count": 5310,
+    "time": 1798588800,
+    "log_head8": "e0e1e2e3"
+   },
+   "bytes": "6261636b75702d6e616d652f763100808182838485868788898a8b8c8d8e8f000000000000000000000000000014be000000006b344980e0e1e2e3",
+   "refused_by": "out_of_range"
+  },
+  {
+   "name": "tag input: segment id 0",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "segment_id": 0
+   },
+   "bytes": "6261636b75702d6e616d652d7365676d656e742f763100808182838485868788898a8b8c8d8e8f0000000000000000",
+   "refused_by": "out_of_range"
+  },
+  {
+   "name": "tag input: a time after the year 9999",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "epoch": 3,
+    "log_count": 5310,
+    "time": 253402300800,
+    "log_head8": "e0e1e2e3"
+   },
+   "bytes": "6261636b75702d6e616d652f763100808182838485868788898a8b8c8d8e8f000000000000000300000000000014be0000003afff44180e0e1e2e3",
+   "refused_by": "out_of_range"
+  },
+  {
+   "name": "tag input: a snapshot with a vault id of zero bytes",
+   "inputs": {
+    "vault_id": "00000000000000000000000000000000",
+    "epoch": 3,
+    "log_count": 5310,
+    "time": 1798588800,
+    "log_head8": "e0e1e2e3"
+   },
+   "bytes": "6261636b75702d6e616d652f76310000000000000000000000000000000000000000000000000300000000000014be000000006b344980e0e1e2e3",
+   "refused_by": "zero_identifier"
+  },
+  {
+   "name": "tag input: a delta with a vault id of zero bytes",
+   "inputs": {
+    "vault_id": "00000000000000000000000000000000",
+    "epoch": 3,
+    "log_count": 5310,
+    "time": 1798588800,
+    "log_head8": "e0e1e2e3"
+   },
+   "bytes": "6261636b75702d6e616d652d64656c74612f76310000000000000000000000000000000000000000000000000300000000000014be000000006b344980e0e1e2e3",
+   "refused_by": "zero_identifier"
+  },
+  {
+   "name": "tag input: a segment with a vault id of zero bytes",
+   "inputs": {
+    "vault_id": "00000000000000000000000000000000",
+    "segment_id": 7
+   },
+   "bytes": "6261636b75702d6e616d652d7365676d656e742f763100000000000000000000000000000000000000000000000007",
+   "refused_by": "zero_identifier"
+  },
+  {
+   "name": "renamed snapshot: another log count",
+   "inputs": {
+    "file_name": "80818283-e3-5311-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588.age"
+   },
+   "refused_by": "tag_mismatch"
+  },
+  {
+   "name": "renamed change delta: another log count",
+   "inputs": {
+    "file_name": "80818283-e3-d5311-20261230T000000Z-e0e1e2e3-30d0c79a29fe3295de72557209a3314f.age"
+   },
+   "refused_by": "tag_mismatch"
+  },
+  {
+   "name": "renamed segment: another segment id",
+   "inputs": {
+    "file_name": "80818283-s8-6588018d8c892ca4a672065ccbdee61c.age"
+   },
+   "refused_by": "tag_mismatch"
+  },
+  {
+   "name": "change delta with its d removed",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-30d0c79a29fe3295de72557209a3314f.age"
+   },
+   "refused_by": "tag_mismatch"
+  },
+  {
+   "name": "another vault with the same first 4 bytes of its id",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-c68f5b39871cb87ee72bdc914bbca359.age"
+   },
+   "refused_by": "tag_mismatch"
+  },
+  {
+   "name": "another vault",
+   "inputs": {
+    "file_name": "90919293-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588.age"
+   },
+   "refused_by": "other_vault"
+  },
+  {
+   "name": "live epoch, tagged under a retired K_name",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-9f82964f8c75a772b7bc21b46d967621.age"
+   },
+   "refused_by": "tag_mismatch"
+  },
+  {
+   "name": "live epoch, change delta tagged under a retired K_name",
+   "inputs": {
+    "file_name": "80818283-e3-d5310-20261230T000000Z-e0e1e2e3-82957766656b1e61825162b964ad4ade.age"
+   },
+   "refused_by": "tag_mismatch"
+  },
+  {
+   "name": "lower epoch, tagged under the current K_name",
+   "inputs": {
+    "file_name": "80818283-e2-5310-20261230T000000Z-e0e1e2e3-5a6c48d3fc452e3e848ca8896a5cb62a.age"
+   },
+   "refused_by": "tag_mismatch"
+  },
+  {
+   "name": "higher epoch, tagged under the current K_name",
+   "inputs": {
+    "file_name": "80818283-e4-5310-20261230T000000Z-e0e1e2e3-7a6a85e9c9ebbc883be03801094e5278.age"
+   },
+   "refused_by": "epoch_above_live"
+  },
+  {
+   "name": "epoch with a leading zero",
+   "inputs": {
+    "file_name": "80818283-e03-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "log count with a leading zero",
+   "inputs": {
+    "file_name": "80818283-e3-05310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "log count with a digit outside ASCII",
+   "inputs": {
+    "file_name": "80818283-e3-531\u0660-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "segment id with a leading zero",
+   "inputs": {
+    "file_name": "80818283-s07-6588018d8c892ca4a672065ccbdee61c.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "epoch 0, tagged as 0 under a retired K_name",
+   "inputs": {
+    "file_name": "80818283-e0-5310-20261230T000000Z-e0e1e2e3-62e3b1cf3225817f2bfb3d1adafc00d4.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "segment id 0, tagged as 0",
+   "inputs": {
+    "file_name": "80818283-s0-f150b658f0ad863f39a38774ed3f6765.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "log count one over the largest u64, tagged as 0",
+   "inputs": {
+    "file_name": "80818283-e3-18446744073709551616-20261230T000000Z-e0e1e2e3-e5e2c4c007e5911ad67f7d7d97d79c71.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "log count of 21 digits, tagged as its low 64 bits",
+   "inputs": {
+    "file_name": "80818283-e3-100000000000000000000-20261230T000000Z-e0e1e2e3-053e305aef5d3244f2f117d5cf886f19.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "upper-case hexadecimal in the log head",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-E0E1E2E3-351b62762036766f4cd9dc92233ef588.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "upper-case hexadecimal in the tag",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351B62762036766F4CD9DC92233EF588.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "30 February, tagged as 2 March",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20260230T000000Z-e0e1e2e3-5fd7b8d366201d1bee907d4850172ab0.age"
+   },
+   "refused_by": "name_time"
+  },
+  {
+   "name": "second 60, tagged as the next minute",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000060Z-e0e1e2e3-0c7b95218810035540336d4f73f7c06d.age"
+   },
+   "refused_by": "name_time"
+  },
+  {
+   "name": "hour 24, tagged as the next day",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T240000Z-e0e1e2e3-df76746e1124993796173db84ab25dc7.age"
+   },
+   "refused_by": "name_time"
+  },
+  {
+   "name": "a second before 1970, tagged as 2^64 - 1",
+   "inputs": {
+    "file_name": "80818283-e3-5310-19691231T235959Z-e0e1e2e3-a44f34b8fcadaa478879e76f89c5af4d.age"
+   },
+   "refused_by": "name_time"
+  },
+  {
+   "name": "the time with lower-case letters",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230t000000z-e0e1e2e3-351b62762036766f4cd9dc92233ef588.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "conflict suffix 0",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588 0.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "conflict suffix 02",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588 02.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "conflict suffix 1000",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588 1000.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "conflict suffix (1)",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588 (1).age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "conflict suffix after two spaces",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588  1.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "conflict suffix after the extension",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588.age 1"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "two conflict suffixes",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588 1 2.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "a line feed at the end",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef588.age\n"
+   },
+   "refused_by": "name_form"
+  }
+ ],
+ "checks": {
+  "out_of_range": "The integer is outside the range of its field.",
+  "zero_identifier": "The identifier is 16 zero bytes, which the core never issues.",
+  "name_form": "The file name is not the canonical spelling of any backup name.",
+  "name_time": "The time in the file name is no date and time from 1970 to 9999.",
+  "other_vault": "The file name shows another vault id.",
+  "epoch_above_live": "The file name shows an epoch above the live one, so no key is tried.",
+  "tag_mismatch": "The tag does not match under any key that the rule for the shown epoch allows."
+ },
+ "not_made": []
+}
