@@ -1,0 +1,269 @@
+{
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
+ "sources": [
+  "ADR 0045, amendment of 2026-12-22 (byte layout of the TOTP seed record), items 1 to 3"
+ ],
+ "vectors": [
+  {
+   "name": "HMAC-SHA-1, 6 digits, 30 seconds",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+  },
+  {
+   "name": "HMAC-SHA-256",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 2,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010206000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+  },
+  {
+   "name": "HMAC-SHA-512",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 3,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010306000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+  },
+  {
+   "name": "7 digits",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 7,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010107000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+  },
+  {
+   "name": "8 digits",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 8,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010108000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354"
+  },
+  {
+   "name": "60 seconds",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 60,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010106000000000000003c000000144142434445464748494a4b4c4d4e4f5051525354"
+  },
+  {
+   "name": "a seed of 10 bytes",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a"
+   },
+   "bytes": "010106000000000000001e0000000a4142434445464748494a"
+  },
+  {
+   "name": "a seed of 64 bytes",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80"
+   },
+   "bytes": "010106000000000000001e000000404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80"
+  }
+ ],
+ "refusals": [
+  {
+   "name": "record version 0",
+   "inputs": {
+    "record_version": 0,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "000106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "record version 2",
+   "inputs": {
+    "record_version": 2,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "020106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "algorithm 0",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 0,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010006000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "algorithm 4",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 4,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010406000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "5 digits",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 5,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010105000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "9 digits",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 9,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010109000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "period 0",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 0,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "0101060000000000000000000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "period"
+  },
+  {
+   "name": "period 31",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 31,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010106000000000000001f000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "period"
+  },
+  {
+   "name": "period 2^64 - 1",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 18446744073709551615,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354"
+   },
+   "bytes": "010106ffffffffffffffff000000144142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "period"
+  },
+  {
+   "name": "a seed of 9 bytes",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "414243444546474849"
+   },
+   "bytes": "010106000000000000001e00000009414243444546474849",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "a seed of 65 bytes",
+   "inputs": {
+    "record_version": 1,
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f8081"
+   },
+   "bytes": "010106000000000000001e000000414142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f8081",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "a length one more than the bytes present",
+   "bytes": "010106000000000000001e000000154142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "a length one less than the bytes present",
+   "bytes": "010106000000000000001e000000134142434445464748494a4b4c4d4e4f5051525354",
+   "refused_by": "trailing_bytes"
+  },
+  {
+   "name": "an empty input",
+   "bytes": "",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "a record of 14 bytes",
+   "bytes": "010106000000000000001e000000",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "14 bytes with record version 2, too short before any field is read",
+   "bytes": "020106000000000000001e000000",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "a seed length over the cap with no seed byte after it",
+   "bytes": "010106000000000000001e00000041",
+   "refused_by": "over_length_cap"
+  }
+ ],
+ "checks": {
+  "truncated": "The bytes end before the field does.",
+  "trailing_bytes": "Bytes are left over after the last field.",
+  "bad_enumeration": "The value is not in the table of its field.",
+  "over_length_cap": "The length is over the cap of its field.",
+  "under_length_minimum": "The length is under the minimum of its field.",
+  "period": "The period is neither 30 nor 60 seconds."
+ },
+ "not_made": []
+}
