@@ -1942,4 +1942,4 @@ Accepted by the maintainers (PRD PD-174). It records the owner's decision in cha
 
 **Status of this amendment: Accepted** by the owner's decision in chat on 2026-12-30, which is the maintainers' approval of its substance (PRD PD-176, PD-129). It takes effect with the merge of the pull request that adds it.
 
-Item 6 of the amendment of 2026-12-29 names two things that come before the first real secret, beside the postponed rows. There is a third: every package that handles a key or a secret has a recorded review, and an exemption does not count as one. Item 6 of the ADR 0044 amendment of 2026-12-30 holds the rule and says which packages it means. Everything else in the order stays.
+Item 6 of the amendment of 2026-12-29 names two things that come before the first real secret, beside the postponed rows. There is a third: the reviews of all packages that handle a key or a secret are on record. An exemption is not enough for such a package. Item 6 of the ADR 0044 amendment of 2026-12-30 holds the rule and says which packages it means. Everything else in the order stays.

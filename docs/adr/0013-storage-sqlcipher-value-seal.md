@@ -772,14 +772,14 @@ With these features no crate of the table is a procedural macro, and none depend
 
 **Status of this amendment: Accepted** by the owner's decision in chat on 2026-12-30, which is the maintainers' approval of its substance (PRD PD-176, PD-129). It takes effect with the merge of the pull request that adds it.
 
-**Context.** Item 5 of the amendment "conditions and checks for the SQLCipher pin" lets every CI build check make the comparison of `vendor/` itself, on the tree that it then builds, and counts no earlier pass. ADR 0054 (amendment of 2026-12-30, the package check) puts the comparison into one job that comes before all jobs that compile, and leaves it out when a pull request changes no package path.
+**Context.** Item 5 of the amendment "conditions and checks for the SQLCipher pin" lets every CI build check make the comparison of `vendor/` itself, on the tree that it then builds, and counts no earlier pass. ADR 0054 (amendment of 2026-12-30, the package check) puts the comparison into one job that comes before all jobs that compile, and leaves it out for a pull request without a changed package path.
 
 **Decision.** For every CI run except a release run, this replaces the words of item 5 on when and where the files are compared:
 
 1. **Once for each run.** The package check compares the files. The jobs that compile wait for it and check out the same commit, so they build the files that it compared. In a scheduled or manual run no step is left out.
-2. **When it may be left out.** On a pull request that changes no package path of ADR 0054, the files in `vendor/`, the lockfiles and the settings that decide the result are those of `main`, where every push makes the comparison.
+2. **When it may be left out.** On a pull request without a change in the package paths of ADR 0054, the files in `vendor/`, the lockfiles and the settings that decide the result are those of `main`, where every push makes the comparison.
 3. **Releases.** A release run still makes the comparison itself, on the tree that it builds, before Cargo compiles anything. No earlier pass counts there.
 
 **What stays.** Everything that item 5 and its correction of 2026-12-25 ask of the comparison, and the other conditions of items 5 and 6. The condition on the recorded hashes of `rusqlite`, `libsqlite3-sys` and `sqlcipher-src` and on the list of packages that are never built is no part of the package check: neither `cargo vendor` nor `diff` knows it. It stays a check of its own before Cargo compiles anything, in every CI build check and every release run, and it exists before one of the three packages is admitted.
 
-**What is given up.** If `main` itself fails the comparison, a pull request that changes no package path does not show it and its jobs compile. The failed run on `main` shows it.
+**What is given up.** If `main` itself fails the comparison, a pull request without a changed package path does not show it, and its jobs compile. The failed run on `main` shows it.
