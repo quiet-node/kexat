@@ -36,7 +36,6 @@
 /.gitignore
 /Cargo.lock
 /docs/research/
-/crates/kexat-wire/
 /crates/kexat-log/
 /crates/kexat-ipc/
 /crates/kexat-mcp/
@@ -72,6 +71,7 @@
 
 # S3 crates.
 /crates/kexat-types/ @quiet-node
+/crates/kexat-wire/ @quiet-node
 /crates/kexat-statement/ @quiet-node
 /crates/kexat-policy/ @quiet-node
 /crates/kexat-parsers/ @quiet-node
