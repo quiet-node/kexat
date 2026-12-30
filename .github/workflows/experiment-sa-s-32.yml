@@ -1,0 +1,95 @@
+# The experiment SA/S-32 (IMPLEMENTATION_PLAN section 2) on the three hosted macOS labels, under the conditions of a hosted run in the ADR 0042 amendment of 2026-12-28. Its programs and actions are those of the ADR 0054 amendment of 2026-12-29.
+# It is started by hand only and takes no input. The maintainers say yes to the row before its first run (condition 3).
+name: experiment-sa-s-32
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# No access to the cache in either direction (condition 4). No job sets more.
+cache-mode: none
+
+jobs:
+  # Items (1) to (3).
+  items:
+    strategy:
+      fail-fast: false
+      matrix:
+        label:
+          - macos-15
+          - macos-26
+          - xcode-27
+    runs-on: ${{ matrix.label }}
+    timeout-minutes: 15
+    steps:
+      # Condition 1.
+      - name: Check the repository, the ref and the macOS version
+        env:
+          LABEL: ${{ matrix.label }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+          REF: ${{ github.ref }}
+        run: |
+          version="$(sw_vers -productVersion)"
+          case "$LABEL" in
+            macos-15) major=15 ;;
+            macos-26) major=26 ;;
+            xcode-27) major=27 ;;
+            *) major=none ;;
+          esac
+          [ "$VISIBILITY" = public ] && [ "$REF" = refs/heads/main ] && [ "${version%%.*}" = "$major" ] ||
+            { echo "::error::Refused: visibility $VISIBILITY, ref $REF, macOS $version on the label $LABEL."; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Only the system folders, so that each program is the one of macOS and not one that the image adds.
+      - name: Run items (1) to (3)
+        run: PATH=/usr/bin:/bin:/usr/sbin:/sbin bash experiments/SA-S-32/run.sh
+
+  # Item (4), in a job of its own. A green job is no pass: the report says how the item is judged.
+  cache-write:
+    strategy:
+      fail-fast: false
+      matrix:
+        label:
+          - macos-15
+          - macos-26
+          - xcode-27
+    runs-on: ${{ matrix.label }}
+    timeout-minutes: 10
+    steps:
+      # Condition 1.
+      - name: Check the repository, the ref and the macOS version
+        env:
+          LABEL: ${{ matrix.label }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+          REF: ${{ github.ref }}
+        run: |
+          version="$(sw_vers -productVersion)"
+          case "$LABEL" in
+            macos-15) major=15 ;;
+            macos-26) major=26 ;;
+            xcode-27) major=27 ;;
+            *) major=none ;;
+          esac
+          [ "$VISIBILITY" = public ] && [ "$REF" = refs/heads/main ] && [ "${version%%.*}" = "$major" ] ||
+            { echo "::error::Refused: visibility $VISIBILITY, ref $REF, macOS $version on the label $LABEL."; exit 1; }
+
+      # The row and the recording rule ask for the state of the machine of this job too.
+      - name: Record the state of the machine
+        run: |
+          sw_vers
+          csrutil status
+          fdesetup status
+
+      - name: Make a harmless file
+        run: echo 'a harmless value of SA/S-32' > sa-s-32.txt
+
+      # This version does not read ACTIONS_CACHE_MODE, so the call reaches the service, which is meant to refuse it.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: sa-s-32.txt
+          key: sa-s-32-${{ github.run_number }}-${{ github.run_attempt }}-${{ matrix.label }}
