@@ -1,0 +1,54 @@
+"""Say whether a change holds only documents, so that the macOS leg of the Rust checks may be left out.
+
+Usage: docs_only.py BASE HEAD, both full commit hashes. Prints "docs_only=true" or "docs_only=false", as a line for GITHUB_OUTPUT, and exits 0. Whatever cannot be read or is not expected gives false, so the leg runs.
+"""
+
+import re
+import subprocess
+import sys
+
+# The documents, besides the Markdown files under docs/. Nothing that a build or a test reads belongs here.
+ROOT_DOCUMENTS = frozenset({b"README.md", b"CONTRIBUTING.md", b"SECURITY.md"})
+# The modes of a side of a change that a document may have: absent, or a plain file. A link, an executable or a submodule is not one.
+PLAIN_MODES = frozenset({b"000000", b"100644"})
+COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+def is_document(path: bytes) -> bool:
+    """Return whether a path of the repository is on the list of documents."""
+    return path in ROOT_DOCUMENTS or (path.startswith(b"docs/") and path.endswith(b".md"))
+
+
+def docs_only(diff: bytes) -> bool:
+    """Return whether every entry of a `git diff --raw -z --no-renames` output is a plain document; an empty diff is not one."""
+    fields = diff.split(b"\0")
+    if fields.pop() != b"" or not fields or len(fields) % 2:
+        return False
+    for meta, path in zip(fields[::2], fields[1::2]):
+        parts = meta.split()
+        if len(parts) != 5 or parts[0][1:] not in PLAIN_MODES or parts[1] not in PLAIN_MODES or not is_document(path):
+            return False
+    return True
+
+
+def changed_only_documents(base: str, head: str) -> bool:
+    """Return whether what head changed since it left base is only documents; false when git cannot say."""
+    if not (COMMIT.fullmatch(base) and COMMIT.fullmatch(head)):
+        return False
+    # Without renames, both paths of a rename are judged. Submodules count whatever the settings of the repository say.
+    command = ["git", "diff", "--raw", "-z", "--no-renames", "--ignore-submodules=none", f"{base}...{head}", "--"]
+    try:
+        return docs_only(subprocess.run(command, capture_output=True, check=True, timeout=120).stdout)
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def main(argv: list[str]) -> int:
+    """Print the answer for the two commits named on the command line."""
+    answer = len(argv) == 3 and changed_only_documents(argv[1], argv[2])
+    print(f"docs_only={'true' if answer else 'false'}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
