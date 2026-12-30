@@ -227,9 +227,10 @@ def lints_of_packages(root):
     """Map the manifest of each member of the workspace at root to its [lints] table, or None without one.
 
     Cargo names the members, so a package that joins as a path dependency counts, in any folder.
+    It runs outside the checkout, where rustup takes the installed toolchain and fetches none.
     """
-    command = ["cargo", "metadata", "--no-deps", "--offline", "--format-version", "1"]
-    listed = subprocess.run(command, cwd=root, env=ENV, capture_output=True, check=True, timeout=600).stdout
+    command = ["cargo", "metadata", "--no-deps", "--offline", "--format-version", "1", "--manifest-path", str(root.resolve() / "Cargo.toml")]
+    listed = subprocess.run(command, cwd=root.resolve().anchor, env=ENV, capture_output=True, check=True, timeout=60).stdout
     manifests = sorted(Path(package["manifest_path"]) for package in json.loads(listed)["packages"])
     return {
         manifest.relative_to(root.resolve()).as_posix(): tomllib.loads(manifest.read_text(encoding="utf-8")).get("lints")
