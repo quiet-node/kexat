@@ -169,14 +169,28 @@ MACOS_JOB = f"""\
           TARGET: aarch64-apple-darwin
 {CRATES_RUN}"""
 
+DOCUMENTS_STEP = """\
+        id: docs
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ steps.range.outputs.base }}
+          HEAD: ${{ steps.range.outputs.head }}
+        run: |
+          script=.github/scripts/docs_only.py
+          if [ "$EVENT" = pull_request ] && git cat-file -e "$BASE:$script" 2>/dev/null; then
+            git cat-file blob "$BASE:$script" > "$RUNNER_TEMP/docs_only.py"
+            python3 -I "$RUNNER_TEMP/docs_only.py" "$BASE" "$HEAD" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi"""
+
 RUST_JOB = """\
+    needs: [range]
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-          - os: macos-26
-            macos: 26
+        # Only an answer that reads true, in any letter case, leaves the macOS leg out.
+        include: ${{ fromJSON(needs.range.outputs.docs_only == 'true' && '[{"os":"ubuntu-24.04"}]' || '[{"os":"ubuntu-24.04"},{"os":"macos-26","macos":26}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
@@ -581,6 +595,46 @@ class HarnessTest(unittest.TestCase):
                 with self.subTest(change):
                     result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=folder, env={**ENV, **admitted, **change}, capture_output=True, timeout=60)
                     self.assertEqual(result.returncode == 0, passes, result.stdout + result.stderr)
+
+    def test_the_documents_step_runs_the_rule_of_the_base_commit(self):
+        """The step takes docs_only.py from the base commit, so a head that changes it is judged by the old rule; a push, or a base without the script, leaves nothing out."""
+        text = HARNESS.read_text(encoding="utf-8")
+        self.assertIn("    outputs:\n      base: ${{ steps.range.outputs.base }}\n      head: ${{ steps.range.outputs.head }}\n      docs_only: ${{ steps.docs.outputs.docs_only }}\n    steps:\n", text)
+        step = text.split("      - name: Say whether the change is documents only\n")[1].split("\n\n")[0]
+        self.assertEqual(step, DOCUMENTS_STEP)
+        script = textwrap.dedent(step.split("        run: |\n")[1])
+        rule = HARNESS.parents[1] / "scripts/docs_only.py"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder, "repository")
+            root.mkdir()
+
+            def commit(files):
+                """Write the files, commit them and return the commit."""
+                for name, content in files.items():
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(content, encoding="utf-8")
+                for args in (("add", "-A"), ("commit", "-q", "-m", "change")):
+                    subprocess.run(["git", *args], cwd=root, env=ENV, check=True)
+                return subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, env=ENV, check=True, capture_output=True, text=True).stdout.strip()
+
+            subprocess.run(["git", "init", "-q"], cwd=root, env=ENV, check=True)
+            without = commit({"docs/a.md": "a\n"})
+            with_rule = commit({".github/scripts/docs_only.py": rule.read_text(encoding="utf-8")})
+            documents = commit({"docs/a.md": "b\n"})
+            widened = commit({".github/scripts/docs_only.py": 'print("docs_only=true")\n'})
+            for name, event, base, head, answer in (
+                ("documents", "pull_request", with_rule, documents, "true"),
+                ("a head that widens the rule", "pull_request", documents, widened, "false"),
+                ("a base without the script", "pull_request", without, documents, "false"),
+                ("a push", "push", with_rule, documents, "false"),
+            ):
+                with self.subTest(name):
+                    output = Path(folder, "output")
+                    output.write_text("", encoding="utf-8")
+                    env = {**ENV, "EVENT": event, "BASE": base, "HEAD": head, "RUNNER_TEMP": folder, "GITHUB_OUTPUT": str(output)}
+                    subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=root, env=env, check=True, capture_output=True, timeout=60)
+                    self.assertEqual(output.read_text(encoding="utf-8"), f"docs_only={answer}\n")
 
     def test_the_format_step_refuses_a_settings_file_that_switches_a_check_off(self):
         """The format step passes a tree with the root clippy.toml alone and fails one that tracks any other settings file of rustfmt or clippy, or that git cannot list."""
