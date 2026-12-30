@@ -456,10 +456,9 @@ DELTA = Member("delta", _mac_layout("backup-delta/v1"), (
     ("previous_head", hexadecimal(64)),
     ("log_head", entry_hash),
     ("time", counter(0, TIME_MAX)),
-    ("extends_tag", hexadecimal(32)),
     ("database_sha256", hexadecimal(64)),
     ("schema_version", counter(1)),
-), 525)
+), 476)
 
 SEGMENT = Member("segment", _mac_layout("backup-segment/v1"), (
     ("format_version", version("1")),
@@ -527,41 +526,48 @@ def verify_file(kind: Member, file: BackupFile) -> dict[str, str]:
 
 
 @dataclass(frozen=True)
-class Extended:
-    """The file that a delta extends: its kind, the values of its verified JSON member, and the schema of its chain."""
+class Reached:
+    """What a restore has reached: the snapshot's vault, epoch and schema, and the last log entry with its hash."""
 
-    kind: str
     vault_id: str
     epoch: int
-    log_count: int
-    time: int
-    log_head: str
     schema_version: int
+    log_count: int
+    log_head: str
 
-    def tag(self, key: bytes = KEYS.current) -> str:
-        """Return the name tag, computed from the values and not read from a file name."""
-        return tag_of(NAME_LAYOUTS[self.kind], key, {
-            "vault_id": self.vault_id, "epoch": self.epoch, "log_count": self.log_count, "time": self.time,
-            "log_head8": self.log_head[:8],
-        }).hex()
-
-    def check(self, delta: dict[str, str]) -> None:
-        """Refuse a delta that does not go on from this file, the last one applied."""
+    def check(self, delta: dict[str, str], hashes: dict[int, str]) -> None:
+        """Refuse a delta that does not fit. `hashes` holds the hash of each log entry of the delta by its number."""
+        first, last = int(delta["first_seq"]), int(delta["last_seq"])
+        link = delta["previous_head"] if first == self.log_count + 1 else hashes.get(self.log_count)
         for differs, check in (
-            (delta["extends_tag"] != self.tag(), "extends_other_tag"),
-            (int(delta["first_seq"]) != self.log_count + 1, "not_the_next_entry"),
+            (delta["vault_id"] != self.vault_id, "other_vault"),
+            (int(delta["epoch"]) != self.epoch, "other_epoch"),
             (int(delta["schema_version"]) != self.schema_version, "schema_differs"),
-            (delta["vault_id"] != self.vault_id, "extends_other_vault"),
-            (int(delta["epoch"]) != self.epoch, "extends_other_epoch"),
-            (delta["previous_head"] != self.log_head, "extends_other_head"),
+            (first > self.log_count + 1, "entries_missing"),
+            (last <= self.log_count, "nothing_new"),
+            (link != self.log_head, "other_log"),
         ):
             if differs:
                 raise Refused(check)
 
+    def after(self, delta: dict[str, str]) -> "Reached":
+        """Return what is reached once the delta is applied."""
+        return replace(self, log_count=int(delta["last_seq"]), log_head=delta["log_head"])
 
-SNAPSHOT_BEFORE = Extended(
-    "snapshot", VAULT_ID.hex(), KEYS.live_epoch, 5300, START_OF_DAY - 60, SECOND_HEAD.hex(), schema_version=1
-)
+
+SNAPSHOT = Reached(VAULT_ID.hex(), KEYS.live_epoch, 1, 5300, SECOND_HEAD.hex())
+
+
+def applied_order(snapshot: Reached, deltas: list[tuple[dict[str, str], dict[int, str]]]) -> list[int]:
+    """Return the places of the deltas that a restore applies: always the one that fits and ends last."""
+    reached, order = snapshot, []
+    while fitting := [
+        place for place, (delta, hashes) in enumerate(deltas)
+        if refusal_of(lambda: reached.check(delta, hashes)) is None
+    ]:
+        order.append(max(fitting, key=lambda place: int(deltas[place][0]["last_seq"])))
+        reached = reached.after(deltas[order[-1]][0])
+    return order
 
 
 MAC_CHECKS = {
@@ -575,12 +581,12 @@ MAC_CHECKS = {
     "sequence_order": "first_seq is greater than last_seq.",
     "name_differs": "The file name does not show the values of the member.",
     "database_digest": "The database member does not have the SHA-256 that the JSON member states.",
-    "not_the_next_entry": "first_seq is not one more than the log count of the extended file.",
-    "schema_differs": "The schema version is not that of the snapshot at the start of the chain.",
-    "extends_other_vault": "The vault id is not that of the extended file.",
-    "extends_other_epoch": "The epoch is not that of the extended file.",
-    "extends_other_head": "previous_head is not the log_head of the extended file.",
-    "extends_other_tag": "extends_tag is not the name tag of the last file applied.",
+    "other_vault": "The vault id is not that of the snapshot.",
+    "other_epoch": "The epoch is not that of the snapshot.",
+    "schema_differs": "The schema version is not that of the snapshot.",
+    "entries_missing": "first_seq is more than one above the log count that the restore has reached.",
+    "nothing_new": "last_seq is not above the log count that the restore has reached.",
+    "other_log": "The log of the delta does not hold the entry that the restore has reached.",
 }
 
 
@@ -592,7 +598,7 @@ def _good_file(kind: Member) -> BackupFile:
         name = build_name("delta", KEYS.current, snapshot_values())
         values = common | {
             "first_seq": "5301", "last_seq": "5310", "previous_head": SECOND_HEAD.hex(), "log_head": LOG_HEAD.hex(),
-            "time": str(START_OF_DAY), "extends_tag": SNAPSHOT_BEFORE.tag(), "database_sha256": sha256(database).hex(),
+            "time": str(START_OF_DAY), "database_sha256": sha256(database).hex(),
             "schema_version": "1",
         }
     else:
@@ -728,8 +734,12 @@ def _add_file_refusals(document: Document, kind: Member, good: BackupFile) -> No
     other_name = '"segment_id":"8"' if kind is SEGMENT else '"epoch":"2"'
     refuse("a member that differs from the file name is found before a changed database", "name_differs", replace(
         edited('"segment_id":"7"' if kind is SEGMENT else epoch, other_name), database=changed_database))
+    if kind is DELTA:
+        at = f'"time":"{START_OF_DAY}",'
+        refuse("the field extends_tag, which the format had before", "json_form",
+               edited(at, f'{at}"extends_tag":"{made_up(0x20, 16).hex()}",'))
     values = kind.read(good.member)
-    for name in ("previous_head", "log_head", "extends_tag", "database_sha256"):
+    for name in ("previous_head", "log_head", "database_sha256"):
         if name in values:
             refuse(f"{name} two characters short", "hex_form",
                    edited(f'"{name}":"{values[name]}"', f'"{name}":"{values[name][:-2]}"'))
@@ -752,63 +762,79 @@ def _add_file_refusals(document: Document, kind: Member, good: BackupFile) -> No
 
 
 def _add_chain(document: Document, values: dict[str, str]) -> None:
-    """Add deltas that fit the file they extend and, for each compared value, one that does not."""
-    delta_before = Extended("delta", VAULT_ID.hex(), KEYS.live_epoch, 5310, START_OF_DAY, LOG_HEAD.hex(), 1)
-    second = values | {"first_seq": "5311", "last_seq": "5320", "previous_head": LOG_HEAD.hex(),
-                       "log_head": made_up(0x40, HASH_SIZE).hex(), "extends_tag": delta_before.tag()}
+    """Add deltas that fit what a restore has reached, those that do not, and the order in which they are applied."""
+    def log_hash(number: int) -> str:
+        """Return the made-up hash of a log entry."""
+        known = {5300: SECOND_HEAD, 5310: LOG_HEAD}
+        return known.get(number, sha256(f"made-up log entry {number}".encode())).hex()
 
-    def shown(extended: Extended, delta: dict[str, str]) -> dict[str, Any]:
-        """Return the parts that show one case."""
-        return {"extended_file": asdict(extended), "k_name": KEYS.current.hex(), "json": DELTA.write(delta).decode()}
+    def delta(first: int, last: int, **changed: str) -> dict[str, str]:
+        """Return the fields of a delta over the log entries from first to last."""
+        return values | {"first_seq": str(first), "last_seq": str(last), "previous_head": log_hash(first - 1),
+                         "log_head": log_hash(last)} | changed
 
-    empty = replace(SNAPSHOT_BEFORE, log_count=0, log_head=bytes(HASH_SIZE).hex())
-    first = values | {"first_seq": "1", "last_seq": "10", "previous_head": empty.log_head, "extends_tag": empty.tag()}
-    for name, extended, delta in (
-        ("a delta that extends a snapshot", SNAPSHOT_BEFORE, values),
-        ("a delta that extends a delta", delta_before, second),
-        ("the first delta on a snapshot of an empty log", empty, first),
+    def shown(reached: Reached, fields: dict[str, str], entry: str | None) -> dict[str, Any]:
+        """Return the parts that show one case. The entry is the one of the delta with the number reached, if any."""
+        return {"reached": asdict(reached), "json": DELTA.write(fields).decode(), "hash_of_the_entry_reached": entry}
+
+    empty = replace(SNAPSHOT, log_count=0, log_head=bytes(HASH_SIZE).hex())
+    shorter = SNAPSHOT.after(delta(5301, 5305))
+    for name, reached, fields in (
+        ("a delta that starts after the snapshot", SNAPSHOT, delta(5301, 5310)),
+        ("a delta of one entry", SNAPSHOT, delta(5301, 5301)),
+        ("a delta that starts below the snapshot and goes on after it", SNAPSHOT, delta(5296, 5310)),
+        ("a delta that starts at the last entry of the snapshot", SNAPSHOT, delta(5300, 5310)),
+        ("the longer of two deltas with one start, after the shorter one was applied", shorter, delta(5301, 5310)),
+        ("a delta after a delta", SNAPSHOT.after(delta(5301, 5310)), delta(5311, 5320)),
+        ("the first delta on a snapshot of an empty log", empty, delta(1, 10, previous_head=empty.log_head)),
     ):
-        extended.check(delta)
-        document.record(f"delta chain: {name}", inputs=shown(extended, delta), tag=extended.tag())
+        entry = log_hash(reached.log_count) if int(fields["first_seq"]) <= reached.log_count else None
+        reached.check(fields, {reached.log_count: entry} if entry else {})
+        after = reached.after(fields)
+        document.record(f"delta chain: {name}", inputs=shown(reached, fields, entry),
+                        reached_after={"log_count": after.log_count, "log_head": after.log_head})
     other_vault = (VAULT_ID[:4] + made_up(0x01, 12)).hex()
-    for name, check, changed in (
-        ("first_seq repeats an entry of the extended file", "not_the_next_entry", {"first_seq": "5300"}),
-        ("first_seq leaves one entry out", "not_the_next_entry", {"first_seq": "5302"}),
-        ("a schema version above that of the snapshot", "schema_differs", {"schema_version": "2"}),
-        ("another vault id with the same first 4 bytes", "extends_other_vault", {"vault_id": other_vault}),
-        ("an epoch above that of the snapshot", "extends_other_epoch", {"epoch": "4"}),
-        ("an epoch below that of the snapshot", "extends_other_epoch", {"epoch": "2"}),
-        ("another previous_head", "extends_other_head", {"previous_head": bytes(HASH_SIZE).hex()}),
-        ("extends_tag of a change delta with the same values", "extends_other_tag",
-         {"extends_tag": replace(SNAPSHOT_BEFORE, kind="delta").tag()}),
-        ("extends_tag under a retired K_name", "extends_other_tag",
-         {"extends_tag": SNAPSHOT_BEFORE.tag(KEYS.retired[0])}),
-        ("extends_tag under a K_name that the snapshot does not hold", "extends_other_tag",
-         {"extends_tag": SNAPSHOT_BEFORE.tag(made_up(0xF0, HASH_SIZE))}),
+    other_hash = made_up(0x90, HASH_SIZE).hex()
+    for name, check, fields, entry in (
+        ("a delta that leaves one entry out", "entries_missing", delta(5302, 5310), None),
+        ("a delta that ends at the entry reached", "nothing_new", delta(5296, 5300), log_hash(5300)),
+        ("a delta that ends below the entry reached", "nothing_new", delta(5291, 5299), None),
+        ("another previous_head", "other_log", delta(5301, 5310, previous_head=other_hash), None),
+        ("a delta that starts lower, whose entry reached has another hash", "other_log", delta(5296, 5310), other_hash),
+        ("a delta that starts lower, whose previous_head is the head reached", "other_log",
+         delta(5296, 5310, previous_head=log_hash(5300)), other_hash),
+        ("a schema version above that of the snapshot", "schema_differs", delta(5301, 5310, schema_version="2"), None),
+        ("another vault id with the same first 4 bytes", "other_vault", delta(5301, 5310, vault_id=other_vault), None),
+        ("an epoch above that of the snapshot", "other_epoch", delta(5301, 5310, epoch="4"), None),
+        ("an epoch below that of the snapshot", "other_epoch", delta(5301, 5310, epoch="2"), None),
     ):
-        delta = values | changed
         document.refuse_call(
-            f"delta chain: {name}", check, lambda: SNAPSHOT_BEFORE.check(delta), inputs=shown(SNAPSHOT_BEFORE, delta)
+            f"delta chain: {name}", check, lambda: SNAPSHOT.check(fields, {5300: entry} if entry else {}),
+            inputs=shown(SNAPSHOT, fields, entry),
         )
-    migrated = replace(SNAPSHOT_BEFORE, schema_version=2)
+    migrated = replace(SNAPSHOT, schema_version=2)
     document.refuse_call(
-        "delta chain: a schema version below that of the snapshot", "schema_differs", lambda: migrated.check(values),
-        inputs=shown(migrated, values),
+        "delta chain: a schema version below that of the snapshot", "schema_differs",
+        lambda: migrated.check(values, {}), inputs=shown(migrated, values, None),
     )
-    document.refuse_call(
-        "delta chain: a second delta of the snapshot after another one has been applied", "extends_other_tag",
-        lambda: delta_before.check(values), inputs=shown(delta_before, values),
-    )
-    stray = values | {"extends_tag": replace(SNAPSHOT_BEFORE, kind="delta").tag()}
-    for title, offered in (("first", [stray, values]), ("last", [values, stray])):
-        fits = [refusal_of(lambda: SNAPSHOT_BEFORE.check(delta)) is None for delta in offered]
-        if fits != [delta is values for delta in offered]:
-            raise AssertionError("the wrong delta is applied")
+    for name, ranges, expected in (
+        ("the longer of two deltas with one start", [(5301, 5305), (5301, 5310)], [1]),
+        ("the longer of two deltas with one start, offered first", [(5301, 5310), (5301, 5305)], [0]),
+        ("the shorter delta and the one after it, the longer one missing", [(5301, 5305), (5306, 5312)], [0, 1]),
+        ("a delta over the end of the longest one", [(5301, 5310), (5306, 5320), (5301, 5305)], [0, 1]),
+        ("a delta missing in the middle", [(5301, 5305), (5311, 5320)], [0]),
+        ("no delta that fits", [(5302, 5310)], []),
+    ):
+        order = applied_order(
+            SNAPSHOT, [(delta(*span), {number: log_hash(number) for number in range(span[0], span[1] + 1)})
+                       for span in ranges])
+        if order != expected:
+            raise AssertionError(f"{name}: applied {order}")
         document.record(
-            f"delta chain: two deltas offered, the {title} one names no file of the chain",
-            inputs={"extended_file": asdict(SNAPSHOT_BEFORE), "k_name": KEYS.current.hex(),
-                    "json": [DELTA.write(delta).decode() for delta in offered]},
-            applied=fits,
+            f"delta order: {name}",
+            inputs={"log_count_of_the_snapshot": SNAPSHOT.log_count,
+                    "first_seq_and_last_seq": [list(span) for span in ranges]},
+            applied=order,
         )
 
 
@@ -817,6 +843,7 @@ def _macs() -> Document:
     document = Document(
         "backup-macs",
         ["ADR 0015, amendment of 2026-12-22 (byte layouts), items 3 to 6 and 12 with its notes of 2026-12-30",
+         "ADR 0015, amendment of 2026-12-30 (how a restore applies change deltas), points 3 to 5 and 8",
          "ADR 0016, amendment of 2026-12-13, rule 8 with its note of 2026-12-30"],
         MAC_CHECKS,
         text_form=False,
