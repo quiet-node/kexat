@@ -202,7 +202,10 @@ def _add_refusals(document: Document) -> None:
                                  lambda: encode(changed, row_type), row_type=row_type, inputs=changed)
             _add_refused(document, f"{title}: item type {item_type}", "item_type",
                          bytes([1, item_type]) + good[2:], row_type)
-        for other in {API_KEY, LOGIN, CANARY} - {row_type}:
+        # A reader that trusts the type of the row and not the byte in the payload would take these fields.
+        _add_refused(document, f"{title}: item type 9 with the fields of the row", "other_row_type",
+                     bytes([PAYLOAD_VERSION, CANARY]) + good[2:], row_type)
+        for other in (other for other in (API_KEY, LOGIN, CANARY) if other != row_type):
             document.refuse_call(f"{title} for a row of type {other} (encoder only)", "other_row_type",
                                  lambda: encode(values, other), row_type=other, inputs=values)
             _add_refused(document, f"{title} in a row of type {other}", "other_row_type", good, other)
@@ -273,7 +276,7 @@ def _payload() -> Document:
          "ADR 0051, amendment of 2026-12-30 (the kinds of a record and the edit of a record)"],
         {
             "payload_version": "The payload version is not 1.",
-            "item_type": "The item type is not 1, 3 or 9.",
+            "item_type": "The item type is not 1, 3 or 9. The encoder refuses 9 as well: a canary takes no fields.",
             "other_row_type": "The item type of the payload is not that of the row.",
             "seed_record_form": "The bytes are not a TOTP seed record.",
         },

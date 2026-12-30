@@ -31,6 +31,6 @@ Beside each JSON file stands `<name>.txt`, which holds the same cases as plain t
 
 In the JSON files, raw bytes are lower-case hexadecimal text. Texts are JSON text and stand for their UTF-8 bytes. Bytes that are too long to list are given by a rule that makes them, their size and their SHA-256. A refusal of the encoder alone has no bytes.
 
-There is no cipher and no signature here. For the value seal and the wrap of K_val the vectors give the inputs of the seal and the order of the stored parts.
+There is no cipher and no signature here. For the value seal and the wrap of K_val the vectors give the inputs of the seal and the order of the stored parts. The sealed bytes are still owed: the known-answer test of ADR 0042 makes them with another library.
 
 A layout of 0.1 that has no file here is not built yet.
