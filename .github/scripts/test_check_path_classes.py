@@ -430,12 +430,17 @@ class CodeOwners(unittest.TestCase):
             ("/crates/ @quiet-node\n", False),
             ("/crates/b/ @quiet-node\n", False),
             ("/crates/a/src/ @quiet-node\n", False),
+            ("/crates/a/\n", False),
             ("/crates/a/ @quiet-node\n", True),
             ("/crates/a @quiet-node\n", True),
         ):
             with self.subTest(owners):
                 errors = cpc.check_codeowners(rules, cpc.parse_codeowners("* @quiet-node\n" + owners))
                 self.assertEqual([error for error in errors if "line of its package" in error] == [], listed, errors)
+        # A row for all of crates/ is no package: the probes of the gate judge it.
+        owners = cpc.parse_codeowners("* @quiet-node\n/crates/ @quiet-node\n")
+        errors = cpc.check_codeowners(cpc.parse_table("S3 maintainer /crates/\n"), owners)
+        self.assertEqual([error for error in errors if "line of its package" in error], [])
 
     def test_missing_gate_fails(self):
         errors = self.check(("* @quiet-node", "/a/", "*.x @quiet-node"))
