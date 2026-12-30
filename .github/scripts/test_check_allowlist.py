@@ -100,6 +100,11 @@ class Allowlist(unittest.TestCase):
         self.red("wasm-x 0.1.0", {name: None})
         self.assertEqual(self.problems({name: None, "vendor/wasm-x-0.1.0/Cargo.toml": GOOD[name]}), [])
 
+    def test_the_lists_come_before_the_lockfile(self):
+        without = GOOD["Cargo.lock"].replace(package("wasm-x", "0.1.0"), "")
+        self.assertEqual(self.problems({"Cargo.lock": without, "vendor/wasm-x/Cargo.toml": None}), [])
+        self.red("wasm-x 0.1.0", {"Cargo.lock": without, "fuzz/Cargo.lock": GOOD["fuzz/Cargo.lock"] + package("wasm-x", "0.1.0"), "vendor/wasm-x/Cargo.toml": None})
+
     def test_a_file_that_cannot_be_read_stops_the_check(self):
         for name in ("Cargo.lock", "third_party/ALLOWLIST.md"):
             for text in (None, "x" * (ca.CAP_BYTES + 1)):

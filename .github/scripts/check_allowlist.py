@@ -86,17 +86,19 @@ def check_names(tracked, manifests):
             yield f"{name}: no such file is allowed here"
 
 
-def check_licences(root, text):
-    """Yield a line for each package without this match: the licence that the list records for a package that is never built is the one that its copy in vendor/ declares."""
+def check_licences(root, text, locked):
+    """Yield a line for each package of a lockfile without this match: the licence that the list of packages that are never built records is the one that the copy in vendor/ declares. A row whose package no lockfile lists yet has no copy."""
     for name, version, *cells in rows(text, "Never built"):
+        if (name, version) not in locked:
+            continue
         copies = [toml(root, path)["package"] for path in (f"vendor/{name}/Cargo.toml", f"vendor/{name}-{version}/Cargo.toml") if (root / path).is_file()]
         if [copy.get("license") for copy in copies if copy.get("version") == version] != cells[3:4]:
             yield f"{name} {version}: its copy in vendor/ does not declare the licence of {LISTS}"
 
 
-def check_lockfile(root, name, own, allowed):
+def check_lockfile(name, packages, own, allowed):
     """Yield a line for each package that is neither Kexat's own nor one of crates.io with the version and checksum of a list."""
-    for package in toml(root, name).get("package", []):
+    for package in packages:
         key = package.get("name"), package.get("version")
         if "source" not in package:
             fine = key[0] in own
@@ -112,7 +114,7 @@ def check(root, tracked):
     own = {cells[0]: cells[1] for cells in rows(text, "Kexat")}
     product, never, test_only = (packages(text, heading) for heading in ("Product", "Never built", "Test only (fuzz)"))
     manifests = {"Cargo.toml", *(f"{folder}/Cargo.toml" for folder in own.values())}
-    found = [*check_names(tracked, manifests), *check_licences(root, text)]
+    found = list(check_names(tracked, manifests))
     for name in sorted(manifests):
         if name not in tracked:
             found.append(f"{name}: {LISTS} names it, and it does not exist")
@@ -124,9 +126,15 @@ def check(root, tracked):
     table = toolchain.get("toolchain", {})
     if toolchain.keys() != {"toolchain"} or table.keys() - {"channel", "profile", "components", "targets"} or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", str(table.get("channel"))):
         found.append(f"{TOOLCHAIN}: it holds more than a version number, a profile, components and targets")
-    found += check_lockfile(root, "Cargo.lock", own, product | never)
+    locks = {"Cargo.lock": product | never}
     if "fuzz/Cargo.toml" in tracked:
-        found += check_lockfile(root, "fuzz/Cargo.lock", own, product | never | test_only)
+        locks["fuzz/Cargo.lock"] = product | never | test_only
+    locked = set()
+    for name, allowed in locks.items():
+        listed = toml(root, name).get("package", [])
+        locked |= {(package.get("name"), package.get("version")) for package in listed}
+        found += check_lockfile(name, listed, own, allowed)
+    found += check_licences(root, text, locked)
     if set(toml(root, "deny.toml").get("bans", {}).get("allow", [])) != {f"{name}@{version}" for name, version in product | test_only}:
         found.append(f"deny.toml: `allow` is not the list of the versions in {LISTS} that may be built")
     return found
