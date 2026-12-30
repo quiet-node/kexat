@@ -185,12 +185,13 @@ Run 2:
 - **Fallback taken:** none
 - **ADR amendment accepted (by the maintainers or, for an engineering matter, the CTO session) before the dependent work package starts:** not applicable
 - **Pre-approved by:** not applicable
-- **Cleanup done and verified:** not applicable; nothing ran on a Mac of a person, and a hosted machine is used once and then destroyed
+- **Cleanup done and verified:** yes, 2026-12-30; nothing ran on a Mac of a person, a hosted machine is used once and then destroyed, and the two lines below say what was checked
 - **Exit status of `verify-clean.sh`:** not applicable
 
 | Row | Answer | Evidence |
 |---|---|---|
-| none | not applicable | both runs used GitHub-hosted runners only, and no row of experiments/CLEANUP.md section 3 names that place |
+| 20, C | yes | Read on 2026-12-30: neither run holds an artifact, the cache list of the repository is empty, and the runs made no test package and no attestation. The run logs stay: the repository is public and they are the raw outcome of this report |
+| 21, C | nothing there | Every job log of both runs, this report and the text of its pull request, searched on 2026-12-30 by the author of the report for e-mail addresses, for home folder paths other than that of the runner account and for the name of the computer the report was written on: none. The owner's search with the list of private names (experiments/CLEANUP.md section 2) was not made. The reviewers of the pull request read the report |
 
 ## Impact
 
@@ -215,7 +216,7 @@ The ADR texts named here are not edited in place; this table records what the ru
 
 ### Documents updated
 
-- [x] The spike's row in IMPLEMENTATION_PLAN section 2 (status no longer "not run"), and any other table that lists it: the row carries no status of its own, so the status sentence at the head of the plan and the line of R-45 in the risk register say that this row has passed, in the pull request that follows the one with this report, since a change to those files stands alone. AGENTS.md section 1 still says that no spike has run; it is a harness path and changes in its own pull request
+- [ ] The spike's row in IMPLEMENTATION_PLAN section 2 (status no longer "not run"), and any other table that lists it: the row carries no status of its own, so the status sentence at the head of the plan and the line of R-45 in the risk register say that this row has passed, in the pull request that follows the one with this report, since a change to those files stands alone. AGENTS.md section 1 still says that no spike has run; it is a harness path and changes in its own pull request
 - [ ] SA (section 14 and the affected section): none needed, no design change
 - [ ] SEC, and SEC 11 first if a claim is narrowed (AGENTS.md section 6): none needed, no claim depends on this row
 - [ ] TM rows: none needed
