@@ -66,9 +66,10 @@ def documents() -> list[Document]:
         ("a wrong magic is found before a wrong version and length", "magic", b"KEXATKEX\2" + good[9:-1]),
         ("a wrong version is found before a wrong length", "version", good[:8] + b"\2" + good[9:-1]),
         ("a wrong length is found before a zero vault id", "length", good[:9] + bytes(VAULT_ID_SIZE) + good[25:-1]),
+        ("58 bytes are found before a zero vault id", "length", good[:9] + bytes(VAULT_ID_SIZE) + good[25:] + b"\n"),
     ):
         document.refuse_call(name, check, lambda: decode(data), bytes=data)
-    for id_size, mk_size in ((15, 33), (17, 31)):
+    for id_size, mk_size in ((15, 33), (17, 31), (15, 32), (17, 32), (16, 31), (16, 33)):
         parts = made_up(0x80, id_size), made_up(0x20, mk_size)
         document.refuse_call(
             f"a vault id of {id_size} bytes and an MK of {mk_size} (encoder only)", "part_size", lambda: encode(*parts),

@@ -81,6 +81,11 @@
    "refused_by": "length"
   },
   {
+   "name": "58 bytes are found before a zero vault id",
+   "bytes": "4b455841544b45590100000000000000000000000000000000202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f0a",
+   "refused_by": "length"
+  },
+  {
    "name": "a vault id of 15 bytes and an MK of 33 (encoder only)",
    "inputs": {
     "vault_id": "808182838485868788898a8b8c8d8e",
@@ -93,6 +98,38 @@
    "inputs": {
     "vault_id": "808182838485868788898a8b8c8d8e8f90",
     "mk": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e"
+   },
+   "refused_by": "part_size"
+  },
+  {
+   "name": "a vault id of 15 bytes and an MK of 32 (encoder only)",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e",
+    "mk": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+   },
+   "refused_by": "part_size"
+  },
+  {
+   "name": "a vault id of 17 bytes and an MK of 32 (encoder only)",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f90",
+    "mk": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+   },
+   "refused_by": "part_size"
+  },
+  {
+   "name": "a vault id of 16 bytes and an MK of 31 (encoder only)",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "mk": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e"
+   },
+   "refused_by": "part_size"
+  },
+  {
+   "name": "a vault id of 16 bytes and an MK of 33 (encoder only)",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "mk": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40"
    },
    "refused_by": "part_size"
   },

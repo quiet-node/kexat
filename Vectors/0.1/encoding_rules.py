@@ -10,21 +10,18 @@ from codec import (
 STATEMENT_PREFIX = b"VAULT-APPROVAL\0"
 SALT_LABELS = frozenset({"recovery-salt/v1"})
 
-# The labels that the Evidence of 2026-12-13 lists as registered.
-LABELS = (
-    "anchor-mac/v1", "backup-age-identity/v1", "backup-auth/v1", "backup-delta/v1", "backup-kval-wrap/v1",
-    "backup-manifest/v1", "backup-name/v1", "item-payload/v1", "log-entry/v1", "op-digest/v1", "recovery-salt/v1",
-    "sqlcipher-key/v1", "vault/slot-D/v1",
-)
-# The same list names these as retired or not in the first release.
-UNUSED_LABELS = ("break-glass-wrap/v1", "device-code-hpke/v1", "vault/slot-L/v1")
-_DECISION_1 = "ADR 0016, amendment of 2026-12-22, Decision 1"
-# Labels whose registration is not in force yet, with the record that proposes each.
-PROPOSED_LABELS = {
+# Every label with the record that names it. Whether a registration is in force is for that record to say, not for this
+# list.
+LABELS = {
+    **dict.fromkeys((
+        "anchor-mac/v1", "backup-age-identity/v1", "backup-auth/v1", "backup-delta/v1", "backup-kval-wrap/v1",
+        "backup-manifest/v1", "backup-name/v1", "item-payload/v1", "log-entry/v1", "op-digest/v1", "recovery-salt/v1",
+        "sqlcipher-key/v1", "vault/slot-D/v1", "break-glass-wrap/v1", "device-code-hpke/v1", "vault/slot-L/v1",
+    ), "ADR 0016, amendment of 2026-12-13, Evidence"),
     **dict.fromkeys((
         "kval-wrap/v1", "anchor-input/v1", "policy-digest/v1", "backup-segment/v1", "backup-name-delta/v1",
         "backup-name-segment/v1", "backup-superseded/v1",
-    ), _DECISION_1),
+    ), "ADR 0016, amendment of 2026-12-22, Decision 1"),
     "import-set/v1": "ADR 0059, amendment of 2026-12-23",
     "update-manifest/v1": "ADR 0041, amendment of 2026-12-25",
 }
@@ -49,28 +46,21 @@ def check_prefix_free(encoded: list[bytes]) -> None:
 
 
 def _registry() -> Document:
-    """Return the registry vectors: every label with its state and encoded form, and what the registry test refuses."""
+    """Return the registry vectors: every label with its record and encoded form, and what the registry test refuses."""
     document = Document(
         "label-registry",
-        ["ADR 0016, amendment of 2026-12-13, rules 2 and 3, with its Evidence", *dict.fromkeys(PROPOSED_LABELS.values())],
+        ["ADR 0016, amendment of 2026-12-13, rules 2 and 3", *dict.fromkeys(LABELS.values())],
         {
             "label_length": "The label is shorter than 4 bytes or longer than 64, or 63 for a salt label.",
             "label_form": "The label has a character outside 0x21 to 0x7E or no version suffix of the right form.",
             "label_prefix": "Two encoded labels are equal, or one begins another.",
         },
     )
-    for label in LABELS:
+    for label, record in LABELS.items():
         check_label(label, label in SALT_LABELS)
-        document.record(label, state="registered in ADR 0016", bytes=encoded_label(label))
-    for label in UNUSED_LABELS:
-        check_label(label)
-        state = "registered in ADR 0016, retired or not in the first release"
-        document.record(label, state=state, bytes=encoded_label(label))
-    for label, record in PROPOSED_LABELS.items():
-        check_label(label)
-        document.record(label, state=f"proposed by {record}, not in force", bytes=encoded_label(label))
+        document.record(label, named_in=record, bytes=encoded_label(label))
     document.record("domain prefix of the approval statement, not a label", bytes=STATEMENT_PREFIX)
-    check_prefix_free([*map(encoded_label, (*LABELS, *UNUSED_LABELS, *PROPOSED_LABELS)), STATEMENT_PREFIX])
+    check_prefix_free([*map(encoded_label, LABELS), STATEMENT_PREFIX])
     document.record(
         "a version that begins another version is no prefix after encoding",
         inputs=["x/v1", "x/v10"],
