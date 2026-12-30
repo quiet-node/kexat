@@ -5,7 +5,8 @@
   "ADR 0059, amendment of 2026-12-28 (website names are never converted), point 3",
   "ADR 0016, amendment of 2026-12-13, rule 8 with its note of 2026-12-30",
   "ADR 0059, amendment of 2026-12-28 (the host bytes of an import row), items 1 and 2",
-  "ADR 0059, amendment of 2026-12-27 (an import replaces only what the owner ticks), items 3 and 5"
+  "ADR 0059, amendment of 2026-12-27 (an import replaces only what the owner ticks), items 3 and 5",
+  "ADR 0045, amendment of 2026-12-22 (byte layout of the TOTP seed record), items 1 to 3"
  ],
  "vectors": [
   {
@@ -54,6 +55,53 @@
   },
   {
    "name": "a login with no optional field and an API key with only its export item id absent",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": null,
+      "name": "Example shop",
+      "host": null,
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     },
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "console.example",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000203000000000c4578616d706c652073686f70000000000000000001000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+   "digest": "80ca535e5d310f0ba7077751ad3af1503a70ed6a7fbb1b9dbe583f345e342927"
+  },
+  {
+   "name": "a login with no optional field and an API key with neither an export item id nor an expected version id",
    "inputs": {
     "rows": [
      {
@@ -775,6 +823,56 @@
    "digest": "64141f5c202d7a1a6b8eb897186871825818019553626b7fa32627373da02d6f"
   },
   {
+   "name": "login with the host example.1a",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "example.1a",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000a6578616d706c652e316100000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "5244fe30684e1791382920ff5bf7dda92ee1142fcc8839f19f0c6580e545ef42"
+  },
+  {
+   "name": "login with the host example.0xg",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "example.0xg",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000b6578616d706c652e30786700000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "d3104a8512ba5a45a9e8b6c12b76331bd9636010f7326a8f610c3fc4bcf96c61"
+  },
+  {
    "name": "login with the host 0x1f.example",
    "inputs": {
     "rows": [
@@ -850,6 +948,31 @@
    "digest": "ce1b0424f825f741ec6e5f530dbe1177b33bcbf1e736f2d461d16611e74e016a"
   },
   {
+   "name": "login with the host 255.255.255.255",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "255.255.255.255",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000f3235352e3235352e3235352e32353500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "cd0245ba5b78176e89d1472a821fa9a9d53fd782b63a0bf238e3134cb2844ae1"
+  },
+  {
    "name": "login with the host [1:0:0:2::3]",
    "inputs": {
     "rows": [
@@ -898,31 +1021,6 @@
    },
    "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000e5b313a3a323a333a303a303a345d00000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
    "digest": "5010d265f47385dd0b4395de7bf2fc367518b6fe4c1f141a8c05768566c52e97"
-  },
-  {
-   "name": "login with the host 255.255.255.255",
-   "inputs": {
-    "rows": [
-     {
-      "kind": 3,
-      "export_item_id": "item-0001",
-      "name": "Example mail",
-      "host": {
-       "host": "255.255.255.255",
-       "port": 443
-      },
-      "username": "made.up@example",
-      "password": "6d6164652d75702070617373776f7264",
-      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
-      "api_key": null,
-      "header": null,
-      "exported": null,
-      "expected_version_id": null
-     }
-    ]
-   },
-   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000f3235352e3235352e3235352e32353500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
-   "digest": "cd0245ba5b78176e89d1472a821fa9a9d53fd782b63a0bf238e3134cb2844ae1"
   },
   {
    "name": "login with the host [2001:db8::7]",
@@ -1282,6 +1380,40 @@
    "digest": "6f074e73a31ba9ef22b4c9c164d4318bda808231c0e6d1e0480b905544d94edd"
   },
   {
+   "name": "API key without an export item id, the file has a host with a space and control bytes",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": " a/b\tc\u0000\u007f:8443",
+        "port": 443
+       },
+       "username": null
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000d20612f620963007f3a3834343300000000000001bb0000",
+   "digest": "78a44ed598b5669e38df21fdb79d7b280dbc998eed3a8bf1fc4b7db6c6885d1d"
+  },
+  {
    "name": "API key without an export item id, the file has GitHub.example as its host",
    "inputs": {
     "rows": [
@@ -1348,11 +1480,7 @@
      "count": 1
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 151,
-    "sha256": "9437cece2c77c311ad77cb58eb9468b2354a8b7af76cc6780a63dfa98ffde11c"
-   },
+   "bytes": "696d706f72742d7365742f76310000000001030100000001780000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
    "digest": "9437cece2c77c311ad77cb58eb9468b2354a8b7af76cc6780a63dfa98ffde11c"
   },
   {
@@ -1412,11 +1540,7 @@
      "count": 1
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 148,
-    "sha256": "e7733d4b38e1f89ead23cd87ae37658d6694737ab119c1f575f7dbda7cca3be0"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000178010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
    "digest": "e7733d4b38e1f89ead23cd87ae37658d6694737ab119c1f575f7dbda7cca3be0"
   },
   {
@@ -1476,11 +1600,7 @@
      "count": 1
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 145,
-    "sha256": "c484d236e1a0ef84b158b95be38736efbf0c928c0d61ac91003ed0bdbc346dc4"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb01000000017801000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
    "digest": "c484d236e1a0ef84b158b95be38736efbf0c928c0d61ac91003ed0bdbc346dc4"
   },
   {
@@ -1540,11 +1660,7 @@
      "count": 1
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 144,
-    "sha256": "48a7bf074556aa509073147c0388ed979b15bd41add4edeb66bff576937527e5"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c650100000001780100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
    "digest": "48a7bf074556aa509073147c0388ed979b15bd41add4edeb66bff576937527e5"
   },
   {
@@ -1607,11 +1723,7 @@
      "count": 8
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 119,
-    "sha256": "12acef348538d58f1cfb6607eb69a8686a7f98951b7e76f23cafe766614b8e62"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000087878787878787878010000000d417574686f72697a6174696f6e00000007426561726572200000",
    "digest": "12acef348538d58f1cfb6607eb69a8686a7f98951b7e76f23cafe766614b8e62"
   },
   {
@@ -1677,11 +1789,7 @@
      "count": 1
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 119,
-    "sha256": "6d2c189022ced088b25d393ebe320775ce712dd214fd32168d6fca39f671de85"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d3030303101000000017800000007426561726572200000",
    "digest": "6d2c189022ced088b25d393ebe320775ce712dd214fd32168d6fca39f671de85"
   },
   {
@@ -1712,11 +1820,7 @@
      "count": 64
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 182,
-    "sha256": "c6cf0d1708ce322478bc3edde22930446d2ed01771fb18589367c719a075abe0"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d3030303101000000407878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787800000007426561726572200000",
    "digest": "c6cf0d1708ce322478bc3edde22930446d2ed01771fb18589367c719a075abe0"
   },
   {
@@ -1747,11 +1851,7 @@
      "count": 0
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 124,
-    "sha256": "62680724be03b73ea81c82d021a6e2ede377f99b088101ef39cf585656d45548"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000000000",
    "digest": "62680724be03b73ea81c82d021a6e2ede377f99b088101ef39cf585656d45548"
   },
   {
@@ -1782,94 +1882,8 @@
      "count": 32
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 156,
-    "sha256": "87f7430152f28f25e14de31f9ea8d4976f4a982408faddf78d0a4b6988a75c57"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e0000002078787878787878787878787878787878787878787878787878787878787878780000",
    "digest": "87f7430152f28f25e14de31f9ea8d4976f4a982408faddf78d0a4b6988a75c57"
-  },
-  {
-   "name": "exported host of 1 byte",
-   "inputs": {
-    "row": {
-     "kind": 1,
-     "export_item_id": null,
-     "name": "Example API",
-     "host": {
-      "host": "api.example",
-      "port": 443
-     },
-     "username": null,
-     "password": null,
-     "seed_record": null,
-     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
-     "header": {
-      "name": "Authorization",
-      "prefix": "Bearer "
-     },
-     "exported": {
-      "host": {
-       "host": "console.example",
-       "port": 443
-      },
-      "username": "made.up@example"
-     },
-     "expected_version_id": null
-    },
-    "changed": {
-     "field": "exported.host.host",
-     "repeated_byte": "78",
-     "count": 1
-    }
-   },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 152,
-    "sha256": "a803de3fa6307d2e63c5f778e4179b8d80e567ccc69f613f29ec32c609cea8f8"
-   },
-   "digest": "a803de3fa6307d2e63c5f778e4179b8d80e567ccc69f613f29ec32c609cea8f8"
-  },
-  {
-   "name": "exported host of 253 bytes",
-   "inputs": {
-    "row": {
-     "kind": 1,
-     "export_item_id": null,
-     "name": "Example API",
-     "host": {
-      "host": "api.example",
-      "port": 443
-     },
-     "username": null,
-     "password": null,
-     "seed_record": null,
-     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
-     "header": {
-      "name": "Authorization",
-      "prefix": "Bearer "
-     },
-     "exported": {
-      "host": {
-       "host": "console.example",
-       "port": 443
-      },
-      "username": "made.up@example"
-     },
-     "expected_version_id": null
-    },
-    "changed": {
-     "field": "exported.host.host",
-     "repeated_byte": "78",
-     "count": 253
-    }
-   },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 404,
-    "sha256": "416bf92cc4dd5d0d96ae82b3a54af52896b9f90359ceb8c9d6541e144522e44a"
-   },
-   "digest": "416bf92cc4dd5d0d96ae82b3a54af52896b9f90359ceb8c9d6541e144522e44a"
   },
   {
    "name": "exported username of 1 byte",
@@ -1905,11 +1919,7 @@
      "count": 1
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 152,
-    "sha256": "9db942865b61aa7330169e4b016a12f96f1e5964bf60f6c9b67624f099e47d37"
-   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb01000000017800",
    "digest": "9db942865b61aa7330169e4b016a12f96f1e5964bf60f6c9b67624f099e47d37"
   },
   {
@@ -1952,6 +1962,108 @@
     "sha256": "17b84de9eb4c78409d2d275b61b20f359c5b200ad2889cd0db88a44e3ea30223"
    },
    "digest": "17b84de9eb4c78409d2d275b61b20f359c5b200ad2889cd0db88a44e3ea30223"
+  },
+  {
+   "name": "exported host of 1 byte",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "x",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200101000000017800000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "digest": "a803de3fa6307d2e63c5f778e4179b8d80e567ccc69f613f29ec32c609cea8f8"
+  },
+  {
+   "name": "exported host of 253 bytes",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200101000000fd6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161612e6262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262622e6363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363632e6464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646400000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "digest": "a94437584902c6b0ad1f80cff00cd61f3311e3e2235046d52af43445a9fe4c3e"
+  },
+  {
+   "name": "exported host of 253 bytes in one label",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200101000000fd7878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787800000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "digest": "416bf92cc4dd5d0d96ae82b3a54af52896b9f90359ceb8c9d6541e144522e44a"
   },
   {
    "name": "seed record of 25 bytes",
@@ -2043,11 +2155,7 @@
      "count": 0
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 150,
-    "sha256": "e7209b95fef482a39b5366c630478fbf4d51664e3b20bc052264029081b234c3"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000000000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
    "refused_by": "under_length_minimum"
   },
   {
@@ -2075,11 +2183,7 @@
      "count": 0
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 150,
-    "sha256": "e7209b95fef482a39b5366c630478fbf4d51664e3b20bc052264029081b234c3"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000000000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
    "refused_by": "under_length_minimum"
   },
   {
@@ -2171,11 +2275,7 @@
      "count": 0
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 147,
-    "sha256": "884d665084c61229977792bbdd9b1620f51dfe22e2b3f8429c1a2964b66ee07b"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d3030303100000000010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
    "refused_by": "under_length_minimum"
   },
   {
@@ -2203,11 +2303,7 @@
      "count": 0
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 147,
-    "sha256": "884d665084c61229977792bbdd9b1620f51dfe22e2b3f8429c1a2964b66ee07b"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d3030303100000000010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
    "refused_by": "under_length_minimum"
   },
   {
@@ -2299,11 +2395,7 @@
      "count": 0
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 144,
-    "sha256": "28dae74b058227bb8ff6427687aec2c2389f98a95b5b91b8fd36e8ca5ad73e11"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000001000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
    "refused_by": "under_length_minimum"
   },
   {
@@ -2331,11 +2423,7 @@
      "count": 0
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 144,
-    "sha256": "28dae74b058227bb8ff6427687aec2c2389f98a95b5b91b8fd36e8ca5ad73e11"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000001000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
    "refused_by": "under_length_minimum"
   },
   {
@@ -2427,11 +2515,7 @@
      "count": 0
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 143,
-    "sha256": "f3e5bf0f28b1813cd9af167899f22375d9eaa0db4c4247f4509c0ad90c42c9aa"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000000100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
    "refused_by": "under_length_minimum"
   },
   {
@@ -2459,11 +2543,7 @@
      "count": 0
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 143,
-    "sha256": "f3e5bf0f28b1813cd9af167899f22375d9eaa0db4c4247f4509c0ad90c42c9aa"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000000100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
    "refused_by": "under_length_minimum"
   },
   {
@@ -2558,11 +2638,7 @@
      "count": 7
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 118,
-    "sha256": "2e43de63f2e9be09f1559eaa940fb22512ec49bf7b52e6ec5bc1fe65c2d0c350"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb000000010000000778787878787878010000000d417574686f72697a6174696f6e00000007426561726572200000",
    "refused_by": "under_length_minimum"
   },
   {
@@ -2593,11 +2669,7 @@
      "count": 7
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 118,
-    "sha256": "2e43de63f2e9be09f1559eaa940fb22512ec49bf7b52e6ec5bc1fe65c2d0c350"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb000000010000000778787878787878010000000d417574686f72697a6174696f6e00000007426561726572200000",
    "refused_by": "under_length_minimum"
   },
   {
@@ -2698,11 +2770,7 @@
      "count": 0
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 118,
-    "sha256": "ed56b916845765fcc5811704dcd6ec7586cb69a5160c5133d6446328b1f4e744"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000000000007426561726572200000",
    "refused_by": "under_length_minimum"
   },
   {
@@ -2733,11 +2801,7 @@
      "count": 0
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 118,
-    "sha256": "ed56b916845765fcc5811704dcd6ec7586cb69a5160c5133d6446328b1f4e744"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000000000007426561726572200000",
    "refused_by": "under_length_minimum"
   },
   {
@@ -2768,11 +2832,7 @@
      "count": 65
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 183,
-    "sha256": "90d1d2710ae03b5e8c1fb8b1bcdda4cefcf6759ab04a13251529f5eda61775ae"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d303030310100000041787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787800000007426561726572200000",
    "refused_by": "over_length_cap"
   },
   {
@@ -2803,11 +2863,7 @@
      "count": 65
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 183,
-    "sha256": "90d1d2710ae03b5e8c1fb8b1bcdda4cefcf6759ab04a13251529f5eda61775ae"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d303030310100000041787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787800000007426561726572200000",
    "refused_by": "over_length_cap"
   },
   {
@@ -2838,11 +2894,7 @@
      "count": 33
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 157,
-    "sha256": "25587f4ce45ec83fb7c78e8cfdb75be7aae21bfe8a996aa7500260f5b00af7be"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000217878787878787878787878787878787878787878787878787878787878787878780000",
    "refused_by": "over_length_cap"
   },
   {
@@ -2873,175 +2925,7 @@
      "count": 33
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 157,
-    "sha256": "25587f4ce45ec83fb7c78e8cfdb75be7aae21bfe8a996aa7500260f5b00af7be"
-   },
-   "refused_by": "over_length_cap"
-  },
-  {
-   "name": "exported host of 0 bytes, as values",
-   "inputs": {
-    "row": {
-     "kind": 1,
-     "export_item_id": null,
-     "name": "Example API",
-     "host": {
-      "host": "api.example",
-      "port": 443
-     },
-     "username": null,
-     "password": null,
-     "seed_record": null,
-     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
-     "header": {
-      "name": "Authorization",
-      "prefix": "Bearer "
-     },
-     "exported": {
-      "host": {
-       "host": "console.example",
-       "port": 443
-      },
-      "username": "made.up@example"
-     },
-     "expected_version_id": null
-    },
-    "changed": {
-     "field": "exported.host.host",
-     "repeated_byte": "78",
-     "count": 0
-    }
-   },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 151,
-    "sha256": "0306f750763e4c95e6ea41f6fe4701ec7000475cabeff557f3447b62dcd28aee"
-   },
-   "refused_by": "under_length_minimum"
-  },
-  {
-   "name": "exported host of 0 bytes, as bytes",
-   "inputs": {
-    "row": {
-     "kind": 1,
-     "export_item_id": null,
-     "name": "Example API",
-     "host": {
-      "host": "api.example",
-      "port": 443
-     },
-     "username": null,
-     "password": null,
-     "seed_record": null,
-     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
-     "header": {
-      "name": "Authorization",
-      "prefix": "Bearer "
-     },
-     "exported": {
-      "host": {
-       "host": "console.example",
-       "port": 443
-      },
-      "username": "made.up@example"
-     },
-     "expected_version_id": null
-    },
-    "changed": {
-     "field": "exported.host.host",
-     "repeated_byte": "78",
-     "count": 0
-    }
-   },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 151,
-    "sha256": "0306f750763e4c95e6ea41f6fe4701ec7000475cabeff557f3447b62dcd28aee"
-   },
-   "refused_by": "under_length_minimum"
-  },
-  {
-   "name": "exported host of 254 bytes, as values",
-   "inputs": {
-    "row": {
-     "kind": 1,
-     "export_item_id": null,
-     "name": "Example API",
-     "host": {
-      "host": "api.example",
-      "port": 443
-     },
-     "username": null,
-     "password": null,
-     "seed_record": null,
-     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
-     "header": {
-      "name": "Authorization",
-      "prefix": "Bearer "
-     },
-     "exported": {
-      "host": {
-       "host": "console.example",
-       "port": 443
-      },
-      "username": "made.up@example"
-     },
-     "expected_version_id": null
-    },
-    "changed": {
-     "field": "exported.host.host",
-     "repeated_byte": "78",
-     "count": 254
-    }
-   },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 405,
-    "sha256": "3cb712ea240b42a6f0348be3ef4161a7e8ac914d11c191839257c701d7437525"
-   },
-   "refused_by": "over_length_cap"
-  },
-  {
-   "name": "exported host of 254 bytes, as bytes",
-   "inputs": {
-    "row": {
-     "kind": 1,
-     "export_item_id": null,
-     "name": "Example API",
-     "host": {
-      "host": "api.example",
-      "port": 443
-     },
-     "username": null,
-     "password": null,
-     "seed_record": null,
-     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
-     "header": {
-      "name": "Authorization",
-      "prefix": "Bearer "
-     },
-     "exported": {
-      "host": {
-       "host": "console.example",
-       "port": 443
-      },
-      "username": "made.up@example"
-     },
-     "expected_version_id": null
-    },
-    "changed": {
-     "field": "exported.host.host",
-     "repeated_byte": "78",
-     "count": 254
-    }
-   },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 405,
-    "sha256": "3cb712ea240b42a6f0348be3ef4161a7e8ac914d11c191839257c701d7437525"
-   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000217878787878787878787878787878787878787878787878787878787878787878780000",
    "refused_by": "over_length_cap"
   },
   {
@@ -3078,11 +2962,7 @@
      "count": 0
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 151,
-    "sha256": "ff45f84943a3311ac9e0dca80c108cd12a7751e332d681bace3f5ae23982ac25"
-   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb010000000000",
    "refused_by": "under_length_minimum"
   },
   {
@@ -3119,11 +2999,7 @@
      "count": 0
     }
    },
-   "bytes": {
-    "rule": "The bytes of a set of the rows that the inputs describe.",
-    "size": 151,
-    "sha256": "ff45f84943a3311ac9e0dca80c108cd12a7751e332d681bace3f5ae23982ac25"
-   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb010000000000",
    "refused_by": "under_length_minimum"
   },
   {
@@ -3206,6 +3082,108 @@
     "size": 65688,
     "sha256": "186d0d360d7c6302d1a9a3ed46a7c7c6de5483e1dbfa42fad8915bebf602325d"
    },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "exported host of 0 bytes",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000000000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "exported host of 254 bytes",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200101000000fe6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161612e6262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262622e6363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363632e646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646400000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "exported host of 254 bytes in one label",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200101000000fe787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787800000000000001bb010000000f6d6164652e7570406578616d706c6500",
    "refused_by": "over_length_cap"
   },
   {
@@ -3515,6 +3493,59 @@
     ]
    },
    "bytes": "696d706f72742d7365742f763100000000010401000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "kind 8 with the fields of a login",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 8,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010801000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "kind 8 with the fields of an API key",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 8,
+      "export_item_id": "item-0002",
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010801000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200000",
    "refused_by": "bad_enumeration"
   },
   {
@@ -4816,7 +4847,7 @@
   },
   {
    "name": "two rows with one import fingerprint",
-   "reason": "The core refuses them by its rows and the vault, not by the set hash."
+   "reason": "The core refuses them by its rows, not by the set hash."
   }
  ]
 }

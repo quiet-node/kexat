@@ -21,6 +21,7 @@ import current_file
 import policy_digest
 import log_entry
 import import_set
+import update_manifest
 from codec import Document
 from plain_text import prove_guards
 
@@ -37,6 +38,7 @@ MODULES = (
     policy_digest,
     log_entry,
     import_set,
+    update_manifest,
 )
 
 

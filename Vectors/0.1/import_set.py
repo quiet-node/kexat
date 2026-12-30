@@ -173,6 +173,11 @@ def _bytes(size: int) -> str:
     return "1 byte" if size == 1 else f"{size} bytes"
 
 
+def _shown(data: bytes) -> bytes | dict[str, Any]:
+    """Return the bytes of a set, or their description where they are too long to list."""
+    return data if len(data) <= 4096 else described(CHANGED, data)
+
+
 def _add_sets(document: Document) -> None:
     """Add the sets of the record's lists, each with its digest."""
     def add(name: str, *rows: dict[str, Any], given: dict[str, Any] | None = None, **shown: Any) -> bytes:
@@ -187,7 +192,10 @@ def _add_sets(document: Document) -> None:
 
     versioned = {"expected_version_id": VERSION_ID}
     add("a login and an API key with every field that their kinds allow", FULL_LOGIN | versioned, FULL_KEY | versioned)
-    add("a login with no optional field and an API key with only its export item id absent", BARE_LOGIN, KEY_WITHOUT_ID)
+    add("a login with no optional field and an API key with only its export item id absent",
+        BARE_LOGIN, KEY_WITHOUT_ID | versioned)
+    add("a login with no optional field and an API key with neither an export item id nor an expected version id",
+        BARE_LOGIN, KEY_WITHOUT_ID)
     order = add("two rows", FULL_LOGIN, KEY_WITHOUT_ID)
     if order == add("the same two rows in the other order", KEY_WITHOUT_ID, FULL_LOGIN):
         raise AssertionError("the order of the rows does not change the digest")
@@ -212,9 +220,11 @@ def _add_sets(document: Document) -> None:
         ("neither a host nor a username", {"host": None, "username": None}),
     ):
         add(f"API key without an export item id, the file gives {name}", KEY_WITHOUT_ID | {"exported": exported})
-    for host in ("a", LONGEST_HOST, "a_b.example", "_dmarc.example", "a_.example", "_.example", "1.example",
-                 "0x1f.example", "xn--strae-oqa.de", "192.0.2.7", "[1:0:0:2::3]", "[1::2:3:0:0:4]",
-                 "255.255.255.255", "[2001:db8::7]", "[::]", "[::1]", "[::ffff:c000:207]"):
+    for host in (
+        "a", LONGEST_HOST, "a_b.example", "_dmarc.example", "a_.example", "_.example", "1.example", "example.1a",
+        "example.0xg", "0x1f.example", "xn--strae-oqa.de", "192.0.2.7", "255.255.255.255", "[1:0:0:2::3]",
+        "[1::2:3:0:0:4]", "[2001:db8::7]", "[::]", "[::1]", "[::ffff:c000:207]",
+    ):
         add(f"login with the host {host}", FULL_LOGIN | {"host": _host(host)})
     for port in (1, 65_535):
         add(f"port {port} of the host", _with(FULL_LOGIN, ("host", "port"), port))
@@ -229,6 +239,10 @@ def _add_sets(document: Document) -> None:
     login = FULL_LOGIN | {"export_item_id": None, "host": _host("github.example")}
     add("login without an export item id, the file has GitHub.example as its host", login,
         given={"host_in_the_file": "GitHub.example"}, fingerprint_values=_fingerprint_values(login))
+    # The host of an export is no stored host: every byte of ASCII is taken as it stands.
+    loose = {"host": _host(" a/b\tc\0\x7f:8443"), "username": None}
+    add("API key without an export item id, the file has a host with a space and control bytes",
+        KEY_WITHOUT_ID | {"exported": loose})
     key = KEY_WITHOUT_ID | {"exported": {"host": _host("GitHub.example"), "username": "made.up@example"}}
     add("API key without an export item id, the file has GitHub.example as its host", key,
         fingerprint_values=_fingerprint_values(key))
@@ -255,7 +269,6 @@ def _add_limits(document: Document) -> None:
         ("API key value", FULL_KEY, ("api_key",), 8, CAP),
         ("header name", FULL_KEY, ("header", "name"), 1, 64),
         ("header prefix", FULL_KEY, ("header", "prefix"), 0, 32),
-        ("exported host", KEY_WITHOUT_ID, ("exported", "host", "host"), 1, 253),
         ("exported username", KEY_WITHOUT_ID, ("exported", "username"), 1, CAP),
     ):
         def values(size: int) -> dict[str, Any]:
@@ -268,7 +281,7 @@ def _add_limits(document: Document) -> None:
                 raise AssertionError(f"{title}: the bytes do not parse back")
             document.record(
                 f"{title} of {_bytes(size)}", inputs={"row": row, "changed": _filled_by(path, size)},
-                bytes=described(CHANGED, data), digest=sha256(data),
+                bytes=_shown(data), digest=sha256(data),
             )
         for size, check in ((minimum - 1, "under_length_minimum"), (maximum + 1, "over_length_cap")):
             if size >= 0:
@@ -276,6 +289,18 @@ def _add_limits(document: Document) -> None:
                     document, f"{title} of {_bytes(size)}", check, values(size),
                     {"row": row, "changed": _filled_by(path, size)},
                 )
+    exported_host = ("exported", "host", "host")
+    # One label of 253 bytes is no stored host, but the set takes it as the file gives it.
+    for host, form in (("x", ""), (LONGEST_HOST, ""), ("x" * 253, " in one label")):
+        values = {"rows": [_with(KEY_WITHOUT_ID, exported_host, host)]}
+        document.vector(f"exported host of {_bytes(len(host))}{form}", IMPORT_SET, values,
+                        digest=sha256(IMPORT_SET.build(values)))
+    for host, form, check in (
+        ("", "", "under_length_minimum"), (LONGEST_HOST + "d", "", "over_length_cap"),
+        ("x" * 254, " in one label", "over_length_cap"),
+    ):
+        document.refuse_values(f"exported host of {_bytes(len(host))}{form}", check, IMPORT_SET,
+                               {"rows": [_with(KEY_WITHOUT_ID, exported_host, host)]})
     text = "\u00e9" * (CAP // 2) + "x"
     _refuse_both(document, "name of 65,537 bytes in 32,769 characters", "over_length_cap",
                  {"rows": [FULL_LOGIN | {"name": text}]},
@@ -300,10 +325,10 @@ def _filled_by(path: tuple[str, ...], size: int) -> dict[str, Any]:
 
 
 def _refuse_both(document: Document, name: str, check: str, values: dict[str, Any], shown: dict[str, Any]) -> None:
-    """Add a set that the encoder and the decoder refuse, shown by a description because its bytes are long."""
+    """Add a set that the encoder and the decoder refuse, with the inputs that show it."""
     data = IMPORT_SET.pack(values)
     for side, action in (("values", lambda: IMPORT_SET.build(values)), ("bytes", lambda: IMPORT_SET.read(data))):
-        document.refuse_call(f"{name}, as {side}", check, action, inputs=shown, bytes=described(CHANGED, data))
+        document.refuse_call(f"{name}, as {side}", check, action, inputs=shown, bytes=_shown(data))
 
 
 def _many(count: int) -> dict[str, Any]:
@@ -336,7 +361,7 @@ def _add_refusals(document: Document) -> None:
         """Add a set of one refused row."""
         document.refuse_values(name, check, IMPORT_SET, {"rows": [row]})
 
-    for kind in (0, 2, 4):
+    for kind in (0, 2, 4, 8):
         refuse(f"kind {kind} with the fields of a login", "bad_enumeration", FULL_LOGIN | {"kind": kind})
         refuse(f"kind {kind} with the fields of an API key", "bad_enumeration", FULL_KEY | {"kind": kind})
     for title, row, path in (
@@ -439,7 +464,8 @@ def documents() -> list[Document]:
          "ADR 0059, amendment of 2026-12-28 (website names are never converted), point 3",
          "ADR 0016, amendment of 2026-12-13, rule 8 with its note of 2026-12-30",
          "ADR 0059, amendment of 2026-12-28 (the host bytes of an import row), items 1 and 2",
-         "ADR 0059, amendment of 2026-12-27 (an import replaces only what the owner ticks), items 3 and 5"],
+         "ADR 0059, amendment of 2026-12-27 (an import replaces only what the owner ticks), items 3 and 5",
+         "ADR 0045, amendment of 2026-12-22 (byte layout of the TOTP seed record), items 1 to 3"],
         {
             "under_count_minimum": "The set holds no row.",
             "row_presence": "The row holds a field that its kind does not allow, or lacks one that it needs.",
@@ -460,6 +486,6 @@ def documents() -> list[Document]:
         "It is a test of the running core and has no bytes to compare.",
     )
     document.not_made(
-        "two rows with one import fingerprint", "The core refuses them by its rows and the vault, not by the set hash."
+        "two rows with one import fingerprint", "The core refuses them by its rows, not by the set hash."
     )
     return [document]
