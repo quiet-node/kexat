@@ -226,7 +226,7 @@ def manifest_parts(old_mode, new_mode, old_blob, new_blob):
 def is_new_package(path, old_mode, new_mode, new_blob):
     """Say whether a Cargo.toml is new and its only harness setting is WORKSPACE_LINTS.
 
-    A renamed manifest is not covered: the old name counts as a deleted manifest of its own.
+    The old name of a renamed manifest counts by itself: its deletion takes a lint table away.
     """
     if old_mode != ABSENT_MODE or path == MANIFEST:
         return False

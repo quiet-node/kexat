@@ -304,7 +304,7 @@ NOT_ONLY_THE_WORKSPACE_LINTS = {
     "an empty profile": NEW_CRATE + "[profile]\n",
     "a workspace of its own": NEW_CRATE + "[workspace]\n",
     "a workspace with levels": NEW_CRATE + '[workspace.lints.rust]\nunsafe_code = "allow"\n',
-    "no package": "[lints]\nworkspace = true\n",
+    "no package": "\n[lints]\nworkspace = true\n",
 }
 
 
@@ -358,6 +358,10 @@ class HarnessPathsTest(unittest.TestCase):
                 self.assertEqual(code, 1, output)
                 self.assertIn('harness: "crates/x/Cargo.toml"', output)
 
+    def test_new_crate_inside_a_harness_directory_is_harness(self):
+        code, output = self.check({".github/x/Cargo.toml": NEW_CRATE, **SRC})
+        self.assertEqual(code, 1, output)
+
     def test_new_crate_does_not_travel_with_another_harness_path(self):
         for path in ("clippy.toml", "deny.toml", ".github/workflows/harness.yml"):
             with self.subTest(path):
@@ -365,7 +369,7 @@ class HarnessPathsTest(unittest.TestCase):
                 self.assertEqual(code, 1, output)
 
     def test_workspace_lints_in_a_manifest_that_is_not_new_are_harness(self):
-        """A rename also deletes the old manifest, and that deletion is a harness change."""
+        """A rename also deletes the old manifest, and with it a lint table."""
         base = self.repo.build(self.base, {"crates/x/Cargo.toml": NEW_CRATE})
         without = NEW_CRATE.replace("[lints]\nworkspace = true\n", "")
         cases = {

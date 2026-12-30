@@ -642,15 +642,15 @@ Proposed. It counts as accepted once the maintainers' approval is recorded on th
 
 **Context.** Item 7 counts every `[lints]` table as a harness path, so the table may not travel with code. A test of the harness demands `[lints]` with `workspace = true` in every member of the workspace, so that none is built without the lint levels. A pull request that adds a package cannot meet both, and none has merged since that test exists.
 
-**Decision.** One case leaves the list of item 7: the `[lints]` table of a `Cargo.toml` that does not exist in the base commit, when all of this holds:
+**Decision.** One case leaves the list of item 7: the `[lints]` table of a `Cargo.toml` that is new in the change (it does not exist at the merge base), when all of this holds:
 
 - The table is the header `[lints]` and the one line `workspace = true`, in exactly this spelling.
 - The manifest describes a package, and has no `[profile]` and no `[workspace]` table.
 - It is not the manifest at the root.
 
-Every other `[lints]` and `[profile.*]` table stays a harness path, `[workspace.lints]` included, and so does each change to a manifest that exists. A renamed manifest does not qualify, because its old name counts as deleted. The check decides this from the content of the file, and a run takes the check from the base commit, as before.
+Every other `[lints]` and `[profile.*]` table stays a harness path, `[workspace.lints]` in any manifest included, and so does each change to such a table in a manifest that exists. A rename of a manifest that has a lint table is still refused beside code, because the deletion of the old one is a harness change. The check decides this from the content of the file, and a run takes the check from the base commit, as before.
 
-**Why this is safe.** The two lines set no level. They put the package under the levels of the root manifest, and a change to those stays a harness change with a pull request of its own.
+**Why this is safe.** The two lines set no level. They put the package under the levels of its workspace, and a change to those stays a harness change with a pull request of its own.
 
 **Not chosen.**
 
