@@ -27,6 +27,7 @@ Security fixes, and why the exception for them was not used:
 | Version of the set | What a newer version fixes | Why it was not taken |
 |---|---|---|
 | `crypto-bigint` 0.7.11 | 0.7.12 has an entry under "Security" in its change log: in `BoxedMontyParams::new`, a branch that depends on the modulus, and a limit on a count of leading zeros that is not constant time. No advisory names it | The function exists only with the feature `alloc` of `crypto-bigint` (`src/modular/monty_params.rs` :215-216), which this build leaves off, so it is not compiled. No other package of the set calls it, or `BoxedUint::pow_mod`, which calls it |
+| `block-buffer` 0.12.2 | 0.12.3 refuses a block size of 0, with which a safe function writes outside the buffer. The authors' [pull request 1642](https://github.com/RustCrypto/utils/pull/1642) names it GHSA-j4xh-34gc-w692; on 2026-12-30 neither OSV nor the authors' list of advisories showed that number | The buffer types that `digest` and `cipher` use accept only sizes from 1 to 255, and no other package of the set calls the function; see [PRODUCT_CODE.md](PRODUCT_CODE.md) (added 2026-12-30) |
 | `smallvec` 1.16.6 (`age`) | 1.16.7 fixes GHSA-qh3p-ghwg-hcr4. It also changes the iterator of `drain_filter`, and `Drain` now keeps the rest of the vector when a destructor panics | The advisory is about a feature that is off, see "Security notices", and the feature `drain_filter` is off too. The change to `Drain` is not a security fix |
 | `ml-kem` 0.3.4 (`age`), `module-lattice` 0.2.4 (`age`) | `ml-kem` 0.3.5 and 0.3.7 and `module-lattice` 0.2.6 remove timing that depends on secrets on Arm Cortex-M3 and on plain RV32I | The covered target is `aarch64-apple-darwin`, which is neither |
 
@@ -45,7 +46,7 @@ Other fixes:
 | `thiserror` (`age`), `thiserror-impl` 2.0.21 (`age`) | up to 2.0.24: the reading of format strings | Build time |
 | `proc-macro-error3` (`age`), `proc-macro-error-attr3` 3.1.1 (`age`) | 3.2.0: quotes, backslashes and newlines in error messages | Build time |
 
-No fix to library code was seen in these newer versions: `autocfg` 1.5.2 (a fix in a test), `block-buffer` 0.12.3, `cipher` 0.5.3, `hybrid-array` 0.4.16, `keccak` 0.2.3 and 0.2.4, `rustc-hash` 2.1.5, and `serde`, `serde_core` and `serde_derive` 1.0.230.
+No fix to library code was seen in these newer versions: `autocfg` 1.5.2 (a fix in a test), `cipher` 0.5.3, `hybrid-array` 0.4.16, `keccak` 0.2.3 and 0.2.4, `rustc-hash` 2.1.5, and `serde`, `serde_core` and `serde_derive` 1.0.230.
 
 85 of the 140 packages are in the set only because of `age`. In the tables "(`age`)" marks them.
 
@@ -190,7 +191,7 @@ UNVERIFIED: whether a program wrote `src/psp.rs` and `src/unix/hurd/mod.rs` of `
 
 A further reading, on 2026-12-27, went through every package that the table names as only searched, and the library code of `curve25519-dalek`, `getrandom` and `num-traits`, by a second method beside a wider word search: the shape of each `.rs` file (repeated lines, number of literals, line length, tables of literals) and the generators that a package or its repository names. It added rows to the second table of "Generated source files", the one of files whose generated part this target does not compile, and found no further generated file that this build compiles. For five packages the list of files in the repository could not be read, so only their package files were searched: `bech32` names no commit, the three `rust-embed` packages name no GitHub repository, and GitHub did not find the commit of `i18n-embed-fl`.
 
-The product code of 25 packages of the set was read later, on 2026-12-27, for another purpose; [PRODUCT_CODE.md](PRODUCT_CODE.md) records that reading. For this record the table above stays as it is: of 18 of these packages the library code was only searched.
+The product code of 28 packages of the set was read later, on 2026-12-27 and 2026-12-30, for another purpose; [PRODUCT_CODE.md](PRODUCT_CODE.md) records that reading. For this record the table above stays as it is: of 18 of these packages the library code was only searched.
 
 ## Findings
 
