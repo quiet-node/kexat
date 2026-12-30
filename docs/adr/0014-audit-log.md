@@ -209,6 +209,7 @@ The verifier rebuilds the input from the stored fields, computes SHA-256 and com
 - the sequence number is 1 to the largest u64;
 - a version number other than 0 needs an item other than the empty case, and the host and the port of the place are both present or both empty;
 - with a count of 1, the time, the first time and the last time are equal; with a higher count, the time equals the first time;
+- an entry of types 1 to 21, 39 and 40 with a count of 1 has a program label, because it stands for a request of one caller;
 - the fields of an entry fit its event type by this table. "Filled" means present, or not the empty case; "empty" means absent, the empty case, or length 0. A field or count that a row does not name is not checked against the type.
 
 | Event types | Filled | Empty | Count |
@@ -223,11 +224,11 @@ The verifier rebuilds the input from the stored fields, computes SHA-256 and com
 | 41, 42 and 45, steps of the owner | | All three actor fields, item, version, place, reason, agent text | 1 |
 | Every other type | | | 1 |
 
-An entry of types 1 to 21, 39 and 40 with a count of 1 also has a program label, because each stands for a request of one caller. The version of types 5 to 10 and 39 is the current version number of the record after the action, as the reply gives it. When the core cannot read which program a caller is, the label is the fixed text `unknown program`, so a caller always has one; a program path begins with `/` and is never equal to it. The counts follow SA 5.5: uses and refusals merge, and changes and owner actions never do.
+The version of types 5 to 10 and 39 is the current version number of the record after the action. When the core cannot read which program a caller is, the label is the fixed text `unknown program`, so a caller always has one; a program path begins with `/` and is never equal to it. The counts follow SA 5.5: uses and refusals merge, and changes and owner actions never do. A refusal that is logged and for which SA 4.12 lists no code yet, such as the one for a wrong import set hash, gets its reason code before it is built.
 
 What the table does not check depends on the event and binds the writer only: for example whether a refused request named an item, whether the callers of a merged entry differed, and whether the core found a start time. For these cases the vectors of rule 16 on an empty item, version or reason run against the writer only.
 
-The check finds mistakes of the writer. It is no protection against a changed log: whoever can write the log and compute the chain again can also write entries that pass. What the log proves and does not prove stays as SA 5.5 and SEC 5.8 say. For the event types above, the check is fixed with layout version 1: a later rule about their content comes with a new layout version, so that no update can make an older log fail. A new event type brings its own row.
+The check finds mistakes of the writer. It is no protection against a changed log: whoever can write the log and compute the chain again can also write entries that pass. What the log proves and does not prove stays as SA 5.5 and SEC 5.8 say. For the event types above, the check is fixed with layout version 1: a later rule about their content comes with a new layout version, so that no update can make an older log fail. A new event type brings its own row, and a new reason code only widens the range of field 13; neither needs a new layout version.
 
 ### Test vectors needed
 
