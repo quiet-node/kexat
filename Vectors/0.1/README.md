@@ -15,14 +15,14 @@ python3 -B layouts.py write   # write the files again after a layout has changed
 
 ## Files
 
-`codec.py` holds the encoding rules of ADR 0016, HKDF and the form of a vector file. `layouts.py` runs the modules, and `plain_text.py` writes the text form below. Each other module holds the layouts that its first line names. There is one JSON file for each layout:
+`codec.py` holds the encoding rules of ADR 0016, HKDF and the form of a vector file. `layouts.py` runs the modules, and `plain_text.py` writes the text form below. Each other module holds the layouts that its first line names. A JSON file holds one layout, a few related ones or a rule over them:
 
 - `sources`: the ADR sections that the layout was written from.
 - `vectors`: the inputs, the exact bytes in hexadecimal and, where there is one, the output.
 - `refusals`: bytes or inputs that must be refused, and in `refused_by` the check that refuses them. `checks` explains the names. The names belong to this program: product code has to refuse the same input, not to use the same name. Where a record gives the order of its checks, the first one that fails is the one shown, and product code keeps that order.
 - `not_made`: a vector that a record asks for and that this program cannot make, with the reason.
 
-Beside each JSON file stands `<name>.txt`, which holds the same cases as plain text for tests that have no JSON reader. The program makes both from one list of cases:
+Beside each JSON file stands `<name>.txt`, which holds the same cases as plain text for tests that have no JSON reader. The program makes both from one list of cases. `log-entry` has no text form yet, because its fields are nested deeper than a row can show. The form:
 
 - The first line names the columns, separated by tabs. Every other line that begins with `#` is a comment. Such a line names each case that only the JSON file holds, because a value of it is given by a rule and not in full, is a surrogate, or has another type than its field.
 - `result` is `ok` or the check that refuses the row. `bytes` holds the bytes of the case, as in the JSON file: in `recovery-key` and `totp-otpauth` the stored form in an `ok` row and the typed text in a refused one, and in `label-registry` more than one byte string where the case has a list of labels. `case` is the name in the JSON file. Between them stands one column for each input field and each output, and a part of a compound field has a column of its own, `field.part`. Which of them are inputs stands in the JSON file, under `inputs`.
