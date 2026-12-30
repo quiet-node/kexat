@@ -17,7 +17,7 @@ pub enum EncodeError {
 /// in a buffer that grew.
 ///
 /// It keeps its first error: every later call and [`Writer::finish`] return that error and write
-/// nothing, so a field that is missing cannot go unnoticed. The content of the buffer then has no
+/// nothing, so a field that was refused cannot go unnoticed. The content of the buffer then has no
 /// meaning.
 pub struct Writer<'a> {
     buffer: &'a mut [u8],
@@ -105,7 +105,9 @@ impl<'a> Writer<'a> {
             None => self.u8(0),
             Some(value) => {
                 self.u8(1)?;
-                write(self, value).or_else(|error| self.refuse(error))
+                write(self, value).or_else(|error| self.refuse(error))?;
+                // `write` may have dropped an error.
+                self.written.map(|_| ())
             }
         }
     }
@@ -297,6 +299,29 @@ mod tests {
             }
             assert_eq!(writer.finish(), Err(error));
             assert!(!buffer.contains(&5));
+        }
+    }
+
+    #[test]
+    fn the_first_error_wins_inside_an_optional_field() {
+        type Write = fn(&mut Writer, ()) -> Result<(), EncodeError>;
+        let fields: [Write; 2] = [
+            |w, ()| {
+                let _ = w.count(2, 1);
+                Ok(())
+            },
+            |w, ()| {
+                let _ = w.count(2, 1);
+                Err(EncodeError::LengthOutOfBounds)
+            },
+        ];
+        for field in fields {
+            let mut buffer = [0; 14];
+            let mut writer = Writer::new(&mut buffer);
+            let first = Err(EncodeError::TooManyElements);
+            assert_eq!(writer.optional(Some(()), field), first);
+            assert_eq!(writer.array(&[]), first);
+            assert_eq!(writer.finish(), Err(EncodeError::TooManyElements));
         }
     }
 

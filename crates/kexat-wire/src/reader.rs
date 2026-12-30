@@ -92,7 +92,11 @@ impl<'a> Reader<'a> {
     ) -> Result<Option<T>, DecodeError> {
         match self.u8()? {
             0 => Ok(None),
-            1 => read(self).map(Some).or_else(|error| self.refuse(error)),
+            1 => {
+                let value = read(self).or_else(|error| self.refuse(error))?;
+                // `read` may have dropped an error.
+                self.rest.map(|_| Some(value))
+            }
             _ => self.refuse(DecodeError::InvalidPresence),
         }
     }
@@ -222,6 +226,22 @@ mod tests {
                 assert_eq!(later(&mut reader), Some(error));
             }
             assert_eq!(reader.finish(), Err(error));
+        }
+    }
+
+    #[test]
+    fn the_first_error_wins_inside_an_optional_field() {
+        type Read = fn(&mut Reader) -> Result<u8, DecodeError>;
+        let fields: [Read; 2] = [
+            |r| Ok(r.u8().unwrap_or(7)),
+            |r| r.u8().or(Err(DecodeError::InvalidText)),
+        ];
+        for field in fields {
+            let mut reader = Reader::new(&[1]);
+            let first = DecodeError::UnexpectedEnd;
+            assert_eq!(reader.optional(field), Err(first));
+            assert_eq!(reader.array::<0>(), Err(first));
+            assert_eq!(reader.finish(), Err(first));
         }
     }
 
