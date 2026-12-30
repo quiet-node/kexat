@@ -9,6 +9,7 @@ import io
 import os
 import sys
 import tempfile
+import tomllib
 import unittest
 import subprocess
 from contextlib import redirect_stderr, redirect_stdout
@@ -164,9 +165,12 @@ class RepositoryFiles(unittest.TestCase):
     def test_floor_holds(self):
         self.assertEqual(cpc.check_floor(self.rules), [])
 
-    def test_allowlist_is_empty(self):
-        text = cpc.read_capped(REPO / cpc.ALLOWLIST_PATH)
-        self.assertEqual(cpc.parse_allowlist(text), [])
+    def test_every_listed_reviewer_is_a_keel_owner(self):
+        """Keel runs rounds only for its owners, so another login on the list could never post one that counts."""
+        reviewers = cpc.parse_allowlist(cpc.read_capped(REPO / cpc.ALLOWLIST_PATH))
+        owners = tomllib.loads((REPO / ".claude/keel.toml").read_text(encoding="utf-8"))["project"]["owners"]
+        self.assertTrue(reviewers)
+        self.assertLessEqual(set(reviewers), set(owners))
 
     def test_cli_validate_exits_zero(self):
         out, err = io.StringIO(), io.StringIO()
