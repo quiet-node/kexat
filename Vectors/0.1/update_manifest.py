@@ -3,7 +3,7 @@
 from dataclasses import dataclass, replace
 from typing import Any
 
-from codec import HASH_SIZE, U32_MAX, U64_MAX, Document, Reader, Refused, described, encoded_label, made_up
+from codec import HASH_SIZE, U32_MAX, U64_MAX, Document, Reader, Refused, encoded_label, made_up
 
 LABEL = "update-manifest/v1"
 SIGNATURE_SIZE = 64
@@ -303,7 +303,7 @@ def _add_refused(document: Document) -> None:
     for size in (0, SIGNATURE_SIZE - 1, SIGNATURE_SIZE, RESPONSE_MIN - 1, RESPONSE_MAX + 1):
         document.refuse_call(
             f"a response of {size} bytes, whatever they are", "manifest_size", lambda: check_response_size(size),
-            inputs={"response": described(f"{size} bytes 0x00.", bytes(size)), "core": CORE.shown()},
+            inputs={"response": bytes(size).hex(), "core": CORE.shown()},
             mark_after=CORE.mark.shown(),
         )
     _add_cuts(document, good)
@@ -328,7 +328,7 @@ def _add_cuts(document: Document, good: bytes) -> None:
 
 
 def _add_not_made(document: Document) -> None:
-    """Name the listed vectors that need a signature, the later helper job, the running core or the release tool."""
+    """Name the vectors that need a signature, the later helper job, the running core, the release tool or a decision."""
     signature = "It needs Ed25519, which the Python standard library does not have (ADR 0042, amendment of 2026-12-30)."
     for name in (
         "the 64 signature bytes of every accepted response",
