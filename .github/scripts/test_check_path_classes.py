@@ -604,6 +604,9 @@ class ClassifyMode(unittest.TestCase):
         self.assertEqual(self.run_mode(data, nul=True), (0, self.expected_output(EXPECTED), ""))
 
     def test_highest_class(self):
+        code, out, _ = self.run_mode(b"docs/research/a.md\ncrates/kexat-log/src/a.rs\n")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.endswith("HIGHEST\tS2\t-\n"))
         code, out, _ = self.run_mode(b"docs/research/a.md\ncrates/kexat-wire/src/a.rs\n")
         self.assertEqual(code, 0)
         self.assertTrue(out.endswith("HIGHEST\tS3\tmaintainer\n"))
