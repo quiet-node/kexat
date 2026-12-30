@@ -681,7 +681,7 @@ No threat of the threat model and no claim of SEC section 11 changes.
 
 **Status.**
 
-Proposed. It adds two rows to the list of the amendment of 2026-12-27 and takes effect only together with that amendment. It changes no version, no feature and no allowlist entry of `libc`.
+Proposed. It adds two rows to the list of the amendment of 2026-12-27. Each of the two amendments is accepted on its own, and these rows allow nothing until both are accepted. It changes no version, no feature and no allowlist entry of `libc`.
 
 **Context and problem.**
 
@@ -704,7 +704,7 @@ Option 1 has more names on the list but fewer calls that can fail at the end of 
 
 **Security and operational implications.**
 
-No threat of the threat model and no claim of SEC section 11 changes. A lock is meant to keep the pages out of swap while the buffer lives. It does not cover the sleep image or copies elsewhere, and SEC section 11.1 rules out neither the swap file nor the sleep image.
+No threat of the threat model and no claim of SEC section 11 changes. A lock is meant to keep the pages out of swap while the buffer lives. It does not cover the sleep image or copies elsewhere, and SEC section 11.1 rules out neither the swap file nor the sleep image. A child process that `fork` makes holds a copy of the memory without the lock until it starts its own program, and the wipe in the parent does not reach that copy; the list holds no `fork`. The core dump limit stops only the dump that the system writes. It does not stop a crash report, a debugger or root.
 
 **Evidence.**
 
@@ -715,12 +715,12 @@ No threat of the threat model and no claim of SEC section 11 changes. A lock is 
 
 **Decision.**
 
-These two rows join the list in item 2 of the amendment of 2026-12-27, under all of its rules. Its row "Calls of macOS" stays for every other call.
+These two rows join the list in item 2 of the amendment of 2026-12-27, under all of its rules. One point differs: the first row covers two functions, because `munmap` is needed when the constructor fails and in `Drop`. Its row "Calls of macOS" stays for every other call.
 
 | Crate | Function | Items | Condition | What the function makes sure of |
 |---|---|---|---|---|
-| `kexat-sys` | Locked memory of the secret buffer | `libc::mmap`, `munmap`, `mlock`, `PROT_READ`, `PROT_WRITE`, `MAP_PRIVATE`, `MAP_ANON`, `MAP_FAILED` | none | It refuses a length of zero and one over its cap before any call. It asks for new memory only: a null address, -1 as the file descriptor, an offset of 0, and no flag or protection beyond the ones listed. It compares the result with `MAP_FAILED`, not with null. When `mlock` fails, it gives the memory back and returns an error, never an unlocked buffer. At the end it wipes first, by the function of the row "Drop of the secret buffer", and calls `munmap` after that, with the address and length of the `mmap` call. When `munmap` fails, the wiped memory stays where it is: the code does not panic and does not use it again |
-| `kexat-sys` | No core dump | `libc::setrlimit`, `rlimit` with its fields `rlim_cur` and `rlim_max`, `RLIMIT_CORE` | none | It sets the soft and the hard limit to 0 and returns an error when the call fails. The program calls it before it holds a secret and does not go on after an error |
+| `kexat-sys` | Locked memory of the secret buffer: its constructor and its `Drop` | `libc::mmap`, `munmap`, `mlock`, `PROT_READ`, `PROT_WRITE`, `MAP_PRIVATE`, `MAP_ANON`, `MAP_FAILED` | none | It refuses a length of zero and one over its cap before any call. It asks for new memory only: a null address, -1 as the file descriptor, an offset of 0, and no flag or protection beyond the ones listed. It compares the result with `MAP_FAILED`, not with null. It hands the memory out only after `mlock` has succeeded. When `mlock` fails, it gives the memory back and returns an error, never an unlocked buffer. At the end it first wipes the whole length that was asked for, used or not, by the function of the row "Drop of the secret buffer", and calls `munmap` after that, with the address and length of the `mmap` call. When `munmap` fails, the wiped memory stays where it is: the code does not panic and does not use it again |
+| `kexat-sys` | No core dump | `libc::setrlimit`, `rlimit` with its fields `rlim_cur` and `rlim_max`, `RLIMIT_CORE` | none | It sets the soft and the hard limit to 0 and returns an error when the call fails. Every Kexat program that can hold a secret calls it before it holds one, and does not go on after an error |
 
 Three items are left out on purpose:
 
