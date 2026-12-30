@@ -89,7 +89,7 @@ Updated from the threat model's TB table to the integrated design.
 
 | Level | Agent lookup | Use | Change | Hand-over |
 |---|---|---|---|---|
-| Free | Name and level | Without the owner, also with the screen locked (FR-08, FR-09). A Free website login fills and a Free passkey signs with no Touch ID, by the maintainers' decision (PD-65 (c), which relaxes PD-22 and PD-34 (a)), after the owner has seen the plain warning that any program of the owner account can obtain the secret through the bridge; this is an explicit, recorded exception to the hand-over switch, not extended to any other type (PD-80) | Vault-generated: no popup; agent-typed: Touch ID popup (PD-08) | Only if the owner switched it on; no popup |
+| Free | Name and level; in 0.1 also the version number (PRD PD-179) | Without the owner, also with the screen locked (FR-08, FR-09). A Free website login fills and a Free passkey signs with no Touch ID, by the maintainers' decision (PD-65 (c), which relaxes PD-22 and PD-34 (a)), after the owner has seen the plain warning that any program of the owner account can obtain the secret through the bridge; this is an explicit, recorded exception to the hand-over switch, not extended to any other type (PD-80) | Vault-generated: no popup; agent-typed: Touch ID popup (PD-08) | Only if the owner switched it on; no popup |
 | Ask | Name and level | Needs a live grant for (session, secret, purpose) from a signed approval (PD-02) | Generated: single-use `change_generated` grant; typed: Touch ID popup bound to the value | Only if switched on; popup says the agent receives the value |
 | Never | Invisible: identical to an empty place (PD-10) | Never | Refused as `nothing_available` | Never |
 
