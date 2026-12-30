@@ -45,7 +45,7 @@ Other fixes:
 | `thiserror` (`age`), `thiserror-impl` 2.0.21 (`age`) | up to 2.0.24: the reading of format strings | Build time |
 | `proc-macro-error3` (`age`), `proc-macro-error-attr3` 3.1.1 (`age`) | 3.2.0: quotes, backslashes and newlines in error messages | Build time |
 
-No fix to library code was seen in these newer versions: `autocfg` 1.5.2 (a fix in a test), `block-buffer` 0.12.3, `cipher` 0.5.3, `hybrid-array` 0.4.16, `keccak` 0.2.3 and 0.2.4, `rustc-hash` 2.1.5, and `serde`, `serde_core` and `serde_derive` 1.0.230.
+No fix to library code was seen in these newer versions: `autocfg` 1.5.2 (a fix in a test), `cipher` 0.5.3, `hybrid-array` 0.4.16, `keccak` 0.2.3 and 0.2.4, `rustc-hash` 2.1.5, and `serde`, `serde_core` and `serde_derive` 1.0.230. `block-buffer` 0.12.3 narrows the block sizes that three internal functions accept, which closes the point that [PRODUCT_CODE.md](PRODUCT_CODE.md) names for 0.12.2; it does not reach Kexat (added 2026-12-30).
 
 85 of the 140 packages are in the set only because of `age`. In the tables "(`age`)" marks them.
 
