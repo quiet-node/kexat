@@ -3,7 +3,8 @@
  "sources": [
   "ADR 0051, amendment of 2026-12-23 (serialization of the version payload in 0.1), with its notes",
   "ADR 0051, amendment of 2026-12-24 (a login with no password), the additional cut",
-  "ADR 0051, amendment of 2026-12-30 (the kinds of a record and the edit of a record)"
+  "ADR 0051, amendment of 2026-12-30 (the kinds of a record and the edit of a record)",
+  "ADR 0045, amendment of 2026-12-22 (byte layout of the TOTP seed record), items 1 to 3"
  ],
  "vectors": [
   {
@@ -1301,7 +1302,7 @@
   "under_length_minimum": "The length is under the minimum of its field.",
   "not_utf8": "The bytes of a text are not valid UTF-8.",
   "payload_version": "The payload version is not 1.",
-  "item_type": "The item type is not 1, 3 or 9.",
+  "item_type": "The item type is not 1, 3 or 9. The encoder refuses 9 as well: a canary takes no fields.",
   "other_row_type": "The item type of the payload is not that of the row.",
   "seed_record_form": "The bytes are not a TOTP seed record."
  },

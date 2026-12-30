@@ -253,7 +253,7 @@ def _add_refusals(document: Document) -> None:
     _add_refused(document, "login: a username that is not valid UTF-8", "not_utf8",
                  good.replace(b"made.up@", b"\xc3\x28de.up@"), LOGIN)
     at = 2 + 4 + len(NAME)
-    for name, part in (("password", LOGIN_VALUES["password"]), ("username", None), ("seed_record", None)):
+    for name in ("password", "username", "seed_record"):
         if good[at] != 1:
             raise AssertionError(f"no presence byte of {name} at {at}")
         _add_refused(document, f"login: presence byte 0x02 of {name}", "bad_presence_byte",
@@ -273,10 +273,11 @@ def _payload() -> Document:
         "version-payload",
         ["ADR 0051, amendment of 2026-12-23 (serialization of the version payload in 0.1), with its notes",
          "ADR 0051, amendment of 2026-12-24 (a login with no password), the additional cut",
-         "ADR 0051, amendment of 2026-12-30 (the kinds of a record and the edit of a record)"],
+         "ADR 0051, amendment of 2026-12-30 (the kinds of a record and the edit of a record)",
+         "ADR 0045, amendment of 2026-12-22 (byte layout of the TOTP seed record), items 1 to 3"],
         {
             "payload_version": "The payload version is not 1.",
-            "item_type": "The item type is not 1, 3 or 9.",
+            "item_type": "The item type is not 1, 3 or 9. The encoder refuses 9 as well: a canary takes no fields.",
             "other_row_type": "The item type of the payload is not that of the row.",
             "seed_record_form": "The bytes are not a TOTP seed record.",
         },
@@ -295,7 +296,8 @@ def _canary() -> Document:
     document = Document(
         "canary-item",
         ["ADR 0051, amendment of 2026-12-24 (the canary item of setup)",
-         "ADR 0051, amendment of 2026-12-30 (the kinds of a record and the edit of a record)"],
+         "ADR 0051, amendment of 2026-12-30 (the kinds of a record and the edit of a record)",
+         "ADR 0013, amendments of 2026-12-22 (byte layout of the value seal) and 2026-12-30 (the nonce of 24 bytes)"],
         {
             "payload_version": "The payload version is not 1.",
             "item_type": "The item type is not 1, 3 or 9.",
