@@ -6,10 +6,12 @@
  "vectors": [
   {
    "name": "the label of this file",
+   "bytes": "6578616d706c652f763100",
    "note": "example/v1 is a label for these vectors only and not registered."
   },
   {
    "name": "rule 4: epoch 1 and log count 23",
+   "layout": "u64, u64",
    "inputs": {
     "epoch": 1,
     "log_count": 23
@@ -18,6 +20,7 @@
   },
   {
    "name": "rule 4: epoch 12 and log count 3",
+   "layout": "u64, u64",
    "inputs": {
     "epoch": 12,
     "log_count": 3
@@ -26,6 +29,7 @@
   },
   {
    "name": "rule 4: ab and c",
+   "layout": "text 0 to 8, text 0 to 8",
    "inputs": {
     "first": "ab",
     "second": "c"
@@ -34,6 +38,7 @@
   },
   {
    "name": "rule 4: a and bc",
+   "layout": "text 0 to 8, text 0 to 8",
    "inputs": {
     "first": "a",
     "second": "bc"
@@ -42,6 +47,7 @@
   },
   {
    "name": "rules 5 and 6: byte order of a u64",
+   "layout": "u64",
    "inputs": {
     "number": 72623859790382856
    },
@@ -49,6 +55,7 @@
   },
   {
    "name": "rule 6: greatest u64",
+   "layout": "u64",
    "inputs": {
     "number": 18446744073709551615
    },
@@ -56,6 +63,7 @@
   },
   {
    "name": "rule 12: time in seconds since the Unix epoch",
+   "layout": "u64",
    "inputs": {
     "number": 1798588800
    },
@@ -63,6 +71,7 @@
   },
   {
    "name": "rule 6: enumeration and boolean",
+   "layout": "enumeration 1 2, boolean",
    "inputs": {
     "kind": 2,
     "flag": true
@@ -71,6 +80,7 @@
   },
   {
    "name": "rule 7: empty field",
+   "layout": "bytes 0 to 8",
    "inputs": {
     "value": ""
    },
@@ -78,6 +88,7 @@
   },
   {
    "name": "rule 7: three bytes",
+   "layout": "bytes 0 to 8",
    "inputs": {
     "value": "616263"
    },
@@ -85,6 +96,7 @@
   },
   {
    "name": "rule 8: identifier",
+   "layout": "identifier",
    "inputs": {
     "identifier": "101112131415161718191a1b1c1d1e1f"
    },
@@ -92,6 +104,7 @@
   },
   {
    "name": "rule 8: identifier with only its last byte set",
+   "layout": "identifier",
    "inputs": {
     "identifier": "00000000000000000000000000000001"
    },
@@ -99,6 +112,7 @@
   },
   {
    "name": "rule 8: hash",
+   "layout": "raw 32",
    "inputs": {
     "hash": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
    },
@@ -106,6 +120,7 @@
   },
   {
    "name": "rule 9: absent",
+   "layout": "optional u64",
    "inputs": {
     "pending_epoch": null
    },
@@ -113,6 +128,7 @@
   },
   {
    "name": "rule 9: present with value 0",
+   "layout": "optional u64",
    "inputs": {
     "pending_epoch": 0
    },
@@ -120,6 +136,7 @@
   },
   {
    "name": "rule 10: empty list",
+   "layout": "ascending list 0 to 4 of u64",
    "inputs": {
     "numbers": []
    },
@@ -127,6 +144,7 @@
   },
   {
    "name": "rule 10: two elements",
+   "layout": "ascending list 0 to 4 of u64",
    "inputs": {
     "numbers": [
      1,
@@ -137,6 +155,7 @@
   },
   {
    "name": "rule 10: optional list, absent",
+   "layout": "optional ascending list 0 to 4 of u64",
    "inputs": {
     "numbers": null
    },
@@ -144,6 +163,7 @@
   },
   {
    "name": "rule 10: optional list, empty",
+   "layout": "optional ascending list 0 to 4 of u64",
    "inputs": {
     "numbers": []
    },
@@ -151,6 +171,7 @@
   },
   {
    "name": "rule 11: precomposed letter",
+   "layout": "text 0 to 16",
    "inputs": {
     "text": "\u00e9"
    },
@@ -158,6 +179,7 @@
   },
   {
    "name": "rule 11: the same letter with a combining accent",
+   "layout": "text 0 to 16",
    "inputs": {
     "text": "e\u0301"
    },
@@ -165,6 +187,7 @@
   },
   {
    "name": "rule 17: empty place",
+   "layout": "padded text 0 to 8 in 12",
    "inputs": {
     "place": ""
    },
@@ -172,6 +195,7 @@
   },
   {
    "name": "rule 17: place",
+   "layout": "padded text 0 to 8 in 12",
    "inputs": {
     "place": "ab"
    },
@@ -179,6 +203,7 @@
   },
   {
    "name": "rule 17: the same place followed by 0x00",
+   "layout": "padded text 0 to 8 in 12",
    "inputs": {
     "place": "ab\u0000"
    },
@@ -186,6 +211,7 @@
   },
   {
    "name": "rule 17: empty item, version and reason code",
+   "layout": "raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero",
    "inputs": {
     "item": null,
     "version": null,
@@ -195,6 +221,7 @@
   },
   {
    "name": "rule 17: item, version and reason code",
+   "layout": "raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero",
    "inputs": {
     "item": "101112131415161718191a1b1c1d1e1f",
     "version": 1,
@@ -206,16 +233,19 @@
  "refusals": [
   {
    "name": "rule 6: u64 of 7 bytes",
+   "layout": "u64",
    "bytes": "6578616d706c652f76310000000000000000",
    "refused_by": "truncated"
   },
   {
    "name": "rule 6: u64 of 9 bytes",
+   "layout": "u64",
    "bytes": "6578616d706c652f763100000000000000000100",
    "refused_by": "trailing_bytes"
   },
   {
    "name": "rule 6: a value over 8 bytes",
+   "layout": "u64",
    "inputs": {
     "number": 18446744073709551616
    },
@@ -223,6 +253,7 @@
   },
   {
    "name": "rule 5: a negative value",
+   "layout": "u64",
    "inputs": {
     "number": -1
    },
@@ -230,6 +261,7 @@
   },
   {
    "name": "rule 5: a floating-point number",
+   "layout": "u64",
    "inputs": {
     "number": 1.0
    },
@@ -237,6 +269,7 @@
   },
   {
    "name": "rule 5: a number as a text",
+   "layout": "u64",
    "inputs": {
     "number": "1"
    },
@@ -244,6 +277,7 @@
   },
   {
    "name": "rule 5: a boolean for a number",
+   "layout": "u64",
    "inputs": {
     "number": true
    },
@@ -251,6 +285,7 @@
   },
   {
    "name": "rule 6: enumeration 0",
+   "layout": "enumeration 1 2, boolean",
    "inputs": {
     "kind": 0,
     "flag": false
@@ -260,6 +295,7 @@
   },
   {
    "name": "rule 6: enumeration past the table",
+   "layout": "enumeration 1 2, boolean",
    "inputs": {
     "kind": 3,
     "flag": false
@@ -269,6 +305,7 @@
   },
   {
    "name": "rule 6: boolean 0x02",
+   "layout": "enumeration 1 2, boolean",
    "inputs": {
     "kind": 1,
     "flag": 2
@@ -278,6 +315,7 @@
   },
   {
    "name": "rule 6: an enumeration over 1 byte",
+   "layout": "enumeration 1 2, boolean",
    "inputs": {
     "kind": 256,
     "flag": false
@@ -286,16 +324,19 @@
   },
   {
    "name": "rule 7: length one short",
+   "layout": "bytes 0 to 8",
    "bytes": "6578616d706c652f76310000000002616263",
    "refused_by": "trailing_bytes"
   },
   {
    "name": "rule 7: length one long",
+   "layout": "bytes 0 to 8",
    "bytes": "6578616d706c652f76310000000004616263",
    "refused_by": "truncated"
   },
   {
    "name": "rule 7: a value over its cap",
+   "layout": "bytes 0 to 8",
    "inputs": {
     "value": "000000000000000000"
    },
@@ -304,6 +345,7 @@
   },
   {
    "name": "rule 8: identifier of 15 bytes",
+   "layout": "identifier",
    "inputs": {
     "identifier": "101112131415161718191a1b1c1d1e"
    },
@@ -312,6 +354,7 @@
   },
   {
    "name": "rule 8: identifier of zero bytes",
+   "layout": "identifier",
    "inputs": {
     "identifier": "00000000000000000000000000000000"
    },
@@ -320,6 +363,7 @@
   },
   {
    "name": "rule 8: identifier of 17 bytes (encoder only)",
+   "layout": "identifier",
    "inputs": {
     "identifier": "101112131415161718191a1b1c1d1e1f20"
    },
@@ -327,6 +371,7 @@
   },
   {
    "name": "rule 8: hash of 33 bytes (encoder only)",
+   "layout": "raw 32",
    "inputs": {
     "hash": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40"
    },
@@ -334,16 +379,19 @@
   },
   {
    "name": "rule 9: presence byte 0x02",
+   "layout": "optional u64",
    "bytes": "6578616d706c652f763100020000000000000001",
    "refused_by": "bad_presence_byte"
   },
   {
    "name": "rule 9: absent with a value after it",
+   "layout": "optional u64",
    "bytes": "6578616d706c652f763100000000000000000000",
    "refused_by": "trailing_bytes"
   },
   {
    "name": "rule 10: repeated element",
+   "layout": "ascending list 0 to 4 of u64",
    "inputs": {
     "numbers": [
      7,
@@ -355,6 +403,7 @@
   },
   {
    "name": "rule 10: elements out of order",
+   "layout": "ascending list 0 to 4 of u64",
    "inputs": {
     "numbers": [
      256,
@@ -366,6 +415,7 @@
   },
   {
    "name": "rule 10: count over the cap",
+   "layout": "ascending list 0 to 4 of u64",
    "inputs": {
     "numbers": [
      1,
@@ -380,6 +430,7 @@
   },
   {
    "name": "rule 7: a text over its cap in bytes",
+   "layout": "text 0 to 16",
    "inputs": {
     "text": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9x"
    },
@@ -388,11 +439,13 @@
   },
   {
    "name": "rule 11: invalid UTF-8",
+   "layout": "text 0 to 16",
    "bytes": "6578616d706c652f76310000000002c328",
    "refused_by": "not_utf8"
   },
   {
    "name": "rule 11: a surrogate",
+   "layout": "text 0 to 16",
    "bytes": "6578616d706c652f76310000000003eda080",
    "refused_by": "not_utf8"
   },
@@ -405,21 +458,25 @@
   },
   {
    "name": "rule 3: another label",
+   "layout": "text 0 to 16",
    "bytes": "6578616d706c652f76320000000000",
    "refused_by": "wrong_label"
   },
   {
    "name": "rule 3: label without its terminator",
+   "layout": "text 0 to 16",
    "bytes": "6578616d706c652f76310100000000",
    "refused_by": "wrong_label"
   },
   {
    "name": "rule 17: a byte after the text",
+   "layout": "padded text 0 to 8 in 12",
    "bytes": "6578616d706c652f763100000000026162630000000000",
    "refused_by": "nonzero_padding"
   },
   {
    "name": "rule 17: place over its cap in bytes",
+   "layout": "padded text 0 to 8 in 12",
    "inputs": {
     "place": "\u00e9\u00e9\u00e9\u00e9x"
    },
@@ -435,11 +492,13 @@
   },
   {
    "name": "rule 17: a place with a surrogate",
+   "layout": "padded text 0 to 8 in 12",
    "bytes": "6578616d706c652f76310000000003eda0800000000000",
    "refused_by": "not_utf8"
   },
   {
    "name": "rule 17: a present item of 15 bytes",
+   "layout": "raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero",
    "inputs": {
     "item": "101112131415161718191a1b1c1d1e",
     "version": 1,
@@ -450,6 +509,7 @@
   },
   {
    "name": "rule 17: a present item of zero (encoder only)",
+   "layout": "raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero",
    "inputs": {
     "item": "00000000000000000000000000000000",
     "version": 1,
@@ -459,6 +519,7 @@
   },
   {
    "name": "rule 17: a present version of zero (encoder only)",
+   "layout": "raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero",
    "inputs": {
     "item": "101112131415161718191a1b1c1d1e1f",
     "version": 0,
@@ -468,6 +529,7 @@
   },
   {
    "name": "rule 17: a present reason code of zero (encoder only)",
+   "layout": "raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero",
    "inputs": {
     "item": "101112131415161718191a1b1c1d1e1f",
     "version": 1,
@@ -477,6 +539,7 @@
   },
   {
    "name": "rule 17: a present item of 17 bytes (encoder only)",
+   "layout": "raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero",
    "inputs": {
     "item": "101112131415161718191a1b1c1d1e1f20",
     "version": 1,
@@ -486,6 +549,7 @@
   },
   {
    "name": "rule 17: a present version over 8 bytes (encoder only)",
+   "layout": "raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero",
    "inputs": {
     "item": "101112131415161718191a1b1c1d1e1f",
     "version": 18446744073709551616,
