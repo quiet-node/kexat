@@ -2,6 +2,8 @@
 # Only in label-registry.json: a version that begins another version is no prefix after encoding
 # Only in label-registry.json: the same label twice
 # Only in label-registry.json: labels without their terminator
+# Only in label-registry.json: a label that one record names twice
+# Only in label-registry.json: a label that two records name
 ok	616e63686f722d6d61632f763100	616e63686f722d6d61632f7631	0	anchor-mac/v1
 ok	6261636b75702d6167652d6964656e746974792f763100	6261636b75702d6167652d6964656e746974792f7631	0	backup-age-identity/v1
 ok	6261636b75702d617574682f763100	6261636b75702d617574682f7631	0	backup-auth/v1

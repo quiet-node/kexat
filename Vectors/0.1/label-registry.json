@@ -362,6 +362,22 @@
     "782f763130"
    ],
    "refused_by": "label_prefix"
+  },
+  {
+   "name": "a label that one record names twice",
+   "bytes": [
+    "782f763100",
+    "782f763100"
+   ],
+   "refused_by": "label_prefix"
+  },
+  {
+   "name": "a label that two records name",
+   "bytes": [
+    "782f763100",
+    "782f763100"
+   ],
+   "refused_by": "label_prefix"
   }
  ],
  "checks": {

@@ -10,8 +10,7 @@ from codec import (
 STATEMENT_PREFIX = b"VAULT-APPROVAL\0"
 SALT_LABELS = frozenset({"recovery-salt/v1"})
 
-# The labels by the record that names them. This list does not say whether a registration is in force: the registry in
-# SA 5.2 records the status of each label (ADR 0016, amendment of 2026-12-13, rules 2 and 14).
+# The labels by the record that names them. The list says nothing about the status of a label.
 LABELS = (
     ("ADR 0016, amendment of 2026-12-13, Evidence", (
         "anchor-mac/v1", "backup-age-identity/v1", "backup-auth/v1", "backup-delta/v1", "backup-kval-wrap/v1",
@@ -45,6 +44,13 @@ def check_prefix_free(encoded: list[bytes]) -> None:
         raise Refused("label_prefix")
 
 
+def named_labels(groups: tuple[tuple[str, tuple[str, ...]], ...]) -> list[tuple[str, str]]:
+    """Return each label with its record, or refuse a list in which a label stands twice or begins another (rule 3)."""
+    named = [(label, record) for record, labels in groups for label in labels]
+    check_prefix_free([*(encoded_label(label) for label, _ in named), STATEMENT_PREFIX])
+    return named
+
+
 def _registry() -> Document:
     """Return the registry vectors: every label with its record and encoded form, and what the registry test refuses."""
     document = Document(
@@ -56,13 +62,11 @@ def _registry() -> Document:
             "label_prefix": "Two encoded labels are equal, or one begins another.",
         },
     )
-    named = [(label, record) for record, labels in LABELS for label in labels]
-    for label, record in named:
+    for label, record in named_labels(LABELS):
         check_label(label, label in SALT_LABELS)
         document.record(label, named_in=record, inputs={"label": label, "salt": label in SALT_LABELS},
                         bytes=encoded_label(label))
     document.record("domain prefix of the approval statement, not a label", bytes=STATEMENT_PREFIX)
-    check_prefix_free([*(encoded_label(label) for label, _ in named), STATEMENT_PREFIX])
     document.record(
         "a version that begins another version is no prefix after encoding",
         inputs=["x/v1", "x/v10"],
@@ -97,6 +101,14 @@ def _registry() -> Document:
     ):
         document.refuse_call(
             name, "label_prefix", lambda: check_prefix_free(pair), bytes=[data.hex() for data in pair]
+        )
+    for name, groups in (
+        ("a label that one record names twice", (("first record", ("x/v1", "x/v1")),)),
+        ("a label that two records name", (("first record", ("x/v1",)), ("second record", ("x/v1",)))),
+    ):
+        document.refuse_call(
+            name, "label_prefix", lambda: named_labels(groups),
+            bytes=[encoded_label(label).hex() for _, labels in groups for label in labels],
         )
     return document
 
