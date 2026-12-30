@@ -10,21 +10,21 @@ from codec import (
 STATEMENT_PREFIX = b"VAULT-APPROVAL\0"
 SALT_LABELS = frozenset({"recovery-salt/v1"})
 
-# Every label with the record that names it. Whether a registration is in force is for that record to say, not for this
+# The labels by the record that names them. Whether a registration is in force is for that record to say, not for this
 # list.
-LABELS = {
-    **dict.fromkeys((
+LABELS = (
+    ("ADR 0016, amendment of 2026-12-13, Evidence", (
         "anchor-mac/v1", "backup-age-identity/v1", "backup-auth/v1", "backup-delta/v1", "backup-kval-wrap/v1",
         "backup-manifest/v1", "backup-name/v1", "item-payload/v1", "log-entry/v1", "op-digest/v1", "recovery-salt/v1",
         "sqlcipher-key/v1", "vault/slot-D/v1", "break-glass-wrap/v1", "device-code-hpke/v1", "vault/slot-L/v1",
-    ), "ADR 0016, amendment of 2026-12-13, Evidence"),
-    **dict.fromkeys((
+    )),
+    ("ADR 0016, amendment of 2026-12-22, Decision 1", (
         "kval-wrap/v1", "anchor-input/v1", "policy-digest/v1", "backup-segment/v1", "backup-name-delta/v1",
         "backup-name-segment/v1", "backup-superseded/v1",
-    ), "ADR 0016, amendment of 2026-12-22, Decision 1"),
-    "import-set/v1": "ADR 0059, amendment of 2026-12-23",
-    "update-manifest/v1": "ADR 0041, amendment of 2026-12-25",
-}
+    )),
+    ("ADR 0059, amendment of 2026-12-23", ("import-set/v1",)),
+    ("ADR 0041, amendment of 2026-12-25", ("update-manifest/v1",)),
+)
 
 _LABEL_FORM = re.compile(r"[\x21-\x7e]+/v[1-9][0-9]*", re.ASCII)
 
@@ -49,18 +49,19 @@ def _registry() -> Document:
     """Return the registry vectors: every label with its record and encoded form, and what the registry test refuses."""
     document = Document(
         "label-registry",
-        ["ADR 0016, amendment of 2026-12-13, rules 2 and 3", *dict.fromkeys(LABELS.values())],
+        ["ADR 0016, amendment of 2026-12-13, rules 2 and 3", *(record for record, _ in LABELS)],
         {
             "label_length": "The label is shorter than 4 bytes or longer than 64, or 63 for a salt label.",
             "label_form": "The label has a character outside 0x21 to 0x7E or no version suffix of the right form.",
             "label_prefix": "Two encoded labels are equal, or one begins another.",
         },
     )
-    for label, record in LABELS.items():
+    named = [(label, record) for record, labels in LABELS for label in labels]
+    for label, record in named:
         check_label(label, label in SALT_LABELS)
         document.record(label, named_in=record, bytes=encoded_label(label))
     document.record("domain prefix of the approval statement, not a label", bytes=STATEMENT_PREFIX)
-    check_prefix_free([*map(encoded_label, LABELS), STATEMENT_PREFIX])
+    check_prefix_free([*(encoded_label(label) for label, _ in named), STATEMENT_PREFIX])
     document.record(
         "a version that begins another version is no prefix after encoding",
         inputs=["x/v1", "x/v10"],
