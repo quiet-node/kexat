@@ -774,14 +774,14 @@ With these features no crate of the table is a procedural macro, and none depend
 
 **Status of this amendment: Proposed.** An engineering matter for the CTO session (PRD PD-112). It leaves out one more module, adds checks and corrects a fact. It removes no check and changes no version, no feature and no allowlist entry. A cryptography decision is recorded for it before the merge, because it concerns the check of a backup.
 
-**Context.** The amendment of 2026-12-24 on the SQLCipher version says that no entry is open for SQLite 3.54.1. It rests on one page of the SQLite project, which does not list the entries of December 2026. The CVE records name several flaws in 3.54.1. Most need a module that Kexat leaves out or does not use, or SQL that Kexat does not write. Two can crash the process when the database file itself is crafted: CVE-2026-159451, whose record also names a trigger and an `UPDATE`, and CVE-2026-159502.
+**Context.** The amendment of 2026-12-24 on the SQLCipher version says that no entry is open for SQLite 3.54.1. It rests on one page of the SQLite project, which does not list the entries of December 2026. The CVE records name several flaws in 3.54.1. Most need a module that Kexat leaves out or does not use, or SQL that Kexat does not write. Two can crash the process when the database file itself is crafted: CVE-2026-159451, whose record also names a trigger and an `UPDATE`, and CVE-2026-159502. Both are fixed in 3.55.0, but that version has a flaw of its own in the function of the first one, CVE-2026-162442, and no fixed release is known on 2026-12-30.
 
 Without a key nobody brings such a file to SQLite. SQLCipher checks the authentication code of each page before SQLite reads the page (only the first 100 bytes of the file are read before that, at the open), and a backup is opened only after its MAC and its checksum have passed (ADR 0015). Who holds the backup check key can write a backup that passes both (ADR 0015, THREAT_MODEL T-064), and a restore then opens a plain SQLite image that this person wrote. `PRAGMA integrity_check` also runs code of the modules that are compiled in.
 
 **Options considered.**
 
 1. **Leave the modules in and wait for fixed versions.** Rejected: several flaws of FTS5 have no released fix on 2026-12-30.
-2. **Move to SQLite 3.55.0 now.** Not possible: no release of `libsqlite3-sys` takes it. The move stays the goal once there is one.
+2. **Move to SQLite 3.55.0 now.** Not possible: no release of `libsqlite3-sys` takes it. It would also leave CVE-2026-162442 open. The goal is the first release that `libsqlite3-sys` takes and that no open record names for one of these flaws.
 3. **Compile out what is not used, and check the schema of an image first.** Chosen.
 
 **Decision.**
@@ -794,15 +794,15 @@ Without a key nobody brings such a file to SQLite. SQLCipher checks the authenti
    - Only then does it run `PRAGMA integrity_check` and read tables.
 
    The expected rows are constants of the core.
-4. **The same comparison before a backup is encrypted.** The check of an image before its encryption (ADR 0015, SA 5.4) makes the comparison of point 3 too. An image that differs is not written, and the backup fails with the message that this check already has. So no backup is made that a restore would refuse for its schema.
+4. **The same comparison before a backup is encrypted.** The check of an image before its encryption (ADR 0015, SA 5.4) makes the comparison of point 3 too. For a snapshot and a change delta, an image that differs is not written, and the backup fails with the message that this check already has. The writer of the segment files makes the comparison before it encrypts a segment, beside the chain check of point 8 of the ADR 0015 amendment of 2026-12-26 on the segment files; an image that differs gets no file, as after a failed chain check. So no backup is made that a restore would refuse for its schema.
 5. **Tests.** Each kind of image, made by the core, passes. An image with one row more, one row less or one changed `sql` text is refused, at a restore and before encryption. A migrated vault has the same rows as a new one of that `schema_version`.
 6. **Sources for flaws.** Before each admission, each change of a version and each release, the CVE and NVD records for SQLite and SQLCipher are read, beside RustSec, OSV and the pages of both projects.
 
-**Security and operational implications.** No claim of SEC section 11 and no score of the threat model changes. The schema check does not make a forged backup safe: one with the exact schema and false contents still passes, as T-064 says. At the first read of the schema, before the core can compare anything, SQLite also parses its text and reads the statistics tables `sqlite_stat1` and `sqlite_stat4` if the file has them. A flaw in that code stays within reach of the same person. By reading, this includes CVE-2026-159451, through a crafted `sqlite_stat1`; the result is a crash, and the fix is the newer SQLite.
+**Security and operational implications.** No claim of SEC section 11 and no score of the threat model changes. The schema check does not make a forged backup safe: one with the exact schema and false contents still passes, as T-064 says. At the first read of the schema, before the core can compare anything, SQLite also parses its text and reads the statistics tables `sqlite_stat1` and `sqlite_stat4` if the file has them. A flaw in that code stays within reach of the same person. By reading, this includes CVE-2026-159451, through a crafted `sqlite_stat1`; the result is a crash. SQLite 3.55.0 alone does not end this (CVE-2026-162442).
 
 **Evidence.** Read on 2026-12-30 as text. Nothing was built or run.
 
-- VERIFIED (records at cveawg.mitre.org): CVE-2026-159451 (chained generated columns, 3.31.0 to before 3.55.0) and CVE-2026-159502 (nested views, before 3.55.0) exhaust the call stack with a crafted database. CVE-2026-154739 and CVE-2026-154740 affect FTS5 up to and including 3.55.0.
+- VERIFIED (records at cveawg.mitre.org): CVE-2026-159451 (chained generated columns, 3.31.0 to before 3.55.0) and CVE-2026-159502 (nested views, before 3.55.0) exhaust the call stack with a crafted database. CVE-2026-162442, published on 2026-12-30, names 3.55.0 for the same function as the first. CVE-2026-154739 and CVE-2026-154740 affect FTS5 up to and including 3.55.0.
 - VERIFIED (`build.rs` of `libsqlite3-sys` 0.41.0, :200-225 and :378-388): the bundled build sets `SQLITE_ENABLE_DBSTAT_VTAB`, FTS3, FTS5, R-Tree and extension loading, and applies `LIBSQLITE3_FLAGS` after its own flags.
 - VERIFIED (`sqlcipher.c` of `sqlcipher-src` 421.0.0): `integrity_check` calls the check of a module's own tables (:153604-153625). The first read of a schema ends with a read of the statistics tables (:154999-155002). `ENABLE_DBSTAT_VTAB` is a name that `PRAGMA compile_options` reports (:23649).
 - VERIFIED (`rusqlite` 0.44.0, `src/config.rs` :38, :56, :97, :126): both settings can be set and read back.
@@ -811,6 +811,6 @@ Without a key nobody brings such a file to SQLite. SQLCipher checks the authenti
 
 This replaces, in the Evidence of the amendment of 2026-12-24 on the SQLCipher version, the statement that no entry is open for SQLite 3.54.1.
 
-**Consequences and accepted compromises.** A change of the schema changes the expected rows in the same pull request. Until SQLite 3.55.0 can be used, the two flaws stay in the compiled code.
+**Consequences and accepted compromises.** A change of the schema changes the expected rows in the same pull request. The two flaws stay in the compiled code until a release without them, and without CVE-2026-162442, can be used.
 
-**Revisit conditions.** A release of `libsqlite3-sys` with SQLite 3.55.0 or later; a use of one of the modules; a new flaw that a crafted database reaches.
+**Revisit conditions.** A release of `libsqlite3-sys` with a newer SQLite; a use of one of the modules; a new flaw that a crafted database reaches.
