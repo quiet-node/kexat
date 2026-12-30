@@ -116,8 +116,7 @@ def _add(document: Document, name: str, policy: dict[str, Any]) -> bytes:
     if POLICY.read(data) != ordered:
         raise AssertionError(f"{name}: the bytes do not parse back")
     digest = sha256(data)
-    shown = data if len(data) <= 4096 else described("The bytes of the inputs.", data)
-    document.record(name, inputs=policy, bytes=shown, size=len(data), digest=digest)
+    document.record(name, inputs=policy, bytes=data, size=len(data), digest=digest)
     return digest
 
 
