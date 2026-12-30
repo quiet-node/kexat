@@ -169,6 +169,7 @@ MACOS_JOB = f"""\
 {CRATES_RUN}"""
 
 RUST_JOB = """\
+    needs: packages
     strategy:
       fail-fast: false
       matrix:
@@ -185,6 +186,16 @@ RUST_JOB = """\
           persist-credentials: false
       - name: Install the pinned toolchain
         run: rustup toolchain install --profile minimal --no-self-update
+      - name: Compare vendor/ with the published packages
+        run: |
+          if [ ! -e vendor ] && ! grep -qs '^source = ' Cargo.lock fuzz/Cargo.lock; then exit 0; fi
+          export CARGO_HOME="$RUNNER_TEMP/published" CARGO_NET_OFFLINE=false
+          if [ -e fuzz/Cargo.toml ]; then set -- --sync fuzz/Cargo.toml; fi
+          cargo vendor --locked "$@" "$CARGO_HOME/vendor" > "$CARGO_HOME.log"
+          diff -r --no-dereference "$CARGO_HOME/vendor" vendor
+          for crate in "$CARGO_HOME"/registry/cache/*/*.crate; do
+            if tar -tzf "$crate" | grep -E '^[^/]+/.+/\\.cargo-ok$'; then exit 1; fi
+          done
       - name: Check the format
         run: cargo fmt --all --check
       - name: Run clippy
@@ -497,6 +508,24 @@ class HarnessTest(unittest.TestCase):
         lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
         job = re.split(r"\n  (?=[^\s#])", lines.split("\n  rust:\n")[1])[0]
         self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), RUST_JOB)
+
+    def test_the_package_check_refuses_paths_that_differ_in_letter_case_only(self):
+        job = HARNESS.read_text(encoding="utf-8").split("\n  packages:\n")[1]
+        run = textwrap.dedent(re.search(r"(?m)^      - name: Refuse paths .*\n        run: \|\n((?:          .*\n)+)", job)[1])
+        cases = (
+            ({"Cargo.lock": "", "a/b.rs": "", "a/c.rs": "", "vendor/x/B": "", "vendor/x/b": ""}, 0),
+            ({"Cargo.lock": "", "cargo.lock": ""}, 1),
+            ({"a/b.rs": "", "A/c.rs": ""}, 1),
+            ({"a/\u00e9.rs": ""}, 1),
+            ({"deny.exceptions.toml": ""}, 1),
+            ({"crates/x/.Deny.Exceptions.toml": ""}, 1),
+        )
+        for files, code in cases:
+            with self.subTest(files=list(files)), tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as temp:
+                repo = Repo(Path(root))
+                repo.build(files)
+                result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", run], cwd=root, env=ENV | {"RUNNER_TEMP": temp}, capture_output=True, timeout=60)
+                self.assertEqual(result.returncode, code, result.stderr)
 
     def test_the_lock_file_workflow_holds_these_lines_alone(self):
         comment, _, lines = LOCK_FILE.read_text(encoding="utf-8").partition("\n")

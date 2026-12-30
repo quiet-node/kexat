@@ -12,7 +12,7 @@
 #
 # The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047 item 7; required there for harness_paths.py, applied here to every check). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
 #
-# Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25), and by the job rust, which lets rustup fetch the pinned toolchain where the image does not hold it (ADR 0054 section 2); untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
+# Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25), and by the jobs packages and rust, which let rustup fetch the pinned toolchain where the image does not hold it (ADR 0054 section 2) and fetch the two tools of the package check and the published packages to compare with (ADR 0054, amendment of 2026-12-30, the package check); untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
 #
 # Local test command: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 name: Harness
@@ -661,8 +661,50 @@ jobs:
           git worktree add --quiet --detach "$RUNNER_TEMP/source" "$from"
           python3 -I "$RUNNER_TEMP/source/$SCRIPT" build "$MAIN" "$BASE" "$HEAD"
 
+  # The package check (ADR 0054, amendment of 2026-12-30): both tools, for both workspaces, before any job that compiles an outside package. No secret, no cache, no artifact.
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Refuse paths that macOS reads as another file, and licence exceptions outside deny.toml
+        run: |
+          git ls-files -- ':!vendor/' > "$RUNNER_TEMP/paths"
+          if grep '^"' "$RUNNER_TEMP/paths" || grep -iE '(^|/)\.?deny\.exceptions\.toml$' "$RUNNER_TEMP/paths"; then exit 1; fi
+          awk -F/ '{ path = ""; for (i = 1; i <= NF; i++) { path = path "/" $i; print path } }' "$RUNNER_TEMP/paths" | sort -u | tr '[:upper:]' '[:lower:]' | sort | uniq -d > "$RUNNER_TEMP/twice"
+          cat "$RUNNER_TEMP/twice"
+          test ! -s "$RUNNER_TEMP/twice"
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\([0-9.]*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_ENV"
+      - name: Install cargo-deny and cargo-vet
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL --proto '=https' -o deny.tar.gz https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
+          curl -sSfL --proto '=https' -o vet.tar.xz https://github.com/mozilla/cargo-vet/releases/download/v0.10.5/cargo-vet-x86_64-unknown-linux-gnu.tar.xz
+          sha256sum -c - <<< 'f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  deny.tar.gz
+          b4f365ae6acf5f4600e3d4f39102e1ea01228e8b91690ca928324a0aadc267ae  vet.tar.xz'
+          mkdir tools
+          tar -xzf deny.tar.gz -C tools --strip-components=1
+          tar -xJf vet.tar.xz -C tools --strip-components=1
+      - name: Check every package
+        run: |
+          root=$PWD
+          export CARGO; CARGO=$(rustup which cargo) # cargo-vet stops without it when it is started by its own name.
+          mkdir "$RUNNER_TEMP/empty"
+          cd "$RUNNER_TEMP/empty"
+          for manifest in "$root/Cargo.toml" "$root/fuzz/Cargo.toml"; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            "$RUNNER_TEMP/tools/cargo-deny" --manifest-path "$manifest" --config "$root/deny.toml" --locked check -D index-failure
+            "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
+          done
+
   # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS. No secret, no cache, and the read-only token of the workflow. Cargo runs offline, so a package that is not in the repository fails the job instead of being fetched and run.
   rust:
+    needs: packages
     strategy:
       fail-fast: false
       matrix:
@@ -679,6 +721,16 @@ jobs:
           persist-credentials: false
       - name: Install the pinned toolchain
         run: rustup toolchain install --profile minimal --no-self-update
+      - name: Compare vendor/ with the published packages
+        run: |
+          if [ ! -e vendor ] && ! grep -qs '^source = ' Cargo.lock fuzz/Cargo.lock; then exit 0; fi
+          export CARGO_HOME="$RUNNER_TEMP/published" CARGO_NET_OFFLINE=false
+          if [ -e fuzz/Cargo.toml ]; then set -- --sync fuzz/Cargo.toml; fi
+          cargo vendor --locked "$@" "$CARGO_HOME/vendor" > "$CARGO_HOME.log"
+          diff -r --no-dereference "$CARGO_HOME/vendor" vendor
+          for crate in "$CARGO_HOME"/registry/cache/*/*.crate; do
+            if tar -tzf "$crate" | grep -E '^[^/]+/.+/\.cargo-ok$'; then exit 1; fi
+          done
       - name: Check the format
         run: cargo fmt --all --check
       - name: Run clippy
@@ -692,7 +744,7 @@ jobs:
   required:
     name: required
     if: always()
-    needs: [range, harness-paths, commits, secrets, text-lint, pr-body, gate-evidence, workflows, file-modes, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, rust]
+    needs: [range, harness-paths, commits, secrets, text-lint, pr-body, gate-evidence, workflows, file-modes, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -701,4 +753,4 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 14 and all(. == "success")' <<< "$RESULTS"
+          jq -e 'length == 15 and all(. == "success")' <<< "$RESULTS"
