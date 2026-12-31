@@ -1285,7 +1285,7 @@ Every box is checked, with a pointer to the test or review that proves it, befor
 
 **Memory hygiene**
 
-- [ ] Secret values in the core and helper only in the secret buffer of `kexat-sys` (`zeroize` on drop plus `mlock`); never in `String`, plain `Vec<u8>` fields, `Debug` or `Display` output, error values or panic messages; unsealed only at use and wiped after; VMK and subkeys wiped on lock, logout and exit; `RLIMIT_CORE` zero for core and helper. SEC 6, SA 10.
+- [ ] Secret values in the core and helper only in the secret buffer of `kexat-sys` (`zeroize` on drop plus `mlock`); never in `String`, plain `Vec<u8>` fields, `Debug` or `Display` output, error values or panic messages; unsealed only at use and wiped after; VMK and subkeys wiped on lock, logout and exit; a program that decides to end, by `std::process::exit` too, first wipes the buffers that it holds (after a panic, a memory fault or a signal that ends it they stay unwiped), and no buffer of a secret is leaked or held in a `static` (ADR 0045, amendments of 2026-12-31); `RLIMIT_CORE` zero for core and helper. SEC 6, SA 10.
 - [ ] App: values only in `AppSecretBuffer`; concealed pasteboard type, local only, cleared after 90 seconds; revealed values, RK and passphrase views not accessible to assistive technology and excluded from window sharing where honoured. SEC 6.
 - [ ] CLI: values never in argv; handed-over value wiped before waiting on the child. SEC 6, SA 4.6.
 
