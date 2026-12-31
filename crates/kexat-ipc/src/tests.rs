@@ -150,7 +150,7 @@ fn the_calls_have_the_bytes_of_the_format() {
             &[
                 field(0x10, b"mail"),
                 field(0x11, b"ana"),
-                field(0x12, b"made-up"),
+                field(0x15, b"made-up"),
             ]
             .concat(),
         ),
@@ -271,7 +271,7 @@ fn a_payload_that_breaks_a_rule_is_refused() {
     let (name, username, value) = (
         field(0x10, b"mail"),
         field(0x11, b"ana"),
-        field(0x12, b"made-up"),
+        field(0x15, b"made-up"),
     );
     let build = field(0x10, &[0, 0, 0, 1]);
     let create = |fields: &[&[u8]]| (0x0013, 2, fields.concat());
@@ -308,19 +308,19 @@ fn a_payload_that_breaks_a_rule_is_refused() {
         ),
         (
             "an empty value",
-            create(&[&name, &username, &field(0x12, b"")]),
+            create(&[&name, &username, &field(0x15, b"")]),
         ),
         (
             "a long value",
-            create(&[&name, &username, &field(0x12, &[b'a'; 1025])]),
+            create(&[&name, &username, &field(0x15, &[b'a'; 1025])]),
         ),
         (
             "a field longer than the payload",
-            create(&[&name, &username, &[0, 0x12, 0, 0, 0, 9, 1]]),
+            create(&[&name, &username, &[0, 0x15, 0, 0, 0, 9, 1]]),
         ),
         (
             "the start of a field",
-            create(&[&name, &username, &[0, 0x12, 0]]),
+            create(&[&name, &username, &[0, 0x15, 0]]),
         ),
         ("an id of 15 bytes", (0x0018, 2, field(0x10, &[7; 15]))),
         ("an id of zeros", (0x0018, 2, field(0x10, &[0; 16]))),

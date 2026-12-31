@@ -23,6 +23,7 @@ const TAG_1: u16 = 0x0010;
 const TAG_2: u16 = 0x0011;
 const TAG_3: u16 = 0x0012;
 const TAG_4: u16 = 0x0013;
+const CREATE_VALUE: u16 = 0x0015;
 
 /// The tags of the state of the vault in every reply, of its reason and of the detail.
 const VAULT_STATE: u16 = 0x0006;
@@ -325,7 +326,7 @@ pub fn write_call(writer: &mut impl Write, op_id: u64, call: &Call<'_>) -> io::R
         } => {
             payload.field(TAG_1, name.as_str().as_bytes())?;
             payload.field(TAG_2, username.as_str().as_bytes())?;
-            let secret = (TAG_3, value, LONGEST_PASSWORD);
+            let secret = (CREATE_VALUE, value, LONGEST_PASSWORD);
             return payload.write_with_secret(writer, Kind::Create.number(), op_id, secret);
         }
         Call::Reveal { id } => {
@@ -368,7 +369,7 @@ pub fn read_request(reader: &mut impl Read, op_id: u64) -> Result<Request, Frame
         Kind::Create => {
             let name = fields.bytes(TAG_1, &NAME)?.ok_or(fields.invalid())?;
             let username = fields.bytes(TAG_2, &USERNAME)?.ok_or(fields.invalid())?;
-            let value_length = fields.last_value(TAG_3, &PASSWORD)?;
+            let value_length = fields.last_value(CREATE_VALUE, &PASSWORD)?;
             return Ok(Request::Create {
                 name,
                 username,
