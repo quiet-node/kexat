@@ -8,7 +8,8 @@ a cipher for a test (ADR 0042, amendment of 2026-12-30, item 4). This program ha
 code with the `chacha20poly1305` crate, and compares the result with ROOT/Vectors/known-answers/seals.json. When the two
 differ or the file is missing, it prints the computed file and ends with status 1.
 
-LIBRARY is the path of a libsodium shared object whose package the job has checked (ADR 0054, amendment of 2026-12-31).
+LIBRARY is the full path of a libsodium shared object whose package the job has checked (ADR 0054, amendments of
+2026-12-31).
 The library has to give the example of the draft before it seals an input, and to pass the tests of Wycheproof. A pass
 shows one implementation, checked with published vectors: it is no comparison with the Rust code of the seal. Python
 standard library only.
@@ -53,12 +54,25 @@ class Failure(Exception):
     """A check of this program that did not hold. The program ends with status 1."""
 
 
+def library_file(path: str) -> Path:
+    """Return the path when it names a regular file by its full path, so that no other copy on the machine is loaded.
+
+    The runner image can have a libsodium of its own, and the loader looks for one there when it gets a name only.
+    """
+    file = Path(path)
+    if not file.is_absolute():
+        raise Failure("the library is not given by its full path")
+    if file.is_symlink() or not file.is_file():
+        raise Failure("the unpacked library is missing or is not a regular file")
+    return file
+
+
 class Sodium:
     """The two calls of libsodium that this program uses."""
 
     def __init__(self, path: str) -> None:
         """Load the library and start it."""
-        self._library = ctypes.CDLL(path)
+        self._library = ctypes.CDLL(str(library_file(path)))
         self._library.sodium_version_string.restype = ctypes.c_char_p
         if self._library.sodium_init() < 0:
             raise Failure("libsodium does not start")

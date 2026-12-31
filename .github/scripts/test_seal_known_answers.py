@@ -163,6 +163,19 @@ class SealKnownAnswersTest(unittest.TestCase):
                 with self.assertRaises(program.Failure):
                     problems(WrongDraft(), root)
 
+    def test_library_file(self) -> None:
+        """Only a regular file given by its full path is loaded. Nothing is loaded by name."""
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(program.ctypes, "CDLL") as load:
+            real, link = Path(folder, "libsodium.so.23.3.0"), Path(folder, "libsodium.so.23")
+            real.write_bytes(b"")
+            link.symlink_to(real)
+            self.assertEqual(program.library_file(str(real)), real)
+            for path in ("libsodium.so.23", "./libsodium.so.23.3.0", str(link), str(Path(folder, "missing")), folder):
+                with self.subTest(path), contextlib.redirect_stdout(io.StringIO()) as printed:
+                    self.assertEqual(program.main([path, folder]), 1)
+                    self.assertIn("::error::the ", printed.getvalue())
+            load.assert_not_called()
+
     def test_usage(self) -> None:
         """A call without the folder ends with status 2."""
         with contextlib.redirect_stderr(io.StringIO()):
