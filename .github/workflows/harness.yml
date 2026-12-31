@@ -10,11 +10,11 @@
 #
 # Owed, not built here: ADR 0047 item 1 puts a review-record check inside the required check. It is not built yet because the reviewer identity is not settled (ADR 0047 item 5); until it exists, the CTO session confirms by process that each round came from a session it started (ADR 0047, amendment "merges by the CTO session"). The maintainer-approval mechanism for removing or weakening gate evidence (ADR 0047 item 6) is owed too, with the agent-identity ticket, so the gate-evidence check fails on any finding until it exists.
 #
-# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047 item 7; required there for harness_paths.py, applied here to every check). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
+# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047, item 7 with its amendment of 2026-12-31). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
 #
-# Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25), and by the job rust, which lets rustup fetch the pinned toolchain where the image does not hold it (ADR 0054 section 2); untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
+# Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25), and by the jobs packages and rust, which let rustup fetch the pinned toolchain where the image does not hold it (ADR 0054 section 2); by ADR 0054, amendment of 2026-12-30, the package check, packages also fetches its two tools, the packages of the lockfiles and the list of security notices, and rust the published packages to compare with; and the job seal-check downloads one Ubuntu package by its SHA-256 (ADR 0054, amendments of 2026-12-31); untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
 #
-# Local test command: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+# Local test command: python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py'
 name: Harness
 
 on:
@@ -36,7 +36,7 @@ concurrency:
 
 env:
   PYTHONDONTWRITEBYTECODE: "1"
-  # ADR 0054 item 1: the runner image does not pin python3, so every job that runs it first asserts this committed minimum (MAJOR.MINOR) and fails closed on an older python3 or a malformed value. 3.11 is the oldest release with tomllib, which harness_paths.py and check_gate_evidence.py import.
+  # ADR 0054 item 1: the runner image does not pin python3, so every job that runs it first asserts this committed minimum (MAJOR.MINOR) and fails closed on an older python3 or a malformed value. 3.11 is the oldest release with tomllib, which check_gate_evidence.py imports.
   PYTHON_MIN: "3.11"
 
 defaults:
@@ -141,33 +141,6 @@ jobs:
           if sys.version_info[:2] < (major, minor):
               print("::error::python3 is older than the minimum the harness scripts need.")
               sys.exit(1)'
-      # A pull request that touches a harness path changes nothing else, apart from the two sets ADR 0047 item 7 allows.
-      - name: Check that a harness change stands alone
-        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
-        timeout-minutes: 5
-        env:
-          BASE: ${{ needs.range.outputs.base }}
-          HEAD: ${{ needs.range.outputs.head }}
-          SCRIPT: .github/scripts/harness_paths.py
-        run: |
-          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
-          if git cat-file -e "$BASE:$SCRIPT" 2>/dev/null; then
-            echo "Running $SCRIPT as the base commit $BASE has it."
-            git cat-file blob "$BASE:$SCRIPT" > "$RUNNER_TEMP/check.py"
-          else
-            echo "Running $SCRIPT as the head commit $HEAD has it: the file is absent at the base commit (first introduction)."
-            git cat-file blob "$HEAD:$SCRIPT" > "$RUNNER_TEMP/check.py"
-          fi
-          module=.github/scripts/log_text.py
-          from="$BASE"
-          git cat-file -e "$BASE:$module" 2>/dev/null || from="$HEAD"
-          if [ "$from" = "$BASE" ] && ! git cat-file -e "$BASE:$SCRIPT" 2>/dev/null && [ "$(git rev-parse --verify -q "$BASE:$module")" != "$(git rev-parse --verify -q "$HEAD:$module")" ]; then
-            echo "::error::$SCRIPT is not in the base commit, and $module differs between the base and the head commit: merge the change of the module first, or take the base branch in."
-            exit 1
-          fi
-          echo "Taking $module as the commit $from has it."
-          git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
-          python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
       # Every commit carries the author's DCO sign-off and a title-only message (AGENTS.md section 3 rule 6). Cryptographic signatures are left to the ruleset on main.
       - name: Check commit messages and sign-offs
         if: ${{ !cancelled() && steps.python.outcome == 'success' }}
@@ -363,7 +336,7 @@ jobs:
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$HEAD"
 
-  # The tests of the check scripts, the local hook tests and the path-class validator (ADR 0047 item 1: each hook has tests, and they run in CI). These test the change itself, so they run from the checkout: on a pull request, the merge commit GitHub makes of the head and the base; on a push, the commit pushed. They run without -I so a test can import the script beside it. A test file that the base commit has and the head commit lacks fails the job, so deleting a test cannot pass silently.
+  # The tests of the check scripts and of the local git hook, and the path-class validator (ADR 0047 item 1: each hook has tests, and they run in CI). These test the change itself, so they run from the checkout: on a pull request, the merge commit GitHub makes of the head and the base; on a push, the commit pushed. They run with -I, so that no file at the root of the checkout stands in for a module of Python; discover adds the folder of the tests, so a test can import the script beside it. A test file that the base commit has and the head commit lacks fails the job, except a path that the step names as approved by the maintainers, so deleting a test cannot pass silently.
   script-tests:
     name: script tests
     needs: range
@@ -400,6 +373,13 @@ jobs:
             esac
             # A folder, a symbolic link or a submodule link at the path is no test, so ask for a regular file.
             entry="$(git --literal-pathspecs ls-tree --full-tree "$HEAD" -- "$path")"
+            # The maintainers approve each name here, a full path, before it is added, and the next pull request takes it out (ADR 0047, amendments of 2026-12-31).
+            # A name counts only while nothing is at its path: whatever the head commit has there is judged like any other test.
+            if [ -z "$entry" ]; then
+              case "$path" in
+                ".claude/hooks/test-hooks.sh") echo "$path is gone, as the maintainers approved."; continue ;;
+              esac
+            fi
             if [[ "$entry" != "100644 blob "* && "$entry" != "100755 blob "* ]]; then
               echo "::error::$path exists at the base commit but is not a regular file at the head commit. Deleting a test needs maintainer approval (ADR 0047 item 6 and its amendment 'merges by the CTO session'). A branch that is older than the test gets this too: take the base branch in."
               missing=1
@@ -407,14 +387,7 @@ jobs:
           done < <(git ls-tree -r -z --name-only "$BASE" -- .claude/hooks .github/scripts)
           exit "$missing"
       - name: Test the check scripts
-        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
-      - name: Test the local hooks
-        run: |
-          if [ -f .claude/hooks/test-hooks.sh ]; then
-            bash .claude/hooks/test-hooks.sh
-          else
-            echo "No .claude/hooks/test-hooks.sh in this checkout."
-          fi
+        run: python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py' -v
       - name: Validate the path-to-class table
         run: |
           if [ -f .github/scripts/check_path_classes.py ]; then
@@ -549,9 +522,62 @@ jobs:
           git worktree add --quiet --detach "$RUNNER_TEMP/source" "$from"
           python3 -I "$RUNNER_TEMP/source/$SCRIPT" build "$MAIN" "$BASE" "$HEAD"
 
-  # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS; a pull request of documents alone runs on Linux only. The first step holds the start conditions under which the product's own tests may run on a hosted machine (ADR 0059, amendment of 2026-12-30, item 1); the other macOS versions of 0.1 join before the first such test. No secret, no cache, and the read-only token of the workflow. Cargo runs offline, so a package that is not in the repository fails the job instead of being fetched and run.
+  # The package check (ADR 0054, amendment of 2026-12-30): both tools, for both workspaces, before any job that compiles an outside package. No secret, no cache, no artifact.
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Refuse paths that macOS reads as another file, and licence exceptions outside deny.toml
+        run: |
+          none() { status=0; grep "$@" || status=$?; test "$status" -eq 1; } # An error of grep is no pass.
+          git ls-files > "$RUNNER_TEMP/all"
+          none -iE '(^"?|/)\.?deny\.exceptions\.toml"?$' "$RUNNER_TEMP/all"
+          git ls-files -- ':!vendor/' > "$RUNNER_TEMP/paths"
+          none '^"' "$RUNNER_TEMP/paths"
+          awk -F/ '{ path = ""; for (i = 1; i <= NF; i++) { path = path "/" $i; print path } }' "$RUNNER_TEMP/paths" | sort -u | tr '[:upper:]' '[:lower:]' | sort | uniq -d > "$RUNNER_TEMP/twice"
+          cat "$RUNNER_TEMP/twice"
+          test ! -s "$RUNNER_TEMP/twice"
+      # cargo-vet reads a second spelling of this address as another registry and asks for no review of its packages. Cargo still reads packages from older tables of a lock file, so only the two keys of today pass.
+      - name: Refuse a package that is not from crates.io
+        run: |
+          for lock in Cargo.lock fuzz/Cargo.lock; do
+            if [ ! -e "$lock" ]; then continue; fi
+            python3 -I -c 'import sys, tomllib; lock = tomllib.load(sys.stdin.buffer); other = (lock.keys() - {"version", "package"}) | ({package.get("source") for package in lock.get("package", [])} - {None, "registry+https://github.com/rust-lang/crates.io-index"}); sys.exit(str(other) if other else 0)' < "$lock"
+          done
+      - name: Install the pinned toolchain
+        run: |
+          version=$(sed -n 's/^channel = "\([0-9.]*\)"$/\1/p' rust-toolchain.toml)
+          test -n "$version"
+          rustup toolchain install --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
+      - name: Install cargo-deny and cargo-vet
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL --proto '=https' -o deny.tar.gz https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
+          curl -sSfL --proto '=https' -o vet.tar.xz https://github.com/mozilla/cargo-vet/releases/download/v0.10.5/cargo-vet-x86_64-unknown-linux-gnu.tar.xz
+          sha256sum -c - <<< 'f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  deny.tar.gz
+          b4f365ae6acf5f4600e3d4f39102e1ea01228e8b91690ca928324a0aadc267ae  vet.tar.xz'
+          mkdir tools
+          tar -xzf deny.tar.gz -C tools --strip-components=1
+          tar -xJf vet.tar.xz -C tools --strip-components=1
+      - name: Check every package
+        run: |
+          root=$PWD
+          export CARGO; CARGO=$(rustup which cargo) # cargo-vet stops without it when it is started by its own name.
+          mkdir "$RUNNER_TEMP/empty"
+          cd "$RUNNER_TEMP/empty"
+          for manifest in "$root/Cargo.toml" "$root/fuzz/Cargo.toml"; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            "$RUNNER_TEMP/tools/cargo-deny" --workspace --manifest-path "$manifest" --config "$root/deny.toml" --locked check -D index-failure
+            "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
+          done
+
+  # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS; a pull request of documents alone runs on Linux only. The first step holds the start conditions under which the product's own tests may run on a hosted machine (ADR 0059, amendment of 2026-12-30, item 1); the other macOS versions of 0.1 join before the first such test. No secret, no cache, and the read-only token of the workflow. Cargo builds and tests offline, so a package that is not in the repository fails the job instead of being fetched and run; the job downloads the pinned toolchain and, for the comparison, the published packages, into a folder that no later step reads.
   rust:
-    needs: [range]
+    needs: [range, packages]
     strategy:
       fail-fast: false
       matrix:
@@ -592,6 +618,18 @@ jobs:
           persist-credentials: false
       - name: Install the pinned toolchain
         run: rustup toolchain install --profile minimal --no-self-update
+      - name: Compare vendor/ with the published packages
+        run: |
+          export CARGO_HOME="$RUNNER_TEMP/published" CARGO_NET_OFFLINE=false
+          if [ -e fuzz/Cargo.toml ]; then set -- --sync fuzz/Cargo.toml; fi
+          cargo vendor --locked "$@" "$CARGO_HOME/vendor" > "$CARGO_HOME.log"
+          if [ ! -e vendor ] && [ ! -e "$CARGO_HOME/vendor" ]; then exit 0; fi # No package comes from outside.
+          diff -r --no-dereference "$CARGO_HOME/vendor" vendor
+          for crate in "$CARGO_HOME"/registry/cache/*/*.crate; do
+            tar -tzf "$crate" > "$CARGO_HOME.list"
+            status=0; grep -E '^[^/]+/.+/\.cargo-ok$' "$CARGO_HOME.list" || status=$?
+            test "$status" -eq 1
+          done
       # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.
       - name: Check the format
         run: |
@@ -608,11 +646,73 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+  # The check of the two seals of 0.1 with libsodium, a second library (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). It downloads one Ubuntu package, compares its size and SHA-256 before any byte of it is used, unpacks it into a temporary folder and installs nothing. The archive drops a version when a newer one replaces it; the snapshot service keeps it. A new version is a new pin: the values come from the signed index of the archive, and they change here and in that ADR. The script knows the hash of the library file and runs as the base commit has it, so its pull request comes first, and this one right after it: between the two, the check is red everywhere.
+  seal-check:
+    name: seal-check
+    needs: range
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PACKAGE: pool/main/libs/libsodium/libsodium23_1.0.18-1ubuntu0.24.04.1_amd64.deb
+      PACKAGE_SIZE: 161290
+      PACKAGE_SHA256: 74d6f8fbd65f7f71b6f4f4223bef5fb57c1c14cd4e9ce788ead2b88e8c3ee236
+      LIBRARY: usr/lib/x86_64-linux-gnu/libsodium.so.23.3.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Assert the python3 version
+        run: |
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
+          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
+          if sys.version_info[:2] < (major, minor):
+              print("::error::python3 is older than the minimum the harness scripts need.")
+              sys.exit(1)'
+      - name: Download the package and check it
+        run: |
+          deb="$RUNNER_TEMP/libsodium.deb"
+          get() { curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 60 --max-filesize "$PACKAGE_SIZE" --output "$deb" "$1/$PACKAGE"; }
+          get https://archive.ubuntu.com/ubuntu || get https://snapshot.ubuntu.com/ubuntu/20261230T000000Z
+          test "$(stat -c %s "$deb")" = "$PACKAGE_SIZE" || { echo "::error::The package does not have its pinned size."; exit 1; }
+          printf '%s  %s\n' "$PACKAGE_SHA256" "$deb" | sha256sum --check --strict -
+      - name: Unpack the package
+        run: dpkg-deb --extract "$RUNNER_TEMP/libsodium.deb" "$RUNNER_TEMP/libsodium"
+      - name: Check the two seals
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+          SCRIPT: .github/scripts/seal_known_answers.py
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          if git cat-file -e "$BASE:$SCRIPT" 2>/dev/null; then
+            echo "Running $SCRIPT as the base commit $BASE has it."
+            git cat-file blob "$BASE:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          else
+            echo "Running $SCRIPT as the head commit $HEAD has it: the file is absent at the base commit (first introduction)."
+            git cat-file blob "$HEAD:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          fi
+          module=.github/scripts/log_text.py
+          from="$BASE"
+          git cat-file -e "$BASE:$module" 2>/dev/null || from="$HEAD"
+          if [ "$from" = "$BASE" ] && ! git cat-file -e "$BASE:$SCRIPT" 2>/dev/null && [ "$(git rev-parse --verify -q "$BASE:$module")" != "$(git rev-parse --verify -q "$HEAD:$module")" ]; then
+            echo "::error::$SCRIPT is not in the base commit, and $module differs between the base and the head commit: merge the change of the module first, or take the base branch in."
+            exit 1
+          fi
+          echo "Taking $module as the commit $from has it."
+          git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
+          python3 -I "$RUNNER_TEMP/check.py" "$RUNNER_TEMP/libsodium/$LIBRARY" .
+
   # The one check the branch ruleset on main requires (ADR 0047 item 1, PD-97; see the header). It always runs and passes only when every job it needs succeeded, so a failed, cancelled or skipped job fails it. The length test stops an empty result list from passing.
   required:
     name: required
     if: always()
-    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, rust]
+    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust, seal-check]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -621,4 +721,4 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 7 and all(. == "success")' <<< "$RESULTS"
+          jq -e 'length == 9 and all(. == "success")' <<< "$RESULTS"

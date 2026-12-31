@@ -1,0 +1,39 @@
+# Settings of cargo-deny for the package check (ADR 0054, amendment of 2026-12-30, the package check, item 6). Every entry that lets something pass needs a reason and the maintainers' approval.
+
+[graph]
+# No `targets`: with that filter, packages behind a `--cfg` flag or for another platform are not looked at.
+all-features = true
+
+[advisories]
+yanked = "deny"
+unsound = "all"
+unmaintained = "all"
+ignore = []
+
+[licenses]
+# The licences of ADR 0032. Kexat's own packages are not published and are left out.
+private = { ignore = true }
+include-dev = true
+unused-allowed-license = "allow"
+allow = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+[bans]
+multiple-versions = "deny"
+multiple-versions-include-dev = true
+skip = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

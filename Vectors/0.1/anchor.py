@@ -39,8 +39,16 @@ _SEGMENT = Struct(
 )
 
 
-def _check_last_numbers(values: dict[str, object]) -> None:
-    """Refuse closed segments whose last sequence numbers do not rise (note of 2026-12-30)."""
+def _check_entries(values: dict[str, object]) -> None:
+    """Refuse a hash of zero bytes, a hole in the segment ids and last sequence numbers that do not rise."""
+    change = values["latest_policy_change"]
+    if change is not None and change["entry_hash"] == "00" * 32:
+        raise Refused("zero_hash")
+    for place, segment in enumerate(values["segment_heads"], start=1):
+        if segment["segment_id"] != place:
+            raise Refused("segment_hole")
+        if segment["head_hash"] == "00" * 32:
+            raise Refused("zero_hash")
     last = [segment["last_sequence_number"] for segment in values["segment_heads"]]
     if any(after <= before for before, after in zip(last, last[1:])):
         raise Refused("last_number_not_rising")
@@ -57,7 +65,7 @@ ANCHOR_INPUT = Layout(
             ("latest_policy_change", Optional(_ENTRY)),
             ("segment_heads", List(_SEGMENT, SEGMENT_CAP, key=lambda segment: segment["segment_id"])),
         ),
-        _check_last_numbers,
+        _check_entries,
     ),
 )
 
@@ -103,10 +111,12 @@ def documents() -> list[Document]:
         "anchor-mac",
         [
             "ADR 0016, amendment of 2026-12-22, Decision 5, with its note of 2026-12-30",
-            "ADR 0016, amendments of 2026-12-24 and 2026-12-27 on the anchors",
+            "ADR 0016, amendments of 2026-12-24, 2026-12-27 and 2026-12-30 on the anchors",
         ],
         {
             "floor_form": "The floor is not one to three integers of at most 4,294,967,295, with no leading zero.",
+            "segment_hole": "The id of a segment is not its place in the list, counted from 1.",
+            "zero_hash": "The head of a segment or the hash of the policy change is 32 zero bytes: no entry has it.",
             "last_number_not_rising": "A segment does not end after the segment before it.",
         },
     )
@@ -132,6 +142,8 @@ def documents() -> list[Document]:
         ),
         ("a raised core floor", {"core_floor": "1.3"}),
         ("the longest floor", {"peer_floor": "4294967295.4294967295.4294967295"}),
+        ("the floors 1.23 and 4", {"peer_floor": "1.23", "core_floor": "4"}),
+        ("the floors 1.2 and 34, the same digits in the same order", {"peer_floor": "1.2", "core_floor": "34"}),
         ("floors of one integer and of 0", {"peer_floor": "7", "core_floor": "0"}),
     ):
         data = ANCHOR_INPUT.build(base | change)
@@ -146,7 +158,20 @@ def documents() -> list[Document]:
         ("segment state 3", "bad_enumeration", {"segment_heads": [_segment(1, 17, 3)]}),
         ("segment id 0", "out_of_range", {"segment_heads": [_segment(0, 17)]}),
         ("a repeated segment id", "duplicate", {"segment_heads": [_segment(1, 17), _segment(1, 40)]}),
+        ("the segment ids 1 and 3", "segment_hole", {"segment_heads": [_segment(1, 17), _segment(3, 40)]}),
+        ("the single segment id 2", "segment_hole", {"segment_heads": [_segment(2, 17)]}),
+        ("the segment ids 1 and 3, the second a flagged gap", "segment_hole",
+         {"segment_heads": [_segment(1, 17), _segment(3, 40, STATE_GAP)]}),
+        ("the single segment id 2, a flagged gap", "segment_hole", {"segment_heads": [_segment(2, 17, STATE_GAP)]}),
+        ("a hole in the segment ids after a flagged gap", "segment_hole",
+         {"segment_heads": [_segment(1, 17, STATE_GAP), _segment(3, 40)]}),
+        ("a segment head of zero bytes", "zero_hash",
+         {"segment_heads": [_segment(1, 17) | {"head_hash": "00" * 32}]}),
+        ("a flagged gap with a head of zero bytes", "zero_hash",
+         {"segment_heads": [_segment(1, 17, STATE_GAP) | {"head_hash": "00" * 32}]}),
         ("segment heads out of order", "wrong_order", {"segment_heads": [_segment(2, 17), _segment(1, 40)]}),
+        ("latest policy change with a hash of zero bytes", "zero_hash",
+         {"latest_policy_change": entry | {"entry_hash": "00" * 32}}),
         ("latest policy change with sequence number 0", "out_of_range",
          {"latest_policy_change": entry | {"sequence_number": 0}}),
         ("last sequence number 0", "out_of_range", {"segment_heads": [_segment(1, 0)]}),
