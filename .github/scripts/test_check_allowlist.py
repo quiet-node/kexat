@@ -227,7 +227,7 @@ class Allowlist(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.red(f"{crate}: it may not name {named} under {kind}", manifest(text, described))
-        # Cargo takes the entry of the workspace for `true` only. For another value it builds the package that the manifest itself names.
+        # Cargo takes the entry of the workspace for `true` only. It refuses `false`, and for a value that is no boolean it builds the package that the manifest itself names.
         for value in ('"true"', '""', "1", "0", "1.0", "false", "[true]", "{}"):
             for table, kind in (("dependencies", "dependencies"), ("target.x.build_dependencies", "build-dependencies")):
                 with self.subTest(value=value, table=table):

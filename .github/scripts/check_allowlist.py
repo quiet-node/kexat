@@ -211,7 +211,7 @@ def check_package_names(root, name, own):
     kexat = set() if folder == own.get(TESTS_ONLY) else own.keys() - {TESTS_ONLY}
     for kind, key, value in named:
         if isinstance(value, dict) and "workspace" in value:
-            # Cargo accepts another value than `true` and then builds the package that this entry names.
+            # Cargo refuses `false`. For a value that is no boolean, it builds the package that this entry names.
             if value["workspace"] is not True:
                 yield f"{name}: the key workspace of {key} under {kind} may only be true"
                 continue
