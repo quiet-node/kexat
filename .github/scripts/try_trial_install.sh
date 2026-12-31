@@ -8,7 +8,7 @@ set -euo pipefail
 [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] || { echo "This runs on a GitHub-hosted machine only."; exit 1; }
 work=$(mktemp -d "$RUNNER_TEMP/install.XXXXXX")
 app=$HOME/kexat-app
-password=made-up-$(uuidgen)
+password=made-up-$RANDOM-$RANDOM
 
 fail() { echo "FAIL $1"; exit 1; }
 
