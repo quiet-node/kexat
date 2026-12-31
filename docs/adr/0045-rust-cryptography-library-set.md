@@ -1051,7 +1051,7 @@ A forbidden call can be on `main` for some days. No program with such a call is 
 - *The inside of the packages.* What a listed function does in its own package is for the review of that package.
 - *A package that a crate names and does not use.* It leaves no record. The package check is for that: it compares the packages that each manifest names with the pairs of item 1 of the amendment of 2026-12-27 (`MAY_NAME` in `.github/scripts/check_allowlist.py`).
 
-**Programs with a stand-in.** `SysRng` of `getrandom` and both derives of `zeroize` stand behind features that no crate of Kexat turns on, and `rusqlite` is not admitted yet, so no program can use the real ones today. Small crates of this repository under `proof/stand-ins/` carry their names, and the programs that item 3 asks for use those. That shows that the check refuses the names; it does not show how the real package is built. The change that admits one of them puts the real package in the place of its stand-in.
+**Programs with a stand-in.** `SysRng` of `getrandom` and both derives of `zeroize` stand behind features that no crate of Kexat turns on, and `rusqlite` is not admitted on 2026-12-31, so no program can use the real ones today. Small crates of this repository under `proof/stand-ins/` carry their names, and the programs that item 3 asks for use those. That shows that the check refuses the names; it does not show how the real package is built. The change that admits one of them puts the real package in the place of its stand-in.
 
 **What item 3 still asks for.** A refused program for each of `sha1`, `ed25519-dalek`, `p256`, `hpke` and `x25519-dalek`. Each comes with the change that admits the package. Until then the package check refuses a crate that names one of them.
 
@@ -1059,7 +1059,7 @@ A forbidden call can be on `main` for some days. No program with such a call is 
 
 **Evidence.**
 
-- VERIFIED 2026-12-31 on the runners `ubuntu-24.04` and `macos-26`, on a branch that is not merged (run 52978593258): 91 forbidden and 9 allowed programs, each judged as it should be. The same run read the libraries of Kexat on `main` without a refused use. That shows little, because none of them uses an outside package yet.
+- VERIFIED 2026-12-31 on the runners `ubuntu-24.04` and `macos-26`, on a branch that is not merged (run 52981604403): 103 forbidden and 10 allowed programs, thirteen and one of them with a stand-in, each judged as it should be. The same run read the libraries of Kexat on `main` without a refused use. That shows little, because none of them uses an outside package yet.
 - VERIFIED 2026-12-31, the source of the two versions on the list of item 2: `SysRng` stands behind the feature `sys_rng` (`getrandom` 0.4.4, `src/lib.rs`:30-35) and both derives behind `zeroize_derive` (`zeroize` 1.9.2, `src/lib.rs`:218-219).
 - UNVERIFIED: that no use of item 3 gets past the check. Those that were found while it was built are refused now, and each has a test.
 
