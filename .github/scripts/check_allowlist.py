@@ -23,17 +23,19 @@ from log_text import quoted  # noqa: E402
 
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 LISTS = "third_party/ALLOWLIST.md"
-COLUMNS = ("Package", "Version", "SHA-256", "Key or secret", "Reason", "Declared licence")
-# The lists, each with the names of its columns. CI judges a pull request with this script as main has it, so a new form of a list, or of the output of `cargo tree`, takes two pull requests: the first lets the script accept both forms, and the second changes the form and takes the old one out.
-LISTED = {"Product": (*COLUMNS, "Features"), "Never built": (*COLUMNS, "Other licences in its files", "Brought in by"), "Test only (fuzz)": COLUMNS}
-# Printable ASCII without what starts HTML and without the backslash, which would move a cell.
-PLAIN = r"[ -;=-\[\]-~]*"
-PLAIN_LINE = re.compile(PLAIN)
-# The whole file of the lists. No line can start a code fence, a second heading of a list or a table that is no list.
-FORM = re.compile(
-    rf"# Packages from outside\n\n[A-Z]{PLAIN}\n"
-    + "".join(rf"\n{re.escape(f'## {heading}')}\n\n{re.escape(f'| {' | '.join(columns)} |')}\n{re.escape('|' + '---|' * len(columns))}\n((?:\| {PLAIN} \|\n)*)" for heading, columns in LISTED.items())
-)
+# Letters, digits and marks that hide nothing on the page: no HTML, no link, no backslash. The first letter or digit makes sure that a reader sees something.
+TEXT = r"[(`]?[A-Za-z0-9][A-Za-z0-9 .,:;()/\"'`+_-]*"
+NAME = r"`[A-Za-z][A-Za-z0-9_-]*`"
+NUMBER = r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?"
+FEATURE = r"[A-Za-z0-9_.+-]+"
+# The columns of every list, each with the pattern of its cells.
+COLUMNS = {"Package": NAME, "Version": NUMBER, "SHA-256": "`[0-9a-f]{64}`", "Key or secret": "yes|no", "Reason": TEXT, "Declared licence": TEXT}
+# The lists, in the order of the file. CI judges a pull request with this script as main has it, so a new form of a list, or of the output of `cargo tree`, takes two pull requests: the first lets the script accept both forms, and the second changes the form and takes the old one out.
+LISTED = {
+    "Product": COLUMNS | {"Features": f"{FEATURE}(?:, {FEATURE})*"},
+    "Never built": COLUMNS | {"Other licences in its files": TEXT, "Brought in by": TEXT},
+    "Test only (fuzz)": COLUMNS,
+}
 SETTINGS = ".cargo/config.toml"
 TOOLCHAIN = "rust-toolchain.toml"
 NOT_CHECKED = ("vendor", "experiments")
@@ -47,9 +49,6 @@ WAITING_TIME = {"registry": {"global-min-publish-age": "21 days"}}
 VENDORED = {"source": {"crates-io": {"replace-with": "vendored-sources"}, "vendored-sources": {"directory": "vendor"}}}
 PROFILES = ("minimal", "default", "complete")
 PLAIN_NAME = re.compile(r"[a-z0-9_-]+")
-PACKAGE_NAME = re.compile(r"[A-Za-z0-9_-]+")
-VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?")
-SHA256 = re.compile(r"[0-9a-f]{64}")
 # The versions and checksums that ADR 0013 records in item 1 of its amendment on the SQLCipher pin.
 SQLCIPHER = {
     "rusqlite": ("0.44.0", "18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9"),
@@ -113,24 +112,27 @@ def lock_packages(root, name):
 
 
 def read_lists(root):
-    """Return {heading: the cells of each row} and a line for each fault in the form of the file. A reader sees the page and not the file, so the file has one exact form, FORM, in which every row that a reader sees counts. A file with a fault gives no row."""
-    text = read(root, LISTS)
-    form = FORM.fullmatch(text)
-    bad = [f"{LISTS}, line {number}: it holds a character outside printable ASCII, `<` or a backslash" for number, line in enumerate(text.split("\n"), 1) if not PLAIN_LINE.fullmatch(line)]
-    if not form and not bad:
-        bad = [f"{LISTS}: it is not its title, one paragraph and the lists {', '.join(LISTED)} in this order, each a heading and its table"]
-    rows = form.groups() if form else [""] * len(LISTED)
-    return {heading: [[cell.strip().strip("`") for cell in row.strip("|").split("|")] for row in listed.splitlines()] for heading, listed in zip(LISTED, rows)}, bad
-
-
-def packages(lists, heading):
-    """Return {(name, version): SHA-256} of one list. Every cell is filled, the first is a name that a package can have, and the fourth says yes or no."""
-    found = {}
-    for cells in lists[heading]:
-        if len(cells) != len(LISTED[heading]) or not all(cells) or cells[3] not in ("yes", "no") or not PACKAGE_NAME.fullmatch(cells[0]) or not VERSION.fullmatch(cells[1]) or not SHA256.fullmatch(cells[2]) or tuple(cells[:2]) in found:
-            raise CheckError(f"{LISTS}, {heading}: a row that cannot be read or stands there twice: {cells[0]}")
-        found[cells[0], cells[1]] = cells[2]
-    return found
+    """Return {heading: {(name, version): the other cells of the row, by column}} and a line for the first fault. A reader sees the page and not the file, so the file has one exact form, in which the rows that a reader sees are the rows that count: the title, one paragraph and the lists, each a heading and its table. A package stands in it once; names that differ only in letter case, `-` and `_` count as one."""
+    text, at, lists, seen = read(root, LISTS), 0, {heading: {} for heading in LISTED}, set()
+    steps = [(None, "# Packages from outside\n\n"), (None, f"{TEXT}\n")]
+    for heading, columns in LISTED.items():
+        head = f"\n## {heading}\n\n| {' | '.join(columns)} |\n|{'---|' * len(columns)}\n"
+        row = r" \| ".join(f"(?:{cell})" for cell in columns.values())
+        steps += [(None, re.escape(head)), (heading, rf"(?:\| {row} \|\n)*")]
+    for heading, pattern in [*steps, (None, r"\Z")]:
+        match = re.compile(pattern).match(text, at)
+        line = text.count("\n", 0, at) + 1
+        if not match:
+            return {}, [f"{LISTS}: from line {line} on it does not have the form that check_allowlist.py sets"]
+        at = match.end()
+        for line, row in enumerate(match[0].splitlines() if heading else (), line):
+            name, version, *cells = (cell.strip(" `") for cell in row.strip("|").split("|"))
+            key = name.replace("_", "-").lower(), version
+            if key in seen:
+                return {}, [f"{LISTS}, line {line}: {name} {version} stands there twice"]
+            seen.add(key)
+            lists[heading][name, version] = dict(zip([*LISTED[heading]][2:], cells))
+    return lists, []
 
 
 def own_packages(root, tracked):
@@ -197,22 +199,21 @@ def check_manifest(root, name, own):
             yield f"{name}: it takes code from {path}, outside its own folder"
 
 
-def check_licences(root, licences, locked):
+def check_licences(root, rows, locked):
     """Yield a line for each package of a lockfile whose copy in vendor/ does not declare the licence that its row records. A row that no lockfile lists yet has no copy."""
-    for (name, version), licence in licences.items():
+    for (name, version), row in rows.items():
         if (name, version) in locked:
             copies = [part(toml(root, path), "package", dict, path) for path in (f"vendor/{name}/Cargo.toml", f"vendor/{name}-{version}/Cargo.toml") if (root / path).is_file()]
-            if [copy.get("license") for copy in copies if copy.get("version") == version] != [licence]:
+            if [copy.get("license") for copy in copies if copy.get("version") == version] != [row["Declared licence"]]:
                 yield f"{name} {version}: its copy in vendor/ does not declare the licence of {LISTS}"
 
 
 def check_build(root, tree):
-    """Return one line for each package in the output of `cargo tree` that is on the list of packages that are never built (ADR 0013, item 6), that has no row under "Product", or whose features are not exactly those of its row (ADR 0045, amendment of 2026-12-30 on admission in groups, item 1), and for each SQLCipher package of a lockfile that is neither the recorded one nor on the first list (item 5). An empty or unknown output decides nothing."""
+    """Return one line for each package in the output of `cargo tree` that is on the list of packages that are never built (ADR 0013, item 6), that has no row under "Product", or whose features are not exactly those of its row (ADR 0045, amendment of 2026-12-30 on admission in groups, item 1), and for each SQLCipher package of a lockfile that is neither the recorded one nor on the first list (item 5). An empty or unknown output decides nothing. A fault in the lists is returned alone, before the output is read."""
     lists, bad = read_lists(root)
     if bad:
         return bad
-    never, product, found = packages(lists, "Never built"), packages(lists, "Product"), set()
-    features = {(cells[0], cells[1]): set(cells[6].split(", ")) - {"none"} for cells in lists["Product"]}
+    product, never, found = lists["Product"], lists["Never built"], set()
     own = {(package.get("name"), package.get("version")) for package in lock_packages(root, "Cargo.lock") if "source" not in package}
     lines = [line for line in tree.splitlines() if line]
     for line in lines:
@@ -224,7 +225,7 @@ def check_build(root, tree):
             found.add(f"{name} {version}: it is never to be built, and this build needs it")
         elif (name, version) not in own | product.keys():
             found.add(f"{name} {version}: this build needs it, and it has no row under Product")
-        elif (name, version) not in own and set(filter(None, built.split(","))) != features[name, version]:
+        elif (name, version) not in own and set(filter(None, built.split(","))) != set(product[name, version]["Features"].split(", ")) - {"none"}:
             found.add(f"{name} {version}: this build gives it the features {built or 'none'}, and its row under Product names others")
     if not lines:
         raise CheckError("cargo tree printed nothing")
@@ -232,7 +233,7 @@ def check_build(root, tree):
         if lock == "Cargo.lock" or (root / lock).exists():
             for package in lock_packages(root, lock):
                 name, version, checksum = (package.get(key) for key in ("name", "version", "checksum"))
-                if name in SQLCIPHER and (version, checksum) != SQLCIPHER[name] and (checksum is None or never.get((name, version)) != checksum):
+                if name in SQLCIPHER and (version, checksum) != SQLCIPHER[name] and (checksum is None or never.get((name, version), {}).get("SHA-256") != checksum):
                     found.add(f"{lock}: {name} {version} has another version or checksum than ADR 0013 records")
     return sorted(found)
 
@@ -244,21 +245,20 @@ def check_lockfile(name, listed, own, allowed):
         if "source" not in package:
             fine = key[0] in own
         else:
-            fine = package["source"] == CRATES_IO and key in allowed and package.get("checksum") == allowed[key]
+            fine = package["source"] == CRATES_IO and key in allowed and package.get("checksum") == allowed[key]["SHA-256"]
         if not fine:
             yield f"{name}: {key[0]} {key[1]} is on no list with this source and checksum"
 
 
 def check(root, tracked):
-    """Return one line for each broken rule."""
+    """Return one line for each broken rule. A fault in the lists is returned alone, since no other rule can be judged without them."""
     lists, bad = read_lists(root)
     if bad:
         return bad
     own = own_packages(root, tracked)
-    product, never, test_only = (packages(lists, heading) for heading in LISTED)
-    twice = (never.keys() & (product | test_only).keys()) | (product.keys() & test_only.keys())
+    product, never, test_only = lists.values()
     manifests = {"Cargo.toml", *(f"{folder}/Cargo.toml" for folder in own.values())}
-    found = [*check_names(root, tracked, manifests), *(f"{name} {version}: it is in two tables" for name, version in sorted(twice))]
+    found = [*check_names(root, tracked, manifests)]
     for name in sorted(manifests):
         found += check_manifest(root, name, own.values())
     if toml(root, SETTINGS) not in (WAITING_TIME, WAITING_TIME | VENDORED):
@@ -280,8 +280,7 @@ def check(root, tracked):
         # Without a source, Cargo.lock names only members of the root workspace, and the fuzz package is none.
         found += check_lockfile(name, listed, {package for package, folder in own.items() if folder != "fuzz" or name != "Cargo.lock"}, allowed)
     found += [f"{name}: a package of Kexat has the name of a package from outside" for name in sorted(outside & own.keys())]
-    licences = {(cells[0], cells[1]): cells[5] for heading in LISTED for cells in lists[heading]}
-    found += check_licences(root, licences, locked)
+    found += check_licences(root, product | never | test_only, locked)
     return found
 
 

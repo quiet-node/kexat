@@ -3,6 +3,8 @@
 Commit hashes in the fixtures are built at run time, so this file holds no fixed hash.
 """
 
+import ast
+import io
 import json
 import os
 import re
@@ -10,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import tokenize
 import tomllib
 import unittest
 import unittest.mock
@@ -1280,6 +1283,36 @@ class SharedModuleImportTest(unittest.TestCase):
                     [sys.executable, "-I", "-B", "-c", probe, str(script), str(folder)], env=ENV, capture_output=True, timeout=120,
                 )
                 self.assertEqual(result.stdout.decode("utf-8", "replace").strip(), "True", result.stderr)
+
+
+class OldestPythonTest(unittest.TestCase):
+    def later_syntax(self, source):
+        """Return what Python 3.11, the PYTHON_MIN of the harness, cannot read in a script: inside the braces of an f-string, the quote of that string, a backslash and a comment. A Python before 3.12 has no token for an f-string, and refuses such a script when it reads it."""
+        ast.parse(source, feature_version=(3, 11))
+        quotes, found = [], []
+        for token in tokenize.generate_tokens(io.StringIO(source).readline):
+            kind, text = tokenize.tok_name[token.type], token.string
+            if kind == "FSTRING_END":
+                quotes.pop()
+            elif quotes and kind != "FSTRING_MIDDLE" and (quotes[-1] in text or "\\" in text or kind == "COMMENT"):
+                found.append((token.start[0], text))
+            if kind == "FSTRING_START":
+                quotes.append(text.lstrip("rRfF"))
+        return found
+
+    def test_every_script_reads_on_the_oldest_python(self):
+        for script in sorted(CHECK.parent.glob("*.py")):
+            with self.subTest(script.name):
+                self.assertEqual(self.later_syntax(script.read_text(encoding="utf-8")), [])
+
+    def test_later_syntax_is_found(self):
+        for source in ('f"{x["y"]}"\n', 'f"{f"{x}"}"\n', "f'{x['y']}'\n", 'f"{chr(10).join(x) + \'\\n\'}"\n', 'f"""{\nx  # y\n}"""\n'):
+            with self.subTest(source):
+                try:
+                    found = self.later_syntax(source)
+                except SyntaxError:
+                    continue
+                self.assertTrue(found)
 
 
 if __name__ == "__main__":

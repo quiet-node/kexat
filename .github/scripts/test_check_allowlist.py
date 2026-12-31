@@ -336,7 +336,7 @@ class Allowlist(unittest.TestCase):
     def test_the_file_of_the_lists_has_one_exact_form(self):
         """Any other form is the one fault that both uses of the lists report, so no row of such a file counts."""
         name, text = "third_party/ALLOWLIST.md", GOOD["third_party/ALLOWLIST.md"]
-        row = f"| `syn` | 2.0.1 | `{SUM}` | no | x | MIT |\n"
+        row = f"| `syn` | 2.0.1 | `{SUM}` | no | x | MIT | none |\n"
         first = text.index("| `zeroize`")
         head, line = text[:first].split("\n\n")[-1].splitlines()
         cases = {
@@ -376,13 +376,17 @@ class Allowlist(unittest.TestCase):
             "a control character": text.replace("| no | x |", "| no | x\x07 |", 1),
             "a row without its last bar": text[:first] + row.rstrip("| \n") + "\n" + text[first:],
             "a bar that is no border": text.replace("| no | x | MIT | x | x |", "| no | x \\| GPL-3.0-only | MIT | x |"),
+            "a file with nothing in it": "",
+            "a file with only the title": "# Packages from outside",
+            "a paragraph with a link": text.replace("Words", "Words [x](y)"),
             "a return": text.replace("| no | x |", "| no | x\r |", 1),
         }
         for case, changed in cases.items():
             with self.subTest(case):
                 self.assertNotEqual(changed, text)
-                for found in (self.problems({name: changed}), self.build("kexat-types v0.1.0 []\n", {name: changed})):
-                    self.assertTrue(found and all(line.startswith(name) for line in found), found)
+                for found in (self.problems({name: changed}), self.build("syn v2.0.1 []\n", {name: changed})):
+                    self.assertEqual(len(found), 1, found)
+                    self.assertTrue(found[0].startswith(name), found)
 
     def test_a_ban_that_only_a_reader_sees_is_no_list(self):
         name, text = "third_party/ALLOWLIST.md", GOOD["third_party/ALLOWLIST.md"]
@@ -393,31 +397,58 @@ class Allowlist(unittest.TestCase):
                     self.red(name, {name: changed})
                     self.assertTrue(self.build("zeroize v1.8.1 [alloc,x-y]\n", {name: changed}))
 
-    def test_a_character_that_the_lists_may_not_hold_is_named_with_its_line(self):
+    def test_a_fault_in_the_lists_is_named_with_its_line(self):
         name, text = "third_party/ALLOWLIST.md", GOOD["third_party/ALLOWLIST.md"]
-        for character in ("\u00e9", "\u200b", "\t", "<", "\\"):
-            with self.subTest(character):
-                self.assertEqual(self.problems({name: text.replace("Words", f"Words {character}")}), [f"{name}, line 3: it holds a character outside printable ASCII, `<` or a backslash"])
+        for changed, line in (
+            (text.replace("# Packages", "# Package"), 1),
+            (text.replace("Words", "Words \u00e9"), 3),
+            (text.replace("| no | x |", "| no | x\u200b |", 1), 9),
+            (text + "\n", text.count("\n") + 1),
+        ):
+            with self.subTest(line):
+                self.assertEqual(self.problems({name: changed}), [f"{name}: from line {line} on it does not have the form that check_allowlist.py sets"])
+        row = text.splitlines()[8]
+        self.assertEqual(self.problems({name: text.replace(row, f"{row}\n{row}")}), [f"{name}, line 10: zeroize 1.8.1 stands there twice"])
 
-    def test_a_version_is_in_one_table_alone(self):
-        """With two rows, one row could hide the licence or the checksum of the other."""
+    def test_a_version_has_one_row(self):
+        """A second row could hide the licence or the checksum of the first, or a ban. Another spelling of its name, in capital letters or with `_` for `-`, hides nothing."""
         name = "third_party/ALLOWLIST.md"
-        rows = {"Product": ("zeroize", "1.8.1"), "Never built": ("wasm-x", "0.1.0"), "Test only (fuzz)": ("libfuzzer-sys", "0.4.10")}
-        for one, two in itertools.permutations(rows, 2):
-            with self.subTest(one=one, two=two):
-                changed = lists({heading: [(*row, SUM), *([(*rows[one], "b" * 64)] if heading == two else [])] for heading, row in rows.items()})
-                self.red(f"{' '.join(rows[one])}: it is in two tables", {name: changed})
+        rows = {"Product": ("zero-ize", "1.8.1"), "Never built": ("wasm-x", "0.1.0"), "Test only (fuzz)": ("libfuzzer-sys", "0.4.10")}
+        for one, two in itertools.product(rows, repeat=2):
+            for again in (rows[one][0], rows[one][0].replace("-", "_"), rows[one][0].upper()):
+                changed = {name: lists({heading: [(*row, SUM), *([(again, rows[one][1], "b" * 64)] if heading == two else [])] for heading, row in rows.items()})}
+                for found in (self.problems(changed), self.build("zero-ize v1.8.1 [alloc,x-y]\n", changed)):
+                    with self.subTest(one=one, two=two, again=again):
+                        self.assertEqual(len(found), 1, found)
+                        self.assertRegex(found[0], rf"(?i)^{name}, line [0-9]+: {rows[one][0].replace('-', '[-_]')} {rows[one][1]} stands there twice$")
 
     def test_lists(self):
         name, row = "third_party/ALLOWLIST.md", f"| `zeroize` | 1.8.1 | `{SUM}` | no | x | MIT | alloc, x-y |\n"
-        for other in (row.replace("1.8.1", "^1.8"), row.replace("1.8.1", "1.8.1 or 2"), row.replace(SUM, SUM + "a"), row.replace("aaaa", "", 1), row.replace("no", ""), row.replace("no", "maybe"), row.replace("| x |", "|  |"), row.replace("| MIT |", "|"), row.replace("| MIT |", "| MIT | x |"), row.replace(" alloc, x-y |", ""), row.replace("alloc, x-y", ""), row + row.replace(SUM, "b" * 64)):
-            with self.subTest(row=other), self.assertRaises(ca.CheckError):
-                self.problems({name: GOOD[name].replace(row, other, 1)})
-        with self.assertRaises(ca.CheckError):
-            self.problems({name: GOOD[name].replace("| MIT | x | x |", "| MIT |")})
-        for package_name in ("` wasm-x`", "`wasm-x `", "**wasm-x**", "`wasm-x` 1", "wasm.x"):
-            with self.subTest(package_name), self.assertRaises(ca.CheckError):
-                self.build("wasm-x v0.1.0 []\n", {name: GOOD[name].replace("`wasm-x`", package_name)})
+        spoiled = {
+            "Package": ("", "zeroize", "` zeroize`", "`zeroize `", "**zeroize**", "__zeroize__", "_zeroize_", "`zeroize` 1", "`zero.ize`", "`-zeroize`", "`_`", "``"),
+            "Version": ("", "^1.8", "^1.8.1", ".8.1", "1.8.1 or 2", "`1.8.1`", "_1.8.1_"),
+            "SHA-256": ("", SUM, f"`{SUM}a`", f"`{SUM[1:]}`", f"`{SUM[1:]}A`"),
+            "Key or secret": ("", "maybe", "no "),
+            "Features": ("", "alloc,x-y", "alloc, ", "alloc | x-y"),
+        }
+        for character in map(chr, range(128)):
+            with self.subTest(character):
+                changed = {name: GOOD[name].replace("| no | x |", f"| no | x{character}x |", 1)}
+                self.assertEqual(not self.problems(changed), character.isalnum() or character in " .,:;()/\"'`+_-")
+        nothing_to_see = ("", " ", "&nbsp;", "&#8203;", "[](x)", "![](x)", "[x]: y", "_", "``", "` `", ".", "-", "x | x", "x\\", "x &amp; x", "x [y](z)", "x <b>")
+        for heading, columns in ca.LISTED.items():
+            before, _, after = GOOD[name].partition(f"## {heading}\n")
+            for place, column in enumerate(columns):
+                for cell in spoiled.get(column, nothing_to_see):
+                    lines = after.split("\n")
+                    cells = lines[3].split(" | ")
+                    cells[place] = "| " * (place == 0) + cell + " |" * (place == len(columns) - 1)
+                    lines[3] = " | ".join(cells)
+                    changed = {name: before + f"## {heading}\n" + "\n".join(lines)}
+                    with self.subTest(heading, column=column, cell=cell):
+                        for found in (self.problems(changed), self.build("zeroize v1.8.1 [alloc,x-y]\n", changed)):
+                            self.assertEqual(len(found), 1, found)
+                            self.assertIn("does not have the form", found[0])
 
 
 if __name__ == "__main__":
