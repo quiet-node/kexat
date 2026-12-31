@@ -176,7 +176,9 @@ counter! {
 /// A struct that holds a plain `&[u8]` prints it as soon as it derives `Debug`. With this type in its
 /// place the derive does not compile, since the type has no `Debug` and no `Display` (AGENTS.md
 /// section 7.2). It has no `Clone`, and no `PartialEq` either: the run time of `==` can show where two
-/// secrets differ.
+/// secrets differ, also on the bytes that [`BorrowedSecret::expose`] lends. Whether two secrets are
+/// equal is for `kexat-crypto` to say: ADR 0045 puts the comparison there, over arrays of one fixed
+/// size and in constant time.
 ///
 /// The type wipes nothing: that is the duty of the owner of the bytes.
 ///
@@ -199,12 +201,12 @@ counter! {
 /// format!("{}", secret);
 /// ```
 /// ```
-/// let secret = kexat_types::BorrowedSecret::new(b"made up");
-/// assert!(secret.expose().len() == secret.expose().len());
+/// fn needs_eq<T: PartialEq>() {}
+/// needs_eq::<kexat_types::KeyEpoch>();
 /// ```
-/// ```compile_fail,E0369
-/// let secret = kexat_types::BorrowedSecret::new(b"made up");
-/// assert!(secret == secret);
+/// ```compile_fail,E0277
+/// fn needs_eq<T: PartialEq>() {}
+/// needs_eq::<kexat_types::BorrowedSecret<'static>>();
 /// ```
 /// ```
 /// fn needs_clone<T: Clone>() {}
