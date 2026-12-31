@@ -26,7 +26,7 @@ from log_text import quoted  # noqa: E402
 INDEX_FORM = bytes([3, 2, 0, 0, 0])
 LINE_KEYS = {"cksum", "deps", "features", "features2", "links", "name", "pubtime", "rust_version", "v", "vers", "yanked"}
 DEPENDENCY_KEYS = {"default_features", "features", "kind", "name", "optional", "package", "req", "target"}
-MANIFEST_KEYS = {"default-features", "default_features", "features", "optional", "package", "version"}
+MANIFEST_KEYS = {"default-features", "features", "optional", "package", "version"}
 
 
 def stop(error):
@@ -74,7 +74,7 @@ def check(root, fetched):
         declared = part(toml(fetched, manifest), "package", dict, manifest)
         if (name, version) not in rows or [declared.get(key) for key in ("name", "version", "license")] != [name, version, rows[name, version]["Declared licence"]]:
             found.append(f"{name} {version}: the fetched package does not declare the licence of {LISTS}")
-        if differs(fetched.parents[1] / "cache" / fetched.name / f"{name}-{version}.crate", fetched / f"{name}-{version}"):
+        if differs(fetched.parent.parent / "cache" / fetched.name / f"{name}-{version}.crate", fetched / f"{name}-{version}"):
             found.append(f"{name} {version}: the unpacked files are not those of the published package")
     return found
 
@@ -128,16 +128,19 @@ def of_manifest(package):
 
 
 def from_elsewhere(manifest):
-    """Return whether a manifest gives a dependency a key with which it could come from elsewhere than crates.io. The output of `cargo metadata` does not show them all: of a published package Cargo skips a `path` without a word."""
+    """Return whether a manifest gives a dependency a key with which it could come from elsewhere than crates.io, or writes a key or a table with an underscore in place of the hyphen.
+
+    The output of `cargo metadata` shows neither: of a published package Cargo skips a `path` without a word, and beside the form with the hyphen it skips the other one.
+    """
     tables = [manifest, *manifest.get("target", {}).values()]
     named = [dependency for table in tables for key, listed in table.items() if key.endswith("dependencies") for dependency in listed.values()]
-    return any(not isinstance(dependency, str) and dependency.keys() - MANIFEST_KEYS for dependency in named)
+    return any(key.endswith("_dependencies") for table in tables for key in table) or any(not isinstance(dependency, str) and dependency.keys() - MANIFEST_KEYS for dependency in named)
 
 
 def check_graph(text, fetched):
     """Return one line for each outside package whose line of the index differs from its own manifest in the dependencies or the features, whose manifest takes a dependency from elsewhere than crates.io, or to which Cargo gives other dependencies than the manifest names. Each outside package of the lockfile must be in the output.
 
-    No checksum covers the line, and Cargo takes the dependencies and the features of a package from it. In the output of `cargo metadata` the nodes follow the line, but the entries of the packages keep what their manifests say. A line may differ in `yanked`, which changes after the publication and is the matter of cargo-deny, in `pubtime`, which no manifest holds, and in `links` and `rust_version`: these four play a part only when Cargo chooses versions, and the lockfile has chosen them. The nodes are compared by name and not by version, so a package that needs two versions of another one is refused. So is a line that leaves out a field which Cargo would fill in, or that names an empty feature, as a few old ones do.
+    No checksum covers the line, and Cargo takes the dependencies and the features of a package from it. In the output of `cargo metadata` the nodes follow the line, but the entries of the packages keep what their manifests say. A line may differ in `yanked`, which changes after the publication and is the matter of cargo-deny, in `pubtime`, which no manifest holds, and in `links` and `rust_version`: these four play a part only when Cargo chooses versions, and the lockfile has chosen them. The nodes are compared by name and not by version, so a package that needs two versions of another one is refused. So is a line that leaves out a field which Cargo would fill in, or that names an empty feature, as a few old ones do, or that writes the condition of a system in another way than Cargo prints it.
     """
     found, compared = [], set()
     try:
@@ -149,7 +152,7 @@ def check_graph(text, fetched):
             if package["source"] is None:
                 continue
             name, version = package["name"], package["version"]
-            line = index_line(fetched.parents[1] / "index" / fetched.name / ".cache", name, version)
+            line = index_line(fetched.parent.parent / "index" / fetched.name / ".cache", name, version)
             if package["source"] != CRATES_IO or (name, version, line["cksum"]) not in outside:
                 raise CheckError(f"{name} {version}: the lockfile does not name this package from crates.io with the checksum that the index has")
             compared.add((name, version, line["cksum"]))

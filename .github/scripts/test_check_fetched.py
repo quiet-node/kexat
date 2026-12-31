@@ -1,5 +1,6 @@
 """Tests of check_fetched.py. Each case changes one thing in a repository and a folder of fetched packages that pass."""
 
+import contextlib
 import hashlib
 import io
 import json
@@ -11,6 +12,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -217,7 +219,8 @@ DEPENDENCIES = {"one": index("one"), "one, build": index("one", kind="build"), "
 
 def stored(place, name, texts):
     """Write the file in which a Cargo home keeps the lines of one package: a version and its line by turns."""
-    file = place / (f"3/{name[0]}" if len(name) == 3 else f"{name[:2]}/{name[2:4]}") / name
+    low = name.lower()
+    file = place / ("2" if len(low) == 2 else f"3/{low[0]}" if len(low) == 3 else f"{low[:2]}/{low[2:4]}") / low
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_bytes(cf.INDEX_FORM + b"".join(text.encode() + b"\0" for text in ("etag: x", *texts)))
 
@@ -269,10 +272,21 @@ class Graph(unittest.TestCase):
         self.assertEqual(self.graph(), [])
         self.assertEqual(self.graph(line={"pubtime": "2026-01-01T00:00:00Z", "links": "x", "rust_version": "1.50"}), [])
 
+    def test_a_dependency_without_its_default_features_passes(self):
+        manifest = MANIFEST.replace("two = { ", "two = { default-features = false, ")
+        self.assertEqual(self.graph(manifest=manifest, dependencies={"two": index("two", features=["wipe"], default_features=False)}), [])
+
+    def test_the_index_holds_a_name_in_small_letters_and_by_its_length(self):
+        for name in ("cc", "TopX"):
+            with self.subTest(name):
+                self.assertEqual(self.graph(top=name), [])
+
     def test_the_order_of_features_means_nothing(self):
-        manifest = MANIFEST.replace('two = { version = "=1.0.0", features = ["wipe"] }', 'two = { version = "=1.0.0", features = ["wipe", "std"] }')
-        line = {"dependencies": {"two": index("two", features=["std", "wipe"])}, "features": FEATURES | {"default": FEATURES["default"][::-1]}}
-        self.assertEqual(self.graph(manifest=manifest, **line), [])
+        for one, other in (("std", "wipe"), ("wipe", "std")):
+            with self.subTest(one):
+                manifest = MANIFEST.replace('two = { version = "=1.0.0", features = ["wipe"] }', f'two = {{ version = "=1.0.0", features = ["{one}", "{other}"] }}')
+                line = {"dependencies": {"two": index("two", features=[other, one])}, "features": FEATURES | {"default": FEATURES["default"][::-1]}}
+                self.assertEqual(self.graph(manifest=manifest, **line), [])
 
     def test_a_package_yanked_after_the_lockfile_was_written_passes(self):
         def step(root, kept):
@@ -337,13 +351,16 @@ class Graph(unittest.TestCase):
     def test_the_manifest_takes_a_dependency_from_elsewhere(self):
         """The line of the index says nothing about it. Cargo builds what the line says, and a reader of the manifest sees something else."""
         fault = ["top 1.0.0: the manifest takes a dependency from elsewhere than crates.io, or in a form that this check does not know"]
-        for place in ('registry-index = "https://example.com/index"', 'path = "../elsewhere"', 'git = "https://example.com/x"', "public = true"):
+        for place in ('registry-index = "https://example.com/index"', 'path = "../elsewhere"', 'git = "https://example.com/x"', "public = true", "default_features = true"):
             with self.subTest(place):
                 self.assertEqual(self.graph(manifest=MANIFEST.replace("two = { ", f"two = {{ {place}, ")), fault)
         for title in ('[target."cfg(windows)".dependencies]', "[build-dependencies]", "[dev-dependencies]"):
             with self.subTest(title):
                 table = MANIFEST.replace(f"{title}\n", f'{title}\nnew = {{ path = "../elsewhere", version = "=1.0.0" }}\n')
                 self.assertIn(fault[0], self.graph(manifest=table))
+        for title in ("[build_dependencies]", "[dev_dependencies]", '[target."cfg(windows)".build_dependencies]'):
+            with self.subTest(title):
+                self.assertIn(fault[0], self.graph(manifest=f'{MANIFEST}{title}\none = "9"\n'))
 
     def test_cargo_gives_a_package_other_dependencies(self):
         """The line and the manifest agree, and the output of Cargo has these changes in the node of the package."""
@@ -356,6 +373,7 @@ class Graph(unittest.TestCase):
             "one of another kind": lambda deps: [dep if "#two@" not in dep["pkg"] else use("two", kind="build") for dep in deps],
             "one for another system": lambda deps: [dep if "#two@" not in dep["pkg"] else use("two", target="cfg(windows)") for dep in deps],
             "one twice": lambda deps: [*deps, deps[0]],
+            "one for tests": lambda deps: [dep if "#one@" not in dep["pkg"] else dep | {"dep_kinds": [*dep["dep_kinds"], {"kind": "dev", "target": None}]} for dep in deps],
         }.items():
             def output(metadata, function=function):
                 node = next(node for node in metadata["resolve"]["nodes"] if node["id"].endswith("#top@1.0.0"))
@@ -421,6 +439,7 @@ class Graph(unittest.TestCase):
             "another table for the target of a program": lambda version, line: dependency(version, line, bindep_target="target"),
             "a dependency that is also a program": lambda version, line: dependency(version, line, lib=True),
             "deep nesting": lambda version, line: [version, json.dumps(line), "0.9.0", "[" * 200_000],
+            "features of another kind": lambda version, line: [version, json.dumps(line | {"features": []})],
             "no JSON": lambda version, line: [version, "{"],
             "JSON of another kind": lambda version, line: [version, "[]"],
         }
@@ -471,6 +490,21 @@ class Graph(unittest.TestCase):
             for more in (["graph"], ["graph", "a", "b"], ["a", "graph"], ["other", "a"]):
                 with self.subTest(more):
                     self.assertEqual(code(json.dumps(empty), *more), 2)
+
+    def test_a_folder_without_the_index_stops_the_check(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "Cargo.lock").write_text("version = 4\n")
+            top = {"id": "top", "name": "top", "version": "1.0.0", "source": ca.CRATES_IO}
+            output = json.dumps({"packages": [top], "resolve": {"nodes": [{"id": "top"}]}, "workspace_root": root})
+            for folder in ("a", ".", "", "/", "home/registry/src/*"):
+                with self.subTest(folder):
+                    self.assertEqual(subprocess.run([sys.executable, "-I", str(SCRIPT), "graph", folder], cwd=root, input=output, capture_output=True, text=True, timeout=60).returncode, 2)
+
+    def test_no_text_of_a_package_is_a_command_for_the_runner(self):
+        for answer in ({"return_value": ["##[x"]}, {"side_effect": ca.CheckError("##[x")}):
+            with self.subTest(answer), mock.patch.object(cf, "check", **answer), mock.patch.object(sys, "argv", ["", "a"]), contextlib.redirect_stdout(io.StringIO()) as printed:
+                self.assertNotEqual(cf.main(), 0)
+                self.assertNotIn("##[", printed.getvalue())
 
 
 if __name__ == "__main__":
