@@ -34,11 +34,27 @@ KEY_SIZE, NONCE_SIZE, TAG_SIZE = 32, 24, 16
 FORMAT_BYTE = b"\2"
 LISTED_MAX = 1024
 PLAINTEXT_MAX = 1_048_576
-# Two kinds of vectors count here: the inputs of a seal, and a stored form with its parts. Each kind has the fields that
-# only it has, and all the fields that it needs.
-SEAL = ("inputs of a seal", {"key", "plaintext", "stored_size"},
-        {"key", "nonce", "associated_data", "plaintext", "stored_size"})
-STORED_PARTS = ("stored forms with their parts", {"ciphertext", "tag"}, {"nonce", "ciphertext", "tag", "bytes"})
+
+
+def shape(beside: str, inputs: str = "") -> tuple[frozenset[str], frozenset[str]]:
+    """Return the shape of a vector: its fields beside "inputs", and the fields in "inputs"."""
+    return frozenset(beside.split()), frozenset(inputs.split())
+
+
+# Every vector has one of these shapes, and a name; it can have a note. Any other vector is a mistake, so none drops out
+# of the check unseen. A new shape comes here in an earlier pull request, because the job runs this script as the base
+# branch has it.
+SEAL = ("inputs of a seal", {shape("stored_size", "key nonce associated_data plaintext")})
+STORED_PARTS = (
+    "stored forms with their parts",
+    {shape("bytes nonce ciphertext tag"), shape("bytes", "format_version nonce ciphertext tag")},
+)
+OTHERS = {
+    shape("bytes"),
+    shape("bytes", "format_byte vault_id item_id version_id"),
+    shape("bytes", "format_version vault_id key_epoch"),
+    shape("bytes row_type sealed_size", "payload_version item_type name"),
+}
 
 VECTORS = Path("Vectors/0.1")
 # Each file with the least number of vectors of each kind that it has to hold. A new vector needs no change here. The
@@ -162,33 +178,74 @@ def check_wycheproof(library: Any, data: bytes) -> tuple[int, list[int]]:
     return ran, left_out
 
 
-def plaintext_of(shown: str | dict[str, Any]) -> bytes:
-    """Return the plaintext of a vector. A long one is zero bytes, given by its size and its SHA-256."""
-    if isinstance(shown, str):
-        return bytes.fromhex(shown)
-    size = shown["size"]
-    if type(size) is not int or not 0 <= size <= PLAINTEXT_MAX:
-        raise Failure(f"the size of a long plaintext is no number from 0 to {PLAINTEXT_MAX}")
-    data = bytes(size)
-    if hashlib.sha256(data).hexdigest() != shown["sha256"]:
-        raise Failure("a long plaintext is not made of zero bytes")
-    return data
+def without_twins(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Return the fields of a JSON object. A second field of the same name would replace the first one unseen."""
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("a field stands twice in one object")
+    return fields
 
 
-def vectors_of(kind: tuple[str, set[str], set[str]], least: int, name: str, document: dict[str, Any]) -> list[dict]:
-    """Return the fields of each vector of one kind, with its inputs among them.
+def read_vectors(name: str, data: bytes) -> list[tuple[Any, dict[str, Any]]]:
+    """Return the shape and the fields of each vector of a file, the inputs among the fields."""
+    try:
+        vectors = json.loads(data.decode("utf-8"), object_pairs_hook=without_twins)["vectors"]
+    except (ValueError, KeyError, TypeError, RecursionError) as error:
+        raise Failure(f"{name} is no JSON object with vectors: {type(error).__name__}: {error}") from error
+    if not isinstance(vectors, list):
+        raise Failure(f"{name}: the vectors are no list")
+    found = []
+    for number, vector in enumerate(vectors, 1):
+        if not isinstance(vector, dict) or not isinstance(vector.get("name"), str):
+            raise Failure(f"{name}, vector {number}: it has no name")
+        inputs = vector.get("inputs", {})
+        if not isinstance(inputs, dict):
+            raise Failure(f"{name}, {vector['name']}: the inputs are no object")
+        form = frozenset(vector.keys() - {"name", "note", "inputs"}), frozenset(inputs)
+        if form not in SEAL[1] | STORED_PARTS[1] | OTHERS:
+            shown = [sorted(part) for part in form]
+            raise Failure(f"{name}, {vector['name']}: a vector of no known shape. Beside and in its inputs: {shown}")
+        found.append((form, inputs | vector))
+    return found
 
-    A vector that lacks a field, and too few vectors, are mistakes: such a vector would drop out of the check and nobody
-    would see it.
-    """
-    text, marks, needed = kind
-    found = [fields for vector in document["vectors"] if marks & (fields := vector.get("inputs", {}) | vector).keys()]
-    for fields in found:
-        if lacking := sorted(needed - fields.keys()):
-            raise Failure(f"{name}, {fields['name']}: it lacks {', '.join(lacking)}")
+
+def vectors_of(kind: tuple[str, set[Any]], least: int, name: str, vectors: list[tuple[Any, dict]]) -> list[dict]:
+    """Return the fields of each vector of one kind. Too few of them are a mistake."""
+    text, shapes = kind
+    found = [fields for form, fields in vectors if form in shapes]
     if len(found) < least:
         raise Failure(f"{name} holds {len(found)} {text}, fewer than {least}")
     return found
+
+
+def octets(fields: dict[str, Any], part: str, size: int | None = None) -> bytes:
+    """Return the bytes of one field, which are given in small hexadecimal digits, and check how many they are."""
+    shown = fields[part]
+    try:
+        data = bytes.fromhex(shown)
+    except (TypeError, ValueError):
+        data = None
+    if data is None or data.hex() != shown:
+        raise Failure(f"{fields['name']}: {part} is not in small hexadecimal digits")
+    if size is not None and len(data) != size:
+        raise Failure(f"{fields['name']}: {part} has {len(data)} bytes, not {size}")
+    return data
+
+
+def plaintext_of(fields: dict[str, Any]) -> bytes:
+    """Return the plaintext of a vector. A long one is zero bytes, given by a rule, its size and its SHA-256."""
+    shown = fields["plaintext"]
+    if not isinstance(shown, dict):
+        return octets(fields, "plaintext")
+    if shown.keys() != {"rule", "size", "sha256"}:
+        raise Failure(f"{fields['name']}: a long plaintext has a rule, a size and a sha256 and no other field")
+    size = shown["size"]
+    if type(size) is not int or not 0 <= size <= PLAINTEXT_MAX:
+        raise Failure(f"{fields['name']}: the size of a long plaintext is no number from 0 to {PLAINTEXT_MAX}")
+    data = bytes(size)
+    if shown["sha256"] != hashlib.sha256(data).hexdigest():
+        raise Failure(f"{fields['name']}: a long plaintext is not made of zero bytes")
+    return data
 
 
 def stored_form(nonce: bytes, sealed: bytes) -> bytes:
@@ -196,11 +253,11 @@ def stored_form(nonce: bytes, sealed: bytes) -> bytes:
     return FORMAT_BYTE + nonce + sealed
 
 
-def check_order(name: str, document: dict[str, Any]) -> None:
-    """Stop when a vector that shows the parts of a stored form has them in another order than this program."""
-    for fields in vectors_of(STORED_PARTS, SEAL_FILES[name][1], name, document):
-        nonce, ciphertext, tag = (bytes.fromhex(fields[part]) for part in ("nonce", "ciphertext", "tag"))
-        if stored_form(nonce, ciphertext + tag).hex() != fields["bytes"]:
+def check_order(name: str, vectors: list[tuple[Any, dict[str, Any]]]) -> None:
+    """Stop unless each vector that shows the parts of a stored form has them as this program joins them."""
+    for fields in vectors_of(STORED_PARTS, SEAL_FILES[name][1], name, vectors):
+        nonce, tag = octets(fields, "nonce", NONCE_SIZE), octets(fields, "tag", TAG_SIZE)
+        if stored_form(nonce, octets(fields, "ciphertext") + tag) != octets(fields, "bytes"):
             raise Failure(f"{name}, {fields['name']}: the parts have another order than in the sealed bytes")
 
 
@@ -233,10 +290,8 @@ def check_refusals(
 
 def answer(library: Any, fields: dict[str, Any]) -> dict[str, Any]:
     """Return the stored bytes of one vector: the format byte, the nonce, the ciphertext and the tag."""
-    key, nonce, aad = (bytes.fromhex(fields[part]) for part in ("key", "nonce", "associated_data"))
-    plaintext = plaintext_of(fields["plaintext"])
-    if (len(key), len(nonce)) != (KEY_SIZE, NONCE_SIZE):
-        raise Failure(f"{fields['name']}: a key or a nonce of the wrong size")
+    key, nonce = octets(fields, "key", KEY_SIZE), octets(fields, "nonce", NONCE_SIZE)
+    aad, plaintext = octets(fields, "associated_data"), plaintext_of(fields)
 
     def opens(with_key: bytes, with_aad: bytes, form: bytes) -> bytes | None:
         """Open a stored form whose format byte has been checked."""
@@ -254,7 +309,7 @@ def answer(library: Any, fields: dict[str, Any]) -> dict[str, Any]:
     return found | {"stored": stored.hex()}
 
 
-def answers(library: Any, documents: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def answers(library: Any, files: dict[str, list[tuple[Any, dict[str, Any]]]]) -> dict[str, Any]:
     """Return the content of the file of known answers for these vector files."""
     return {
         "note": "Every key is made up for the test. None is or was a real key.",
@@ -265,24 +320,28 @@ def answers(library: Any, documents: dict[str, dict[str, Any]]) -> dict[str, Any
             f" stored form of more than {LISTED_MAX} bytes, only the first and the last byte of the ciphertext are"
             " changed.",
         "files": {
-            name: [answer(library, fields) for fields in vectors_of(SEAL, SEAL_FILES[name][0], name, document)]
-            for name, document in documents.items()
+            name: [answer(library, fields) for fields in vectors_of(SEAL, SEAL_FILES[name][0], name, vectors)]
+            for name, vectors in files.items()
         },
     }
 
 
 def check_sealed_bytes(library: Any, root: Path) -> str:
     """Compare the committed sealed bytes with those of the library. Print the computed file when they differ."""
-    documents = {name: json.loads((root / VECTORS / name).read_text(encoding="utf-8")) for name in SEAL_FILES}
-    for name, document in documents.items():
-        check_order(name, document)
+    files = {}
+    for name in SEAL_FILES:
+        path = root / VECTORS / name
+        if not path.is_file():
+            raise Failure(f"{VECTORS / name} is missing")
+        files[name] = read_vectors(name, path.read_bytes())
+        check_order(name, files[name])
     # A vector has its name from a pull request, and the runner reads "##[" as a command anywhere in a printed line.
-    computed = json.dumps(answers(library, documents), indent=1).replace("##[", "##\\u005b") + "\n"
+    computed = json.dumps(answers(library, files), indent=1).replace("##[", "##\\u005b") + "\n"
     committed = root / KNOWN_ANSWERS
     if not committed.is_file():
         print(computed, end="")
         raise Failure(f"{KNOWN_ANSWERS} is missing. The library gives the file printed above")
-    if committed.read_text(encoding="utf-8") != computed:
+    if committed.read_bytes() != computed.encode("utf-8"):
         print(computed, end="")
         raise Failure(f"{KNOWN_ANSWERS} is not what the library gives, which is printed above")
     return f"{KNOWN_ANSWERS} is what libsodium {library.version} gives for the committed inputs"

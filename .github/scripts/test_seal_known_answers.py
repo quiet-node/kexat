@@ -46,6 +46,23 @@ class WrongDraft(StandIn):
         return plaintext + self._tag(key, nonce, aad, plaintext)
 
 
+class OpensNothing(StandIn):
+    """A library that opens nothing that it sealed."""
+
+    def open(self, key: bytes, nonce: bytes, aad: bytes, sealed: bytes) -> bytes | None:
+        """Return nothing."""
+        return None
+
+
+class OpensToAnother(StandIn):
+    """A library that opens a sealed form to another plaintext."""
+
+    def open(self, key: bytes, nonce: bytes, aad: bytes, sealed: bytes) -> bytes | None:
+        """Return one byte more."""
+        plaintext = super().open(key, nonce, aad, sealed)
+        return None if plaintext is None else plaintext + b"x"
+
+
 class IgnoresAad(StandIn):
     """A library that does not cover the associated data."""
 
@@ -66,6 +83,16 @@ def parts(**changed: object) -> dict:
     return {"name": "parts", "bytes": "02" + "".join(shown.values())} | shown | changed
 
 
+def without(one: dict, field: str) -> dict:
+    """Return the fields without one of them."""
+    return {name: value for name, value in one.items() if name != field}
+
+
+def read(*vectors: object) -> list:
+    """Return what the program reads from a file with these vectors."""
+    return program.read_vectors("seal.json", json.dumps({"vectors": vectors}).encode())
+
+
 def documents(**changed: list[dict]) -> dict[str, str]:
     """Return the text of each vector file with the least number of vectors, or with the given ones."""
     return {
@@ -77,7 +104,7 @@ def documents(**changed: list[dict]) -> dict[str, str]:
 def run(library: object, *vectors: dict) -> dict:
     """Return the answers for one file with these vectors."""
     with mock.patch.object(program, "SEAL_FILES", {"seal.json": (1, 0)}):
-        return program.answers(library, {"seal.json": {"vectors": [{"name": "no seal"}, *vectors]}})
+        return program.answers(library, {"seal.json": read({"name": "no seal", "bytes": "02"}, *vectors)})
 
 
 def problems(library: object, root: Path) -> tuple[list[str], str]:
@@ -126,18 +153,22 @@ class SealKnownAnswersTest(unittest.TestCase):
     def test_failures(self) -> None:
         """A library or a vector file that is not what the program expects is a failure."""
         other_bytes = {"rule": "ones", "size": 5000, "sha256": hashlib.sha256(b"\1" * 5000).hexdigest()}
-        wrong_size = "a key or a nonce of the wrong size"
         no_number = other_bytes | {"size": [1] * 5000}
         too_long = other_bytes | {"size": program.PLAINTEXT_MAX + 1}
         for name, library, vectors, message in (
             ("associated data not covered", IgnoresAad(), [vector()], "a changed input opens"),
             ("no input of a seal", StandIn(), [], "holds 0 inputs of a seal, fewer than 1"),
             ("another stored size", StandIn(), [vector(stored_size=45)], "does not have its stated size"),
-            ("a short nonce", StandIn(), [vector(stored_size=32, nonce="c8" * 12)], wrong_size),
-            ("a short key", StandIn(), [vector(key="20" * 16)], wrong_size),
+            ("nothing opens", OpensNothing(), [vector()], "does not open to its plaintext"),
+            ("another plaintext opens", OpensToAnother(), [vector()], "does not open to its plaintext"),
+            ("a short nonce", StandIn(), [vector(stored_size=32, nonce="c8" * 12)], "nonce has 12 bytes, not 24"),
+            ("a short key", StandIn(), [vector(key="20" * 16)], "key has 16 bytes, not 32"),
             ("a long plaintext of other bytes", StandIn(), [vector(other_bytes, 5041)], "not made of zero bytes"),
             ("a list as the size", StandIn(), [vector(no_number, 5041)], "is no number from 0"),
             ("a true as the size", StandIn(), [vector(other_bytes | {"size": True}, 42)], "is no number from 0"),
+            ("a size under zero", StandIn(), [vector(other_bytes | {"size": -1}, 42)], "is no number from 0"),
+            ("a field more", StandIn(), [vector(other_bytes | {"text": ""}, 41)], "no other field"),
+            ("a field less", StandIn(), [vector(without(other_bytes, "rule"), 41)], "no other field"),
             ("a size over the limit", StandIn(), [vector(too_long, 5041)], "is no number from 0"),
         ):
             with self.subTest(name), self.assertRaisesRegex(program.Failure, message):
@@ -151,43 +182,82 @@ class SealKnownAnswersTest(unittest.TestCase):
             for kind, count, one in zip((program.SEAL, program.STORED_PARTS), counts, (vector(), parts()), strict=True):
                 for number in range(count + 2):
                     with self.subTest(name, kind=kind[0], number=number):
-                        document = {"vectors": [{"name": "another kind", "bytes": ""}] + [one] * number}
+                        vectors = read({"name": "another kind", "bytes": ""}, *[one] * number)
                         if number < count:
                             with self.assertRaisesRegex(program.Failure, "fewer than"):
-                                program.vectors_of(kind, count, name, document)
+                                program.vectors_of(kind, count, name, vectors)
                         else:
-                            self.assertEqual(len(program.vectors_of(kind, count, name, document)), number)
+                            self.assertEqual(len(program.vectors_of(kind, count, name, vectors)), number)
 
-    def test_a_vector_that_lacks_a_field(self) -> None:
-        """A vector beyond the least number that lacks a field, or has it under another name, is a failure."""
-        for field in ("key", "nonce", "associated_data", "plaintext"):
-            lost = vector()
-            lost["inputs"]["other"] = lost["inputs"].pop(field)
-            with self.subTest(field), self.assertRaisesRegex(program.Failure, f"a seal: it lacks {field}$"):
-                run(StandIn(), vector(), lost)
-        forms = [(parts(), field) for field in ("nonce", "ciphertext", "tag", "bytes")]
-        for one, field in ((vector(), "stored_size"), *forms):
-            del one[field]
-            whole = json.loads(documents()["value-seal.json"])["vectors"]
-            with self.subTest(field), self.assertRaisesRegex(program.Failure, f": it lacks {field}$"):
-                program.check_order("value-seal.json", {"vectors": [*whole, one]})
-                run(StandIn(), *whole, one)
+    def test_a_vector_of_another_shape(self) -> None:
+        """A vector with a field less, more, misspelled or at a second place is a mistake."""
+        seal, form = vector(), parts()
+        renamed = {"name": "x", "size": 44, "inputs": {f"{name}_": value for name, value in seal["inputs"].items()}}
+        cases = [renamed, without(seal, "inputs"), {"name": "x"}, seal | {"refused_by": "x"}]
+        cases += [seal | {"inputs": without(seal["inputs"], field)} for field in seal["inputs"]]
+        cases += [seal | {field: value} for field, value in seal["inputs"].items()]
+        cases += [seal | {"inputs": seal["inputs"] | {"stored_size": 44}}, without(seal, "stored_size")]
+        cases += [without(form, field) for field in ("bytes", "nonce", "ciphertext", "tag")]
+        for one in cases:
+            with self.subTest(one=one), self.assertRaisesRegex(program.Failure, "^seal.json, .*: a vector of no known"):
+                read(seal, form, one)
+        self.assertEqual(len(read(seal | {"note": "x"}, form | {"note": "x"})), 2)
+
+    def test_a_file_that_is_no_list_of_vectors(self) -> None:
+        """Each mistake in the form of a file gives an error that names the file, and the vector when there is one."""
+        good = json.dumps(vector())
+        for text, message in (
+            ("", "is no JSON object with vectors"),
+            ("[]", "is no JSON object with vectors"),
+            ("{}", "is no JSON object with vectors"),
+            ("[" * 100_000, "is no JSON object with vectors"),
+            ('{"vectors": [], "vectors": []}', "a field stands twice"),
+            (f'{{"vectors": [{good.replace("{", '{"key": "", ')}]}}', "a field stands twice"),
+            ('{"vectors": {}}', "the vectors are no list"),
+            (f'{{"vectors": [{good}, 1]}}', "vector 2: it has no name"),
+            (f'{{"vectors": [{good}, {{"bytes": ""}}]}}', "vector 2: it has no name"),
+            ('{"vectors": [{"name": 1, "bytes": ""}]}', "vector 1: it has no name"),
+            ('{"vectors": [{"name": "x", "bytes": "", "inputs": []}]}', "x: the inputs are no object"),
+        ):
+            with self.subTest(text[:60]), self.assertRaisesRegex(program.Failure, f"^seal.json.*{message}"):
+                program.read_vectors("seal.json", text.encode())
+        with self.assertRaisesRegex(program.Failure, "^seal.json is no JSON object with vectors"):
+            program.read_vectors("seal.json", b"\xff")
+
+    def test_hexadecimal_fields(self) -> None:
+        """Bytes are given in one way only: small hexadecimal digits without spaces."""
+        for wrong in ("2", "zz" * 32, "AA" * 32, "20 " * 32, 5, None, ["20"]):
+            for field in ("key", "nonce", "associated_data", "plaintext"):
+                with self.subTest(field, wrong=wrong), self.assertRaisesRegex(program.Failure, f"seal: {field} is"):
+                    run(StandIn(), vector(**{field: wrong}))
+            for field in ("nonce", "ciphertext", "tag", "bytes"):
+                with self.subTest(field, wrong=wrong), self.assertRaisesRegex(program.Failure, f"parts: {field} is"):
+                    program.check_order("kval-wrap.json", read(parts(**{field: wrong})))
 
     def test_order_of_the_parts(self) -> None:
-        """The parts of a stored form stand in the order of the sealed bytes, whether they are inputs or outputs."""
+        """The parts of a stored form have their sizes and the order of the sealed bytes, as inputs or as outputs."""
         good = parts()
-        inputs = {part: good[part] for part in ("nonce", "ciphertext", "tag")}
+        inputs = {"format_version": 2} | {part: good[part] for part in ("nonce", "ciphertext", "tag")}
         as_inputs = {"name": "parts", "bytes": good["bytes"], "inputs": inputs}
         for one in (good, as_inputs):
-            program.check_order("kval-wrap.json", {"vectors": [one]})
+            program.check_order("kval-wrap.json", read(one))
         with self.assertRaisesRegex(program.Failure, "holds 0 stored forms with their parts, fewer than 1"):
-            program.check_order("kval-wrap.json", {"vectors": [vector()]})
+            program.check_order("kval-wrap.json", read(vector()))
         for order in (("ciphertext", "nonce", "tag"), ("nonce", "tag", "ciphertext")):
             wrong = "02" + "".join(good[part] for part in order)
-            for one in (good, as_inputs):
-                one = one | {"bytes": wrong}
+            for one in (good, as_inputs, good | {"bytes": "01" + good["bytes"][2:]}):
+                one = one if one["bytes"][:2] == "01" else one | {"bytes": wrong}
                 with self.subTest(order, one=one), self.assertRaisesRegex(program.Failure, "another order"):
-                    program.check_order("kval-wrap.json", {"vectors": [good, one]})
+                    program.check_order("kval-wrap.json", read(good, one))
+        nonce, body, tag = good["nonce"], good["ciphertext"], good["tag"]
+        for moved, message in (
+            ({"nonce": nonce + body[:2], "ciphertext": body[2:]}, "nonce has 25 bytes, not 24"),
+            ({"nonce": nonce[:-2], "ciphertext": nonce[-2:] + body}, "nonce has 23 bytes, not 24"),
+            ({"ciphertext": body[:-2], "tag": body[-2:] + tag}, "tag has 17 bytes, not 16"),
+            ({"ciphertext": body + tag[:2], "tag": tag[2:]}, "tag has 15 bytes, not 16"),
+        ):
+            with self.subTest(message), self.assertRaisesRegex(program.Failure, message):
+                program.check_order("kval-wrap.json", read(good, good | moved))
 
     def test_wycheproof(self) -> None:
         """A valid test opens and seals, a changed tag does not, and only a marked nonce size is left out."""
@@ -209,6 +279,15 @@ class SealKnownAnswersTest(unittest.TestCase):
         ):
             with self.subTest(name), self.assertRaisesRegex(program.Failure, message):
                 program.check_wycheproof(StandIn(), wycheproof_file(test))
+
+    def test_wycheproof_seals(self) -> None:
+        """The library has to seal a valid test to its bytes, and must not seal an invalid one to them."""
+        good = wycheproof_test()
+        with self.subTest("a valid test"), mock.patch.object(StandIn, "seal", lambda *inputs: b"\0" * 19):
+            with self.assertRaisesRegex(program.Failure, "does not seal it as expected"):
+                program.check_wycheproof(StandIn(), wycheproof_file(good))
+        with self.subTest("an invalid test"), self.assertRaisesRegex(program.Failure, "does not seal it as expected"):
+            program.check_wycheproof(OpensNothing(), wycheproof_file(good | {"result": "invalid"}))
 
     def test_committed_files(self) -> None:
         """The check passes on the computed file only, and a file that is missing or changed is a problem."""
@@ -255,7 +334,7 @@ class SealKnownAnswersTest(unittest.TestCase):
                 (root / program.WYCHEPROOF).write_bytes(wycheproof)
                 (root / program.KNOWN_ANSWERS).unlink(missing_ok=True)
                 if known is not None:
-                    (root / program.KNOWN_ANSWERS).write_text(known, encoding="utf-8")
+                    (root / program.KNOWN_ANSWERS).write_bytes(known.encode())
                 with contextlib.redirect_stdout(io.StringIO()) as printed:
                     return program.main(["library", folder]), printed.getvalue().splitlines()
 
@@ -277,6 +356,8 @@ class SealKnownAnswersTest(unittest.TestCase):
                     ("a seal without committed bytes", (more, known)),
                     ("committed bytes without a seal", (good, computed(more))),
                     ("no committed bytes", (good, None)),
+                    ("line ends of another system", (good, known.replace("\n", "\r\n"))),
+                    ("a vector file that is no JSON", (good | {"kval-wrap.json": "{"}, known)),
                     ("another order of the parts", (order, known)),
                     ("another file of Wycheproof", (good, known, tests + b" ")),
                 ):
@@ -291,6 +372,10 @@ class SealKnownAnswersTest(unittest.TestCase):
                         self.assertFalse([line for line in lines if "##[" in line])
                         self.assertTrue([line for line in lines if "stop-commands" in line])
                 self.assertEqual(result(documents(kval=odd), computed(documents(kval=odd)))[0], 0)
+                (root / program.VECTORS / "kval-wrap.json").unlink()
+                status, lines = result({}, known)
+                self.assertEqual(status, 1)
+                self.assertIn('::error::"Vectors/0.1/kval-wrap.json is missing"', lines)
 
     def test_wycheproof_counts(self) -> None:
         """A file with another number of tests that run or that are left out is a problem."""
@@ -328,10 +413,21 @@ class SealKnownAnswersTest(unittest.TestCase):
             self.addCleanup(pin.stop)
             self.assertEqual(program.library_file(str(real)), real)
             missing = str(Path(folder, "missing"))
-            for path in ("libsodium.so.23", "./libsodium.so.23.3.0", str(link), missing, folder, str(installed)):
-                with self.subTest(path), contextlib.redirect_stdout(io.StringIO()) as printed:
-                    self.assertEqual(program.main([path, folder]), 1)
-                    self.assertIn('::error::"the ', printed.getvalue())
+            by_name, unpacked = "not given by its full path", "missing or is not a regular file"
+            # The folder of the file is the current one, so each name leads to the admitted file.
+            with contextlib.chdir(folder):
+                for path, message in (
+                    (real.name, by_name),
+                    (f"./{real.name}", by_name),
+                    (link.name, by_name),
+                    (str(link), unpacked),
+                    (str(Path(folder, "missing")), unpacked),
+                    (folder, unpacked),
+                    (str(installed), "not the file of the admitted package"),
+                ):
+                    with self.subTest(path), contextlib.redirect_stdout(io.StringIO()) as printed:
+                        self.assertEqual(program.main([path, folder]), 1)
+                        self.assertRegex(printed.getvalue(), f'::error::"the .*{message}')
             load.assert_not_called()
 
     def test_usage(self) -> None:
