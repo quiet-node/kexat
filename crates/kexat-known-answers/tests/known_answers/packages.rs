@@ -9,7 +9,8 @@ use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
-const TAG_SIZE: usize = 16;
+/// The ciphertext and the tag, apart as the packages and the published files have them.
+pub type Sealed = (Vec<u8>, Vec<u8>);
 
 pub fn sha256(parts: &[&[u8]]) -> [u8; 32] {
     let mut hash = Sha256::new();
@@ -33,24 +34,23 @@ pub fn hkdf_sha256(salt: &[u8], input_key: &[u8], info: &[u8], size: usize) -> O
     Some(output)
 }
 
-/// Returns the ciphertext and the tag, or `None` when the package takes no key or nonce of this size.
+/// Returns `None` when the package takes no key or nonce of this size.
 fn seal_with<C: AeadInOut + KeyInit>(
     key: &[u8],
     nonce: &[u8],
     associated_data: &[u8],
     plaintext: &[u8],
-) -> Option<Vec<u8>> {
+) -> Option<Sealed> {
     let cipher = C::new_from_slice(key).ok()?;
-    let mut sealed = plaintext.to_vec();
+    let mut ciphertext = plaintext.to_vec();
     let tag = cipher
         .encrypt_inout_detached(
             nonce.try_into().ok()?,
             associated_data,
-            InOutBuf::from(&mut sealed[..]),
+            InOutBuf::from(&mut ciphertext[..]),
         )
         .unwrap();
-    sealed.extend_from_slice(&tag);
-    Some(sealed)
+    Some((ciphertext, tag.to_vec()))
 }
 
 pub fn xchacha_seal(
@@ -58,7 +58,7 @@ pub fn xchacha_seal(
     nonce: &[u8],
     associated_data: &[u8],
     plaintext: &[u8],
-) -> Option<Vec<u8>> {
+) -> Option<Sealed> {
     seal_with::<XChaCha20Poly1305>(key, nonce, associated_data, plaintext)
 }
 
@@ -67,7 +67,7 @@ pub fn chacha_seal(
     nonce: &[u8],
     associated_data: &[u8],
     plaintext: &[u8],
-) -> Option<Vec<u8>> {
+) -> Option<Sealed> {
     seal_with::<ChaCha20Poly1305>(key, nonce, associated_data, plaintext)
 }
 
@@ -76,9 +76,9 @@ pub fn xchacha_open(
     key: &[u8],
     nonce: &[u8],
     associated_data: &[u8],
-    sealed: &[u8],
+    ciphertext: &[u8],
+    tag: &[u8],
 ) -> Option<Vec<u8>> {
-    let (ciphertext, tag) = sealed.split_at_checked(sealed.len().checked_sub(TAG_SIZE)?)?;
     let cipher = XChaCha20Poly1305::new_from_slice(key).ok()?;
     let mut plaintext = ciphertext.to_vec();
     cipher

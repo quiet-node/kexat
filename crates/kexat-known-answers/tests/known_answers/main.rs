@@ -131,11 +131,10 @@ fn check_hkdf(text: &str) -> Ran {
 
 fn check_xchacha(text: &str) -> Ran {
     wycheproof(text, |_, test, valid| {
-        let [key, nonce, associated_data, plaintext, mut sealed, tag] =
+        let [key, nonce, associated_data, plaintext, ciphertext, tag] =
             ["key", "iv", "aad", "msg", "ct", "tag"].map(|name| test.get(name).bytes());
-        sealed.extend(tag);
         let number = test.get("tcId");
-        let opened = xchacha_open(&key, &nonce, &associated_data, &sealed);
+        let opened = xchacha_open(&key, &nonce, &associated_data, &ciphertext, &tag);
         assert_eq!(
             opened,
             valid.then(|| plaintext.clone()),
@@ -147,7 +146,11 @@ fn check_xchacha(text: &str) -> Ran {
             nonce.len() == NONCE_SIZE,
             "test {number:?}, nonce size"
         );
-        assert_eq!(made == Some(sealed), valid, "test {number:?} seals");
+        assert_eq!(
+            made == Some((ciphertext, tag)),
+            valid,
+            "test {number:?} seals"
+        );
     })
 }
 
@@ -155,7 +158,7 @@ fn check_xchacha(text: &str) -> Ran {
 fn check_draft(text: &str) {
     let draft = Json::read(text);
     let example = draft.get("aead_xchacha20_poly1305");
-    let [key, nonce, associated_data, plaintext, mut sealed, tag] = [
+    let [key, nonce, associated_data, plaintext, ciphertext, tag] = [
         "key",
         "nonce",
         "associated_data",
@@ -164,32 +167,31 @@ fn check_draft(text: &str) {
         "tag",
     ]
     .map(|name| example.get(name).bytes());
-    sealed.extend(tag);
     assert_eq!(
         xchacha_seal(&key, &nonce, &associated_data, &plaintext),
-        Some(sealed.clone())
+        Some((ciphertext.clone(), tag.clone()))
     );
     assert_eq!(
-        xchacha_open(&key, &nonce, &associated_data, &sealed),
+        xchacha_open(&key, &nonce, &associated_data, &ciphertext, &tag),
         Some(plaintext)
     );
 }
 
 /// Checks the HChaCha20 vector of the draft. The package does not hand out HChaCha20, so this is an
 /// indirect check (ADR 0013): its key and nonce through XChaCha20-Poly1305, and its published subkey
-/// through ChaCha20-Poly1305, have to give the same stored bytes.
+/// through ChaCha20-Poly1305, have to give the same ciphertext and tag.
 fn check_hchacha20(text: &str) {
     let file = Json::read(text);
-    let [associated_data, plaintext, mut sealed, tag] =
+    let [associated_data, plaintext, ciphertext, tag] =
         ["associated_data", "plaintext", "ciphertext", "tag"].map(|name| file.get(name).bytes());
-    sealed.extend(tag);
     let inputs = |name| ["key", "nonce"].map(|part| file.get(name).get(part).bytes());
     let [key, nonce] = inputs("xchacha20_poly1305");
     let outer = xchacha_seal(&key, &nonce, &associated_data, &plaintext);
-    assert_eq!(outer, Some(sealed.clone()), "from the key");
+    let expected = Some((ciphertext, tag));
+    assert_eq!(outer, expected, "from the key");
     let [subkey, inner_nonce] = inputs("chacha20_poly1305");
     let inner = chacha_seal(&subkey, &inner_nonce, &associated_data, &plaintext);
-    assert_eq!(inner, Some(sealed), "from the published subkey");
+    assert_eq!(inner, expected, "from the published subkey");
 }
 
 /// Compares the examples of RFC 8439 for ChaCha20-Poly1305 and returns their number.
@@ -197,7 +199,7 @@ fn check_rfc_8439(text: &str) -> usize {
     let file = Json::read(text);
     let examples = file.get("aead_chacha20_poly1305").list();
     for example in examples {
-        let [key, nonce, associated_data, plaintext, mut sealed, tag] = [
+        let [key, nonce, associated_data, plaintext, ciphertext, tag] = [
             "key",
             "nonce",
             "associated_data",
@@ -206,10 +208,9 @@ fn check_rfc_8439(text: &str) -> usize {
             "tag",
         ]
         .map(|name| example.get(name).bytes());
-        sealed.extend(tag);
         assert_eq!(
             chacha_seal(&key, &nonce, &associated_data, &plaintext),
-            Some(sealed),
+            Some((ciphertext, tag)),
             "section {}",
             example.get("section").text()
         );
@@ -233,10 +234,11 @@ fn plaintext(shown: &Json) -> Vec<u8> {
 
 /// Opens a stored form: the format byte, the nonce, the ciphertext and the tag.
 fn open_stored(key: &[u8], associated_data: &[u8], stored: &[u8]) -> Option<Vec<u8>> {
-    let (nonce, sealed) = stored
+    let (nonce, rest) = stored
         .strip_prefix(&[FORMAT_BYTE])?
         .split_at_checked(NONCE_SIZE)?;
-    xchacha_open(key, nonce, associated_data, sealed)
+    let (ciphertext, tag) = rest.split_at_checked(rest.len().checked_sub(TAG_SIZE)?)?;
+    xchacha_open(key, nonce, associated_data, ciphertext, tag)
 }
 
 /// Shows that no changed input opens, and returns how many were tried: one bit in each byte of the
@@ -316,8 +318,9 @@ fn check_seals(layouts: &[(&str, &str, usize)], seals: &str) {
             let [key, nonce, associated_data] =
                 ["key", "nonce", "associated_data"].map(|part| inputs.get(part).bytes());
             let plaintext = plaintext(inputs.get("plaintext"));
-            let sealed = xchacha_seal(&key, &nonce, &associated_data, &plaintext).unwrap();
-            let stored = [&[FORMAT_BYTE], &nonce[..], &sealed].concat();
+            let (ciphertext, tag) =
+                xchacha_seal(&key, &nonce, &associated_data, &plaintext).unwrap();
+            let stored = [&[FORMAT_BYTE], &nonce[..], &ciphertext, &tag].concat();
             assert_eq!(stored.len(), vector.get("stored_size").number(), "{case}");
             if stored.len() > LISTED_MAX {
                 assert_eq!(stored.len(), answer.get("size").number(), "{case}");
