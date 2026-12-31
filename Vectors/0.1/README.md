@@ -2,7 +2,7 @@
 
 A second implementation of the byte layouts of release 0.1, written from the ADR texts alone (ADR 0042, amendment of 2026-12-30). It has no part in the product. Product code that writes or reads one of these layouts has to match the vectors.
 
-Every value is made up for the tests or copied from a published RFC. None is or was a real key or secret.
+Every value is made up for the tests or copied from a published RFC, except the payload of the canary item. That one is fixed and public, and every vault has it (ADR 0051). None is or was a real key or secret.
 
 ## Use
 
