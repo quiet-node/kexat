@@ -37,7 +37,9 @@ pub(crate) fn has_vault(folder: &Path) -> Result<bool, Problem> {
 const fn without_vault(state: VaultState) -> Problem {
     match state {
         VaultState::Degraded { reason, detail } => Problem::Degraded { reason, detail },
-        VaultState::Uninitialized | VaultState::Unlocked => Problem::NoVault,
+        VaultState::Uninitialized => Problem::NoVault,
+        // It was open at the hello.
+        VaultState::Unlocked => Problem::VaultMoved,
     }
 }
 

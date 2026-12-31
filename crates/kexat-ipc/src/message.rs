@@ -4,7 +4,7 @@ use std::ops::RangeInclusive;
 use kexat_types::{BorrowedSecret, ItemId, RecordKind, VersionNumber};
 
 use crate::frame::{CODE, Fields, FrameError, Header, Payload, REPLY};
-use crate::text::{LONGEST_PASSWORD, LONGEST_TEXT, Text};
+use crate::text::{LONGEST_HOST, LONGEST_PASSWORD, LONGEST_TEXT, Text};
 
 /// The largest number of rows in one answer to [`Call::List`] or [`Call::Versions`].
 pub const MOST_ROWS: usize = 100;
@@ -34,7 +34,7 @@ const STATE_DETAIL: u16 = 0x0008;
 
 const NAME: RangeInclusive<u32> = 1..=LONGEST_TEXT;
 const USERNAME: RangeInclusive<u32> = 0..=LONGEST_TEXT;
-const WEBSITE: RangeInclusive<u32> = 0..=253;
+const WEBSITE: RangeInclusive<u32> = 0..=LONGEST_HOST;
 const PASSWORD: RangeInclusive<u32> = 1..=LONGEST_PASSWORD;
 
 /// The kinds of messages.

@@ -26,7 +26,7 @@ pub use message::{
 };
 pub use place::{FOLDER, RUN_FOLDER, SOCKET, VAULT_FOLDER, lock_folder};
 pub use stream::{Deadline, FRAME_TIME, HELLO_TIME, TimedStream};
-pub use text::{InvalidText, LONGEST_PASSWORD, Text, is_password};
+pub use text::{InvalidText, LONGEST_HOST, LONGEST_PASSWORD, Text, is_password};
 
 /// The build number. `kexat` and `kexatd` work together only when it is the same in both.
 pub const BUILD: u32 = 3;

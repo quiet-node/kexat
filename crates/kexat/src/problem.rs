@@ -93,10 +93,10 @@ pub(crate) enum Problem {
     Rejected,
     /// The vault could not be read or written.
     Storage,
-    /// The login is not in the vault after a save that failed.
-    NotSaved,
-    /// A save failed, and the vault does not tell whether it happened.
+    /// The save failed, or its answer got lost.
     SaveUnknown,
+    /// The vault is no longer the one that `kexatd` opened.
+    VaultMoved,
     /// The command was carried out, but its output could not be written.
     Output,
 }
@@ -117,10 +117,9 @@ impl Problem {
             | Self::Degraded { .. }
             | Self::SetupFailed
             | Self::Storage
-            | Self::NotSaved
-            | Self::SaveUnknown => 18,
+            | Self::VaultMoved => 18,
             Self::OtherBuild => 19,
-            Self::NotRunning | Self::NoAnswer | Self::Closed => 20,
+            Self::NotRunning | Self::NoAnswer | Self::Closed | Self::SaveUnknown => 20,
             Self::Changed => 25,
             Self::NoRandom => 30,
             Self::NoHome
@@ -160,18 +159,20 @@ impl fmt::Display for Problem {
             Self::SetupFailed => {
                 "kexatd could not make the vault. Run `kexat setup` again. If it fails again, delete `data.new` in the folder ~/kexat-demo, a part of an earlier setup, and try once more."
             }
-            Self::NotRunning => "kexatd is not running. Run `kexat start`.",
+            Self::NotRunning => {
+                "kexatd is not running. Run `kexat start`. It ends when the Mac restarts, and when its vault is moved, replaced or deleted."
+            },
             Self::Busy => {
                 "kexatd is busy with other commands, so nothing was done. Wait until they have ended, then try again. If that does not help, run `kexat stop`, then `kexat start`."
             }
             Self::NotEnded => {
-                "kexatd does not end. Restart the Mac, which ends it. The vault stays as it is."
+                "kexatd does not end. Run `pkill -x kexatd`, which ends it: what is saved stays saved. Only if that does not help, restart the Mac. If the next start gets no answer either, the vault takes too long to open: end kexatd in the same way, and give the vault another name with `mv ~/kexat-demo/data ~/kexat-demo/data.slow`. Then `kexat setup` makes a new one."
             }
             Self::NoAnswer | Self::Closed => {
                 "kexatd did not answer as it should, so it is not known whether the command was carried out. Run `kexat stop`, then `kexat start`, and look with `kexat list` and `kexat versions` before you repeat it. If `kexat stop` does not help, `pkill -x kexatd` ends it; what is saved stays saved."
             }
             Self::OtherBuild => {
-                "The running kexatd is of another build than kexat, so nothing was done. Run `kexat stop`, then `kexat start`."
+                "The running kexatd is of another build than kexat, so nothing was done. Run `kexat stop`, then `kexat start`. If this comes again, kexat and the kexatd beside it are not of the same build: install both again from one archive."
             }
             Self::NotStarted => {
                 "kexatd could not be started. It has to lie in the same folder as kexat, and macOS must not block it: see System Settings, Privacy & Security."
@@ -190,7 +191,7 @@ impl fmt::Display for Problem {
                 reason: DATA_MISSING,
                 detail: KEY_FILE_FORMAT,
             } => {
-                "The vault in ~/kexat-demo comes from another build, whose format this one does not know. Nothing was changed. Run `kexat stop` and install the newest build."
+                "The vault in ~/kexat-demo comes from another build, whose format this one does not know. What is saved there was not changed. Run `kexat stop` and install the newest build."
             }
             Self::Degraded {
                 reason: reason @ (DATA_MISSING | DAMAGED),
@@ -203,16 +204,18 @@ impl fmt::Display for Problem {
                 };
                 return write!(
                     f,
-                    "The vault in ~/kexat-demo could not be opened (reason {reason}, detail {detail}). Nothing was changed, and the vault may be fine. First run `kexat stop`, then `kexat start`. If the same reason comes back, install the newest build.{rights} Only if nothing of this helps, begin again: run `kexat stop`, then `mv ~/kexat-demo/data ~/kexat-demo/data.broken1` (with the next number if that name is taken), then `kexat setup`. The new vault does not have the old logins. The renamed folder still holds them and their key, so delete it when it is of no more use."
+                    "The vault in ~/kexat-demo could not be opened (reason {reason}, detail {detail}). What is saved there was not changed, and the vault may be fine. First run `kexat stop`, copy the vault with `cp -Rp ~/kexat-demo/data ~/kexat-demo/data.copy`, then run `kexat start`. If the same reason comes back, install the newest build.{rights} Only if nothing of this helps, begin again: run `kexat stop`, then `mv ~/kexat-demo/data ~/kexat-demo/data.broken1` (with the next number if that name is taken), then `kexat setup`. The new vault does not have the old logins. The renamed folder still holds them and their key, so delete it when it is of no more use."
                 );
             }
             Self::Degraded { reason, detail } => {
                 return write!(
                     f,
-                    "The vault in ~/kexat-demo could not be opened (reason {reason}, detail {detail}). Nothing was changed, and the vault may be fine, so keep the folder. Run `kexat stop`, then `kexat start`. If that does not help, install the newest build, and make sure that the disk is not full."
+                    "The vault in ~/kexat-demo could not be opened (reason {reason}, detail {detail}). What is saved there was not changed, and the vault may be fine, so keep the folder. Run `kexat stop`, then `kexat start`. If that does not help, install the newest build, and make sure that the disk is not full."
                 );
             }
-            Self::NoFolder | Self::NoVault => "There is no vault yet. Run `kexat setup`.",
+            Self::NoFolder | Self::NoVault => {
+                "There is no vault in ~/kexat-demo. If you moved one away, move it back and run `kexat start`. If not, `kexat setup` makes a new one."
+            }
             Self::NotFound => {
                 "No login has this name or id. `kexat list` shows all of them, and `kexat list --deleted` the deleted ones."
             }
@@ -248,12 +251,12 @@ impl fmt::Display for Problem {
             Self::NotRead => "The password or API key could not be read. Nothing was saved.",
             Self::Cancelled => "Cancelled. Nothing was saved.",
             Self::Rejected => "kexatd refused the request. Nothing was changed.",
-            Self::Storage => "kexatd could not read or write the vault. The disk may be full. Run `kexat stop`, then `kexat start`, and look with `kexat list` and `kexat versions` before you repeat a change.",
-            Self::NotSaved => {
-                "Nothing was saved, because kexatd could not write the vault. The disk may be full. Make room, then try again."
+            Self::Storage => "kexatd could not read or write the vault. The disk may be full: make room first. Run `kexat stop`, copy the vault with `cp -Rp ~/kexat-demo/data ~/kexat-demo/data.copy`, then run `kexat start`. Look with `kexat list` and `kexat versions` before you repeat a change. If something is missing there, keep the copy: it may still have it.",
+            Self::VaultMoved => {
+                "The vault in ~/kexat-demo was moved, replaced or deleted while kexatd used it, so your last change may not be in the one that is there now. Run `kexat stop`. If you moved the vault, move it back. Then run `kexat start`, and look with `kexat list` before you repeat the command."
             }
             Self::SaveUnknown => {
-                "It is not known whether the login was saved. Look with `kexat list` whether it is there, and with `kexat get` and its id whether the password is the right one, before you save it again. If kexatd does not answer, run `kexat stop`, then `kexat start`."
+                "It is not known whether the login was saved. The disk may be full: make room first. Run `kexat stop`, copy the vault with `cp -Rp ~/kexat-demo/data ~/kexat-demo/data.copy`, then run `kexat start`. Look with `kexat list` whether the login is there, and with `kexat get` and its id whether the password is the right one, before you save it again."
             }
             Self::Output => {
                 "The command was carried out, but its output could not be written. Look with `kexat list` before you repeat it."

@@ -3,6 +3,9 @@ use kexat_types::BorrowedSecret;
 /// The largest number of bytes of a name or a username.
 pub(crate) const LONGEST_TEXT: u32 = 256;
 
+/// The largest number of bytes of the host name of a website, which is that of any host name.
+pub const LONGEST_HOST: u32 = 253;
+
 /// The largest number of bytes of a password.
 pub const LONGEST_PASSWORD: u32 = 1_024;
 

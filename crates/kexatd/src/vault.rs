@@ -1,12 +1,12 @@
 //! The one thread that owns the vault (ADR 0055, item 5). It never touches a socket.
 
-use std::mem;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
 use std::time::Duration;
+use std::{fs, mem};
 
 use kexat_core::{New, Value, Vault, VaultError};
-use kexat_ipc::{MOST_ROWS, Refusal, Row, Text, VaultState, Version};
+use kexat_ipc::{MOST_ROWS, Refusal, Row, Text, VAULT_FOLDER, VaultState, Version};
 use kexat_sys::SecretBuf;
 use kexat_types::{ItemId, VersionNumber};
 
@@ -87,6 +87,26 @@ pub(crate) enum Task {
     Stop,
 }
 
+impl Task {
+    /// Whether the task writes the vault.
+    const fn is_write(&self) -> bool {
+        match self {
+            Self::State
+            | Self::Reveal(..)
+            | Self::List { .. }
+            | Self::Versions(..)
+            | Self::Stop => false,
+            Self::Setup
+            | Self::AddLogin { .. }
+            | Self::AddApiKey { .. }
+            | Self::SetValue { .. }
+            | Self::Edit { .. }
+            | Self::Delete { .. }
+            | Self::Restore { .. } => true,
+        }
+    }
+}
+
 /// What the vault gives back.
 pub(crate) enum Outcome {
     /// It is done, and there is nothing to say.
@@ -134,11 +154,25 @@ impl Held {
         }
     }
 
-    /// Closes the vault, if it is open. The database refuses to close cleanly when it is damaged or the
-    /// disk is full. The keys leave the memory all the same, and each save was complete before its answer.
-    fn close(&mut self) {
-        if let Self::Open(vault) = mem::replace(self, Self::Missing) {
+    /// Closes the vault, if it is open. One that is damaged or no longer in its place is let go as it
+    /// is, since closing writes to its files. The database refuses to close cleanly when the disk is
+    /// full. The keys leave the memory all the same, and each save was complete before its answer.
+    fn close(&mut self, is_damaged: bool) {
+        if let Self::Open(vault) = mem::replace(self, Self::Missing)
+            && !is_damaged
+            && vault.is_in_place()
+        {
             let _ = vault.close();
+        }
+    }
+
+    /// Whether the next start would find in the folder what is held here.
+    fn is_current(&self, folder: &Path) -> bool {
+        match self {
+            Self::Missing => fs::symlink_metadata(folder.join(VAULT_FOLDER)).is_err(),
+            // It serves nothing, and only a new start opens a vault again.
+            Self::Degraded(_) => true,
+            Self::Open(vault) => vault.is_in_place(),
         }
     }
 
@@ -154,7 +188,8 @@ impl Held {
     }
 }
 
-/// The time without a job after which `kexatd` looks whether it can still be reached.
+/// The time without a job after which `kexatd` looks whether its socket and its vault are in their
+/// place.
 const LOOK: Duration = Duration::from_secs(1);
 
 /// Why the vault was closed.
@@ -162,27 +197,34 @@ const LOOK: Duration = Duration::from_secs(1);
 pub(crate) enum Ended {
     /// A job asked for it.
     Asked,
-    /// Nobody can reach `kexatd` any more.
-    Unreachable,
+    /// The socket or the vault is no longer in its place, so only a new start can serve the folder.
+    Displaced,
 }
 
-/// Does the jobs one after the other, until one asks for the end or the socket is gone. The vault is
-/// closed by then: no command could close it later.
+/// Does the jobs one after the other, until one asks for the end or the socket or the vault has left its
+/// place. The vault is closed by then: no command could close it later.
 pub(crate) fn run(folder: &Path, mut held: Held, jobs: &Receiver<Job>, place: &Place) -> Ended {
+    let mut is_damaged = false;
     loop {
         let Job { task, reply } = match jobs.recv_timeout(LOOK) {
-            Ok(job) => job,
-            Err(RecvTimeoutError::Timeout) if place.is_ours() => continue,
-            Err(_) => {
-                held.close();
-                return Ended::Unreachable;
+            Ok(job) if place.is_ours() => job,
+            Err(RecvTimeoutError::Timeout) if place.is_ours() && held.is_current(folder) => {
+                continue;
+            }
+            _ => {
+                place.remove();
+                held.close(is_damaged);
+                return Ended::Displaced;
             }
         };
         let stop = matches!(task, Task::Stop);
-        let outcome = work(folder, &mut held, task);
-        let outcome = outcome.unwrap_or_else(|error| Outcome::Refused(refusal(error)));
+        let outcome = work(folder, &mut held, task).unwrap_or_else(|error| {
+            is_damaged |= error == VaultError::Damaged;
+            Outcome::Refused(refusal(error))
+        });
         if stop {
             // Before the answer, since the process can end right after it.
+            held.close(is_damaged);
             place.remove();
         }
         // A connection that is gone has no use for its answer.
@@ -193,27 +235,32 @@ pub(crate) fn run(folder: &Path, mut held: Held, jobs: &Receiver<Job>, place: &P
     }
 }
 
-/// Does one task. Without an open vault it only makes a new one, where there is none, and ends.
+/// Does one task, unless the vault is no longer the one in the folder. A write counts only if it still
+/// is after the write, because the next start opens what the folder has. The folder can change after
+/// this last look, before the owner reads the answer.
 fn work(folder: &Path, held: &mut Held, task: Task) -> Result<Outcome, VaultError> {
+    if matches!(task, Task::State | Task::Stop) {
+        return Ok(Outcome::Done);
+    }
+    if !held.is_current(folder) {
+        return Ok(Outcome::Refused(Refusal::VaultLocked));
+    }
+    let is_write = task.is_write();
+    let outcome = act(folder, held, task)?;
+    if is_write && !held.is_current(folder) {
+        return Ok(Outcome::Refused(Refusal::VaultLocked));
+    }
+    Ok(outcome)
+}
+
+/// Does one task with what is held. Without an open vault that is only to make a new one, where there
+/// is none.
+fn act(folder: &Path, held: &mut Held, task: Task) -> Result<Outcome, VaultError> {
     match (task, held) {
-        (Task::State, _) => Ok(Outcome::Done),
-        (Task::Stop, held) => {
-            held.close();
-            Ok(Outcome::Done)
-        }
         (Task::Setup, Held::Open(_)) => Err(VaultError::Exists),
         (Task::Setup, held) if matches!(held, Held::Missing) => {
-            let made = Vault::create(folder);
-            let failed = match made {
-                Ok(vault) => {
-                    *held = Held::Open(vault);
-                    return Ok(Outcome::Done);
-                }
-                Err(error) => error,
-            };
-            // The last step can fail with the vault in its place already, so the folder has to tell.
-            *held = Held::open(folder);
-            Err(failed)
+            *held = Held::Open(Vault::create(folder)?);
+            Ok(Outcome::Done)
         }
         (
             Task::AddLogin {
@@ -330,5 +377,46 @@ const fn refusal(error: VaultError) -> Refusal {
         VaultError::Conflict => Refusal::VersionConflict,
         VaultError::Random => Refusal::RandomError,
         _ => Refusal::StorageError,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::env;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process;
+
+    use super::*;
+
+    #[test]
+    fn only_the_vault_in_the_folder_is_used() {
+        let folder = env::temp_dir().join(format!("kexatd-place-{}", process::id()));
+        fs::create_dir(&folder).unwrap();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+        let (data, away) = (folder.join(VAULT_FOLDER), folder.join("away"));
+        let mut held = Held::Missing;
+        assert!(matches!(
+            work(&folder, &mut held, Task::Setup),
+            Ok(Outcome::Done)
+        ));
+
+        let refused = |held: &mut Held, task| {
+            let outcome = work(&folder, held, task);
+            matches!(outcome, Ok(Outcome::Refused(Refusal::VaultLocked)))
+        };
+        fs::rename(&data, &away).unwrap();
+        assert!(!held.is_current(&folder));
+        assert!(refused(
+            &mut held,
+            Task::List {
+                after: None,
+                deleted: false
+            }
+        ));
+        // A vault that appears is left alone as well: neither used nor taken for none.
+        fs::rename(&away, &data).unwrap();
+        let mut held = Held::Missing;
+        assert!(refused(&mut held, Task::Setup));
+        fs::remove_dir_all(&folder).unwrap();
     }
 }

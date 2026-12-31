@@ -37,8 +37,8 @@ fn abort_on_panic() {
     panic::set_hook(Box::new(|_| process::abort()));
 }
 
-/// Opens the vault and serves it. It returns when nobody can reach the socket any more, with the vault
-/// closed. The connection that asks for the end ends the process itself.
+/// Opens the vault and serves it. It returns when the socket or the vault is no longer in its place,
+/// with the vault closed. The connection that asks for the end ends the process itself.
 fn start() -> Result<(), u8> {
     // A memory image on the disk would hold the keys.
     kexat_sys::forbid_core_dumps().map_err(|_| EXIT_OTHER)?;
@@ -59,7 +59,7 @@ fn start() -> Result<(), u8> {
     thread::Builder::new()
         .spawn(accept)
         .map_err(|_| EXIT_OTHER)?;
-    if vault::run(&folder, vault, &inbox, &place) == Ended::Unreachable {
+    if vault::run(&folder, vault, &inbox, &place) == Ended::Displaced {
         return Ok(());
     }
     // The vault is closed. The connection that asked for it still sends its answer and then ends the

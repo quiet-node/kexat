@@ -107,7 +107,7 @@ fn a_login_is_there_after_a_restart() {
     for words in commands {
         assert_eq!(
             home.fails(20, words, MARK),
-            "kexatd is not running. Run `kexat start`.\n"
+            "kexatd is not running. Run `kexat start`. It ends when the Mac restarts, and when its vault is moved, replaced or deleted.\n"
         );
     }
     assert_eq!(home.works(&["stop"], ""), "kexatd is not running.\n");
@@ -617,37 +617,74 @@ fn fill(home: &Home) -> (usize, String) {
 }
 
 #[test]
-fn a_save_that_finds_no_room_is_known_not_to_have_happened() {
+fn after_a_failed_save_nobody_is_told_that_nothing_was_saved() {
     let home = small_disk("cli-full");
     let (saved, problem) = fill(&home);
-    assert!(problem.contains("Nothing was saved"), "{problem}");
+    assert!(problem.contains("not known"), "{problem}");
     assert!(saved > 0);
-    assert_eq!(home.works(&["list"], "").lines().count(), saved);
+    // The steps that the text names show how it is.
+    home.works(&["stop"], "");
+    home.works(&["start"], "");
+    let there = home.works(&["list"], "").lines().count();
+    assert!(there == saved || there == saved + 1, "{there} of {saved}");
+}
+
+/// Replaces the vault of a running `kexatd` in one of the ways in which an owner can do it.
+fn replace(home: &Home, way: &str) {
+    let folder = home.folder();
+    let (data, away) = (folder.join("data"), folder.join("away"));
+    match way {
+        "deleted" => fs::remove_dir_all(&data).unwrap(),
+        "moved" => fs::rename(&data, &away).unwrap(),
+        _ => {
+            fs::rename(&data, &away).unwrap();
+            let copied = Command::new("/bin/cp")
+                .args(["-Rp".as_ref(), away.as_os_str(), data.as_os_str()])
+                .status()
+                .unwrap();
+            assert!(copied.success());
+        }
+    }
 }
 
 #[test]
-fn a_failed_save_is_never_taken_for_that_of_another_terminal() {
-    let home = small_disk("cli-two-terminals");
-    let mut first = home
-        .command(Path::new(KEXAT), &["add", "mail"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    // It has read the list by then and waits for its password.
-    thread::sleep(Duration::from_secs(1));
+fn nothing_is_saved_in_a_vault_that_left_the_folder() {
+    for way in ["deleted", "moved", "replaced by a copy"] {
+        let home = Home::new("cli-moved");
+        home.works(&["setup"], "");
+        home.works(&["add", "mail"], MARK);
+        replace(&home, way);
+        // `kexatd` refuses this, or has seen it and ended already.
+        let output = home.run(&["add", "bank"], MARK);
+        let problem = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            !output.status.success() && output.stdout.is_empty(),
+            "{way}"
+        );
+        home.works(&["stop"], "");
+        if way == "replaced by a copy" {
+            assert!(problem.contains("kexat start"), "{way}: {problem}");
+            home.works(&["start"], "");
+            let list = home.works(&["list"], "");
+            assert!(list.contains("mail") && !list.contains("bank"), "{list}");
+        } else {
+            let problem = home.fails(18, &["start"], "");
+            assert!(problem.contains("kexat setup"), "{way}: {problem}");
+            home.works(&["setup"], "");
+        }
+    }
+}
+
+#[test]
+fn a_vault_that_comes_back_is_opened_by_a_new_start() {
+    let home = Home::new("cli-back");
+    home.works(&["setup"], "");
     home.works(&["add", "mail"], MARK);
-    fill(&home);
-    let password = "y".repeat(1_024);
-    let mut input = first.stdin.take().unwrap();
-    input.write_all(password.as_bytes()).unwrap();
-    drop(input);
-    let output = first.wait_with_output().unwrap();
-    let problem = String::from_utf8(output.stderr).unwrap();
-    assert_eq!(output.stdout, b"");
-    assert_eq!(output.status.code(), Some(18), "{problem}");
-    assert!(problem.contains("not known"), "{problem}");
+    replace(&home, "moved");
+    assert!(!home.run(&["get", "mail"], "").status.success());
+    home.works(&["stop"], "");
+    fs::rename(home.folder().join("away"), home.folder().join("data")).unwrap();
+    home.works(&["start"], "");
     assert_eq!(home.works(&["get", "mail"], ""), MARK);
 }
 

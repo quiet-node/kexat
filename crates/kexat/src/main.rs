@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::{env, panic};
 
-use kexat_ipc::{Call, FOLDER, Kind, Reply, Row, Text};
+use kexat_ipc::{Call, FOLDER, Kind, LONGEST_HOST, Reply, Row, Text};
 use kexat_types::{BorrowedSecret, ItemId, RecordKind, VersionNumber};
 
 use crate::client::{Client, has_vault};
@@ -137,6 +137,17 @@ fn parse(words: Vec<OsString>) -> Result<Command, Problem> {
     }
 }
 
+/// Reads the website of a login. Only `kexatd` checks the form of the host name.
+fn host(word: &str) -> Result<Text, Problem> {
+    match text(word) {
+        Ok(host) if u32::try_from(word.len()).is_ok_and(|length| length <= LONGEST_HOST) => {
+            Ok(host)
+        }
+        Ok(_) | Err(Problem::BadText) => Err(Problem::BadHost),
+        Err(problem) => Err(problem),
+    }
+}
+
 /// Reads the options of `add` for a login, in any order.
 fn added(name: Text, mut options: &[&str]) -> Result<Command, Problem> {
     let (mut username, mut website, mut generate) = (None, None, false);
@@ -148,10 +159,7 @@ fn added(name: Text, mut options: &[&str]) -> Result<Command, Problem> {
                 rest
             }
             ["--website", word, rest @ ..] if website.is_none() => {
-                website = Some(text(word).map_err(|problem| match problem {
-                    Problem::BadText => Problem::BadHost,
-                    problem => problem,
-                })?);
+                website = Some(host(word)?);
                 rest
             }
             ["--generate", rest @ ..] if !generate => {
@@ -293,7 +301,7 @@ fn add(
 ) -> Result<(), Problem> {
     // First, so that nobody types a password for a `kexatd` that is not there. The connection ends
     // before the prompt, which has no time limit, because `kexatd` serves only a few at once.
-    let before = Client::with_vault(folder)?.logins(false)?;
+    Client::with_vault(folder)?;
     let value = new_value(kind, generate)?;
     let mut client = Client::with_vault(folder)?;
     let call = Call::Create {
@@ -305,30 +313,16 @@ fn add(
     };
     let id = match client.exchange(Kind::Create, &call) {
         Ok(Reply::Created { id, .. }) => hex(id),
-        Err(Problem::Storage) => return Err(after_a_failed_save(folder, &before, name, username)),
-        Err(Problem::Closed | Problem::NoAnswer) | Ok(_) => return Err(Problem::SaveUnknown),
+        // A write that failed can still be on the disk, which only the next start of `kexatd` shows.
+        Err(Problem::Storage | Problem::Closed | Problem::NoAnswer) | Ok(_) => {
+            return Err(Problem::SaveUnknown);
+        }
         Err(problem) => return Err(problem),
     };
     say(&format!(
         "Saved with the id {id}. `kexat get {id}` shows the {} for a check.",
         password::word(kind)
     ))
-}
-
-/// The problem to report when `kexatd` could not write a login. Nothing was saved for sure only when
-/// the vault has no login with this name and username that `before` does not have. One that it has can
-/// be that of another command, so it is never reported as this one.
-fn after_a_failed_save(folder: &Path, before: &[Row], name: &Text, username: &Text) -> Problem {
-    let now = Client::with_vault(folder).and_then(|mut client| client.logins(false));
-    let is_new = |row: &Row| {
-        row.name.as_str() == name.as_str()
-            && row.username.as_str() == username.as_str()
-            && before.iter().all(|old| old.id != row.id)
-    };
-    match now {
-        Ok(rows) if !rows.iter().any(is_new) => Problem::NotSaved,
-        _ => Problem::SaveUnknown,
-    }
 }
 
 /// Asks for a password or an API key, unless the vault shall make the password.
@@ -358,6 +352,13 @@ fn list(folder: &Path, deleted: bool) -> Result<(), Problem> {
 /// Shows the password of a login, or the one of an earlier version.
 fn get(folder: &Path, login: &str, version: Option<VersionNumber>) -> Result<(), Problem> {
     let mut client = Client::with_vault(folder)?;
+    if let Some(id) = id(login) {
+        // Without the list, which fails as a whole when one login in it is damaged.
+        match client.password(id, version) {
+            Err(Problem::NotFound) => {}
+            password => return password::show(&password?),
+        }
+    }
     let row = find(client.logins(false)?, login)?;
     let value = client.password(row.id, version);
     password::show(&value.map_err(|problem| no_version(problem, version))?)
@@ -551,6 +552,13 @@ fn hex(id: ItemId) -> String {
     })
 }
 
+/// The id that a word is, if it is one.
+fn id(word: &str) -> Option<ItemId> {
+    let number = u128::from_str_radix(word, 16).ok()?;
+    let id = ItemId::from_bytes(number.to_be_bytes()).ok()?;
+    (hex(id) == word).then_some(id)
+}
+
 /// Writes a text that holds no secret to standard output.
 fn say(text: &str) -> Result<(), Problem> {
     writeln!(io::stdout(), "{text}").map_err(|_| Problem::Output)
@@ -660,10 +668,11 @@ mod tests {
             read(&["add", "mail", "--api-key"]),
             Ok(Command::AddApiKey(text("mail")))
         );
-        assert_eq!(
-            read(&["add", "mail", "--website", "a\nb"]),
-            Err(Problem::BadHost)
-        );
+        for host in ["a\nb", &"a".repeat(254), &"a".repeat(257)] {
+            let words = ["add", "mail", "--website", host];
+            assert_eq!(read(&words), Err(Problem::BadHost));
+        }
+        assert!(read(&["add", "mail", "--website", &"a".repeat(253)]).is_ok());
         let set = |generate| {
             Ok(Command::SetValue {
                 login: "mail".to_owned(),
