@@ -33,8 +33,14 @@ WRAP = Layout(None, Struct((
 )))
 
 NO_CIPHER = (
-    "This program has no cipher. The known-answer test of ADR 0042 (amendment of 2026-12-30, item 4) makes the stored"
-    " bytes from the inputs above with a library that shares no code with the crate."
+    "This program has no cipher. `../known-answers/seals.json` has the stored bytes, which libsodium makes from the"
+    " inputs above (ADR 0042, amendment of 2026-12-30, item 4). For a stored form of more than 1024 bytes it has the"
+    " size and the SHA-256."
+)
+CHANGED = (
+    "This program has no cipher. The run that made `../known-answers/seals.json` changed each byte of the key and of"
+    " the associated data, and the stored bytes. libsodium refused each change, and `refused_changes` counts them. In a"
+    " stored form of more than 1024 bytes only the first and the last byte of the ciphertext were changed."
 )
 
 
@@ -93,7 +99,9 @@ def _seal() -> Document:
         if changed == aad:
             raise AssertionError(f"{name} is not covered")
         document.refuse_values(f"a zero {name}", "zero_identifier", SEAL_AAD, values | {name: "00" * 16})
-    for name, plaintext in (("3 bytes", b"abc"), ("no byte", b"")):
+    # A cipher may work on several blocks of 64 bytes at once, so the 1300 bytes fill 21 blocks, and no two are equal.
+    counting = bytes(step % 251 for step in range(1300))
+    for name, plaintext in (("3 bytes", b"abc"), ("no byte", b""), ("1300 bytes, no two blocks of 64 equal", counting)):
         document.record(
             f"inputs of a seal of {name}", inputs=seal_inputs(aad, plaintext.hex()),
             stored_size=len(plaintext) + OVERHEAD,
@@ -142,7 +150,7 @@ def _seal() -> Document:
     document.not_made("ciphertext and tag of each seal", NO_CIPHER)
     document.not_made("the published vectors of the construction itself",
                       "They follow the rows of F5/SP-10 (ADR 0042, amendment of 2026-12-30, item 4).")
-    document.not_made("a changed identifier, nonce, ciphertext or tag, a form with a byte less or more", NO_CIPHER)
+    document.not_made("a changed identifier, nonce, ciphertext or tag, a form with a byte less or more", CHANGED)
     return document
 
 
@@ -159,14 +167,17 @@ def _wrap() -> Document:
     aad = document.vector("associated data", WRAP_AAD, values)
     if len(aad) != 38:
         raise AssertionError("the associated data is not 38 bytes")
-    document.vector("associated data with the greatest key epoch", WRAP_AAD, values | {"key_epoch": U64_MAX})
+    last_aad = document.vector(
+        "associated data with the greatest key epoch", WRAP_AAD, values | {"key_epoch": U64_MAX}
+    )
     document.vector("associated data with another vault id", WRAP_AAD, values | {"vault_id": made_up(0x01, 16).hex()})
     document.refuse_values("a zero vault id", "zero_identifier", WRAP_AAD, values | {"vault_id": "00" * 16})
     document.refuse_values("key epoch 0", "out_of_range", WRAP_AAD, values | {"key_epoch": 0})
-    document.record(
-        "inputs of a wrap", inputs=seal_inputs(aad, made_up(0x20, KEY_SIZE).hex(), made_up(0x60, KEY_SIZE)),
-        stored_size=WRAP_SIZE,
-    )
+    for name, data in (("inputs of a wrap", aad), ("inputs of a wrap with the greatest key epoch", last_aad)):
+        document.record(
+            name, inputs=seal_inputs(data, made_up(0x20, KEY_SIZE).hex(), made_up(0x60, KEY_SIZE)),
+            stored_size=WRAP_SIZE,
+        )
     wrap = document.vector("parts of a stored wrap (ciphertext and tag are made up and do not verify)", WRAP, {
         "format_version": WRAP_VERSION, "nonce": NONCE.hex(), "ciphertext": made_up(0x01, KEY_SIZE).hex(),
         "tag": MADE_UP_TAG.hex(),
@@ -184,7 +195,7 @@ def _wrap() -> Document:
     ):
         document.refuse_call(name, check, lambda: split_wrap(data), bytes=data)
     document.not_made("ciphertext and tag of the wrap", NO_CIPHER)
-    document.not_made("a changed vault id, epoch, nonce, ciphertext or tag", NO_CIPHER)
+    document.not_made("a changed vault id, epoch, nonce, ciphertext or tag", CHANGED)
     return document
 
 
