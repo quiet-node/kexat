@@ -2,6 +2,7 @@ use std::{
     env, fs,
     path::PathBuf,
     process::{self, Command},
+    time::Instant,
 };
 
 use super::*;
@@ -533,7 +534,8 @@ fn a_save_in_the_log_goes_into_the_file_later() {
     assert_eq!(saved(&place.open().unwrap()).unwrap(), values);
 }
 
-/// Another program that reads the file keeps SQLite from emptying the log.
+/// Another program that reads the file keeps SQLite from emptying the log. The save does not wait for
+/// the end of that.
 #[test]
 fn a_save_counts_when_the_log_cannot_be_emptied() {
     let place = Place::new("blocked");
@@ -542,7 +544,9 @@ fn a_save_counts_when_the_log_cannot_be_emptied() {
     let reader = place.open().unwrap();
     reader.read(|db| db.execute_batch("BEGIN")).unwrap();
     assert_eq!(saved(&reader).unwrap(), ["first"]);
+    let start = Instant::now();
     save(&mut database, "second");
+    assert!(start.elapsed() < Duration::from_secs(3));
     assert!(log_length(&place) > 0);
     drop(database);
     drop(reader);

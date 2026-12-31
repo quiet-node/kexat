@@ -313,7 +313,10 @@ impl Store {
     }
 
     /// Take a database whose objects are exactly those of [`SCHEMA`] and that has its one row about
-    /// the vault.
+    /// the vault. This build knows one schema, so no value of the file says which one to expect.
+    ///
+    /// The comparison holds for this moment. A program that has the key and may write the file can
+    /// change the schema while the vault is open, and SQLite then reads the new one by itself (#474).
     ///
     /// # Errors
     /// [`StoreError::UnknownFormat`] when the database names another schema version,

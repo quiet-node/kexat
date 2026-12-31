@@ -1,6 +1,6 @@
 //! The one way to open an encrypted database (ADR 0013). No other code of Kexat opens one.
 
-use std::{cell::RefCell, path::Path, sync::OnceLock};
+use std::{cell::RefCell, path::Path, sync::OnceLock, time::Duration};
 
 use kexat_sys::SecretBuf;
 use rusqlite::{
@@ -30,6 +30,10 @@ const BUILD: Build = Build {
         "openssl"
     },
 };
+
+/// The longest wait for a lock that another program holds on the files. None is meant to, and the
+/// owner waits for the answer to each save.
+const WAIT_FOR_OTHERS: Duration = Duration::from_millis(200);
 
 /// The settings of every connection, each with the answer that proves it. `journal_mode` is the
 /// first that reads the file, so it comes last. The first one caps the memory of SQLite, so that a
@@ -97,6 +101,9 @@ impl Database {
             | OpenFlags::SQLITE_OPEN_NO_MUTEX
             | OpenFlags::SQLITE_OPEN_NOFOLLOW;
         let connection = Connection::open_with_flags(path, flags).map_err(|e| failure(&e))?;
+        connection
+            .busy_timeout(WAIT_FOR_OTHERS)
+            .map_err(|e| failure(&e))?;
         give_key(&connection, key, &BUILD)?;
         // SQLite moves the write-ahead log into the file at the last close, without a check of its
         // pages. Only `close` allows that. A connection that is dropped, because the vault is refused
