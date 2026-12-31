@@ -1,0 +1,480 @@
+//! The known-answer tests. Every check panics on the first answer that differs, and every test of a
+//! published file also states how many cases ran, so that none can drop out unseen.
+
+use std::panic::{UnwindSafe, catch_unwind};
+
+use crate::files::{
+    DRAFT, HKDF, HMAC, LAYOUTS, Pinned, SEALS, SHA256_CHAIN, SHA256_SHORT, XCHACHA,
+};
+use crate::json::{Json, unhex};
+use crate::packages::{chacha_seal, hkdf_sha256, hmac_sha256, sha256, xchacha_open, xchacha_seal};
+
+const FORMAT_BYTE: u8 = 2;
+const NONCE_SIZE: usize = 24;
+const TAG_SIZE: usize = 16;
+
+/// The largest stored form that `seals.json` gives in full.
+const LISTED_MAX: usize = 1024;
+
+/// How many cases of a file ran, by the result that the file gives.
+#[derive(Debug, Default, PartialEq)]
+struct Ran {
+    valid: usize,
+    invalid: usize,
+}
+
+impl Ran {
+    fn count(&mut self, valid: bool) {
+        if valid {
+            self.valid += 1;
+        } else {
+            self.invalid += 1;
+        }
+    }
+}
+
+/// The text of a published file, when it is unchanged.
+fn unchanged(file: &Pinned) -> &'static str {
+    assert_eq!(
+        sha256(&[file.text.as_bytes()])[..],
+        unhex(file.sha256),
+        "not the pinned file"
+    );
+    file.text
+}
+
+/// The values of a NIST response file that stand after this name, in their order.
+fn values<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
+    text.lines()
+        .filter_map(|line| line.strip_prefix(name)?.strip_prefix(" = "))
+        .collect()
+}
+
+fn check_sha256_short(text: &str) -> usize {
+    let (lengths, messages, digests) =
+        (values(text, "Len"), values(text, "Msg"), values(text, "MD"));
+    assert_eq!(
+        (messages.len(), digests.len()),
+        (lengths.len(), lengths.len())
+    );
+    for ((bits, message), digest) in lengths.iter().zip(messages).zip(digests) {
+        let bits: usize = bits.parse().unwrap();
+        // The file writes one zero byte for the empty message.
+        let message = if bits == 0 { vec![] } else { unhex(message) };
+        assert_eq!(message.len() * 8, bits);
+        assert_eq!(
+            sha256(&[&message])[..],
+            unhex(digest),
+            "SHA-256 of {bits} bits"
+        );
+    }
+    lengths.len()
+}
+
+fn check_sha256_chain(text: &str) -> usize {
+    let mut seed: [u8; 32] = unhex(values(text, "Seed")[0]).try_into().unwrap();
+    let digests = values(text, "MD");
+    for (step, digest) in digests.iter().enumerate() {
+        let mut last = [seed; 3];
+        for _ in 0..1000 {
+            last = [last[1], last[2], sha256(&[&last[0], &last[1], &last[2]])];
+        }
+        seed = last[2];
+        assert_eq!(seed[..], unhex(digest), "step {step} of the chain");
+    }
+    digests.len()
+}
+
+/// Runs a check on every test of a Wycheproof file. The check gets the group, the test and whether
+/// the test is valid.
+fn wycheproof(text: &str, check: impl Fn(&Json, &Json, bool)) -> Ran {
+    let file = Json::read(text);
+    let mut ran = Ran::default();
+    for group in file.get("testGroups").list() {
+        for test in group.get("tests").list() {
+            let valid = match test.get("result").text() {
+                "valid" => true,
+                "invalid" => false,
+                other => panic!("the result {other}"),
+            };
+            check(group, test, valid);
+            ran.count(valid);
+        }
+    }
+    assert_eq!(ran.valid + ran.invalid, file.get("numberOfTests").number());
+    ran
+}
+
+fn check_hmac(text: &str) -> Ran {
+    wycheproof(text, |group, test, valid| {
+        // Half of the groups compare the first 16 bytes only.
+        let size = group.get("tagSize").number() / 8;
+        let tag = hmac_sha256(&test.get("key").bytes(), &test.get("msg").bytes());
+        let same = tag[..size] == test.get("tag").bytes();
+        assert_eq!(same, valid, "HMAC test {:?}", test.get("tcId"));
+    })
+}
+
+fn check_hkdf(text: &str) -> Ran {
+    wycheproof(text, |_, test, valid| {
+        let [input_key, salt, info] = ["ikm", "salt", "info"].map(|name| test.get(name).bytes());
+        let output = hkdf_sha256(&salt, &input_key, &info, test.get("size").number());
+        let expected = valid.then(|| test.get("okm").bytes());
+        assert_eq!(output, expected, "HKDF test {:?}", test.get("tcId"));
+    })
+}
+
+fn check_xchacha(text: &str) -> Ran {
+    wycheproof(text, |_, test, valid| {
+        let [key, nonce, associated_data, plaintext, mut sealed, tag] =
+            ["key", "iv", "aad", "msg", "ct", "tag"].map(|name| test.get(name).bytes());
+        sealed.extend(tag);
+        let number = test.get("tcId");
+        let opened = xchacha_open(&key, &nonce, &associated_data, &sealed);
+        assert_eq!(
+            opened,
+            valid.then(|| plaintext.clone()),
+            "test {number:?} opens"
+        );
+        let made = xchacha_seal(&key, &nonce, &associated_data, &plaintext);
+        assert_eq!(
+            made.is_some(),
+            nonce.len() == NONCE_SIZE,
+            "test {number:?}, nonce size"
+        );
+        assert_eq!(made == Some(sealed), valid, "test {number:?} seals");
+    })
+}
+
+/// Compares the two examples of the draft. The package does not hand out HChaCha20, so its subkey is
+/// checked through the definition of the construction: XChaCha20-Poly1305 is ChaCha20-Poly1305 with
+/// the subkey and with four zero bytes before the last 8 bytes of the nonce.
+fn check_draft(text: &str) {
+    let draft = Json::read(text);
+    let block = draft.get("hchacha20");
+    let [key, start, subkey] = ["key", "nonce", "subkey"].map(|name| block.get(name).bytes());
+    let end = [7; 8];
+    let sealed = xchacha_seal(&key, &[&start[..], &end].concat(), b"data", b"plaintext");
+    assert!(sealed.is_some());
+    assert_eq!(
+        sealed,
+        chacha_seal(
+            &subkey,
+            &[&[0; 4][..], &end].concat(),
+            b"data",
+            b"plaintext"
+        )
+    );
+
+    let example = draft.get("aead_xchacha20_poly1305");
+    let [key, nonce, associated_data, plaintext, mut sealed, tag] = [
+        "key",
+        "nonce",
+        "associated_data",
+        "plaintext",
+        "ciphertext",
+        "tag",
+    ]
+    .map(|name| example.get(name).bytes());
+    sealed.extend(tag);
+    assert_eq!(
+        xchacha_seal(&key, &nonce, &associated_data, &plaintext),
+        Some(sealed.clone())
+    );
+    assert_eq!(
+        xchacha_open(&key, &nonce, &associated_data, &sealed),
+        Some(plaintext)
+    );
+}
+
+/// The plaintext of a seal input: in hexadecimal, or zero bytes given by their number and hash.
+fn plaintext(shown: &Json) -> Vec<u8> {
+    if let Json::Text(text) = shown {
+        return unhex(text);
+    }
+    let bytes = vec![0; shown.get("size").number()];
+    assert_eq!(
+        sha256(&[&bytes])[..],
+        shown.get("sha256").bytes(),
+        "not zero bytes"
+    );
+    bytes
+}
+
+/// Opens a stored form: the format byte, the nonce, the ciphertext and the tag.
+fn open_stored(key: &[u8], associated_data: &[u8], stored: &[u8]) -> Option<Vec<u8>> {
+    let (nonce, sealed) = stored
+        .strip_prefix(&[FORMAT_BYTE])?
+        .split_at_checked(NONCE_SIZE)?;
+    xchacha_open(key, nonce, associated_data, sealed)
+}
+
+/// Shows that no changed input opens, and returns how many were tried: one bit in each byte of the
+/// key, the associated data and the stored form after its format byte, a cut and a longer form. In
+/// a long form, only the first and the last byte of the ciphertext are changed.
+fn refused_changes(key: &[u8], associated_data: &[u8], stored: &[u8]) -> usize {
+    let changed = |bytes: &[u8], at: usize| {
+        let mut bytes = bytes.to_vec();
+        bytes[at] ^= 1;
+        bytes
+    };
+    let ciphertext = 1 + NONCE_SIZE..stored.len() - TAG_SIZE;
+    let skipped = |at: &usize| {
+        stored.len() > LISTED_MAX
+            && ciphertext.contains(at)
+            && ![ciphertext.start, ciphertext.end - 1].contains(at)
+    };
+    let mut tried = 0;
+    let mut refused = |key: &[u8], associated_data: &[u8], stored: &[u8]| {
+        assert_eq!(
+            open_stored(key, associated_data, stored),
+            None,
+            "a changed input opens"
+        );
+        tried += 1;
+    };
+    for at in 0..key.len() {
+        refused(&changed(key, at), associated_data, stored);
+    }
+    for at in 0..associated_data.len() {
+        refused(key, &changed(associated_data, at), stored);
+    }
+    for at in (1..stored.len()).filter(|at| !skipped(at)) {
+        refused(key, associated_data, &changed(stored, at));
+    }
+    refused(key, associated_data, &stored[..stored.len() - 1]);
+    refused(key, associated_data, &[stored, &[0]].concat());
+    tried
+}
+
+/// Seals every seal input of the layouts and compares it with the bytes that libsodium made.
+fn check_seals(layouts: &[(&str, &str, usize)], seals: &str) {
+    let seals = Json::read(seals);
+    let Json::Object(files) = seals.get("files") else {
+        panic!("no files")
+    };
+    let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        layouts.iter().map(|layout| layout.0).collect::<Vec<_>>(),
+        "the layouts"
+    );
+    for ((name, committed), (_, text, least)) in files.iter().zip(layouts) {
+        let file = Json::read(text);
+        let parts = ["key", "nonce", "associated_data", "plaintext"];
+        let inputs = |vector: &Json| {
+            vector
+                .find("inputs")
+                .is_some_and(|all| parts.iter().all(|part| all.find(part).is_some()))
+        };
+        let vectors: Vec<&Json> = file
+            .get("vectors")
+            .list()
+            .iter()
+            .filter(|vector| inputs(vector))
+            .collect();
+        assert!(vectors.len() >= *least, "{name} has too few seal inputs");
+        assert_eq!(
+            vectors.len(),
+            committed.list().len(),
+            "{name}: seal inputs and sealed bytes"
+        );
+        for (vector, answer) in vectors.into_iter().zip(committed.list()) {
+            let case = vector.get("name").text();
+            assert_eq!(case, answer.get("name").text());
+            let inputs = vector.get("inputs");
+            let [key, nonce, associated_data] =
+                ["key", "nonce", "associated_data"].map(|part| inputs.get(part).bytes());
+            let plaintext = plaintext(inputs.get("plaintext"));
+            let sealed = xchacha_seal(&key, &nonce, &associated_data, &plaintext).unwrap();
+            let stored = [&[FORMAT_BYTE], &nonce[..], &sealed].concat();
+            assert_eq!(stored.len(), vector.get("stored_size").number(), "{case}");
+            if stored.len() > LISTED_MAX {
+                assert_eq!(stored.len(), answer.get("size").number(), "{case}");
+                assert_eq!(
+                    sha256(&[&stored])[..],
+                    answer.get("sha256").bytes(),
+                    "{case}"
+                );
+            } else {
+                assert_eq!(stored, answer.get("stored").bytes(), "{case}");
+            }
+            assert_eq!(
+                open_stored(&key, &associated_data, &stored),
+                Some(plaintext),
+                "{case}"
+            );
+            let refused = refused_changes(&key, &associated_data, &stored);
+            assert_eq!(refused, answer.get("refused_changes").number(), "{case}");
+        }
+    }
+}
+
+#[test]
+fn sha256_gives_the_published_digests() {
+    assert_eq!(check_sha256_short(unchanged(&SHA256_SHORT)), 65);
+    assert_eq!(check_sha256_chain(unchanged(&SHA256_CHAIN)), 100);
+}
+
+#[test]
+fn hmac_gives_the_published_tags() {
+    assert_eq!(
+        check_hmac(unchanged(&HMAC)),
+        Ran {
+            valid: 66,
+            invalid: 108
+        }
+    );
+}
+
+#[test]
+fn hkdf_gives_the_published_keys() {
+    assert_eq!(
+        check_hkdf(unchanged(&HKDF)),
+        Ran {
+            valid: 83,
+            invalid: 3
+        }
+    );
+}
+
+/// All 315 tests run. The 9 with a nonce of another size are refused by the type of the nonce.
+#[test]
+fn xchacha20_poly1305_gives_the_published_results() {
+    assert_eq!(
+        check_xchacha(unchanged(&XCHACHA)),
+        Ran {
+            valid: 246,
+            invalid: 69
+        }
+    );
+}
+
+#[test]
+fn xchacha20_poly1305_gives_the_examples_of_the_draft() {
+    check_draft(DRAFT);
+}
+
+#[test]
+fn the_seals_are_those_of_libsodium() {
+    check_seals(&LAYOUTS, SEALS);
+}
+
+/// Asserts that a check goes red. Its message goes to the captured output of the test.
+fn is_red(what: &str, check: impl FnOnce() + UnwindSafe) {
+    assert!(catch_unwind(check).is_err(), "green in spite of {what}");
+}
+
+/// The text with its first occurrence of a part replaced.
+fn planted(text: &str, part: &str, other: &str) -> String {
+    assert!(text.contains(part), "nothing to replace: {part}");
+    text.replacen(part, other, 1)
+}
+
+#[test]
+fn a_planted_fault_in_a_published_file_is_red() {
+    is_red("another file", || {
+        unchanged(&Pinned {
+            text: HMAC.text,
+            sha256: HKDF.sha256,
+        });
+    });
+    let digest = planted(SHA256_SHORT.text, "MD = e3", "MD = e4");
+    is_red("a changed digest", || {
+        check_sha256_short(&digest);
+    });
+    let lost = planted(SHA256_SHORT.text, "MD = e3", "XX = e3");
+    is_red("a case without a digest", || {
+        check_sha256_short(&lost);
+    });
+    let step = planted(SHA256_CHAIN.text, "MD = e9", "MD = e8");
+    is_red("a changed step of the chain", || {
+        check_sha256_chain(&step);
+    });
+    for (file, check) in [
+        (&HMAC, check_hmac as fn(&str) -> Ran),
+        (&HKDF, check_hkdf),
+        (&XCHACHA, check_xchacha),
+    ] {
+        for (what, part, other) in [
+            (
+                "a valid test marked invalid",
+                "\"result\": \"valid\"",
+                "\"result\": \"invalid\"",
+            ),
+            (
+                "an invalid test marked valid",
+                "\"result\": \"invalid\"",
+                "\"result\": \"valid\"",
+            ),
+            (
+                "an unknown result",
+                "\"result\": \"valid\"",
+                "\"result\": \"acceptable\"",
+            ),
+            (
+                "another number of tests",
+                "\"numberOfTests\": ",
+                "\"numberOfTests\": 1",
+            ),
+        ] {
+            let text = planted(file.text, part, other);
+            is_red(what, || {
+                check(&text);
+            });
+        }
+    }
+    for part in ["\"subkey\": \"8", "\"tag\": \"c"] {
+        let text = planted(DRAFT, part, &format!("{}0", &part[..part.len() - 1]));
+        is_red(part, || check_draft(&text));
+    }
+}
+
+#[test]
+fn a_planted_fault_in_the_seals_is_red() {
+    for (what, part, other) in [
+        ("a changed ciphertext or tag", "4c7\"", "4c6\""),
+        (
+            "a changed hash of a long form",
+            "\"sha256\": \"c",
+            "\"sha256\": \"d",
+        ),
+        (
+            "another number of refused changes",
+            "\"refused_changes\": 142",
+            "\"refused_changes\": 141",
+        ),
+        (
+            "a case with another name",
+            "inputs of a wrap",
+            "another wrap",
+        ),
+        (
+            "a layout without sealed bytes",
+            "canary-item.json",
+            "other.json",
+        ),
+    ] {
+        let seals = planted(SEALS, part, other);
+        is_red(what, || check_seals(&LAYOUTS, &seals));
+    }
+    let nothing = "{\"vectors\": []}";
+    for at in 0..LAYOUTS.len() {
+        let mut layouts = LAYOUTS;
+        layouts[at].1 = nothing;
+        is_red("a layout with no seal input", move || {
+            check_seals(&layouts, SEALS)
+        });
+        let mut layouts = LAYOUTS;
+        let lost = planted(layouts[at].1, "\"plaintext\": ", "\"lost\": ");
+        layouts[at].1 = &lost;
+        is_red("a seal input that lost a part", || {
+            check_seals(&layouts, SEALS)
+        });
+        let mut layouts = LAYOUTS;
+        layouts[at].2 += 1;
+        is_red("fewer seal inputs than expected", move || {
+            check_seals(&layouts, SEALS)
+        });
+    }
+}
