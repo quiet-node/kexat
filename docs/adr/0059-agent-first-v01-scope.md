@@ -2024,6 +2024,6 @@ Accepted by the maintainers on 2026-12-31, with the ADR 0015 amendment of 2026-1
 
 **Context.** Item 21 says that a restore stops at the first gap in the chain of change deltas and names the records whose latest changes are lost. A restore can read the names of the records only in a file that it may open. A damaged file is not opened (ADR 0013), and a missing file is not there.
 
-**Decision.** The sentence of item 21 is read as follows. The restore names the records of a change delta that passed its checks, or failed only the one on the canary, and that the restored log does not hold. Of a damaged file it names the file and its date. Point 7 of the ADR 0015 amendment has the full rule and its limits. PRD AC-89 and SEC 11.3 say the same.
+**Decision.** The sentence of item 21 is read as follows. The restore names the records of a change delta that passed its checks, or failed only the one on the canary, and that the restored log does not hold. Of a damaged file it names the file and its date. Point 7 of the ADR 0015 amendment has the rule in detail, and the status of that amendment says which of its parts wait for a decision of their own.
 
 **Security implications.** The sentence promises less than before, no security claim is added and no guard is loosened.
