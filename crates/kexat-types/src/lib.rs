@@ -81,8 +81,6 @@ id! {
 }
 
 /// The kind of a record in release 0.1 (PRD PD-178).
-///
-/// Number 9, the canary of the vault itself, is no kind of record (ADR 0051, amendment of 2026-12-24).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecordKind {
     /// An API key.
