@@ -3,3 +3,8 @@
 
 [cargo-vet]
 version = "0.10"
+
+[[exemptions.subtle]]
+version = "2.6.1"
+criteria = "safe-to-deploy"
+notes = "THROWAWAY: only for the proof of the fetch, never merged."

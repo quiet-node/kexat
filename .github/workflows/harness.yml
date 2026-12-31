@@ -554,7 +554,7 @@ jobs:
           if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
           mkdir "$RUNNER_TEMP/scripts"
           for name in check_allowlist.py check_fetched.py log_text.py start_cargo.sh; do
-            from=$BASE
+            from=$HEAD # Throwaway branch: the scripts of the head.
             git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
             echo "Taking $name as the commit $from has it."
             git cat-file blob "$from:.github/scripts/$name" > "$RUNNER_TEMP/scripts/$name"
@@ -663,7 +663,7 @@ jobs:
           if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
           mkdir "$RUNNER_TEMP/scripts"
           for name in check_allowlist.py check_fetched.py log_text.py start_cargo.sh; do
-            from=$BASE
+            from=$HEAD # Throwaway branch: the scripts of the head.
             git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
             echo "Taking $name as the commit $from has it."
             git cat-file blob "$from:.github/scripts/$name" > "$RUNNER_TEMP/scripts/$name"
@@ -684,6 +684,12 @@ jobs:
             if [ ! -e "$manifest" ]; then continue; fi
             bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$manifest" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph
           done
+      - name: Throwaway proof, what the package holds and what Cargo does with a changed one
+        run: env -u CARGO_NET_OFFLINE python3 -I .github/scripts/prove_fetch.py "$RUNNER_TEMP"/cargo-home/registry/cache/*/subtle-2.6.1.crate Cargo.lock
+      - name: Throwaway proof, the check of the unpacked files with one byte more
+        run: python3 -I .github/scripts/prove_unpacked.py "$RUNNER_TEMP/cargo-home" "$RUNNER_TEMP/scripts/check_fetched.py" subtle-2.6.1
+      - name: Throwaway proof, the comparisons with a package that has dependencies
+        run: python3 -I .github/scripts/prove_graph.py
       - name: Refuse a package or a feature that is not admitted
         run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --workspace --locked --prefix none --format "{p} [{f}]" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build
       # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.

@@ -1,0 +1,11 @@
+[package]
+name = "kexat-crypto"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+subtle = { version = "=2.6.1", default-features = false }
