@@ -156,7 +156,7 @@ class CheckCommitsTest(unittest.TestCase):
 
     def test_a_tool_is_found_in_each_identity(self):
         """The message holds no mark here, so only the identity can give the finding."""
-        for tool in (TOOL, (ROBOT, "a@example.invalid")):
+        for tool in (TOOL, ("A Tool", "NoReply@Anthropic.COM"), (ROBOT, "a@example.invalid")):
             for name, author, committer in (("author", tool, AUTHOR), ("committer", AUTHOR, tool)):
                 with self.subTest(name, tool=tool):
                     head = self.repo.commit(message("Add a check", SIGN_OFF), [self.base], author, committer)
