@@ -31,7 +31,7 @@ The script `check_allowlist.py` reads these tables (ADR 0054, amendment of 2026-
 | `libsqlite3-sys` | 0.41.0 | `7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa` | yes | Builds SQLCipher and declares its functions (ADR 0013) | MIT | bundled, bundled-sqlcipher, bundled_bindings, cc, default, min_sqlite_version_3_45_3, pkg-config, vcpkg |
 | `pkg-config` | 0.3.34 | `f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548` | no | Asked for by `libsqlite3-sys`; build only, not called in our build | MIT OR Apache-2.0 | none |
 | `poly1305` | 0.9.1 | `6e2d0073b297041425c7c3df6eb4792d598a15323fe63346852b092eca02904c` | yes | Tag inside `chacha20poly1305`; named by Kexat only to switch on its wipe (ADR 0045) | Apache-2.0 OR MIT | zeroize |
-| `rusqlite` | 0.44.0 | `18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9` | yes | Rust interface to the encrypted database (ADR 0013) | MIT | bundled, bundled-sqlcipher, codec, modern_sqlite, serialize |
+| `rusqlite` | 0.44.0 | `18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9` | yes | Rust interface to the encrypted database (ADR 0013) | MIT | bundled, bundled-sqlcipher, codec, modern_sqlite |
 | `sha2` | 0.11.3 | `820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c` | yes | SHA-256 for digests, `hkdf` and `hmac` (ADR 0045) | MIT OR Apache-2.0 | zeroize |
 | `shlex` | 2.0.1 | `f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba` | no | Splits compiler flags for `cc`; build only | MIT OR Apache-2.0 | default, std |
 | `smallvec` | 1.16.6 | `3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59` | no | Short texts such as table names inside `rusqlite` | MIT OR Apache-2.0 | none |
