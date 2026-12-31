@@ -2145,10 +2145,10 @@ Accepted by the maintainers (PRD PD-186). It records what the owner decided in c
 4. **How far the exception for the item check reaches.** "Such code" in item 8 is the code of 0.0.1 that calls the packages for cryptography or `rusqlite`. The K_val wrap is no part of 0.0.1, so its code waits for the item check.
 5. **A blocking finding after a publication.** A published build cannot be changed, and 0.0.1 has no update notice. So when a blocking finding of a cryptography review concerns a build that is already public:
    - The owner is told at once what the finding means for the vault that is in use, and whether to stop using it.
-   - The notes of that release say at the top that the build is not to be installed, and why.
-   - `install.sh` on `main` installs no build that the finding concerns. It takes the newest release, so until a corrected build with a higher number is out, a change on `main` makes it stop with that message. This change goes before all other work.
+   - Its release is deleted before all other work. The line that installs it then finds nothing. A comment on the ticket of the build says why.
+   - A corrected build gets the next number and its own line, because GitHub never gives the name of a tag of a deleted immutable release again.
    - The corrected build says whether the vault has to be made anew. It has to be when the finding concerns keys or saved values that already exist.
 
 **Security implications.** No guard is loosened and no claim is added. In 0.0.1 a program of the owner's account can get around the lock or remove the files; the lock is there against a mistake, not against an attack.
 
-**Revisit conditions.** A second program that writes in the vault folder; a change of how `install.sh` finds the newest build.
+**Revisit conditions.** A second program that writes in the vault folder; another way to install a build.
