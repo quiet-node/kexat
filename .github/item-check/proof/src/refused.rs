@@ -524,3 +524,8 @@ mod forget_of_a_closure {
 mod own_declaration_under_another_name {
     unsafe extern "C" { #[link_name = "getentropy"] fn harmless(b: *mut u8, n: usize) -> i32; }
 }
+
+// none | assembly -
+mod assembly {
+    pub fn f() { unsafe { core::arch::asm!("nop") } }
+}

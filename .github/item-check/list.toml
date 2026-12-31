@@ -1,10 +1,10 @@
 # What Kexat's code may use of outside packages: item 2 of the amendment of 2026-12-27 to ADR 0045.
-# A row allows its items in its functions only. The names are those that the compiler gives, whatever an import calls them. `#32` is the number 32 in a type.
+# A row allows its items in its functions only. `.lib` and `.bin` after the name of a crate say whether it is a library or a program. The names are those that the compiler gives, whatever an import calls them. `#32` is the number 32 in a type.
 # The names of the functions follow the code of Kexat; the items follow the ADR.
 
 [[use]]
 name = "random bytes"
-crate = "kexat_crypto"
+crate = "kexat_crypto.lib"
 functions = ["kexat_crypto::random::fill_random"]
 items = [
     'call getrandom::fill',
@@ -13,7 +13,7 @@ items = [
 
 [[use]]
 name = "key derivation"
-crate = "kexat_crypto"
+crate = "kexat_crypto.lib"
 functions = ["kexat_crypto::keys::derive"]
 items = [
     'bound <hmac::Hmac<sha2::Sha256> as hkdf::hmac_impl::HmacImpl>',
@@ -26,7 +26,7 @@ items = [
 
 [[use]]
 name = "sha-256"
-crate = "kexat_crypto"
+crate = "kexat_crypto.lib"
 functions = []
 items = [
     'bound <sha2::Sha256 as crypto_common::OutputSizeUser>',
@@ -41,7 +41,7 @@ items = [
 
 [[use]]
 name = "hmac-sha256"
-crate = "kexat_crypto"
+crate = "kexat_crypto.lib"
 functions = []
 items = [
     'bound <hmac::Hmac<sha2::Sha256> as crypto_common::KeySizeUser>',
@@ -59,7 +59,7 @@ items = [
 
 [[use]]
 name = "comparison"
-crate = "kexat_crypto"
+crate = "kexat_crypto.lib"
 functions = []
 items = [
     'call <[u8] as subtle::ConstantTimeEq>::ct_eq',
@@ -70,7 +70,7 @@ items = [
 
 [[use]]
 name = "seal"
-crate = "kexat_crypto"
+crate = "kexat_crypto.lib"
 functions = ["kexat_crypto::seal::seal_with_nonce"]
 items = [
     'bound <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as aead::AeadCore>',
@@ -98,7 +98,7 @@ items = [
 
 [[use]]
 name = "open"
-crate = "kexat_crypto"
+crate = "kexat_crypto.lib"
 functions = ["kexat_crypto::seal::open_value"]
 items = [
     'bound <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as aead::AeadCore>',
@@ -128,7 +128,7 @@ items = [
 
 [[use]]
 name = "wipe after a computation"
-crate = "kexat_crypto"
+crate = "kexat_crypto.lib"
 functions = ["kexat_crypto::stack::run_and_wipe"]
 items = [
     'call <[u8] as zeroize::Zeroize>::zeroize',
@@ -137,7 +137,7 @@ items = [
 
 [[use]]
 name = "wipe of a buffer"
-crate = "kexat_sys"
+crate = "kexat_sys.lib"
 functions = ["kexat_sys::secret::wipe"]
 items = [
     'call <[u8] as zeroize::Zeroize>::zeroize',
@@ -145,7 +145,7 @@ items = [
 
 [[open]]
 package = "rusqlite"
-crates = ["kexat_store"]
+crates = ["kexat_store.lib"]
 # Rules 5 to 7 of the same amendment.
 refused = ['\bdeserialize_read_exact\b', '\bbusy_handler\b', '\bCStr\b', '\bCString\b', ' with a type parameter$']
 # `rusqlite::ErrorCode` stands in another package.

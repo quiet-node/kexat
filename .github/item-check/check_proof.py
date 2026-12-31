@@ -17,14 +17,14 @@ CRATE = "item_check_proof"
 MODULE = re.compile(r"^// ([^|\n]+) \| ([^\n]+)\nmod (\w+) \{", re.MULTILINE)
 
 
-def judge(uses, row, crate, rows, open_packages):
+def judge(uses, row, target, rows, open_packages):
     """Returns the refused uses, with every use put into the function of the row."""
     place = next((r["functions"][0] for r in rows if r["name"] == row and r["functions"]), "nowhere")
     found = []
     for old, kind, item, packages in uses:
         # An import keeps its own kind of place, and so does the hidden type that a trait method hands out.
         where = old if check_items.IMPORT.search(old) or "{anon_assoc#" in old else place
-        if not check_items.allowed(crate, where, kind, item, packages, rows, open_packages):
+        if not check_items.allowed(target, where, kind, item, packages, rows, open_packages):
             found.append(f"{kind} {item}")
     return found
 
@@ -55,8 +55,10 @@ def main(arguments):
             if other["name"] != row and not set(other["items"]) & set(next(r["items"] for r in rows if r["name"] == row)):
                 if not judge(of("allowed", function), other["name"], other["crate"], rows, open_packages):
                     wrong.append(f"allowed.rs: {function} passes in the function of {other['name']}")
-        if not judge(of("allowed", function), row, "kexat_types", rows, open_packages):
+        if not judge(of("allowed", function), row, "kexat_types.lib", rows, open_packages):
             wrong.append(f"allowed.rs: {function} passes in another crate")
+        if not judge(of("allowed", function), row, crates[row].replace(".lib", ".bin"), rows, open_packages):
+            wrong.append(f"allowed.rs: {function} passes in a program of the same name")
     wrong += [f"allowed.rs has no function for the row {row}" for name, row in names.items() if name not in allowed]
     text = (source / "refused.rs").read_text(encoding="utf-8")
     modules = MODULE.findall(text)
@@ -74,8 +76,8 @@ def main(arguments):
         opened = open_packages
         if stand_in:
             # The packages of the proof stand in for an open one, and `u8` for a type that it must not get.
-            opened = [dict(entry, package=package, crates=["kexat_sys"], refused=[*entry["refused"], r"\bu8\b"]) for entry in open_packages]
-        found = judge(of("refused", name) + macros, row, crates.get(row, "kexat_sys"), rows, opened)
+            opened = [dict(entry, package=package, crates=["kexat_sys.lib"], refused=[*entry["refused"], r"\bu8\b"]) for entry in open_packages]
+        found = judge(of("refused", name) + macros, row, crates.get(row, "kexat_sys.lib"), rows, opened)
         if not any(re.search(expected, use) for use in found):
             wrong.append(f"refused.rs: {name} passes the check, or is refused for something else: {found}")
     for line in wrong:
