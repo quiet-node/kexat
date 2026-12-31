@@ -336,10 +336,6 @@ def _names() -> Document:
     upper = file_name.replace("a0a1a2a3-", "A0A1A2A3-", 1)
     document.refuse_call("upper-case hexadecimal in the vault id", "name_form", lambda: verify_name(upper, keys),
                          inputs={"file_name": upper} | keys.shown())
-    document.not_made(
-        "the conflict suffix before the extension .marker: 1 is stripped, 0 is not recognised",
-        "These cases come with the supersession marker, whose names need its layout.",
-    )
     return document
 
 
@@ -504,7 +500,10 @@ def mac_of(kind: Member, member: bytes) -> bytes:
 
 
 def verify_file(kind: Member, file: BackupFile) -> dict[str, str]:
-    """Return the values of the JSON member after the checks (b) to (f) of item 5, in that order."""
+    """Return the values of the JSON member after the checks (b) to (f) of item 5, in that order.
+
+    `kind` is a `Member` or the manifest, which has the same `kind`, `layout` and `read`.
+    """
     if len(file.tag) != HASH_SIZE:
         raise Refused("hmac_size")
     if not hmac.compare_digest(mac_of(kind, file.member), file.tag):
@@ -515,9 +514,10 @@ def verify_file(kind: Member, file: BackupFile) -> dict[str, str]:
     if kind is SEGMENT:
         stated["segment_id"] = int(values["segment_id"])
     else:
-        # The last number of a change delta is the log count that its name shows.
+        # The last number of a change delta is the log count that its name shows. A manifest states its log count.
+        log_count = values["last_seq"] if kind is DELTA else values["log_count"]
         stated |= {
-            "epoch": int(values["epoch"]), "log_count": int(values["last_seq"]), "time": int(values["time"]),
+            "epoch": int(values["epoch"]), "log_count": int(log_count), "time": int(values["time"]),
             "log_head8": values["log_head"][:8],
         }
     if (shown_kind, fields) != (kind.kind, stated):

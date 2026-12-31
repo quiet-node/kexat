@@ -726,10 +726,5 @@
   "epoch_above_live": "The file name shows an epoch above the live one, so no key is tried.",
   "tag_mismatch": "The tag does not match under any key that the rule for the shown epoch allows."
  },
- "not_made": [
-  {
-   "name": "the conflict suffix before the extension .marker: 1 is stripped, 0 is not recognised",
-   "reason": "These cases come with the supersession marker, whose names need its layout."
-  }
- ]
+ "not_made": []
 }
