@@ -1037,17 +1037,25 @@ The amendment of 2026-12-24 admits the C compiler of the image as the linker of 
 
 ## Amendment (2026-12-31): publishing Kexat 0.0.1
 
-**Status: accepted 2026-12-31 by the CTO session as an engineering matter (PRD PD-112).** That 0.0.1 is published at all, and which release rules it does not meet, are decisions of the maintainers in item 8 of the ADR 0059 amendment of 2026-12-31. That item leaves the tools and the rules of the workflow to this amendment, which holds for 0.0.1 and the builds that correct it. The release of 0.1 needs its own.
+**Status: accepted 2026-12-31 by the CTO session as an engineering matter (PRD PD-112), with the approval comment that AGENTS.md section 8 asks for.** Three things in it are decisions of the maintainers of 2026-12-31 and only recorded here: that 0.0.1 is published at all and which release rules it does not meet (ADR 0059, amendment of that date, item 8); that it may be published while the design pass of F5/SP-11 is still running, with an open blocking finding still stopping it; and the step with the rule set for tags in rule 1. Item 8 leaves the tools and the rules of the workflow to this amendment, which holds for 0.0.1 and the builds that correct it. The release of 0.1 needs its own.
 
 **Context.** The workflow `.github/workflows/release.yml` builds 0.0.1 on GitHub-hosted machines, tries the packed file and publishes it as a pre-release. It needs programs that this ADR does not admit, and it hands a file from job to job, for which the artifact actions are admitted only with the corpus of the fuzz runs.
 
 ### Rules
 
-1. **Start.** Only a pushed tag starts a publication: `v0.0.` and a number from 1 on, a new one for each build. A person or an agent session makes it, never a workflow. The first job refuses a tag that is not annotated, whose signature GitHub does not show as verified, whose signed name differs, or whose commit is not on `main`.
-2. **What passes first, on that commit.** (a) The run of the harness workflow on `main` after the merge, with every job; the item check of ADR 0045 is one of them. (b) On the packed file of the same run of the release workflow: the tests of the finished programs from outside, and the test of the installer on macOS 15, 26 and 27. The publishing job depends on all of them, so none rests on somebody's memory.
+1. **Start.** Only a pushed tag starts a publication: `v0.0.` and a number from 1 on, for each build a higher one than every build before, because the installer takes the newest release. The rule set `release-tags` of the repository (ADR 0047) refuses the creation of every tag `v*`. For the one signed tag of a build, the CTO session takes the rule "creation" out of it, pushes the tag and puts the rule back at once. The rules against moving and deleting a tag and against a forced push stay in force the whole time. So a tag that was checked still names the same commit when the build is published. No workflow makes a tag. The first job refuses a tag that is not annotated, whose signature GitHub does not show as verified, whose signed name differs, or whose commit is not on `main`.
+2. **What passes first, on that commit.** The publishing job depends on each of these, so none rests on somebody's memory:
+   - The run of the harness workflow on `main` after the merge, with every job; the item check of ADR 0045 is one of them. These are the required checks that exist for a commit of `main`. The check of Keel judges a pull request, and has passed before the merge.
+   - In the same run of the release workflow, before the compiler starts: the package check and `check-allowlist`, as the amendment of 2026-12-30 on the package check asks of every run that compiles an outside package. The packages are fetched by checksum (ADR 0044, amendment of 2026-12-31).
+   - The known-answer vectors with the release profile on `aarch64-apple-darwin` (ADR 0045, amendment of 2026-12-26, item 5).
+   - The tests of the finished programs from outside, and the test of the installer on macOS 15, 26 and 27. On each version, the first install takes the very file that is published, with its own checksum file. Only the cases of an update and of a failure use changed copies.
+
+   The job that packs the file hands its SHA-256 on as an output of the job, not inside the artifact. The test jobs and the publishing job compare the file with that value, so what is published is what was tested.
+
+   One condition no workflow can read: an open blocking finding of a cryptography review stops the publication. Before each tag the CTO session looks for one and states the result, with the commit, in a comment on the ticket of the build.
 3. **Rights.** Every job has a read-only token except the publishing job, which alone has `contents: write`. That job checks out no code and starts neither a script of the repository nor a program of Kexat. No job has another secret or a cache.
-4. **Publication.** `gh` creates the release as a draft, adds the packed file and its checksum, and makes it public as the last step, marked as a pre-release. The repository setting for immutable releases is on, so the files and the tag of a published release stay as they are. The workflow cannot read that setting: the CTO session looks at it before each tag. A faulty build is never replaced; the next one gets a new tag.
-5. **Pull requests.** On a pull request everything runs except the publishing job.
+4. **Publication.** Only this workflow publishes a build of 0.0.1; nobody makes a release by hand. `gh` creates the release as a draft, adds the packed file and its checksum, and makes it public as the last step, marked as a pre-release. The repository setting for immutable releases is on, so the files and the tag of a published release stay as they are. The workflow cannot read that setting: the CTO session looks at it before each tag. A faulty build is never replaced; the next one gets a new tag.
+5. **Pull requests.** On a pull request from a branch of this repository that changes the workflow, its scripts, the installer or the release notes, everything runs except the check of the tag and the publishing job. Any other change is tried by the harness and, before its first publication, by the run that the tag starts.
 
 ### Actions
 
@@ -1061,26 +1069,29 @@ The amendment of 2026-12-24 admits the C compiler of the image as the linker of 
 
 ### Image programs
 
-Each comes with the image, is not pinned (item 1), and is admitted for this use only. The base utilities, `bash`, `git`, `python3`, `cargo`, `tar`, `shasum` and the compiler keep the uses that they have; `tar` and `shasum` also pack the file and make its checksum.
+Each comes with the image, is not pinned (item 1), and is admitted for this use only. The base utilities, `bash`, `git`, `python3`, `cargo`, `rustup`, `tar`, `shasum` and the compiler keep the uses that they have, and `cargo` also builds with the release profile here; `tar` and `shasum` also pack the file and make its checksum.
 
 | Image program | Licence | Used for |
 |---|---|---|
 | `gh` | MIT | Reads the tag, its signature, its place on `main` and the harness run; creates the release |
 | `codesign` | Apple, part of macOS | Signs the two programs ad hoc and checks the signature; signs the changed copies in the test of the installer |
 | `sw_vers`, `sysctl` | Apple, part of macOS | `install.sh` reads the macOS version and the kind of chip with them when the workflow tries it |
-| `log` | Apple, part of macOS | The tests from outside search the system log for the made-up passwords that they saved |
+| `log`, `logger` | Apple, part of macOS | The tests from outside search the system log for the made-up passwords that they saved, after one marker line that shows that the search works |
+| `ps`, `pgrep` | Apple, part of macOS | The same tests look at the running programs of Kexat |
 
 ### Stated limits
 
 - **The checksum lies beside the file.** It finds a damaged download, not a release that somebody with the rights to publish has made.
 - **The check of the tag lies in the tagged commit.** GitHub runs the workflow file of that commit (ADR 0027, amendment of 2026-12-23). So the check stops a mistake, and not somebody who can push a tag on a commit with another workflow. The rule set for tags on GitHub decides who can push one.
 - **One build.** There is no second build to compare with (ADR 0059, item 8). The attestation that GitHub makes for an immutable release shows which files were published, not how they were built.
-- **The first publication is the first run of the publishing job.** A pull request cannot try it.
+- **The installer comes from `main`.** `install.sh` is read from there, so a change of it reaches everybody who installs as soon as it is merged, without a tag and without rule 2. Its review and the tests of rule 5 are what stands before that.
+- **The installer trusts the page.** It takes the newest release, whoever made it. Who has the rights to publish by hand can get around this workflow.
+- **The first publication is the first run of the publishing job and of the check of the tag.** A pull request cannot try them.
 
 **Options considered.** A start by hand from `main`: not chosen, because PRD PD-97 (c) asks for a signed tag. An action for releases from outside GitHub: not chosen, because item 6 admits none and `gh` is on the image.
 
-**Evidence.** VERIFIED 2026-12-31: a published immutable release locks its files and its tag, and GitHub recommends to attach the files to a draft first (documentation "Immutable releases", https://github.com/github/docs ); `gh release create` with files makes a draft, uploads them and publishes it at the end, and `gh` is under the MIT licence (https://github.com/cli/cli , `pkg/cmd/release/create/create.go` and `LICENSE`). The version of `gh` on the image is not checked for this.
+**Evidence.** VERIFIED 2026-12-31: a published immutable release locks its files and its tag, and GitHub recommends to attach the files to a draft first (documentation "Immutable releases", https://github.com/github/docs , read on that date); `gh release create` with files makes a draft, uploads them and publishes it at the end, and `gh` is under the MIT licence (https://github.com/cli/cli , main branch on that date, `pkg/cmd/release/create/create.go` and `LICENSE`). The version of `gh` on the image is not checked: if another one published first and added the files later, the installer would find no file and stop. The setting for immutable releases was on when it was read on 2026-12-31.
 
-**Consequences.** One job of this repository can write to it. No outside action comes in, and no gate is loosened.
+**Consequences.** One job of this repository can write to it. No outside action comes in. One guard is loosened, by the decision of the maintainers and for 0.0.1 only: for the moment in which the tag of a build is pushed, the rule set lets a tag `v*` be created. In that moment everybody who may push to the repository could create one. No other gate changes.
 
-**Revisit conditions.** 0.1 gets its release workflow; a program or an action is added; the setting for immutable releases or the rule set for tags changes.
+**Revisit conditions.** 0.1 gets its release workflow; a program or an action is added; a blocking finding after a publication; the setting for immutable releases or the rule set for tags changes.
