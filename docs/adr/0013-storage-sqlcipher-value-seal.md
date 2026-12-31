@@ -979,10 +979,10 @@ This replaces, in the Evidence of the amendment of 2026-12-24 on the SQLCipher v
 
 **Security and operational implications.** No claim of SEC section 11 and no score of the threat model changes. Whoever holds the key can still write false contents, as T-064 says for a backup.
 
-**Evidence.** Measured on 2026-12-31 with `sqlcipher-src` 421.0.0 on a GitHub-hosted machine with Ubuntu 24.04, in the development and the release build.
+**Evidence.** Measured on 2026-12-31 with `sqlcipher-src` 421.0.0 on two GitHub-hosted machines, one with Ubuntu 24.04 and one with macOS 26 on Apple silicon, each in the development and the release build. The results are the same on both.
 
-- VERIFIED (measured): with both words the test of point 4 passes with a stack of 1 MiB, 512 KiB and 256 KiB and fails at 128 KiB. Without them it ends with a used-up stack at 2 MiB, in both builds.
-- VERIFIED (measured): the numbers of point 3 and of "What stays open".
+- VERIFIED (measured): with both words the test of point 4 passes with a stack of 1 MiB, 512 KiB and 256 KiB and fails at 128 KiB. Without them it ends with a used-up stack at 2 MiB. The main thread of a program, on which `kexatd` opens the vault, has just under 8 MiB on that Mac.
+- VERIFIED (measured): the numbers of point 3.
 - VERIFIED (https://www.sqlite.org/limits.html, read on 2026-12-31): the meaning of both options and their usual values.
 
 **Consequences and accepted compromises.** The tests and the program use the same SQLite, so a statement above a limit fails in the tests first. Whoever changes the version of SQLCipher measures again.
