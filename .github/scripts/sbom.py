@@ -6,7 +6,8 @@ Usage:
                                                                 Cargo.lock, COMPILER is the output of `rustc -vV`, ARCHIVE is the packed file, and TIME is the time of COMMIT in seconds since 1970.
   sbom.py check SCHEMA FILE                                     Compare a list with the published schema of SPDX.
 
-The list names each package that Cargo uses to build the two programs, with its version, licence and SHA-256, and what else is inside them: the standard library of Rust, SQLCipher and its SQLite.
+The list names each package that Cargo uses to build the two programs, with its version and licence, and what else is inside them: the standard library of Rust, SQLCipher and its SQLite.
+A package of crates.io has the SHA-256 of its published file, and one of Kexat the commit. A package from elsewhere stops the script.
 LibTomCrypt lies in the source package of SQLCipher too, but a build for macOS compiles none of it (third_party/sqlcipher/AUDIT.md), so the list does not name it.
 
 Exit codes: 0 when done, 1 when the list differs from the schema, 2 when the script cannot decide (fail closed).
@@ -19,9 +20,11 @@ import sys
 import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 PROGRAMS = ("kexat", "kexatd")
 REPOSITORY = "https://github.com/quiet-node/kexat"
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "integer": int}
 # The keywords of the schema that say nothing about a value.
 TEXT = {"$schema", "$id", "title", "description"}
@@ -112,12 +115,14 @@ def component(package, checksums, commit):
     if package["source"] is None:
         # The manifests of Kexat name no licence; PD-181 sets it.
         return entry | {"licenseDeclared": "AGPL-3.0-only", "downloadLocation": f"git+{REPOSITORY}@{commit}"}
+    if package["source"] != CRATES_IO:
+        raise SbomError(f"{name} {version} does not come from crates.io, but from {package['source']}")
     if (name, version) not in checksums:
         raise SbomError(f"Cargo.lock holds no checksum of {name} {version}")
     return entry | {
         "downloadLocation": f"https://static.crates.io/crates/{name}/{name}-{version}.crate",
         "checksums": [{"algorithm": "SHA256", "checksumValue": checksums[name, version]}],
-        "externalRefs": [{"referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": f"pkg:cargo/{name}@{version}"}],
+        "externalRefs": [{"referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": f"pkg:cargo/{quote(name, safe='')}@{quote(version, safe='')}"}],
     }
 
 
@@ -125,6 +130,9 @@ def write(metadata, lock, compiler, archive, tag, commit, time):
     """Return the list of a release. `archive` is the path of the packed file."""
     checksums = {(package["name"], package["version"]): package["checksum"] for package in lock["package"] if "checksum" in package}
     packages, pairs = used(metadata)
+    for key, package in packages.items():
+        if package["source"] is None and key not in metadata["workspace_members"]:
+            raise SbomError(f"{package['name']} {package['version']} comes from a folder that is no part of the workspace")
     release = {
         "SPDXID": "SPDXRef-release",
         "name": "kexat-release",
@@ -215,7 +223,7 @@ def main(arguments):
             print("\n".join(found) or f"The list of {len(sbom['packages'])} packages fits the schema.")
             return 1 if found else 0
         print(__doc__, file=sys.stderr)
-    except (SbomError, OSError, ValueError, KeyError, TypeError) as error:
+    except Exception as error:  # Whatever goes wrong here, the list was not compared, and 1 would say that it was.
         print(f"{type(error).__name__}: {error}", file=sys.stderr)
     return 2
 
