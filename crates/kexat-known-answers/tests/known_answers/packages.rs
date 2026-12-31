@@ -9,10 +9,10 @@ use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
-// Without this feature the package takes its portable code on AArch64, and the vectors would say
+// Without this feature `chacha20` takes its portable code on AArch64, and the vectors would say
 // nothing about the code that Kexat ships (ADR 0013, amendment of 2026-12-31).
 #[cfg(all(target_arch = "aarch64", not(target_feature = "neon")))]
-compile_error!("the packages are tested with the NEON code that Kexat ships");
+compile_error!("chacha20 is tested with the NEON code that Kexat ships");
 
 /// The ciphertext and the tag, apart as the packages and the published files have them.
 pub type Sealed = (Vec<u8>, Vec<u8>);
@@ -77,14 +77,14 @@ pub fn chacha_seal(
 }
 
 /// Returns the plaintext, or `None` when the package refuses the input.
-pub fn xchacha_open(
+fn open_with<C: AeadInOut + KeyInit>(
     key: &[u8],
     nonce: &[u8],
     associated_data: &[u8],
     ciphertext: &[u8],
     tag: &[u8],
 ) -> Option<Vec<u8>> {
-    let cipher = XChaCha20Poly1305::new_from_slice(key).ok()?;
+    let cipher = C::new_from_slice(key).ok()?;
     let mut plaintext = ciphertext.to_vec();
     cipher
         .decrypt_inout_detached(
@@ -95,4 +95,24 @@ pub fn xchacha_open(
         )
         .ok()?;
     Some(plaintext)
+}
+
+pub fn xchacha_open(
+    key: &[u8],
+    nonce: &[u8],
+    associated_data: &[u8],
+    ciphertext: &[u8],
+    tag: &[u8],
+) -> Option<Vec<u8>> {
+    open_with::<XChaCha20Poly1305>(key, nonce, associated_data, ciphertext, tag)
+}
+
+pub fn chacha_open(
+    key: &[u8],
+    nonce: &[u8],
+    associated_data: &[u8],
+    ciphertext: &[u8],
+    tag: &[u8],
+) -> Option<Vec<u8>> {
+    open_with::<ChaCha20Poly1305>(key, nonce, associated_data, ciphertext, tag)
 }

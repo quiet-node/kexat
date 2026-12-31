@@ -1,4 +1,4 @@
-//! The files that the tests read, each pinned by its SHA-256 where a source outside Kexat made it.
+//! The files that the tests read, each pinned by its SHA-256 unless it grows with new seal inputs.
 //!
 //! `include_str!` makes a missing file an error of the build.
 
@@ -56,7 +56,7 @@ pub const LAYOUTS: [(&str, &str, usize); 3] = [
     ),
 ];
 
-/// A published file, unchanged.
+/// A file and the SHA-256 that it has to have.
 pub struct Pinned {
     pub text: &'static str,
     pub sha256: &'static str,

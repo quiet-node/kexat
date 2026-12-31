@@ -1,5 +1,5 @@
-//! The known-answer tests. Every check panics on the first answer that differs, and every test of a
-//! published file also states how many cases ran, so that none can drop out unseen.
+//! The known-answer tests. Every check panics on the first answer that differs. Where a published
+//! file is a list of cases, its test also states how many ran, so that none can drop out unseen.
 
 #![cfg(test)]
 
@@ -14,7 +14,9 @@ use crate::files::{
     XCHACHA,
 };
 use crate::json::{Json, unhex};
-use crate::packages::{chacha_seal, hkdf_sha256, hmac_sha256, sha256, xchacha_open, xchacha_seal};
+use crate::packages::{
+    chacha_open, chacha_seal, hkdf_sha256, hmac_sha256, sha256, xchacha_open, xchacha_seal,
+};
 
 const FORMAT_BYTE: u8 = 2;
 const NONCE_SIZE: usize = 24;
@@ -243,11 +245,16 @@ fn check_rfc_8439(text: &str) -> usize {
             "tag",
         ]
         .map(|name| example.get(name).bytes());
+        let section = example.get("section").text();
+        assert_eq!(
+            chacha_open(&key, &nonce, &associated_data, &ciphertext, &tag).as_ref(),
+            Some(&plaintext),
+            "section {section}"
+        );
         assert_eq!(
             chacha_seal(&key, &nonce, &associated_data, &plaintext),
             Some((ciphertext, tag)),
-            "section {}",
-            example.get("section").text()
+            "section {section}"
         );
     }
     examples.len()
@@ -267,12 +274,13 @@ fn plaintext(shown: &Json) -> Vec<u8> {
     bytes
 }
 
-/// Opens a stored form: the format byte, the nonce, the ciphertext and the tag.
+/// Opens a stored form: the format byte, the nonce, the ciphertext and the tag. A form that is too
+/// short for a tag gives the package a short one, which its type of 16 bytes refuses.
 fn open_stored(key: &[u8], associated_data: &[u8], stored: &[u8]) -> Option<Vec<u8>> {
     let (nonce, rest) = stored
         .strip_prefix(&[FORMAT_BYTE])?
         .split_at_checked(NONCE_SIZE)?;
-    let (ciphertext, tag) = rest.split_at_checked(rest.len().checked_sub(TAG_SIZE)?)?;
+    let (ciphertext, tag) = rest.split_at(rest.len().saturating_sub(TAG_SIZE));
     xchacha_open(key, nonce, associated_data, ciphertext, tag)
 }
 
@@ -320,17 +328,12 @@ fn check_seals(layouts: &[(&str, &str, usize)], seals: &str) {
     );
     for ((name, committed), (_, text, least)) in files.iter().zip(layouts) {
         let file = Json::read(text);
-        let parts = ["key", "nonce", "associated_data", "plaintext"];
-        let inputs = |vector: &Json| {
-            vector
-                .find("inputs")
-                .is_some_and(|all| parts.iter().all(|part| all.find(part).is_some()))
-        };
+        // Only a vector with a seal states the size of a stored form.
         let vectors: Vec<&Json> = file
             .get("vectors")
             .list()
             .iter()
-            .filter(|vector| inputs(vector))
+            .filter(|vector| vector.find("stored_size").is_some())
             .collect();
         assert!(vectors.len() >= *least, "{name} has too few seal inputs");
         assert_eq!(
@@ -564,6 +567,16 @@ fn a_planted_fault_in_the_seals_is_red() {
         let lost = planted(layouts[at].1, "\"plaintext\": ", "\"lost\": ");
         layouts[at].1 = &lost;
         is_red("a seal input that lost a part", || {
+            check_seals(&layouts, SEALS)
+        });
+        let mut layouts = LAYOUTS;
+        let more = planted(
+            layouts[at].1,
+            "\n ],\n \"refusals\"",
+            ",\n{\"stored_size\": 41}\n ],\n \"refusals\"",
+        );
+        layouts[at].1 = &more;
+        is_red("a seal input without sealed bytes", || {
             check_seals(&layouts, SEALS)
         });
         let mut layouts = LAYOUTS;
