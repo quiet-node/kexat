@@ -1,0 +1,13 @@
+[package]
+name = "kexat"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+kexat-ipc = { path = "../kexat-ipc" }
+kexat-sys = { path = "../kexat-sys" }
+kexat-types = { path = "../kexat-types" }

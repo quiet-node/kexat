@@ -1,0 +1,748 @@
+//! The tests of the message format. Every password here is made up.
+
+use std::io::{self, Read};
+
+use kexat_types::{BorrowedSecret, ItemId};
+
+use super::*;
+
+/// A reader that gives one byte for each call, as a slow peer does.
+struct Slow<'a>(&'a [u8]);
+
+impl Read for Slow<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let take = buffer.len().min(1);
+        self.0.read(&mut buffer[..take])
+    }
+}
+
+const CUT: FrameError = FrameError::Stream(io::ErrorKind::UnexpectedEof);
+
+fn id(byte: u8) -> ItemId {
+    ItemId::from_bytes([byte; 16]).unwrap()
+}
+
+fn text(value: &str) -> Text {
+    Text::new(value.as_bytes().to_vec()).unwrap()
+}
+
+/// A frame by hand: the header, then the fields as they are.
+fn frame(proto: u16, kind: u16, op_id: u64, payload: &[u8]) -> Vec<u8> {
+    let mut bytes = u32::try_from(payload.len()).unwrap().to_be_bytes().to_vec();
+    bytes.extend(proto.to_be_bytes());
+    bytes.extend(kind.to_be_bytes());
+    bytes.extend(op_id.to_be_bytes());
+    bytes.extend(payload);
+    bytes
+}
+
+/// A field by hand.
+fn field(tag: u16, value: &[u8]) -> Vec<u8> {
+    let mut bytes = tag.to_be_bytes().to_vec();
+    bytes.extend(u32::try_from(value.len()).unwrap().to_be_bytes());
+    bytes.extend(value);
+    bytes
+}
+
+/// The fields that each reply starts with.
+fn common(code: u16, state: u16) -> Vec<u8> {
+    common_with_reason(code, state, 0, 0)
+}
+
+fn common_with_reason(code: u16, state: u16, reason: u16, detail: u32) -> Vec<u8> {
+    [
+        field(1, &code.to_be_bytes()),
+        field(4, &[0]),
+        field(5, &[0]),
+        field(6, &state.to_be_bytes()),
+        field(7, &reason.to_be_bytes()),
+        field(8, &detail.to_be_bytes()),
+        field(9, &[0; 2]),
+        field(10, &[0]),
+        field(11, &[0]),
+    ]
+    .concat()
+}
+
+fn sent(op_id: u64, call: &Call<'_>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    write_call(&mut bytes, op_id, call).unwrap();
+    bytes
+}
+
+fn answered(op_id: u64, kind: Kind, state: VaultState, answer: &Answer<'_>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    write_answer(&mut bytes, op_id, kind, state, answer).unwrap();
+    bytes
+}
+
+/// Writes a request that was read again, with the value that follows it.
+fn sent_again(op_id: u64, request: &Request, value: &[u8]) -> Vec<u8> {
+    let read = |bytes: &[u8]| Text::new(bytes.to_vec());
+    match request {
+        Request::Hello { build } => sent(op_id, &Call::Hello { build: *build }),
+        Request::Setup => sent(op_id, &Call::Setup),
+        Request::Create {
+            name,
+            username,
+            value_length,
+        } => {
+            assert_eq!(usize::try_from(*value_length), Ok(value.len()));
+            // A text that breaks a rule is refused after the decoder, so it cannot be written again.
+            let (Ok(name), Ok(username)) = (read(name), read(username)) else {
+                return Vec::new();
+            };
+            let value = BorrowedSecret::new(value);
+            sent(
+                op_id,
+                &Call::Create {
+                    name: &name,
+                    username: &username,
+                    value,
+                },
+            )
+        }
+        Request::Reveal { id } => sent(op_id, &Call::Reveal { id: *id }),
+        Request::List { after } => sent(op_id, &Call::List { after: *after }),
+        Request::Stop => sent(op_id, &Call::Stop),
+    }
+}
+
+/// One frame of each call, with its operation id.
+fn every_call() -> Vec<(u64, Vec<u8>)> {
+    let (name, username) = (text("mail"), text("ana"));
+    let value = BorrowedSecret::new(b"made-up");
+    [
+        (1, Call::Hello { build: 42 }),
+        (2, Call::Setup),
+        (
+            3,
+            Call::Create {
+                name: &name,
+                username: &username,
+                value,
+            },
+        ),
+        (4, Call::Reveal { id: id(7) }),
+        (5, Call::List { after: None }),
+        (6, Call::List { after: Some(id(8)) }),
+        (7, Call::Stop),
+    ]
+    .iter()
+    .map(|(op_id, call)| (*op_id, sent(*op_id, call)))
+    .collect()
+}
+
+#[test]
+fn the_calls_have_the_bytes_of_the_format() {
+    let expected = [
+        frame(
+            1,
+            0x0001,
+            1,
+            &[field(0x10, &[0, 0, 0, 42]), field(0x11, &[0, 1])].concat(),
+        ),
+        frame(1, 0x0060, 2, &[]),
+        frame(
+            1,
+            0x0013,
+            3,
+            &[
+                field(0x10, b"mail"),
+                field(0x11, b"ana"),
+                field(0x15, b"made-up"),
+            ]
+            .concat(),
+        ),
+        frame(1, 0x0018, 4, &field(0x10, &[7; 16])),
+        frame(1, 0x0061, 5, &[]),
+        frame(1, 0x0061, 6, &field(0x10, &[8; 16])),
+        frame(1, 0x0062, 7, &[]),
+    ];
+    let calls: Vec<_> = every_call().into_iter().map(|(_, bytes)| bytes).collect();
+    assert_eq!(calls, expected);
+}
+
+#[test]
+fn a_slow_peer_changes_nothing_and_the_value_stays_on_the_stream() {
+    for (op_id, bytes) in every_call() {
+        let mut slow = Slow(&bytes);
+        let request = read_request(&mut slow, op_id).unwrap();
+        assert_eq!(sent_again(op_id, &request, slow.0), bytes);
+    }
+}
+
+#[test]
+fn every_cut_of_a_call_is_the_end_of_the_stream() {
+    for (op_id, bytes) in every_call() {
+        let value = if op_id == 3 { b"made-up".len() } else { 0 };
+        for end in 0..bytes.len() - value {
+            assert_eq!(
+                read_request(&mut &bytes[..end], op_id),
+                Err(CUT),
+                "{op_id} {end}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_changed_byte_is_refused_or_is_another_valid_call() {
+    // A shorter length can end a valid call early. The bytes after it are then no part of it.
+    for (op_id, bytes) in every_call() {
+        for place in 0..bytes.len() {
+            for flip in 1..=u8::MAX {
+                let mut changed = bytes.clone();
+                changed[place] ^= flip;
+                let mut rest = changed.as_slice();
+                if let Ok(request) = read_request(&mut rest, op_id) {
+                    let again = sent_again(op_id, &request, rest);
+                    assert!(changed.starts_with(&again), "{op_id} {place} {flip}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_header_is_checked_in_order_and_before_the_payload_is_read() {
+    let hello = [field(0x10, &[0, 0, 0, 1]), field(0x11, &[0, 1])].concat();
+    let too_long = |kind, cap: u32| {
+        let mut bytes = frame(1, kind, 2, &[]);
+        bytes[..4].copy_from_slice(&(cap + 1).to_be_bytes());
+        bytes
+    };
+    let invalid = |op_id| Err(FrameError::Invalid { op_id });
+    let cases = [
+        (
+            "another version comes first",
+            1,
+            frame(2, 0x7777, 9, &hello),
+            Err(FrameError::Outdated { op_id: 9 }),
+        ),
+        (
+            "a kind that does not exist",
+            2,
+            frame(1, 0x0012, 2, &[]),
+            invalid(2),
+        ),
+        ("a reply", 2, frame(1, 0x8061, 2, &[]), invalid(2)),
+        (
+            "a call before the hello",
+            1,
+            frame(1, 0x0061, 1, &[]),
+            invalid(1),
+        ),
+        ("a second hello", 2, frame(1, 0x0001, 2, &hello), invalid(2)),
+        (
+            "the hello with another id",
+            1,
+            frame(1, 0x0001, 2, &hello),
+            invalid(2),
+        ),
+        ("an id left out", 2, frame(1, 0x0061, 3, &[]), invalid(3)),
+        ("a setup with a payload", 2, too_long(0x0060, 0), invalid(2)),
+        (
+            "a list over its cap",
+            2,
+            too_long(0x0061, 4 * 1024),
+            invalid(2),
+        ),
+        (
+            "a create over its cap",
+            2,
+            too_long(0x0013, 256 * 1024),
+            invalid(2),
+        ),
+    ];
+    for (name, op_id, bytes, expected) in cases {
+        let mut stream = bytes.as_slice();
+        assert_eq!(read_request(&mut stream, op_id), expected, "{name}");
+        assert_eq!(
+            stream.len(),
+            bytes.len() - 16,
+            "{name}: only the header is read"
+        );
+    }
+}
+
+#[test]
+fn a_payload_that_breaks_a_rule_is_refused() {
+    let (name, username, value) = (
+        field(0x10, b"mail"),
+        field(0x11, b"ana"),
+        field(0x15, b"made-up"),
+    );
+    let build = field(0x10, &[0, 0, 0, 1]);
+    let create = |fields: &[&[u8]]| (0x0013, 2, fields.concat());
+    let cases = [
+        ("no name", create(&[&username, &value])),
+        ("no username", create(&[&name, &value])),
+        ("no value", create(&[&name, &username])),
+        ("two names", create(&[&name, &name, &username, &value])),
+        ("two values", create(&[&name, &username, &value, &value])),
+        ("the wrong order", create(&[&username, &name, &value])),
+        (
+            "a field nobody knows",
+            create(&[&field(0x0F, b"x"), &name, &username, &value]),
+        ),
+        (
+            "a field after the last",
+            create(&[&name, &username, &value, &field(0x13, b"x")]),
+        ),
+        (
+            "a byte after the last",
+            create(&[&name, &username, &value, b"x"]),
+        ),
+        (
+            "an empty name",
+            create(&[&field(0x10, b""), &username, &value]),
+        ),
+        (
+            "a long name",
+            create(&[&field(0x10, &[b'a'; 257]), &username, &value]),
+        ),
+        (
+            "a long username",
+            create(&[&name, &field(0x11, &[b'a'; 257]), &value]),
+        ),
+        (
+            "an empty value",
+            create(&[&name, &username, &field(0x15, b"")]),
+        ),
+        (
+            "a long value",
+            create(&[&name, &username, &field(0x15, &[b'a'; 1025])]),
+        ),
+        (
+            "a field longer than the payload",
+            create(&[&name, &username, &[0, 0x15, 0, 0, 0, 9, 1]]),
+        ),
+        (
+            "the start of a field",
+            create(&[&name, &username, &[0, 0x15, 0]]),
+        ),
+        ("an id of 15 bytes", (0x0018, 2, field(0x10, &[7; 15]))),
+        ("an id of zeros", (0x0018, 2, field(0x10, &[0; 16]))),
+        (
+            "two ids",
+            (
+                0x0061,
+                2,
+                [field(0x10, &[7; 16]), field(0x10, &[8; 16])].concat(),
+            ),
+        ),
+        (
+            "a build of 3 bytes",
+            (
+                0x0001,
+                1,
+                [field(0x10, &[0, 0, 1]), field(0x11, &[0, 1])].concat(),
+            ),
+        ),
+        ("no client kind", (0x0001, 1, build.clone())),
+        (
+            "another client kind",
+            (0x0001, 1, [build, field(0x11, &[0, 2])].concat()),
+        ),
+    ];
+    for (name, (kind, op_id, payload)) in cases {
+        let bytes = frame(1, kind, op_id, &payload);
+        let error = Err(FrameError::Invalid { op_id });
+        assert_eq!(read_request(&mut bytes.as_slice(), op_id), error, "{name}");
+    }
+}
+
+/// One frame of each answer, with its kind and what the client reads from it.
+fn every_answer() -> Vec<(Kind, Vec<u8>, Reply)> {
+    let rows = [
+        Row {
+            id: id(7),
+            name: text("mail"),
+            username: text(""),
+        },
+        Row {
+            id: id(8),
+            name: text("bank"),
+            username: text("ana"),
+        },
+    ];
+    let (new, open) = (VaultState::Uninitialized, VaultState::Unlocked);
+    let damaged = VaultState::Degraded {
+        reason: 4,
+        detail: 7,
+    };
+    vec![
+        (
+            Kind::Hello,
+            answered(9, Kind::Hello, new, &Answer::Hello { build: 42 }),
+            Reply::Hello {
+                build: 42,
+                state: new,
+            },
+        ),
+        (
+            Kind::Hello,
+            answered(9, Kind::Hello, damaged, &Answer::Hello { build: 42 }),
+            Reply::Hello {
+                build: 42,
+                state: damaged,
+            },
+        ),
+        (
+            Kind::Setup,
+            answered(9, Kind::Setup, open, &Answer::Done),
+            Reply::Done,
+        ),
+        (
+            Kind::Create,
+            answered(9, Kind::Create, open, &Answer::Created { id: id(7) }),
+            Reply::Created { id: id(7) },
+        ),
+        (
+            Kind::Reveal,
+            answered(
+                9,
+                Kind::Reveal,
+                open,
+                &Answer::Value(BorrowedSecret::new(b"made-up")),
+            ),
+            Reply::Value { length: 7 },
+        ),
+        (
+            Kind::List,
+            answered(
+                9,
+                Kind::List,
+                open,
+                &Answer::Rows {
+                    rows: &rows,
+                    more: true,
+                },
+            ),
+            Reply::Rows {
+                rows: rows.to_vec(),
+                more: true,
+            },
+        ),
+        (
+            Kind::List,
+            answered(
+                9,
+                Kind::List,
+                open,
+                &Answer::Rows {
+                    rows: &[],
+                    more: false,
+                },
+            ),
+            Reply::Rows {
+                rows: vec![],
+                more: false,
+            },
+        ),
+        (
+            Kind::Stop,
+            answered(9, Kind::Stop, open, &Answer::Done),
+            Reply::Done,
+        ),
+        (
+            Kind::Reveal,
+            answered(
+                9,
+                Kind::Reveal,
+                open,
+                &Answer::Refused(Refusal::NothingAvailable),
+            ),
+            Reply::Refused(Refusal::NothingAvailable),
+        ),
+    ]
+}
+
+#[test]
+fn the_answers_have_the_bytes_of_the_format() {
+    let rows = [
+        common(0, 6),
+        field(0x10, &[7; 16]),
+        field(0x10, &[8; 16]),
+        field(0x11, b"mail"),
+        field(0x11, b"bank"),
+        field(0x12, b""),
+        field(0x12, b"ana"),
+        field(0x13, &[1]),
+    ];
+    let expected = [
+        frame(
+            1,
+            0x8001,
+            9,
+            &[common(0, 1), field(0x10, &[0, 0, 0, 42])].concat(),
+        ),
+        frame(
+            1,
+            0x8001,
+            9,
+            &[common_with_reason(0, 2, 4, 7), field(0x10, &[0, 0, 0, 42])].concat(),
+        ),
+        frame(1, 0x8060, 9, &common(0, 6)),
+        frame(
+            1,
+            0x8013,
+            9,
+            &[common(0, 6), field(0x10, &[7; 16])].concat(),
+        ),
+        frame(
+            1,
+            0x8018,
+            9,
+            &[common(0, 6), field(0x10, b"made-up")].concat(),
+        ),
+        frame(1, 0x8061, 9, &rows.concat()),
+        frame(1, 0x8061, 9, &[common(0, 6), field(0x13, &[0])].concat()),
+        frame(1, 0x8062, 9, &common(0, 6)),
+        frame(1, 0x8018, 9, &common(4, 6)),
+    ];
+    for ((kind, bytes, reply), expected) in every_answer().into_iter().zip(expected) {
+        assert_eq!(bytes, expected, "{kind:?}");
+        assert_eq!(
+            read_reply(&mut Slow(&bytes), 9, kind),
+            Ok(reply),
+            "{kind:?}"
+        );
+    }
+}
+
+#[test]
+fn every_cut_of_an_answer_is_the_end_of_the_stream() {
+    for (kind, bytes, reply) in every_answer() {
+        let value = if let Reply::Value { length } = reply {
+            usize::try_from(length).unwrap()
+        } else {
+            0
+        };
+        for end in 0..bytes.len() - value {
+            assert_eq!(
+                read_reply(&mut &bytes[..end], 9, kind),
+                Err(CUT),
+                "{kind:?} {end}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_changed_byte_of_an_answer_never_gives_the_same_answer() {
+    for (kind, bytes, reply) in every_answer() {
+        // The bytes of a value are not read by the decoder.
+        let value = if let Reply::Value { length } = reply {
+            usize::try_from(length).unwrap()
+        } else {
+            0
+        };
+        for place in 0..bytes.len() - value {
+            for flip in 1..=u8::MAX {
+                let mut changed = bytes.clone();
+                changed[place] ^= flip;
+                let read = read_reply(&mut changed.as_slice(), 9, kind);
+                // Only the hello hands the state on.
+                let state = place == 16 + 8 + 7 + 7 + 7 && kind != Kind::Hello;
+                assert!(
+                    state || read.as_ref() != Ok(&reply),
+                    "{kind:?} {place} {flip}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn only_a_damaged_vault_has_a_reason() {
+    for reason in 0..=20 {
+        for (state, detail) in [(1, 0), (1, 1), (2, 0), (2, 1), (6, 0), (6, 1)] {
+            let answer = frame(1, 0x8062, 9, &common_with_reason(0, state, reason, detail));
+            let allowed = match state {
+                2 => (4..=13).contains(&reason),
+                _ => reason == 0 && detail == 0,
+            };
+            let read = read_reply(&mut answer.as_slice(), 9, Kind::Stop);
+            assert_eq!(read.is_ok(), allowed, "{state} {reason} {detail}");
+        }
+    }
+}
+
+#[test]
+fn an_answer_that_breaks_a_rule_is_refused() {
+    let done = common(0, 6);
+    let rows = |count: usize, names: usize| {
+        [
+            common(0, 6),
+            field(0x10, &[7; 16]).repeat(count),
+            field(0x11, b"a").repeat(names),
+            field(0x12, b"").repeat(count),
+            field(0x13, &[0]),
+        ]
+        .concat()
+    };
+    let value = field(0x10, b"made-up");
+    let cases = [
+        ("another kind", Kind::Stop, 0x8060, done.clone()),
+        ("a request", Kind::Stop, 0x0062, done.clone()),
+        ("a code nobody knows", Kind::Stop, 0x8062, common(99, 6)),
+        (
+            "a state that 0.0.1 does not have",
+            Kind::Stop,
+            0x8062,
+            common(0, 3),
+        ),
+        ("no state", Kind::Stop, 0x8062, field(1, &[0, 0])),
+        (
+            "a refusal with a value",
+            Kind::Reveal,
+            0x8018,
+            [common(4, 6), value.clone()].concat(),
+        ),
+        (
+            "a value nobody asked for",
+            Kind::Stop,
+            0x8062,
+            [done.clone(), value].concat(),
+        ),
+        ("no value", Kind::Reveal, 0x8018, done),
+        ("fewer names than ids", Kind::List, 0x8061, rows(2, 1)),
+        ("more names than ids", Kind::List, 0x8061, rows(2, 3)),
+        ("101 rows", Kind::List, 0x8061, rows(101, 101)),
+        (
+            "a name that would steer the terminal",
+            Kind::List,
+            0x8061,
+            [
+                common(0, 6),
+                field(0x10, &[7; 16]),
+                field(0x11, b"\x1b[2J"),
+                field(0x12, b""),
+                field(0x13, &[0]),
+            ]
+            .concat(),
+        ),
+        (
+            "\"more\" is 2",
+            Kind::List,
+            0x8061,
+            [common(0, 6), field(0x13, &[2])].concat(),
+        ),
+    ];
+    for (name, kind, number, payload) in cases {
+        let bytes = frame(1, number, 9, &payload);
+        assert_eq!(
+            read_reply(&mut bytes.as_slice(), 9, kind),
+            Err(FrameError::Invalid { op_id: 9 }),
+            "{name}"
+        );
+    }
+    let hundred = frame(1, 0x8061, 9, &rows(100, 100));
+    assert!(
+        matches!(read_reply(&mut hundred.as_slice(), 9, Kind::List), Ok(Reply::Rows { rows, more: false }) if rows.len() == 100)
+    );
+}
+
+#[test]
+fn a_refusal_frame_answers_a_frame_that_the_decoder_refused() {
+    let cases = [
+        (
+            FrameError::Outdated { op_id: 9 },
+            Refusal::ClientOutdated,
+            1,
+        ),
+        (FrameError::Invalid { op_id: 9 }, Refusal::InvalidRequest, 2),
+    ];
+    for (error, refusal, number) in cases {
+        let mut bytes = Vec::new();
+        write_refusal(&mut bytes, &error).unwrap();
+        assert_eq!(bytes, frame(1, 0x8000, 9, &field(1, &[0, number])));
+        for proto in [0, 1, 2, u16::MAX] {
+            let any = frame(proto, 0x8000, 9, &field(1, &[0, number]));
+            assert_eq!(
+                read_reply(&mut any.as_slice(), 9, Kind::List),
+                Ok(Reply::Refused(refusal))
+            );
+        }
+    }
+    let mut nothing = Vec::new();
+    write_refusal(&mut nothing, &CUT).unwrap();
+    assert!(nothing.is_empty(), "a stream that ended gets no frame");
+}
+
+#[test]
+fn a_refusal_frame_that_breaks_a_rule_is_refused() {
+    let cases = [
+        ("success", 9, field(1, &[0, 0])),
+        ("another code", 9, field(1, &[0, 3])),
+        ("another tag", 9, field(2, &[0, 1])),
+        ("a longer payload", 9, [field(1, &[0, 1]), vec![0]].concat()),
+        ("a shorter payload", 9, field(1, &[1])),
+    ];
+    for (name, op_id, payload) in cases {
+        let bytes = frame(1, 0x8000, op_id, &payload);
+        assert_eq!(
+            read_reply(&mut bytes.as_slice(), 9, Kind::List),
+            Err(FrameError::Invalid { op_id }),
+            "{name}"
+        );
+    }
+    let other = frame(1, 0x8000, 8, &field(1, &[0, 1]));
+    assert_eq!(
+        read_reply(&mut other.as_slice(), 9, Kind::List),
+        Err(FrameError::Invalid { op_id: 8 })
+    );
+}
+
+#[test]
+fn a_value_out_of_its_bounds_is_not_written() {
+    let (name, username) = (text("mail"), text(""));
+    for value in [vec![], vec![b'a'; 1025]] {
+        let mut bytes = Vec::new();
+        let call = Call::Create {
+            name: &name,
+            username: &username,
+            value: BorrowedSecret::new(&value),
+        };
+        assert_eq!(
+            write_call(&mut bytes, 2, &call).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        let answer = Answer::Value(BorrowedSecret::new(&value));
+        let error =
+            write_answer(&mut bytes, 2, Kind::Reveal, VaultState::Unlocked, &answer).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(bytes.is_empty());
+    }
+}
+
+#[test]
+fn a_text_has_no_control_character() {
+    for good in ["", "mail", "Bank von \u{c4}rzten", &"a".repeat(256)] {
+        assert_eq!(text(good).as_str(), good);
+    }
+    let bad: [&[u8]; 7] = [
+        b"a\nb",
+        b"\0",
+        b"\x1b[2J",
+        b"\x7f",
+        "\u{9b}2J".as_bytes(),
+        b"\xff",
+        &[b'a'; 257],
+    ];
+    for bytes in bad {
+        assert_eq!(Text::new(bytes.to_vec()), Err(InvalidText), "{bytes:?}");
+        assert!(
+            bytes.len() > 256 || !is_password(&BorrowedSecret::new(bytes)),
+            "{bytes:?}"
+        );
+    }
+    assert!(!is_password(&BorrowedSecret::new(b"")));
+    assert!(!is_password(&BorrowedSecret::new(&[b'a'; 1025])));
+    assert!(is_password(&BorrowedSecret::new(&[b'a'; 1024])));
+    assert!(is_password(&BorrowedSecret::new(
+        "made up \u{e4}".as_bytes()
+    )));
+}
