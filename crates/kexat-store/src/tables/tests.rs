@@ -819,7 +819,7 @@ fn a_record_without_its_own_current_version_is_damage() {
     let missing = format!("INSERT INTO item VALUES ({id}, 1, 'made-up name', 2, NULL, 0, {id})");
     assert_eq!(run(&mut store, &missing), Ok(()));
     assert_eq!(store.current(item(3)).err(), Some(StoreError::Damaged));
-    assert_eq!(store.list(None, 9).err(), Some(StoreError::Damaged));
+    assert_eq!(store.list(None, 9, false).err(), Some(StoreError::Damaged));
     assert_stored(&store, &record(1));
 }
 

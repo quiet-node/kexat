@@ -1,12 +1,13 @@
 //! The folder of a vault and the order in which a new one is written (ADR 0016, amendment of
 //! 2026-12-11; SA 5.3). `data/CURRENT` names the generation in force, and only its rename makes a
-//! new generation count. Nothing here repairs or deletes: after a failed setup the caller does.
+//! new generation count. A new vault is built in `data.new` and gets the name `data` as the last step,
+//! so a vault exists exactly when `data` does. Nothing here repairs or deletes anything in `data`.
 
 use std::{
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, ErrorKind, Read, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use kexat_files::{
@@ -23,10 +24,19 @@ use crate::{
 };
 
 const DATA: &str = "data";
+const NEW_DATA: &str = "data.new";
 const CURRENT: &str = "CURRENT";
 const NEXT_CURRENT: &str = "CURRENT.tmp";
 const KEY_FILE: &str = "vault.key";
 const DATABASE: &str = "vault.db";
+/// All that a setup can leave in a generation: the last three are files of SQLite.
+const GENERATION_FILES: [&str; 5] = [
+    KEY_FILE,
+    DATABASE,
+    "vault.db-journal",
+    "vault.db-wal",
+    "vault.db-shm",
+];
 
 /// One byte more than a good file has, so that a longer one is noticed without reading it all.
 const CURRENT_READ: usize = LONGEST_GENERATION_NAME + 1;
@@ -43,14 +53,17 @@ pub struct OpenVault {
 /// Makes a new vault in `folder`, an absolute path to a folder of the caller. `Ok` means that the
 /// vault is on the disk and has been opened from there.
 ///
-/// `derive` makes the database key of 32 bytes from the master key and the vault id. It runs twice:
-/// with the given master key, and with the one read back from the disk.
+/// It leaves a whole vault or none, also when the process is killed: what such an end leaves is in
+/// `data.new`, and the next call removes it. The caller holds a lock on `folder`, so that no two calls
+/// run at once.
+///
+/// `derive` makes the database key of 32 bytes from the master key and the vault id. It runs with the
+/// given master key, and then with the one read back from the disk.
 ///
 /// # Errors
 ///
-/// [`StoreError::Exists`] when `folder` has an entry `data`, else as [`open`] or
-/// [`StoreError::Storage`]. After an error `data` can hold a part of a vault, or a whole one when a
-/// step after the rename failed.
+/// [`StoreError::Exists`] when `folder` has an entry `data`, whatever it is. [`StoreError::Storage`]
+/// also when `data.new` is not what a setup leaves: it then stays as it is. Else as [`open`].
 pub fn create<D>(
     folder: &Path,
     vault: VaultRow,
@@ -65,9 +78,17 @@ where
     let key_file = encode_key_file(vault.vault_id, master_key)?;
     let name = generation_name(GenerationNumber::FIRST);
     let data = folder.join(DATA);
-    let generation = data.join(&name);
+    let new_data = folder.join(NEW_DATA);
+    let generation = new_data.join(&name);
 
-    new_folder(&data)?;
+    // The rename at the end would replace an empty folder without a word.
+    match data.symlink_metadata() {
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(storage(error)),
+        Ok(_) => return Err(StoreError::Exists),
+    }
+    remove_leftover(&new_data, &generation)?;
+    new_folder(&new_data)?;
     new_folder(&generation)?;
     write_new(&generation.join(KEY_FILE), key_file.expose())?;
     drop(key_file);
@@ -84,32 +105,28 @@ where
         flush(&entry.map_err(storage)?.path(), PrivateKind::File)?;
     }
     flush(&generation, PrivateKind::Folder)?;
-    flush(&data, PrivateKind::Folder)?;
-    // `data` is new too, and its entry is in the folder of the caller.
-    File::open(folder)
-        .and_then(|folder| folder.sync_all())
-        .map_err(storage)?;
     step();
 
     // The key in memory proves nothing about the file, so the new generation has to open from the
     // disk before it counts (ADR 0008, amendment of 2026-12-22, "Writing").
-    let opened = open_generation(&generation, derive)?;
+    // It closes before the rename, because SQLite keeps the path that a database was opened with.
+    open_generation(&generation, &derive)?.store.close()?;
     step();
 
     // The writer reads its own bytes first (ADR 0016, amendment of 2026-12-30, "Writing").
     parse_generation_name(name.as_bytes()).map_err(|_| StoreError::Storage)?;
-    let next = data.join(NEXT_CURRENT);
-    let current = data.join(CURRENT);
+    let next = new_data.join(NEXT_CURRENT);
+    let current = new_data.join(CURRENT);
     write_new(&next, name.as_bytes())?;
     flush(&next, PrivateKind::File)?;
     step();
     fs::rename(&next, &current).map_err(storage)?;
     step();
-    flush(&data, PrivateKind::Folder)?;
+    flush(&new_data, PrivateKind::Folder)?;
     step();
-    flush(&current, PrivateKind::File)?;
+    fs::rename(&new_data, &data).map_err(storage)?;
     step();
-    Ok(opened)
+    open(folder, derive)
 }
 
 /// Opens the vault in `folder`, an absolute path. `derive` makes the database key of 32 bytes from
@@ -128,7 +145,7 @@ where
     // Before any key is read (ADR 0013, amendment of 2026-12-26, point 1).
     database::start()?;
     let data = folder.join(DATA);
-    let data_folder = open_private(&data, PrivateKind::Folder).map_err(|check| match check {
+    open_private(&data, PrivateKind::Folder).map_err(|check| match check {
         NotPrivate::Missing => StoreError::NotFound,
         _ => StoreError::DataMissing(0),
     })?;
@@ -136,10 +153,11 @@ where
     let mut name = [0; CURRENT_READ];
     let name = read(&current, &mut name).map_err(|_| StoreError::DataMissing(0))?;
     let number = parse_generation_name(name).map_err(|_| StoreError::DataMissing(0))?;
-    // A setup can have ended between its rename and these two flushes. Without them a power cut
-    // could still take back a vault that already holds new records (SA 5.3.1).
-    data_folder.sync_all().map_err(storage)?;
-    current.sync_all().map_err(storage)?;
+    // `data` got its name in the last step of a setup, and only this flush keeps that name through a
+    // power cut. It is here because a setup can have been killed before it (SA 5.3.1).
+    File::open(folder)
+        .and_then(|folder| folder.sync_all())
+        .map_err(storage)?;
     open_generation(&data.join(generation_name(number)), derive)
 }
 
@@ -264,6 +282,52 @@ fn new_folder(path: &Path) -> Result<(), StoreError> {
     open_private(path, PrivateKind::Folder).map_err(|_| StoreError::Storage)?;
     step();
     Ok(())
+}
+
+/// Removes what a setup that was cut off left. It never had the name `data`, so nobody was told of a
+/// vault in it.
+///
+/// # Errors
+///
+/// [`StoreError::Storage`], with nothing removed, when an entry is not one that a setup makes.
+fn remove_leftover(new_data: &Path, generation: &Path) -> Result<(), StoreError> {
+    let name = generation_name(GenerationNumber::FIRST);
+    let mut files = known_entries(new_data, &[name.as_str(), CURRENT, NEXT_CURRENT])?;
+    files.retain(|path| path != generation);
+    files.extend(known_entries(generation, &GENERATION_FILES)?);
+    for file in files {
+        fs::remove_file(file).map_err(storage)?;
+    }
+    for folder in [generation, new_data] {
+        match fs::remove_dir(folder) {
+            Err(error) if error.kind() != ErrorKind::NotFound => return Err(storage(error)),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The entries of a private folder, none when there is no such folder.
+///
+/// # Errors
+///
+/// [`StoreError::Storage`] when the folder is not private or has an entry with a name that is not in
+/// `names`.
+fn known_entries(folder: &Path, names: &[&str]) -> Result<Vec<PathBuf>, StoreError> {
+    match open_private(folder, PrivateKind::Folder) {
+        Err(NotPrivate::Missing) => return Ok(Vec::new()),
+        Err(_) => return Err(StoreError::Storage),
+        Ok(_) => {}
+    }
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(folder).map_err(storage)? {
+        let entry = entry.map_err(storage)?;
+        if !names.iter().any(|name| entry.file_name() == *name) {
+            return Err(StoreError::Storage);
+        }
+        entries.push(entry.path());
+    }
+    Ok(entries)
 }
 
 /// Makes an empty private file where nothing is.
