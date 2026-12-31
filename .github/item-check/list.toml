@@ -33,6 +33,7 @@ functions = []
 items = [
     'bound <sha2::Sha256 as crypto_common::OutputSizeUser>',
     'call <&mut [u8; 32] as core::convert::Into<&mut hybrid_array::Array<u8, #32>>>::into',
+    'call <&mut hybrid_array::Array<u8, #32> as core::convert::From<&mut [u8; 32]>>::from',
     'call <sha2::Sha256 as digest::digest::Digest>::finalize_into',
     'call <sha2::Sha256 as digest::digest::Digest>::new',
     'call <sha2::Sha256 as digest::digest::Digest>::update::<&[u8]>',
@@ -51,9 +52,11 @@ items = [
     'bound <hmac::Hmac<sha2::Sha256> as crypto_common::OutputSizeUser>',
     'bound <hmac::Hmac<sha2::Sha256> as digest::Update>',
     'call <&mut [u8; 32] as core::convert::Into<&mut hybrid_array::Array<u8, #32>>>::into',
+    'call <&mut hybrid_array::Array<u8, #32> as core::convert::From<&mut [u8; 32]>>::from',
     'call <hmac::Hmac<sha2::Sha256> as crypto_common::KeyInit>::new_from_slice',
     'call <hmac::Hmac<sha2::Sha256> as digest::FixedOutput>::finalize_into',
     'call <hmac::Hmac<sha2::Sha256> as digest::mac::Mac>::update',
+    'name crypto_common::KeyInit',
     'name crypto_common::KeyInit::new_from_slice',
     'name digest::FixedOutput',
     'name digest::mac::Mac',
@@ -72,6 +75,8 @@ items = [
     'call <[u8] as subtle::ConstantTimeEq>::ct_eq',
     'call <bool as core::convert::From<subtle::Choice>>::from',
     'call <subtle::Choice as core::convert::Into<bool>>::into',
+    'name subtle::ConstantTimeEq',
+    'name subtle::ConstantTimeEq::ct_eq',
     'type subtle::Choice',
 ]
 
@@ -83,11 +88,18 @@ items = [
     'bound <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as aead::AeadCore>',
     'bound <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as crypto_common::KeySizeUser>',
     'call <&[u8; 24] as core::convert::Into<&hybrid_array::Array<u8, #24>>>::into',
+    'call <&hybrid_array::Array<u8, #24> as core::convert::From<&[u8; 24]>>::from',
+    'call <&mut [u8] as core::convert::Into<inout::inout_buf::InOutBuf<u8>>>::into',
+    'call <[u8; 16] as core::convert::From<hybrid_array::Array<u8, #16>>>::from',
     'call <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as aead::AeadInOut>::encrypt_inout_detached',
     'call <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as crypto_common::KeyInit>::new_from_slice',
     'call <hybrid_array::Array<u8, #16> as core::convert::Into<[u8; 16]>>::into',
     'call <inout::inout_buf::InOutBuf<u8> as core::convert::From<&mut [u8]>>::from',
+    'name aead::AeadInOut',
+    'name chacha20poly1305::Tag',
     'name chacha20poly1305::XChaCha20Poly1305',
+    'name chacha20poly1305::XNonce',
+    'name crypto_common::KeyInit',
     'name inout::inout_buf::InOutBuf',
     'type aead::Error',
     'type chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24>',
@@ -106,10 +118,18 @@ items = [
     'bound <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as crypto_common::KeySizeUser>',
     'call <&[u8; 16] as core::convert::Into<&hybrid_array::Array<u8, #16>>>::into',
     'call <&[u8; 24] as core::convert::Into<&hybrid_array::Array<u8, #24>>>::into',
+    'call <&hybrid_array::Array<u8, #16> as core::convert::From<&[u8; 16]>>::from',
+    'call <&hybrid_array::Array<u8, #24> as core::convert::From<&[u8; 24]>>::from',
     'call <&mut [u8] as core::convert::Into<inout::inout_buf::InOutBuf<u8>>>::into',
     'call <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as aead::AeadInOut>::decrypt_inout_detached',
     'call <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as crypto_common::KeyInit>::new_from_slice',
+    'call <inout::inout_buf::InOutBuf<u8> as core::convert::From<&mut [u8]>>::from',
+    'name aead::AeadInOut',
+    'name chacha20poly1305::Tag',
     'name chacha20poly1305::XChaCha20Poly1305',
+    'name chacha20poly1305::XNonce',
+    'name crypto_common::KeyInit',
+    'name inout::inout_buf::InOutBuf',
     'type aead::Error',
     'type chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24>',
     'type crypto_common::InvalidLength',
@@ -125,6 +145,8 @@ functions = []
 items = [
     'call <[u8] as zeroize::Zeroize>::zeroize',
     'call zeroize::stack::zeroize_stack::<4096>',
+    'name zeroize::Zeroize',
+    'name zeroize::Zeroize::zeroize',
     'name zeroize::stack::zeroize_stack',
 ]
 
@@ -134,6 +156,7 @@ crate = "kexat_sys"
 functions = []
 items = [
     'call <[u8] as zeroize::Zeroize>::zeroize',
+    'name zeroize::Zeroize',
 ]
 
 [[open]]

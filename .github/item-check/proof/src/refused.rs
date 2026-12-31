@@ -260,12 +260,12 @@ mod own_implementation {
     pub struct F; impl subtle::ConstantTimeEq for F { fn ct_eq(&self, _: &Self) -> subtle::Choice { subtle::ConstantTimeEq::ct_eq(&1u8, &1u8) } }
 }
 
-// none | libc::AF_UNIX
+// none | AF_UNIX
 mod constant {
     pub fn f() -> i32 { libc::AF_UNIX }
 }
 
-// none | libc::AF_UNIX
+// none | AF_UNIX
 mod constant_in_pattern {
     pub fn f(n: i32) -> bool { matches!(n, libc::AF_UNIX) }
 }
@@ -280,12 +280,12 @@ mod built {
     pub fn f() { let _ = libc::timespec { tv_sec: 0, tv_nsec: 0 }; }
 }
 
-// none | libc::c_int|libc::pid_t
+// none | pid_t
 mod type_alias {
     pub type F = libc::pid_t;
 }
 
-// none | libc::environ|libc::vm_page_size
+// none | static libc.*vm_page_size
 mod static_item {
     pub fn f() -> bool { unsafe { libc::vm_page_size == 0 } }
 }
@@ -318,4 +318,27 @@ mod own_foreign_block {
 // comparison | u8 as core::convert::Into<subtle::Choice>|Choice as core::convert::From<u8>
 mod release_only {
     #[cfg(not(debug_assertions))] pub fn f(n: u8) -> bool { subtle::Choice::from(n).into() }
+}
+
+// none | built libc.*QOS_CLASS_DEFAULT
+mod enum_variant {
+    pub fn f() { let _ = libc::qos_class_t::QOS_CLASS_DEFAULT; }
+}
+
+// none | variant libc.*QOS_CLASS_DEFAULT
+mod enum_variant_in_pattern {
+    pub fn f(q: libc::qos_class_t) -> bool { matches!(q, libc::qos_class_t::QOS_CLASS_DEFAULT) }
+}
+
+// seal | macro typenum
+mod macro_of_a_package {
+    use chacha20poly1305::aead::array::typenum;
+    pub fn f() { typenum::assert_type_eq!(typenum::U1, typenum::U1); }
+}
+
+// seal | macro typenum
+mod macro_inside_an_own_one {
+    use chacha20poly1305::aead::array::typenum;
+    macro_rules! own { () => { typenum::assert_type_eq!(typenum::U1, typenum::U1); }; }
+    pub fn f() { own!(); }
 }
