@@ -759,10 +759,10 @@ One monorepo, one release train (ADR 0002). A Cargo workspace builds every Rust 
 
 This section states the Cargo workspace of release 0.1. Sections 3.2 to 3.4 stand as written for 0.2; this section states what 0.1 changes in the packages, their links and the place of each parser, with the record that sets it. The contents column of section 3.2 also lists features that ADR 0059 leaves out of 0.1: where a row and ADR 0059 differ, ADR 0059 holds, whether or not this section repeats the difference. Where this section names a record that is still Proposed, that part waits for its acceptance. No table here admits a third-party crate or an `unsafe` site: rules 6 and 7 of section 3.4 decide those.
 
-**Packages.** 0.1 has 21 packages, all under `crates/`: 18 libraries and four programs, with the courier package counted in both. The workspace names each member, with no glob.
+**Packages.** 0.1 has 21 packages, all under `crates/`: 18 libraries and four programs, with the courier package counted in both. The workspace names each member, with no glob. Until `kexat-crypto` exists there is one more package, `kexat-known-answers`, a crate for tests only that is in no release (ADR 0045 amendment of 2026-12-31). The numbers here do not count it.
 
 ```text
-Cargo.toml                 the 21 members by name; exclude = ["fuzz"]
+Cargo.toml                 the 21 members by name, and kexat-known-answers for as long as it exists; exclude = ["fuzz"]
 Cargo.lock
 crates/
   kexatd/                  src/main.rs: program kexatd
@@ -772,6 +772,7 @@ crates/
   kexat-types/  kexat-wire/  kexat-ipc/  kexat-parsers/  kexat-policy/  kexat-crypto/
   kexat-import/  kexat-egress/  kexat-mcp/  kexat-sys/  kexat-store/  kexat-log/
   kexat-files/  kexat-backup/  kexat-core/  kexat-ipc-server/  kexat-ipc-client/        src/lib.rs in each
+  kexat-known-answers/     tests/known_answers/: a test only, until kexat-crypto exists
 fuzz/                      a workspace and lock file of its own, outside the product graph
 ```
 
