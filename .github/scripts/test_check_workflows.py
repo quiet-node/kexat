@@ -385,11 +385,47 @@ CHECKS_JOB = (
 ).rstrip("\n")
 
 
+# Each step before the last one counts for the last: the package is checked before anything of it is unpacked, and nothing of it runs but the one library file.
+SEAL_JOB = (
+    """\
+    name: seal-check
+    needs: range
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PACKAGE: pool/main/libs/libsodium/libsodium23_1.0.18-1ubuntu0.24.04.1_amd64.deb
+      PACKAGE_SIZE: 161290
+      PACKAGE_SHA256: 74d6f8fbd65f7f71b6f4f4223bef5fb57c1c14cd4e9ce788ead2b88e8c3ee236
+      LIBRARY: usr/lib/x86_64-linux-gnu/libsodium.so.23.3.0
+    steps:
+"""
+    + FIRST_STEPS
+    + """\
+      - name: Download the package and check it
+        run: |
+          deb="$RUNNER_TEMP/libsodium.deb"
+          get() { curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 60 --max-filesize "$PACKAGE_SIZE" --output "$deb" "$1/$PACKAGE"; }
+          get https://archive.ubuntu.com/ubuntu || get https://snapshot.ubuntu.com/ubuntu/20261230T000000Z
+          test "$(stat -c %s "$deb")" = "$PACKAGE_SIZE" || { echo "::error::The package does not have its pinned size."; exit 1; }
+          printf '%s  %s\\n' "$PACKAGE_SHA256" "$deb" | sha256sum --check --strict -
+      - name: Unpack the package
+        run: dpkg-deb --extract "$RUNNER_TEMP/libsodium.deb" "$RUNNER_TEMP/libsodium"
+"""
+    + re.sub(
+        r"(?m)^        (?:if|timeout-minutes): .*\n", "",
+        CHECK_STEP.format(
+            name="Check the two seals", script="seal_known_answers.py", event="", guard="",
+            call='"$RUNNER_TEMP/libsodium/$LIBRARY" .',
+        ),
+    )
+).rstrip("\n")
+
+
 # The one required check of the branch rules. Without "if: always()" GitHub would skip it when a needed job fails, and a skipped check counts as passed.
 REQUIRED_JOB = """\
     name: required
     if: always()
-    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust]
+    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust, seal-check]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -398,7 +434,7 @@ REQUIRED_JOB = """\
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 8 and all(. == "success")' <<< "$RESULTS\""""
+          jq -e 'length == 9 and all(. == "success")' <<< "$RESULTS\""""
 
 ENV = hermetic_env()
 
@@ -787,6 +823,12 @@ class HarnessTest(unittest.TestCase):
         lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
         job = re.split(r"\n  (?=[^\s#])", lines.split("\n  packages:\n")[1])[0]
         self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), PACKAGES_JOB)
+
+    def test_the_job_of_the_seal_check_holds_these_lines_alone(self):
+        """A step more could change the library after its check, and a step less could unpack a package that nobody compared."""
+        lines = re.sub(r"(?m)^(?: {0,6}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
+        job = re.split(r"\n  (?=[^\s#])", lines.split("\n  seal-check:\n")[1])[0]
+        self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), SEAL_JOB)
 
     def test_the_settings_of_the_package_check_let_nothing_pass(self):
         """The settings files hold what ADR 0054 asks for (amendment of 2026-12-30, the package check, items 6 to 8), and no key that lets a package pass unseen."""
