@@ -39,6 +39,8 @@ impl From<DecodeError> for PayloadError {
 /// The rule that a refused write of a payload breaks. It holds no byte of the payload.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PayloadEncodeError {
+    /// The row is not of the kind of the payload.
+    WrongKind,
     /// A field has a length outside its bounds.
     FieldLength,
     /// The buffer does not have exactly as many bytes as the payload.
