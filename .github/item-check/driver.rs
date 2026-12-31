@@ -5,6 +5,7 @@ extern crate rustc_driver;
 extern crate rustc_hir;
 extern crate rustc_interface;
 extern crate rustc_middle;
+extern crate rustc_session;
 extern crate rustc_span;
 
 use std::collections::BTreeSet;
@@ -19,6 +20,7 @@ use rustc_middle::hir::nested_filter;
 use rustc_middle::thir::{self, ExprKind, visit::Visitor as ThirVisitor};
 use rustc_middle::ty::print::PrintTraitRefExt as _;
 use rustc_middle::ty::{self, Ty, TyCtxt, TypeSuperVisitable, TypeVisitable, TypeVisitor};
+use rustc_session::config::CrateType;
 use rustc_span::ExpnKind;
 use rustc_span::hygiene::LocalExpnId;
 
@@ -44,8 +46,11 @@ impl Callbacks for Record {
         for (place, kind, item, packages) in &uses.found {
             text.push_str(&format!("{place}\t{kind}\t{item}\t{packages}\n"));
         }
+        text.push_str("end\n");
         let folder = std::env::var("ITEM_CHECK_OUT").expect("ITEM_CHECK_OUT names the folder for the records");
-        std::fs::write(format!("{folder}/{name}.txt"), text).expect("the records can be written");
+        // A package can hold a library and a program of one name.
+        let kind = if tcx.crate_types().contains(&CrateType::Executable) { "bin" } else { "lib" };
+        std::fs::write(format!("{folder}/{name}.{kind}.txt"), text).expect("the records can be written");
         Compilation::Continue
     }
 }
@@ -133,8 +138,11 @@ impl<'tcx> Uses<'tcx> {
         for clause in tcx.clauses_of(id).instantiate(tcx, args).clauses {
             let Some(bound) = clause.skip_norm_wip().as_trait_clause() else { continue };
             let bound = bound.skip_binder().trait_ref;
-            let packages = self.search(bound.args).packages;
-            if (packages.is_empty() && !self.outside(bound.def_id)) || self.marker(bound.def_id) || self.own_callback(bound) { continue; }
+            let mut packages = self.search(bound.args).packages;
+            if self.outside(bound.def_id) { packages.insert(tcx.crate_name(bound.def_id.krate).to_string()); }
+            // The bound that a method has from its own trait says the same as the call.
+            let own_trait = Some(bound.def_id) == tcx.trait_of_assoc(id) && args[..].starts_with(&bound.args[..]);
+            if packages.is_empty() || own_trait || self.marker(bound.def_id) || self.own_callback(bound) { continue; }
             self.add(at, "bound", self.text(bound), &packages);
         }
         // The arguments of a function of the toolchain or of Kexat can name further outside types.
@@ -312,8 +320,10 @@ impl<'tcx> HirVisitor<'tcx> for Names<'_, 'tcx> {
     fn maybe_tcx(&mut self) -> TyCtxt<'tcx> { self.uses.tcx }
 
     fn visit_path(&mut self, path: &rustc_hir::Path<'tcx>, id: rustc_hir::HirId) {
+        let owner = id.owner.def_id;
+        let exported = self.uses.tcx.def_kind(owner) == DefKind::Use && self.uses.tcx.visibility(owner).is_public();
         if let Res::Def(_, item) = path.res {
-            self.uses.definition(id.owner.def_id, "name", item);
+            self.uses.definition(owner, if exported { "public name" } else { "name" }, item);
         }
         intravisit::walk_path(self, path);
     }

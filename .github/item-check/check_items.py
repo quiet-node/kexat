@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Compares the recorded uses of outside packages with the list of what Kexat's code may use (ADR 0045).
+
+Usage: check_items.py LIST RECORDS TARGET...
+
+LIST is the TOML file with the allowed uses, RECORDS the folder that the reader of the compiler's data (driver.rs) wrote, with one file for each TARGET, such as `kexat.bin` or `kexat_types.lib`. Everything that no row allows is printed and refused. Exit code: 0 nothing refused, 1 something refused, 2 the check could not run.
+"""
+
+import pathlib
+import re
+import sys
+import tomllib
+
+# Uses that have no row: rule 1 of the ADR refuses a listed type in a public item, and what the reader cannot read is refused.
+NEVER = {"public type", "public name", "unreadable", "assembly"}
+KINDS = NEVER | {"bound", "built", "call", "cast", "constant", "extern block", "field", "impl for", "impl of", "macro", "name", "static", "through", "type", "variant"}
+IMPORT = re.compile(r"\{use#[0-9]+\}$")
+
+
+class Unusable(Exception):
+    """The list or the records do not have the expected form."""
+
+
+def read_list(path):
+    """Returns the rows of the list and the packages that are open apart from some refused calls."""
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    rows, open_packages = data.pop("use"), data.pop("open", [])
+    if data:
+        raise Unusable(f"unknown key in the list: {sorted(data)}")
+    for row in rows:
+        if set(row) != {"name", "crate", "functions", "items"}:
+            raise Unusable(f"a row has other keys than name, crate, functions and items: {row}")
+        for item in row["items"]:
+            if not any(item.startswith(kind + " ") for kind in KINDS - NEVER):
+                raise Unusable(f"an item does not start with a kind of use that a row can allow: {item}")
+    for entry in open_packages:
+        if set(entry) != {"package", "crates", "refused"}:
+            raise Unusable(f"an open package has other keys than package, crates and refused: {entry}")
+    return rows, open_packages
+
+
+def read_records(folder, target):
+    """Yields place, kind, item and packages of each recorded use of one target, such as `kexat.bin`."""
+    path = folder / f"{target}.txt"
+    if not path.is_file():
+        raise Unusable(f"no records for {target}: the reader did not see it")
+    lines = path.read_text(encoding="utf-8").split("\n")
+    # The last line says that the reader came to its end.
+    if lines[-2:] != ["end", ""]:
+        raise Unusable(f"the records of {target} are not complete")
+    for line in lines[:-2]:
+        fields = line.split("\t")
+        if len(fields) != 4 or fields[1] not in KINDS:
+            raise Unusable(f"{target}: a record that this check does not know: {line!r}")
+        yield fields[0], fields[1], fields[2], set(fields[3].split())
+
+
+def allowed(crate, place, kind, item, packages, rows, open_packages):
+    """Says whether the list allows one use."""
+    if kind in NEVER:
+        return False
+    use = f"{kind} {item}"
+    mine = [row for row in rows if row["crate"] == crate]
+    if IMPORT.search(place) and kind == "name":
+        # An import runs nothing. What it names has to be in a row of this crate.
+        if any(use in row["items"] for row in mine):
+            return True
+    if any(place in row["functions"] and use in row["items"] for row in mine):
+        return True
+    return bool(packages) and all(
+        any(entry["package"] == package and crate in entry["crates"] and not any(re.search(pattern, item) for pattern in entry["refused"]) for entry in open_packages)
+        for package in packages
+    )
+
+
+def refused(list_path, folder, targets):
+    """Returns the uses that no row of the list allows, as (target, place, use)."""
+    rows, open_packages = read_list(list_path)
+    return [
+        (target, place, f"{kind} {item}")
+        for target in targets
+        for place, kind, item, packages in read_records(folder, target)
+        if not allowed(target.partition(".")[0], place, kind, item, packages, rows, open_packages)
+    ]
+
+
+def main(arguments):
+    if len(arguments) < 3:
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        found = refused(pathlib.Path(arguments[0]), pathlib.Path(arguments[1]), arguments[2:])
+    except (Unusable, OSError, ValueError, KeyError, TypeError, re.error) as error:
+        print(f"::error::The item check could not run: {error}")
+        return 2
+    for target, place, use in found:
+        print(f"{target}\t{place}\t{use}")
+    print(f"Item check: {len(found)} refused in {len(arguments) - 2} crates.")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

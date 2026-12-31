@@ -1,0 +1,9 @@
+# What Kexat's code may use of outside packages: item 2 of the amendment of 2026-12-27 to ADR 0045.
+# A row allows its items in its functions only. The names are those that the compiler gives, whatever an import calls them.
+use = []
+
+[[open]]
+package = "rusqlite"
+crates = ["kexat_store"]
+# Rules 5 to 7 of the same amendment.
+refused = ['\bdeserialize_read_exact\b', '\bbusy_handler\b', '\bCStr\b', '\bCString\b']

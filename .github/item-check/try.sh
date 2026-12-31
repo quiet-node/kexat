@@ -11,11 +11,10 @@ rustc "$tool" "${common[@]}" --crate-type rlib --crate-name subtle --extern hybr
 for name in use use2 use3 use4; do
   echo "== $name"
   ITEM_CHECK_OUT="$out/records" ./driver "${common[@]}" --crate-type lib --crate-name "s_$name" --extern subtle=libsubtle.rmeta "$here/standins/$name.rs" || echo "driver failed: $name"
-  cat "$out/records/s_$name.txt" || true
+  cat "$out/records/s_$name.lib.txt" || true
 done
 echo "== workspace"
-cd "$here/../.."
-export ITEM_CHECK_OUT="$out/records" RUSTC_WORKSPACE_WRAPPER="$out/driver" ITEM_CHECK_OWN="$(cargo "$tool" metadata --no-deps --format-version 1 --locked | python3 -I -c 'import json,sys; print(*[p["name"].replace("-","_") for p in json.load(sys.stdin)["packages"]])')"
-echo "own: $ITEM_CHECK_OWN"
-cargo "$tool" check --workspace --locked --target "$target" --target-dir "$out/target"
-wc -l "$out"/records/*
+cd "$here/../.."; mkdir "$out/run"; bash "$here/run.sh" "$out/run"
+echo "== refused in the stand-ins"
+mapfile -t names < <(cd "$out/records" && ls | sed "s/\.txt$//")
+python3 -I -B "$here/check_items.py" "$here/list.toml" "$out/records" "${names[@]}" | tail -n 1
