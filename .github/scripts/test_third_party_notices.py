@@ -24,24 +24,36 @@ class Notices(unittest.TestCase):
         self.package("tester", files={"LICENSE": "text of tester"})
         self.package("unrelated", files={"LICENSE": "text of unrelated"})
 
-    def package(self, name, source="registry", files=None, needs=None):
-        """Add a package to the metadata, with its files on the disk."""
+    def package(self, key, source="registry", files=None, needs=None, **fields):
+        """Add a package to the metadata, with its files on the disk. `fields` replace those of the metadata."""
         for path, text in (files or {}).items():
-            path = self.root / name / path
+            path = self.root / key / path
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
         self.metadata["packages"].append(
             {
-                "id": name,
-                "name": name,
+                "id": key,
+                "name": key,
                 "version": "1.0.0",
                 "license": "MIT",
+                "license_file": None,
                 "source": source,
-                "manifest_path": str(self.root / name / "Cargo.toml"),
+                "manifest_path": str(self.root / key / "Cargo.toml"),
+                **fields,
             }
         )
         deps = [{"pkg": pkg, "dep_kinds": [{"kind": k} for k in kinds]} for pkg, kinds in (needs or {}).items()]
-        self.metadata["resolve"]["nodes"].append({"id": name, "deps": deps})
+        self.metadata["resolve"]["nodes"].append({"id": key, "deps": deps})
+
+    def change(self, name, **fields):
+        """Replace fields of a package in the metadata."""
+        next(package for package in self.metadata["packages"] if package["id"] == name).update(fields)
+
+    def assert_refused(self, message):
+        """The script prints no notices and names the reason, not a traceback."""
+        result = self.run_script("program")
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertEqual(result.stderr, f"error: deep 1.0.0 {message}\n")
 
     def run_script(self, *programs):
         return subprocess.run(
@@ -70,11 +82,73 @@ class Notices(unittest.TestCase):
         self.metadata["workspace_members"].append("database")
         self.assertRegex(self.run_script("database").stdout, "(?s)text of SQLCipher.*public domain: SQLite ")
 
+    def test_prints_the_programs_and_the_name_version_and_licence_of_each_package(self):
+        self.change("deep", license=None, license_file="COPYING")
+        output = self.run_script("program", "other").stdout
+        self.assertTrue(output.startswith("Outside packages for program, other.\n"))
+        self.assertIn("=\nnormal 1.0.0\nLicence: MIT\n", output)
+        self.assertIn("=\ndeep 1.0.0\nLicence: see below\n", output)
+
+    def test_prints_the_versions_of_a_package_in_order(self):
+        versions = [f"1.0.{number}" for number in range(8)]
+        for version in versions:
+            self.package(f"many {version}", files={"LICENSE": "text"}, name="many", version=version)
+        self.package("versions", source=None, needs={f"many {version}": [None] for version in versions})
+        self.metadata["workspace_members"].append("versions")
+        output = self.run_script("versions").stdout
+        self.assertEqual([line[5:] for line in output.splitlines() if line.startswith("many ")], versions)
+
+    def test_prints_every_form_of_a_licence_file(self):
+        names = ["NOTICE", "COPYRIGHT", "LICENCE", "license.md", "License_1.txt", "LICENSE-APACHE-2.0"]
+        names += ["COPYING.LESSER", "LICENSE.MIT", "UNLICENSE", "MIT-LICENSE", "c/BSD-LICENCE.txt", "LICENSES/MIT.txt"]
+        self.package("forms", source=None, needs={"many": [None]})
+        self.package("many", files={name: f"text of {name}" for name in names})
+        self.metadata["workspace_members"].append("forms")
+        output = self.run_script("forms").stdout
+        for name in names:
+            with self.subTest(name):
+                self.assertIn(f"-\n{name}\n\ntext of {name}\n", output)
+
+    def test_prints_the_file_that_a_package_declares_once(self):
+        self.package("terms", source=None, needs={"declares": [None]})
+        self.package("declares", files={"LICENSE": "text a", "doc/TERMS": "text b"}, license_file="doc/TERMS")
+        self.metadata["workspace_members"].append("terms")
+        output = self.run_script("terms").stdout
+        self.assertEqual((output.count("text a"), output.count("text b")), (1, 1))
+        self.change("declares", license_file="LICENSE")
+        self.assertEqual(self.run_script("terms").stdout.count("text a"), 1)
+
     def test_refuses_a_package_without_a_licence_file(self):
         (self.root / "deep" / "COPYING").unlink()
-        result = self.run_script("program")
-        self.assertEqual((result.returncode, result.stdout), (1, ""))
-        self.assertIn("deep 1.0.0 holds no licence file", result.stderr)
+        self.assert_refused("holds no licence file")
+
+    def test_refuses_a_file_that_may_be_no_licence_text(self):
+        for name in ["license.rs", "LICENSE.rs", "src/copyright/mod.rs", "notice.png", "LICENSES/build.py"]:
+            with self.subTest(name):
+                path = self.root / "deep" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("fn main() {}")
+                self.assert_refused(f"holds {name}: licence text or not?")
+                path.unlink()
+
+    def test_refuses_an_empty_licence_file(self):
+        (self.root / "deep" / "LICENSE").write_text(" \n")
+        self.assert_refused("holds LICENSE without text")
+
+    def test_refuses_a_link_and_a_declared_file_outside_the_package(self):
+        (self.root / "outside").mkdir()
+        (self.root / "outside" / "TERMS").write_text("private")
+        for name, target in {"LICENSE": "outside/TERMS", "LICENSES": "outside", "LICENCE": "missing"}.items():
+            with self.subTest(name):
+                link = self.root / "deep" / name
+                link.symlink_to(self.root / target)
+                self.assert_refused(f"holds {name}, which is no file of the package")
+                link.unlink()
+        (self.root / "deep" / "doc").symlink_to(self.root / "outside")
+        for name in ["../outside/TERMS", "doc/TERMS", str(self.root / "outside" / "TERMS"), "missing"]:
+            with self.subTest(name):
+                self.change("deep", license_file=name)
+                self.assert_refused(f"holds {name}, which is no file of the package")
 
     def test_refuses_an_unknown_program_and_no_program(self):
         self.assertIn("no package of the workspace: normal", self.run_script("normal").stderr)
