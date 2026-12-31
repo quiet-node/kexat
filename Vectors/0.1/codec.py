@@ -99,11 +99,12 @@ class U64:
     """An unsigned integer of 8 bytes, big-endian (rules 5 and 6)."""
 
     minimum: int = 0
+    maximum: int = U64_MAX
 
     def check(self, value: Any) -> None:
-        """Refuse a value outside the width or under the minimum."""
+        """Refuse a value outside the width or the range."""
         _check_unsigned(value, U64_MAX)
-        if value < self.minimum:
+        if not self.minimum <= value <= self.maximum:
             raise Refused("out_of_range")
 
     def pack(self, value: int) -> bytes:
@@ -522,9 +523,12 @@ class Document:
 
     NOTE = "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret."
 
-    def __init__(self, name: str, sources: list[str], checks: dict[str, str] | None = None) -> None:
+    def __init__(
+        self, name: str, sources: list[str], checks: dict[str, str] | None = None, text_form: bool = True
+    ) -> None:
         """Start the file `name`.json, made from the named sections, with the checks that only it uses."""
         self.name = name
+        self._text_form = text_form
         self._sources = sources
         self._checks = CHECKS | (checks or {})
         self._vectors: list[dict[str, Any]] = []
@@ -566,11 +570,11 @@ class Document:
         self._not_made.append({"name": name, "reason": reason})
 
     def files(self) -> dict[str, bytes]:
-        """Return the content of the JSON file and of its plain text form by file name."""
-        return {
-            f"{self.name}.json": self.text().encode(),
-            f"{self.name}.txt": plain_text(self.name, self._vectors + self._refusals).encode(),
-        }
+        """Return the content of the JSON file and, where there is one, of its plain text form by file name."""
+        made = {f"{self.name}.json": self.text().encode()}
+        if self._text_form:
+            made[f"{self.name}.txt"] = plain_text(self.name, self._vectors + self._refusals).encode()
+        return made
 
     def text(self) -> str:
         """Return the whole file as JSON text."""

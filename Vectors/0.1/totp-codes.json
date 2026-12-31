@@ -3,6 +3,7 @@
  "sources": [
   "ADR 0045, amendment of 2026-12-22 (TOTP for 0.1), items 2, 4 and 9, and its corrections of the same date",
   "ADR 0045, amendment of 2026-12-22 (byte layout of the TOTP seed record), item 5",
+  "ADR 0045, amendment of 2026-12-30 (the clock range of a TOTP code)",
   "RFC 2202 section 3, RFC 4226 appendix D and RFC 6238 appendix B. The values of RFC 6238 for SHA-256 and SHA-512 use the seed repeated to 32 and 64 bytes (erratum 2866), not the 20 bytes that its text names.",
   "Implementation of the other codes: this program, over hmac and hashlib of CPython, first run with 3.14.4."
  ],
@@ -614,18 +615,6 @@
    "code": "709006"
   },
   {
-   "name": "step boundary, 30 seconds, time 0",
-   "inputs": {
-    "algorithm": 1,
-    "digits": 6,
-    "period": 30,
-    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
-    "time": 0
-   },
-   "bytes": "0000000000000000",
-   "code": "650423"
-  },
-  {
    "name": "step boundary, 30 seconds, time 29",
    "inputs": {
     "algorithm": 1,
@@ -720,14 +709,62 @@
    },
    "bytes": "0000000100000000",
    "code": "200921"
+  },
+  {
+   "name": "the first second of the clock, 30 seconds",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 0
+   },
+   "bytes": "0000000000000000",
+   "code": "650423"
+  },
+  {
+   "name": "the first second of the clock, 60 seconds",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 6,
+    "period": 60,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 0
+   },
+   "bytes": "0000000000000000",
+   "code": "650423"
+  },
+  {
+   "name": "the last second of the clock, 2^64 - 1, 30 seconds",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 6,
+    "period": 30,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 18446744073709551615
+   },
+   "bytes": "0888888888888888",
+   "code": "896666"
+  },
+  {
+   "name": "the last second of the clock, 2^64 - 1, 60 seconds",
+   "inputs": {
+    "algorithm": 1,
+    "digits": 6,
+    "period": 60,
+    "seed": "4142434445464748494a4b4c4d4e4f5051525354",
+    "time": 18446744073709551615
+   },
+   "bytes": "0444444444444444",
+   "code": "969669"
   }
  ],
  "refusals": [],
  "checks": {},
  "not_made": [
   {
-   "name": "a code, or a refusal, at the greatest clock values such as 2^64 - 1",
-   "reason": "It waits for a text that gives the range of the clock (ADR 0045, TOTP amendment, item 5)."
+   "name": "clock_error for a reading one second before 1970 and for a reading that failed",
+   "reason": "They are tests of the core with a test clock, not vectors (ADR 0045, amendment of 2026-12-30)."
   }
  ]
 }
