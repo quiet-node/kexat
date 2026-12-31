@@ -2,13 +2,13 @@
 //! `0.1/` from the text of ADR 0013 and ADR 0016, and an independent library made the sealed bytes of
 //! `known-answers/seals.json`.
 
-use kexat_types::{ItemId, VaultId, VersionId};
+use kexat_types::{ItemId, KEY_LENGTH, MasterKey, VaultId, VersionId};
 use sha2::{Digest, Sha256};
 
 use crate::seal::{AssociatedData, StoredForm, seal_with_nonce};
 use crate::{
-    KEY_LENGTH, MAX_PLAINTEXT_LENGTH, MasterKey, OpenError, SEAL_OVERHEAD, SealError, ValueKey,
-    ValuePlace, VaultKey, derive_key, open_value, plaintext_part, seal_value,
+    MAX_PLAINTEXT_LENGTH, OpenError, SEAL_OVERHEAD, SealError, ValueKey, ValuePlace, VaultKey,
+    derive_key, open_value, plaintext_part, seal_value,
 };
 
 const KEYS: &str = include_str!("../../../Vectors/0.1/key-schedule.txt");
@@ -36,14 +36,13 @@ fn lines(file: &str) -> impl Iterator<Item = &str> {
     file.lines().filter(|line| !line.starts_with('#'))
 }
 
-/// The key that a name in the file stands for. `None` for the keys of the recovery key, which are
-/// not in this crate yet.
+/// The key that a name in the file stands for. `None` for the anchor key and the keys of the recovery
+/// key, which are not in this crate yet.
 fn vault_key(name: &str) -> Option<VaultKey> {
     match name {
         "k_db" => Some(VaultKey::Database),
         "k_val" => Some(VaultKey::Value),
-        "k_anchor" => Some(VaultKey::Anchor),
-        "backup_identity_seed" | "k_auth" | "k_bk" => None,
+        "k_anchor" | "backup_identity_seed" | "k_auth" | "k_bk" => None,
         _ => panic!("the file names a key that this test does not know: {name}"),
     }
 }
@@ -101,7 +100,7 @@ fn every_key_is_that_of_the_vectors() {
             others += 1;
         }
     }
-    assert_eq!((labels, keys, others), (3, 6, 10));
+    assert_eq!((labels, keys, others), (2, 4, 13));
 }
 
 /// A changed master key, vault id or purpose gives another key.
@@ -113,7 +112,6 @@ fn every_input_counts() {
     assert_ne!(key, derived(&[8; KEY_LENGTH], vault_id(1), VaultKey::Value));
     assert_ne!(key, derived(&master_key, vault_id(2), VaultKey::Value));
     assert_ne!(key, derived(&master_key, vault_id(1), VaultKey::Database));
-    assert_ne!(key, derived(&master_key, vault_id(1), VaultKey::Anchor));
 }
 
 const KEY: [u8; KEY_LENGTH] = [7; KEY_LENGTH];
@@ -128,8 +126,9 @@ fn place(vault_id: [u8; 16], item_id: [u8; 16], version_id: [u8; 16]) -> Option<
 
 /// The place that finished associated data names.
 fn place_in(associated_data: &[u8]) -> ValuePlace {
-    let id = |start: usize| associated_data[start..start + 16].try_into().unwrap();
-    let place = place(id(16), id(32), id(48)).unwrap();
+    let mut parts = associated_data.chunks(16).skip(1);
+    let mut id = || parts.next().unwrap().try_into().unwrap();
+    let place = place(id(), id(), id()).unwrap();
     assert_eq!(AssociatedData::new(&place, 2).0, associated_data);
     place
 }
@@ -144,7 +143,8 @@ fn sealed(case: &str, field: &str) -> Option<Vec<u8>> {
 }
 
 fn buffer_with(plaintext: &[u8]) -> Vec<u8> {
-    let mut buffer = vec![0; plaintext.len() + SEAL_OVERHEAD];
+    let mut buffer = vec![0; SEAL_OVERHEAD];
+    buffer.extend(plaintext);
     plaintext_part(&mut buffer)
         .unwrap()
         .copy_from_slice(plaintext);

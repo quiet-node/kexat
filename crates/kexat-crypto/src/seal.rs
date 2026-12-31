@@ -1,8 +1,8 @@
 use chacha20poly1305::aead::inout::InOutBuf;
 use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305};
-use kexat_types::{BorrowedSecret, ItemId, VaultId, VersionId};
+use kexat_types::{BorrowedSecret, ItemId, KEY_LENGTH, VaultId, VersionId};
 
-use crate::KEY_LENGTH;
+use crate::random::fill_random;
 use crate::stack::run_and_wipe;
 
 /// The longest plaintext of a sealed value (ADR 0013).
@@ -23,7 +23,7 @@ const LABEL: &[u8] = b"item-payload/v1\0";
 
 /// The key that seals the values of a vault (K_val), in memory that the caller locks and wipes.
 ///
-/// It cannot be printed or copied, as [`MasterKey`](crate::MasterKey).
+/// It cannot be printed or copied, as [`MasterKey`](kexat_types::MasterKey).
 pub struct ValueKey<'a>(&'a [u8; KEY_LENGTH]);
 
 impl<'a> ValueKey<'a> {
@@ -138,7 +138,7 @@ pub fn plaintext_part(buffer: &mut [u8]) -> Result<&mut [u8], SealError> {
 ///
 /// [`SealError`] when the buffer has a wrong length or the system gives no random bytes.
 pub fn seal_value(key: &ValueKey, place: &ValuePlace, buffer: &mut [u8]) -> Result<(), SealError> {
-    seal_with_nonce(key, place, buffer, |nonce| getrandom::fill(nonce))
+    seal_with_nonce(key, place, buffer, |nonce| fill_random(nonce))
 }
 
 /// Seals with the nonce that `fill_nonce` writes. Only a test passes other bytes than random ones.
