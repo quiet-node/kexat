@@ -7,7 +7,7 @@ For each seal input in `value-seal.json`, `kval-wrap.json` and `canary-item.json
 - `stored`: the format byte, the nonce, the ciphertext and the tag. A form of more than 1024 bytes is given by its `size` and its `sha256`.
 - `refused_changes`: how many changed inputs libsodium refused. The field of the same name at the top of the file says which changes these are.
 
-Every key, nonce and plaintext is made up. Several cases use one key with one nonce, so that they are easy to compare. A real seal draws a new random nonce each time (ADR 0013).
+Every key and nonce is made up, and so is every plaintext except that of the good canary. That one is the fixed payload that every vault has (ADR 0051). It is public and no secret. Several cases use one key with one nonce, so that they are easy to compare. A real seal draws a new random nonce each time (ADR 0013).
 
 `draft-xchacha-03.json` gives, in hexadecimal and as the draft prints them:
 
