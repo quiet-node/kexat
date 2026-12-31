@@ -70,6 +70,8 @@ Package check (ADR 0054, amendment of 2026-12-30, the package check). The `packa
 ```bash
 python3 -I .github/scripts/check_allowlist.py
 cargo tree --workspace --locked --prefix none --format "{p} [{f}]" | python3 -I .github/scripts/check_allowlist.py build
+cargo tree --package <member> --locked --prefix none --edges no-dev --format "{p} [{f}]" | python3 -I .github/scripts/check_allowlist.py build
+cargo tree --package <member> --locked --prefix none --format "{p} [{f}]" | python3 -I .github/scripts/check_allowlist.py build
 export CARGO="$(rustup which cargo)"
 cargo-deny --workspace --manifest-path Cargo.toml --config deny.toml --locked check -D index-failure
 cargo-vet vet --manifest-path Cargo.toml --locked --store-path supply-chain

@@ -52,8 +52,8 @@ The script `check_allowlist.py` reads these tables (ADR 0054, amendment of 2026-
 | `rsqlite-vfs` | 0.2.0 | `353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7` | no | File access for `sqlite-wasm-rs` for WebAssembly, for which Kexat is not built | MIT | none; the package holds no licence text | `sqlite-wasm-rs` |
 | `sqlite-wasm-rs` | 0.7.0 | `041d3b724dec5e8a8d664028967a027b9a02b304101e83f4db79af17efc8d860` | no | SQLite for WebAssembly, for which Kexat is not built | MIT | `blessing` (source and headers of SQLite) | `libsqlite3-sys` |
 | `syn` | 3.0.10 | `4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79` | no | Error types or macros for `rsqlite-vfs` for WebAssembly, for which Kexat is not built | MIT OR Apache-2.0 | none | `thiserror-impl` |
-| `thiserror` | 2.0.21 | `09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e` | no | Error types or macros for `rsqlite-vfs` for WebAssembly, for which Kexat is not built | MIT OR Apache-2.0 | none | `rsqlite-vfs` |
 | `thiserror-impl` | 2.0.21 | `fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524` | no | Error types or macros for `rsqlite-vfs` for WebAssembly, for which Kexat is not built | MIT OR Apache-2.0 | none | `thiserror` |
+| `thiserror` | 2.0.21 | `09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e` | no | Error types or macros for `rsqlite-vfs` for WebAssembly, for which Kexat is not built | MIT OR Apache-2.0 | none | `rsqlite-vfs` |
 | `unicode-ident` | 1.0.27 | `a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563` | no | Error types or macros for `rsqlite-vfs` for WebAssembly, for which Kexat is not built | (MIT OR Apache-2.0) AND Unicode-3.0 | none | `proc-macro2`, `syn` |
 
 ## Test only (fuzz)

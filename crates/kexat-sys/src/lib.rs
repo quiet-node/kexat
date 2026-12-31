@@ -1,4 +1,4 @@
-//! Throwaway proof: the real private-file check and start of SQLCipher beside a stand-in for the secret buffer, which neither locks nor wipes. Holds made-up values only.
+//! Throwaway proof: the private-file check and the start of SQLCipher beside the secret buffer. Holds made-up values only.
 
 mod private_file;
 mod secret;

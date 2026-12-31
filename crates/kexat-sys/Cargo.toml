@@ -9,7 +9,9 @@ sqlite = ["dep:rusqlite"]
 sqlite-start-seam = ["sqlite"]
 
 [dependencies]
+libc = { version = "=0.2.191", default-features = false }
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled-sqlcipher"], optional = true }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 
 # The lint table of the real manifest.
 [lints.rust]
