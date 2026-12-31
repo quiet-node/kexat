@@ -1,0 +1,2112 @@
+{
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
+ "sources": [
+  "ADR 0015, amendment of 2026-12-22 (byte layouts), item 6 with its note of 2026-12-30",
+  "ADR 0015, Security and operational implications (the members of a snapshot in their order)",
+  "POSIX.1-2024, pax, ustar Interchange Format (the checksum)"
+ ],
+ "vectors": [
+  {
+   "name": "archive with manifest.json",
+   "inputs": {
+    "members": {
+     "manifest.json": "7b226d6164652d7570223a226a736f6e227d",
+     "manifest.hmac": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+     "vault.sqlite": "6d6164652d75702064617461626173652c206d6164652d75702064617461626173652c20"
+    }
+   },
+   "pad_size": 1043968,
+   "bytes": {
+    "rule": "The bytes of the parts.",
+    "size": 1048576,
+    "sha256": "53b7ccf2a1c1950c0d482d94c6643035a6c9d89983b10d527282613f516e7663"
+   },
+   "kind": "manifest",
+   "parts": [
+    {
+     "bytes": "6d616e69666573742e6a736f6e",
+     "zeros": 87
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030323200303030303030303030303000303131363730002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 168
+    },
+    {
+     "bytes": "7b226d6164652d7570223a226a736f6e227d",
+     "zeros": 494
+    },
+    {
+     "bytes": "6d616e69666573742e686d6163",
+     "zeros": 87
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030343000303030303030303030303000303131363237002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 168
+    },
+    {
+     "bytes": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+     "zeros": 480
+    },
+    {
+     "bytes": "7661756c742e73716c697465",
+     "zeros": 88
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030343400303030303030303030303000303131353531002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 168
+    },
+    {
+     "bytes": "6d6164652d75702064617461626173652c206d6164652d75702064617461626173652c20",
+     "zeros": 476
+    },
+    {
+     "bytes": "706164",
+     "zeros": 97
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303337363730303000303030303030303030303000303037373031002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 1045160
+    }
+   ]
+  },
+  {
+   "name": "archive with delta.json",
+   "inputs": {
+    "members": {
+     "delta.json": "7b226d6164652d7570223a226a736f6e227d",
+     "delta.hmac": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+     "delta.sqlite": "6d6164652d75702064617461626173652c206d6164652d75702064617461626173652c20"
+    }
+   },
+   "pad_size": 60928,
+   "bytes": {
+    "rule": "The bytes of the parts.",
+    "size": 65536,
+    "sha256": "2f70156a76e1c0642dd1cdb54937be8b3f0b23edf01bb422d8e2e6e227d31b26"
+   },
+   "kind": "delta",
+   "parts": [
+    {
+     "bytes": "64656c74612e6a736f6e",
+     "zeros": 90
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030323200303030303030303030303000303131313533002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 168
+    },
+    {
+     "bytes": "7b226d6164652d7570223a226a736f6e227d",
+     "zeros": 494
+    },
+    {
+     "bytes": "64656c74612e686d6163",
+     "zeros": 90
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030343000303030303030303030303000303131313132002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 168
+    },
+    {
+     "bytes": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+     "zeros": 480
+    },
+    {
+     "bytes": "64656c74612e73716c697465",
+     "zeros": 88
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030343400303030303030303030303000303131353037002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 168
+    },
+    {
+     "bytes": "6d6164652d75702064617461626173652c206d6164652d75702064617461626173652c20",
+     "zeros": 476
+    },
+    {
+     "bytes": "706164",
+     "zeros": 97
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303031363730303000303030303030303030303000303037363730002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 62120
+    }
+   ]
+  },
+  {
+   "name": "archive with segment.json",
+   "inputs": {
+    "members": {
+     "segment.json": "7b226d6164652d7570223a226a736f6e227d",
+     "segment.hmac": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+     "segment.sqlite": "6d6164652d75702064617461626173652c206d6164652d75702064617461626173652c20"
+    }
+   },
+   "pad_size": 1043968,
+   "bytes": {
+    "rule": "The bytes of the parts.",
+    "size": 1048576,
+    "sha256": "3de3f4c6d250dc4449ad7fe9ccb76cc3a04f3cf5fae850159ff2b93caa43c795"
+   },
+   "kind": "segment",
+   "parts": [
+    {
+     "bytes": "7365676d656e742e6a736f6e",
+     "zeros": 88
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030323200303030303030303030303000303131353234002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 168
+    },
+    {
+     "bytes": "7b226d6164652d7570223a226a736f6e227d",
+     "zeros": 494
+    },
+    {
+     "bytes": "7365676d656e742e686d6163",
+     "zeros": 88
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030343000303030303030303030303000303131343633002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 168
+    },
+    {
+     "bytes": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+     "zeros": 480
+    },
+    {
+     "bytes": "7365676d656e742e73716c697465",
+     "zeros": 86
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030343400303030303030303030303000303132303630002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 168
+    },
+    {
+     "bytes": "6d6164652d75702064617461626173652c206d6164652d75702064617461626173652c20",
+     "zeros": 476
+    },
+    {
+     "bytes": "706164",
+     "zeros": 97
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303337363730303000303030303030303030303000303037373031002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 1045160
+    }
+   ]
+  },
+  {
+   "name": "size of pad in a change delta: the first three members end on the boundary",
+   "inputs": {
+    "member_sizes": [
+     1,
+     32,
+     62976
+    ]
+   },
+   "pad_size": 64000,
+   "bytes": {
+    "rule": "The bytes of the parts.",
+    "size": 131072,
+    "sha256": "e5de28e229fa1b12337c2f8dced3314d01114f352860142d019b5ccc57f1b17c"
+   },
+   "kind": "delta",
+   "parts": [
+    {
+     "bytes": "64656c74612e6a736f6e",
+     "zeros": 90
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030303100303030303030303030303000303131313530002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 168
+    },
+    {
+     "bytes": "78",
+     "zeros": 511
+    },
+    {
+     "bytes": "64656c74612e686d6163",
+     "zeros": 90
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030343000303030303030303030303000303131313132002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 168
+    },
+    {
+     "bytes": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+     "zeros": 480
+    },
+    {
+     "bytes": "64656c74612e73716c697465",
+     "zeros": 88
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303031373330303000303030303030303030303000303131353132002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 63144
+    },
+    {
+     "bytes": "706164",
+     "zeros": 97
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303031373530303000303030303030303030303000303037363637002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 65192
+    }
+   ]
+  },
+  {
+   "name": "size of pad in a change delta: pad has size 0",
+   "inputs": {
+    "member_sizes": [
+     1,
+     32,
+     61440
+    ]
+   },
+   "pad_size": 0,
+   "bytes": {
+    "rule": "The bytes of the parts.",
+    "size": 65536,
+    "sha256": "c7719c0e5db3e4f37d4bc9b9dd3b72f272fddaaf9112f37a4231239603cb2772"
+   },
+   "kind": "delta",
+   "parts": [
+    {
+     "bytes": "64656c74612e6a736f6e",
+     "zeros": 90
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030303100303030303030303030303000303131313530002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 168
+    },
+    {
+     "bytes": "78",
+     "zeros": 511
+    },
+    {
+     "bytes": "64656c74612e686d6163",
+     "zeros": 90
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030343000303030303030303030303000303131313132002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 168
+    },
+    {
+     "bytes": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+     "zeros": 480
+    },
+    {
+     "bytes": "64656c74612e73716c697465",
+     "zeros": 88
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303031373030303000303030303030303030303000303131353037002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 61608
+    },
+    {
+     "bytes": "706164",
+     "zeros": 97
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030303000303030303030303030303000303037363532002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 1192
+    }
+   ]
+  },
+  {
+   "name": "size of pad in a change delta: pad has size 0, last record of the database filled by one byte less",
+   "inputs": {
+    "member_sizes": [
+     1,
+     32,
+     61439
+    ]
+   },
+   "pad_size": 0,
+   "bytes": {
+    "rule": "The bytes of the parts.",
+    "size": 65536,
+    "sha256": "25bb0616edf4e886debe9d8ca1ff460faf747344321f4a139b3b2e60b499aac1"
+   },
+   "kind": "delta",
+   "parts": [
+    {
+     "bytes": "64656c74612e6a736f6e",
+     "zeros": 90
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030303100303030303030303030303000303131313530002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 168
+    },
+    {
+     "bytes": "78",
+     "zeros": 511
+    },
+    {
+     "bytes": "64656c74612e686d6163",
+     "zeros": 90
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030343000303030303030303030303000303131313132002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 168
+    },
+    {
+     "bytes": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+     "zeros": 480
+    },
+    {
+     "bytes": "64656c74612e73716c697465",
+     "zeros": 88
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303031363737373700303030303030303030303000303131353432002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 61608
+    },
+    {
+     "bytes": "706164",
+     "zeros": 97
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030303000303030303030303030303000303037363532002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 1192
+    }
+   ]
+  },
+  {
+   "name": "size of pad in a change delta: one byte more than for size 0",
+   "inputs": {
+    "member_sizes": [
+     1,
+     32,
+     61441
+    ]
+   },
+   "pad_size": 65024,
+   "bytes": {
+    "rule": "The bytes of the parts.",
+    "size": 131072,
+    "sha256": "2a6cc915bec6b97b0ecd59850e48fa48a4d84ac8a96e4e085f00f22d3e35e9a2"
+   },
+   "kind": "delta",
+   "parts": [
+    {
+     "bytes": "64656c74612e6a736f6e",
+     "zeros": 90
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030303100303030303030303030303000303131313530002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 168
+    },
+    {
+     "bytes": "78",
+     "zeros": 511
+    },
+    {
+     "bytes": "64656c74612e686d6163",
+     "zeros": 90
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303030303030343000303030303030303030303000303131313132002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 168
+    },
+    {
+     "bytes": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+     "zeros": 480
+    },
+    {
+     "bytes": "64656c74612e73716c697465",
+     "zeros": 88
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303031373030303100303030303030303030303000303131353130002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 62120
+    },
+    {
+     "bytes": "706164",
+     "zeros": 97
+    },
+    {
+     "bytes": "303030303630300030303030303030003030303030303000303030303031373730303000303030303030303030303000303037363731002030",
+     "zeros": 100
+    },
+    {
+     "bytes": "7573746172003030",
+     "zeros": 64
+    },
+    {
+     "bytes": "303030303030300030303030303030",
+     "zeros": 66216
+    }
+   ]
+  }
+ ],
+ "refusals": [
+  {
+   "name": "first header, changed: size",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 134,
+      "bytes": "30"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "86f9c1f0c53277f60d2082621e2574560f185cc8bee06d58150681d36e3752a4"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed: checksum",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 153,
+      "bytes": "30"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "93ca7ef20448d3d0abaaa19edd170befca824ee834e0461653d08265f2ecfd23"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed: the space after the checksum",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 155,
+      "bytes": "00"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "73cc7aada5aebe18f4c3ebb9ad04dd49b861800c7bcdbad8a92be0c7bd0131f0"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: name",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 0,
+      "bytes": "65"
+     },
+     {
+      "offset": 153,
+      "bytes": "34"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "2fc7daafe084b7514e674217c695dd78af8dd68a656495909ed44b6292870209"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: the byte after the name",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 10,
+      "bytes": "78"
+     },
+     {
+      "offset": 151,
+      "bytes": "3334"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "81b78dd58b41eed37622b25babf17e8b3ef72cb42a0f23fa26987d2fcefb769f"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: mode",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 104,
+      "bytes": "37"
+     },
+     {
+      "offset": 153,
+      "bytes": "34"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "34cab5089106e2f1bbcdbe9310ec17dfdda631d3dfd0a6414859b5119783a5d2"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: uid",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 114,
+      "bytes": "31"
+     },
+     {
+      "offset": 153,
+      "bytes": "34"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "97d96423e3eb32b29300b2ba1423be07d4e37102f2b59c6bd1d08c316ea823f7"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: gid",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 122,
+      "bytes": "31"
+     },
+     {
+      "offset": 153,
+      "bytes": "34"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "c4f6a88cbc05acb9424b96da11ba11ef396cf49181e97bbaea902ff2990cabac"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: size, not octal",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 134,
+      "bytes": "39"
+     },
+     {
+      "offset": 152,
+      "bytes": "3632"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "0a44d187c04804c5ceaecf1145aa3c5cbd039aa02328205bbe721f50358c3694"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: size, a space for its first zero",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 124,
+      "bytes": "20"
+     },
+     {
+      "offset": 152,
+      "bytes": "33"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "d5b8a5d9b1570d8a9b5c07e5cb93dac6a8d665943eba847f1e2f32daf35bd871"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: the byte after the size",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 135,
+      "bytes": "20"
+     },
+     {
+      "offset": 151,
+      "bytes": "3231"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "6d8cff89da3c52e54a440778a0600c07f445a5499e3cdb6d52602acc7f8806cf"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: mtime",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 146,
+      "bytes": "31"
+     },
+     {
+      "offset": 153,
+      "bytes": "34"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "55b6e5dd66335419b77b2f6f096b6ec5240d8166462437739976cc113d02a2c8"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: typeflag",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 152,
+      "bytes": "3630"
+     },
+     {
+      "offset": 156,
+      "bytes": "35"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "9fa0e5e99d6002331aa727454808d93717e47588c8d123ecb69c949f7764182c"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: linkname",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 151,
+      "bytes": "3334"
+     },
+     {
+      "offset": 157,
+      "bytes": "78"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "e91c153ec0b1b78cbd6897348f2bf6baccb111888d872edea0bce245a8f886c0"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: magic",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 152,
+      "bytes": "31"
+     },
+     {
+      "offset": 257,
+      "bytes": "55"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "793cb33736a6322efd7c17a719fc1c6b61226e7f8b221af21c17d88a801b6d04"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: the NUL after the magic",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 151,
+      "bytes": "3231"
+     },
+     {
+      "offset": 262,
+      "bytes": "20"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "beaf16d679d35a9955325980cb4bcecb169fb49a1d4a3c341fab196aaf2a6d6c"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: version",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 153,
+      "bytes": "34"
+     },
+     {
+      "offset": 264,
+      "bytes": "31"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "477ae3dd5740290ed91a78a48f0c2ec675463aefe685cdaa12eef29588c28119"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: uname",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 151,
+      "bytes": "333335"
+     },
+     {
+      "offset": 265,
+      "bytes": "72"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "178f1eea6c96bff7efd0df173bc01148a45e528eecf58589f8d9d4428cb9a37b"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: gname",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 151,
+      "bytes": "333432"
+     },
+     {
+      "offset": 297,
+      "bytes": "77"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "dfc639e40c887395528c57bcf02c662f337d37276ad9ac0deab425b82d583a49"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: devmajor",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 153,
+      "bytes": "34"
+     },
+     {
+      "offset": 335,
+      "bytes": "31"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "9e7efeedd4718a46a52e870826b8259d4685ae316f67069af51b8d10de0cc729"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: devminor",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 153,
+      "bytes": "34"
+     },
+     {
+      "offset": 343,
+      "bytes": "31"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "a15aeb995b67e68e1e164bb6f1eefde6e9fc18816248c946c98a7930246efbfd"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: prefix",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 151,
+      "bytes": "3334"
+     },
+     {
+      "offset": 345,
+      "bytes": "78"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "bd0384b66b72577bf262a52e3fbeeb4f0de5bc969d686031f11b479b4b63ec4b"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "first header, changed with a right checksum: the last byte",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 151,
+      "bytes": "3334"
+     },
+     {
+      "offset": 511,
+      "bytes": "78"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "f68ed9d2bbaa446234fdbc641bd758b8837ef8458ec9f5870a60c9046dde23d0"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "a byte other than zero in the fill of member 1",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 530,
+      "bytes": "78"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "e74a4c94e02d4dba12f260496d2692b58d9861a08cfc3c9c9adbd90eca2c9171"
+   },
+   "refused_by": "not_zero"
+  },
+  {
+   "name": "another last byte in the fill of member 1",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 1023,
+      "bytes": "78"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "34524a68bba25663edbc9ab3c6f1d71c4906b76a04a966ff88b49f919ed51d03"
+   },
+   "refused_by": "not_zero"
+  },
+  {
+   "name": "header 2, changed with a right checksum: devminor",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 1177,
+      "bytes": "33"
+     },
+     {
+      "offset": 1367,
+      "bytes": "31"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "b4db77711dca9d23d855f9b6218fc28d8ecaf96b802452c36d6b3f55206aeb54"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "a byte other than zero in the fill of member 2",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 1568,
+      "bytes": "78"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "87eb62a34d83e4156bdb470604d96a32a4340ead38603f8ed7f812fe07331ace"
+   },
+   "refused_by": "not_zero"
+  },
+  {
+   "name": "another last byte in the fill of member 2",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 2047,
+      "bytes": "78"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "e5329b5fc1baf7afef7561de5a6fe4adf2755cd528f5dfbd49857aca7cc42c4f"
+   },
+   "refused_by": "not_zero"
+  },
+  {
+   "name": "header 3, changed with a right checksum: devminor",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 2200,
+      "bytes": "3130"
+     },
+     {
+      "offset": 2391,
+      "bytes": "31"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "cf45e7128335e36c33dbb405630cb7608a4435acd4156122899ff747c1b4869f"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "a byte other than zero in the fill of member 3",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 2596,
+      "bytes": "78"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "dd7e0d2d9165b30c69727b2aab1213d98603db9f716d0549d41d138a841f7a57"
+   },
+   "refused_by": "not_zero"
+  },
+  {
+   "name": "another last byte in the fill of member 3",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 3071,
+      "bytes": "78"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "983931cce381fd1f9e4d4ceaa573995b5ec215374637de762342c63ea3714e2c"
+   },
+   "refused_by": "not_zero"
+  },
+  {
+   "name": "header 4, changed with a right checksum: devminor",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 3225,
+      "bytes": "31"
+     },
+     {
+      "offset": 3415,
+      "bytes": "31"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "bbe0082e71eb333bff361e92466578df667e5733ba3e671518a5db5578a87ebf"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "a byte other than zero in pad",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 64511,
+      "bytes": "78"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "07ce99f8031ecf39e9d618e756be789cab1658bf04824c50a7054791bf1a3dc5"
+   },
+   "refused_by": "not_zero"
+  },
+  {
+   "name": "a byte other than zero in the end records",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 65535,
+      "bytes": "78"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "daecbb121308d0103888b24bc3787130df60521f40df3ddad55a05d822803552"
+   },
+   "refused_by": "end_records"
+  },
+  {
+   "name": "a byte after the end records",
+   "inputs": {
+    "kind": "delta",
+    "parts": [
+     {
+      "bytes": "64656c74612e6a736f6e",
+      "zeros": 90
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030323200303030303030303030303000303131313533002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "7b226d6164652d7570223a226a736f6e227d",
+      "zeros": 494
+     },
+     {
+      "bytes": "64656c74612e686d6163",
+      "zeros": 90
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030343000303030303030303030303000303131313132002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "zeros": 480
+     },
+     {
+      "bytes": "64656c74612e73716c697465",
+      "zeros": 88
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030343400303030303030303030303000303131353037002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "6d6164652d75702064617461626173652c206d6164652d75702064617461626173652c20",
+      "zeros": 476
+     },
+     {
+      "bytes": "706164",
+      "zeros": 97
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303031363730303000303030303030303030303000303037363730002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 62121
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65537,
+    "sha256": "66cc1131999b2b6236b66b32dedf5a901e01d6546b98f9d08a0faea337482a27"
+   },
+   "refused_by": "end_records"
+  },
+  {
+   "name": "one end record",
+   "inputs": {
+    "kind": "delta",
+    "parts": [
+     {
+      "bytes": "64656c74612e6a736f6e",
+      "zeros": 90
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030323200303030303030303030303000303131313533002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "7b226d6164652d7570223a226a736f6e227d",
+      "zeros": 494
+     },
+     {
+      "bytes": "64656c74612e686d6163",
+      "zeros": 90
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030343000303030303030303030303000303131313132002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "zeros": 480
+     },
+     {
+      "bytes": "64656c74612e73716c697465",
+      "zeros": 88
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030343400303030303030303030303000303131353037002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "6d6164652d75702064617461626173652c206d6164652d75702064617461626173652c20",
+      "zeros": 476
+     },
+     {
+      "bytes": "706164",
+      "zeros": 97
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303031363730303000303030303030303030303000303037363730002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 61608
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65024,
+    "sha256": "72bef1c972f0ed0cee871707d2766a0f453ad58f27647c7791cf5e69acce7370"
+   },
+   "refused_by": "end_records"
+  },
+  {
+   "name": "cut inside pad",
+   "inputs": {
+    "kind": "delta",
+    "parts": [
+     {
+      "bytes": "64656c74612e6a736f6e",
+      "zeros": 90
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030323200303030303030303030303000303131313533002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "7b226d6164652d7570223a226a736f6e227d",
+      "zeros": 494
+     },
+     {
+      "bytes": "64656c74612e686d6163",
+      "zeros": 90
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030343000303030303030303030303000303131313132002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "zeros": 480
+     },
+     {
+      "bytes": "64656c74612e73716c697465",
+      "zeros": 88
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030343400303030303030303030303000303131353037002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "6d6164652d75702064617461626173652c206d6164652d75702064617461626173652c20",
+      "zeros": 476
+     },
+     {
+      "bytes": "706164",
+      "zeros": 97
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303031363730303000303030303030303030303000303037363730002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 1704
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 5120,
+    "sha256": "3cabf165dee22fa32c59d1372da2f8d43bbbf4db92a643fc91a5d6329150840f"
+   },
+   "refused_by": "past_the_end"
+  },
+  {
+   "name": "an empty input",
+   "inputs": {
+    "kind": "delta",
+    "parts": []
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+   },
+   "refused_by": "header"
+  },
+  {
+   "name": "a fifth member",
+   "inputs": {
+    "kind": "delta",
+    "parts": [
+     {
+      "bytes": "64656c74612e6a736f6e",
+      "zeros": 90
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030323200303030303030303030303000303131313533002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "7b226d6164652d7570223a226a736f6e227d",
+      "zeros": 494
+     },
+     {
+      "bytes": "64656c74612e686d6163",
+      "zeros": 90
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030343000303030303030303030303000303131313132002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "zeros": 480
+     },
+     {
+      "bytes": "64656c74612e73716c697465",
+      "zeros": 88
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030343400303030303030303030303000303131353037002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "6d6164652d75702064617461626173652c206d6164652d75702064617461626173652c20",
+      "zeros": 476
+     },
+     {
+      "bytes": "706164",
+      "zeros": 97
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303031363730303000303030303030303030303000303037363730002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 61096
+     },
+     {
+      "bytes": "6d6f7265",
+      "zeros": 96
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030303100303030303030303030303000303130303531002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "78",
+      "zeros": 1535
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 66560,
+    "sha256": "d861fd57a2919922dd46b271b41ae927e3ea818f789d595771b8918ddff97c3c"
+   },
+   "refused_by": "end_records"
+  },
+  {
+   "name": "pad one record too long",
+   "inputs": {
+    "kind": "delta",
+    "parts": [
+     {
+      "bytes": "64656c74612e6a736f6e",
+      "zeros": 90
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030323200303030303030303030303000303131313533002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "7b226d6164652d7570223a226a736f6e227d",
+      "zeros": 494
+     },
+     {
+      "bytes": "64656c74612e686d6163",
+      "zeros": 90
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030343000303030303030303030303000303131313132002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "zeros": 480
+     },
+     {
+      "bytes": "64656c74612e73716c697465",
+      "zeros": 88
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030343400303030303030303030303000303131353037002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "6d6164652d75702064617461626173652c206d6164652d75702064617461626173652c20",
+      "zeros": 476
+     },
+     {
+      "bytes": "706164",
+      "zeros": 97
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303031373030303000303030303030303030303000303037363632002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 62632
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 66048,
+    "sha256": "ae6b1670725cdfe6b7574dce07af74a031ba90a0d51ecdf497d61ee2f28de116"
+   },
+   "refused_by": "pad_size"
+  },
+  {
+   "name": "pad one record too short",
+   "inputs": {
+    "kind": "delta",
+    "parts": [
+     {
+      "bytes": "64656c74612e6a736f6e",
+      "zeros": 90
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030323200303030303030303030303000303131313533002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "7b226d6164652d7570223a226a736f6e227d",
+      "zeros": 494
+     },
+     {
+      "bytes": "64656c74612e686d6163",
+      "zeros": 90
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030343000303030303030303030303000303131313132002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "zeros": 480
+     },
+     {
+      "bytes": "64656c74612e73716c697465",
+      "zeros": 88
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030343400303030303030303030303000303131353037002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "6d6164652d75702064617461626173652c206d6164652d75702064617461626173652c20",
+      "zeros": 476
+     },
+     {
+      "bytes": "706164",
+      "zeros": 97
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303031363630303000303030303030303030303000303037363637002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 61608
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65024,
+    "sha256": "b0e3f41567f4e74a1acf13999b7be98c29dafad3a92a24c96a9526ef1daf8f7f"
+   },
+   "refused_by": "pad_size"
+  },
+  {
+   "name": "pad one whole unit too long",
+   "inputs": {
+    "kind": "delta",
+    "parts": [
+     {
+      "bytes": "64656c74612e6a736f6e",
+      "zeros": 90
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030323200303030303030303030303000303131313533002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "7b226d6164652d7570223a226a736f6e227d",
+      "zeros": 494
+     },
+     {
+      "bytes": "64656c74612e686d6163",
+      "zeros": 90
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030343000303030303030303030303000303131313132002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+      "zeros": 480
+     },
+     {
+      "bytes": "64656c74612e73716c697465",
+      "zeros": 88
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303030303030343400303030303030303030303000303131353037002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 168
+     },
+     {
+      "bytes": "6d6164652d75702064617461626173652c206d6164652d75702064617461626173652c20",
+      "zeros": 476
+     },
+     {
+      "bytes": "706164",
+      "zeros": 97
+     },
+     {
+      "bytes": "303030303630300030303030303030003030303030303000303030303033363730303000303030303030303030303000303037363732002030",
+      "zeros": 100
+     },
+     {
+      "bytes": "7573746172003030",
+      "zeros": 64
+     },
+     {
+      "bytes": "303030303030300030303030303030",
+      "zeros": 127656
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 131072,
+    "sha256": "8f1839e5c48549fc7329ed7892d4822b2b7b5ebd6faa4af59c75f09893c89857"
+   },
+   "refused_by": "pad_size"
+  },
+  {
+   "name": "a size that runs past the end of the archive",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 124,
+      "bytes": "3737373737373737373737"
+     },
+     {
+      "offset": 151,
+      "bytes": "323634"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "44840186a9c2096151ccf473cc7aa2211a5cef008173ec8d1ac37c16fc8c2df9"
+   },
+   "refused_by": "past_the_end"
+  },
+  {
+   "name": "the first two members in the other order",
+   "inputs": {
+    "as_in_vector": "archive with delta.json",
+    "changed": [
+     {
+      "offset": 6,
+      "bytes": "686d6163"
+     },
+     {
+      "offset": 133,
+      "bytes": "3430"
+     },
+     {
+      "offset": 152,
+      "bytes": "3132"
+     },
+     {
+      "offset": 512,
+      "bytes": "60616263"
+     },
+     {
+      "offset": 518,
+      "bytes": "666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f"
+     },
+     {
+      "offset": 1030,
+      "bytes": "6a736f6e"
+     },
+     {
+      "offset": 1157,
+      "bytes": "3232"
+     },
+     {
+      "offset": 1176,
+      "bytes": "3533"
+     },
+     {
+      "offset": 1536,
+      "bytes": "7b226d61"
+     },
+     {
+      "offset": 1542,
+      "bytes": "2d7570223a226a736f6e227d0000000000000000000000000000"
+     }
+    ]
+   },
+   "bytes": {
+    "rule": "The bytes of the archive that the inputs describe.",
+    "size": 65536,
+    "sha256": "2e46e3f910e8e6f2cd4be0b34ac20d05ed6768248fe94fc6ccca7aa76e241dd8"
+   },
+   "refused_by": "header"
+  }
+ ],
+ "checks": {
+  "header": "The 512 bytes of a header are not those of the expected name and the size.",
+  "past_the_end": "A member runs past the end of the archive.",
+  "pad_size": "pad has another size than the rule gives.",
+  "not_zero": "pad or the fill of a member holds a byte other than zero.",
+  "end_records": "pad is not followed by exactly 1,024 zero bytes."
+ },
+ "not_made": []
+}

@@ -27,7 +27,7 @@ fn optional(cell: &str) -> Option<Vec<u8>> {
     (cell != "-").then(|| unhex(cell))
 }
 
-/// Checks one line.
+/// Checks one line. A failure names the case and prints no payload.
 fn check(line: &str) -> Kind {
     let columns: Vec<&str> = line.split('\t').collect();
     let [
@@ -44,54 +44,56 @@ fn check(line: &str) -> Kind {
         case,
     ] = columns[..]
     else {
-        panic!("not eleven columns: {line}");
+        panic!("a line with {} columns, not eleven", columns.len());
     };
     if row != "3" {
-        // No row has the type 9. In the row of an API key, nothing is read as a login.
-        assert!(["1", "9"].contains(&row), "{line}");
+        // `RecordKind` has no canary, the type 9. In the row of an API key nothing is read as a login,
+        // and no field after the kind is looked at.
+        assert!(["1", "9"].contains(&row), "{case}");
         if row == "1" && bytes != "-" {
             let bytes = unhex(bytes);
+            let error = match bytes[..] {
+                [] | [1] => PayloadError::Field(DecodeError::UnexpectedEnd),
+                [1, _, ..] => PayloadError::WrongKind,
+                _ => PayloadError::UnknownVersion,
+            };
             let read = LoginPayload::decode(RecordKind::ApiKey, &BorrowedSecret::new(&bytes));
-            assert!(read.is_err(), "{line}");
+            assert_eq!(read.err(), Some(error), "{case}");
         }
         return Kind::OtherRow;
     }
     if bytes == "-" {
         // A `LoginPayload` has no kind and no seed.
-        assert!(["item_type", "other_row_type"].contains(&result), "{line}");
-        assert_ne!(kind, "3", "{line}");
+        assert!(["item_type", "other_row_type"].contains(&result), "{case}");
+        assert_ne!(kind, "3", "{case}");
         return Kind::Unwritable;
     }
     let bytes = unhex(bytes);
     let read = LoginPayload::decode(RecordKind::Login, &BorrowedSecret::new(&bytes));
     let error = match result {
         "ok" => {
-            assert_eq!((version, kind, value), ("1", "3", "?"), "{line}");
+            assert_eq!((version, kind, value), ("1", "3", "?"), "{case}");
             let (password, username) = (optional(password), optional(username));
             if let Some(seed) = optional(seed) {
-                assert!(bytes.ends_with(&seed), "{line}");
-                assert_eq!(read.err(), Some(PayloadError::HasSeed), "{line}");
+                assert!(bytes.ends_with(&seed), "{case}");
+                assert_eq!(read.err(), Some(PayloadError::HasSeed), "{case}");
                 return Kind::WithSeed;
             }
             let read = read.ok().unwrap();
-            assert_eq!(read.name.as_bytes(), unhex(name), "{line}");
-            assert_eq!(
-                read.password.as_ref().map(|it| it.expose()),
-                password.as_deref(),
-                "{line}"
-            );
-            assert_eq!(
-                read.username.map(str::as_bytes),
-                username.as_deref(),
-                "{line}"
+            assert!(read.name.as_bytes() == unhex(name), "{case}");
+            let read_password = read.password.as_ref().map(|it| it.expose());
+            assert!(read_password == password.as_deref(), "{case}");
+            assert!(
+                read.username.map(str::as_bytes) == username.as_deref(),
+                "{case}"
             );
             let mut written = vec![0; read.encoded_length().unwrap()];
             read.encode(&mut written).unwrap();
-            assert_eq!(written, bytes, "{line}");
+            assert!(written == bytes, "{case}");
             return Kind::Accepted;
         }
         "seed_record_form" => {
-            assert_eq!(read.err(), Some(PayloadError::HasSeed), "{line}");
+            assert_eq!(read.err(), Some(PayloadError::HasSeed), "{case}");
             return Kind::WithSeed;
         }
         "payload_version" => PayloadError::UnknownVersion,
@@ -103,7 +105,7 @@ fn check(line: &str) -> Kind {
         "not_utf8" => PayloadError::Field(DecodeError::InvalidText),
         "bad_presence_byte" => PayloadError::Field(DecodeError::InvalidPresence),
         "trailing_bytes" => PayloadError::Field(DecodeError::TrailingBytes),
-        _ => panic!("a result that this test does not know: {line}"),
+        _ => panic!("a result that this test does not know: {result}"),
     };
     assert_eq!(read.err(), Some(error), "{case}");
     Kind::Refused

@@ -68,13 +68,13 @@ pub enum PayloadEncodeError {
 /// }
 /// ```
 pub struct LoginPayload<'a> {
-    /// The name that the owner gave the login. The layout allows an empty one, so whoever saves a
-    /// login refuses it.
+    /// The name that the owner gave the login. The layout allows an empty one. Whether it may be
+    /// saved is a rule of saving (ADR 0051).
     pub name: &'a str,
     /// The password.
     pub password: Option<BorrowedSecret<'a>>,
-    /// The username. The layout keeps an empty one apart from none, so whoever saves a login stores
-    /// an empty one as `None` (ADR 0051).
+    /// The username. The layout keeps an empty one apart from none. Which of the two is saved is a
+    /// rule of saving (ADR 0051).
     pub username: Option<&'a str>,
 }
 
@@ -268,8 +268,8 @@ mod tests {
                 assert_eq!(decoded(&changed).err(), Some(error));
             }
         }
-        // The payload of a login in the row of an API key, and the other way round.
-        for kind in [1, 3] {
+        // The payload of a login, and that of an API key, in the row of an API key.
+        for kind in [3, 1] {
             let mut bytes = bytes.clone();
             bytes[1] = kind;
             let read = LoginPayload::decode(RecordKind::ApiKey, &BorrowedSecret::new(&bytes));
@@ -278,10 +278,28 @@ mod tests {
     }
 
     #[test]
-    fn a_text_is_checked_before_the_next_field_is_read() {
-        let bytes = b"\x01\x03\0\0\0\x01\xff\x01\0\0\0\x05";
-        let error = PayloadError::Field(DecodeError::InvalidText);
-        assert_eq!(decoded(bytes).err(), Some(error));
+    fn the_first_wrong_field_gives_the_error() {
+        let cut_short = PayloadError::Field(DecodeError::UnexpectedEnd);
+        for row in [RecordKind::Login, RecordKind::ApiKey] {
+            for (bytes, error) in [
+                (&b""[..], cut_short),
+                (b"\x02", PayloadError::UnknownVersion),
+                (b"\x02\x09", PayloadError::UnknownVersion),
+                (b"\x01", cut_short),
+                (b"\x01\x09", PayloadError::WrongKind),
+            ] {
+                let read = LoginPayload::decode(row, &BorrowedSecret::new(bytes));
+                assert_eq!(read.err(), Some(error));
+            }
+        }
+        // A text that is not UTF-8, with a wrong field after it: first the name, then the username.
+        for bytes in [
+            &b"\x01\x03\0\0\0\x01\xff\x01\0\0\0\x05"[..],
+            b"\x01\x03\0\0\0\0\0\x01\0\0\0\x01\xff\x02",
+        ] {
+            let error = PayloadError::Field(DecodeError::InvalidText);
+            assert_eq!(decoded(bytes).err(), Some(error));
+        }
     }
 
     #[test]
