@@ -1,7 +1,9 @@
 use zeroize::zeroize_stack;
 
-/// How many bytes of the stack are wiped. The depth that the packages reach is not measured yet
-/// (#557). A thread that calls this crate needs a stack that is larger than this.
+/// How many bytes of the stack are wiped. The deepest computation uses 1920 bytes in the machine code
+/// for the Mac, 1024 of them assumed for a function of the system. Measure again when a package or
+/// the release profile changes (#557). A thread that calls this crate needs a stack that is larger
+/// than this.
 const WIPED_BYTES: usize = 16 * 1024;
 
 /// Runs a computation on secrets, then wipes the stack that it used, where the packages leave copies
