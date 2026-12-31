@@ -8,7 +8,7 @@ mod folder;
 mod tables;
 
 pub use folder::{OpenVault, create, open};
-pub use tables::{CreatedBy, NewVersion, Origin, Store, StoredVersion, VaultRow};
+pub use tables::{CreatedBy, NewRecord, NextVersion, Origin, Store, StoredVersion, VaultRow};
 
 /// Why the store refused. No variant holds a path, an SQL text or a byte of a file. The numbers of
 /// the state reasons are those of ADR 0060.
@@ -25,6 +25,10 @@ pub enum StoreError {
     /// The database does not open with the key of the key file, or it is damaged (state reason 5).
     /// SQLCipher cannot tell these two apart.
     Damaged,
+    /// The database is intact and has a format that this build does not know (state reason 10).
+    UnknownFormat,
+    /// The record has another current version than the caller expects. Nothing is saved.
+    Conflict,
     /// SQLCipher is not the build that Kexat expects (state reason 11). Final for the process.
     Guard,
     /// SQLCipher did not start (state reason 13). Final for the process.

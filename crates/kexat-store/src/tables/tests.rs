@@ -60,20 +60,41 @@ fn item(n: u8) -> ItemId {
 }
 
 /// A valid new record whose two identifiers are made of the byte `n`.
-fn record(n: u8) -> NewVersion<'static> {
-    NewVersion {
+fn record(n: u8) -> NewRecord<'static> {
+    NewRecord {
         item_id: item(n),
         version_id: VersionId::from_bytes([n; 16]).unwrap(),
         kind: RecordKind::ApiKey,
         name: "made-up name",
         created_by: CreatedBy::Agent,
+        place_host: None,
+        created_at: 1_800_000_000,
         origin: Origin::AgentTyped,
         key_epoch: KeyEpoch::FIRST,
         sealed: &[0x11; 41],
     }
 }
 
-fn assert_stored(store: &Store, new: &NewVersion<'_>) {
+/// A valid next version of the record `n` after the version `expected`. The identifier of the
+/// version is made of the byte `version`.
+fn next(n: u8, expected: u64, version: u8) -> NextVersion<'static> {
+    NextVersion {
+        item_id: item(n),
+        expected: number(expected),
+        version_id: VersionId::from_bytes([version; 16]).unwrap(),
+        name: "another made-up name",
+        created_at: 1_800_000_100,
+        origin: Origin::VaultGenerated,
+        key_epoch: KeyEpoch::FIRST,
+        sealed: &[0x33; 42],
+    }
+}
+
+fn number(n: u64) -> VersionNumber {
+    VersionNumber::new(n).unwrap()
+}
+
+fn assert_stored(store: &Store, new: &NewRecord<'_>) {
     let stored = store.current(new.item_id).unwrap().unwrap();
     assert_eq!(stored.item_id, new.item_id);
     assert_eq!(stored.version_id, new.version_id);
@@ -82,13 +103,16 @@ fn assert_stored(store: &Store, new: &NewVersion<'_>) {
     assert_eq!(stored.number, VersionNumber::FIRST);
     assert_eq!(stored.key_epoch, new.key_epoch);
     assert_eq!(stored.created_by, new.created_by);
+    assert_eq!(stored.place_host.as_deref(), new.place_host);
+    assert!(!stored.deleted);
+    assert_eq!(stored.created_at, new.created_at);
     assert_eq!(stored.origin, new.origin);
     assert!(stored.sealed == new.sealed);
 }
 
 /// The first bytes of the identifiers that `list` gives, and whether more follow.
 fn listed(store: &Store, after: Option<ItemId>, limit: u32) -> (Vec<u8>, bool) {
-    let (records, more) = store.list(after, limit).unwrap();
+    let (records, more) = store.list(after, limit, false).unwrap();
     let ids = records.iter().map(|record| record.item_id.as_bytes()[0]);
     (ids.collect(), more)
 }
@@ -131,14 +155,18 @@ fn insert(n: u8, field: &str, value: &str) -> String {
     let kind = pick("kind", "1");
     let name = pick("name", "'made-up name'");
     let created_by = pick("created_by", "2");
+    let place_host = pick("place_host", "NULL");
+    let deleted = pick("deleted", "0");
     let number = pick("number", "1");
+    let created_at = pick("created_at", "1800000000");
     let key_epoch = pick("key_epoch", "1");
     let origin = pick("origin", "2");
     let sealed = pick("sealed", &blob(0x11, 41));
     format!(
-        "INSERT INTO item VALUES ({id}, {kind}, {name}, {created_by}, {version_id});
+        "INSERT INTO item
+        VALUES ({id}, {kind}, {name}, {created_by}, {place_host}, {deleted}, {version_id});
         INSERT INTO item_version
-        VALUES ({version_id}, {id}, {number}, {key_epoch}, {origin}, {sealed})"
+        VALUES ({version_id}, {id}, {number}, {created_at}, {key_epoch}, {origin}, {sealed})"
     )
 }
 
@@ -148,8 +176,11 @@ fn a_saved_record_is_the_same_after_a_new_open() {
     let mut store = place.create();
     let longest_name = "n".repeat(256);
     let longest_value = vec![0x22; 1_048_617];
+    let longest_host = "h".repeat(253);
     let mut records = [record(1), record(2), record(3), record(4)];
     records[0].kind = RecordKind::Login;
+    records[0].place_host = Some(&longest_host);
+    records[1].created_at = i64::MAX.unsigned_abs();
     records[0].created_by = CreatedBy::Owner;
     records[0].origin = Origin::Owner;
     records[1].name = &longest_name;
@@ -216,6 +247,106 @@ fn a_list_comes_in_pages_in_the_order_of_the_identifiers() {
 }
 
 #[test]
+fn a_change_adds_a_version_and_keeps_the_earlier_ones() {
+    let place = Place::new();
+    let mut store = place.create();
+    store.add(&record(1)).unwrap();
+    store.add(&record(2)).unwrap();
+    assert_eq!(store.append(&next(1, 1, 11)), Ok(number(2)));
+    store.close().unwrap();
+
+    let store = place.open().unwrap();
+    let current = store.current(item(1)).unwrap().unwrap();
+    assert_eq!(current.number, number(2));
+    assert_eq!(current.name, "another made-up name");
+    assert_eq!(current.created_at, 1_800_000_100);
+    assert_eq!(current.origin, Origin::VaultGenerated);
+    assert_eq!(current.created_by, CreatedBy::Agent);
+    assert!(current.sealed == [0x33; 42]);
+    // The first version has its value and its time, and the name is that of the record.
+    let first = store.version(item(1), number(1)).unwrap().unwrap();
+    assert_eq!(first.version_id, record(1).version_id);
+    assert_eq!(first.name, "another made-up name");
+    assert_eq!(first.created_at, record(1).created_at);
+    assert!(first.sealed == record(1).sealed);
+    assert!(store.version(item(1), number(3)).unwrap().is_none());
+    assert!(store.version(item(3), number(1)).unwrap().is_none());
+    assert_stored(&store, &record(2));
+}
+
+#[test]
+fn the_versions_come_in_pages_in_rising_order() {
+    let place = Place::new();
+    let mut store = place.create();
+    store.add(&record(1)).unwrap();
+    store.add(&record(2)).unwrap();
+    for n in 1..=3 {
+        let version = u8::try_from(n).unwrap() | 0x10;
+        store.append(&next(1, n, version)).unwrap();
+    }
+    let (first, later) = (1_800_000_000, 1_800_000_100);
+    assert_eq!(
+        store.versions(item(1), None, 2),
+        Ok((vec![(number(1), first), (number(2), later)], true))
+    );
+    assert_eq!(
+        store.versions(item(1), Some(number(2)), 2),
+        Ok((vec![(number(3), later), (number(4), later)], false))
+    );
+    assert_eq!(
+        store.versions(item(1), Some(number(4)), 2),
+        Ok((vec![], false))
+    );
+    assert_eq!(store.versions(item(3), None, 2), Ok((vec![], false)));
+}
+
+#[test]
+fn a_deleted_record_keeps_its_versions_and_comes_back() {
+    let place = Place::new();
+    let mut store = place.create();
+    store.add(&record(1)).unwrap();
+    store.add(&record(2)).unwrap();
+    assert_eq!(store.delete(item(1), number(1)), Ok(()));
+    store.close().unwrap();
+
+    let mut store = place.open().unwrap();
+    assert_eq!(listed(&store, None, 9), (vec![2], false));
+    let (deleted, more) = store.list(None, 9, true).unwrap();
+    assert!(!more && deleted.len() == 1);
+    assert_eq!(deleted[0].item_id, item(1));
+    let current = store.current(item(1)).unwrap().unwrap();
+    assert!(current.deleted && current.sealed == record(1).sealed);
+    assert_eq!(store.append(&next(1, 1, 11)), Ok(number(2)));
+    assert_eq!(listed(&store, None, 9), (vec![1, 2], false));
+    assert!(!store.current(item(1)).unwrap().unwrap().deleted);
+    assert!(store.version(item(1), number(1)).unwrap().is_some());
+}
+
+#[test]
+fn a_change_with_another_number_saves_nothing() {
+    let place = Place::new();
+    let mut store = place.create();
+    store.add(&record(1)).unwrap();
+    store.append(&next(1, 1, 11)).unwrap();
+    for (n, expected) in [(1, 1), (1, 3), (2, 1)] {
+        let refused = store.append(&next(n, expected, 12));
+        assert_eq!(refused, Err(StoreError::Conflict));
+        let refused = store.delete(item(n), number(expected));
+        assert_eq!(refused, Err(StoreError::Conflict));
+    }
+    // The change of the record is taken back when the version is refused.
+    let taken = store.append(&next(1, 2, 11));
+    assert_eq!(taken, Err(StoreError::Storage));
+    let (versions, _) = store.versions(item(1), None, 9).unwrap();
+    assert_eq!(versions.len(), 2);
+    assert_eq!(store.current(item(1)).unwrap().unwrap().number, number(2));
+
+    store.delete(item(1), number(2)).unwrap();
+    let again = store.delete(item(1), number(2));
+    assert_eq!(again, Err(StoreError::Conflict));
+}
+
+#[test]
 fn a_refused_record_leaves_nothing() {
     let place = Place::new();
     let mut store = place.create();
@@ -223,32 +354,46 @@ fn a_refused_record_leaves_nothing() {
     let long_name = "n".repeat(257);
     let long_value = vec![0x22; 1_048_618];
     let refused = [
-        NewVersion {
+        NewRecord {
             version_id: record(1).version_id,
             ..record(2)
         },
-        NewVersion {
+        NewRecord {
             item_id: item(1),
             ..record(2)
         },
-        NewVersion {
+        NewRecord {
             name: "",
             ..record(2)
         },
-        NewVersion {
+        NewRecord {
             name: &long_name,
             ..record(2)
         },
-        NewVersion {
+        NewRecord {
             sealed: &[0x22; 40],
             ..record(2)
         },
-        NewVersion {
+        NewRecord {
             sealed: &long_value,
             ..record(2)
         },
-        NewVersion {
+        NewRecord {
             key_epoch: KeyEpoch::new(i64::MAX.unsigned_abs().wrapping_add(1)).unwrap(),
+            ..record(2)
+        },
+        NewRecord {
+            created_at: u64::MAX,
+            ..record(2)
+        },
+        // Only a login has a website.
+        NewRecord {
+            place_host: Some("made-up.example"),
+            ..record(2)
+        },
+        NewRecord {
+            kind: RecordKind::Login,
+            place_host: Some(""),
             ..record(2)
         },
     ];
@@ -269,7 +414,8 @@ fn a_failed_commit_is_an_error_and_leaves_the_old_state() {
     let mut store = place.create();
     store.add(&record(1)).unwrap();
     let id = blob(2, 16);
-    let without_version = format!("INSERT INTO item VALUES ({id}, 1, 'made-up name', 2, {id})");
+    let without_version =
+        format!("INSERT INTO item VALUES ({id}, 1, 'made-up name', 2, NULL, 0, {id})");
     // An empty message: the statement itself passed.
     assert_eq!(run(&mut store, &without_version), Err(String::new()));
     drop(store);
@@ -286,7 +432,7 @@ fn a_write_without_room_is_an_error_and_leaves_the_old_state() {
     // SQLite raises the limit to the pages that the file has.
     set(&store, "PRAGMA max_page_count = 1");
     let value = vec![0x22; 1_048_617];
-    let large = NewVersion {
+    let large = NewRecord {
         sealed: &value,
         ..record(2)
     };
@@ -309,7 +455,9 @@ fn the_tables_accept_the_last_valid_values() {
         ("name", format!("'{}'", "\u{e9}".repeat(128))),
         ("created_by", "1".to_owned()),
         ("created_by", "3".to_owned()),
+        ("deleted", "1".to_owned()),
         ("number", "1".to_owned()),
+        ("created_at", "0".to_owned()),
         ("key_epoch", "1".to_owned()),
         ("origin", "1".to_owned()),
         ("origin", "4".to_owned()),
@@ -327,6 +475,7 @@ fn the_tables_refuse_every_value_outside_its_rule() {
     let place = Place::new();
     let mut store = place.create();
     let name_rule = "CHECK constraint failed: length(CAST(name AS BLOB)) BETWEEN 1 AND 256";
+    let place_rule = "CHECK constraint failed: place_host IS NULL         OR (kind = 3 AND length(CAST(place_host AS BLOB)) BETWEEN 1 AND 253)";
     let sealed_rule = "CHECK constraint failed: length(sealed) BETWEEN 41 AND 1048617";
     let refused = [
         (
@@ -388,6 +537,17 @@ fn the_tables_refuse_every_value_outside_its_rule() {
             "4".to_owned(),
             "CHECK constraint failed: created_by IN (1, 2, 3)",
         ),
+        ("place_host", "'made-up.example'".to_owned(), place_rule),
+        (
+            "deleted",
+            "2".to_owned(),
+            "CHECK constraint failed: deleted IN (0, 1)",
+        ),
+        (
+            "created_at",
+            "-1".to_owned(),
+            "CHECK constraint failed: created_at >= 0",
+        ),
         (
             "number",
             "0".to_owned(),
@@ -431,8 +591,9 @@ fn the_tables_refuse_every_value_outside_its_rule() {
         (blob(1, 16), blob(1, 17), "length(item_id) = 16"),
     ] {
         let sealed = blob(0x11, 41);
-        let sql =
-            format!("INSERT INTO item_version VALUES ({version_id}, {item_id}, 1, 1, 1, {sealed})");
+        let sql = format!(
+            "INSERT INTO item_version VALUES ({version_id}, {item_id}, 1, 0, 1, 1, {sealed})"
+        );
         assert_eq!(
             run(&mut store, &sql),
             Err(format!("CHECK constraint failed: {reason}"))
@@ -446,7 +607,7 @@ fn a_version_needs_its_record() {
     let place = Place::new();
     let mut store = place.create();
     let (id, sealed) = (blob(1, 16), blob(0x11, 41));
-    let sql = format!("INSERT INTO item_version VALUES ({id}, {id}, 1, 1, 1, {sealed})");
+    let sql = format!("INSERT INTO item_version VALUES ({id}, {id}, 1, 0, 1, 1, {sealed})");
     assert_eq!(
         run(&mut store, &sql),
         Err("FOREIGN KEY constraint failed".to_owned())
@@ -462,26 +623,31 @@ fn a_stored_row_cannot_be_replaced_changed_or_deleted() {
     let version = |start: &str, version_id: &str, number: u8, end: &str| {
         format!(
             "{start} INTO item_version
-            VALUES ({version_id}, {one}, {number}, 1, 1, {sealed}) {end}"
+            VALUES ({version_id}, {one}, {number}, 0, 1, 1, {sealed}) {end}"
         )
     };
     let refused = [
         (
-            format!("INSERT INTO item VALUES ({one}, 3, 'other', 1, {one})"),
+            format!("INSERT INTO item VALUES ({one}, 3, 'other', 1, NULL, 0, {one})"),
             "item exists",
         ),
         (
-            format!("INSERT OR REPLACE INTO item VALUES ({one}, 3, 'other', 1, {one})"),
+            format!("INSERT OR REPLACE INTO item VALUES ({one}, 3, 'other', 1, NULL, 0, {one})"),
             "item exists",
         ),
         (
-            format!("INSERT OR IGNORE INTO item VALUES ({one}, 3, 'other', 1, {one})"),
+            format!("INSERT OR IGNORE INTO item VALUES ({one}, 3, 'other', 1, NULL, 0, {one})"),
             "item exists",
         ),
         (format!("UPDATE item SET id = {two}"), "item is fixed"),
         ("UPDATE item SET kind = 3".to_owned(), "item is fixed"),
         (
             "UPDATE OR REPLACE item SET kind = 3".to_owned(),
+            "item is fixed",
+        ),
+        ("UPDATE item SET created_by = 1".to_owned(), "item is fixed"),
+        (
+            "UPDATE item SET place_host = NULL".to_owned(),
             "item is fixed",
         ),
         ("DELETE FROM item".to_owned(), "item stays"),
@@ -595,6 +761,10 @@ fn a_wrong_record_is_damage() {
         ("name", "CAST(x'ff' AS TEXT)".to_owned()),
         ("created_by", "0".to_owned()),
         ("created_by", "4".to_owned()),
+        ("place_host", "'made-up.example'".to_owned()),
+        ("deleted", "2".to_owned()),
+        ("deleted", "-1".to_owned()),
+        ("created_at", "-1".to_owned()),
         ("number", "0".to_owned()),
         ("number", "-1".to_owned()),
         ("key_epoch", "0".to_owned()),
@@ -612,7 +782,7 @@ fn a_wrong_record_is_damage() {
             "{field}"
         );
     }
-    assert_eq!(store.list(None, 1).err(), Some(StoreError::Damaged));
+    assert_eq!(store.list(None, 1, false).err(), Some(StoreError::Damaged));
 }
 
 #[test]
@@ -622,7 +792,11 @@ fn a_wrong_record_identifier_is_damage() {
         let mut store = place.create();
         allow_wrong_rows(&store);
         assert_eq!(run(&mut store, &insert(1, "id", &id)), Ok(()));
-        assert_eq!(store.list(None, 1).err(), Some(StoreError::Damaged), "{id}");
+        assert_eq!(
+            store.list(None, 1, false).err(),
+            Some(StoreError::Damaged),
+            "{id}"
+        );
     }
 }
 
@@ -634,7 +808,7 @@ fn a_record_without_its_own_current_version_is_damage() {
     // The version of another record: the tables accept it, the read does not.
     let id = blob(2, 16);
     let foreign = format!(
-        "INSERT INTO item VALUES ({id}, 1, 'made-up name', 2, {})",
+        "INSERT INTO item VALUES ({id}, 1, 'made-up name', 2, NULL, 0, {})",
         blob(1, 16)
     );
     assert_eq!(run(&mut store, &foreign), Ok(()));
@@ -642,7 +816,7 @@ fn a_record_without_its_own_current_version_is_damage() {
 
     allow_wrong_rows(&store);
     let id = blob(3, 16);
-    let missing = format!("INSERT INTO item VALUES ({id}, 1, 'made-up name', 2, {id})");
+    let missing = format!("INSERT INTO item VALUES ({id}, 1, 'made-up name', 2, NULL, 0, {id})");
     assert_eq!(run(&mut store, &missing), Ok(()));
     assert_eq!(store.current(item(3)).err(), Some(StoreError::Damaged));
     assert_eq!(store.list(None, 9).err(), Some(StoreError::Damaged));
@@ -675,6 +849,46 @@ fn another_schema_is_damage() {
         assert_eq!(run(&mut store, sql), Ok(()), "{sql}");
         store.close().unwrap();
         assert_eq!(place.open().err(), Some(StoreError::Damaged), "{sql}");
+    }
+}
+
+#[test]
+fn a_database_of_another_format_is_told_apart_from_damage() {
+    let new_table = |version: &str| {
+        format!(
+            "DROP TABLE vault; CREATE TABLE vault (schema_version);
+            INSERT INTO vault VALUES ({version})"
+        )
+    };
+    for (version, reason) in [
+        ("2", StoreError::UnknownFormat),
+        // The number of this build with other tables.
+        ("1", StoreError::Damaged),
+        ("'2'", StoreError::Damaged),
+        ("2), (2", StoreError::Damaged),
+    ] {
+        let place = Place::new();
+        let mut store = place.create();
+        assert_eq!(run(&mut store, &new_table(version)), Ok(()), "{version}");
+        store.close().unwrap();
+        assert_eq!(place.open().err(), Some(reason), "{version}");
+    }
+}
+
+#[test]
+fn a_wrong_website_of_a_login_is_damage() {
+    let place = Place::new();
+    let mut store = place.create();
+    allow_wrong_rows(&store);
+    let hosts = [
+        "''".to_owned(),
+        format!("'{}'", "h".repeat(254)),
+        "CAST(x'ff' AS TEXT)".to_owned(),
+    ];
+    for (host, n) in hosts.iter().zip(1..) {
+        let sql = insert(n, "place_host", host).replacen(", 1, ", ", 3, ", 1);
+        assert_eq!(run(&mut store, &sql), Ok(()), "{host}");
+        assert_eq!(store.current(item(n)).err(), Some(StoreError::Damaged));
     }
 }
 

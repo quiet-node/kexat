@@ -28,6 +28,9 @@ const SCHEMA: [&str; 10] = [
     kind INTEGER NOT NULL CHECK (kind IN (1, 3)),
     name TEXT NOT NULL CHECK (length(CAST(name AS BLOB)) BETWEEN 1 AND 256),
     created_by INTEGER NOT NULL CHECK (created_by IN (1, 2, 3)),
+    place_host TEXT CHECK (place_host IS NULL
+        OR (kind = 3 AND length(CAST(place_host AS BLOB)) BETWEEN 1 AND 253)),
+    deleted INTEGER NOT NULL CHECK (deleted IN (0, 1)),
     current_version_id BLOB NOT NULL CHECK (length(current_version_id) = 16)
         REFERENCES item_version (version_id) DEFERRABLE INITIALLY DEFERRED
 ) STRICT, WITHOUT ROWID",
@@ -35,6 +38,7 @@ const SCHEMA: [&str; 10] = [
     version_id BLOB NOT NULL PRIMARY KEY CHECK (length(version_id) = 16),
     item_id BLOB NOT NULL CHECK (length(item_id) = 16) REFERENCES item (id),
     number INTEGER NOT NULL CHECK (number >= 1),
+    created_at INTEGER NOT NULL CHECK (created_at >= 0),
     key_epoch INTEGER NOT NULL CHECK (key_epoch >= 1),
     origin INTEGER NOT NULL CHECK (origin IN (1, 2, 3, 4)),
     sealed BLOB NOT NULL CHECK (length(sealed) BETWEEN 41 AND 1048617)
@@ -43,7 +47,7 @@ const SCHEMA: [&str; 10] = [
     "CREATE TRIGGER item_no_replace BEFORE INSERT ON item
 WHEN EXISTS (SELECT 1 FROM item WHERE id = NEW.id)
 BEGIN SELECT RAISE(ABORT, 'item exists'); END",
-    "CREATE TRIGGER item_no_change BEFORE UPDATE OF id, kind ON item
+    "CREATE TRIGGER item_no_change BEFORE UPDATE OF id, kind, created_by, place_host ON item
 BEGIN SELECT RAISE(ABORT, 'item is fixed'); END",
     "CREATE TRIGGER item_no_delete BEFORE DELETE ON item
 BEGIN SELECT RAISE(ABORT, 'item stays'); END",
@@ -60,12 +64,20 @@ BEGIN SELECT RAISE(ABORT, 'version stays'); END",
 /// The version of [`SCHEMA`].
 const SCHEMA_VERSION: i64 = 1;
 
+/// The columns that [`stored_version`] takes.
+const COLUMNS: &str = "item.id, item.kind, item.name, item.created_by, item.place_host,
+    item.deleted, version.version_id, version.number, version.created_at, version.key_epoch,
+    version.origin, version.sealed";
+
 /// Each record with its current version. A version that is missing or belongs to another record
 /// gives NULL in its columns, and [`stored_version`] refuses that.
-const RECORDS: &str = "SELECT item.id, item.kind, item.name, item.created_by, version.version_id,
-    version.number, version.key_epoch, version.origin, version.sealed
-FROM item LEFT JOIN item_version AS version
+const CURRENT: &str = "item LEFT JOIN item_version AS version
     ON version.version_id = item.current_version_id AND version.item_id = item.id";
+
+/// The record whose current version has the number that the caller expects. A change of a record
+/// starts here, so that it never builds on a version that the caller has not seen.
+const EXPECTED: &str = "id = ?1 AND current_version_id =
+    (SELECT version_id FROM item_version WHERE item_id = ?1 AND number = ?2)";
 
 /// The one row about the vault itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,7 +163,7 @@ impl Origin {
 }
 
 /// A new record with its first version. It has no `Debug`, which would print the name.
-pub struct NewVersion<'a> {
+pub struct NewRecord<'a> {
     /// The identifier of the record.
     pub item_id: ItemId,
     /// The identifier of the version.
@@ -162,6 +174,10 @@ pub struct NewVersion<'a> {
     pub name: &'a str,
     /// Who creates the record.
     pub created_by: CreatedBy,
+    /// The host of the website of a login, 1 to 253 bytes.
+    pub place_host: Option<&'a str>,
+    /// When the version is saved, in seconds since 1970 (UTC).
+    pub created_at: u64,
     /// Where the value comes from.
     pub origin: Origin,
     /// The generation of the keys that sealed the value.
@@ -170,7 +186,27 @@ pub struct NewVersion<'a> {
     pub sealed: &'a [u8],
 }
 
-/// A record with its current version. It has no `Debug`, which would print the name.
+/// The next version of a record. It has no `Debug`, which would print the name.
+pub struct NextVersion<'a> {
+    /// The identifier of the record.
+    pub item_id: ItemId,
+    /// The number of the version that the caller takes for the current one.
+    pub expected: VersionNumber,
+    /// The identifier of the new version.
+    pub version_id: VersionId,
+    /// The name of the record from now on, 1 to 256 bytes.
+    pub name: &'a str,
+    /// When the version is saved, in seconds since 1970 (UTC).
+    pub created_at: u64,
+    /// Where the value comes from.
+    pub origin: Origin,
+    /// The generation of the keys that sealed the value.
+    pub key_epoch: KeyEpoch,
+    /// The sealed value, 41 to 1,048,617 bytes.
+    pub sealed: &'a [u8],
+}
+
+/// A record with one of its versions. It has no `Debug`, which would print the name.
 pub struct StoredVersion {
     /// The identifier of the record.
     pub item_id: ItemId,
@@ -186,6 +222,12 @@ pub struct StoredVersion {
     pub key_epoch: KeyEpoch,
     /// Who created the record.
     pub created_by: CreatedBy,
+    /// The host of the website of a login.
+    pub place_host: Option<String>,
+    /// Whether the record is deleted. All its versions are still there.
+    pub deleted: bool,
+    /// When the version was saved, in seconds since 1970 (UTC).
+    pub created_at: u64,
     /// Where the value comes from.
     pub origin: Origin,
     /// The sealed value.
@@ -223,8 +265,8 @@ impl Store {
     /// the vault.
     ///
     /// # Errors
-    /// [`StoreError::Damaged`] when it is not such a database, [`StoreError::Storage`] when a read
-    /// fails.
+    /// [`StoreError::UnknownFormat`] when the database names another schema version,
+    /// [`StoreError::Damaged`] when it is no such database, [`StoreError::Storage`] when a read fails.
     pub(crate) fn open(database: Database) -> Result<Self, StoreError> {
         // An index on `sqlite_schema` could hide a row (ADR 0013, amendment of 2026-12-30).
         let found = database.read(|db| {
@@ -235,7 +277,13 @@ impl Store {
             )
         })?;
         if found != SCHEMA.map(|sql| [Value::Text(sql.to_owned())]) {
-            return Err(StoreError::Damaged);
+            let version = database.read(|db| rows(db, "SELECT schema_version FROM vault", ()));
+            return Err(match version.as_deref() {
+                Ok([[Value::Integer(number)]]) if *number != SCHEMA_VERSION => {
+                    StoreError::UnknownFormat
+                }
+                _ => StoreError::Damaged,
+            });
         }
         let store = Self { database };
         store.vault()?;
@@ -271,39 +319,96 @@ impl Store {
     /// # Errors
     /// [`StoreError::Storage`] when an identifier exists already, a field breaks a rule of its
     /// table or the write fails, [`StoreError::Damaged`] when a page does.
-    pub fn add(&mut self, version: &NewVersion<'_>) -> Result<(), StoreError> {
+    pub fn add(&mut self, version: &NewRecord<'_>) -> Result<(), StoreError> {
         let number = stored_counter(VersionNumber::FIRST.get())?;
+        let created_at = stored_counter(version.created_at)?;
         let key_epoch = stored_counter(version.key_epoch.get())?;
         self.database.write(|db| {
             // The record comes first: its link to the version is checked at the commit, the link
             // from the version to the record at once.
             db.execute(
-                "INSERT INTO item (id, kind, name, created_by, current_version_id)
-                VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO item (id, kind, name, created_by, place_host, deleted,
+                    current_version_id)
+                VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)",
                 (
                     version.item_id.as_bytes(),
                     version.kind.number(),
                     version.name,
                     version.created_by.number(),
+                    version.place_host,
                     version.version_id.as_bytes(),
                 ),
             )
             .map_err(|e| failure(&e))?;
-            db.execute(
-                "INSERT INTO item_version (version_id, item_id, number, key_epoch, origin, sealed)
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            insert_version(
+                db,
                 (
                     version.version_id.as_bytes(),
                     version.item_id.as_bytes(),
                     number,
+                    created_at,
                     key_epoch,
                     version.origin.number(),
                     version.sealed,
                 ),
             )
-            .map_err(|e| failure(&e))?;
-            Ok(())
         })
+    }
+
+    /// Save the next version of a record and give back its number. The earlier versions stay, and a
+    /// deleted record is there again.
+    ///
+    /// # Errors
+    /// [`StoreError::Conflict`] when the record has another current version or does not exist, else
+    /// as [`Store::add`].
+    pub fn append(&mut self, version: &NextVersion<'_>) -> Result<VersionNumber, StoreError> {
+        let next = version.expected.next().map_err(|_| StoreError::Storage)?;
+        let expected = stored_counter(version.expected.get())?;
+        let number = stored_counter(next.get())?;
+        let created_at = stored_counter(version.created_at)?;
+        let key_epoch = stored_counter(version.key_epoch.get())?;
+        self.database.write(|db| {
+            // The link to the new version is checked at the commit.
+            let sql = format!(
+                "UPDATE item SET name = ?3, deleted = 0, current_version_id = ?4 WHERE {EXPECTED}"
+            );
+            let changed = db.execute(
+                &sql,
+                (
+                    version.item_id.as_bytes(),
+                    expected,
+                    version.name,
+                    version.version_id.as_bytes(),
+                ),
+            );
+            one_record(changed)?;
+            insert_version(
+                db,
+                (
+                    version.version_id.as_bytes(),
+                    version.item_id.as_bytes(),
+                    number,
+                    created_at,
+                    key_epoch,
+                    version.origin.number(),
+                    version.sealed,
+                ),
+            )
+        })?;
+        Ok(next)
+    }
+
+    /// Mark a record as deleted. All its versions stay, and [`Store::append`] brings it back.
+    ///
+    /// # Errors
+    /// [`StoreError::Conflict`] when the record has another current version, is deleted already or
+    /// does not exist, [`StoreError::Storage`] when the write fails, [`StoreError::Damaged`] when a
+    /// page does.
+    pub fn delete(&mut self, item: ItemId, expected: VersionNumber) -> Result<(), StoreError> {
+        let expected = stored_counter(expected.get())?;
+        let sql = format!("UPDATE item SET deleted = 1 WHERE deleted = 0 AND {EXPECTED}");
+        self.database
+            .write(|db| one_record(db.execute(&sql, (item.as_bytes(), expected))))
     }
 
     /// Read a record with its current version, or `None` when no record has the identifier.
@@ -312,16 +417,61 @@ impl Store {
     /// [`StoreError::Damaged`] when a field of the row is not valid, [`StoreError::Storage`] when
     /// the read fails.
     pub fn current(&self, item: ItemId) -> Result<Option<StoredVersion>, StoreError> {
-        let sql = format!("{RECORDS} WHERE item.id = ?1");
+        let sql = format!("SELECT {COLUMNS} FROM {CURRENT} WHERE item.id = ?1");
         let found = self
             .database
             .read(|db| rows(db, &sql, (item.as_bytes(),)))?;
         found.into_iter().next().map(stored_version).transpose()
     }
 
-    /// Read up to `limit` records in the order of their identifiers, from the first one after
-    /// `after`, and say whether more follow. The caller keeps `limit` small: each record brings its
-    /// sealed value of up to 1 MiB into memory.
+    /// Read a record with one of its versions, or `None` when there is no such version.
+    ///
+    /// # Errors
+    /// As [`Store::current`].
+    pub fn version(
+        &self,
+        item: ItemId,
+        number: VersionNumber,
+    ) -> Result<Option<StoredVersion>, StoreError> {
+        let number = stored_counter(number.get())?;
+        let sql = format!(
+            "SELECT {COLUMNS} FROM item JOIN item_version AS version ON version.item_id = item.id
+            WHERE item.id = ?1 AND version.number = ?2"
+        );
+        let found = self
+            .database
+            .read(|db| rows(db, &sql, (item.as_bytes(), number)))?;
+        found.into_iter().next().map(stored_version).transpose()
+    }
+
+    /// Read the numbers of up to `limit` versions of a record, each with the time of its save, in
+    /// rising order from the first one after `after`, and say whether more follow.
+    ///
+    /// # Errors
+    /// As [`Store::current`].
+    pub fn versions(
+        &self,
+        item: ItemId,
+        after: Option<VersionNumber>,
+        limit: u32,
+    ) -> Result<(Vec<(VersionNumber, u64)>, bool), StoreError> {
+        let after = after.map_or(Ok(0), |number| stored_counter(number.get()))?;
+        let found = self.database.read(|db| {
+            rows(
+                db,
+                "SELECT number, created_at FROM item_version
+                WHERE item_id = ?1 AND number > ?2 ORDER BY number LIMIT ?3",
+                (item.as_bytes(), after, one_more(limit)),
+            )
+        })?;
+        page(found, limit, |[number, created_at]| {
+            Ok((version_number(number)?, counter(created_at)?))
+        })
+    }
+
+    /// Read up to `limit` records, either the deleted ones or the others, in the order of their
+    /// identifiers from the first one after `after`, and say whether more follow. The caller keeps
+    /// `limit` small: each record brings its sealed value of up to 1 MiB into memory.
     ///
     /// # Errors
     /// As [`Store::current`].
@@ -329,19 +479,18 @@ impl Store {
         &self,
         after: Option<ItemId>,
         limit: u32,
+        deleted: bool,
     ) -> Result<(Vec<StoredVersion>, bool), StoreError> {
-        let sql = format!("{RECORDS} WHERE item.id > ?1 ORDER BY item.id LIMIT ?2");
+        let sql = format!(
+            "SELECT {COLUMNS} FROM {CURRENT} WHERE item.id > ?1 AND item.deleted = ?2
+            ORDER BY item.id LIMIT ?3"
+        );
         // Every identifier comes after the empty one.
         let after: &[u8] = after.as_ref().map_or(&[], |item| item.as_bytes());
-        // One row more than asked for shows whether more follow.
-        let with_next = i64::from(limit).saturating_add(1);
         let found = self
             .database
-            .read(|db| rows(db, &sql, (after, with_next)))?;
-        let limit = usize::try_from(limit).map_err(|_| StoreError::Storage)?;
-        let more = found.len() > limit;
-        let records = found.into_iter().take(limit).map(stored_version);
-        Ok((records.collect::<Result<_, _>>()?, more))
+            .read(|db| rows(db, &sql, (after, deleted, one_more(limit))))?;
+        page(found, limit, stored_version)
     }
 
     /// Close the database.
@@ -354,7 +503,8 @@ impl Store {
 }
 
 /// Read every row of a query as raw values, to be checked after the page checks of
-/// [`Database::read`]. A text that is not UTF-8 becomes NULL, which no field accepts.
+/// [`Database::read`]. A text that is not UTF-8 becomes a floating-point number, which no field
+/// accepts.
 ///
 /// # Errors
 /// The error of `rusqlite` when the query fails.
@@ -366,41 +516,107 @@ fn rows<const N: usize>(
     let mut statement = db.prepare(sql)?;
     let found = statement.query_map(params, |row| {
         Ok(std::array::from_fn(|column| {
-            row.get(column).unwrap_or(Value::Null)
+            row.get(column).unwrap_or(Value::Real(0.0))
         }))
     })?;
     found.collect()
 }
 
-/// Check one row of [`RECORDS`].
+/// Save the row of a version.
+///
+/// # Errors
+/// [`StoreError::Storage`] when its identifier or its number exists already, a field breaks a rule
+/// of the table or the write fails, [`StoreError::Damaged`] when a page does.
+fn insert_version(db: &Connection, row: impl Params) -> Result<(), StoreError> {
+    db.execute(
+        "INSERT INTO item_version
+            (version_id, item_id, number, created_at, key_epoch, origin, sealed)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        row,
+    )
+    .map_err(|e| failure(&e))?;
+    Ok(())
+}
+
+/// Take the result of an update that has to change one record.
+///
+/// # Errors
+/// [`StoreError::Conflict`] when it changed none, else the error of the update.
+fn one_record(changed: rusqlite::Result<usize>) -> Result<(), StoreError> {
+    match changed.map_err(|e| failure(&e))? {
+        1 => Ok(()),
+        _ => Err(StoreError::Conflict),
+    }
+}
+
+/// The row limit that shows whether more rows follow than the caller asked for.
+fn one_more(limit: u32) -> i64 {
+    i64::from(limit).saturating_add(1)
+}
+
+/// Check the rows of a query with the limit of [`one_more`], and say whether more follow.
+///
+/// # Errors
+/// The first error of `check`.
+fn page<const N: usize, T>(
+    found: Vec<[Value; N]>,
+    limit: u32,
+    check: impl Fn([Value; N]) -> Result<T, StoreError>,
+) -> Result<(Vec<T>, bool), StoreError> {
+    let limit = usize::try_from(limit).map_err(|_| StoreError::Storage)?;
+    let more = found.len() > limit;
+    let checked = found.into_iter().take(limit).map(check);
+    Ok((checked.collect::<Result<_, _>>()?, more))
+}
+
+/// Check one row of [`COLUMNS`].
 ///
 /// # Errors
 /// [`StoreError::Damaged`] when a field is not valid.
-fn stored_version(row: [Value; 9]) -> Result<StoredVersion, StoreError> {
+fn stored_version(row: [Value; 12]) -> Result<StoredVersion, StoreError> {
     let [
         item_id,
         kind,
         name,
         created_by,
+        place_host,
+        deleted,
         version_id,
         number,
+        created_at,
         key_epoch,
         origin,
         sealed,
     ] = row;
     let kind = u8::try_from(integer(kind)?).map_err(|_| StoreError::Damaged)?;
+    let kind = RecordKind::from_number(kind).map_err(|_| StoreError::Damaged)?;
     let (Value::Text(name), Value::Blob(sealed)) = (name, sealed) else {
         return Err(StoreError::Damaged);
     };
     if !(1..=256).contains(&name.len()) || !(41..=1_048_617).contains(&sealed.len()) {
         return Err(StoreError::Damaged);
     }
+    let place_host = match place_host {
+        Value::Null => None,
+        Value::Text(host) if kind == RecordKind::Login && (1..=253).contains(&host.len()) => {
+            Some(host)
+        }
+        _ => return Err(StoreError::Damaged),
+    };
+    let deleted = match integer(deleted)? {
+        0 => false,
+        1 => true,
+        _ => return Err(StoreError::Damaged),
+    };
     Ok(StoredVersion {
         item_id: ItemId::from_bytes(id(item_id)?).map_err(|_| StoreError::Damaged)?,
         version_id: VersionId::from_bytes(id(version_id)?).map_err(|_| StoreError::Damaged)?,
-        kind: RecordKind::from_number(kind).map_err(|_| StoreError::Damaged)?,
+        kind,
         name,
-        number: VersionNumber::new(counter(number)?).map_err(|_| StoreError::Damaged)?,
+        place_host,
+        deleted,
+        number: version_number(number)?,
+        created_at: counter(created_at)?,
         key_epoch: KeyEpoch::new(counter(key_epoch)?).map_err(|_| StoreError::Damaged)?,
         created_by: CreatedBy::from_number(integer(created_by)?)?,
         origin: Origin::from_number(integer(origin)?)?,
@@ -425,6 +641,14 @@ fn integer(value: Value) -> Result<i64, StoreError> {
 /// [`StoreError::Damaged`] for a negative number or a value of another type.
 fn counter(value: Value) -> Result<u64, StoreError> {
     u64::try_from(integer(value)?).map_err(|_| StoreError::Damaged)
+}
+
+/// Take the stored number of a version.
+///
+/// # Errors
+/// [`StoreError::Damaged`] for zero, a negative number or a value of another type.
+fn version_number(value: Value) -> Result<VersionNumber, StoreError> {
+    VersionNumber::new(counter(value)?).map_err(|_| StoreError::Damaged)
 }
 
 /// Take the 16 bytes of a stored identifier.
