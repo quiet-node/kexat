@@ -22,6 +22,6 @@ They are the work of one implementation. libsodium is checked with published vec
 
 ## How they were made
 
-The job `seal-check` of the harness workflow printed them on 2026-12-31, in run 52898919506 (job 163768752630) at commit `e0e2d938b4a25ae633c34d4a8379b1aae16e2175`. It used the Ubuntu package `libsodium23` 1.0.18-1ubuntu0.24.04.1 with the SHA-256 `74d6f8fbd65f7f71b6f4f4223bef5fb57c1c14cd4e9ce788ead2b88e8c3ee236` and loaded the unpacked file by its full path. In that run the library first gave the published result of draft-irtf-cfrg-xchacha-03, appendix A.1. The job was red, because this file did not exist yet.
+The job `seal-check` of the harness workflow printed them on 2026-12-31, in run 52901411450 (job 163776920654) at commit `497e09ad58cda8b56b947fea75827a909a23acbb`. It used the Ubuntu package `libsodium23` 1.0.18-1ubuntu0.24.04.1 with the SHA-256 `74d6f8fbd65f7f71b6f4f4223bef5fb57c1c14cd4e9ce788ead2b88e8c3ee236`. It loaded the unpacked `libsodium.so.23.3.0` by its full path, after a check that this file has the SHA-256 `fe00408090ea084504d7cb0130af56a22554fe299034b864551b65a64ca8a7b5`. In that run the library first gave the published result of draft-irtf-cfrg-xchacha-03, appendix A.1, and passed the 306 tests of Wycheproof with a nonce of 24 bytes. The job was red, because this file did not exist yet.
 
 A changed or new seal input in `Vectors/0.1/` needs new bytes here. They come from that job too.
