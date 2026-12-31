@@ -167,6 +167,7 @@ dependencies = [
  "getrandom",
  "hkdf",
  "hmac",
+ "kexat-files",
  "kexat-types",
  "poly1305",
  "sha2",
