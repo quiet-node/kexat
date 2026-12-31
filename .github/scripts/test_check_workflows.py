@@ -998,7 +998,7 @@ class HarnessTest(unittest.TestCase):
                 self.assertEqual(result.returncode, code, result.stdout + result.stderr)
 
     def test_the_fetch_step_fills_an_empty_home_for_each_lockfile(self):
-        """Cargo does not check again what is in its home, so a home that is there stops the step. Only this step lets Cargo use the network."""
+        """Cargo does not check again what is in its home, so a home that is there stops the step. In the `rust` job only this step lets Cargo use the network."""
         text = HARNESS.read_text(encoding="utf-8")
         step = textwrap.dedent(text.split("      - name: Fetch the packages, before anything compiles\n        run: |\n")[1].split("      - name:")[0])
         self.assertEqual(text.count("CARGO_NET_OFFLINE=false"), 1)
