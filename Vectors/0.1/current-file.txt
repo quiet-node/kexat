@@ -1,0 +1,31 @@
+# result	bytes	generation	text	case
+ok	6731	1	6731	generation 1
+ok	6737	7	6737	generation 7
+ok	673130	10	673130	generation 10
+ok	673138343436373434303733373039353531363135	18446744073709551615	673138343436373434303733373039353531363135	generation 18446744073709551615
+too_short		?	?	the empty file
+too_short	67	?	?	the letter alone
+too_short	37	?	?	a digit alone
+too_long	4730303030303030303030303030303030303030300a	?	?	22 bytes that are wrong in every other way too
+too_long	67313131313131313131313131313131313131313131	?	?	22 bytes, a letter and 21 digits
+first_byte	3737	?	?	a number without its letter
+first_byte	4737	?	?	an upper-case letter
+first_byte	2e2e2f6737	?	?	a path before the name
+first_byte	206737	?	?	a space before the name
+digit	672b37	?	?	a plus sign
+digit	672d37	?	?	a minus sign
+digit	672037	?	?	a space before the digit
+digit	67370a	?	?	a line feed at the end
+digit	67370d0a	?	?	a carriage return and a line feed at the end
+digit	673700	?	?	a zero byte at the end
+digit	673720	?	?	a space at the end
+digit	67372f	?	?	a slash at the end
+digit	67d9a7	?	?	a digit outside ASCII
+digit	67303778	?	?	a leading zero and a letter at the end
+leading_zero	6730	?	?	generation 0
+leading_zero	673037	?	?	a leading zero
+leading_zero	673039393939393939393939393939393939393939	?	?	a leading zero in the longest form, 20 digits
+over_width	673138343436373434303733373039353531363136	?	?	the largest u64 plus 1
+over_width	673939393939393939393939393939393939393939	?	?	20 digits 9
+generation_range	-	0	?	generation 0 (encoder only)
+generation_range	-	18446744073709551616	?	generation 18446744073709551616 (encoder only)

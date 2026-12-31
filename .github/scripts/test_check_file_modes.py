@@ -216,18 +216,20 @@ class FileModesJobTest(HarnessStepCase):
     STEP = "Check that every entry is a regular file"
 
     def job(self):
-        return HARNESS.read_text(encoding="utf-8").split("\n  file-modes:\n")[1].split("\n\n")[0]
+        """Return the text of this check's step in the checks job."""
+        job = HARNESS.read_text(encoding="utf-8").split("\n  checks:\n")[1].split("\n\n")[0]
+        return job.split(f"      - name: {self.STEP}\n")[1].split("\n      #")[0].split("\n      - ")[0]
 
     def test_the_job_is_part_of_the_required_result(self):
         needs = re.search(r"(?m)^  required:\n(?:    .*\n)*?    needs: \[(.*)\]$", HARNESS.read_text(encoding="utf-8"))[1]
-        self.assertIn("file-modes", needs.split(", "))
+        self.assertIn("checks", needs.split(", "))
 
-    def test_the_job_gets_the_two_commits_and_nothing_switches_it_off(self):
+    def test_the_step_gets_the_two_commits_and_nothing_switches_it_off(self):
         job = self.job()
         self.assertIn("          BASE: ${{ needs.range.outputs.base }}\n", job)
         self.assertIn("          HEAD: ${{ needs.range.outputs.head }}\n", job)
         self.assertIn(f"          SCRIPT: {SCRIPT}\n", job)
-        self.assertNotRegex(job, r"(?m)^ *(if|continue-on-error):")
+        self.assertEqual(re.findall(r"(?m)^ *(?:if|continue-on-error):.*$", job), ["        if: ${{ !cancelled() && steps.python.outcome == 'success' }}"])
 
     def test_the_script_of_the_base_commit_judges_the_head_commit(self):
         base = self.build(script_and_helper())
