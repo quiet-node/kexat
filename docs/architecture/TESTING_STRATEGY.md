@@ -527,7 +527,7 @@ A stated limit is a property the product does not have and says so. Tests never 
 
 ### 7.2 Sleep and clock tests (FI-08)
 
-The core measures expiry with `mach_continuous_time`; the wall clock is used only for retention and display; log ordering uses sequence numbers (SA 8).
+The core measures expiry with `mach_continuous_time`; the wall clock never decides an expiry; SA 8 and SA 3.13 say what it serves; log ordering uses sequence numbers (SA 8).
 
 | Case | Tier | Expected |
 |---|---|---|
