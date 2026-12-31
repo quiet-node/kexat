@@ -29,7 +29,7 @@ const CURRENT: &str = "CURRENT";
 const NEXT_CURRENT: &str = "CURRENT.tmp";
 const KEY_FILE: &str = "vault.key";
 const DATABASE: &str = "vault.db";
-/// The write-ahead log of SQLite, which holds the newest changes until a close.
+/// The write-ahead log of SQLite, which holds a change until it is in the database file.
 const LOG: &str = "vault.db-wal";
 /// All that a setup can leave in a generation: the last three are files of SQLite.
 const GENERATION_FILES: [&str; 5] = [KEY_FILE, DATABASE, "vault.db-journal", LOG, "vault.db-shm"];
