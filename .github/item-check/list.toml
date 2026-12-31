@@ -132,7 +132,7 @@ crate = "kexat_crypto.lib"
 functions = ["kexat_crypto::stack::run_and_wipe"]
 items = [
     'call <[u8] as zeroize::Zeroize>::zeroize',
-    'call zeroize::stack::zeroize_stack::<4096>',
+    'call zeroize::stack::zeroize_stack::<16384>',
 ]
 
 [[use]]
@@ -141,6 +141,56 @@ crate = "kexat_sys.lib"
 functions = ["kexat_sys::secret::wipe"]
 items = [
     'call <[u8] as zeroize::Zeroize>::zeroize',
+]
+
+# The calls of macOS for the secret buffer and for core dumps: amendment of 2026-12-30.
+[[use]]
+name = "locked memory"
+crate = "kexat_sys.lib"
+functions = [
+    "kexat_sys::secret::SecretBuf::new",
+    "<kexat_sys::secret::SecretBuf as core::ops::drop::Drop>::drop",
+]
+items = [
+    'call libc::unix::mlock',
+    'call libc::unix::mmap',
+    'call libc::unix::munmap',
+    'constant libc::unix::bsd::apple::MAP_ANON',
+    'constant libc::unix::bsd::apple::MAP_FAILED',
+    'constant libc::unix::bsd::apple::MAP_PRIVATE',
+    'constant libc::unix::bsd::apple::PROT_READ',
+    'constant libc::unix::bsd::apple::PROT_WRITE',
+]
+
+[[use]]
+name = "no core dump"
+crate = "kexat_sys.lib"
+functions = ["kexat_sys::core_dump::forbid_core_dumps"]
+items = [
+    'built libc::unix::rlimit',
+    'call libc::unix::bsd::setrlimit',
+    'constant libc::unix::bsd::apple::RLIMIT_CORE',
+    'type libc::unix::rlimit',
+]
+
+# The user id of a peer and the clock: amendment of 2026-12-31. The fields of `timespec` have no row there yet.
+[[use]]
+name = "user id of a peer"
+crate = "kexat_sys.lib"
+functions = ["kexat_sys::peer::peer_uid"]
+items = [
+    'call libc::unix::bsd::getpeereid',
+]
+
+[[use]]
+name = "clock"
+crate = "kexat_sys.lib"
+functions = ["kexat_sys::clock::monotonic_now"]
+items = [
+    'built libc::unix::timespec',
+    'call libc::unix::bsd::apple::clock_gettime',
+    'constant libc::unix::bsd::apple::CLOCK_MONOTONIC_RAW',
+    'type libc::unix::timespec',
 ]
 
 [[open]]

@@ -72,11 +72,34 @@ pub(crate) fn open(key: &[u8; 32], nonce: &[u8; 24], data: &[u8], buffer: &mut [
 pub(crate) fn wipe_after_a_computation(bytes: &mut [u8]) {
     bytes.zeroize();
     Zeroize::zeroize(bytes);
-    zeroize::zeroize_stack::<4096>();
+    zeroize::zeroize_stack::<16384>();
 }
 
 pub(crate) fn wipe_of_a_buffer(bytes: &mut [u8]) {
     bytes.zeroize();
+}
+
+pub(crate) fn locked_memory(size: usize) -> bool {
+    let (protection, flags) = (libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANON);
+    unsafe {
+        let start = libc::mmap(core::ptr::null_mut(), size, protection, flags, -1, 0);
+        start != libc::MAP_FAILED && libc::mlock(start, size) == 0 && libc::munmap(start, size) == 0
+    }
+}
+
+pub(crate) fn no_core_dump() -> bool {
+    let none = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    unsafe { libc::setrlimit(libc::RLIMIT_CORE, &none) == 0 }
+}
+
+pub(crate) fn user_id_of_a_peer(socket: i32) -> Option<u32> {
+    let (mut user, mut group) = (0, 0);
+    (unsafe { libc::getpeereid(socket, &mut user, &mut group) } == 0).then_some(user)
+}
+
+pub(crate) fn clock() -> bool {
+    let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC_RAW, &mut time) == 0 }
 }
 
 // The package that the list opens apart from some calls.
