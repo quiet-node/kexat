@@ -2,7 +2,7 @@
 
 Run from the repository root:
 
-    python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+    python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py'
 """
 
 import io
@@ -67,7 +67,7 @@ EXPECTED = [
     ("docs/new-area/x.md", 3, M),  # unlisted docs directory fails closed
     ("README.md", 0, N),
     ("LICENSE", 0, N),
-    # Harness paths (AGENTS.md section 12).
+    # Harness paths (AGENTS.md section 12) and manifests.
     ("AGENTS.md", 2, M),
     (".github/CODEOWNERS", 2, M),
     (".github/path-classes.txt", 2, M),
@@ -81,8 +81,8 @@ EXPECTED = [
     ("rust-toolchain.toml", 2, M),
     ("clippy.toml", 2, M),
     ("Cargo.toml", 2, M),
-    ("crates/kexat-wire/Cargo.toml", 3, M),  # [lints] and [profile.*] tables
-    ("crates/kexat-log/Cargo.toml", 2, M),  # the same tables in an S2 crate
+    ("crates/kexat-wire/Cargo.toml", 3, M),
+    ("crates/kexat-log/Cargo.toml", 2, M),  # a manifest in an S2 crate
     ("crates/kexat-crypto/Cargo.toml", 3, M),
     ("docs/adr/0047-engineering-process-and-harness.md", 3, M),
     # Pure-logic crates and other code.
