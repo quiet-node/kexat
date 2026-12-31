@@ -11,7 +11,7 @@ For each seal input in `value-seal.json`, `kval-wrap.json` and `canary-item.json
 - `stored`: the format byte, the nonce, the ciphertext and the tag. A form of more than 1024 bytes is given by its `size` and its `sha256`.
 - `refused_changes`: how many changed inputs libsodium refused. The field of the same name at the top of the file says which changes these are.
 
-Every key and nonce is made up, and so is every plaintext except that of the good canary. That one is the fixed payload that every vault has (ADR 0051). It is public and no secret. Several cases use one key with one nonce, so that they are easy to compare. A real seal draws a new random nonce each time (ADR 0013).
+In the seal inputs, every key and nonce is made up, and so is every plaintext except that of the good canary. That one is the fixed payload that every vault has (ADR 0051). It is public and no secret. Several cases use one key with one nonce, so that they are easy to compare. A real seal draws a new random nonce each time (ADR 0013).
 
 `draft-xchacha-03.json` gives, in hexadecimal and as the draft prints them:
 
@@ -20,7 +20,7 @@ Every key and nonce is made up, and so is every plaintext except that of the goo
 
 The source is https://www.ietf.org/archive/id/draft-irtf-cfrg-xchacha-03.txt, read on 2026-12-31, with the SHA-256 `fa796b50265eeee383d40e82fed880267c7835e1b3d64c50c4f06162adaa1cfd`.
 
-`rfc-8439.json` gives, in hexadecimal, the example of section 2.8.2 (a plaintext of 114 bytes) and the one of appendix A.5 (265 bytes), each with the Poly1305 key as a step in between. In section 2.8.2 the RFC prints the nonce in two parts, 4 bytes and 8 bytes; `nonce` holds both, in this order. The seals of Kexat do not use this construction with its nonce of 12 bytes. XChaCha20-Poly1305 is built on it (ADR 0013, amendment of 2026-12-30).
+`rfc-8439.json` gives, in hexadecimal, the example of section 2.8.2 (a plaintext of 114 bytes) and the one of appendix A.5 (265 bytes), each with the Poly1305 key as a step in between. In section 2.8.2 the RFC prints the nonce in two parts, 4 bytes and 8 bytes; `nonce` holds both, in this order. The value seal and the wrap of `K_val` do not use this construction with its nonce of 12 bytes, but XChaCha20-Poly1305 is built on it (ADR 0013, amendment of 2026-12-30).
 
 The source is https://www.rfc-editor.org/rfc/rfc8439.txt, read on 2026-12-31, with the SHA-256 `25bef70fbf7a07ff45c2fe4cb7c6ce954eac687413d8610603268b4e4415324c`.
 
@@ -28,10 +28,10 @@ The source is https://www.rfc-editor.org/rfc/rfc8439.txt, read on 2026-12-31, wi
 
 ## Terms of the two IETF documents
 
-The IETF Trust and the authors hold the copyright of both documents, of 2018 for RFC 8439 and of 2020 for the draft. Both name the Trust Legal Provisions as their terms (https://trustee.ietf.org/documents/trust-legal-provisions/tlp-5/, read on 2026-12-31).
+The IETF Trust and the authors hold the copyright of both documents, of 2018 for RFC 8439 and of 2020 for the draft. Both name the Trust Legal Provisions as their terms (https://trustee.ietf.org/documents/trust-legal-provisions/tlp-5/, read on 2026-12-31). Both come from the Internet Research Task Force, whose documents these terms count as an alternate stream. For such a stream section 8.c puts section 3.a in the place of section 3.c.
 
-- **RFC 8439.** Section 3.c of the provisions lets everybody copy and distribute unmodified portions that are attributed to the IETF and name the RFC. It gives no right to change them. The BSD licence for code components in section 4 does not apply, because the RFC belongs to the stream of the Internet Research Task Force (section 8.g).
-- **draft-irtf-cfrg-xchacha-03.** The same section 3.c applies. The notice of the draft also says that code components taken from it have to include the text of the Simplified BSD License. This folder takes no code from it, only printed values.
+- **RFC 8439.** Section 3.a lets everybody copy and distribute the document or parts of it. The BSD licence for code components in section 4 does not apply, because the RFC belongs to that stream (section 8.g).
+- **draft-irtf-cfrg-xchacha-03.** The same section 3.a applies. The notice of the draft also says that code components taken from it have to include the text of the Simplified BSD License. This folder takes no code from it, only printed values.
 
 | File | Examples | SHA-256 of the file |
 |---|---|---|

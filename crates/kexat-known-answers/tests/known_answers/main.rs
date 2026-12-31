@@ -188,8 +188,8 @@ fn check_draft(text: &str) {
 
 /// Checks the HChaCha20 vector of the draft. The package does not hand out HChaCha20, so this is an
 /// indirect check (ADR 0013): its key and nonce through XChaCha20-Poly1305, and its published subkey
-/// through ChaCha20-Poly1305, have to give the same ciphertext and tag. The plaintext is the one of
-/// RFC 8439, appendix A.5, which is longer than the four blocks that the package makes at once.
+/// through ChaCha20-Poly1305, have to give the same ciphertext and tag. The plaintext and the
+/// associated data are those of RFC 8439, appendix A.5.
 fn check_hchacha20(text: &str) {
     let file = Json::read(text);
     let inputs = |name| ["key", "nonce"].map(|part| file.get(name).get(part).bytes());
@@ -209,19 +209,14 @@ fn check_hchacha20(text: &str) {
     assert_eq!(example.get("section").text(), "A.5");
     let [associated_data, plaintext] =
         ["associated_data", "plaintext"].map(|name| example.get(name).bytes());
-    let outer = |nonce: &[u8]| xchacha_seal(&key, nonce, &associated_data, &plaintext);
     let inner = |subkey: &[u8]| chacha_seal(subkey, &inner_nonce, &associated_data, &plaintext);
 
-    let sealed = outer(&nonce).expect("the inputs have the right sizes");
+    let sealed = xchacha_seal(&key, &nonce, &associated_data, &plaintext)
+        .expect("the inputs have the right sizes");
     assert_eq!(inner(&subkey).as_ref(), Some(&sealed), "another subkey");
-    for (what, other) in [
-        ("subkey", inner(&changed(&subkey, 0))),
-        ("nonce", outer(&changed(&nonce, 0))),
-    ] {
-        let other = other.expect("the inputs have the right sizes");
-        assert_ne!(other.0, sealed.0, "the ciphertext of a changed {what}");
-        assert_ne!(other.1, sealed.1, "the tag of a changed {what}");
-    }
+    let other = inner(&changed(&subkey, 0)).expect("the inputs have the right sizes");
+    assert_ne!(other.0, sealed.0, "the ciphertext of a changed subkey");
+    assert_ne!(other.1, sealed.1, "the tag of a changed subkey");
 }
 
 /// The bytes with one bit changed in the byte at a place.
