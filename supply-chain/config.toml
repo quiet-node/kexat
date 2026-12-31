@@ -12,7 +12,7 @@ notes = "One macro, no unsafe code, no build script. Handles no key and no secre
 [[exemptions.cpufeatures]]
 version = "0.3.1"
 criteria = "safe-to-deploy"
-notes = "Handles no key and no secret. Its one trap, a panic when macOS does not answer, is held off by a rule in ADR 0045 (amendment of 2026-12-27, rule 1). Not read in full."
+notes = "Handles no key and no secret. Its one trap, a panic when macOS does not answer, is held off by a rule in ADR 0045 (amendment of 2026-12-27, rule 1). No reading of it as product code is on record. Its source was read in full for the code that runs during a build: third_party/crypto-crates/AUDIT.md."
 
 [[exemptions.libc]]
 version = "0.2.191"

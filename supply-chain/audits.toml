@@ -77,7 +77,7 @@ notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crate
 who = "Reading session of 2026-12-27, an AI agent"
 criteria = "safe-to-deploy"
 version = "0.4.15"
-notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md."
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md. Of src/sizes.rs, only the macros were read, and a script checked the tables."
 
 [[audits.inout]]
 who = "Reading session of 2026-12-27, an AI agent"
@@ -101,7 +101,7 @@ notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crate
 who = "Reading session of 2026-12-27, an AI agent"
 criteria = "safe-to-deploy"
 version = "2.6.1"
-notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md. Known fault: with a Choice of 2, the selection between two Ordering values is undefined behaviour. Kexat never makes a Choice from a number (ADR 0045, amendment of 2026-12-27, rule 2)."
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md. Known fault: with a Choice of 2, the selection between two Ordering values can be undefined behaviour. Kexat never makes a Choice from a number (ADR 0045, amendment of 2026-12-27, rule 2)."
 
 [[audits.universal-hash]]
 who = "Reading session of 2026-12-27, an AI agent"
