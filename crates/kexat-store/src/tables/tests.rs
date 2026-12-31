@@ -914,7 +914,7 @@ fn a_database_of_another_format_is_told_apart_from_damage() {
 
 /// A table of statistics whose columns are each computed from the one before, and the last one is
 /// read by SQLite while it loads the schema. `nest` wraps an expression once more.
-fn chain(columns: usize, depth: usize, nest: fn(String) -> String) -> String {
+fn chain(columns: usize, depth: usize, nest: &dyn Fn(String) -> String) -> String {
     let computed = |from: usize| (1..depth).fold(format!("c{from}"), |inner, _| nest(inner));
     // Four columns are no link: `tbl`, `idx`, `c0` and `stat`.
     let last = columns.checked_sub(4).unwrap();
@@ -943,16 +943,31 @@ fn a_long_chain_of_computed_columns_is_refused() {
             let between: fn(String) -> String = |inner| format!("({inner} BETWEEN 0 AND 1)");
             for nest in [call, between] {
                 for (columns, depth) in [(400, 100), (17, 2), (5, 17)] {
-                    let refused = open_changed(&chain(columns, depth, nest)).err();
+                    let refused = open_changed(&chain(columns, depth, &nest)).err();
                     assert_eq!(refused, Some(StoreError::Damaged), "{columns} {depth}");
                 }
                 // The longest chain that SQLite takes. It is loaded, and then the schema is
                 // another one.
-                let database = open_changed(&chain(16, 16, nest)).unwrap();
+                let database = open_changed(&chain(16, 16, &nest)).unwrap();
                 assert_eq!(Store::open(database).err(), Some(StoreError::Damaged));
             }
         },
     );
+}
+
+/// A measurement for the draft only: how long an open takes when each column names the one before
+/// several times.
+#[test]
+#[expect(clippy::print_stdout, reason = "the workflow reads the time")]
+fn time_of_repeated_columns() {
+    let Ok(times) = env::var("KEXAT_TEST_REPEAT") else {
+        return;
+    };
+    let times: usize = times.parse().unwrap();
+    let repeat = |inner: String| format!("max({})", vec![inner; times].join(", "));
+    let began = std::time::Instant::now();
+    let refused = open_changed(&chain(16, 2, &repeat)).err();
+    println!("repeated {times}: {refused:?} after {:?}", began.elapsed());
 }
 
 #[test]

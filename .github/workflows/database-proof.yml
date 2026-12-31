@@ -16,7 +16,7 @@ jobs:
   linux:
     if: github.head_ref == 'chore/520-database-proof' && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 50
     env:
       CARGO_NET_OFFLINE: true
     steps: &steps
@@ -63,36 +63,6 @@ jobs:
               KEXAT_DAMAGE_START=$GITHUB_SHA KEXAT_DAMAGE_SECONDS=30 timeout 60 "$test" --exact "tables::tests::damaged::damaged_input_$decoder" --nocapture
             )
           done
-      - name: Show that the two limits of the build prevent the crash
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        run: |
-          name=tables::tests::a_long_chain_of_computed_columns_is_refused
-          program() {
-            bash .github/scripts/start_cargo.sh cargo test --locked --no-run --message-format json -p kexat-store --lib | jq -r 'select(.executable and .target.name == "kexat_store") | .executable'
-          }
-          test=$(program)
-          # The test then runs in this process and not in one of its own.
-          export KEXAT_TEST_ALONE=1
-          for stack in 1048576 524288 262144; do
-            echo "with the limits, stack of $stack bytes"
-            code=0
-            RUST_MIN_STACK=$stack "$test" --exact "$name" > "$RUNNER_TEMP/with" 2>&1 || code=$?
-            echo "exit code $code"
-            tail -n 5 "$RUNNER_TEMP/with"
-            if [ "$stack" = 1048576 ] && [ "$code" != 0 ]; then exit 1; fi
-          done
-          cp -R . "$RUNNER_TEMP/without"
-          cd "$RUNNER_TEMP/without"
-          sed -i 's/ -DSQLITE_MAX_COLUMN=16 -DSQLITE_MAX_EXPR_DEPTH=16//' .cargo/config.toml
-          sed -i '/^        "MAX_COLUMN=16",$/d; /^        "MAX_EXPR_DEPTH=16",$/d' crates/kexat-store/src/database.rs
-          test=$(program)
-          case "$test" in "$RUNNER_TEMP"/without/*) ;; *) exit 1 ;; esac
-          echo "without the limits, the stack that every thread has"
-          code=0
-          "$test" --exact "$name" > "$RUNNER_TEMP/result" 2>&1 || code=$?
-          echo "exit code $code"
-          tail -n 5 "$RUNNER_TEMP/result"
-          [ "$code" = 134 ] && grep -F 'has overflowed its stack' "$RUNNER_TEMP/result"
       - name: Try the check of the built programs on this system
         if: ${{ !cancelled() }}
         run: python3 -I -B -m unittest discover -v -s .github/scripts -p 'test_check_programs.py'
@@ -108,10 +78,63 @@ jobs:
           cut -c1-300 "$RUNNER_TEMP/log" | head -100
           grep -c made-up-probe "$RUNNER_TEMP/log"
           if grep -E '(ERROR|WARN|INFO|DEBUG|TRACE|ANY) (NONE|CORE|MEMORY|MUTEX|PROVIDER|ANY) ' "$RUNNER_TEMP/log"; then exit 1; fi
+      - name: Show that the two limits of the build prevent the crash
+        if: ${{ !cancelled() }}
+        run: |
+          name=tables::tests::a_long_chain_of_computed_columns_is_refused
+          # The test then runs in this process and not in one of its own.
+          export KEXAT_TEST_ALONE=1
+          program() {
+            bash .github/scripts/start_cargo.sh cargo test --locked --no-run --message-format json "$@" -p kexat-store --lib | jq -r 'select(.executable and .target.name == "kexat_store") | .executable'
+          }
+          for build in dev release; do
+            test=$(program --profile "$build")
+            for stack in 1048576 524288 262144 131072 65536; do
+              code=0
+              RUST_MIN_STACK=$stack "$test" --exact "$name" > "$RUNNER_TEMP/with" 2>&1 || code=$?
+              echo "with the limits, $build, stack of $stack bytes: exit code $code"
+              if [ "$stack" -ge 524288 ] && [ "$code" != 0 ]; then cat "$RUNNER_TEMP/with"; exit 1; fi
+            done
+          done
+          sed -i.old 's/ -DSQLITE_MAX_COLUMN=16 -DSQLITE_MAX_EXPR_DEPTH=16//' .cargo/config.toml
+          sed -i.old '/^        "MAX_COLUMN=16",$/d; /^        "MAX_EXPR_DEPTH=16",$/d' crates/kexat-store/src/database.rs
+          for build in dev release; do
+            test=$(program --profile "$build")
+            code=0
+            "$test" --exact "$name" > "$RUNNER_TEMP/result" 2>&1 || code=$?
+            echo "without the limits, $build, the stack that every thread has: exit code $code"
+            tail -n 5 "$RUNNER_TEMP/result"
+            [ "$code" = 134 ] && grep -F 'has overflowed its stack' "$RUNNER_TEMP/result"
+          done
+          git checkout -q -- .cargo crates
+      - name: Measure how long a schema that repeats its columns takes
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          test=$(bash .github/scripts/start_cargo.sh cargo test --locked --no-run --message-format json --release -p kexat-store --lib | jq -r 'select(.executable and .target.name == "kexat_store") | .executable')
+          for times in 1 2 3 4 5 6 8 16 64; do
+            code=0
+            KEXAT_TEST_REPEAT=$times timeout 60 "$test" --exact tables::tests::time_of_repeated_columns --nocapture > "$RUNNER_TEMP/repeat" 2>&1 || code=$?
+            echo "each column named $times times: exit code $code"
+            grep '^repeated' "$RUNNER_TEMP/repeat" || true
+          done
+      - name: Measure the smallest limits that the tests of the store and the core need
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          fits() {
+            git checkout -q -- .cargo crates
+            sed -i "s/MAX_COLUMN=16/MAX_COLUMN=$1/; s/MAX_EXPR_DEPTH=16/MAX_EXPR_DEPTH=$2/" .cargo/config.toml crates/kexat-store/src/database.rs crates/kexat-store/src/database/tests.rs
+            echo "columns $1, depth $2"
+            bash .github/scripts/start_cargo.sh cargo test --locked --no-fail-fast -p kexat-core -p kexat-store -- --skip a_long_chain > "$RUNNER_TEMP/fits" 2>&1 && return
+            grep -E 'FAILED|^error|too (many|large|deep)|maximum' "$RUNNER_TEMP/fits" | sort -u | head -20
+            return 1
+          }
+          for columns in 12 10 9 8 7 6; do fits "$columns" 16 || break; done
+          for depth in 12 10 9 8 7 6 5 4; do fits 16 "$depth" || break; done
+          git checkout -q -- .cargo crates
   macos:
     needs: linux
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       CARGO_NET_OFFLINE: true
     steps: *steps
