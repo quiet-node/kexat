@@ -1,13 +1,12 @@
 #!/bin/sh
 # Installs or updates the first trial version of Kexat. It is for made-up passwords only: some protections are still missing.
 #
-#   curl -fsSL https://raw.githubusercontent.com/quiet-node/kexat/main/install.sh | sh
+# This file is the source. The build of a release fills in VERSION and SHA256 and puts the result into the release, and the text of the release holds the
+# line that downloads that file, checks it and runs it. Without the two values this script stops.
 #
-# It needs no administrator rights. It downloads the newest release and compares its checksum. Then it tries the new programs with an empty vault in a
+# It needs no administrator rights. It downloads the programs of its release and compares their checksum. Then it tries them with an empty vault in a
 # folder of their own. Only if they work does it stop an installed kexatd and replace the programs in ~/kexat-app. If the new programs cannot open your
 # vault, the earlier ones come back. It writes nothing into ~/kexat-demo, the folder with your vault.
-#
-# The checksum comes from the same release as the file. It finds a damaged download, not a release that somebody else has replaced.
 #
 # To remove Kexat: run `~/kexat-app/kexat stop`, then delete the folders ~/kexat-app and ~/kexat-demo. That deletes the saved logins too.
 
@@ -15,6 +14,9 @@ set -u
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
 REPO=quiet-node/kexat
+# The release that this script installs, and the SHA-256 of its archive.
+VERSION=
+SHA256=
 
 # Ends with the reason $1 and what is left on this Mac, $2.
 fail() {
@@ -53,6 +55,7 @@ main() {
   old=$HOME/kexat-app.old
   vault=$HOME/kexat-demo/data
 
+  [ -n "$VERSION" ] || fail "this is only the source of the installer. Use the line in the text of a release." "$unchanged"
   [ "$(id -u)" -ne 0 ] || fail "run it as your own user, without sudo." "$unchanged"
   [ "$(uname -s)" = Darwin ] || fail "Kexat runs on a Mac only." "$unchanged"
   # A shell under Rosetta calls the machine x86_64.
@@ -68,7 +71,8 @@ This is a trial version of Kexat, for trying it out with made-up passwords only.
   - There is no recovery key and no backup. A lost or damaged key file ends the vault.
   - There is no log, and Kexat does not notice an older or a changed vault.
   - Nothing limits how much a program saves, changes or deletes.
-  - This installer checks that the download is complete, not who made it.
+  - Another program in your macOS account can replace Kexat itself, now or later.
+  - macOS does not check these programs by itself, and they carry no signature of a known developer.
   - Version 0.1 and later do not open this vault.
 
 END
@@ -80,16 +84,10 @@ END
   work=$(mktemp -d) || fail "macOS gave no temporary folder." "$unchanged"
   trap 'rm -rf "$work"' EXIT
 
-  # The newest release. The address "latest" of GitHub leaves out trial versions.
-  fetch "https://api.github.com/repos/$REPO/releases?per_page=1" "$work/releases" || fail "the list of releases could not be read." "$unchanged"
-  tag=$(sed -n 's/.*"tag_name": *"\(v[0-9][0-9.]*\)".*/\1/p' "$work/releases")
-  [ -n "$tag" ] || fail "no release was found." "$unchanged"
-  name=kexat-$tag-aarch64-apple-darwin
+  name=kexat-$VERSION-aarch64-apple-darwin
   echo "Downloading $name ..."
-  address=https://github.com/$REPO/releases/download/$tag/$name.tar.gz
-  { fetch "$address" "$work/$name.tar.gz" && fetch "$address.sha256" "$work/$name.tar.gz.sha256"; } || fail "the download failed." "$unchanged"
-  (cd "$work" && grep -qx "[0-9a-f]\{64\}  $name.tar.gz" "$name.tar.gz.sha256" && shasum -a 256 -c "$name.tar.gz.sha256" >/dev/null 2>&1) ||
-    fail "the file does not match its checksum. Try again later." "$unchanged"
+  fetch "https://github.com/$REPO/releases/download/$VERSION/$name.tar.gz" "$work/$name.tar.gz" || fail "the download failed." "$unchanged"
+  echo "$SHA256  $work/$name.tar.gz" | shasum -a 256 -c >/dev/null 2>&1 || fail "the file does not match its checksum. Try again later." "$unchanged"
 
   rm -rf "$HOME/kexat-app.new" "$HOME/kexat-app.old"
   { tar -xzf "$work/$name.tar.gz" -C "$work" && mv "$work/$name" "$new" && mkdir "$new/try"; } || fail "the file could not be unpacked." "$unchanged"
@@ -113,10 +111,10 @@ END
 
   if [ ! -d "$vault" ]; then
     rm -rf "$HOME/kexat-app.old"
-    printf 'Kexat %s is installed. Now make your vault with this command:\n  ~/kexat-app/kexat setup\n' "$tag"
+    printf 'Kexat %s is installed. Now make your vault with this command:\n  ~/kexat-app/kexat setup\n' "$VERSION"
   elif "$app/kexat" start >/dev/null </dev/null && "$app/kexat" list >/dev/null </dev/null; then
     rm -rf "$HOME/kexat-app.old"
-    echo "Kexat $tag is installed and running. Your vault opens."
+    echo "Kexat $VERSION is installed and running. Your vault opens."
   elif [ -d "$old" ]; then
     back "the new programs could not open your vault. The line above says why."
   else
