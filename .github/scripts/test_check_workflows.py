@@ -217,7 +217,7 @@ PACKAGES_JOB = """\
         run: |
           if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
           mkdir "$RUNNER_TEMP/scripts"
-          for name in check_allowlist.py log_text.py start_cargo.sh; do
+          for name in check_allowlist.py check_deps.py log_text.py start_cargo.sh; do
             from=$BASE
             git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
             echo "Taking $name as the commit $from has it."
@@ -325,7 +325,7 @@ RUST_JOB = """\
         run: |
           if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
           mkdir "$RUNNER_TEMP/scripts"
-          for name in check_allowlist.py log_text.py start_cargo.sh; do
+          for name in check_allowlist.py check_deps.py log_text.py start_cargo.sh; do
             from=$BASE
             git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
             echo "Taking $name as the commit $from has it."
@@ -347,6 +347,8 @@ RUST_JOB = """\
           done
       - name: Refuse a package or a feature that is not admitted
         run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --workspace --locked --prefix none --format "{p} [{f}]" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build
+      - name: Refuse a program whose crates break its row in the plan
+        run: python3 -I "$RUNNER_TEMP/scripts/check_deps.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
       # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.
       - name: Check the format
         run: |
@@ -943,11 +945,11 @@ class HarnessTest(unittest.TestCase):
                 self.assertEqual(result.returncode != 0, code != 0, result.stderr)
 
     def test_the_jobs_with_cargo_take_their_scripts_from_the_base_commit(self):
-        """A pull request that changes one of the three scripts is judged by the one it found. Only a file that the base commit lacks comes from the head commit."""
+        """A pull request that changes one of these scripts is judged by the one it found. Only a file that the base commit lacks comes from the head commit."""
         title = "      - name: Take the scripts of this job as the base commit has them\n"
         steps = [part.split("        run: |\n")[1].split("      - name:")[0] for part in HARNESS.read_text(encoding="utf-8").split(title)[1:]]
         self.assertEqual((len(steps), len(set(steps))), (2, 1))
-        names = ("check_allowlist.py", "log_text.py", "start_cargo.sh")
+        names = ("check_allowlist.py", "check_deps.py", "log_text.py", "start_cargo.sh")
         for missing in (None, *names):
             with self.subTest(missing=missing), tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as temp:
                 repo = Repo(Path(root))

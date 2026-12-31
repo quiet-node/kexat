@@ -61,7 +61,10 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo build --workspace --locked
 cargo test --workspace --locked
+python3 -I .github/scripts/check_deps.py cargo
 ```
+
+`check_deps.py` compares the crates that each program links with its row in IMPLEMENTATION_PLAN section 3.6.
 
 The lint levels for the rules of sections 7.1 to 7.3 are in `[workspace.lints]` of the root `Cargo.toml`, which every member inherits, and `clippy.toml` relaxes unwrap, expect, panic and indexing in test code only. A program that must print or convert states a reasoned `#[expect]` at the smallest scope. Clippy counts as test code a `#[test]` function and what a `#[cfg(test)]` item holds, so a file under `tests/` that has helper functions starts with `#![cfg(test)]`. The levels catch mistakes; source written to evade them, such as a lint attribute that lowers a level, is left to review.
 
