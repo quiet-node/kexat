@@ -93,10 +93,13 @@ jobs:
           mkdir "$RUNNER_TEMP/cargo-home" "$RUNNER_TEMP/programs"
           CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh cargo fetch --locked
           python3 -I .github/scripts/check_fetched.py "$RUNNER_TEMP"/cargo-home/registry/src/*
-          cp "$(dirname "$check")/package_files.py" .github/scripts/
-          python3 -I .github/scripts/package_files.py collect "$RUNNER_TEMP"/cargo-home/registry/src/* "$RUNNER_TEMP/first-packages" | tee "$RUNNER_TEMP/list" || true
+          mkdir "$RUNNER_TEMP/tools" # The scripts that package_files.py uses, as the pull request that brings them has them.
+          git fetch -q --depth 1 origin 221f0f7723ab0f3bb4cac80fba8e5edbeaa8d944
+          for name in check_allowlist.py check_fetched.py log_text.py; do git show "221f0f7723ab0f3bb4cac80fba8e5edbeaa8d944:.github/scripts/$name" > "$RUNNER_TEMP/tools/$name"; done
+          cp "$(dirname "$check")/package_files.py" "$RUNNER_TEMP/tools/"
+          python3 -I "$RUNNER_TEMP/tools/package_files.py" collect "$RUNNER_TEMP"/cargo-home/registry/src/* "$RUNNER_TEMP/first-packages" | tee "$RUNNER_TEMP/list" || true
           sed -n '/^[0-9a-f]\{64\}  /p' "$RUNNER_TEMP/list" > third_party/package-files.txt
-          python3 -I .github/scripts/package_files.py collect "$RUNNER_TEMP"/cargo-home/registry/src/* "$RUNNER_TEMP/packages"
+          python3 -I "$RUNNER_TEMP/tools/package_files.py" collect "$RUNNER_TEMP"/cargo-home/registry/src/* "$RUNNER_TEMP/packages"
           rustc -vV > "$RUNNER_TEMP/commands"
           bash .github/scripts/start_cargo.sh cargo -vV >> "$RUNNER_TEMP/commands"
           sed 's/^exec env -i \\$/exec env -i CC_ENABLE_DEBUG_OUTPUT=1 SOURCE_DATE_EPOCH=1798675200 \\/' .github/scripts/start_cargo.sh > "$RUNNER_TEMP/start_cargo.sh"
@@ -136,7 +139,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/again/cargo-home"
           tar -xzf "$RUNNER_TEMP/packed/kexat-$TAG-packages.tar.gz" -C "$RUNNER_TEMP/again"
           cd "$RUNNER_TEMP/source"
-          python3 -I .github/scripts/package_files.py registry "$RUNNER_TEMP/again/packages" "$RUNNER_TEMP/again/registry"
+          python3 -I "$RUNNER_TEMP/tools/package_files.py" registry "$RUNNER_TEMP/again/packages" "$RUNNER_TEMP/again/registry"
           printf '[source.crates-io]\nreplace-with = "kept"\n[source.kept]\nlocal-registry = "%s"\n' "$RUNNER_TEMP/again/registry" > "$RUNNER_TEMP/again/cargo-home/config.toml"
           env -i PATH="$(dirname "$(rustup which cargo)"):/usr/bin:/bin" HOME="$HOME" CARGO_HOME="$RUNNER_TEMP/again/cargo-home" CARGO_NET_OFFLINE=true cargo build --release --locked -p kexat -p kexatd --target-dir "$RUNNER_TEMP/again/target"
           ls -l "$RUNNER_TEMP/again/target/release/kexat" "$RUNNER_TEMP/again/target/release/kexatd"
