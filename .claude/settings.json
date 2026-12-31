@@ -5,7 +5,7 @@
       "source": {
         "source": "github",
         "repo": "quiet-node/keel",
-        "ref": "bb2d5e655fa1f177ebe5a1a97cd25c11d843b881"
+        "ref": "7c62933620c6f1cc7fcc09ceed0adc8c80a486e2"
       }
     }
   },
@@ -32,51 +32,6 @@
       "Bash(git -C * push *refs/heads/main *)",
       "Bash(git push *--all*)",
       "Bash(git push *--mirror*)"
-    ]
-  },
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash",
-            "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/commit-checks.sh"
-            ],
-            "onFailure": "block"
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash",
-            "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/stop-checks.sh"
-            ],
-            "timeout": 1800
-          }
-        ]
-      }
-    ],
-    "SubagentStop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash",
-            "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/stop-checks.sh"
-            ],
-            "timeout": 1800
-          }
-        ]
-      }
     ]
   }
 }

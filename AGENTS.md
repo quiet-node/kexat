@@ -52,7 +52,7 @@ These are not style. A change that breaks one is rejected, whatever else it does
 
 ## 4. Build and test commands
 
-The harness checks and the Rust checks of the workspace have commands today. Every other command (coverage, fuzzing, scans, supply-chain checks, release builds) is TBD until milestone M1 builds it (M0 holds the spikes and the harness, ADR 0047). Do not invent or guess commands; add each exact command here with the change that builds it and keep this section as the single list.
+The harness checks, the Rust checks of the workspace and the package check have commands today. Every other command (coverage, fuzzing, scans, release builds) is TBD until milestone M1 builds it (M0 holds the spikes and the harness, ADR 0047). Do not invent or guess commands; add each exact command here with the change that builds it and keep this section as the single list.
 
 Rust checks, with the toolchain that `rust-toolchain.toml` pins. The `rust` job of the harness workflow runs them on Linux and macOS (a pull request of documents alone may run them on Linux only, ADR 0047 amendment of 2026-12-30), and refuses a rustfmt settings file in the repository:
 
@@ -65,13 +65,33 @@ cargo test --workspace --locked
 
 The lint levels for the rules of sections 7.1 to 7.3 are in `[workspace.lints]` of the root `Cargo.toml`, which every member inherits, and `clippy.toml` relaxes unwrap, expect, panic and indexing in test code only. A program that must print or convert states a reasoned `#[expect]` at the smallest scope. Clippy counts as test code a `#[test]` function and what a `#[cfg(test)]` item holds, so a file under `tests/` that has helper functions starts with `#![cfg(test)]`. The levels catch mistakes; source written to evade them, such as a lint attribute that lowers a level, is left to review.
 
-Harness checks (ADR 0047): tests of the CI check scripts (need `cargo`), among them the harness-path one-concern check; local agent hook tests (need `jq` and `cargo`); CODEOWNERS and path-to-class consistency. The review-record check is not built. The script and Python tests of the code under `experiments/` have no local command: `.github/scripts/run_experiment_tests.py` finds them and runs them in CI, except the tests of macOS scripts that its list `NOT_RUN` names; it refuses every machine other than a GitHub-hosted runner (PD-152), and it runs no Rust test. The Rust tests of the F2/S-6 and SA/S-12 crates have no local command either: `.github/scripts/run_experiment_crates.py` fetches, builds and runs them in CI, only for a workspace whose lock file and record of the reading an entry in `.github/experiment-crates.toml` on `main` admits (ADR 0054, amendment of 2026-12-25). A green run is no spike result, no checked test vector and no evidence for the cryptography gate. The review of a new or changed test there checks every condition of the ADR 0042 amendment of 2026-12-25.
+Package check (ADR 0054, amendment of 2026-12-30, the package check). The `packages` job of the harness workflow runs it for the root workspace and for `fuzz/`, with the two tools at the versions and SHA-256 that the job names, and the `rust` job starts only after it is green. Before the `rust` job compiles anything, it compares `vendor/` with the published packages (the step "Compare vendor/ with the published packages"). `check_allowlist.py` compares the lock files, the manifests and the settings files with `third_party/ALLOWLIST.md`, and with `build` it refuses a package that is never to be built, one that the table "Product" does not name, and one with other features than its row. In CI `.github/scripts/start_cargo.sh` starts Cargo and both tools, with a fixed list of variables. `cargo-vet` needs the variable `CARGO`. In the last two commands, `<folder>` is a new empty folder outside the repository, and they apply once `vendor/` exists. Once `fuzz/Cargo.toml` exists, the two tools run a second time with `--manifest-path fuzz/Cargo.toml`, and `cargo vendor` gets `--sync fuzz/Cargo.toml`. Three steps have no local command: the one that refuses paths that differ in letter case only and licence exceptions outside `deny.toml`, the one that refuses a package from elsewhere than crates.io, and the search for a `.cargo-ok` file, which `cargo vendor` leaves out.
 
 ```bash
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
-bash .claude/hooks/test-hooks.sh
+python3 -I .github/scripts/check_allowlist.py
+cargo tree --workspace --locked --prefix none --format "{p} [{f}]" | python3 -I .github/scripts/check_allowlist.py build
+export CARGO="$(rustup which cargo)"
+cargo-deny --workspace --manifest-path Cargo.toml --config deny.toml --locked check -D index-failure
+cargo-vet vet --manifest-path Cargo.toml --locked --store-path supply-chain
+cargo vendor --locked <folder>/vendor
+diff -r --no-dereference <folder>/vendor vendor
+```
+
+Harness checks (ADR 0047): tests of the CI check scripts (need `cargo`); CODEOWNERS and path-to-class consistency. The review-record check is not built. The script and Python tests of the code under `experiments/` have no local command: `.github/scripts/run_experiment_tests.py` finds them and runs them in CI, except the tests of macOS scripts that its list `NOT_RUN` names; it refuses every machine other than a GitHub-hosted runner (PD-152), and it runs no Rust test. The Rust tests of the F2/S-6 and SA/S-12 crates have no local command either: `.github/scripts/run_experiment_crates.py` fetches, builds and runs them in CI, only for a workspace whose lock file and record of the reading an entry in `.github/experiment-crates.toml` on `main` admits (ADR 0054, amendment of 2026-12-25). A green run is no spike result, no checked test vector and no evidence for the cryptography gate. The review of a new or changed test there checks every condition of the ADR 0042 amendment of 2026-12-25.
+
+```bash
+python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py'
 python3 .github/scripts/check_path_classes.py
 ```
+
+Local git hook (ADR 0047, amendment of 2026-12-31): `.claude/hooks/pre-push` runs three checks of CI on the commits of a push before they leave the machine: the secret scan, the commit rules (title only, sign-off, no attribution lines) and, for the lines that the branch adds to `main` in the end, the text lint. It takes the check scripts from `origin/main`, so fetch `main` first when it says that `origin/main` is missing or not the newest. Each clone installs it once, for all its worktrees, and again after the file has changed:
+
+```bash
+hooks="$(git rev-parse --path-format=absolute --git-common-dir)/hooks"
+mkdir -p "$hooks" && cp .claude/hooks/pre-push "$hooks/" && git config core.hooksPath "$hooks"
+```
+
+The hook helps, and CI decides: `git push --no-verify` skips the hook, and a clone without it pushes unchecked. A commit itself is not checked, so a secret can stay in a local commit until the push is tried. Then make that commit again without the value, with `git commit --amend` or, for an earlier commit, `git rebase -i origin/main`: a new commit that deletes the value leaves it in the old one. Treat a real value as exposed: the old commit stays in the clone until git cleans up.
 
 Test tiers and gates planned for M1, with the facts no other record carries: T1 is `cargo test` on Linux and macOS; T2 (installer, launchd, socket admission, update tests) runs on free GitHub-hosted macOS runners with a test identity, the macOS 27 leg included, and the owner's Mac is no automatic fallback for that leg (PD-132); T3 (Touch ID and Secure Enclave matrix) runs on the project's Mac in the separate test account with a person present, per release candidate, and Touch ID in a VM is UNVERIFIED and not relied on; coverage is 95 percent on decision logic and 85 percent elsewhere (PD-54); every parser joins the 24-hour cargo-fuzz zero-crash gate, which runs on GitHub-hosted runners in chained jobs (PD-131); the release build is for the release lead only.
 
@@ -215,7 +235,8 @@ Opus for security-sensitive and high-stakes work, Sonnet for other code and docs
 
 ## 12. Harness paths and the one-concern rule
 
-- **Harness paths:** `AGENTS.md`, `.claude/`, `.github/` (CODEOWNERS, the path-to-class table, the reviewer allowlist and the workflows included), `.cargo/`, `scripts/`, `deny.toml`, `supply-chain/`, `third_party/ALLOWLIST.md`, `rust-toolchain.toml`, `clippy.toml`, every `[lints]` and `[profile.*]` table in any `Cargo.toml`, and ADR 0047.
-- **One concern.** A pull request that touches a harness path changes nothing else, with two exceptions: an ADR pull request may carry its dependents under section 5 step 5 (the ADR files and the ADR index, this file, the PRD, SA, SEC, TM, the risk register and the implementation plan), and a dependency admission may carry `Cargo.toml` and `Cargo.lock` with the allowlist files. Keel's "Rules paths alone" check also applies (ADR 0058): a pull request that changes a path of `paths.rules` in `.claude/keel.toml` changes nothing else, and that check has no dependency-admission exception, so a dependency admission lands as two pull requests, the allowlist files first.
-- **Checked from the base.** CI runs the check script as it is in the pull request's base commit, not as the pull request changes it. The workflow file that invokes the script is itself a harness path and changes with the pull request, so a change to it merges by the merge rule of section 8, including that rule's maintainer-approval cases.
+- **Harness paths:** `AGENTS.md`, `.claude/`, `.github/` (CODEOWNERS, the path-to-class table, the reviewer allowlist and the workflows included), `.cargo/`, `scripts/`, `deny.toml`, `supply-chain/`, `third_party/ALLOWLIST.md`, `rust-toolchain.toml`, `clippy.toml`, and ADR 0047.
+- **One concern.** A pull request that changes a rules path changes nothing outside the list of rules paths. The list is `paths.rules` in `.claude/keel.toml`: every harness path, and the records and documents that an ADR pull request may carry under section 5 step 5. Keel's required "Rules paths alone" check enforces this (ADR 0058) and knows no exception, so a dependency admission lands as two pull requests, the allowlist files first.
+- **Settings of the root `Cargo.toml`.** A test in `.github/scripts/test_check_workflows.py` accepts only the values of `[workspace.lints]` and `[profile]` that it lists. Since the test is a rules path and `Cargo.toml` is not, a change of these settings takes three pull requests: list the new value beside the old one, change `Cargo.toml`, take the old value off the list. The test runs as the pull request has it, so it relies on the one-concern rule.
+- **Checked from the base.** CI runs a script that judges a pull request as it is in the pull request's base commit, not as the pull request changes it. The workflow file that invokes the scripts is itself a harness path and changes with the pull request, so a change to it merges by the merge rule of section 8, including that rule's maintainer-approval cases.
 - A harness-path pull request merges by the merge rule of section 8, including that rule's maintainer-approval cases; section 8 is the one list of those cases.
