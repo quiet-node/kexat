@@ -1,11 +1,11 @@
 //! Checks the seed record of a login against `Vectors/0.1/totp-seed-record.txt`, which a second
 //! implementation made from the text of ADR 0045.
 
-use kexat_types::BorrowedSecret;
+use kexat_types::{BorrowedSecret, TotpAlgorithm};
 use kexat_wire::{DecodeError, Writer};
 
 use super::{decimal, unhex};
-use crate::{SeedRecord, SeedRecordError, TotpAlgorithm};
+use crate::{SeedRecord, SeedRecordError};
 
 const VECTORS: &str = include_str!("../../../../Vectors/0.1/totp-seed-record.txt");
 
