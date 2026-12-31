@@ -77,6 +77,7 @@ class CheckReleaseTag(unittest.TestCase):
             "no answer on the run": {"run": None},
             "a failed item check": {"item": "failure"},
             "a skipped item check": {"item": "skipped"},
+            "a cancelled item check": {"item": "cancelled"},
             "two item checks, one failed": {"item": "success\nfailure"},
             "no item check": {"item": ""},
             "no answer on the item check": {"item": None},
