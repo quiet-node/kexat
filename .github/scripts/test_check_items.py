@@ -20,7 +20,7 @@ LIST = """
 name = "one"
 crate = "kexat_a"
 functions = ["kexat_a::f"]
-items = ["call p::g", "name p::g", "type p::T<#5>"]
+items = ["call p::g", "call <p::T<#5> as p::Trait<u8>>::method::<&[u8]>", "type p::T<#5>"]
 
 [[use]]
 name = "two"
@@ -32,6 +32,7 @@ items = ["call p::other"]
 package = "q"
 crates = ["kexat_b"]
 refused = ['\\bbad\\b']
+hands_out = ["r::Code"]
 """
 FIVE = "typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>"
 
@@ -59,6 +60,12 @@ class CheckItemsTest(unittest.TestCase):
             "kexat_a::f::inner\tcall\tp::g\tp": 1,
             "kexat_a::f\tcall\tp::g2\tp": 1,
             "kexat_a::f\tcall\tp::other\tp": 1,
+            "kexat_a::f\tname\tp::g\tp": 0,
+            "kexat_a::f\tname\tp::T\tp": 0,
+            "kexat_a::f\tname\tp::Trait::method\tp": 0,
+            "kexat_a::f\tname\tp::Trait::another\tp": 1,
+            "kexat_a::f\tname\tp::other\tp": 1,
+            "kexat_a::h\tname\tp::g\tp": 1,
             "kexat_a::f\tthrough\tp::g\tp": 1,
             f"kexat_a::f\ttype\tp::T<{FIVE}>\tp typenum": 0,
             f"kexat_a::f\ttype\tp::T<{FIVE.replace('B0', 'B1')}>\tp typenum": 1,
@@ -70,7 +77,7 @@ class CheckItemsTest(unittest.TestCase):
 
     def test_an_import_passes_when_a_row_of_the_crate_names_it(self):
         self.assertEqual(self.one("kexat_a::{use#0}\tname\tp::g\tp"), 0)
-        self.assertEqual(self.one("kexat_a::{use#0}\tname\tp::other\tp"), 1)
+        self.assertEqual(self.one("kexat_a::{use#0}\tname\tp::third\tp"), 1)
         self.assertEqual(self.one("kexat_c::{use#0}\tname\tp::g\tp", "kexat_c.lib"), 1)
 
     def test_some_kinds_have_no_row(self):
@@ -80,11 +87,28 @@ class CheckItemsTest(unittest.TestCase):
                 self.assertEqual(self.run_check({}, LIST.replace("call p::g", f"{kind} p::g"))[0], 2)
 
     def test_an_open_package_passes_apart_from_its_refused_calls(self):
-        cases = {"call\tq::good\tq": 0, "call\tq::bad\tq": 1, "call\tq::good\tq p": 1, "unreadable\tq::good\tq": 1, "extern block\t-\t": 1}
+        cases = {"call\tq::good\tq": 0, "call\tq::bad\tq": 1, "call\tq::good\tq p": 1, "unreadable\tq::good\tq": 1, "extern\tq\t": 1,
+                 "variant\tr::Code::Busy\tr": 0, "call\tq::good::<r::Code>\tq r": 0, "call\tr::good\tr": 1, "call\tr::good::<r::Code>\tq r": 1, "type\tr::Coded\tr": 1}
         for record, code in cases.items():
             with self.subTest(record):
                 self.assertEqual(self.one("kexat_b::f\t" + record, "kexat_b.lib"), code)
         self.assertEqual(self.one("kexat_a::f\tcall\tq::good\tq"), 1)
+
+    def test_what_runs_no_code_of_a_package_needs_no_row(self):
+        failed, tag, other = "kexat_a::Failed", "p::T<#5>", "p::Error"
+        residual = "core::ops::try_trait::FromResidual<core::result::Result<!, {}>>>::from_residual"
+        cases = {
+            "through\tcore::mem::drop": 0,
+            "through\tcore::mem::forget": 1,
+            "through\tcore::result::Result::<T, E>::map_err": 0,
+            f"call\t<core::result::Result<{tag}, {failed}> as {residual.format(failed)}": 0,
+            f"call\t<core::result::Result<{tag}, {other}> as {residual.format(other)}": 0,
+            f"call\t<core::result::Result<{tag}, {failed}> as {residual.format(other)}": 1,
+            f"call\t<core::result::Result<{tag}, x::Two<u8, {failed}>> as {residual.format(failed)}": 1,
+        }
+        for record, code in cases.items():
+            with self.subTest(record):
+                self.assertEqual(self.one(f"kexat_a::f\t{record}\tp"), code)
 
     def test_records_that_are_missing_or_not_complete_stop_the_check(self):
         for records in ({}, {"kexat_a.lib": ""}, {"kexat_a.lib": "kexat_a::f\tcall\tp::g\tp\n"}, {"kexat_a.lib": "end\nend\n"}, {"kexat_a.lib": "kexat_a::f\tnew kind\tp::g\tp\nend\n"}):

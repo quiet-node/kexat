@@ -3,7 +3,7 @@
 
 Usage: check_proof.py LIST RECORDS PROOF_SOURCE
 
-RECORDS holds what the reader wrote about the test programs under PROOF_SOURCE. Each module of `refused.rs` is judged as if it stood in the function of the row that its comment names, and each function of `allowed.rs` in its own row. Exit code: 0 all as expected, 1 otherwise.
+RECORDS holds what the reader wrote about the test programs under PROOF_SOURCE. Each module of `refused.rs` is judged as if it stood in the function of the row that its comment names (`none`: in no row; `open PACKAGE`: as if that package were open), and each function of `allowed.rs` in its own row. Exit code: 0 all as expected, 1 otherwise.
 """
 
 import pathlib
@@ -63,14 +63,19 @@ def main(arguments):
     if len(modules) != len(re.findall(r"^mod ", text, re.MULTILINE)):
         wrong.append("refused.rs: a module has no line that names its row and its refusal")
     for row, expected, name in modules:
-        if row != "none" and row not in crates:
+        _, stand_in, package = row.partition("open ")
+        if row != "none" and not stand_in and row not in crates:
             wrong.append(f"refused.rs: {name} names no row of the list: {row}")
             continue
         # A record of a macro names a line of the file and no module.
         start = text[:text.index(f"\nmod {name} {{") + 1].count("\n") + 1
         end = start + text[text.index(f"\nmod {name} {{") + 1:].split("\n}", 1)[0].count("\n") + 1
-        macros = [use for use in uses if use[1] == "macro" and start <= int(re.search(r"refused\.rs:([0-9]+)", use[2])[1]) <= end]
-        found = judge(of("refused", name) + macros, row, crates.get(row, "kexat_sys"), rows, open_packages)
+        macros = [use for use in uses if use[1] in ("include", "macro") and start <= int(re.search(r"refused\.rs:([0-9]+)", use[2])[1]) <= end]
+        opened = open_packages
+        if stand_in:
+            # The packages of the proof stand in for an open one, and `u8` for a type that it must not get.
+            opened = [dict(entry, package=package, crates=["kexat_sys"], refused=[*entry["refused"], r"\bu8\b"]) for entry in open_packages]
+        found = judge(of("refused", name) + macros, row, crates.get(row, "kexat_sys"), rows, opened)
         if not any(re.search(expected, use) for use in found):
             wrong.append(f"refused.rs: {name} passes the check, or is refused for something else: {found}")
     for line in wrong:

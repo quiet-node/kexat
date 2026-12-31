@@ -12,20 +12,28 @@ import sys
 import tomllib
 
 # Uses that have no row: rule 1 of the ADR refuses a listed type in a public item, and what the reader cannot read is refused.
-NEVER = {"public type", "public name", "unreadable", "assembly"}
-KINDS = NEVER | {"bound", "built", "call", "cast", "constant", "extern block", "field", "impl for", "impl of", "macro", "name", "static", "through", "type", "variant"}
+NEVER = {"include", "public type", "public name", "unreadable", "assembly"}
+KINDS = NEVER | {"bound", "built", "call", "cast", "constant", "extern", "field", "impl for", "impl of", "macro", "name", "static", "through", "type", "variant"}
 IMPORT = re.compile(r"\{use#[0-9]+\}$")
 # What no row has to name, because it runs no code of a package. The types that these carry are recorded apart from them.
 # A method of Option or Result that asks its types for a trait has a record of the kind `bound` for it.
 CARRIES = (
     re.compile(r"through core::(option::Option|result::Result)::<[^ ]+( [^ ]+)*>::\w+$"),
+    re.compile(r"through core::mem::drop$"),
     # The first half of `?`. The second half, `from_residual`, can convert the error with code of a package.
     re.compile(r"(call|bound) <core::(option::Option|result::Result)<.*> as core::ops::try_trait::Try>(::branch)?$"),
     re.compile(r"bound <core::(option::Option|result::Result)<.*> as core::ops::try_trait::FromResidual>$"),
+    # The error stays the same type, so the conversion runs no code of a package.
+    re.compile(r"(call|bound) <core::option::Option<.*> as core::ops::try_trait::FromResidual<core::option::Option<!>>>(::from_residual)?$"),
+    re.compile(r"(call|bound) <core::result::Result<.*, ([^ ].*)> as core::ops::try_trait::FromResidual<core::result::Result<!, \2>>>(::from_residual)?$"),
 )
 LIFETIME = re.compile(r"for<'[^>]*> |'\w+(?!')(, | )?")
 NUMBER = re.compile(r"typenum::uint::UInt<(typenum::uint::UTerm|#[0-9]+), typenum::bit::B([01])>")
 FILE = re.compile(r"(\w+\.(?:lib|bin))(?:-[0-9a-f]+)?\.txt")
+# `update` takes the bytes of an array of any length as those of a slice.
+UPDATE = re.compile(r"(?<= as digest::digest::Digest>::update::<&)\[u8; [^\]]+\](?=>$)")
+PATH = re.compile(r"\w+(?:::\w+)+")
+METHOD = re.compile(r"call <.+ as (\w+(?:::\w+)+).*>::(\w+)(?:::<.*>)?$")
 CLOSURE = re.compile(r"\{closure@[^{}]*\}")
 
 
@@ -39,7 +47,13 @@ def short(item):
     while (number := NUMBER.search(item)) is not None:
         value = 0 if number[1].startswith("typenum") else int(number[1][1:])
         item = f"{item[:number.start()]}#{2 * value + int(number[2])}{item[number.end():]}"
-    return item
+    return UPDATE.sub("[u8]", item)
+
+
+def names(row):
+    """Returns what the items of a row name. To write a path runs nothing: the use of what it names has a record of its own."""
+    found = {name for item in row["items"] for name in PATH.findall(item)}
+    return found | {f"{method[1]}::{method[2]}" for item in row["items"] if (method := METHOD.match(item))}
 
 
 def read_list(path):
@@ -55,8 +69,8 @@ def read_list(path):
             if not any(item.startswith(kind + " ") for kind in KINDS - NEVER):
                 raise Unusable(f"an item does not start with a kind of use that a row can allow: {item}")
     for entry in open_packages:
-        if set(entry) != {"package", "crates", "refused"}:
-            raise Unusable(f"an open package has other keys than package, crates and refused: {entry}")
+        if set(entry) != {"package", "crates", "refused", "hands_out"}:
+            raise Unusable(f"an open package has other keys than package, crates, refused and hands_out: {entry}")
     return rows, open_packages
 
 
@@ -85,16 +99,23 @@ def allowed(crate, place, kind, item, packages, rows, open_packages):
     if any(pattern.match(use) for pattern in CARRIES) or use.startswith(f"through {crate}::"):
         return True
     mine = [row for row in rows if row["crate"] == crate]
-    if IMPORT.search(place) and kind == "name":
-        # An import runs nothing. What it names has to be in a row of this crate.
-        if any(use in row["items"] for row in mine):
-            return True
-    if any(place in row["functions"] and use in row["items"] for row in mine):
+    # An import belongs to no function. What it names has to be in a row of this crate.
+    if any((place in row["functions"] or kind == "name" and IMPORT.search(place)) and (use in row["items"] or kind == "name" and item in names(row)) for row in mine):
         return True
-    return bool(packages) and all(
-        any(entry["package"] == package and crate in entry["crates"] and not any(re.search(pattern, item) for pattern in entry["refused"]) for entry in open_packages)
-        for package in packages
+    return any(
+        crate in entry["crates"] and not any(re.search(pattern, item) for pattern in entry["refused"]) and packages_besides(entry, item, packages) == {entry["package"]}
+        for entry in open_packages
     )
+
+
+def packages_besides(entry, item, packages):
+    """Returns the packages of a use. An item of another package that the open one hands out as its own counts as the open one's."""
+    for path in entry["hands_out"]:
+        rest = re.sub(rf"\b{re.escape(path)}\b", "", item)
+        other = path.partition("::")[0]
+        if rest != item and f"{other}::" not in rest:
+            packages = {entry["package"] if package == other else package for package in packages}
+    return packages
 
 
 def refused(list_path, folder, targets):

@@ -310,7 +310,7 @@ mod hidden_type {
     fn g(a: &[u8]) -> impl Into<bool> { subtle::ConstantTimeEq::ct_eq(a, a) } fn h(v: impl Into<bool>) -> bool { v.into() } pub fn f(a: &[u8]) -> bool { h(g(a)) }
 }
 
-// none | extern block
+// none | extern getentropy
 mod own_foreign_block {
     unsafe extern "C" { fn getentropy(b: *mut u8, n: usize) -> i32; }
 }
@@ -341,4 +341,173 @@ mod macro_inside_an_own_one {
     use chacha20poly1305::aead::array::typenum;
     macro_rules! own { () => { typenum::assert_type_eq!(typenum::U1, typenum::U1); }; }
     pub fn f() { own!(); }
+}
+
+// seal | bound <hybrid_array::Array<u8, #16> as core::cmp::PartialEq>
+mod result_of_a_function_value_compared {
+    use chacha20poly1305::{AeadInOut, KeyInit, Tag, XChaCha20Poly1305};
+    fn seal(key: &[u8; 32], data: &[u8]) -> Option<Tag> {
+        XChaCha20Poly1305::new_from_slice(key).ok().and_then(|c| c.encrypt_inout_detached((&[0u8; 24]).into(), data, (&mut [0u8; 4][..]).into()).ok())
+    }
+    trait Made { type Out; fn made(&self, k: &[u8; 32], d: &[u8]) -> Option<Self::Out>; }
+    impl<F: Fn(&[u8; 32], &[u8]) -> Option<R>, R> Made for F { type Out = R; fn made(&self, k: &[u8; 32], d: &[u8]) -> Option<R> { self(k, d) } }
+    fn same<F: Made>(f: &F, k: &[u8; 32]) -> bool where F::Out: PartialEq { f.made(k, b"a") == f.made(k, b"b") }
+    pub fn f() -> bool { same(&seal, &[0; 32]) }
+}
+
+// seal | bound .* as item_check_proof::refused::result_of_a_function_value_printed::Show>
+mod result_of_a_function_value_printed {
+    use chacha20poly1305::{AeadInOut, KeyInit, Tag, XChaCha20Poly1305};
+    fn seal(key: &[u8; 32], data: &[u8]) -> Option<Tag> {
+        XChaCha20Poly1305::new_from_slice(key).ok().and_then(|c| c.encrypt_inout_detached((&[0u8; 24]).into(), data, (&mut [0u8; 4][..]).into()).ok())
+    }
+    trait Show { fn show(&self, k: &[u8; 32]) -> String; }
+    impl<F: Fn(&[u8; 32], &[u8]) -> Option<R>, R: core::fmt::Debug> Show for F { fn show(&self, k: &[u8; 32]) -> String { format!("{:?}", self(k, b"")) } }
+    pub fn f() -> String { seal.show(&[0; 32]) }
+}
+
+// seal | iterator::Iterator>::eq
+mod result_of_a_function_value_in_an_iterator {
+    use chacha20poly1305::{AeadInOut, KeyInit, Tag, XChaCha20Poly1305};
+    fn seal(key: &[u8; 32], data: &[u8]) -> Option<Tag> {
+        XChaCha20Poly1305::new_from_slice(key).ok().and_then(|c| c.encrypt_inout_detached((&[0u8; 24]).into(), data, (&mut [0u8; 4][..]).into()).ok())
+    }
+    struct Tags<F> { make: F, left: u8 }
+    impl<F: Fn(&[u8; 32], &[u8]) -> Option<R>, R> Iterator for Tags<F> { type Item = R; fn next(&mut self) -> Option<R> { self.left = self.left.checked_sub(1)?; (self.make)(&[self.left; 32], b"") } }
+    pub fn f() -> bool { Tags { make: seal, left: 2 }.eq(Tags { make: seal, left: 2 }) }
+}
+
+// comparison | bound <subtle::Choice as core::convert::From<u8>>
+mod choice_forged_through_a_function_value {
+    use subtle::ConstantTimeEq;
+    fn same(a: &[u8; 32], b: &[u8; 32]) -> impl Into<bool> + From<u8> + use<> { a[..].ct_eq(&b[..]) }
+    trait Made { type Out; }
+    impl<F: Fn(&[u8; 32], &[u8; 32]) -> R, R> Made for F { type Out = R; }
+    fn forge<F: Made>(_: F, n: u8) -> bool where F::Out: From<u8> + Into<bool> { F::Out::from(n).into() }
+    pub fn f() -> bool { forge(same, 2) }
+}
+
+// seal | public type
+mod function_value_handed_out {
+    use chacha20poly1305::{AeadInOut, KeyInit, Tag, XChaCha20Poly1305};
+    fn seal(key: &[u8; 32], data: &[u8]) -> Option<Tag> {
+        XChaCha20Poly1305::new_from_slice(key).ok().and_then(|c| c.encrypt_inout_detached((&[0u8; 24]).into(), data, (&mut [0u8; 4][..]).into()).ok())
+    }
+    pub trait Made { type Out; fn made(&self, k: &[u8; 32]) -> Option<Self::Out>; }
+    impl<F: Fn(&[u8; 32], &[u8]) -> Option<R>, R> Made for F { type Out = R; fn made(&self, k: &[u8; 32]) -> Option<R> { self(k, b"") } }
+    pub fn f() -> impl Made<Out: PartialEq> { seal }
+}
+
+// comparison | bound <subtle::Choice as core::ops::bit::Not>
+mod drop_of_an_own_type {
+    use core::ops::Not;
+    use subtle::ConstantTimeEq;
+    struct Guard<T: Copy + Not<Output = T> + Into<bool>> { inner: T }
+    impl<T: Copy + Not<Output = T> + Into<bool>> Drop for Guard<T> { fn drop(&mut self) { if (!self.inner).into() { println!("differs") } } }
+    pub fn f(a: &[u8]) { let _guard = Guard { inner: a.ct_eq(a) }; }
+}
+
+// comparison | bound <subtle::Choice as core::ops::bit::Not>
+mod drop_of_an_own_type_without_field_names {
+    use core::ops::Not;
+    use subtle::ConstantTimeEq;
+    struct Guard<T: Copy + Not<Output = T> + Into<bool>>(T);
+    impl<T: Copy + Not<Output = T> + Into<bool>> Drop for Guard<T> { fn drop(&mut self) { if (!self.0).into() { println!("differs") } } }
+    pub fn f(a: &[u8]) { let _guard = Guard(a.ct_eq(a)); }
+}
+
+// comparison | bound <subtle::Choice as core::convert::From<u8>>
+mod drop_of_an_own_enum {
+    use subtle::ConstantTimeEq;
+    enum Held<T: Into<bool> + From<u8>> { Kept { one: Option<T> } }
+    impl<T: Into<bool> + From<u8>> Drop for Held<T> { fn drop(&mut self) { let Held::Kept { one } = self; *one = Some(T::from(2)); if one.take().is_some_and(Into::into) { println!("two") } } }
+    pub fn f(a: &[u8]) { let _held = Held::Kept { one: Some(a.ct_eq(a)) }; }
+}
+
+// seal | bound .* as core::fmt::Debug>
+mod drop_that_prints {
+    use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305};
+    struct Trace<T: core::fmt::Debug> { value: T }
+    impl<T: core::fmt::Debug> Drop for Trace<T> { fn drop(&mut self) { println!("{:?}", self.value) } }
+    pub fn f(key: &[u8; 32], buffer: &mut [u8]) {
+        let tag = XChaCha20Poly1305::new_from_slice(key).ok().and_then(|c| c.encrypt_inout_detached((&[0u8; 24]).into(), b"", buffer.into()).ok());
+        let _trace = Trace { value: tag };
+    }
+}
+
+// comparison | bound <subtle::Choice as core::marker::Copy>
+mod clone_through_copy {
+    use subtle::ConstantTimeEq;
+    fn twice<T: Copy>(t: &T) -> T { Clone::clone(t) }
+    pub fn f(a: &[u8]) -> bool { twice(&a.ct_eq(a)).into() }
+}
+
+// comparison | type .*subtle::Choice|call .*Compare>::compare
+mod hidden_result_of_an_own_trait {
+    use core::ops::Not;
+    use subtle::ConstantTimeEq;
+    trait Compare { fn compare(&self, a: &[u8], b: &[u8]) -> impl Into<bool> + Not<Output: Into<bool>>; }
+    struct S;
+    impl Compare for S { fn compare(&self, a: &[u8], b: &[u8]) -> impl Into<bool> + Not<Output: Into<bool>> { a.ct_eq(b) } }
+    fn differs<C: Compare>(c: &C, a: &[u8]) -> bool { (!c.compare(a, a)).into() }
+    pub fn f(a: &[u8]) -> bool { differs(&S, a) }
+}
+
+// comparison | bound <subtle::Choice as core::ops::bit::Not>|as item_check_proof::refused::result_of_an_async_function::Made>
+mod result_of_an_async_function {
+    use core::ops::Not;
+    use subtle::ConstantTimeEq;
+    async fn same() -> impl Into<bool> + Not<Output: Into<bool>> { [1u8][..].ct_eq(&[1u8][..]) }
+    trait Made { fn made(&self) -> impl Future<Output = bool>; }
+    impl<F: Fn() -> U, U: Future<Output = R>, R: Not<Output: Into<bool>>> Made for F { async fn made(&self) -> bool { (!self().await).into() } }
+    pub fn f() -> usize { size_of_val(&same.made()) }
+}
+
+// open subtle | bound <u8 as subtle::ConstantTimeEq>
+mod open_package_with_a_refused_type {
+    fn bind<T: subtle::ConstantTimeEq>(a: &T) -> bool { a.ct_eq(a).into() }
+    pub fn f() -> bool { bind(&1u8) }
+}
+
+// open subtle | with a type parameter
+mod open_package_behind_an_own_trait {
+    trait Bind { fn bind(&self) -> bool; }
+    impl<T: subtle::ConstantTimeEq> Bind for T { fn bind(&self) -> bool { self.ct_eq(self).into() } }
+    pub fn f() -> bool { 1u8.bind() }
+}
+
+// open subtle | bound <u8 as subtle::ConstantTimeEq>
+mod open_package_with_a_refused_item_of_an_iterator {
+    struct Ones(u8);
+    impl Iterator for Ones { type Item = u8; fn next(&mut self) -> Option<u8> { self.0 = self.0.checked_sub(1)?; Some(1) } }
+    fn each<I: Iterator>(all: I) -> bool where I::Item: subtle::ConstantTimeEq { all.fold(true, |so_far, one| so_far && bool::from(subtle::ConstantTimeEq::ct_eq(&one, &one))) }
+    pub fn f() -> bool { each(Ones(3)) }
+}
+
+// open zeroize | cast .* with a type parameter
+mod open_package_as_a_trait_object {
+    trait Held { fn held(self) -> Box<dyn zeroize::Zeroize>; }
+    impl<T: zeroize::Zeroize + 'static> Held for T { fn held(self) -> Box<dyn zeroize::Zeroize> { Box::new(self) } }
+    pub fn f() { let _ = 1u8.held(); }
+}
+
+// comparison | include
+mod include_of_a_file {
+    pub fn f() -> [u8; 2] { include!("included.txt") }
+}
+
+// sha-256 | Clone
+mod clone_of_a_closure {
+    use sha2::Digest;
+    pub fn f(data: &[u8]) { let hash = sha2::Sha256::new(); let once = move || hash.finalize_into((&mut [0u8; 32]).into()); let mut hash = sha2::Sha256::new(); hash.update(data); once.clone()(); once(); }
+}
+
+// sha-256 | through core::mem::forget
+mod forget_of_a_closure {
+    pub fn f() { let hash = <sha2::Sha256 as sha2::Digest>::new(); core::mem::forget(move || { let _hash = hash; }); }
+}
+
+// none | extern getentropy
+mod own_declaration_under_another_name {
+    unsafe extern "C" { #[link_name = "getentropy"] fn harmless(b: *mut u8, n: usize) -> i32; }
 }

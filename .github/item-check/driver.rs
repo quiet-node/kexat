@@ -19,13 +19,13 @@ use rustc_interface::interface::{Compiler, Config};
 use rustc_middle::hir::nested_filter;
 use rustc_middle::thir::{self, ExprKind, visit::Visitor as ThirVisitor};
 use rustc_middle::ty::print::PrintTraitRefExt as _;
-use rustc_middle::ty::{self, Ty, TyCtxt, TypeSuperVisitable, TypeVisitable, TypeVisitor};
+use rustc_middle::ty::{self, Ty, TyCtxt, TypeSuperVisitable, TypeVisitable, TypeVisitableExt as _, TypeVisitor};
 use rustc_structures::CrateType;
 use rustc_span::ExpnKind;
 use rustc_span::hygiene::LocalExpnId;
 
 /// Crates of the toolchain. Every other crate that is not Kexat's own counts as an outside package.
-const TOOLCHAIN: [&str; 3] = ["core", "alloc", "std"];
+const TOOLCHAIN: [&str; 4] = ["core", "alloc", "std", "std_detect"];
 
 struct Record;
 
@@ -104,8 +104,11 @@ impl<'tcx> Uses<'tcx> {
     }
 
     /// The outside types inside a value, and the outside packages that these and everything else in it reach.
-    fn search(&self, value: impl TypeVisitable<TyCtxt<'tcx>>) -> Search<'_, 'tcx> {
-        let mut search = Search { uses: self, types: BTreeSet::new(), packages: BTreeSet::new(), opened: Vec::new() };
+    fn search(&self, value: impl TypeVisitable<TyCtxt<'tcx>>) -> Search<'_, 'tcx> { self.search_apart(value, Vec::new()) }
+
+    /// The same without looking into some types.
+    fn search_apart(&self, value: impl TypeVisitable<TyCtxt<'tcx>>, closed: Vec<Ty<'tcx>>) -> Search<'_, 'tcx> {
+        let mut search = Search { uses: self, types: BTreeSet::new(), packages: BTreeSet::new(), opened: Vec::new(), closed };
         value.visit_with(&mut search);
         search
     }
@@ -126,32 +129,50 @@ impl<'tcx> Uses<'tcx> {
     /// A function with its type arguments. One of the toolchain or of Kexat reaches an outside package only through its arguments.
     fn call(&mut self, at: LocalDefId, id: DefId, args: ty::GenericArgsRef<'tcx>) {
         let tcx = self.tcx;
-        let mut packages = self.search(args).packages;
+        let callbacks = self.bounds(at, id, args);
+        let mut packages = self.search_apart(args, callbacks).packages;
         if self.outside(id) { packages.insert(tcx.crate_name(id.krate).to_string()); }
-        if packages.is_empty() { return; }
-        // A method of a trait can be the code of an outside package, so its type counts in full.
-        if self.outside(id) || tcx.trait_of_assoc(id).is_some() {
-            let item = self.with_args(id, args);
-            self.add(at, "call", item, &packages);
-        } else {
-            self.add(at, "through", self.path(id), &packages);
+        // The start of a closure says nothing that its body does not say.
+        let started = tcx.trait_of_assoc(id).is_some_and(|name| self.callback(ty::TraitRef::from_assoc(tcx, name, args)));
+        if !packages.is_empty() && !started {
+            // A method of a trait can be the code of an outside package, so its type counts in full.
+            if self.outside(id) || tcx.trait_of_assoc(id).is_some() {
+                let mut item = self.with_args(id, args);
+                if self.outside(id) && args.has_param() { item.push_str(" with a type parameter"); }
+                self.add(at, "call", item, &packages);
+            } else {
+                self.add(at, "through", self.path(id), &packages);
+            }
         }
+        // The arguments of a function of the toolchain or of Kexat can name further outside types.
+        if !self.outside(id) {
+            let Search { types, packages, .. } = self.search(args);
+            for item in types { self.add(at, "type", item, &packages); }
+        }
+    }
+
+    /// What a generic item asks of its types. Returns the closures and functions that it only starts.
+    fn bounds(&mut self, at: LocalDefId, id: DefId, args: ty::GenericArgsRef<'tcx>) -> Vec<Ty<'tcx>> {
+        let tcx = self.tcx;
+        let mut callbacks = Vec::new();
         // What a generic function may do with a type, its bounds say.
         for clause in tcx.clauses_of(id).instantiate(tcx, args).clauses {
             let Some(bound) = clause.skip_norm_wip().as_trait_clause() else { continue };
             let bound = bound.skip_binder().trait_ref;
+            let env = ty::TypingEnv::post_analysis(tcx, at);
+            let bound = tcx.try_normalize_erasing_regions(env, ty::Unnormalized::new_wip(bound)).unwrap_or(bound);
+            if self.callback(bound) {
+                callbacks.push(bound.self_ty());
+                continue;
+            }
             let mut packages = self.search(bound.args).packages;
             if self.outside(bound.def_id) { packages.insert(tcx.crate_name(bound.def_id.krate).to_string()); }
             // The bound that a method has from its own trait says the same as the call.
             let own_trait = Some(bound.def_id) == tcx.trait_of_assoc(id) && args[..].starts_with(&bound.args[..]);
-            if packages.is_empty() || own_trait || self.marker(bound.def_id) || self.own_callback(bound) { continue; }
+            if packages.is_empty() || own_trait || self.marker(bound.def_id) { continue; }
             self.add(at, "bound", self.text(bound), &packages);
         }
-        // The arguments of a function of the toolchain or of Kexat can name further outside types.
-        if !self.outside(id) {
-            let types = self.search(args).types;
-            for item in types { self.add(at, "type", item, &packages); }
-        }
+        callbacks
     }
 
     fn with_args(&self, id: DefId, args: ty::GenericArgsRef<'tcx>) -> String {
@@ -160,16 +181,12 @@ impl<'tcx> Uses<'tcx> {
 
     /// `Sized`, `Copy`, `Send` and the like, which run no code.
     fn marker(&self, id: DefId) -> bool {
-        self.tcx.trait_is_auto(id) || self.path(id).starts_with("core::marker::")
+        self.tcx.trait_is_auto(id) || self.path(id).starts_with("core::marker::") && self.path(id) != "core::marker::Copy"
     }
 
-    /// A closure or function of the read crate that is handed on: its body is read like every other.
-    fn own_callback(&self, bound: ty::TraitRef<'tcx>) -> bool {
-        self.path(bound.def_id).starts_with("core::ops::function::") && match bound.self_ty().kind() {
-            ty::Closure(..) | ty::FnPtr(..) => true,
-            ty::FnDef(id, _) => id.is_local(),
-            _ => false,
-        }
+    /// A closure or function that is only started. The body of a closure is read like every other, and a function counts as a use where the source names it.
+    fn callback(&self, bound: ty::TraitRef<'tcx>) -> bool {
+        self.path(bound.def_id).starts_with("core::ops::function::") && matches!(bound.self_ty().kind(), ty::Closure(..) | ty::FnPtr(..) | ty::FnDef(..))
     }
 
     /// Every started macro, also one that leaves nothing behind or that another macro starts.
@@ -178,6 +195,11 @@ impl<'tcx> Uses<'tcx> {
         for number in 1..end {
             let data = LocalExpnId::from_u32(number).expn_data();
             if let (ExpnKind::Macro(..), Some(id)) = (data.kind, data.macro_def_id) {
+                // What `include!` reads can hang on the environment, and then this run and the release build read two texts.
+                if self.path(id).ends_with("::include") && self.tcx.crate_name(id.krate).as_str() == "core" {
+                    let line = self.tcx.sess.source_map().span_to_diagnostic_string(data.call_site.source_callsite());
+                    self.add(CRATE_DEF_ID, "include", line, &BTreeSet::new());
+                }
                 // The compiler does not say which item holds the call, so the record names the line.
                 if self.outside(id) {
                     let line = self.tcx.sess.source_map().span_to_diagnostic_string(data.call_site.source_callsite());
@@ -192,6 +214,7 @@ impl<'tcx> Uses<'tcx> {
     fn signatures(&mut self) {
         let tcx = self.tcx;
         for id in tcx.iter_local_def_id() {
+            if let Some(block) = tcx.opt_local_parent(id) && tcx.def_kind(block) == DefKind::ForeignMod { self.foreign(block, id); }
             match tcx.def_kind(id) {
                 DefKind::Fn | DefKind::AssocFn | DefKind::Ctor(..) => {
                     let signature = tcx.fn_sig(id).instantiate_identity().skip_norm_wip().skip_binder();
@@ -212,10 +235,18 @@ impl<'tcx> Uses<'tcx> {
                         }
                     }
                 }
-                DefKind::ForeignMod => self.add(id, "extern block", "-".to_owned(), &BTreeSet::new()),
                 _ => {}
             }
         }
+    }
+
+    /// What an own `extern` block declares, a function of C most of all, under the name that the linker looks for.
+    fn foreign(&mut self, block: LocalDefId, id: LocalDefId) {
+        let name = match self.tcx.def_kind(id) {
+            DefKind::Fn | DefKind::Static { .. } => self.tcx.symbol_name(ty::Instance::mono(self.tcx, id.to_def_id())).name.to_owned(),
+            _ => self.path(id.to_def_id()),
+        };
+        self.add(block, "extern", name, &BTreeSet::new());
     }
 
     /// A listed type in a public signature leaves the crate.
@@ -252,6 +283,7 @@ struct Search<'a, 'tcx> {
     types: BTreeSet<String>,
     packages: BTreeSet<String>,
     opened: Vec<DefId>,
+    closed: Vec<Ty<'tcx>>,
 }
 
 impl Search<'_, '_> {
@@ -264,6 +296,7 @@ impl Search<'_, '_> {
 
 impl<'tcx> TypeVisitor<TyCtxt<'tcx>> for Search<'_, 'tcx> {
     fn visit_ty(&mut self, ty: Ty<'tcx>) {
+        if self.closed.contains(&ty) { return; }
         let outside = match *ty.kind() {
             ty::Adt(adt, _) => self.reach(adt.did()),
             ty::FnDef(id, _) | ty::Foreign(id) => self.reach(id),
@@ -294,6 +327,11 @@ impl<'tcx> TypeVisitor<TyCtxt<'tcx>> for Search<'_, 'tcx> {
             }
             _ => false,
         };
+        // A function that stands for a value gives its result to whoever starts it.
+        if let ty::FnDef(id, args) = *ty.kind() && !outside && !self.opened.contains(&id) {
+            self.opened.push(id);
+            self.uses.tcx.fn_sig(id).instantiate(self.uses.tcx, args.skip_binder()).skip_norm_wip().skip_binder().visit_with(self);
+        }
         if outside { self.types.insert(self.uses.text(ty)); }
         // The printed form of an outside type holds its arguments already.
         let types = outside.then(|| self.types.clone());
@@ -369,6 +407,7 @@ impl<'thir, 'tcx: 'thir> ThirVisitor<'thir, 'tcx> for Body<'_, 'thir, 'tcx> {
             ExprKind::Adt(value) => {
                 let variant = value.adt_def.variant(value.variant_index);
                 self.uses.definition(at, "built", variant.def_id);
+                self.uses.bounds(at, value.adt_def.did(), value.args);
             }
             ExprKind::Field { lhs, variant_index, name } => {
                 if let ty::Adt(adt, _) = self.thir[*lhs].ty.kind() {
@@ -382,7 +421,8 @@ impl<'thir, 'tcx: 'thir> ThirVisitor<'thir, 'tcx> for Body<'_, 'thir, 'tcx> {
                 let mut packages = self.uses.search(from).packages;
                 packages.append(&mut self.uses.search(expr.ty).packages);
                 if !packages.is_empty() && !matches!(expr.ty.peel_refs().kind(), ty::Slice(_)) {
-                    let item = format!("{} as {}", self.uses.text(from), self.uses.text(expr.ty));
+                    let mut item = format!("{} as {}", self.uses.text(from), self.uses.text(expr.ty));
+                    if from.has_param() { item.push_str(" with a type parameter"); }
                     self.uses.add(at, "cast", item, &packages);
                 }
             }
