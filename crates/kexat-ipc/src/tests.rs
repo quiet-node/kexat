@@ -723,8 +723,18 @@ fn a_text_has_no_control_character() {
     for good in ["", "mail", "Bank von \u{c4}rzten", &"a".repeat(256)] {
         assert_eq!(text(good).as_str(), good);
     }
-    let bad: [&[u8]; 7] = [
+    for steering in
+        "\u{61c}\u{200e}\u{200f}\u{2028}\u{2029}\u{202a}\u{202e}\u{2066}\u{2069}".chars()
+    {
+        let bytes = format!("a{steering}b").into_bytes();
+        assert_eq!(Text::new(bytes), Err(InvalidText), "{steering:?}");
+    }
+    for near in "\u{5d3}\u{61b}\u{61d}\u{200d}\u{2010}\u{2027}\u{202f}\u{2065}\u{206a}".chars() {
+        assert!(Text::new(near.to_string().into_bytes()).is_ok(), "{near:?}");
+    }
+    let bad: [&[u8]; 8] = [
         b"a\nb",
+        b"a\tb",
         b"\0",
         b"\x1b[2J",
         b"\x7f",
