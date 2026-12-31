@@ -58,14 +58,19 @@ def main(arguments):
         if not judge(of("allowed", function), row, "kexat_types", rows, open_packages):
             wrong.append(f"allowed.rs: {function} passes in another crate")
     wrong += [f"allowed.rs has no function for the row {row}" for name, row in names.items() if name not in allowed]
-    modules = MODULE.findall((source / "refused.rs").read_text(encoding="utf-8"))
-    if len(modules) != len(re.findall(r"^mod ", (source / "refused.rs").read_text(encoding="utf-8"), re.MULTILINE)):
+    text = (source / "refused.rs").read_text(encoding="utf-8")
+    modules = MODULE.findall(text)
+    if len(modules) != len(re.findall(r"^mod ", text, re.MULTILINE)):
         wrong.append("refused.rs: a module has no line that names its row and its refusal")
     for row, expected, name in modules:
         if row != "none" and row not in crates:
             wrong.append(f"refused.rs: {name} names no row of the list: {row}")
             continue
-        found = judge(of("refused", name), row, crates.get(row, "kexat_sys"), rows, open_packages)
+        # A record of a macro names a line of the file and no module.
+        start = text[:text.index(f"\nmod {name} {{") + 1].count("\n") + 1
+        end = start + text[text.index(f"\nmod {name} {{") + 1:].split("\n}", 1)[0].count("\n") + 1
+        macros = [use for use in uses if use[1] == "macro" and start <= int(re.search(r"refused\.rs:([0-9]+)", use[2])[1]) <= end]
+        found = judge(of("refused", name) + macros, row, crates.get(row, "kexat_sys"), rows, open_packages)
         if not any(re.search(expected, use) for use in found):
             wrong.append(f"refused.rs: {name} passes the check, or is refused for something else: {found}")
     for line in wrong:

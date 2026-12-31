@@ -176,8 +176,12 @@ impl<'tcx> Uses<'tcx> {
         for number in 1..end {
             let data = LocalExpnId::from_u32(number).expn_data();
             if let (ExpnKind::Macro(..), Some(id)) = (data.kind, data.macro_def_id) {
-                let module = data.parent_module.and_then(|module| module.to_def_id().as_local());
-                self.definition(module.unwrap_or(CRATE_DEF_ID), "macro", id);
+                // The compiler does not say which item holds the call, so the record names the line.
+                if self.outside(id) {
+                    let line = self.tcx.sess.source_map().span_to_diagnostic_string(data.call_site.source_callsite());
+                    let package = self.tcx.crate_name(id.krate).to_string();
+                    self.add(CRATE_DEF_ID, "macro", format!("{} at {line}", self.path(id)), &BTreeSet::from([package]));
+                }
             }
         }
     }
