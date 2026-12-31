@@ -92,6 +92,37 @@ mod tests {
     }
 
     #[test]
+    fn the_values_come_back() {
+        let bytes = key_file();
+        let file = KeyFile::decode(&BorrowedSecret::new(&bytes)).ok().unwrap();
+        assert_eq!(file.vault_id.as_bytes(), b"made-up vault id");
+        assert!(file.master_key.expose() == b"made-up master key for the tests");
+        let mut written = [0; KEY_FILE_LENGTH];
+        file.encode(&mut written).unwrap();
+        assert!(written[..] == bytes);
+    }
+
+    #[test]
+    fn the_first_check_that_fails_gives_the_error() {
+        // Every field is wrong at first, in a file that is too short or too long. Each step corrects
+        // one more.
+        assert_eq!(refusal(b"kexatkey"), Some(KeyFileError::TooShort));
+        for length in [KEY_FILE_LENGTH - 1, KEY_FILE_LENGTH + 1] {
+            let mut bytes = b"kexatkey\x02".to_vec();
+            bytes.resize(length, 0);
+            assert_eq!(refusal(&bytes), Some(KeyFileError::WrongMagic));
+            bytes[..8].copy_from_slice(MAGIC);
+            assert_eq!(refusal(&bytes), Some(KeyFileError::UnknownVersion));
+            bytes[8] = VERSION;
+            assert_eq!(refusal(&bytes), Some(KeyFileError::WrongLength));
+            bytes.resize(KEY_FILE_LENGTH, 0);
+            assert_eq!(refusal(&bytes), Some(KeyFileError::ZeroVaultId));
+            bytes[8] = 2;
+            assert_eq!(refusal(&bytes), Some(KeyFileError::UnknownVersion));
+        }
+    }
+
+    #[test]
     fn every_other_length_is_refused() {
         let mut bytes = key_file();
         assert_eq!(refusal(&bytes), None);

@@ -1,7 +1,7 @@
 //! Checks the payload of a login against `Vectors/0.1/version-payload.txt`, which a second
 //! implementation made from the text of ADR 0051.
 
-use kexat_types::BorrowedSecret;
+use kexat_types::{BorrowedSecret, RecordKind};
 use kexat_wire::DecodeError;
 
 use super::unhex;
@@ -47,7 +47,13 @@ fn check(line: &str) -> Kind {
         panic!("not eleven columns: {line}");
     };
     if row != "3" {
+        // No row has the type 9. In the row of an API key, nothing is read as a login.
         assert!(["1", "9"].contains(&row), "{line}");
+        if row == "1" && bytes != "-" {
+            let bytes = unhex(bytes);
+            let read = LoginPayload::decode(RecordKind::ApiKey, &BorrowedSecret::new(&bytes));
+            assert!(read.is_err(), "{line}");
+        }
         return Kind::OtherRow;
     }
     if bytes == "-" {
@@ -57,7 +63,7 @@ fn check(line: &str) -> Kind {
         return Kind::Unwritable;
     }
     let bytes = unhex(bytes);
-    let read = LoginPayload::decode(&BorrowedSecret::new(&bytes));
+    let read = LoginPayload::decode(RecordKind::Login, &BorrowedSecret::new(&bytes));
     let error = match result {
         "ok" => {
             assert_eq!((version, kind, value), ("1", "3", "?"), "{line}");

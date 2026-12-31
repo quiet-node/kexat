@@ -18,7 +18,7 @@ const SEED_RECORD: RangeInclusive<u32> = 25..=79;
 pub enum PayloadError {
     /// The payload version is not 1.
     UnknownVersion,
-    /// The payload is not one of a login.
+    /// The row or the payload is not one of a login.
     WrongKind,
     /// A field is cut short, has a length outside its bounds, is not valid text or has a wrong
     /// presence byte, or bytes are left after the last field.
@@ -68,28 +68,30 @@ pub enum PayloadEncodeError {
 /// }
 /// ```
 pub struct LoginPayload<'a> {
-    /// The name that the owner gave the login.
+    /// The name that the owner gave the login. The layout allows an empty one, so whoever saves a
+    /// login refuses it.
     pub name: &'a str,
     /// The password.
     pub password: Option<BorrowedSecret<'a>>,
-    /// The username.
+    /// The username. The layout keeps an empty one apart from none, so whoever saves a login stores
+    /// an empty one as `None` (ADR 0051).
     pub username: Option<&'a str>,
 }
 
 impl<'a> LoginPayload<'a> {
-    /// Takes the payload apart. Call it only on bytes whose seal has verified, and only for a row
-    /// whose kind is a login.
+    /// Takes the payload apart. `row` is the kind that the row of the record states. Call it only on
+    /// bytes whose seal has verified.
     ///
     /// # Errors
     ///
     /// The first check that fails, in the order of the fields. A length is checked before the bytes
     /// that it announces are read. [`PayloadError::HasSeed`] comes last.
-    pub fn decode(input: &BorrowedSecret<'a>) -> Result<Self, PayloadError> {
+    pub fn decode(row: RecordKind, input: &BorrowedSecret<'a>) -> Result<Self, PayloadError> {
         let mut reader = Reader::new(input.expose());
         if reader.u8()? != VERSION {
             return Err(PayloadError::UnknownVersion);
         }
-        if reader.u8()? != RecordKind::Login.number() {
+        if reader.u8()? != row.number() || row != RecordKind::Login {
             return Err(PayloadError::WrongKind);
         }
         let name = reader.text(TEXT)?;
@@ -183,11 +185,13 @@ mod tests {
         Ok(buffer)
     }
 
+    fn decoded(bytes: &[u8]) -> Result<LoginPayload<'_>, PayloadError> {
+        LoginPayload::decode(RecordKind::Login, &BorrowedSecret::new(bytes))
+    }
+
     fn check_round_trip(payload: &LoginPayload) -> usize {
         let bytes = encoded(payload).unwrap();
-        let read = LoginPayload::decode(&BorrowedSecret::new(&bytes))
-            .ok()
-            .unwrap();
+        let read = decoded(&bytes).ok().unwrap();
         let password =
             |payload: &LoginPayload| payload.password.as_ref().map(|it| it.expose().to_vec());
         assert_eq!((read.name, read.username), (payload.name, payload.username));
@@ -205,15 +209,21 @@ mod tests {
             login(&over, b"made up", ""),
             login("", over.as_bytes(), ""),
             login("", b"made up", &over),
+            // Fewer characters than the cap, but more bytes.
+            login("", b"made up", &"é".repeat(CAP / 2 + 1)),
             login("", b"", ""),
         ] {
-            assert_eq!(encoded(&payload), Err(PayloadEncodeError::FieldLength));
+            let refused = Err(PayloadEncodeError::FieldLength);
+            assert_eq!(payload.encoded_length(), refused);
+            let mut buffer = vec![0xee; 4 * CAP];
+            assert_eq!(payload.encode(&mut buffer), refused.map(|_: usize| ()));
+            assert!(buffer.iter().all(|byte| *byte == 0xee));
         }
 
         // The decoder reads the length alone: no byte of the field follows.
         let announce = |start: &[u8], length: u32| {
             let bytes = [start, &length.to_be_bytes()].concat();
-            LoginPayload::decode(&BorrowedSecret::new(&bytes)).err()
+            decoded(&bytes).err()
         };
         for start in [
             &b"\x01\x03"[..],
@@ -232,6 +242,46 @@ mod tests {
     #[test]
     fn names_with_other_letters_and_control_characters_are_kept() {
         check_round_trip(&login("Müller\n日本\0", &[0, 0xff], "\t名前"));
+    }
+
+    #[test]
+    fn an_empty_text_is_not_an_absent_one() {
+        let none = LoginPayload {
+            name: "",
+            password: None,
+            username: None,
+        };
+        assert_eq!(check_round_trip(&none), 9);
+        assert_eq!(check_round_trip(&login("", b"x", "")), 18);
+    }
+
+    #[test]
+    fn every_other_version_and_kind_is_refused() {
+        let bytes = encoded(&login("made up", b"made up", "made up")).unwrap();
+        for (index, own, error) in [
+            (0, 1, PayloadError::UnknownVersion),
+            (1, 3, PayloadError::WrongKind),
+        ] {
+            for other in (0..=u8::MAX).filter(|other| *other != own) {
+                let mut changed = bytes.clone();
+                changed[index] = other;
+                assert_eq!(decoded(&changed).err(), Some(error));
+            }
+        }
+        // The payload of a login in the row of an API key, and the other way round.
+        for kind in [1, 3] {
+            let mut bytes = bytes.clone();
+            bytes[1] = kind;
+            let read = LoginPayload::decode(RecordKind::ApiKey, &BorrowedSecret::new(&bytes));
+            assert_eq!(read.err(), Some(PayloadError::WrongKind));
+        }
+    }
+
+    #[test]
+    fn a_text_is_checked_before_the_next_field_is_read() {
+        let bytes = b"\x01\x03\0\0\0\x01\xff\x01\0\0\0\x05";
+        let error = PayloadError::Field(DecodeError::InvalidText);
+        assert_eq!(decoded(bytes).err(), Some(error));
     }
 
     #[test]
