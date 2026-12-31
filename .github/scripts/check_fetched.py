@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the packages that Cargo fetched, before anything compiles: each declares the licence of its row in third_party/ALLOWLIST.md, the unpacked files are the published ones, and Cargo gives it the dependencies that its own manifest names (ADR 0044, amendment on fetched packages, items 1 and 5).
 
-Usage, in the root folder of the checkout, after `cargo fetch` and before anything compiles:
+Usage, in the root folder of the checkout, after `cargo fetch` and ahead of the first build:
   check_fetched.py FOLDER      FOLDER is registry/src/<registry> of the Cargo home and holds the unpacked packages, each in a folder `name-version`; registry/cache/<registry> beside it holds their published files. Without any outside package neither need exist
   check_fetched.py graph       read the output of `cargo metadata --locked --all-features --format-version 1`, and compare the dependencies of each outside package with its manifest
 
@@ -71,7 +71,7 @@ def check(root, fetched):
 def check_graph(text):
     """Return one line for each outside package that Cargo would build with other dependencies than its own manifest names.
 
-    Cargo reads the dependencies from the crates.io index, which no checksum of a lockfile covers. In the output of `cargo metadata`, `resolve` is the graph made from the index, and `packages` is what the manifests of the fetched packages say. A package that depends on two versions of one package is refused too, because this check compares names, not versions, and would miss two names that are swapped between the versions.
+    When a line of the index names a dependency more, one less or another kind, system or name, the node of the package in `cargo metadata` changes with it, but the entry of the package keeps the dependencies of its Cargo.toml; `test_check_fetched.py` makes such lines. No checksum notices them. Versions are not compared, so a package that needs two versions of another one is refused.
     """
     try:
         metadata = json.loads(text)
