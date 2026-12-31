@@ -3,6 +3,7 @@
 import hashlib
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -81,6 +82,8 @@ class Write(unittest.TestCase):
         self.assertEqual(found["SPDXRef-in-both-2.0.0"]["licenseDeclared"], "NOASSERTION")
         self.assertEqual(found["SPDXRef-kexat-0.0.1"]["licenseDeclared"], "AGPL-3.0-only")
         self.assertIn("c" * 40, found["SPDXRef-kexat-0.0.1"]["downloadLocation"])
+        self.assertEqual(found["SPDXRef-in-both-1.0.0"]["externalRefs"][0]["referenceLocator"], "pkg:cargo/in_both@1.0.0")
+        self.assertEqual(found["SPDXRef-" + C]["externalRefs"][0]["referenceLocator"], "pkg:cargo/sqlcipher-src@" + C_VERSION.replace("+", "%2B"))
 
     def test_it_holds_the_hash_of_the_archive(self):
         release = self.write()["packages"][0]
@@ -125,6 +128,13 @@ class Write(unittest.TestCase):
         with self.assertRaisesRegex(sbom.SbomError, "in_both 1.0.0"):
             self.write(lock=lock)
 
+    def test_it_refuses_a_package_from_elsewhere(self):
+        for source in ("registry+https://other.example/index", "git+https://github.com/rust-lang/crates.io-index", OUTSIDE + "/", "", None):
+            with self.subTest(source=source), self.assertRaisesRegex(sbom.SbomError, "in_both 1.0.0"):
+                metadata = workspace()
+                metadata["packages"][3]["source"] = source
+                self.write(metadata)
+
     def test_it_refuses_a_workspace_without_a_program(self):
         metadata = workspace()
         metadata["workspace_members"].remove("kexatd#0.0.1")
@@ -153,6 +163,18 @@ class Check(unittest.TestCase):
         for schema in ({"pattern": "x"}, {"additionalProperties": {"type": "string"}}):
             with self.subTest(schema=schema), self.assertRaises(sbom.SbomError):
                 sbom.differences(schema, "x")
+
+    def test_what_it_cannot_read_is_no_difference(self):
+        with tempfile.TemporaryDirectory() as folder:
+            schema, listed = Path(folder) / "schema", Path(folder) / "list"
+            for schema_text, list_text, code in (
+                ('{"type": "string"}', "{}", 1), ("[]", "{}", 2), ("{}", "[]", 2), ("{", "{}", 2), ('{"type": "other"}', "{}", 2), ("[" * 100000, "{}", 2), ("{}", '{"packages": []}', 0),
+            ):
+                with self.subTest(schema=schema_text[:20], listed=list_text):
+                    schema.write_text(schema_text)
+                    listed.write_text(list_text)
+                    done = subprocess.run([sys.executable, "-I", "-B", sbom.__file__, "check", schema, listed], capture_output=True, check=False)
+                    self.assertEqual(done.returncode, code, done.stderr[-300:])
 
 
 if __name__ == "__main__":
