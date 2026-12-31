@@ -84,7 +84,7 @@ fn loosen(place: &Place) {
 
 /// Put the texts of the schema back, as far as its tables are still there.
 fn tighten(database: &Database) {
-    for ((table, _), sql) in TABLES.iter().zip(SCHEMA) {
+    for ((table, _), [.., sql]) in TABLES.iter().zip(SCHEMA) {
         let _ = database.read(|db| {
             db.execute(
                 "UPDATE sqlite_schema SET sql = ?1 WHERE type = 'table' AND name = ?2",
@@ -92,7 +92,7 @@ fn tighten(database: &Database) {
             )
         });
     }
-    for trigger in &SCHEMA[4..] {
+    for [.., trigger] in &SCHEMA[4..] {
         let _ = database.read(|db| db.execute_batch(trigger));
     }
 }

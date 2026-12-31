@@ -56,7 +56,8 @@ fn save() -> Vault {
         username: Some(USERNAME),
     };
     let mut sealed = vec![0; login.encoded_length().unwrap().strict_add(SEAL_OVERHEAD)];
-    login.encode(plaintext_part(&mut sealed).unwrap()).unwrap();
+    let buffer = plaintext_part(&mut sealed).unwrap();
+    login.encode(RecordKind::Login, buffer).unwrap();
     let mut key = [0; KEY_LENGTH];
     let key = derive_value_key(&file.master_key, file.vault_id, &mut key).unwrap();
     seal_value(&key, &place, &mut sealed).unwrap();
