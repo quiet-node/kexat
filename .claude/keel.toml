@@ -24,9 +24,8 @@ grandfathered = [
 [paths]
 # Harness paths (AGENTS.md section 12, ADR 0047 item 7), plus the decision
 # records and the dependents an ADR pull request may carry with them
-# (AGENTS.md section 5 step 5 and the section 12 exception). The [lints] and
-# [profile.*] tables of Cargo.toml are harness paths too, but a glob cannot
-# name a table, so they stay with review.
+# (AGENTS.md section 5 step 5). A test pins the [workspace.lints] and [profile]
+# tables of the root Cargo.toml, since a glob cannot name a table.
 rules = [
   "AGENTS.md",
   "CLAUDE.md",
