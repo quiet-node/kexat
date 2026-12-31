@@ -14,8 +14,8 @@ use kexat_store::{
 };
 use kexat_sys::SecretBuf;
 use kexat_types::{
-    InvalidValue, ItemId, KEY_LENGTH, KeyEpoch, MasterKey, RecordKind, VaultId, VersionId,
-    VersionNumber,
+    InvalidValue, ItemId, KEY_LENGTH, KeyEpoch, MasterKey, RecordKind, TotpAlgorithm, VaultId,
+    VersionId, VersionNumber,
 };
 
 use crate::{
@@ -53,6 +53,18 @@ pub enum Value<'a> {
     Given(&'a SecretBuf),
     /// The vault draws 20 letters and digits.
     Generated,
+}
+
+/// The seed of the login codes of a login, as the website gives it.
+pub struct NewSeed<'a> {
+    /// The hash function.
+    pub algorithm: TotpAlgorithm,
+    /// The number of digits of a code: 6, 7 or 8.
+    pub digits: u8,
+    /// The seconds for which a code is valid: 30 or 60.
+    pub period: u64,
+    /// The seed, 10 to 64 bytes.
+    pub seed: &'a SecretBuf,
 }
 
 /// What a list shows of a record. It holds no password and no key.
@@ -248,7 +260,28 @@ impl Vault {
         let change = Change {
             name,
             username,
-            value: None,
+            ..Change::default()
+        };
+        self.append(&current, expected, current.origin, &change)
+    }
+
+    /// Saves the seed of the login codes of a login, in place of an earlier one, and gives the number
+    /// of the new version.
+    ///
+    /// # Errors
+    ///
+    /// As [`Vault::set_value`]. [`VaultError::Invalid`] also for an API key and for a seed that is
+    /// not as [`NewSeed`] says.
+    pub fn set_seed(
+        &mut self,
+        id: ItemId,
+        expected: VersionNumber,
+        seed: &NewSeed<'_>,
+    ) -> Result<VersionNumber, VaultError> {
+        let current = self.expected(id, expected)?;
+        let change = Change {
+            seed: Some(seed),
+            ..Change::default()
         };
         self.append(&current, expected, current.origin, &change)
     }

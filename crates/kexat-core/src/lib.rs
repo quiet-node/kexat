@@ -11,4 +11,4 @@ mod vault;
 mod website;
 
 pub use error::VaultError;
-pub use vault::{New, Row, Value, Vault};
+pub use vault::{New, NewSeed, Row, Value, Vault};
