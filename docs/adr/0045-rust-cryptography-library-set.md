@@ -923,7 +923,7 @@ The table is for `aarch64-apple-darwin`. "Key or secret" is the mark of item 6 o
 
 **Status.**
 
-Accepted 2026-12-31 by the CTO session (PRD PD-112, PD-144); the ADR 0008 amendment of 2026-12-30 on access control lists says on what basis. It adds two rows to the list of the amendment of 2026-12-27. For `kexat-sys` that list is accepted (item 8 of the amendment on admission in groups). The lint levels that let `kexat-sys` hold `unsafe` code are in force (ADR 0047, amendment of 2026-12-31). It changes no version, no feature and no allowlist entry of `libc`.
+Accepted 2026-12-31 by the CTO session (PRD PD-112, PD-144); the ADR 0008 amendment of 2026-12-30 on access control lists says on what basis, and that the checks count only together with the ADR 0008 amendment of 2026-12-22, which is Proposed. It adds two rows to the list of the amendment of 2026-12-27. For `kexat-sys` that list is accepted (item 8 of the amendment on admission in groups). The lint levels that let `kexat-sys` hold `unsafe` code are in force (ADR 0047, amendment of 2026-12-31). It changes no version, no feature and no allowlist entry of `libc`.
 
 **Context and problem.**
 
@@ -942,7 +942,7 @@ These two rows join the list in item 2 of the amendment of 2026-12-27, under all
 | Crate | Function | Items | Condition | What the function makes sure of |
 |---|---|---|---|---|
 | `kexat-sys` | Open a private file or folder | `libc::O_NOFOLLOW`, `O_NONBLOCK` | none | It opens read-only through the standard library with both flags. It makes the checks of ADR 0008 on the open descriptor, in their order, and gives back the open file, the check that failed or a read error. It reads nothing through a second look at the path. Only after a failed open does it ask the standard library what kind of entry the path names (`symlink_metadata`), to tell a refused entry from a read error (ADR 0016) without the error numbers of each system |
-| `kexat-sys` | Own account | `libc::geteuid` | none | It takes nothing and cannot fail. The result is only compared, with the owner of an open file or with the recorded user id of the core's account |
+| `kexat-sys` | Own account | `libc::geteuid` | none | It takes nothing and cannot fail. The result is only compared: with the owner of an open file, with the recorded user id of the core's account, or with the user id of the peer on a local socket |
 
 The read of an access control list is not in `libc`. `kexat-sys` declares `acl_get_fd_np` and `acl_free` of macOS itself, with the number of `ACL_TYPE_EXTENDED`, as ADR 0008 asks. Both are OS calls without a safe binding, which ADR 0044 ("Unsafe and FFI sites") puts into the one reviewed crate. The list in AGENTS.md section 7.1 names both this read and `geteuid` since the acceptance. The function that reads the list takes an open file. Its only callers are the function of the first row and the code that creates `vault.key`, `CURRENT.tmp` and `g<n>/`. The checks of the ADR 0036 amendment of 2026-12-22 on the install identity files and the folders above them have to read the entries of a list; they get their own row with that amendment.
 
