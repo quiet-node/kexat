@@ -833,6 +833,10 @@ def _macs() -> Document:
 
     _add_chain(document, delta.read(good.member))
     document.not_made(
+        "a delta whose own log entries start or end at another number or hash than delta.json says, or skip a number",
+        "The entries are rows of delta.sqlite, and there is no database here. The product tests make one.",
+    )
+    document.not_made(
         "the order in which a restore applies deltas, the deltas that it leaves out, and two histories",
         "The amendment on how a restore applies change deltas asks for these cases (points 1, 2 and 4 to 7). They"
         " follow when no change to these points is open (PRD OQ-213).",

@@ -1469,6 +1469,10 @@
  },
  "not_made": [
   {
+   "name": "a delta whose own log entries start or end at another number or hash than delta.json says, or skip a number",
+   "reason": "The entries are rows of delta.sqlite, and there is no database here. The product tests make one."
+  },
+  {
    "name": "the order in which a restore applies deltas, the deltas that it leaves out, and two histories",
    "reason": "The amendment on how a restore applies change deltas asks for these cases (points 1, 2 and 4 to 7). They follow when no change to these points is open (PRD OQ-213)."
   }
