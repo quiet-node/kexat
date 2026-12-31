@@ -143,7 +143,7 @@ class SealKnownAnswersTest(unittest.TestCase):
     def test_long_plaintext(self) -> None:
         """A long plaintext is given by its size and hash, and its stored form is shown the same way."""
         data = bytes(5000)
-        shown = {"rule": "zeros", "size": 5000, "sha256": hashlib.sha256(data).hexdigest()}
+        shown = {"rule": "5,000 bytes 0x00.", "size": 5000, "sha256": hashlib.sha256(data).hexdigest()}
         (found,) = run(StandIn(), vector(shown, 5041))["files"]["seal.json"]
         self.assertEqual((found["size"], len(found["sha256"])), (5041, 64))
         self.assertNotIn("stored", found)
@@ -152,7 +152,7 @@ class SealKnownAnswersTest(unittest.TestCase):
 
     def test_failures(self) -> None:
         """A library or a vector file that is not what the program expects is a failure."""
-        other_bytes = {"rule": "ones", "size": 5000, "sha256": hashlib.sha256(b"\1" * 5000).hexdigest()}
+        other_bytes = {"rule": "5,000 bytes 0x00.", "size": 5000, "sha256": hashlib.sha256(b"\1" * 5000).hexdigest()}
         no_number = other_bytes | {"size": [1] * 5000}
         too_long = other_bytes | {"size": program.PLAINTEXT_MAX + 1}
         for name, library, vectors, message in (
@@ -166,6 +166,9 @@ class SealKnownAnswersTest(unittest.TestCase):
             ("a long plaintext of other bytes", StandIn(), [vector(other_bytes, 5041)], "not made of zero bytes"),
             ("a list as the size", StandIn(), [vector(no_number, 5041)], "is no number from 0"),
             ("a true as the size", StandIn(), [vector(other_bytes | {"size": True}, 42)], "is no number from 0"),
+            ("a rule: other bytes", StandIn(), [vector(other_bytes | {"rule": "5,000 bytes 0x01."}, 41)], "the rule"),
+            ("a rule: other size", StandIn(), [vector(other_bytes | {"rule": "500 bytes 0x00."}, 41)], "the rule"),
+            ("a rule that is no text", StandIn(), [vector(other_bytes | {"rule": None}, 41)], "the rule"),
             ("a size under zero", StandIn(), [vector(other_bytes | {"size": -1}, 42)], "is no number from 0"),
             ("a field more", StandIn(), [vector(other_bytes | {"text": ""}, 41)], "no other field"),
             ("a field less", StandIn(), [vector(without(other_bytes, "rule"), 41)], "no other field"),
@@ -214,6 +217,7 @@ class SealKnownAnswersTest(unittest.TestCase):
             ('{"vectors": [], "vectors": []}', "a field stands twice"),
             (f'{{"vectors": [{good.replace("{", '{"key": "", ')}]}}', "a field stands twice"),
             ('{"vectors": {}}', "the vectors are no list"),
+            (f'{{"vectors": [{good}], "more_vectors": [{good}]}}', "a vector file has no field .'more_vectors'."),
             (f'{{"vectors": [{good}, 1]}}', "vector 2: it has no name"),
             (f'{{"vectors": [{good}, {{"bytes": ""}}]}}', "vector 2: it has no name"),
             ('{"vectors": [{"name": 1, "bytes": ""}]}', "vector 1: it has no name"),
@@ -245,10 +249,15 @@ class SealKnownAnswersTest(unittest.TestCase):
             program.check_order("kval-wrap.json", read(vector()))
         for order in (("ciphertext", "nonce", "tag"), ("nonce", "tag", "ciphertext")):
             wrong = "02" + "".join(good[part] for part in order)
-            for one in (good, as_inputs, good | {"bytes": "01" + good["bytes"][2:]}):
-                one = one if one["bytes"][:2] == "01" else one | {"bytes": wrong}
+            for one in (good, as_inputs):
+                one = one | {"bytes": wrong}
                 with self.subTest(order, one=one), self.assertRaisesRegex(program.Failure, "another order"):
                     program.check_order("kval-wrap.json", read(good, one))
+        stated = [as_inputs | {"inputs": inputs | {"format_version": other}} for other in (1, 3, True, 2.0, "2", None)]
+        stored = [one | {"bytes": "01" + good["bytes"][2:]} for one in (good, as_inputs)]
+        for one in (*stated, *stored):
+            with self.subTest(one=one), self.assertRaisesRegex(program.Failure, "the format byte is not 2"):
+                program.check_order("kval-wrap.json", read(good, one))
         nonce, body, tag = good["nonce"], good["ciphertext"], good["tag"]
         for moved, message in (
             ({"nonce": nonce + body[:2], "ciphertext": body[2:]}, "nonce has 25 bytes, not 24"),

@@ -41,9 +41,11 @@ def shape(beside: str, inputs: str = "") -> tuple[frozenset[str], frozenset[str]
     return frozenset(beside.split()), frozenset(inputs.split())
 
 
-# Every vector has one of these shapes, and a name; it can have a note. Any other vector is a mistake, so none drops out
-# of the check unseen. A new shape comes here in an earlier pull request, because the job runs this script as the base
-# branch has it.
+# A vector file has these fields and no other. Every vector has one of the shapes below, and a name; it can have a note.
+# Any other vector is a mistake, so a seal input or a stored form with a wrong field does not drop out unseen. The
+# vectors of the last group are not compared with anything here. A new field or shape comes here in an earlier pull
+# request, because the job runs this script as the base branch has it.
+FILE_FIELDS = {"note", "sources", "vectors", "refusals", "checks", "not_made"}
 SEAL = ("inputs of a seal", {shape("stored_size", "key nonce associated_data plaintext")})
 STORED_PARTS = (
     "stored forms with their parts",
@@ -189,9 +191,12 @@ def without_twins(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 def read_vectors(name: str, data: bytes) -> list[tuple[Any, dict[str, Any]]]:
     """Return the shape and the fields of each vector of a file, the inputs among the fields."""
     try:
-        vectors = json.loads(data.decode("utf-8"), object_pairs_hook=without_twins)["vectors"]
+        document = json.loads(data.decode("utf-8"), object_pairs_hook=without_twins)
+        vectors = document["vectors"]
     except (ValueError, KeyError, TypeError, RecursionError) as error:
         raise Failure(f"{name} is no JSON object with vectors: {type(error).__name__}: {error}") from error
+    if other := sorted(document.keys() - FILE_FIELDS):
+        raise Failure(f"{name}: a vector file has no field {other}")
     if not isinstance(vectors, list):
         raise Failure(f"{name}: the vectors are no list")
     found = []
@@ -242,6 +247,8 @@ def plaintext_of(fields: dict[str, Any]) -> bytes:
     size = shown["size"]
     if type(size) is not int or not 0 <= size <= PLAINTEXT_MAX:
         raise Failure(f"{fields['name']}: the size of a long plaintext is no number from 0 to {PLAINTEXT_MAX}")
+    if shown["rule"] != f"{size:,} bytes 0x00.":
+        raise Failure(f"{fields['name']}: the rule of a long plaintext does not say that it is zero bytes of its size")
     data = bytes(size)
     if shown["sha256"] != hashlib.sha256(data).hexdigest():
         raise Failure(f"{fields['name']}: a long plaintext is not made of zero bytes")
@@ -257,8 +264,11 @@ def check_order(name: str, vectors: list[tuple[Any, dict[str, Any]]]) -> None:
     """Stop unless each vector that shows the parts of a stored form has them as this program joins them."""
     for fields in vectors_of(STORED_PARTS, SEAL_FILES[name][1], name, vectors):
         nonce, tag = octets(fields, "nonce", NONCE_SIZE), octets(fields, "tag", TAG_SIZE)
-        if stored_form(nonce, octets(fields, "ciphertext") + tag) != octets(fields, "bytes"):
-            raise Failure(f"{name}, {fields['name']}: the parts have another order than in the sealed bytes")
+        stored, version = octets(fields, "bytes"), fields.get("format_version", FORMAT_BYTE[0])
+        if type(version) is not int or version != FORMAT_BYTE[0] or stored[:1] != FORMAT_BYTE:
+            raise Failure(f"{name}, {fields['name']}: the format byte is not {FORMAT_BYTE[0]}")
+        if stored_form(nonce, octets(fields, "ciphertext") + tag) != stored:
+            raise Failure(f"{name}, {fields['name']}: the parts have another order than in the stored form")
 
 
 def flipped(data: bytes, at: int) -> bytes:
