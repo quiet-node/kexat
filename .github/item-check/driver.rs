@@ -166,14 +166,19 @@ impl<'tcx> Uses<'tcx> {
                 callbacks.push(bound.self_ty());
                 continue;
             }
-            let mut packages = self.search(bound.args).packages;
-            if self.outside(bound.def_id) { packages.insert(tcx.crate_name(bound.def_id.krate).to_string()); }
             // The bound that a method has from its own trait says the same as the call.
             let own_trait = Some(bound.def_id) == tcx.trait_of_assoc(id) && args[..].starts_with(&bound.args[..]);
-            if packages.is_empty() || own_trait || self.marker(bound.def_id) { continue; }
-            self.add(at, "bound", self.text(bound), &packages);
+            if !own_trait { self.bound(at, bound); }
         }
         callbacks
+    }
+
+    /// A type that has to have a trait, when an outside package has a part in it.
+    fn bound(&mut self, at: LocalDefId, bound: ty::TraitRef<'tcx>) {
+        let mut packages = self.search(bound.args).packages;
+        if self.outside(bound.def_id) { packages.insert(self.tcx.crate_name(bound.def_id.krate).to_string()); }
+        if packages.is_empty() || self.marker(bound.def_id) { return; }
+        self.add(at, "bound", self.text(bound), &packages);
     }
 
     fn with_args(&self, id: DefId, args: ty::GenericArgsRef<'tcx>) -> String {
@@ -234,6 +239,15 @@ impl<'tcx> Uses<'tcx> {
                         if !packages.is_empty() {
                             self.add(id, "impl of", self.text(header.print_only_trait_path()), &packages);
                         }
+                    }
+                }
+                // Whoever gets an `impl Trait` sees the trait and not the type behind it, so the two are written down here.
+                DefKind::OpaqueTy => {
+                    let hidden = tcx.type_of(id).instantiate_identity().skip_norm_wip();
+                    for clause in tcx.item_bounds(id).instantiate_identity().skip_norm_wip() {
+                        let Some(bound) = clause.as_trait_clause() else { continue };
+                        let bound = bound.skip_binder().trait_ref.with_replaced_self_ty(tcx, hidden);
+                        if !self.callback(bound) { self.bound(id, bound); }
                     }
                 }
                 _ => {}

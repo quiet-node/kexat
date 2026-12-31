@@ -580,7 +580,7 @@ mod database_binds_c_string_behind_dyn {
     pub fn f(c: &rusqlite::Connection, v: std::ffi::CString) -> bool { let all: &[&dyn rusqlite::ToSql] = &[&v]; c.execute("x", all).is_ok() }
 }
 
-// open rusqlite | CString
+// open rusqlite | bound .*CString
 mod database_binds_hidden_c_string {
     fn hidden() -> impl rusqlite::ToSql { std::ffi::CString::default() }
     pub fn f(c: &rusqlite::Connection) -> bool { c.execute("x", [hidden()]).is_ok() }
