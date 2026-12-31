@@ -69,6 +69,14 @@ class CompilerCommands(unittest.TestCase):
         self.record(text)
         self.assertEqual(self.run_check(text)[0], 0)
 
+    def test_the_compiler_may_stand_without_its_folder(self):
+        text = output(self.folder).replace(RUSTC, "rustc")
+        self.record(text)
+        self.assertEqual(self.run_check(text)[0], 0)
+        code, said = self.run_check(output(self.folder))
+        self.assertEqual(code, 1, said)
+        self.assertIn(f"sha1 0.11.0 (lib): no longer rustc; now {RUSTC}", said)
+
     def test_a_build_without_a_record_does_not_pass(self):
         self.assertEqual(self.run_check(output(self.folder))[0], 1)
 
@@ -80,7 +88,7 @@ class CompilerCommands(unittest.TestCase):
             (text.replace("--cap-lints allow", ""), "aead 0.6.1 (lib): no longer --cap-lints allow"),
             (text.replace("aead-0.6.1", "aead-0.6.2"), "new command: aead 0.6.2 (lib)"),
             (text.replace("aead-0.6.1", "aead-0.6.2"), "command gone: aead 0.6.1 (lib)"),
-            (text.replace("a" * 40, "b" * 40), "now: rustc 1.90.0 " + "b" * 40),
+            (text.replace("a" * 40, "b" * 40), "now version: rustc 1.90.0 " + "b" * 40),
             (text.replace("/home/user/.rustup", "/home/other/.rustup"), "sha1 0.11.0 (lib)"),
             (text.replace(AEAD, "5" * 16), "2 more commands differ only in hashes"),
         ):

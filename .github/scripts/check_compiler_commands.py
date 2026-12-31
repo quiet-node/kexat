@@ -22,6 +22,8 @@ from pathlib import Path
 RUNNING = re.compile(r"\s*Running `(.*)`")
 OUTSIDE = re.compile(r"<packages>/([A-Za-z0-9_-]+?)-([0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*)/")
 BUILD_SCRIPT = re.compile(r"<checkout>/target/release/build/[^\s]+/build[-_]script[-_][A-Za-z0-9_-]+")
+# The two lines of the record that are no commands begin with this.
+VERSION = "version: "
 HASH = re.compile(r"-?[0-9a-f]{16}")
 # Options whose value is the next word.
 WITH_VALUE = {"--crate-name", "--crate-type", "--out-dir", "--extern", "--cap-lints", "--cfg", "--check-cfg", "-C", "-L", "-l"}
@@ -83,7 +85,7 @@ def versions(output, toolchain):
         raise CheckError("the output does not begin with rustc -vV and cargo -vV")
     if set(releases) != {toolchain}:
         raise CheckError(f"rustc and cargo report the versions {' and '.join(releases)}, and rust-toolchain.toml names {toolchain}")
-    return [f"rustc {releases[0]} {hashes[0]}", f"cargo {releases[1]} {hashes[1]}"]
+    return [f"{VERSION}rustc {releases[0]} {hashes[0]}", f"{VERSION}cargo {releases[1]} {hashes[1]}"]
 
 
 def commands_of(output, checkout):
@@ -136,23 +138,23 @@ def differences(recorded, found):
     old, new = (list((Counter(a) - Counter(b)).elements()) for a, b in ((recorded, found), (found, recorded)))
     said, hashes = [], 0
     for line in new:
-        words = shlex.split(line)
-        if words[0] in ("rustc", "cargo"):
-            said.append(f"now: {line}")
+        if line.startswith(VERSION):
+            said.append(f"now {line}")
             continue
-        name = Command(words).name()
-        same = [other for other in old if other.startswith("/") and Command(shlex.split(other)).name() == name]
+        command = Command(shlex.split(line))
+        name = command.name()
+        same = [other for other in old if not other.startswith(VERSION) and Command(shlex.split(other)).name() == name]
         if not same:
             said.append(f"new command: {name}")
             continue
         old.remove(same[0])
-        before, after = (Counter(HASH.sub("HASH", text) for text in [c.program, *c.options]) for c in (Command(shlex.split(same[0])), Command(words)))
+        before, after = (Counter(HASH.sub("HASH", text) for text in [c.program, *c.options]) for c in (Command(shlex.split(same[0])), command))
         parts = [f"no longer {text}" for text in before - after] + [f"now {text}" for text in after - before]
         if parts:
             said.append(f"{name}: " + "; ".join(parts))
         else:
             hashes += 1
-    said += [f"was: {line}" if line.startswith(("rustc ", "cargo ")) else f"command gone: {Command(shlex.split(line)).name()}" for line in old]
+    said += [f"was {line}" if line.startswith(VERSION) else f"command gone: {Command(shlex.split(line)).name()}" for line in old]
     return said + ([f"{hashes} more commands differ only in hashes"] if hashes else [])
 
 
