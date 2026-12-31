@@ -173,10 +173,10 @@ counter! {
 
 /// Secret bytes that belong to someone else, lent for reading.
 ///
-/// A plain `&[u8]` can be printed, so a value that holds one prints the secret as soon as it derives
-/// `Debug`. This type has no `Debug` and no `Display`, so such a value does not compile (AGENTS.md
-/// section 7.2). It has no `Clone` and no `PartialEq` either. Secrets are compared in constant time,
-/// which needs a package that this crate does not have, so the compare lives in `kexat-crypto`.
+/// A struct that holds a plain `&[u8]` prints it as soon as it derives `Debug`. With this type in its
+/// place the derive does not compile, since the type has no `Debug` and no `Display` (AGENTS.md
+/// section 7.2). It has no `Clone`, and no `PartialEq` either: the run time of `==` can show where two
+/// secrets differ.
 ///
 /// The type wipes nothing: that is the duty of the owner of the bytes.
 ///
