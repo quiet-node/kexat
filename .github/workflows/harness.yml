@@ -10,9 +10,9 @@
 #
 # Owed, not built here: ADR 0047 item 1 puts a review-record check inside the required check. It is not built yet because the reviewer identity is not settled (ADR 0047 item 5); until it exists, the CTO session confirms by process that each round came from a session it started (ADR 0047, amendment "merges by the CTO session"). The maintainer-approval mechanism for removing or weakening gate evidence (ADR 0047 item 6) is owed too, with the agent-identity ticket, so the gate-evidence check fails on any finding until it exists.
 #
-# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047, item 7 with its amendment of 2026-12-31). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. The jobs packages and rust take check_allowlist.py, log_text.py and start_cargo.sh at their start, each file by the first rule. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
+# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047, item 7 with its amendment of 2026-12-31). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. The jobs packages and rust take check_allowlist.py, check_fetched.py, log_text.py and start_cargo.sh at their start, each file by the first rule. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
 #
-# Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25), and by the jobs script-tests, packages and rust, which let rustup fetch the pinned toolchain where the image does not hold it (ADR 0054 section 2); by ADR 0054, amendment of 2026-12-30, the package check, packages also fetches its two tools, the packages of the lockfiles and the list of security notices, and rust the published packages to compare with; and the job seal-check downloads one Ubuntu package by its SHA-256 (ADR 0054, amendments of 2026-12-31); untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
+# Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25), and by the jobs script-tests, packages and rust, which let rustup fetch the pinned toolchain where the image does not hold it (ADR 0054 section 2); by ADR 0054, amendment of 2026-12-30, the package check, packages also fetches its two tools, the packages of the lockfiles and the list of security notices, and by ADR 0044, amendment of 2026-12-31, rust fetches the packages of the lockfiles, each by its checksum, before it compiles anything; and the job seal-check downloads one Ubuntu package by its SHA-256 (ADR 0054, amendments of 2026-12-31); untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
 #
 # Local test command: python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py'
 name: Harness
@@ -553,7 +553,7 @@ jobs:
         run: |
           if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
           mkdir "$RUNNER_TEMP/scripts"
-          for name in check_allowlist.py log_text.py start_cargo.sh; do
+          for name in check_allowlist.py check_fetched.py log_text.py start_cargo.sh; do
             from=$BASE
             git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
             echo "Taking $name as the commit $from has it."
@@ -562,9 +562,8 @@ jobs:
       - name: Refuse paths that macOS reads as another file, and licence exceptions outside deny.toml
         run: |
           none() { status=0; grep "$@" || status=$?; test "$status" -eq 1; } # An error of grep is no pass.
-          git ls-files > "$RUNNER_TEMP/all"
-          none -iE '(^"?|/)\.?deny\.exceptions\.toml"?$' "$RUNNER_TEMP/all"
-          git ls-files -- ':!vendor/' > "$RUNNER_TEMP/paths"
+          git ls-files > "$RUNNER_TEMP/paths"
+          none -iE '(^"?|/)\.?deny\.exceptions\.toml"?$' "$RUNNER_TEMP/paths"
           none '^"' "$RUNNER_TEMP/paths"
           awk -F/ '{ path = ""; for (i = 1; i <= NF; i++) { path = path "/" $i; print path } }' "$RUNNER_TEMP/paths" | sort -u | tr '[:upper:]' '[:lower:]' | sort | uniq -d > "$RUNNER_TEMP/twice"
           cat "$RUNNER_TEMP/twice"
@@ -602,7 +601,7 @@ jobs:
             start "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
           done
 
-  # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS; a pull request of documents alone runs on Linux only. The first step holds the start conditions under which the product's own tests may run on a hosted machine (ADR 0059, amendment of 2026-12-30, item 1); the other macOS versions of 0.1 join before the first such test. No secret, no cache, and the read-only token of the workflow. Cargo builds and tests offline, so a package that is not in the repository fails the job instead of being fetched and run; the job downloads the pinned toolchain. For the comparison it also downloads the published packages, into a folder that no later step reads.
+  # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS; a pull request of documents alone runs on Linux only. The first step holds the start conditions under which the product's own tests may run on a hosted machine (ADR 0059, amendment of 2026-12-30, item 1); the other macOS versions of 0.1 join before the first such test. No secret, no cache, and the read-only token of the workflow. The job downloads the pinned toolchain and the packages of the lockfiles, into a new Cargo home, where Cargo refuses a package with another checksum than its lockfile has. After that Cargo works offline, so a package that no lockfile names fails the job instead of being fetched and run (ADR 0044, amendment of 2026-12-31).
   rust:
     needs: [range, packages]
     strategy:
@@ -663,7 +662,7 @@ jobs:
         run: |
           if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
           mkdir "$RUNNER_TEMP/scripts"
-          for name in check_allowlist.py log_text.py start_cargo.sh; do
+          for name in check_allowlist.py check_fetched.py log_text.py start_cargo.sh; do
             from=$BASE
             git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
             echo "Taking $name as the commit $from has it."
@@ -671,17 +670,19 @@ jobs:
           done
       - name: Install the pinned toolchain
         run: rustup toolchain install --profile minimal --no-self-update
-      - name: Compare vendor/ with the published packages
+      - name: Fetch the packages, before anything compiles
         run: |
-          published=$RUNNER_TEMP/published
-          if [ -e fuzz/Cargo.toml ]; then set -- --sync fuzz/Cargo.toml; fi
-          KEXAT_CARGO_HOME=published CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo vendor --locked "$@" "$published/vendor" > "$published.log"
-          if [ ! -e vendor ] && [ ! -e "$published/vendor" ]; then exit 0; fi # No package comes from outside.
-          diff -r --no-dereference "$published/vendor" vendor
-          for crate in "$published"/registry/cache/*/*.crate; do
-            tar -tzf "$crate" > "$published.list"
-            status=0; grep -E '^[^/]+/.+/\.cargo-ok$' "$published.list" || status=$?
-            test "$status" -eq 1
+          mkdir "$RUNNER_TEMP/cargo-home" # Cargo does not check again what is already there.
+          for manifest in Cargo.toml fuzz/Cargo.toml; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$manifest"
+          done
+      - name: Check the fetched packages
+        run: |
+          python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" "$RUNNER_TEMP"/cargo-home/registry/src/*
+          for manifest in Cargo.toml fuzz/Cargo.toml; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$manifest" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
           done
       # Cargo merges the features of all that it builds together. So each package of Kexat is also checked alone: without its development dependencies, as a program is built (ADR 0013, amendment "a failed first start of SQLCipher is final"), and with them, for a package that holds tests only.
       - name: Refuse a package or a feature that is not admitted
@@ -689,8 +690,9 @@ jobs:
           tree() { bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --locked --prefix none "$@"; }
           compare() { tree --format "{p} [{f}]" "$@" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build; }
           compare --workspace
-          members=$(tree --workspace --depth 0 --format "{p}")
-          for member in $(cut -d " " -f 1 <<< "$members"); do
+          members=$(tree --workspace --depth 0 --format "{p}" | cut -d " " -f 1)
+          test -n "$members"
+          for member in $members; do
             echo "$member alone, without and with its tests:"
             compare --package "$member" --edges no-dev
             compare --package "$member"

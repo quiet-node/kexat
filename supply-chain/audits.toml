@@ -1,4 +1,116 @@
 
 # cargo-vet audits file
 
-[audits]
+[[audits.aead]]
+who = "Reading session of 2026-12-27, an AI agent"
+criteria = "safe-to-deploy"
+version = "0.6.1"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md."
+
+[[audits.block-buffer]]
+who = "Reading session of 2026-12-27, an AI agent"
+criteria = "safe-to-deploy"
+version = "0.12.2"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md. Known fault, GHSA-j4xh-34gc-w692: a block size of 0 writes outside the buffer. It does not reach Kexat, as the record says."
+
+[[audits.chacha20]]
+who = "Reading session of 2026-12-27, an AI agent"
+criteria = "safe-to-deploy"
+version = "0.10.2"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md. The files for x86-64, which only tests in CI compile, were not read."
+
+[[audits.chacha20poly1305]]
+who = "Reading session of 2026-12-27, an AI agent"
+criteria = "safe-to-deploy"
+version = "0.11.0"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md."
+
+[[audits.cipher]]
+who = "Reading session of 2026-12-27, an AI agent"
+criteria = "safe-to-deploy"
+version = "0.5.2"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md."
+
+[[audits.cmov]]
+who = "Reading session of 2026-12-30, an AI agent"
+criteria = "safe-to-deploy"
+version = "0.5.4"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md."
+
+[[audits.crypto-common]]
+who = "Reading session of 2026-12-30, an AI agent"
+criteria = "safe-to-deploy"
+version = "0.2.2"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md."
+
+[[audits.ctutils]]
+who = "Reading session of 2026-12-30, an AI agent"
+criteria = "safe-to-deploy"
+version = "0.4.8"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md."
+
+[[audits.digest]]
+who = "Reading session of 2026-12-27, an AI agent"
+criteria = "safe-to-deploy"
+version = "0.11.3"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md."
+
+[[audits.getrandom]]
+who = "Reading session of 2026-12-27, an AI agent"
+criteria = "safe-to-deploy"
+version = "0.4.4"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md. The code for Linux was not read."
+
+[[audits.hkdf]]
+who = "Reading session of 2026-12-27, an AI agent"
+criteria = "safe-to-deploy"
+version = "0.13.0"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md."
+
+[[audits.hmac]]
+who = "Reading session of 2026-12-27, an AI agent"
+criteria = "safe-to-deploy"
+version = "0.13.0"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md."
+
+[[audits.hybrid-array]]
+who = "Reading session of 2026-12-27, an AI agent"
+criteria = "safe-to-deploy"
+version = "0.4.15"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md. Of src/sizes.rs, only the macros were read, and a script checked the tables."
+
+[[audits.inout]]
+who = "Reading session of 2026-12-27, an AI agent"
+criteria = "safe-to-deploy"
+version = "0.2.6"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md."
+
+[[audits.poly1305]]
+who = "Reading session of 2026-12-27, an AI agent"
+criteria = "safe-to-deploy"
+version = "0.9.1"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md. The files for x86-64, which only tests in CI compile, were not read."
+
+[[audits.sha2]]
+who = "Reading session of 2026-12-27, an AI agent"
+criteria = "safe-to-deploy"
+version = "0.11.3"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md. The files for x86-64, which only tests in CI compile, were not read."
+
+[[audits.subtle]]
+who = "Reading session of 2026-12-27, an AI agent"
+criteria = "safe-to-deploy"
+version = "2.6.1"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md. Known fault: with a Choice of 2, the selection between two Ordering values can be undefined behaviour. Kexat never makes a Choice from a number (ADR 0045, amendment of 2026-12-27, rule 2)."
+
+[[audits.universal-hash]]
+who = "Reading session of 2026-12-27, an AI agent"
+criteria = "safe-to-deploy"
+version = "0.6.1"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md."
+
+[[audits.zeroize]]
+who = "Reading session of 2026-12-27, an AI agent"
+criteria = "safe-to-deploy"
+version = "1.9.2"
+notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crates/PRODUCT_CODE.md. The files for x86-64, which only tests in CI compile, were not read."
