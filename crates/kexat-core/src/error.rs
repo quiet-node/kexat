@@ -8,10 +8,13 @@ use kexat_sys::SecretBufError;
 pub enum VaultError {
     /// There is a vault already, or something else that has its name.
     Exists,
-    /// There is no vault, or no such record, or the record has no password.
+    /// There is no vault, or no such record, or the record is deleted, or it has no value.
     NotFound,
-    /// A name, a username or a password is too long or, where it has to be there, empty.
-    Length,
+    /// A field is too long or, where it has to be there, empty, or a record of its kind has no such
+    /// field. Nothing is saved.
+    Invalid,
+    /// The website is no plain host name. Nothing is saved.
+    BadHost,
     /// The record has another version by now than the caller expects. Nothing is saved.
     Conflict,
     /// Something of the vault is missing. The number says which check of the key file failed, else
@@ -45,7 +48,8 @@ impl VaultError {
             Self::NotStarted => (13, 0),
             Self::Exists
             | Self::NotFound
-            | Self::Length
+            | Self::Invalid
+            | Self::BadHost
             | Self::Conflict
             | Self::Random
             | Self::Storage => (12, 0),
@@ -89,7 +93,7 @@ impl From<RandomError> for VaultError {
 
 impl From<PayloadEncodeError> for VaultError {
     fn from(_: PayloadEncodeError) -> Self {
-        Self::Length
+        Self::Invalid
     }
 }
 
@@ -97,7 +101,7 @@ impl From<SealError> for VaultError {
     fn from(error: SealError) -> Self {
         match error {
             SealError::Random => Self::Random,
-            SealError::PlaintextCap => Self::Length,
+            SealError::PlaintextCap => Self::Invalid,
             SealError::BufferLength | SealError::Refused => Self::Storage,
         }
     }

@@ -1,5 +1,4 @@
 use std::{
-    ops::RangeInclusive,
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -8,32 +7,69 @@ use kexat_crypto::{
     SEAL_OVERHEAD, ValueKey, ValuePlace, derive_database_key, derive_value_key, fill_random,
     open_value, plaintext_part, seal_value,
 };
-use kexat_files::LoginPayload;
+use kexat_files::{ApiKeyPayload, LoginPayload};
 use kexat_store::{
-    CreatedBy, NewRecord, OpenVault, Origin, Store, StoreError, StoredVersion, VaultRow,
+    CreatedBy, NewRecord, NextVersion, OpenVault, Origin, Store, StoreError, StoredVersion,
+    VaultRow,
 };
 use kexat_sys::SecretBuf;
 use kexat_types::{
-    BorrowedSecret, InvalidValue, ItemId, KEY_LENGTH, KeyEpoch, MasterKey, RecordKind, VaultId,
-    VersionId,
+    InvalidValue, ItemId, KEY_LENGTH, KeyEpoch, MasterKey, RecordKind, VaultId, VersionId,
+    VersionNumber,
 };
 
-use crate::VaultError;
+use crate::{
+    VaultError,
+    password::generate,
+    payload::{Change, Payload, borrowed, stored_username},
+    website::is_host_name,
+};
 
-// What a new login may have, in bytes (ADR 0060, the call tables of 0.0.1).
-const NAME: RangeInclusive<usize> = 1..=256;
-const USERNAME: RangeInclusive<usize> = 0..=256;
-const PASSWORD: RangeInclusive<usize> = 1..=1024;
+/// A record to save.
+pub enum New<'a> {
+    /// A login of a website or of something else.
+    Login {
+        /// The name, 1 to 256 bytes.
+        name: &'a str,
+        /// The username, up to 256 bytes, empty for none.
+        username: &'a str,
+        /// The plain host name of the website, up to 253 bytes, empty for none.
+        website: &'a str,
+        /// The password.
+        password: Value<'a>,
+    },
+    /// An API key.
+    ApiKey {
+        /// The name, 1 to 256 bytes.
+        name: &'a str,
+        /// The key, 1 to 1,024 bytes.
+        value: &'a SecretBuf,
+    },
+}
 
-/// What a list shows of a login. It holds no password.
+/// Where a new password comes from.
+pub enum Value<'a> {
+    /// The caller has it, 1 to 1,024 bytes.
+    Given(&'a SecretBuf),
+    /// The vault draws 20 letters and digits.
+    Generated,
+}
+
+/// What a list shows of a record. It holds no password and no key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     /// The identifier.
     pub id: ItemId,
+    /// Whether it is a login or an API key.
+    pub kind: RecordKind,
     /// The name.
     pub name: String,
-    /// The username, empty when the login has none.
+    /// The username, empty when the record has none.
     pub username: String,
+    /// The host name of the website, empty when the record has none.
+    pub website: String,
+    /// The number of the current version.
+    pub version: VersionNumber,
 }
 
 /// An open vault. One thread owns it (ADR 0055, item 5).
@@ -94,69 +130,177 @@ impl Vault {
         })
     }
 
-    /// Saves a new login. `Ok` means that it is on the disk.
+    /// Saves a new record as its version 1. `Ok` means that it is on the disk.
     ///
     /// # Errors
     ///
-    /// [`VaultError::Length`] when a field has a length that a login cannot have,
-    /// [`VaultError::Random`], or an error of the storage.
-    pub fn add_login(
-        &mut self,
-        name: &str,
-        username: &str,
-        password: &SecretBuf,
-    ) -> Result<ItemId, VaultError> {
-        let password = password.expose();
-        if !NAME.contains(&name.len())
-            || !USERNAME.contains(&username.len())
-            || !PASSWORD.contains(&password.len())
-        {
-            return Err(VaultError::Length);
-        }
-        let payload = LoginPayload {
-            name,
-            password: Some(BorrowedSecret::new(password)),
-            // An empty username is saved as none (ADR 0051).
-            username: Some(username).filter(|username| !username.is_empty()),
-            seed: None,
+    /// [`VaultError::Invalid`], [`VaultError::BadHost`], [`VaultError::Random`], or an error of the
+    /// storage.
+    pub fn add(&mut self, new: &New<'_>) -> Result<ItemId, VaultError> {
+        let generated;
+        let (payload, website, origin) = match *new {
+            New::Login {
+                name,
+                username,
+                website,
+                ref password,
+            } => {
+                let (password, origin) = match password {
+                    Value::Given(password) => (*password, Origin::AgentTyped),
+                    Value::Generated => {
+                        generated = generate()?;
+                        (&generated, Origin::VaultGenerated)
+                    }
+                };
+                let login = LoginPayload {
+                    name,
+                    password: Some(borrowed(password)),
+                    username: stored_username(username),
+                    seed: None,
+                };
+                (Payload::Login(login), website, origin)
+            }
+            New::ApiKey { name, value } => {
+                let value = borrowed(value);
+                let key = Payload::ApiKey(ApiKeyPayload { name, value });
+                (key, "", Origin::AgentTyped)
+            }
         };
+        let website = Some(website).filter(|website| !website.is_empty());
+        if !website.is_none_or(is_host_name) {
+            return Err(VaultError::BadHost);
+        }
         let place = ValuePlace {
             item_id: random_id(ItemId::from_bytes)?,
             version_id: random_id(VersionId::from_bytes)?,
         };
-        let sealed = self.seal_login(&payload, &place)?;
+        let sealed = self.seal(&payload, &place)?;
         self.store.add(&NewRecord {
             item_id: place.item_id,
             version_id: place.version_id,
-            kind: RecordKind::Login,
-            name,
+            kind: payload.kind(),
+            name: payload.name(),
             // 0.0.1 has no root step, so every save is an ordinary one (ADR 0051).
             created_by: CreatedBy::Agent,
-            place_host: None,
+            place_host: website,
             created_at: now(),
-            origin: Origin::AgentTyped,
+            origin,
             key_epoch: self.key_epoch,
             sealed: sealed.expose(),
         })?;
         Ok(place.item_id)
     }
 
-    /// Up to `limit` logins, in the order of their identifiers from the first one after `after`, and
-    /// whether more follow.
+    /// Saves a new password of a login or a new value of an API key, and gives the number of the new
+    /// version. The old value stays as an earlier version.
+    ///
+    /// # Errors
+    ///
+    /// [`VaultError::Conflict`] when `expected` is not the current version, [`VaultError::NotFound`]
+    /// when there is no such record or it is deleted, [`VaultError::Invalid`] also for a generated
+    /// API key, [`VaultError::Random`], or an error of the storage.
+    pub fn set_value(
+        &mut self,
+        id: ItemId,
+        expected: VersionNumber,
+        value: &Value<'_>,
+    ) -> Result<VersionNumber, VaultError> {
+        let current = self.current(id)?;
+        let generated;
+        let (value, origin) = match value {
+            Value::Given(value) => (*value, Origin::AgentTyped),
+            Value::Generated if current.kind == RecordKind::ApiKey => {
+                return Err(VaultError::Invalid);
+            }
+            Value::Generated => {
+                generated = generate()?;
+                (&generated, Origin::VaultGenerated)
+            }
+        };
+        let change = Change {
+            value: Some(value),
+            ..Change::default()
+        };
+        self.append(&current, expected, origin, &change)
+    }
+
+    /// Saves a new name, a new username or both, and gives the number of the new version. An empty
+    /// username takes it away.
+    ///
+    /// # Errors
+    ///
+    /// As [`Vault::set_value`]. [`VaultError::Invalid`] also for a username of an API key and when
+    /// there is nothing to change.
+    pub fn edit(
+        &mut self,
+        id: ItemId,
+        expected: VersionNumber,
+        name: Option<&str>,
+        username: Option<&str>,
+    ) -> Result<VersionNumber, VaultError> {
+        if name.is_none() && username.is_none() {
+            return Err(VaultError::Invalid);
+        }
+        let current = self.current(id)?;
+        let change = Change {
+            name,
+            username,
+            value: None,
+        };
+        self.append(&current, expected, current.origin, &change)
+    }
+
+    /// Marks a record as deleted. Nothing of it is lost, and [`Vault::restore`] brings it back.
+    ///
+    /// # Errors
+    ///
+    /// As [`Vault::set_value`].
+    pub fn delete(&mut self, id: ItemId, expected: VersionNumber) -> Result<(), VaultError> {
+        self.current(id)?;
+        Ok(self.store.delete(id, expected)?)
+    }
+
+    /// Makes a copy of a version the new current one, also of a deleted record, which is then no
+    /// longer deleted. Gives the number of the new version.
+    ///
+    /// # Errors
+    ///
+    /// [`VaultError::Conflict`] when `expected` is not the current version, [`VaultError::NotFound`]
+    /// when there is no such record or version, [`VaultError::Random`], or an error of the storage.
+    pub fn restore(
+        &mut self,
+        id: ItemId,
+        expected: VersionNumber,
+        number: VersionNumber,
+    ) -> Result<VersionNumber, VaultError> {
+        let version = self.version(id, number)?;
+        self.append(&version, expected, version.origin, &Change::default())
+    }
+
+    /// Up to `limit` records, either the deleted ones or the others, in the order of their identifiers
+    /// from the first one after `after`, and whether more follow.
     ///
     /// # Errors
     ///
     /// [`VaultError::Damaged`] when one of them does not open, or an error of the storage.
-    pub fn list(&self, after: Option<ItemId>, limit: u32) -> Result<(Vec<Row>, bool), VaultError> {
-        let (versions, more) = self.store.list(after, limit, false)?;
+    pub fn list(
+        &self,
+        after: Option<ItemId>,
+        limit: u32,
+        deleted: bool,
+    ) -> Result<(Vec<Row>, bool), VaultError> {
+        let (versions, more) = self.store.list(after, limit, deleted)?;
         let rows = versions
             .iter()
             .map(|version| {
-                self.with_login(version, |login| {
+                self.with_payload(version, |payload| {
                     Ok(Row {
                         id: version.item_id,
-                        name: login.name.to_owned(),
-                        username: login.username.unwrap_or_default().to_owned(),
+                        kind: version.kind,
+                        name: payload.name().to_owned(),
+                        username: payload.username().unwrap_or_default().to_owned(),
+                        website: version.place_host.clone().unwrap_or_default(),
+                        version: version.number,
                     })
                 })
             })
@@ -164,18 +308,42 @@ impl Vault {
         Ok((rows, more))
     }
 
-    /// The password of a login.
+    /// The numbers of up to `limit` versions of a record, deleted or not, each with the time of its
+    /// save in seconds since 1970, rising from the first one after `after`, and whether more follow.
     ///
     /// # Errors
     ///
-    /// [`VaultError::NotFound`] when there is no such login or it has no password,
-    /// [`VaultError::Damaged`] when it does not open, or an error of the storage.
-    pub fn password(&self, id: ItemId) -> Result<SecretBuf, VaultError> {
-        let version = self.store.current(id)?.ok_or(VaultError::NotFound)?;
-        self.with_login(&version, |login| {
-            let password = login.password.as_ref().ok_or(VaultError::NotFound)?;
-            let mut copy = SecretBuf::new(password.expose().len())?;
-            copy.expose_mut().copy_from_slice(password.expose());
+    /// [`VaultError::NotFound`] when there is no such record, or an error of the storage.
+    pub fn versions(
+        &self,
+        id: ItemId,
+        after: Option<VersionNumber>,
+        limit: u32,
+    ) -> Result<(Vec<(VersionNumber, u64)>, bool), VaultError> {
+        self.version(id, VersionNumber::FIRST)?;
+        Ok(self.store.versions(id, after, limit)?)
+    }
+
+    /// The password of a login or the value of an API key, of the given version or of the current
+    /// one.
+    ///
+    /// # Errors
+    ///
+    /// [`VaultError::NotFound`] when there is no such record or version, when the record is deleted
+    /// or has no value, [`VaultError::Damaged`] when it does not open, or an error of the storage.
+    pub fn value(
+        &self,
+        id: ItemId,
+        number: Option<VersionNumber>,
+    ) -> Result<SecretBuf, VaultError> {
+        let mut version = self.current(id)?;
+        if let Some(number) = number {
+            version = self.version(id, number)?;
+        }
+        self.with_payload(&version, |payload| {
+            let value = payload.value().ok_or(VaultError::NotFound)?.expose();
+            let mut copy = SecretBuf::new(value.len())?;
+            copy.expose_mut().copy_from_slice(value);
             Ok(copy)
         })
     }
@@ -189,25 +357,66 @@ impl Vault {
         Ok(self.store.close()?)
     }
 
-    /// The stored form of a login for its place.
-    fn seal_login(
-        &self,
-        login: &LoginPayload<'_>,
-        place: &ValuePlace,
-    ) -> Result<SecretBuf, VaultError> {
-        let length = login.encoded_length()?.saturating_add(SEAL_OVERHEAD);
+    /// The current version of a record that is not deleted.
+    fn current(&self, id: ItemId) -> Result<StoredVersion, VaultError> {
+        self.store
+            .current(id)?
+            .filter(|version| !version.deleted)
+            .ok_or(VaultError::NotFound)
+    }
+
+    /// One version of a record, deleted or not.
+    fn version(&self, id: ItemId, number: VersionNumber) -> Result<StoredVersion, VaultError> {
+        self.store.version(id, number)?.ok_or(VaultError::NotFound)
+    }
+
+    /// Saves what `from` holds, with the change, as the version that follows `expected`. The value is
+    /// sealed again, because it opens only in the place of its own version.
+    fn append(
+        &mut self,
+        from: &StoredVersion,
+        expected: VersionNumber,
+        origin: Origin,
+        change: &Change<'_>,
+    ) -> Result<VersionNumber, VaultError> {
+        let place = ValuePlace {
+            item_id: from.item_id,
+            version_id: random_id(VersionId::from_bytes)?,
+        };
+        let (name, sealed) = self.with_payload(from, |payload| {
+            let payload = payload.change(change)?;
+            Ok((payload.name().to_owned(), self.seal(&payload, &place)?))
+        })?;
+        Ok(self.store.append(&NextVersion {
+            item_id: place.item_id,
+            expected,
+            version_id: place.version_id,
+            name: &name,
+            created_at: now(),
+            origin,
+            key_epoch: self.key_epoch,
+            sealed: sealed.expose(),
+        })?)
+    }
+
+    /// The stored form of a payload for its place.
+    fn seal(&self, payload: &Payload<'_>, place: &ValuePlace) -> Result<SecretBuf, VaultError> {
+        if !payload.is_within_bounds() {
+            return Err(VaultError::Invalid);
+        }
+        let length = payload.encoded_length()?.saturating_add(SEAL_OVERHEAD);
         let mut buffer = SecretBuf::new(length)?;
-        login.encode(plaintext_part(buffer.expose_mut())?)?;
+        payload.encode(plaintext_part(buffer.expose_mut())?)?;
         let mut key = SecretBuf::new(KEY_LENGTH)?;
         seal_value(&self.value_key(&mut key)?, place, buffer.expose_mut())?;
         Ok(buffer)
     }
 
-    /// Opens a login in memory of its own, lends it to `take` and wipes it.
-    fn with_login<T>(
+    /// Opens a version in memory of its own, lends it to `take` and wipes it.
+    fn with_payload<T>(
         &self,
         version: &StoredVersion,
-        take: impl FnOnce(&LoginPayload<'_>) -> Result<T, VaultError>,
+        take: impl FnOnce(Payload<'_>) -> Result<T, VaultError>,
     ) -> Result<T, VaultError> {
         let place = ValuePlace {
             item_id: version.item_id,
@@ -216,8 +425,8 @@ impl Vault {
         let mut buffer = SecretBuf::new(version.sealed.len())?;
         buffer.expose_mut().copy_from_slice(&version.sealed);
         let mut key = SecretBuf::new(KEY_LENGTH)?;
-        let payload = open_value(&self.value_key(&mut key)?, &place, buffer.expose_mut())?;
-        take(&LoginPayload::decode(version.kind, &payload)?)
+        let opened = open_value(&self.value_key(&mut key)?, &place, buffer.expose_mut())?;
+        take(Payload::decode(version.kind, &opened)?)
     }
 
     /// Derives the key of the values into `output`, which has [`KEY_LENGTH`] bytes.

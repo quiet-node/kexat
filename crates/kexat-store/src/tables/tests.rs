@@ -475,7 +475,7 @@ fn the_tables_refuse_every_value_outside_its_rule() {
     let place = Place::new();
     let mut store = place.create();
     let name_rule = "CHECK constraint failed: length(CAST(name AS BLOB)) BETWEEN 1 AND 256";
-    let place_rule = "CHECK constraint failed: place_host IS NULL         OR (kind = 3 AND length(CAST(place_host AS BLOB)) BETWEEN 1 AND 253)";
+    let place_rule = "CHECK constraint failed: place_host IS NULL\n        OR (kind = 3 AND length(CAST(place_host AS BLOB)) BETWEEN 1 AND 253)";
     let sealed_rule = "CHECK constraint failed: length(sealed) BETWEEN 41 AND 1048617";
     let refused = [
         (
