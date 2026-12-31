@@ -62,7 +62,8 @@ def vector(plaintext: object = "616263", stored_size: int = 44, **changed: objec
 
 def run(library: object, *vectors: dict) -> dict:
     """Return the answers for one file with these vectors."""
-    return program.answers(library, {"seal.json": {"vectors": [{"name": "no seal"}, *vectors]}})
+    with mock.patch.object(program, "SEAL_FILES", {"seal.json": 1}):
+        return program.answers(library, {"seal.json": {"vectors": [{"name": "no seal"}, *vectors]}})
 
 
 def problems(library: object, root: Path) -> tuple[list[str], str]:
@@ -122,6 +123,19 @@ class SealKnownAnswersTest(unittest.TestCase):
             with self.subTest(name), self.assertRaises(program.Failure):
                 run(library, *vectors)
 
+    def test_number_of_seal_inputs(self) -> None:
+        """Each layout needs its number of seal inputs. None, one less and one that lost a part are failures."""
+        self.assertEqual(program.SEAL_FILES, {"value-seal.json": 3, "kval-wrap.json": 1, "canary-item.json": 1})
+        lost = vector()
+        del lost["inputs"]["nonce"]
+        for name, least in program.SEAL_FILES.items():
+            for vectors in ([], [vector()] * (least - 1), [vector()] * (least - 1) + [lost]):
+                with self.subTest(name, vectors=len(vectors)), self.assertRaisesRegex(program.Failure, "fewer than"):
+                    program.answers(StandIn(), {name: {"vectors": vectors}})
+            for more in (0, 1):
+                found = program.answers(StandIn(), {name: {"vectors": [vector()] * (least + more)}})
+                self.assertEqual(len(found["files"][name]), least + more)
+
     def test_wycheproof(self) -> None:
         """A valid test opens and seals, a changed tag does not, and only a marked nonce size is left out."""
         good = wycheproof_test()
@@ -147,8 +161,9 @@ class SealKnownAnswersTest(unittest.TestCase):
             tests = wycheproof_file(wycheproof_test())
             for path in (root / program.VECTORS, (root / program.WYCHEPROOF).parent):
                 path.mkdir(parents=True)
-            for name in program.SEAL_FILES:
-                (root / program.VECTORS / name).write_text(json.dumps({"vectors": [vector()]}), encoding="utf-8")
+            for name, least in program.SEAL_FILES.items():
+                document = json.dumps({"vectors": [vector()] * least})
+                (root / program.VECTORS / name).write_text(document, encoding="utf-8")
             with (
                 mock.patch.object(program, "WYCHEPROOF_SHA256", hashlib.sha256(tests).hexdigest()),
                 mock.patch.object(program, "WYCHEPROOF_COUNTS", (1, 0)),

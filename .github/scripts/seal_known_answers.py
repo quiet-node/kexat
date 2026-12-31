@@ -29,9 +29,12 @@ LISTED_MAX = 1024
 SEAL_PARTS = frozenset({"key", "nonce", "associated_data", "plaintext"})
 
 VECTORS = Path("Vectors/0.1")
-SEAL_FILES = ("value-seal.json", "kval-wrap.json", "canary-item.json")
+# Each layout with the least number of seal inputs that its file has to hold. A new vector needs no change here.
+SEAL_FILES = {"value-seal.json": 3, "kval-wrap.json": 1, "canary-item.json": 1}
 KNOWN_ANSWERS = Path("Vectors/known-answers/seals.json")
-# The file libsodium.so.23.3.0 of the package that ADR 0054 admits.
+# The file libsodium.so.23.3.0 of the package that ADR 0054 admits. The hash of the package is in the harness workflow.
+# Another package changes both, and an amendment of ADR 0054 comes first. The job runs this script as the base branch
+# has it, so the script has to know the new hash before the workflow fetches the new package.
 LIBRARY_SHA256 = "fe00408090ea084504d7cb0130af56a22554fe299034b864551b65a64ca8a7b5"
 WYCHEPROOF = Path("Vectors/known-answers/wycheproof/xchacha20_poly1305_test.json")
 WYCHEPROOF_SHA256 = "a79de072571b90eb40c3a63ce0c7f75dcb4b62323c8870228e1f61dcc61d63a9"
@@ -157,10 +160,13 @@ def plaintext_of(shown: str | dict[str, Any]) -> bytes:
 
 
 def seal_inputs(name: str, document: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return the vectors of one file that hold every input of a seal. A file without one is a mistake."""
+    """Return the vectors of one file that hold every input of a seal. Too few of them are a mistake.
+
+    Without the count, a vector that loses an input would drop out of the check and nobody would see it.
+    """
     found = [vector for vector in document["vectors"] if SEAL_PARTS <= vector.get("inputs", {}).keys()]
-    if not found:
-        raise Failure(f"{name} holds no input of a seal")
+    if len(found) < SEAL_FILES[name]:
+        raise Failure(f"{name} holds {len(found)} inputs of a seal, fewer than {SEAL_FILES[name]}")
     return found
 
 
