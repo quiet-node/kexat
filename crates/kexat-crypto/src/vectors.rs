@@ -5,7 +5,7 @@
 use kexat_types::{ItemId, KEY_LENGTH, MasterKey, VaultId, VersionId};
 use sha2::{Digest, Sha256};
 
-use crate::keys::{DATABASE_LABEL, VALUE_LABEL};
+use crate::keys::Label;
 use crate::seal::{AssociatedData, StoredForm, seal_with_nonce};
 use crate::{
     MAX_PLAINTEXT_LENGTH, OpenError, RandomError, SEAL_OVERHEAD, SealError, ValueKey, ValuePlace,
@@ -39,19 +39,19 @@ fn lines(file: &str) -> impl Iterator<Item = &str> {
 
 /// The label of the key that a name in the file stands for. `None` for the anchor key and the keys of
 /// the recovery key, which are not in this crate yet.
-fn label(name: &str) -> Option<&'static [u8]> {
+fn label(name: &str) -> Option<Label> {
     match name {
-        "k_db" => Some(DATABASE_LABEL),
-        "k_val" => Some(VALUE_LABEL),
+        "k_db" => Some(Label::Database),
+        "k_val" => Some(Label::Value),
         "k_anchor" | "backup_identity_seed" | "k_auth" | "k_bk" => None,
         _ => panic!("the file names a key that this test does not know: {name}"),
     }
 }
 
 /// The key with this label, derived by the function that belongs to it.
-fn derived(master_key: &[u8; KEY_LENGTH], vault_id: VaultId, label: &[u8]) -> [u8; KEY_LENGTH] {
+fn derived(master_key: &[u8; KEY_LENGTH], vault_id: VaultId, label: Label) -> [u8; KEY_LENGTH] {
     let (master_key, mut output) = (MasterKey::new(master_key), [0; KEY_LENGTH]);
-    if label == DATABASE_LABEL {
+    if label == Label::Database {
         derive_database_key(&master_key, vault_id, &mut output).unwrap();
         output
     } else {
@@ -84,7 +84,7 @@ fn every_key_is_that_of_the_vectors() {
         };
         if let Some(name) = case.strip_prefix("info of ") {
             if let Some(label) = label(name) {
-                assert_eq!(label, unhex(bytes), "{case}");
+                assert_eq!(label.bytes(), unhex(bytes), "{case}");
                 labels += 1;
             } else {
                 others += 1;
@@ -93,7 +93,7 @@ fn every_key_is_that_of_the_vectors() {
             if let Some(label) = label(name) {
                 let vault_id = VaultId::from_bytes(array(salt)).unwrap();
                 let made = derived(&array(input_key), vault_id, label);
-                assert_eq!(label, unhex(info), "{case}");
+                assert_eq!(label.bytes(), unhex(info), "{case}");
                 assert_eq!(made, array(output), "{case}");
                 keys += 1;
             } else {
@@ -116,10 +116,10 @@ fn every_key_is_that_of_the_vectors() {
 fn every_input_counts() {
     let master_key = [7; KEY_LENGTH];
     let vault_id = |byte| VaultId::from_bytes([byte; 16]).unwrap();
-    let key = derived(&master_key, vault_id(1), VALUE_LABEL);
-    assert_ne!(key, derived(&[8; KEY_LENGTH], vault_id(1), VALUE_LABEL));
-    assert_ne!(key, derived(&master_key, vault_id(2), VALUE_LABEL));
-    assert_ne!(key, derived(&master_key, vault_id(1), DATABASE_LABEL));
+    let key = derived(&master_key, vault_id(1), Label::Value);
+    assert_ne!(key, derived(&[8; KEY_LENGTH], vault_id(1), Label::Value));
+    assert_ne!(key, derived(&master_key, vault_id(2), Label::Value));
+    assert_ne!(key, derived(&master_key, vault_id(1), Label::Database));
 }
 
 const KEY: [u8; KEY_LENGTH] = [7; KEY_LENGTH];

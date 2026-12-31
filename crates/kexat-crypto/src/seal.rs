@@ -2,7 +2,7 @@ use chacha20poly1305::aead::inout::InOutBuf;
 use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305};
 use kexat_types::{BorrowedSecret, ItemId, VaultId, VersionId};
 
-use crate::keys::{VALUE_LABEL, ValueKey};
+use crate::keys::{Label, ValueKey};
 use crate::random::{RandomError, fill_random};
 use crate::stack::run_and_wipe;
 
@@ -36,7 +36,7 @@ impl AssociatedData {
     pub(crate) fn new(vault_id: VaultId, place: &ValuePlace, format: u8) -> Self {
         Self(
             [
-                VALUE_LABEL,
+                Label::Value.bytes(),
                 vault_id.as_bytes(),
                 place.item_id.as_bytes(),
                 place.version_id.as_bytes(),
