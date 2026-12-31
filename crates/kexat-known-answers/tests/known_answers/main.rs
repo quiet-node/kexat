@@ -1,6 +1,10 @@
 //! The known-answer tests. Every check panics on the first answer that differs, and every test of a
 //! published file also states how many cases ran, so that none can drop out unseen.
 
+mod files;
+mod json;
+mod packages;
+
 use std::panic::{UnwindSafe, catch_unwind};
 
 use crate::files::{

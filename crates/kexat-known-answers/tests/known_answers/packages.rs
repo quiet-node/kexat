@@ -1,4 +1,4 @@
-//! The calls into the packages under test. No other module of this crate names a package.
+//! The calls into the packages under test. No other module of this test names a package.
 //!
 //! They are the calls that ADR 0045 (amendment of 2026-12-27) allows product code, so that the
 //! vectors reach the same functions.

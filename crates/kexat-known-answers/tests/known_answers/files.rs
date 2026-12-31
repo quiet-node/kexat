@@ -3,44 +3,44 @@
 //! `include_str!` makes a missing file an error of the build.
 
 pub const SHA256_SHORT: Pinned = Pinned {
-    text: include_str!("../../../Vectors/known-answers/cavp/SHA256ShortMsg.rsp"),
+    text: include_str!("../../../../Vectors/known-answers/cavp/SHA256ShortMsg.rsp"),
     sha256: "75e1cb83994638481808e225b9eb0c1ebd0c232d952ac42b61abce6363be283c",
 };
 pub const SHA256_CHAIN: Pinned = Pinned {
-    text: include_str!("../../../Vectors/known-answers/cavp/SHA256Monte.rsp"),
+    text: include_str!("../../../../Vectors/known-answers/cavp/SHA256Monte.rsp"),
     sha256: "29ea30c6bb4b84e425fb8c1d731c6bb852dac935825f2bd1143e5d3c4f10bfb9",
 };
 pub const HMAC: Pinned = Pinned {
-    text: include_str!("../../../Vectors/known-answers/wycheproof/hmac_sha256_test.json"),
+    text: include_str!("../../../../Vectors/known-answers/wycheproof/hmac_sha256_test.json"),
     sha256: "2d201cfa61d1bf95e6f5d07d96634b4a348b31e8eaa277ad7c8d09677b7a743f",
 };
 pub const HKDF: Pinned = Pinned {
-    text: include_str!("../../../Vectors/known-answers/wycheproof/hkdf_sha256_test.json"),
+    text: include_str!("../../../../Vectors/known-answers/wycheproof/hkdf_sha256_test.json"),
     sha256: "bb2b462a38b251cb52a2aede706d6d4b62b26864f4e80c95497507ddb07c5f1e",
 };
 pub const XCHACHA: Pinned = Pinned {
-    text: include_str!("../../../Vectors/known-answers/wycheproof/xchacha20_poly1305_test.json"),
+    text: include_str!("../../../../Vectors/known-answers/wycheproof/xchacha20_poly1305_test.json"),
     sha256: "a79de072571b90eb40c3a63ce0c7f75dcb4b62323c8870228e1f61dcc61d63a9",
 };
-pub const DRAFT: &str = include_str!("../../../Vectors/known-answers/draft-xchacha-03.json");
-pub const SEALS: &str = include_str!("../../../Vectors/known-answers/seals.json");
+pub const DRAFT: &str = include_str!("../../../../Vectors/known-answers/draft-xchacha-03.json");
+pub const SEALS: &str = include_str!("../../../../Vectors/known-answers/seals.json");
 
 /// Each layout with a seal: its file, the text of the file and the least number of seal inputs in it.
 /// A new vector needs no change here.
 pub const LAYOUTS: [(&str, &str, usize); 3] = [
     (
         "value-seal.json",
-        include_str!("../../../Vectors/0.1/value-seal.json"),
+        include_str!("../../../../Vectors/0.1/value-seal.json"),
         3,
     ),
     (
         "kval-wrap.json",
-        include_str!("../../../Vectors/0.1/kval-wrap.json"),
+        include_str!("../../../../Vectors/0.1/kval-wrap.json"),
         1,
     ),
     (
         "canary-item.json",
-        include_str!("../../../Vectors/0.1/canary-item.json"),
+        include_str!("../../../../Vectors/0.1/canary-item.json"),
         1,
     ),
 ];
