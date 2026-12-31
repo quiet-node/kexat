@@ -20,4 +20,4 @@ pub use generation::{
 pub use key_file::{KEY_FILE_LENGTH, KeyFile, KeyFileError};
 pub use login_payload::LoginPayload;
 pub use payload::{PayloadEncodeError, PayloadError};
-pub use seed_record::{SeedRecord, SeedRecordError, TotpAlgorithm};
+pub use seed_record::{SeedRecord, SeedRecordError};

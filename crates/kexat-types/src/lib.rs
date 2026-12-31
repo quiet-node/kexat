@@ -126,6 +126,18 @@ impl RecordKind {
     }
 }
 
+/// The hash function of the HMAC that computes a login code (ADR 0045, amendment of 2026-12-22 on
+/// TOTP). It has no number of its own: each format that stores or sends it sets one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TotpAlgorithm {
+    /// HMAC-SHA-1.
+    Sha1,
+    /// HMAC-SHA-256.
+    Sha256,
+    /// HMAC-SHA-512.
+    Sha512,
+}
+
 /// The length of the master key and of every key that is derived from it.
 pub const KEY_LENGTH: usize = 32;
 

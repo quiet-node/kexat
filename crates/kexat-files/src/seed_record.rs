@@ -1,6 +1,6 @@
 use std::ops::RangeInclusive;
 
-use kexat_types::BorrowedSecret;
+use kexat_types::{BorrowedSecret, TotpAlgorithm};
 use kexat_wire::{DecodeError, EncodeError, Reader, Writer};
 
 const VERSION: u8 = 1;
@@ -29,35 +29,23 @@ impl From<DecodeError> for SeedRecordError {
     }
 }
 
-/// The hash function of an authenticator's HMAC.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TotpAlgorithm {
-    /// HMAC-SHA-1.
-    Sha1,
-    /// HMAC-SHA-256.
-    Sha256,
-    /// HMAC-SHA-512.
-    Sha512,
+/// Takes the stored number of an algorithm (ADR 0045, amendment of 2026-12-22 on the seed record).
+fn algorithm_from_number(number: u8) -> Result<TotpAlgorithm, SeedRecordError> {
+    match number {
+        1 => Ok(TotpAlgorithm::Sha1),
+        2 => Ok(TotpAlgorithm::Sha256),
+        3 => Ok(TotpAlgorithm::Sha512),
+        _ => Err(SeedRecordError::UnknownAlgorithm),
+    }
 }
 
-impl TotpAlgorithm {
-    /// Takes the stored number of the algorithm.
-    fn from_number(number: u8) -> Result<Self, SeedRecordError> {
-        match number {
-            1 => Ok(Self::Sha1),
-            2 => Ok(Self::Sha256),
-            3 => Ok(Self::Sha512),
-            _ => Err(SeedRecordError::UnknownAlgorithm),
-        }
-    }
-
-    /// The stored number.
-    fn number(self) -> u8 {
-        match self {
-            Self::Sha1 => 1,
-            Self::Sha256 => 2,
-            Self::Sha512 => 3,
-        }
+/// The stored number of an algorithm. It belongs to the file format, so it stands here and not at
+/// the shared type.
+fn algorithm_number(algorithm: TotpAlgorithm) -> u8 {
+    match algorithm {
+        TotpAlgorithm::Sha1 => 1,
+        TotpAlgorithm::Sha256 => 2,
+        TotpAlgorithm::Sha512 => 3,
     }
 }
 
@@ -132,7 +120,7 @@ impl<'a> SeedRecord<'a> {
         if reader.u8()? != VERSION {
             return Err(SeedRecordError::UnknownVersion);
         }
-        let algorithm = TotpAlgorithm::from_number(reader.u8()?)?;
+        let algorithm = algorithm_from_number(reader.u8()?)?;
         let digits = reader.u8()?;
         let period = u64::from_be_bytes(*reader.array()?);
         check_digits_and_period(digits, period)?;
@@ -154,7 +142,7 @@ impl<'a> SeedRecord<'a> {
     /// Writes the record as the next bytes of `writer`, so that no copy of the seed is made elsewhere.
     pub(crate) fn encode(&self, writer: &mut Writer) -> Result<(), EncodeError> {
         writer.u8(VERSION)?;
-        writer.u8(self.algorithm.number())?;
+        writer.u8(algorithm_number(self.algorithm))?;
         writer.u8(self.digits)?;
         writer.u64(self.period)?;
         writer.bytes(self.seed.expose(), SEED_LENGTH)
