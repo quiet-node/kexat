@@ -1047,7 +1047,7 @@ The amendment of 2026-12-24 admits the C compiler of the image as the linker of 
 2. **What passes first, on that commit.** The publishing job depends on each of these, so none rests on somebody's memory:
    - The run of the harness workflow on `main` after the merge, with every job; the item check of ADR 0045 is one of them. These are the required checks that exist for a commit of `main`. The check of Keel judges a pull request, and has passed before the merge.
    - In the same run of the release workflow, before the compiler starts: the package check and `check-allowlist`, as the amendment of 2026-12-30 on the package check asks of every run that compiles an outside package. The packages are fetched by checksum (ADR 0044, amendment of 2026-12-31).
-   - In that run too, what ADR 0013 asks of every release build with SQLCipher: the closed inputs, the recorded compiler command, and the comparison of the source before Cargo compiles anything. A pass of an earlier run does not count.
+   - In that run too, what ADR 0013 asks of every release build with SQLCipher: the closed inputs and the comparison of the source before Cargo compiles anything, and the comparison of the C compiler command with the recorded one after the build, before anything is packed. A pass of an earlier run does not count.
    - The known-answer vectors with the release profile on `aarch64-apple-darwin` (ADR 0045, amendment of 2026-12-26, item 5).
    - The tests of the finished programs from outside, and the test of the installer on macOS 15, 26 and 27. On each version, the first install takes the very files that are published, the installer and the packed file. Only the cases of an update and of a failure use changed copies.
 
