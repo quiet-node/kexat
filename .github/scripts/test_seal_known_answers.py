@@ -215,7 +215,7 @@ class SealKnownAnswersTest(unittest.TestCase):
             ("{}", "is no JSON object with vectors"),
             ("[" * 100_000, "is no JSON object with vectors"),
             ('{"vectors": [], "vectors": []}', "a field stands twice"),
-            (f'{{"vectors": [{good.replace("{", '{"key": "", ')}]}}', "a field stands twice"),
+            ('{"vectors": [' + good.replace("{", '{"key": "", ') + "]}", "a field stands twice"),
             ('{"vectors": {}}', "the vectors are no list"),
             (f'{{"vectors": [{good}], "more_vectors": [{good}]}}', "a vector file has no field .'more_vectors'."),
             (f'{{"vectors": [{good}, 1]}}', "vector 2: it has no name"),
