@@ -941,42 +941,54 @@ The table is for `aarch64-apple-darwin`. "Key or secret" is the mark of item 6 o
 
 ## Amendment (2026-12-31): the tool of the item check and its limits
 
-**Status of this amendment: Proposed** until the CTO session accepts it with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. It changes no row of the list and admits no package.
+**Status of this amendment: Proposed** until the CTO session accepts it with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. It changes no row of the list, admits no package and replaces no sentence of items 2 and 3 of the amendment of 2026-12-27.
 
 **Context and problem.** Item 3 of the amendment of 2026-12-27 says what the check has to refuse. It does not say with which tool, how a use is written down, or what the check cannot see. A reader of a green job has to know the last of these most of all.
 
-**What the check is for.** It finds what an author writes by mistake or for convenience: the wrong function of a listed package, a comparison with `==`, a copy that nobody meant to make. Code that is built to get past it is the matter of the review of each change (AGENTS.md section 8). The check does not replace that review, and a green job is no statement about the cryptography.
+**What a green run says.** Rules 2 to 7 of the amendment of 2026-12-27 rest on this check (item 5 there), so its reach has to be clear. Item 3 there stays the measure in full: a use that it names and that the check passes is a defect of the check, and until the defect is closed the check does not pass that item. A green run says that each use that the tool found in Kexat's crates has a row for that crate and that function. It says nothing about what is no use of a package, or no longer one; the known cases stand below under "What the check does not see". As with the lint levels of the workspace, source written to evade the check is also a matter for review (AGENTS.md section 4). A green run is no review of the cryptography, which keeps its own gate (ADR 0042).
 
 **Decision.**
 
 1. **The tool.** A program of this repository that runs inside the compiler, after the compiler has checked the types of a crate and before it makes code. It writes down each use of an outside package with the function that holds the use. A script compares these records with the list. ADR 0054 (amendment of 2026-12-31, "a nightly compiler for the item check") admits the compiler that it needs.
-2. **The list.** `.github/item-check/list.toml` holds the rows of the amendment of 2026-12-27, item 2, as the compiler writes the items, and for each row the crate and the functions that it is for. This ADR decides what is allowed, and the file repeats it. A line of the file that no row covers is a defect of the file. A pull request that adds or changes a line names the row that covers it.
+2. **The list.** `.github/item-check/list.toml` holds the rows of the amendment of 2026-12-27, item 2, as the compiler writes the items, and for each row the crate and the functions that it is for. This ADR decides what is allowed, and the file repeats it. A line of the file that no row covers is a defect of the file. A pull request that adds or changes a line names the row that covers it. A line names a library or a program, so it does not hold for a program that shares the crate name of a library. `rusqlite` has no rows in this ADR: rules 5 to 7 name the calls that are refused. The file therefore opens this one package to the library `kexat-store`, apart from those calls, and to no other crate.
 3. **What is written down.** Calls, methods with the type that they are called on, types with their arguments, variants, fields, constants, statics, macros, implementations, imports, and the traits that a type must have when it is given to a generic function. An operator and a derived trait count as the call that they stand for. A function of C that Kexat declares itself counts under the name that the linker looks for, where it is declared and in each function that uses it.
-4. **What needs no row.** To write the path of an item that a row holds, as an import does. To pass a listed value through `Option`, `Result`, `?` with the same error type, or `drop`: none of these runs code of a package, and the listed type itself still needs its row. To start a closure or a function that was given as a value: its body is read like any other, and a function of a package counts where the source names it.
+4. **What needs no row.** These forms and no others:
+   - The path of an item in a function whose row holds that item, and in an import of a crate that has such a row.
+   - A method of `Option` or `Result` on a listed value, and `?` where the error keeps its type. A trait that such a method asks of a listed type still needs its row.
+   - `drop` on a listed value. Item 2 of the amendment of 2026-12-27 always allows it. It does run code of the package: the `Drop` of the type, which for a key is the wipe.
+   - A listed value that is given to a function of the same crate. In both functions the type itself needs its row.
+   - The start of a closure or of a function that was given as a value. The body of a closure is read like any other, and a function of a package counts where the source names it.
+
+   A further form enters by an amendment of this ADR, as a new row does. A change that only brings the check back to this list needs none.
 5. **What no row can allow.** A listed type in a public signature, a file taken in with `include!`, assembler code, and a use that the tool cannot name.
 6. **Two builds of one library.** Cargo merges the features of all that it builds together. So the check reads each package of the workspace alone, with its libraries, as the release builds its programs. It refuses a package that holds a program and has features of its own, and a crate of Kexat that has the name of another crate.
-7. **When it counts.** For a release, the run on the commit of its tag counts. The proof programs run in every job, before the code of Kexat is read.
+7. **When it runs.** A release needs a green run on the same commit that it is built from, and an earlier run does not stand in for it. Each job also reads the proof programs, and it is red when one of them is not judged as it should be.
 
 **What the check does not see.**
 
 - *Who calls, and with what.* It sees that a listed function holds a listed call. It does not see who starts the function, which bytes go in, or in which order the calls stand. Whether a nonce is new or a result is looked at is for the tests and the review.
-- *Bytes after they left a listed type.* A key that was turned into an array is an array from then on. Comparing or printing that array is no use of a package.
+- *What touches no package.* The standard library, and a computation that Kexat's own code makes, leave no record. So a cipher written by hand is not found, nor is the comparison, the printing or the silent copy of an array that once was a listed type.
 - *A value behind `Box<dyn Any>`.* Whoever gets one no longer sees the type in it, and neither does the check. It does record that a listed type goes in.
 - *Where a closure ends up.* A closure that a listed function makes can be started in another function. The check reads its body as part of the function that made it.
-- *Two crates of one package.* A library and a program in one package can have the same crate name. The check tells their records apart, but a row for a function counts for the same path in both.
 - *A library that is only linked.* An `extern` block with a `#[link]` line and no declaration in it leaves no record. No function can be called through it.
 - *Code that this build leaves out.* Code behind a feature that no program turns on, behind another target, or behind a `--cfg` or a compiler flag that only the release sets. The release build therefore sets none that the check does not set.
 - *The compiler that ships.* The check reads with another version (ADR 0054, the amendment named in item 1).
 - *The inside of the packages.* What a listed function does in its own package is for the review of that package.
-- *A package that a crate names and does not use.* The part "Packages" of item 3 of the amendment of 2026-12-27 asks for a second comparison, of the manifests. This tool does not make it, and it stays owed before the first release.
+- *A package that a crate names and does not use.* It leaves no record. The comparison of the manifests below is for that.
+
+**What item 3 still asks for.** It starts when the amendment of 2026-12-27 says ("When this starts"), and by item 5 there no code that calls these packages is released without it.
+
+- *The comparison of the manifests* ("Packages"). The package check (ADR 0054) compares which packages are built and with which features. It does not compare which crate of Kexat names which package.
+- *Refused programs that cannot be written yet* ("Proof"). `SysRng` of `getrandom` and both derives of `zeroize` stand behind features that no crate of Kexat turns on, so today a use of them does not compile. The three calls of `rusqlite`, `sha1`, `ed25519-dalek`, `p256`, `hpke` and `x25519-dalek` wait for the admission of their packages. Each program comes with the change that admits what it needs.
 
 **Options considered.** ADR 0054, in the amendment named in item 1, compares the ways to read the code. For the list, one more was looked at: lines that a script writes from the code as it is. Rejected, because the list would then allow whatever the code does.
 
 **Evidence.**
 
-- VERIFIED 2026-12-31 on a branch that is not merged: 90 forbidden and 9 allowed programs, each judged as it should be, and the libraries of Kexat on `main` with no refused use (run 52974770219, `ubuntu-24.04`). The version before it, with 88 forbidden programs and without the record of a use of an own function of C, gave the same result on `ubuntu-24.04` and `macos-26` (run 52973316073).
-- VERIFIED 2026-12-31: before that run, a fresh reviewer who had not written the check looked for ways around it and found eleven. Ten are closed, each with a test, and the eleventh is the `Box<dyn Any>` above. More ways through built-up generic code can exist: UNVERIFIED.
+- VERIFIED 2026-12-31 on the runners `ubuntu-24.04` and `macos-26`, on a branch that is not merged (run 52978593258): 91 forbidden and 9 allowed programs, each judged as it should be. The same run read the libraries of Kexat on `main` without a refused use. That shows little, because none of them uses an outside package yet.
+- VERIFIED 2026-12-31, the source of the two versions on the list of item 2: `SysRng` stands behind the feature `sys_rng` (`getrandom` 0.4.4, `src/lib.rs`:30-35) and both derives behind `zeroize_derive` (`zeroize` 1.9.2, `src/lib.rs`:218-219).
+- UNVERIFIED: that no use of item 3 gets past the check. Those that were found while it was built are refused now, and each has a test.
 
-**Consequences and accepted compromises.** A new use of a listed package needs two pull requests, the list first, because `.github/` is a rules path. A harmless call can be refused because the check does not know it. It is then taught to the check when it runs no code of a package, and otherwise it needs a row.
+**Consequences and accepted compromises.** A new use of a listed package needs two pull requests, the list first, because `.github/` is a rules path. A harmless call can be refused because it is none of the forms of item 4. Then the code is written in another way, or this ADR is amended first.
 
-**Revisit conditions.** A use is found that an author can write by mistake and that the check passes; a package offers its own way to forbid the calls; the compiler opens its interfaces on the stable toolchain.
+**Revisit conditions.** The check passes a use that item 3 names and that has no row; a package offers its own way to forbid the calls; the compiler opens its interfaces on the stable toolchain.
