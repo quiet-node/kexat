@@ -139,3 +139,5 @@ All facts below were read from the cited primary source on 2026-12-13 unless mar
 - **Decision item 9.** Once the process has held a key, a panic ends it with `_exit` in place of the abort, for as long as it runs (rule 10). Before that the abort stays.
 - **Threads.** The marker thread and the watchdog are two more fixed service threads. The logout watcher exists.
 - **Still owed to the storage work:** the bounds on waits that are not socket waits, for every other case.
+
+*Note (2026-12-31).* "Security and operational implications" says under "Panics" that a `[profile.*]` table of `Cargo.toml` is a harness path. Since the ADR 0047 amendment of 2026-12-31 it is none. A test in `.github/scripts/test_check_workflows.py` pins the whole table instead. Nothing else in this ADR changes.
