@@ -1047,14 +1047,16 @@ The amendment of 2026-12-24 admits the C compiler of the image as the linker of 
 2. **Nothing from it ships.** Item 2 of section 2 holds: the pinned stable toolchain is the only one that makes a release artifact. The check writes into a folder of its own, and no later step uses what is in there.
 3. **A date of its own.** The pin is `nightly-2026-09-26`, which calls itself 1.100.0-nightly (commit `5ceaf6608`, 2026-09-25). It is the last nightly before the version number went up, so of all nightlies it is the closest to the pinned stable toolchain 1.100.1. Coverage and fuzzing have no pin yet and choose theirs by what their tools need. One date for all three is allowed when it is this one.
 4. **The pin moves with the stable toolchain.** When `rust-toolchain.toml` names a new version, the pin moves to the last nightly of the same minor version. Until then the check reads the code with the older nightly; it does not go red by itself. The pin stands in one file under `.github/`, and a change of it follows the rule of section 2 for the date of a nightly.
-5. **Where it runs.** On the standard GitHub-hosted runners that this ADR admits, after the package check and after the comparison of the fetched packages with their hashes. It has no secret and the read-only token of the workflow. On a machine of a developer it is not installed.
-6. **It fails closed.** A nightly that cannot be installed, a reader that does not compile, a crate with no complete record, a kind of target that the reader does not know and a Kexat package with features of its own each make the job red. No other nightly is tried.
+5. **Where it runs.** As steps of the `rust` job on `macos-26`, after the package check and after the comparison of the fetched packages with their hashes. It has no secret and the read-only token of the workflow. On a machine of a developer it is not installed.
+6. **It fails closed.** A nightly that cannot be installed, a reader that does not compile, a crate with no complete record, a kind of target that the reader does not know, and a Kexat package that holds a program and has features of its own each make the job red. No other nightly is tried.
 
 **What a green check does not show.**
 
 - *It reads with another compiler.* The nightly and the stable compiler can choose differently which function a call means, though both take the same source. Code behind a condition on the compiler version, or code that only one of the two accepts, can differ between what is read and what ships.
 - *It trusts what it compiles.* Build scripts and procedural macros of the admitted packages run on the same machine as the check and could change its records. The audit of each package (ADR 0044) stands against that, and not this check.
 - *It reads Kexat's crates, not the packages.* What a listed function does inside its own package, and which further packages it calls, is the matter of the review of that package.
+
+What the check records, and which uses it cannot see in Kexat's own code, stands in ADR 0045 (amendment of 2026-12-31, "the tool of the item check and its limits").
 
 **Options not taken.**
 
