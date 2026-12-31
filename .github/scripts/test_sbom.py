@@ -14,7 +14,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import sbom  # noqa: E402
 
 
-def package(name, version="0.0.1", licence="AGPL-3.0-only", source=None, kind="lib"):
+def package(name, version="0.0.1", licence=None, source=None, kind="lib"):
     return {"id": f"{name}#{version}", "name": name, "version": version, "license": licence, "source": source, "targets": [{"kind": [kind]}, {"kind": ["test"]}]}
 
 
@@ -79,6 +79,7 @@ class Write(unittest.TestCase):
         self.assertEqual(found["SPDXRef-in-both-1.0.0"]["checksums"], [{"algorithm": "SHA256", "checksumValue": digest("in_both1.0.0")}])
         self.assertEqual(found["SPDXRef-in-both-1.0.0"]["licenseDeclared"], "MIT OR Apache-2.0")
         self.assertEqual(found["SPDXRef-in-both-2.0.0"]["licenseDeclared"], "NOASSERTION")
+        self.assertEqual(found["SPDXRef-kexat-0.0.1"]["licenseDeclared"], "AGPL-3.0-only")
         self.assertIn("c" * 40, found["SPDXRef-kexat-0.0.1"]["downloadLocation"])
 
     def test_it_holds_the_hash_of_the_archive(self):

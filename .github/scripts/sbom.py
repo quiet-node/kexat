@@ -110,7 +110,8 @@ def component(package, checksums, commit):
         "copyrightText": "NOASSERTION",
     }
     if package["source"] is None:
-        return entry | {"downloadLocation": f"git+{REPOSITORY}@{commit}"}
+        # The manifests of Kexat name no licence; PD-181 sets it.
+        return entry | {"licenseDeclared": "AGPL-3.0-only", "downloadLocation": f"git+{REPOSITORY}@{commit}"}
     if (name, version) not in checksums:
         raise SbomError(f"Cargo.lock holds no checksum of {name} {version}")
     return entry | {
