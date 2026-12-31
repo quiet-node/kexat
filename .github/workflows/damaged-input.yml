@@ -1,0 +1,64 @@
+# Each decoder of the workspace reads input that is changed at random, for an hour. A maintainer starts it by hand on main, and a release needs a green run on its commit.
+name: damaged-input
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: damaged-input-${{ github.sha }}
+defaults:
+  run:
+    shell: bash
+env:
+  CARGO_NET_OFFLINE: true
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      decoders: ${{ steps.list.outputs.decoders }}
+    steps:
+      # Fail closed: only a run in the public repository costs nothing, and only main is what a release is built from.
+      - name: Check the start of the run
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+          REF: ${{ github.ref }}
+        run: |
+          [ "$PRIVATE" = false ] || { echo "::error::The repository is not public."; exit 1; }
+          [ "$REF" = refs/heads/main ] || { echo "::error::The run does not start from main."; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install --profile minimal --no-self-update
+      # Cargo compares each package with its checksum in Cargo.lock. What the lock file names was checked before it came to main (harness.yml).
+      - name: Fetch the packages
+        run: CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh cargo fetch --locked
+      - name: Compare the list of decoders with the tests
+        id: list
+        run: |
+          decoders=$(bash .github/scripts/damaged_input.sh list)
+          echo "decoders=$decoders" >> "$GITHUB_OUTPUT"
+  decoder:
+    needs: list
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.list.outputs.decoders) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install --profile minimal --no-self-update
+      # Cargo compares each package with its checksum in Cargo.lock. What the lock file names was checked before it came to main (harness.yml).
+      - name: Fetch the packages
+        run: CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh cargo fetch --locked
+      - name: Change the input for an hour
+        env:
+          KEXAT_DAMAGE_START: ${{ github.sha }}
+          KEXAT_DAMAGE_SECONDS: 3600
+          TEST: ${{ matrix.test }}
+          FLOOR: ${{ matrix.floor }}
+        run: bash .github/scripts/damaged_input.sh run "$TEST" "$FLOOR"
