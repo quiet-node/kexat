@@ -1,0 +1,18 @@
+name: item-check-trial
+on:
+  push:
+    branches: [chore/436-item-check-trial]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NIGHTLY: nightly-2026-09-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$NIGHTLY" --no-self-update --profile minimal --component rustc-dev,llvm-tools --target aarch64-apple-darwin
+      - run: bash .github/item-check/try.sh
