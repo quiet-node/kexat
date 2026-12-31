@@ -1,4 +1,5 @@
-//! The cryptography of the vault. So far: the three keys that come from the master key.
+//! The cryptography of the vault. So far: the three keys that come from the master key, and
+//! the seal of a value.
 //!
 //! The crate calls only what ADR 0045 lists (amendment of 2026-12-27, item 2), and it hands out no
 //! type of an outside package. It allocates no memory for a secret: the caller lends the memory for
@@ -7,8 +8,13 @@
 #![forbid(unsafe_code)]
 
 mod keys;
+mod seal;
 mod stack;
 #[cfg(test)]
 mod vectors;
 
 pub use keys::{KEY_LENGTH, KeyDerivationError, MasterKey, VaultKey, derive_key};
+pub use seal::{
+    MAX_PLAINTEXT_LENGTH, OpenError, SEAL_OVERHEAD, SealError, ValueKey, ValuePlace, open_value,
+    plaintext_part, seal_value,
+};
