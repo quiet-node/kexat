@@ -1,0 +1,15 @@
+[package]
+name = "kexat-core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+kexat-crypto = { path = "../kexat-crypto" }
+kexat-files = { path = "../kexat-files" }
+kexat-store = { path = "../kexat-store" }
+kexat-sys = { path = "../kexat-sys" }
+kexat-types = { path = "../kexat-types" }

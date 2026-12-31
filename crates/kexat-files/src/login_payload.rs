@@ -1,46 +1,8 @@
-use std::ops::RangeInclusive;
-
 use kexat_types::{BorrowedSecret, RecordKind};
-use kexat_wire::{DecodeError, EncodeError, Reader, Writer};
+use kexat_wire::EncodeError;
 
-const VERSION: u8 = 1;
-/// The width of the length in front of a byte string or a text.
-const LENGTH_PREFIX: usize = 4;
-/// The bounds of the name and the username. That neither is empty is a rule of saving, not of the
-/// layout.
-const TEXT: RangeInclusive<u32> = 0..=65_536;
-/// The bounds of the password. "No password" has one form, the absent field.
-const PASSWORD: RangeInclusive<u32> = 1..=65_536;
-const SEED_RECORD: RangeInclusive<u32> = 25..=79;
-
-/// The rule that a refused payload breaks. It holds no byte of the payload.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PayloadError {
-    /// The payload version is not 1.
-    UnknownVersion,
-    /// The row or the payload is not one of a login.
-    WrongKind,
-    /// A field is cut short, has a length outside its bounds, is not valid text or has a wrong
-    /// presence byte, or bytes are left after the last field.
-    Field(DecodeError),
-    /// The login has an authenticator seed, which this version of Kexat cannot read.
-    HasSeed,
-}
-
-impl From<DecodeError> for PayloadError {
-    fn from(error: DecodeError) -> Self {
-        Self::Field(error)
-    }
-}
-
-/// The rule that a refused write of a payload breaks. It holds no byte of the payload.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PayloadEncodeError {
-    /// A field has a length outside its bounds.
-    FieldLength,
-    /// The buffer does not have exactly [`LoginPayload::encoded_length`] bytes.
-    BufferLength,
-}
+use crate::payload::{self, SECRET, TEXT, field_length};
+use crate::{PayloadEncodeError, PayloadError, SeedRecord};
 
 /// The payload of one version of a login: the bytes that the vault seals (ADR 0051, amendments of
 /// 2026-12-23 and 2026-12-30).
@@ -76,6 +38,8 @@ pub struct LoginPayload<'a> {
     /// The username. The layout keeps an empty one apart from none. Which of the two is saved is a
     /// rule of saving (ADR 0051).
     pub username: Option<&'a str>,
+    /// The seed of the login codes.
+    pub seed: Option<SeedRecord<'a>>,
 }
 
 impl<'a> LoginPayload<'a> {
@@ -85,27 +49,23 @@ impl<'a> LoginPayload<'a> {
     /// # Errors
     ///
     /// The first check that fails, in the order of the fields. A length is checked before the bytes
-    /// that it announces are read. [`PayloadError::HasSeed`] comes last.
+    /// that it announces are read.
     pub fn decode(row: RecordKind, input: &BorrowedSecret<'a>) -> Result<Self, PayloadError> {
-        let mut reader = Reader::new(input.expose());
-        if reader.u8()? != VERSION {
-            return Err(PayloadError::UnknownVersion);
-        }
-        if reader.u8()? != row.number() || row != RecordKind::Login {
-            return Err(PayloadError::WrongKind);
-        }
+        let mut reader = payload::start(RecordKind::Login, row, input)?;
         let name = reader.text(TEXT)?;
-        let password = reader.optional(|reader| reader.bytes(PASSWORD))?;
+        let password = reader.optional(|reader| reader.bytes(SECRET))?;
         let username = reader.optional(|reader| reader.text(TEXT))?;
-        let seed = reader.optional(|reader| reader.bytes(SEED_RECORD))?;
+        let seed = reader
+            .optional(|reader| reader.bytes(SeedRecord::ENCODED_LENGTH))?
+            .map(SeedRecord::decode)
+            .transpose()
+            .map_err(PayloadError::SeedRecord)?;
         reader.finish()?;
-        if seed.is_some() {
-            return Err(PayloadError::HasSeed);
-        }
         Ok(Self {
             name,
             password: password.map(BorrowedSecret::new),
             username,
+            seed,
         })
     }
 
@@ -115,59 +75,56 @@ impl<'a> LoginPayload<'a> {
     ///
     /// [`PayloadEncodeError::FieldLength`] if a field has a length outside its bounds.
     pub fn encoded_length(&self) -> Result<usize, PayloadEncodeError> {
-        let name = field_length(self.name.as_bytes(), TEXT)?;
+        let name = field_length(self.name.len(), TEXT)?;
         let password = self
             .password
             .as_ref()
-            .map_or(Ok(0), |secret| field_length(secret.expose(), PASSWORD))?;
+            .map_or(Ok(0), |secret| field_length(secret.expose().len(), SECRET))?;
         let username = self
             .username
-            .map_or(Ok(0), |text| field_length(text.as_bytes(), TEXT))?;
+            .map_or(Ok(0), |text| field_length(text.len(), TEXT))?;
+        let seed = self.seed.as_ref().map_or(Ok(0), |seed| {
+            field_length(seed.encoded_length(), SeedRecord::ENCODED_LENGTH)
+        })?;
         // The 5 is the version, the kind and one presence byte for each optional field. Every field
         // is within its bounds, so the sum does not overflow.
-        Ok([5, name, password, username].iter().sum())
+        Ok([5, name, password, username, seed].iter().sum())
     }
 
-    /// Writes the payload into `buffer`, which it fills exactly: a longer buffer would be sealed with
-    /// its rest. The bytes hold secrets, so the caller locks and wipes the buffer.
+    /// Writes the payload into `buffer`, which it fills exactly. The bytes hold secrets, so the caller
+    /// locks and wipes the buffer.
     ///
     /// # Errors
     ///
     /// [`PayloadEncodeError`] if a field or the buffer has a wrong length. Nothing is written then.
     pub fn encode(&self, buffer: &mut [u8]) -> Result<(), PayloadEncodeError> {
-        if buffer.len() != self.encoded_length()? {
-            return Err(PayloadEncodeError::BufferLength);
-        }
-        self.write(&mut Writer::new(buffer))
-            // Every length was checked above, so the writer refuses nothing.
-            .map_err(|_| PayloadEncodeError::BufferLength)
-    }
-
-    fn write(&self, writer: &mut Writer) -> Result<(), EncodeError> {
-        writer.u8(VERSION)?;
-        writer.u8(RecordKind::Login.number())?;
-        writer.text(self.name, TEXT)?;
-        writer.optional(self.password.as_ref(), |writer, secret| {
-            writer.bytes(secret.expose(), PASSWORD)
-        })?;
-        writer.optional(self.username, |writer, text| writer.text(text, TEXT))?;
-        // No authenticator seed.
-        writer.u8(0)
-    }
-}
-
-/// The number of bytes that a byte string or a text takes with its length in front.
-fn field_length(bytes: &[u8], bounds: RangeInclusive<u32>) -> Result<usize, PayloadEncodeError> {
-    if u32::try_from(bytes.len()).is_ok_and(|length| bounds.contains(&length)) {
-        Ok(LENGTH_PREFIX.saturating_add(bytes.len()))
-    } else {
-        Err(PayloadEncodeError::FieldLength)
+        payload::encode(
+            RecordKind::Login,
+            self.encoded_length()?,
+            buffer,
+            |writer| {
+                writer.text(self.name, TEXT)?;
+                writer.optional(self.password.as_ref(), |writer, secret| {
+                    writer.bytes(secret.expose(), SECRET)
+                })?;
+                writer.optional(self.username, |writer, text| writer.text(text, TEXT))?;
+                writer.optional(self.seed.as_ref(), |writer, seed| {
+                    let length = u32::try_from(seed.encoded_length())
+                        .map_err(|_| EncodeError::LengthOutOfBounds)?;
+                    writer.array(&length.to_be_bytes())?;
+                    seed.encode(writer)
+                })
+            },
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use kexat_wire::DecodeError;
+
     use super::*;
+    use crate::{SeedRecordError, TotpAlgorithm};
 
     const CAP: usize = 65_536;
 
@@ -176,7 +133,12 @@ mod tests {
             name,
             password: Some(BorrowedSecret::new(password)),
             username: Some(username),
+            seed: None,
         }
+    }
+
+    fn seed(bytes: &[u8]) -> Option<SeedRecord<'_>> {
+        SeedRecord::new(TotpAlgorithm::Sha512, 8, 60, BorrowedSecret::new(bytes)).ok()
     }
 
     fn encoded(payload: &LoginPayload) -> Result<Vec<u8>, PayloadEncodeError> {
@@ -196,6 +158,12 @@ mod tests {
             |payload: &LoginPayload| payload.password.as_ref().map(|it| it.expose().to_vec());
         assert_eq!((read.name, read.username), (payload.name, payload.username));
         assert!(password(&read) == password(payload));
+        let seed = |payload: &LoginPayload| {
+            let seed = payload.seed.as_ref()?;
+            let bytes = seed.seed().expose().to_vec();
+            Some((seed.algorithm(), seed.digits(), seed.period(), bytes))
+        };
+        assert!(seed(&read) == seed(payload));
         bytes.len()
     }
 
@@ -205,6 +173,13 @@ mod tests {
         let over = "x".repeat(CAP + 1);
         let full = login(&longest, longest.as_bytes(), &longest);
         assert_eq!(check_round_trip(&full), 5 + 3 * (4 + CAP));
+        let longest_seed = [0xff; 64];
+        let full = LoginPayload {
+            seed: seed(&longest_seed),
+            ..full
+        };
+        // The largest payload that ADR 0051 gives.
+        assert_eq!(check_round_trip(&full), 196_708);
         for payload in [
             login(&over, b"made up", ""),
             login("", over.as_bytes(), ""),
@@ -237,6 +212,58 @@ mod tests {
                 assert_eq!(announce(start, length), too_long);
             }
         }
+        for (length, error) in [
+            (24, DecodeError::LengthOutOfBounds),
+            (25, DecodeError::UnexpectedEnd),
+            (79, DecodeError::UnexpectedEnd),
+            (80, DecodeError::LengthOutOfBounds),
+        ] {
+            let refused = Some(PayloadError::Field(error));
+            assert_eq!(announce(b"\x01\x03\0\0\0\0\0\0\x01", length), refused);
+        }
+    }
+
+    #[test]
+    fn each_optional_field_is_kept_alone_and_with_the_others() {
+        for present in 0..8 {
+            let payload = LoginPayload {
+                name: "made up",
+                password: (present & 1 != 0).then(|| BorrowedSecret::new(b"made up")),
+                username: (present & 2 != 0).then_some("made up"),
+                seed: seed(b"made-up se").filter(|_| present & 4 != 0),
+            };
+            let fields = [(1, 4 + 7), (2, 4 + 7), (4, 4 + 25)];
+            let present = fields.iter().filter(|(bit, _)| present & bit != 0);
+            let length: usize = present.map(|(_, length)| length).sum();
+            assert_eq!(check_round_trip(&payload), 5 + 4 + 7 + length);
+        }
+    }
+
+    #[test]
+    fn a_wrong_seed_record_is_refused_before_a_byte_that_is_left_over() {
+        let payload = LoginPayload {
+            seed: seed(b"made-up se"),
+            ..login("made up", b"made up", "made up")
+        };
+        let mut bytes = encoded(&payload).unwrap();
+        bytes.push(0);
+        let left_over = PayloadError::Field(DecodeError::TrailingBytes);
+        assert_eq!(decoded(&bytes).err(), Some(left_over));
+        // The record starts with its version, algorithm and digits. The period ends at index 10 and
+        // the length of the seed at index 14.
+        let record = bytes.len() - 1 - 25;
+        let short_seed = SeedRecordError::Field(DecodeError::LengthOutOfBounds);
+        for (index, wrong, error) in [
+            (0, 2, SeedRecordError::UnknownVersion),
+            (1, 4, SeedRecordError::UnknownAlgorithm),
+            (2, 9, SeedRecordError::UnknownDigits),
+            (10, 31, SeedRecordError::UnknownPeriod),
+            (14, 9, short_seed),
+        ] {
+            let mut bytes = bytes.clone();
+            bytes[record + index] = wrong;
+            assert_eq!(decoded(&bytes).err(), Some(PayloadError::SeedRecord(error)));
+        }
     }
 
     #[test]
@@ -250,6 +277,7 @@ mod tests {
             name: "",
             password: None,
             username: None,
+            seed: None,
         };
         assert_eq!(check_round_trip(&none), 9);
         assert_eq!(check_round_trip(&login("", b"x", "")), 18);

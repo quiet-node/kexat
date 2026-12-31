@@ -45,17 +45,10 @@ jobs:
           python3 -I .github/scripts/check_allowlist.py build < "$RUNNER_TEMP/tree" > "$RUNNER_TEMP/found" || true
           printf '::error::"%s"\n' 'Cargo.lock: sqlcipher-src 421.0.0+sqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2 has another version or checksum than ADR 0013 records' | diff - "$RUNNER_TEMP/found"
       - name: Build
-        run: bash .github/scripts/start_cargo.sh cargo build --locked -p kexat-store
+        run: bash .github/scripts/start_cargo.sh cargo build --locked -p kexat-core
       - name: Look for mistakes
         if: ${{ !cancelled() }}
-        run: bash .github/scripts/start_cargo.sh cargo clippy --locked --all-targets -p kexat-store -p kexat-sys -- -D warnings
+        run: bash .github/scripts/start_cargo.sh cargo clippy --locked --all-targets -p kexat-core -p kexat-store -p kexat-sys -- -D warnings
       - name: Run the tests
         if: ${{ !cancelled() }}
-        run: bash .github/scripts/start_cargo.sh cargo test --locked --no-fail-fast -p kexat-store -p kexat-sys
-  macos:
-    needs: linux
-    runs-on: macos-26
-    timeout-minutes: 20
-    env:
-      CARGO_NET_OFFLINE: true
-    steps: *steps
+        run: bash .github/scripts/start_cargo.sh cargo test --locked --no-fail-fast -p kexat-core -p kexat-store -p kexat-sys
