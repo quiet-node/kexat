@@ -538,9 +538,9 @@ thread_local! {
 /// Ends the process after the step that the environment names. Only a child has such a variable. A test
 /// in the same process lets a step fail with a panic, which leaves `create` as an error does.
 pub(super) fn step() {
-    if FAILING_STEP.get() > 0 {
-        FAILING_STEP.set(FAILING_STEP.get() - 1);
-        assert!(FAILING_STEP.get() > 0, "the step that this test lets fail");
+    if let Some(left) = FAILING_STEP.get().checked_sub(1) {
+        FAILING_STEP.set(left);
+        assert!(left > 0, "the step that this test lets fail");
     }
     static NEXT: AtomicUsize = AtomicUsize::new(1);
     if let Ok(last) = env::var(CHILD_LAST_STEP)
