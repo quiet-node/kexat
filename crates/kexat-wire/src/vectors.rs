@@ -8,15 +8,26 @@ const VECTORS: &str = include_str!("../../../Vectors/0.1/encoding-rules.txt");
 /// The label that begins every input of the file.
 const LABEL: &[u8; 11] = b"example/v1\0";
 
-/// The layouts with a boolean, an enumeration or a field of constant shape. This crate has none.
+/// The layouts with a boolean, an enumeration or a field of constant shape. This crate has none, so
+/// the crate named beside each has to compare its lines.
 const OTHER_LAYOUTS: [&str; 3] = [
+    // `kexat-crypto`
     "enumeration 1 2, boolean",
+    // `kexat-log`, both
     "padded text 0 to 8 in 12",
     "raw 16 or zeros, u64 or zeros, enumeration 1 2 or zero",
 ];
 
-/// The refusals that belong to the crate that owns the label, the identifier or the set.
-const OTHER_REFUSALS: [&str; 4] = ["wrong_label", "zero_identifier", "duplicate", "wrong_order"];
+/// The refusals that belong to the crate that owns the label, the identifier or the set. The crate
+/// named beside each has to compare its lines.
+const OTHER_REFUSALS: [&str; 4] = [
+    // `kexat-types`
+    "zero_identifier",
+    // `kexat-crypto`, all three
+    "wrong_label",
+    "duplicate",
+    "wrong_order",
+];
 
 fn unhex(text: &str) -> Vec<u8> {
     let hexadecimal = |digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f');
@@ -39,7 +50,8 @@ fn present(value: &str) -> Option<&str> {
     (value != "-").then_some(value)
 }
 
-/// The number that a cell holds in decimal. `None` when it is below zero or over the largest `u64`.
+/// The number that a cell holds in decimal. `None` when it has a minus sign or is over the largest
+/// `u64`.
 fn decimal(text: &str) -> Option<u64> {
     let digits = text.strip_prefix('-').unwrap_or(text);
     assert!(
@@ -58,14 +70,14 @@ fn write_list(writer: &mut Writer, list: &str) -> Result<(), EncodeError> {
     elements.iter().try_for_each(|it| writer.u64(*it))
 }
 
-/// Writes the values in their layout. `None` is a refusal: by the writer, or by the type of an
-/// argument when the value does not fit it.
-fn encode(layout: &str, values: &str) -> Option<Vec<u8>> {
+/// Writes the values in their layout. `None` when a value does not fit the type of its argument, so
+/// that the writer never sees it.
+fn encode(layout: &str, values: &str) -> Option<Result<Vec<u8>, EncodeError>> {
     let mut buffer = [0; 64];
     let mut writer = Writer::new(&mut buffer);
     writer.array(LABEL).unwrap();
     let values: Vec<&str> = values.split(';').collect();
-    match (layout, &values[..]) {
+    let written = match (layout, &values[..]) {
         ("u64", [a]) => writer.u64(decimal(a)?),
         ("u64, u64", [a, b]) => {
             writer.u64(decimal(a)?).unwrap();
@@ -76,11 +88,10 @@ fn encode(layout: &str, values: &str) -> Option<Vec<u8>> {
         ("bytes 0 to 8", [a]) => writer.bytes(&unhex(a), 0..=8),
         ("text 0 to 16", [a]) => writer.text(&String::from_utf8(unhex(a)).ok()?, 0..=16),
         ("text 0 to 8, text 0 to 8", [a, b]) => {
-            for text in [a, b] {
-                let text = String::from_utf8(unhex(text)).ok()?;
-                writer.text(&text, 0..=8).ok()?;
-            }
-            Ok(())
+            writer
+                .text(&String::from_utf8(unhex(a)).ok()?, 0..=8)
+                .unwrap();
+            writer.text(&String::from_utf8(unhex(b)).ok()?, 0..=8)
         }
         ("optional u64", [a]) => {
             writer.optional(present(a), |writer, a| writer.u64(decimal(a).unwrap()))
@@ -88,9 +99,8 @@ fn encode(layout: &str, values: &str) -> Option<Vec<u8>> {
         ("ascending list 0 to 4 of u64", [a]) => write_list(&mut writer, a),
         ("optional ascending list 0 to 4 of u64", [a]) => writer.optional(present(a), write_list),
         _ => panic!("a layout that this test does not know: {layout}"),
-    }
-    .ok()?;
-    writer.finish().ok().map(<[u8]>::to_vec)
+    };
+    Some(written.and_then(|()| writer.finish().map(<[u8]>::to_vec)))
 }
 
 /// Reads the values back into the form of the file, or `None` for a list, which the reader does not
@@ -153,30 +163,45 @@ fn check(line: &str) -> Kind {
         panic!("a line without five columns: {line}");
     };
     if case == "the label of this file" {
-        assert_eq!((unhex(bytes).as_slice(), values), (&LABEL[..], "?"));
+        assert_eq!((result, layout, values), ("ok", "?", "?"));
+        assert_eq!(unhex(bytes), LABEL);
         return Kind::Accepted;
     }
     if OTHER_LAYOUTS.contains(&layout) || OTHER_REFUSALS.contains(&result) {
-        // To compare these bytes is the task of the crate that owns the rule. Here the cell only
-        // has to hold whole bytes.
+        // Here the cell only has to hold whole bytes.
         assert!(bytes == "-" || !unhex(bytes).is_empty(), "{case}");
         return Kind::LeftOut;
     }
     if result == "ok" {
-        assert_eq!(encode(layout, values), Some(unhex(bytes)), "{case}");
+        assert_eq!(encode(layout, values), Some(Ok(unhex(bytes))), "{case}");
         if let Some(read) = decode(layout, &unhex(bytes)) {
             assert_eq!(read, Ok(values.to_owned()), "{case}");
         }
         return Kind::Accepted;
     }
+    // The errors of the reader and of the writer. `None` when that side has nothing to refuse, or
+    // when the type of an argument refuses the value before the writer sees it.
+    let (read_error, write_error) = match result {
+        "truncated" => (Some(DecodeError::UnexpectedEnd), None),
+        "trailing_bytes" => (Some(DecodeError::TrailingBytes), None),
+        "bad_presence_byte" => (Some(DecodeError::InvalidPresence), None),
+        "not_utf8" => (Some(DecodeError::InvalidText), None),
+        "over_length_cap" => (
+            Some(DecodeError::LengthOutOfBounds),
+            Some(EncodeError::LengthOutOfBounds),
+        ),
+        "over_count_cap" => (None, Some(EncodeError::TooManyElements)),
+        "over_width" | "not_unsigned_integer" => (None, None),
+        _ => panic!("a result that this test does not know: {line}"),
+    };
     let read = match bytes {
         "-" => None,
         _ => decode(layout, &unhex(bytes)),
     };
     assert!(read.is_some() || values != "?", "nothing to check: {case}");
-    assert!(read.is_none_or(|read| read.is_err()), "{case}");
+    assert_eq!(read, read_error.map(Err), "{case}");
     if values != "?" {
-        assert_eq!(encode(layout, values), None, "{case}");
+        assert_eq!(encode(layout, values), write_error.map(Err), "{case}");
     }
     Kind::Refused
 }
@@ -195,16 +220,18 @@ fn the_vectors_of_the_encoding_rules_hold() {
     assert_eq!(count(Kind::LeftOut), 24);
 }
 
+/// Damages every cell but the name of the case. Of a line that is left out, it damages only the
+/// bytes.
 #[test]
 fn a_damaged_cell_fails_in_every_line() {
     for line in lines() {
-        let cells: &[usize] = match check(line) {
-            Kind::LeftOut => &[1],
-            _ => &[1, 3],
+        let cells = match check(line) {
+            Kind::LeftOut => 1..2,
+            _ => 0..4,
         };
         for cell in cells {
             let mut columns: Vec<String> = line.split('\t').map(str::to_owned).collect();
-            columns[*cell].push('x');
+            columns[cell].push('x');
             let damaged = columns.join("\t");
             assert!(
                 std::panic::catch_unwind(|| check(&damaged)).is_err(),

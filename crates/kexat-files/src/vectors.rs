@@ -63,7 +63,11 @@ fn check(line: &str) -> Kind {
         "ok" => {
             let generation = GenerationNumber::new(decimal(number).unwrap()).unwrap();
             let name = generation_name(generation);
-            assert_eq!(parse_generation_name(&unhex(bytes)), Ok(generation));
+            assert_eq!(
+                parse_generation_name(&unhex(bytes)),
+                Ok(generation),
+                "{line}"
+            );
             assert_eq!(name.as_bytes(), unhex(text), "{line}");
             return Kind::Accepted;
         }
@@ -101,6 +105,7 @@ fn the_vectors_of_current_hold() {
     assert_eq!(count(Kind::Unnamed), 2);
 }
 
+/// Damages every cell but the name of the case.
 #[test]
 fn a_damaged_cell_fails_in_every_line() {
     for line in VECTORS.lines().skip(1) {
