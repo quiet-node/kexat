@@ -7,7 +7,7 @@ from codec import (
 )
 from totp import SEED_RECORD, SeedRecord
 from value_seal import (
-    ITEM_ID, NO_CIPHER, OVERHEAD, SEAL_AAD, SEAL_FORMAT, VAULT_ID, VERSION_ID, seal_inputs,
+    CHANGED, ITEM_ID, NO_CIPHER, OVERHEAD, SEAL_AAD, SEAL_FORMAT, VAULT_ID, VERSION_ID, seal_inputs,
 )
 
 API_KEY, LOGIN, CANARY = 1, 3, 9
@@ -365,14 +365,24 @@ def _canary() -> Document:
         ("payload version 2", "payload_version", b"\2" + CANARY_PAYLOAD[1:], CANARY),
     ):
         _add_refused(document, name, check, data, row_type)
+    for name, data in (
+        ("one byte of the name changed", name_changed), ("an api_key", LAYOUTS[API_KEY].build(KEY_VALUES)),
+    ):
+        check = refusal_of(lambda: decode(data, CANARY))
+        if check is None:
+            raise AssertionError(f"{name}: nothing refuses the payload of this canary")
+        document.record(
+            f"inputs of the seal of a canary that is refused after it opens: {name}",
+            inputs=seal_inputs(aad, data.hex()), stored_size=len(data) + OVERHEAD,
+            note=f"The seal opens. The check {check} then refuses the payload.",
+        )
     core = "It is a test of the running core on its database and has no bytes to compare."
     document.not_made("the canary check: no item or two of type 9, a second version, a place, each row field", core)
     document.not_made("a change delta that holds a row of the canary", core)
     document.not_made("a manifest that names another item as the canary", core)
     document.not_made("the ciphertext and the tag of the sealed canary", NO_CIPHER)
     document.not_made(
-        "sealed canaries that are refused: a byte short or long, a wrong key, a wrong name or an api_key inside",
-        NO_CIPHER,
+        "sealed canaries that do not open: a byte short or long, a wrong key", CHANGED,
     )
     return document
 
