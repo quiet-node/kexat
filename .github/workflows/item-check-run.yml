@@ -21,11 +21,10 @@ jobs:
     needs: machine
     runs-on: ${{ needs.machine.outputs.os }}
     timeout-minutes: 20
-    env:
-      NIGHTLY: nightly-2026-09-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install "$NIGHTLY" --no-self-update --profile minimal --component rustc-dev,llvm-tools --target aarch64-apple-darwin
-      - run: mkdir "$RUNNER_TEMP/item-check" && bash .github/item-check/run.sh "$RUNNER_TEMP/item-check"
+      - run: rustup toolchain install --profile minimal --no-self-update
+      - run: CARGO_HOME="$RUNNER_TEMP/cargo-home" cargo fetch --locked
+      - run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash .github/item-check/run.sh workspace "$RUNNER_TEMP/item-check"

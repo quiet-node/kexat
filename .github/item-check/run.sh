@@ -1,37 +1,51 @@
-#!/bin/bash
-# Reads every library and program of the workspace in the current folder with the reader and compares its uses of outside packages with the list (ADR 0045). It compiles for reading only: nothing it writes ships.
-# Usage: run.sh <new empty folder>, with NIGHTLY set to the pinned toolchain.
+#!/usr/bin/env bash
+# The item check (ADR 0045, amendment of 2026-12-27, item 3): builds the reader, driver.rs, with the pinned nightly compiler, reads code with it and compares every use of an outside package with list.toml. It compiles for reading only: nothing that it writes ships (ADR 0054, amendment "a nightly compiler for the item check").
+#
+# Usage, on a GitHub-hosted runner:
+#   run.sh workspace FOLDER    read every library and program of the workspace in the current folder; the packages have been fetched into the folder that CARGO_HOME names
+#   run.sh proof FOLDER        read the test programs under proof/ and require that each is refused or allowed as it says
+# FOLDER is new and gets the reader, the records and the build.
 set -euo pipefail
+mode=$1
 here=$(cd "$(dirname "$0")" && pwd)
-out=$1
+nightly=$(cat "$here/nightly.txt")
 target=aarch64-apple-darwin
-[ -d "$out" ] && [ -z "$(ls -A "$out")" ] || { echo "::error::$out is not an empty folder."; exit 2; }
-root=$(rustc "+$NIGHTLY" --print sysroot)
-rustc "+$NIGHTLY" --edition 2024 -O "$here/driver.rs" -o "$out/driver" -C link-arg=-Wl,-rpath,"$root/lib"
+mkdir "$2" # Stops when it is there: records of an earlier run could stand in for missing ones.
+out=$(cd "$2" && pwd)
 mkdir "$out/records"
-cargo "+$NIGHTLY" metadata --no-deps --format-version 1 --locked > "$out/metadata.json"
-python3 -I - "$out" <<'P'
-import json, pathlib, sys
-out = pathlib.Path(sys.argv[1])
-packages = json.loads((out / "metadata.json").read_text())["packages"]
-featured = [package["name"] for package in packages if package["features"]]
-if featured:
-    sys.exit(f"::error::{featured} have features of their own, so one run does not read what each program is built from.")
-own, targets = set(), set()
-for package in packages:
-    for target in package["targets"]:
-        kinds = {"lib"} & set(target["kind"]) or {"bin"} & set(target["kind"])
-        # Tests are not bound by the list. Every other kind of target would go unread.
-        if not kinds and set(target["kind"]) - {"test", "example", "bench"}:
-            sys.exit(f"::error::{package['name']} has a target that this check does not read: {target['kind']}")
-        for kind in kinds:
-            name = target["name"].replace("-", "_")
-            targets.add(f"{name}.{kind}")
-            if kind == "lib":
-                own.add(name)
-(out / "own").write_text(" ".join(sorted(own)))
-(out / "targets").write_text("\n".join(sorted(targets)) + "\n")
-P
-export ITEM_CHECK_OUT="$out/records" ITEM_CHECK_OWN="$(cat "$out/own")" RUSTC_WORKSPACE_WRAPPER="$out/driver"
-cargo "+$NIGHTLY" check --release --workspace --lib --bins --locked --target "$target" --target-dir "$out/target" >&2
-python3 -I -B "$here/check_items.py" "$here/list.toml" "$out/records" $(cat "$out/targets")
+
+rustup toolchain install "$nightly" --profile minimal --component rustc-dev,llvm-tools --target "$target" --no-self-update
+root=$(rustc "+$nightly" --print sysroot)
+"$root/bin/rustc" --edition 2024 -O "$here/driver.rs" -o "$out/driver" -C link-arg=-Wl,-rpath,"$root/lib"
+
+# Cargo gets these variables and no other, so nothing of the machine changes what is read.
+start_cargo() {
+  env -i PATH="$root/bin:/usr/bin:/bin" HOME="$HOME" CARGO_HOME="$home" CARGO_NET_OFFLINE="$offline" CARGO_TARGET_DIR="$out/target" \
+    RUSTC="$root/bin/rustc" RUSTC_WORKSPACE_WRAPPER="$out/driver" ITEM_CHECK_OUT="$out/records" ITEM_CHECK_OWN="${own:-}" "$root/bin/cargo" "$@"
+}
+
+case "$mode" in
+  proof)
+    home=$out/cargo-home offline=false own=item_check_proof
+    # The two files have other names in the repository, where every package is a member of the workspace.
+    cp -R "$here/proof" "$out/proof"
+    cd "$out/proof"
+    mv manifest.toml Cargo.toml
+    mv lock.toml Cargo.lock
+    start_cargo check --release --locked --target "$target"
+    python3 -I "$here/check_proof.py" "$here/list.toml" "$out/records" "$here/proof/src"
+    ;;
+  workspace)
+    home=$CARGO_HOME offline=true
+    start_cargo metadata --no-deps --format-version 1 --locked > "$out/metadata.json"
+    python3 -I "$here/targets.py" "$out"
+    own=$(cat "$out/own")
+    start_cargo check --release --workspace --lib --bins --locked --target "$target"
+    # shellcheck disable=SC2046 # One word for each target.
+    python3 -I "$here/check_items.py" "$here/list.toml" "$out/records" $(cat "$out/targets")
+    ;;
+  *)
+    echo "::error::The first word is workspace or proof."
+    exit 2
+    ;;
+esac

@@ -1,0 +1,124 @@
+"""Tests of the comparison of the item check (ADR 0045, amendment of 2026-12-27, item 3). What the reader finds in real code is the matter of the test programs under .github/item-check/proof/."""
+
+import contextlib
+import io
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+
+FOLDER = Path(__file__).resolve().parents[1] / "item-check"
+sys.path.append(str(FOLDER))
+import check_items  # noqa: E402
+
+LIST = """
+[[use]]
+name = "one"
+crate = "kexat_a"
+functions = ["kexat_a::f"]
+items = ["call p::g", "name p::g", "type p::T<#5>"]
+
+[[use]]
+name = "two"
+crate = "kexat_a"
+functions = ["kexat_a::h"]
+items = ["call p::other"]
+
+[[open]]
+package = "q"
+crates = ["kexat_b"]
+refused = ['\\bbad\\b']
+"""
+FIVE = "typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>"
+
+
+class CheckItemsTest(unittest.TestCase):
+    def run_check(self, records, text=LIST, targets=("kexat_a.lib",)):
+        """Runs the check on one set of records for each target and returns its exit code and output."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "list.toml").write_text(text, encoding="utf-8")
+            for target, lines in records.items():
+                (root / f"{target}.txt").write_text(lines, encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()) as output, contextlib.redirect_stderr(io.StringIO()):
+                code = check_items.main([str(root / "list.toml"), folder, *targets])
+        return code, output.getvalue()
+
+    def one(self, record, target="kexat_a.lib"):
+        return self.run_check({target: record + "\nend\n"}, targets=(target,))[0]
+
+    def test_a_listed_use_passes_in_its_function_alone(self):
+        cases = {
+            "kexat_a::f\tcall\tp::g\tp": 0,
+            "kexat_a::h\tcall\tp::g\tp": 1,
+            "kexat_a::f2\tcall\tp::g\tp": 1,
+            "kexat_a::f::inner\tcall\tp::g\tp": 1,
+            "kexat_a::f\tcall\tp::g2\tp": 1,
+            "kexat_a::f\tcall\tp::other\tp": 1,
+            "kexat_a::f\tthrough\tp::g\tp": 1,
+            f"kexat_a::f\ttype\tp::T<{FIVE}>\tp typenum": 0,
+            f"kexat_a::f\ttype\tp::T<{FIVE.replace('B0', 'B1')}>\tp typenum": 1,
+        }
+        for record, code in cases.items():
+            with self.subTest(record):
+                self.assertEqual(self.one(record), code)
+        self.assertEqual(self.one("kexat_a::f\tcall\tp::g\tp", "kexat_c.lib"), 1)
+
+    def test_an_import_passes_when_a_row_of_the_crate_names_it(self):
+        self.assertEqual(self.one("kexat_a::{use#0}\tname\tp::g\tp"), 0)
+        self.assertEqual(self.one("kexat_a::{use#0}\tname\tp::other\tp"), 1)
+        self.assertEqual(self.one("kexat_c::{use#0}\tname\tp::g\tp", "kexat_c.lib"), 1)
+
+    def test_some_kinds_have_no_row(self):
+        for kind in sorted(check_items.NEVER):
+            with self.subTest(kind):
+                self.assertEqual(self.one(f"kexat_a::f\t{kind}\tp::g\tp"), 1)
+                self.assertEqual(self.run_check({}, LIST.replace("call p::g", f"{kind} p::g"))[0], 2)
+
+    def test_an_open_package_passes_apart_from_its_refused_calls(self):
+        cases = {"call\tq::good\tq": 0, "call\tq::bad\tq": 1, "call\tq::good\tq p": 1, "unreadable\tq::good\tq": 1, "extern block\t-\t": 1}
+        for record, code in cases.items():
+            with self.subTest(record):
+                self.assertEqual(self.one("kexat_b::f\t" + record, "kexat_b.lib"), code)
+        self.assertEqual(self.one("kexat_a::f\tcall\tq::good\tq"), 1)
+
+    def test_records_that_are_missing_or_not_complete_stop_the_check(self):
+        for records in ({}, {"kexat_a.lib": ""}, {"kexat_a.lib": "kexat_a::f\tcall\tp::g\tp\n"}, {"kexat_a.lib": "end\nend\n"}, {"kexat_a.lib": "kexat_a::f\tnew kind\tp::g\tp\nend\n"}):
+            with self.subTest(records):
+                self.assertEqual(self.run_check(records)[0], 2)
+        self.assertEqual(self.run_check({"kexat_a.lib": "end\n"})[0], 0)
+
+    def test_a_list_in_another_form_stops_the_check(self):
+        for text in ("", LIST + "\n[more]\n", LIST.replace("crate =", "crates =", 1), LIST.replace("refused = ['", "refused = ['("), LIST.replace("call p::g", "p::g")):
+            with self.subTest(text[-40:]):
+                self.assertEqual(self.run_check({"kexat_a.lib": "kexat_b::f\tcall\tq::good\tq\nend\n", "kexat_b.lib": "kexat_b::f\tcall\tq::good\tq\nend\n"}, text, ("kexat_b.lib",))[0], 2)
+
+    def test_the_output_names_each_refused_use(self):
+        code, output = self.run_check({"kexat_a.lib": "kexat_a::h\tcall\tp::g\tp\nend\n"})
+        self.assertEqual((code, output), (1, "kexat_a.lib\tkexat_a::h\tcall p::g\nItem check: 1 refused in 1 crates.\n"))
+
+
+class ProofTest(unittest.TestCase):
+    def test_the_test_programs_use_the_admitted_packages_alone(self):
+        """The manifest and the lock file of the test programs do not carry the names that Cargo looks for, because no package stands outside the workspace. So this test reads them."""
+        table = (FOLDER.parents[1] / "third_party/ALLOWLIST.md").read_text(encoding="utf-8")
+        admitted = set(re.findall(r"^\| `([^`]+)` \| ([0-9][^ |]*) \| `([0-9a-f]{64})` \|", table, re.MULTILINE))
+        lock = tomllib.loads((FOLDER / "proof/lock.toml").read_text(encoding="utf-8"))
+        found = {(package["name"], package["version"], package["checksum"]) for package in lock["package"] if "source" in package}
+        self.assertEqual({package["name"] for package in lock["package"] if "source" not in package}, {"item-check-proof"})
+        self.assertEqual({package["source"] for package in lock["package"] if "source" in package}, {"registry+https://github.com/rust-lang/crates.io-index"})
+        self.assertTrue(found)
+        self.assertLessEqual(found, admitted)
+
+    def test_the_scripts_run_with_the_bash_of_macos(self):
+        for script in ("run.sh", "proof.sh"):
+            text = (FOLDER / script).read_text(encoding="utf-8")
+            self.assertNotRegex(text, r"\bmapfile\b|\breadarray\b|declare -A|\$\{\w+,,\}|\$\{\w+\^\^\}")
+            subprocess.run(["bash", "-n", str(FOLDER / script)], check=True)
+
+
+if __name__ == "__main__":
+    unittest.main()
