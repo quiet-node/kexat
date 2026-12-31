@@ -41,13 +41,17 @@ remove() {
 # The path of the kexatd in the folder $1 as a pattern that fits only itself.
 pattern() { printf '%s' "$1/kexatd" | sed 's/[].[*^$+?(){}|\\]/\\&/g'; }
 
-is_running() { pgrep -x -f "$(pattern "$1")" >/dev/null; }
+# pgrep answers 1 when there is none. Any other failure, such as a Ctrl-C, does not say so.
+is_running() {
+  pgrep -x -f "$(pattern "$1")" >/dev/null
+  [ $? -ne 1 ]
+}
 
 # Ends the kexatd that runs from the folder $1, and succeeds when none does any more.
 end() {
-  pkill -x -f "$(pattern "$1")"
   tries=0
   while is_running "$1"; do
+    pkill -x -f "$(pattern "$1")"
     tries=$((tries + 1))
     [ "$tries" -le 50 ] || return 1
     sleep 0.1
@@ -130,7 +134,10 @@ This is a trial version of Kexat, for trying it out with made-up passwords only.
 END
 
   # shlock takes over the file of a process that is gone, but not in the second in which that process made it.
-  shlock -f "$lock" -p $$ || { sleep 1 && shlock -f "$lock" -p $$; } || fail "another installation is running. If you are sure that none is, delete the file $lock and try again." "This run changed nothing."
+  shlock -f "$lock" -p $$ || { sleep 1 && shlock -f "$lock" -p $$; } || {
+    [ -e "$lock" ] || fail "the file $lock could not be made. Can you write into your home folder?" "$unchanged"
+    fail "another installation is running. If you are sure that none is, delete the file $lock and try again." "This run changed nothing."
+  }
   was_running=no
   had_programs=no
   if [ -d "$app" ] || [ -d "$old" ]; then had_programs=yes; fi
@@ -186,7 +193,10 @@ Do not touch the folder kexat-demo: it holds your vault."
 
   # From here on the new programs are the ones that work.
   trap : HUP INT TERM
-  if [ -d "$old" ]; then { mv "$old" "$new" && remove "$new"; } || echo "The folder with the earlier programs could not be removed: $old or $new" >&2; fi
+  # Twice, because a Ctrl-C ends the mv that runs.
+  for _ in 1 2; do [ ! -d "$old" ] || mv "$old" "$new"; done
+  [ ! -d "$old" ] || echo "The folder $old could not be moved. The next installation puts the earlier programs in it back." >&2
+  remove "$new" || echo "The folder $new could not be removed. It is not needed any more." >&2
   if [ -d "$vault" ]; then
     echo "Kexat $VERSION is installed and running. Your vault opens."
   else
