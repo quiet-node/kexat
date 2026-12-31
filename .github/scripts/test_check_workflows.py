@@ -539,8 +539,8 @@ LINTS = {"rust": {"unsafe_code": "forbid"}, "clippy": {**dict.fromkeys(DENIED, "
 # entry out, each in its own pull request, since Keel refuses the two files together (AGENTS.md section 12).
 ROOT_SETTINGS = (
     {"lints": LINTS, "profile": None},
-    # What ADR 0045 asks the manifest to write out (amendment of 2026-12-26, item 5).
-    {"lints": LINTS, "profile": {"release": {"opt-level": 3, "debug-assertions": False, "overflow-checks": False}}},
+    # The settings of the release build (ADR 0044, the amendment of 2026-12-31 with that name).
+    {"lints": LINTS, "profile": {"release": {"opt-level": 3, "debug-assertions": False, "overflow-checks": False, "panic": "abort", "codegen-units": 1}}},
 )
 # The one crate that may hold `unsafe` code (AGENTS.md section 7.1).
 UNSAFE_CRATE = "crates/kexat-sys/Cargo.toml"
