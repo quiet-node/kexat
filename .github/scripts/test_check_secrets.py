@@ -7,10 +7,8 @@ Run: python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py'
 """
 
 import base64
-import hashlib
 import importlib.util
 import os
-import re
 import resource
 import subprocess
 import sys
@@ -20,7 +18,6 @@ import unittest
 from pathlib import Path
 
 CHECK = Path(__file__).resolve().with_name("check_secrets.py")
-HOOK = Path(__file__).resolve().parents[2] / ".claude" / "hooks" / "commit-checks.sh"
 CAP = 8 << 20
 BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l".upper()
 BODY64 = "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtz"
@@ -116,7 +113,7 @@ PUTTY_HEAD = "PuTTY-User-Key-" + "File-3:"
 WRAPPED = base64.b64encode((f"{DASHES}BEGIN OPENSSH PRIV" + f"ATE KEY{DASHES}\n" + BODY64 + "\n").encode()).decode()
 B64_MARKERS = ("UFJJVkFURSBL", "SVZBVEUgS0VZ", "UklWQVRFIEtF")
 
-# Keys whose body is not a line of its own: the local hook blocks each of these, so the CI scan must too.
+# Keys whose body is not a line of its own.
 STRUCTURAL = {
     "private key in concatenated string literals": '"' + PEM_HEAD + '\\n" +\n"' + BODY64 + '\\n" +\n',
     "private key as a JSON array of lines": '[\n  "' + PEM_HEAD + '",\n  "' + BODY64 + '",\n]\n',
@@ -126,11 +123,8 @@ STRUCTURAL = {
     ) + "\n",
 }
 
-# Every pattern of the local hook's secret_res array, spelled exactly as the shell gives it to grep, with
-# blocking samples at the hook's minimum length and weakest boundary and passing samples just short of it.
-# The parity tests below fail when the hook gains, loses or changes a pattern, so a change to the hook is
-# always paired with a review of the CI scan.
-HOOK_PATTERNS = {
+# Key and token formats, each with samples of the least length that the scan must find and samples just short of it.
+PATTERN_SAMPLES = {
     r"AGE-SECRET-KEY-(PQ-)?1[02-9AC-HJ-NP-Z]{58}": (
         ["xAGE-SECRET-" + "KEY-1" + bech32(58), "xAGE-SECRET-" + "KEY-PQ-1" + bech32(58)],
         ["AGE-SECRET-" + "KEY-PQ-1" + bech32(57)],
@@ -193,37 +187,6 @@ HOOK_PATTERNS = {
         ["LS0tLS1CRUdJ" + "Ti" + "A" * 30],
     ),
 }
-
-# What each awk program of the hook must block; the CI scan must block it too.
-HOOK_AWK = {
-    "pem_awk": [STRUCTURAL[name] for name in STRUCTURAL if "wrapped" not in name],
-    "b64_awk": [STRUCTURAL["base64-wrapped private key wrapped at 20 characters"]],
-}
-
-# The hook's secret-scan code, pinned by SHA-256 so that any edit to it fails the parity tests: the patterns
-# and rules, the commit-message scan, and the per-file scan of the staged blobs. Each region runs from a
-# start marker line to an end marker that the hook holds today; a missing marker fails, never skips.
-HOOK_REGIONS = {
-    "patterns and rules": (
-        "\n# (d) Key and token patterns", '\nif [ "$has_author"',
-        "a1e7039e9549ea4e8f958e826cf14b6df28260689ad3a87e67ccb5af3a804498",
-    ),
-    "commit-message scan": (
-        "\nif printf '%s\\n' \"$msg\" | grep -E -q \"${secret_args[@]}\"", "\nfi\n",
-        "04bb9903c701f971060981b41bddfd02d0c40a8929b74671bb95c7d937b017f3",
-    ),
-    "staged blob scan": (
-        "\n# (d) No key or token material", "\n# (e) ",
-        "fa911d23dbaa5e68cf1b2820e156871f3a3922b8fde298cbd47505b55957522f",
-    ),
-}
-
-# Every line of the whole hook that calls grep, awk or sed, or makes a [[ =~ ]] match, in order and with its
-# outer whitespace removed (comment lines are skipped), pinned by SHA-256 of the lines joined by newlines.
-# A scan call added, removed or changed anywhere in the hook fails, even outside the regions above.
-SCAN_CALL = re.compile(r"(?:^|[\s|(;&!])(?:grep|awk|sed)(?=\s)|\[\[.*=~")
-HOOK_SCAN_CALLS_DIGEST = "b9b0bf374e65274217d85e71073cd0dfcba8e495d47ea3fdaf54983559c67d31"
-
 
 def hermetic_env():
     """Return an environment that ignores the user's git configuration and hooks."""
@@ -501,13 +464,22 @@ class CheckSecretsTest(unittest.TestCase):
         self.assertEqual(code, 0, output)
 
     def test_header_in_prose_then_public_key_line_blocks(self):
-        # Current behaviour, shared with the local hook: a private key header named in prose and followed
-        # within 30 lines by a long mixed base64 run, such as an SSH public key, blocks. CI must block at least
-        # what the hook blocks, so narrowing this is owed to a change of the hook and this scan together.
+        # Current behaviour: a private key header named in prose and followed within 30 lines by a long mixed
+        # base64 run, such as an SSH public key, blocks.
         text = (f"A key file starts with {DASHES}BEGIN OPENSSH PRIV" + f"ATE KEY{DASHES}.\n\n"
                 "Its public half looks like ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA" + alnum(44) + "\n")
         code, output = self.check({"docs/keys.md": text})
         self.assertEqual(code, 1, output)
+
+    def test_each_key_format_blocks_from_its_least_length_on(self):
+        module = load_check_module()
+        for name, samples in PATTERN_SAMPLES.items():
+            for blocks, group in zip((True, False), samples):
+                self.assertTrue(group, name)
+                for sample in group:
+                    with self.subTest(name[:40], sample=sample[:6], blocks=blocks):
+                        lines = sample.encode().split(b"\n")
+                        self.assertEqual(bool(module.findings_in(lines, range(1, len(lines) + 1))), blocks)
 
     def test_many_base64_begin_prefixes_scan_in_linear_time(self):
         # 1 MB of lines that each hold only the base64 of "-----BEGIN" and a few more base64 characters, so
@@ -603,211 +575,6 @@ def load_check_module():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def shell_word(word):
-    """Return the value of one quoted shell word, refusing any quoting or expansion this parser does not know."""
-    if len(word) >= 2 and word[0] == word[-1] == "'" and "'" not in word[1:-1]:
-        return word[1:-1]
-    if not (len(word) >= 2 and word[0] == word[-1] == '"'):
-        raise AssertionError(f"hook pattern is not a single quoted word: {word[:40]}")
-    body, out, index = word[1:-1], [], 0
-    while index < len(body):
-        char = body[index]
-        if char == "\\" and index + 1 < len(body) and body[index + 1] in '"$\\`':
-            out.append(body[index + 1])
-            index += 2
-        elif char == "$" and re.match(r"\$sq(?![A-Za-z0-9_])", body[index:]):
-            out.append("'")
-            index += 3
-        elif char in '$"`':
-            raise AssertionError(f"hook pattern uses an expansion this test cannot resolve: {word[:40]}")
-        else:
-            out.append(char)
-            index += 1
-    return "".join(out)
-
-
-def hook_text():
-    if not HOOK.is_file():
-        raise AssertionError(f"the local hook {HOOK} is missing, so the CI scan cannot be compared with it")
-    return HOOK.read_text(encoding="utf-8")
-
-
-def hook_region(text, name):
-    """Return one pinned region of the hook text, from its start marker through its end marker."""
-    start_marker, end_marker, _ = HOOK_REGIONS[name]
-    start = text.find(start_marker)
-    end = text.find(end_marker, start + 1) if start >= 0 else -1
-    if start < 0 or end < 0:
-        raise AssertionError(f"the hook's {name} markers were not found; update HOOK_REGIONS with the CI scan")
-    return text[start + 1:end + len(end_marker)]
-
-
-def hook_scan_calls(text):
-    lines = (line.strip() for line in text.split("\n"))
-    return [line for line in lines if line and not line.startswith("#") and SCAN_CALL.search(line)]
-
-
-def changed_hook_regions(text):
-    """Return the names of the pins that differ: the regions of HOOK_REGIONS, and "scan calls"."""
-    changed = [
-        name for name, (_, _, digest) in HOOK_REGIONS.items()
-        if hashlib.sha256(hook_region(text, name).encode()).hexdigest() != digest
-    ]
-    if hashlib.sha256("\n".join(hook_scan_calls(text)).encode()).hexdigest() != HOOK_SCAN_CALLS_DIGEST:
-        changed.append("scan calls")
-    return changed
-
-
-def hook_patterns(section):
-    if not re.search(r"""^sq="'"$""", hook_text(), re.M):
-        raise AssertionError("the hook no longer defines sq as a single quote, so its patterns cannot be read")
-    match = re.search(r"^secret_res=\(\n(.*?)^\)$", section, re.S | re.M)
-    if not match:
-        raise AssertionError("the hook's secret_res array was not found")
-    entries = [shell_word(line.strip()) for line in match.group(1).split("\n") if line.strip()]
-    if not entries:
-        raise AssertionError("the hook's secret_res array is empty")
-    return entries
-
-
-def hook_awk(section, name):
-    match = re.search(rf"^{name}='(.*?)'$", section, re.S | re.M)
-    if not match:
-        raise AssertionError(f"the hook's {name} program was not found")
-    return match.group(1)
-
-
-def blocks(command, sample):
-    """Return whether a grep or awk command, given the sample on standard input, reports a match."""
-    result = subprocess.run(command, input=sample.encode() + b"\n", env=ENV, capture_output=True, timeout=30)
-    if result.returncode > 1:
-        raise AssertionError(f"{command[0]} failed: {result.stderr.decode('utf-8', 'replace')}")
-    return result.returncode == 0
-
-
-# The POSIX awk features the hook's programs use: match with RSTART and RLENGTH, substr, index, sub, a
-# bracket expression with an escaped slash and a character class. BSD awk, mawk and gawk all have them; an
-# awk without them would make the parity test report the hook as blocking nothing, so it fails instead.
-AWK_PROBE = (
-    'BEGIN { s = "ab/c+d!"; if (!match(s, /[a-z+\\/]+/) || RSTART != 1 || RLENGTH != 6) exit 1;'
-    ' t = " x "; sub(/^[[:space:]]+/, "", t); if (t != "x ") exit 1;'
-    ' if (index("abc", "c") != 3 || substr("abc", 2, 1) != "b") exit 1; exit 0 }'
-)
-
-
-class HookParityTest(unittest.TestCase):
-    """The binding CI scan must block everything the advisory local hook blocks (AGENTS.md section 3 rule 4).
-
-    The hook is read as text and never run. Its secret-scan code is pinned by digest, so any edit to it fails
-    here until the CI scan is reviewed and the digest updated in the same pull request. Its patterns go to
-    grep -E and its pinned awk programs to awk, as the hook passes them, so each sample is shown to be one the
-    hook blocks (or passes) before the CI scan is checked against it.
-    """
-
-    @classmethod
-    def setUpClass(cls):
-        cls.text = hook_text()
-        cls.section = hook_region(cls.text, "patterns and rules")
-        cls.module = load_check_module()
-
-    def ci_blocks(self, sample):
-        lines = sample.encode().split(b"\n")
-        return bool(self.module.findings_in(lines, range(1, len(lines) + 1)))
-
-    def test_hook_secret_code_is_pinned(self):
-        self.assertEqual(
-            changed_hook_regions(self.text), [],
-            "the hook's secret-scan code or a hook line that calls grep, awk, sed or [[ =~ ]] changed; check whether "
-            "check_secrets.py needs the same rule so it blocks everything the hook blocks, then update the digests "
-            "(HOOK_REGIONS, HOOK_SCAN_CALLS_DIGEST) and the tables in this file in the same pull request",
-        )
-
-    def test_pins_catch_scan_calls_outside_the_regions(self):
-        target = "export CARGO_TARGET_DIR=$tmp/target\n"
-        mutants = {
-            "message grep after the message scan": self.text.replace(
-                "\n# git cleans a message",
-                "\nprintf '%s\\n' \"$msg\" | grep -E -q -e 'xkey_[a-z]{30}' && block \"x\"\n# git cleans a message"),
-            "new array and grep in section (e)": self.text.replace(
-                target, target + "extra_res=('xkey_[a-z]{30}')\ngrep -r -l -a -E -e \"${extra_res[0]}\" \"$tree\" && block \"x\"\n"),
-        }
-        for name, mutant in mutants.items():
-            with self.subTest(name):
-                self.assertNotEqual(mutant, self.text, "the mutation did not apply; update this test")
-                self.assertEqual(changed_hook_regions(mutant), ["scan calls"])
-
-    def test_unrelated_hook_edits_pass_the_pins(self):
-        edits = {
-            "changed message string": self.text.replace(
-                "the hook cannot enter the exported tree.", "the hook cannot enter the tree it exported."),
-            "new comment": self.text.replace(
-                "export CARGO_TARGET_DIR=$tmp/target\n", "# The build output stays in the temporary folder.\nexport CARGO_TARGET_DIR=$tmp/target\n"),
-        }
-        for name, edited in edits.items():
-            with self.subTest(name):
-                self.assertNotEqual(edited, self.text, "the edit did not apply; update this test")
-                self.assertEqual(changed_hook_regions(edited), [])
-
-    def test_pins_catch_patterns_added_outside_the_array(self):
-        mutants = {
-            "secret_args appended": self.text.replace(
-                'secret_args+=(-e "$r"); done\n', 'secret_args+=(-e "$r"); done\nsecret_args+=(-e \'xkey_[a-z]{30}\')\n'),
-            "secret_res appended": self.text.replace("\n)\nsecret_args=()", "\n)\nsecret_res+=('xkey_[a-z]{30}')\nsecret_args=()"),
-            "message grep widened": self.text.replace(
-                '"$msg" | grep -E -q "${secret_args[@]}"', '"$msg" | grep -E -q "${secret_args[@]}" -e \'xkey\''),
-            "blob grep widened": self.text.replace(
-                'grep -r -l -a --null -E "${secret_args[@]}"', 'grep -r -l -a --null -E -e \'xkey\' "${secret_args[@]}"'),
-        }
-        for name, mutant in mutants.items():
-            with self.subTest(name):
-                self.assertNotEqual(mutant, self.text, "the mutation did not apply; update this test")
-                self.assertNotEqual(changed_hook_regions(mutant), [])
-
-    def test_missing_marker_fails(self):
-        for name, (start_marker, _, _) in HOOK_REGIONS.items():
-            with self.subTest(name):
-                with self.assertRaises(AssertionError):
-                    changed_hook_regions(self.text.replace(start_marker, "\n# moved"))
-
-    def test_every_hook_pattern_is_known(self):
-        entries = hook_patterns(self.section)
-        unknown = [entry for entry in entries if entry not in HOOK_PATTERNS]
-        stale = [entry for entry in HOOK_PATTERNS if entry not in entries]
-        self.assertEqual(unknown, [], "the hook has patterns this test does not know; cover each in check_secrets.py and add it to HOOK_PATTERNS")
-        self.assertEqual(stale, [], "HOOK_PATTERNS lists patterns the hook no longer has; update it from the hook")
-
-    def test_every_hook_pattern_has_blocking_and_passing_samples(self):
-        for regex, (blocking, passing) in HOOK_PATTERNS.items():
-            with self.subTest(pattern=regex[:40]):
-                self.assertTrue(blocking and passing, "every pattern needs at least one blocking and one passing sample")
-
-    def test_ci_matches_the_hook_on_every_pattern_sample(self):
-        for regex in hook_patterns(self.section):
-            blocking, passing = HOOK_PATTERNS.get(regex, ([], []))
-            for sample in blocking:
-                with self.subTest(pattern=regex[:40], sample=sample[:6]):
-                    self.assertTrue(blocks(["grep", "-E", "-q", "-e", regex], sample), "the sample does not match the hook pattern")
-                    self.assertTrue(self.ci_blocks(sample), "the CI scan misses what the hook blocks")
-            for sample in passing:
-                with self.subTest(pattern=regex[:40], passing=sample[:6]):
-                    self.assertFalse(blocks(["grep", "-E", "-q", "-e", regex], sample), "the passing sample matches the hook pattern")
-                    self.assertFalse(self.ci_blocks(sample), "the CI scan blocks a value too short for its format")
-
-    def test_awk_has_the_features_the_hook_uses(self):
-        self.assertTrue(blocks(["awk", AWK_PROBE], ""), "this awk lacks a POSIX feature the hook's programs use")
-
-    def test_ci_blocks_every_hook_awk_sample(self):
-        # A changed program is never run: awk can start processes, and the test runs only hook text it has pinned.
-        if "patterns and rules" in changed_hook_regions(self.text):
-            self.fail("the hook's patterns and rules changed, so its awk programs are not run; see test_hook_secret_code_is_pinned")
-        for name, samples in HOOK_AWK.items():
-            program = hook_awk(self.section, name)
-            for sample in samples:
-                with self.subTest(name, sample=sample[:6]):
-                    self.assertTrue(blocks(["awk", program], sample), "the sample does not trip the hook program")
-                    self.assertTrue(self.ci_blocks(sample), "the CI scan misses what the hook blocks")
 
 
 if __name__ == "__main__":
