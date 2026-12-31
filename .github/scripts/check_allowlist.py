@@ -57,15 +57,17 @@ SQLCIPHER = {
     "libsqlite3-sys": ("0.41.0", "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"),
     "sqlcipher-src": ("421.0.0", "dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899"),
 }
-# The packages that a crate of Kexat may name, for each table of dependencies: the rows of ADR 0045 that are accepted (amendment of 2026-12-27, item 1; amendment of 2026-12-30 on admission in groups, items 5 and 8; for `libc` also the amendment of 2026-12-30 on the calls of the secret buffer). A crate that is not here names no package from outside.
+# The packages from outside that a manifest may name, by the folder of the manifest and the table of dependencies. The rows of the crates are the rows of ADR 0045 that are accepted (amendment of 2026-12-27, item 1; amendment of 2026-12-30 on admission in groups, items 5 and 8; for `libc` also the amendment of 2026-12-30 on the calls of the secret buffer; for the crate for tests only the amendment "a crate for tests only may name seven packages", items 1 and 5). The row of the fuzz package has the one crate that its targets call (ADR 0054, "4. Fuzzing"). A folder that is not here names no package from outside.
 MAY_NAME = {
-    "kexat-crypto": {"dependencies": {"chacha20poly1305", "cipher", "getrandom", "hkdf", "hmac", "poly1305", "sha2", "subtle", "zeroize"}},
-    "kexat-sys": {"dependencies": {"libc", "zeroize"}},
+    "crates/kexat-crypto": {"dependencies": {"chacha20poly1305", "cipher", "getrandom", "hkdf", "hmac", "poly1305", "sha2", "subtle", "zeroize"}},
+    "crates/kexat-known-answers": {"dev-dependencies": {"chacha20poly1305", "cipher", "hkdf", "hmac", "poly1305", "sha2", "zeroize"}},
+    "crates/kexat-sys": {"dependencies": {"libc", "zeroize"}},
+    "fuzz": {"dependencies": {"libfuzzer-sys"}},
 }
-# The crate for tests only. No other crate names it.
+# The crate for tests only. No other crate names it, and it names no crate of Kexat.
 TESTS_ONLY = "kexat-known-answers"
 # The files that this crate consists of (ADR 0045, amendment "a crate for tests only may name seven packages", item 5). An example or a benchmark would be a program that gets its packages.
-TESTS_ONLY_FILE = re.compile(r"Cargo\.toml|src/lib\.rs|tests/known_answers/[a-z0-9_]+\.rs")
+TESTS_ONLY_FILE = re.compile(r"Cargo\.toml|src/lib\.rs|tests/known_answers/.+")
 OWN_NAME = re.compile(r"kexatd?|kexat-[a-z0-9-]+")
 TREE_LINE = re.compile(r"([A-Za-z0-9_-]+) v([0-9][0-9A-Za-z.+-]*)(?: \(.*\))* \[([A-Za-z0-9_.+,-]*)\](?: \(\*\))?")
 
@@ -197,18 +199,22 @@ def folders_named(manifest, name):
 
 
 def check_package_names(root, name, own):
-    """Yield a line for each dependency of a manifest that its crate may not name in that table. A row counts only for the manifest in the folder of its crate, so the fuzz package gets none by taking the name of a crate. The name of a package is its key, or the key `package` beside it or, for a dependency that the workspace describes, there."""
-    manifest = toml(root, name)
-    crate = part(part(manifest, "package", dict, name), "name", str, name)
-    top = "fuzz/Cargo.toml" if name == "fuzz/Cargo.toml" else "Cargo.toml"
+    """Yield a line for each dependency that a manifest may not name in that table. The folder of the manifest decides, so no package gets the row of another one by taking its name. The name of a package is its key, or the key `package` beside it or, for a dependency that the workspace describes, there. What the workspace describes is for its members, so there each package may stand that one of them may name."""
+    manifest, folder = toml(root, name), os.path.dirname(name)
+    top = "fuzz/Cargo.toml" if folder == "fuzz" else "Cargo.toml"
     shared = part(part(toml(root, top), "workspace", dict, top), "dependencies", dict, top)
-    allowed = MAY_NAME.get(crate, {}) if name == f"crates/{crate}/Cargo.toml" else {}
-    for kind, key, value in dependencies(manifest, name):
+    named, allowed = [*dependencies(manifest, name)], MAY_NAME.get(folder, {})
+    if name == top:
+        named += [("workspace.dependencies", *entry) for entry in shared.items()]
+        rows = [row for place, row in MAY_NAME.items() if (place == "fuzz") == (folder == "fuzz")]
+        allowed = allowed | {"workspace.dependencies": set().union(*(packages for row in rows for packages in row.values()))}
+    kexat = set() if folder == own.get(TESTS_ONLY) else own.keys() - {TESTS_ONLY}
+    for kind, key, value in named:
         if isinstance(value, dict) and "workspace" in value:
             value = shared.get(key)
         package = part(value, "package", str, name) or key if isinstance(value, dict) else key
-        if package == TESTS_ONLY or package not in own and package not in allowed.get(kind, ()):
-            yield f"{name}: {crate} may not name {package} under {kind}"
+        if package not in kexat | allowed.get(kind, set()):
+            yield f"{name}: it may not name {package} under {kind}"
 
 
 def sources_named(manifest, name):
