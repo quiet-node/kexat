@@ -1,10 +1,10 @@
 # The workspace of release 0.1 (IMPLEMENTATION_PLAN 3.6). Each member is named, with no glob, and is added with its first code.
 [workspace]
 resolver = "3"
-members = ["crates/kexat-files", "crates/kexat-types", "crates/kexat-wire"]
+members = ["crates/kexat-files", "crates/kexat-sys", "crates/kexat-types", "crates/kexat-wire"]
 exclude = ["fuzz"]
 
-# The rules of AGENTS.md sections 7.1 to 7.3 that the compiler and clippy can check, for every member: each sets `lints.workspace = true`.
+# The rules of AGENTS.md sections 7.1 to 7.3 that the compiler and clippy can check. Each member sets `lints.workspace = true`, except `kexat-sys`, whose own table a test compares with these levels.
 # A level that code may relax with a reasoned #[expect] is "deny"; a level with no exception is "forbid".
 [workspace.lints.rust]
 unsafe_code = "forbid"
