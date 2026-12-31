@@ -23,17 +23,22 @@ from log_text import quoted  # noqa: E402
 
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 LISTS = "third_party/ALLOWLIST.md"
-# The lists, each with the number of its columns.
-LISTED = {"Product": 6, "Never built": 8, "Test only (fuzz)": 6}
+COLUMNS = ("Package", "Version", "SHA-256", "Key or secret", "Reason", "Declared licence")
+# The lists, each with the names of its columns.
+LISTED = {"Product": COLUMNS, "Never built": (*COLUMNS, "Other licences in its files", "Brought in by"), "Test only (fuzz)": COLUMNS}
 SETTINGS = ".cargo/config.toml"
 TOOLCHAIN = "rust-toolchain.toml"
 NOT_CHECKED = ("vendor", "experiments")
 CAP_BYTES = 8 << 20
 # What a manifest of Kexat may hold. A replaced package, another workspace and every key that Cargo may add later are not here.
 MANIFEST_KEYS = {"package", "workspace", "features", "lints", "profile", "dependencies", "dev-dependencies", "build-dependencies", "target", "lib", "bin", "test", "bench", "example"}
+# The root manifest is only the workspace. A package there could build code from any folder of the repository (ADR 0013, item 5).
+ROOT_KEYS = {"workspace", "profile"}
 PACKAGE_KEYS = {"name", "version", "edition", "rust-version", "publish", "license", "description", "repository", "build", "default-run", "autolib", "autobins", "autotests", "autobenches", "autoexamples", "metadata"}
 WAITING_TIME = {"registry": {"global-min-publish-age": "21 days"}}
 VENDORED = {"source": {"crates-io": {"replace-with": "vendored-sources"}, "vendored-sources": {"directory": "vendor"}}}
+PROFILES = ("minimal", "default", "complete")
+PLAIN_NAME = re.compile(r"[a-z0-9_-]+")
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 # The versions and checksums that ADR 0013 records in item 1 of its amendment on the SQLCipher pin.
@@ -98,18 +103,31 @@ def lock_packages(root, name):
     return listed
 
 
-def rows(text, heading):
-    """Return the cells of each row of the table under a heading, without the two rows at its top; none when there is no such heading."""
-    section = re.search(rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", text, re.DOTALL | re.MULTILINE)
-    lines = [line for line in section[1].splitlines() if line.startswith("|")] if section else []
-    return [[cell.strip().strip("`") for cell in line.strip("|").split("|")] for line in lines[2:]]
+def read_lists(root):
+    """Return {heading: the cells of each row} and a line for each thing in the file that is no list. A reader sees the page and not the file, so the file has nothing that hides a row: no HTML and no code fence, and under a heading only its table. The rows of a table with anything else count for nothing."""
+    text = read(root, LISTS)
+    _, *sections = re.split(r"^## ", text, flags=re.MULTILINE)
+    lists = {heading: [] for heading in LISTED}
+    bad = [f"{LISTS}: it holds HTML, a code fence or a character that does not print"] if re.search(r"[^\n -~]|<|```|~~~", text) else []
+    seen = set()
+    for section in sections:
+        heading, _, body = section.partition("\n")
+        columns = LISTED.get(heading, ())
+        head, _, rest = body.strip("\n").partition("\n")
+        line, *listed = rest.split("\n")
+        if heading in seen or head != f"| {' | '.join(columns)} |" or line != "|" + "---|" * len(columns) or not all(row.startswith("| ") and row.endswith(" |") for row in listed):
+            bad.append(f"{LISTS}, {heading}: it is no list of this check, stands there twice, or holds something besides its table")
+        else:
+            lists[heading] = [[cell.strip().strip("`") for cell in row.strip("|").split("|")] for row in listed]
+        seen.add(heading)
+    return lists, bad
 
 
-def packages(text, heading):
+def packages(lists, heading):
     """Return {(name, version): SHA-256} of one list. Every cell is filled, and the fourth says yes or no."""
     found = {}
-    for cells in rows(text, heading):
-        if len(cells) != LISTED[heading] or not all(cells) or cells[3] not in ("yes", "no") or not VERSION.fullmatch(cells[1]) or not SHA256.fullmatch(cells[2]) or tuple(cells[:2]) in found:
+    for cells in lists[heading]:
+        if len(cells) != len(LISTED[heading]) or not all(cells) or cells[3] not in ("yes", "no") or not VERSION.fullmatch(cells[1]) or not SHA256.fullmatch(cells[2]) or tuple(cells[:2]) in found:
             raise CheckError(f"{LISTS}, {heading}: a row that cannot be read or stands there twice: {cells[0]}")
         found[cells[0], cells[1]] = cells[2]
     return found
@@ -165,7 +183,7 @@ def sources_named(manifest, name):
 def check_manifest(root, name, own):
     """Yield a line for each thing in a manifest of Kexat that brings in code from elsewhere: a key that is not on the two lists above, which name no replaced package and no other workspace, a further workspace, a folder that is not one of Kexat's own packages, or a source file outside the folder of the manifest (ADR 0013, item 5). Code that a source file includes is left to review."""
     manifest = toml(root, name)
-    for key in sorted((manifest.keys() - MANIFEST_KEYS) | (part(manifest, "package", dict, name).keys() - PACKAGE_KEYS)):
+    for key in sorted((manifest.keys() - (ROOT_KEYS if name == "Cargo.toml" else MANIFEST_KEYS)) | (part(manifest, "package", dict, name).keys() - PACKAGE_KEYS)):
         yield f"{name}: the key {key} is not one that a manifest of Kexat may hold"
     if "workspace" in manifest and name not in ("Cargo.toml", "fuzz/Cargo.toml"):
         yield f"{name}: it is the manifest of another workspace"
@@ -188,7 +206,8 @@ def check_licences(root, licences, locked):
 
 def check_build(root, tree):
     """Return one line for each package of the list of packages that are never built in the output of `cargo tree` (ADR 0013, item 6), and for each SQLCipher package of a lockfile that is neither the recorded one nor on that list (item 5). An empty or unknown output decides nothing."""
-    never, found = packages(read(root, LISTS), "Never built"), set()
+    lists, bad = read_lists(root)
+    never, found = packages(lists, "Never built"), set(bad)
     lines = [line for line in tree.splitlines() if line]
     for line in lines:
         match = TREE_LINE.fullmatch(line)
@@ -221,20 +240,22 @@ def check_lockfile(name, listed, own, allowed):
 
 def check(root, tracked):
     """Return one line for each broken rule."""
-    text = read(root, LISTS)
+    lists, bad = read_lists(root)
     own = own_packages(root, tracked)
-    product, never, test_only = (packages(text, heading) for heading in LISTED)
+    product, never, test_only = (packages(lists, heading) for heading in LISTED)
     twice = [(name, version) for name, version in never if (name, version) in product | test_only]
     manifests = {"Cargo.toml", *(f"{folder}/Cargo.toml" for folder in own.values())}
-    found = [*check_names(root, tracked, manifests), *(f"{name} {version}: it is in the tables Product and Never built, or Test only and Never built" for name, version in twice)]
+    found = [*bad, *check_names(root, tracked, manifests), *(f"{name} {version}: it is in the tables Product and Never built, or Test only and Never built" for name, version in twice)]
     for name in sorted(manifests):
         found += check_manifest(root, name, own.values())
     if SETTINGS in tracked and toml(root, SETTINGS) not in (WAITING_TIME, WAITING_TIME | VENDORED):
         found.append(f"{SETTINGS}: it holds more or less than the waiting time and the source replacement of ADR 0013")
     toolchain = toml(root, TOOLCHAIN)
     table = part(toolchain, "toolchain", dict, TOOLCHAIN)
-    if toolchain.keys() != {"toolchain"} or table.keys() - {"channel", "profile", "components", "targets"} or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", str(table.get("channel"))):
-        found.append(f"{TOOLCHAIN}: it holds more than a version number, a profile, components and targets")
+    names = [table.get(key, []) for key in ("components", "targets")]
+    plain = table.get("profile", "minimal") in PROFILES and all(isinstance(value, list) and all(isinstance(item, str) and PLAIN_NAME.fullmatch(item) for item in value) for value in names)
+    if toolchain.keys() != {"toolchain"} or table.keys() - {"channel", "profile", "components", "targets"} or not plain or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", str(table.get("channel"))):
+        found.append(f"{TOOLCHAIN}: it holds something besides a version number, a known profile and the names of components and targets")
     locks = {"Cargo.lock": product | never}
     if "fuzz/Cargo.toml" in tracked:
         locks["fuzz/Cargo.lock"] = product | never | test_only
@@ -243,9 +264,10 @@ def check(root, tracked):
         listed = lock_packages(root, name)
         locked |= {(package.get("name"), package.get("version")) for package in listed}
         outside |= {package.get("name") for package in listed if "source" in package}
-        found += check_lockfile(name, listed, own, allowed)
+        # Without a source, Cargo.lock names only members of the root workspace, and the fuzz package is none.
+        found += check_lockfile(name, listed, {package for package, folder in own.items() if folder != "fuzz" or name != "Cargo.lock"}, allowed)
     found += [f"{name}: a package of Kexat has the name of a package from outside" for name in sorted(outside & own.keys())]
-    licences = {(cells[0], cells[1]): cells[5] for heading in LISTED for cells in rows(text, heading)}
+    licences = {(cells[0], cells[1]): cells[5] for heading in LISTED for cells in lists[heading]}
     found += check_licences(root, licences, locked)
     return found
 

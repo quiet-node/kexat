@@ -12,10 +12,12 @@ import tempfile
 import textwrap
 import tomllib
 import unittest
+import unittest.mock
 from pathlib import Path
 
 CHECK = Path(__file__).resolve().with_name("check_workflows.py")
 HARNESS = Path(__file__).resolve().parents[1] / "workflows" / "harness.yml"
+START_CARGO = Path(__file__).resolve().parent / "start_cargo.sh"
 LOCK_FILE = HARNESS.with_name("experiment-lockfile.yml")
 REF = "".join("0123456789abcdef"[i % 16] for i in range(7, 47))
 OTHER_REF = "".join("0123456789abcdef"[i % 16] for i in range(3, 43))
@@ -185,12 +187,27 @@ DOCUMENTS_STEP = """\
           fi"""
 
 PACKAGES_JOB = """\
+    needs: range
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@PIN
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Take the scripts of this job as the base commit has them
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          mkdir "$RUNNER_TEMP/scripts"
+          for name in check_allowlist.py log_text.py start_cargo.sh; do
+            from=$BASE
+            git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
+            echo "Taking $name as the commit $from has it."
+            git cat-file blob "$from:.github/scripts/$name" > "$RUNNER_TEMP/scripts/$name"
+          done
       - name: Refuse paths that macOS reads as another file, and licence exceptions outside deny.toml
         run: |
           none() { status=0; grep "$@" || status=$?; test "$status" -eq 1; } # An error of grep is no pass.
@@ -202,7 +219,7 @@ PACKAGES_JOB = """\
           cat "$RUNNER_TEMP/twice"
           test ! -s "$RUNNER_TEMP/twice"
       - name: Check the lists of packages, the manifests and the settings files
-        run: python3 -I .github/scripts/check_allowlist.py
+        run: python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py"
       # cargo-vet reads a second spelling of this address as another registry and asks for no review of its packages. Cargo also reads packages from the table `root` of older lock files and writes `patch.unused`; no check looks at the sources there, so a lock file passes only with `version` and `package`.
       - name: Refuse a package that is not from crates.io
         run: |
@@ -225,7 +242,7 @@ PACKAGES_JOB = """\
       - name: Check every package
         run: |
           root=$PWD
-          start() { bash "$root/.github/scripts/start_cargo.sh" "$@"; }
+          start() { bash "$RUNNER_TEMP/scripts/start_cargo.sh" "$@"; }
           mkdir "$RUNNER_TEMP/empty"
           cd "$RUNNER_TEMP/empty"
           for manifest in "$root/Cargo.toml" "$root/fuzz/Cargo.toml"; do
@@ -273,13 +290,27 @@ RUST_JOB = """\
       - uses: actions/checkout@PIN
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Take the scripts of this job as the base commit has them
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          mkdir "$RUNNER_TEMP/scripts"
+          for name in check_allowlist.py log_text.py start_cargo.sh; do
+            from=$BASE
+            git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
+            echo "Taking $name as the commit $from has it."
+            git cat-file blob "$from:.github/scripts/$name" > "$RUNNER_TEMP/scripts/$name"
+          done
       - name: Install the pinned toolchain
         run: rustup toolchain install --profile minimal --no-self-update
       - name: Compare vendor/ with the published packages
         run: |
           published=$RUNNER_TEMP/published
           if [ -e fuzz/Cargo.toml ]; then set -- --sync fuzz/Cargo.toml; fi
-          KEXAT_CARGO_HOME=published CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh cargo vendor --locked "$@" "$published/vendor" > "$published.log"
+          KEXAT_CARGO_HOME=published CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo vendor --locked "$@" "$published/vendor" > "$published.log"
           if [ ! -e vendor ] && [ ! -e "$published/vendor" ]; then exit 0; fi # No package comes from outside.
           diff -r --no-dereference "$published/vendor" vendor
           for crate in "$published"/registry/cache/*/*.crate; do
@@ -288,7 +319,7 @@ RUST_JOB = """\
             test "$status" -eq 1
           done
       - name: Refuse a package that is never built
-        run: bash .github/scripts/start_cargo.sh cargo tree --workspace --locked --prefix none | python3 -I .github/scripts/check_allowlist.py build
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --workspace --locked --prefix none | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build
       # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.
       - name: Check the format
         run: |
@@ -297,13 +328,13 @@ RUST_JOB = """\
             echo "::error::The repository holds a settings file that could switch the format check or a clippy lint off."
             exit 1
           fi
-          bash .github/scripts/start_cargo.sh cargo fmt --all --check
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fmt --all --check
       - name: Run clippy
-        run: bash .github/scripts/start_cargo.sh cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Build
-        run: bash .github/scripts/start_cargo.sh cargo build --workspace --locked
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --workspace --locked
       - name: Test
-        run: bash .github/scripts/start_cargo.sh cargo test --workspace --locked"""
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --workspace --locked"""
 
 
 def hermetic_env():
@@ -407,10 +438,12 @@ def members_of_workspace(root):
     """Return what Cargo says of each member of the workspace at root.
 
     Cargo names the members, so a package that joins as a path dependency counts, in any folder.
-    It runs outside the checkout, where rustup takes the installed toolchain and fetches none.
+    start_cargo.sh starts it with a new Cargo home, a fixed list of variables and the pinned toolchain (ADR 0054, amendment of 2026-12-30, item 9).
     """
-    command = ["cargo", "metadata", "--no-deps", "--offline", "--format-version", "1", "--manifest-path", str(root.resolve() / "Cargo.toml")]
-    listed = subprocess.run(command, cwd=root.resolve().anchor, env=ENV, capture_output=True, check=True, timeout=60).stdout
+    with tempfile.TemporaryDirectory() as folder:
+        env = ENV | {"RUNNER_TEMP": folder, "GITHUB_WORKSPACE": str(HARNESS.parents[2]), "CARGO_NET_OFFLINE": "true"}
+        command = ["bash", str(START_CARGO), "cargo", "metadata", "--no-deps", "--format-version", "1", "--manifest-path", str(root.resolve() / "Cargo.toml")]
+        listed = subprocess.run(command, cwd=folder, env=env, capture_output=True, check=True, timeout=60).stdout
     return json.loads(listed)["packages"]
 
 
@@ -839,6 +872,31 @@ class HarnessTest(unittest.TestCase):
                     crate.write_bytes(crate.read_bytes() + damage)
                 result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], cwd=folder, env=ENV | {"RUNNER_TEMP": temp}, capture_output=True, timeout=60)
                 self.assertEqual(result.returncode != 0, code != 0, result.stderr)
+
+    def test_the_jobs_with_cargo_take_their_scripts_from_the_base_commit(self):
+        """A pull request that changes one of the three scripts is judged by the one it found. Only a file that the base commit lacks comes from the head commit."""
+        title = "      - name: Take the scripts of this job as the base commit has them\n"
+        steps = [part.split("        run: |\n")[1].split("      - name:")[0] for part in HARNESS.read_text(encoding="utf-8").split(title)[1:]]
+        self.assertEqual((len(steps), len(set(steps))), (2, 1))
+        names = ("check_allowlist.py", "log_text.py", "start_cargo.sh")
+        for missing in (None, *names):
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as temp:
+                repo = Repo(Path(root))
+                base = repo.build({"README.md": "x\n"} | {f".github/scripts/{name}": "base\n" for name in names if name != missing})
+                env = ENV | {"BASE": base, "HEAD": repo.build({f".github/scripts/{name}": "head\n" for name in names}), "RUNNER_TEMP": temp}
+                command = ["bash", "-e", "-o", "pipefail", "-c", textwrap.dedent(steps[0])]
+                subprocess.run(command, cwd=root, env=env, capture_output=True, check=True, timeout=60)
+                self.assertEqual({name: Path(temp, "scripts", name).read_text() for name in names}, {name: "head\n" if name == missing else "base\n" for name in names})
+                self.assertEqual(subprocess.run(command, cwd=root, env=env | {"BASE": "0" * 39 + "1"}, capture_output=True, timeout=60).returncode, 2)
+
+    def test_the_members_are_read_with_nothing_of_the_machine(self):
+        """A Cargo on the path, a Cargo home and a variable of the machine do not reach the question for the members (ADR 0054, amendment of 2026-12-30, item 9)."""
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "cargo").write_text("#!/bin/sh\nexit 9\n")
+            Path(folder, "cargo").chmod(0o755)
+            Path(folder, "config.toml").write_text("no settings file")
+            with unittest.mock.patch.dict(ENV, {"PATH": f"{folder}:{ENV['PATH']}", "CARGO_HOME": folder, "RUSTC_WRAPPER": "x", "RUSTUP_TOOLCHAIN": "x"}):
+                self.assertIn("kexat-types", {package["name"] for package in members_of_workspace(HARNESS.parents[2])})
 
     def test_the_package_check_refuses_a_package_from_elsewhere(self):
         """The step passes packages of the repository and of crates.io, and fails on any other source, a second spelling of crates.io included, and on every other table of a lock file."""

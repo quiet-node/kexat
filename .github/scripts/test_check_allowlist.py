@@ -25,7 +25,8 @@ def table(heading, *rows):
     more = ("Other licences in its files", "Brought in by") if heading == "Never built" else ()
     head = ("Package", "Version", "SHA-256", "Key or secret", "Reason", "Declared licence", *more)
     lines = [head, ["---"] * len(head), *((f"`{n}`", v, f"`{s}`", "no", "x", "MIT", *("x" for _ in more)) for n, v, s in rows)]
-    return f"## {heading}\n\n" + "".join(f"| {' | '.join(cells)} |\n" for cells in lines) + "\n"
+    head, line, *listed = (f"| {' | '.join(cells)} |\n" for cells in lines)
+    return f"## {heading}\n\n" + "".join((head, line.replace(" ", ""), *listed)) + "\n"
 
 
 GOOD = {
@@ -111,6 +112,15 @@ class Allowlist(unittest.TestCase):
         self.red(".cargo/config.toml", {".cargo/config.toml": WAIT + VENDOR.replace('"vendor"', '"other"')})
         for text in ('[toolchain]\npath = "x"\n', '[toolchain]\nchannel = "stable"\n', '[toolchain]\nchannel = "1.100.1"\npath = "x"\n', '[toolchain]\nchannel = "1.100.1"\n[other]\n'):
             self.red("rust-toolchain.toml", {"rust-toolchain.toml": text})
+        start = '[toolchain]\nchannel = "1.100.1"\n'
+        for key in ("components", "targets"):
+            for value in ('"clippy"', "true", "{}", "[1]", '["a", ["b"]]', '["../x"]', '["a b"]', '[""]', '["a\\n"]'):
+                with self.subTest(key=key, value=value):
+                    self.red("rust-toolchain.toml", {"rust-toolchain.toml": f"{start}{key} = {value}\n"})
+        for value in ('"other"', '"/tmp/x"', "[]", "1", '["minimal"]'):
+            self.red("rust-toolchain.toml", {"rust-toolchain.toml": f"{start}profile = {value}\n"})
+        for profile in ("minimal", "default", "complete"):
+            self.assertEqual(self.problems({"rust-toolchain.toml": f'{start}profile = "{profile}"\ncomponents = ["rust-src"]\ntargets = ["x86_64-apple-darwin", "wasm32-wasip1"]\n'}), [])
 
     def test_a_link_or_a_submodule_is_no_file(self):
         """A link brings in names that git does not list, here the settings file of an experiment. So does a submodule, which is one name to git and a folder on the disk."""
@@ -128,6 +138,8 @@ class Allowlist(unittest.TestCase):
         for name in ("fuzz/Cargo.toml", "crates/kexat-types/Cargo.toml"):
             for key in ("workspace = '../experiments/x'", "links = 'x'", "metabuild = ['x']"):
                 self.red(f"{name}: the key {key.split()[0]} is not one", {name: GOOD[name].replace("[package]\n", f"[package]\n{key}\n")})
+        for key in sorted(ca.MANIFEST_KEYS - ca.ROOT_KEYS):
+            self.red(f"Cargo.toml: the key {key} is not one", {"Cargo.toml": f"{key} = {'[]' if key in ('bin', 'test', 'bench', 'example') else '{}'}\n{GOOD['Cargo.toml']}"})
         self.red("third_party/a/Cargo.toml", {"third_party/a/Cargo.toml": "[workspace]\n"})
         self.red("crates/z/Cargo.lock", {"crates/z/Cargo.lock": ""})
         self.red("tools/cargo.toml", {"tools/cargo.toml": ""})
@@ -144,6 +156,8 @@ class Allowlist(unittest.TestCase):
             with self.subTest(members=members), self.assertRaises(ca.CheckError):
                 self.problems({name: GOOD[name].replace('["crates/kexat-types"]', members)})
         self.red(f"{name}: it takes code from experiments/x", {name: GOOD[name] + 'default-members = ["experiments/x"]\n'})
+        for key in ("members", "default-members"):
+            self.red("fuzz/Cargo.toml: it takes code from ../experiments/x", {"fuzz/Cargo.toml": GOOD["fuzz/Cargo.toml"].replace("[workspace]\n", f'[workspace]\n{key} = ["../experiments/x"]\n')})
         for path in ("../../experiments/x/a.rs", "src/../../a.rs", "/tmp/a.rs"):
             for text in (f"[lib]\npath = '{path}'\n", *(f"[[{kind}]]\nname = 'a'\npath = '{path}'\n" for kind in ("bin", "test", "bench", "example"))):
                 with self.subTest(text=text):
@@ -162,11 +176,15 @@ class Allowlist(unittest.TestCase):
         self.red("zeroize 1.8.2", {"Cargo.lock": lock.replace("1.8.1", "1.8.2")})
         self.red("libfuzzer-sys 0.4.10", {"Cargo.lock": lock + package("libfuzzer-sys", "0.4.10")})
         self.red("copied 1.0.0", {"Cargo.lock": lock + '[[package]]\nname = "copied"\nversion = "1.0.0"\n'})
+        self.red("Cargo.lock: kexat-fuzz 0.0.0", {"Cargo.lock": lock + '[[package]]\nname = "kexat-fuzz"\nversion = "0.0.0"\n'})
         for source in ("git+https://example.org/x#1", "registry+https://example.org/index"):
             self.red("zeroize 1.8.1", {"Cargo.lock": lock.replace(CRATES, source, 1)})
 
     def test_licences(self):
         self.red("zeroize 1.8.1", {"vendor/zeroize/Cargo.toml": GOOD["vendor/zeroize/Cargo.toml"].replace("MIT", "GPL-3.0-only")})
+        only_test = "vendor/libfuzzer-sys/Cargo.toml"
+        self.red("libfuzzer-sys 0.4.10: its copy", {only_test: GOOD[only_test].replace("MIT", "GPL-3.0-only")})
+        self.red("libfuzzer-sys 0.4.10: its copy", {only_test: None})
         name = "vendor/wasm-x/Cargo.toml"
         self.red("wasm-x 0.1.0", {name: GOOD[name].replace("MIT", "GPL-3.0-only")})
         self.red("wasm-x 0.1.0", {name: GOOD[name].replace('license = "MIT"\n', "")})
@@ -190,6 +208,8 @@ class Allowlist(unittest.TestCase):
                 self.problems({"Cargo.lock": text})
         with self.assertRaises(ca.CheckError):
             self.build("a v1.0.0\n", {"Cargo.lock": hidden})
+        with self.assertRaises(ca.CheckError):
+            self.build("a v1.0.0\n", {"Cargo.lock": None})
 
     def test_a_value_of_the_wrong_kind_stops_the_check(self):
         """The error names the file."""
@@ -246,6 +266,8 @@ class Allowlist(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             files = {name: GOOD[name] for name in ("Cargo.lock", "fuzz/Cargo.lock", "third_party/ALLOWLIST.md")} | (changes or {})
             for name, text in files.items():
+                if text is None:
+                    continue
                 path = Path(folder, name)
                 path.parent.mkdir(exist_ok=True)
                 path.write_text(text)
@@ -266,13 +288,48 @@ class Allowlist(unittest.TestCase):
             for lock in ("Cargo.lock", "fuzz/Cargo.lock"):
                 with self.subTest(name=name, lock=lock):
                     self.assertEqual(self.build("a v1.0.0\n", {lock: GOOD[lock] + package(name, version, checksum=checksum)}), [])
-                    for other in (package(name, version), package(name, "9.9.9", checksum=checksum), package(name, "9.9.9")):
+                    for other in (package(name, version), package(name, "9.9.9", checksum=checksum), package(name, "9.9.9"), f'[[package]]\nname = "{name}"\nversion = "9.9.9"\n'):
                         found = self.build("a v1.0.0\n", {lock: GOOD[lock] + other})
                         self.assertEqual(len(found), 1)
                         self.assertIn(f"{lock}: {name} ", found[0])
         never = {"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("| `wasm-x` | 0.1.0 |", f"| `sqlcipher-src` | 422.0.0 | `{SUM}` | no | x | MIT | x | x |\n| `wasm-x` | 0.1.0 |")}
         self.assertEqual(self.build("a v1.0.0\n", never | {"Cargo.lock": GOOD["Cargo.lock"] + package("sqlcipher-src", "422.0.0")}), [])
         self.assertEqual(len(self.build("a v1.0.0\n", never | {"Cargo.lock": GOOD["Cargo.lock"] + package("sqlcipher-src", "422.0.0", checksum="b" * 64)})), 1)
+
+    def test_a_list_is_a_heading_and_its_table_and_nothing_else(self):
+        """What a reader of the page does not see as a row counts for nothing and is reported, in both uses of the lists."""
+        name, text = "third_party/ALLOWLIST.md", GOOD["third_party/ALLOWLIST.md"]
+        row = f"| `syn` | 2.0.1 | `{SUM}` | no | x | MIT |\n"
+        first = text.index("| `zeroize`")
+        head, line = text[:first].split("\n\n")[1].splitlines()
+        cases = {
+            "a comment before the row": text[:first] + f"<!--\n{row}-->\n" + text[first:],
+            "a comment after the table": text.replace("\n\n## Never", f"\n\n<!--\n{row}-->\n\n## Never"),
+            "a comment around every list": f"<!--\n{text}-->\n",
+            "a comment around every list, open": f"<!--\n{text}",
+            "a tag": text.replace("| no | x |", "| no | <details> |", 1),
+            "a code fence": text.replace("\n\n## Never", f"\n\n```\n{row}```\n\n## Never"),
+            "another code fence": f"~~~\n{text}",
+            "an indented row": text[:first] + "    " + row + text[first:],
+            "a row without its bars": text[:first] + row.strip("| \n") + "\n" + text[first:],
+            "a row after an empty line": text.replace("\n\n## Never", f"\n\n{row}\n## Never"),
+            "words after the table": text.replace("\n\n## Never", "\n\nWords.\n\n## Never"),
+            "words before the table": text.replace(head, f"Words.\n\n{head}", 1),
+            "no line under the names": text.replace(f"{head}\n{line}\n", f"{head}\n", 1),
+            "names in another order": text.replace("| Package | Version |", "| Version | Package |", 1),
+            "a list of another name": text + "## Others\n",
+            "a list twice": text + table("Product", ("syn", "2.0.1", SUM)),
+            "a list twice, once with a blank": text + table("Product", ("syn", "2.0.1", SUM)).replace("Product", "Product "),
+            "a heading below": text.replace("\n\n## Never", "\n\n### More\n\n## Never"),
+            "a character that does not print": text.replace("| no | x |", "| no | x\u200b |", 1),
+            "a return": text.replace("| no | x |", "| no | x\r |", 1),
+        }
+        for case, changed in cases.items():
+            with self.subTest(case):
+                self.assertNotEqual(changed, text)
+                self.red(name, {name: changed})
+                self.assertTrue(any(name in line for line in self.build("a v1.0.0\n", {name: changed})))
+        self.assertEqual(self.problems({name: "# Words\n\nMore words, with `code`.\n\n" + text}), [])
 
     def test_lists(self):
         name, row = "third_party/ALLOWLIST.md", f"| `zeroize` | 1.8.1 | `{SUM}` | no | x | MIT |\n"
