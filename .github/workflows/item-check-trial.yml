@@ -15,4 +15,4 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install "$NIGHTLY" --no-self-update --profile minimal --component rustc-dev,llvm-tools --target aarch64-apple-darwin
-      - run: bash .github/item-check/try.sh
+      - run: bash .github/item-check/proof.sh
