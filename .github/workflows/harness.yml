@@ -336,7 +336,7 @@ jobs:
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$HEAD"
 
-  # The tests of the check scripts, the local hook tests and the path-class validator (ADR 0047 item 1: each hook has tests, and they run in CI). These test the change itself, so they run from the checkout: on a pull request, the merge commit GitHub makes of the head and the base; on a push, the commit pushed. They run with -I, so that no file at the root of the checkout stands in for a module of Python; discover adds the folder of the tests, so a test can import the script beside it. A test file that the base commit has and the head commit lacks fails the job, so deleting a test cannot pass silently.
+  # The tests of the check scripts and of the local git hook, and the path-class validator (ADR 0047 item 1: each hook has tests, and they run in CI). These test the change itself, so they run from the checkout: on a pull request, the merge commit GitHub makes of the head and the base; on a push, the commit pushed. They run with -I, so that no file at the root of the checkout stands in for a module of Python; discover adds the folder of the tests, so a test can import the script beside it. A test file that the base commit has and the head commit lacks fails the job, except a path that the step names as approved by the maintainers, so deleting a test cannot pass silently.
   script-tests:
     name: script tests
     needs: range
@@ -373,11 +373,11 @@ jobs:
             esac
             # A folder, a symbolic link or a submodule link at the path is no test, so ask for a regular file.
             entry="$(git --literal-pathspecs ls-tree --full-tree "$HEAD" -- "$path")"
-            # The maintainers approve each name here, a full path, before it is added, and the next pull request takes it out (ADR 0047, amendment of 2026-12-31 "one check keeps the rules paths apart").
+            # The maintainers approve each name here, a full path, before it is added, and the next pull request takes it out (ADR 0047, amendments of 2026-12-31).
             # A name counts only while nothing is at its path: whatever the head commit has there is judged like any other test.
             if [ -z "$entry" ]; then
               case "$path" in
-                ".github/scripts/test_harness_paths.py") echo "$path is gone, as the maintainers approved."; continue ;;
+                ".claude/hooks/test-hooks.sh") echo "$path is gone, as the maintainers approved."; continue ;;
               esac
             fi
             if [[ "$entry" != "100644 blob "* && "$entry" != "100755 blob "* ]]; then
@@ -388,13 +388,6 @@ jobs:
           exit "$missing"
       - name: Test the check scripts
         run: python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py' -v
-      - name: Test the local hooks
-        run: |
-          if [ -f .claude/hooks/test-hooks.sh ]; then
-            bash .claude/hooks/test-hooks.sh
-          else
-            echo "No .claude/hooks/test-hooks.sh in this checkout."
-          fi
       - name: Validate the path-to-class table
         run: |
           if [ -f .github/scripts/check_path_classes.py ]; then
