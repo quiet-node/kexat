@@ -544,6 +544,22 @@ ROOT_SETTINGS = (
         "profile": None,
     },
 )
+# The one crate that may hold `unsafe` code (AGENTS.md section 7.1).
+UNSAFE_CRATE = "crates/kexat-sys/Cargo.toml"
+
+
+def wrong_lints(tables, root):
+    """Return each manifest whose [lints] table is not the one it must have; root holds the levels of the workspace.
+
+    Cargo lets a member take the levels of the workspace only as they are, so the crate with `unsafe` code states them all, with its
+    three differences. The levels refuse an `unsafe` block without a comment that says why it is sound, or with more than one operation.
+    They do not refuse one attribute that allows `unsafe` code in the whole crate or in a module: that is left to review.
+    """
+    unsafe_lints = root | {
+        "rust": root["rust"] | {"unsafe_code": "deny"},
+        "clippy": root["clippy"] | {"undocumented_unsafe_blocks": "forbid", "multiple_unsafe_ops_per_block": "forbid"},
+    }
+    return [manifest for manifest, lints in tables.items() if lints != (unsafe_lints if manifest == UNSAFE_CRATE else {"workspace": True})]
 
 
 def root_settings(text):
@@ -1189,12 +1205,37 @@ class HarnessTest(unittest.TestCase):
                 self.assertEqual(result.returncode, code, result.stderr)
 
     def test_every_workspace_member_takes_the_workspace_lints(self):
-        """A package that does not inherit the levels of the root manifest would be linted without them."""
+        """A package that does not inherit the levels of the root manifest would be linted without them. One crate has a table of its own."""
         tables = lints_of_packages(HARNESS.parents[2])
         self.assertIn("crates/kexat-types/Cargo.toml", tables)
-        for manifest, lints in tables.items():
-            with self.subTest(manifest):
-                self.assertEqual(lints, {"workspace": True})
+        root = tomllib.loads(HARNESS.parents[2].joinpath("Cargo.toml").read_text(encoding="utf-8"))["workspace"]["lints"]
+        self.assertEqual(wrong_lints(tables, root), [])
+
+    def test_only_the_crate_with_unsafe_code_has_lints_of_its_own(self):
+        """It takes every level of the workspace, a later one included, and differs in three lints only."""
+        root = {"rust": {"unsafe_code": "forbid", "a": "deny"}, "clippy": {"b": "deny"}, "rustdoc": {"c": "deny"}}
+        clippy = {"b": "deny", "undocumented_unsafe_blocks": "forbid", "multiple_unsafe_ops_per_block": "forbid"}
+        exact = root | {"rust": {"unsafe_code": "deny", "a": "deny"}, "clippy": clippy}
+        crate, other = "crates/kexat-sys/Cargo.toml", "crates/kexat-types/Cargo.toml"
+        self.assertEqual(wrong_lints({crate: exact, other: {"workspace": True}}, root), [])
+        for manifest, lints in (
+            (other, exact),
+            ("crates/a/crates/kexat-sys/Cargo.toml", exact),
+            *((name, None) for name in (crate, other)),
+            (crate, {"workspace": True}),
+            (crate, root),
+            *((crate, exact | {"rust": rust}) for rust in ({"unsafe_code": "warn", "a": "deny"}, {"unsafe_code": "allow", "a": "deny"}, {"a": "deny"}, {"unsafe_code": "deny"}, exact["rust"] | {"d": "allow"})),
+            *((crate, exact | {"clippy": {name: level for name, level in clippy.items() if name != left_out}}) for left_out in clippy),
+            *((crate, exact | {"clippy": clippy | {name: "warn"}}) for name in (*clippy, "d")),
+            (crate, {name: table for name, table in exact.items() if name != "rustdoc"}),
+            (crate, exact | {"e": {"f": "allow"}}),
+            (crate, exact | {"workspace": True}),
+            (crate, exact | {"rustdoc": {"c": "warn"}}),
+            (crate, exact | {"rustdoc": {"c": "deny", "d": "allow"}}),
+            (other, {"workspace": True, "e": {"f": "allow"}}),
+        ):
+            with self.subTest(manifest=manifest, lints=lints):
+                self.assertEqual(wrong_lints({manifest: lints}, root), [manifest])
 
     def test_a_path_dependency_is_read_for_its_lints(self):
         """A package that only a path dependency brings into the workspace is a member, wherever it sits."""
