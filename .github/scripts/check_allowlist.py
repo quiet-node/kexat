@@ -62,6 +62,8 @@ MAY_NAME = {
 }
 # The crate for tests only. No other crate names it.
 TESTS_ONLY = "kexat-known-answers"
+# The files that this crate consists of (ADR 0045, amendment of 2026-12-31, item 5). An example or a benchmark would be a program that gets its packages.
+TESTS_ONLY_FILE = re.compile(r"Cargo\.toml|src/lib\.rs|tests/known_answers/[a-z0-9_]+\.rs")
 OWN_NAME = re.compile(r"kexatd?|kexat-[a-z0-9-]+")
 TREE_LINE = re.compile(r"([A-Za-z0-9_-]+) v([0-9][0-9A-Za-z.+-]*)(?: \(.*\))* \[([A-Za-z0-9_.+,-]*)\](?: \(\*\))?")
 
@@ -291,6 +293,9 @@ def check(root, tracked):
     found = [*check_names(root, tracked, manifests)]
     for name in sorted(manifests):
         found += [*check_manifest(root, name, own.values()), *check_package_names(root, name, own)]
+    if TESTS_ONLY in own:
+        folder = f"{own[TESTS_ONLY]}/"
+        found += [f"{name}: {TESTS_ONLY} has only its manifest, its library file and its one test" for name in tracked if name.startswith(folder) and not TESTS_ONLY_FILE.fullmatch(name.removeprefix(folder))]
     if toml(root, SETTINGS) not in (WAITING_TIME, WAITING_TIME | VENDORED):
         found.append(f"{SETTINGS}: it holds more or less than the waiting time and the source replacement of ADR 0013")
     toolchain = toml(root, TOOLCHAIN)

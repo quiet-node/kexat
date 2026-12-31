@@ -224,6 +224,11 @@ class Allowlist(unittest.TestCase):
         tests, name = "crates/kexat-known-answers", "crates/kexat-types/Cargo.toml"
         with_tests = {top: GOOD[top].replace("]\nexclude", f', "{tests}"]\nexclude'), f"{tests}/Cargo.toml": '[package]\nname = "kexat-known-answers"\n'}
         self.assertEqual(self.problems(with_tests), [])
+        parts = {f"{tests}/{file}": "" for file in ("src/lib.rs", "tests/known_answers/main.rs", "tests/known_answers/json.rs")}
+        self.assertEqual(self.problems(with_tests | parts), [])
+        for file in ("examples/seal.rs", "benches/seal.rs", "src/main.rs", "src/bin/seal.rs", "src/seal.rs", "build.rs", "tests/seal.rs", "tests/known_answers/a/b.rs"):
+            with self.subTest(file=file):
+                self.red(f"{tests}/{file}: kexat-known-answers has only", with_tests | {f"{tests}/{file}": ""})
         for kind in ("dependencies", "dev-dependencies", "build-dependencies"):
             text = GOOD[name].replace("[dependencies]\n", f'[{kind}]\nk = {{ package = "kexat-known-answers", path = "../kexat-known-answers" }}\n')
             self.red(f"{name}: kexat-types may not name kexat-known-answers under {kind}", with_tests | {name: text})
