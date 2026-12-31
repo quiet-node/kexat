@@ -12,7 +12,7 @@
 #
 # The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047, item 7 with its amendment of 2026-12-31). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. The jobs packages and rust take check_allowlist.py, log_text.py and start_cargo.sh at their start, each file by the first rule. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
 #
-# Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25), and by the jobs script-tests, packages and rust, which let rustup fetch the pinned toolchain where the image does not hold it (ADR 0054 section 2); by ADR 0054, amendment of 2026-12-30, the package check, packages also fetches its two tools, the packages of the lockfiles and the list of security notices, and rust the published packages to compare with; and the job seal-check downloads one Ubuntu package by its SHA-256 (ADR 0054, amendments of 2026-12-31); untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
+# Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs script-tests, packages and rust, which let rustup fetch the pinned toolchain where the image does not hold it (ADR 0054 section 2); by ADR 0054, amendment of 2026-12-30, the package check, packages also fetches its two tools, the packages of the lockfiles and the list of security notices, and rust the published packages to compare with; and the job seal-check downloads one Ubuntu package by its SHA-256 (ADR 0054, amendments of 2026-12-31); untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
 #
 # Local test command: python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py'
 name: Harness
@@ -368,7 +368,7 @@ jobs:
           missing=0
           while IFS= read -r -d '' path; do
             case "$path" in
-              .claude/hooks/test-hooks.sh | .github/scripts/check_path_classes.py | .github/scripts/test_*.py) ;;
+              .github/scripts/check_path_classes.py | .github/scripts/test_*.py) ;;
               *) continue ;;
             esac
             # A folder, a symbolic link or a submodule link at the path is no test, so ask for a regular file.
@@ -377,14 +377,14 @@ jobs:
             # A name counts only while nothing is at its path: whatever the head commit has there is judged like any other test.
             if [ -z "$entry" ]; then
               case "$path" in
-                ".claude/hooks/test-hooks.sh") echo "$path is gone, as the maintainers approved."; continue ;;
+                ".github/scripts/test_check_static_libraries.py" | ".github/scripts/test_experiment_crates.py" | ".github/scripts/test_run_experiment_crates.py") echo "$path is gone, as the maintainers approved."; continue ;;
               esac
             fi
             if [[ "$entry" != "100644 blob "* && "$entry" != "100755 blob "* ]]; then
               echo "::error::$path exists at the base commit but is not a regular file at the head commit. Deleting a test needs maintainer approval (ADR 0047 item 6 and its amendment 'merges by the CTO session'). A branch that is older than the test gets this too: take the base branch in."
               missing=1
             fi
-          done < <(git ls-tree -r -z --name-only "$BASE" -- .claude/hooks .github/scripts)
+          done < <(git ls-tree -r -z --name-only "$BASE" -- .github/scripts)
           exit "$missing"
       - name: Install the pinned toolchain, which the tests ask for the members of the workspace
         run: rustup toolchain install --profile minimal --no-self-update
@@ -425,104 +425,6 @@ jobs:
               sys.exit(1)'
       - name: Test the experiment scripts
         run: python3 -I .github/scripts/run_experiment_tests.py "$BASE"
-
-  # The job for the F2/S-6 and SA/S-12 experiment crates (ADR 0054, amendment of 2026-12-25). It decides for the two workspaces whether an entry in .github/experiment-crates.toml of main admits the lock file, prints the result, and fetches, builds and tests an admitted workspace for the Linux target as the record of its reading says. The first checkout notes the commit that main has when the job starts: on a push run the second one sets its main back to the pushed commit. The scripts run as the base tip has them.
-  experiment-crates:
-    name: experiment-crates
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    outputs:
-      admitted: ${{ steps.check.outputs.admitted }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: refs/heads/main
-      - name: Note the commit of main
-        id: main
-        run: |
-          commit="$(git rev-parse --verify HEAD)"
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Assert the python3 version
-        run: |
-          python3 -I -c 'import os, re, sys
-          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
-          if expected is None:
-              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
-              sys.exit(1)
-          major, minor = int(expected[1]), int(expected[2])
-          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
-          if sys.version_info[:2] < (major, minor):
-              print("::error::python3 is older than the minimum the harness scripts need.")
-              sys.exit(1)'
-      - name: Check the experiment crates
-        id: check
-        env:
-          MAIN: ${{ steps.main.outputs.commit }}
-          BASE: ${{ needs.range.outputs.base }}
-          HEAD: ${{ needs.range.outputs.head }}
-          SCRIPT: .github/scripts/run_experiment_crates.py
-          TARGET: x86_64-unknown-linux-gnu
-        run: |
-          git cat-file -e "$BASE^{commit}"
-          from="$BASE"
-          git cat-file -e "$BASE:$SCRIPT" 2>/dev/null || from="$HEAD"
-          echo "Running $SCRIPT as the commit $from has it. The base commit is $BASE; the head commit's copy runs only when the base has none (first introduction)."
-          git worktree add --quiet --detach "$RUNNER_TEMP/source" "$from"
-          python3 -I "$RUNNER_TEMP/source/$SCRIPT" build "$MAIN" "$BASE" "$HEAD"
-
-  # The same decision and build for the macOS target. The job reads main itself, so that a repeated run of this job alone sees the entries of today, and it runs also when the job above has failed. `runs-on` picks `macos-26` when the output `admitted` of the job above is `true`, and `ubuntu-24.04` in every other case, because a job can wait many minutes for a macOS runner. On Linux the script can print its decision for this target but cannot build for it: if its own reading of the entries lets a folder through there, it stops with an error before the first command.
-  experiment-crates-macos:
-    name: experiment-crates-macos
-    if: ${{ !cancelled() }}
-    needs: [range, experiment-crates]
-    runs-on: ${{ needs.experiment-crates.outputs.admitted == 'true' && 'macos-26' || 'ubuntu-24.04' }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: refs/heads/main
-      - name: Note the commit of main
-        id: main
-        run: |
-          commit="$(git rev-parse --verify HEAD)"
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Assert the python3 version
-        run: |
-          python3 -I -c 'import os, re, sys
-          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
-          if expected is None:
-              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
-              sys.exit(1)
-          major, minor = int(expected[1]), int(expected[2])
-          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
-          if sys.version_info[:2] < (major, minor):
-              print("::error::python3 is older than the minimum the harness scripts need.")
-              sys.exit(1)'
-      - name: Check the experiment crates
-        env:
-          MAIN: ${{ steps.main.outputs.commit }}
-          BASE: ${{ needs.range.outputs.base }}
-          HEAD: ${{ needs.range.outputs.head }}
-          SCRIPT: .github/scripts/run_experiment_crates.py
-          TARGET: aarch64-apple-darwin
-        run: |
-          git cat-file -e "$BASE^{commit}"
-          from="$BASE"
-          git cat-file -e "$BASE:$SCRIPT" 2>/dev/null || from="$HEAD"
-          echo "Running $SCRIPT as the commit $from has it. The base commit is $BASE; the head commit's copy runs only when the base has none (first introduction)."
-          git worktree add --quiet --detach "$RUNNER_TEMP/source" "$from"
-          python3 -I "$RUNNER_TEMP/source/$SCRIPT" build "$MAIN" "$BASE" "$HEAD"
 
   # The package check (ADR 0054, amendment of 2026-12-30): both tools, for both workspaces, before any job that compiles an outside package. No secret, no cache, no artifact.
   packages:
@@ -767,7 +669,7 @@ jobs:
   required:
     name: required
     if: always()
-    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust, seal-check]
+    needs: [range, checks, script-tests, experiment-tests, packages, rust, seal-check]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -776,4 +678,4 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 9 and all(. == "success")' <<< "$RESULTS"
+          jq -e 'length == 7 and all(. == "success")' <<< "$RESULTS"

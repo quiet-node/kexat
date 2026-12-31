@@ -21,7 +21,7 @@ from pathlib import Path
 CHECK = Path(__file__).resolve().with_name("check_workflows.py")
 HARNESS = Path(__file__).resolve().parents[1] / "workflows" / "harness.yml"
 START_CARGO = Path(__file__).resolve().parent / "start_cargo.sh"
-LOCK_FILE = HARNESS.with_name("experiment-lockfile.yml")
+
 REF = "".join("0123456789abcdef"[i % 16] for i in range(7, 47))
 OTHER_REF = "".join("0123456789abcdef"[i % 16] for i in range(3, 43))
 CALLER_PATH = ".github/workflows/keel-pr-check.yml"
@@ -71,109 +71,7 @@ EXPERIMENT_JOB = """\
               sys.exit(1)'
       - name: Test the experiment scripts
         run: python3 -I .github/scripts/run_experiment_tests.py "$BASE\""""
-LOCK_FILE_WORKFLOW = """\
-name: Experiment lock file
-
-on:
-  workflow_dispatch:
-    inputs:
-      workspace:
-        description: Folder of the workspace
-        required: true
-        type: choice
-        options:
-          - experiments/F2-S-6
-          - experiments/SA-S-12
-      updates:
-        description: Versions to set after the lock file is made, from the tables of ADR 0044, as name@current=new with spaces between them
-        required: false
-        type: string
-
-permissions:
-  contents: read
-
-defaults:
-  run:
-    shell: bash
-
-jobs:
-  lock-file:
-    name: lock-file
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@PIN
-        with:
-          persist-credentials: false
-          ref: refs/heads/main
-      - name: Copy the script as main has it
-        run: |
-          echo "Running the script as main has it: $(git rev-parse --verify HEAD)"
-          git worktree add --quiet --detach "$RUNNER_TEMP/source" HEAD
-      - uses: actions/checkout@PIN
-        with:
-          persist-credentials: false
-      - name: Assert the python3 version
-        run: python3 -I -c 'import sys; print("python3", sys.version); sys.exit(sys.version_info < (3, 11))'
-      - name: Write the lock file to the log
-        env:
-          WORKSPACE: ${{ inputs.workspace }}
-          UPDATES: ${{ inputs.updates }}
-        run: python3 -I "$RUNNER_TEMP/source/.github/scripts/run_experiment_crates.py" lock
-"""
 FIRST_STEPS = EXPERIMENT_JOB.partition("    steps:\n")[2].partition("      - name: Test the experiment scripts\n")[0]
-CRATES_RUN = """\
-        run: |
-          git cat-file -e "$BASE^{commit}"
-          from="$BASE"
-          git cat-file -e "$BASE:$SCRIPT" 2>/dev/null || from="$HEAD"
-          echo "Running $SCRIPT as the commit $from has it. The base commit is $BASE; the head commit's copy runs only when the base has none (first introduction)."
-          git worktree add --quiet --detach "$RUNNER_TEMP/source" "$from"
-          python3 -I "$RUNNER_TEMP/source/$SCRIPT" build "$MAIN" "$BASE" "$HEAD\""""
-MAIN_STEPS = f"""\
-{FIRST_STEPS.partition("          fetch-depth: 0")[0]}\
-          ref: refs/heads/main
-      - name: Note the commit of main
-        id: main
-        run: |
-          commit="$(git rev-parse --verify HEAD)"
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
-"""
-CRATES_JOB = f"""\
-    name: experiment-crates
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    outputs:
-      admitted: ${{{{ steps.check.outputs.admitted }}}}
-    steps:
-{MAIN_STEPS}{FIRST_STEPS}\
-      - name: Check the experiment crates
-        id: check
-        env:
-          MAIN: ${{{{ steps.main.outputs.commit }}}}
-          BASE: ${{{{ needs.range.outputs.base }}}}
-          HEAD: ${{{{ needs.range.outputs.head }}}}
-          SCRIPT: .github/scripts/run_experiment_crates.py
-          TARGET: x86_64-unknown-linux-gnu
-{CRATES_RUN}"""
-MACOS_JOB = f"""\
-    name: experiment-crates-macos
-    if: ${{{{ !cancelled() }}}}
-    needs: [range, experiment-crates]
-    runs-on: ${{{{ needs.experiment-crates.outputs.admitted == 'true' && 'macos-26' || 'ubuntu-24.04' }}}}
-    timeout-minutes: 30
-    steps:
-{MAIN_STEPS}{FIRST_STEPS}\
-      - name: Check the experiment crates
-        env:
-          MAIN: ${{{{ steps.main.outputs.commit }}}}
-          BASE: ${{{{ needs.range.outputs.base }}}}
-          HEAD: ${{{{ needs.range.outputs.head }}}}
-          SCRIPT: .github/scripts/run_experiment_crates.py
-          TARGET: aarch64-apple-darwin
-{CRATES_RUN}"""
-
 DOCUMENTS_STEP = """\
         id: docs
         env:
@@ -483,7 +381,7 @@ SEAL_JOB = (
 REQUIRED_JOB = """\
     name: required
     if: always()
-    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust, seal-check]
+    needs: [range, checks, script-tests, experiment-tests, packages, rust, seal-check]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -492,7 +390,7 @@ REQUIRED_JOB = """\
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 9 and all(. == "success")' <<< "$RESULTS\""""
+          jq -e 'length == 7 and all(. == "success")' <<< "$RESULTS\""""
 
 ENV = hermetic_env()
 
@@ -868,7 +766,7 @@ class HarnessTest(unittest.TestCase):
         lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
         head, jobs = lines.split("\njobs:\n")
         self.assertEqual(head, EXPERIMENT_HEAD)
-        for name, expected in (("experiment-tests", EXPERIMENT_JOB), ("experiment-crates", CRATES_JOB), ("experiment-crates-macos", MACOS_JOB)):
+        for name, expected in (("experiment-tests", EXPERIMENT_JOB),):
             job = re.split(r"\n  (?=[^\s#])", jobs.split(f"\n  {name}:\n")[1])[0]
             job = re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job)
             with self.subTest(name):
@@ -1051,22 +949,24 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual(step, "        run: python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py' -v\n")
 
     def test_a_test_goes_only_by_its_approved_name(self):
-        """The step passes when the named file is gone, and fails when another test is, or when the name holds something that is no file."""
+        """The step passes when the named files are gone, and fails when another test is, or when a name holds something that is no file."""
         text = HARNESS.read_text(encoding="utf-8")
         step = text.split("      - name: Fail when a test the base commit has is missing\n")[1].split("      - name: ")[0]
         script = textwrap.dedent(step.split("        run: |\n")[1])
-        named = ".claude/hooks/test-hooks.sh"
+        names = tuple(f".github/scripts/test_{name}.py" for name in ("check_static_libraries", "experiment_crates", "run_experiment_crates"))
+        named, listed = names[1], " | ".join(f'"{name}"' for name in names)
         approved = script.split('  if [ -z "$entry" ]; then\n')[1].split("  fi\n")[0]
-        self.assertEqual(approved, f'    case "$path" in\n      "{named}") echo "$path is gone, as the maintainers approved."; continue ;;\n    esac\n')
+        self.assertEqual(approved, f'    case "$path" in\n      {listed}) echo "$path is gone, as the maintainers approved."; continue ;;\n    esac\n')
         others = (".github/scripts/test_a.py", ".github/scripts/check_path_classes.py")
-        tests = dict.fromkeys((named, *others), "x\n")
+        tests = dict.fromkeys((*names, *others), "x\n")
         without = {path: data for path, data in tests.items() if path != named}
         with tempfile.TemporaryDirectory() as folder:
             repo = Repo(folder)
             base = repo.build(tests)
             for name, files, passes in (
                 ("nothing gone", tests, True),
-                ("the named file gone", without, True),
+                *((f"{name} gone", {path: data for path, data in tests.items() if path != name}, True) for name in names),
+                ("every named file gone", dict.fromkeys(others, "x\n"), True),
                 ("the named file is a symbolic link", {**tests, named: ("symlink", "test_a.py")}, False),
                 ("the named file is a folder", {**without, named + "/a": "x\n"}, False),
                 *((f"{other} gone", {path: data for path, data in tests.items() if path != other}, False) for other in others),
@@ -1243,11 +1143,6 @@ class HarnessTest(unittest.TestCase):
             {f"allow-{call}-in-tests": True for call in ("unwrap", "expect", "panic", "indexing-slicing")},
         )
 
-    def test_the_lock_file_workflow_holds_these_lines_alone(self):
-        comment, _, lines = LOCK_FILE.read_text(encoding="utf-8").partition("\n")
-        self.assertRegex(comment, "^# [ -~]+$")
-        self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", lines), LOCK_FILE_WORKFLOW)
-
     def test_a_job_that_takes_a_script_from_a_commit_takes_the_shared_module_too(self):
         text = HARNESS.read_text(encoding="utf-8")
         steps = re.findall(r"(?m)^          SCRIPT: (\S+)\n        run: \|\n((?:          [ -~]*\n)+)", text)
@@ -1286,11 +1181,11 @@ class HarnessTest(unittest.TestCase):
                         self.assertEqual(result.returncode, 0, output)
                         self.assertEqual(output.splitlines()[-1], expected, output)
 
-    def test_both_workflows_use_the_same_pinned_checkout_and_no_other_action(self):
+    def test_the_harness_uses_the_same_pinned_checkout_and_no_other_action(self):
         # Outside the scripts every line is a comment or a plain key, so no quoted or escaped key can hide an action.
         for line in re.sub(r"(?m)(?<=\n        run: \|\n)(?:(?: {10}[ -~]*)?\n)+|^ *#[ -~]*\n|^\n", "", HARNESS.read_text(encoding="utf-8").split("\njobs:\n")[1]).splitlines():
             self.assertRegex(line, r"\A *(?:- )?[A-Za-z][A-Za-z0-9_-]*:(?: \|| [A-Za-z0-9$.][ -~]*| \[[A-Za-z0-9_, -]*\])?\Z")
-        actions = re.findall(r"(?m)^(?! *#).*\buses\b.*$", HARNESS.read_text(encoding="utf-8") + LOCK_FILE.read_text(encoding="utf-8"))
+        actions = re.findall(r"(?m)^(?! *#).*\buses\b.*$", HARNESS.read_text(encoding="utf-8"))
         self.assertEqual(len(set(actions)), 1, actions)
 
     def test_a_comment_at_the_job_of_the_experiment_code_says_that_no_rust_test_runs(self):

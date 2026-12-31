@@ -4,7 +4,7 @@
 # It catches mistakes and proves nothing: `git push --no-verify` skips it, and CI runs the same checks on every pull request.
 set -euo pipefail
 umask 077
-# A ref name can hold any bytes, and only this locale takes them all.
+# A ref name need not be valid UTF-8, and only this locale reads every one.
 export LC_ALL=C
 # A push sends the commits as they are, also where `git replace` shows other ones in this clone.
 export GIT_NO_REPLACE_OBJECTS=1

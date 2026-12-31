@@ -77,7 +77,7 @@ cargo vendor --locked <folder>/vendor
 diff -r --no-dereference <folder>/vendor vendor
 ```
 
-Harness checks (ADR 0047): tests of the CI check scripts (need `cargo`); CODEOWNERS and path-to-class consistency. The review-record check is not built. The script and Python tests of the code under `experiments/` have no local command: `.github/scripts/run_experiment_tests.py` finds them and runs them in CI, except the tests of macOS scripts that its list `NOT_RUN` names; it refuses every machine other than a GitHub-hosted runner (PD-152), and it runs no Rust test. The Rust tests of the F2/S-6 and SA/S-12 crates have no local command either: `.github/scripts/run_experiment_crates.py` fetches, builds and runs them in CI, only for a workspace whose lock file and record of the reading an entry in `.github/experiment-crates.toml` on `main` admits (ADR 0054, amendment of 2026-12-25). A green run is no spike result, no checked test vector and no evidence for the cryptography gate. The review of a new or changed test there checks every condition of the ADR 0042 amendment of 2026-12-25.
+Harness checks (ADR 0047): tests of the CI check scripts (need `cargo`); CODEOWNERS and path-to-class consistency. The review-record check is not built. The script and Python tests of the code under `experiments/` have no local command: `.github/scripts/run_experiment_tests.py` finds them and runs them in CI, except the tests of macOS scripts that its list `NOT_RUN` names; it refuses every machine other than a GitHub-hosted runner (PD-152), and it runs no Rust test. CI builds no outside crate for the experiments F2/S-6 and SA/S-12, and no hosted build of them is admitted (ADR 0054, amendment of 2026-12-31). A green run is no spike result, no checked test vector and no evidence for the cryptography gate. The review of a new or changed test there checks every condition of the ADR 0042 amendment of 2026-12-25.
 
 ```bash
 python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py'
@@ -90,6 +90,8 @@ Local git hook (ADR 0047, amendment of 2026-12-31): `.claude/hooks/pre-push` run
 hooks="$(git rev-parse --path-format=absolute --git-common-dir)/hooks"
 mkdir -p "$hooks" && cp .claude/hooks/pre-push "$hooks/" && git config core.hooksPath "$hooks"
 ```
+
+The setting of the clone replaces a global `core.hooksPath` there: a hook of your own in the global folder no longer runs in this clone, unless you link it into the hooks folder of the clone. Install the hook only when every branch with a worktree in the clone has taken in #616: the older commit check of agents refuses every commit while an executable hook is in that folder.
 
 The hook helps, and CI decides: `git push --no-verify` skips the hook, and a clone without it pushes unchecked. A commit itself is not checked, so a secret can stay in a local commit until the push is tried. Then make that commit again without the value, with `git commit --amend` or, for an earlier commit, `git rebase -i origin/main`: a new commit that deletes the value leaves it in the old one. Treat a real value as exposed: the old commit stays in the clone until git cleans up.
 

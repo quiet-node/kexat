@@ -93,7 +93,7 @@ class PrePushHookTest(unittest.TestCase):
                 self.assertIn(reason, self.refused("check_commits.py stopped the push to refs/heads/work", "work"))
 
     def test_a_line_against_the_rules_is_refused(self):
-        """Until a later commit takes it out: the text lint judges what the push adds in the end, as in CI."""
+        """Until a later commit takes it out: the text lint judges what the branch adds to `main` in the end, as in CI."""
         self.commit(f"one\n{EM_DASH}\n")
         self.refused("lint_text.py stopped the push to refs/heads/work", "work")
         self.commit("one\ntwo\n")
@@ -126,7 +126,7 @@ class PrePushHookTest(unittest.TestCase):
                 self.refused(f"check_secrets.py stopped the push to refs/heads/new{number}", f"HEAD^{{/{title}}}:refs/heads/new{number}")
 
     def test_a_ref_name_that_is_not_utf_8_is_read(self):
-        """Git takes any bytes in a name, and the locale of the author must not matter."""
+        """A ref name need not be valid UTF-8, and the locale of the author must not matter."""
         self.env["LC_ALL"] = "C.UTF-8"
         self.commit("two\n")
         self.pushed("work:refs/heads/caf\udce9")
