@@ -35,7 +35,7 @@ Kexat is a local, self-hosted secrets vault for one owner on one Apple silicon M
 | G3. The restart lock is cryptographic: after any start the core holds no copy of the vault key until a fresh Touch ID (claim wording and its limit on allocator, operating system, swap and sleep-image copies: SEC 11.1). | PD-04, FR-40, AC-42 |
 | G4. Free keeps working unattended after unlock, and nothing an agent does can crash the process that holds the vault key. | D-07, FR-09, AC-03, PD-04 |
 | G5. Never state a protection stronger than evidence supports. | NFR-08, NFR-10, PD-25 |
-| G6. Smallest design that meets the requirements: one release train; a Rust core and a small Swift app (PD-50); runtime crates only from the allowlist, with SQLCipher the only C compiled at build time; no third-party build-time code fetched from outside. | ADR 0044, ADR 0045, R6 R-8 |
+| G6. Smallest design that meets the requirements: one release train; a Rust core and a small Swift app (PD-50); runtime crates only from the allowlist, with SQLCipher the only C compiled at build time; no build script or macro fetches code, and every package comes by its lockfile checksum before the build (ADR 0044, amendment of 2026-12-31). | ADR 0044, ADR 0045, R6 R-8 |
 | G7. Nothing blocks teams, cloud agents, a phone, Linux or Windows later. | NFR-05, NFR-06, PD-50 |
 
 ### 1.3 Decisions this document takes that no ruling fixed
