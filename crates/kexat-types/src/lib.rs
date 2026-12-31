@@ -1,7 +1,7 @@
 //! The types that the other Kexat crates share: the identifiers, the kind of a record, the key epoch,
 //! the version number and the generation number. Each checks its value when it is made, so a value
 //! that exists is valid.
-//! [`BorrowedSecret`] checks nothing: it keeps secret bytes out of printed text.
+//! [`BorrowedSecret`] checks nothing: it is a view of secret bytes without `Debug` and `Display`.
 
 #![forbid(unsafe_code)]
 
@@ -180,7 +180,8 @@ counter! {
 /// equal is for `kexat-crypto` to say: ADR 0045 puts the comparison there, over arrays of one fixed
 /// size and in constant time.
 ///
-/// The type wipes nothing: that is the duty of the owner of the bytes.
+/// The limit: the bytes that `expose` lends are a plain slice, which code can print, copy and compare
+/// like any other. The type wipes nothing: that is the duty of the owner of the bytes.
 ///
 /// Each example that must not compile stands after one that differs in one place and compiles.
 ///
@@ -225,7 +226,7 @@ impl<'a> BorrowedSecret<'a> {
         Self(bytes)
     }
 
-    /// Lends the bytes. Whoever takes them neither prints them nor keeps a copy.
+    /// Lends the bytes. The caller must neither print them nor keep a copy: nothing here prevents it.
     #[must_use]
     pub const fn expose(&self) -> &'a [u8] {
         self.0
