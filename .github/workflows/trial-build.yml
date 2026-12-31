@@ -81,10 +81,10 @@ jobs:
     needs: build
     strategy:
       fail-fast: false
-      # GitHub is short of Macs: one at a time.
+      # GitHub is short of Macs: one at a time, the newest macOS first.
       max-parallel: 1
       matrix:
-        label: [macos-15, macos-26, xcode-27]
+        label: [xcode-27, macos-26, macos-15]
     runs-on: ${{ matrix.label }}
     timeout-minutes: 15
     steps:

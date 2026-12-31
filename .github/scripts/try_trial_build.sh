@@ -15,11 +15,17 @@ mkdir "$work" || exit 1
 title() { printf '\n== %s\n' "$1"; }
 show_mark() { printf '%s: ' "${1#"$work/"}"; xattr -p com.apple.quarantine "$1" 2>/dev/null || echo "no mark"; }
 
+# What a warning window of macOS says, if one is open.
+window() {
+  osascript -e 'with timeout of 10 seconds' -e 'tell application "System Events" to get {name of every static text, name of every button} of every window of (every process whose name is "CoreServicesUIAgent")' -e 'end timeout' 2>&1 | sed 's/^/  window: /'
+}
+
 # Runs a command for at most 15 seconds, since a dialog on the screen would hold it for good.
 limited() {
   "$@" >"$work/out" 2>&1 &
   local pid=$! tick
   for tick in $(seq 30); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+  if kill -0 "$pid" 2>/dev/null; then window; fi
   if kill -9 "$pid" 2>/dev/null; then wait "$pid" 2>/dev/null; echo "held for 15 seconds, then stopped"; else wait "$pid"; echo "exit code $?"; fi
   sed 's/^/  | /' "$work/out"
 }
@@ -31,7 +37,7 @@ in_terminal() {
   chmod +x "$script"
   open -a Terminal "$script" || echo "Terminal did not open"
   for tick in $(seq 40); do grep -q '^exit code' "$answer" 2>/dev/null && break; sleep 0.5; done
-  grep -q '^exit code' "$answer" 2>/dev/null || echo "no end within 20 seconds"
+  grep -q '^exit code' "$answer" 2>/dev/null || { echo "no end within 20 seconds"; window; }
   sed 's/^/  | /' "$answer" 2>/dev/null
 }
 
@@ -39,6 +45,7 @@ title "The machine"
 sw_vers
 csrutil status
 spctl --status
+/usr/bin/python3 --version
 
 title "The checksum"
 (cd "$packed" && shasum -a 256 -c "$archive.sha256") || exit 1
