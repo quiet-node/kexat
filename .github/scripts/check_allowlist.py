@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check which packages and package sources the repository names (ADR 0054, amendment of 2026-12-30, the package check, item 9; ADR 0013, amendment "conditions and checks for the SQLCipher pin", items 5 and 6).
+"""Check which packages and package sources the repository names, and which crate names which package (ADR 0054, amendment of 2026-12-30, the package check, item 9; ADR 0045, amendment of 2026-12-27, item 1; ADR 0013, amendment "conditions and checks for the SQLCipher pin", items 5 and 6).
 
 Usage, in the root folder of the checkout:
   check_allowlist.py            check the tracked files; no Cargo is started
@@ -44,6 +44,8 @@ CAP_BYTES = 8 << 20
 MANIFEST_KEYS = {"package", "workspace", "features", "lints", "profile", "dependencies", "dev-dependencies", "build-dependencies", "target", "lib", "bin", "test", "bench", "example"}
 # The root manifest is only the workspace. A package there could build code from any folder of the repository (ADR 0013, item 5).
 ROOT_KEYS = {"workspace", "profile"}
+# What the table `workspace` of the two workspaces may hold. Cargo only warns about a key that it does not know.
+WORKSPACE_KEYS = {"members", "default-members", "exclude", "resolver", "package", "dependencies", "lints"}
 PACKAGE_KEYS = {"name", "version", "edition", "rust-version", "publish", "license", "description", "repository", "build", "default-run", "autolib", "autobins", "autotests", "autobenches", "autoexamples", "metadata"}
 WAITING_TIME = {"registry": {"global-min-publish-age": "21 days"}}
 VENDORED = {"source": {"crates-io": {"replace-with": "vendored-sources"}, "vendored-sources": {"directory": "vendor"}}}
@@ -55,6 +57,17 @@ SQLCIPHER = {
     "libsqlite3-sys": ("0.41.0", "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"),
     "sqlcipher-src": ("421.0.0", "dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899"),
 }
+# The packages from outside that a manifest may name, by the folder of the manifest and the table of dependencies. The rows of the crates are the rows of ADR 0045 that are accepted (amendment of 2026-12-27, item 1; amendment of 2026-12-30 on admission in groups, items 5 and 8; for `libc` also the amendment of 2026-12-30 on the calls of the secret buffer; for the crate for tests only the amendment "a crate for tests only may name seven packages", items 1 and 5). The row of the fuzz package has the one crate that its targets call (ADR 0054, "4. Fuzzing"). A folder that is not here names no package from outside.
+MAY_NAME = {
+    "crates/kexat-crypto": {"dependencies": {"chacha20poly1305", "cipher", "getrandom", "hkdf", "hmac", "poly1305", "sha2", "subtle", "zeroize"}},
+    "crates/kexat-known-answers": {"dev-dependencies": {"chacha20poly1305", "cipher", "hkdf", "hmac", "poly1305", "sha2", "zeroize"}},
+    "crates/kexat-sys": {"dependencies": {"libc", "zeroize"}},
+    "fuzz": {"dependencies": {"libfuzzer-sys"}},
+}
+# The crate for tests only. No other crate names it, and it names no crate of Kexat.
+TESTS_ONLY = "kexat-known-answers"
+# The files that this crate consists of (ADR 0045, amendment "a crate for tests only may name seven packages", item 5). An example or a benchmark would be a program that gets its packages.
+TESTS_ONLY_FILE = re.compile(r"Cargo\.toml|src/lib\.rs|tests/known_answers/.+")
 OWN_NAME = re.compile(r"kexatd?|kexat-[a-z0-9-]+")
 TREE_LINE = re.compile(r"([A-Za-z0-9_-]+) v([0-9][0-9A-Za-z.+-]*)(?: \(.*\))* \[([A-Za-z0-9_.+,-]*)\](?: \(\*\))?")
 
@@ -166,14 +179,42 @@ def check_names(root, tracked, manifests):
             yield f"{name}: no such file is allowed here"
 
 
+def dependencies(manifest, name):
+    """Yield (kind, key, value) for each dependency in a manifest or in its table `workspace`, those for one target included. Cargo also reads the older spelling with an underscore."""
+    targets = part(manifest, "target", dict, name)
+    for table in (manifest, *(part(targets, key, dict, name) for key in targets)):
+        for key in table:
+            kind = key.replace("_", "-")
+            if kind in ("dependencies", "dev-dependencies", "build-dependencies"):
+                yield from ((kind, *entry) for entry in part(table, key, dict, name).items())
+
+
 def folders_named(manifest, name):
     """Yield each folder that a manifest takes code from: the members of its workspace and its path dependencies of every kind."""
-    workspace, targets = (part(manifest, key, dict, name) for key in ("workspace", "target"))
+    workspace = part(manifest, "workspace", dict, name)
     yield from part(workspace, "members", list, name, str) + part(workspace, "default-members", list, name, str)
-    for table in (manifest, workspace, *(part(targets, key, dict, name) for key in targets)):
-        for kind in table:
-            if kind.replace("_", "-") in ("dependencies", "dev-dependencies", "build-dependencies"):
-                yield from (part(value, "path", str, name) for value in part(table, kind, dict, name).values() if isinstance(value, dict) and "path" in value)
+    for _, _, value in (*dependencies(manifest, name), *dependencies(workspace, name)):
+        if isinstance(value, dict) and "path" in value:
+            yield part(value, "path", str, name)
+
+
+def check_package_names(root, name, own):
+    """Yield a line for each dependency that a manifest may not name in that table. The folder of the manifest decides, so no package gets the row of another one by taking its name. The name of a package is its key, or the key `package` beside it or, for a dependency that the workspace describes, there. What the workspace describes is for its members, so there each package may stand that one of them may name."""
+    manifest, folder = toml(root, name), os.path.dirname(name)
+    top = "fuzz/Cargo.toml" if folder == "fuzz" else "Cargo.toml"
+    shared = part(part(toml(root, top), "workspace", dict, top), "dependencies", dict, top)
+    named, allowed = [*dependencies(manifest, name)], MAY_NAME.get(folder, {})
+    if name == top:
+        named += [("workspace.dependencies", *entry) for entry in shared.items()]
+        rows = [row for place, row in MAY_NAME.items() if (place == "fuzz") == (folder == "fuzz")]
+        allowed = allowed | {"workspace.dependencies": set().union(*(packages for row in rows for packages in row.values()))}
+    kexat = set() if folder == own.get(TESTS_ONLY) else own.keys() - {TESTS_ONLY}
+    for kind, key, value in named:
+        if isinstance(value, dict) and "workspace" in value:
+            value = shared.get(key)
+        package = part(value, "package", str, name) or key if isinstance(value, dict) else key
+        if package not in kexat | allowed.get(kind, set()):
+            yield f"{name}: it may not name {package} under {kind}"
 
 
 def sources_named(manifest, name):
@@ -185,10 +226,12 @@ def sources_named(manifest, name):
 
 
 def check_manifest(root, name, own):
-    """Yield a line for each thing in a manifest of Kexat that brings in code from elsewhere: a key that is not on the two lists above, which name no replaced package and no other workspace, a further workspace, a folder that is not one of Kexat's own packages, or a source file outside the folder of the manifest (ADR 0013, item 5). Code that a source file includes is left to review."""
+    """Yield a line for each thing in a manifest of Kexat that brings in code from elsewhere: a key that is not on the lists above, which name no replaced package and no other workspace, a further workspace, a folder that is not one of Kexat's own packages, or a source file outside the folder of the manifest (ADR 0013, item 5). Code that a source file includes is left to review."""
     manifest = toml(root, name)
     for key in sorted((manifest.keys() - (ROOT_KEYS if name == "Cargo.toml" else MANIFEST_KEYS)) | (part(manifest, "package", dict, name).keys() - PACKAGE_KEYS)):
         yield f"{name}: the key {key} is not one that a manifest of Kexat may hold"
+    for key in sorted(part(manifest, "workspace", dict, name).keys() - WORKSPACE_KEYS):
+        yield f"{name}: the key workspace.{key} is not one that a manifest of Kexat may hold"
     if "workspace" in manifest and name not in ("Cargo.toml", "fuzz/Cargo.toml"):
         yield f"{name}: it is the manifest of another workspace"
     for folder in folders_named(manifest, name):
@@ -260,7 +303,10 @@ def check(root, tracked):
     manifests = {"Cargo.toml", *(f"{folder}/Cargo.toml" for folder in own.values())}
     found = [*check_names(root, tracked, manifests)]
     for name in sorted(manifests):
-        found += check_manifest(root, name, own.values())
+        found += [*check_manifest(root, name, own.values()), *check_package_names(root, name, own)]
+    if TESTS_ONLY in own:
+        folder = f"{own[TESTS_ONLY]}/"
+        found += [f"{name}: {TESTS_ONLY} has only its manifest, its library file and its one test" for name in tracked if name.startswith(folder) and not TESTS_ONLY_FILE.fullmatch(name.removeprefix(folder))]
     if toml(root, SETTINGS) not in (WAITING_TIME, WAITING_TIME | VENDORED):
         found.append(f"{SETTINGS}: it holds more or less than the waiting time and the source replacement of ADR 0013")
     toolchain = toml(root, TOOLCHAIN)
