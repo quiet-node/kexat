@@ -15,7 +15,6 @@ less than a marker, or in an encoding that `encodings` does not name.
 import base64
 import collections
 import contextlib
-import fcntl
 import os
 import pathlib
 import random
@@ -36,6 +35,20 @@ LIST_PROCESSES = ["/bin/ps", "-axww", "-o", "command="]
 WRITE_LOG = ["/usr/bin/logger"]
 SHOW_LOG = ["/usr/bin/log", "show", "--info", "--debug", "--style", "syslog", "--start"]
 CRASH_REPORTS = pathlib.Path("~/Library/Logs/DiagnosticReports").expanduser()
+
+# How long to wait, in seconds, and how often the slow cases repeat.
+COMMAND_SECONDS = 30
+PROMPT_SECONDS = 15
+END_SECONDS = 5
+LOG_SECONDS = 5
+SETUP_KILLS = 8
+KILLS_AFTER_SAVE = 10
+KILLS_DURING_SAVES = 8
+LONG_LIST = 205
+DAMAGED_PAGES = 12
+# A folder that a program can write to without asking which temporary folder is the user's.
+SHARED_TEMPORARY = pathlib.Path("/tmp")
+MIN_OUTPUTS = 100
 
 # Each run marks its values with its own random text: one for passwords, one for names and usernames.
 VALUE_MARK = secrets.token_hex(12)
@@ -83,6 +96,13 @@ def new_login(text="login", username="", size=None):
     return Login(name, username and "{} {}".format(username, NAME_MARK), password)
 
 
+def saved_id(out):
+    """The id that `add` printed."""
+    found = re.search(rb"\b[0-9a-f]{32}\b", out)
+    expect(found, "`add` did not print an id")
+    return found[0].decode()
+
+
 def fill(text, size):
     """Fills the text with plain letters up to a size in bytes."""
     return text + "x" * (size - len(text.encode()))
@@ -98,21 +118,22 @@ class Vault:
         self.kexat, self.kexatd, self.home = str(kexat), str(kexatd), pathlib.Path(home)
         self.folder = self.home / "kexat-demo"
         self.data = self.folder / "data"
+        self.started = time.time()
         self.environment = {"HOME": str(home), "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"}
         self.logins = {}
 
-    def run(self, *arguments, password=b"", program=None, seconds=30):
+    def run(self, *arguments, password=b"", program=None):
         command = [program or self.kexat, *arguments]
         process = subprocess.Popen(
             command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=self.environment
         )
         try:
-            out, error = process.communicate(password, timeout=seconds)
+            out, error = process.communicate(password, timeout=COMMAND_SECONDS)
         except subprocess.TimeoutExpired:
             process.kill()
             # No second wait for the output: a program left behind can hold it open.
             process.wait()
-            raise Failed("`{}` did not end, or left its output open, within {} s".format(arguments[:1], seconds))
+            raise Failed("`{}` did not end, or left its output open, within {} s".format(arguments[:1], COMMAND_SECONDS))
         Vault.printed.append(error if arguments[:1] == ("get",) else out + error)
         return process.returncode, out, error
 
@@ -121,10 +142,10 @@ class Vault:
         expect(code == 0, "`{}` ended with {}: {}".format(arguments[0], code, shown(error)))
         return out
 
-    def refused(self, *arguments, password=b"", why=""):
+    def refused(self, *arguments, password=b"", why="", codes=(1, 2)):
         """The command fails with its text on standard error only, and does not crash."""
         code, out, error = self.run(*arguments, password=password)
-        expect(code in (1, 2), "`{}` {} ended with {}, not with an error".format(arguments[0], why, code))
+        expect(code in codes, "`{}` {} ended with {}, not with an error".format(arguments[0], why, code))
         expect(not out, "`{}` {} was refused, but wrote to standard output".format(arguments[0], why))
         expect(error.strip(), "`{}` {} was refused without a text".format(arguments[0], why))
         return error.decode(errors="replace")
@@ -133,10 +154,9 @@ class Vault:
         """Saves a login and returns its id."""
         user = ["--username", login.username] if login.username else []
         out = self.ok("add", login.name, *user, password=login.password.encode())
-        found = re.findall(r"\b[0-9a-f]{32}\b", out.decode())
-        expect(found, "`add` did not print an id")
-        self.logins[found[0]] = login
-        return found[0]
+        key = saved_id(out)
+        self.logins[key] = login
+        return key
 
     def rows(self):
         """The logins that `list` shows: a name and a username for each id."""
@@ -174,11 +194,10 @@ class Vault:
         self.wait_for_end()
 
     def wait_for_end(self):
-        for _ in range(100):
-            if not self.processes():
-                return
+        end = time.monotonic() + END_SECONDS
+        while self.processes():
+            expect(time.monotonic() < end, "`kexatd` still runs after {} s".format(END_SECONDS))
             time.sleep(0.05)
-        raise Failed("`kexatd` still runs after 5 s")
 
     def stop(self):
         self.ok("stop")
@@ -203,8 +222,8 @@ def files_with(marks, folders, since=0):
     """The files below the folders, changed since a time, that hold one of the marks."""
     found = []
     for folder in folders:
-        for path in folder.rglob("*"):
-            # Other programs of the machine remove their files at any time.
+        # Other programs of the machine remove their files at any time, which `os.walk` passes over.
+        for path in (pathlib.Path(root, name) for root, _, names in os.walk(folder) for name in names):
             with contextlib.suppress(OSError):
                 state = path.lstat()
                 if not stat.S_ISREG(state.st_mode) or state.st_mtime < since or state.st_size > 200_000_000:
@@ -220,21 +239,37 @@ def no_leak_in_files(vault, when):
     expect(not found, "{}: a name or a password is readable in {}".format(when, ", ".join(found)))
 
 
+# Leads the session of a terminal for one command and stays after it: macOS takes a terminal away from
+# every process when the leader of its session ends, and the case still has to read the echo state.
+LEADER = """
+import fcntl, os, signal, subprocess, sys, termios
+signal.signal(signal.SIGHUP, signal.SIG_DFL)
+fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+command = subprocess.Popen(sys.argv[2:])
+# Ctrl-C reaches this process too. A handler, unlike an ignored signal, is not passed to the command.
+signal.signal(signal.SIGINT, lambda *_: None)
+os.write(int(sys.argv[1]), str(command.wait()).encode())
+signal.pause()
+"""
+
+
 class Terminal:
     """Runs a command with a terminal of its own, as an owner does."""
 
     def __init__(self, vault, *arguments):
         self.master, self.slave = os.openpty()
         self.output = b""
-        self.process = subprocess.Popen(
-            [vault.kexat, *arguments],
+        self.status, status = os.pipe()
+        self.leader = subprocess.Popen(
+            [sys.executable, "-I", "-S", "-c", LEADER, str(status), vault.kexat, *arguments],
             stdin=self.slave,
             stdout=self.slave,
             stderr=self.slave,
             env=vault.environment,
             start_new_session=True,
-            preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0),
+            pass_fds=[status],
         )
+        os.close(status)
 
     def echoes(self):
         return bool(termios.tcgetattr(self.slave)[3] & termios.ECHO)
@@ -243,31 +278,43 @@ class Terminal:
         if select.select([self.master], [], [], seconds)[0]:
             self.output += os.read(self.master, 65536)
 
+    def ended(self):
+        return bool(select.select([self.status], [], [], 0)[0])
+
     def answer(self, data):
         """Types after the prompt, once the terminal shows no input, and returns the exit code."""
-        end = time.monotonic() + 15
-        while (not self.output or self.echoes()) and time.monotonic() < end:
+        end = time.monotonic() + PROMPT_SECONDS
+        while (not self.output or self.echoes()) and not self.ended() and time.monotonic() < end:
             self.read(0.1)
-        expect(self.output, "no prompt on the terminal within 15 s")
+        expect(self.output, "no prompt on the terminal within {} s".format(PROMPT_SECONDS))
         expect(not self.echoes(), "the terminal shows what is typed at the prompt")
         os.write(self.master, data)
         return self.end()
 
     def end(self):
-        end = time.monotonic() + 30
-        while self.process.poll() is None and time.monotonic() < end:
+        end = time.monotonic() + COMMAND_SECONDS
+        while not self.ended():
+            expect(time.monotonic() < end, "the command on the terminal did not end within {} s".format(COMMAND_SECONDS))
             self.read(0.1)
         self.read(0.1)
-        if self.process.poll() is None:
-            self.process.kill()
-            self.process.wait()
-            raise Failed("the command on the terminal did not end within 30 s")
         Vault.printed.append(self.output)
-        return self.process.returncode
+        code = os.read(self.status, 16)
+        expect(code, "the terminal of the test ended before the command")
+        return int(code)
 
     def close(self):
-        os.close(self.slave)
-        os.close(self.master)
+        """Hangs the terminal up, as closing its window does."""
+        waiting = not self.ended()
+        # A command that still runs, after a failed case, is ended with its group.
+        if waiting:
+            os.killpg(self.leader.pid, signal.SIGKILL)
+        for descriptor in (self.slave, self.master, self.status):
+            os.close(descriptor)
+        try:
+            self.leader.wait(timeout=END_SECONDS)
+        except subprocess.TimeoutExpired:
+            self.leader.kill()
+            self.leader.wait()
 
 
 # The cases, in their order. Each leaves the vault running, with the logins of `vault.logins`.
@@ -316,8 +363,8 @@ def logins_are_saved_and_shown(vault):
 
 def one_line_feed_ends_a_password(vault):
     login = new_login("line feed")
-    out = vault.ok("add", login.name, password=login.password.encode() + b"\n").decode()
-    vault.logins[re.findall(r"\b[0-9a-f]{32}\b", out)[0]] = login
+    out = vault.ok("add", login.name, password=login.password.encode() + b"\n")
+    vault.logins[saved_id(out)] = login
     vault.check()
 
 
@@ -372,10 +419,10 @@ def wrong_input_is_refused(vault):
         "a delete character in the name": good + "\x7f",
         "a control character of two bytes in the name": good + "\u0085",
         "a name that is not UTF-8": good.encode() + b"\xff",
-        "a name that starts with a hyphen": "-" + good,
     }
     for reason, name in names.items():
         vault.refused("add", name, password=password, why="with " + reason)
+    vault.refused("add", "-" + good, password=password, why="with a name that starts with a hyphen", codes=(2,))
     for reason, name in (("257 bytes", fill(good, 257)), ("a line feed", good + "\nx")):
         vault.refused("add", good, "--username", name, password=password, why="with a username with " + reason)
     passwords = {
@@ -406,15 +453,26 @@ def no_password_in_the_process_list(vault):
         stderr=subprocess.PIPE,
         env=vault.environment,
     )
-    # `add` holds the password and waits for the end of the input.
-    process.stdin.write(login.password.encode())
-    process.stdin.flush()
-    time.sleep(0.5)
-    processes = process_list()
-    out, error = process.communicate(timeout=30)
+    try:
+        # `add` holds the password and waits for the end of the input.
+        process.stdin.write(login.password.encode())
+        process.stdin.flush()
+        time.sleep(0.5)
+        processes = process_list()
+        # A program may hand the password on only now, so the list is read until `add` ends.
+        process.stdin.close()
+        end = time.monotonic() + COMMAND_SECONDS
+        while process.poll() is None:
+            expect(time.monotonic() < end, "`add` did not end after a slow input")
+            processes += process_list()
+        # `add` prints a few lines, which fit in the pipes until they are read here.
+        out, error = process.stdout.read(), process.stderr.read()
+    finally:
+        process.kill()
+        process.wait()
     Vault.printed.append(out + error)
     expect(process.returncode == 0, "`add` ended with {} after a slow input".format(process.returncode))
-    vault.logins[re.findall(r"\b[0-9a-f]{32}\b", out.decode())[0]] = login
+    vault.logins[saved_id(out)] = login
     expect(holds(processes, NAME_MARK), "the process list does not show the running `add`")
     expect(not holds(processes, VALUE_MARK), "a password stands in the process list")
     vault.check()
@@ -463,10 +521,20 @@ def a_second_start_changes_nothing(vault):
     expect(vault.one_process() == first, "a second start replaced the running `kexatd`")
     vault.check()
     vault.stop()
-    starts = [subprocess.Popen([vault.kexat, "start"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=vault.environment) for _ in range(5)]
-    for start in starts:
-        Vault.printed.append(start.communicate(timeout=30)[0])
+    command = [vault.kexat, "start"]
+    pipes = dict(stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    starts = [subprocess.Popen(command, env=vault.environment, **pipes) for _ in range(5)]
+    try:
+        for start in starts:
+            Vault.printed.append(start.communicate(timeout=COMMAND_SECONDS)[0])
+    finally:
+        for start in starts:
+            start.kill()
     expect(all(start.returncode == 0 for start in starts), "one of five starts at once failed")
+    # A `kexatd` that lost against another one may still be on its way out.
+    end = time.monotonic() + END_SECONDS
+    while len(vault.processes()) > 1 and time.monotonic() < end:
+        time.sleep(0.05)
     vault.one_process()
     vault.check()
 
@@ -474,8 +542,10 @@ def a_second_start_changes_nothing(vault):
 def kexatd_outlives_its_terminal(vault):
     vault.stop()
     terminal = Terminal(vault, "start")
-    code = terminal.end()
-    terminal.close()
+    try:
+        code = terminal.end()
+    finally:
+        terminal.close()
     expect(code == 0, "`start` on a terminal ended with {}".format(code))
     time.sleep(1)
     vault.one_process()
@@ -519,7 +589,7 @@ def setup_never_touches_another_folder(vault):
 
 def a_setup_that_was_killed_has_a_way_out(vault):
     vault.stop()
-    for part in range(8):
+    for part in range(SETUP_KILLS):
         other = Vault(vault.kexat, vault.kexatd, tempfile.mkdtemp(prefix="o", dir=vault.home))
         setup = subprocess.Popen([other.kexat, "setup"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=other.environment)
         time.sleep(0.01 * part)
@@ -549,7 +619,7 @@ def a_setup_that_was_killed_has_a_way_out(vault):
 
 
 def a_kill_right_after_a_save_loses_nothing(vault):
-    for _ in range(10):
+    for _ in range(KILLS_AFTER_SAVE):
         vault.add(new_login("before a kill"))
         vault.kill()
         no_leak_in_files(vault, "after a hard kill")
@@ -558,17 +628,22 @@ def a_kill_right_after_a_save_loses_nothing(vault):
 
 
 def a_kill_during_many_saves_loses_no_confirmed_one(vault):
-    for _ in range(8):
-        confirmed, tried, enough = {}, {}, threading.Semaphore(0)
+    for _ in range(KILLS_DURING_SAVES):
+        confirmed, tried, errors, enough = {}, {}, [], threading.Semaphore(0)
 
         def save():
-            while True:
-                login = new_login("among many", size=random.randrange(60, 1024))
-                tried[login.name] = login
-                code, out, _ = vault.run("add", login.name, password=login.password.encode())
-                if code != 0:
-                    return
-                confirmed[re.findall(r"\b[0-9a-f]{32}\b", out.decode())[0]] = login
+            # An error of a thread fails no case by itself, so it is kept for the case to raise.
+            try:
+                while True:
+                    login = new_login("among many", size=random.randrange(60, 1024))
+                    tried[login.name] = login
+                    code, out, _ = vault.run("add", login.name, password=login.password.encode())
+                    if code != 0:
+                        return
+                    confirmed[saved_id(out)] = login
+                    enough.release()
+            except Exception as error:
+                errors.append(error)
                 enough.release()
 
         threads = [threading.Thread(target=save, daemon=True) for _ in range(4)]
@@ -577,11 +652,15 @@ def a_kill_during_many_saves_loses_no_confirmed_one(vault):
         # After a random number of confirmed saves, and within the time of the next ones.
         for _ in range(random.randrange(1, 12)):
             expect(enough.acquire(timeout=30), "`add` confirmed no save for 30 s")
+            if errors:
+                break
         time.sleep(random.uniform(0, 0.03))
         vault.kill()
         for thread in threads:
             thread.join(60)
             expect(not thread.is_alive(), "`add` did not end after the kill")
+        if errors:
+            raise errors[0]
         vault.ok("start")
         vault.logins.update(confirmed)
         # A save that was not confirmed may be there, but then with its own password.
@@ -593,7 +672,7 @@ def a_kill_during_many_saves_loses_no_confirmed_one(vault):
 
 
 def a_long_list_is_complete(vault):
-    while len(vault.logins) < 205:
+    while len(vault.logins) < LONG_LIST:
         vault.add(new_login("one of many"))
     vault.check()
 
@@ -608,7 +687,9 @@ def damage(vault):
         yield
     finally:
         vault.kill()
-        shutil.rmtree(vault.data)
+        # A faulty program may have moved the folder away.
+        if vault.data.exists():
+            shutil.rmtree(vault.data)
         kept.rename(vault.data)
         vault.ok("start")
     vault.check()
@@ -670,7 +751,7 @@ def a_damaged_page_never_gives_a_wrong_password(vault):
     pages = (vault.data / DATABASE).stat().st_size // PAGE
     expect(pages > 4, "vault.db is too small for this case")
     refused = 0
-    for page in sorted(random.sample(range(1, pages), min(12, pages - 1))):
+    for page in sorted(random.sample(range(1, pages), min(DAMAGED_PAGES, pages - 1))):
         with damage(vault):
             flip(vault.data / DATABASE, page * PAGE + random.randrange(PAGE))
             vault.run("start")
@@ -683,23 +764,23 @@ def a_damaged_page_never_gives_a_wrong_password(vault):
 
 
 def no_password_in_other_output(vault):
-    expect(len(Vault.printed) > 100, "too few commands ran")
+    expect(len(Vault.printed) > MIN_OUTPUTS, "too few commands ran")
     expect(not any(holds(text, VALUE_MARK) for text in Vault.printed), "a command other than `get` printed a password")
 
 
 def nothing_is_left_outside_the_folder(vault):
     """Files of the user's temporary folder and crash reports that are younger than this run."""
-    folders = [pathlib.Path(tempfile.gettempdir()), CRASH_REPORTS]
-    found = files_with([VALUE_MARK, NAME_MARK], folders, since=vault.home.stat().st_ctime - 60)
+    folders = [pathlib.Path(tempfile.gettempdir()), SHARED_TEMPORARY, CRASH_REPORTS]
+    found = files_with([VALUE_MARK, NAME_MARK], folders, since=vault.started - 60)
     expect(not found, "a name or a password is readable in {}".format(", ".join(found)))
     outside = {path.name for path in vault.home.iterdir()} - {"kexat-demo"}
     expect(not outside, "the programs made {} beside their folder".format(", ".join(sorted(outside))))
 
 
-def nothing_is_in_the_system_log(vault, start=time.time()):
+def nothing_is_in_the_system_log(vault):
     subprocess.run([*WRITE_LOG, "control " + CONTROL_MARK], check=True)
-    time.sleep(5)
-    since = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(start - 1))
+    time.sleep(LOG_SECONDS)
+    since = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(vault.started - 1))
     control, leaks = False, 0
     with subprocess.Popen([*SHOW_LOG, since], stdout=subprocess.PIPE) as log:
         for line in log.stdout:
