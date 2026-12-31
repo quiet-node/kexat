@@ -180,9 +180,45 @@ counter! {
 /// digests, ADR 0045 puts the comparison in `kexat-crypto`: two arrays of one fixed size, in constant
 /// time. A comparison of other secrets has no function yet.
 ///
-/// `expose` is the one way to the bytes, so that a reader finds every use by its name. No trait gives
-/// them away, and the field is private:
+/// `expose` is the one way to the bytes, so that a reader finds every use by its name.
 ///
+/// The limit: the bytes that `expose` lends are a plain slice, which code can print, copy and compare
+/// like any other. The type wipes nothing: that is the duty of the owner of the bytes.
+///
+/// Each example that must not compile stands after one that differs in one place and compiles.
+///
+/// ```
+/// let secret = kexat_types::BorrowedSecret::new(b"made up");
+/// format!("{:?}", secret.expose().len());
+/// ```
+/// ```compile_fail,E0277
+/// let secret = kexat_types::BorrowedSecret::new(b"made up");
+/// format!("{:?}", secret);
+/// ```
+/// ```
+/// let secret = kexat_types::BorrowedSecret::new(b"made up");
+/// format!("{}", secret.expose().len());
+/// ```
+/// ```compile_fail,E0277
+/// let secret = kexat_types::BorrowedSecret::new(b"made up");
+/// format!("{}", secret);
+/// ```
+/// ```
+/// fn needs_eq<T: PartialEq>() {}
+/// needs_eq::<kexat_types::KeyEpoch>();
+/// ```
+/// ```compile_fail,E0277
+/// fn needs_eq<T: PartialEq>() {}
+/// needs_eq::<kexat_types::BorrowedSecret<'static>>();
+/// ```
+/// ```
+/// fn needs_clone<T: Clone>() {}
+/// needs_clone::<kexat_types::KeyEpoch>();
+/// ```
+/// ```compile_fail,E0277
+/// fn needs_clone<T: Clone>() {}
+/// needs_clone::<kexat_types::BorrowedSecret<'static>>();
+/// ```
 /// ```
 /// let secret = kexat_types::BorrowedSecret::new(b"made up");
 /// let bytes = secret.expose();
@@ -191,9 +227,6 @@ counter! {
 /// let secret = kexat_types::BorrowedSecret::new(b"made up");
 /// let bytes = secret.0;
 /// ```
-///
-/// The limit: the bytes that `expose` lends are a plain slice, which code can print, copy and compare
-/// like any other. The type wipes nothing: that is the duty of the owner of the bytes.
 pub struct BorrowedSecret<'a>(&'a [u8]);
 
 impl<'a> BorrowedSecret<'a> {
@@ -215,7 +248,6 @@ mod tests {
     use std::any::TypeId;
     use std::collections::HashSet;
     use std::fmt::Debug;
-    use std::marker::PhantomData;
 
     use super::*;
 
@@ -234,58 +266,43 @@ mod tests {
         }
     }
 
-    /// Says for `BorrowedSecret`, and for a type that has the trait, whether each has it. A constant of
-    /// the type itself wins over the one of a trait, and it exists only where the bound holds.
-    macro_rules! has {
-        ($has_it:ty: $($bound:tt)+) => {{
-            struct Probe<T>(PhantomData<T>);
-            trait Otherwise {
-                const HAS: bool = false;
-            }
-            impl<T> Otherwise for Probe<T> {}
-            impl<T: $($bound)+> Probe<T> {
-                const HAS: bool = true;
-            }
-            (
-                stringify!($($bound)+),
-                Probe::<BorrowedSecret<'static>>::HAS,
-                Probe::<$has_it>::HAS,
-            )
-        }};
-    }
-
+    /// A trait or a function more could be a second way to the bytes. A trait for a type of this crate
+    /// can only be written in this crate, and this file is all of it, so the test compares the code.
     #[test]
-    fn no_trait_prints_copies_compares_or_lends_a_borrowed_secret() {
-        type Plain = &'static [u8];
-        for (name, secret, plain) in [
-            has!(Plain: Debug),
-            has!(&'static str: std::fmt::Display),
-            has!(u8: std::fmt::LowerHex),
-            has!(u8: std::fmt::UpperHex),
-            has!(Plain: Clone),
-            has!(Plain: PartialEq),
-            has!(Vec<u8>: PartialEq<[u8]>),
-            has!(Vec<u8>: PartialEq<Plain>),
-            has!(Plain: PartialOrd),
-            has!(Plain: std::hash::Hash),
-            has!(Plain: std::ops::Deref),
-            has!(Vec<u8>: std::ops::Index<usize>),
-            has!(Vec<u8>: std::ops::Index<std::ops::RangeFull>),
-            has!(Plain: AsRef<[u8]>),
-            has!(Plain: std::borrow::Borrow<[u8]>),
-            has!(Plain: IntoIterator),
-            has!(Plain: std::io::Read),
-            has!(Plain: Into<Plain>),
-            has!(Plain: Into<Vec<u8>>),
-            has!(Plain: Into<Box<[u8]>>),
-            has!(Plain: Into<std::rc::Rc<[u8]>>),
-            has!(Plain: Into<std::sync::Arc<[u8]>>),
-            has!(Plain: Into<std::borrow::Cow<'static, [u8]>>),
-            has!(Plain: TryInto<[u8; 32]>),
-            has!(&'static str: Into<String>),
-        ] {
-            assert!(plain, "the check does not see {name}");
-            assert!(!secret, "BorrowedSecret has {name}");
+    fn a_borrowed_secret_has_no_code_but_new_and_expose() {
+        const CODE: &str = "
+pub struct BorrowedSecret<'a>(&'a [u8]);
+
+impl<'a> BorrowedSecret<'a> {
+#[must_use]
+pub const fn new(bytes: &'a [u8]) -> Self {
+Self(bytes)
+}
+
+#[must_use]
+pub const fn expose(&self) -> &'a [u8] {
+self.0
+}
+}
+";
+        let (file, _) = include_str!("lib.rs").split_once("#[cfg(test)]").unwrap();
+        let mut code = String::new();
+        for line in file.lines().map(str::trim) {
+            if !line.starts_with("//") {
+                code.push_str(line);
+                code.push('\n');
+            }
+        }
+        let (before, after) = code.split_once(CODE).unwrap();
+        // An attribute on the type would stand on the line above it.
+        assert!(before.ends_with("}\n"));
+        for rest in [before, after] {
+            assert!(!rest.contains("BorrowedSecret"));
+            assert!(
+                !rest
+                    .lines()
+                    .any(|line| line.starts_with("mod ") || line.contains(" mod "))
+            );
         }
     }
 
