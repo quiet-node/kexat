@@ -1,0 +1,355 @@
+//! One connection: the hello, then one request after the other.
+
+use std::io::{self, Read};
+use std::os::unix::net::UnixStream;
+use std::sync::mpsc::{SyncSender, sync_channel};
+
+use kexat_ipc::{
+    Answer, BUILD, Deadline, FRAME_TIME, FrameError, HELLO_TIME, Kind, Request, Text, TimedStream,
+    VaultState, is_password, read_request, write_answer, write_refusal,
+};
+use kexat_sys::SecretBuf;
+use kexat_types::BorrowedSecret;
+
+use crate::vault::{Job, Outcome, Task};
+
+/// How a connection ended.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum End {
+    /// The peer is done, or it broke a rule.
+    Closed,
+    /// The peer asked for the end of `kexatd`, and the vault is closed.
+    Stopped,
+}
+
+/// Serves one connection until its end. The caller has checked the peer already.
+pub(crate) fn serve(stream: &UnixStream, jobs: &SyncSender<Job>) -> End {
+    match requests(stream, jobs) {
+        Ok(end) => end,
+        Err(error) => {
+            // The connection ends in every case, so a refusal that cannot be sent changes nothing.
+            let _ = write_refusal(&mut limited(stream), &error);
+            End::Closed
+        }
+    }
+}
+
+/// The socket with the time for one frame.
+fn limited(stream: &UnixStream) -> TimedStream<'_> {
+    TimedStream::new(stream, Deadline::after(FRAME_TIME))
+}
+
+/// Reads the hello and then each request, and answers it.
+fn requests(stream: &UnixStream, jobs: &SyncSender<Job>) -> Result<End, FrameError> {
+    let mut op_id = 1;
+    let mut hello = TimedStream::new(stream, Deadline::after(HELLO_TIME));
+    let request = read_request(&mut hello, op_id)?;
+    if request != (Request::Hello { build: BUILD }) {
+        return Err(FrameError::Outdated { op_id });
+    }
+    let (state, _) = ask(jobs, Task::State)?;
+    let answer = Answer::Hello { build: BUILD };
+    write_answer(&mut limited(stream), op_id, Kind::Hello, state, &answer)?;
+    loop {
+        op_id = op_id.checked_add(1).ok_or(FrameError::Invalid { op_id })?;
+        let mut frame = TimedStream::next_frame(stream)?;
+        let request = read_request(&mut frame, op_id)?;
+        let (kind, task) = task(&mut frame, op_id, request)?;
+        let (state, outcome) = ask(jobs, task)?;
+        let sent = reply(stream, op_id, kind, state, &outcome);
+        if kind == Kind::Stop {
+            return Ok(End::Stopped);
+        }
+        sent?;
+    }
+}
+
+/// Reads the password, if there is one, and checks what the decoder leaves open.
+fn task(frame: &mut impl Read, op_id: u64, request: Request) -> Result<(Kind, Task), FrameError> {
+    let invalid = FrameError::Invalid { op_id };
+    Ok(match request {
+        Request::Hello { .. } => return Err(invalid),
+        Request::Setup => (Kind::Setup, Task::Setup),
+        Request::Create {
+            name,
+            username,
+            value_length,
+        } => {
+            let length = usize::try_from(value_length).map_err(|_| invalid)?;
+            let no_memory = FrameError::Stream(io::ErrorKind::OutOfMemory);
+            let mut value = SecretBuf::new(length).map_err(|_| no_memory)?;
+            frame.read_exact(value.expose_mut())?;
+            let name = Text::new(name).map_err(|_| invalid)?;
+            let username = Text::new(username).map_err(|_| invalid)?;
+            if !is_password(&BorrowedSecret::new(value.expose())) {
+                return Err(invalid);
+            }
+            let task = Task::Add {
+                name,
+                username,
+                value,
+            };
+            (Kind::Create, task)
+        }
+        Request::Reveal { id } => (Kind::Reveal, Task::Reveal(id)),
+        Request::List { after } => (Kind::List, Task::List(after)),
+        Request::Stop => (Kind::Stop, Task::Stop),
+    })
+}
+
+/// Hands a task to the thread of the vault and waits for its outcome. That thread is gone only when
+/// `kexatd` is about to end.
+fn ask(jobs: &SyncSender<Job>, task: Task) -> Result<(VaultState, Outcome), FrameError> {
+    let gone = FrameError::Stream(io::ErrorKind::BrokenPipe);
+    let (reply, outcome) = sync_channel(1);
+    jobs.send(Job { task, reply }).map_err(|_| gone)?;
+    outcome.recv().map_err(|_| gone)
+}
+
+/// Writes the outcome as the answer.
+fn reply(
+    stream: &UnixStream,
+    op_id: u64,
+    kind: Kind,
+    state: VaultState,
+    outcome: &Outcome,
+) -> io::Result<()> {
+    let answer = match outcome {
+        Outcome::Done => Answer::Done,
+        Outcome::Added(id) => Answer::Created { id: *id },
+        Outcome::Value(value) => Answer::Value(BorrowedSecret::new(value.expose())),
+        Outcome::Rows(rows, more) => Answer::Rows { rows, more: *more },
+        Outcome::Refused(refusal) => Answer::Refused(*refusal),
+    };
+    write_answer(&mut limited(stream), op_id, kind, state, &answer)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::thread;
+    use std::time::Duration;
+
+    use kexat_ipc::{Call, Refusal, Reply, read_reply, write_call};
+    use kexat_types::ItemId;
+
+    use super::*;
+
+    fn id() -> ItemId {
+        ItemId::from_bytes([7; 16]).unwrap()
+    }
+
+    fn secret(bytes: &[u8]) -> SecretBuf {
+        let mut value = SecretBuf::new(bytes.len()).unwrap();
+        value.expose_mut().copy_from_slice(bytes);
+        value
+    }
+
+    /// Runs `client` against a connection whose vault answers with `outcome`, and returns how the
+    /// connection ended and how many tasks other than the state reached the vault.
+    fn with(outcome: fn(Task) -> Outcome, client: impl FnOnce(&UnixStream)) -> (End, usize) {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let (jobs, inbox) = sync_channel::<Job>(1);
+        let vault = thread::spawn(move || {
+            let mut count = 0_usize;
+            for Job { task, reply } in inbox {
+                let outcome = if matches!(task, Task::State) {
+                    Outcome::Done
+                } else {
+                    count = count.checked_add(1).unwrap();
+                    outcome(task)
+                };
+                reply.send((VaultState::Unlocked, outcome)).unwrap();
+            }
+            count
+        });
+        let end = thread::scope(|scope| {
+            let served = scope.spawn(move || {
+                let end = serve(&theirs, &jobs);
+                drop((theirs, jobs));
+                end
+            });
+            client(&ours);
+            drop(ours);
+            served.join().unwrap()
+        });
+        (end, vault.join().unwrap())
+    }
+
+    fn hello(stream: &UnixStream) {
+        write_call(&mut &*stream, 1, &Call::Hello { build: BUILD }).unwrap();
+        let state = VaultState::Unlocked;
+        let reply = read_reply(&mut &*stream, 1, Kind::Hello);
+        assert_eq!(
+            reply,
+            Ok(Reply::Hello {
+                build: BUILD,
+                state
+            })
+        );
+    }
+
+    fn text(value: &str) -> Text {
+        Text::new(value.as_bytes().to_vec()).unwrap()
+    }
+
+    /// Checks that the refusal frame comes and then the end of the stream.
+    fn is_refused(stream: &UnixStream, op_id: u64, refusal: Refusal) {
+        let reply = read_reply(&mut &*stream, op_id, Kind::List);
+        assert_eq!(reply, Ok(Reply::Refused(refusal)));
+        assert_eq!((&mut &*stream).read(&mut [0]).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_password_goes_to_the_vault_and_comes_back() {
+        let vault = |task| match task {
+            Task::Add {
+                value,
+                name,
+                username,
+            } => {
+                assert_eq!((name.as_str(), username.as_str()), ("mail", "ana"));
+                assert_eq!(value.expose(), b"made-up");
+                Outcome::Added(id())
+            }
+            Task::Reveal(_) => Outcome::Value(secret(b"made-up")),
+            _ => panic!("another task"),
+        };
+        let ended = with(vault, |stream| {
+            hello(stream);
+            let (name, username) = (text("mail"), text("ana"));
+            let value = BorrowedSecret::new(b"made-up");
+            let call = Call::Create {
+                name: &name,
+                username: &username,
+                value,
+            };
+            write_call(&mut &*stream, 2, &call).unwrap();
+            let reply = read_reply(&mut &*stream, 2, Kind::Create);
+            assert_eq!(reply, Ok(Reply::Created { id: id() }));
+            write_call(&mut &*stream, 3, &Call::Reveal { id: id() }).unwrap();
+            let reply = read_reply(&mut &*stream, 3, Kind::Reveal);
+            assert_eq!(reply, Ok(Reply::Value { length: 7 }));
+            let mut value = [0; 7];
+            (&mut &*stream).read_exact(&mut value).unwrap();
+            assert_eq!(&value, b"made-up");
+        });
+        assert_eq!(ended, (End::Closed, 2));
+    }
+
+    #[test]
+    fn another_build_is_refused_before_anything_else() {
+        let ended = with(
+            |_| Outcome::Done,
+            |stream| {
+                write_call(&mut &*stream, 1, &Call::Hello { build: BUILD + 1 }).unwrap();
+                is_refused(stream, 1, Refusal::ClientOutdated);
+            },
+        );
+        assert_eq!(ended, (End::Closed, 0));
+    }
+
+    #[test]
+    fn a_call_that_breaks_a_rule_does_not_reach_the_vault() {
+        let bad_password = |stream: &UnixStream| {
+            let (name, username) = (text("mail"), text(""));
+            let value = BorrowedSecret::new(b"two\nlines");
+            let call = Call::Create {
+                name: &name,
+                username: &username,
+                value,
+            };
+            write_call(&mut &*stream, 2, &call).unwrap();
+        };
+        let bad_name = |stream: &UnixStream| {
+            let mut frame = Vec::new();
+            let (name, username) = (text("mail"), text(""));
+            let value = BorrowedSecret::new(b"made-up");
+            let call = Call::Create {
+                name: &name,
+                username: &username,
+                value,
+            };
+            write_call(&mut frame, 2, &call).unwrap();
+            let place = frame.windows(4).position(|part| part == b"mail").unwrap();
+            frame[place] = 0x1B;
+            (&mut &*stream).write_all(&frame).unwrap();
+        };
+        let no_hello = |stream: &UnixStream| {
+            write_call(&mut &*stream, 1, &Call::List { after: None }).unwrap()
+        };
+        type Client<'a> = &'a dyn Fn(&UnixStream);
+        let cases: [(bool, u64, Client<'_>); 3] = [
+            (true, 2, &bad_password),
+            (true, 2, &bad_name),
+            (false, 1, &no_hello),
+        ];
+        for (greets, op_id, bad) in cases {
+            let ended = with(
+                |_| Outcome::Done,
+                |stream| {
+                    if greets {
+                        hello(stream);
+                    }
+                    bad(stream);
+                    is_refused(stream, op_id, Refusal::InvalidRequest);
+                },
+            );
+            assert_eq!(ended, (End::Closed, 0));
+        }
+    }
+
+    #[test]
+    fn a_peer_that_says_nothing_is_closed_after_the_time_of_the_hello() {
+        let ended = with(
+            |_| Outcome::Done,
+            |stream| {
+                stream
+                    .set_read_timeout(Some(HELLO_TIME + Duration::from_secs(5)))
+                    .unwrap();
+                assert_eq!((&mut &*stream).read(&mut [0]).unwrap(), 0);
+            },
+        );
+        assert_eq!(ended, (End::Closed, 0));
+    }
+
+    #[test]
+    fn a_call_that_is_cut_off_does_not_reach_the_vault() {
+        let ended = with(
+            |_| Outcome::Done,
+            |stream| {
+                hello(stream);
+                let mut frame = Vec::new();
+                let (name, username) = (text("mail"), text(""));
+                let value = BorrowedSecret::new(b"made-up");
+                write_call(
+                    &mut frame,
+                    2,
+                    &Call::Create {
+                        name: &name,
+                        username: &username,
+                        value,
+                    },
+                )
+                .unwrap();
+                (&mut &*stream)
+                    .write_all(&frame[..frame.len() - 1])
+                    .unwrap();
+            },
+        );
+        assert_eq!(ended, (End::Closed, 0));
+    }
+
+    #[test]
+    fn the_end_is_answered_first() {
+        let ended = with(
+            |_| Outcome::Done,
+            |stream| {
+                hello(stream);
+                write_call(&mut &*stream, 2, &Call::Stop).unwrap();
+                assert_eq!(read_reply(&mut &*stream, 2, Kind::Stop), Ok(Reply::Done));
+            },
+        );
+        assert_eq!(ended, (End::Stopped, 1));
+    }
+}

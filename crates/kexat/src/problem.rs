@@ -1,0 +1,180 @@
+use std::fmt;
+
+/// The state reason of a vault with a format that this build does not know (ADR 0060).
+const UNKNOWN_FORMAT: u16 = 10;
+
+/// Why a command did not work. Each text says what to do next and holds nothing from outside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Problem {
+    /// The words after `kexat` are no command.
+    Usage,
+    /// `HOME` does not name a folder.
+    NoHome,
+    /// The system refused a call at the start.
+    System,
+    /// The trial folder is open to others or is no folder.
+    OpenFolder,
+    /// Setup found a vault, whole or damaged.
+    VaultExists,
+    /// Setup could not make the trial folder.
+    FolderNotMade,
+    /// `kexatd` could not make the vault.
+    SetupFailed,
+    /// There is no socket, or nobody listens on it.
+    NotRunning,
+    /// The program behind the socket has another user, broke the rules or took too long.
+    NoAnswer,
+    /// `kexat` and `kexatd` are of different builds.
+    OtherBuild,
+    /// `kexatd` could not be started or ended at once.
+    NotStarted,
+    /// Another `kexatd` holds the lock but does not answer.
+    Held,
+    /// `kexatd` cannot use the trial folder.
+    FolderNotUsable,
+    /// There is a vault that cannot be opened.
+    Degraded {
+        /// The number of the reason (ADR 0060, state reasons).
+        reason: u16,
+        /// The number that some reasons add.
+        detail: u32,
+    },
+    /// There is no trial folder, or no vault in it.
+    NoVault,
+    /// No login has the name or the id.
+    NotFound,
+    /// Several logins have the name.
+    Several,
+    /// The name or the username breaks a rule.
+    BadText,
+    /// The password breaks a rule.
+    BadPassword,
+    /// The password was not read to its end.
+    NotRead,
+    /// The terminal does not show again what is typed.
+    Terminal,
+    /// The owner pressed Ctrl-C.
+    Cancelled,
+    /// `kexatd` refused the request.
+    Rejected,
+    /// The vault could not be read or written.
+    Storage,
+    /// The output could not be written.
+    Output,
+}
+
+impl Problem {
+    /// The exit code: the one of SA 4.12 where the problem has one there, and 1 for what only this
+    /// program knows.
+    pub(crate) const fn exit_code(self) -> u8 {
+        match self {
+            Self::Usage | Self::BadText | Self::BadPassword | Self::Rejected => 2,
+            Self::NotFound => 3,
+            Self::Several => 12,
+            Self::Held => 17,
+            Self::NoVault | Self::Degraded { .. } | Self::SetupFailed | Self::Storage => 18,
+            Self::OtherBuild => 19,
+            Self::NotRunning | Self::NoAnswer => 20,
+            Self::NoHome
+            | Self::System
+            | Self::OpenFolder
+            | Self::VaultExists
+            | Self::FolderNotMade
+            | Self::NotStarted
+            | Self::FolderNotUsable
+            | Self::NotRead
+            | Self::Terminal
+            | Self::Cancelled
+            | Self::Output => 1,
+        }
+    }
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Usage => USAGE,
+            Self::NoHome => "The variable HOME does not name your home folder.",
+            Self::System => "macOS refused a call that kexat needs, so it did nothing.",
+            Self::OpenFolder => {
+                "Other users can enter the folder ~/kexat-demo, or it is a link. Run `chmod 700 ~/kexat-demo`."
+            }
+            Self::VaultExists => {
+                "There is a vault in ~/kexat-demo already, so nothing was changed. To use it, run `kexat start`. To begin again, run `kexat stop`, delete the folder and run `kexat setup`. The logins in it are lost then."
+            }
+            Self::FolderNotMade => "The folder ~/kexat-demo could not be made in your home folder.",
+            Self::SetupFailed => {
+                "kexatd could not make the vault. Run `kexat setup` again. If it fails again, delete `data.new` in the folder ~/kexat-demo, a part of an earlier setup, and try once more."
+            }
+            Self::NotRunning => "kexatd is not running. Run `kexat start`.",
+            Self::NoAnswer => {
+                "kexatd did not answer as it should, so it is not known whether the command was carried out. Run `killall kexatd`, then `kexat start`."
+            }
+            Self::OtherBuild => {
+                "The running kexatd is of another build than kexat. Run `killall kexatd`, then `kexat start`."
+            }
+            Self::NotStarted => {
+                "kexatd could not be started. It has to lie in the same folder as kexat, and macOS must not block it: see System Settings, Privacy & Security."
+            }
+            Self::Held => {
+                "Another kexatd is starting or ending. Wait a moment, then try again."
+            }
+            Self::FolderNotUsable => {
+                "kexatd cannot use the folder ~/kexat-demo. A part of it belongs to another user or is open to others, or the path of your home folder is longer than 77 bytes."
+            }
+            Self::Degraded {
+                reason: UNKNOWN_FORMAT,
+                ..
+            } => {
+                "The vault in ~/kexat-demo comes from another build, whose format this one does not know. Nothing was changed. Install the newer build again."
+            }
+            Self::Degraded { reason, detail } => {
+                return write!(
+                    f,
+                    "The vault in ~/kexat-demo cannot be opened (reason {reason}, detail {detail}). Nothing was changed. To begin again, run `kexat stop`, delete the folder and run `kexat setup`. The logins in it are lost then."
+                );
+            }
+            Self::NoVault => "There is no vault yet. Run `kexat setup`.",
+            Self::NotFound => "No login has this name or id. `kexat list` shows all of them.",
+            Self::Several => "Several logins have this name. Run `kexat get` with one of the ids above.",
+            Self::BadText => {
+                "A name has 1 to 256 bytes, a username at most 256, and neither has control characters."
+            }
+            Self::BadPassword => {
+                "A password has 1 to 1024 bytes and no control characters. Nothing was saved."
+            }
+            Self::Terminal => {
+                "The terminal could not be put back. If it does not show what you type, run `stty sane`. Nothing was saved."
+            }
+            Self::NotRead => "The password could not be read. Nothing was saved.",
+            Self::Cancelled => "Cancelled. Nothing was saved.",
+            Self::Rejected => "kexatd refused the request. Nothing was changed.",
+            Self::Storage => "kexatd could not read or write the vault.",
+            Self::Output => "The output could not be written.",
+        })
+    }
+}
+
+/// What `kexat` can do.
+const USAGE: &str = "\
+Kexat 0.0.1, a trial build. Save made-up passwords only: every program that runs under your account
+can copy the vault with its key, or ask kexatd for each password.
+
+  kexat setup                       make a new vault in ~/kexat-demo
+  kexat start                       start kexatd, for example after a restart of the Mac
+  kexat add NAME [--username NAME]  save a login; the password is asked for or read from a pipe
+  kexat list                        show the id, the name and the username of each login
+  kexat get NAME-or-ID              show the password of a login
+  kexat stop                        end kexatd";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_vault_of_a_newer_build_is_not_to_be_deleted() {
+        let text = |reason| Problem::Degraded { reason, detail: 0 }.to_string();
+        assert!(text(10).contains("newer build") && !text(10).contains("delete"));
+        assert!(text(4).contains("reason 4") && text(4).contains("delete"));
+    }
+}
