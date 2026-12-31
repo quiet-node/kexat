@@ -3,7 +3,7 @@
 #![cfg(test)]
 
 use kexat_crypto::{
-    OpenError, SEAL_OVERHEAD, ValueKey, ValuePlace, VaultKey, derive_key, fill_random, open_value,
+    OpenError, SEAL_OVERHEAD, ValuePlace, derive_value_key, fill_random, open_value,
     plaintext_part, seal_value,
 };
 use kexat_files::{KEY_FILE_LENGTH, KeyFile, KeyFileError, LoginPayload};
@@ -36,12 +36,6 @@ fn random<const N: usize>() -> [u8; N] {
     bytes
 }
 
-fn value_key(file: &KeyFile) -> [u8; KEY_LENGTH] {
-    let mut key = [0; KEY_LENGTH];
-    derive_key(&file.master_key, file.vault_id, VaultKey::Value, &mut key).unwrap();
-    key
-}
-
 /// Makes a vault and saves one login in it.
 fn save() -> Vault {
     let master_key = random();
@@ -53,7 +47,6 @@ fn save() -> Vault {
     file.encode(&mut key_file).unwrap();
 
     let place = ValuePlace {
-        vault_id: file.vault_id,
         item_id: ItemId::from_bytes(random()).unwrap(),
         version_id: VersionId::from_bytes(random()).unwrap(),
     };
@@ -64,7 +57,9 @@ fn save() -> Vault {
     };
     let mut sealed = vec![0; login.encoded_length().unwrap().strict_add(SEAL_OVERHEAD)];
     login.encode(plaintext_part(&mut sealed).unwrap()).unwrap();
-    seal_value(&ValueKey::new(&value_key(&file)), &place, &mut sealed).unwrap();
+    let mut key = [0; KEY_LENGTH];
+    let key = derive_value_key(&file.master_key, file.vault_id, &mut key).unwrap();
+    seal_value(&key, &place, &mut sealed).unwrap();
     Vault {
         key_file,
         item_id: place.item_id,
@@ -78,13 +73,13 @@ fn save() -> Vault {
 fn read(vault: &Vault) -> Result<(), Refusal> {
     let file = KeyFile::decode(&BorrowedSecret::new(&vault.key_file)).map_err(Refusal::KeyFile)?;
     let place = ValuePlace {
-        vault_id: file.vault_id,
         item_id: vault.item_id,
         version_id: vault.version_id,
     };
     let mut stored = vault.sealed.clone();
-    let payload = open_value(&ValueKey::new(&value_key(&file)), &place, &mut stored)
-        .map_err(Refusal::Seal)?;
+    let mut key = [0; KEY_LENGTH];
+    let key = derive_value_key(&file.master_key, file.vault_id, &mut key).unwrap();
+    let payload = open_value(&key, &place, &mut stored).map_err(Refusal::Seal)?;
     let login = LoginPayload::decode(vault.kind, &payload).map_err(|_| Refusal::Payload)?;
     assert_eq!((login.name, login.username), (NAME, Some(USERNAME)));
     assert!(login.password.unwrap().expose() == PASSWORD);

@@ -14,9 +14,9 @@ mod stack;
 #[cfg(test)]
 mod vectors;
 
-pub use keys::{KeyDerivationError, VaultKey, derive_key};
+pub use keys::{KeyDerivationError, ValueKey, derive_database_key, derive_value_key};
 pub use random::{RandomError, fill_random};
 pub use seal::{
-    MAX_PLAINTEXT_LENGTH, OpenError, SEAL_OVERHEAD, SealError, ValueKey, ValuePlace, open_value,
+    MAX_PLAINTEXT_LENGTH, OpenError, SEAL_OVERHEAD, SealError, ValuePlace, open_value,
     plaintext_part, seal_value,
 };

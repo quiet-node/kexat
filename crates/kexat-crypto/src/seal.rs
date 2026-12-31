@@ -1,8 +1,9 @@
 use chacha20poly1305::aead::inout::InOutBuf;
 use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305};
-use kexat_types::{BorrowedSecret, ItemId, KEY_LENGTH, VaultId, VersionId};
+use kexat_types::{BorrowedSecret, ItemId, VaultId, VersionId};
 
-use crate::random::fill_random;
+use crate::keys::{VALUE_LABEL, ValueKey};
+use crate::random::{RandomError, fill_random};
 use crate::stack::run_and_wipe;
 
 /// The longest plaintext of a sealed value (ADR 0013).
@@ -18,29 +19,10 @@ const TAG_LENGTH: usize = 16;
 /// The only format of release 0.1: XChaCha20-Poly1305 with a random nonce.
 const FORMAT: u8 = 2;
 
-/// The registered label of the seal with the zero byte that ends it (ADR 0016).
-const LABEL: &[u8] = b"item-payload/v1\0";
-
-/// The key that seals the values of a vault (K_val), in memory that the caller locks and wipes.
-///
-/// It cannot be printed or copied, as [`MasterKey`](kexat_types::MasterKey).
-pub struct ValueKey<'a>(&'a [u8; KEY_LENGTH]);
-
-impl<'a> ValueKey<'a> {
-    /// Marks the bytes as the key that [`derive_key`](crate::derive_key) made for
-    /// [`VaultKey::Value`](crate::VaultKey::Value).
-    #[must_use]
-    pub const fn new(bytes: &'a [u8; KEY_LENGTH]) -> Self {
-        Self(bytes)
-    }
-}
-
-/// The place of a value: the vault, the item and the version it belongs to. A sealed value opens
-/// only in its own place.
+/// The place of a value in its vault: the item and the version it belongs to. A sealed value opens
+/// only in its own place, and only with the key of its own vault.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ValuePlace {
-    /// The vault.
-    pub vault_id: VaultId,
     /// The item.
     pub item_id: ItemId,
     /// The version of the item.
@@ -51,11 +33,11 @@ pub struct ValuePlace {
 pub(crate) struct AssociatedData(pub(crate) Vec<u8>);
 
 impl AssociatedData {
-    pub(crate) fn new(place: &ValuePlace, format: u8) -> Self {
+    pub(crate) fn new(vault_id: VaultId, place: &ValuePlace, format: u8) -> Self {
         Self(
             [
-                LABEL,
-                place.vault_id.as_bytes(),
+                VALUE_LABEL,
+                vault_id.as_bytes(),
                 place.item_id.as_bytes(),
                 place.version_id.as_bytes(),
                 &[format],
@@ -78,7 +60,7 @@ pub enum SealError {
     Refused,
 }
 
-/// The reason why a stored form was not opened. The buffer then holds no plaintext.
+/// The reason why a stored form was not opened. The buffer is then as it was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpenError {
     /// The stored form is too short or too long.
@@ -138,15 +120,15 @@ pub fn plaintext_part(buffer: &mut [u8]) -> Result<&mut [u8], SealError> {
 ///
 /// [`SealError`] when the buffer has a wrong length or the system gives no random bytes.
 pub fn seal_value(key: &ValueKey, place: &ValuePlace, buffer: &mut [u8]) -> Result<(), SealError> {
-    seal_with_nonce(key, place, buffer, |nonce| fill_random(nonce))
+    seal_with_nonce(key, place, buffer, fill_random)
 }
 
 /// Seals with the nonce that `fill_nonce` writes. Only a test passes other bytes than random ones.
-pub(crate) fn seal_with_nonce<E>(
+pub(crate) fn seal_with_nonce(
     key: &ValueKey,
     place: &ValuePlace,
     buffer: &mut [u8],
-    fill_nonce: impl FnOnce(&mut [u8; NONCE_LENGTH]) -> Result<(), E>,
+    fill_nonce: impl FnOnce(&mut [u8]) -> Result<(), RandomError>,
 ) -> Result<(), SealError> {
     if buffer.len() > MAX_STORED_LENGTH {
         return Err(SealError::PlaintextCap);
@@ -154,25 +136,29 @@ pub(crate) fn seal_with_nonce<E>(
     let form = StoredForm::split(buffer).ok_or(SealError::BufferLength)?;
     fill_nonce(form.nonce).map_err(|_| SealError::Random)?;
     *form.format = FORMAT;
-    let associated_data = AssociatedData::new(place, FORMAT);
+    let associated_data = AssociatedData::new(key.vault_id, place, FORMAT);
     run_and_wipe(|| {
-        let cipher = XChaCha20Poly1305::new_from_slice(key.0).map_err(|_| SealError::Refused)?;
+        let cipher = XChaCha20Poly1305::new_from_slice(key.bytes).ok()?;
         let tag = cipher
             .encrypt_inout_detached(
                 (&*form.nonce).into(),
                 &associated_data.0,
                 InOutBuf::from(form.value),
             )
-            .map_err(|_| SealError::Refused)?;
+            .ok()?;
         *form.tag = tag.into();
-        Ok(())
+        Some(())
     })
+    .ok_or(SealError::Refused)
 }
 
-/// Opens a stored form in place and lends the plaintext, which then stands in the buffer.
+/// Opens a stored form in place and lends the plaintext.
+///
+/// From then on the buffer holds a secret and is no stored form any more: the caller works on a copy
+/// of the row in locked memory, wipes it and never stores it.
 ///
 /// The length and the format byte are checked before the key is used. The package compares the tag
-/// before it decrypts, so a refused buffer never holds plaintext.
+/// before it decrypts, so no plaintext appears in a refused buffer.
 ///
 /// # Errors
 ///
@@ -189,10 +175,9 @@ pub fn open_value<'a>(
     if *form.format != FORMAT {
         return Err(OpenError::SealFormat);
     }
-    let associated_data = AssociatedData::new(place, *form.format);
+    let associated_data = AssociatedData::new(key.vault_id, place, *form.format);
     run_and_wipe(|| {
-        let cipher =
-            XChaCha20Poly1305::new_from_slice(key.0).map_err(|_| OpenError::Authentication)?;
+        let cipher = XChaCha20Poly1305::new_from_slice(key.bytes).ok()?;
         cipher
             .decrypt_inout_detached(
                 (&*form.nonce).into(),
@@ -200,7 +185,8 @@ pub fn open_value<'a>(
                 InOutBuf::from(&mut *form.value),
                 (&*form.tag).into(),
             )
-            .map_err(|_| OpenError::Authentication)
-    })?;
+            .ok()
+    })
+    .ok_or(OpenError::Authentication)?;
     Ok(BorrowedSecret::new(form.value))
 }
