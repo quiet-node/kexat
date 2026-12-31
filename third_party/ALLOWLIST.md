@@ -6,7 +6,7 @@ The script `check_allowlist.py` reads these tables (ADR 0054, amendment of 2026-
 
 | Package | Version | SHA-256 | Key or secret | Reason | Declared licence | Features |
 |---|---|---|---|---|---|---|
-| `subtle` | 2.6.1 | `03c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292` | yes | Throwaway proof of the fetch, never merged | BSD-3-Clause | none |
+| `subtle` | 2.6.1 | `13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292` | yes | Throwaway proof of the fetch, never merged | MIT | none |
 
 ## Never built
 
