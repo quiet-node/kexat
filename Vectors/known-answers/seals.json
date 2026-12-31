@@ -15,6 +15,12 @@
     "stored": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf050ea10e08ec02fe7cb5eadf9dd9c114"
    },
    {
+    "name": "inputs of a seal of 1300 bytes that are not zero",
+    "refused_changes": 141,
+    "size": 1341,
+    "sha256": "635616900c37bf5920d9b6442d35bae8a49b494e25eb995e5af5d07e2f02576f"
+   },
+   {
     "name": "inputs of a seal of 1,048,576 bytes",
     "refused_changes": 141,
     "size": 1048617,
@@ -26,6 +32,11 @@
     "name": "inputs of a wrap",
     "refused_changes": 144,
     "stored": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf2f508bf64f998f485c9a68d1f15a21fd7ac6c5387627364da7836aa48cb5e04ad3f3c362087cbc9e664522cf435a4969"
+   },
+   {
+    "name": "inputs of a wrap with the greatest key epoch",
+    "refused_changes": 144,
+    "stored": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf2f508bf64f998f485c9a68d1f15a21fd7ac6c5387627364da7836aa48cb5e04a3a62283638ba607a3f164dcc32f66001"
    }
   ],
   "canary-item.json": [
@@ -33,6 +44,16 @@
     "name": "inputs of the seal of the canary",
     "refused_changes": 163,
     "stored": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe73dc319ba2301d02116a111a45be7923df385c50beb26afa3d074e5ebb0568067777228afa244c7"
+   },
+   {
+    "name": "inputs of the seal of a canary that is refused after it opens: one byte of the name changed",
+    "refused_changes": 163,
+    "stored": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe73dc319ba2301d02116a111a45be7923df385c50beb26ac30de35dc7d99f10105eefe7fa916fe34"
+   },
+   {
+    "name": "inputs of the seal of a canary that is refused after it opens: an api_key",
+    "refused_changes": 183,
+    "stored": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe735c319ba3f07d43d12f844a71ee1822ebc94c0658a54c2abe2d3590658b9bf0b84f8d4748658ffe881d11b1abb99e6d79df61b6557e0d676559881"
    }
   ]
  }
