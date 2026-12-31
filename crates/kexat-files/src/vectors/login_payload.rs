@@ -88,7 +88,7 @@ fn check(line: &str) -> Kind {
                 "{case}"
             );
             let mut written = vec![0; read.encoded_length().unwrap()];
-            read.encode(&mut written).unwrap();
+            read.encode(RecordKind::Login, &mut written).unwrap();
             assert!(written == bytes, "{case}");
             return Kind::Accepted;
         }
