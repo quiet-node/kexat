@@ -3,3 +3,28 @@
 
 [cargo-vet]
 version = "0.10"
+
+[[exemptions.cfg-if]]
+version = "1.0.5"
+criteria = "safe-to-deploy"
+notes = "One macro, no unsafe code, no build script. Handles no key and no secret (ADR 0044, amendment of 2026-12-30, item 6)."
+
+[[exemptions.cpufeatures]]
+version = "0.3.1"
+criteria = "safe-to-deploy"
+notes = "Handles no key and no secret. Its one trap, a panic when macOS does not answer, is held off by a rule in ADR 0045 (amendment of 2026-12-27, rule 1). No reading of it as product code is on record. Its source was read in full for the code that runs during a build: third_party/crypto-crates/AUDIT.md."
+
+[[exemptions.libc]]
+version = "0.2.191"
+criteria = "safe-to-deploy"
+notes = "Declarations of the system. Handles no key and no secret itself. The build script was read in full: third_party/build-helpers/libc-0.2.191.md. The declarations were not read."
+
+[[exemptions.r-efi]]
+version = "7.2.0"
+criteria = "safe-to-deploy"
+notes = "Never built: only for UEFI systems. Cargo.lock names it because getrandom does. Not read."
+
+[[exemptions.typenum]]
+version = "1.20.1"
+criteria = "safe-to-deploy"
+notes = "Numbers as types, no unsafe code, and it is given no value of a key or a secret. The generated files under src/gen were read, their long tables by a script: third_party/crypto-crates/AUDIT.md."

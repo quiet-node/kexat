@@ -683,8 +683,18 @@ jobs:
             status=0; grep -E '^[^/]+/.+/\.cargo-ok$' "$published.list" || status=$?
             test "$status" -eq 1
           done
+      # Cargo merges the features of all that it builds together. So each package of Kexat is also checked alone: without its development dependencies, as a program is built (ADR 0013, amendment "a failed first start of SQLCipher is final"), and with them, for a package that holds tests only.
       - name: Refuse a package or a feature that is not admitted
-        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --workspace --locked --prefix none --format "{p} [{f}]" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build
+        run: |
+          tree() { bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --locked --prefix none "$@"; }
+          compare() { tree --format "{p} [{f}]" "$@" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build; }
+          compare --workspace
+          members=$(tree --workspace --depth 0 --format "{p}")
+          for member in $(cut -d " " -f 1 <<< "$members"); do
+            echo "$member alone, without and with its tests:"
+            compare --package "$member" --edges no-dev
+            compare --package "$member"
+          done
       # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.
       - name: Check the format
         run: |
