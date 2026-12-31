@@ -18,6 +18,8 @@ compile_error!(
 );
 
 mod borrowed;
+#[cfg(test)]
+mod borrowed_tests;
 
 use std::num::NonZeroU64;
 
