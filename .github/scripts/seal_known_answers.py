@@ -31,6 +31,8 @@ SEAL_PARTS = frozenset({"key", "nonce", "associated_data", "plaintext"})
 VECTORS = Path("Vectors/0.1")
 SEAL_FILES = ("value-seal.json", "kval-wrap.json", "canary-item.json")
 KNOWN_ANSWERS = Path("Vectors/known-answers/seals.json")
+# The file libsodium.so.23.3.0 of the package that ADR 0054 admits.
+LIBRARY_SHA256 = "fe00408090ea084504d7cb0130af56a22554fe299034b864551b65a64ca8a7b5"
 WYCHEPROOF = Path("Vectors/known-answers/wycheproof/xchacha20_poly1305_test.json")
 WYCHEPROOF_SHA256 = "a79de072571b90eb40c3a63ce0c7f75dcb4b62323c8870228e1f61dcc61d63a9"
 # How many of its 315 tests run and how many are left out.
@@ -57,15 +59,18 @@ class Failure(Exception):
 
 
 def library_file(path: str) -> Path:
-    """Return the path when it names a regular file by its full path, so that no other copy on the machine is loaded.
+    """Return the path when it is the full path of the library of the admitted package.
 
-    The runner image can have a libsodium of its own, and the loader looks for one there when it gets a name only.
+    The runner image can have a libsodium of its own with the same file name and version text. The loader looks for one
+    there when it gets a name only, and an installed copy has a full path too, so the content decides.
     """
     file = Path(path)
     if not file.is_absolute():
         raise Failure("the library is not given by its full path")
     if file.is_symlink() or not file.is_file():
         raise Failure("the unpacked library is missing or is not a regular file")
+    if hashlib.sha256(file.read_bytes()).hexdigest() != LIBRARY_SHA256:
+        raise Failure("the library is not the file of the admitted package")
     return file
 
 
@@ -112,14 +117,14 @@ def check_draft(library: Any) -> None:
         raise Failure("the library does not give the value of appendix A.1 of the draft")
 
 
-def check_wycheproof(library: Any, data: bytes) -> tuple[int, int]:
-    """Stop unless the library passes every test with a nonce of 24 bytes. Return how many ran and how many did not.
+def check_wycheproof(library: Any, data: bytes) -> tuple[int, list[int]]:
+    """Stop unless the library passes every test with a nonce of 24 bytes. Return how many ran and which did not.
 
     The two functions of the library take 24 bytes of nonce and no length, so a test with another nonce cannot run. A
     seal of Kexat always has a nonce of 24 bytes. Only a test that Wycheproof marks as an invalid nonce size may be
     left out.
     """
-    ran = left_out = 0
+    ran, left_out = 0, []
     for group in json.loads(data)["testGroups"]:
         for test in group["tests"]:
             key, nonce, aad, plaintext, body, tag = (
@@ -128,7 +133,7 @@ def check_wycheproof(library: Any, data: bytes) -> tuple[int, int]:
             if len(nonce) != NONCE_SIZE:
                 if test["result"] != "invalid" or "InvalidNonceSize" not in test["flags"]:
                     raise Failure(f"Wycheproof test {test['tcId']}: a nonce of another size without that mark")
-                left_out += 1
+                left_out.append(test["tcId"])
                 continue
             if (len(key), len(tag), test["result"] in ("valid", "invalid")) != (KEY_SIZE, TAG_SIZE, True):
                 raise Failure(f"Wycheproof test {test['tcId']}: not a test of this construction")
@@ -250,9 +255,11 @@ def check_wycheproof_file(library: Any, root: Path) -> str:
     if hashlib.sha256(data).hexdigest() != WYCHEPROOF_SHA256:
         raise Failure(f"{WYCHEPROOF} is not the pinned file")
     ran, left_out = check_wycheproof(library, data)
-    if (ran, left_out) != WYCHEPROOF_COUNTS:
-        raise Failure(f"Wycheproof: {ran} tests ran and {left_out} were left out, not the {WYCHEPROOF_COUNTS} expected")
-    return f"Wycheproof: {ran} tests passed, {left_out} left out because their nonce does not have {NONCE_SIZE} bytes"
+    counts = (ran, len(left_out))
+    if counts != WYCHEPROOF_COUNTS:
+        raise Failure(f"Wycheproof: (tests that ran, tests left out) is {counts}, not {WYCHEPROOF_COUNTS}")
+    names = ", ".join(map(str, left_out))
+    return f"Wycheproof: {ran} tests passed. Left out, because their nonce does not have {NONCE_SIZE} bytes: {names}"
 
 
 def problems(library: Any, root: Path) -> list[str]:

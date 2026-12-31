@@ -127,7 +127,7 @@ class SealKnownAnswersTest(unittest.TestCase):
         good = wycheproof_test()
         changed = good | {"tag": "00" * 16, "result": "invalid", "flags": ["ModifiedTag"]}
         size = good | {"iv": "c8" * 12, "result": "invalid", "flags": ["InvalidNonceSize"]}
-        self.assertEqual(program.check_wycheproof(StandIn(), wycheproof_file(good, changed, size)), (2, 1))
+        self.assertEqual(program.check_wycheproof(StandIn(), wycheproof_file(good, changed, size)), (2, [size["tcId"]]))
         for name, test in (
             ("a wrong tag that counts as valid", good | {"tag": "00" * 16}),
             ("a right tag that counts as invalid", good | {"result": "invalid"}),
@@ -178,7 +178,8 @@ class SealKnownAnswersTest(unittest.TestCase):
             with mock.patch.object(program, "WYCHEPROOF_SHA256", hashlib.sha256(data).hexdigest()):
                 with mock.patch.object(program, "WYCHEPROOF_COUNTS", (2, 1)):
                     shown = program.check_wycheproof_file(StandIn(), Path(folder))
-                self.assertIn("2 tests passed, 1 left out", shown)
+                self.assertIn("Wycheproof: 2 tests passed. ", shown)
+                self.assertTrue(shown.endswith(f": {size['tcId']}"), shown)
                 for counts in ((3, 1), (1, 1), (2, 0), (2, 2)):
                     with (
                         self.subTest(counts),
@@ -188,13 +189,20 @@ class SealKnownAnswersTest(unittest.TestCase):
                         program.check_wycheproof_file(StandIn(), Path(folder))
 
     def test_library_file(self) -> None:
-        """Only a regular file given by its full path is loaded. Nothing is loaded by name."""
+        """Only the file of the admitted package, given by its full path, is loaded. Nothing is loaded by name."""
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(program.ctypes, "CDLL") as load:
             real, link = Path(folder, "libsodium.so.23.3.0"), Path(folder, "libsodium.so.23")
-            real.write_bytes(b"")
+            real.write_bytes(b"admitted")
             link.symlink_to(real)
+            installed = Path(folder, "installed", real.name)
+            installed.parent.mkdir()
+            installed.write_bytes(b"installed")
+            pin = mock.patch.object(program, "LIBRARY_SHA256", hashlib.sha256(b"admitted").hexdigest())
+            pin.start()
+            self.addCleanup(pin.stop)
             self.assertEqual(program.library_file(str(real)), real)
-            for path in ("libsodium.so.23", "./libsodium.so.23.3.0", str(link), str(Path(folder, "missing")), folder):
+            missing = str(Path(folder, "missing"))
+            for path in ("libsodium.so.23", "./libsodium.so.23.3.0", str(link), missing, folder, str(installed)):
                 with self.subTest(path), contextlib.redirect_stdout(io.StringIO()) as printed:
                     self.assertEqual(program.main([path, folder]), 1)
                     self.assertIn("::error::the ", printed.getvalue())
