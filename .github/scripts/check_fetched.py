@@ -8,9 +8,9 @@ Usage, in the root folder of the checkout, after `cargo fetch` and ahead of the 
 Exit codes: 0 when every rule holds, 1 when one is broken, 2 when the check cannot decide (fail closed).
 """
 
-import gzip
 import json
 import os
+import re
 import sys
 import tarfile
 import zlib
@@ -28,11 +28,50 @@ INDEX_FORM = bytes([3, 2, 0, 0, 0])
 LINE_KEYS = {"cksum", "deps", "features", "features2", "links", "name", "pubtime", "rust_version", "v", "vers", "yanked"}
 DEPENDENCY_KEYS = {"default_features", "features", "kind", "name", "optional", "package", "req", "target"}
 MANIFEST_KEYS = {"default-features", "features", "optional", "package", "version"}
+# The numbers in the header of an entry, from its mode to its checksum, as the published packages hold them. Other forms exist, and not every reader takes each of them for the same number.
+NUMBERS = re.compile(rb"(?:[0-7]{7}\0|\0{8}){3}[0-7]{11}\0(?:[0-7]{11}\0|\0{12})[0-7]{6}(?:[0-7][\0 ]|\0 )")
+# The largest unpacked package and the longest name that are read, in bytes. Every package seen so far is far below both.
+LARGEST_PACKAGE = 1 << 27
+LONGEST_NAME = 1024
 
 
 def stop(error):
     """Raise the error of a folder that cannot be listed: `os.walk` would skip the folder, and the compiler can still read a file in it."""
     raise error
+
+
+def published_files(crate):
+    """Return the name and the content of each file that a published package holds.
+
+    Cargo writes a plain file, and a name over 100 bytes as an entry of its own before the file. Everything else that a tar file can hold is refused, because two readers can take it for two different things. Fields that no file gets, such as the name of an owner or a comment in the gzip header, are not looked at.
+    """
+    files, long_name, at = {}, None, 0
+    try:
+        packed = zlib.decompressobj(zlib.MAX_WBITS | 16)
+        data = packed.decompress(crate.read_bytes(), LARGEST_PACKAGE)
+        if not packed.eof or packed.unused_data:
+            raise CheckError(f"{crate.name} is not one whole gzip file of at most {LARGEST_PACKAGE} unpacked bytes")
+        while (header := data[at : at + tarfile.BLOCKSIZE]) != bytes(tarfile.BLOCKSIZE):
+            entry = tarfile.TarInfo.frombuf(header, "utf-8", "strict")
+            start = at + tarfile.BLOCKSIZE
+            end = start + entry.size
+            at = end + -end % tarfile.BLOCKSIZE
+            content = data[start:end]
+            known = header[257:265] in (tarfile.GNU_MAGIC, tarfile.POSIX_MAGIC) and NUMBERS.fullmatch(header, 100, 156) and not header[345:500].strip(b"\0")
+            whole = len(data) >= at and not data[end:at].strip(b"\0")
+            name = long_name or entry.name
+            if known and whole and entry.type == tarfile.GNUTYPE_LONGNAME and long_name is None and content.find(b"\0") == len(content) - 1 in range(1, LONGEST_NAME + 1):
+                long_name = content[:-1].decode()
+            elif known and whole and entry.type == tarfile.REGTYPE and name not in files and name == str(PurePosixPath(name)) and not name.startswith("/") and ".." not in name.split("/"):
+                files[name] = content
+                long_name = None
+            else:
+                raise CheckError(f"{crate.name} holds an entry that Cargo does not write, or two with one name")
+        if long_name is not None or data[at:].strip(b"\0"):
+            raise CheckError(f"{crate.name} holds data after its last entry")
+    except (tarfile.TarError, UnicodeDecodeError, zlib.error) as error:
+        raise CheckError(f"{crate.name} cannot be read: {error}") from None
+    return files
 
 
 def differs(crate, folder):
@@ -42,23 +81,11 @@ def differs(crate, folder):
     """
     top = folder.parent
     published = {PurePosixPath(folder.name, ".cargo-ok")}
-    try:
-        with gzip.open(crate) as data, tarfile.open(fileobj=data, mode="r:") as archive:
-            end = 0
-            for member in archive:
-                end = member.offset_data + member.size
-                if member.isdir():
-                    continue
-                path = top / member.name
-                if not member.isfile() or path.is_symlink() or not path.is_file() or path.stat().st_size != member.size or path.read_bytes() != archive.extractfile(member).read():
-                    return True
-                published.add(PurePosixPath(member.name))
-            # The loop ends without a word at a damaged entry and never reads the end of the file, which holds the checksum of gzip.
-            data.seek(end)
-            if data.read().strip(b"\0"):
-                raise CheckError(f"{crate.name} holds data after its last entry")
-    except (tarfile.TarError, EOFError, zlib.error, gzip.BadGzipFile) as error:
-        raise CheckError(f"{crate.name} cannot be read: {error}") from None
+    for name, content in published_files(crate).items():
+        path = top / name
+        if path.is_symlink() or not path.is_file() or path.read_bytes() != content:
+            return True
+        published.add(PurePosixPath(name))
     found = {Path(at, name) for at, folders, names in os.walk(folder, onerror=stop) for name in names + [name for name in folders if Path(at, name).is_symlink()]}
     return folder.is_symlink() or (folder / ".cargo-ok").is_symlink() or {PurePosixPath(path.relative_to(top)) for path in found} != published
 
@@ -135,7 +162,7 @@ def of_manifest(package):
 
 
 def from_elsewhere(manifest):
-    """Return whether a manifest gives a dependency a key with which it could come from elsewhere than crates.io, or writes such a key or the name of such a table with an underscore in place of the hyphen.
+    """Return whether a manifest gives a dependency any key but the known ones, such as one with which it could come from elsewhere than crates.io, or writes a known key or the name of a table of dependencies with an underscore in place of the hyphen.
 
     The output of `cargo metadata` shows neither: of a published package Cargo skips a `path` without a word, and beside the form with the hyphen it skips the other one.
     """

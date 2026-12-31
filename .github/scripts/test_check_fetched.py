@@ -13,6 +13,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 from unittest import mock
 
@@ -40,6 +41,19 @@ def pack(files):
             entry.size = len(text.encode())
             archive.addfile(entry, io.BytesIO(text.encode()))
     return data.getvalue()
+
+
+def header(entry, at, field):
+    """Return the header of an entry with this field at this place, and with the sum that fits."""
+    changed = entry[:at] + field + entry[at + len(field) : 512]
+    return changed[:148] + b"%06o\0 " % sum(changed[:148] + b" " * 8 + changed[156:]) + changed[156:]
+
+
+def entry(name, content, kind=tarfile.REGTYPE):
+    """Return one entry of a tar file: its header, its content and zeros up to the next one."""
+    info = tarfile.TarInfo(name)
+    info.size = len(content)
+    return header(header(info.tobuf(tarfile.GNU_FORMAT), 156, kind), 124, b"%011o\0" % len(content)) + content + bytes(-len(content) % 512)
 
 
 class Fetched(unittest.TestCase):
@@ -81,7 +95,7 @@ class Fetched(unittest.TestCase):
         text = '[package]\nname = "rare"\nversion = "0.2.0"\nlicense = "MIT"\n'
         row = lists.GOOD["third_party/ALLOWLIST.md"].replace("| `zeroize` | 1.8.1 |", f"| `rare` | 0.2.0 | `{lists.SUM}` | no | x | MIT | none |\n| `zeroize` | 1.8.1 |")
         kexat = lists.GOOD["crates/kexat-types/Cargo.toml"]
-        for section in ("dev-dependencies", "target.'cfg(fuzzing)'.dependencies"):
+        for section in ("dev-dependencies", "target.'cfg(unix)'.dependencies", "target.'cfg(fuzzing)'.dependencies"):
             for lock in ("Cargo.lock", "fuzz/Cargo.lock"):
                 changes = {"crates/kexat-types/Cargo.toml": f'{kexat}[{section}]\nrare = "=0.2.0"\n', lock: lists.GOOD[lock] + rare, "third_party/ALLOWLIST.md": row}
                 with self.subTest(section, lock=lock):
@@ -97,7 +111,6 @@ class Fetched(unittest.TestCase):
         source = ("zeroize-1.8.1/src/lib.rs", "a")
         cases = {
             "the same files": ([manifest, source], 0),
-            "names with a leading dot": ([(f"./{name}", text) for name, text in (manifest, source)], 0),
             "a file less": ([manifest], 1),
             "a file more": ([manifest, source, ("zeroize-1.8.1/build.rs", "")], 1),
             "other content of the same length": ([manifest, (source[0], "b")], 1),
@@ -106,32 +119,11 @@ class Fetched(unittest.TestCase):
             "a marker below the root folder": ([manifest, source, ("zeroize-1.8.1/src/.cargo-ok", "")], 1),
             "a file in another letter case": ([manifest, ("zeroize-1.8.1/src/LIB.rs", "b"), source], 1),
             "a folder in another letter case": ([manifest, ("zeroize-1.8.1/SRC/lib.rs", "a")], 1),
-            "one name twice": ([manifest, (source[0], "b"), source], 1),
-            "a file outside the package": ([manifest, source, ("zeroize-1.8.1/../x", "")], 1),
         }
         for name, (files, faults) in cases.items():
             with self.subTest(name):
                 found = self.run_check(fetched=dict([source]), crates={"zeroize-1.8.1.crate": pack(files)})
                 self.assertEqual(found, ["zeroize 1.8.1: the unpacked files are not those of the published package"] * faults)
-
-    def test_an_entry_that_is_not_a_file(self):
-        """An entry for a folder passes. A link does not, also when an empty file stands at its name in the unpacked folder: then only its kind tells it from a file."""
-        name = "zeroize-1.8.1/Cargo.toml"
-        for kind, faults in ((tarfile.DIRTYPE, 0), (tarfile.SYMTYPE, 1), (tarfile.LNKTYPE, 1)):
-            for path, target, unpacked in (("zeroize-1.8.1/a", name, {}), ("zeroize-1.8.1/a", name, {"zeroize-1.8.1/a": ""}), ("zeroize-1.8.1/a", "zeroize-1.8.1/empty", {"zeroize-1.8.1/a": ""})):
-                if kind == tarfile.DIRTYPE and unpacked:
-                    continue
-                data = io.BytesIO()
-                with tarfile.open(fileobj=data, mode="w:gz") as archive:
-                    for member, text in ((name, FETCHED[name]), ("zeroize-1.8.1/empty", "")):
-                        file = tarfile.TarInfo(member)
-                        file.size = len(text)
-                        archive.addfile(file, io.BytesIO(text.encode()))
-                    other = tarfile.TarInfo(path)
-                    other.type, other.linkname = kind, target
-                    archive.addfile(other)
-                with self.subTest(target, kind=kind, unpacked=unpacked):
-                    self.assertEqual(len(self.run_check(fetched={"zeroize-1.8.1/empty": ""} | unpacked, crates={"zeroize-1.8.1.crate": data.getvalue()})), faults)
 
     def test_a_link_in_the_unpacked_folder(self):
         """A link to a folder is not followed by the check, but a compiler follows it."""
@@ -176,12 +168,65 @@ class Fetched(unittest.TestCase):
         damaged = (
             *(None, b"", b"garbage", good[:40], good[:20] + b"xxxx" + good[24:]),
             # The rest are damaged or go on after the last entry, where a reader of the entries alone sees nothing wrong.
-            *(good[:-1], good[:-8], good[:-8] + bytes(8), good + b"garbage", good + gzip.compress(b"more")),
+            *(good[:-1], good[:-8], good[:-8] + bytes(8), good + b"garbage", good + gzip.compress(b"more"), good + gzip.compress(b""), good + bytes(8)),
             *(gzip.compress(archive + b"more"), gzip.compress(archive[:-1] + b"x"), gzip.compress(archive[:1024] + b"x" * 512)),
         )
         for crate in damaged:
-            with self.subTest(crate), self.assertRaises((ca.CheckError, OSError)):
+            with self.subTest(crate), self.assertRaises(OSError if crate is None else ca.CheckError):
                 self.run_check(crates={"zeroize-1.8.1.crate": crate})
+
+    def test_only_entries_as_cargo_writes_them_are_read(self):
+        """Each other kind of entry or header stops the check, also when the unpacked folder looks right."""
+        name, text = "zeroize-1.8.1/a", b"made up"
+        file, end, long = entry(name, text), bytes(1024), f"zeroize-1.8.1/{'long/' * 25}a"
+        long_name = entry("././@LongLink", long.encode() + b"\0", tarfile.GNUTYPE_LONGNAME)
+        for archive, path in ((file + end, name), (long_name + entry(long[:100], text) + end, long)):
+            self.assertFalse(self.differs(archive, path, text))
+        other = entry("zeroize-1.8.1/b", b"")
+        names = ("zeroize-1.8.1/a/", "zeroize-1.8.1/a/.", "zeroize-1.8.1//a", "./zeroize-1.8.1/a", "zeroize-1.8.1/b/../a", "/zeroize-1.8.1/a", "//zeroize-1.8.1/a")
+        refused = {
+            **{f"the name {odd}, {magic}": header(entry(odd, text), 257, magic) + text.ljust(512, b"\0") for odd in names for magic in (tarfile.GNU_MAGIC, tarfile.POSIX_MAGIC)},
+            "a long name that ends in a slash": entry("././@LongLink", name.encode() + b"/\0", tarfile.GNUTYPE_LONGNAME) + file,
+            "a very long name": entry("././@LongLink", b"zeroize-1.8.1" + b"/" * 1024 + b"a\0", tarfile.GNUTYPE_LONGNAME) + file,
+            "a header of an unknown form": header(file, 257, b"unknown\0") + file[512:],
+            **{f"type {kind}": file + entry("zeroize-1.8.1/b", b"", kind) for kind in (b"\0", b"1", b"2", b"3", b"4", b"5", b"6", b"7", b"D", b"K", b"M", b"S", b"V", b"X", b"Z", b"g", b"x")},
+            "a folder with a size": file + entry("zeroize-1.8.1/b", b"x" * 1024, tarfile.DIRTYPE),
+            "a size of its own for the next file": file + entry("x", b"12 size=1024\n", tarfile.XHDTYPE) + entry(name, b"") + b"x" * 1024,
+            "a long name without a file": file + long_name,
+            "two long names": long_name + long_name + file,
+            "a long name without its end": entry("././@LongLink", name.encode(), tarfile.GNUTYPE_LONGNAME) + file,
+            "text after the end of a long name": entry("././@LongLink", name.encode() + b"\0more", tarfile.GNUTYPE_LONGNAME) + file,
+            "an empty long name": entry("././@LongLink", b"\0", tarfile.GNUTYPE_LONGNAME) + file,
+            "a long name that is no text": entry("././@LongLink", b"\xff\0", tarfile.GNUTYPE_LONGNAME) + file,
+            "one name twice": file + file,
+            "data between two files": file[:-1] + b"x" + other,
+            "a checksum with a sign": file[:148] + b"+" + file[149:154] + b"\0 " + file[156:],
+            **{f"the number at byte {at} in binary": header(file, at, b"\x80" + bytes(size - 1)) + file[512:] for at, size in ((100, 8), (108, 8), (116, 8), (136, 12))},
+            "a size with a sign": header(file, 124, b"+0000000007\0") + file[512:],
+            "a size in binary": header(file, 124, b"\x80" + bytes(10) + b"\x07") + file[512:],
+            "a negative size": file + header(other, 124, b"\xff" * 11 + b"\0"),
+            "a second part of the name": header(file, 345, b"more") + file[512:],
+            "a damaged header": file + b"x" + other[1:],
+            "an end mark before the last file": file + bytes(512) + other,
+        }
+        for reason, archive in refused.items():
+            with self.subTest(reason), self.assertRaises(ca.CheckError):
+                self.differs(archive + end, name, text)
+        for reason, archive in {"no end mark": file, "a cut header": file + other[:100], "a cut file": file[:515], "nothing": b""}.items():
+            with self.subTest(reason), self.assertRaises(ca.CheckError):
+                self.differs(archive, name, text)
+        with unittest.mock.patch.object(cf, "LARGEST_PACKAGE", len(file + end) - 1), self.assertRaises(ca.CheckError):
+            self.differs(file + end, name, text)
+
+    def differs(self, archive, name, content):
+        """Return what the check says of a package with this archive and of an unpacked folder that holds this one file."""
+        with tempfile.TemporaryDirectory() as top:
+            file = Path(top, name)
+            file.parent.mkdir(parents=True)
+            file.write_bytes(content)
+            Path(top, "zeroize-1.8.1/.cargo-ok").touch()
+            Path(top, "package.crate").write_bytes(gzip.compress(archive))
+            return cf.differs(Path(top, "package.crate"), Path(top, "zeroize-1.8.1"))
 
     def test_what_cannot_be_read_stops_the_check(self):
         cases = (
@@ -209,7 +254,7 @@ class Fetched(unittest.TestCase):
         self.assertEqual(self.run_check(fetched={"zeroize-1.8.1/Cargo.toml": FETCHED["zeroize-1.8.1/Cargo.toml"].replace("MIT", "X")}, call=codes), [1, 2, 2])
 
     def test_a_wrong_folder_is_no_fault_of_a_package(self):
-        """`graph` alone is a call without its folder, also where the other check would pass. A folder that is not in a Cargo home stops the check."""
+        """`graph` alone is a call without its folder, also where the other check would pass. A folder that is not in a Cargo home stops the check when a lockfile names an outside package."""
         def result(root, folder):
             shutil.copytree(folder, root / "a")
             done = [subprocess.run([sys.executable, "-I", str(SCRIPT), word], cwd=root, capture_output=True, text=True, timeout=60) for word in ("graph", "a")]
