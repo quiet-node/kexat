@@ -1,0 +1,62 @@
+# Not for merge. Reads the built program of kexat-crypto: the depth of the stack, divisions, and what a reader has to look at.
+name: built-code-trial
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+cache-mode: none
+concurrency:
+  group: built-code-trial
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash # With pipefail.
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps: &steps
+      - name: Check the machine and the start of the run
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          [ "$PRIVATE" = false ] || { echo "::error::The repository is not public."; exit 1; }
+          [ "$BASE" = main ] || { echo "::error::The base is not main."; exit 1; }
+          if [ "$RUNNER_OS" = macOS ]; then
+            version=$(sed -n '/<key>ProductVersion<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' /System/Library/CoreServices/SystemVersion.plist)
+            build=$(sed -n '/<key>ProductBuildVersion<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' /System/Library/CoreServices/SystemVersion.plist)
+            echo "macOS $version build $build"
+            [ "${version%%.*}" = 26 ] || { echo "::error::This is not macOS 26."; exit 1; }
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -I -B .github/built-code/test_check_built_code.py
+      - run: rustup toolchain install --profile minimal --no-self-update --target aarch64-apple-darwin
+      - name: Fetch the packages and check them before the compiler starts
+        run: |
+          start() { bash .github/scripts/start_cargo.sh "$@"; }
+          python3 -I .github/scripts/check_allowlist.py
+          mkdir "$RUNNER_TEMP/cargo-home"
+          start cargo fetch --locked
+          python3 -I .github/scripts/check_fetched.py "$RUNNER_TEMP"/cargo-home/registry/src/*
+          export CARGO_NET_OFFLINE=true
+          start cargo metadata --locked --all-features --format-version 1 | python3 -I .github/scripts/check_fetched.py graph "$RUNNER_TEMP"/cargo-home/registry/src/*
+          start cargo tree --workspace --locked --prefix none --format "{p} [{f}]" | python3 -I .github/scripts/check_allowlist.py build
+          start cargo tree --package kexat-crypto --edges no-dev --locked --prefix none --format "{p} [{f}]" | python3 -I .github/scripts/check_allowlist.py build
+      # The text and the object file come from the same optimized module. With this option rustc builds each package as one unit, so the release build needs the same option or `codegen-units = 1`. A library is not linked, so this runs on Linux too.
+      - name: Build, and let rustc write the machine code as text
+        env:
+          CARGO_NET_OFFLINE: true
+        run: |
+          bash .github/scripts/start_cargo.sh cargo build --verbose --release --locked --package kexat-crypto --lib --target aarch64-apple-darwin --config 'build.rustflags=["--emit=asm"]' 2>&1 | grep -v '^ *Compiling' | cut -c1-900
+          ls -l target/aarch64-apple-darwin/release/deps/*.s
+      - name: Read it
+        run: python3 -I .github/built-code/check_built_code.py crates/kexat-crypto/src/stack.rs target/aarch64-apple-darwin/release/deps/*.s
+  mac:
+    needs: linux
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps: *steps
