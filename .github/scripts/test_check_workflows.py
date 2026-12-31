@@ -345,8 +345,18 @@ RUST_JOB = """\
             status=0; grep -E '^[^/]+/.+/\\.cargo-ok$' "$published.list" || status=$?
             test "$status" -eq 1
           done
+      # Cargo merges the features of all that it builds together. So each package of Kexat is also checked alone: without its development dependencies, as a program is built (ADR 0013, amendment "a failed first start of SQLCipher is final"), and with them, for a package that holds tests only.
       - name: Refuse a package or a feature that is not admitted
-        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --workspace --locked --prefix none --format "{p} [{f}]" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build
+        run: |
+          tree() { bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --locked --prefix none "$@"; }
+          compare() { tree --format "{p} [{f}]" "$@" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build; }
+          compare --workspace
+          members=$(tree --workspace --depth 0 --format "{p}")
+          for member in $(cut -d " " -f 1 <<< "$members"); do
+            echo "$member alone, without and with its tests:"
+            compare --package "$member" --edges no-dev
+            compare --package "$member"
+          done
       # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.
       - name: Check the format
         run: |
@@ -532,6 +542,22 @@ ROOT_SETTINGS = (
         "profile": None,
     },
 )
+# The one crate that may hold `unsafe` code (AGENTS.md section 7.1).
+UNSAFE_CRATE = "crates/kexat-sys/Cargo.toml"
+
+
+def wrong_lints(tables, root):
+    """Return each manifest whose [lints] table is not the one it must have; root holds the levels of the workspace.
+
+    Cargo lets a member take the levels of the workspace only as they are, so the crate with `unsafe` code states them all, with its
+    three differences. The levels refuse an `unsafe` block without a comment that says why it is sound, or with more than one operation.
+    They do not refuse one attribute that allows `unsafe` code in the whole crate or in a module: that is left to review.
+    """
+    unsafe_lints = root | {
+        "rust": root["rust"] | {"unsafe_code": "deny"},
+        "clippy": root["clippy"] | {"undocumented_unsafe_blocks": "forbid", "multiple_unsafe_ops_per_block": "forbid"},
+    }
+    return [manifest for manifest, lints in tables.items() if lints != (unsafe_lints if manifest == UNSAFE_CRATE else {"workspace": True})]
 
 
 def root_settings(text):
@@ -909,6 +935,56 @@ class HarnessTest(unittest.TestCase):
         # macOS reads `.Cargo/Config` as `.cargo/config`, a second settings file of Cargo.
         self.assertEqual([str(path.relative_to(root)) for folder in root.iterdir() if folder.name.lower() == ".cargo" for path in folder.iterdir()], [".cargo/config.toml"])
 
+    def test_each_package_alone_gets_the_features_of_its_rows(self):
+        """The step runs with the pinned Cargo on two packages of Kexat, `a` and `b`, and two from outside. Only `z` has a row, with the feature `wipe`."""
+        step = HARNESS.read_text(encoding="utf-8").split("      - name: Refuse a package or a feature that is not admitted\n        run: |\n")[1].split("      - name:")[0]
+        listed = HARNESS.parents[2].joinpath("third_party/ALLOWLIST.md").read_text(encoding="utf-8")
+        header = next(line for line in listed.splitlines(keepends=True) if line.endswith("| Features |\n"))
+        separator = "|---|---|---|---|---|---|---|\n"
+        listed = re.sub(re.escape(header + separator) + r"(?:\|.*\n)*", lambda _: f"{header}{separator}| `z` | 1.0.0 | `{'0' * 64}` | no | A test | MIT | wipe |\n", listed)
+        plain, wiped = 'z = "=1.0.0"\n', 'z = { version = "=1.0.0", features = ["wipe"] }\n'
+        tests = "[dev-dependencies]\n"
+        cases = (
+            ("each has the feature", wiped, wiped, ""),
+            ("only one package needs it", wiped, "", ""),
+            ("only its own tests switch it on", plain + tests + wiped, "", "z 1.0.0: this build gives it the features none"),
+            ("only another package switches it on", plain, wiped, "z 1.0.0: this build gives it the features none"),
+            ("the same in the other order", wiped, plain, "z 1.0.0: this build gives it the features none"),
+            ("its tests alone do not have it", tests + plain, wiped, "z 1.0.0: this build gives it the features none"),
+            ("only the tests switch another one on", wiped + tests + wiped.replace('"wipe"', '"more"'), "", "z 1.0.0: this build gives it the features more,wipe"),
+            ("only the tests need a package without a row", wiped + tests + 't = "=1.0.0"\n', "", "t 1.0.0: this build needs it, and it has no row"),
+        )
+        for name, first, second, message in cases:
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as temp:
+                root = Path(folder).resolve()
+                files = {"Cargo.toml": '[workspace]\nresolver = "3"\nmembers = ["a", "b"]\n'}
+                for package, rest in (("a", "[dependencies]\n" + first), ("b", "[dependencies]\n" + second), ("outside/z", "[features]\nwipe = []\nmore = []\n"), ("outside/t", "")):
+                    files[package + "/Cargo.toml"] = f'[package]\nname = "{package[-1]}"\nversion = "1.0.0"\nedition = "2024"\n{rest}'
+                write_packages(root, files)
+                for package in ("z", "t"):
+                    root.joinpath("outside", package, ".cargo-checksum.json").write_text(json.dumps({"files": {}, "package": "0" * 64}), encoding="utf-8")
+                for path, text in ((".cargo/config.toml", '[source.crates-io]\nreplace-with = "outside"\n[source.outside]\ndirectory = "outside"\n'), ("third_party/ALLOWLIST.md", listed), ("rust-toolchain.toml", HARNESS.parents[2].joinpath("rust-toolchain.toml").read_text(encoding="utf-8"))):
+                    root.joinpath(path).parent.mkdir(exist_ok=True)
+                    root.joinpath(path).write_text(text, encoding="utf-8")
+                Path(temp, "scripts").mkdir()
+                for script in ("check_allowlist.py", "log_text.py", "start_cargo.sh"):
+                    Path(temp, "scripts", script).write_bytes(START_CARGO.with_name(script).read_bytes())
+                env = ENV | {"RUNNER_TEMP": temp, "GITHUB_WORKSPACE": str(root), "CARGO_NET_OFFLINE": "true"}
+                subprocess.run(["bash", str(START_CARGO), "cargo", "generate-lockfile"], cwd=root, env=env, capture_output=True, check=True, timeout=60)
+                result = subprocess.run(["bash", "-eo", "pipefail", "-c", textwrap.dedent(step)], cwd=root, env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 1 if message else 0, result.stdout + result.stderr)
+                self.assertIn(message, result.stdout)
+
+    def test_the_comparison_of_features_stops_when_cargo_fails(self):
+        """The step starts Cargo six times for two packages. Each start that fails makes the step red, also when it has printed a good graph."""
+        step = HARNESS.read_text(encoding="utf-8").split("      - name: Refuse a package or a feature that is not admitted\n        run: |\n")[1].split("      - name:")[0]
+        # These functions stand in for the start script and for the check, which has tests of its own.
+        script = 'bash() { echo >> starts; echo "a v1.0.0"; echo; echo "b v1.0.0"; [ "$(wc -l < starts)" -ne "$FAILS" ]; }\npython3() { cat; }\n' + textwrap.dedent(step)
+        for fails in range(8):
+            with self.subTest(fails=fails), tempfile.TemporaryDirectory() as folder:
+                result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=folder, env=ENV | {"FAILS": str(fails)}, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 1 if fails in range(1, 7) else 0, result.stdout + result.stderr)
+
     def test_the_comparison_passes_only_the_published_files(self):
         """The step passes without any outside package and with an equal copy in vendor/, and fails on a difference, on one side alone, on a package with a hidden `.cargo-ok` file or one that is damaged, and when the download holds no package file."""
         step = HARNESS.read_text(encoding="utf-8").split("      - name: Compare vendor/ with the published packages\n        run: |\n")[1].split("      - name:")[0]
@@ -1147,12 +1223,37 @@ class HarnessTest(unittest.TestCase):
                 self.assertEqual(result.returncode, code, result.stderr)
 
     def test_every_workspace_member_takes_the_workspace_lints(self):
-        """A package that does not inherit the levels of the root manifest would be linted without them."""
+        """A package that does not inherit the levels of the root manifest would be linted without them. One crate has a table of its own."""
         tables = lints_of_packages(HARNESS.parents[2])
         self.assertIn("crates/kexat-types/Cargo.toml", tables)
-        for manifest, lints in tables.items():
-            with self.subTest(manifest):
-                self.assertEqual(lints, {"workspace": True})
+        root = tomllib.loads(HARNESS.parents[2].joinpath("Cargo.toml").read_text(encoding="utf-8"))["workspace"]["lints"]
+        self.assertEqual(wrong_lints(tables, root), [])
+
+    def test_only_the_crate_with_unsafe_code_has_lints_of_its_own(self):
+        """It takes every level of the workspace, a later one included, and differs in three lints only."""
+        root = {"rust": {"unsafe_code": "forbid", "a": "deny"}, "clippy": {"b": "deny"}, "rustdoc": {"c": "deny"}}
+        clippy = {"b": "deny", "undocumented_unsafe_blocks": "forbid", "multiple_unsafe_ops_per_block": "forbid"}
+        exact = root | {"rust": {"unsafe_code": "deny", "a": "deny"}, "clippy": clippy}
+        crate, other = "crates/kexat-sys/Cargo.toml", "crates/kexat-types/Cargo.toml"
+        self.assertEqual(wrong_lints({crate: exact, other: {"workspace": True}}, root), [])
+        for manifest, lints in (
+            (other, exact),
+            ("crates/a/crates/kexat-sys/Cargo.toml", exact),
+            *((name, None) for name in (crate, other)),
+            (crate, {"workspace": True}),
+            (crate, root),
+            *((crate, exact | {"rust": rust}) for rust in ({"unsafe_code": "warn", "a": "deny"}, {"unsafe_code": "allow", "a": "deny"}, {"a": "deny"}, {"unsafe_code": "deny"}, exact["rust"] | {"d": "allow"})),
+            *((crate, exact | {"clippy": {name: level for name, level in clippy.items() if name != left_out}}) for left_out in clippy),
+            *((crate, exact | {"clippy": clippy | {name: "warn"}}) for name in (*clippy, "d")),
+            (crate, {name: table for name, table in exact.items() if name != "rustdoc"}),
+            (crate, exact | {"e": {"f": "allow"}}),
+            (crate, exact | {"workspace": True}),
+            (crate, exact | {"rustdoc": {"c": "warn"}}),
+            (crate, exact | {"rustdoc": {"c": "deny", "d": "allow"}}),
+            (other, {"workspace": True, "e": {"f": "allow"}}),
+        ):
+            with self.subTest(manifest=manifest, lints=lints):
+                self.assertEqual(wrong_lints({manifest: lints}, root), [manifest])
 
     def test_a_path_dependency_is_read_for_its_lints(self):
         """A package that only a path dependency brings into the workspace is a member, wherever it sits."""
