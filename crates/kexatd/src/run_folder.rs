@@ -115,7 +115,7 @@ impl Place {
     }
 
     /// Removes the socket, unless the path leads to another one by now. This process still holds the
-    /// lock on the folder, so no other `kexatd` can have its socket there.
+    /// lock on its folder, so another `kexatd` can have a socket there only when the folder was replaced.
     pub(crate) fn remove(&self) {
         if self.is_ours() {
             // The next start replaces a socket that stays.

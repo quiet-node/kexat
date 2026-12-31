@@ -6,9 +6,9 @@
 #![cfg(target_os = "macos")]
 #![cfg(test)]
 
-use std::fs::{self, DirBuilder};
+use std::fs::{self, DirBuilder, Permissions};
 use std::io::{Read, Write};
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -206,6 +206,34 @@ fn a_folder_that_others_can_enter_is_refused() {
 }
 
 #[test]
+fn a_vault_in_a_closed_folder_is_never_shown_as_missing() {
+    let home = Home::new("cli-closed");
+    home.works(&["setup"], "");
+    home.works(&["add", "mail"], MARK);
+    home.works(&["stop"], "");
+    let mode = |mode| fs::set_permissions(home.folder(), Permissions::from_mode(mode)).unwrap();
+    for closed in [0o000, 0o600] {
+        mode(closed);
+        let commands: [&[&str]; 5] = [
+            &["setup"],
+            &["start"],
+            &["list"],
+            &["add", "a"],
+            &["get", "mail"],
+        ];
+        for words in commands {
+            let problem = home.fails(1, words, MARK);
+            assert!(problem.contains("chmod 700"), "{words:?}: {problem}");
+        }
+    }
+    mode(0o000);
+    assert!(home.fails(1, &["stop"], "").contains("chmod 700"));
+    mode(0o700);
+    home.works(&["start"], "");
+    assert_eq!(home.works(&["get", "mail"], ""), MARK);
+}
+
+#[test]
 fn a_damaged_vault_is_never_shown_as_missing() {
     let home = Home::new("cli-damaged");
     home.works(&["setup"], "");
@@ -214,13 +242,21 @@ fn a_damaged_vault_is_never_shown_as_missing() {
     let commands: [&[&str]; 4] = [&["start"], &["list"], &["add", "mail"], &["start"]];
     for words in commands {
         let problem = home.fails(18, words, MARK);
-        assert!(problem.contains("could not be opened (reason 4") && problem.contains("are lost"));
+        assert!(problem.contains("could not be opened (reason 4") && problem.contains("broken1"));
     }
     assert!(
         home.fails(1, &["setup"], "")
             .contains("nothing was changed")
     );
+
+    // The way out that the message names.
     home.works(&["stop"], "");
+    let aside = home.folder().join("data.broken1");
+    fs::rename(home.folder().join("data"), &aside).unwrap();
+    home.works(&["setup"], "");
+    home.works(&["add", "mail"], MARK);
+    assert_eq!(home.works(&["get", "mail"], ""), MARK);
+    assert!(fs::read_dir(aside).unwrap().count() > 0);
 }
 
 #[test]
@@ -533,28 +569,63 @@ fn a_command_that_waits_for_a_password_holds_no_place() {
     assert_eq!(home.works(&["list"], "").lines().count(), 8);
 }
 
-#[test]
-fn a_save_that_finds_no_room_is_known_not_to_have_happened() {
-    // A process that may not write files beyond 512 blocks gets the errors of a full disk.
+/// A vault whose `kexatd` can write only a few more logins: a process that may not write files beyond
+/// 512 blocks gets the errors of a full disk.
+fn small_disk(name: &str) -> Home {
     const FULL: &str = "trap '' XFSZ; ulimit -f 512; exec \"$0\" start";
-    let home = Home::new("cli-full");
+    let home = Home::new(name);
     home.works(&["setup"], "");
     home.works(&["stop"], "");
-    let started = home.command(Path::new("/bin/sh"), &["-c", FULL, KEXAT]);
-    assert!({ started }.status().unwrap().success());
+    let mut started = home.command(Path::new("/bin/sh"), &["-c", FULL, KEXAT]);
+    assert!(started.status().unwrap().success());
+    home
+}
+
+/// Saves logins until there is no room, and returns their number and the problem of the last one.
+fn fill(home: &Home) -> (usize, String) {
     let password = "x".repeat(1_024);
-    let mut saved = 0;
-    let problem = loop {
+    for saved in 0..1_000 {
         let output = home.run(&["add", &format!("login-{saved}")], &password);
         if !output.status.success() {
-            break String::from_utf8(output.stderr).unwrap();
+            return (saved, String::from_utf8(output.stderr).unwrap());
         }
-        saved += 1;
-        assert!(saved < 1_000);
-    };
+    }
+    panic!("there is always room");
+}
+
+#[test]
+fn a_save_that_finds_no_room_is_known_not_to_have_happened() {
+    let home = small_disk("cli-full");
+    let (saved, problem) = fill(&home);
     assert!(problem.contains("Nothing was saved"), "{problem}");
     assert!(saved > 0);
     assert_eq!(home.works(&["list"], "").lines().count(), saved);
+}
+
+#[test]
+fn a_failed_save_is_never_taken_for_that_of_another_terminal() {
+    let home = small_disk("cli-two-terminals");
+    let mut first = home
+        .command(Path::new(KEXAT), &["add", "mail"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // It has read the list by then and waits for its password.
+    thread::sleep(Duration::from_secs(1));
+    home.works(&["add", "mail"], MARK);
+    fill(&home);
+    let password = "y".repeat(1_024);
+    let mut input = first.stdin.take().unwrap();
+    input.write_all(password.as_bytes()).unwrap();
+    drop(input);
+    let output = first.wait_with_output().unwrap();
+    let problem = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.stdout, b"");
+    assert_eq!(output.status.code(), Some(18), "{problem}");
+    assert!(problem.contains("not known"), "{problem}");
+    assert_eq!(home.works(&["get", "mail"], ""), MARK);
 }
 
 #[test]

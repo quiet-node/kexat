@@ -20,8 +20,24 @@ use crate::problem::Problem;
 pub(crate) const PAUSE: Duration = Duration::from_millis(50);
 
 /// Whether there is a vault in the trial folder, whole or damaged.
-pub(crate) fn has_vault(folder: &Path) -> bool {
-    fs::symlink_metadata(folder.join(VAULT_FOLDER)).is_ok()
+///
+/// # Errors
+///
+/// [`Problem::OpenFolder`] if the folder cannot be searched. A vault is never called missing then.
+pub(crate) fn has_vault(folder: &Path) -> Result<bool, Problem> {
+    match fs::symlink_metadata(folder.join(VAULT_FOLDER)) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(_) => Err(Problem::OpenFolder),
+    }
+}
+
+/// The problem of a command that needs an open vault, in this state of the vault.
+const fn without_vault(state: VaultState) -> Problem {
+    match state {
+        VaultState::Degraded { reason, detail } => Problem::Degraded { reason, detail },
+        VaultState::Uninitialized | VaultState::Unlocked => Problem::NoVault,
+    }
 }
 
 /// A connection after its hello.
@@ -91,7 +107,7 @@ impl Client {
     /// there is a vault, since the next step of the owner is a setup then, not a start.
     pub(crate) fn with_vault(folder: &Path) -> Result<Self, Problem> {
         match Self::connect(folder) {
-            Err(Problem::NotRunning) if !has_vault(folder) => Err(Problem::NoVault),
+            Err(Problem::NotRunning) if !has_vault(folder)? => Err(Problem::NoVault),
             client => client?.require_vault(),
         }
     }
@@ -104,8 +120,7 @@ impl Client {
     pub(crate) fn require_vault(self) -> Result<Self, Problem> {
         match self.state {
             VaultState::Unlocked => Ok(self),
-            VaultState::Uninitialized => Err(Problem::NoVault),
-            VaultState::Degraded { reason, detail } => Err(Problem::Degraded { reason, detail }),
+            state => Err(without_vault(state)),
         }
     }
 
@@ -127,7 +142,7 @@ impl Client {
             Reply::Refused(refusal) => Err(match refusal {
                 Refusal::ClientOutdated => Problem::OtherBuild,
                 Refusal::InvalidRequest => Problem::Rejected,
-                Refusal::VaultLocked => Problem::NoVault,
+                Refusal::VaultLocked => without_vault(self.state),
                 Refusal::NothingAvailable => Problem::NotFound,
                 Refusal::StorageError => Problem::Storage,
                 Refusal::BadHost => Problem::BadHost,

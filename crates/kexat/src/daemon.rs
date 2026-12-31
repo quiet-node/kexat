@@ -33,7 +33,7 @@ pub(crate) fn start(home: &Path, folder: &Path) -> Result<Client, Problem> {
 ///
 /// # Errors
 ///
-/// The problem of the folder, and [`Problem::NotEnded`].
+/// The problem of the folder, and [`Problem::NotEnded`] if the process holds its lock for too long.
 pub(crate) fn stop(folder: &Path) -> Result<bool, Problem> {
     let asked = match Client::connect(folder) {
         Ok(client) => client.stop().is_ok(),
@@ -47,7 +47,8 @@ pub(crate) fn stop(folder: &Path) -> Result<bool, Problem> {
         match lock_folder(folder) {
             Ok(_) => return Ok(was_there),
             Err(TryLockError::WouldBlock) if deadline.left().is_ok() => {}
-            Err(_) => return Err(Problem::NotEnded),
+            Err(TryLockError::WouldBlock) => return Err(Problem::NotEnded),
+            Err(TryLockError::Error(_)) => return Err(Problem::OpenFolder),
         }
         was_there = true;
         if !asked {

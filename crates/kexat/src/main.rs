@@ -254,7 +254,7 @@ fn setup(home: &Path, folder: &Path) -> Result<(), Problem> {
         _ => {}
     }
     // Before `kexatd` starts, which would open the vault. `kexatd` refuses as well.
-    if has_vault(folder) {
+    if has_vault(folder)? {
         return Err(Problem::VaultExists);
     }
     let mut client = match Client::connect(folder) {
@@ -304,43 +304,30 @@ fn add(
         value: value.as_ref().map(borrowed),
     };
     let id = match client.exchange(Kind::Create, &call) {
-        Ok(Reply::Created { id, .. }) => id,
-        Err(
-            problem @ (Problem::Rejected | Problem::NoVault | Problem::BadHost | Problem::NoRandom),
-        ) => {
-            return Err(problem);
-        }
-        // The save can have happened all the same.
-        _ => saved_since(folder, &before, kind, name, username)?,
+        Ok(Reply::Created { id, .. }) => hex(id),
+        Err(Problem::Storage) => return Err(after_a_failed_save(folder, &before, name, username)),
+        Err(Problem::Closed | Problem::NoAnswer) | Ok(_) => return Err(Problem::SaveUnknown),
+        Err(problem) => return Err(problem),
     };
-    let id = hex(id);
     say(&format!(
         "Saved with the id {id}. `kexat get {id}` shows the {} for a check.",
         password::word(kind)
     ))
 }
 
-/// Finds the login that was saved with this kind, name and username after `before` was read.
-fn saved_since(
-    folder: &Path,
-    before: &[Row],
-    kind: RecordKind,
-    name: &Text,
-    username: &Text,
-) -> Result<ItemId, Problem> {
+/// The problem to report when `kexatd` could not write a login. Nothing was saved for sure only when
+/// the vault has no login with this name and username that `before` does not have. One that it has can
+/// be that of another command, so it is never reported as this one.
+fn after_a_failed_save(folder: &Path, before: &[Row], name: &Text, username: &Text) -> Problem {
     let now = Client::with_vault(folder).and_then(|mut client| client.logins(false));
-    let mut now = now.map_err(|_| Problem::SaveUnknown)?;
-    now.retain(|row| {
-        row.kind == kind
-            && row.name.as_str() == name.as_str()
+    let is_new = |row: &Row| {
+        row.name.as_str() == name.as_str()
             && row.username.as_str() == username.as_str()
             && before.iter().all(|old| old.id != row.id)
-    });
-    match now.as_slice() {
-        [] => Err(Problem::NotSaved),
-        [row] => Ok(row.id),
-        // Another command saved the same login at the same time.
-        _ => Err(Problem::SaveUnknown),
+    };
+    match now {
+        Ok(rows) if !rows.iter().any(is_new) => Problem::NotSaved,
+        _ => Problem::SaveUnknown,
     }
 }
 

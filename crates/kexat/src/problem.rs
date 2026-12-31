@@ -1,9 +1,15 @@
 use std::fmt;
+use std::ops::RangeInclusive;
 
 /// The state reason of a vault with a format that this build does not know (ADR 0060).
 const UNKNOWN_FORMAT: u16 = 10;
-/// The state reason of a vault of which a part is missing (ADR 0060).
+/// The state reason of a vault of which a part is missing or whose key file is refused (ADR 0060).
 const DATA_MISSING: u16 = 4;
+/// The detail of [`DATA_MISSING`] for a key file with a format that this build does not know.
+const KEY_FILE_FORMAT: u32 = 9;
+/// The details of [`DATA_MISSING`] for a key file with a wrong owner, wrong rights,
+/// a second link or an access control list.
+const KEY_FILE_RIGHTS: RangeInclusive<u32> = 3..=6;
 /// The state reason of a vault whose database is damaged or does not open with its key (ADR 0060).
 const DAMAGED: u16 = 5;
 
@@ -142,7 +148,7 @@ impl fmt::Display for Problem {
                 "~/kexat-demo is not a folder that only you can enter. Look at it with `ls -ld ~/kexat-demo`. If it is a folder of yours, run `chmod 700 ~/kexat-demo`. If it is a link or a file, give it another name."
             }
             Self::VaultExists => {
-                "There is a vault in ~/kexat-demo already, so nothing was changed. To use it, run `kexat start`. To begin again, run `kexat stop`, delete the folder and run `kexat setup`. The logins in it are lost then."
+                "There is a vault in ~/kexat-demo already, so nothing was changed. To use it, run `kexat start`. To begin again, run `kexat stop`, give the folder another name, for example with `mv ~/kexat-demo ~/kexat-demo.old`, and run `kexat setup`."
             }
             Self::FolderNotMade => "The folder ~/kexat-demo could not be made in your home folder.",
             Self::SetupFailed => {
@@ -156,7 +162,7 @@ impl fmt::Display for Problem {
                 "kexatd does not end. Restart the Mac, which ends it. The vault stays as it is."
             }
             Self::NoAnswer | Self::Closed => {
-                "kexatd did not answer as it should, so it is not known whether the command was carried out. Run `kexat stop`, then `kexat start`, and look with `kexat list` before you repeat it."
+                "kexatd did not answer as it should, so it is not known whether the command was carried out. Run `kexat stop`, then `kexat start`, and look with `kexat list` and `kexat versions` before you repeat it."
             }
             Self::OtherBuild => {
                 "The running kexatd is of another build than kexat, so nothing was done. Run `kexat stop`, then `kexat start`."
@@ -173,22 +179,31 @@ impl fmt::Display for Problem {
             Self::Degraded {
                 reason: UNKNOWN_FORMAT,
                 ..
+            }
+            | Self::Degraded {
+                reason: DATA_MISSING,
+                detail: KEY_FILE_FORMAT,
             } => {
-                "The vault in ~/kexat-demo comes from another build, whose format this one does not know. Nothing was changed. Install the newer build again."
+                "The vault in ~/kexat-demo comes from another build, whose format this one does not know. Nothing was changed. Run `kexat stop` and install the newest build."
             }
             Self::Degraded {
                 reason: reason @ (DATA_MISSING | DAMAGED),
                 detail,
             } => {
+                let rights = if KEY_FILE_RIGHTS.contains(detail) {
+                    " Then look at the files with `ls -leR ~/kexat-demo/data`: each has to belong to you, be closed to all others, and have one link and no access list."
+                } else {
+                    ""
+                };
                 return write!(
                     f,
-                    "The vault in ~/kexat-demo could not be opened (reason {reason}, detail {detail}). Nothing was changed. First run `kexat stop`, then `kexat start`, or restart the Mac: the vault may be fine. Only if the same reason comes back, begin again: run `kexat stop`, delete the folder and run `kexat setup`. The logins in it are lost then."
+                    "The vault in ~/kexat-demo could not be opened (reason {reason}, detail {detail}). Nothing was changed, and the vault may be fine. First run `kexat stop`, then `kexat start`. If the same reason comes back, install the newest build.{rights} Only if nothing of this helps, begin again: run `kexat stop`, then `mv ~/kexat-demo/data ~/kexat-demo/data.broken1` (with the next number if that name is taken), then `kexat setup`. The new vault does not have the old logins. The renamed folder still holds them and their key, so delete it when it is of no more use."
                 );
             }
             Self::Degraded { reason, detail } => {
                 return write!(
                     f,
-                    "The vault in ~/kexat-demo could not be opened (reason {reason}, detail {detail}). Nothing was changed, and the vault may be fine, so keep the folder. Run `kexat stop`, then `kexat start`. If that does not help, install Kexat again."
+                    "The vault in ~/kexat-demo could not be opened (reason {reason}, detail {detail}). Nothing was changed, and the vault may be fine, so keep the folder. Run `kexat stop`, then `kexat start`. If that does not help, install the newest build, and make sure that the disk is not full."
                 );
             }
             Self::NoFolder | Self::NoVault => "There is no vault yet. Run `kexat setup`.",
@@ -227,12 +242,12 @@ impl fmt::Display for Problem {
             Self::NotRead => "The password or API key could not be read. Nothing was saved.",
             Self::Cancelled => "Cancelled. Nothing was saved.",
             Self::Rejected => "kexatd refused the request. Nothing was changed.",
-            Self::Storage => "kexatd could not read or write the vault. The disk may be full. Run `kexat stop`, then `kexat start`, and look with `kexat list` before you repeat a change.",
+            Self::Storage => "kexatd could not read or write the vault. The disk may be full. Run `kexat stop`, then `kexat start`, and look with `kexat list` and `kexat versions` before you repeat a change.",
             Self::NotSaved => {
                 "Nothing was saved, because kexatd could not write the vault. The disk may be full. Make room, then try again."
             }
             Self::SaveUnknown => {
-                "It is not known whether the login was saved. Run `kexat stop`, then `kexat start`, and look with `kexat list` before you save it again."
+                "It is not known whether the login was saved. Look with `kexat list` whether it is there, and with `kexat get` and its id whether the password is the right one, before you save it again. If kexatd does not answer, run `kexat stop`, then `kexat start`."
             }
             Self::Output => {
                 "The command was carried out, but its output could not be written. Look with `kexat list` before you repeat it."
@@ -274,25 +289,37 @@ mod tests {
 
     #[test]
     fn a_vault_of_a_newer_build_is_not_to_be_deleted() {
-        let text = |reason| Problem::Degraded { reason, detail: 0 }.to_string();
-        assert!(text(10).contains("newer build") && !text(10).contains("delete"));
-        assert!(text(4).contains("reason 4"));
+        for (reason, detail) in [(10, 0), (10, 7), (4, 9)] {
+            let text = Problem::Degraded { reason, detail }.to_string();
+            assert!(text.contains("newest build") && !text.contains("delete"));
+        }
     }
 
     #[test]
-    fn a_vault_is_to_be_deleted_only_when_it_is_damaged() {
+    fn a_key_file_with_wrong_rights_has_a_way_out() {
+        for detail in 0..=12 {
+            let text = Problem::Degraded { reason: 4, detail }.to_string();
+            assert_eq!(text.contains("belong to you"), (3..=6).contains(&detail));
+            assert_eq!(text.contains(&format!("detail {detail}")), detail != 9);
+        }
+    }
+
+    #[test]
+    fn a_vault_is_to_be_put_aside_only_when_it_is_damaged() {
         let text = |reason| Problem::Degraded { reason, detail: 0 }.to_string();
         for reason in [DATA_MISSING, DAMAGED] {
             let text = text(reason);
-            let (first, last) = text
-                .split_once("Only if the same reason comes back")
-                .unwrap();
-            assert!(first.contains("`kexat start`") && !first.contains("delete"));
-            assert!(last.contains("delete"), "{reason}");
+            let (first, last) = text.split_once("Only if nothing of this helps").unwrap();
+            assert!(first.contains("`kexat start`") && first.contains("newest build"));
+            assert!(!first.contains("delete") && !first.contains("mv "));
+            let (rename, delete) = last.split_once("`kexat setup`").unwrap();
+            assert!(rename.contains("data.broken1`") && !rename.contains("delete"));
+            assert!(delete.contains("delete it when it is of no more use"));
         }
         for reason in [1, 11, 12, 13, u16::MAX] {
             let text = text(reason);
-            assert!(!text.contains("delete") && text.contains("`kexat start`"));
+            assert!(text.contains("`kexat start`") && !text.contains("delete"));
+            assert!(!text.contains("mv "), "{reason}");
         }
     }
 }
