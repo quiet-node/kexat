@@ -833,7 +833,7 @@ fn a_new_database_holds_exactly_the_objects_of_the_schema() {
     let store = place.create();
     let found: Vec<[Value; 1]> = store
         .database
-        .read(|db| rows(db, "SELECT sql FROM sqlite_schema ORDER BY rowid", ()))
+        .read(|db| rows(db, "SELECT sql FROM sqlite_schema ORDER BY rowid", &[]))
         .unwrap();
     assert_eq!(found, SCHEMA.map(|sql| [Value::Text(sql.to_owned())]));
 }

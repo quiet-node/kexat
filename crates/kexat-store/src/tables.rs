@@ -3,7 +3,7 @@
 //! error and not in a wrong row.
 
 use kexat_types::{ItemId, KeyEpoch, RecordKind, VaultId, VersionId, VersionNumber};
-use rusqlite::{Connection, Params, types::Value};
+use rusqlite::{Connection, ToSql, params, types::Value};
 
 use crate::{
     StoreError,
@@ -275,7 +275,7 @@ impl Store {
             rows(
                 db,
                 "SELECT sql FROM main.sqlite_schema NOT INDEXED ORDER BY rowid LIMIT 11",
-                (),
+                &[],
             )
         })?;
         if found != SCHEMA.map(|sql| [Value::Text(sql.to_owned())]) {
@@ -296,7 +296,7 @@ impl Store {
             rows(
                 db,
                 "SELECT vault_id, schema_version, key_epoch FROM vault LIMIT 2",
-                (),
+                &[],
             )
         })?;
         let [[vault_id, schema_version, key_epoch]] =
@@ -338,7 +338,7 @@ impl Store {
             .map_err(|e| failure(&e))?;
             insert_version(
                 db,
-                (
+                params![
                     version.version_id.as_bytes(),
                     version.item_id.as_bytes(),
                     number,
@@ -346,7 +346,7 @@ impl Store {
                     key_epoch,
                     version.origin.number(),
                     version.sealed,
-                ),
+                ],
             )
         })
     }
@@ -380,7 +380,7 @@ impl Store {
             one_record(changed)?;
             insert_version(
                 db,
-                (
+                params![
                     version.version_id.as_bytes(),
                     version.item_id.as_bytes(),
                     number,
@@ -388,7 +388,7 @@ impl Store {
                     key_epoch,
                     version.origin.number(),
                     version.sealed,
-                ),
+                ],
             )
         })?;
         Ok(next)
@@ -416,7 +416,7 @@ impl Store {
         let sql = format!("SELECT {COLUMNS} FROM {CURRENT} WHERE item.id = ?1");
         let found = self
             .database
-            .read(|db| rows(db, &sql, (item.as_bytes(),)))?;
+            .read(|db| rows(db, &sql, params![item.as_bytes()]))?;
         found.into_iter().next().map(stored_version).transpose()
     }
 
@@ -436,7 +436,7 @@ impl Store {
         );
         let found = self
             .database
-            .read(|db| rows(db, &sql, (item.as_bytes(), number)))?;
+            .read(|db| rows(db, &sql, params![item.as_bytes(), number]))?;
         found.into_iter().next().map(stored_version).transpose()
     }
 
@@ -457,7 +457,7 @@ impl Store {
                 db,
                 "SELECT number, created_at FROM item_version
                 WHERE item_id = ?1 AND number > ?2 ORDER BY number LIMIT ?3",
-                (item.as_bytes(), after, one_more(limit)),
+                params![item.as_bytes(), after, one_more(limit)],
             )
         })?;
         page(found, limit, |[number, created_at]| {
@@ -485,7 +485,7 @@ impl Store {
         let after: &[u8] = after.as_ref().map_or(&[], |item| item.as_bytes());
         let found = self
             .database
-            .read(|db| rows(db, &sql, (after, deleted, one_more(limit))))?;
+            .read(|db| rows(db, &sql, params![after, deleted, one_more(limit)]))?;
         page(found, limit, stored_version)
     }
 
@@ -524,15 +524,17 @@ fn refusal(found: &[[Value; 1]]) -> StoreError {
 fn rows<const N: usize>(
     db: &Connection,
     sql: &str,
-    params: impl Params,
+    params: &[&dyn ToSql],
 ) -> rusqlite::Result<Vec<[Value; N]>> {
     let mut statement = db.prepare(sql)?;
-    let found = statement.query_map(params, |row| {
-        Ok(std::array::from_fn(|column| {
+    let mut rows = statement.query(params)?;
+    let mut found = Vec::new();
+    while let Some(row) = rows.next()? {
+        found.push(std::array::from_fn(|column| {
             row.get(column).unwrap_or(Value::Real(0.0))
-        }))
-    })?;
-    found.collect()
+        }));
+    }
+    Ok(found)
 }
 
 /// Save the row of a version.
@@ -540,7 +542,7 @@ fn rows<const N: usize>(
 /// # Errors
 /// [`StoreError::Storage`] when its identifier or its number exists already, a field breaks a rule
 /// of the table or the write fails, [`StoreError::Damaged`] when a page does.
-fn insert_version(db: &Connection, row: impl Params) -> Result<(), StoreError> {
+fn insert_version(db: &Connection, row: &[&dyn ToSql]) -> Result<(), StoreError> {
     db.execute(
         "INSERT INTO item_version
             (version_id, item_id, number, created_at, key_epoch, origin, sealed)
