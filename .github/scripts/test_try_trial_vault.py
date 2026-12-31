@@ -32,7 +32,9 @@ CLOSED = "the vault in ~/kexat-demo cannot be opened"
 
 
 class Refused(Exception):
-    pass
+    def __init__(self, text, code=1):
+        super().__init__(text)
+        self.code = code
 
 
 def read(path):
@@ -97,14 +99,17 @@ class Store:
 
 
 def create():
-    os.makedirs(DATA + "/g1", exist_ok=True)
+    data = DATA if os.path.isdir(DATA) else DATA + ".new"
+    os.makedirs(data + "/g1", exist_ok=True)
     key = os.urandom(32)
-    write(DATA + "/g1/vault.key", key + hashlib.sha256(key).digest())
+    write(data + "/g1/vault.key", key + hashlib.sha256(key).digest())
     if FAULT == "wrong mode":
-        os.chmod(DATA + "/g1/vault.key", 0o644)
+        os.chmod(data + "/g1/vault.key", 0o644)
     pages = [sealed(key, 0, b"stand-in")] + [sealed(key, number, b"") for number in range(1, 6)]
-    write(DATA + "/g1/vault.db", b"".join(pages))
-    write(DATA + "/CURRENT", b"g1")
+    write(data + "/g1/vault.db", b"".join(pages))
+    write(data + "/CURRENT", b"g1")
+    if data != DATA:
+        os.rename(data, DATA)
 
 
 def open_store():
@@ -121,7 +126,7 @@ def open_store():
 
 def answer(store, command, *values):
     if store is None:
-        raise Refused(CLOSED)
+        raise Refused(CLOSED, 7)
     if command == "add":
         name, username, password = values
         ident = os.urandom(16).hex()
@@ -149,9 +154,9 @@ def answer(store, command, *values):
         found = [record for record in records if record[0] == values[0]]
         found = found or [record for record in records if record[1] == values[0]]
         if len(found) > 1 and FAULT != "equal names mixed up":
-            raise Refused("more than one login: " + " ".join(record[0] for record in found))
+            raise Refused("more than one login: " + " ".join(record[0] for record in found), 12)
         if not found:
-            raise Refused("there is no such login")
+            raise Refused("there is no such login", 3)
         return found[0][3]
     return b""
 
@@ -178,6 +183,8 @@ def serve():
     while True:
         connection = server.accept()[0]
         with connection:
+            # A command that only looks whether `kexatd` answers sends nothing.
+            request = [None]
             try:
                 request = marshal.loads(receive(connection))
                 if request[0] == "stop":
@@ -192,13 +199,15 @@ def serve():
                     store = open_store()
                 reply = (0, answer(store, *request))
             except Refused as refusal:
-                reply = (1, str(refusal).encode())
+                reply = (refusal.code, str(refusal).encode())
             except (OSError, ValueError, EOFError):
-                reply = (1, CLOSED.encode())
+                reply = (7, CLOSED.encode())
             try:
                 connection.sendall(marshal.dumps(reply))
             except OSError:
                 pass
+            if FAULT == "kexatd ends on a vault it cannot open" and store is None and request[0] == "hello":
+                return 1
 
 
 def connect():
@@ -224,19 +233,22 @@ def wake():
             session = FAULT != "kexatd keeps the terminal"
             os.posix_spawn(program, [program], os.environ, file_actions=null, setsid=session)
         time.sleep(0.01)
-    raise Refused("kexatd did not start")
+    raise Refused("kexatd did not start", 20)
 
 
 def call(*request):
     connection = connect()
     if not connection:
-        raise Refused("kexatd does not run")
-    connection.sendall(marshal.dumps(request))
-    connection.shutdown(_socket.SHUT_WR)
-    code, out = marshal.loads(receive(connection))
+        raise Refused("kexatd does not run", 20)
+    try:
+        connection.sendall(marshal.dumps(request))
+        connection.shutdown(_socket.SHUT_WR)
+        code, out = marshal.loads(receive(connection))
+    except (OSError, ValueError, EOFError):
+        raise Refused("kexatd did not answer", 20) from None
     connection.close()
     if code:
-        raise Refused(out.decode())
+        raise Refused(out.decode(), code)
     os.write(1, out)
 
 
@@ -246,9 +258,9 @@ def control(text):
 
 def checked(argument, least):
     data = os.fsencode(argument)
-    text = data.decode()
-    if not least <= len(data) <= 256 or control(text):
-        raise Refused("this name cannot be saved")
+    text = data.decode(errors="replace")
+    if not least <= len(data) <= 256 or control(text) or text.encode() != data:
+        raise Refused("this name cannot be saved", 2)
     return text
 
 
@@ -280,8 +292,15 @@ def password():
     value = value[:-1] if value.endswith(b"\n") else value
     if FAULT == "long password cut" or (FAULT == "long typed password cut" and terminal):
         value = value[:255]
-    if not value or len(value) > (1000 if terminal else 1024) or control(value.decode()):
-        raise Refused("this password cannot be saved")
+    limit = 1000 if terminal else 1024
+    if FAULT == ("typed password" if terminal else "piped password") + " over the limit cut":
+        value = value[:limit]
+    if FAULT == "limit one byte short":
+        limit -= 1
+    if terminal and len(value) > limit and FAULT == "typed refusal without a text":
+        raise SystemExit(2)
+    if not value or len(value) > limit or control(value.decode()):
+        raise Refused("this password cannot be saved", 2)
     if FAULT == "password in the arguments of a child":
         import subprocess
 
@@ -289,12 +308,27 @@ def password():
     return value
 
 
+def reusable():
+    """Whether `setup` may use what is there: a folder of its own that a killed `setup` left."""
+    if FAULT == "half setup stays":
+        return False
+    if FAULT == "setup overwrites" or (FAULT == "setup follows a link" and os.path.islink(DEMO)):
+        return True
+    if os.path.islink(DEMO) or not os.path.isdir(DEMO) or os.path.exists(DATA):
+        return False
+    return FAULT == "setup takes a foreign folder" or set(os.listdir(DEMO)) <= {"data.new", "run"}
+
+
 def command(name=None, *arguments):
     if name == "setup" and not arguments:
-        if os.path.lexists(DEMO) and FAULT != "setup overwrites":
+        if os.path.lexists(DEMO) and not reusable():
+            if FAULT == "setup touches the vault it refuses":
+                os.chmod(DATA + "/g1/vault.db", 0o400)
             raise Refused("~/kexat-demo exists already")
         os.umask(0o077)
         os.makedirs(DEMO, exist_ok=True)
+        if FAULT == "half setup stays":
+            time.sleep(0.5)
         wake()
         call("setup")
     elif name == "start" and not arguments:
@@ -303,11 +337,14 @@ def command(name=None, *arguments):
         wake()
         call("hello")
     elif name == "stop" and not arguments:
+        if FAULT == "stop fails with no folder" and not os.path.isdir(DEMO):
+            raise Refused("there is no vault")
         if os.path.exists(SOCKET):
             try:
                 call("stop")
-            except (Refused, OSError, EOFError):
-                pass
+            except Refused:
+                if FAULT == "stop fails after a kill":
+                    raise
     elif name == "list" and not arguments:
         call("list")
     elif name == "get" and len(arguments) == 1:
@@ -334,6 +371,7 @@ def main():
         return command(*sys.argv[1:])
     except Refused as refusal:
         print(refusal, file=sys.stderr)
+        return 1 if FAULT == "1 instead of {}".format(refusal.code) else refusal.code
     except (OSError, ValueError, EOFError, KeyboardInterrupt):
         print("the command did not work", file=sys.stderr)
     return 1
@@ -350,7 +388,9 @@ SHORT = {
     "COMMAND_SECONDS": 20,
     "PROMPT_SECONDS": 10,
     "LOG_SECONDS": 0,
-    "SETUP_KILLS": 5,
+    "SETTLE_SECONDS": 0.3,
+    # The first moments, which include both ways.
+    "SETUP_KILLS": trial.SETUP_KILLS[:5],
     "KILLS_AFTER_SAVE": 2,
     "KILLS_DURING_SAVES": 2,
     "LONG_LIST": 30,
@@ -372,8 +412,8 @@ FAULTS = [
     ("save not written", (SETUP, trial.a_kill_right_after_a_save_loses_nothing), "saved logins are gone"),
     ("no id", (SETUP, trial.a_kill_during_many_saves_loses_no_confirmed_one), "did not print an id"),
     ("wrong mode", (SETUP, trial.only_the_owner_can_read_the_folder), "has the mode 644"),
-    ("key unchecked", (*SAVED, trial.a_damaged_key_file_is_refused), "not with an error"),
-    ("damaged vault set up anew", (*SAVED, trial.a_vault_with_a_missing_or_cut_file_is_refused), "not with an error"),
+    ("key unchecked", (*SAVED, trial.a_damaged_key_file_is_refused), "ended with 0, not 7"),
+    ("damaged vault set up anew", (*SAVED, trial.a_vault_with_a_missing_or_cut_file_is_refused), "ended with 0, not 7"),
     ("damaged vault renamed", (*SAVED, trial.a_damaged_key_file_is_refused), "the refused vault was changed"),
     ("setup overwrites", (*SAVED, trial.setup_never_touches_a_vault), "`setup` while the vault runs"),
     ("echo left on", (SETUP, trial.a_password_is_typed_unseen), "shows what is typed"),
@@ -382,8 +422,24 @@ FAULTS = [
     ("long typed password cut", (SETUP, trial.a_password_is_typed_unseen), "another password"),
     ("second kexatd takes over", (SETUP, trial.a_second_start_changes_nothing), "did not end"),
     ("kexatd keeps the terminal", (SETUP, trial.kexatd_outlives_its_terminal), "0 `kexatd` run"),
-    ("equal names mixed up", (SETUP, trial.equal_names_are_not_mixed_up), "not with an error"),
+    ("equal names mixed up", (SETUP, trial.equal_names_are_not_mixed_up), "ended with 0, not 12"),
     ("hyphen ends with 1", (SETUP, trial.wrong_input_is_refused), "starts with a hyphen"),
+    ("stop fails with no folder", (trial.stop_succeeds_with_no_vault_folder,), "`stop` ended with 1"),
+    ("stop fails after a kill", (SETUP, trial.a_kill_right_after_a_save_loses_nothing), "`stop` ended with 20"),
+    ("half setup stays", (SETUP, trial.a_setup_that_was_killed_can_be_run_again), "refused after a killed one"),
+    ("setup takes a foreign folder", (SETUP, trial.setup_never_touches_another_folder), "over another folder"),
+    ("setup follows a link", (SETUP, trial.setup_never_touches_another_folder), "over another link"),
+    ("setup touches the vault it refuses", (SETUP, trial.setup_never_touches_a_vault), "the running vault"),
+    ("kexatd ends on a vault it cannot open", (*SAVED, trial.a_damaged_key_file_is_refused), "ended with 20, not 7"),
+    ("limit one byte short", (*SAVED,), "`add` ended with 2"),
+    ("piped password over the limit cut", (SETUP, trial.wrong_input_is_refused), "1,025 bytes ended with 0"),
+    ("typed password over the limit cut", (SETUP, trial.a_typed_password_can_be_refused_or_stopped), "after 1,001"),
+    ("typed refusal without a text", (SETUP, trial.a_typed_password_can_be_refused_or_stopped), "showed no text"),
+    ("1 instead of 2", (SETUP, trial.wrong_input_is_refused), "ended with 1, not 2"),
+    ("1 instead of 3", (SETUP, trial.equal_names_are_not_mixed_up), "unknown id ended with 1, not 3"),
+    ("1 instead of 7", (*SAVED, trial.a_damaged_key_file_is_refused), "ended with 1, not 7"),
+    ("1 instead of 12", (SETUP, trial.equal_names_are_not_mixed_up), "two logins ended with 1, not 12"),
+    ("1 instead of 20", (*SAVED, trial.a_stop_and_a_start_keep_everything), "ended with 1, not 20"),
     ("wrong value from a damaged page", (*SAVED, trial.a_damaged_page_never_gives_a_wrong_password), "wrong password"),
 ]
 

@@ -36,12 +36,40 @@ WRITE_LOG = ["/usr/bin/logger"]
 SHOW_LOG = ["/usr/bin/log", "show", "--info", "--debug", "--style", "syslog", "--start"]
 CRASH_REPORTS = pathlib.Path("~/Library/Logs/DiagnosticReports").expanduser()
 
+# The exit codes. A refusal that has a number in SA 4.12 ends with that number; one that has none there
+# ends with 1, and wrong usage with 2.
+REFUSED = 1  # no number: `setup` where something is already, and Ctrl-C at a prompt
+USAGE = 2
+INVALID_REQUEST = 2  # input that is empty, over its limit or not allowed
+NOTHING_AVAILABLE = 3  # no login has this id or name
+VAULT_LOCKED = 7  # the vault cannot be opened
+AMBIGUOUS_SECRET = 12  # several logins have this name
+STORAGE_ERROR = 18
+VAULT_UNAVAILABLE = 20  # no `kexatd` answers
+SECOND_KEXATD = 3  # the end of a `kexatd` beside a running one, which is no refusal of SA 4.12
+# SA 4.12 names no code for a record that is found damaged when it is read, so both that fit are taken.
+DAMAGED_RECORD = (VAULT_LOCKED, STORAGE_ERROR)
+# The words of a vault that cannot be opened: those of the programs, or those of the 0.1 text of SA 4.12.
+CLOSED_REASONS = ("cannot be opened", "cannot open its vault")
+
 # How long to wait, in seconds, and how often the slow cases repeat.
 COMMAND_SECONDS = 30
 PROMPT_SECONDS = 15
 END_SECONDS = 5
 LOG_SECONDS = 5
-SETUP_KILLS = 8
+SETTLE_SECONDS = 1
+# When `kexat setup` is killed, in seconds after its start or, with None, once the folder is there, and
+# whether the `kexatd` that it started is killed too.
+SETUP_KILLS = (
+    (None, True),
+    (None, False),
+    (0.002, True),
+    (0.01, False),
+    (0.02, True),
+    (0.05, False),
+    (0.1, True),
+    (0.2, False),
+)
 KILLS_AFTER_SAVE = 10
 KILLS_DURING_SAVES = 8
 LONG_LIST = 205
@@ -142,10 +170,10 @@ class Vault:
         expect(code == 0, "`{}` ended with {}: {}".format(arguments[0], code, shown(error)))
         return out
 
-    def refused(self, *arguments, password=b"", why="", codes=(1, 2)):
-        """The command fails with its text on standard error only, and does not crash."""
-        code, out, error = self.run(*arguments, password=password)
-        expect(code in codes, "`{}` {} ended with {}, not with an error".format(arguments[0], why, code))
+    def refused(self, *arguments, code, password=b"", why=""):
+        """The command ends with this code, with its text on standard error only."""
+        ended, out, error = self.run(*arguments, password=password)
+        expect(ended == code, "`{}` {} ended with {}, not {}".format(arguments[0], why, ended, code))
         expect(not out, "`{}` {} was refused, but wrote to standard output".format(arguments[0], why))
         expect(error.strip(), "`{}` {} was refused without a text".format(arguments[0], why))
         return error.decode(errors="replace")
@@ -256,14 +284,14 @@ signal.pause()
 class Terminal:
     """Runs a command with a terminal of its own, as an owner does."""
 
-    def __init__(self, vault, *arguments):
+    def __init__(self, vault, *arguments, stdout=None):
         self.master, self.slave = os.openpty()
         self.output = b""
         self.status, status = os.pipe()
         self.leader = subprocess.Popen(
             [sys.executable, "-I", "-S", "-c", LEADER, str(status), vault.kexat, *arguments],
             stdin=self.slave,
-            stdout=self.slave,
+            stdout=self.slave if stdout is None else stdout,
             stderr=self.slave,
             env=vault.environment,
             start_new_session=True,
@@ -288,6 +316,7 @@ class Terminal:
             self.read(0.1)
         expect(self.output, "no prompt on the terminal within {} s".format(PROMPT_SECONDS))
         expect(not self.echoes(), "the terminal shows what is typed at the prompt")
+        self.prompted = len(self.output)
         os.write(self.master, data)
         return self.end()
 
@@ -302,6 +331,13 @@ class Terminal:
         expect(code, "the terminal of the test ended before the command")
         return int(code)
 
+    def standard_output(self):
+        """What the command wrote to a standard output that is not the terminal."""
+        stream = self.leader.stdout
+        out = os.read(stream.fileno(), 65536) if select.select([stream], [], [], 0)[0] else b""
+        Vault.printed.append(out)
+        return out
+
     def close(self):
         """Hangs the terminal up, as closing its window does."""
         waiting = not self.ended()
@@ -310,6 +346,8 @@ class Terminal:
             os.killpg(self.leader.pid, signal.SIGKILL)
         for descriptor in (self.slave, self.master, self.status):
             os.close(descriptor)
+        if self.leader.stdout:
+            self.leader.stdout.close()
         try:
             self.leader.wait(timeout=END_SECONDS)
         except subprocess.TimeoutExpired:
@@ -338,6 +376,12 @@ def the_searches_find_a_planted_value(vault):
         sleeper.wait()
 
 
+def stop_succeeds_with_no_vault_folder(vault):
+    vault.ok("stop")
+    expect(not vault.folder.exists(), "`stop` made the folder")
+    expect(not vault.processes(), "`stop` started `kexatd`")
+
+
 def setup_makes_an_empty_vault(vault):
     vault.ok("setup")
     vault.one_process()
@@ -354,6 +398,7 @@ def logins_are_saved_and_shown(vault):
             new_login(size=1024).password,
         )
     )
+    vault.add(new_login("one byte under the limit", size=1023))
     spaces = new_login("a password with spaces and other alphabets")
     vault.add(spaces._replace(password="  пароль 密码 🔑 {}  ".format(VALUE_MARK)))
     vault.check()
@@ -371,16 +416,16 @@ def one_line_feed_ends_a_password(vault):
 def equal_names_are_not_mixed_up(vault):
     one = new_login("twice")
     keys = [vault.add(one), vault.add(new_login()._replace(name=one.name))]
-    error = vault.refused("get", one.name, why="with a name of two logins")
+    error = vault.refused("get", one.name, code=AMBIGUOUS_SECRET, why="with a name of two logins")
     expect(all(key in error for key in keys), "`get` with a name of two logins does not show both ids")
     # A login may be named like the id of another one, and must not hide it.
     vault.add(new_login()._replace(name=keys[0]))
     vault.check()
-    vault.refused("get", secrets.token_hex(16), why="with an unknown id")
+    vault.refused("get", secrets.token_hex(16), code=NOTHING_AVAILABLE, why="with an unknown id")
 
 
 def a_password_is_typed_unseen(vault):
-    for size in (60, 1000):
+    for size in (60, 999, 1000):
         login = new_login("typed", size=size)
         terminal = Terminal(vault, "add", login.name)
         try:
@@ -396,12 +441,20 @@ def a_password_is_typed_unseen(vault):
 
 
 def a_typed_password_can_be_refused_or_stopped(vault):
-    for typed, reason in ((b"\x03", "Ctrl-C"), (b"\n", "nothing typed"), (b"y" * 1001 + b"\n", "1,001 bytes")):
-        terminal = Terminal(vault, "add", new_login("not saved").name)
+    refusals = (
+        (b"\x03", "Ctrl-C", REFUSED),
+        (b"\n", "nothing typed", INVALID_REQUEST),
+        (b"y" * 1001 + b"\n", "1,001 bytes", INVALID_REQUEST),
+    )
+    for typed, reason, expected in refusals:
+        terminal = Terminal(vault, "add", new_login("not saved").name, stdout=subprocess.PIPE)
         try:
             code = terminal.answer(typed)
-            expect(code == 1, "`add` on a terminal ended with {} after {}".format(code, reason))
+            expect(code == expected, "`add` on a terminal ended with {} after {}".format(code, reason))
             expect(terminal.echoes(), "the terminal shows no input after {}".format(reason))
+            expect(not terminal.standard_output(), "`add` wrote to standard output after {}".format(reason))
+            said = terminal.output[terminal.prompted :].strip()
+            expect(said or expected == REFUSED, "`add` showed no text after {}".format(reason))
         finally:
             terminal.close()
     vault.check()
@@ -421,10 +474,12 @@ def wrong_input_is_refused(vault):
         "a name that is not UTF-8": good.encode() + b"\xff",
     }
     for reason, name in names.items():
-        vault.refused("add", name, password=password, why="with " + reason)
-    vault.refused("add", "-" + good, password=password, why="with a name that starts with a hyphen", codes=(2,))
+        vault.refused("add", name, password=password, code=INVALID_REQUEST, why="with " + reason)
+    hyphen = "with a name that starts with a hyphen"
+    vault.refused("add", "-" + good, password=password, code=USAGE, why=hyphen)
     for reason, name in (("257 bytes", fill(good, 257)), ("a line feed", good + "\nx")):
-        vault.refused("add", good, "--username", name, password=password, why="with a username with " + reason)
+        why = "with a username with " + reason
+        vault.refused("add", good, "--username", name, password=password, code=INVALID_REQUEST, why=why)
     passwords = {
         "nothing": b"",
         "a line feed alone": b"\n",
@@ -437,10 +492,10 @@ def wrong_input_is_refused(vault):
         "a zero byte": password + b"\0",
     }
     for reason, value in passwords.items():
-        vault.refused("add", good, password=value, why="with a password of " + reason)
+        vault.refused("add", good, password=value, code=INVALID_REQUEST, why="with a password of " + reason)
     # A password in the arguments would stand in the process list, so no command may take one.
-    vault.refused("add", good, "--password", "made-up", why="with a password in the arguments")
-    vault.refused("add", good, "made-up", why="with a password in the arguments")
+    for arguments in (("--password", "made-up"), ("made-up",)):
+        vault.refused("add", good, *arguments, code=USAGE, why="with a password in the arguments")
     vault.check()
 
 
@@ -504,7 +559,7 @@ def a_stop_and_a_start_keep_everything(vault):
     expect(not any(path.is_socket() for path in vault.folder.rglob("*")), "`stop` left the socket")
     before = contents(vault.data)
     for command in (["list"], ["get", next(iter(vault.logins))], ["add", new_login().name]):
-        vault.refused(*command, password=b"made-up", why="after `stop`")
+        vault.refused(*command, password=b"made-up", code=VAULT_UNAVAILABLE, why="after `stop`")
     vault.ok("stop")
     expect(not vault.processes(), "a command other than `start` started `kexatd`")
     expect(contents(vault.data) == before, "a command after `stop` changed the vault")
@@ -516,7 +571,7 @@ def a_second_start_changes_nothing(vault):
     first = vault.one_process()
     vault.ok("start")
     code, out, error = vault.run(program=vault.kexatd)
-    expect(code == 3, "a second `kexatd` ended with {}, not 3".format(code))
+    expect(code == SECOND_KEXATD, "a second `kexatd` ended with {}, not {}".format(code, SECOND_KEXATD))
     expect(not out + error, "a second `kexatd` printed something")
     expect(vault.one_process() == first, "a second start replaced the running `kexatd`")
     vault.check()
@@ -553,11 +608,13 @@ def kexatd_outlives_its_terminal(vault):
 
 
 def setup_never_touches_a_vault(vault):
-    vault.refused("setup", why="while the vault runs")
+    before = contents(vault.folder)
+    vault.refused("setup", code=REFUSED, why="while the vault runs")
+    expect(contents(vault.folder) == before, "a refused `setup` changed the running vault")
     vault.check()
     vault.stop()
     before = contents(vault.folder)
-    vault.refused("setup", why="over a stopped vault")
+    vault.refused("setup", code=REFUSED, why="over a stopped vault")
     expect(contents(vault.folder) == before, "a refused `setup` changed the vault")
     vault.run("stop")
     vault.ok("start")
@@ -578,7 +635,7 @@ def setup_never_touches_another_folder(vault):
         else:
             other.folder.symlink_to(target)
         before = contents(other.home)
-        other.refused("setup", why="over another {}".format(kind))
+        other.refused("setup", code=REFUSED, why="over another {}".format(kind))
         expect(contents(other.home) == before, "a refused `setup` changed another {}".format(kind))
         other.run("stop")
         other.wait_for_end()
@@ -587,30 +644,35 @@ def setup_never_touches_another_folder(vault):
     vault.check()
 
 
-def a_setup_that_was_killed_has_a_way_out(vault):
+def a_setup_that_was_killed_can_be_run_again(vault):
+    """The next `setup` works by itself, with nothing to remove by hand."""
     vault.stop()
-    for part in range(SETUP_KILLS):
+    for moment, with_kexatd in SETUP_KILLS:
         other = Vault(vault.kexat, vault.kexatd, tempfile.mkdtemp(prefix="o", dir=vault.home))
-        setup = subprocess.Popen([other.kexat, "setup"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=other.environment)
-        time.sleep(0.01 * part)
+        quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        setup = subprocess.Popen([other.kexat, "setup"], env=other.environment, **quiet)
+        if moment is None:
+            end = time.monotonic() + COMMAND_SECONDS
+            while not other.folder.exists() and setup.poll() is None and time.monotonic() < end:
+                time.sleep(0.001)
+        else:
+            time.sleep(moment)
         setup.kill()
         setup.wait()
-        other.kill()
-        if other.folder.exists():
-            before = contents(other.folder)
-            other.refused("setup", why="after a killed setup")
-            expect(contents(other.folder) == before, "`setup` changed what a killed one left")
-            code, _, error = other.run("start")
-            if code == 0:
-                other.add(new_login("after a killed setup"))
-                other.check()
-            else:
-                expect(b"kexat-demo" in error, "`start` after a killed setup names no way out")
-            other.run("stop")
-            other.wait_for_end()
-            shutil.rmtree(other.folder)
-        other.ok("setup")
-        other.add(new_login("second setup"))
+        if with_kexatd:
+            other.kill()
+        else:
+            # A `kexatd` that still runs first ends what it was asked to do.
+            time.sleep(SETTLE_SECONDS)
+        before = contents(other.folder) if other.folder.exists() else {}
+        code, _, error = other.run("setup")
+        if code:
+            # Only a `setup` that was in fact complete is refused: that vault opens, and nothing changed.
+            expect(code == REFUSED, "`setup` after a killed one ended with {}: {}".format(code, shown(error)))
+            expect(contents(other.folder) == before, "a refused `setup` changed the vault")
+            code, _, _ = other.run("start")
+            expect(code == 0, "`setup` is refused after a killed one, and `start` does not work")
+        other.add(new_login("after a killed setup"))
         other.check()
         other.stop()
         shutil.rmtree(other.home)
@@ -623,6 +685,8 @@ def a_kill_right_after_a_save_loses_nothing(vault):
         vault.add(new_login("before a kill"))
         vault.kill()
         no_leak_in_files(vault, "after a hard kill")
+        # A killed `kexatd` leaves its socket behind, and `stop` still succeeds.
+        vault.ok("stop")
         vault.ok("start")
         vault.check()
 
@@ -639,6 +703,7 @@ def a_kill_during_many_saves_loses_no_confirmed_one(vault):
                     tried[login.name] = login
                     code, out, _ = vault.run("add", login.name, password=login.password.encode())
                     if code != 0:
+                        expect(code == VAULT_UNAVAILABLE, "`add` without `kexatd` ended with {}".format(code))
                         return
                     confirmed[saved_id(out)] = login
                     enough.release()
@@ -706,8 +771,12 @@ def expect_refused_vault(vault, what):
     before = contents(vault.data)
     commands = (["start"], ["list"], ["get", next(iter(vault.logins))], ["add", new_login().name], ["setup"])
     for command in commands:
-        error = vault.refused(*command, password=b"made-up", why="with " + what)
-        expect("cannot be opened" in error or command == ["setup"], "`{}` with {} does not say that the vault cannot be opened".format(command[0], what))
+        setup = command == ["setup"]
+        code = REFUSED if setup else VAULT_LOCKED
+        error = vault.refused(*command, password=b"made-up", code=code, why="with " + what)
+        said = setup or any(reason in error for reason in CLOSED_REASONS)
+        expect(said, "`{}` with {} does not say that the vault cannot be opened".format(command[0], what))
+    vault.one_process()
     vault.stop()
     expect(contents(vault.data) == before, "the refused vault was changed, with {}".format(what))
 
@@ -757,9 +826,9 @@ def a_damaged_page_never_gives_a_wrong_password(vault):
             vault.run("start")
             for key, login in vault.logins.items():
                 code, out, _ = vault.run("get", key)
-                expect(code in (0, 1), "`get` with a damaged page ended with {}".format(code))
+                expect(code in (0, *DAMAGED_RECORD), "`get` with a damaged page ended with {}".format(code))
                 expect(out == (login.password.encode() if code == 0 else b""), "`get` with a damaged page gave a wrong password")
-                refused += code
+                refused += code != 0
     expect(refused, "no `get` noticed any of the damaged pages")
 
 
@@ -793,6 +862,7 @@ def nothing_is_in_the_system_log(vault):
 
 CASES = [
     the_searches_find_a_planted_value,
+    stop_succeeds_with_no_vault_folder,
     setup_makes_an_empty_vault,
     logins_are_saved_and_shown,
     one_line_feed_ends_a_password,
@@ -807,7 +877,7 @@ CASES = [
     kexatd_outlives_its_terminal,
     setup_never_touches_a_vault,
     setup_never_touches_another_folder,
-    a_setup_that_was_killed_has_a_way_out,
+    a_setup_that_was_killed_can_be_run_again,
     a_damaged_key_file_is_refused,
     a_vault_with_a_missing_or_cut_file_is_refused,
     a_damaged_database_is_refused,
