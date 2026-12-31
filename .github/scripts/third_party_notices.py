@@ -14,7 +14,10 @@ import re
 import sys
 from pathlib import Path
 
-LICENCE_FILE = re.compile(r"(licen[cs]e|copying|notice|copyright)([-._].*)?", re.IGNORECASE)
+# A path that speaks of a licence: its file is printed, or the script stops.
+LICENCE_PATH = re.compile(r"licen[cs]e|copying|notice|copyright", re.IGNORECASE)
+# The endings of a licence text, that of `LICENSE-APACHE-2.0` included.
+TEXT_ENDING = re.compile(r"|\.(md|txt|mit|apache|lesser|[0-9]+)", re.IGNORECASE)
 # Code that a package brings and that has no licence file, because nobody holds a copyright on it.
 PUBLIC_DOMAIN = {"sqlcipher-src": "SQLite (https://sqlite.org/copyright.html)"}
 
@@ -42,19 +45,36 @@ def outside_packages(metadata: dict, programs: list[str]) -> list[dict]:
     return sorted(outside, key=lambda package: (package["name"], package["version"]))
 
 
+def licence_texts(package: dict, title: str) -> list[tuple[Path, str]]:
+    """The path in the package and the text of every licence file, the one that the package declares included.
+
+    Stops the script when a file may be a licence but cannot be printed as one, so that none is left out unseen.
+    """
+    folder = Path(package["manifest_path"]).parent
+    paths = {path.relative_to(folder) for path in folder.rglob("*") if path.is_symlink() or not path.is_dir()}
+    paths = {path for path in paths if LICENCE_PATH.search(str(path))}
+    declared = {Path(package["license_file"])} if package["license_file"] else set()
+    if not paths | declared:
+        sys.exit(f"error: {title} holds no licence file")
+    texts = []
+    for path in sorted(paths | declared):
+        file = folder / path
+        if not file.is_file() or folder.resolve() not in file.resolve().parents:
+            sys.exit(f"error: {title} holds {path}, which is no file of the package")
+        if path not in declared and not TEXT_ENDING.fullmatch(path.suffix):
+            sys.exit(f"error: {title} holds {path}: licence text or not?")
+        if not (text := file.read_text(encoding="utf-8").strip()):
+            sys.exit(f"error: {title} holds {path} without text")
+        texts.append((path, text))
+    return texts
+
+
 def notice(package: dict) -> str:
     """The name, the licence and every licence file of a package, those of bundled code included."""
-    folder = Path(package["manifest_path"]).parent
-    files = sorted(
-        path for path in folder.rglob("*") if path.is_file() and LICENCE_FILE.fullmatch(path.name)
-    )
     title = f"{package['name']} {package['version']}"
-    if not files:
-        sys.exit(f"error: {title} holds no licence file")
     parts = [f"{'=' * 80}\n{title}\nLicence: {package['license'] or 'see below'}\n"]
-    for path in files:
-        text = path.read_text(encoding="utf-8").strip()
-        parts.append(f"{'-' * 80}\n{path.relative_to(folder)}\n\n{text}\n")
+    for path, text in licence_texts(package, title):
+        parts.append(f"{'-' * 80}\n{path}\n\n{text}\n")
     if code := PUBLIC_DOMAIN.get(package["name"]):
         parts.append(f"{'-' * 80}\nIt also holds code in the public domain: {code}\n")
     return "\n".join(parts)
