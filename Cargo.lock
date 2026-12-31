@@ -10,6 +10,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kexat-ipc"
+version = "0.1.0"
+dependencies = [
+ "kexat-types",
+]
+
+[[package]]
 name = "kexat-types"
 version = "0.1.0"
 

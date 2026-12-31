@@ -1,0 +1,25 @@
+//! The messages between `kexat` and `kexatd` of version 0.0.1 (ADR 0060, sections 1 to 3).
+//!
+//! `kexat` writes with [`write_call`] and reads with [`read_reply`]; `kexatd` reads with
+//! [`read_request`] and writes with [`write_answer`] and [`write_refusal`]. The crate knows no
+//! socket: it works on any [`Read`](std::io::Read) and [`Write`](std::io::Write), and the caller sets
+//! the deadlines.
+//!
+//! A password is the last field of its message. The writers send it from the memory of the caller,
+//! and the readers stop in front of it, so that the caller reads it straight into locked memory. The
+//! crate never holds it.
+
+#![forbid(unsafe_code)]
+
+mod frame;
+mod message;
+#[cfg(test)]
+mod tests;
+mod text;
+
+pub use frame::{FrameError, write_refusal};
+pub use message::{
+    Answer, Call, Kind, MOST_ROWS, Refusal, Reply, Request, Row, VaultState, read_reply,
+    read_request, write_answer, write_call,
+};
+pub use text::{InvalidText, LONGEST_PASSWORD, Text, is_password};
