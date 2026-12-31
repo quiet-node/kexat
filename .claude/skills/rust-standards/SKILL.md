@@ -95,7 +95,8 @@ Harness guidance, no record source: no AGENTS.md or ADR text defines these rules
 - `std::time::SystemTime::now()` or `Instant::now()` anywhere outside the one clock interface (expiry logic is the main case).
 - A new entry in a `[dependencies]` table, a `build.rs`, or a proc macro that is not in the ADR 0044 allowlist.
 - `println!`, `eprintln!`, `print!`, `dbg!` in the core, or `{:?}` on anything that may hold a secret.
-- A change to `[lints]` or a `[profile.*]` table in any `Cargo.toml`, `clippy.toml`, `rust-toolchain.toml`, `.cargo/`, `deny.toml` or `supply-chain/`: these are harness paths (AGENTS.md section 12). One concern per pull request, merged by the merge rule of AGENTS.md section 8 including its maintainer-approval cases, never bundled with code.
+- A change to `clippy.toml`, `rust-toolchain.toml`, `.cargo/`, `deny.toml` or `supply-chain/`: these are harness paths (AGENTS.md section 12), never bundled with code.
+- A change to the `[workspace.lints]` or `[profile]` table of the root `Cargo.toml`: a test accepts listed values only, and AGENTS.md section 12 gives the order of the pull requests. A lowered level needs the approval that the merge rule of section 8 names.
 - A test newly ignored or disabled, or a file shrunk or deleted under `tests/`, `fuzz/`, `Fixtures/compat/` or `Vectors/`.
 - A public item with no rustdoc; a fallible public function with no `# Errors`.
 

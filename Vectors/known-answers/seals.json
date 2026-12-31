@@ -1,0 +1,65 @@
+{
+ "note": "Every key is made up for the test. None is or was a real key.",
+ "library": "libsodium 1.0.18",
+ "refused_changes": "How many changed inputs the library refused: one changed bit in each byte of the key, the associated data, the nonce, the ciphertext and the tag, a stored form without its last byte and one with a byte more. In a stored form of more than 1024 bytes, only the first and the last byte of the ciphertext are changed.",
+ "files": {
+  "value-seal.json": [
+   {
+    "name": "inputs of a seal of 3 bytes",
+    "refused_changes": 142,
+    "stored": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf8756a0f8a5859a8390c88fad1e136e2d2edd68"
+   },
+   {
+    "name": "inputs of a seal of no byte",
+    "refused_changes": 139,
+    "stored": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf050ea10e08ec02fe7cb5eadf9dd9c114"
+   },
+   {
+    "name": "inputs of a seal of 1300 bytes, no two blocks of 64 equal",
+    "refused_changes": 141,
+    "size": 1341,
+    "sha256": "635616900c37bf5920d9b6442d35bae8a49b494e25eb995e5af5d07e2f02576f"
+   },
+   {
+    "name": "inputs of a seal of 1,048,576 bytes",
+    "refused_changes": 141,
+    "size": 1048617,
+    "sha256": "cbc7aa87f6c607f72e44c9ef1612718a85d741dbba2dcc027fa145ff2c136592"
+   }
+  ],
+  "kval-wrap.json": [
+   {
+    "name": "inputs of a wrap",
+    "refused_changes": 144,
+    "stored": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf2f508bf64f998f485c9a68d1f15a21fd7ac6c5387627364da7836aa48cb5e04ad3f3c362087cbc9e664522cf435a4969"
+   },
+   {
+    "name": "inputs of a wrap with the greatest key epoch",
+    "refused_changes": 144,
+    "stored": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf2f508bf64f998f485c9a68d1f15a21fd7ac6c5387627364da7836aa48cb5e04a3a62283638ba607a3f164dcc32f66001"
+   }
+  ],
+  "canary-item.json": [
+   {
+    "name": "inputs of the seal of the canary",
+    "refused_changes": 163,
+    "stored": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe73dc319ba2301d02116a111a45be7923df385c50beb26afa3d074e5ebb0568067777228afa244c7"
+   },
+   {
+    "name": "inputs of the seal of a canary that is refused after it opens: one byte of the name changed",
+    "refused_changes": 163,
+    "stored": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe73dc319ba2301d02116a111a45be7923df385c50beb26ac30de35dc7d99f10105eefe7fa916fe34"
+   },
+   {
+    "name": "inputs of the seal of a canary that is refused after it opens: an api_key",
+    "refused_changes": 183,
+    "stored": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe735c319ba3f07d43d12f844a71ee1822ebc94c0658a54c2abe2d3590658b9bf0b84f8d4748658ffe881d11b1abb99e6d79df61b6557e0d676559881"
+   },
+   {
+    "name": "inputs of the seal of a canary that is refused after it opens: an api_key of 24 bytes",
+    "refused_changes": 163,
+    "stored": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe735c319ba3607d43d12f844a73e93e74abe87c000a721a6e72c2d30e70cffce968935dff1883298"
+   }
+  ]
+ }
+}

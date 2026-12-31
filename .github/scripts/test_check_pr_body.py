@@ -4,7 +4,7 @@ Each case writes an event JSON file and runs the check against commits in a temp
 repository. The base commits carry a stub path-class classifier that reports the class
 stored beside it, so the class derivation is tested without the real table.
 
-Run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+Run: python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py'
 """
 
 import json

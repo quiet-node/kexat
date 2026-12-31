@@ -1,0 +1,140 @@
+{
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
+ "sources": [
+  "ADR 0016, amendment of 2026-12-22 (byte layouts), Decision 3",
+  "ADR 0013, amendment of 2026-12-30 (XChaCha20-Poly1305 with a random 24-byte nonce)",
+  "ADR 0016, amendment of 2026-12-30 (the rulings on the nonce and on the kinds of a record)"
+ ],
+ "vectors": [
+  {
+   "name": "associated data",
+   "inputs": {
+    "format_version": 2,
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "key_epoch": 1
+   },
+   "bytes": "6b76616c2d777261702f76310002808182838485868788898a8b8c8d8e8f0000000000000001"
+  },
+  {
+   "name": "associated data with the greatest key epoch",
+   "inputs": {
+    "format_version": 2,
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "key_epoch": 18446744073709551615
+   },
+   "bytes": "6b76616c2d777261702f76310002808182838485868788898a8b8c8d8e8fffffffffffffffff"
+  },
+  {
+   "name": "associated data with another vault id",
+   "inputs": {
+    "format_version": 2,
+    "vault_id": "0102030405060708090a0b0c0d0e0f10",
+    "key_epoch": 1
+   },
+   "bytes": "6b76616c2d777261702f763100020102030405060708090a0b0c0d0e0f100000000000000001"
+  },
+  {
+   "name": "inputs of a wrap",
+   "inputs": {
+    "key": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "associated_data": "6b76616c2d777261702f76310002808182838485868788898a8b8c8d8e8f0000000000000001",
+    "plaintext": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+   },
+   "stored_size": 73
+  },
+  {
+   "name": "inputs of a wrap with the greatest key epoch",
+   "inputs": {
+    "key": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "associated_data": "6b76616c2d777261702f76310002808182838485868788898a8b8c8d8e8fffffffffffffffff",
+    "plaintext": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+   },
+   "stored_size": 73
+  },
+  {
+   "name": "parts of a stored wrap (ciphertext and tag are made up and do not verify)",
+   "inputs": {
+    "format_version": 2,
+    "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "ciphertext": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+    "tag": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+   },
+   "bytes": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+  }
+ ],
+ "refusals": [
+  {
+   "name": "a zero vault id",
+   "inputs": {
+    "format_version": 2,
+    "vault_id": "00000000000000000000000000000000",
+    "key_epoch": 1
+   },
+   "bytes": "6b76616c2d777261702f76310002000000000000000000000000000000000000000000000001",
+   "refused_by": "zero_identifier"
+  },
+  {
+   "name": "key epoch 0",
+   "inputs": {
+    "format_version": 2,
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "key_epoch": 0
+   },
+   "bytes": "6b76616c2d777261702f76310002808182838485868788898a8b8c8d8e8f0000000000000000",
+   "refused_by": "out_of_range"
+  },
+  {
+   "name": "a wrap of 72 bytes",
+   "bytes": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20f0f1f2f3f4f5f6f7f8f9fafbfcfdfe",
+   "refused_by": "wrap_length"
+  },
+  {
+   "name": "a wrap of 74 bytes",
+   "bytes": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff00",
+   "refused_by": "wrap_length"
+  },
+  {
+   "name": "no byte",
+   "bytes": "",
+   "refused_by": "wrap_length"
+  },
+  {
+   "name": "version 0",
+   "bytes": "00c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+   "refused_by": "wrap_version"
+  },
+  {
+   "name": "version 1",
+   "bytes": "01c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+   "refused_by": "wrap_version"
+  },
+  {
+   "name": "version 3",
+   "bytes": "03c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+   "refused_by": "wrap_version"
+  },
+  {
+   "name": "version 1 in the 61 bytes of the retired form",
+   "bytes": "01c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20f0f1f2f3",
+   "refused_by": "wrap_length"
+  }
+ ],
+ "checks": {
+  "out_of_range": "The integer is outside the range of its field.",
+  "zero_identifier": "The identifier is 16 zero bytes, which the core never issues.",
+  "wrap_length": "The wrap is not exactly 73 bytes.",
+  "wrap_version": "The format version is not 2."
+ },
+ "not_made": [
+  {
+   "name": "ciphertext and tag of the wrap",
+   "reason": "This program has no cipher. `../known-answers/seals.json` has the stored bytes, which libsodium makes from the inputs above (ADR 0042, amendment of 2026-12-30, item 4). For a stored form of more than 1024 bytes it has the size and the SHA-256."
+  },
+  {
+   "name": "a changed vault id, epoch, nonce, ciphertext or tag",
+   "reason": "This program has no cipher. The run that made `../known-answers/seals.json` changed each byte of the key and of the associated data, and the stored bytes. libsodium refused each change, and `refused_changes` counts them. In a stored form of more than 1024 bytes only the first and the last byte of the ciphertext were changed."
+  }
+ ]
+}

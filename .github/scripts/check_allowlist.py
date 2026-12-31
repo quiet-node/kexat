@@ -1,0 +1,354 @@
+#!/usr/bin/env python3
+"""Check which packages and package sources the repository names, and which crate names which package (ADR 0054, amendment of 2026-12-30, the package check, item 9; ADR 0045, amendment of 2026-12-27, item 1; ADR 0013, amendment "conditions and checks for the SQLCipher pin", items 5 and 6).
+
+Usage, in the root folder of the checkout:
+  check_allowlist.py            check the tracked files; no Cargo is started
+  check_allowlist.py build      read the output of `cargo tree --workspace --locked --prefix none --format "{p} [{f}]"` for a build, and refuse a package that is never built, an outside package without a row under "Product", one with other features than its row, and a SQLCipher package that ADR 0013 does not record
+
+Exit codes: 0 when every rule holds, 1 when one is broken, 2 when the check cannot decide (fail closed).
+"""
+
+import os
+import re
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+# -I keeps the folder of this file off the import path. Appended, so nothing in it hides a standard module.
+sys.dont_write_bytecode = True
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+from log_text import quoted  # noqa: E402
+
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+LISTS = "third_party/ALLOWLIST.md"
+# Letters, digits and marks that hide nothing on the page: no HTML, no link, no backslash. The first letter or digit makes sure that a reader sees something.
+TEXT = r"[(`]?[A-Za-z0-9][A-Za-z0-9 .,:;()/\"'`+_-]*"
+NAME = r"`[A-Za-z][A-Za-z0-9_-]*`"
+NUMBER = r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?"
+FEATURE = r"[A-Za-z0-9_.+-]+"
+# The columns of every list, each with the pattern of its cells.
+COLUMNS = {"Package": NAME, "Version": NUMBER, "SHA-256": "`[0-9a-f]{64}`", "Key or secret": "yes|no", "Reason": TEXT, "Declared licence": TEXT}
+# The lists, in the order of the file. CI judges a pull request with this script as main has it, so a new form of a list, or of the output of `cargo tree`, takes two pull requests: the first lets the script accept both forms, and the second changes the form and takes the old one out.
+LISTED = {
+    "Product": COLUMNS | {"Features": f"{FEATURE}(?:, {FEATURE})*"},
+    "Never built": COLUMNS | {"Other licences in its files": TEXT, "Brought in by": TEXT},
+    "Test only (fuzz)": COLUMNS,
+}
+SETTINGS = ".cargo/config.toml"
+TOOLCHAIN = "rust-toolchain.toml"
+NOT_CHECKED = ("vendor", "experiments")
+CAP_BYTES = 8 << 20
+# What a manifest of Kexat may hold. A replaced package, another workspace and every key that Cargo may add later are not here.
+MANIFEST_KEYS = {"package", "workspace", "features", "lints", "profile", "dependencies", "dev-dependencies", "build-dependencies", "target", "lib", "bin", "test", "bench", "example"}
+# The root manifest is only the workspace. A package there could build code from any folder of the repository (ADR 0013, item 5).
+ROOT_KEYS = {"workspace", "profile"}
+# What the table `workspace` of the two workspaces may hold. Cargo only warns about a key that it does not know.
+WORKSPACE_KEYS = {"members", "default-members", "exclude", "resolver", "package", "dependencies", "lints"}
+PACKAGE_KEYS = {"name", "version", "edition", "rust-version", "publish", "license", "description", "repository", "build", "default-run", "autolib", "autobins", "autotests", "autobenches", "autoexamples", "metadata"}
+WAITING_TIME = {"registry": {"global-min-publish-age": "21 days"}}
+VENDORED = {"source": {"crates-io": {"replace-with": "vendored-sources"}, "vendored-sources": {"directory": "vendor"}}}
+PROFILES = ("minimal", "default", "complete")
+PLAIN_NAME = re.compile(r"[a-z0-9_-]+")
+# The versions and checksums that ADR 0013 records in item 1 of its amendment on the SQLCipher pin.
+SQLCIPHER = {
+    "rusqlite": ("0.44.0", "18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9"),
+    "libsqlite3-sys": ("0.41.0", "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"),
+    "sqlcipher-src": ("421.0.0", "dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899"),
+}
+# The packages from outside that a manifest may name, by the folder of the manifest and the table of dependencies. The rows of the crates are the rows of ADR 0045 that are accepted (amendment of 2026-12-27, item 1; amendment of 2026-12-30 on admission in groups, items 5 and 8; for `libc` also the amendment of 2026-12-30 on the calls of the secret buffer; for the crate for tests only the amendment "a crate for tests only may name seven packages", items 1 and 5). The row of the fuzz package has the one crate that its targets call (ADR 0054, "4. Fuzzing"). A folder that is not here names no package from outside.
+MAY_NAME = {
+    "crates/kexat-crypto": {"dependencies": {"chacha20poly1305", "cipher", "getrandom", "hkdf", "hmac", "poly1305", "sha2", "subtle", "zeroize"}},
+    "crates/kexat-known-answers": {"dev-dependencies": {"chacha20poly1305", "cipher", "hkdf", "hmac", "poly1305", "sha2", "zeroize"}},
+    "crates/kexat-sys": {"dependencies": {"libc", "zeroize"}},
+    "fuzz": {"dependencies": {"libfuzzer-sys"}},
+}
+# The crate for tests only. No other crate names it, and it names no crate of Kexat.
+TESTS_ONLY = "kexat-known-answers"
+# The files that this crate consists of (ADR 0045, amendment "a crate for tests only may name seven packages", item 5). An example or a benchmark would be a program that gets its packages.
+TESTS_ONLY_FILE = re.compile(r"Cargo\.toml|src/lib\.rs|tests/known_answers/.+")
+OWN_NAME = re.compile(r"kexatd?|kexat-[a-z0-9-]+")
+TREE_LINE = re.compile(r"([A-Za-z0-9_-]+) v([0-9][0-9A-Za-z.+-]*)(?: \(.*\))* \[([A-Za-z0-9_.+,-]*)\](?: \(\*\))?")
+
+
+class CheckError(Exception):
+    """The check cannot decide; the script exits 2."""
+
+
+def text_of(file, name):
+    """Return the text of an open file. A file over the size cap, or one that is not UTF-8, stops the check."""
+    data = file.read(CAP_BYTES + 1)
+    if len(data) > CAP_BYTES:
+        raise CheckError(f"{name} is larger than {CAP_BYTES} bytes")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise CheckError(f"{name} cannot be read") from error
+
+
+def read(root, name):
+    """Return the text of a file of the checkout."""
+    try:
+        with open(root / name, "rb") as file:
+            return text_of(file, name)
+    except OSError as error:
+        raise CheckError(f"{name} cannot be read") from error
+
+
+def toml(root, name):
+    """Return the table of a TOML file. Nesting that is too deep for the parser counts as a file that cannot be read."""
+    try:
+        return tomllib.loads(read(root, name))
+    except (tomllib.TOMLDecodeError, RecursionError) as error:
+        raise CheckError(f"{name} is not valid TOML") from error
+
+
+def part(table, key, kind, name, items=object):
+    """Return the value of a key in a table of the file `name`, or an empty one when the key is not there. A value of another kind, or a list with an item of another kind, stops the check."""
+    value = table.get(key, kind())
+    if not isinstance(value, kind) or (kind is list and not all(isinstance(item, items) for item in value)):
+        raise CheckError(f"{name}: {key} holds a value of the wrong kind")
+    return value
+
+
+def lock_packages(root, name):
+    """Return the packages of a lockfile. Cargo still reads a package from the old table `root`, so any other table than `package` stops the check."""
+    lock = toml(root, name)
+    if lock.keys() - {"version", "package"}:
+        raise CheckError(f"{name} holds more than a version and packages")
+    listed = part(lock, "package", list, name, dict)
+    for package in listed:
+        for key in ("name", "version", "source", "checksum"):
+            part(package, key, str, name)
+    return listed
+
+
+def read_lists(root):
+    """Return {heading: {(name, version): the other cells of the row, by column}} and a line for the first fault. A reader sees the page and not the file, so the file has one exact form, in which the rows that a reader sees are the rows that count: the title, one paragraph and the lists, each a heading and its table. A package stands in it once; names that differ only in letter case, `-` and `_` count as one."""
+    text, at, lists, seen = read(root, LISTS), 0, {heading: {} for heading in LISTED}, set()
+    steps = [(None, "# Packages from outside\n\n"), (None, f"{TEXT}\n")]
+    for heading, columns in LISTED.items():
+        head = f"\n## {heading}\n\n| {' | '.join(columns)} |\n|{'---|' * len(columns)}\n"
+        row = r" \| ".join(f"(?:{cell})" for cell in columns.values())
+        steps += [(None, re.escape(head)), (heading, rf"(?:\| {row} \|\n)*")]
+    for heading, pattern in [*steps, (None, r"\Z")]:
+        match = re.compile(pattern).match(text, at)
+        line = text.count("\n", 0, at) + 1
+        if not match:
+            return {}, [f"{LISTS}: from line {line} on it does not have the form that check_allowlist.py sets"]
+        at = match.end()
+        for line, row in enumerate(match[0].splitlines() if heading else (), line):
+            name, version, *cells = (cell.strip(" `") for cell in row.strip("|").split("|"))
+            key = name.replace("_", "-").lower(), version
+            if key in seen:
+                return {}, [f"{LISTS}, line {line}: {name} {version} stands there twice"]
+            seen.add(key)
+            lists[heading][name, version] = dict(zip([*LISTED[heading]][2:], cells))
+    return lists, []
+
+
+def own_packages(root, tracked):
+    """Return {name: folder} of Kexat's own packages: the members that the root manifest names, and the fuzz package once it exists (ADR 0013, item 5). A member counts only when its folder is crates/ and its own name, which is `kexat`, `kexatd` or starts with "kexat-", so a copied outside package does not pass as Kexat's own. Any other member stops the check."""
+    folders = part(part(toml(root, "Cargo.toml"), "workspace", dict, "Cargo.toml"), "members", list, "Cargo.toml", str)
+    own = {}
+    for folder in [*folders, *(["fuzz"] if "fuzz/Cargo.toml" in tracked else [])]:
+        manifest = f"{folder}/Cargo.toml"
+        if manifest not in tracked:
+            raise CheckError(f"Cargo.toml: {folder} holds no tracked manifest")
+        name = part(part(toml(root, manifest), "package", dict, manifest), "name", str, manifest)
+        if name in own or not OWN_NAME.fullmatch(name) or folder not in (f"crates/{name}", "fuzz"):
+            raise CheckError(f"{folder}: not a package of Kexat, which has a name of Kexat, is named once and sits in the folder of that name in crates/")
+        own[name] = folder
+    return own
+
+
+def check_names(root, tracked, manifests):
+    """Yield a line for each file with a name that is not allowed at its place, and for each link, because the folder behind a link has other names here than for Cargo. Settings files, toolchain files, manifests and lockfiles exist only where they are known, and nothing is in the output folder of Cargo. Letter case makes no difference, because macOS makes none."""
+    for name in tracked:
+        *folders, last = name.lower().split("/")
+        if folders and name.split("/")[0] in NOT_CHECKED:
+            continue
+        if (root / name).is_symlink() or not (root / name).is_file():
+            yield f"{name}: it is no regular file"
+        settings = folders[-1:] == [".cargo"] and last in ("config", "config.toml") and name != SETTINGS
+        toolchain = last in ("rust-toolchain", "rust-toolchain.toml") and name != TOOLCHAIN
+        # Cargo takes what it finds in its output folder for its own finished work and does not compare it again.
+        built = re.match(r"(fuzz/)?target(/|$)", name.lower())
+        if settings or toolchain or built or (last == "cargo.toml" and name not in manifests) or (last == "cargo.lock" and name not in ("Cargo.lock", "fuzz/Cargo.lock")):
+            yield f"{name}: no such file is allowed here"
+
+
+def dependencies(manifest, name):
+    """Yield (kind, key, value) for each dependency in a manifest or in its table `workspace`, those for one target included. Cargo also reads the older spelling with an underscore."""
+    targets = part(manifest, "target", dict, name)
+    for table in (manifest, *(part(targets, key, dict, name) for key in targets)):
+        for key in table:
+            kind = key.replace("_", "-")
+            if kind in ("dependencies", "dev-dependencies", "build-dependencies"):
+                yield from ((kind, *entry) for entry in part(table, key, dict, name).items())
+
+
+def folders_named(manifest, name):
+    """Yield each folder that a manifest takes code from: the members of its workspace and its path dependencies of every kind."""
+    workspace = part(manifest, "workspace", dict, name)
+    yield from part(workspace, "members", list, name, str) + part(workspace, "default-members", list, name, str)
+    for _, _, value in (*dependencies(manifest, name), *dependencies(workspace, name)):
+        if isinstance(value, dict) and "path" in value:
+            yield part(value, "path", str, name)
+
+
+def check_package_names(root, name, own):
+    """Yield a line for each dependency that a manifest may not name in that table. The folder of the manifest decides, so no package gets the row of another one by taking its name. The name of a package is its key, or the key `package` beside it or, for a dependency that the workspace describes, there. What the workspace describes is for its members, so there each package may stand that one of them may name."""
+    manifest, folder = toml(root, name), os.path.dirname(name)
+    top = "fuzz/Cargo.toml" if folder == "fuzz" else "Cargo.toml"
+    shared = part(part(toml(root, top), "workspace", dict, top), "dependencies", dict, top)
+    named, allowed = [*dependencies(manifest, name)], MAY_NAME.get(folder, {})
+    if name == top:
+        named += [("workspace.dependencies", *entry) for entry in shared.items()]
+        rows = [row for place, row in MAY_NAME.items() if (place == "fuzz") == (folder == "fuzz")]
+        allowed = allowed | {"workspace.dependencies": set().union(*(packages for row in rows for packages in row.values()))}
+    kexat = set() if folder == own.get(TESTS_ONLY) else own.keys() - {TESTS_ONLY}
+    for kind, key, value in named:
+        if isinstance(value, dict) and "workspace" in value:
+            value = shared.get(key)
+        package = part(value, "package", str, name) or key if isinstance(value, dict) else key
+        if package not in kexat | allowed.get(kind, set()):
+            yield f"{name}: it may not name {package} under {kind}"
+
+
+def sources_named(manifest, name):
+    """Yield each source file that a manifest names for a build script or a target. Cargo accepts a list for the build script, and `true` or `false`."""
+    build = part(manifest, "package", dict, name).get("build")
+    yield from (path for path in (build if isinstance(build, list) else [build]) if isinstance(path, str))
+    targets = [target for kind in ("bin", "test", "bench", "example") for target in part(manifest, kind, list, name, dict)]
+    yield from (part(target, "path", str, name) for target in (part(manifest, "lib", dict, name), *targets))
+
+
+def check_manifest(root, name, own):
+    """Yield a line for each thing in a manifest of Kexat that brings in code from elsewhere: a key that is not on the lists above, which name no replaced package and no other workspace, a further workspace, a folder that is not one of Kexat's own packages, or a source file outside the folder of the manifest (ADR 0013, item 5). Code that a source file includes is left to review."""
+    manifest = toml(root, name)
+    for key in sorted((manifest.keys() - (ROOT_KEYS if name == "Cargo.toml" else MANIFEST_KEYS)) | (part(manifest, "package", dict, name).keys() - PACKAGE_KEYS)):
+        yield f"{name}: the key {key} is not one that a manifest of Kexat may hold"
+    for key in sorted(part(manifest, "workspace", dict, name).keys() - WORKSPACE_KEYS):
+        yield f"{name}: the key workspace.{key} is not one that a manifest of Kexat may hold"
+    if "workspace" in manifest and name not in ("Cargo.toml", "fuzz/Cargo.toml"):
+        yield f"{name}: it is the manifest of another workspace"
+    for folder in folders_named(manifest, name):
+        if os.path.normpath(os.path.join(os.path.dirname(name), folder)) not in own:
+            yield f"{name}: it takes code from {folder}, which is no package of Kexat"
+    for path in sources_named(manifest, name):
+        if path.startswith("/") or ".." in path.split("/"):
+            yield f"{name}: it takes code from {path}, outside its own folder"
+
+
+def check_licences(root, rows, locked):
+    """Yield a line for each package of a lockfile whose copy in vendor/ does not declare the licence that its row records. A row that no lockfile lists yet has no copy."""
+    for (name, version), row in rows.items():
+        if (name, version) in locked:
+            copies = [part(toml(root, path), "package", dict, path) for path in (f"vendor/{name}/Cargo.toml", f"vendor/{name}-{version}/Cargo.toml") if (root / path).is_file()]
+            if [copy.get("license") for copy in copies if copy.get("version") == version] != [row["Declared licence"]]:
+                yield f"{name} {version}: its copy in vendor/ does not declare the licence of {LISTS}"
+
+
+def check_build(root, tree):
+    """Return one line for each package in the output of `cargo tree` that is on the list of packages that are never built (ADR 0013, item 6), that has no row under "Product", or whose features are not exactly those of its row (ADR 0045, amendment of 2026-12-30 on admission in groups, item 1), and for each SQLCipher package of a lockfile that is neither the recorded one nor on the first list (item 5). An empty or unknown output decides nothing. A fault in the lists is returned alone, before the output is read."""
+    lists, bad = read_lists(root)
+    if bad:
+        return bad
+    product, never, found = lists["Product"], lists["Never built"], set()
+    own = {(package.get("name"), package.get("version")) for package in lock_packages(root, "Cargo.lock") if "source" not in package}
+    lines = [line for line in tree.splitlines() if line]
+    for line in lines:
+        match = TREE_LINE.fullmatch(line)
+        if not match:
+            raise CheckError(f"a line that is not of cargo tree: {line}")
+        name, version, built = match.groups()
+        if (name, version) in never:
+            found.add(f"{name} {version}: it is never to be built, and this build needs it")
+        elif (name, version) not in own | product.keys():
+            found.add(f"{name} {version}: this build needs it, and it has no row under Product")
+        elif (name, version) not in own and set(filter(None, built.split(","))) != set(product[name, version]["Features"].split(", ")) - {"none"}:
+            found.add(f"{name} {version}: this build gives it the features {built or 'none'}, and its row under Product names others")
+    if not lines:
+        raise CheckError("cargo tree printed nothing")
+    for lock in ("Cargo.lock", "fuzz/Cargo.lock"):
+        if lock == "Cargo.lock" or (root / lock).exists():
+            for package in lock_packages(root, lock):
+                name, version, checksum = (package.get(key) for key in ("name", "version", "checksum"))
+                if name in SQLCIPHER and (version, checksum) != SQLCIPHER[name] and (checksum is None or never.get((name, version), {}).get("SHA-256") != checksum):
+                    found.add(f"{lock}: {name} {version} has another version or checksum than ADR 0013 records")
+    return sorted(found)
+
+
+def check_lockfile(name, listed, own, allowed):
+    """Yield a line for each package that is neither Kexat's own nor one of crates.io with the version and checksum of a list."""
+    for package in listed:
+        key = package.get("name"), package.get("version")
+        if "source" not in package:
+            fine = key[0] in own
+        else:
+            fine = package["source"] == CRATES_IO and key in allowed and package.get("checksum") == allowed[key]["SHA-256"]
+        if not fine:
+            yield f"{name}: {key[0]} {key[1]} is on no list with this source and checksum"
+
+
+def check(root, tracked):
+    """Return one line for each broken rule. A fault in the lists is returned alone, since no other rule can be judged without them."""
+    lists, bad = read_lists(root)
+    if bad:
+        return bad
+    own = own_packages(root, tracked)
+    product, never, test_only = lists.values()
+    manifests = {"Cargo.toml", *(f"{folder}/Cargo.toml" for folder in own.values())}
+    found = [*check_names(root, tracked, manifests)]
+    for name in sorted(manifests):
+        found += [*check_manifest(root, name, own.values()), *check_package_names(root, name, own)]
+    if TESTS_ONLY in own:
+        folder = f"{own[TESTS_ONLY]}/"
+        found += [f"{name}: {TESTS_ONLY} has only its manifest, its library file and its one test" for name in tracked if name.startswith(folder) and not TESTS_ONLY_FILE.fullmatch(name.removeprefix(folder))]
+    if toml(root, SETTINGS) not in (WAITING_TIME, WAITING_TIME | VENDORED):
+        found.append(f"{SETTINGS}: it holds more or less than the waiting time and the source replacement of ADR 0013")
+    toolchain = toml(root, TOOLCHAIN)
+    table = part(toolchain, "toolchain", dict, TOOLCHAIN)
+    names = [table.get(key, []) for key in ("components", "targets")]
+    plain = table.get("profile", "minimal") in PROFILES and all(isinstance(value, list) and all(isinstance(item, str) and PLAIN_NAME.fullmatch(item) for item in value) for value in names)
+    if toolchain.keys() != {"toolchain"} or table.keys() - {"channel", "profile", "components", "targets"} or not plain or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", str(table.get("channel"))):
+        found.append(f"{TOOLCHAIN}: it holds something besides a version number, a known profile and the names of components and targets")
+    locks = {"Cargo.lock": product | never}
+    if {"fuzz/Cargo.toml", "fuzz/Cargo.lock"} & set(tracked):
+        locks["fuzz/Cargo.lock"] = product | never | test_only
+    locked, outside = set(), {name for name, _ in product | never | test_only}
+    for name, allowed in locks.items():
+        listed = lock_packages(root, name)
+        locked |= {(package.get("name"), package.get("version")) for package in listed}
+        outside |= {package.get("name") for package in listed if "source" in package}
+        # Without a source, Cargo.lock names only members of the root workspace, and the fuzz package is none.
+        found += check_lockfile(name, listed, {package for package, folder in own.items() if folder != "fuzz" or name != "Cargo.lock"}, allowed)
+    found += [f"{name}: a package of Kexat has the name of a package from outside" for name in sorted(outside & own.keys())]
+    found += check_licences(root, product | never | test_only, locked)
+    return found
+
+
+def main():
+    """Check the tracked files of the current folder, print the result and return the exit code."""
+    try:
+        if sys.argv[1:] == ["build"]:
+            found = check_build(Path.cwd(), text_of(sys.stdin.buffer, "the output of cargo tree"))
+        elif sys.argv[1:]:
+            raise CheckError("usage: check_allowlist.py [build]")
+        else:
+            listing = subprocess.run(["git", "ls-files", "-z"], check=True, capture_output=True, timeout=120).stdout
+            found = check(Path.cwd(), [os.fsdecode(name) for name in listing.split(b"\0") if name])
+    except (CheckError, OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f"::error::{quoted(str(error))}")
+        return 2
+    for line in found:
+        print(f"::error::{quoted(line)}")
+    if not found:
+        print("Allowlist check passed.")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
