@@ -16,7 +16,7 @@ enum Kind {
     Refused,
     /// Values that neither payload can hold. There are no bytes to read.
     Unwritable,
-    /// A payload in the row of a canary, a type that this version of Kexat does not have.
+    /// A payload in the row of a canary, which `RecordKind` does not have.
     OtherRow,
 }
 
@@ -106,11 +106,17 @@ fn check(line: &str) -> Kind {
         "trailing_bytes" => PayloadError::Field(DecodeError::TrailingBytes),
         _ => panic!("a result that this test does not know: {result}"),
     };
-    let refused = match row {
-        RecordKind::ApiKey => api_key.err(),
-        RecordKind::Login => login.err(),
+    // The decoder of the other kind looks at no field after the kind.
+    let other_error = match bytes[..] {
+        [] | [1] => PayloadError::Field(DecodeError::UnexpectedEnd),
+        [1, _, ..] => PayloadError::WrongKind,
+        _ => PayloadError::UnknownVersion,
     };
-    assert_eq!(refused, Some(error), "{case}");
+    let (own, other) = match row {
+        RecordKind::ApiKey => (api_key.err(), login.err()),
+        RecordKind::Login => (login.err(), api_key.err()),
+    };
+    assert_eq!((own, other), (Some(error), Some(other_error)), "{case}");
     Kind::Refused
 }
 

@@ -7,7 +7,7 @@ use crate::{PayloadEncodeError, PayloadError};
 /// 2026-12-23 and 2026-12-30).
 ///
 /// It borrows every field from memory that the caller locks and wipes. It cannot be printed or
-/// copied, as [`LoginPayload`](crate::LoginPayload).
+/// copied as a whole, like [`LoginPayload`](crate::LoginPayload).
 pub struct ApiKeyPayload<'a> {
     /// The name that the owner gave the key. The layout allows an empty one. Whether it may be saved
     /// is a rule of saving (ADR 0051).
@@ -92,7 +92,7 @@ mod tests {
     #[test]
     fn every_field_works_at_its_bounds_and_not_a_byte_outside_them() {
         let longest = "é".repeat(CAP / 2);
-        for (name, value) in [(&longest[..], longest.as_bytes()), ("", &[0xff])] {
+        for (name, value) in [(longest.as_str(), longest.as_bytes()), ("", &[0xff])] {
             let bytes = encoded(&key(name, value));
             assert_eq!(bytes.len(), 2 + 4 + name.len() + 4 + value.len());
             let read = decoded(RecordKind::ApiKey, &bytes).ok().unwrap();
