@@ -193,7 +193,7 @@ def commit_problems(sha):
     problems += message_problems(text, identities[b"author"], identities[b"committer"])
     if problems and len(headers.get(b"parent", [])) > 1:
         problems.append(
-            "this is a merge commit: update the branch with a local signed-off merge (git merge -s) or a "
+            "this is a merge commit: update the branch with a local signed-off merge (git merge --signoff) or a "
             "rebase, not with the web Update branch button, which makes a merge commit with no sign-off"
         )
     return text.split("\n", 1)[0], problems

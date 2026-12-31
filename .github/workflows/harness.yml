@@ -336,7 +336,7 @@ jobs:
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$HEAD"
 
-  # The tests of the check scripts and of the local git hook, and the path-class validator (ADR 0047 item 1: each hook has tests, and they run in CI). These test the change itself, so they run from the checkout: on a pull request, the merge commit GitHub makes of the head and the base; on a push, the commit pushed. They run with -I, so that no file at the root of the checkout stands in for a module of Python; discover adds the folder of the tests, so a test can import the script beside it. A test file that the base commit has and the head commit lacks fails the job, so deleting a test cannot pass silently.
+  # The tests of the check scripts and of the local git hook, and the path-class validator (ADR 0047 item 1: each hook has tests, and they run in CI). These test the change itself, so they run from the checkout: on a pull request, the merge commit GitHub makes of the head and the base; on a push, the commit pushed. They run with -I, so that no file at the root of the checkout stands in for a module of Python; discover adds the folder of the tests, so a test can import the script beside it. A test file that the base commit has and the head commit lacks fails the job, except a path that the step names as approved by the maintainers, so deleting a test cannot pass silently.
   script-tests:
     name: script tests
     needs: range
