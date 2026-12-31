@@ -1397,7 +1397,7 @@ class SharedModuleImportTest(unittest.TestCase):
             if not path.name.startswith("test_") and re.search(r"(?m)^from log_text import ", path.read_text(encoding="utf-8"))
         ]
         self.assertTrue(scripts)
-        probe = "import runpy, sys\nstandard = len(sys.path)\nrunpy.run_path(sys.argv[1])\nprint(set(sys.path[standard:]) == {sys.argv[2]})\n"
+        probe = "import runpy, sys\nstandard = len(sys.path)\nrunpy.run_path(sys.argv[1])\nprint(sys.path.index(sys.argv[2]) == standard and len(set(sys.path[standard:])) == 1)\n"
         for script in scripts:
             with self.subTest(script.name):
                 result = subprocess.run(
