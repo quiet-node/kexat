@@ -135,7 +135,11 @@ class CompilerCommands(unittest.TestCase):
                 self.assertEqual(self.run_check(other)[0], 2)
 
     def test_features_are_printed_for_the_outside_packages(self):
-        self.assertEqual(self.run_check(output(self.folder), "features"), (0, "aead v0.6.1 [alloc]\nsha1 v0.11.0 []\nsha1 v0.11.0 [zeroize]\n"))
+        text = output(self.folder)
+        tests = "       Fresh aead v0.6.1\n     Running `/tmp/target/release/deps/known_answers-1`\n" + text.replace('feature=\"alloc\"', 'feature=\"dev\"')
+        self.assertEqual(self.run_check(text, "features"), (0, "aead v0.6.1 [alloc]\nsha1 v0.11.0 []\nsha1 v0.11.0 [zeroize]\n"))
+        self.assertEqual(self.run_check(text + tests, "features"), (0, "aead v0.6.1 [alloc]\naead v0.6.1 [dev]\nsha1 v0.11.0 []\nsha1 v0.11.0 [zeroize]\n"))
+        self.assertEqual(self.run_check(text + tests)[0], 2)
 
 
 if __name__ == "__main__":

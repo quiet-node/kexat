@@ -3,7 +3,8 @@
 
 Usage, in the root folder of the checkout:
   check_compiler_commands.py RECORD < OUTPUT      refuse a command that item 5 does not allow, and any difference from RECORD
-  check_compiler_commands.py features < OUTPUT    print the outside packages with their features, in the form that `check_allowlist.py build` reads
+  check_compiler_commands.py features < OUTPUT    print the outside packages with their features, in the form that `check_allowlist.py build` reads;
+                                                   here OUTPUT may also hold a run of the tests that builds on the first build
 
 OUTPUT holds what `rustc -vV` and `cargo -vV` print, and then what Cargo prints with `-v` for a build into a new target folder in the checkout.
 A difference is named on standard output, and the record that fits this build follows it, so that a wanted change can be recorded after its review.
@@ -88,16 +89,16 @@ def versions(output, toolchain):
     return [f"{VERSION}rustc {releases[0]} {hashes[0]}", f"{VERSION}cargo {releases[1]} {hashes[1]}"]
 
 
-def commands_of(output, checkout):
-    """Every command of the compiler in the output. The folders of the checkout and of the packages get fixed names."""
-    if not re.search(r"^\s*Finished `release` profile", output, re.M) or re.search(r"^\s*Fresh ", output.split("Finished", 1)[0], re.M):
+def commands_of(output, checkout, whole):
+    """Every command of the compiler in the output. The folders of the checkout and of the packages get fixed names. With whole, the output has to be that of one build."""
+    if whole and (not re.search(r"^\s*Finished `release` profile", output, re.M) or re.search(r"^\s*Fresh ", output, re.M)):
         raise CheckError("the output is not that of a finished release build into a new target folder")
     commands = []
     for text in RUNNING.findall(output):
         words = shlex.split(re.sub(r"/[^\s'\"=:]*/registry/src/[^/\s]+/", "<packages>/", text).replace(f"{checkout}/", "<checkout>/"))
         if words[0].endswith("/bin/rustc") or words[0] == "rustc":
             commands.append(Command(words))
-        elif not BUILD_SCRIPT.fullmatch(words[0]):
+        elif whole and not BUILD_SCRIPT.fullmatch(words[0]):
             raise CheckError(f"the build starts another program: {words[0]}")
     return commands
 
@@ -163,9 +164,9 @@ def main():
     if len(sys.argv) != 2:
         raise CheckError("one argument is needed: the record, or the word features")
     output = sys.stdin.read()
-    checkout = os.getcwd()
-    commands = commands_of(output, checkout)
-    if sys.argv[1] == "features":
+    wants_features = sys.argv[1] == "features"
+    commands = commands_of(output, os.getcwd(), whole=not wants_features)
+    if wants_features:
         print("\n".join(sorted({f"{c.package[0]} v{c.package[1]} [{','.join(c.features)}]" for c in commands if c.package})))
         return 0
     toolchain = tomllib.loads(Path("rust-toolchain.toml").read_text(encoding="utf-8"))["toolchain"]["channel"]
