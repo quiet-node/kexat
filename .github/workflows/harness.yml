@@ -567,6 +567,13 @@ jobs:
           awk -F/ '{ path = ""; for (i = 1; i <= NF; i++) { path = path "/" $i; print path } }' "$RUNNER_TEMP/paths" | sort -u | tr '[:upper:]' '[:lower:]' | sort | uniq -d > "$RUNNER_TEMP/twice"
           cat "$RUNNER_TEMP/twice"
           test ! -s "$RUNNER_TEMP/twice"
+      # cargo-vet reads a second spelling of this address as another registry and asks for no review of its packages.
+      - name: Refuse a package that is not from crates.io
+        run: |
+          for lock in Cargo.lock fuzz/Cargo.lock; do
+            if [ ! -e "$lock" ]; then continue; fi
+            python3 -I -c 'import sys, tomllib; other = {package["source"] for package in tomllib.load(sys.stdin.buffer).get("package", []) if "source" in package} - {"registry+https://github.com/rust-lang/crates.io-index"}; sys.exit(str(other) if other else 0)' < "$lock"
+          done
       - name: Install the pinned toolchain
         run: |
           version=$(sed -n 's/^channel = "\([0-9.]*\)"$/\1/p' rust-toolchain.toml)
@@ -595,7 +602,7 @@ jobs:
             "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
           done
 
-  # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS; a pull request of documents alone runs on Linux only. The first step holds the start conditions under which the product's own tests may run on a hosted machine (ADR 0059, amendment of 2026-12-30, item 1); the other macOS versions of 0.1 join before the first such test. No secret, no cache, and the read-only token of the workflow. Cargo runs offline, so a package that is not in the repository fails the job instead of being fetched and run.
+  # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS; a pull request of documents alone runs on Linux only. The first step holds the start conditions under which the product's own tests may run on a hosted machine (ADR 0059, amendment of 2026-12-30, item 1); the other macOS versions of 0.1 join before the first such test. No secret, no cache, and the read-only token of the workflow. Cargo builds and tests offline, so a package that is not in the repository fails the job instead of being fetched and run; only the comparison with the published packages downloads, into a folder that no later step reads.
   rust:
     needs: [range, packages]
     strategy:
@@ -640,10 +647,10 @@ jobs:
         run: rustup toolchain install --profile minimal --no-self-update
       - name: Compare vendor/ with the published packages
         run: |
-          if [ ! -e vendor ] && ! grep -qs '^source = ' Cargo.lock fuzz/Cargo.lock; then exit 0; fi
           export CARGO_HOME="$RUNNER_TEMP/published" CARGO_NET_OFFLINE=false
           if [ -e fuzz/Cargo.toml ]; then set -- --sync fuzz/Cargo.toml; fi
           cargo vendor --locked "$@" "$CARGO_HOME/vendor" > "$CARGO_HOME.log"
+          if [ ! -e vendor ] && [ ! -e "$CARGO_HOME/vendor" ]; then exit 0; fi # No package comes from outside.
           diff -r --no-dereference "$CARGO_HOME/vendor" vendor
           for crate in "$CARGO_HOME"/registry/cache/*/*.crate; do
             tar -tzf "$crate" > "$CARGO_HOME.list"

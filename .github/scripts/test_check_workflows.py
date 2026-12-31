@@ -201,6 +201,13 @@ PACKAGES_JOB = """\
           awk -F/ '{ path = ""; for (i = 1; i <= NF; i++) { path = path "/" $i; print path } }' "$RUNNER_TEMP/paths" | sort -u | tr '[:upper:]' '[:lower:]' | sort | uniq -d > "$RUNNER_TEMP/twice"
           cat "$RUNNER_TEMP/twice"
           test ! -s "$RUNNER_TEMP/twice"
+      # cargo-vet reads a second spelling of this address as another registry and asks for no review of its packages.
+      - name: Refuse a package that is not from crates.io
+        run: |
+          for lock in Cargo.lock fuzz/Cargo.lock; do
+            if [ ! -e "$lock" ]; then continue; fi
+            python3 -I -c 'import sys, tomllib; other = {package["source"] for package in tomllib.load(sys.stdin.buffer).get("package", []) if "source" in package} - {"registry+https://github.com/rust-lang/crates.io-index"}; sys.exit(str(other) if other else 0)' < "$lock"
+          done
       - name: Install the pinned toolchain
         run: |
           version=$(sed -n 's/^channel = "\\([0-9.]*\\)"$/\\1/p' rust-toolchain.toml)
@@ -272,10 +279,10 @@ RUST_JOB = """\
         run: rustup toolchain install --profile minimal --no-self-update
       - name: Compare vendor/ with the published packages
         run: |
-          if [ ! -e vendor ] && ! grep -qs '^source = ' Cargo.lock fuzz/Cargo.lock; then exit 0; fi
           export CARGO_HOME="$RUNNER_TEMP/published" CARGO_NET_OFFLINE=false
           if [ -e fuzz/Cargo.toml ]; then set -- --sync fuzz/Cargo.toml; fi
           cargo vendor --locked "$@" "$CARGO_HOME/vendor" > "$CARGO_HOME.log"
+          if [ ! -e vendor ] && [ ! -e "$CARGO_HOME/vendor" ]; then exit 0; fi # No package comes from outside.
           diff -r --no-dereference "$CARGO_HOME/vendor" vendor
           for crate in "$CARGO_HOME"/registry/cache/*/*.crate; do
             tar -tzf "$crate" > "$CARGO_HOME.list"
@@ -763,25 +770,58 @@ class HarnessTest(unittest.TestCase):
         self.assertLessEqual(vet.keys(), {"cargo-vet", "exemptions"})
         self.assertEqual(audits.keys(), {"audits"})
         self.assertEqual(tomllib.loads((root / "supply-chain/imports.lock").read_text(encoding="utf-8")), {})
-        self.assertEqual(cargo["registry"], {"global-min-publish-age": "21 days"})
+        self.assertEqual(cargo, {"registry": {"global-min-publish-age": "21 days"}})
+        self.assertFalse((root / ".cargo/config").exists())
 
-    def test_the_search_for_a_file_that_cargo_leaves_out_needs_a_package_it_can_read(self):
-        """The search passes a clean package and fails on one with a hidden `.cargo-ok` file, on a damaged one and when there is none."""
+    def test_the_comparison_passes_only_the_published_files(self):
+        """The step passes without any outside package and with an equal copy in vendor/, and fails on a difference, on one side alone, and on a package with a hidden `.cargo-ok` file or one that is damaged."""
         step = HARNESS.read_text(encoding="utf-8").split("      - name: Compare vendor/ with the published packages\n        run: |\n")[1].split("      - name:")[0]
-        search = textwrap.dedent(step[step.index("          for crate in"):])
-        for name, damage, code in (("src/a.rs", b"", 0), (".cargo-ok", b"", 0), ("sub/.cargo-ok", b"", 1), ("src/a.rs", b"garbage", 1), (None, b"", 1)):
-            with self.subTest(name=name, damage=damage), tempfile.TemporaryDirectory() as folder:
-                cache = Path(folder, "home", "registry", "cache", "index")
-                cache.mkdir(parents=True)
-                if name:
-                    file = Path(folder, "p-1.0.0", name)
-                    file.parent.mkdir(parents=True)
-                    file.write_text("")
-                    subprocess.run(["tar", "-C", folder, "-czf", str(cache / "p.crate"), "p-1.0.0"], check=True)
-                    with open(cache / "p.crate", "ab") as crate:
-                        crate.write(damage)
-                result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", search], env=ENV | {"CARGO_HOME": f"{folder}/home"}, capture_output=True, timeout=60)
+        # This function stands in for `cargo vendor`, which makes no folder when no package comes from outside.
+        script = 'cargo() { if [ -e fake ]; then cp -r fake "$CARGO_HOME"; fi; }\n' + textwrap.dedent(step)
+        cases = (
+            ("no package", None, None, "src/a.rs", b"", 0),
+            ("equal", "1", "1", "src/a.rs", b"", 0),
+            ("different", "1", "2", "src/a.rs", b"", 1),
+            ("no vendor/", "1", None, "src/a.rs", b"", 1),
+            ("vendor/ alone", None, "1", "src/a.rs", b"", 1),
+            ("the file of Cargo itself", "1", "1", ".cargo-ok", b"", 0),
+            ("a hidden file", "1", "1", "sub/.cargo-ok", b"", 1),
+            ("a damaged package", "1", "1", "src/a.rs", b"garbage", 1),
+        )
+        for name, published, vendored, packed, damage, code in cases:
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as temp:
+                files = {"p-1.0.0/" + packed: "", "Cargo.lock": 'source="spelled without spaces"'}
+                files |= {"fake/vendor/p/a.rs": published} if published else {}
+                files |= {"vendor/p/a.rs": vendored} if vendored else {}
+                for path, content in files.items():
+                    Path(folder, path).parent.mkdir(parents=True, exist_ok=True)
+                    Path(folder, path).write_text(content, encoding="utf-8")
+                if published:
+                    crate = Path(folder, "fake/registry/cache/index/p.crate")
+                    crate.parent.mkdir(parents=True)
+                    subprocess.run(["tar", "-C", folder, "-czf", str(crate), "p-1.0.0"], check=True)
+                    crate.write_bytes(crate.read_bytes() + damage)
+                result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], cwd=folder, env=ENV | {"RUNNER_TEMP": temp}, capture_output=True, timeout=60)
                 self.assertEqual(result.returncode != 0, code != 0, result.stderr)
+
+    def test_the_package_check_refuses_a_package_from_elsewhere(self):
+        """The step passes packages of the repository and of crates.io, and fails on any other source, a second spelling of crates.io included."""
+        step = HARNESS.read_text(encoding="utf-8").split("      - name: Refuse a package that is not from crates.io\n        run: |\n")[1].split("      - name:")[0]
+        own, good = '[[package]]\nname = "a"\n', '[[package]]\nname = "b"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n'
+        cases = (
+            ({"Cargo.lock": "version = 4\n"}, 0),
+            ({"Cargo.lock": own + good, "fuzz/Cargo.lock": good}, 0),
+            ({"Cargo.lock": good + '[[package]]\nname = "c"\nsource="sparse+https://index.crates.io/"\n'}, 1),
+            ({"Cargo.lock": own, "fuzz/Cargo.lock": '[[package]]\n"s\\u006furce" = "git+https://example.com/c"\n'}, 1),
+            ({"Cargo.lock": "[[package"}, 1),
+        )
+        for files, code in cases:
+            with self.subTest(files=files), tempfile.TemporaryDirectory() as folder:
+                for path, content in files.items():
+                    Path(folder, path).parent.mkdir(exist_ok=True)
+                    Path(folder, path).write_text(content, encoding="utf-8")
+                result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", textwrap.dedent(step)], cwd=folder, env=ENV, capture_output=True, timeout=60)
+                self.assertEqual(result.returncode, code, result.stderr)
 
     def test_the_package_check_refuses_paths_that_differ_in_letter_case_only(self):
         """The first step of the package check fails on a path that macOS could read as another file, and on a licence exception outside deny.toml."""
