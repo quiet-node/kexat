@@ -29,7 +29,7 @@ places+=("/.cargo")
 for place in "${places[@]}"; do
   for file in "$place/config" "$place/config.toml"; do
     if [ -e "$file" ] || [ -L "$file" ]; then
-      stop "Cargo settings file outside the checkout: $file"
+      stop "Cargo would read a settings file: $file"
     fi
   done
 done
