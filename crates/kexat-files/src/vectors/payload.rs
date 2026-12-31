@@ -5,7 +5,9 @@ use kexat_types::{BorrowedSecret, RecordKind};
 use kexat_wire::DecodeError;
 
 use super::unhex;
-use crate::{ApiKeyPayload, LoginPayload, PayloadError, SeedRecordError};
+use crate::{
+    ApiKeyPayload, LoginPayload, PayloadEncodeError, PayloadError, SeedRecord, SeedRecordError,
+};
 
 const VECTORS: &str = include_str!("../../../../Vectors/0.1/version-payload.txt");
 
@@ -14,7 +16,9 @@ const VECTORS: &str = include_str!("../../../../Vectors/0.1/version-payload.txt"
 enum Kind {
     Accepted,
     Refused,
-    /// Values that neither payload can hold. There are no bytes to read.
+    /// A payload that the encoder refuses for its row. There are no bytes to read.
+    WrongRow,
+    /// A kind that no payload can state. There are no bytes to read.
     Unwritable,
     /// A payload in the row of a canary, which `RecordKind` does not have.
     OtherRow,
@@ -51,10 +55,40 @@ fn check(line: &str) -> Kind {
         _ => panic!("a row that this test does not know: {row}"),
     };
     if bytes == "-" {
-        // The type of a payload gives its kind.
-        assert!(["item_type", "other_row_type"].contains(&result), "{case}");
-        assert_ne!(kind, row.number().to_string(), "{case}");
-        return Kind::Unwritable;
+        if result == "item_type" {
+            // The type of a payload gives its kind.
+            assert!(!["1", "3"].contains(&kind), "{case}");
+            return Kind::Unwritable;
+        }
+        assert_eq!(result, "other_row_type", "{case}");
+        let name = unhex(name);
+        let name = str::from_utf8(&name).unwrap();
+        let mut buffer = [0xee; 256];
+        let written = match kind {
+            "1" => {
+                let value = unhex(value);
+                let value = BorrowedSecret::new(&value);
+                ApiKeyPayload { name, value }.encode(row, &mut buffer)
+            }
+            "3" => {
+                let password = optional(password);
+                let username = optional(username);
+                let seed = optional(seed);
+                LoginPayload {
+                    name,
+                    password: password.as_deref().map(BorrowedSecret::new),
+                    username: username.as_deref().map(|it| str::from_utf8(it).unwrap()),
+                    seed: seed
+                        .as_deref()
+                        .map(|it| SeedRecord::decode(it).ok().unwrap()),
+                }
+                .encode(row, &mut buffer)
+            }
+            _ => panic!("a kind that this test does not know: {kind}"),
+        };
+        assert_eq!(written, Err(PayloadEncodeError::WrongKind), "{case}");
+        assert!(buffer == [0xee; 256], "{case}");
+        return Kind::WrongRow;
     }
     let bytes = unhex(bytes);
     let input = BorrowedSecret::new(&bytes);
@@ -71,7 +105,7 @@ fn check(line: &str) -> Kind {
                 assert!(read.name.as_bytes() == unhex(name), "{case}");
                 assert!(read.value.expose() == unhex(value), "{case}");
                 written.resize(read.encoded_length().unwrap(), 0);
-                read.encode(&mut written).unwrap();
+                read.encode(row, &mut written).unwrap();
             }
             RecordKind::Login => {
                 assert_eq!(value, "?", "{case}");
@@ -87,7 +121,7 @@ fn check(line: &str) -> Kind {
                     assert!(bytes.ends_with(&seed), "{case}");
                 }
                 written.resize(read.encoded_length().unwrap(), 0);
-                read.encode(&mut written).unwrap();
+                read.encode(row, &mut written).unwrap();
             }
         }
         assert!(written == bytes, "{case}");
@@ -140,10 +174,11 @@ fn the_vectors_of_the_payload_hold() {
         [
             count(Kind::Accepted),
             count(Kind::Refused),
+            count(Kind::WrongRow),
             count(Kind::Unwritable),
             count(Kind::OtherRow),
         ],
-        [15, 90, 18, 5]
+        [15, 90, 2, 16, 5]
     );
 }
 

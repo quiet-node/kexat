@@ -176,11 +176,12 @@ impl Vault {
             item_id: random_id(ItemId::from_bytes)?,
             version_id: random_id(VersionId::from_bytes)?,
         };
-        let sealed = self.seal(&payload, &place)?;
+        let kind = payload.kind();
+        let sealed = self.seal(&payload, kind, &place)?;
         self.store.add(&NewRecord {
             item_id: place.item_id,
             version_id: place.version_id,
-            kind: payload.kind(),
+            kind,
             name: payload.name(),
             // 0.0.1 has no root step, so every save is an ordinary one (ADR 0051).
             created_by: CreatedBy::Agent,
@@ -396,7 +397,10 @@ impl Vault {
         };
         let (name, sealed) = self.with_payload(from, |payload| {
             let payload = payload.change(change)?;
-            Ok((payload.name().to_owned(), self.seal(&payload, &place)?))
+            Ok((
+                payload.name().to_owned(),
+                self.seal(&payload, from.kind, &place)?,
+            ))
         })?;
         Ok(self.store.append(&NextVersion {
             item_id: place.item_id,
@@ -410,14 +414,19 @@ impl Vault {
         })?)
     }
 
-    /// The stored form of a payload for its place.
-    fn seal(&self, payload: &Payload<'_>, place: &ValuePlace) -> Result<SecretBuf, VaultError> {
+    /// The stored form of a payload for its place in a row of the kind `row`.
+    fn seal(
+        &self,
+        payload: &Payload<'_>,
+        row: RecordKind,
+        place: &ValuePlace,
+    ) -> Result<SecretBuf, VaultError> {
         if !payload.is_within_bounds() {
             return Err(VaultError::Invalid);
         }
         let length = payload.encoded_length()?.saturating_add(SEAL_OVERHEAD);
         let mut buffer = SecretBuf::new(length)?;
-        payload.encode(plaintext_part(buffer.expose_mut())?)?;
+        payload.encode(row, plaintext_part(buffer.expose_mut())?)?;
         let mut key = SecretBuf::new(KEY_LENGTH)?;
         seal_value(&self.value_key(&mut key)?, place, buffer.expose_mut())?;
         Ok(buffer)
