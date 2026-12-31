@@ -534,13 +534,13 @@ DENIED = (
     "arithmetic_side_effects", "as_conversions", "print_stdout", "print_stderr",
 )
 FORBIDDEN = ("todo", "unimplemented", "dbg_macro", "allow_attributes", "allow_attributes_without_reason")
+LINTS = {"rust": {"unsafe_code": "forbid"}, "clippy": {**dict.fromkeys(DENIED, "deny"), **dict.fromkeys(FORBIDDEN, "forbid")}}
 # The settings that the root manifest may have. A change lists the new entry here first, then changes Cargo.toml, then takes the old
 # entry out, each in its own pull request, since Keel refuses the two files together (AGENTS.md section 12).
 ROOT_SETTINGS = (
-    {
-        "lints": {"rust": {"unsafe_code": "forbid"}, "clippy": {**dict.fromkeys(DENIED, "deny"), **dict.fromkeys(FORBIDDEN, "forbid")}},
-        "profile": None,
-    },
+    {"lints": LINTS, "profile": None},
+    # The settings of the release build (ADR 0044, the amendment of 2026-12-31 with that name).
+    {"lints": LINTS, "profile": {"release": {"opt-level": 3, "debug-assertions": False, "overflow-checks": False, "panic": "abort", "codegen-units": 1}}},
 )
 # The one crate that may hold `unsafe` code (AGENTS.md section 7.1).
 UNSAFE_CRATE = "crates/kexat-sys/Cargo.toml"
@@ -1332,7 +1332,7 @@ class HarnessTest(unittest.TestCase):
         self.assertLessEqual(HARNESS_RULES | ALTERNATE_RULES, set(tomllib.loads(root.joinpath(".claude/keel.toml").read_text(encoding="utf-8"))["paths"]["rules"]))
 
     def test_the_root_settings_and_the_freedom_of_test_code_are_these_alone(self):
-        """A lint level that is dropped or lowered, a build profile, or a further freedom for test code fails here."""
+        """A lint level that is dropped or lowered, a build profile that is not listed, or a further freedom for test code fails here."""
         root = HARNESS.parents[2]
         self.assertIn(root_settings(root.joinpath("Cargo.toml").read_text(encoding="utf-8")), [json.dumps(settings, sort_keys=True) for settings in ROOT_SETTINGS])
         self.assertEqual(
