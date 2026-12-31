@@ -15,7 +15,7 @@ stop() { echo "::error::$1" >&2; exit 1; }
 # Prints each test with damaged input and its program.
 tests() {
   local programs program names
-  programs=$(bash .github/scripts/start_cargo.sh cargo test --workspace --locked --no-run --message-format json | jq -r 'select(.executable != null and .profile.test) | .executable')
+  programs=$(bash .github/scripts/start_cargo.sh cargo test --workspace --locked --no-run --message-format json-render-diagnostics | jq -r 'select(.executable != null and .profile.test) | .executable')
   while IFS= read -r program; do
     names=$("$program" --list --format terse)
     sed -n "s|^\(.*damaged_input_[a-z0-9_]*\): test\$|\1 $program|p" <<< "$names"
