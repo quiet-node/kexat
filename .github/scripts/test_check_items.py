@@ -92,10 +92,20 @@ class CheckItemsTest(unittest.TestCase):
                 self.assertEqual(self.run_check(records)[0], 2)
         self.assertEqual(self.run_check({"kexat_a.lib": "end\n"})[0], 0)
 
+    def test_every_build_of_a_target_is_compared(self):
+        good, bad = "kexat_a::f\tcall\tp::g\tp\nend\n", "kexat_a::h\tcall\tp::g\tp\nend\n"
+        self.assertEqual(self.run_check({"kexat_a.lib-0a1b": good, "kexat_a.lib-2c": good})[0], 0)
+        self.assertEqual(self.run_check({"kexat_a.lib-0a1b": good, "kexat_a.lib-2c": bad})[0], 1)
+        self.assertEqual(self.run_check({"kexat_a.lib-0a1b": bad, "kexat_a.lib-2c": bad})[1].count("call p::g"), 1)
+        self.assertEqual(self.run_check({"kexat_a.lib-0a1b": good, "kexat_a.lib-2c": good.replace("end", "")})[0], 2)
+        # Records of a target that nobody expects.
+        self.assertEqual(self.run_check({"kexat_a.lib-0a1b": good, "kexat_b.lib-2c": good})[0], 2)
+        self.assertEqual(self.run_check({"kexat_a.lib-0a1b": good, "kexat_a.library": good})[0], 2)
+
     def test_a_list_in_another_form_stops_the_check(self):
         for text in ("", LIST + "\n[more]\n", LIST.replace("crate =", "crates =", 1), LIST.replace("refused = ['", "refused = ['("), LIST.replace("call p::g", "p::g")):
             with self.subTest(text[-40:]):
-                self.assertEqual(self.run_check({"kexat_a.lib": "kexat_b::f\tcall\tq::good\tq\nend\n", "kexat_b.lib": "kexat_b::f\tcall\tq::good\tq\nend\n"}, text, ("kexat_b.lib",))[0], 2)
+                self.assertEqual(self.run_check({"kexat_b.lib": "kexat_b::f\tcall\tq::good\tq\nend\n"}, text, ("kexat_b.lib",))[0], 2)
 
     def test_the_output_names_each_refused_use(self):
         code, output = self.run_check({"kexat_a.lib": "kexat_a::h\tcall\tp::g\tp\nend\n"})
@@ -128,10 +138,15 @@ class TargetsTest(unittest.TestCase):
         packages = [self.package(("kexat-a", ["lib"]), ("kexat-a", ["bin"]), ("t", ["test"]), ("e", ["example"])), self.package(("b", ["lib"]))]
         self.assertEqual(targets.read(packages), ({"kexat_a", "b"}, {"kexat_a.lib", "kexat_a.bin", "b.lib"}))
 
+    def test_a_library_with_features_is_read(self):
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(targets.read([self.package(("a", ["lib"]), features=["x", "y"])]), ({"a"}, {"a.lib"}))
+        self.assertIn("p has features: x, y.", output.getvalue())
+
     def test_what_would_not_be_read_stops_the_check(self):
         library = ("a", ["lib"])
         cases = {
-            "features of its own": [self.package(library, features=["x"])],
+            "features of its own": [self.package(library, ("a", ["bin"]), features=["x"])],
             "does not read": [self.package(library, ("build-script-build", ["custom-build"]))],
             "does not read: ['proc-macro']": [self.package(("a", ["proc-macro"]))],
             "does not read: ['cdylib', 'lib']": [self.package(("a", ["lib", "cdylib"]))],

@@ -50,7 +50,9 @@ impl Callbacks for Record {
         let folder = std::env::var("ITEM_CHECK_OUT").expect("ITEM_CHECK_OUT names the folder for the records");
         // A package can hold a library and a program of one name.
         let kind = if tcx.crate_types().contains(&CrateType::Executable) { "bin" } else { "lib" };
-        std::fs::write(format!("{folder}/{name}.{kind}.txt"), text).expect("the records can be written");
+        // Cargo gives each build of a crate a mark of its own, so two builds with different features leave two files.
+        let mark = &tcx.sess.opts.cg.extra_filename;
+        std::fs::write(format!("{folder}/{name}.{kind}{mark}.txt"), text).expect("the records can be written");
         Compilation::Continue
     }
 }

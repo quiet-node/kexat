@@ -3,7 +3,7 @@
 
 Usage: targets.py FOLDER
 
-FOLDER holds `metadata.json`, the output of `cargo metadata --no-deps`. The script writes `own`, the names of Kexat's libraries, and `targets`, one `<crate>.lib` or `<crate>.bin` for each file of records that has to exist. Exit code: 0 done, 1 the workspace holds something that the check would not read.
+FOLDER holds `metadata.json`, the output of `cargo metadata --no-deps`. The script writes `packages`, `own`, the names of Kexat's libraries, and `targets`, one `<crate>.lib` or `<crate>.bin` for each target that needs records. Exit code: 0 done, 1 the workspace holds something that the check would not read.
 """
 
 import json
@@ -15,8 +15,11 @@ def read(packages):
     """Returns the names of the libraries and the targets, or stops with the reason."""
     own, targets = set(), set()
     for package in packages:
+        kinds_of_all = {kind for target in package["targets"] for kind in target["kind"]}
+        if package["features"] and "bin" in kinds_of_all:
+            sys.exit(f"::error::{package['name']} holds a program and has features of its own, so this check does not know which of them a release turns on.")
         if package["features"]:
-            sys.exit(f"::error::{package['name']} has features of its own, so one run does not read what each program is built from.")
+            print(f"{package['name']} has features: {', '.join(sorted(package['features']))}. Code behind one that no program turns on is not read.")
         for target in package["targets"]:
             kinds = set(target["kind"])
             name = target["name"].replace("-", "_")
@@ -39,7 +42,9 @@ def read(packages):
 
 def main(arguments):
     folder = pathlib.Path(arguments[0])
-    own, targets = read(json.loads((folder / "metadata.json").read_text(encoding="utf-8"))["packages"])
+    packages = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))["packages"]
+    own, targets = read(packages)
+    (folder / "packages").write_text(" ".join(package["name"] for package in packages if any(set(target["kind"]) & {"lib", "bin"} for target in package["targets"])), encoding="utf-8")
     (folder / "own").write_text(" ".join(sorted(own)), encoding="utf-8")
     (folder / "targets").write_text(" ".join(sorted(targets)), encoding="utf-8")
 

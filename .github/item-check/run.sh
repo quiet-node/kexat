@@ -40,7 +40,10 @@ case "$mode" in
     start_cargo metadata --no-deps --format-version 1 --locked > "$out/metadata.json"
     python3 -I "$here/targets.py" "$out"
     own=$(cat "$out/own")
-    start_cargo check --release --workspace --lib --bins --locked --target "$target"
+    # Cargo merges the features of all that it builds together. So each package is read alone, as a release builds its programs, and its libraries of Kexat with it.
+    for package in $(cat "$out/packages"); do
+      start_cargo check --release --package "$package" --locked --target "$target"
+    done
     # shellcheck disable=SC2046 # One word for each target.
     python3 -I "$here/check_items.py" "$here/list.toml" "$out/records" $(cat "$out/targets")
     ;;

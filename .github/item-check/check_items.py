@@ -3,7 +3,7 @@
 
 Usage: check_items.py LIST RECORDS TARGET...
 
-LIST is the TOML file with the allowed uses, RECORDS the folder that the reader of the compiler's data (driver.rs) wrote, with one file for each TARGET, such as `kexat.bin` or `kexat_types.lib`. Everything that no row allows is printed and refused. Exit code: 0 nothing refused, 1 something refused, 2 the check could not run.
+LIST is the TOML file with the allowed uses, RECORDS the folder that the reader of the compiler's data (driver.rs) wrote. It holds at least one file for each TARGET, such as `kexat.bin` or `kexat_types.lib`: one for each set of features that the target was built with. Everything that no row allows is printed and refused. Exit code: 0 nothing refused, 1 something refused, 2 the check could not run.
 """
 
 import pathlib
@@ -25,6 +25,7 @@ CARRIES = (
 )
 LIFETIME = re.compile(r"for<'[^>]*> |'\w+(?!')(, | )?")
 NUMBER = re.compile(r"typenum::uint::UInt<(typenum::uint::UTerm|#[0-9]+), typenum::bit::B([01])>")
+FILE = re.compile(r"(\w+\.(?:lib|bin))(?:-[0-9a-f]+)?\.txt")
 CLOSURE = re.compile(r"\{closure@[^{}]*\}")
 
 
@@ -60,19 +61,20 @@ def read_list(path):
 
 
 def read_records(folder, target):
-    """Yields place, kind, item and packages of each recorded use of one target, such as `kexat.bin`."""
-    path = folder / f"{target}.txt"
-    if not path.is_file():
+    """Yields place, kind, item and packages of each recorded use of one target, such as `kexat.bin`, in every build of it."""
+    paths = sorted(path for path in folder.iterdir() if (name := FILE.fullmatch(path.name)) and name[1] == target)
+    if not paths:
         raise Unusable(f"no records for {target}: the reader did not see it")
-    lines = path.read_text(encoding="utf-8").split("\n")
-    # The last line says that the reader came to its end.
-    if lines[-2:] != ["end", ""]:
-        raise Unusable(f"the records of {target} are not complete")
-    for line in lines[:-2]:
-        fields = line.split("\t")
-        if len(fields) != 4 or fields[1] not in KINDS:
-            raise Unusable(f"{target}: a record that this check does not know: {line!r}")
-        yield short(fields[0]), fields[1], short(fields[2]), set(fields[3].split())
+    for path in paths:
+        lines = path.read_text(encoding="utf-8").split("\n")
+        # The last line says that the reader came to its end.
+        if lines[-2:] != ["end", ""]:
+            raise Unusable(f"the records in {path.name} are not complete")
+        for line in lines[:-2]:
+            fields = line.split("\t")
+            if len(fields) != 4 or fields[1] not in KINDS:
+                raise Unusable(f"{path.name}: a record that this check does not know: {line!r}")
+            yield short(fields[0]), fields[1], short(fields[2]), set(fields[3].split())
 
 
 def allowed(crate, place, kind, item, packages, rows, open_packages):
@@ -98,12 +100,16 @@ def allowed(crate, place, kind, item, packages, rows, open_packages):
 def refused(list_path, folder, targets):
     """Returns the uses that no row of the list allows, as (target, place, use)."""
     rows, open_packages = read_list(list_path)
-    return [
+    unknown = [path.name for path in folder.glob("*.txt") if not (name := FILE.fullmatch(path.name)) or name[1] not in targets]
+    if unknown:
+        raise Unusable(f"records of something that is no target: {sorted(unknown)}")
+    # A use that two builds of one target share is named once.
+    return list(dict.fromkeys(
         (target, place, f"{kind} {item}")
         for target in targets
         for place, kind, item, packages in read_records(folder, target)
         if not allowed(target.partition(".")[0], place, kind, item, packages, rows, open_packages)
-    ]
+    ))
 
 
 def main(arguments):
