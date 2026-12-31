@@ -44,6 +44,8 @@ CAP_BYTES = 8 << 20
 MANIFEST_KEYS = {"package", "workspace", "features", "lints", "profile", "dependencies", "dev-dependencies", "build-dependencies", "target", "lib", "bin", "test", "bench", "example"}
 # The root manifest is only the workspace. A package there could build code from any folder of the repository (ADR 0013, item 5).
 ROOT_KEYS = {"workspace", "profile"}
+# What the table `workspace` of the two workspaces may hold. Cargo only warns about a key that it does not know.
+WORKSPACE_KEYS = {"members", "default-members", "exclude", "resolver", "package", "dependencies", "lints"}
 PACKAGE_KEYS = {"name", "version", "edition", "rust-version", "publish", "license", "description", "repository", "build", "default-run", "autolib", "autobins", "autotests", "autobenches", "autoexamples", "metadata"}
 WAITING_TIME = {"registry": {"global-min-publish-age": "21 days"}}
 VENDORED = {"source": {"crates-io": {"replace-with": "vendored-sources"}, "vendored-sources": {"directory": "vendor"}}}
@@ -55,10 +57,10 @@ SQLCIPHER = {
     "libsqlite3-sys": ("0.41.0", "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"),
     "sqlcipher-src": ("421.0.0", "dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899"),
 }
-# The packages that a crate of Kexat may name, for each table of dependencies: the rows of ADR 0045 that are accepted (amendment of 2026-12-27, item 1; amendment of 2026-12-30 on admission in groups, items 5 and 8). A crate that is not here names no package from outside.
+# The packages that a crate of Kexat may name, for each table of dependencies: the rows of ADR 0045 that are accepted (amendment of 2026-12-27, item 1; amendment of 2026-12-30 on admission in groups, items 5 and 8; for `libc` also the amendment of 2026-12-30 on the calls of the secret buffer). A crate that is not here names no package from outside.
 MAY_NAME = {
     "kexat-crypto": {"dependencies": {"chacha20poly1305", "cipher", "getrandom", "hkdf", "hmac", "poly1305", "sha2", "subtle", "zeroize"}},
-    "kexat-sys": {"dependencies": {"zeroize"}},
+    "kexat-sys": {"dependencies": {"libc", "zeroize"}},
 }
 # The crate for tests only. No other crate names it.
 TESTS_ONLY = "kexat-known-answers"
@@ -195,16 +197,17 @@ def folders_named(manifest, name):
 
 
 def check_package_names(root, name, own):
-    """Yield a line for each dependency of a manifest that its crate may not name in that table. The name of a package is its key, or the key `package` beside it or, for a dependency that the workspace describes, there."""
+    """Yield a line for each dependency of a manifest that its crate may not name in that table. A row counts only for the manifest in the folder of its crate, so the fuzz package gets none by taking the name of a crate. The name of a package is its key, or the key `package` beside it or, for a dependency that the workspace describes, there."""
     manifest = toml(root, name)
     crate = part(part(manifest, "package", dict, name), "name", str, name)
     top = "fuzz/Cargo.toml" if name == "fuzz/Cargo.toml" else "Cargo.toml"
-    shared = {key: value for _, key, value in dependencies(part(toml(root, top), "workspace", dict, top), top)}
+    shared = part(part(toml(root, top), "workspace", dict, top), "dependencies", dict, top)
+    allowed = MAY_NAME.get(crate, {}) if name == f"crates/{crate}/Cargo.toml" else {}
     for kind, key, value in dependencies(manifest, name):
         if isinstance(value, dict) and "workspace" in value:
             value = shared.get(key)
         package = part(value, "package", str, name) or key if isinstance(value, dict) else key
-        if package == TESTS_ONLY or package not in own and package not in MAY_NAME.get(crate, {}).get(kind, ()):
+        if package == TESTS_ONLY or package not in own and package not in allowed.get(kind, ()):
             yield f"{name}: {crate} may not name {package} under {kind}"
 
 
@@ -217,10 +220,12 @@ def sources_named(manifest, name):
 
 
 def check_manifest(root, name, own):
-    """Yield a line for each thing in a manifest of Kexat that brings in code from elsewhere: a key that is not on the two lists above, which name no replaced package and no other workspace, a further workspace, a folder that is not one of Kexat's own packages, or a source file outside the folder of the manifest (ADR 0013, item 5). Code that a source file includes is left to review."""
+    """Yield a line for each thing in a manifest of Kexat that brings in code from elsewhere: a key that is not on the lists above, which name no replaced package and no other workspace, a further workspace, a folder that is not one of Kexat's own packages, or a source file outside the folder of the manifest (ADR 0013, item 5). Code that a source file includes is left to review."""
     manifest = toml(root, name)
     for key in sorted((manifest.keys() - (ROOT_KEYS if name == "Cargo.toml" else MANIFEST_KEYS)) | (part(manifest, "package", dict, name).keys() - PACKAGE_KEYS)):
         yield f"{name}: the key {key} is not one that a manifest of Kexat may hold"
+    for key in sorted(part(manifest, "workspace", dict, name).keys() - WORKSPACE_KEYS):
+        yield f"{name}: the key workspace.{key} is not one that a manifest of Kexat may hold"
     if "workspace" in manifest and name not in ("Cargo.toml", "fuzz/Cargo.toml"):
         yield f"{name}: it is the manifest of another workspace"
     for folder in folders_named(manifest, name):

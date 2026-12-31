@@ -159,6 +159,11 @@ class Allowlist(unittest.TestCase):
                 self.red(f"{name}: the key {key.split()[0]} is not one", {name: GOOD[name].replace("[package]\n", f"[package]\n{key}\n")})
         for key in ("package", "features", "lints", "dependencies", "dev-dependencies", "build-dependencies", "target", "lib", "bin", "test", "bench", "example"):
             self.red(f"Cargo.toml: the key {key} is not one", {"Cargo.toml": f"{key} = {'[]' if key in ('bin', 'test', 'bench', 'example') else '{}'}\n{GOOD['Cargo.toml']}"})
+        for name in ("Cargo.toml", "fuzz/Cargo.toml"):
+            for key in ("dev-dependencies", "build_dependencies", "target.x.dependencies", "metadata.vet", "members-x"):
+                with self.subTest(name=name, key=key):
+                    self.red(f"{name}: the key workspace.{key.split('.')[0]} is not one", {name: f"{GOOD[name]}[workspace.{key}]\n"})
+            self.assertEqual(self.problems({name: GOOD[name] + "[workspace.package]\nedition = '2024'\n[workspace.lints.rust]\n[workspace.dependencies]\n"}), [])
         self.red("third_party/a/Cargo.toml", {"third_party/a/Cargo.toml": "[workspace]\n"})
         self.red("crates/z/Cargo.lock", {"crates/z/Cargo.lock": ""})
         self.red("tools/cargo.toml", {"tools/cargo.toml": ""})
@@ -203,6 +208,7 @@ class Allowlist(unittest.TestCase):
             '[dependencies]\nz = { package = "zeroize", version = "=1.8.1" }\n',
             "[target.'cfg(unix)'.dependencies]\nzeroize = '=1.8.1'\n",
             "[dependencies]\nzeroize.workspace = true\n",
+            '[dependencies]\nlibc = "=0.2.191"\n',
             '[dependencies]\nkexat-types = { path = "../kexat-types" }\n',
         ):
             with self.subTest(text=text):
@@ -221,6 +227,10 @@ class Allowlist(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.red(f"{crate}: kexat-sys may not name {named} under {kind}", manifest(text, described))
+        for more in ("dev-dependencies", "build_dependencies", "target.x.dependencies"):
+            with self.subTest(more=more):
+                shared = f'[workspace.dependencies]\nzeroize = {{ package = "hmac", version = "=0.13.0" }}\n[workspace.{more}]\nzeroize = "=1.8.1"\n'
+                self.red(f"{crate}: kexat-sys may not name hmac under dependencies", manifest("[dependencies]\nzeroize.workspace = true\n", shared))
         tests, name = "crates/kexat-known-answers", "crates/kexat-types/Cargo.toml"
         with_tests = {top: GOOD[top].replace("]\nexclude", f', "{tests}"]\nexclude'), f"{tests}/Cargo.toml": '[package]\nname = "kexat-known-answers"\n'}
         self.assertEqual(self.problems(with_tests), [])
@@ -235,6 +245,19 @@ class Allowlist(unittest.TestCase):
         for name, own in (("crates/kexat-types/Cargo.toml", "kexat-types"), ("fuzz/Cargo.toml", "kexat-fuzz")):
             self.red(f"{name}: {own} may not name zeroize under dependencies", {name: GOOD[name] + 'zeroize = "=1.8.1"\n'})
         self.red("kexat-fuzz may not name hmac", {"fuzz/Cargo.toml": GOOD["fuzz/Cargo.toml"].replace("[workspace]\n", "[workspace.dependencies]\nz = { package = 'hmac' }\n") + "z.workspace = true\n"})
+
+    def test_the_fuzz_package_gets_no_row_through_its_name(self):
+        for name, allowed in ca.MAY_NAME.items():
+            for package_name in sorted(allowed["dependencies"]):
+                with self.subTest(name=name, package_name=package_name):
+                    files = {file: GOOD[file].replace("kexat-fuzz", name) for file in ("fuzz/Cargo.toml", "fuzz/Cargo.lock")}
+                    files["fuzz/Cargo.toml"] += f'{package_name} = "=1.0.0"\n'
+                    self.red(f"fuzz/Cargo.toml: {name} may not name {package_name} under dependencies", files)
+
+    def test_the_rows_are_those_of_the_records(self):
+        """The rows of ADR 0045 that are accepted: the amendment on admission in groups, items 5 and 8, and for `libc` the amendment on the calls of the secret buffer."""
+        packages = {"chacha20poly1305", "cipher", "getrandom", "hkdf", "hmac", "poly1305", "sha2", "subtle", "zeroize"}
+        self.assertEqual(ca.MAY_NAME, {"kexat-crypto": {"dependencies": packages}, "kexat-sys": {"dependencies": {"libc", "zeroize"}}})
 
     def test_lockfiles(self):
         lock = GOOD["Cargo.lock"]
