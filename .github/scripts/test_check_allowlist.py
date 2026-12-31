@@ -27,7 +27,12 @@ def table(heading, *rows):
     head = ("Package", "Version", "SHA-256", "Key or secret", "Reason", "Declared licence", *more)
     lines = [head, ["---"] * len(head), *((f"`{n}`", v, f"`{s}`", "no", "x", "MIT", *more.values()) for n, v, s in rows)]
     head, line, *listed = (f"| {' | '.join(cells)} |\n" for cells in lines)
-    return f"## {heading}\n\n" + "".join((head, line.replace(" ", ""), *listed)) + "\n"
+    return f"\n## {heading}\n\n" + "".join((head, line.replace(" ", ""), *listed))
+
+
+def lists(rows):
+    """The file of the lists with these rows: {heading: (name, version, checksum) of each}."""
+    return "# Packages from outside\n\nWords, with `code`.\n" + "".join(table(heading, *rows.get(heading, ())) for heading in ca.LISTED)
 
 
 GOOD = {
@@ -38,7 +43,7 @@ GOOD = {
     "fuzz/Cargo.lock": "version = 4\n" + OWN + '[[package]]\nname = "kexat-fuzz"\nversion = "0.0.0"\n' + package("libfuzzer-sys", "0.4.10") + package("zeroize", "1.8.1"),
     "rust-toolchain.toml": '[toolchain]\nchannel = "1.100.1"\ncomponents = ["clippy"]\n',
     ".cargo/config.toml": WAIT + VENDOR,
-    "third_party/ALLOWLIST.md": table("Product", ("zeroize", "1.8.1", SUM)) + table("Never built", ("wasm-x", "0.1.0", SUM)) + table("Test only (fuzz)", ("libfuzzer-sys", "0.4.10", SUM)),
+    "third_party/ALLOWLIST.md": lists({"Product": [("zeroize", "1.8.1", SUM)], "Never built": [("wasm-x", "0.1.0", SUM)], "Test only (fuzz)": [("libfuzzer-sys", "0.4.10", SUM)]}),
     "experiments/x/Cargo.toml": "[workspace]\n[patch.crates-io]\n",
     "experiments/x/.cargo/config.toml": "[net]\n",
     "vendor/y/rust-toolchain": "nightly",
@@ -73,7 +78,7 @@ class Allowlist(unittest.TestCase):
 
     def test_green_before_the_first_package(self):
         gone = dict.fromkeys(("fuzz/Cargo.toml", "fuzz/Cargo.lock"))
-        self.assertEqual(self.problems(gone | {"Cargo.lock": "version = 4\n" + OWN, "third_party/ALLOWLIST.md": ""}), [])
+        self.assertEqual(self.problems(gone | {"Cargo.lock": "version = 4\n" + OWN, "third_party/ALLOWLIST.md": lists({})}), [])
 
     def test_a_new_package_of_kexat_needs_only_its_member_line(self):
         """A package in crates/ is Kexat's own once the root manifest names it, and not before."""
@@ -104,10 +109,12 @@ class Allowlist(unittest.TestCase):
     def test_a_package_of_kexat_shares_no_name_with_one_from_outside(self):
         taken = "kexat-types: a package of Kexat has the name"
         for heading in ca.LISTED:
-            lists = "".join(table(other, *([("kexat-types", "9.9.9", SUM)] if other == heading else [])) for other in ca.LISTED)
-            self.red(taken, {"third_party/ALLOWLIST.md": lists})
+            self.red(taken, {"third_party/ALLOWLIST.md": lists({heading: [("kexat-types", "9.9.9", SUM)]})})
         for lock in ("Cargo.lock", "fuzz/Cargo.lock"):
             self.red(taken, {lock: GOOD[lock] + package("kexat-types", "9.9.9")})
+
+    def test_the_root_manifest_may_hold_profiles(self):
+        self.assertEqual(self.problems({"Cargo.toml": GOOD["Cargo.toml"] + "[profile.release]\noverflow-checks = true\n"}), [])
 
     def test_settings_and_toolchain_files(self):
         self.assertRaises(ca.CheckError, self.problems, {".cargo/config.toml": None})
@@ -326,12 +333,12 @@ class Allowlist(unittest.TestCase):
         self.assertEqual(self.build("kexat-types v0.1.0 []\n", never | {"Cargo.lock": GOOD["Cargo.lock"] + package("sqlcipher-src", "422.0.0")}), [])
         self.assertEqual(len(self.build("kexat-types v0.1.0 []\n", never | {"Cargo.lock": GOOD["Cargo.lock"] + package("sqlcipher-src", "422.0.0", checksum="b" * 64)})), 1)
 
-    def test_a_list_is_a_heading_and_its_table_and_nothing_else(self):
-        """What a reader of the page does not see as a row counts for nothing and is reported, in both uses of the lists."""
+    def test_the_file_of_the_lists_has_one_exact_form(self):
+        """Any other form is the one fault that both uses of the lists report, so no row of such a file counts."""
         name, text = "third_party/ALLOWLIST.md", GOOD["third_party/ALLOWLIST.md"]
         row = f"| `syn` | 2.0.1 | `{SUM}` | no | x | MIT |\n"
         first = text.index("| `zeroize`")
-        head, line = text[:first].split("\n\n")[1].splitlines()
+        head, line = text[:first].split("\n\n")[-1].splitlines()
         cases = {
             "a comment before the row": text[:first] + f"<!--\n{row}-->\n" + text[first:],
             "a comment after the table": text.replace("\n\n## Never", f"\n\n<!--\n{row}-->\n\n## Never"),
@@ -339,7 +346,18 @@ class Allowlist(unittest.TestCase):
             "a comment around every list, open": f"<!--\n{text}",
             "a tag": text.replace("| no | x |", "| no | <details> |", 1),
             "a code fence": text.replace("\n\n## Never", f"\n\n```\n{row}```\n\n## Never"),
-            "another code fence": f"~~~\n{text}",
+            "a code fence before the lists": text.replace("Words", "```\nWords"),
+            "another code fence": text.replace("Words", "~~~\nWords"),
+            "no title": text.partition("\n\n")[2],
+            "another title": text.replace("# Packages from outside", "# Never built"),
+            "no paragraph": text.replace("Words, with `code`.\n\n", ""),
+            "a second paragraph": text.replace("Words", "Words.\n\nWords"),
+            "a paragraph of two lines": text.replace("Words", "Words\nWords"),
+            "a line under the paragraph": text.replace("`code`.\n", "`code`.\n---\n"),
+            "a paragraph that is a row": text.replace("Words, with `code`.", row.strip()),
+            "a list missing": text.replace(table("Never built", ("wasm-x", "0.1.0", SUM)), ""),
+            "an empty line at the end": text + "\n",
+            "no end of the last line": text[:-1],
             "an indented row": text[:first] + "    " + row + text[first:],
             "a row without its bars": text[:first] + row.strip("| \n") + "\n" + text[first:],
             "a row after an empty line": text.replace("\n\n## Never", f"\n\n{row}\n## Never"),
@@ -347,7 +365,9 @@ class Allowlist(unittest.TestCase):
             "words before the table": text.replace(head, f"Words.\n\n{head}", 1),
             "no line under the names": text.replace(f"{head}\n{line}\n", f"{head}\n", 1),
             "names in another order": text.replace("| Package | Version |", "| Version | Package |", 1),
-            "a list of another name": text + "## Others\n",
+            "a list of another name": text + table("Others", ("syn", "2.0.1", SUM)),
+            "a list of another name with an empty table": text + "\n## Others\n|  |\n|\n| `syn` | 2.0.1 |\n",
+            "the lists in another order": text.replace("## Never built", "## N").replace("## Test only (fuzz)", "## Never built").replace("## N\n", "## Test only (fuzz)\n"),
             "a list twice": text + table("Product", ("syn", "2.0.1", SUM)),
             "a list twice, once with a blank": text + table("Product", ("syn", "2.0.1", SUM)).replace("Product", "Product "),
             "a heading below": text.replace("\n\n## Never", "\n\n### More\n\n## Never"),
@@ -361,9 +381,23 @@ class Allowlist(unittest.TestCase):
         for case, changed in cases.items():
             with self.subTest(case):
                 self.assertNotEqual(changed, text)
-                self.red(name, {name: changed})
-                self.assertTrue(any(name in line for line in self.build("kexat-types v0.1.0 []\n", {name: changed})))
-        self.assertEqual(self.problems({name: "# Words\n\nMore words, with `code`.\n\n" + text}), [])
+                for found in (self.problems({name: changed}), self.build("kexat-types v0.1.0 []\n", {name: changed})):
+                    self.assertTrue(found and all(line.startswith(name) for line in found), found)
+
+    def test_a_ban_that_only_a_reader_sees_is_no_list(self):
+        name, text = "third_party/ALLOWLIST.md", GOOD["third_party/ALLOWLIST.md"]
+        for heading in ("## Never built", "# Never built", " ## Never built", "Never built\n---", "**Never built**"):
+            ban = table("Never built", ("zeroize", "1.8.1", SUM)).replace("## Never built", heading)
+            for changed in (text.replace("\n\nWords", f"\n{ban}\nWords"), text.replace("`code`.\n", f"`code`.\n{ban}"), text + ban):
+                with self.subTest(changed):
+                    self.red(name, {name: changed})
+                    self.assertTrue(self.build("zeroize v1.8.1 [alloc,x-y]\n", {name: changed}))
+
+    def test_a_character_that_the_lists_may_not_hold_is_named_with_its_line(self):
+        name, text = "third_party/ALLOWLIST.md", GOOD["third_party/ALLOWLIST.md"]
+        for character in ("\u00e9", "\u200b", "\t", "<", "\\"):
+            with self.subTest(character):
+                self.assertEqual(self.problems({name: text.replace("Words", f"Words {character}")}), [f"{name}, line 3: it holds a character outside printable ASCII, `<` or a backslash"])
 
     def test_a_version_is_in_one_table_alone(self):
         """With two rows, one row could hide the licence or the checksum of the other."""
@@ -371,7 +405,7 @@ class Allowlist(unittest.TestCase):
         rows = {"Product": ("zeroize", "1.8.1"), "Never built": ("wasm-x", "0.1.0"), "Test only (fuzz)": ("libfuzzer-sys", "0.4.10")}
         for one, two in itertools.permutations(rows, 2):
             with self.subTest(one=one, two=two):
-                changed = "".join(table(heading, (*row, SUM), *([(*rows[one], "b" * 64)] if heading == two else [])) for heading, row in rows.items())
+                changed = lists({heading: [(*row, SUM), *([(*rows[one], "b" * 64)] if heading == two else [])] for heading, row in rows.items()})
                 self.red(f"{' '.join(rows[one])}: it is in two tables", {name: changed})
 
     def test_lists(self):
@@ -381,6 +415,9 @@ class Allowlist(unittest.TestCase):
                 self.problems({name: GOOD[name].replace(row, other, 1)})
         with self.assertRaises(ca.CheckError):
             self.problems({name: GOOD[name].replace("| MIT | x | x |", "| MIT |")})
+        for package_name in ("` wasm-x`", "`wasm-x `", "**wasm-x**", "`wasm-x` 1", "wasm.x"):
+            with self.subTest(package_name), self.assertRaises(ca.CheckError):
+                self.build("wasm-x v0.1.0 []\n", {name: GOOD[name].replace("`wasm-x`", package_name)})
 
 
 if __name__ == "__main__":

@@ -77,7 +77,7 @@ class StartCargo(unittest.TestCase):
                     file.symlink_to("nowhere")
                 else:
                     file.write_text("")
-                self.refused(f"Cargo settings file outside the checkout: {file}", "cargo", **variables)
+                self.refused(f"Cargo would read a settings file: {file}", "cargo", **variables)
                 file.unlink()
 
     def test_the_current_folder_counts_unless_it_is_the_checkout(self):
@@ -100,7 +100,7 @@ class StartCargo(unittest.TestCase):
             file.write_text("")
             for folder in (empty, links[empty]):
                 with self.subTest(place=place, folder=folder):
-                    self.refused(f"Cargo settings file outside the checkout: {file}", "cargo", folder=folder, PWD=str(folder))
+                    self.refused(f"Cargo would read a settings file: {file}", "cargo", folder=folder, PWD=str(folder))
             file.unlink()
 
     def test_a_settings_file_above_the_home_folder_stops_it(self):
@@ -111,7 +111,7 @@ class StartCargo(unittest.TestCase):
         self.checkout.rename(inside)
         (self.top / ".cargo").mkdir()
         (self.top / ".cargo" / "config.toml").write_text("")
-        self.refused(f"Cargo settings file outside the checkout: {self.top}/.cargo/config.toml", "cargo", folder=inside, HOME=str(home), GITHUB_WORKSPACE=str(inside))
+        self.refused(f"Cargo would read a settings file: {self.top}/.cargo/config.toml", "cargo", folder=inside, HOME=str(home), GITHUB_WORKSPACE=str(inside))
 
     def test_a_toolchain_that_is_no_version_stops_it(self):
         (self.checkout / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "stable"\n')
