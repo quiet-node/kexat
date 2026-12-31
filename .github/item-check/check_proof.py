@@ -3,7 +3,7 @@
 
 Usage: check_proof.py LIST RECORDS PROOF_SOURCE
 
-RECORDS holds what the reader wrote about the test programs under PROOF_SOURCE. Each module of `refused.rs` is judged as if it stood in the function of the row that its comment names (`none`: in no row; `open PACKAGE`: as if that package were open), and each function of `allowed.rs` in its own row, or, for `open_PACKAGE`, in a crate that the list opens that package to. Exit code: 0 all as expected, 1 otherwise.
+RECORDS holds what the reader wrote about the test programs under PROOF_SOURCE. Each module of `refused.rs` is judged as if it stood in the function of the row that its comment names (`none`: in no row; `macro of f`: the function `f` of the module has a row for the macro `assert_type_eq` of `typenum`, and every use stays where it is; `open PACKAGE`: as if that package were open), and each function of `allowed.rs` in its own row, or, for `open_PACKAGE`, in a crate that the list opens that package to. Exit code: 0 all as expected, 1 otherwise.
 """
 
 import pathlib
@@ -14,6 +14,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import check_items
 
 CRATE = "item_check_proof"
+MACRO_OF_F = "macro of f"
 MODULE = re.compile(r"^// ([^|\n]+) \| ([^\n]+)\nmod (\w+) \{", re.MULTILINE)
 
 
@@ -75,13 +76,19 @@ def main(arguments):
         wrong.append("refused.rs: a module has no line that names its row and its refusal")
     for row, expected, name in modules:
         _, stand_in, package = row.partition("open ")
+        if row == MACRO_OF_F:
+            own = [{"name": row, "crate": "kexat_sys.lib", "functions": [f"{CRATE}::refused::{name}::f"], "items": ["macro typenum::assert_type_eq"]}]
+            found = [f"{use[1]} {use[2]} in {use[0]}" for use in of("refused", name) if use[1] == "macro" and not check_items.allowed("kexat_sys.lib", *use, own, [])]
+            if len(found) != 1 or not re.search(expected, found[0]):
+                wrong.append(f"refused.rs: {name} passes the check, or another function is refused: {found}")
+            continue
         if row != "none" and not stand_in and row not in crates:
             wrong.append(f"refused.rs: {name} names no row of the list: {row}")
             continue
-        # A record of a macro names a line of the file and no module.
+        # The record of an `include!` or of a macro outside every function names a line of the file and no module.
         start = text[:text.index(f"\nmod {name} {{") + 1].count("\n") + 1
         end = start + text[text.index(f"\nmod {name} {{") + 1:].split("\n}", 1)[0].count("\n") + 1
-        macros = [use for use in uses if use[1] in ("include", "macro") and start <= int(re.search(r"refused\.rs:([0-9]+)", use[2])[1]) <= end]
+        macros = [use for use in uses if use[1] in ("include", "loose macro") and start <= int(re.search(r"refused\.rs:([0-9]+)", use[2])[1]) <= end]
         judged = open_packages
         if stand_in:
             # Any package of the proof can stand in for an open one, and `u8` for a type that it must not get.

@@ -416,6 +416,40 @@ mod macro_inside_an_own_one {
     pub fn f() { own!(); }
 }
 
+// macro of f | macro typenum::assert_type_eq in .*::g$
+mod macro_in_a_second_function {
+    use chacha20poly1305::aead::array::typenum;
+    pub fn f() { typenum::assert_type_eq!(typenum::U1, typenum::U1); }
+    pub fn g() { typenum::assert_type_eq!(typenum::U1, typenum::U1); }
+}
+
+// macro of f | macro typenum::assert_type_eq in .*::g$
+mod macro_hidden_in_a_second_function {
+    use chacha20poly1305::aead::array::typenum;
+    macro_rules! own { () => { typenum::assert_type_eq!(typenum::U1, typenum::U1); }; }
+    pub fn f() { own!(); }
+    pub fn g() { own!(); }
+}
+
+// macro of f | macro typenum::assert_type_eq in .*::f::g$
+mod macro_in_an_inner_function {
+    use chacha20poly1305::aead::array::typenum;
+    pub fn f() { fn g() { typenum::assert_type_eq!(typenum::U1, typenum::U1); } g(); typenum::assert_type_eq!(typenum::U1, typenum::U1); }
+}
+
+// macro of f | macro typenum::assert_type_eq in .*::g$
+mod macro_beside_functions_that_one_macro_writes {
+    use chacha20poly1305::aead::array::typenum;
+    macro_rules! own { () => { pub fn f() { typenum::assert_type_eq!(typenum::U1, typenum::U1); } pub fn g() {} }; }
+    own!();
+}
+
+// seal | loose macro typenum::assert_type_eq
+mod macro_outside_every_function {
+    use chacha20poly1305::aead::array::typenum;
+    typenum::assert_type_eq!(typenum::U1, typenum::U1);
+}
+
 // seal | bound <hybrid_array::Array<u8, #16> as core::cmp::PartialEq>
 mod result_of_a_function_value_compared {
     use chacha20poly1305::{AeadInOut, KeyInit, Tag, XChaCha20Poly1305};
@@ -595,12 +629,12 @@ mod random_bytes_by_a_type {
     pub fn f(b: &mut [u8]) -> bool { getrandom_stand_in::SysRng.try_fill_bytes(b).is_ok() }
 }
 
-// wipe of a buffer | macro zeroize_derive::Zeroize
+// wipe of a buffer | loose macro zeroize_derive::Zeroize
 mod wipe_derived {
     #[derive(zeroize_derive::Zeroize)] pub struct F(u8);
 }
 
-// wipe of a buffer | macro zeroize_derive::ZeroizeOnDrop
+// wipe of a buffer | loose macro zeroize_derive::ZeroizeOnDrop
 mod wipe_on_drop_derived {
     #[derive(zeroize_derive::ZeroizeOnDrop)] pub struct F(u8);
 }

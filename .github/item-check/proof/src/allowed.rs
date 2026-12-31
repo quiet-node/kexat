@@ -99,7 +99,34 @@ pub(crate) fn user_id_of_a_peer(socket: i32) -> Option<u32> {
 
 pub(crate) fn clock() -> bool {
     let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC_RAW, &mut time) == 0 }
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC_RAW, &mut time) == 0 && time.tv_sec >= 0 && time.tv_nsec >= 0 }
+}
+
+pub(crate) fn own_account() -> u32 {
+    unsafe { libc::geteuid() }
+}
+
+pub(crate) fn open_a_private_file(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)
+}
+
+pub(crate) fn access_control_list(file: i32) -> bool {
+    use core::ffi::{c_int, c_uint, c_void};
+    unsafe extern "C" {
+        fn acl_get_fd_np(file: c_int, kind: c_uint) -> *mut c_void;
+        fn acl_free(list: *mut c_void) -> c_int;
+    }
+    let list = unsafe { acl_get_fd_np(file, 0x100) };
+    list.is_null() || unsafe { acl_free(list) } != 0
+}
+
+pub(crate) fn no_access_control_list(error: Option<i32>) -> bool {
+    error == Some(libc::ENOENT)
+}
+
+pub(crate) fn start_of_sqlite() -> bool {
+    unsafe { libsqlite3_sys::sqlite3_initialize() == libsqlite3_sys::SQLITE_OK }
 }
 
 // The package that the list opens apart from some calls.

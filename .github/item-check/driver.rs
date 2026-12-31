@@ -21,7 +21,7 @@ use rustc_middle::thir::{self, ExprKind, visit::Visitor as ThirVisitor};
 use rustc_middle::ty::print::PrintTraitRefExt as _;
 use rustc_middle::ty::{self, Ty, TyCtxt, TypeSuperVisitable, TypeVisitable, TypeVisitableExt as _, TypeVisitor};
 use rustc_structures::CrateType;
-use rustc_span::ExpnKind;
+use rustc_span::{ExpnKind, Span};
 use rustc_span::hygiene::LocalExpnId;
 
 /// Crates of the toolchain. Every other crate that is not Kexat's own counts as an outside package.
@@ -196,24 +196,35 @@ impl<'tcx> Uses<'tcx> {
         self.path(bound.def_id).starts_with("core::ops::function::") && matches!(bound.self_ty().kind(), ty::Closure(..) | ty::FnPtr(..) | ty::FnDef(..))
     }
 
-    /// Every started macro, also one that leaves nothing behind or that another macro starts.
+    /// Every started macro, also one that leaves nothing behind or that another macro starts, with the function whose text holds it.
     fn macros(&mut self) {
+        let tcx = self.tcx;
+        let functions: Vec<(Span, LocalDefId)> = tcx
+            .hir_body_owners()
+            .filter(|id| matches!(tcx.def_kind(*id), DefKind::Fn | DefKind::AssocFn))
+            .map(|id| (tcx.hir_span_with_body(tcx.local_def_id_to_hir_id(id)).source_callsite(), id))
+            .collect();
         let end = LocalExpnId::fresh_empty().as_u32();
         for number in 1..end {
             let data = LocalExpnId::from_u32(number).expn_data();
-            if let (ExpnKind::Macro(..), Some(id)) = (data.kind, data.macro_def_id) {
-                // What `include!` reads can hang on the environment, and then this run and the release build read two texts.
-                if self.path(id).ends_with("::include") && self.tcx.crate_name(id.krate).as_str() == "core" {
-                    let line = self.tcx.sess.source_map().span_to_diagnostic_string(data.call_site.source_callsite());
-                    self.add(CRATE_DEF_ID, "include", line, &BTreeSet::new());
-                }
-                // The compiler does not say which item holds the call, so the record names the line.
-                if self.outside(id) {
-                    let line = self.tcx.sess.source_map().span_to_diagnostic_string(data.call_site.source_callsite());
-                    let package = self.tcx.crate_name(id.krate).to_string();
-                    self.add(CRATE_DEF_ID, "macro", format!("{} at {line}", self.path(id)), &BTreeSet::from([package]));
-                }
+            let (ExpnKind::Macro(..), Some(id)) = (data.kind, data.macro_def_id) else { continue };
+            // A macro of Kexat can hide the call. Then the place is where that one stands.
+            let call = data.call_site.source_callsite();
+            let line = tcx.sess.source_map().span_to_diagnostic_string(call);
+            // What `include!` reads can hang on the environment, and then this run and the release build read two texts.
+            if self.path(id).ends_with("::include") && tcx.crate_name(id.krate).as_str() == "core" {
+                self.add(CRATE_DEF_ID, "include", line.clone(), &BTreeSet::new());
             }
+            if !self.outside(id) { continue; }
+            let packages = BTreeSet::from([tcx.crate_name(id.krate).to_string()]);
+            // The innermost function counts. One macro of Kexat can write several, and then all of them have the same place.
+            let around: Vec<_> = functions.iter().filter(|(span, _)| span.contains(call)).collect();
+            let size = |span: Span| span.hi() - span.lo();
+            let least = around.iter().map(|(span, _)| size(*span)).min();
+            for (_, function) in around.iter().filter(|(span, _)| Some(size(*span)) == least) {
+                self.add(*function, "macro", self.path(id), &packages);
+            }
+            if around.is_empty() { self.add(CRATE_DEF_ID, "loose macro", format!("{} at {line}", self.path(id)), &packages); }
         }
     }
 

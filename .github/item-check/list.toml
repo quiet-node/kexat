@@ -173,7 +173,7 @@ items = [
     'type libc::unix::rlimit',
 ]
 
-# The user id of a peer, and the clock below: amendment of 2026-12-31. The fields of `timespec` have no row there yet.
+# The user id of a peer, and the clock below: amendment of 2026-12-31. The fields of `timespec`: item 1 of the amendment of 2026-12-31 on three uses that the item check found.
 [[use]]
 name = "user id of a peer"
 crate = "kexat_sys.lib"
@@ -200,13 +200,32 @@ items = [
     'constant libc::unix::bsd::O_NONBLOCK',
 ]
 
-# The one checked call that starts SQLite: ADR 0044, amendment of 2026-12-26. Its result is compared with a constant that has no row there yet.
+# One row of the amendment of 2026-12-31 on three uses that the item check found (item 2). The comparison with `ENOENT` is a function of its own, so each of the two gets its own items.
+[[use]]
+name = "access control list"
+crate = "kexat_sys.lib"
+functions = ["kexat_sys::private_file::no_access_list"]
+items = [
+    'extern acl_free: unsafe extern "C" fn(*mut core::ffi::c_void) -> i32',
+    'extern acl_get_fd_np: unsafe extern "C" fn(i32, u32) -> *mut core::ffi::c_void',
+]
+
+[[use]]
+name = "no access control list"
+crate = "kexat_sys.lib"
+functions = ["kexat_sys::private_file::means_no_list"]
+items = [
+    'constant libc::unix::bsd::apple::ENOENT',
+]
+
+# The one checked call that starts SQLite: ADR 0044, amendment of 2026-12-26. `SQLITE_OK`: item 3 of the amendment of 2026-12-31 on three uses that the item check found.
 [[use]]
 name = "start of sqlite"
 crate = "kexat_sys.lib"
 functions = ["kexat_sys::sqlite::start_sqlite"]
 items = [
     'call libsqlite3_sys::bindings::sqlite3_initialize',
+    'constant libsqlite3_sys::bindings::SQLITE_OK',
 ]
 
 [[use]]
@@ -217,13 +236,15 @@ items = [
     'built libc::unix::timespec',
     'call libc::unix::bsd::apple::clock_gettime',
     'constant libc::unix::bsd::apple::CLOCK_MONOTONIC_RAW',
+    'field libc::unix::timespec::tv_nsec',
+    'field libc::unix::timespec::tv_sec',
     'type libc::unix::timespec',
 ]
 
 [[open]]
 package = "rusqlite"
 crates = ["kexat_store.lib"]
-# Rules 5 to 7 of the same amendment.
+# Rules 5 to 7 of the amendment of 2026-12-27.
 refused = ['\bdeserialize_read_exact\b', '\bbusy_handler\b', '\bCStr\b', '\bCString\b', ' with a type parameter$']
 # `rusqlite::ErrorCode` stands in another package.
 hands_out = ['libsqlite3_sys::error::ErrorCode']

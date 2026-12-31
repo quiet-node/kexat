@@ -1,0 +1,10 @@
+# A stand-in of the item check for a part of the package `libsqlite3-sys` that no crate of Kexat gets yet.
+[package]
+name = "stand-in-libsqlite3-sys"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "libsqlite3_sys"
+path = "lib.rs"

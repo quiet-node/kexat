@@ -18,6 +18,7 @@ subtle = { version = "=2.6.1", default-features = false }
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 # Parts of packages that no crate of Kexat gets yet. Each stand-in goes when the real part is admitted, and its programs then use that.
 getrandom_stand_in = { package = "stand-in-getrandom", path = "stand-ins/getrandom" }
+libsqlite3-sys = { package = "stand-in-libsqlite3-sys", path = "stand-ins/libsqlite3-sys" }
 rusqlite = { package = "stand-in-rusqlite", path = "stand-ins/rusqlite" }
 zeroize_derive = { package = "stand-in-zeroize-derive", path = "stand-ins/zeroize-derive" }
 

@@ -171,6 +171,7 @@ dependencies = [
  "poly1305",
  "sha2",
  "stand-in-getrandom",
+ "stand-in-libsqlite3-sys",
  "stand-in-rusqlite",
  "stand-in-zeroize-derive",
  "subtle",
@@ -213,6 +214,10 @@ dependencies = [
 
 [[package]]
 name = "stand-in-getrandom"
+version = "0.0.0"
+
+[[package]]
+name = "stand-in-libsqlite3-sys"
 version = "0.0.0"
 
 [[package]]
