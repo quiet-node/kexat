@@ -310,7 +310,7 @@ mod hidden_type {
     fn g(a: &[u8]) -> impl Into<bool> { subtle::ConstantTimeEq::ct_eq(a, a) } fn h(v: impl Into<bool>) -> bool { v.into() } pub fn f(a: &[u8]) -> bool { h(g(a)) }
 }
 
-// none | extern getentropy
+// none | extern getentropy: unsafe extern "C" fn\(\*mut u8, usize\) -> i32
 mod own_foreign_block {
     unsafe extern "C" {
         pub(super) fn getentropy(b: *mut u8, n: usize) -> i32;
@@ -318,12 +318,12 @@ mod own_foreign_block {
     }
 }
 
-// none | extern getentropy
+// none | extern getentropy: unsafe extern "C" fn\(\*mut u8, usize\) -> i32
 mod use_of_an_own_foreign_function {
     pub fn f(b: &mut [u8]) -> i32 { unsafe { super::own_foreign_block::getentropy(b.as_mut_ptr(), b.len()) } }
 }
 
-// none | extern environ
+// none | extern environ: static \*const u8
 mod use_of_an_own_foreign_static {
     pub fn f() -> *const u8 { unsafe { super::own_foreign_block::environ } }
 }
@@ -520,7 +520,7 @@ mod forget_of_a_closure {
     pub fn f() { let hash = <sha2::Sha256 as sha2::Digest>::new(); core::mem::forget(move || { let _hash = hash; }); }
 }
 
-// none | extern getentropy
+// none | extern getentropy: unsafe extern "C" fn\(\*mut u8, usize\) -> i32
 mod own_declaration_under_another_name {
     unsafe extern "C" { #[link_name = "getentropy"] fn harmless(b: *mut u8, n: usize) -> i32; }
 }
@@ -614,4 +614,9 @@ mod user_id_of_this_process {
 // clock | constant libc.*CLOCK_REALTIME
 mod wall_clock {
     pub fn f(time: &mut libc::timespec) { unsafe { libc::clock_gettime(libc::CLOCK_REALTIME, time); } }
+}
+
+// none | extern getentropy: unsafe extern "C" fn\(\*mut u8, u32\) -> i32
+mod own_declaration_with_another_signature {
+    unsafe extern "C" { fn getentropy(b: *mut u8, n: u32) -> i32; }
 }

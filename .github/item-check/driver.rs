@@ -256,14 +256,22 @@ impl<'tcx> Uses<'tcx> {
         }
     }
 
-    /// What an own `extern` block declares, a function of C most of all, under the name that the linker looks for. It counts where it is declared and wherever it is used.
+    /// What an own `extern` block declares, a function of C most of all, under the name that the linker looks for and with its signature: the compiler cannot compare a declaration with the real function. It counts where it is declared and wherever it is used.
     fn foreign(&mut self, at: LocalDefId, id: DefId) {
         if self.outside(id) || !self.tcx.is_foreign_item(id) { return; }
-        let name = match self.tcx.def_kind(id) {
-            DefKind::Fn | DefKind::Static { .. } => self.tcx.symbol_name(ty::Instance::mono(self.tcx, id)).name.to_owned(),
+        let symbol = || self.tcx.symbol_name(ty::Instance::mono(self.tcx, id)).name;
+        let item = match self.tcx.def_kind(id) {
+            DefKind::Fn => {
+                let signature = self.tcx.fn_sig(id).instantiate_identity().skip_norm_wip();
+                format!("{}: {}", symbol(), self.text(Ty::new_fn_ptr(self.tcx, signature)))
+            }
+            DefKind::Static { mutability, .. } => {
+                let ty = self.tcx.type_of(id).instantiate_identity().skip_norm_wip();
+                format!("{}: static {}{}", symbol(), mutability.prefix_str(), self.text(ty))
+            }
             _ => self.path(id),
         };
-        self.add(at, "extern", name, &BTreeSet::new());
+        self.add(at, "extern", item, &BTreeSet::new());
     }
 
     /// A listed type in a public signature leaves the crate.
