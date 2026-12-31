@@ -35,7 +35,6 @@
     "associated_data": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02",
     "plaintext": "0109000000126b657861742073657475702063616e61727a"
    },
-   "row_type": 9,
    "stored_size": 65,
    "note": "The seal opens. The check canary_payload then refuses the payload, because the row is of type 9."
   },
@@ -47,7 +46,6 @@
     "associated_data": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02",
     "plaintext": "01010000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031"
    },
-   "row_type": 9,
    "stored_size": 85,
    "note": "The seal opens. The check other_row_type then refuses the payload, because the row is of type 9."
   }

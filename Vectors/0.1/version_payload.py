@@ -373,7 +373,7 @@ def _canary() -> Document:
             raise AssertionError(f"{name}: nothing refuses the payload of this canary")
         document.record(
             f"inputs of the seal of a canary that is refused after it opens: {name}",
-            inputs=seal_inputs(aad, data.hex()), row_type=CANARY, stored_size=len(data) + OVERHEAD,
+            inputs=seal_inputs(aad, data.hex()), stored_size=len(data) + OVERHEAD,
             note=f"The seal opens. The check {check} then refuses the payload, because the row is of type {CANARY}.",
         )
     core = "It is a test of the running core on its database and has no bytes to compare."
