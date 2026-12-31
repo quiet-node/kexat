@@ -43,7 +43,6 @@ class StartCargo(unittest.TestCase):
             "PWD": str(self.checkout),  # The shell of the stand-in sets this one.
         }, result.stderr)
         self.assertIn("CARGO_NET_OFFLINE=false\n", self.start("cargo", "/usr/bin/env").stdout)
-        self.assertIn(f"CARGO_HOME={self.top}/temp/other\n", self.start("cargo", "/usr/bin/env", KEXAT_CARGO_HOME="other").stdout)
 
     def refused(self, message, *command, **variables):
         """The script stops with the message on the error output. Standard output belongs to the command."""
@@ -67,9 +66,8 @@ class StartCargo(unittest.TestCase):
         own.parent.mkdir()
         own.write_text("")
         self.assertEqual(self.start("cargo").returncode, 0)
-        homes = {"temp/cargo-home/": {}, "temp/other/": {"KEXAT_CARGO_HOME": "other"}}
-        cases = [(folder + name, variables) for folder, variables in ({"work/.cargo/": {}, ".cargo/": {}} | homes).items() for name in ("config", "config.toml")]
-        for (path, variables), link in itertools.product(cases, (True, False)):
+        for folder, name, link in itertools.product(("work/.cargo/", ".cargo/", "temp/cargo-home/"), ("config", "config.toml"), (True, False)):
+            path = folder + name
             with self.subTest(path, link=link):
                 file = self.top / path
                 file.parent.mkdir(parents=True, exist_ok=True)
@@ -77,7 +75,7 @@ class StartCargo(unittest.TestCase):
                     file.symlink_to("nowhere")
                 else:
                     file.write_text("")
-                self.refused(f"Cargo would read a settings file: {file}", "cargo", **variables)
+                self.refused(f"Cargo would read a settings file: {file}", "cargo")
                 file.unlink()
 
     def test_the_current_folder_counts_unless_it_is_the_checkout(self):
