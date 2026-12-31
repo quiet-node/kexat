@@ -36,6 +36,8 @@ impl From<DecodeError> for PayloadError {
 /// The rule that a refused write of a payload breaks. It holds no byte of the payload.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PayloadEncodeError {
+    /// The row is not of the kind of the payload.
+    WrongKind,
     /// A field has a length outside its bounds.
     FieldLength,
     /// The buffer does not have exactly [`LoginPayload::encoded_length`] bytes.
@@ -131,10 +133,17 @@ impl<'a> LoginPayload<'a> {
     /// Writes the payload into `buffer`, which it fills exactly: a longer buffer would be sealed with
     /// its rest. The bytes hold secrets, so the caller locks and wipes the buffer.
     ///
+    /// `row` is the kind that the row of the record states. In a row of another kind nobody could read
+    /// the payload again.
+    ///
     /// # Errors
     ///
-    /// [`PayloadEncodeError`] if a field or the buffer has a wrong length. Nothing is written then.
-    pub fn encode(&self, buffer: &mut [u8]) -> Result<(), PayloadEncodeError> {
+    /// [`PayloadEncodeError`] if the row is of another kind, or a field or the buffer has a wrong
+    /// length. Nothing is written then.
+    pub fn encode(&self, row: RecordKind, buffer: &mut [u8]) -> Result<(), PayloadEncodeError> {
+        if row != RecordKind::Login {
+            return Err(PayloadEncodeError::WrongKind);
+        }
         if buffer.len() != self.encoded_length()? {
             return Err(PayloadEncodeError::BufferLength);
         }
@@ -181,7 +190,7 @@ mod tests {
 
     fn encoded(payload: &LoginPayload) -> Result<Vec<u8>, PayloadEncodeError> {
         let mut buffer = vec![0xee; payload.encoded_length()?];
-        payload.encode(&mut buffer)?;
+        payload.encode(RecordKind::Login, &mut buffer)?;
         Ok(buffer)
     }
 
@@ -216,7 +225,10 @@ mod tests {
             let refused = Err(PayloadEncodeError::FieldLength);
             assert_eq!(payload.encoded_length(), refused);
             let mut buffer = vec![0xee; 4 * CAP];
-            assert_eq!(payload.encode(&mut buffer), refused.map(|_: usize| ()));
+            assert_eq!(
+                payload.encode(RecordKind::Login, &mut buffer),
+                refused.map(|_: usize| ())
+            );
             assert!(buffer.iter().all(|byte| *byte == 0xee));
         }
 
@@ -303,13 +315,24 @@ mod tests {
     }
 
     #[test]
+    fn a_row_of_another_kind_is_refused_and_not_touched() {
+        let payload = login("made up", b"made up", "made up");
+        let mut buffer = vec![0xee; payload.encoded_length().unwrap()];
+        assert_eq!(
+            payload.encode(RecordKind::ApiKey, &mut buffer),
+            Err(PayloadEncodeError::WrongKind)
+        );
+        assert!(buffer.iter().all(|byte| *byte == 0xee));
+    }
+
+    #[test]
     fn a_buffer_of_another_length_is_refused_and_not_touched() {
         let payload = login("made up", b"made up", "made up");
         let length = payload.encoded_length().unwrap();
         for wrong in [0, length - 1, length + 1] {
             let mut buffer = vec![0xee; wrong];
             assert_eq!(
-                payload.encode(&mut buffer),
+                payload.encode(RecordKind::Login, &mut buffer),
                 Err(PayloadEncodeError::BufferLength)
             );
             assert!(buffer.iter().all(|byte| *byte == 0xee));
