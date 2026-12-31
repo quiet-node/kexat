@@ -32,7 +32,7 @@ Authenticating names with the K_name tag (verifiable without the recovery key) m
 - At every unlock the app lists copy 1 (and copy 2 if mounted); names are parsed in the helper (`names` job) and the core recomputes the HMAC tag and rebuilds the canonical name.
 - Authenticated newer snapshot or live-epoch supersession marker: state `held`, agents get `vault_locked` until the owner, with Touch ID, restores (recovery key needed) or accepts the older vault; logged.
 - Content swapped under a valid name: treated as a missing backup; warn and write a fresh snapshot at once.
-- New Mac: rank candidates by parsed name, decrypt the top candidate, confirm name equals manifest fields, then use its K_name list to verify and re-rank; the owner confirms date, log count and epoch (stated limit). *Note (2026-12-31): a restore first opens the backup that the owner picked; the rank only orders the list (ADR 0015, amendment of 2026-12-30 on how a restore applies change deltas, point 2).*
+- New Mac: rank candidates by parsed name, decrypt the top candidate, confirm name equals manifest fields, then use its K_name list to verify and re-rank; the owner confirms date, log count and epoch (stated limit). *Note (2026-12-31, Proposed): a restore first opens the backup that the owner picked; the rank only orders the list (ADR 0015, amendment of 2026-12-31 on which files a restore opens, point 1).*
 - Supersession marker body "epoch e superseded by e+1 at log count n", tagged under the retired K_name.
 
 ## Evidence
