@@ -82,7 +82,7 @@ python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py'
 python3 .github/scripts/check_path_classes.py
 ```
 
-Local git hook (ADR 0047, amendment of 2026-12-31): `.claude/hooks/pre-push` runs three checks of CI on the commits of a push before they leave the machine: the secret scan, the commit rules (title only, sign-off, no attribution lines) and the text lint. It takes the check scripts from `origin/main`, so fetch `main` first when it says that `origin/main` is missing or not the newest. Each clone installs it once, for all its worktrees, and again after the file has changed:
+Local git hook (ADR 0047, amendment of 2026-12-31): `.claude/hooks/pre-push` runs three checks of CI on the commits of a push before they leave the machine: the secret scan, the commit rules (title only, sign-off, no attribution lines) and, for the lines that the push adds in the end, the text lint. It takes the check scripts from `origin/main`, so fetch `main` first when it says that `origin/main` is missing or not the newest. Each clone installs it once, for all its worktrees, and again after the file has changed:
 
 ```bash
 hooks="$(git rev-parse --path-format=absolute --git-common-dir)/hooks"

@@ -82,37 +82,62 @@ class PrePushHookTest(unittest.TestCase):
         self.pushed("work")
 
     def test_a_message_against_the_rules_is_refused(self):
-        self.commit("one\ntwo\n", "docs: add a line")
-        self.refused("check_commits.py stopped refs/heads/work", "work")
+        for name, message, reason in (
+            ("no sign-off", "docs: add a line", "no Signed-off-by trailer"),
+            ("body", GOOD.replace("line", "line\n\nWhy it is there."), "is not a Signed-off-by trailer"),
+            ("attribution", GOOD + "\nCo-Authored-By: Tool <tool@example.invalid>", "Co-Authored-By"),
+        ):
+            with self.subTest(name):
+                self.git("reset", "-q", "--hard", "main")
+                self.commit("two\n", message)
+                self.assertIn(reason, self.refused("check_commits.py stopped the push to refs/heads/work", "work"))
 
     def test_a_line_against_the_rules_is_refused(self):
+        """Until a later commit takes it out: the text lint judges what the push adds in the end, as in CI."""
         self.commit(f"one\n{EM_DASH}\n")
-        self.refused("lint_text.py stopped refs/heads/work", "work")
+        self.refused("lint_text.py stopped the push to refs/heads/work", "work")
+        self.commit("one\ntwo\n")
+        self.pushed("work")
 
     def test_a_secret_is_refused_and_not_shown(self):
-        """In a file, in an earlier commit whose next one takes it out, and in the title, which another check would print."""
+        """In a file, in an earlier commit whose next one takes it out, and where the other checks would print it."""
         for name, commits in (
             ("file", [(f"{TOKEN}\n", GOOD)]),
             ("earlier commit", [(f"{TOKEN}\n", GOOD), ("two\n", GOOD)]),
             ("title", [("two\n", GOOD.replace("a line", TOKEN))]),
+            ("title without a sign-off, and a line with an em dash", [(f"{TOKEN} {EM_DASH}\n", f"docs: add {TOKEN}")]),
         ):
             with self.subTest(name):
                 self.git("reset", "-q", "--hard", "main")
                 for text, message in commits:
                     self.commit(text, message)
-                self.assertNotIn(TOKEN[:5], self.refused("check_secrets.py stopped refs/heads/work", "work"))
+                self.assertNotIn(TOKEN[:5], self.refused("check_secrets.py stopped the push to refs/heads/work", "work"))
 
     def test_a_commit_that_skipped_the_commit_command_is_judged(self):
         """As a cherry-pick, a rebase or a plumbing command makes one."""
         commit = self.git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "docs: add a line").stdout.strip()
         self.refused("check_commits.py stopped", f"{commit}:refs/heads/work")
 
+    def test_a_source_that_holds_spaces_is_judged(self):
+        """Git gives the source as it was typed, here with words that could pass for a commit of main and for a deletion."""
+        for number, title in enumerate(("update main notes", "bump 0 to 1")):
+            with self.subTest(title):
+                self.commit(f"{number} {TOKEN}\n", GOOD.replace("add a line", title))
+                self.refused(f"check_secrets.py stopped the push to refs/heads/new{number}", f"HEAD^{{/{title}}}:refs/heads/new{number}")
+
+    def test_a_replaced_commit_is_judged_as_it_is_pushed(self):
+        """`git replace` shows another commit in this clone, and the push still sends the first one."""
+        self.commit(f"{TOKEN}\n")
+        clean = self.git("commit-tree", "main^{tree}", "-p", "main", "-m", GOOD).stdout.strip()
+        self.git("replace", "HEAD", clean)
+        self.refused("check_secrets.py stopped", "work")
+
     def test_every_ref_of_a_push_is_judged(self):
         self.commit("two\n")
         self.git("branch", "good")
         self.commit("three\n", "docs: add a line")
-        self.refused("stopped refs/heads/work", "good", "work")
-        self.refused("stopped refs/heads/work", "work", "good")
+        self.refused("stopped the push to refs/heads/work", "good", "work")
+        self.refused("stopped the push to refs/heads/work", "work", "good")
 
     def test_a_tag_is_judged_by_its_commit(self):
         self.commit("two\n")
@@ -120,7 +145,7 @@ class PrePushHookTest(unittest.TestCase):
         self.pushed("good")
         self.commit("three\n", "docs: add a line")
         self.git("tag", "-m", "bad", "bad")
-        self.refused("stopped refs/tags/bad", "bad")
+        self.refused("stopped the push to refs/tags/bad", "bad")
         self.git("tag", "tree", "HEAD^{tree}")
         self.refused("refs/tags/tree is not a commit", "tree")
 
@@ -133,13 +158,13 @@ class PrePushHookTest(unittest.TestCase):
         """A deleted one, and one at a commit of main. Both come before the bad one."""
         self.pushed("main:refs/heads/old")
         self.commit("two\n", "docs: add a line")
-        self.refused("stopped refs/heads/work", ":refs/heads/old", "work")
-        self.refused("stopped refs/heads/work", "main:refs/heads/known", "work")
+        self.refused("stopped the push to refs/heads/work", ":refs/heads/old", "work")
+        self.refused("stopped the push to refs/heads/work", "main:refs/heads/known", "work")
 
     def test_a_branch_without_a_common_start_is_refused(self):
         self.git("switch", "-q", "--orphan", "alone")
         self.commit("two\n")
-        self.refused("lint_text.py stopped refs/heads/alone", "alone")
+        self.refused("lint_text.py stopped the push to refs/heads/alone", "alone")
 
     def test_a_merge_of_main_is_pushed(self):
         """The commits of main are not judged again."""

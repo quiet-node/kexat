@@ -47,7 +47,9 @@ class AgentSettingsTest(unittest.TestCase):
     def test_keel_is_the_only_plugin_and_comes_from_one_commit(self):
         self.assertEqual(SETTINGS["enabledPlugins"], {"keel@keel": True})
         self.assertEqual(list(SETTINGS["extraKnownMarketplaces"]), ["keel"])
+        self.assertEqual(list(SETTINGS["extraKnownMarketplaces"]["keel"]), ["source"])
         source = SETTINGS["extraKnownMarketplaces"]["keel"]["source"]
+        self.assertEqual(set(source), {"source", "repo", "ref"})
         self.assertEqual((source["source"], source["repo"]), ("github", "quiet-node/keel"))
         self.assertRegex(source["ref"], r"\A[0-9a-f]{40}\Z")
 
