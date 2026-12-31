@@ -832,6 +832,11 @@ def _macs() -> Document:
                     bytes=encoded_label(SEGMENT.layout.label) + prefixed(good.member), key=K_AUTH, hmac=same)
 
     _add_chain(document, delta.read(good.member))
+    document.not_made(
+        "the order in which a restore applies deltas, the deltas that it leaves out, and two histories",
+        "The amendment on how a restore applies change deltas asks for these cases (points 1, 2 and 4 to 7). They"
+        " follow when no change to these points is open (PRD OQ-213).",
+    )
     return document
 
 

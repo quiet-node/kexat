@@ -1467,5 +1467,10 @@
   "nothing_new": "last_seq is not above the log count that the restore has reached.",
   "other_log": "The log of the delta does not hold the entry that the restore has reached."
  },
- "not_made": []
+ "not_made": [
+  {
+   "name": "the order in which a restore applies deltas, the deltas that it leaves out, and two histories",
+   "reason": "The amendment on how a restore applies change deltas asks for these cases (points 1, 2 and 4 to 7). They follow when no change to these points is open (PRD OQ-213)."
+  }
+ ]
 }
