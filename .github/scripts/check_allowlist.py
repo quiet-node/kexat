@@ -3,7 +3,7 @@
 
 Usage, in the root folder of the checkout:
   check_allowlist.py            check the tracked files; no Cargo is started
-  check_allowlist.py build      read the output of `cargo tree --workspace --locked --prefix none --format "{p} [{f}]"` for a build, and refuse a package that is never built, an outside package without a row under "Product", one with other features than its row, and a SQLCipher package that ADR 0013 does not record
+  check_allowlist.py build      read the output of `cargo tree --locked --prefix none --format "{p} [{f}]"` for the workspace or one package, and refuse a package that is never built, an outside package without a row under "Product", one with other features than its row, and a SQLCipher package that ADR 0013 does not record
 
 Exit codes: 0 when every rule holds, 1 when one is broken, 2 when the check cannot decide (fail closed).
 """
@@ -210,6 +210,10 @@ def check_package_names(root, name, own):
     kexat = set() if folder == own.get(TESTS_ONLY) else own.keys() - {TESTS_ONLY}
     for kind, key, value in named:
         if isinstance(value, dict) and "workspace" in value:
+            # Cargo refuses `false`. For a value that is no boolean, it builds the package that this entry names.
+            if value["workspace"] is not True:
+                yield f"{name}: the key workspace of {key} under {kind} may only be true"
+                continue
             value = shared.get(key)
         package = part(value, "package", str, name) or key if isinstance(value, dict) else key
         if package not in kexat | allowed.get(kind, set()):
