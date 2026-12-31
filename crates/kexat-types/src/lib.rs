@@ -1,7 +1,8 @@
 //! The types that the other Kexat crates share: the identifiers, the kind of a record, the key epoch,
 //! the version number and the generation number. Each checks its value when it is made, so a value
 //! that exists is valid.
-//! [`BorrowedSecret`] checks nothing: it is a view of secret bytes without `Debug` and `Display`.
+//! [`BorrowedSecret`] and [`MasterKey`] check nothing: they are views of secret bytes without `Debug`
+//! and `Display`.
 
 #![forbid(unsafe_code)]
 
@@ -122,6 +123,65 @@ impl RecordKind {
             Self::ApiKey => 1,
             Self::Login => 3,
         }
+    }
+}
+
+/// The length of the master key and of every key that is derived from it.
+pub const KEY_LENGTH: usize = 32;
+
+/// The master key of a vault (MK), from which the other keys are derived (ADR 0016). It borrows the
+/// bytes from memory that the caller locks and wipes.
+///
+/// It has no `Debug`, no `Clone` and no `PartialEq`, so nothing prints, copies or compares it in
+/// passing:
+///
+/// ```
+/// # use kexat_types::MasterKey;
+/// fn take(_: MasterKey) {}
+/// ```
+///
+/// ```compile_fail,E0277
+/// # use kexat_types::MasterKey;
+/// fn take(key: MasterKey) {
+///     format!("{key:?}");
+/// }
+/// ```
+///
+/// ```compile_fail,E0277
+/// # use kexat_types::MasterKey;
+/// fn copy<T: Clone>(_: T) {}
+/// fn take(key: MasterKey) {
+///     copy(key);
+/// }
+/// ```
+///
+/// ```compile_fail,E0369
+/// # use kexat_types::MasterKey;
+/// fn take(first: MasterKey, second: MasterKey) -> bool {
+///     first == second
+/// }
+/// ```
+///
+/// ```compile_fail,E0616
+/// # use kexat_types::MasterKey;
+/// fn take(key: MasterKey) {
+///     let bytes = key.0;
+/// }
+/// ```
+pub struct MasterKey<'a>(&'a [u8; KEY_LENGTH]);
+
+impl<'a> MasterKey<'a> {
+    /// Marks the bytes as the master key.
+    #[must_use]
+    pub const fn new(bytes: &'a [u8; KEY_LENGTH]) -> Self {
+        Self(bytes)
+    }
+
+    /// Lends the bytes, to derive a key from them or to write the key file. The caller must neither
+    /// print them nor keep a copy: nothing here prevents it.
+    #[must_use]
+    pub const fn expose(&self) -> &'a [u8; KEY_LENGTH] {
+        self.0
     }
 }
 
