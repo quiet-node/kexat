@@ -31,7 +31,7 @@ echo "Trying the new programs ..."
 if ! { try setup && try list && try stop; }; then
   pkill -x -f "$new/kexatd"
   rm -rf "$HOME/kexat-app.new"
-  stop "the new programs do not work on this Mac. The line above says why." "$unchanged"
+  stop "the new programs do not work on this Mac. If the Mac showed a window that says Not Opened, click Done: macOS blocked them." "$unchanged"
 fi
 rm -rf "$HOME/kexat-app.new/try"
 
