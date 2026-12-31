@@ -695,3 +695,19 @@ Accepted by the maintainers (2026-12-31); it takes effect when the pull request 
 **Not chosen.** A `commit-msg` hook: it runs earlier, but `git cherry-pick`, `git revert` and `git rebase` do not run it, and it would have to work out what git is about to commit from the options of each command. A hook with patterns of its own: two lists would have to be kept equal. A ready-made hook manager: one more outside program on every machine, for one file.
 
 **Evidence.** The maintainers' decision of 2026-12-31: UNVERIFIED in the repository, since it was given outside it. The behaviour of the hook: VERIFIED by `.github/scripts/test_pre_push_hook.py` (2026-12-31).
+
+## Amendment (2026-12-31): lint levels of `kexat-sys`
+
+Accepted by the maintainers (2026-12-31); it takes effect when the pull request that adds it merges. Everything above stays as written and is read with this amendment.
+
+**Context.** The amendment on the rules paths says that a test demands the levels of the root manifest from every member of the workspace. Those levels forbid `unsafe` code, and a lint at `forbid` cannot be relaxed at one place. AGENTS.md section 7.1 confines the `unsafe` code of the Rust core to one small reviewed crate, which is `kexat-sys`, and Cargo lets a member take the levels of the workspace only as they are.
+
+**Decision.** `crates/kexat-sys/Cargo.toml` states a lint table of its own, and the test accepts exactly this one: every level of the root manifest, with three differences.
+
+- `unsafe_code` is at `deny` in place of `forbid`, so that a use can be allowed where it stands.
+- `undocumented_unsafe_blocks` is at `forbid`: each `unsafe` block has a comment that says why it is sound.
+- `multiple_unsafe_ops_per_block` is at `forbid`: each block holds one operation.
+
+**Conditions.** The exception holds for this crate only, and every other member takes the levels of the root manifest as before. The crate stays small, each use of `unsafe` states its reason in writing, and the crate gets the strictest review.
+
+**What the levels do not refuse.** One attribute with a reason can allow `unsafe` code in a module or in the whole crate. The review of the crate refuses it; the comment at each block stays required in any case.
