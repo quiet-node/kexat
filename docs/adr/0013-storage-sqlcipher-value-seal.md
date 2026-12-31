@@ -974,8 +974,9 @@ This replaces, in the Evidence of the amendment of 2026-12-24 on the SQLCipher v
 2. **An open demands them.** The list of compile options that `kexat-store` reads at each open has to hold `MAX_COLUMN=16` and `MAX_EXPR_DEPTH=16`. A build without them opens no database.
 3. **The need of Kexat.** Measured with all tests of `kexat-store` and `kexat-core`, the statements of SQLCipher included: 12 columns are enough and 10 are not; a depth of 10 is enough and 9 is not. A wider table or a deeper statement needs a new decision here. A test of `kexat-store` fails when a table or a query has more than 12 columns.
 4. **Tests of `kexat-store`.** A chain just above each limit, a long one and a deep one are refused as damage. The longest chain within both limits loads, and the comparison of the schema then refuses the file. The program is also run without the two words, where the same test has to end with a used-up stack: this shows that the words are what stops it.
+5. **The thread.** A database is opened and used only on a thread with a stack of 256 KiB or more, the smallest one measured that is enough. `kexatd` uses its main thread, which has far more. Whoever moves the database to a thread with a stack size of its own keeps this number.
 
-**What stays open.** The limits bound the depth of the work and not its amount. A file can still be made whose open takes very long. Such a file also comes only from a holder of the key. It ends no process and loses no data, but the program that opens it does not answer in that time.
+**What stays open.** The limits bound the depth of the work and not its amount. They set no limit on the time that an open takes. A long open ends no process and loses no data.
 
 **Security and operational implications.** No claim of SEC section 11 and no score of the threat model changes. Whoever holds the key can still write false contents, as T-064 says for a backup.
 
