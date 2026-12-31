@@ -179,19 +179,47 @@ fn check_draft(text: &str) {
 
 /// Checks the HChaCha20 vector of the draft. The package does not hand out HChaCha20, so this is an
 /// indirect check (ADR 0013): its key and nonce through XChaCha20-Poly1305, and its published subkey
-/// through ChaCha20-Poly1305, have to give the same ciphertext and tag.
+/// through ChaCha20-Poly1305, have to give the same ciphertext and tag. The plaintext is the one of
+/// RFC 8439, appendix A.5, which is longer than the four blocks that the package makes at once.
 fn check_hchacha20(text: &str) {
     let file = Json::read(text);
-    let [associated_data, plaintext, ciphertext, tag] =
-        ["associated_data", "plaintext", "ciphertext", "tag"].map(|name| file.get(name).bytes());
     let inputs = |name| ["key", "nonce"].map(|part| file.get(name).get(part).bytes());
     let [key, nonce] = inputs("xchacha20_poly1305");
-    let outer = xchacha_seal(&key, &nonce, &associated_data, &plaintext);
-    let expected = Some((ciphertext, tag));
-    assert_eq!(outer, expected, "from the key");
     let [subkey, inner_nonce] = inputs("chacha20_poly1305");
-    let inner = chacha_seal(&subkey, &inner_nonce, &associated_data, &plaintext);
-    assert_eq!(inner, expected, "from the published subkey");
+
+    let draft = Json::read(DRAFT);
+    let published = |part| draft.get("hchacha20").get(part).bytes();
+    assert_eq!(key, published("key"), "not the published key");
+    assert_eq!(subkey, published("subkey"), "not the published subkey");
+    assert_eq!(nonce[..16], published("nonce"), "not the published nonce");
+    assert_eq!(inner_nonce[..4], [0; 4], "not the prefix of section 2.3");
+    assert_eq!(inner_nonce[4..], nonce[16..], "not the same nonce end");
+
+    let rfc = Json::read(RFC_8439.text);
+    let example = &rfc.get("aead_chacha20_poly1305").list()[1];
+    assert_eq!(example.get("section").text(), "A.5");
+    let [associated_data, plaintext] =
+        ["associated_data", "plaintext"].map(|name| example.get(name).bytes());
+    let outer = |nonce: &[u8]| xchacha_seal(&key, nonce, &associated_data, &plaintext);
+    let inner = |subkey: &[u8]| chacha_seal(subkey, &inner_nonce, &associated_data, &plaintext);
+
+    let sealed = outer(&nonce).expect("the inputs have the right sizes");
+    assert_eq!(inner(&subkey).as_ref(), Some(&sealed), "another subkey");
+    for (what, other) in [
+        ("subkey", inner(&changed(&subkey, 0))),
+        ("nonce", outer(&changed(&nonce, 0))),
+    ] {
+        let other = other.expect("the inputs have the right sizes");
+        assert_ne!(other.0, sealed.0, "the ciphertext of a changed {what}");
+        assert_ne!(other.1, sealed.1, "the tag of a changed {what}");
+    }
+}
+
+/// The bytes with one bit changed in the byte at a place.
+fn changed(bytes: &[u8], at: usize) -> Vec<u8> {
+    let mut bytes = bytes.to_vec();
+    bytes[at] ^= 1;
+    bytes
 }
 
 /// Compares the examples of RFC 8439 for ChaCha20-Poly1305 and returns their number.
@@ -245,11 +273,6 @@ fn open_stored(key: &[u8], associated_data: &[u8], stored: &[u8]) -> Option<Vec<
 /// key, the associated data and the stored form after its format byte, a cut and a longer form. In
 /// a long form, only the first and the last byte of the ciphertext are changed.
 fn refused_changes(key: &[u8], associated_data: &[u8], stored: &[u8]) -> usize {
-    let changed = |bytes: &[u8], at: usize| {
-        let mut bytes = bytes.to_vec();
-        bytes[at] ^= 1;
-        bytes
-    };
     let ciphertext = 1 + NONCE_SIZE..stored.len() - TAG_SIZE;
     let skipped = |at: &usize| {
         stored.len() > LISTED_MAX
@@ -477,7 +500,7 @@ fn a_planted_fault_in_a_published_file_is_red() {
             "\"nonce\": \"00000008",
         ),
         ("a changed subkey", "\"key\": \"8", "\"key\": \"0"),
-        ("a changed tag", "\"tag\": \"1", "\"tag\": \"0"),
+        ("a changed nonce end", "4647\"", "4648\""),
     ] {
         let text = planted(HCHACHA20.text, part, other);
         is_red(what, || check_hchacha20(&text));

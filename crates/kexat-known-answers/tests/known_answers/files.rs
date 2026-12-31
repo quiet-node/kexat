@@ -25,7 +25,7 @@ pub const XCHACHA: Pinned = Pinned {
 pub const DRAFT: &str = include_str!("../../../../Vectors/known-answers/draft-xchacha-03.json");
 pub const HCHACHA20: Pinned = Pinned {
     text: include_str!("../../../../Vectors/known-answers/hchacha20-through-aead.json"),
-    sha256: "a2209d8db8094f90c048d304b92d1f198f9a26d8c06c0759c8cb28d850b08fa5",
+    sha256: "6ccbf1e14fd59c97bd8688de947ba097f22c47566afdec5daeee4c9bf133d1a1",
 };
 pub const RFC_8439: Pinned = Pinned {
     text: include_str!("../../../../Vectors/known-answers/rfc-8439.json"),

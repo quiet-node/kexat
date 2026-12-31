@@ -9,6 +9,11 @@ use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
+// Without this feature the package takes its portable code on AArch64, and the vectors would say
+// nothing about the code that Kexat ships (ADR 0013, amendment of 2026-12-31).
+#[cfg(all(target_arch = "aarch64", not(target_feature = "neon")))]
+compile_error!("the packages are tested with the NEON code that Kexat ships");
+
 /// The ciphertext and the tag, apart as the packages and the published files have them.
 pub type Sealed = (Vec<u8>, Vec<u8>);
 
