@@ -13,7 +13,7 @@ OBJECT, COMMIT = "a" * 40, "b" * 40
 GH = """#!/usr/bin/env python3
 import json, os, sys
 answers = json.loads(os.environ["ANSWERS"])
-found = [text for part, text in answers.items() if part in sys.argv[2]]
+found = [text for part, text in answers.items() if part in " ".join(sys.argv[1:])]
 if not found:
     sys.exit('gh: Not Found (HTTP 404)')
 print(found[0])
@@ -27,12 +27,14 @@ class CheckReleaseTag(unittest.TestCase):
             "object": f"true v0.0.1 commit {COMMIT}",
             "place": "ahead",
             "run": f"{COMMIT} success",
+            "tags": "refs/tags/v0.0.1",
         } | changes
         parts = {
-            "ref": "/git/ref/tags/v0.0.1",
+            "ref": f"/git/ref/tags/{tag}",
             "object": f"/git/tags/{OBJECT}",
             "place": f"/compare/{COMMIT}...main",
             "run": f"/workflows/harness.yml/runs?head_sha={COMMIT}&event=push&branch=main",
+            "tags": "/git/matching-refs/tags/v0.0.",
         }
         with tempfile.TemporaryDirectory() as folder:
             gh = Path(folder, "gh")
@@ -50,6 +52,10 @@ class CheckReleaseTag(unittest.TestCase):
                 result = self.run_script(place=place)
                 self.assertEqual((result.returncode, result.stdout), (0, COMMIT + "\n"), result.stderr)
 
+    def test_the_highest_number(self):
+        changes = {"ref": f"tag {OBJECT}", "object": f"true v0.0.10 commit {COMMIT}", "tags": "refs/tags/v0.0.1\nrefs/tags/v0.0.10\nrefs/tags/v0.0.9"}
+        self.assertEqual(self.run_script(tag="v0.0.10", **changes).stdout, COMMIT + "\n")
+
     def test_refusals(self):
         cases = {
             "no annotated tag": {"ref": f"commit {COMMIT}"},
@@ -65,6 +71,10 @@ class CheckReleaseTag(unittest.TestCase):
             "an unfinished run": {"run": f"{COMMIT} null"},
             "no run": {"run": "null null"},
             "no answer on the run": {"run": None},
+            "a higher number before": {"tags": "refs/tags/v0.0.1\nrefs/tags/v0.0.10"},
+            "another tag that is no version": {"tags": "refs/tags/v0.0.1\nrefs/tags/v0.0.0-old"},
+            "a list without the tag": {"tags": "refs/tags/v0.0.10"},
+            "no answer on the tags": {"tags": None},
         }
         for name, change in cases.items():
             with self.subTest(name):
@@ -74,11 +84,11 @@ class CheckReleaseTag(unittest.TestCase):
                 self.assertIn("::error::", result.stderr)
 
     def test_names_that_are_no_trial_version(self):
-        for tag in ("0.0.1", "v0.0", "v0.0.0", "v0.0.01", "v0.0.1-rc", "v0.0.1\n", "v0.0.1/x", "v0.1.0", "v1.0.1", "main"):
+        for tag in ("0.0.1", "v0.0", "v0.0.0", "v0.0.01", "v0.0.1-rc", "v0.0.1\n", "v0.0.1/x", "v0.0.10000", "v0.1.0", "v1.0.1", "main"):
             with self.subTest(tag):
                 result = self.run_script(tag=tag)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("not v0.0. and a number", result.stderr)
+                self.assertIn("not v0.0. and a number up to 9999", result.stderr)
 
 
 if __name__ == "__main__":

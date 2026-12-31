@@ -2,6 +2,8 @@
 # Tries install.sh on a GitHub-hosted Mac with the packed programs: a first install, an update that keeps the logins, and three updates that fail and
 # leave the earlier programs in place. Only the download is replaced by files of this machine.
 #
+# The first install takes the packed file as it is. The other builds are changed copies of it.
+#
 # Usage: try_trial_install.sh INSTALLER FOLDER TAG, FOLDER holds kexat-TAG-aarch64-apple-darwin.tar.gz and its .sha256.
 set -euo pipefail
 
@@ -14,10 +16,9 @@ fail() { echo "FAIL $1"; exit 1; }
 
 name_of() { echo "kexat-$1-aarch64-apple-darwin"; }
 
-# The programs of the release under the tag $1, which differ from the released ones in their signature only.
+# The programs under the tag $1, which differ from the packed ones in their signature only.
 build() {
-  tar -xzf "$packed/$(name_of "$tag").tar.gz" -C "$work"
-  [ "$1" = "$tag" ] || mv "$work/$(name_of "$tag")" "$work/$(name_of "$1")"
+  cp -R "$work/$(name_of "$tag")" "$work/$(name_of "$1")"
   for program in kexat kexatd; do codesign --force --sign - --options runtime --identifier "$program-$1" "$work/$(name_of "$1")/$program" 2>/dev/null; done
 }
 
@@ -55,11 +56,13 @@ is_installed() {
 installer=$1
 packed=$2
 tag=$3
-for other in "$tag" v9.0.1 v9.0.2 v9.0.3 v9.0.4; do build "$other"; done
+cp "$packed/$(name_of "$tag").tar.gz" "$packed/$(name_of "$tag").tar.gz.sha256" "$work/"
+tar -xzf "$work/$(name_of "$tag").tar.gz" -C "$work"
+for other in v9.0.1 v9.0.2 v9.0.3 v9.0.4; do build "$other"; done
 printf '#!/bin/bash\nexit 1\n' >"$work/$(name_of v9.0.2)/kexatd"
 # It works with the empty vault of the installer and fails with the real one.
 printf '#!/bin/bash\n[ "$HOME" = "%s" ] && exit 1\nexec "%s"\n' "$HOME" "$work/$(name_of v9.0.1)/kexatd" >"$work/$(name_of v9.0.3)/kexatd"
-for other in "$tag" v9.0.1 v9.0.2 v9.0.3 v9.0.4; do pack "$other"; done
+for other in v9.0.1 v9.0.2 v9.0.3 v9.0.4; do pack "$other"; done
 echo damaged >>"$work/$(name_of v9.0.4).tar.gz"
 
 [ ! -e "$HOME/kexat-demo" ] || fail "a vault is there already"

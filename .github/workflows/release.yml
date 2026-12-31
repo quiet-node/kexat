@@ -62,6 +62,8 @@ jobs:
     needs: start
     runs-on: macos-15
     timeout-minutes: 20
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
     env:
       TAG: ${{ needs.start.outputs.tag }}
     steps:
@@ -74,6 +76,7 @@ jobs:
           mkdir "$RUNNER_TEMP/programs"
           for name in kexat kexatd; do rustc -O -o "$RUNNER_TEMP/programs/$name" .github/trial/stand-in.rs; done
       - name: Sign and pack
+        id: pack
         run: |
           name=kexat-$TAG-aarch64-apple-darwin
           mkdir "$RUNNER_TEMP/$name" "$RUNNER_TEMP/packed"
@@ -86,6 +89,7 @@ jobs:
           done
           tar -czf "$RUNNER_TEMP/packed/$name.tar.gz" -C "$RUNNER_TEMP" "$name"
           cd "$RUNNER_TEMP/packed" && shasum -a 256 "$name.tar.gz" | tee "$name.tar.gz.sha256"
+          echo "sha256=$(cut -d ' ' -f 1 "$name.tar.gz.sha256")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packed
@@ -105,6 +109,7 @@ jobs:
     timeout-minutes: 15
     env:
       TAG: ${{ needs.start.outputs.tag }}
+      SHA256: ${{ needs.build.outputs.sha256 }}
       # Only the system folders, so that each program is the one of macOS and not one that the image adds.
       SYSTEM_PATH: /usr/bin:/bin:/usr/sbin:/sbin
     steps:
@@ -116,6 +121,8 @@ jobs:
         with:
           name: packed
           path: ${{ runner.temp }}/packed
+      - name: Compare the file with the checksum of the build job
+        run: cd "$RUNNER_TEMP/packed" && echo "$SHA256  kexat-$TAG-aarch64-apple-darwin.tar.gz" | shasum -a 256 -c
       # Only until install.sh is on main.
       - name: Take the installer of its own pull request
         run: git fetch -q --depth 1 origin 25a058988c38c9f6c4ebd4ad37db4bbfab7cc45f && git show 25a058988c38c9f6c4ebd4ad37db4bbfab7cc45f:install.sh > install.sh
@@ -124,7 +131,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push'
-    needs: [start, try]
+    needs: [start, build, try]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -139,7 +146,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.start.outputs.tag }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
         run: |
-          cd packed && shasum -a 256 -c "kexat-$TAG-aarch64-apple-darwin.tar.gz.sha256"
+          cd packed
+          echo "$SHA256  kexat-$TAG-aarch64-apple-darwin.tar.gz" | tee "kexat-$TAG-aarch64-apple-darwin.tar.gz.sha256" | shasum -a 256 -c
           tar -xzOf "kexat-$TAG-aarch64-apple-darwin.tar.gz" "kexat-$TAG-aarch64-apple-darwin/README.txt" > "$RUNNER_TEMP/notes.md"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Kexat $TAG (trial version)" --notes-file "$RUNNER_TEMP/notes.md" "kexat-$TAG-aarch64-apple-darwin.tar.gz" "kexat-$TAG-aarch64-apple-darwin.tar.gz.sha256"
