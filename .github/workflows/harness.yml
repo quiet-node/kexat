@@ -684,7 +684,8 @@ jobs:
             test "$status" -eq 1
           done
       - name: Refuse a package or a feature that is not admitted
-        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --workspace --locked --prefix none --format "{p} [{f}]" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build
+        run: |
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --workspace --locked --prefix none --format "{p} [{f}]" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build
       # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.
       - name: Check the format
         run: |

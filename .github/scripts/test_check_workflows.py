@@ -909,6 +909,45 @@ class HarnessTest(unittest.TestCase):
         # macOS reads `.Cargo/Config` as `.cargo/config`, a second settings file of Cargo.
         self.assertEqual([str(path.relative_to(root)) for folder in root.iterdir() if folder.name.lower() == ".cargo" for path in folder.iterdir()], [".cargo/config.toml"])
 
+    def test_each_package_alone_gets_the_features_of_its_rows(self):
+        """The step runs with the pinned Cargo on two packages of Kexat, `a` and `b`, and two from outside. Only `z` has a row, with the feature `wipe`."""
+        step = HARNESS.read_text(encoding="utf-8").split("      - name: Refuse a package or a feature that is not admitted\n        run: |\n")[1].split("      - name:")[0]
+        listed = HARNESS.parents[2].joinpath("third_party/ALLOWLIST.md").read_text(encoding="utf-8")
+        header = next(line for line in listed.splitlines(keepends=True) if line.endswith("| Features |\n"))
+        separator = "|---|---|---|---|---|---|---|\n"
+        listed = re.sub(re.escape(header + separator) + r"(?:\|.*\n)*", lambda _: f"{header}{separator}| `z` | 1.0.0 | `{'0' * 64}` | no | A test | MIT | wipe |\n", listed)
+        plain, wiped = 'z = "=1.0.0"\n', 'z = { version = "=1.0.0", features = ["wipe"] }\n'
+        tests = "[dev-dependencies]\n"
+        cases = (
+            ("each has the feature", wiped, wiped, ""),
+            ("only one package needs it", wiped, "", ""),
+            ("only its own tests switch it on", plain + tests + wiped, "", "z 1.0.0: this build gives it the features none"),
+            ("only another package switches it on", plain, wiped, "z 1.0.0: this build gives it the features none"),
+            ("the same in the other order", wiped, plain, "z 1.0.0: this build gives it the features none"),
+            ("only the tests switch another one on", wiped + tests + wiped.replace('"wipe"', '"more"'), "", "z 1.0.0: this build gives it the features more,wipe"),
+            ("only the tests need a package without a row", wiped + tests + 't = "=1.0.0"\n', "", "t 1.0.0: this build needs it, and it has no row"),
+        )
+        for name, first, second, message in cases:
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as temp:
+                root = Path(folder).resolve()
+                files = {"Cargo.toml": '[workspace]\nresolver = "3"\nmembers = ["a", "b"]\n'}
+                for package, rest in (("a", "[dependencies]\n" + first), ("b", "[dependencies]\n" + second), ("outside/z", "[features]\nwipe = []\nmore = []\n"), ("outside/t", "")):
+                    files[package + "/Cargo.toml"] = f'[package]\nname = "{package[-1]}"\nversion = "1.0.0"\nedition = "2024"\n{rest}'
+                write_packages(root, files)
+                for package in ("z", "t"):
+                    root.joinpath("outside", package, ".cargo-checksum.json").write_text(json.dumps({"files": {}, "package": "0" * 64}), encoding="utf-8")
+                for path, text in ((".cargo/config.toml", '[source.crates-io]\nreplace-with = "outside"\n[source.outside]\ndirectory = "outside"\n'), ("third_party/ALLOWLIST.md", listed), ("rust-toolchain.toml", HARNESS.parents[2].joinpath("rust-toolchain.toml").read_text(encoding="utf-8"))):
+                    root.joinpath(path).parent.mkdir(exist_ok=True)
+                    root.joinpath(path).write_text(text, encoding="utf-8")
+                Path(temp, "scripts").mkdir()
+                for script in ("check_allowlist.py", "log_text.py", "start_cargo.sh"):
+                    Path(temp, "scripts", script).write_bytes(START_CARGO.with_name(script).read_bytes())
+                env = ENV | {"RUNNER_TEMP": temp, "GITHUB_WORKSPACE": str(root), "CARGO_NET_OFFLINE": "true"}
+                subprocess.run(["bash", str(START_CARGO), "cargo", "generate-lockfile"], cwd=root, env=env, capture_output=True, check=True, timeout=60)
+                result = subprocess.run(["bash", "-eo", "pipefail", "-c", textwrap.dedent(step)], cwd=root, env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 1 if message else 0, result.stdout + result.stderr)
+                self.assertIn(message, result.stdout)
+
     def test_the_comparison_passes_only_the_published_files(self):
         """The step passes without any outside package and with an equal copy in vendor/, and fails on a difference, on one side alone, on a package with a hidden `.cargo-ok` file or one that is damaged, and when the download holds no package file."""
         step = HARNESS.read_text(encoding="utf-8").split("      - name: Compare vendor/ with the published packages\n        run: |\n")[1].split("      - name:")[0]
