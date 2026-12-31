@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. The fields of the fixed lines rest on the Proposed amendments pending PRD OQ-149, OQ-165 and OQ-169. Admits no dependency. No new security claim; in SEC 11.3.1 one stated limit is reworded, since the reply-withheld code of 0.1 says that the request may have been sent (PRD OQ-175, open).
+Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. The fields of the fixed lines rest on the Proposed amendments pending PRD OQ-149, OQ-165 and OQ-169. Admits no dependency. No new security claim; in SEC 11.3.1 one stated limit is reworded, since the reply-withheld code of 0.1 says that the request may have been sent (PRD OQ-175, open). Amended 2026-12-31 (see Amendment, sections 1 to 3 for Kexat 0.0.1; accepted by the CTO session, PRD PD-112, PD-186): these sections hold for 0.0.1 only, with three more calls; for 0.1 the ADR stays Proposed.
 
 ## Date
 
@@ -303,3 +303,46 @@ The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the 
 - ADR 0057 is rejected, or changes who checks the header lines or how the response is cut.
 - A call needs more than one frame for one reply.
 - F2/S-1 finds a crash or a hang that comes from the format rather than from a mistake in the code.
+
+## Amendment (2026-12-31): sections 1 to 3 for Kexat 0.0.1
+
+**Status of this amendment: Accepted** 2026-12-31 by the CTO session as an engineering matter (PRD PD-112, PD-186), for Kexat 0.0.1 only (ADR 0059, amendment of 2026-12-31). For 0.1 this ADR stays Proposed as a whole, and so do the amendments of other ADRs that it carries.
+
+**Context.** Kexat 0.0.1 needs a way for `kexat` to talk to `kexatd`. Section 4, on the courier, does not concern it. Sections 1 to 3 rest on open questions in two places, which this amendment settles for 0.0.1 alone.
+
+**Decision.** `kexat` and `kexatd` of 0.0.1 use sections 1 to 3 on `run/agent.sock`, with these additions.
+
+1. **Calls.** 0.0.1 has the hello, `create_secret`, `reveal` and three new ones. Any other kind is refused like an unknown one.
+
+   | Kind | Call | Request cap | Reply cap |
+   |---|---|---|---|
+   | `0x0060` | setup | 0 | 4 KiB |
+   | `0x0061` | list | 4 KiB | 128 KiB |
+   | `0x0062` | stop | 0 | 4 KiB |
+
+   The three numbers belong to 0.0.1. A later version may drop the calls, but it does not use the numbers for anything else.
+
+2. **Fields.** Text is UTF-8 without control characters; `kexatd` checks this after the decoder. A secret field is read straight into the secret buffer.
+
+   | Call | Direction | Tag | Field | Rule |
+   |---|---|---|---|---|
+   | `create_secret` | request | `0x0010` | name | Required, 1 to 256 bytes |
+   | `create_secret` | request | `0x0011` | username | Required, 0 to 256 bytes |
+   | `create_secret` | request | `0x0012` | value, secret | Required, 1 to 1,024 bytes |
+   | `create_secret` | reply | `0x0010` | item id | 16 bytes |
+   | `reveal` | request | `0x0010` | item id | Required, 16 bytes |
+   | `reveal` | reply | `0x0010` | value, secret | 1 to 1,024 bytes |
+   | list | request | `0x0010` | item id after which the list goes on | Optional, 16 bytes |
+   | list | reply | `0x0010` | item id | 16 bytes, up to 100 times |
+   | list | reply | `0x0011` | name | As often as the item id |
+   | list | reply | `0x0012` | username | As often as the item id |
+   | list | reply | `0x0013` | more | `u8`, 1 when the list goes on, else 0 |
+
+   Setup and stop have no field of their own. These field tables bind 0.0.1 only. The records that own `create_secret` and `reveal` in 0.1 set theirs.
+
+3. **Hello.** The whole hello has to arrive within 2 seconds, as section 3 says. For 0.0.1 this does not wait for PRD OQ-63. The only client kind is 1, and no session label is sent; `kexatd` refuses any other kind and a label. The build numbers of both programs have to be equal, otherwise the answer is `client_outdated`. That is stricter than a peer floor. There is no owner socket, so the rules on a second owner connection do not apply.
+4. **Fixed lines.** All eight fields are sent. The vault state is 1 before setup and 6 after it, and the other seven are 0, because 0.0.1 has no backup, no notice and no other state. So nothing here depends on PRD OQ-149, OQ-165 or OQ-169.
+
+**Security implications.** The frame, its caps and the order of its checks are those of sections 1 to 3; nothing is loosened. The decoder gets its corpus and its fuzz target with its code. No security claim is added.
+
+**Revisit conditions.** A version after 0.0.1 is to use one of the three new calls.
