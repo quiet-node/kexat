@@ -9,8 +9,11 @@
 use std::fs::{self, DirBuilder};
 use std::io::{Read, Write};
 use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::Duration;
 
 const KEXAT: &str = env!("CARGO_BIN_EXE_kexat");
 const MARK: &str = "made-up-5f0c2b9e";
@@ -81,7 +84,10 @@ impl Drop for Home {
 fn a_login_is_there_after_a_restart() {
     let home = Home::new("cli-whole");
     assert!(home.fails(18, &["list"], "").contains("`kexat setup`"));
-    assert_eq!(home.works(&["stop"], ""), "kexatd is not running.\n");
+    assert_eq!(
+        home.works(&["stop"], ""),
+        "There is no folder ~/kexat-demo. A kexatd that still used it ends by itself.\n"
+    );
     home.works(&["setup"], "");
     assert!(home.works(&["list"], "").contains("no logins yet"));
     home.works(&["add", "mail", "--username", "ana"], MARK);
@@ -97,6 +103,7 @@ fn a_login_is_there_after_a_restart() {
     assert!(home.works(&["start"], "").contains("already"));
 
     home.works(&["stop"], "");
+    assert!(!home.0.join("kexat-demo/run/agent.sock").exists());
     let commands: [&[&str]; 3] = [&["add", "x"], &["list"], &["get", "mail"]];
     for words in commands {
         assert_eq!(
@@ -142,17 +149,50 @@ fn a_setup_that_was_cut_off_can_be_repeated() {
     assert!(problem.contains("could not be started"), "{problem}");
     fs::write(home.folder().join("keep"), "").unwrap();
 
-    // The `kexatd` of a setup that was killed still runs.
-    for words in [["start"], ["list"]] {
-        assert!(
-            home.fails(18, &words, "").contains("`kexat setup`"),
-            "{words:?}"
-        );
+    let commands: [&[&str]; 4] = [&["list"], &["get", "mail"], &["add", "mail"], &["start"]];
+    let none_has_a_vault = || {
+        for words in commands {
+            let problem = home.fails(18, words, MARK);
+            assert!(problem.contains("`kexat setup`"), "{words:?}");
+        }
+    };
+    none_has_a_vault();
+    assert!(!home.folder().join("run").exists());
+    // The `kexatd` of a setup that was killed can still run. The next setup uses it.
+    let kexatd = Path::new(KEXAT).with_file_name("kexatd");
+    let mut left = home.command(&kexatd, &[]).spawn().unwrap();
+    while !home.folder().join("run/agent.sock").exists() {
+        assert!(left.try_wait().unwrap().is_none());
+        thread::sleep(Duration::from_millis(10));
     }
+    none_has_a_vault();
     home.works(&["setup"], "");
+    assert!(left.try_wait().unwrap().is_none());
     home.works(&["add", "mail"], MARK);
     assert_eq!(home.works(&["get", "mail"], ""), MARK);
     assert!(home.folder().join("keep").exists());
+    home.works(&["stop"], "");
+    assert!(left.wait().unwrap().success());
+}
+
+#[test]
+fn a_stop_and_a_start_can_follow_each_other_at_once() {
+    let home = Home::new("cli-again");
+    home.works(&["setup"], "");
+    home.works(&["add", "mail"], MARK);
+    for _ in 0..20 {
+        home.works(&["stop"], "");
+        home.works(&["start"], "");
+        assert_eq!(home.works(&["get", "mail"], ""), MARK);
+    }
+    // Here both run at the same time. A `kexatd` that ends never takes the socket of the next one.
+    for _ in 0..20 {
+        let mut stop = home.command(Path::new(KEXAT), &["stop"]).spawn().unwrap();
+        let _ = home.run(&["start"], "");
+        stop.wait().unwrap();
+        home.works(&["start"], "");
+        assert_eq!(home.works(&["get", "mail"], ""), MARK);
+    }
 }
 
 #[test]
@@ -174,7 +214,7 @@ fn a_damaged_vault_is_never_shown_as_missing() {
     let commands: [&[&str]; 4] = [&["start"], &["list"], &["add", "mail"], &["start"]];
     for words in commands {
         let problem = home.fails(18, words, MARK);
-        assert!(problem.contains("cannot be opened (reason 4") && problem.contains("are lost"));
+        assert!(problem.contains("could not be opened (reason 4") && problem.contains("are lost"));
     }
     assert!(
         home.fails(1, &["setup"], "")
@@ -386,6 +426,32 @@ fn an_api_key_is_saved_shown_and_replaced() {
 }
 
 #[test]
+fn stop_ends_a_kexatd_whose_socket_is_gone() {
+    let home = Home::new("cli-lost");
+    home.works(&["setup"], "");
+    fs::remove_dir_all(home.folder().join("run")).unwrap();
+    assert_eq!(home.works(&["stop"], ""), "kexatd has ended.\n");
+    assert_eq!(home.works(&["stop"], ""), "kexatd is not running.\n");
+}
+
+#[test]
+fn stop_does_not_guess_when_the_folder_is_gone() {
+    let home = Home::new("cli-no-folder");
+    home.works(&["setup"], "");
+    fs::remove_dir_all(home.folder()).unwrap();
+    assert!(!home.works(&["stop"], "").contains("not running"));
+}
+
+#[test]
+fn start_replaces_a_kexatd_whose_socket_is_gone() {
+    let home = Home::new("cli-again");
+    home.works(&["setup"], "");
+    home.works(&["add", "mail"], MARK);
+    fs::remove_file(home.folder().join("run/agent.sock")).unwrap();
+    assert_eq!(home.works(&["start"], ""), "kexatd is running.\n");
+}
+
+#[test]
 fn a_changed_login_keeps_its_earlier_versions() {
     let home = Home::new("cli-change");
     home.works(&["setup"], "");
@@ -433,6 +499,62 @@ fn a_changed_login_keeps_its_earlier_versions() {
         "{shown}"
     );
     assert_eq!(home.works(&["get", "mail"], ""), MARK);
+}
+
+#[test]
+fn a_command_waits_for_a_free_place() {
+    let home = Home::new("cli-places");
+    home.works(&["setup"], "");
+    let socket = home.folder().join("run/agent.sock");
+    // `kexatd` closes them after the time for the hello.
+    let _full: [_; 8] = std::array::from_fn(|_| UnixStream::connect(&socket).unwrap());
+    home.works(&["list"], "");
+}
+
+#[test]
+fn a_command_that_waits_for_a_password_holds_no_place() {
+    let home = Home::new("cli-prompts");
+    home.works(&["setup"], "");
+    let mut waiting: [_; 8] = std::array::from_fn(|number| {
+        home.command(Path::new(KEXAT), &["add", &format!("login-{number}")])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap()
+    });
+    thread::sleep(Duration::from_secs(1));
+    home.works(&["list"], "");
+    for child in &mut waiting {
+        let mut input = child.stdin.take().unwrap();
+        input.write_all(MARK.as_bytes()).unwrap();
+        drop(input);
+        assert!(child.wait().unwrap().success());
+    }
+    assert_eq!(home.works(&["list"], "").lines().count(), 8);
+}
+
+#[test]
+fn a_save_that_finds_no_room_is_known_not_to_have_happened() {
+    // A process that may not write files beyond 512 blocks gets the errors of a full disk.
+    const FULL: &str = "trap '' XFSZ; ulimit -f 512; exec \"$0\" start";
+    let home = Home::new("cli-full");
+    home.works(&["setup"], "");
+    home.works(&["stop"], "");
+    let started = home.command(Path::new("/bin/sh"), &["-c", FULL, KEXAT]);
+    assert!({ started }.status().unwrap().success());
+    let password = "x".repeat(1_024);
+    let mut saved = 0;
+    let problem = loop {
+        let output = home.run(&["add", &format!("login-{saved}")], &password);
+        if !output.status.success() {
+            break String::from_utf8(output.stderr).unwrap();
+        }
+        saved += 1;
+        assert!(saved < 1_000);
+    };
+    assert!(problem.contains("Nothing was saved"), "{problem}");
+    assert!(saved > 0);
+    assert_eq!(home.works(&["list"], "").lines().count(), saved);
 }
 
 #[test]

@@ -5,7 +5,7 @@
 use std::fs::{self, DirBuilder};
 use std::io::Read;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
@@ -59,9 +59,8 @@ impl Home {
     fn connect(&self) -> UnixStream {
         for _ in 0..200 {
             if let Ok(stream) = UnixStream::connect(self.socket()) {
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(20)))
-                    .unwrap();
+                // macOS refuses it once `kexatd` has closed the connection. No read waits then.
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
                 return stream;
             }
             thread::sleep(Duration::from_millis(50));
@@ -116,11 +115,27 @@ fn a_second_kexatd_ends_and_the_first_goes_on() {
 }
 
 #[test]
-fn deleting_the_run_folder_does_not_make_room_for_a_second_kexatd() {
-    let home = Home::new("lock");
-    let _first = home.start();
-    fs::remove_dir_all(home.folder().join(RUN_FOLDER)).unwrap();
-    assert_eq!(home.spawn().code(), Some(EXIT_RUNNING.into()));
+fn a_kexatd_that_nobody_can_reach_ends() {
+    let gone: [fn(&Home); 4] = [
+        |home| fs::remove_dir_all(home.folder()).unwrap(),
+        |home| fs::rename(home.folder(), home.0.join("moved")).unwrap(),
+        |home| fs::remove_dir_all(home.folder().join(RUN_FOLDER)).unwrap(),
+        |home| {
+            fs::remove_file(home.socket()).unwrap();
+            drop(UnixListener::bind(home.socket()).unwrap());
+        },
+    ];
+    for (case, lose) in gone.into_iter().enumerate() {
+        let home = Home::new(&format!("lost-{case}"));
+        let mut daemon = home.start();
+        lose(&home);
+        let ended = (0..200).any(|_| {
+            thread::sleep(Duration::from_millis(50));
+            daemon.0.try_wait().unwrap().is_some()
+        });
+        assert!(ended, "case {case}");
+        assert_eq!(daemon.code(), Some(0), "case {case}");
+    }
 }
 
 #[test]

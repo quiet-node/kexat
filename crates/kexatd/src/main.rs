@@ -18,7 +18,7 @@ use std::{env, fs, panic, process, thread};
 use kexat_ipc::{EXIT_FOLDER, EXIT_RUNNING, FOLDER};
 
 use crate::run_folder::{MOST_CONNECTIONS, RunFolder, StartError};
-use crate::vault::Held;
+use crate::vault::{Ended, Held};
 
 /// The exit code for every other reason not to start.
 const EXIT_OTHER: u8 = 1;
@@ -26,7 +26,7 @@ const EXIT_OTHER: u8 = 1;
 fn main() -> ExitCode {
     abort_on_panic();
     match start() {
-        Ok(never) => match never {},
+        Ok(()) => ExitCode::SUCCESS,
         Err(code) => ExitCode::from(code),
     }
 }
@@ -37,9 +37,9 @@ fn abort_on_panic() {
     panic::set_hook(Box::new(|_| process::abort()));
 }
 
-/// Opens the vault, serves it, and never returns once it does. The connection that asks for the end
-/// ends the process.
-fn start() -> Result<std::convert::Infallible, u8> {
+/// Opens the vault and serves it. It returns when nobody can reach the socket any more, with the vault
+/// closed. The connection that asks for the end ends the process itself.
+fn start() -> Result<(), u8> {
     // A memory image on the disk would hold the keys.
     kexat_sys::forbid_core_dumps().map_err(|_| EXIT_OTHER)?;
     let home = env::var_os("HOME").ok_or(EXIT_OTHER)?;
@@ -53,14 +53,16 @@ fn start() -> Result<std::convert::Infallible, u8> {
     })?;
     // First the socket, since this checks that the folder belongs to the user of this process. A
     // peer that connects now waits until the vault is open.
-    let listener = run_folder.listen().map_err(|_| EXIT_FOLDER)?;
+    let (listener, place) = run_folder.listen().map_err(|_| EXIT_FOLDER)?;
     let vault = Held::open(&folder);
     let (jobs, inbox) = sync_channel(MOST_CONNECTIONS);
     let accept = move || listener.accept_all(&jobs);
     thread::Builder::new()
         .spawn(accept)
         .map_err(|_| EXIT_OTHER)?;
-    vault::run(&folder, vault, &inbox);
+    if vault::run(&folder, vault, &inbox, &place) == Ended::Unreachable {
+        return Ok(());
+    }
     // The vault is closed. The connection that asked for it still sends its answer and then ends the
     // process. The lock is held until then.
     loop {

@@ -1,4 +1,4 @@
-use std::fs;
+use std::fs::{self, File, TryLockError};
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -30,4 +30,17 @@ pub fn private_folder(path: &Path) -> io::Result<u32> {
     } else {
         Err(io::ErrorKind::PermissionDenied.into())
     }
+}
+
+/// Takes the lock on the trial folder, which a `kexatd` holds as long as its process lives. It lasts
+/// until the returned file is closed. The lock is on the folder itself, so that nobody can get around
+/// it by deleting a file in it.
+///
+/// # Errors
+///
+/// [`TryLockError::WouldBlock`] if another process holds it, and the error of the system.
+pub fn lock_folder(folder: &Path) -> Result<File, TryLockError> {
+    let file = File::open(folder).map_err(TryLockError::Error)?;
+    file.try_lock()?;
+    Ok(file)
 }

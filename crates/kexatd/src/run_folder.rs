@@ -1,6 +1,6 @@
 //! The lock on the trial folder, the folder `run/` with the socket, and the thread that accepts connections.
 
-use std::fs::{self, DirBuilder, File, TryLockError};
+use std::fs::{self, DirBuilder, File, Metadata, TryLockError};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::os::unix::net::UnixListener;
@@ -10,7 +10,7 @@ use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 use std::{process, thread};
 
-use kexat_ipc::{RUN_FOLDER, SOCKET, private_folder};
+use kexat_ipc::{RUN_FOLDER, SOCKET, lock_folder, private_folder};
 
 use crate::connection::{End, serve};
 use crate::vault::Job;
@@ -45,20 +45,17 @@ pub(crate) struct RunFolder {
 }
 
 impl RunFolder {
-    /// Checks and locks the trial folder, and makes `run/` if it is missing. The lock is on the folder
-    /// itself, so that nobody can get around it by deleting a file in it.
+    /// Checks and locks the trial folder, and makes `run/` if it is missing.
     ///
     /// # Errors
     ///
     /// The reason not to start.
     pub(crate) fn open(folder: &Path) -> Result<Self, StartError> {
         let owner = private_folder(folder)?;
-        let lock = File::open(folder)?;
-        match lock.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => return Err(StartError::Running),
-            Err(TryLockError::Error(error)) => return Err(error.into()),
-        }
+        let lock = lock_folder(folder).map_err(|error| match error {
+            TryLockError::WouldBlock => StartError::Running,
+            TryLockError::Error(_) => StartError::Other,
+        })?;
         let path = folder.join(RUN_FOLDER);
         match DirBuilder::new().mode(0o700).create(&path) {
             Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error.into()),
@@ -81,7 +78,7 @@ impl RunFolder {
     ///
     /// The error of the system, and [`io::ErrorKind::PermissionDenied`] if the folder does not belong
     /// to the user of this process.
-    pub(crate) fn listen(&self) -> io::Result<Listener> {
+    pub(crate) fn listen(&self) -> io::Result<(Listener, Place)> {
         let path = self.path.join(SOCKET);
         match fs::remove_file(&path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
@@ -89,11 +86,41 @@ impl RunFolder {
         }
         let socket = UnixListener::bind(&path)?;
         // The system gives the new socket the user id of this process, which the peers have to share.
-        let user = fs::symlink_metadata(&path)?.uid();
+        let place = Place::of(path)?;
+        let user = place.found.uid();
         if user != self.owner {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        Ok(Listener { socket, user })
+        Ok((Listener { socket, user }, place))
+    }
+}
+
+/// The path of the socket, and what was found there after the start.
+pub(crate) struct Place {
+    path: PathBuf,
+    found: Metadata,
+}
+
+impl Place {
+    fn of(path: PathBuf) -> io::Result<Self> {
+        let found = fs::symlink_metadata(&path)?;
+        Ok(Self { path, found })
+    }
+
+    /// Whether a new connection still gets to this process. It does not once the socket or a folder
+    /// above it was deleted, moved or replaced.
+    pub(crate) fn is_ours(&self) -> bool {
+        let same = |now: Metadata| (now.dev(), now.ino()) == (self.found.dev(), self.found.ino());
+        fs::symlink_metadata(&self.path).is_ok_and(same)
+    }
+
+    /// Removes the socket, unless the path leads to another one by now. This process still holds the
+    /// lock on the folder, so no other `kexatd` can have its socket there.
+    pub(crate) fn remove(&self) {
+        if self.is_ours() {
+            // The next start replaces a socket that stays.
+            let _ = fs::remove_file(&self.path);
+        }
     }
 }
 

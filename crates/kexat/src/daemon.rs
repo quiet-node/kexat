@@ -1,27 +1,65 @@
 //! The start of `kexatd` in the background.
 
 use std::env;
+use std::fs::{self, TryLockError};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread;
-use std::time::Duration;
 
-use kexat_ipc::{Deadline, EXIT_FOLDER, EXIT_RUNNING, FRAME_TIME};
+use kexat_ipc::{Deadline, EXIT_FOLDER, EXIT_RUNNING, FRAME_TIME, RUN_FOLDER, SOCKET, lock_folder};
 
-use crate::client::Client;
+use crate::client::{Client, PAUSE};
 use crate::problem::Problem;
 
-/// The pause between two looks at a `kexatd` that is starting.
-const PAUSE: Duration = Duration::from_millis(50);
-
-/// Starts the `kexatd` that lies beside this program and waits until it answers. When it does not, its
-/// process is ended.
+/// Starts the `kexatd` that lies beside this program and waits until it answers. Another one that is
+/// ending holds the lock a moment longer, so this tries again for a while.
 ///
 /// # Errors
 ///
 /// The reason why it does not answer.
 pub(crate) fn start(home: &Path, folder: &Path) -> Result<Client, Problem> {
+    let deadline = Deadline::after(FRAME_TIME);
+    loop {
+        match start_once(home, folder) {
+            Err(Problem::Held) if deadline.left().is_ok() => thread::sleep(PAUSE),
+            other => return other,
+        }
+    }
+}
+
+/// Ends the `kexatd` that uses the trial folder, whether it answers or not. Returns whether there was
+/// one.
+///
+/// # Errors
+///
+/// The problem of the folder, and [`Problem::NotEnded`].
+pub(crate) fn stop(folder: &Path) -> Result<bool, Problem> {
+    let asked = match Client::connect(folder) {
+        Ok(client) => client.stop().is_ok(),
+        Err(problem @ (Problem::NoFolder | Problem::OpenFolder)) => return Err(problem),
+        Err(_) => false,
+    };
+    let mut was_there = asked;
+    let deadline = Deadline::after(FRAME_TIME);
+    loop {
+        // The lock tells the truth where the socket is gone or does not answer.
+        match lock_folder(folder) {
+            Ok(_) => return Ok(was_there),
+            Err(TryLockError::WouldBlock) if deadline.left().is_ok() => {}
+            Err(_) => return Err(Problem::NotEnded),
+        }
+        was_there = true;
+        if !asked {
+            // A `kexatd` whose socket is gone closes its vault and ends. It may be gone already.
+            let _ = fs::remove_file(folder.join(RUN_FOLDER).join(SOCKET));
+        }
+        thread::sleep(PAUSE);
+    }
+}
+
+/// Starts one process. When it does not answer, it is ended.
+fn start_once(home: &Path, folder: &Path) -> Result<Client, Problem> {
     let program = env::current_exe().and_then(|own| own.canonicalize());
     let program = program.map_err(|_| Problem::NotStarted)?;
     // A process group of its own keeps Ctrl-C and the end of the terminal away from it.

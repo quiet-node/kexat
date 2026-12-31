@@ -38,7 +38,7 @@ pub(crate) fn read(kind: RecordKind) -> Result<SecretBuf, Problem> {
 }
 
 /// Asks a question on the terminal, and goes on only if the next key is `y`. What was typed before the
-/// question is no answer to it.
+/// question is no answer to it. It waits without a limit, so no connection to `kexatd` may be open.
 ///
 /// # Errors
 ///

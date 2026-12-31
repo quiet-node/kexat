@@ -26,6 +26,12 @@ pub(crate) enum Problem {
     SetupFailed,
     /// There is no socket, or nobody listens on it.
     NotRunning,
+    /// `kexatd` closed each new connection without an answer.
+    Busy,
+    /// The connection ended before the answer.
+    Closed,
+    /// `kexatd` runs on after it was asked to end.
+    NotEnded,
     /// The program behind the socket has another user, broke the rules or took too long.
     NoAnswer,
     /// `kexat` and `kexatd` are of different builds.
@@ -43,7 +49,9 @@ pub(crate) enum Problem {
         /// The number that some reasons add.
         detail: u32,
     },
-    /// There is no trial folder, or no vault in it.
+    /// There is no trial folder.
+    NoFolder,
+    /// There is no vault in the trial folder.
     NoVault,
     /// No login has the name or the id.
     NotFound,
@@ -77,7 +85,11 @@ pub(crate) enum Problem {
     Rejected,
     /// The vault could not be read or written.
     Storage,
-    /// The output could not be written.
+    /// The login is not in the vault after a save that failed.
+    NotSaved,
+    /// A save failed, and the vault does not tell whether it happened.
+    SaveUnknown,
+    /// The command was carried out, but its output could not be written.
     Output,
 }
 
@@ -90,10 +102,17 @@ impl Problem {
             Self::BadHost => 13,
             Self::NotFound | Self::NoVersion => 3,
             Self::Several => 12,
-            Self::Held => 17,
-            Self::NoVault | Self::Degraded { .. } | Self::SetupFailed | Self::Storage => 18,
+            Self::Busy => 16,
+            Self::Held | Self::NotEnded => 17,
+            Self::NoFolder
+            | Self::NoVault
+            | Self::Degraded { .. }
+            | Self::SetupFailed
+            | Self::Storage
+            | Self::NotSaved
+            | Self::SaveUnknown => 18,
             Self::OtherBuild => 19,
-            Self::NotRunning | Self::NoAnswer => 20,
+            Self::NotRunning | Self::NoAnswer | Self::Closed => 20,
             Self::Changed => 25,
             Self::NoRandom => 30,
             Self::NoHome
@@ -120,7 +139,7 @@ impl fmt::Display for Problem {
             Self::NoHome => "The variable HOME does not name your home folder.",
             Self::System => "macOS refused a call that kexat needs, so it did nothing.",
             Self::OpenFolder => {
-                "Other users can enter the folder ~/kexat-demo, or it is a link. Run `chmod 700 ~/kexat-demo`."
+                "~/kexat-demo is not a folder that only you can enter. Look at it with `ls -ld ~/kexat-demo`. If it is a folder of yours, run `chmod 700 ~/kexat-demo`. If it is a link or a file, give it another name."
             }
             Self::VaultExists => {
                 "There is a vault in ~/kexat-demo already, so nothing was changed. To use it, run `kexat start`. To begin again, run `kexat stop`, delete the folder and run `kexat setup`. The logins in it are lost then."
@@ -130,20 +149,26 @@ impl fmt::Display for Problem {
                 "kexatd could not make the vault. Run `kexat setup` again. If it fails again, delete `data.new` in the folder ~/kexat-demo, a part of an earlier setup, and try once more."
             }
             Self::NotRunning => "kexatd is not running. Run `kexat start`.",
-            Self::NoAnswer => {
-                "kexatd did not answer as it should, so it is not known whether the command was carried out. Run `killall kexatd`, then `kexat start`."
+            Self::Busy => {
+                "kexatd is busy with other commands, so nothing was done. Wait until they have ended, then try again. If that does not help, run `kexat stop`, then `kexat start`."
+            }
+            Self::NotEnded => {
+                "kexatd does not end. Restart the Mac, which ends it. The vault stays as it is."
+            }
+            Self::NoAnswer | Self::Closed => {
+                "kexatd did not answer as it should, so it is not known whether the command was carried out. Run `kexat stop`, then `kexat start`, and look with `kexat list` before you repeat it."
             }
             Self::OtherBuild => {
-                "The running kexatd is of another build than kexat. Run `killall kexatd`, then `kexat start`."
+                "The running kexatd is of another build than kexat, so nothing was done. Run `kexat stop`, then `kexat start`."
             }
             Self::NotStarted => {
                 "kexatd could not be started. It has to lie in the same folder as kexat, and macOS must not block it: see System Settings, Privacy & Security."
             }
             Self::Held => {
-                "Another kexatd is starting or ending. Wait a moment, then try again."
+                "Another kexatd uses ~/kexat-demo but does not answer. Run `kexat stop`, then try again."
             }
             Self::FolderNotUsable => {
-                "kexatd cannot use the folder ~/kexat-demo. A part of it belongs to another user or is open to others, or the path of your home folder is longer than 77 bytes."
+                "kexatd cannot use the folder ~/kexat-demo. A part of it belongs to another user or is open to others, the disk is full, or the path of your home folder is longer than 77 bytes."
             }
             Self::Degraded {
                 reason: UNKNOWN_FORMAT,
@@ -157,7 +182,7 @@ impl fmt::Display for Problem {
             } => {
                 return write!(
                     f,
-                    "The vault in ~/kexat-demo cannot be opened (reason {reason}, detail {detail}). Nothing was changed. To begin again, run `kexat stop`, delete the folder and run `kexat setup`. The logins in it are lost then."
+                    "The vault in ~/kexat-demo could not be opened (reason {reason}, detail {detail}). Nothing was changed. First run `kexat stop`, then `kexat start`, or restart the Mac: the vault may be fine. Only if the same reason comes back, begin again: run `kexat stop`, delete the folder and run `kexat setup`. The logins in it are lost then."
                 );
             }
             Self::Degraded { reason, detail } => {
@@ -166,7 +191,7 @@ impl fmt::Display for Problem {
                     "The vault in ~/kexat-demo could not be opened (reason {reason}, detail {detail}). Nothing was changed, and the vault may be fine, so keep the folder. Run `kexat stop`, then `kexat start`. If that does not help, install Kexat again."
                 );
             }
-            Self::NoVault => "There is no vault yet. Run `kexat setup`.",
+            Self::NoFolder | Self::NoVault => "There is no vault yet. Run `kexat setup`.",
             Self::NotFound => {
                 "No login has this name or id. `kexat list` shows all of them, and `kexat list --deleted` the deleted ones."
             }
@@ -202,8 +227,16 @@ impl fmt::Display for Problem {
             Self::NotRead => "The password or API key could not be read. Nothing was saved.",
             Self::Cancelled => "Cancelled. Nothing was saved.",
             Self::Rejected => "kexatd refused the request. Nothing was changed.",
-            Self::Storage => "kexatd could not read or write the vault.",
-            Self::Output => "The output could not be written.",
+            Self::Storage => "kexatd could not read or write the vault. The disk may be full. Run `kexat stop`, then `kexat start`, and look with `kexat list` before you repeat a change.",
+            Self::NotSaved => {
+                "Nothing was saved, because kexatd could not write the vault. The disk may be full. Make room, then try again."
+            }
+            Self::SaveUnknown => {
+                "It is not known whether the login was saved. Run `kexat stop`, then `kexat start`, and look with `kexat list` before you save it again."
+            }
+            Self::Output => {
+                "The command was carried out, but its output could not be written. Look with `kexat list` before you repeat it."
+            }
         })
     }
 }
@@ -243,14 +276,19 @@ mod tests {
     fn a_vault_of_a_newer_build_is_not_to_be_deleted() {
         let text = |reason| Problem::Degraded { reason, detail: 0 }.to_string();
         assert!(text(10).contains("newer build") && !text(10).contains("delete"));
-        assert!(text(4).contains("reason 4") && text(4).contains("delete"));
+        assert!(text(4).contains("reason 4"));
     }
 
     #[test]
     fn a_vault_is_to_be_deleted_only_when_it_is_damaged() {
         let text = |reason| Problem::Degraded { reason, detail: 0 }.to_string();
         for reason in [DATA_MISSING, DAMAGED] {
-            assert!(text(reason).contains("delete"), "{reason}");
+            let text = text(reason);
+            let (first, last) = text
+                .split_once("Only if the same reason comes back")
+                .unwrap();
+            assert!(first.contains("`kexat start`") && !first.contains("delete"));
+            assert!(last.contains("delete"), "{reason}");
         }
         for reason in [1, 11, 12, 13, u16::MAX] {
             let text = text(reason);

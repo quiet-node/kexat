@@ -11,17 +11,17 @@ mod time;
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
-use std::fs::{self, DirBuilder};
+use std::fs::DirBuilder;
 use std::io::{self, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::{env, panic};
 
-use kexat_ipc::{Call, FOLDER, Kind, Reply, Row, Text, VAULT_FOLDER};
+use kexat_ipc::{Call, FOLDER, Kind, Reply, Row, Text};
 use kexat_types::{BorrowedSecret, ItemId, RecordKind, VersionNumber};
 
-use crate::client::Client;
+use crate::client::{Client, has_vault};
 use crate::problem::Problem;
 use kexat_sys::SecretBuf;
 
@@ -131,8 +131,6 @@ fn parse(words: Vec<OsString>) -> Result<Command, Problem> {
             Ok(Command::Restore(login.to_owned(), Some(version(number)?)))
         }
         ["add", "", ..] => Err(Problem::BadText),
-        // A misspelled option must not become a name.
-        ["add", name, ..] if name.starts_with('-') => Err(Problem::Usage),
         ["add", name, "--api-key"] => Ok(Command::AddApiKey(text(name)?)),
         ["add", name, ref options @ ..] => added(text(name)?, options),
         _ => Err(Problem::Usage),
@@ -150,7 +148,10 @@ fn added(name: Text, mut options: &[&str]) -> Result<Command, Problem> {
                 rest
             }
             ["--website", word, rest @ ..] if website.is_none() => {
-                website = Some(text(word).map_err(|_| Problem::BadHost)?);
+                website = Some(text(word).map_err(|problem| match problem {
+                    Problem::BadText => Problem::BadHost,
+                    problem => problem,
+                })?);
                 rest
             }
             ["--generate", rest @ ..] if !generate => {
@@ -169,8 +170,12 @@ fn added(name: Text, mut options: &[&str]) -> Result<Command, Problem> {
     })
 }
 
-/// Reads a name or a username.
+/// Reads a name or a username. An option that is misspelled, or that stands where a value is missing,
+/// must not become one.
 fn text(word: &str) -> Result<Text, Problem> {
+    if word.starts_with('-') {
+        return Err(Problem::Usage);
+    }
     Text::new(word.into()).map_err(|_| Problem::BadText)
 }
 
@@ -228,13 +233,14 @@ fn run(command: Command) -> Result<(), Problem> {
         Command::Delete(login) => delete(&folder, &login),
         Command::Versions(login) => versions(&folder, &login),
         Command::Restore(login, version) => restore(&folder, &login, version),
-        Command::Stop => match Client::connect(&folder) {
-            Err(Problem::NotRunning | Problem::NoVault) => say("kexatd is not running."),
-            client => {
-                client?.stop()?;
-                say("kexatd has ended.")
+        Command::Stop => say(match daemon::stop(&folder) {
+            Ok(true) => "kexatd has ended.",
+            Ok(false) => "kexatd is not running.",
+            Err(Problem::NoFolder) => {
+                "There is no folder ~/kexat-demo. A kexatd that still used it ends by itself."
             }
-        },
+            Err(problem) => return Err(problem),
+        }),
     }
 }
 
@@ -248,7 +254,7 @@ fn setup(home: &Path, folder: &Path) -> Result<(), Problem> {
         _ => {}
     }
     // Before `kexatd` starts, which would open the vault. `kexatd` refuses as well.
-    if fs::symlink_metadata(folder.join(VAULT_FOLDER)).is_ok() {
+    if has_vault(folder) {
         return Err(Problem::VaultExists);
     }
     let mut client = match Client::connect(folder) {
@@ -258,7 +264,7 @@ fn setup(home: &Path, folder: &Path) -> Result<(), Problem> {
     let made = client.exchange(Kind::Setup, &Call::Setup);
     made.map_err(|problem| match problem {
         // Another setup was faster.
-        Problem::Rejected | Problem::NoVault => Problem::VaultExists,
+        Problem::Rejected => Problem::VaultExists,
         Problem::Storage => Problem::SetupFailed,
         problem => problem,
     })?;
@@ -267,8 +273,7 @@ fn setup(home: &Path, folder: &Path) -> Result<(), Problem> {
     )
 }
 
-/// Starts `kexatd` if it is not running, and requires that it has a vault. Without one `kexatd` goes
-/// on, and a setup uses it.
+/// Starts `kexatd` if it is not running, and requires that there is a vault.
 fn start(home: &Path, folder: &Path) -> Result<(), Problem> {
     match Client::with_vault(folder) {
         Ok(_) => return say("kexatd is running already."),
@@ -286,9 +291,11 @@ fn add(
     [name, username, website]: [&Text; 3],
     generate: bool,
 ) -> Result<(), Problem> {
-    // First, so that nobody types a password for a `kexatd` that is not there.
-    let mut client = Client::with_vault(folder)?;
+    // First, so that nobody types a password for a `kexatd` that is not there. The connection ends
+    // before the prompt, which has no time limit, because `kexatd` serves only a few at once.
+    let before = Client::with_vault(folder)?.logins(false)?;
     let value = new_value(kind, generate)?;
+    let mut client = Client::with_vault(folder)?;
     let call = Call::Create {
         kind,
         name,
@@ -296,14 +303,45 @@ fn add(
         website,
         value: value.as_ref().map(borrowed),
     };
-    let Reply::Created { id, .. } = client.exchange(Kind::Create, &call)? else {
-        return Err(Problem::NoAnswer);
+    let id = match client.exchange(Kind::Create, &call) {
+        Ok(Reply::Created { id, .. }) => id,
+        Err(
+            problem @ (Problem::Rejected | Problem::NoVault | Problem::BadHost | Problem::NoRandom),
+        ) => {
+            return Err(problem);
+        }
+        // The save can have happened all the same.
+        _ => saved_since(folder, &before, kind, name, username)?,
     };
     let id = hex(id);
     say(&format!(
         "Saved with the id {id}. `kexat get {id}` shows the {} for a check.",
         password::word(kind)
     ))
+}
+
+/// Finds the login that was saved with this kind, name and username after `before` was read.
+fn saved_since(
+    folder: &Path,
+    before: &[Row],
+    kind: RecordKind,
+    name: &Text,
+    username: &Text,
+) -> Result<ItemId, Problem> {
+    let now = Client::with_vault(folder).and_then(|mut client| client.logins(false));
+    let mut now = now.map_err(|_| Problem::SaveUnknown)?;
+    now.retain(|row| {
+        row.kind == kind
+            && row.name.as_str() == name.as_str()
+            && row.username.as_str() == username.as_str()
+            && before.iter().all(|old| old.id != row.id)
+    });
+    match now.as_slice() {
+        [] => Err(Problem::NotSaved),
+        [row] => Ok(row.id),
+        // Another command saved the same login at the same time.
+        _ => Err(Problem::SaveUnknown),
+    }
 }
 
 /// Asks for a password or an API key, unless the vault shall make the password.
@@ -362,8 +400,7 @@ fn edit(
 
 /// Replaces the password of a login or an API key.
 fn set_value(folder: &Path, login: &str, generate: bool) -> Result<(), Problem> {
-    let mut client = Client::with_vault(folder)?;
-    let row = find(client.logins(false)?, login)?;
+    let row = find(Client::with_vault(folder)?.logins(false)?, login)?;
     if row.kind == RecordKind::ApiKey && generate {
         return Err(Problem::NoLogin);
     }
@@ -380,20 +417,19 @@ fn set_value(folder: &Path, login: &str, generate: bool) -> Result<(), Problem> 
         expected: row.version,
         value: value.as_ref().map(borrowed),
     };
-    let version = client.change(Kind::SetValue, &call)?;
+    let version = Client::with_vault(folder)?.change(Kind::SetValue, &call)?;
     say(&format!("Saved as version {}.", version.get()))
 }
 
 /// Deletes a login. It can be brought back.
 fn delete(folder: &Path, login: &str) -> Result<(), Problem> {
-    let mut client = Client::with_vault(folder)?;
-    let row = find(client.logins(false)?, login)?;
+    let row = find(Client::with_vault(folder)?.logins(false)?, login)?;
     password::confirm(&format!("Delete {}?", title(&row)))?;
     let call = Call::Delete {
         id: row.id,
         expected: row.version,
     };
-    client.change(Kind::Delete, &call)?;
+    Client::with_vault(folder)?.change(Kind::Delete, &call)?;
     say(&format!(
         "Deleted. `kexat restore {}` brings it back.",
         hex(row.id)
@@ -423,11 +459,13 @@ fn versions(folder: &Path, login: &str) -> Result<(), Problem> {
 /// Makes a copy of a version the current one. Without a number it brings a deleted login back as it
 /// was.
 fn restore(folder: &Path, login: &str, version: Option<VersionNumber>) -> Result<(), Problem> {
-    let mut client = Client::with_vault(folder)?;
-    let (row, deleted) = if version.is_some() {
-        find_all(&mut client, login)?
-    } else {
-        (find(client.logins(true)?, login)?, true)
+    let (row, deleted) = {
+        let mut client = Client::with_vault(folder)?;
+        if version.is_some() {
+            find_all(&mut client, login)?
+        } else {
+            (find(client.logins(true)?, login)?, true)
+        }
     };
     let number = version.unwrap_or(row.version);
     if !deleted {
@@ -443,7 +481,7 @@ fn restore(folder: &Path, login: &str, version: Option<VersionNumber>) -> Result
         expected: row.version,
         number,
     };
-    let current = client.change(Kind::Restore, &call);
+    let current = Client::with_vault(folder)?.change(Kind::Restore, &call);
     let current = current.map_err(|problem| no_version(problem, version))?;
     say(&format!(
         "Version {}, a copy of version {}, is the current one now.",
@@ -647,7 +685,7 @@ mod tests {
         };
         assert_eq!(read(&["set-value", "mail"]), set(false));
         assert_eq!(read(&["set-value", "mail", "--generate"]), set(true));
-        let refused: [&[&str]; 25] = [
+        let refused: [&[&str]; 29] = [
             &[],
             &["help"],
             &["setup", "x"],
@@ -657,8 +695,11 @@ mod tests {
             &["add", "mail", "made-up"],
             &["add", "mail", "--username"],
             &["add", "mail", "--username", "ana", "x"],
+            &["add", "mail", "--username", "--generate"],
+            &["add", "mail", "--username", "-u"],
             &["add", "mail", "--username", "ana", "--username", "ben"],
             &["add", "mail", "--website"],
+            &["add", "mail", "--website", "--generate"],
             &["add", "mail", "--website", "a", "--website", "b"],
             &["add", "mail", "--generate", "--generate"],
             &["add", "mail", "--api-key", "--generate"],
@@ -666,6 +707,7 @@ mod tests {
             &["set-value", "mail", "--api-key"],
             &["edit", "mail"],
             &["edit", "mail", "--name"],
+            &["edit", "mail", "--username", "--name"],
             &["edit", "mail", "--name", "a", "--name", "b"],
             &["set-value", "mail", "made-up"],
             &["delete"],

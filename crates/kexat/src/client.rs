@@ -1,17 +1,28 @@
 //! The connection to `kexatd`.
 
+use std::fs;
 use std::io::{self, Read};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::thread;
+use std::time::Duration;
 
 use kexat_ipc::{
     BUILD, Call, Deadline, FRAME_TIME, FrameError, Kind, RUN_FOLDER, Refusal, Reply, Row, SOCKET,
-    TimedStream, VaultState, Version, private_folder, read_reply, write_call,
+    TimedStream, VAULT_FOLDER, VaultState, Version, private_folder, read_reply, write_call,
 };
 use kexat_sys::SecretBuf;
 use kexat_types::{ItemId, VersionNumber};
 
 use crate::problem::Problem;
+
+/// The pause between two tries.
+pub(crate) const PAUSE: Duration = Duration::from_millis(50);
+
+/// Whether there is a vault in the trial folder, whole or damaged.
+pub(crate) fn has_vault(folder: &Path) -> bool {
+    fs::symlink_metadata(folder.join(VAULT_FOLDER)).is_ok()
+}
 
 /// A connection after its hello.
 #[derive(Debug)]
@@ -23,21 +34,33 @@ pub(crate) struct Client {
 }
 
 impl Client {
-    /// Connects to the `kexatd` of the trial folder and exchanges the hello.
+    /// Connects to the `kexatd` of the trial folder and exchanges the hello. A `kexatd` that serves as
+    /// many connections as it can, or that is ending, closes a new one without an answer. Nothing was
+    /// carried out then, so this tries again for a while.
     ///
     /// # Errors
     ///
-    /// [`Problem::NoVault`] if the trial folder is missing, [`Problem::NotRunning`] if nobody listens,
-    /// and the problem of the folder or of the hello.
+    /// [`Problem::NoFolder`] if the trial folder is missing, [`Problem::NotRunning`] if nobody listens,
+    /// [`Problem::Busy`] if no try got an answer, and the problem of the folder or of the hello.
     pub(crate) fn connect(folder: &Path) -> Result<Self, Problem> {
+        let deadline = Deadline::after(FRAME_TIME);
+        loop {
+            match Self::connect_once(folder) {
+                Err(Problem::Busy) if deadline.left().is_ok() => thread::sleep(PAUSE),
+                other => return other,
+            }
+        }
+    }
+
+    fn connect_once(folder: &Path) -> Result<Self, Problem> {
         let owner = private_folder(folder).map_err(|error| match error.kind() {
-            io::ErrorKind::NotFound => Problem::NoVault,
+            io::ErrorKind::NotFound => Problem::NoFolder,
             _ => Problem::OpenFolder,
         })?;
         let path = folder.join(RUN_FOLDER).join(SOCKET);
         let stream = UnixStream::connect(path).map_err(|_| Problem::NotRunning)?;
-        // The check comes before the first byte. An error counts as a stranger.
-        if !kexat_sys::peer_uid(&stream).is_ok_and(|peer| peer == owner) {
+        // The check comes before the first byte. It fails when the other side has closed already.
+        if kexat_sys::peer_uid(&stream).map_err(|_| Problem::Busy)? != owner {
             return Err(Problem::NoAnswer);
         }
         let mut client = Self {
@@ -45,16 +68,18 @@ impl Client {
             op_id: 0,
             state: VaultState::Uninitialized,
         };
-        match client.exchange(Kind::Hello, &Call::Hello { build: BUILD })? {
-            Reply::Hello {
+        match client.exchange(Kind::Hello, &Call::Hello { build: BUILD }) {
+            Ok(Reply::Hello {
                 build: BUILD,
                 state,
-            } => {
+            }) => {
                 client.state = state;
                 Ok(client)
             }
-            Reply::Hello { .. } => Err(Problem::OtherBuild),
-            _ => Err(Problem::NoAnswer),
+            Ok(Reply::Hello { .. }) => Err(Problem::OtherBuild),
+            Err(Problem::Closed) => Err(Problem::Busy),
+            Err(problem) => Err(problem),
+            Ok(_) => Err(Problem::NoAnswer),
         }
     }
 
@@ -62,9 +87,13 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// As [`Client::connect`] and [`Client::require_vault`].
+    /// As [`Client::connect`] and [`Client::require_vault`]. Without a `kexatd` the folder tells whether
+    /// there is a vault, since the next step of the owner is a setup then, not a start.
     pub(crate) fn with_vault(folder: &Path) -> Result<Self, Problem> {
-        Self::connect(folder)?.require_vault()
+        match Self::connect(folder) {
+            Err(Problem::NotRunning) if !has_vault(folder) => Err(Problem::NoVault),
+            client => client?.require_vault(),
+        }
     }
 
     /// Requires that the vault was open at the hello.
@@ -86,7 +115,15 @@ impl Client {
         // A `kexatd` that refuses and closes can end the writing early. Its answer says why.
         let _ = write_call(&mut self.limited(), self.op_id, call);
         let reply = read_reply(&mut self.limited(), self.op_id, kind);
-        match reply.map_err(|_: FrameError| Problem::NoAnswer)? {
+        let reply = reply.map_err(|error| match error {
+            FrameError::Stream(
+                io::ErrorKind::UnexpectedEof
+                | io::ErrorKind::ConnectionReset
+                | io::ErrorKind::BrokenPipe,
+            ) => Problem::Closed,
+            _ => Problem::NoAnswer,
+        });
+        match reply? {
             Reply::Refused(refusal) => Err(match refusal {
                 Refusal::ClientOutdated => Problem::OtherBuild,
                 Refusal::InvalidRequest => Problem::Rejected,

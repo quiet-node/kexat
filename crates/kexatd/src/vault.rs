@@ -2,12 +2,15 @@
 
 use std::mem;
 use std::path::Path;
-use std::sync::mpsc::{Receiver, SyncSender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
+use std::time::Duration;
 
 use kexat_core::{New, Value, Vault, VaultError};
 use kexat_ipc::{MOST_ROWS, Refusal, Row, Text, VaultState, Version};
 use kexat_sys::SecretBuf;
 use kexat_types::{ItemId, VersionNumber};
+
+use crate::run_folder::Place;
 
 /// What a connection asks the vault for.
 pub(crate) enum Task {
@@ -131,6 +134,14 @@ impl Held {
         }
     }
 
+    /// Closes the vault, if it is open. The database refuses to close cleanly when it is damaged or the
+    /// disk is full. The keys leave the memory all the same, and each save was complete before its answer.
+    fn close(&mut self) {
+        if let Self::Open(vault) = mem::replace(self, Self::Missing) {
+            let _ = vault.close();
+        }
+    }
+
     fn state(&self) -> VaultState {
         match self {
             Self::Missing => VaultState::Uninitialized,
@@ -143,17 +154,41 @@ impl Held {
     }
 }
 
-/// Does the jobs one after the other, and returns when one asked for the end. The vault is closed by
-/// then.
-pub(crate) fn run(folder: &Path, mut held: Held, jobs: &Receiver<Job>) {
-    for Job { task, reply } in jobs {
+/// The time without a job after which `kexatd` looks whether it can still be reached.
+const LOOK: Duration = Duration::from_secs(1);
+
+/// Why the vault was closed.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Ended {
+    /// A job asked for it.
+    Asked,
+    /// Nobody can reach `kexatd` any more.
+    Unreachable,
+}
+
+/// Does the jobs one after the other, until one asks for the end or the socket is gone. The vault is
+/// closed by then: no command could close it later.
+pub(crate) fn run(folder: &Path, mut held: Held, jobs: &Receiver<Job>, place: &Place) -> Ended {
+    loop {
+        let Job { task, reply } = match jobs.recv_timeout(LOOK) {
+            Ok(job) => job,
+            Err(RecvTimeoutError::Timeout) if place.is_ours() => continue,
+            Err(_) => {
+                held.close();
+                return Ended::Unreachable;
+            }
+        };
         let stop = matches!(task, Task::Stop);
         let outcome = work(folder, &mut held, task);
         let outcome = outcome.unwrap_or_else(|error| Outcome::Refused(refusal(error)));
+        if stop {
+            // Before the answer, since the process can end right after it.
+            place.remove();
+        }
         // A connection that is gone has no use for its answer.
         let _ = reply.send((held.state(), outcome));
         if stop {
-            return;
+            return Ended::Asked;
         }
     }
 }
@@ -162,10 +197,10 @@ pub(crate) fn run(folder: &Path, mut held: Held, jobs: &Receiver<Job>) {
 fn work(folder: &Path, held: &mut Held, task: Task) -> Result<Outcome, VaultError> {
     match (task, held) {
         (Task::State, _) => Ok(Outcome::Done),
-        (Task::Stop, held) => match mem::replace(held, Held::Missing) {
-            Held::Open(vault) => vault.close().map(|()| Outcome::Done),
-            _ => Ok(Outcome::Done),
-        },
+        (Task::Stop, held) => {
+            held.close();
+            Ok(Outcome::Done)
+        }
         (Task::Setup, Held::Open(_)) => Err(VaultError::Exists),
         (Task::Setup, held) if matches!(held, Held::Missing) => {
             let made = Vault::create(folder);
