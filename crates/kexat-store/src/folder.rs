@@ -216,6 +216,8 @@ where
     // The first read has made it, if it was not there.
     let log_path = generation.join(LOG);
     let log = private(&log_path, PrivateKind::File)?;
+    // The last step, because a refused vault stays as it is. It also removes what SQLite did not read
+    // behind a damaged page of the log.
     store.empty_log();
     Ok(OpenVault {
         store,
