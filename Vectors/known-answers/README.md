@@ -4,7 +4,7 @@
 
 No test of a package reads `rfc-8439.json`, `hchacha20-through-aead.json`, the files of `cavp/` or the two files for HMAC and HKDF yet. Until the known-answer test of the cryptography packages does (#613), they show nothing about these packages.
 
-TESTING_STRATEGY 6.10 asks for published vectors of every primitive of ADR 0045. These files cover XChaCha20-Poly1305, ChaCha20-Poly1305, SHA-256, HMAC-SHA-256 and HKDF-SHA-256 only. Still missing are the vectors of RFC 9180 (HPKE), RFC 8032 (Ed25519) and RFC 7748 (X25519), so 6.10 is not met.
+TESTING_STRATEGY 6.10 asks for published vectors of every primitive of ADR 0045. These files cover XChaCha20-Poly1305, ChaCha20-Poly1305, SHA-256, HMAC-SHA-256 and HKDF-SHA-256 only. Still missing are the vectors of RFC 9180 (HPKE), RFC 8032 (Ed25519) and RFC 7748 (X25519), and published ones for the verification of ECDSA P-256, so 6.10 is not met.
 
 For each seal input in `value-seal.json`, `kval-wrap.json` and `canary-item.json` of `Vectors/0.1/`, `seals.json` gives:
 
