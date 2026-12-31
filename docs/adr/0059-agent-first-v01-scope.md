@@ -10,6 +10,8 @@ Amended 2026-12-29 (see the amendment "building starts before some experiments, 
 
 Amended 2026-12-30 (PRD PD-177, accepted by the maintainers): the amendment on the new times for the 0.1 rows says when the rows that it lists are met in 0.1. It is read ahead of anything in this section that says otherwise.
 
+Amended 2026-12-31 (see the amendment "what a restore names as lost"; accepted by the maintainers): item 21 promises the names of the records only for change files that the restore can read.
+
 ## Date
 
 2026-12-21
@@ -2015,3 +2017,13 @@ Two amendments of 2026-12-22 are accepted by the owner's decisions of 2026-12-30
 Points of the same subject that keep their own question: the kind as a field that an agent can read (PRD OQ-157; its closed list is now `api_key` and `login`), the username of a login (PRD OQ-160) and the other points on the import (PRD OQ-143): SSH keys, passkeys and unknown types, the host and header of an API key, and what an agent learns from an import row.
 
 **Security implications.** The other limits that the two amendments state stay in force. No guard is loosened and no security claim is added.
+
+## Amendment (2026-12-31): what a restore names as lost
+
+Accepted by the maintainers on 2026-12-31, with the ADR 0015 amendment of 2026-12-30 on how a restore applies change deltas.
+
+**Context.** Item 21 says that a restore stops at the first gap in the chain of change deltas and names the records whose latest changes are lost. A restore can read the names of the records only in a file that it may open. A damaged file is not opened (ADR 0013), and a missing file is not there.
+
+**Decision.** The sentence of item 21 is read as follows. The restore names the records of a change delta that passed its checks, or failed only the one on the canary, and that the restored log does not hold. Of a damaged file it names the file and its date. Point 7 of the ADR 0015 amendment has the full rule and its limits. PRD AC-89 and SEC 11.3 say the same.
+
+**Security implications.** The sentence promises less than before, no security claim is added and no guard is loosened.
