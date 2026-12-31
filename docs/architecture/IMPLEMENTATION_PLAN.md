@@ -490,7 +490,7 @@ A further exception to what the paragraph above says of the rows of sections 2.3
 | SA/S-2 | Not gating 0.1 (work cut or later) | Item 18: parser helper |
 | TM/SP-28 | Not gating 0.1 (work cut or later) | Item 18: parser helper |
 | SA/S-1 | Gates 0.2 only | Item 18: logout lock |
-| F5/SP-11 design pass | Gates 0.1 before `kexat-crypto` and before product code that writes or reads a format it reviews (PRD PD-174); for 0.1 (PRD PD-144): keeps its ID and covers its inputs without slot D and the approval statement, which come back before 0.2; the form of the layouts it judges and the vectors it gets: ADR 0042, amendment of 2026-12-30 | Item 18 |
+| F5/SP-11 design pass | Gates 0.1 before `kexat-crypto` and before product code that writes or reads a format it reviews (PRD PD-174; not for the code of the layouts that PRD PD-186 names); for 0.1 (PRD PD-144): keeps its ID and covers its inputs without slot D and the approval statement, which come back before 0.2; the form of the layouts it judges and the vectors it gets: ADR 0042, amendment of 2026-12-30 | Item 18 |
 | F1/SP-4 | Gates 0.2 only | Item 18: marked host |
 | F1/SP-6 | Gates 0.2 only | Item 18: marked host |
 | TM/SP-26 | Gates 0.2 only, with SA/S-19 as its 0.1 gate (ADR 0059 amendment of 2026-12-22, PRD PD-144) | Derived, not named in item 18: storage rollback and hints; ruled with OQ-129 |
