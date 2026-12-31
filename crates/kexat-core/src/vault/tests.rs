@@ -1,4 +1,12 @@
-use std::{env, fs, path::PathBuf, process};
+use std::{
+    collections::BTreeSet,
+    env, fs,
+    io::{self, BufRead, BufReader, Write},
+    path::{Path, PathBuf},
+    process::{self, Command, Stdio},
+    thread,
+    time::Duration,
+};
 
 use super::*;
 
@@ -342,4 +350,62 @@ fn a_generated_password_is_saved_and_a_new_one_replaces_it() {
 fn a_vault_can_go_to_another_thread() {
     fn send<T: Send>() {}
     send::<Vault>();
+}
+
+/// The folder of the vault that [`child_saves_until_it_is_killed`] fills.
+const CHILD_FOLDER: &str = "KEXAT_TEST_SAVE_FOLDER";
+
+/// The work of the child: it says so after each saved record. In a normal run of the tests it does
+/// nothing.
+#[test]
+fn child_saves_until_it_is_killed() {
+    let Some(folder) = env::var_os(CHILD_FOLDER) else {
+        return;
+    };
+    let mut vault = Vault::open(Path::new(&folder)).unwrap();
+    let mut out = io::stdout().lock();
+    // The end of the numbers stops a child whose parent is gone.
+    for number in 0..5000 {
+        add(&mut vault, &format!("record-{number}"), "", MARKER).unwrap();
+        writeln!(out, "\nsaved record-{number}").unwrap();
+    }
+}
+
+/// It shows what a killed process leaves, not what a Mac without power leaves.
+#[test]
+fn a_process_killed_while_it_saves_loses_no_saved_record() {
+    for round in 0..20_u64 {
+        let place = Place::new(&format!("killed-{round}"));
+        Vault::create(&place.0).unwrap().close().unwrap();
+        let mut child = Command::new(env::current_exe().unwrap())
+            .args(["--exact", "vault::tests::child_saves_until_it_is_killed"])
+            .env(CHILD_FOLDER, &place.0)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap())
+            .lines()
+            .map_while(Result::ok)
+            .filter_map(|line| line.strip_prefix("saved ").map(str::to_owned));
+        let mut saved: BTreeSet<String> = lines.by_ref().take(3).collect();
+        // Another moment of a save in each round.
+        thread::sleep(Duration::from_micros(round * 150));
+        child.kill().unwrap();
+        assert!(!child.wait().unwrap().success());
+        saved.extend(lines);
+        assert!(saved.len() >= 3);
+
+        let mut vault = Vault::open(&place.0).unwrap();
+        let (rows, more) = vault.list(None, 10_000, false).unwrap();
+        assert!(!more);
+        for row in &rows {
+            assert_eq!(value(&vault, row.id, None).unwrap(), MARKER);
+        }
+        let found: BTreeSet<String> = rows.into_iter().map(|row| row.name).collect();
+        assert!(found.is_superset(&saved));
+        // The last save may have ended before the child could say so.
+        assert!(found.len() <= saved.len() + 1);
+        add(&mut vault, "made-up name", "", MARKER).unwrap();
+    }
 }

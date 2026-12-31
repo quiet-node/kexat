@@ -251,6 +251,28 @@ fn a_failed_change_leaves_nothing() {
     assert_eq!(saved(&database).unwrap(), ["first", "third"]);
 }
 
+/// Only one process opens a vault, so no write waits for another one in normal use.
+#[test]
+fn a_write_beside_an_open_one_is_refused() {
+    let place = Place::new("two-writers");
+    let mut first = place.create();
+    save(&mut first, "first");
+    let mut second = place.open().unwrap();
+    first
+        .write(|db| {
+            db.execute("INSERT INTO made_up VALUES ('second')", ())
+                .map_err(|e| failure(&e))?;
+            let refused = second.write(|_| Ok(()));
+            assert_eq!(refused, Err(StoreError::Storage));
+            assert_eq!(saved(&second).unwrap(), ["first"]);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(saved(&second).unwrap(), ["first", "second"]);
+    save(&mut second, "third");
+    assert_eq!(saved(&first).unwrap(), ["first", "second", "third"]);
+}
+
 #[test]
 fn no_file_holds_a_value_in_the_clear() {
     let place = Place::new("clear");

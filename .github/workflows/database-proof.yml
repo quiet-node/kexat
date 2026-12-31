@@ -52,3 +52,22 @@ jobs:
       - name: Run the tests
         if: ${{ !cancelled() }}
         run: bash .github/scripts/start_cargo.sh cargo test --locked --no-fail-fast -p kexat-core -p kexat-store -p kexat-sys
+      - name: Search the system log for lines of SQLCipher
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: |
+          # The tests open new databases, existing ones and some with a wrong key. The copy of logger proves that the search sees a program with such a name.
+          cp /usr/bin/logger "$RUNNER_TEMP/kexat_probe"
+          "$RUNNER_TEMP/kexat_probe" made-up-probe
+          sleep 10
+          log show --last 30m --info --debug --style compact --predicate 'process BEGINSWITH "kexat_" OR process BEGINSWITH "failed_start" OR process BEGINSWITH "private_file" OR process BEGINSWITH "saved_login"' > "$RUNNER_TEMP/log"
+          wc -l "$RUNNER_TEMP/log"
+          cut -c1-300 "$RUNNER_TEMP/log" | head -100
+          grep -c made-up-probe "$RUNNER_TEMP/log"
+          if grep -E '(ERROR|WARN|INFO|DEBUG|TRACE|ANY) (NONE|CORE|MEMORY|MUTEX|PROVIDER|ANY) ' "$RUNNER_TEMP/log"; then exit 1; fi
+  macos:
+    needs: linux
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      CARGO_NET_OFFLINE: true
+    steps: *steps
