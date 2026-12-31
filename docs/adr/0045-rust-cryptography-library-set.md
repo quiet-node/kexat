@@ -974,7 +974,7 @@ The table is for `aarch64-apple-darwin`. "Key or secret" is the mark of item 6 o
 
 **Evidence.**
 
-- VERIFIED 2026-12-31 on the runners `ubuntu-24.04` and `macos-26`, on a branch that is not merged: 90 forbidden and 9 allowed programs, none not as expected, and the libraries of Kexat on `main` with no refused use.
+- VERIFIED 2026-12-31 on a branch that is not merged: 90 forbidden and 9 allowed programs, each judged as it should be, and the libraries of Kexat on `main` with no refused use (run 52974770219, `ubuntu-24.04`). The version before it, with 88 forbidden programs and without the record of a use of an own function of C, gave the same result on `ubuntu-24.04` and `macos-26` (run 52973316073).
 - VERIFIED 2026-12-31: before that run, a fresh reviewer who had not written the check looked for ways around it and found eleven. Ten are closed, each with a test, and the eleventh is the `Box<dyn Any>` above. More ways through built-up generic code can exist: UNVERIFIED.
 
 **Consequences and accepted compromises.** A new use of a listed package needs two pull requests, the list first, because `.github/` is a rules path. A harmless call can be refused because the check does not know it. It is then taught to the check when it runs no code of a package, and otherwise it needs a row.
