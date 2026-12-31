@@ -31,8 +31,10 @@ WITH_VALUE = {"--crate-name", "--crate-type", "--out-dir", "--extern", "--cap-li
 # What Cargo adds on its own, and what it takes from the manifests, the release profile and the build scripts. A --cfg is checked apart from these.
 ALLOWED = re.compile(
     r"--(crate-name|crate-type|out-dir|extern|cap-lints|check-cfg) .+|--(edition|error-format|json|emit|allow|warn|force-warn|deny|forbid)=.+|--test|-[Ll] .+"
-    r"|-C (opt-level=3|debug-assertions=off|overflow-checks=off|embed-bitcode=no|strip=debuginfo|prefer-dynamic|(metadata|extra-filename)=-?[0-9a-f]{16})"
+    r"|-C (opt-level=3|panic=abort|codegen-units=1|debug-assertions=off|overflow-checks=off|embed-bitcode=no|strip=debuginfo|prefer-dynamic|(metadata|extra-filename)=-?[0-9a-f]{16})"
 )
+# The settings of `[profile.release]` that a command shows. The two others, debug assertions and overflow checks, show only when they are on, which ALLOWED refuses.
+SETTINGS = ("opt-level=3", "panic=abort", "codegen-units=1")
 FEATURE = re.compile(r'--cfg feature="([A-Za-z0-9_.+-]+)"')
 # A setting of Cargo for the compiler reaches every package, so any command may hold this one. Those for sha1 must.
 SOFT_SHA1 = '--cfg sha1_backend="soft"'
@@ -131,7 +133,7 @@ def refused(commands):
     programs = in_programs(commands)
     if not programs:
         raise CheckError("no command builds a program")
-    return bad + [f"{command.name()}: its code goes into a program, and it is built without opt-level=3" for command in programs if "-C opt-level=3" not in command.options]
+    return bad + [f"{command.name()}: its code goes into a program, and it is built without {setting}" for command in programs for setting in SETTINGS if f"-C {setting}" not in command.options]
 
 
 def differences(recorded, found):

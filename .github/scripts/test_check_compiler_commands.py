@@ -9,12 +9,13 @@ from pathlib import Path
 SCRIPT = Path(__file__).with_name("check_compiler_commands.py")
 RUSTC = "/home/user/.rustup/toolchains/1.90.0/bin/rustc"
 VERSION = "release: 1.90.0\ncommit-hash: " + "a" * 40 + "\n"
+SETTINGS = ("opt-level=3", "panic=abort", "codegen-units=1")
 AEAD, SHA1, BUILD, PROGRAM = "1" * 16, "2" * 16, "3" * 16, "4" * 16
 
 
-def command(source, name, kind, number, *more, optimized=True):
+def command(source, name, kind, number, *more, settings=SETTINGS):
     """One line of Cargo for a command of the compiler."""
-    level = "-C opt-level=3 " if optimized else ""
+    level = "".join(f"-C {setting} " for setting in settings)
     return (
         f"     Running `{RUSTC} --crate-name {name} --edition=2024 {source} --error-format=json --json=artifacts --diagnostic-width=120 --crate-type {kind} "
         f"--emit=dep-info,link {level}-C embed-bitcode=no -C metadata={number} -C extra-filename=-{number} --out-dir CHECKOUT/target/release/deps "
@@ -28,7 +29,7 @@ def output(folder, aead=(), sha1=("--cfg 'sha1_backend=\"soft\"'",), program=(),
     text = VERSION + VERSION + "   Compiling aead v0.6.1\n"
     text += command(f"{packages}/aead-0.6.1/src/lib.rs", "aead", "lib", AEAD, "--cfg 'feature=\"alloc\"'", "--cap-lints allow", *aead, **options)
     text += command(f"{packages}/sha1-0.11.0/src/lib.rs", "sha1", "lib", SHA1, "--cfg 'feature=\"zeroize\"'", *sha1)
-    text += command(f"{packages}/sha1-0.11.0/build.rs", "build_script_build", "bin", BUILD, *sha1, optimized=False)
+    text += command(f"{packages}/sha1-0.11.0/build.rs", "build_script_build", "bin", BUILD, *sha1, settings=())
     text += f"     Running `CHECKOUT/target/release/build/sha1-{BUILD}/build-script-build`\n"
     externs = [f"--extern aead=CHECKOUT/target/release/deps/libaead-{AEAD}.rmeta", f"--extern sha1=CHECKOUT/target/release/deps/libsha1-{SHA1}.rmeta"]
     text += command("crates/kexat/src/main.rs", "kexat", "bin", PROGRAM, *externs, *program)
@@ -108,7 +109,9 @@ class CompilerCommands(unittest.TestCase):
             ({"program": ["-C linker=/tmp/other"]}, "does not name the argument"),
             ({"program": ["-Zunstable-options"]}, "does not name the argument"),
             ({"sha1": []}, 'sha1 0.11.0 (lib): the argument --cfg sha1_backend="soft" is missing'),
-            ({"optimized": False}, "aead 0.6.1 (lib): its code goes into a program, and it is built without opt-level=3"),
+            ({"aead": ["-C panic=unwind"]}, "does not name the argument"),
+            ({"aead": ["-C codegen-units=16"]}, "does not name the argument"),
+            *(({"settings": [kept for kept in SETTINGS if kept != setting]}, f"aead 0.6.1 (lib): its code goes into a program, and it is built without {setting}") for setting in SETTINGS),
         ):
             with self.subTest(options):
                 (self.folder / "record.txt").unlink(missing_ok=True)
