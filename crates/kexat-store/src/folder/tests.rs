@@ -312,6 +312,21 @@ fn a_key_file_of_another_kind_or_with_two_names_is_refused() {
     assert_eq!(place.refusal(), Some(StoreError::DataMissing(2)));
 }
 
+/// On a Mac the folder for temporary files is behind one, and a home folder can be.
+#[test]
+fn a_link_above_the_vault_is_followed() {
+    let place = Place::new("linked");
+    let [real, link] = ["real", "link"].map(|name| place.path(name));
+    assert_eq!(open(&link, derive).err(), Some(StoreError::NotFound));
+    fs::create_dir_all(real.join("home")).unwrap();
+    symlink(&real, &link).unwrap();
+    for folder in [link.clone(), link.join("home")] {
+        create_vault(&folder).unwrap().store.close().unwrap();
+        open(&folder, derive).unwrap().store.close().unwrap();
+    }
+    open(&real, derive).unwrap().store.close().unwrap();
+}
+
 #[test]
 fn only_a_missing_data_folder_means_no_vault() {
     let place = Place::new("none");

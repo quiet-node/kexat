@@ -22,7 +22,8 @@ struct Place(PathBuf);
 impl Place {
     fn new(test: &str) -> Self {
         let name = format!("kexat-database-{}-{test}", process::id());
-        let folder = env::temp_dir().join(name);
+        // On a Mac this folder is behind a link, and SQLite refuses that.
+        let folder = env::temp_dir().canonicalize().unwrap().join(name);
         fs::create_dir(&folder).unwrap();
         Self(folder)
     }

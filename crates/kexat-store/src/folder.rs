@@ -52,6 +52,7 @@ pub struct OpenVault {
 
 /// Makes a new vault in `folder`, an absolute path to a folder of the caller. `Ok` means that the
 /// vault is on the disk and has been opened from there.
+/// The path to `folder` may lead through links; below `folder` a link is refused.
 ///
 /// It leaves a whole vault or none, also when the process is killed: what such an end leaves is in
 /// `data.new`, and the next call removes it. The caller holds a lock on `folder`, so that no two calls
@@ -75,6 +76,8 @@ where
 {
     // Before any key is in use (ADR 0013, amendment of 2026-12-26, point 1).
     database::start()?;
+    // SQLite refuses a database behind a link, also one far above the vault.
+    let folder = &folder.canonicalize().map_err(storage)?;
     let key_file = encode_key_file(vault.vault_id, master_key)?;
     let name = generation_name(GenerationNumber::FIRST);
     let data = folder.join(DATA);
@@ -129,21 +132,26 @@ where
     open(folder, derive)
 }
 
-/// Opens the vault in `folder`, an absolute path. `derive` makes the database key of 32 bytes from
-/// the master key and the vault id of the key file.
+/// Opens the vault in `folder`, an absolute path that may lead through links, as in [`create`].
+/// `derive` makes the database key of 32 bytes from the master key and the vault id of the key file.
 ///
 /// # Errors
 ///
-/// [`StoreError::NotFound`] when there is no `data`. [`StoreError::DataMissing`] when something in it
-/// is missing, when an entry is not private or cannot be read, when `CURRENT` names no generation,
-/// and with the number of the check when the key file fails one. [`StoreError::Storage`] when a
-/// flush fails, and each error of the database and of `derive`.
+/// [`StoreError::NotFound`] when there is no `folder` or no `data` in it. [`StoreError::DataMissing`]
+/// when something in `data` is missing, when an entry is not private or cannot be read, when `CURRENT`
+/// names no generation, and with the number of the check when the key file fails one.
+/// [`StoreError::Storage`] when a flush fails, and each error of the database and of `derive`.
 pub fn open<D>(folder: &Path, derive: D) -> Result<OpenVault, StoreError>
 where
     D: Fn(&SecretBuf, VaultId) -> Result<SecretBuf, StoreError>,
 {
     // Before any key is read (ADR 0013, amendment of 2026-12-26, point 1).
     database::start()?;
+    // As in `create`. Everything below uses this path alone.
+    let folder = &folder.canonicalize().map_err(|error| match error.kind() {
+        ErrorKind::NotFound => StoreError::NotFound,
+        _ => StoreError::Storage,
+    })?;
     let data = folder.join(DATA);
     open_private(&data, PrivateKind::Folder).map_err(|check| match check {
         NotPrivate::Missing => StoreError::NotFound,
