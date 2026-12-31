@@ -184,6 +184,50 @@ DOCUMENTS_STEP = """\
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
           fi"""
 
+PACKAGES_JOB = """\
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@PIN
+        with:
+          persist-credentials: false
+      - name: Refuse paths that macOS reads as another file, and licence exceptions outside deny.toml
+        run: |
+          none() { status=0; grep "$@" || status=$?; test "$status" -eq 1; } # An error of grep is no pass.
+          git ls-files > "$RUNNER_TEMP/all"
+          none -iE '(^"?|/)\\.?deny\\.exceptions\\.toml"?$' "$RUNNER_TEMP/all"
+          git ls-files -- ':!vendor/' > "$RUNNER_TEMP/paths"
+          none '^"' "$RUNNER_TEMP/paths"
+          awk -F/ '{ path = ""; for (i = 1; i <= NF; i++) { path = path "/" $i; print path } }' "$RUNNER_TEMP/paths" | sort -u | tr '[:upper:]' '[:lower:]' | sort | uniq -d > "$RUNNER_TEMP/twice"
+          cat "$RUNNER_TEMP/twice"
+          test ! -s "$RUNNER_TEMP/twice"
+      - name: Install the pinned toolchain
+        run: |
+          version=$(sed -n 's/^channel = "\\([0-9.]*\\)"$/\\1/p' rust-toolchain.toml)
+          test -n "$version"
+          rustup toolchain install --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
+      - name: Install cargo-deny and cargo-vet
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL --proto '=https' -o deny.tar.gz https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
+          curl -sSfL --proto '=https' -o vet.tar.xz https://github.com/mozilla/cargo-vet/releases/download/v0.10.5/cargo-vet-x86_64-unknown-linux-gnu.tar.xz
+          sha256sum -c - <<< 'f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  deny.tar.gz
+          b4f365ae6acf5f4600e3d4f39102e1ea01228e8b91690ca928324a0aadc267ae  vet.tar.xz'
+          mkdir tools
+          tar -xzf deny.tar.gz -C tools --strip-components=1
+          tar -xJf vet.tar.xz -C tools --strip-components=1
+      - name: Check every package
+        run: |
+          root=$PWD
+          export CARGO; CARGO=$(rustup which cargo) # cargo-vet stops without it when it is started by its own name.
+          mkdir "$RUNNER_TEMP/empty"
+          cd "$RUNNER_TEMP/empty"
+          for manifest in "$root/Cargo.toml" "$root/fuzz/Cargo.toml"; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            "$RUNNER_TEMP/tools/cargo-deny" --workspace --manifest-path "$manifest" --config "$root/deny.toml" --locked check -D index-failure
+            "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
+          done"""
 RUST_JOB = """\
     needs: [range, packages]
     strategy:
@@ -234,7 +278,9 @@ RUST_JOB = """\
           cargo vendor --locked "$@" "$CARGO_HOME/vendor" > "$CARGO_HOME.log"
           diff -r --no-dereference "$CARGO_HOME/vendor" vendor
           for crate in "$CARGO_HOME"/registry/cache/*/*.crate; do
-            if tar -tzf "$crate" | grep -E '^[^/]+/.+/\\.cargo-ok$'; then exit 1; fi
+            tar -tzf "$crate" > "$CARGO_HOME.list"
+            status=0; grep -E '^[^/]+/.+/\\.cargo-ok$' "$CARGO_HOME.list" || status=$?
+            test "$status" -eq 1
           done
       # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.
       - name: Check the format
@@ -697,6 +743,46 @@ class HarnessTest(unittest.TestCase):
         job = re.split(r"\n  (?=[^\s#])", lines.split("\n  rust:\n")[1])[0]
         self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), RUST_JOB)
 
+    def test_the_job_of_the_package_check_holds_these_lines_alone(self):
+        lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
+        job = re.split(r"\n  (?=[^\s#])", lines.split("\n  packages:\n")[1])[0]
+        self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), PACKAGES_JOB)
+
+    def test_the_settings_of_the_package_check_let_nothing_pass(self):
+        """The settings files hold what ADR 0054 asks for (amendment of 2026-12-30, the package check, items 6 to 8), and no key that lets a package pass unseen."""
+        root = HARNESS.parents[2]
+        deny, vet, audits, cargo = (tomllib.loads((root / name).read_text(encoding="utf-8")) for name in ("deny.toml", "supply-chain/config.toml", "supply-chain/audits.toml", ".cargo/config.toml"))
+        self.assertEqual(deny, {
+            "graph": {"all-features": True},
+            "advisories": {"yanked": "deny", "unsound": "all", "unmaintained": "all", "ignore": []},
+            "licenses": {"private": {"ignore": True}, "include-dev": True, "unused-allowed-license": "allow", "allow": ["Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "CC0-1.0", "ISC", "MIT", "MPL-2.0", "Unicode-3.0", "Zlib"]},
+            "bans": {"multiple-versions": "deny", "multiple-versions-include-dev": True, "skip": []},
+            "sources": {"unknown-registry": "deny", "unknown-git": "deny", "allow-registry": ["https://github.com/rust-lang/crates.io-index"], "allow-git": []},
+        })
+        self.assertEqual(vet["cargo-vet"], {"version": "0.10"})
+        self.assertLessEqual(vet.keys(), {"cargo-vet", "exemptions"})
+        self.assertEqual(audits.keys(), {"audits"})
+        self.assertEqual(tomllib.loads((root / "supply-chain/imports.lock").read_text(encoding="utf-8")), {})
+        self.assertEqual(cargo["registry"], {"global-min-publish-age": "21 days"})
+
+    def test_the_search_for_a_file_that_cargo_leaves_out_needs_a_package_it_can_read(self):
+        """The search passes a clean package and fails on one with a hidden `.cargo-ok` file, on a damaged one and when there is none."""
+        step = HARNESS.read_text(encoding="utf-8").split("      - name: Compare vendor/ with the published packages\n        run: |\n")[1].split("      - name:")[0]
+        search = textwrap.dedent(step[step.index("          for crate in"):])
+        for name, damage, code in (("src/a.rs", b"", 0), (".cargo-ok", b"", 0), ("sub/.cargo-ok", b"", 1), ("src/a.rs", b"garbage", 1), (None, b"", 1)):
+            with self.subTest(name=name, damage=damage), tempfile.TemporaryDirectory() as folder:
+                cache = Path(folder, "home", "registry", "cache", "index")
+                cache.mkdir(parents=True)
+                if name:
+                    file = Path(folder, "p-1.0.0", name)
+                    file.parent.mkdir(parents=True)
+                    file.write_text("")
+                    subprocess.run(["tar", "-C", folder, "-czf", str(cache / "p.crate"), "p-1.0.0"], check=True)
+                    with open(cache / "p.crate", "ab") as crate:
+                        crate.write(damage)
+                result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", search], env=ENV | {"CARGO_HOME": f"{folder}/home"}, capture_output=True, timeout=60)
+                self.assertEqual(result.returncode != 0, code != 0, result.stderr)
+
     def test_the_package_check_refuses_paths_that_differ_in_letter_case_only(self):
         """The first step of the package check fails on a path that macOS could read as another file, and on a licence exception outside deny.toml."""
         job = HARNESS.read_text(encoding="utf-8").split("\n  packages:\n")[1]
@@ -708,6 +794,9 @@ class HarnessTest(unittest.TestCase):
             ({"a/\u00e9.rs": ""}, 1),
             ({"deny.exceptions.toml": ""}, 1),
             ({"crates/x/.Deny.Exceptions.toml": ""}, 1),
+            ({"vendor/x/deny.exceptions.toml": ""}, 1),
+            ({"vendor/\u00e9/deny.exceptions.toml": ""}, 1),
+            ({"vendor/\u00e9/a.rs": "", "a.rs": ""}, 0),
         )
         for files, code in cases:
             with self.subTest(files=list(files)), tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as temp:
@@ -715,9 +804,6 @@ class HarnessTest(unittest.TestCase):
                 repo.build(files)
                 result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", run], cwd=root, env=ENV | {"RUNNER_TEMP": temp}, capture_output=True, timeout=60)
                 self.assertEqual(result.returncode, code, result.stderr)
-
-    def test_the_format_step_refuses_a_rustfmt_settings_file(self):
-        """The format step passes a clean tree and fails one that tracks a rustfmt settings file, or that git cannot list."""
 
     def test_the_first_rust_step_admits_only_the_runs_it_names(self):
         """The step passes a public pull request against main and a push to main, on the version that the leg names, and nothing else."""
