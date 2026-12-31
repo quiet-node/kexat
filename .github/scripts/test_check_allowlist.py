@@ -68,6 +68,30 @@ class Allowlist(unittest.TestCase):
         self.red("crates/kexat-new/Cargo.toml: no such file", new)
         self.assertEqual(self.problems(new | {"Cargo.toml": GOOD["Cargo.toml"].replace('types"]', 'types", "crates/kexat-new"]')}), [])
 
+    def test_a_copied_package_is_not_one_of_kexat(self):
+        """A member counts as Kexat's own only with a name of Kexat, in the folder of that name, and when no outside package has the name."""
+        cases = {
+            "a copied zeroize": ("crates/zeroize", "zeroize"),
+            "a copied zeroize in a folder of Kexat": ("crates/kexat-wipe", "zeroize"),
+            "a name of Kexat in another folder": ("crates/wipe", "kexat-wipe"),
+            "another folder of Kexat": ("crates/kexat-wipe", "kexat-other"),
+            "a name that only begins like Kexat": ("crates/kexatwipe", "kexatwipe"),
+            "outside crates/": ("tools/kexat-wipe", "kexat-wipe"),
+            "deeper in crates/": ("crates/a/kexat-wipe", "kexat-wipe"),
+            "the name of another member": ("crates/kexat-fuzz", "kexat-fuzz"),
+        }
+        for case, (folder, name) in cases.items():
+            with self.subTest(case), self.assertRaises(ca.CheckError):
+                self.problems({"Cargo.toml": GOOD["Cargo.toml"].replace('types"]', f'types", "{folder}"]'), f"{folder}/Cargo.toml": f'[package]\nname = "{name}"\n'})
+        for name in ("kexat", "kexatd"):
+            self.assertEqual(self.problems({"Cargo.toml": GOOD["Cargo.toml"].replace('types"]', f'types", "crates/{name}"]'), f"crates/{name}/Cargo.toml": f'[package]\nname = "{name}"\n'}), [])
+
+    def test_a_package_of_kexat_shares_no_name_with_one_from_outside(self):
+        taken = "kexat-types: a package of Kexat has the name"
+        self.red(taken, {"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("| `zeroize` |", f"| `kexat-types` | 9.9.9 | `{SUM}` | no | x | MIT |\n| `zeroize` |", 1)})
+        for lock in ("Cargo.lock", "fuzz/Cargo.lock"):
+            self.red(taken, {lock: GOOD[lock] + package("kexat-types", "9.9.9")})
+
     def test_settings_and_toolchain_files(self):
         for name in ("fuzz/.cargo/config.toml", "fuzz/.CARGO/config.toml", ".cargo/config", ".Cargo/Config.toml", "crates/.cargo/CONFIG", "fuzz/rust-toolchain.toml", "rust-toolchain", "crates/Rust-Toolchain"):
             self.red(name, {name: ""})

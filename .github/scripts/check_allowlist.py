@@ -38,7 +38,7 @@ SQLCIPHER = {
     "libsqlite3-sys": ("0.41.0", "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"),
     "sqlcipher-src": ("421.0.0", "dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899"),
 }
-MEMBER = re.compile(r"crates/[a-z0-9][a-z0-9-]*")
+OWN_NAME = re.compile(r"kexatd?|kexat-[a-z0-9-]+")
 TREE_LINE = re.compile(r"([A-Za-z0-9_-]+) v([0-9][0-9A-Za-z.+-]*)(?: \(.*\))*")
 
 
@@ -92,17 +92,15 @@ def packages(text, heading):
 
 
 def own_packages(root, tracked):
-    """Return {name: folder} of Kexat's own packages: the members that the root manifest names, and the fuzz package once it exists (ADR 0013, item 5). A member outside crates/ or behind a glob stops the check."""
+    """Return {name: folder} of Kexat's own packages: the members that the root manifest names, and the fuzz package once it exists (ADR 0013, item 5). A member counts only when its folder is crates/ and its own name, which is `kexat`, `kexatd` or starts with "kexat-", so a copied outside package does not pass as Kexat's own. Any other member stops the check."""
     folders = toml(root, "Cargo.toml").get("workspace", {}).get("members", [])
     own = {}
     for folder in [*folders, *(["fuzz"] if "fuzz/Cargo.toml" in tracked else [])]:
-        if folder != "fuzz" and not MEMBER.fullmatch(folder):
-            raise CheckError(f"Cargo.toml: {folder} is not a folder in crates/")
         if f"{folder}/Cargo.toml" not in tracked:
             raise CheckError(f"Cargo.toml: {folder} holds no tracked manifest")
         name = toml(root, f"{folder}/Cargo.toml").get("package", {}).get("name")
-        if name is None or name in own:
-            raise CheckError(f"{folder}/Cargo.toml: its package has no name or one that is taken")
+        if name in own or not isinstance(name, str) or not OWN_NAME.fullmatch(name) or folder not in (f"crates/{name}", "fuzz"):
+            raise CheckError(f"{folder}: not a package of Kexat, which has a name of Kexat, is named once and sits in the folder of that name in crates/")
         own[name] = folder
     return own
 
@@ -213,11 +211,13 @@ def check(root, tracked):
     locks = {"Cargo.lock": product | never}
     if "fuzz/Cargo.toml" in tracked:
         locks["fuzz/Cargo.lock"] = product | never | test_only
-    locked = set()
+    locked, outside = set(), {name for name, _ in product | never | test_only}
     for name, allowed in locks.items():
         listed = lock_packages(root, name)
         locked |= {(package.get("name"), package.get("version")) for package in listed}
+        outside |= {package.get("name") for package in listed if "source" in package}
         found += check_lockfile(name, listed, own, allowed)
+    found += [f"{name}: a package of Kexat has the name of a package from outside" for name in sorted(outside & own.keys())]
     licences = {(cells[0], cells[1]): cells[5] for heading in LISTED for cells in rows(text, heading)}
     found += check_licences(root, licences, locked)
     return found
