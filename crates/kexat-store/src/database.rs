@@ -32,8 +32,14 @@ const BUILD: Build = Build {
 };
 
 /// The settings of every connection, each with the answer that proves it. `journal_mode` is the
-/// first that reads the file, so it comes last.
-const SETTINGS: [(&str, &str, &str); 5] = [
+/// first that reads the file, so it comes last. The first one caps the memory of SQLite, so that a
+/// file with a huge value ends in an error; a valid value has at most about 1 MiB.
+const SETTINGS: [(&str, &str, &str); 6] = [
+    (
+        "PRAGMA hard_heap_limit = 67108864",
+        "PRAGMA hard_heap_limit",
+        "67108864",
+    ),
     ("PRAGMA synchronous = FULL", "PRAGMA synchronous", "2"),
     ("PRAGMA fullfsync = ON", "PRAGMA fullfsync", "1"),
     ("PRAGMA secure_delete = ON", "PRAGMA secure_delete", "1"),
@@ -213,8 +219,10 @@ fn strings(db: &Connection, sql: &str) -> Result<Vec<String>, StoreError> {
 /// Whether the options are those of ADR 0013: temporary data in memory only, SQLCipher ready
 /// before the first connection, and none of the modules that Kexat leaves out.
 fn build_is_expected(options: &[String]) -> bool {
-    const LISTED: [&str; 4] = [
+    const LISTED: &[&str] = &[
         "OMIT_LOAD_EXTENSION",
+        "MAX_COLUMN=100",
+        "MAX_EXPR_DEPTH=30",
         "TEMP_STORE=3",
         "EXTRA_INIT=sqlcipher_extra_init",
         "EXTRA_INIT_MUTEXED=sqlcipher_extra_init",

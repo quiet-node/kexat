@@ -52,6 +52,45 @@ jobs:
       - name: Run the tests
         if: ${{ !cancelled() }}
         run: bash .github/scripts/start_cargo.sh cargo test --locked --no-fail-fast -p kexat-core -p kexat-store -p kexat-sys
+      - name: Change input at random for 30 seconds per decoder
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          test=$(bash .github/scripts/start_cargo.sh cargo test --locked --no-run --message-format json -p kexat-store --lib | jq -r 'select(.executable and .target.name == "kexat_store") | .executable')
+          for decoder in rows file; do
+            (
+              ulimit -v 1048576
+              cd "$RUNNER_TEMP"
+              KEXAT_DAMAGE_START=$GITHUB_SHA KEXAT_DAMAGE_SECONDS=30 timeout 60 "$test" --exact "tables::tests::damaged::damaged_input_$decoder" --nocapture
+            )
+          done
+      - name: Show that the two limits of the build prevent the crash
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          name=tables::tests::a_long_chain_of_computed_columns_is_refused
+          program() {
+            bash .github/scripts/start_cargo.sh cargo test --locked --no-run --message-format json -p kexat-store --lib | jq -r 'select(.executable and .target.name == "kexat_store") | .executable'
+          }
+          test=$(program)
+          for stack in 1048576 524288 262144; do
+            echo "with the limits, stack of $stack bytes"
+            code=0
+            RUST_MIN_STACK=$stack "$test" --exact "$name" > "$RUNNER_TEMP/with" 2>&1 || code=$?
+            echo "exit code $code"
+            tail -n 5 "$RUNNER_TEMP/with"
+            if [ "$stack" = 1048576 ] && [ "$code" != 0 ]; then exit 1; fi
+          done
+          cp -R . "$RUNNER_TEMP/without"
+          cd "$RUNNER_TEMP/without"
+          sed -i 's/ -DSQLITE_MAX_COLUMN=100 -DSQLITE_MAX_EXPR_DEPTH=30//' .cargo/config.toml
+          sed -i '/^        "MAX_COLUMN=100",$/d; /^        "MAX_EXPR_DEPTH=30",$/d' crates/kexat-store/src/database.rs
+          test=$(program)
+          case "$test" in "$RUNNER_TEMP"/without/*) ;; *) exit 1 ;; esac
+          echo "without the limits, the stack that every thread has"
+          code=0
+          "$test" --exact "$name" > "$RUNNER_TEMP/result" 2>&1 || code=$?
+          echo "exit code $code"
+          tail -n 5 "$RUNNER_TEMP/result"
+          [ "$code" = 134 ] && grep -F 'has overflowed its stack' "$RUNNER_TEMP/result"
       - name: Try the check of the built programs on this system
         if: ${{ !cancelled() }}
         run: python3 -I -B -m unittest discover -v -s .github/scripts -p 'test_check_programs.py'

@@ -11,7 +11,8 @@ use crate::{
 };
 
 /// Every object of the database in the order of creation. SQLite keeps these texts, and
-/// [`Store::open`] compares them, so a change of one is a new schema version.
+/// [`Store::open`] compares them, so a change of one is a new schema version. The first text stays the
+/// same up to that number in every version, see [`refusal`].
 ///
 /// The tables `item` and `item_version` have no hidden row number, and their insert triggers refuse
 /// a key that is there: `INSERT OR REPLACE` removes the old row without running the triggers for a
@@ -268,22 +269,17 @@ impl Store {
     /// [`StoreError::UnknownFormat`] when the database names another schema version,
     /// [`StoreError::Damaged`] when it is no such database, [`StoreError::Storage`] when a read fails.
     pub(crate) fn open(database: Database) -> Result<Self, StoreError> {
-        // An index on `sqlite_schema` could hide a row (ADR 0013, amendment of 2026-12-30).
+        // An index on `sqlite_schema` could hide a row (ADR 0013, amendment of 2026-12-30). One row
+        // more than the schema has is enough to refuse it.
         let found = database.read(|db| {
             rows(
                 db,
-                "SELECT sql FROM main.sqlite_schema NOT INDEXED ORDER BY rowid",
+                "SELECT sql FROM main.sqlite_schema NOT INDEXED ORDER BY rowid LIMIT 11",
                 (),
             )
         })?;
         if found != SCHEMA.map(|sql| [Value::Text(sql.to_owned())]) {
-            let version = database.read(|db| rows(db, "SELECT schema_version FROM vault", ()));
-            return Err(match version.as_deref() {
-                Ok([[Value::Integer(number)]]) if *number != SCHEMA_VERSION => {
-                    StoreError::UnknownFormat
-                }
-                _ => StoreError::Damaged,
-            });
+            return Err(refusal(&found));
         }
         let store = Self { database };
         store.vault()?;
@@ -299,7 +295,7 @@ impl Store {
         let found = self.database.read(|db| {
             rows(
                 db,
-                "SELECT vault_id, schema_version, key_epoch FROM vault",
+                "SELECT vault_id, schema_version, key_epoch FROM vault LIMIT 2",
                 (),
             )
         })?;
@@ -499,6 +495,23 @@ impl Store {
     /// [`StoreError::Storage`] when the system refuses the last write.
     pub fn close(self) -> Result<(), StoreError> {
         self.database.close()
+    }
+}
+
+/// Why a database with other objects is refused: its first text names another schema version, or it
+/// is damaged. Nothing of such a file is queried, because the name `vault` can belong to a view, and
+/// a query would run it.
+fn refusal(found: &[[Value; 1]]) -> StoreError {
+    let version = |sql: &str| {
+        let (start, _) = SCHEMA[0].split_once("schema_version = ")?;
+        let rest = sql.strip_prefix(start)?.strip_prefix("schema_version = ")?;
+        rest.split_once(')')?.0.parse::<i64>().ok()
+    };
+    match found.first() {
+        Some([Value::Text(sql)]) if version(sql).is_some_and(|number| number != SCHEMA_VERSION) => {
+            StoreError::UnknownFormat
+        }
+        _ => StoreError::Damaged,
     }
 }
 

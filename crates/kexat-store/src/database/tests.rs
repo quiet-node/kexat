@@ -157,6 +157,8 @@ fn a_build_with_one_other_option_is_refused() {
         "COMPILER=made-up",
         "EXTRA_INIT=sqlcipher_extra_init",
         "EXTRA_INIT_MUTEXED=sqlcipher_extra_init",
+        "MAX_COLUMN=100",
+        "MAX_EXPR_DEPTH=30",
         "OMIT_LOAD_EXTENSION",
         "TEMP_STORE=3",
     ]
@@ -269,6 +271,17 @@ fn every_setting_holds_on_an_open_database() {
     }
     let no_checkpoint = DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE;
     assert_eq!(database.db_config(no_checkpoint), Ok(false));
+}
+
+#[test]
+fn a_value_that_needs_too_much_memory_is_an_error() {
+    let database = Place::new("huge").create();
+    let length = |bytes: u32| {
+        let sql = format!("SELECT length(randomblob({bytes}))");
+        database.read(|db| db.query_one(&sql, (), |row| row.get::<_, u32>(0)))
+    };
+    assert_eq!(length(100_000_000), Err(StoreError::Storage));
+    assert_eq!(length(2_000_000), Ok(2_000_000));
 }
 
 #[test]
