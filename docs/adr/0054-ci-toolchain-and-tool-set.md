@@ -988,7 +988,7 @@ The amendment of 2026-12-24 admits the C compiler of the image as the linker of 
 - VERIFIED 2026-12-30: the file `copyright` of the package gives the ISC licence for every file that no other entry names, and the other licences of the table.
 - VERIFIED 2026-12-30: appendix A.1 of draft-irtf-cfrg-xchacha-03 holds a complete example (https://www.ietf.org/archive/id/draft-irtf-cfrg-xchacha-03.txt).
 - VERIFIED 2026-12-31: the software list of `ubuntu-24.04`, image version 20261129.29.1, names curl 8.5.0, dpkg 1.22.6 and Python 3.12.3, and does not name libsodium (`actions/runner-images`, `images/ubuntu/Ubuntu2404-Readme.md`).
-- VERIFIED 2026-12-31: `dpkg-deb --extract` starts `tar` to write the files, and no other program (source of dpkg 1.22.6, `src/deb/extract.c`, function `extracthalf`, https://raw.githubusercontent.com/guillemj/dpkg/1.22.6/src/deb/extract.c).
+- VERIFIED 2026-12-31: `dpkg-deb --extract` starts `tar` to write the files (source of dpkg 1.22.6, `src/deb/extract.c`, function `extracthalf`, https://raw.githubusercontent.com/guillemj/dpkg/1.22.6/src/deb/extract.c). It reads the zstd data of the package with the library `libzstd1`, which the `dpkg` package of Ubuntu 24.04 needs (`Pre-Depends` in the index of `noble-updates`).
 - UNVERIFIED: the licences of the programs of the image, which are recalled.
 
 **Revisit conditions.** A security notice that touches one of the four functions, an `ubuntu-24.04` image that is withdrawn, or a use of the library outside this job.
