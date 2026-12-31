@@ -72,7 +72,7 @@ This is a trial version of Kexat, for trying it out with made-up passwords only.
   - There is no log, and Kexat does not notice an older or a changed vault.
   - Nothing limits how much a program saves, changes or deletes.
   - Another program in your macOS account can replace Kexat itself, now or later.
-  - macOS does not check these programs by itself, and they carry no signature of a known developer.
+  - Do not rely on a check by macOS: the programs carry no signature of a known developer.
   - Version 0.1 and later do not open this vault.
 
 END
