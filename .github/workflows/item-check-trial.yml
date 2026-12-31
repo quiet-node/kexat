@@ -18,7 +18,8 @@ jobs:
       - run: rustup toolchain install --profile minimal --no-self-update
       - run: |
           mkdir "$RUNNER_TEMP/proof-packages" && cp -R .github/item-check/proof/. "$RUNNER_TEMP/proof-packages/" && cd "$RUNNER_TEMP/proof-packages"
-          mv manifest.toml Cargo.toml && mv lock.toml Cargo.lock
+          for folder in . stand-ins/*; do mv "$folder/manifest.toml" "$folder/Cargo.toml"; done
+          mv lock.toml Cargo.lock
           CARGO_HOME="$RUNNER_TEMP/cargo-home" cargo fetch --locked
       - run: CARGO_HOME="$RUNNER_TEMP/cargo-home" cargo fetch --locked
       - run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash .github/item-check/run.sh proof "$RUNNER_TEMP/proof"

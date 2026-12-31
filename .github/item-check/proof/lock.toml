@@ -170,6 +170,9 @@ dependencies = [
  "libc",
  "poly1305",
  "sha2",
+ "stand-in-getrandom",
+ "stand-in-rusqlite",
+ "stand-in-zeroize-derive",
  "subtle",
  "zeroize",
 ]
@@ -207,6 +210,18 @@ dependencies = [
  "cpufeatures",
  "digest",
 ]
+
+[[package]]
+name = "stand-in-getrandom"
+version = "0.0.0"
+
+[[package]]
+name = "stand-in-rusqlite"
+version = "0.0.0"
+
+[[package]]
+name = "stand-in-zeroize-derive"
+version = "0.0.0"
 
 [[package]]
 name = "subtle"

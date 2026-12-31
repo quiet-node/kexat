@@ -529,3 +529,64 @@ mod own_declaration_under_another_name {
 mod assembly {
     pub fn f() { unsafe { core::arch::asm!("nop") } }
 }
+
+// random bytes | getrandom::SysRng
+mod random_bytes_by_a_type {
+    pub fn f(b: &mut [u8]) -> bool { getrandom_stand_in::SysRng.try_fill_bytes(b).is_ok() }
+}
+
+// wipe of a buffer | macro zeroize_derive::Zeroize
+mod wipe_derived {
+    #[derive(zeroize_derive::Zeroize)] pub struct F(u8);
+}
+
+// wipe of a buffer | macro zeroize_derive::ZeroizeOnDrop
+mod wipe_on_drop_derived {
+    #[derive(zeroize_derive::ZeroizeOnDrop)] pub struct F(u8);
+}
+
+// open rusqlite | busy_handler
+mod database_busy_handler {
+    pub fn f(c: &mut rusqlite::Connection) -> bool { c.busy_handler(Some(|n| n < 3)).is_ok() }
+}
+
+// open rusqlite | busy_handler
+mod database_busy_handler_as_value {
+    pub fn f(c: &mut rusqlite::Connection) -> bool { let call = rusqlite::Connection::busy_handler::<fn(i32) -> bool>; call(c, None).is_ok() }
+}
+
+// open rusqlite | deserialize_read_exact
+mod database_from_bytes {
+    pub fn f(c: &mut rusqlite::Connection, b: &[u8]) -> bool { c.deserialize_read_exact("main", b, b.len(), true).is_ok() }
+}
+
+// open rusqlite | execute.*CString
+mod database_binds_c_string {
+    pub fn f(c: &rusqlite::Connection, v: std::ffi::CString) -> bool { c.execute("x", [v]).is_ok() }
+}
+
+// open rusqlite | execute.*CString
+mod database_binds_c_string_in_a_tuple {
+    pub fn f(c: &rusqlite::Connection, v: std::ffi::CString) -> bool { c.execute("x", (v,)).is_ok() }
+}
+
+// open rusqlite | execute.*CString
+mod database_binds_inferred_c_string {
+    pub fn f(c: &rusqlite::Connection) -> bool { let v = Default::default(); let done = c.execute("x", [&v]).is_ok(); let _: std::ffi::CString = v; done }
+}
+
+// open rusqlite | cast .*CString
+mod database_binds_c_string_behind_dyn {
+    pub fn f(c: &rusqlite::Connection, v: std::ffi::CString) -> bool { let all: &[&dyn rusqlite::ToSql] = &[&v]; c.execute("x", all).is_ok() }
+}
+
+// open rusqlite | CString
+mod database_binds_hidden_c_string {
+    fn hidden() -> impl rusqlite::ToSql { std::ffi::CString::default() }
+    pub fn f(c: &rusqlite::Connection) -> bool { c.execute("x", [hidden()]).is_ok() }
+}
+
+// open rusqlite | execute.*CStr
+mod database_binds_c_str {
+    pub fn f(c: &rusqlite::Connection) -> bool { c.execute("x", [c"a"]).is_ok() }
+}

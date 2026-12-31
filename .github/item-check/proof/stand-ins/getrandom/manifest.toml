@@ -1,0 +1,10 @@
+# A stand-in of the item check for a part of the package `getrandom` that no crate of Kexat gets yet.
+[package]
+name = "stand-in-getrandom"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "getrandom"
+path = "lib.rs"

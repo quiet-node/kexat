@@ -3,7 +3,7 @@
 
 Usage: check_proof.py LIST RECORDS PROOF_SOURCE
 
-RECORDS holds what the reader wrote about the test programs under PROOF_SOURCE. Each module of `refused.rs` is judged as if it stood in the function of the row that its comment names (`none`: in no row; `open PACKAGE`: as if that package were open), and each function of `allowed.rs` in its own row. Exit code: 0 all as expected, 1 otherwise.
+RECORDS holds what the reader wrote about the test programs under PROOF_SOURCE. Each module of `refused.rs` is judged as if it stood in the function of the row that its comment names (`none`: in no row; `open PACKAGE`: as if that package were open), and each function of `allowed.rs` in its own row, or, for `open_PACKAGE`, in a crate that the list opens that package to. Exit code: 0 all as expected, 1 otherwise.
 """
 
 import pathlib
@@ -44,7 +44,15 @@ def main(arguments):
 
     allowed = {place.split("::")[2] for place, *_ in uses if place.startswith(f"{CRATE}::allowed::") and "{use#" not in place.split("::")[2]}
     names = {row["name"].replace(" ", "_").replace("-", "_"): row["name"] for row in rows}
+    opened = {f"open_{entry['package']}": entry for entry in open_packages}
     for function in sorted(allowed):
+        if function in opened:
+            crate = opened[function]["crates"][0]
+            wrong += [f"allowed.rs: {function}: refused, but the list opens the package: {use}" for use in judge(of("allowed", function), None, crate, rows, open_packages)]
+            for other in ("kexat_types.lib", crate.replace(".lib", ".bin")):
+                if not judge(of("allowed", function), None, other, rows, open_packages):
+                    wrong.append(f"allowed.rs: {function} passes in {other}")
+            continue
         row = names.get(function)
         if row is None:
             wrong.append(f"allowed.rs: {function} is no row of the list")
@@ -60,6 +68,7 @@ def main(arguments):
         if not judge(of("allowed", function), row, crates[row].replace(".lib", ".bin"), rows, open_packages):
             wrong.append(f"allowed.rs: {function} passes in a program of the same name")
     wrong += [f"allowed.rs has no function for the row {row}" for name, row in names.items() if name not in allowed]
+    wrong += [f"allowed.rs has no function for the open package: {name}" for name in opened if name not in allowed]
     text = (source / "refused.rs").read_text(encoding="utf-8")
     modules = MODULE.findall(text)
     if len(modules) != len(re.findall(r"^mod ", text, re.MULTILINE)):
@@ -73,11 +82,11 @@ def main(arguments):
         start = text[:text.index(f"\nmod {name} {{") + 1].count("\n") + 1
         end = start + text[text.index(f"\nmod {name} {{") + 1:].split("\n}", 1)[0].count("\n") + 1
         macros = [use for use in uses if use[1] in ("include", "macro") and start <= int(re.search(r"refused\.rs:([0-9]+)", use[2])[1]) <= end]
-        opened = open_packages
+        judged = open_packages
         if stand_in:
-            # The packages of the proof stand in for an open one, and `u8` for a type that it must not get.
-            opened = [dict(entry, package=package, crates=["kexat_sys.lib"], refused=[*entry["refused"], r"\bu8\b"]) for entry in open_packages]
-        found = judge(of("refused", name) + macros, row, crates.get(row, "kexat_sys.lib"), rows, opened)
+            # Any package of the proof can stand in for an open one, and `u8` for a type that it must not get.
+            judged = [dict(entry, package=package, crates=["kexat_sys.lib"], refused=[*entry["refused"], r"\bu8\b"]) for entry in open_packages]
+        found = judge(of("refused", name) + macros, row, crates.get(row, "kexat_sys.lib"), rows, judged)
         if not any(re.search(expected, use) for use in found):
             wrong.append(f"refused.rs: {name} passes the check, or is refused for something else: {found}")
     for line in wrong:
