@@ -1,0 +1,17 @@
+[package]
+name = "kexat-crypto"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+kexat-types = { path = "../kexat-types" }
+
+hkdf = { version = "=0.13.0", default-features = false }
+sha2 = { version = "=0.11.3", default-features = false, features = ["zeroize"] }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+# Not called: named for its feature, so that the state inside `hkdf` is wiped (ADR 0045).
+hmac = { version = "=0.13.0", default-features = false, features = ["zeroize"] }
