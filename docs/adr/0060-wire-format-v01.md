@@ -323,7 +323,7 @@ The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the 
 
    The four numbers belong to 0.0.1. A later version may drop the calls, but it does not use the numbers for anything else. The code comes in two steps, first the calls and fields of the first table in point 2, then those of the second. Between the two steps `kexatd` refuses a field or a call of the second table like an unknown one. The calls for TOTP codes are not in here; they come with an amendment of their own (ADR 0059, amendment of 2026-12-31, item 1).
 
-2. **Fields.** Text is UTF-8 without control characters; `kexatd` checks this after the decoder. A secret field is read straight into the secret buffer. An item id has 16 bytes and a version number is a `u64`.
+2. **Fields.** Text is UTF-8 without control characters; `kexatd` checks this after the decoder. A secret field is read straight into the secret buffer. It has the highest tag of its request, so everything else has been read and checked by then. An item id has 16 bytes and a version number is a `u64`.
 
    First step:
 
@@ -331,7 +331,7 @@ The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the 
    |---|---|---|---|---|
    | `create_secret` | request | `0x0010` | name | Required, 1 to 256 bytes |
    | `create_secret` | request | `0x0011` | username | Required, 0 to 256 bytes |
-   | `create_secret` | request | `0x0012` | value, secret | Required, 1 to 1,024 bytes |
+   | `create_secret` | request | `0x0015` | value, secret | Required, 1 to 1,024 bytes |
    | `create_secret` | reply | `0x0010` | item id | |
    | `reveal` | request | `0x0010` | item id | Required |
    | `reveal` | reply | `0x0010` | value, secret | 1 to 1,024 bytes |
@@ -345,16 +345,16 @@ The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the 
 
    | Call | Direction | Tag | Field | Rule |
    |---|---|---|---|---|
-   | `create_secret` | request | `0x0012` | value, secret | Now optional: either this field or `0x0015` is there |
-   | `create_secret` | request | `0x0013` | kind | Required, `u8`: 1 API key or 3 login, the numbers of ADR 0016. An API key has an empty username and an empty website |
-   | `create_secret` | request | `0x0014` | website | Required, 0 to 253 bytes; empty means none |
-   | `create_secret` | request | `0x0015` | generate | `u8`, always 1, for a login only |
+   | `create_secret` | request | `0x0012` | kind | Required, `u8`: 1 API key or 3 login, the numbers of ADR 0016. An API key has an empty username and an empty website |
+   | `create_secret` | request | `0x0013` | website | Required, 0 to 253 bytes; empty means none |
+   | `create_secret` | request | `0x0014` | generate | `u8`, always 1, for a login only |
+   | `create_secret` | request | `0x0015` | value, secret | Now optional: either this field or `0x0014` is there |
    | `create_secret` | reply | `0x0011` | version number | |
    | `set_value`, `edit_item`, `delete_item`, `restore_version` | request | `0x0010` | item id | Required |
    | the same four | request | `0x0011` | expected version number | Required. It has to be the current one, otherwise the answer is `version_conflict` |
    | the same four | reply | `0x0010` | current version number after the call | |
-   | `set_value` | request | `0x0012` | new value, secret | 1 to 1,024 bytes; either this field or `0x0013` is there |
-   | `set_value` | request | `0x0013` | generate | `u8`, always 1, for a login only |
+   | `set_value` | request | `0x0012` | generate | `u8`, always 1, for a login only |
+   | `set_value` | request | `0x0013` | new value, secret | 1 to 1,024 bytes; either this field or `0x0012` is there |
    | `edit_item` | request | `0x0012` | new name | 1 to 256 bytes; at least one of this field and the next is there |
    | `edit_item` | request | `0x0013` | new username | 0 to 256 bytes, for a login only |
    | `restore_version` | request | `0x0012` | number of the version to bring back | Required |
@@ -369,7 +369,7 @@ The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the 
    | versions | reply | `0x0011` | time of the save | `u64`, seconds since 1970 in UTC, as often as the version number |
    | versions | reply | `0x0012` | more | `u8`, 1 when there are further ones, else 0 |
 
-   A request that breaks a rule of these tables gets `invalid_request`, and a website that is no plain host name (ADR 0059, amendment of 2026-12-31, item 5) gets `bad_host`. `reveal` of a deleted record gets `nothing_available`: the record has to be restored first. A generated value is never in a reply of `create_secret` or `set_value`; `reveal` shows it. Setup and stop have no field of their own. These field tables bind 0.0.1 only. The records that own the six calls in 0.1 set theirs.
+   A request that breaks a rule of these tables gets `invalid_request`, and a website that is no plain host name (ADR 0059, amendment of 2026-12-31, item 5) gets `bad_host`. `reveal` of a deleted record gets `nothing_available`: the record has to be restored first. When the system gives no random bytes, `create_secret` and the calls that save a new version answer `random_error` and save nothing. A generated value is never in a reply of `create_secret` or `set_value`; `reveal` shows it. Setup and stop have no field of their own. These field tables bind 0.0.1 only. The records that own the six calls in 0.1 set theirs.
 
    **A generated value for a record that exists.** `set_value` of SA 4.5 has no such input, and PRD OQ-84 asks whether an agent may do this without a popup. 0.0.1 has no interface for agents. Here the owner gives the command in the terminal, the new password is the current one at once, and the old one stays as an earlier version. That answers nothing in OQ-84 and changes no text of SA 4.5.
 
@@ -382,7 +382,7 @@ The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the 
    | 2 degraded | Something of a vault is there and it does not open | 4 with the detail of the list above: `CURRENT`, the generation, the key file or the database is missing, or the key file fails a check. 5: the database does not open with that key, or it is damaged. 10: the vault has a format that this build does not know. 11: the runtime guard of SQLCipher failed. 13: SQLCipher did not start. 12: any other cause. The detail is 0 for all but reason 4 |
    | 6 unlocked | The vault is open | 0, 0 |
 
-   In state 2 `kexatd` keeps running and answers the hello and stop. It refuses every other call with `vault_locked`, setup included, so a vault that is there is never taken for a missing one and never written over. Stop stays allowed, because otherwise the owner could not end `kexatd` and remove the trial folder. A setup that was cut off also ends in state 2. For reason 10 the way out is to install the newer build again. For every other reason it is to stop `kexatd`, delete the vault in the trial folder and set up again, which loses made-up secrets only.
+   In state 2 `kexatd` keeps running and answers the hello and stop. It refuses every other call with `vault_locked`, setup included, so a vault that is there is never taken for a missing one and never written over. Stop stays allowed, because otherwise the owner could not end `kexatd` and remove the trial folder. A setup that was cut off leaves no vault, so the state is 1: `kexatd` builds a new vault under another name in the trial folder and gives it its own name as the last step. The next setup removes the unfinished rest by itself. For reason 10 the way out is to install the newer build again. For every other reason it is to stop `kexatd`, delete the vault in the trial folder and set up again, which loses made-up secrets only.
 
 **Security implications.** The frame, its caps and the order of its checks are those of sections 1 to 3; nothing is loosened. The check of the user id keeps other accounts out and nothing else: every program of the owner's account can connect, read every password and API key, and change or delete every record (ADR 0059, amendment of 2026-12-31, item 3). The decoder gets its corpus and its fuzz target with its code. No security claim is added.
 
