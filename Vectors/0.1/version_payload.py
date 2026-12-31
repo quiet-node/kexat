@@ -351,11 +351,16 @@ def _canary() -> Document:
     document.record("inputs of the seal of the canary", inputs=seal_inputs(aad, CANARY_PAYLOAD.hex()),
                     stored_size=len(CANARY_PAYLOAD) + OVERHEAD)
     name_changed = CANARY_PAYLOAD[:-1] + b"z"
+    # As long as the payload of the canary, so that no comparison of lengths refuses it.
+    short_key = LAYOUTS[API_KEY].build(KEY_VALUES | {"name": "made-up", "value": b"made-up".hex()})
+    if len(short_key) != len(CANARY_PAYLOAD):
+        raise AssertionError("the short api_key is not as long as the payload of the canary")
     longer_name = CANARY_PAYLOAD[:2] + (19).to_bytes(4, "big") + size + b"s"
     for name, check, data, row_type in (
         ("the payload in a row of type 1", "other_row_type", CANARY_PAYLOAD, API_KEY),
         ("the payload in a row of type 3", "other_row_type", CANARY_PAYLOAD, LOGIN),
         ("the payload of an api_key in a row of type 9", "other_row_type", LAYOUTS[API_KEY].build(KEY_VALUES), CANARY),
+        ("the payload of an api_key of 24 bytes in a row of type 9", "other_row_type", short_key, CANARY),
         ("item type 8", "item_type", b"\1\x08" + CANARY_PAYLOAD[2:], CANARY),
         ("one byte of the name changed", "canary_payload", name_changed, CANARY),
         ("a well-formed name of 19 bytes", "canary_payload", longer_name, CANARY),
@@ -365,16 +370,22 @@ def _canary() -> Document:
         ("payload version 2", "payload_version", b"\2" + CANARY_PAYLOAD[1:], CANARY),
     ):
         _add_refused(document, name, check, data, row_type)
-    for name, data in (
-        ("one byte of the name changed", name_changed), ("an api_key", LAYOUTS[API_KEY].build(KEY_VALUES)),
+    whole_check = "The canary check of ADR 0051 "
+    for name, data, check, note in (
+        ("one byte of the name changed", name_changed, "canary_payload",
+         whole_check + "refuses it in step 4, because its 24 bytes are not those of the canary."),
+        ("an api_key", LAYOUTS[API_KEY].build(KEY_VALUES), "other_row_type",
+         whole_check + "never opens this seal: step 2"
+         " refuses its 85 bytes, because the stored form of a canary has 65."),
+        ("an api_key of 24 bytes", short_key, "other_row_type",
+         whole_check + "refuses it in step 4 only, because its stored form has the 65 bytes of a canary."),
     ):
-        check = refusal_of(lambda: decode(data, CANARY))
-        if check is None:
-            raise AssertionError(f"{name}: nothing refuses the payload of this canary")
+        if refusal_of(lambda: decode(data, CANARY)) != check:
+            raise AssertionError(f"{name}: the decoder does not refuse the payload by {check}")
         document.record(
             f"inputs of the seal of a canary that is refused after it opens: {name}",
             inputs=seal_inputs(aad, data.hex()), stored_size=len(data) + OVERHEAD,
-            note=f"The seal opens. The check {check} then refuses the payload, because the row is of type {CANARY}.",
+            note=f"The seal opens under its key, and the decoder refuses the payload by {check}. {note}",
         )
     core = "It is a test of the running core on its database and has no bytes to compare."
     document.not_made("the canary check: no item or two of type 9, a second version, a place, each row field", core)

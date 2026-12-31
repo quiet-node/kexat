@@ -34,12 +34,13 @@ WRAP = Layout(None, Struct((
 
 NO_CIPHER = (
     "This program has no cipher. `../known-answers/seals.json` has the stored bytes, which libsodium makes from the"
-    " inputs above (ADR 0042, amendment of 2026-12-30, item 4)."
+    " inputs above (ADR 0042, amendment of 2026-12-30, item 4). For a stored form of more than 1024 bytes it has the"
+    " size and the SHA-256."
 )
 CHANGED = (
-    "This program has no cipher. The run that made `../known-answers/seals.json` changed the key, the associated data"
-    " with its identifiers and epoch, and the stored bytes. libsodium refused each change, and `refused_changes` counts"
-    " them. In a stored form of more than 1024 bytes only the first and the last byte of the ciphertext were changed."
+    "This program has no cipher. The run that made `../known-answers/seals.json` changed each byte of the key and of"
+    " the associated data, and the stored bytes. libsodium refused each change, and `refused_changes` counts them. In a"
+    " stored form of more than 1024 bytes only the first and the last byte of the ciphertext were changed."
 )
 
 
@@ -98,7 +99,7 @@ def _seal() -> Document:
         if changed == aad:
             raise AssertionError(f"{name} is not covered")
         document.refuse_values(f"a zero {name}", "zero_identifier", SEAL_AAD, values | {name: "00" * 16})
-    # A cipher may work on several blocks of 64 bytes at once, so the longest has 21, and no two of them are equal.
+    # A cipher may work on several blocks of 64 bytes at once, so the 1300 bytes fill 21 blocks, and no two are equal.
     counting = bytes(step % 251 for step in range(1300))
     for name, plaintext in (("3 bytes", b"abc"), ("no byte", b""), ("1300 bytes, no two blocks of 64 equal", counting)):
         document.record(
