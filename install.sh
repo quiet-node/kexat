@@ -60,7 +60,18 @@ main() {
   macos=$(sw_vers -productVersion)
   [ "${macos%%.*}" -ge 15 ] || fail "Kexat needs macOS 15 or later, and this is $macos." "$unchanged"
 
-  echo "This is a first trial version of Kexat. Save made-up passwords only: some protections are still missing."
+  cat <<'END'
+This is a trial version of Kexat, for trying it out with made-up passwords only. Do not save a real one. These protections are missing:
+  - Every program in your macOS account can read all saved values.
+  - The key lies in a file beside the vault. A Time Machine backup, or a stolen Mac without FileVault, gives away both.
+  - Kexat does not check whether FileVault is on or automatic login is off.
+  - There is no recovery key and no backup. A lost or damaged key file ends the vault.
+  - There is no log, and Kexat does not notice an older or a changed vault.
+  - Nothing limits how much a program saves, changes or deletes.
+  - This installer checks that the download is complete, not who made it.
+  - Version 0.1 and later do not open this vault.
+
+END
 
   # An earlier run was cut off between its two renames.
   if [ -d "$old" ] && [ ! -e "$app" ]; then mv "$old" "$app" || fail "the earlier programs could not be put back." "They are in $old."; fi
