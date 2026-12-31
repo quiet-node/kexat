@@ -177,7 +177,7 @@ fn a_setup_that_was_cut_off_can_be_repeated() {
 
 #[test]
 fn a_stop_and_a_start_can_follow_each_other_at_once() {
-    let home = Home::new("cli-again");
+    let home = Home::new("cli-quick");
     home.works(&["setup"], "");
     home.works(&["add", "mail"], MARK);
     for _ in 0..20 {
