@@ -226,6 +226,7 @@ class CheckCommitsTest(unittest.TestCase):
                 self.assertEqual(code, expected, output)
                 if expected:
                     self.assertIn("Update branch", output)
+                    self.assertIn("git merge --signoff", output)
 
     def test_non_utf8_encoding_header(self):
         head = self.repo.commit(message("Add a check", SIGN_OFF), [self.base],
