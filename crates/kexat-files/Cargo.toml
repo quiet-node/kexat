@@ -9,3 +9,4 @@ workspace = true
 
 [dependencies]
 kexat-types = { path = "../kexat-types" }
+kexat-wire = { path = "../kexat-wire" }

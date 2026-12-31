@@ -4,6 +4,8 @@
 use crate::{GenerationNameError, generation_name, parse_generation_name};
 use kexat_types::GenerationNumber;
 
+mod key_file;
+
 const VECTORS: &str = include_str!("../../../Vectors/0.1/current-file.txt");
 
 /// The bytes that a column holds in hexadecimal.
