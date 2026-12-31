@@ -1,5 +1,6 @@
-//! The bytes of the files that the vault reads itself. So far: the name of a generation, which is
-//! also the content of `CURRENT`, the key file and the payload of a login. The crate opens no file.
+//! The byte layouts that the vault reads and writes itself. So far: the name of a generation, which
+//! is also the content of `CURRENT`, the key file, and the payload of a login, which the vault seals.
+//! The crate opens no file.
 
 #![forbid(unsafe_code)]
 
