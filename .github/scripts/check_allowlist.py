@@ -62,7 +62,7 @@ MAY_NAME = {
 }
 # The crate for tests only. No other crate names it.
 TESTS_ONLY = "kexat-known-answers"
-# The files that this crate consists of (ADR 0045, amendment of 2026-12-31, item 5). An example or a benchmark would be a program that gets its packages.
+# The files that this crate consists of (ADR 0045, amendment "a crate for tests only may name seven packages", item 5). An example or a benchmark would be a program that gets its packages.
 TESTS_ONLY_FILE = re.compile(r"Cargo\.toml|src/lib\.rs|tests/known_answers/[a-z0-9_]+\.rs")
 OWN_NAME = re.compile(r"kexatd?|kexat-[a-z0-9-]+")
 TREE_LINE = re.compile(r"([A-Za-z0-9_-]+) v([0-9][0-9A-Za-z.+-]*)(?: \(.*\))* \[([A-Za-z0-9_.+,-]*)\](?: \(\*\))?")
