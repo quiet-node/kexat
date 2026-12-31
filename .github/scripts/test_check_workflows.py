@@ -376,9 +376,12 @@ ROOT_SETTINGS = (
 
 
 def root_settings(text):
-    """Return the lint levels and the build profiles of the text of a root manifest. Cargo ignores a profile in the manifest of a member."""
+    """Return the lint levels and the build profiles of the text of a root manifest, as JSON, which tells true from 1.
+
+    Cargo ignores a profile in the manifest of a member.
+    """
     manifest = tomllib.loads(text)
-    return {"lints": manifest["workspace"]["lints"], "profile": manifest.get("profile")}
+    return json.dumps({"lints": manifest["workspace"]["lints"], "profile": manifest.get("profile")}, sort_keys=True)
 
 
 # The one source of outside crates: the lock entry of any other package names code that the workspace would have to hold.
@@ -391,15 +394,16 @@ def packages_outside_workspace(root):
     Cargo.lock gives no source for a package that it takes from a path, whatever table names the path, and no registry crate is needed to read it.
     The rust job builds with --locked, which refuses a lock file that does not match the manifests. It still takes an entry written by hand
     as [root], or with the path as its source, so only an entry of crates.io is taken as an outside one, and another table is listed.
+    A manifest in other letter case is listed too: on the disk of a Mac it can take the place of the real one.
     """
     members = members_of_workspace(root)
     manifests = {Path(package["manifest_path"]) for package in members}
     # The root manifest excludes fuzz/ on purpose, and no code of experiments/ is part of the product.
-    command = ["git", "ls-files", "-z", "--", ":(glob)**/Cargo.toml", ":(exclude)experiments/", ":(exclude)fuzz/"]
+    command = ["git", "ls-files", "-z", "--", ":(glob,icase)**/Cargo.toml", ":(exclude)experiments/", ":(exclude)fuzz/"]
     tracked = subprocess.run(command, cwd=root, env=ENV, capture_output=True, check=True, timeout=60).stdout.decode("utf-8").split("\0")[:-1]
     others = [name for name in tracked if root.resolve() / name not in manifests]
     # Cargo still reads [project], the old name of [package].
-    outside = [name for name in others if {"package", "project"} & tomllib.loads(root.joinpath(name).read_text(encoding="utf-8")).keys()]
+    outside = [name for name in others if Path(name).name != "Cargo.toml" or {"package", "project"} & tomllib.loads(root.joinpath(name).read_text(encoding="utf-8")).keys()]
     lock = tomllib.loads(root.joinpath("Cargo.lock").read_text(encoding="utf-8"))
     outside += [f"Cargo.lock [{table}]" for table in sorted(lock.keys() - {"version", "package", "patch"})]
     known = {(member["name"], member["version"]) for member in members}
@@ -742,6 +746,30 @@ class HarnessTest(unittest.TestCase):
                     result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=folder, env={**ENV, **admitted, **change}, capture_output=True, timeout=60)
                     self.assertEqual(result.returncode == 0, passes, result.stdout + result.stderr)
 
+    def test_a_test_goes_only_by_its_approved_name(self):
+        """The step passes when the named file is gone, and fails when another test is, or when the name holds something that is no file."""
+        text = HARNESS.read_text(encoding="utf-8")
+        step = text.split("      - name: Fail when a test the base commit has is missing\n")[1].split("      - name: ")[0]
+        script = textwrap.dedent(step.split("        run: |\n")[1])
+        named, others = ".github/scripts/test_harness_paths.py", (".github/scripts/test_a.py", ".claude/hooks/test-hooks.sh", ".github/scripts/check_path_classes.py")
+        tests = dict.fromkeys((named, *others), "x\n")
+        without = {path: data for path, data in tests.items() if path != named}
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Repo(folder)
+            base = repo.build(tests)
+            for name, files, passes in (
+                ("nothing gone", tests, True),
+                ("the named file gone", without, True),
+                ("the named file is a symbolic link", {**tests, named: ("symlink", "test_a.py")}, False),
+                ("the named file is a folder", {**without, named + "/a": "x\n"}, False),
+                *((f"{other} gone", {path: data for path, data in tests.items() if path != other}, False) for other in others),
+                *((f"the named file and {other} gone", {path: data for path, data in without.items() if path != other}, False) for other in others),
+            ):
+                with self.subTest(name):
+                    env = {**ENV, "BASE": base, "HEAD": repo.build(files)}
+                    result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=folder, env=env, capture_output=True, text=True, timeout=60)
+                    self.assertEqual(result.returncode, 0 if passes else 1, result.stdout + result.stderr)
+
     def test_the_documents_step_runs_the_rule_of_the_base_commit(self):
         """The step takes docs_only.py from the base commit, so a head that changes it is judged by the old rule; a push, or a base without the script, leaves nothing out."""
         text = HARNESS.read_text(encoding="utf-8")
@@ -857,6 +885,7 @@ class HarnessTest(unittest.TestCase):
             ("excluded", {"crates/x/Cargo.toml": package.format("x", 1)}, ["crates/x/Cargo.toml"]),
             ("below a member", {"crates/a/fuzz/Cargo.toml": package.format("x", 1)}, ["crates/a/fuzz/Cargo.toml"]),
             ("folder named experiments below a member", {"crates/a/experiments/Cargo.toml": package.format("x", 1)}, ["crates/a/experiments/Cargo.toml"]),
+            ("other letter case", {"x/cargo.toml": "[workspace]\n"}, ["x/cargo.toml"]),
             ("old table name", {"x/Cargo.toml": '[project]\nname = "x"\n'}, ["x/Cargo.toml"]),
             ("dependency with the name of a member", {member: "c = " + experiment}, ["b 2.0.0"]),
             ("build dependency", {member: "[build-dependencies]\nf = " + fuzz}, ["f 1.0.0"]),
@@ -889,10 +918,10 @@ class HarnessTest(unittest.TestCase):
     def test_the_root_settings_and_the_freedom_of_test_code_are_these_alone(self):
         """A lint level that is dropped or lowered, a build profile, or a further freedom for test code fails here."""
         root = HARNESS.parents[2]
-        self.assertIn(root_settings(root.joinpath("Cargo.toml").read_text(encoding="utf-8")), ROOT_SETTINGS)
+        self.assertIn(root_settings(root.joinpath("Cargo.toml").read_text(encoding="utf-8")), [json.dumps(settings, sort_keys=True) for settings in ROOT_SETTINGS])
         self.assertEqual(
             root_settings('[workspace.lints.rust]\nunsafe_code = "warn"\n[profile.release]\noverflow-checks = false\n'),
-            {"lints": {"rust": {"unsafe_code": "warn"}}, "profile": {"release": {"overflow-checks": False}}},
+            '{"lints": {"rust": {"unsafe_code": "warn"}}, "profile": {"release": {"overflow-checks": false}}}',
         )
         self.assertEqual(
             tomllib.loads(root.joinpath("clippy.toml").read_text(encoding="utf-8")),

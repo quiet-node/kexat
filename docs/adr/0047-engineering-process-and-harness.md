@@ -646,7 +646,8 @@ Accepted by the maintainers (2026-12-31); it takes effect when the pull request 
 
 - **The script and its step in CI are removed.** The one-concern rule is the rule that Keel checks: a pull request that changes a path of `paths.rules` in `.claude/keel.toml` changes nothing outside that list. This replaces "One concern" and "Allowed co-travel" of item 7.
 - **The two kinds of tables are no harness paths any more.** A test pins `[workspace.lints]` and `[profile]` of the root `Cargo.toml` instead: it accepts listed values only.
-- **Checks still run from the base commit.** What item 7 says of its script holds for every script that judges a pull request, as the harness workflow already does it.
+- **Checks still run from the base commit.** What item 7 says of its script holds for the scripts of the `checks` job, as the harness workflow already does it. The test of the two tables is no such script: it runs as the pull request has it, with the other tests, and holds because a pull request that changes the test cannot change `Cargo.toml`. The tests run with `python3 -I`, so a file at the root of the repository cannot stand in for a module of Python.
+- **A test file is removed by name.** The `script-tests` job fails when a test of the base commit is missing at the head. The step now holds a list of full paths whose removal the maintainers have approved, today `.github/scripts/test_harness_paths.py` alone. Each name needs their approval and stands in an amendment of this ADR. The next pull request takes it out again, and no name is listed in advance. A name has effect only while nothing is at its path.
 
 **What is no longer checked.**
 

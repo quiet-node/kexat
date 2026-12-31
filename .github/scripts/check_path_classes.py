@@ -78,7 +78,7 @@ PROBE = "~probe"
 # ADR" checkable: lowering a path below its row fails here, so the row must
 # change too, and this script is a harness path run from the base commit.
 FLOOR = (
-    # Harness paths (ADR 0047 item 7, AGENTS.md section 12).
+    # Harness paths (ADR 0047 item 7, AGENTS.md section 12) and manifests, which are none but need a maintainer row too.
     ("AGENTS.md", 2, True),
     (".claude/settings.json", 2, True),
     (".github/CODEOWNERS", 2, True),
