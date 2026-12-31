@@ -13,7 +13,7 @@ import tomllib
 
 # Uses that have no row: rule 1 of the ADR refuses a listed type in a public item, and what the reader cannot read is refused.
 NEVER = {"include", "public type", "public name", "unreadable", "assembly"}
-KINDS = NEVER | {"bound", "built", "call", "cast", "constant", "extern", "field", "impl for", "impl of", "macro", "name", "static", "through", "type", "variant"}
+KINDS = NEVER | {"bound", "built", "call", "cast", "constant", "extern", "field", "impl for", "impl of", "link", "macro", "name", "static", "through", "type", "variant"}
 IMPORT = re.compile(r"\{use#[0-9]+\}$")
 # What no row has to name, because it runs no code of a package. The types that these carry are recorded apart from them.
 # A method of Option or Result that asks its types for a trait has a record of the kind `bound` for it.

@@ -300,6 +300,66 @@ mod exported {
     pub use subtle::Choice;
 }
 
+// comparison | public name subtle
+mod exported_with_all {
+    pub use subtle::*;
+}
+
+// comparison | public name subtle
+mod exported_crate {
+    pub extern crate subtle;
+}
+
+// comparison | public name subtle::Choice
+mod exported_through_macro {
+    #[doc(hidden)] pub use subtle::Choice as Hidden; #[macro_export] macro_rules! hand_out { () => { $crate::refused::exported_through_macro::Hidden } }
+}
+
+// comparison | public type subtle::Choice
+mod public_alias {
+    pub type Answer = subtle::Choice;
+}
+
+// comparison | public type subtle::ConstantTimeEq
+mod public_bound {
+    pub fn f<T: subtle::ConstantTimeEq>(_: T) {}
+}
+
+// comparison | public type subtle::ConstantTimeEq
+mod public_trait_above {
+    pub trait Same: subtle::ConstantTimeEq {}
+}
+
+// comparison | public type subtle::ConstantTimeEq
+mod public_associated_type {
+    pub trait Holds { type Value: subtle::ConstantTimeEq; }
+}
+
+// comparison | public type subtle::ConstantTimeEq
+mod public_hidden_type {
+    pub fn f() -> impl subtle::ConstantTimeEq { 0u8 }
+}
+
+// comparison | public type subtle::ConstantTimeEq
+mod public_bound_of_type {
+    pub struct Pair<T: subtle::ConstantTimeEq>(T);
+}
+
+// comparison | public type dyn zeroize::Zeroize
+mod public_dyn {
+    pub fn f(_: &mut dyn zeroize::Zeroize) {}
+}
+
+// none | link m
+mod linked {
+    #[link(name = "m")] unsafe extern "C" {}
+}
+
+// none | link m
+mod linked_with_declaration {
+    #[link(name = "m")] unsafe extern "C" { fn cos(x: f64) -> f64; }
+}
+
 // comparison | public type subtle::Choice
 mod public_signature {
     pub fn f(_: subtle::Choice) {}

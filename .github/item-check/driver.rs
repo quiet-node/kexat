@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use rustc_driver::{Callbacks, Compilation};
 use rustc_hir::def::{DefKind, Res};
-use rustc_hir::def_id::{CRATE_DEF_ID, DefId, LocalDefId};
+use rustc_hir::def_id::{CRATE_DEF_ID, DefId, LOCAL_CRATE, LocalDefId};
 use rustc_hir::intravisit::{self, Visitor as HirVisitor};
 use rustc_interface::interface::{Compiler, Config};
 use rustc_middle::hir::nested_filter;
@@ -40,8 +40,9 @@ impl Callbacks for Record {
         uses.macros();
         tcx.hir_walk_toplevel_module(&mut Names { uses: &mut uses });
         uses.signatures();
+        uses.libraries();
         uses.bodies();
-        let name = tcx.crate_name(rustc_hir::def_id::LOCAL_CRATE);
+        let name = tcx.crate_name(LOCAL_CRATE);
         let mut text = String::new();
         for (place, kind, item, packages) in &uses.found {
             text.push_str(&format!("{place}\t{kind}\t{item}\t{packages}\n"));
@@ -185,7 +186,7 @@ impl<'tcx> Uses<'tcx> {
         ty::print::with_no_visible_paths!(ty::print::with_resolve_crate_name!(self.tcx.def_path_str_with_args(id, args)))
     }
 
-    /// `Sized`, `Copy`, `Send` and the like, which run no code.
+    /// `Sized`, `Send` and the like, which run no code. `Copy` counts: whoever may ask for it can copy a secret.
     fn marker(&self, id: DefId) -> bool {
         self.tcx.trait_is_auto(id) || self.path(id).starts_with("core::marker::") && self.path(id) != "core::marker::Copy"
     }
@@ -221,6 +222,7 @@ impl<'tcx> Uses<'tcx> {
         let tcx = self.tcx;
         for id in tcx.iter_local_def_id() {
             if let Some(block) = tcx.opt_local_parent(id) { self.foreign(block, id.to_def_id()); }
+            self.open_bounds(id);
             match tcx.def_kind(id) {
                 DefKind::Fn | DefKind::AssocFn | DefKind::Ctor(..) => {
                     let signature = tcx.fn_sig(id).instantiate_identity().skip_norm_wip().skip_binder();
@@ -277,6 +279,36 @@ impl<'tcx> Uses<'tcx> {
     /// A listed type in a public signature leaves the crate.
     fn open(&self, id: LocalDefId) -> &'static str {
         if self.tcx.visibility(id).is_public() { "public type" } else { "type" }
+    }
+
+    /// A listed trait that a public item asks for leaves the crate as a listed type does: in a bound, as a trait above its own, or behind `impl Trait`.
+    fn open_bounds(&mut self, id: LocalDefId) {
+        let tcx = self.tcx;
+        // Whoever can call the function sees the `impl Trait` that it gives back.
+        let item = if tcx.def_kind(id) == DefKind::OpaqueTy { tcx.local_parent(id) } else { id };
+        let asked = match tcx.def_kind(id) {
+            DefKind::Fn | DefKind::AssocFn | DefKind::Struct | DefKind::Enum | DefKind::Union | DefKind::Trait | DefKind::TyAlias => tcx.clauses_of(id).instantiate_identity(tcx).clauses,
+            // An associated type has bounds where a trait declares it.
+            DefKind::AssocTy if tcx.trait_of_assoc(id.to_def_id()).is_none() => return,
+            DefKind::AssocTy | DefKind::OpaqueTy => tcx.item_bounds(id).instantiate_identity().skip_norm_wip().iter().map(ty::Unnormalized::new_wip).collect(),
+            _ => return,
+        };
+        if self.open(item) != "public type" { return; }
+        for clause in asked {
+            let Some(bound) = clause.skip_norm_wip().as_trait_clause() else { continue };
+            let bound = bound.skip_binder().trait_ref;
+            self.definition(id, "public type", bound.def_id);
+            let Search { types, packages, .. } = self.search(bound.args);
+            for item in types { self.add(id, "public type", item, &packages); }
+        }
+    }
+
+    /// Each library that a `#[link]` line names. It is loaded with the program and can run code then, also when no declaration stands in the block.
+    fn libraries(&mut self) {
+        for library in self.tcx.native_libraries(LOCAL_CRATE) {
+            let block = library.foreign_module.and_then(|block| block.as_local()).unwrap_or(CRATE_DEF_ID);
+            self.add(block, "link", library.name.to_string(), &BTreeSet::new());
+        }
     }
 
     /// An associated type of a trait can stand without a type of its own.
@@ -400,7 +432,8 @@ impl<'tcx> HirVisitor<'tcx> for Names<'_, 'tcx> {
     fn visit_item(&mut self, item: &'tcx rustc_hir::Item<'tcx>) {
         if let rustc_hir::ItemKind::ExternCrate(..) = item.kind {
             if let Some(krate) = self.uses.tcx.extern_mod_stmt_cnum(item.owner_id.def_id) {
-                self.uses.definition(item.owner_id.def_id, "name", krate.as_def_id());
+                let exported = self.uses.tcx.visibility(item.owner_id.def_id).is_public();
+                self.uses.definition(item.owner_id.def_id, if exported { "public name" } else { "name" }, krate.as_def_id());
             }
         }
         intravisit::walk_item(self, item);
