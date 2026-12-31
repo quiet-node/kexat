@@ -39,24 +39,28 @@ self.0
 }
 
 /// Only this crate can implement a trait of another crate, such as `Debug`, for the type. Outside its
-/// tests, the rest of the crate is one file, which names the type in its introduction and passes it on.
-/// The test counts words in the whole text, comments included, so a comment hides nothing from it.
+/// tests, the rest of the crate is one file. The test compares every line of it that names the type,
+/// its module or a further file, comments included, so a comment hides nothing and makes room for
+/// nothing.
 #[test]
 fn the_rest_of_the_crate_only_passes_it_on() {
+    const WORDS: [&str; 5] = ["BorrowedSecret", "borrowed", "mod", "include", "path"];
     let text = include_str!("lib.rs");
-    let count = |name: &str| {
-        text.split(|c: char| !c.is_alphanumeric() && c != '_')
-            .filter(|word| *word == name)
-            .count()
-    };
-    assert_eq!(text.matches("\nmod borrowed;\n").count(), 1);
+    let lines = text.lines().filter(|line| {
+        line.split(|c: char| !c.is_alphanumeric() && c != '_')
+            .any(|word| WORDS.contains(&word))
+    });
     assert_eq!(
-        text.matches("\npub use borrowed::BorrowedSecret;\n")
-            .count(),
-        1
+        lines.collect::<Vec<_>>(),
+        [
+            "//! [`BorrowedSecret`] checks nothing: it is a view of secret bytes without `Debug` and `Display`.",
+            "mod borrowed;",
+            "mod borrowed_tests;",
+            "pub use borrowed::BorrowedSecret;",
+            "mod tests {",
+        ]
     );
-    assert_eq!((count("borrowed"), count("BorrowedSecret")), (2, 2));
-    // Another file could name the type: a module besides this one and the two of tests, or text that
-    // is brought in.
-    assert_eq!((count("mod"), count("include"), count("path")), (3, 0, 0));
+    for tests in ["mod borrowed_tests;", "mod tests {"] {
+        assert!(text.contains(&format!("\n#[cfg(test)]\n{tests}\n")));
+    }
 }
