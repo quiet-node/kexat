@@ -130,7 +130,7 @@ impl<'tcx> Uses<'tcx> {
             self.add(at, "through", self.path(id), &packages);
         }
         // What a generic function may do with a type, its bounds say.
-        for clause in tcx.predicates_of(id).instantiate(tcx, args).predicates {
+        for clause in tcx.clauses_of(id).instantiate(tcx, args).clauses {
             let Some(bound) = clause.skip_norm_wip().as_trait_clause() else { continue };
             let bound = bound.skip_binder().trait_ref;
             let packages = self.search(bound.args).packages;
