@@ -201,12 +201,12 @@ PACKAGES_JOB = """\
           awk -F/ '{ path = ""; for (i = 1; i <= NF; i++) { path = path "/" $i; print path } }' "$RUNNER_TEMP/paths" | sort -u | tr '[:upper:]' '[:lower:]' | sort | uniq -d > "$RUNNER_TEMP/twice"
           cat "$RUNNER_TEMP/twice"
           test ! -s "$RUNNER_TEMP/twice"
-      # cargo-vet reads a second spelling of this address as another registry and asks for no review of its packages.
+      # cargo-vet reads a second spelling of this address as another registry and asks for no review of its packages. Cargo still reads packages from older tables of a lock file, so only the two keys of today pass.
       - name: Refuse a package that is not from crates.io
         run: |
           for lock in Cargo.lock fuzz/Cargo.lock; do
             if [ ! -e "$lock" ]; then continue; fi
-            python3 -I -c 'import sys, tomllib; other = {package["source"] for package in tomllib.load(sys.stdin.buffer).get("package", []) if "source" in package} - {"registry+https://github.com/rust-lang/crates.io-index"}; sys.exit(str(other) if other else 0)' < "$lock"
+            python3 -I -c 'import sys, tomllib; lock = tomllib.load(sys.stdin.buffer); other = (lock.keys() - {"version", "package"}) | ({package.get("source") for package in lock.get("package", [])} - {None, "registry+https://github.com/rust-lang/crates.io-index"}); sys.exit(str(other) if other else 0)' < "$lock"
           done
       - name: Install the pinned toolchain
         run: |
@@ -771,10 +771,11 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual(audits.keys(), {"audits"})
         self.assertEqual(tomllib.loads((root / "supply-chain/imports.lock").read_text(encoding="utf-8")), {})
         self.assertEqual(cargo, {"registry": {"global-min-publish-age": "21 days"}})
-        self.assertFalse((root / ".cargo/config").exists())
+        # macOS reads `.Cargo/Config` as `.cargo/config`, a second settings file of Cargo.
+        self.assertEqual([str(path.relative_to(root)) for folder in root.iterdir() if folder.name.lower() == ".cargo" for path in folder.iterdir()], [".cargo/config.toml"])
 
     def test_the_comparison_passes_only_the_published_files(self):
-        """The step passes without any outside package and with an equal copy in vendor/, and fails on a difference, on one side alone, and on a package with a hidden `.cargo-ok` file or one that is damaged."""
+        """The step passes without any outside package and with an equal copy in vendor/, and fails on a difference, on one side alone, on a package with a hidden `.cargo-ok` file or one that is damaged, and when the download holds no package file."""
         step = HARNESS.read_text(encoding="utf-8").split("      - name: Compare vendor/ with the published packages\n        run: |\n")[1].split("      - name:")[0]
         # This function stands in for `cargo vendor`, which makes no folder when no package comes from outside.
         script = 'cargo() { if [ -e fake ]; then cp -r fake "$CARGO_HOME"; fi; }\n' + textwrap.dedent(step)
@@ -787,16 +788,18 @@ class HarnessTest(unittest.TestCase):
             ("the file of Cargo itself", "1", "1", ".cargo-ok", b"", 0),
             ("a hidden file", "1", "1", "sub/.cargo-ok", b"", 1),
             ("a damaged package", "1", "1", "src/a.rs", b"garbage", 1),
+            ("no package file", "1", "1", None, b"", 1),
         )
         for name, published, vendored, packed, damage, code in cases:
             with self.subTest(name), tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as temp:
-                files = {"p-1.0.0/" + packed: "", "Cargo.lock": 'source="spelled without spaces"'}
+                files = {"Cargo.lock": 'source="spelled without spaces"'}
+                files |= {"p-1.0.0/" + packed: ""} if packed else {}
                 files |= {"fake/vendor/p/a.rs": published} if published else {}
                 files |= {"vendor/p/a.rs": vendored} if vendored else {}
                 for path, content in files.items():
                     Path(folder, path).parent.mkdir(parents=True, exist_ok=True)
                     Path(folder, path).write_text(content, encoding="utf-8")
-                if published:
+                if published and packed:
                     crate = Path(folder, "fake/registry/cache/index/p.crate")
                     crate.parent.mkdir(parents=True)
                     subprocess.run(["tar", "-C", folder, "-czf", str(crate), "p-1.0.0"], check=True)
@@ -813,6 +816,8 @@ class HarnessTest(unittest.TestCase):
             ({"Cargo.lock": own + good, "fuzz/Cargo.lock": good}, 0),
             ({"Cargo.lock": good + '[[package]]\nname = "c"\nsource="sparse+https://index.crates.io/"\n'}, 1),
             ({"Cargo.lock": own, "fuzz/Cargo.lock": '[[package]]\n"s\\u006furce" = "git+https://example.com/c"\n'}, 1),
+            ({"Cargo.lock": '[root]\nname = "d"\nsource = "sparse+https://index.crates.io/"\n'}, 1),
+            ({"Cargo.lock": '[[patch.unused]]\nname = "e"\nversion = "1.0.0"\n'}, 1),
             ({"Cargo.lock": "[[package"}, 1),
         )
         for files, code in cases:
