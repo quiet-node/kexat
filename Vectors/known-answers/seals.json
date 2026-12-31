@@ -54,6 +54,11 @@
     "name": "inputs of the seal of a canary that is refused after it opens: an api_key",
     "refused_changes": 183,
     "stored": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe735c319ba3f07d43d12f844a71ee1822ebc94c0658a54c2abe2d3590658b9bf0b84f8d4748658ffe881d11b1abb99e6d79df61b6557e0d676559881"
+   },
+   {
+    "name": "inputs of the seal of a canary that is refused after it opens: an api_key of 24 bytes",
+    "refused_changes": 163,
+    "stored": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe735c319ba3607d43d12f844a73e93e74abe87c000a721a6e72c2d30e70cffce968935dff1883298"
    }
   ]
  }
