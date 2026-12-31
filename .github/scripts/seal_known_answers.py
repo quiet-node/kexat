@@ -100,7 +100,8 @@ def check_wycheproof(library: Any, data: bytes) -> tuple[int, int]:
     """Stop unless the library passes every test with a nonce of 24 bytes. Return how many ran and how many did not.
 
     The two functions of the library take 24 bytes of nonce and no length, so a test with another nonce cannot run. A
-    seal of Kexat always has a nonce of 24 bytes. Only a test that Wycheproof marks as an invalid nonce size may be left out.
+    seal of Kexat always has a nonce of 24 bytes. Only a test that Wycheproof marks as an invalid nonce size may be
+    left out.
     """
     ran = left_out = 0
     for group in json.loads(data)["testGroups"]:
