@@ -81,7 +81,8 @@ jobs:
       # For the trial only: the two programs as another pull request has them. The build of the programs on main replaces it.
       - name: Build the programs of the trial
         env:
-          PROGRAMS: a4ec7378f2704a6227649f847b50c878c9f44eb2
+          PROGRAMS: e782865f777a4f3cb8a1615c43f10c6a57d5fe60
+          OLDER: a4ec7378f2704a6227649f847b50c878c9f44eb2
           CARGO_NET_OFFLINE: true
         run: |
           rustup toolchain install --profile minimal --no-self-update
@@ -105,6 +106,11 @@ jobs:
           sed 's/^exec env -i \\$/exec env -i CC_ENABLE_DEBUG_OUTPUT=1 SOURCE_DATE_EPOCH=1798675200 \\/' .github/scripts/start_cargo.sh > "$RUNNER_TEMP/start_cargo.sh"
           bash "$RUNNER_TEMP/start_cargo.sh" cargo build --release --locked -v -p kexat -p kexatd >> "$RUNNER_TEMP/commands" 2>&1 || { cat "$RUNNER_TEMP/commands"; exit 1; }
           cp target/release/kexat target/release/kexatd "$RUNNER_TEMP/programs/"
+          git fetch -q --depth 1 origin "$OLDER"
+          git worktree add -q --detach "$RUNNER_TEMP/older-source" "$OLDER"
+          (export GITHUB_WORKSPACE="$RUNNER_TEMP/older-source" && cd "$GITHUB_WORKSPACE" && CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh cargo fetch --locked && bash .github/scripts/start_cargo.sh cargo build --release --locked -p kexat -p kexatd)
+          mkdir "$RUNNER_TEMP/older"
+          tar -czf "$RUNNER_TEMP/older/older.tar.gz" -C "$RUNNER_TEMP/older-source/target/release" kexat kexatd
           python3 -I "$check" .github/compiler-commands.txt < "$RUNNER_TEMP/commands" | tail -3 | cut -c1-300 || true
           echo "What the build scripts print with the variable for the C compiler:"
           grep -rl --include='*output*' --include='*stdout*' . target/release/build | while read -r output; do echo "== $output"; cat "$output"; done
@@ -131,6 +137,13 @@ jobs:
         with:
           name: packed
           path: ${{ runner.temp }}/packed
+          if-no-files-found: error
+          retention-days: 1
+      # For the trial only.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: older
+          path: ${{ runner.temp }}/older
           if-no-files-found: error
           retention-days: 1
       # The way to build this version when crates.io no longer has a package (ADR 0044, amendment on fetched packages, item 6). It needs a Cargo home with settings, which start_cargo.sh refuses.
@@ -175,13 +188,45 @@ jobs:
       # Only until install.sh is on main.
       - name: Take the installer of its own pull request
         run: git fetch -q --depth 1 origin a2658ebbaad4f0a32cf81c73546897847dbf0fcb && git show a2658ebbaad4f0a32cf81c73546897847dbf0fcb:install.sh > install.sh
+      # For the trial only: an older build of the programs.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: older
+          path: ${{ runner.temp }}/older
       - name: Try the installer
-        run: PATH=$SYSTEM_PATH bash .github/scripts/try_trial_install.sh install.sh "$RUNNER_TEMP/packed" "$TAG" "$LINE"
+        run: |
+          tar -xzf "$RUNNER_TEMP/older/older.tar.gz" -C "$RUNNER_TEMP/older"
+          PATH=$SYSTEM_PATH bash .github/scripts/try_trial_install.sh install.sh "$RUNNER_TEMP/packed" "$TAG" "$LINE" "$RUNNER_TEMP/older"
       - name: Try the programs from the outside
         if: ${{ !cancelled() }}
         run: |
           tar -xzf "$RUNNER_TEMP/packed/kexat-$TAG-aarch64-apple-darwin.tar.gz" -C "$RUNNER_TEMP"
           PATH=$SYSTEM_PATH /usr/bin/python3 -I -B .github/scripts/try_trial_vault.py "$RUNNER_TEMP/kexat-$TAG-aarch64-apple-darwin/kexat" "$RUNNER_TEMP/kexat-$TAG-aarch64-apple-darwin/kexatd"
+      # For the trial only: the same test with both builds, with every failed command and what is there after it.
+      - name: Show what the programs do in the test from the outside
+        if: ${{ !cancelled() }}
+        run: |
+          cat > "$RUNNER_TEMP/trace.py" <<'END'
+          import importlib.util, os, subprocess, sys
+          spec = importlib.util.spec_from_file_location("trial", ".github/scripts/try_trial_vault.py")
+          trial = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(trial)
+          run = trial.Vault.run
+          def traced(vault, *arguments, **options):
+              code, out, error = run(vault, *arguments, **options)
+              if code or arguments[:1] in (("setup",), ("start",), ("stop",)):
+                  print("  ", arguments, "ended with", code, error, flush=True)
+                  subprocess.run("ps -axo pid,ppid,stat,etime,command | grep '[k]exatd'; ls -laR " + str(vault.folder) + " | sed 's/^/      /'", shell=True, stderr=subprocess.STDOUT)
+              return code, out, error
+          trial.Vault.run = traced
+          code = trial.main(sys.argv[1:])
+          subprocess.run("ls -la ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports | grep -i kexat", shell=True)
+          sys.exit(code)
+          END
+          for programs in "$RUNNER_TEMP/older" "$RUNNER_TEMP/kexat-$TAG-aarch64-apple-darwin"; do
+            echo "== $programs"
+            PATH=$SYSTEM_PATH /usr/bin/python3 -I -B "$RUNNER_TEMP/trace.py" "$programs/kexat" "$programs/kexatd" 2>&1 || true
+          done
 
   publish:
     if: github.event_name == 'push'

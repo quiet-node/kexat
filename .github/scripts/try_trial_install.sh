@@ -3,7 +3,8 @@
 # failures that leave the earlier programs in place. The line and the files are those that get published. Only the address github.com leads to this
 # machine, by a settings file of curl, because the release does not exist yet.
 #
-# Usage: try_trial_install.sh SOURCE FOLDER TAG LINE, SOURCE is install.sh of the repository, FOLDER holds the files of the release, and LINE installs it.
+# Usage: try_trial_install.sh SOURCE FOLDER TAG LINE [OLDER], SOURCE is install.sh of the repository, FOLDER holds the files of the release, and LINE
+# installs it. OLDER holds the programs of an earlier build, whose vault the release has to open.
 set -euo pipefail
 
 [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] || { echo "This runs on a GitHub-hosted machine only."; exit 1; }
@@ -11,6 +12,7 @@ source_file=$1
 packed=$2
 tag=$3
 line=$4
+older=${5:-}
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d "$RUNNER_TEMP/install.XXXXXX")
 releases=$work/web/quiet-node/kexat/releases/download
@@ -59,6 +61,11 @@ printf '#!/bin/bash\nexit 1\n' >"$work/$(name_of v9.0.2)/kexatd"
 # It works with the empty vault of the installer and fails with the real one.
 printf '#!/bin/bash\n[ "$HOME" = "%s" ] && exit 1\nexec "%s"\n' "$HOME" "$work/$(name_of v9.0.1)/kexatd" >"$work/$(name_of v9.0.3)/kexatd"
 for other in v9.0.1 v9.0.2 v9.0.3 v9.0.4 v9.0.5 v9.0.6 v9.0.7; do release "$other"; done
+if [ -n "$older" ]; then
+  build v9.0.0
+  cp "$older/kexat" "$older/kexatd" "$work/$(name_of v9.0.0)/"
+  release v9.0.0
+fi
 echo changed >>"$releases/v9.0.4/$(name_of v9.0.4).tar.gz"
 echo "# changed" >>"$releases/v9.0.5/install.sh"
 head -c 3000 "$releases/v9.0.6/install.sh" >"$work/cut" && mv "$work/cut" "$releases/v9.0.6/install.sh"
@@ -100,5 +107,14 @@ changes_nothing "$(cat "$work/line-v9.0.7")" v9.0.1 "a release that is not there
 "$app/kexat" stop
 install "$line" || fail "update while kexatd is stopped"
 is_installed "$tag" "an update while kexatd is stopped"
+"$app/kexat" stop
+rm -rf "$HOME/kexat-demo" "$HOME/kexat-app"
+[ -n "$older" ] || exit 0
+install "$(cat "$work/line-v9.0.0")" || fail "the installation of the older build"
+"$app/kexat" setup
+printf '%s' "$password" | "$app/kexat" add first --username me
+is_installed v9.0.0 "an older build makes a vault"
+install "$line" || fail "an update from an older build"
+is_installed "$tag" "a vault that an older build made opens after the update"
 "$app/kexat" stop
 rm -rf "$HOME/kexat-demo" "$HOME/kexat-app"
