@@ -32,8 +32,7 @@ GOOD = {
     "fuzz/Cargo.lock": "version = 4\n" + OWN + '[[package]]\nname = "kexat-fuzz"\nversion = "0.0.0"\n' + package("libfuzzer-sys", "0.4.10") + package("zeroize", "1.8.1"),
     "rust-toolchain.toml": '[toolchain]\nchannel = "1.100.1"\ncomponents = ["clippy"]\n',
     ".cargo/config.toml": WAIT + VENDOR,
-    "third_party/ALLOWLIST.md": "## Kexat\n\n| Package | Folder |\n|---|---|\n| `kexat-types` | `crates/kexat-types` |\n| `kexat-fuzz` | `fuzz` |\n\n"
-    + table("Product", ("zeroize", "1.8.1", SUM)) + table("Never built", ("wasm-x", "0.1.0", SUM)) + table("Test only (fuzz)", ("libfuzzer-sys", "0.4.10", SUM)),
+    "third_party/ALLOWLIST.md": table("Product", ("zeroize", "1.8.1", SUM)) + table("Never built", ("wasm-x", "0.1.0", SUM)) + table("Test only (fuzz)", ("libfuzzer-sys", "0.4.10", SUM)),
     "experiments/x/Cargo.toml": "[workspace]\n[patch.crates-io]\n",
     "experiments/x/.cargo/config.toml": "[net]\n",
     "vendor/y/rust-toolchain": "nightly",
@@ -60,9 +59,14 @@ class Allowlist(unittest.TestCase):
         self.assertEqual(self.problems({".cargo/config.toml": WAIT}), [])
 
     def test_green_before_the_first_package(self):
-        lists = "## Kexat\n\n| Package | Folder |\n|---|---|\n| `kexat-types` | `crates/kexat-types` |\n"
         gone = dict.fromkeys(("fuzz/Cargo.toml", "fuzz/Cargo.lock", ".cargo/config.toml"))
-        self.assertEqual(self.problems(gone | {"Cargo.lock": "version = 4\n" + OWN, "third_party/ALLOWLIST.md": lists}), [])
+        self.assertEqual(self.problems(gone | {"Cargo.lock": "version = 4\n" + OWN, "third_party/ALLOWLIST.md": ""}), [])
+
+    def test_a_new_package_of_kexat_needs_only_its_member_line(self):
+        """A package in crates/ is Kexat's own once the root manifest names it, and not before."""
+        new = {"crates/kexat-new/Cargo.toml": '[package]\nname = "kexat-new"\n', "Cargo.lock": GOOD["Cargo.lock"] + '[[package]]\nname = "kexat-new"\nversion = "0.1.0"\n'}
+        self.red("crates/kexat-new/Cargo.toml: no such file", new)
+        self.assertEqual(self.problems(new | {"Cargo.toml": GOOD["Cargo.toml"].replace('types"]', 'types", "crates/kexat-new"]')}), [])
 
     def test_settings_and_toolchain_files(self):
         for name in ("fuzz/.cargo/config.toml", "fuzz/.CARGO/config.toml", ".cargo/config", ".Cargo/Config.toml", "crates/.cargo/CONFIG", "fuzz/rust-toolchain.toml", "rust-toolchain", "crates/Rust-Toolchain"):
@@ -89,8 +93,9 @@ class Allowlist(unittest.TestCase):
                 with self.subTest(kind=kind, folder=folder):
                     self.red(f"{own}: it takes code from {folder}", {own: GOOD[own] + f'[{kind}]\npath = "{folder}"\n'})
         self.red(f"{name}: it takes code from experiments/x", {name: GOOD[name] + '[workspace.dependencies]\na = { path = "experiments/x" }\n'})
-        for members in ('["crates/kexat-types", "experiments/x"]', '["crates/*"]'):
-            self.red(f"{name}: it takes code from ", {name: GOOD[name].replace('["crates/kexat-types"]', members)})
+        for members in ('["crates/kexat-types", "experiments/x"]', '["crates/*"]', '["crates/../vendor/y"]', '["crates/none"]', '["crates/kexat-types", "crates/kexat-types"]'):
+            with self.subTest(members=members), self.assertRaises(ca.CheckError):
+                self.problems({name: GOOD[name].replace('["crates/kexat-types"]', members)})
         self.red(f"{name}: it takes code from experiments/x", {name: GOOD[name] + 'default-members = ["experiments/x"]\n'})
         for path in ("../../experiments/x/a.rs", "src/../../a.rs", "/tmp/a.rs"):
             for text in (f"[lib]\npath = '{path}'\n", *(f"[[{kind}]]\nname = 'a'\npath = '{path}'\n" for kind in ("bin", "test", "bench", "example")), f"[project]\nbuild = '{path}'\n"):
@@ -187,7 +192,6 @@ class Allowlist(unittest.TestCase):
 
     def test_lists(self):
         self.red("zeroize 1.8.1: it is in the tables Product and Never built, or", {"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("wasm-x` | 0.1.0", "zeroize` | 1.8.1")})
-        self.red("crates/kexat-types", {"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("`crates/kexat-types`", "`crates/other`")})
         with self.assertRaises(ca.CheckError):
             self.problems({"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("| 1.8.1 |", "| ^1.8 |")})
 

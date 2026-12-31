@@ -1,0 +1,186 @@
+{
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
+ "sources": [
+  "ADR 0016, amendment of 2026-12-30 (the bytes of the file `CURRENT`)"
+ ],
+ "vectors": [
+  {
+   "name": "generation 1",
+   "inputs": {
+    "generation": 1
+   },
+   "bytes": "6731",
+   "text": "g1"
+  },
+  {
+   "name": "generation 7",
+   "inputs": {
+    "generation": 7
+   },
+   "bytes": "6737",
+   "text": "g7"
+  },
+  {
+   "name": "generation 10",
+   "inputs": {
+    "generation": 10
+   },
+   "bytes": "673130",
+   "text": "g10"
+  },
+  {
+   "name": "generation 18446744073709551615",
+   "inputs": {
+    "generation": 18446744073709551615
+   },
+   "bytes": "673138343436373434303733373039353531363135",
+   "text": "g18446744073709551615"
+  }
+ ],
+ "refusals": [
+  {
+   "name": "the empty file",
+   "bytes": "",
+   "refused_by": "too_short"
+  },
+  {
+   "name": "the letter alone",
+   "bytes": "67",
+   "refused_by": "too_short"
+  },
+  {
+   "name": "a digit alone",
+   "bytes": "37",
+   "refused_by": "too_short"
+  },
+  {
+   "name": "22 bytes that are wrong in every other way too",
+   "bytes": "4730303030303030303030303030303030303030300a",
+   "refused_by": "too_long"
+  },
+  {
+   "name": "22 bytes, a letter and 21 digits",
+   "bytes": "67313131313131313131313131313131313131313131",
+   "refused_by": "too_long"
+  },
+  {
+   "name": "a number without its letter",
+   "bytes": "3737",
+   "refused_by": "first_byte"
+  },
+  {
+   "name": "an upper-case letter",
+   "bytes": "4737",
+   "refused_by": "first_byte"
+  },
+  {
+   "name": "a path before the name",
+   "bytes": "2e2e2f6737",
+   "refused_by": "first_byte"
+  },
+  {
+   "name": "a space before the name",
+   "bytes": "206737",
+   "refused_by": "first_byte"
+  },
+  {
+   "name": "a plus sign",
+   "bytes": "672b37",
+   "refused_by": "digit"
+  },
+  {
+   "name": "a minus sign",
+   "bytes": "672d37",
+   "refused_by": "digit"
+  },
+  {
+   "name": "a space before the digit",
+   "bytes": "672037",
+   "refused_by": "digit"
+  },
+  {
+   "name": "a line feed at the end",
+   "bytes": "67370a",
+   "refused_by": "digit"
+  },
+  {
+   "name": "a carriage return and a line feed at the end",
+   "bytes": "67370d0a",
+   "refused_by": "digit"
+  },
+  {
+   "name": "a zero byte at the end",
+   "bytes": "673700",
+   "refused_by": "digit"
+  },
+  {
+   "name": "a space at the end",
+   "bytes": "673720",
+   "refused_by": "digit"
+  },
+  {
+   "name": "a slash at the end",
+   "bytes": "67372f",
+   "refused_by": "digit"
+  },
+  {
+   "name": "a digit outside ASCII",
+   "bytes": "67d9a7",
+   "refused_by": "digit"
+  },
+  {
+   "name": "a leading zero and a letter at the end",
+   "bytes": "67303778",
+   "refused_by": "digit"
+  },
+  {
+   "name": "generation 0",
+   "bytes": "6730",
+   "refused_by": "leading_zero"
+  },
+  {
+   "name": "a leading zero",
+   "bytes": "673037",
+   "refused_by": "leading_zero"
+  },
+  {
+   "name": "a leading zero in the longest form, 20 digits",
+   "bytes": "673039393939393939393939393939393939393939",
+   "refused_by": "leading_zero"
+  },
+  {
+   "name": "the largest u64 plus 1",
+   "bytes": "673138343436373434303733373039353531363136",
+   "refused_by": "over_width"
+  },
+  {
+   "name": "20 digits 9",
+   "bytes": "673939393939393939393939393939393939393939",
+   "refused_by": "over_width"
+  },
+  {
+   "name": "generation 0 (encoder only)",
+   "inputs": {
+    "generation": 0
+   },
+   "refused_by": "generation_range"
+  },
+  {
+   "name": "generation 18446744073709551616 (encoder only)",
+   "inputs": {
+    "generation": 18446744073709551616
+   },
+   "refused_by": "generation_range"
+  }
+ ],
+ "checks": {
+  "over_width": "The value does not fit the width of its field.",
+  "too_short": "The file has fewer than 2 bytes.",
+  "too_long": "The file has more than 21 bytes. The reader takes at most 22.",
+  "first_byte": "The first byte is not `g`.",
+  "digit": "A byte after the first is not an ASCII digit.",
+  "leading_zero": "The first digit is 0.",
+  "generation_range": "The number is not from 1 to the largest u64 (encoder only)."
+ },
+ "not_made": []
+}

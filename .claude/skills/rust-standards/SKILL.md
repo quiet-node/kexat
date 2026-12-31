@@ -56,7 +56,7 @@ Which code these rules bind: "Sections 7.1 to 7.4 bind the Rust core: `kexatd`, 
 
 ### Crates and build-time code (AGENTS.md section 3 rule 5)
 
-- "No third-party build-time code. No build scripts that fetch code, package postinstall hooks or generated code from outside this repo. The proc macros and `build.rs` of every dependency are audited."
+- "No third-party build-time code. No build scripts that fetch code and no package postinstall hooks. No generated code from outside this repo, except as ADR 0044 allows: a package on the allowlist may contain source files that a program wrote, when the review record of that exact version names each such file that a build of Kexat compiles, what wrote it and what was checked (amendment of 2026-12-30, which holds the full conditions); exception 1 of the amendment of 2026-12-25 covers two experiments only and never the product. The proc macros and `build.rs` of every dependency are audited."
 - "Third-party runtime crates come only from the allowlist in ADR 0044 (the cryptography set of ADR 0045, rusqlite with bundled SQLCipher, libc), each with a pinned version, written reason, second reviewer and licence check; cargo-deny and cargo-vet run in CI. ... Any other crate (for example an async runtime, an HTTP or TLS client, a CBOR library) needs its own ADR. ADR 0055 decided that there is no async runtime, and ADR 0056 that there is no CBOR library. ... Adding to the allowlist is an ADR."
 - Cryptography is bound by section 3 rule 1 (no custom cryptography); see `kexat-security`.
 - "Test installs use the test identity ... The `DeviceKeys` software implementation exists only in the separate test bundle. A release build fails if its symbols appear." (AGENTS.md section 4, standing rules)

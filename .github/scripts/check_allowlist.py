@@ -38,6 +38,7 @@ SQLCIPHER = {
     "libsqlite3-sys": ("0.41.0", "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"),
     "sqlcipher-src": ("421.0.0", "dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899"),
 }
+MEMBER = re.compile(r"crates/[a-z0-9][a-z0-9-]*")
 TREE_LINE = re.compile(r"([A-Za-z0-9_-]+) v([0-9][0-9A-Za-z.+-]*)(?: \(.*\))*")
 
 
@@ -88,6 +89,22 @@ def packages(text, heading):
             raise CheckError(f"{LISTS}, {heading}: a row that cannot be read or stands there twice: {cells[0]}")
         found[cells[0], cells[1]] = cells[2]
     return found
+
+
+def own_packages(root, tracked):
+    """Return {name: folder} of Kexat's own packages: the members that the root manifest names, and the fuzz package once it exists (ADR 0013, item 5). A member outside crates/ or behind a glob stops the check."""
+    folders = toml(root, "Cargo.toml").get("workspace", {}).get("members", [])
+    own = {}
+    for folder in [*folders, *(["fuzz"] if "fuzz/Cargo.toml" in tracked else [])]:
+        if folder != "fuzz" and not MEMBER.fullmatch(folder):
+            raise CheckError(f"Cargo.toml: {folder} is not a folder in crates/")
+        if f"{folder}/Cargo.toml" not in tracked:
+            raise CheckError(f"Cargo.toml: {folder} holds no tracked manifest")
+        name = toml(root, f"{folder}/Cargo.toml").get("package", {}).get("name")
+        if name is None or name in own:
+            raise CheckError(f"{folder}/Cargo.toml: its package has no name or one that is taken")
+        own[name] = folder
+    return own
 
 
 def check_names(tracked, manifests):
@@ -180,16 +197,13 @@ def check_lockfile(name, listed, own, allowed):
 def check(root, tracked):
     """Return one line for each broken rule."""
     text = read(root, LISTS)
-    own = {cells[0]: cells[1] for cells in rows(text, "Kexat")}
+    own = own_packages(root, tracked)
     product, never, test_only = (packages(text, heading) for heading in LISTED)
     twice = [(name, version) for name, version in never if (name, version) in product | test_only]
     manifests = {"Cargo.toml", *(f"{folder}/Cargo.toml" for folder in own.values())}
     found = [*check_names(tracked, manifests), *(f"{name} {version}: it is in the tables Product and Never built, or Test only and Never built" for name, version in twice)]
     for name in sorted(manifests):
-        if name not in tracked:
-            found.append(f"{name}: {LISTS} names it, and it does not exist")
-        else:
-            found += check_manifest(root, name, own.values())
+        found += check_manifest(root, name, own.values())
     if SETTINGS in tracked and toml(root, SETTINGS) not in (WAITING_TIME, WAITING_TIME | VENDORED):
         found.append(f"{SETTINGS}: it holds more or less than the waiting time and the source replacement of ADR 0013")
     toolchain = toml(root, TOOLCHAIN)

@@ -1,0 +1,284 @@
+{
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
+ "sources": [
+  "ADR 0045, amendment of 2026-12-22 (byte layout of the TOTP seed record), item 6",
+  "RFC 4648, section 6"
+ ],
+ "vectors": [
+  {
+   "name": "plain form, 18 symbols",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJM"
+   },
+   "bytes": "4946424547524346495a445551534b4b4a4d",
+   "output": "4142434445464748494a4b"
+  },
+  {
+   "name": "lower case",
+   "inputs": {
+    "text": "ifbegrcfizduqskkjm"
+   },
+   "bytes": "6966626567726366697a647571736b6b6a6d",
+   "output": "4142434445464748494a4b"
+  },
+  {
+   "name": "mixed case",
+   "inputs": {
+    "text": "ifbegrcfiZDUQSKKJM"
+   },
+   "bytes": "6966626567726366695a445551534b4b4a4d",
+   "output": "4142434445464748494a4b"
+  },
+  {
+   "name": "spaces between groups",
+   "inputs": {
+    "text": "IFBE GRCF IZDU QSKK JM"
+   },
+   "bytes": "49464245204752434620495a44552051534b4b204a4d",
+   "output": "4142434445464748494a4b"
+  },
+  {
+   "name": "spaces at both ends",
+   "inputs": {
+    "text": "  IFBEGRCFIZDUQSKKJM "
+   },
+   "bytes": "20204946424547524346495a445551534b4b4a4d20",
+   "output": "4142434445464748494a4b"
+  },
+  {
+   "name": "exact padding",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJM======"
+   },
+   "bytes": "4946424547524346495a445551534b4b4a4d3d3d3d3d3d3d",
+   "output": "4142434445464748494a4b"
+  },
+  {
+   "name": "exact padding with spaces in it",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJM === ==="
+   },
+   "bytes": "4946424547524346495a445551534b4b4a4d203d3d3d203d3d3d",
+   "output": "4142434445464748494a4b"
+  },
+  {
+   "name": "16 symbols",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKK"
+   },
+   "bytes": "4946424547524346495a445551534b4b",
+   "output": "4142434445464748494a"
+  },
+  {
+   "name": "103 symbols",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2UKVLFOWCZLJNVYXK6L5QGCYTDMRSWMZ3INFVGW3DNNZXXA4LSON2HK5TXPB4XU634PV7H7AA"
+   },
+   "bytes": "4946424547524346495a445551534b4b4a4e4745325453504b424956455532554b564c464f57435a4c4a4e5659584b364c355147435954444d5253574d5a33494e4656475733444e4e5a585841344c534f4e32484b355458504234585536333450563748374141",
+   "output": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80"
+  },
+  {
+   "name": "256 bytes, 103 symbols and 153 spaces",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2UKVLFOWCZLJNVYXK6L5QGCYTDMRSWMZ3INFVGW3DNNZXXA4LSON2HK5TXPB4XU634PV7H7AA                                                                                                                                                         "
+   },
+   "bytes": "4946424547524346495a445551534b4b4a4e4745325453504b424956455532554b564c464f57435a4c4a4e5659584b364c355147435954444d5253574d5a33494e4656475733444e4e5a585841344c534f4e32484b355458504234585536333450563748374141202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020",
+   "output": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80"
+  }
+ ],
+ "refusals": [
+  {
+   "name": "a hyphen",
+   "inputs": {
+    "text": "IFBE-GRCFIZDUQSKKJM"
+   },
+   "bytes": "494642452d47524346495a445551534b4b4a4d",
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "a tab",
+   "inputs": {
+    "text": "IFBE\tGRCFIZDUQSKKJM"
+   },
+   "bytes": "494642450947524346495a445551534b4b4a4d",
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "a line feed at the end",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJM\n"
+   },
+   "bytes": "4946424547524346495a445551534b4b4a4d0a",
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "the digit 0",
+   "inputs": {
+    "text": "0FBEGRCFIZDUQSKKJM"
+   },
+   "bytes": "3046424547524346495a445551534b4b4a4d",
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "the digit 1",
+   "inputs": {
+    "text": "1FBEGRCFIZDUQSKKJM"
+   },
+   "bytes": "3146424547524346495a445551534b4b4a4d",
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "the digit 8",
+   "inputs": {
+    "text": "8FBEGRCFIZDUQSKKJM"
+   },
+   "bytes": "3846424547524346495a445551534b4b4a4d",
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "a letter outside ASCII",
+   "inputs": {
+    "text": "\u00c4FBEGRCFIZDUQSKKJM"
+   },
+   "bytes": "c38446424547524346495a445551534b4b4a4d",
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "the dotless i, whose upper case is I",
+   "inputs": {
+    "text": "\u0131FBEGRCFIZDUQSKKJM"
+   },
+   "bytes": "c4b146424547524346495a445551534b4b4a4d",
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "a no-break space",
+   "inputs": {
+    "text": "IFBE\u00a0GRCFIZDUQSKKJM"
+   },
+   "bytes": "49464245c2a047524346495a445551534b4b4a4d",
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "padding too short",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJM====="
+   },
+   "bytes": "4946424547524346495a445551534b4b4a4d3d3d3d3d3d",
+   "refused_by": "base32_padding"
+  },
+  {
+   "name": "padding too long",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJM======="
+   },
+   "bytes": "4946424547524346495a445551534b4b4a4d3d3d3d3d3d3d3d",
+   "refused_by": "base32_padding"
+  },
+  {
+   "name": "padding where none belongs",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKK========"
+   },
+   "bytes": "4946424547524346495a445551534b4b3d3d3d3d3d3d3d3d",
+   "refused_by": "base32_padding"
+  },
+  {
+   "name": "padding in the middle",
+   "inputs": {
+    "text": "IFBEGRCF=IZDUQSKKJM"
+   },
+   "bytes": "49464245475243463d495a445551534b4b4a4d",
+   "refused_by": "base32_character"
+  },
+  {
+   "name": "a final group of 1 symbol",
+   "inputs": {
+    "text": "AAAAAAAAAAAAAAAAA"
+   },
+   "bytes": "4141414141414141414141414141414141",
+   "refused_by": "base32_group"
+  },
+  {
+   "name": "a final group of 3 symbols",
+   "inputs": {
+    "text": "AAAAAAAAAAAAAAAAAAA"
+   },
+   "bytes": "41414141414141414141414141414141414141",
+   "refused_by": "base32_group"
+  },
+  {
+   "name": "a final group of 6 symbols",
+   "inputs": {
+    "text": "AAAAAAAAAAAAAAAAAAAAAA"
+   },
+   "bytes": "41414141414141414141414141414141414141414141",
+   "refused_by": "base32_group"
+  },
+  {
+   "name": "an unused bit that is not zero",
+   "inputs": {
+    "text": "AAAAAAAAAAAAAAAAAB"
+   },
+   "bytes": "414141414141414141414141414141414142",
+   "refused_by": "base32_unused_bits"
+  },
+  {
+   "name": "a result of 9 bytes",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSI"
+   },
+   "bytes": "4946424547524346495a4455515349",
+   "refused_by": "seed_length"
+  },
+  {
+   "name": "a result of 65 bytes",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2UKVLFOWCZLJNVYXK6L5QGCYTDMRSWMZ3INFVGW3DNNZXXA4LSON2HK5TXPB4XU634PV7H7AEB"
+   },
+   "bytes": "4946424547524346495a445551534b4b4a4e4745325453504b424956455532554b564c464f57435a4c4a4e5659584b364c355147435954444d5253574d5a33494e4656475733444e4e5a585841344c534f4e32484b35545850423458553633345056374837414542",
+   "refused_by": "seed_length"
+  },
+  {
+   "name": "an empty text",
+   "inputs": {
+    "text": ""
+   },
+   "bytes": "",
+   "refused_by": "seed_length"
+  },
+  {
+   "name": "spaces only",
+   "inputs": {
+    "text": "                "
+   },
+   "bytes": "20202020202020202020202020202020",
+   "refused_by": "seed_length"
+  },
+  {
+   "name": "257 bytes, 103 symbols and 154 spaces",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2UKVLFOWCZLJNVYXK6L5QGCYTDMRSWMZ3INFVGW3DNNZXXA4LSON2HK5TXPB4XU634PV7H7AA                                                                                                                                                          "
+   },
+   "bytes": "4946424547524346495a445551534b4b4a4e4745325453504b424956455532554b564c464f57435a4c4a4e5659584b364c355147435954444d5253574d5a33494e4656475733444e4e5a585841344c534f4e32484b35545850423458553633345056374837414120202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020",
+   "refused_by": "base32_length"
+  },
+  {
+   "name": "257 bytes in 256 characters",
+   "inputs": {
+    "text": "IFBEGRCFIZDUQSKKJNGE2TSPKBIVEU2UKVLFOWCZLJNVYXK6L5QGCYTDMRSWMZ3INFVGW3DNNZXXA4LSON2HK5TXPB4XU634PV7H7AA                                                                                                                                                        \u00e9"
+   },
+   "bytes": "4946424547524346495a445551534b4b4a4e4745325453504b424956455532554b564c464f57435a4c4a4e5659584b364c355147435954444d5253574d5a33494e4656475733444e4e5a585841344c534f4e32484b3554585042345855363334505637483741412020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020c3a9",
+   "refused_by": "base32_length"
+  }
+ ],
+ "checks": {
+  "base32_length": "The text is longer than 256 bytes.",
+  "base32_character": "A character is outside the base32 alphabet.",
+  "base32_padding": "The padding is neither absent nor exactly that of RFC 4648.",
+  "base32_group": "The final group has 1, 3 or 6 symbols.",
+  "base32_unused_bits": "The unused bits of the final group are not all zero.",
+  "seed_length": "The seed is shorter than 10 or longer than 64 bytes."
+ },
+ "not_made": []
+}

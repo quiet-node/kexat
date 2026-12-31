@@ -6,9 +6,9 @@
 #   3. The CTO session merges a pull request by the merge rule of AGENTS.md section 8 (PD-104; ADR 0047, amendment "merges by the CTO session"): a clean Keel round, whose rules-weakening reviewer reviews every change to this file, every required check green, every review thread resolved, a cryptography decision where that rule needs one, and, in that rule's cases, maintainer approval, for which the CTO session's comment on the pull request names the head commit, the decision and its date and states that the text matches the decision and goes no further (it asks the maintainers first where the text goes beyond the decision or a match is in doubt; the maintainers' own sign-off of a cryptography record is recorded on the pull request by the CTO session or a maintainer in plain words, with its date, the head commit and the record it covers, and never with the chat text itself; that rule also names the maintainer ruling that can stand in for a clean round or close a blocking cryptography finding). That review and that approval, not CI, are what catch a pull request that weakens this file.
 # No other workflow may define a job named required: the branch rules match the check by that name, and every workflow file is a harness path (AGENTS.md section 12) and merges by the merge rule of AGENTS.md section 8.
 #
-# Squash merges on main: make them with an explicit title and a body that holds only the Signed-off-by trailer. GitHub's default squash message for a pull request with several commits lists those commits in the body and fails the commits job on the push to main.
+# Squash merges on main: make them with an explicit title and a body that holds only the Signed-off-by trailer. GitHub's default squash message for a pull request with several commits lists those commits in the body and fails the commits check on the push to main.
 #
-# Owed, not built here: ADR 0047 item 1 puts a review-record check inside the required check. It is not built yet because the reviewer identity is not settled (ADR 0047 item 5); until it exists, the CTO session confirms by process that each round came from a session it started (ADR 0047, amendment "merges by the CTO session"). The maintainer-approval mechanism for removing or weakening gate evidence (ADR 0047 item 6) is owed too, with the agent-identity ticket, so the gate-evidence job fails on any finding until it exists.
+# Owed, not built here: ADR 0047 item 1 puts a review-record check inside the required check. It is not built yet because the reviewer identity is not settled (ADR 0047 item 5); until it exists, the CTO session confirms by process that each round came from a session it started (ADR 0047, amendment "merges by the CTO session"). The maintainer-approval mechanism for removing or weakening gate evidence (ADR 0047 item 6) is owed too, with the agent-identity ticket, so the gate-evidence check fails on any finding until it exists.
 #
 # The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047 item 7; required there for harness_paths.py, applied here to every check). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
 #
@@ -26,6 +26,8 @@ on:
 
 permissions:
   contents: read
+# No job reads or writes the cache: a hosted test of the product may not (ADR 0042, amendment of 2026-12-28, condition 4).
+cache-mode: none
 
 # A new run for a pull request cancels the run it replaces. A push to main has a group of its own and is never cancelled.
 concurrency:
@@ -50,6 +52,7 @@ jobs:
     outputs:
       base: ${{ steps.range.outputs.base }}
       head: ${{ steps.range.outputs.head }}
+      docs_only: ${{ steps.docs.outputs.docs_only }}
     steps:
       # fetch-depth: 0 fetches every branch, so origin/<base branch> is the base tip at the start of this job.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,18 +88,6 @@ jobs:
             echo "base=$base"
             echo "head=$head"
           } >> "$GITHUB_OUTPUT"
-
-  # A pull request that touches a harness path changes nothing else, apart from the two sets ADR 0047 item 7 allows.
-  harness-paths:
-    name: harness paths
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
       - name: Assert the python3 version
         run: |
           python3 -I -c 'import os, re, sys
@@ -109,7 +100,51 @@ jobs:
           if sys.version_info[:2] < (major, minor):
               print("::error::python3 is older than the minimum the harness scripts need.")
               sys.exit(1)'
+      # A pull request of documents alone runs the Rust checks without macOS. The rule is read from the base commit, so a pull request cannot widen it for itself; a push, or a base without the script, leaves nothing out.
+      - name: Say whether the change is documents only
+        id: docs
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ steps.range.outputs.base }}
+          HEAD: ${{ steps.range.outputs.head }}
+        run: |
+          script=.github/scripts/docs_only.py
+          if [ "$EVENT" = pull_request ] && git cat-file -e "$BASE:$script" 2>/dev/null; then
+            git cat-file blob "$BASE:$script" > "$RUNNER_TEMP/docs_only.py"
+            python3 -I "$RUNNER_TEMP/docs_only.py" "$BASE" "$HEAD" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The checks that each read the two commits and run one script of the base commit, in one job so that a run takes fewer machines.
+  # Every check is its own step and runs whatever the others found; a failed step fails the job.
+  checks:
+    name: checks
+    needs: range
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Assert the python3 version
+        id: python
+        run: |
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
+          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
+          if sys.version_info[:2] < (major, minor):
+              print("::error::python3 is older than the minimum the harness scripts need.")
+              sys.exit(1)'
+      # A pull request that touches a harness path changes nothing else, apart from the two sets ADR 0047 item 7 allows.
       - name: Check that a harness change stands alone
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        timeout-minutes: 5
         env:
           BASE: ${{ needs.range.outputs.base }}
           HEAD: ${{ needs.range.outputs.head }}
@@ -133,31 +168,10 @@ jobs:
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
-
-  # Every commit carries the author's DCO sign-off and a title-only message (AGENTS.md section 3 rule 6). Cryptographic signatures are left to the ruleset on main.
-  commits:
-    name: commits
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Assert the python3 version
-        run: |
-          python3 -I -c 'import os, re, sys
-          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
-          if expected is None:
-              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
-              sys.exit(1)
-          major, minor = int(expected[1]), int(expected[2])
-          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
-          if sys.version_info[:2] < (major, minor):
-              print("::error::python3 is older than the minimum the harness scripts need.")
-              sys.exit(1)'
+      # Every commit carries the author's DCO sign-off and a title-only message (AGENTS.md section 3 rule 6). Cryptographic signatures are left to the ruleset on main.
       - name: Check commit messages and sign-offs
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        timeout-minutes: 5
         env:
           BASE: ${{ needs.range.outputs.base }}
           HEAD: ${{ needs.range.outputs.head }}
@@ -181,31 +195,10 @@ jobs:
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
-
-  # No secret in any line a commit adds or in any commit message (AGENTS.md section 3 rule 4). An in-house scan; GitHub push protection is the second control.
-  secrets:
-    name: secrets
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Assert the python3 version
-        run: |
-          python3 -I -c 'import os, re, sys
-          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
-          if expected is None:
-              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
-              sys.exit(1)
-          major, minor = int(expected[1]), int(expected[2])
-          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
-          if sys.version_info[:2] < (major, minor):
-              print("::error::python3 is older than the minimum the harness scripts need.")
-              sys.exit(1)'
+      # No secret in any line a commit adds or in any commit message (AGENTS.md section 3 rule 4). An in-house scan; GitHub push protection is the second control.
       - name: Scan the added lines and messages for secrets
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        timeout-minutes: 5
         env:
           BASE: ${{ needs.range.outputs.base }}
           HEAD: ${{ needs.range.outputs.head }}
@@ -229,31 +222,10 @@ jobs:
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
-
-  # No em dash and no to-do marker without an issue reference in the lines the change adds.
-  text-lint:
-    name: text lint
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Assert the python3 version
-        run: |
-          python3 -I -c 'import os, re, sys
-          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
-          if expected is None:
-              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
-              sys.exit(1)
-          major, minor = int(expected[1]), int(expected[2])
-          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
-          if sys.version_info[:2] < (major, minor):
-              print("::error::python3 is older than the minimum the harness scripts need.")
-              sys.exit(1)'
+      # No em dash and no to-do marker without an issue reference in the lines the change adds.
       - name: Lint the added lines
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        timeout-minutes: 5
         env:
           BASE: ${{ needs.range.outputs.base }}
           HEAD: ${{ needs.range.outputs.head }}
@@ -277,31 +249,10 @@ jobs:
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
-
-  # The description declares the class the base tip's path-to-class table derives and, for S2 and S3, answers the checklist of AGENTS.md section 8. The description is read from the event JSON file, so the job needs no pull-requests permission. A push to main has no description; the step says so and passes, because a skipped job would fail the required check.
-  pr-body:
-    name: pull request description
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Assert the python3 version
-        run: |
-          python3 -I -c 'import os, re, sys
-          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
-          if expected is None:
-              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
-              sys.exit(1)
-          major, minor = int(expected[1]), int(expected[2])
-          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
-          if sys.version_info[:2] < (major, minor):
-              print("::error::python3 is older than the minimum the harness scripts need.")
-              sys.exit(1)'
+      # The description declares the class the base tip's path-to-class table derives and, for S2 and S3, answers the checklist of AGENTS.md section 8. The description is read from the event JSON file, so the step needs no pull-requests permission. A push to main has no description; the step says so and passes.
       - name: Check the pull request description and class
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        timeout-minutes: 5
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ needs.range.outputs.base }}
@@ -330,31 +281,10 @@ jobs:
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$GITHUB_EVENT_PATH" "$BASE" "$HEAD"
-
-  # Removing or weakening gate evidence needs maintainer approval (ADR 0047 item 6 and its amendment "merges by the CTO session"). The approval mechanism is not defined yet (owed with the agent-identity ticket), so the check fails on any finding.
-  gate-evidence:
-    name: gate evidence
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Assert the python3 version
-        run: |
-          python3 -I -c 'import os, re, sys
-          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
-          if expected is None:
-              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
-              sys.exit(1)
-          major, minor = int(expected[1]), int(expected[2])
-          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
-          if sys.version_info[:2] < (major, minor):
-              print("::error::python3 is older than the minimum the harness scripts need.")
-              sys.exit(1)'
+      # Removing or weakening gate evidence needs maintainer approval (ADR 0047 item 6 and its amendment "merges by the CTO session"). The approval mechanism is not defined yet (owed with the agent-identity ticket), so the check fails on any finding.
       - name: Check that no gate evidence is removed or weakened
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        timeout-minutes: 5
         env:
           BASE: ${{ needs.range.outputs.base }}
           HEAD: ${{ needs.range.outputs.head }}
@@ -378,31 +308,10 @@ jobs:
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
-
-  # Only .github/workflows/keel-pr-check.yml may report the required check pr-check / check, it runs only on pull_request_target, and it calls Keel at the commit .claude/settings.json pins (ADR 0058). The files are read as git objects of the head commit.
-  workflows:
-    name: workflows
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Assert the python3 version
-        run: |
-          python3 -I -c 'import os, re, sys
-          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
-          if expected is None:
-              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
-              sys.exit(1)
-          major, minor = int(expected[1]), int(expected[2])
-          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
-          if sys.version_info[:2] < (major, minor):
-              print("::error::python3 is older than the minimum the harness scripts need.")
-              sys.exit(1)'
+      # Only .github/workflows/keel-pr-check.yml may report the required check pr-check / check, it runs only on pull_request_target, and it calls Keel at the commit .claude/settings.json pins (ADR 0058). The files are read as git objects of the head commit.
       - name: Check the workflows and the Keel pin
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        timeout-minutes: 5
         env:
           BASE: ${{ needs.range.outputs.base }}
           HEAD: ${{ needs.range.outputs.head }}
@@ -426,31 +335,10 @@ jobs:
           echo "Taking $module as the commit $from has it."
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$HEAD"
-
-  # Every entry that git lists for the head commit is a regular file (mode 100644 or 100755): the check scripts and the reviews are written for files. git lists no empty folder, so one passes.
-  file-modes:
-    name: file modes
-    needs: range
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Assert the python3 version
-        run: |
-          python3 -I -c 'import os, re, sys
-          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
-          if expected is None:
-              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
-              sys.exit(1)
-          major, minor = int(expected[1]), int(expected[2])
-          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
-          if sys.version_info[:2] < (major, minor):
-              print("::error::python3 is older than the minimum the harness scripts need.")
-              sys.exit(1)'
+      # Every entry that git lists for the head commit is a regular file (mode 100644 or 100755): the check scripts and the reviews are written for files. git lists no empty folder, so one passes.
       - name: Check that every entry is a regular file
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        timeout-minutes: 5
         env:
           BASE: ${{ needs.range.outputs.base }}
           HEAD: ${{ needs.range.outputs.head }}
@@ -704,20 +592,44 @@ jobs:
             start env CARGO="$cargo" "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
           done
 
-  # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS. No secret, no cache, and the read-only token of the workflow. Cargo runs offline, so a package that is not in the repository fails the job instead of being fetched and run.
+  # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS; a pull request of documents alone runs on Linux only. The first step holds the start conditions under which the product's own tests may run on a hosted machine (ADR 0059, amendment of 2026-12-30, item 1); the other macOS versions of 0.1 join before the first such test. No secret, no cache, and the read-only token of the workflow. Cargo runs offline, so a package that is not in the repository fails the job instead of being fetched and run.
   rust:
-    needs: packages
+    needs: [range, packages]
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-          - os: macos-26
+        # Only an answer that reads true, in any letter case, leaves the macOS leg out.
+        include: ${{ fromJSON(needs.range.outputs.docs_only == 'true' && '[{"os":"ubuntu-24.04"}]' || '[{"os":"ubuntu-24.04"},{"os":"macos-26","macos":26}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
       CARGO_NET_OFFLINE: true
     steps:
+      # Fail closed: a private repository, a start other than a pull request against main or a push to main, or a leg on another macOS major version, or on another Linux distribution or version, ends the job here.
+      - name: Check the machine and the start of the run
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+          REF: ${{ github.ref }}
+          MACOS: ${{ matrix.macos }}
+          LABEL: ${{ matrix.os }}
+        run: |
+          [ "$PRIVATE" = false ] || { echo "::error::The repository is not public."; exit 1; }
+          if ! { [ "$EVENT" = pull_request ] && [ "$BASE" = main ]; } && ! { [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; }; then
+            echo "::error::The run starts neither from a pull request against main nor from main."
+            exit 1
+          fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            version=$(sed -n '/<key>ProductVersion<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' /System/Library/CoreServices/SystemVersion.plist)
+            build=$(sed -n '/<key>ProductBuildVersion<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' /System/Library/CoreServices/SystemVersion.plist)
+            echo "macOS $version build $build"
+            [ -n "$MACOS" ] && [ "${version%%.*}" = "$MACOS" ] || { echo "::error::The macOS major version is not the one this leg names."; exit 1; }
+          else
+            found=$(sed -n 's/^ID=//p' /etc/os-release)-$(sed -n 's/^VERSION_ID="\(.*\)"$/\1/p' /etc/os-release)
+            echo "Linux $found"
+            [ "$found" = "$LABEL" ] || { echo "::error::The distribution and version are not the ones this leg names."; exit 1; }
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -736,12 +648,12 @@ jobs:
           done
       - name: Refuse a package that is never built
         run: bash .github/scripts/start_cargo.sh cargo tree --workspace --locked --prefix none | python3 -I .github/scripts/check_allowlist.py build
-      # A rustfmt settings file in the tree could switch the format check off.
+      # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.
       - name: Check the format
         run: |
-          found=$(git ls-files -- ':(icase)*rustfmt.toml')
-          if [ -n "$found" ]; then
-            echo "::error::The repository holds a rustfmt settings file, which could switch the format check off."
+          found=$(git ls-files -- ':(icase)*rustfmt.toml' ':(icase)*clippy.toml')
+          if [ -n "$found" ] && [ "$found" != clippy.toml ]; then
+            echo "::error::The repository holds a settings file that could switch the format check or a clippy lint off."
             exit 1
           fi
           bash .github/scripts/start_cargo.sh cargo fmt --all --check
@@ -756,7 +668,7 @@ jobs:
   required:
     name: required
     if: always()
-    needs: [range, harness-paths, commits, secrets, text-lint, pr-body, gate-evidence, workflows, file-modes, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust]
+    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -765,4 +677,4 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 15 and all(. == "success")' <<< "$RESULTS"
+          jq -e 'length == 8 and all(. == "success")' <<< "$RESULTS"
