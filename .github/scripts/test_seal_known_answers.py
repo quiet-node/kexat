@@ -149,7 +149,10 @@ class SealKnownAnswersTest(unittest.TestCase):
                 path.mkdir(parents=True)
             for name in program.SEAL_FILES:
                 (root / program.VECTORS / name).write_text(json.dumps({"vectors": [vector()]}), encoding="utf-8")
-            with mock.patch.object(program, "WYCHEPROOF_SHA256", hashlib.sha256(tests).hexdigest()):
+            with (
+                mock.patch.object(program, "WYCHEPROOF_SHA256", hashlib.sha256(tests).hexdigest()),
+                mock.patch.object(program, "WYCHEPROOF_COUNTS", (1, 0)),
+            ):
                 found, printed = problems(StandIn(), root)
                 self.assertEqual([text.split()[2] for text in found], ["missing", "missing."])
                 (root / program.WYCHEPROOF).write_bytes(tests)
@@ -162,6 +165,27 @@ class SealKnownAnswersTest(unittest.TestCase):
                 self.assertEqual(printed_again, printed)
                 with self.assertRaises(program.Failure):
                     problems(WrongDraft(), root)
+
+    def test_wycheproof_counts(self) -> None:
+        """A file with another number of tests that run or that are left out is a problem."""
+        good = wycheproof_test()
+        size = good | {"iv": "", "result": "invalid", "flags": ["InvalidNonceSize"]}
+        data = wycheproof_file(good, good, size)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, program.WYCHEPROOF)
+            path.parent.mkdir(parents=True)
+            path.write_bytes(data)
+            with mock.patch.object(program, "WYCHEPROOF_SHA256", hashlib.sha256(data).hexdigest()):
+                with mock.patch.object(program, "WYCHEPROOF_COUNTS", (2, 1)):
+                    shown = program.check_wycheproof_file(StandIn(), Path(folder))
+                self.assertIn("2 tests passed, 1 left out", shown)
+                for counts in ((3, 1), (1, 1), (2, 0), (2, 2)):
+                    with (
+                        self.subTest(counts),
+                        mock.patch.object(program, "WYCHEPROOF_COUNTS", counts),
+                        self.assertRaises(program.Failure),
+                    ):
+                        program.check_wycheproof_file(StandIn(), Path(folder))
 
     def test_library_file(self) -> None:
         """Only a regular file given by its full path is loaded. Nothing is loaded by name."""

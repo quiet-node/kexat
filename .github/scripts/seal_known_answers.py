@@ -33,6 +33,8 @@ SEAL_FILES = ("value-seal.json", "kval-wrap.json", "canary-item.json")
 KNOWN_ANSWERS = Path("Vectors/known-answers/seals.json")
 WYCHEPROOF = Path("Vectors/known-answers/wycheproof/xchacha20_poly1305_test.json")
 WYCHEPROOF_SHA256 = "a79de072571b90eb40c3a63ce0c7f75dcb4b62323c8870228e1f61dcc61d63a9"
+# How many of its 315 tests run and how many are left out.
+WYCHEPROOF_COUNTS = (306, 9)
 
 # draft-irtf-cfrg-xchacha-03, appendix A.1.
 DRAFT_KEY = bytes(range(0x80, 0xA0))
@@ -248,6 +250,8 @@ def check_wycheproof_file(library: Any, root: Path) -> str:
     if hashlib.sha256(data).hexdigest() != WYCHEPROOF_SHA256:
         raise Failure(f"{WYCHEPROOF} is not the pinned file")
     ran, left_out = check_wycheproof(library, data)
+    if (ran, left_out) != WYCHEPROOF_COUNTS:
+        raise Failure(f"Wycheproof: {ran} tests ran and {left_out} were left out, not the {WYCHEPROOF_COUNTS} expected")
     return f"Wycheproof: {ran} tests passed, {left_out} left out because their nonce does not have {NONCE_SIZE} bytes"
 
 
