@@ -42,17 +42,17 @@ pub const LAYOUTS: [(&str, &str, usize); 3] = [
     (
         "value-seal.json",
         include_str!("../../../../Vectors/0.1/value-seal.json"),
-        3,
+        4,
     ),
     (
         "kval-wrap.json",
         include_str!("../../../../Vectors/0.1/kval-wrap.json"),
-        1,
+        2,
     ),
     (
         "canary-item.json",
         include_str!("../../../../Vectors/0.1/canary-item.json"),
-        1,
+        4,
     ),
 ];
 

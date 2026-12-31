@@ -50,6 +50,6 @@ The job `seal-check` of the harness workflow printed them on 2026-12-31, in run 
 
 The entries of four later seal inputs come from the same job in run 52921181123 (job 163841527797) at commit `12c00633e4a299ca1a93fd68f2bca4376e4f9ffb`, with the same package and the same library file: the value of 1,300 bytes, the wrap with the greatest key epoch and the two canaries that are refused after they open. The job was red until they stood here, and it gave the earlier entries unchanged.
 
-The whole file as it stands here was printed by the same job in run 52938382553 (job 163898274462) at commit `0b377fd6364993ac28e2bc5bfa8fbf92f7ad39d5`, with the same package and the same library file. The new entry of that run is the refused canary with an `api_key` of 24 bytes. The input of 1,300 bytes had another name in the run before; its bytes are the same.
+The whole file as it stands here was printed by the same job in run 52938382553 (job 163898274462) at commit `0b377fd6364993ac28e2bc5bfa8fbf92f7ad39d5`, with the same package and the same library file. The job was red there too, until this file had the new entry, the refused canary with an `api_key` of 24 bytes. The input of 1,300 bytes had another name in the run before; its bytes are the same.
 
 A changed or new seal input in `Vectors/0.1/` needs new bytes here. They come from that job too.
