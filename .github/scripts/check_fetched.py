@@ -8,6 +8,7 @@ Usage, in the root folder of the checkout, after `cargo fetch` and ahead of the 
 Exit codes: 0 when every rule holds, 1 when one is broken, 2 when the check cannot decide (fail closed).
 """
 
+import gzip
 import json
 import os
 import sys
@@ -42,15 +43,21 @@ def differs(crate, folder):
     top = folder.parent
     published = {PurePosixPath(folder.name, ".cargo-ok")}
     try:
-        with tarfile.open(crate, "r:gz") as archive:
+        with gzip.open(crate) as data, tarfile.open(fileobj=data, mode="r:") as archive:
+            end = 0
             for member in archive:
+                end = member.offset_data + member.size
                 if member.isdir():
                     continue
                 path = top / member.name
                 if not member.isfile() or path.is_symlink() or not path.is_file() or path.stat().st_size != member.size or path.read_bytes() != archive.extractfile(member).read():
                     return True
                 published.add(PurePosixPath(member.name))
-    except (tarfile.TarError, EOFError, zlib.error) as error:
+            # The loop ends without a word at a damaged entry and never reads the end of the file, which holds the checksum of gzip.
+            data.seek(end)
+            if data.read().strip(b"\0"):
+                raise CheckError(f"{crate.name} holds data after its last entry")
+    except (tarfile.TarError, EOFError, zlib.error, gzip.BadGzipFile) as error:
         raise CheckError(f"{crate.name} cannot be read: {error}") from None
     found = {Path(at, name) for at, folders, names in os.walk(folder, onerror=stop) for name in names + [name for name in folders if Path(at, name).is_symlink()]}
     return folder.is_symlink() or (folder / ".cargo-ok").is_symlink() or {PurePosixPath(path.relative_to(top)) for path in found} != published
@@ -128,7 +135,7 @@ def of_manifest(package):
 
 
 def from_elsewhere(manifest):
-    """Return whether a manifest gives a dependency a key with which it could come from elsewhere than crates.io, or writes a key or a table with an underscore in place of the hyphen.
+    """Return whether a manifest gives a dependency a key with which it could come from elsewhere than crates.io, or writes such a key or the name of such a table with an underscore in place of the hyphen.
 
     The output of `cargo metadata` shows neither: of a published package Cargo skips a `path` without a word, and beside the form with the hyphen it skips the other one.
     """
@@ -140,7 +147,7 @@ def from_elsewhere(manifest):
 def check_graph(text, fetched):
     """Return one line for each outside package whose line of the index differs from its own manifest in the dependencies or the features, whose manifest takes a dependency from elsewhere than crates.io, or to which Cargo gives other dependencies than the manifest names. Each outside package of the lockfile must be in the output.
 
-    No checksum covers the line, and Cargo takes the dependencies and the features of a package from it. In the output of `cargo metadata` the nodes follow the line, but the entries of the packages keep what their manifests say. A line may differ in `yanked`, which changes after the publication and is the matter of cargo-deny, in `pubtime`, which no manifest holds, and in `links` and `rust_version`: these four play a part only when Cargo chooses versions, and the lockfile has chosen them. The nodes are compared by name and not by version, so a package that needs two versions of another one is refused. So is a line that leaves out a field which Cargo would fill in, or that names an empty feature, as a few old ones do, or that writes the condition of a system in another way than Cargo prints it.
+    No checksum covers the line, and Cargo takes the dependencies and the features of a package from it. In the output of `cargo metadata` the nodes follow the line, but the entries of the packages keep what their manifests say. A line may differ in `yanked`, which changes after the publication and is the matter of cargo-deny, in `pubtime` and `v`, which no manifest holds, and in `links` and `rust_version`: these five play a part only when Cargo chooses versions, and the lockfile has chosen them. The nodes are compared by name and not by version, so a package that needs two versions of another one is refused. So is a line that leaves out a field which Cargo would fill in, as a few old ones do, or that writes the condition of a system in another way than Cargo prints it.
     """
     found, compared = [], set()
     try:

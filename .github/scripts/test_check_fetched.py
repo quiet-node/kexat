@@ -1,11 +1,13 @@
 """Tests of check_fetched.py. Each case changes one thing in a repository and a folder of fetched packages that pass."""
 
 import contextlib
+import gzip
 import hashlib
 import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -72,6 +74,22 @@ class Fetched(unittest.TestCase):
         manifest = '[package]\nname = "rare"\nversion = "0.2.0"\n'
         found = self.run_check({"Cargo.lock": lists.GOOD["Cargo.lock"] + lists.package("rare", "0.2.0")}, {"rare-0.2.0/Cargo.toml": manifest})
         self.assertEqual(found, ["rare 0.2.0: the fetched package does not declare the licence of third_party/ALLOWLIST.md"])
+
+    def test_the_lockfiles_decide_which_packages_are_checked(self):
+        """A package counts wherever a manifest of Kexat names it, also for tests or for one system only. One that no lockfile names need not be there."""
+        rare, manifest = lists.package("rare", "0.2.0"), "rare-0.2.0/Cargo.toml"
+        text = '[package]\nname = "rare"\nversion = "0.2.0"\nlicense = "MIT"\n'
+        row = lists.GOOD["third_party/ALLOWLIST.md"].replace("| `zeroize` | 1.8.1 |", f"| `rare` | 0.2.0 | `{lists.SUM}` | no | x | MIT | none |\n| `zeroize` | 1.8.1 |")
+        kexat = lists.GOOD["crates/kexat-types/Cargo.toml"]
+        for section in ("dev-dependencies", "target.'cfg(fuzzing)'.dependencies"):
+            for lock in ("Cargo.lock", "fuzz/Cargo.lock"):
+                changes = {"crates/kexat-types/Cargo.toml": f'{kexat}[{section}]\nrare = "=0.2.0"\n', lock: lists.GOOD[lock] + rare, "third_party/ALLOWLIST.md": row}
+                with self.subTest(section, lock=lock):
+                    self.assertEqual(self.run_check(changes, {manifest: text}), [])
+                    self.assertEqual(len(self.run_check(changes, {manifest: text.replace("MIT", "GPL-3.0-only")})), 1)
+                    with self.assertRaises(ca.CheckError):
+                        self.run_check(changes)
+        self.assertEqual(self.run_check({"third_party/ALLOWLIST.md": row}), [])
 
     def test_a_package_whose_unpacked_files_are_not_the_published_ones(self):
         """Among the cases: Cargo leaves out a published `.cargo-ok`, and macOS makes one file or folder of two names that differ in letter case only."""
@@ -154,13 +172,20 @@ class Fetched(unittest.TestCase):
 
     def test_a_published_file_that_cannot_be_read_stops_the_check(self):
         good = pack([("zeroize-1.8.1/Cargo.toml", FETCHED["zeroize-1.8.1/Cargo.toml"])])
-        for crate in (None, b"", b"garbage", good[:40], good[:20] + b"xxxx" + good[24:]):
+        archive = gzip.decompress(good)
+        damaged = (
+            *(None, b"", b"garbage", good[:40], good[:20] + b"xxxx" + good[24:]),
+            # The rest are damaged or go on after the last entry, where a reader of the entries alone sees nothing wrong.
+            *(good[:-1], good[:-8], good[:-8] + bytes(8), good + b"garbage", good + gzip.compress(b"more")),
+            *(gzip.compress(archive + b"more"), gzip.compress(archive[:-1] + b"x"), gzip.compress(archive[:1024] + b"x" * 512)),
+        )
+        for crate in damaged:
             with self.subTest(crate), self.assertRaises((ca.CheckError, OSError)):
                 self.run_check(crates={"zeroize-1.8.1.crate": crate})
 
     def test_what_cannot_be_read_stops_the_check(self):
         cases = (
-            ({}, {"zeroize-1.8.1/Cargo.toml": None}),
+            *(({}, {manifest: None}) for manifest in FETCHED),
             ({}, {"zeroize-1.8.1/Cargo.toml": "[package"}),
             ({}, {"zeroize-1.8.1/Cargo.toml": "package = 1"}),
             ({"Cargo.lock": None}, {}),
@@ -182,6 +207,17 @@ class Fetched(unittest.TestCase):
 
         self.assertEqual(self.run_check(call=codes), [0, 2, 2])
         self.assertEqual(self.run_check(fetched={"zeroize-1.8.1/Cargo.toml": FETCHED["zeroize-1.8.1/Cargo.toml"].replace("MIT", "X")}, call=codes), [1, 2, 2])
+
+    def test_a_wrong_folder_is_no_fault_of_a_package(self):
+        """`graph` alone is a call without its folder, also where the other check would pass. A folder that is not in a Cargo home stops the check."""
+        def result(root, folder):
+            shutil.copytree(folder, root / "a")
+            done = [subprocess.run([sys.executable, "-I", str(SCRIPT), word], cwd=root, capture_output=True, text=True, timeout=60) for word in ("graph", "a")]
+            return [(run.returncode, run.stderr) for run in done]
+
+        own = {"Cargo.lock": "version = 4\n" + lists.OWN, "fuzz/Cargo.toml": None, "fuzz/Cargo.lock": None}
+        self.assertEqual(self.run_check(own, call=result), [(2, ""), (0, "")])
+        self.assertEqual(self.run_check(call=result), [(2, ""), (2, "")])
 
 
 def index(name, **changes):
@@ -220,7 +256,7 @@ DEPENDENCIES = {"one": index("one"), "one, build": index("one", kind="build"), "
 def stored(place, name, texts):
     """Write the file in which a Cargo home keeps the lines of one package: a version and its line by turns."""
     low = name.lower()
-    file = place / ("2" if len(low) == 2 else f"3/{low[0]}" if len(low) == 3 else f"{low[:2]}/{low[2:4]}") / low
+    file = place / (str(len(low)) if len(low) < 3 else f"3/{low[0]}" if len(low) == 3 else f"{low[:2]}/{low[2:4]}") / low
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_bytes(cf.INDEX_FORM + b"".join(text.encode() + b"\0" for text in ("etag: x", *texts)))
 
@@ -277,7 +313,7 @@ class Graph(unittest.TestCase):
         self.assertEqual(self.graph(manifest=manifest, dependencies={"two": index("two", features=["wipe"], default_features=False)}), [])
 
     def test_the_index_holds_a_name_in_small_letters_and_by_its_length(self):
-        for name in ("cc", "TopX"):
+        for name in ("a", "cc", "TopX"):
             with self.subTest(name):
                 self.assertEqual(self.graph(top=name), [])
 
