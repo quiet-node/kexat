@@ -10,7 +10,7 @@
 #
 # Owed, not built here: ADR 0047 item 1 puts a review-record check inside the required check. It is not built yet because the reviewer identity is not settled (ADR 0047 item 5); until it exists, the CTO session confirms by process that each round came from a session it started (ADR 0047, amendment "merges by the CTO session"). The maintainer-approval mechanism for removing or weakening gate evidence (ADR 0047 item 6) is owed too, with the agent-identity ticket, so the gate-evidence check fails on any finding until it exists.
 #
-# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047, item 7 with its amendment of 2026-12-31). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
+# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047, item 7 with its amendment of 2026-12-31). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. The jobs packages and rust take check_allowlist.py, log_text.py and start_cargo.sh at their start, each file by the first rule. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
 #
 # Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25), and by the jobs packages and rust, which let rustup fetch the pinned toolchain where the image does not hold it (ADR 0054 section 2); by ADR 0054, amendment of 2026-12-30, the package check, packages also fetches its two tools, the packages of the lockfiles and the list of security notices, and rust the published packages to compare with; untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
 #
@@ -386,6 +386,8 @@ jobs:
             fi
           done < <(git ls-tree -r -z --name-only "$BASE" -- .claude/hooks .github/scripts)
           exit "$missing"
+      - name: Install the pinned toolchain, which the tests ask for the members of the workspace
+        run: rustup toolchain install --profile minimal --no-self-update
       - name: Test the check scripts
         run: python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py' -v
       - name: Test the local hooks
@@ -531,12 +533,39 @@ jobs:
 
   # The package check (ADR 0054, amendment of 2026-12-30): both tools, for both workspaces, before any job that compiles an outside package. No secret, no cache, no artifact.
   packages:
+    needs: range
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Assert the python3 version
+        run: |
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
+          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
+          if sys.version_info[:2] < (major, minor):
+              print("::error::python3 is older than the minimum the harness scripts need.")
+              sys.exit(1)'
+      - name: Take the scripts of this job as the base commit has them
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          mkdir "$RUNNER_TEMP/scripts"
+          for name in check_allowlist.py log_text.py start_cargo.sh; do
+            from=$BASE
+            git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
+            echo "Taking $name as the commit $from has it."
+            git cat-file blob "$from:.github/scripts/$name" > "$RUNNER_TEMP/scripts/$name"
+          done
       - name: Refuse paths that macOS reads as another file, and licence exceptions outside deny.toml
         run: |
           none() { status=0; grep "$@" || status=$?; test "$status" -eq 1; } # An error of grep is no pass.
@@ -548,7 +577,7 @@ jobs:
           cat "$RUNNER_TEMP/twice"
           test ! -s "$RUNNER_TEMP/twice"
       - name: Check the lists of packages, the manifests and the settings files
-        run: python3 -I .github/scripts/check_allowlist.py
+        run: python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py"
       # cargo-vet reads a second spelling of this address as another registry and asks for no review of its packages. Cargo also reads packages from the table `root` of older lock files and writes `patch.unused`; no check looks at the sources there, so a lock file passes only with `version` and `package`.
       - name: Refuse a package that is not from crates.io
         run: |
@@ -571,7 +600,7 @@ jobs:
       - name: Check every package
         run: |
           root=$PWD
-          start() { bash "$root/.github/scripts/start_cargo.sh" "$@"; }
+          start() { bash "$RUNNER_TEMP/scripts/start_cargo.sh" "$@"; }
           mkdir "$RUNNER_TEMP/empty"
           cd "$RUNNER_TEMP/empty"
           for manifest in "$root/Cargo.toml" "$root/fuzz/Cargo.toml"; do
@@ -621,13 +650,39 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Assert the python3 version
+        run: |
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
+          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
+          if sys.version_info[:2] < (major, minor):
+              print("::error::python3 is older than the minimum the harness scripts need.")
+              sys.exit(1)'
+      - name: Take the scripts of this job as the base commit has them
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          mkdir "$RUNNER_TEMP/scripts"
+          for name in check_allowlist.py log_text.py start_cargo.sh; do
+            from=$BASE
+            git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
+            echo "Taking $name as the commit $from has it."
+            git cat-file blob "$from:.github/scripts/$name" > "$RUNNER_TEMP/scripts/$name"
+          done
       - name: Install the pinned toolchain
         run: rustup toolchain install --profile minimal --no-self-update
       - name: Compare vendor/ with the published packages
         run: |
           published=$RUNNER_TEMP/published
           if [ -e fuzz/Cargo.toml ]; then set -- --sync fuzz/Cargo.toml; fi
-          KEXAT_CARGO_HOME=published CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh cargo vendor --locked "$@" "$published/vendor" > "$published.log"
+          KEXAT_CARGO_HOME=published CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo vendor --locked "$@" "$published/vendor" > "$published.log"
           if [ ! -e vendor ] && [ ! -e "$published/vendor" ]; then exit 0; fi # No package comes from outside.
           diff -r --no-dereference "$published/vendor" vendor
           for crate in "$published"/registry/cache/*/*.crate; do
@@ -636,7 +691,7 @@ jobs:
             test "$status" -eq 1
           done
       - name: Refuse a package or a feature that is not admitted
-        run: bash .github/scripts/start_cargo.sh cargo tree --workspace --locked --prefix none --format "{p} [{f}]" | python3 -I .github/scripts/check_allowlist.py build
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --workspace --locked --prefix none --format "{p} [{f}]" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build
       # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.
       - name: Check the format
         run: |
@@ -645,13 +700,13 @@ jobs:
             echo "::error::The repository holds a settings file that could switch the format check or a clippy lint off."
             exit 1
           fi
-          bash .github/scripts/start_cargo.sh cargo fmt --all --check
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fmt --all --check
       - name: Run clippy
-        run: bash .github/scripts/start_cargo.sh cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Build
-        run: bash .github/scripts/start_cargo.sh cargo build --workspace --locked
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --workspace --locked
       - name: Test
-        run: bash .github/scripts/start_cargo.sh cargo test --workspace --locked
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --workspace --locked
 
   # The one check the branch ruleset on main requires (ADR 0047 item 1, PD-97; see the header). It always runs and passes only when every job it needs succeeded, so a failed, cancelled or skipped job fails it. The length test stops an empty result list from passing.
   required:
