@@ -242,7 +242,8 @@ impl<'tcx> Uses<'tcx> {
                     }
                 }
                 // Whoever gets an `impl Trait` sees the trait and not the type behind it, so the two are written down here.
-                DefKind::OpaqueTy => {
+                // A method that a trait only declares has none yet.
+                DefKind::OpaqueTy if std::iter::successors(Some(id), |id| tcx.opt_local_parent(*id)).all(|id| tcx.def_kind(id) != DefKind::AssocFn || self.has_type(id)) => {
                     let hidden = tcx.type_of(id).instantiate_identity().skip_norm_wip();
                     for clause in tcx.item_bounds(id).instantiate_identity().skip_norm_wip() {
                         let Some(bound) = clause.as_trait_clause() else { continue };
