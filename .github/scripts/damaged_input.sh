@@ -5,7 +5,7 @@
 #   damaged_input.sh list             compares the tests with the list of the workspace and prints that list as JSON for the matrix of the workflow
 #   damaged_input.sh run NAME FLOOR   runs one test for KEXAT_DAMAGE_SECONDS from the start KEXAT_DAMAGE_START; fewer cases than FLOOR are a failure
 #
-# The list is crates/damaged_input.txt, outside .github, so that a new decoder comes in one change with its line. Each line holds a test and the smallest number of cases that counts as a run. A test has a name that begins with damaged_input_, and the name of its decoder follows. One that is not on the list ends the run, and so does a line without a test, so that no decoder is left out unseen.
+# The list is crates/damaged_input.txt, outside .github, so that a new decoder comes in one change with its line. Each line holds a test and the smallest number of cases that counts as a run. A test has a name that begins with damaged_input_, and the name of its decoder follows. One that is not on the list ends the run, and so does a line without a test. A decoder that has no such test is not found here; the review of its code has to ask for one. Each test program is started with --list, so none may set harness = false.
 # A failure names the decoder and nothing of the input, because the log is public (ADR 0054).
 set -euo pipefail
 shopt -s inherit_errexit
