@@ -12,7 +12,7 @@ use std::{
 use kexat_types::{ItemId, KeyEpoch, RecordKind, VersionId};
 
 use super::*;
-use crate::tables::{CreatedBy, NewRecord, Origin};
+use crate::tables::{CreatedBy, NewRecord, Origin, tests::save_in_log};
 
 // Made-up values.
 const MASTER_KEY: &[u8; 32] = b"made-up master key for the tests";
@@ -22,6 +22,7 @@ const GENERATION: &str = "data/g1";
 const KEY_FILE_PATH: &str = "data/g1/vault.key";
 const DATABASE_PATH: &str = "data/g1/vault.db";
 const CURRENT_PATH: &str = "data/CURRENT";
+const LOG_PATH: &str = "data/g1/vault.db-wal";
 
 /// A folder of one test, which goes when the test ends.
 struct Place(PathBuf);
@@ -477,11 +478,9 @@ fn the_key_file_of_another_vault_does_not_open_the_database() {
     assert_eq!(refused, Some(StoreError::Damaged));
 }
 
-#[test]
-fn the_master_key_is_in_the_key_file_only_and_a_marker_in_no_file() {
-    let place = Place::new("clear");
-    let mut opened = create_vault(&place.0).unwrap();
-    let version = NewRecord {
+/// A made-up record that holds the marker.
+fn marked_record() -> NewRecord<'static> {
+    NewRecord {
         item_id: ItemId::from_bytes([0x22; 16]).unwrap(),
         version_id: VersionId::from_bytes([0x33; 16]).unwrap(),
         kind: RecordKind::ApiKey,
@@ -492,10 +491,45 @@ fn the_master_key_is_in_the_key_file_only_and_a_marker_in_no_file() {
         origin: Origin::Owner,
         key_epoch: KeyEpoch::FIRST,
         sealed: MARKER.as_bytes(),
-    };
-    opened.store.add(&version).unwrap();
-    // Once with the write-ahead log beside the database, and once with all in the database.
-    assert!(place.path("data/g1/vault.db-wal").exists());
+    }
+}
+
+/// The files of a vault, as a refusal has to leave them. `vault.db-shm` is left out: SQLite writes
+/// that index of the log anew at each open, and it holds nothing that is not in the log.
+const FILES: [&str; 4] = [CURRENT_PATH, KEY_FILE_PATH, DATABASE_PATH, LOG_PATH];
+
+/// The newest save is in the log, as after a kill. A refusal at the last check, when the database is
+/// open already, leaves every byte.
+#[test]
+fn a_refused_vault_keeps_its_files_and_its_newest_save() {
+    let place = Place::new("refused");
+    let opened = create(&place.0, vault(), &master_key(), derive_without_id).unwrap();
+    save_in_log(&opened.store, 1, MARKER);
+    drop(opened);
+    flip(&place.path(KEY_FILE_PATH), 9);
+    let before = FILES.map(|file| fs::read(place.path(file)).unwrap());
+    assert!(before.iter().all(|content| !content.is_empty()));
+
+    let refused = open(&place.0, derive_without_id).err();
+    assert_eq!(refused, Some(StoreError::DataMissing(12)));
+    assert!(before == FILES.map(|file| fs::read(place.path(file)).unwrap()));
+
+    flip(&place.path(KEY_FILE_PATH), 9);
+    let opened = open(&place.0, derive_without_id).unwrap();
+    let (saved, _) = opened.store.list(None, 9, false).unwrap();
+    assert_eq!(saved.len(), 1);
+    // An accepted vault has the save in its database at once.
+    assert!(fs::read(place.path(LOG_PATH)).unwrap().is_empty());
+}
+
+#[test]
+fn the_master_key_is_in_the_key_file_only_and_a_marker_in_no_file() {
+    let place = Place::new("clear");
+    let mut opened = create_vault(&place.0).unwrap();
+    opened.store.add(&marked_record()).unwrap();
+    // Once with a record in the write-ahead log, and once with all in the database.
+    save_in_log(&opened.store, 9, MARKER);
+    assert!(!fs::read(place.path(LOG_PATH)).unwrap().is_empty());
     only_the_key_file_holds_the_master_key(&place);
     opened.store.close().unwrap();
     only_the_key_file_holds_the_master_key(&place);

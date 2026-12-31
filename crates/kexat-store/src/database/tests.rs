@@ -71,6 +71,18 @@ fn save(database: &mut Database, value: &str) {
         .unwrap();
 }
 
+/// Saves a value without the step that empties the log, as when the process is killed between the two.
+fn save_in_log(database: &Database, value: &str) {
+    database
+        .read(|db| db.execute("INSERT INTO made_up VALUES (?1)", [value]))
+        .unwrap();
+}
+
+/// The length of the log, or 0 when there is none.
+fn log_length(place: &Place) -> u64 {
+    fs::metadata(place.0.join("vault.db-wal")).map_or(0, |log| log.len())
+}
+
 fn saved(database: &Database) -> Result<Vec<String>, StoreError> {
     database.read(|db| {
         db.prepare("SELECT value FROM made_up")?
@@ -283,7 +295,7 @@ fn every_setting_holds_on_an_open_database() {
         assert_eq!(database.db_config(switch), Ok(on));
     }
     let no_checkpoint = DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE;
-    assert_eq!(database.db_config(no_checkpoint), Ok(false));
+    assert_eq!(database.db_config(no_checkpoint), Ok(true));
 }
 
 #[test]
@@ -303,8 +315,8 @@ fn a_saved_value_is_there_after_a_new_open() {
     let mut database = place.create();
     save(&mut database, MARKER);
     database.close().unwrap();
-    assert_eq!(saved(&place.open().unwrap()).unwrap(), [MARKER]);
     assert_eq!(fs::read_dir(&place.0).unwrap().count(), 1);
+    assert_eq!(saved(&place.open().unwrap()).unwrap(), [MARKER]);
 }
 
 #[test]
@@ -350,7 +362,8 @@ fn no_file_holds_a_value_in_the_clear() {
     let place = Place::new("clear");
     let mut database = place.create();
     save(&mut database, MARKER);
-    assert!(place.0.join("vault.db-wal").exists());
+    save_in_log(&database, MARKER);
+    assert!(log_length(&place) > 0);
     assert!(!place.holds(MARKER.as_bytes()));
     database.close().unwrap();
     assert!(!place.holds(MARKER.as_bytes()));
@@ -381,8 +394,7 @@ fn a_damaged_or_foreign_file_is_refused_and_stays_as_it_is() {
         assert_eq!(result, Some(StoreError::Damaged), "{what}");
         assert_eq!(fs::read(place.file()).unwrap(), content, "{what}");
         // A file that SQLite takes for its own at first gets a log, which stays empty.
-        let log = fs::metadata(place.0.join("vault.db-wal")).map_or(0, |log| log.len());
-        assert_eq!(log, 0, "{what}");
+        assert_eq!(log_length(&place), 0, "{what}");
     };
     // The salt, the encrypted part, the nonce and the tag of the first page.
     for position in [0, 15, 16, 2000, 4015, 4016, 4031, 4032, 4095] {
@@ -405,7 +417,8 @@ fn a_damaged_or_foreign_file_is_refused_and_stays_as_it_is() {
 fn a_refused_open_leaves_the_log_of_a_killed_process() {
     let place = Place::new("killed");
     let mut database = place.create();
-    save(&mut database, MARKER);
+    save(&mut database, "first");
+    save_in_log(&database, "second");
     // The files as a kill would leave them.
     let log = place.0.join("vault.db-wal");
     let (file, content) = (fs::read(place.file()).unwrap(), fs::read(&log).unwrap());
@@ -419,7 +432,7 @@ fn a_refused_open_leaves_the_log_of_a_killed_process() {
     assert_eq!(result, Some(StoreError::Damaged));
     assert_eq!(fs::read(place.file()).unwrap(), file);
     assert_eq!(fs::read(&log).unwrap(), content);
-    assert_eq!(saved(&place.open().unwrap()).unwrap(), [MARKER]);
+    assert_eq!(saved(&place.open().unwrap()).unwrap(), ["first", "second"]);
 }
 
 #[test]
@@ -446,6 +459,152 @@ fn a_damaged_later_page_is_never_half_an_answer() {
     });
     assert_eq!(written, Err(StoreError::Damaged));
     assert!(database.0.borrow().is_none());
+}
+
+/// A page is damaged in the log while the database is open. The older one in the file is good and has
+/// to stay. The next open goes back to it and says nothing, also about the later save, which is why
+/// the log is emptied after each save.
+#[test]
+fn a_page_that_is_damaged_in_the_log_never_replaces_the_good_one() {
+    let place = Place::new("log-page");
+    let mut database = place.create();
+    save(&mut database, "first");
+    save_in_log(&database, "second");
+    save_in_log(&database, "third");
+    let file = fs::read(place.file()).unwrap();
+    let log = place.0.join("vault.db-wal");
+    let mut content = fs::read(&log).unwrap();
+    // The log starts with 32 bytes and each page in it with 24. Each save has written one page.
+    assert_eq!(content.len(), 32 + 2 * (24 + 4096));
+    for page in content[32..].chunks_mut(24 + 4096) {
+        page[24 + 2000] ^= 1;
+    }
+    // In place, so that SQLite sees it.
+    fs::write(&log, &content).unwrap();
+    // SQLite reads the page again only when it keeps none.
+    database
+        .read(|db| db.execute_batch("PRAGMA shrink_memory"))
+        .unwrap();
+
+    assert_eq!(saved(&database), Err(StoreError::Damaged));
+    drop(database);
+    assert_eq!(fs::read(place.file()).unwrap(), file);
+    assert_eq!(fs::read(&log).unwrap(), content);
+    assert_eq!(saved(&place.open().unwrap()).unwrap(), ["first"]);
+}
+
+/// Whatever happens to the log after a save, the save is in the file.
+#[test]
+fn a_save_does_not_need_the_log() {
+    let place = Place::new("without-log");
+    let mut database = place.create();
+    let log = place.0.join("vault.db-wal");
+    let mut values = Vec::new();
+    for value in ["first", "second", "third"] {
+        save(&mut database, value);
+        values.push(value);
+        assert_eq!(log_length(&place), 0);
+        // As the disk is after a loss of power at this moment.
+        let copy = Place::new(&format!("without-log-{value}"));
+        fs::copy(place.file(), copy.file()).unwrap();
+        assert_eq!(saved(&copy.open().unwrap()).unwrap(), values);
+    }
+    drop(database);
+    fs::write(&log, b"made-up damage").unwrap();
+    assert_eq!(saved(&place.open().unwrap()).unwrap(), values);
+}
+
+#[test]
+fn a_save_in_the_log_goes_into_the_file_later() {
+    let place = Place::new("later");
+    let mut database = place.create();
+    save(&mut database, "first");
+    save_in_log(&database, "second");
+    drop(database);
+    let mut database = place.open().unwrap();
+    assert!(log_length(&place) > 0);
+    save(&mut database, "third");
+    assert_eq!(log_length(&place), 0);
+    save_in_log(&database, "fourth");
+    // A close moves it as well.
+    database.close().unwrap();
+    assert!(!place.0.join("vault.db-wal").exists());
+    let values = ["first", "second", "third", "fourth"];
+    assert_eq!(saved(&place.open().unwrap()).unwrap(), values);
+}
+
+/// Another program that reads the file keeps SQLite from emptying the log.
+#[test]
+fn a_save_counts_when_the_log_cannot_be_emptied() {
+    let place = Place::new("blocked");
+    let mut database = place.create();
+    save(&mut database, "first");
+    let reader = place.open().unwrap();
+    reader.read(|db| db.execute_batch("BEGIN")).unwrap();
+    assert_eq!(saved(&reader).unwrap(), ["first"]);
+    save(&mut database, "second");
+    assert!(log_length(&place) > 0);
+    drop(database);
+    drop(reader);
+    assert_eq!(saved(&place.open().unwrap()).unwrap(), ["first", "second"]);
+}
+
+/// The process is killed after each page that it copies from the log into the file.
+#[test]
+fn a_kill_while_the_log_is_emptied_loses_nothing() {
+    let place = Place::new("killed-copy");
+    let mut database = place.create();
+    save(&mut database, "first");
+    let long = "made-up long value ".repeat(2000);
+    save_in_log(&database, &long);
+    let before = fs::read(place.file()).unwrap();
+    let log = place.0.join("vault.db-wal");
+    let content = fs::read(&log).unwrap();
+    database.close().unwrap();
+    let after = fs::read(place.file()).unwrap();
+    assert!(after.len().saturating_sub(before.len()) > 5 * 4096);
+    for copied in 0..=after.len() / 4096 {
+        let mut file = before.clone();
+        let end = copied.saturating_mul(4096);
+        file.resize(before.len().max(end), 0);
+        file[..end].copy_from_slice(&after[..end]);
+        let _ = fs::remove_file(place.0.join("vault.db-shm"));
+        fs::write(place.file(), file).unwrap();
+        fs::write(&log, &content).unwrap();
+        let values = saved(&place.open().unwrap()).unwrap();
+        assert_eq!(values, ["first", &long], "{copied}");
+    }
+}
+
+/// In a process that may write 64 or 128 KiB into one file, by the shell, the database reaches that
+/// limit and its log does not, as when the disk is full at that moment.
+#[test]
+fn a_save_counts_when_the_file_cannot_grow() {
+    const CHILD: &str = "KEXAT_TEST_SMALL_FILES";
+    if env::var_os(CHILD).is_none() {
+        let output = Command::new("/bin/bash")
+            .args(["-c", "trap '' XFSZ; ulimit -f 128; exec \"$0\" \"$@\""])
+            .arg(env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "database::tests::a_save_counts_when_the_file_cannot_grow",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        return;
+    }
+    let place = Place::new("small-files");
+    let mut database = place.create();
+    let mut values = Vec::new();
+    while log_length(&place) == 0 {
+        assert!(values.len() < 100, "the limit has no effect");
+        values.push(format!("{:4000}", values.len()));
+        save(&mut database, values.last().unwrap());
+    }
+    drop(database);
+    assert_eq!(saved(&place.open().unwrap()).unwrap(), values);
 }
 
 #[test]

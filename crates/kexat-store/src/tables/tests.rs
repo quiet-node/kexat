@@ -133,6 +133,13 @@ fn run(store: &mut Store, sql: &str) -> Result<(), String> {
     result.map_err(|_| message)
 }
 
+/// Saves a record without the step that empties the log, as when the process is killed between the
+/// two.
+pub(crate) fn save_in_log(store: &Store, n: u8, name: &str) {
+    let record = insert(n, "name", &format!("'{name}'"));
+    set(store, &format!("BEGIN; {record}; COMMIT"));
+}
+
 /// Run a `PRAGMA` outside a transaction, where all of them take effect.
 fn set(store: &Store, pragma: &str) {
     store.database.read(|db| db.execute_batch(pragma)).unwrap();
@@ -410,6 +417,31 @@ fn a_refused_record_leaves_nothing() {
     assert_eq!(listed(&store, None, 9), (vec![1], false));
     assert_stored(&store, &record(1));
     store.add(&record(2)).unwrap();
+}
+
+/// The schema of another build, or one that nobody knows, whose log holds changes, as after a kill.
+#[test]
+fn a_refused_schema_leaves_the_file_and_the_log_as_they_are() {
+    for (change, reason) in [
+        (
+            "UPDATE sqlite_schema
+            SET sql = replace(sql, 'schema_version = 1', 'schema_version = 2')
+            WHERE name = 'vault'",
+            StoreError::UnknownFormat,
+        ),
+        ("CREATE TABLE another (value)", StoreError::Damaged),
+    ] {
+        let place = Place::new();
+        place.create().close().unwrap();
+        let database = open_loose(&place);
+        database.read(|db| db.execute_batch(change)).unwrap();
+        drop(database);
+        let files = ["test.db", "test.db-wal"].map(|name| place.0.join(name));
+        let before = files.each_ref().map(|file| fs::read(file).unwrap());
+        assert!(before.iter().all(|content| !content.is_empty()));
+        assert_eq!(place.open().err(), Some(reason));
+        assert!(before == files.map(|file| fs::read(file).unwrap()));
+    }
 }
 
 #[test]
@@ -827,15 +859,34 @@ fn a_record_without_its_own_current_version_is_damage() {
     assert_stored(&store, &record(1));
 }
 
+/// The build takes 16 columns at most, and 12 is what Kexat needs (ADR 0013, the amendment on the two
+/// limits). A wider table or query needs a new decision there before it comes near the limit.
+#[test]
+fn no_table_and_no_query_is_wider_than_the_measured_need() {
+    let place = Place::new();
+    let store = place.create();
+    let selected = [
+        format!("{COLUMNS} FROM {CURRENT}"),
+        "* FROM vault".to_owned(),
+        "* FROM item".to_owned(),
+        "* FROM item_version".to_owned(),
+    ];
+    for from in selected {
+        let count = store.database.read(|db| {
+            let statement = db.prepare(&format!("SELECT {from}"))?;
+            Ok(statement.column_count())
+        });
+        assert!(count.unwrap() <= 12, "{from}");
+    }
+}
+
 #[test]
 fn a_new_database_holds_exactly_the_objects_of_the_schema() {
     let place = Place::new();
     let store = place.create();
-    let found: Vec<[Value; 1]> = store
-        .database
-        .read(|db| rows(db, "SELECT sql FROM sqlite_schema ORDER BY rowid", &[]))
-        .unwrap();
-    assert_eq!(found, SCHEMA.map(|sql| [Value::Text(sql.to_owned())]));
+    let all = "SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY rowid";
+    let found: Vec<[Value; 4]> = store.database.read(|db| rows(db, all, &[])).unwrap();
+    assert_eq!(found, expected_schema());
 }
 
 /// Open the file so that SQL can write rows and a schema that Kexat never writes.
@@ -868,8 +919,6 @@ fn another_schema_is_damage() {
         "DROP TRIGGER item_version_no_delete",
         "DROP INDEX item_version_number",
         "DROP TABLE vault; CREATE TABLE vault (schema_version); INSERT INTO vault VALUES (2)",
-        // An open that asked this view for the version would take the vault for another format.
-        "DROP TABLE vault; CREATE VIEW vault AS SELECT 2 AS schema_version",
     ] {
         let place = Place::new();
         let mut store = place.create();
@@ -877,6 +926,67 @@ fn another_schema_is_damage() {
         store.close().unwrap();
         assert_eq!(place.open().err(), Some(StoreError::Damaged), "{sql}");
     }
+}
+
+/// Each table that Kexat queries is a view here whose rows cannot be computed. A statement before the
+/// comparison of the schema would end with the error of that view.
+#[test]
+fn nothing_is_queried_before_the_comparison_of_the_schema() {
+    for table in ["vault", "item", "item_version"] {
+        let database = open_changed(&format!(
+            "DROP TABLE {table};
+            CREATE VIEW {table} AS SELECT abs(-9223372036854775807 - 1) AS schema_version"
+        ))
+        .unwrap();
+        let query = format!("SELECT * FROM {table}");
+        let failed = database.read(|db| rows::<1>(db, &query, &[])).err();
+        assert_eq!(failed, Some(StoreError::Storage), "{table}");
+        assert_eq!(
+            Store::open(database).err(),
+            Some(StoreError::Damaged),
+            "{table}"
+        );
+    }
+}
+
+/// SQLite itself refuses a row whose type, name or table differs from its text, except in the case of
+/// the letters. So only the case differs here, and the refusal comes from the comparison.
+#[test]
+fn each_column_of_the_schema_is_compared() {
+    for change in [
+        "type = 'TRIGGER'",
+        "name = 'ITEM_NO_DELETE'",
+        "tbl_name = 'ITEM'",
+    ] {
+        let sql = format!("UPDATE sqlite_schema SET {change} WHERE name = 'item_no_delete'");
+        let refused = Store::open(open_changed(&sql).unwrap()).err();
+        assert_eq!(refused, Some(StoreError::Damaged), "{change}");
+    }
+}
+
+/// The file brings an index on `sqlite_schema` with exactly the expected rows. A plain read of the
+/// four columns uses it and shows no sign of the view (ADR 0013, amendment of 2026-12-30, point 5).
+#[test]
+fn an_index_of_the_file_cannot_hide_an_object() {
+    let columns = "type, name, tbl_name, sql";
+    let database = open_changed(&format!(
+        "CREATE TABLE donor ({columns});
+        INSERT INTO donor SELECT {columns} FROM sqlite_schema WHERE name <> 'donor';
+        CREATE VIEW hidden AS SELECT 1;
+        CREATE INDEX hide ON donor ({columns});
+        UPDATE sqlite_schema SET tbl_name = 'sqlite_master',
+            sql = 'CREATE INDEX hide ON sqlite_master ({columns})'
+        WHERE name = 'hide'"
+    ))
+    .unwrap();
+    let plain = format!("SELECT {columns} FROM main.sqlite_schema");
+    let mut shown: Vec<[Value; 4]> = database.read(|db| rows(db, &plain, &[])).unwrap();
+    let mut expected = expected_schema().to_vec();
+    let text = |row: &[Value; 4]| format!("{row:?}");
+    shown.sort_by_key(text);
+    expected.sort_by_key(text);
+    assert_eq!(shown, expected);
+    assert_eq!(Store::open(database).err(), Some(StoreError::Damaged));
 }
 
 /// Change the schema of a new vault by SQL that Kexat never runs, and open the file.
@@ -942,7 +1052,7 @@ fn a_long_chain_of_computed_columns_is_refused() {
             let call: fn(String) -> String = |inner| format!("abs({inner})");
             let between: fn(String) -> String = |inner| format!("({inner} BETWEEN 0 AND 1)");
             for nest in [call, between] {
-                for (columns, depth) in [(400, 100), (17, 2), (5, 17)] {
+                for (columns, depth) in [(20, 300), (400, 100), (17, 2), (5, 17)] {
                     let refused = open_changed(&chain(columns, depth, &nest)).err();
                     assert_eq!(refused, Some(StoreError::Damaged), "{columns} {depth}");
                 }
@@ -952,32 +1062,6 @@ fn a_long_chain_of_computed_columns_is_refused() {
                 assert_eq!(Store::open(database).err(), Some(StoreError::Damaged));
             }
         },
-    );
-}
-
-/// A measurement for the draft only: how long an open takes when each column names the one before
-/// several times.
-#[test]
-#[expect(clippy::print_stdout, reason = "the workflow reads the time")]
-fn time_of_repeated_columns() {
-    let Ok(times) = env::var("KEXAT_TEST_REPEAT") else {
-        return;
-    };
-    let times: usize = times.parse().unwrap();
-    let repeat = |inner: String| format!("max({})", vec![inner; times].join(", "));
-    // SQLite computes the last column once for each row of the table.
-    let rows = env::var("KEXAT_TEST_ROWS").unwrap();
-    let filled = format!(
-        "WITH RECURSIVE n (x) AS (VALUES (1) UNION ALL SELECT x + 1 FROM n WHERE x < {rows})
-        INSERT INTO other SELECT x FROM n;
-        UPDATE sqlite_schema"
-    );
-    let sql = chain(16, 2, &repeat).replace("UPDATE sqlite_schema", &filled);
-    let began = std::time::Instant::now();
-    let refused = open_changed(&sql).err();
-    println!(
-        "repeated {times}, {rows} rows: {refused:?} after {:?}",
-        began.elapsed()
     );
 }
 

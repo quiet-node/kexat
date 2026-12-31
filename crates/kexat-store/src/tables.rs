@@ -17,14 +17,23 @@ use crate::{
 /// The tables `item` and `item_version` have no hidden row number, and their insert triggers refuse
 /// a key that is there: `INSERT OR REPLACE` removes the old row without running the triggers for a
 /// deletion (ADR 0051, amendment of 2026-12-30 on the agent-exposed flag, item 1).
-const SCHEMA: [&str; 10] = [
-    "CREATE TABLE vault (
+const SCHEMA: [[&str; 4]; 10] = [
+    [
+        "table",
+        "vault",
+        "vault",
+        "CREATE TABLE vault (
     only_row INTEGER NOT NULL PRIMARY KEY CHECK (only_row = 1),
     vault_id BLOB NOT NULL CHECK (length(vault_id) = 16),
     schema_version INTEGER NOT NULL CHECK (schema_version = 1),
     key_epoch INTEGER NOT NULL CHECK (key_epoch >= 1)
 ) STRICT",
-    "CREATE TABLE item (
+    ],
+    [
+        "table",
+        "item",
+        "item",
+        "CREATE TABLE item (
     id BLOB NOT NULL PRIMARY KEY CHECK (length(id) = 16),
     kind INTEGER NOT NULL CHECK (kind IN (1, 3)),
     name TEXT NOT NULL CHECK (length(CAST(name AS BLOB)) BETWEEN 1 AND 256),
@@ -35,7 +44,12 @@ const SCHEMA: [&str; 10] = [
     current_version_id BLOB NOT NULL CHECK (length(current_version_id) = 16)
         REFERENCES item_version (version_id) DEFERRABLE INITIALLY DEFERRED
 ) STRICT, WITHOUT ROWID",
-    "CREATE TABLE item_version (
+    ],
+    [
+        "table",
+        "item_version",
+        "item_version",
+        "CREATE TABLE item_version (
     version_id BLOB NOT NULL PRIMARY KEY CHECK (length(version_id) = 16),
     item_id BLOB NOT NULL CHECK (length(item_id) = 16) REFERENCES item (id),
     number INTEGER NOT NULL CHECK (number >= 1),
@@ -44,22 +58,58 @@ const SCHEMA: [&str; 10] = [
     origin INTEGER NOT NULL CHECK (origin IN (1, 2, 3, 4)),
     sealed BLOB NOT NULL CHECK (length(sealed) BETWEEN 41 AND 1048617)
 ) STRICT, WITHOUT ROWID",
-    "CREATE UNIQUE INDEX item_version_number ON item_version (item_id, number)",
-    "CREATE TRIGGER item_no_replace BEFORE INSERT ON item
+    ],
+    [
+        "index",
+        "item_version_number",
+        "item_version",
+        "CREATE UNIQUE INDEX item_version_number ON item_version (item_id, number)",
+    ],
+    [
+        "trigger",
+        "item_no_replace",
+        "item",
+        "CREATE TRIGGER item_no_replace BEFORE INSERT ON item
 WHEN EXISTS (SELECT 1 FROM item WHERE id = NEW.id)
 BEGIN SELECT RAISE(ABORT, 'item exists'); END",
-    "CREATE TRIGGER item_no_change BEFORE UPDATE OF id, kind, created_by, place_host ON item
+    ],
+    [
+        "trigger",
+        "item_no_change",
+        "item",
+        "CREATE TRIGGER item_no_change BEFORE UPDATE OF id, kind, created_by, place_host ON item
 BEGIN SELECT RAISE(ABORT, 'item is fixed'); END",
-    "CREATE TRIGGER item_no_delete BEFORE DELETE ON item
+    ],
+    [
+        "trigger",
+        "item_no_delete",
+        "item",
+        "CREATE TRIGGER item_no_delete BEFORE DELETE ON item
 BEGIN SELECT RAISE(ABORT, 'item stays'); END",
-    "CREATE TRIGGER item_version_no_replace BEFORE INSERT ON item_version
+    ],
+    [
+        "trigger",
+        "item_version_no_replace",
+        "item_version",
+        "CREATE TRIGGER item_version_no_replace BEFORE INSERT ON item_version
 WHEN EXISTS (SELECT 1 FROM item_version WHERE version_id = NEW.version_id)
     OR EXISTS (SELECT 1 FROM item_version WHERE item_id = NEW.item_id AND number = NEW.number)
 BEGIN SELECT RAISE(ABORT, 'version exists'); END",
-    "CREATE TRIGGER item_version_no_change BEFORE UPDATE ON item_version
+    ],
+    [
+        "trigger",
+        "item_version_no_change",
+        "item_version",
+        "CREATE TRIGGER item_version_no_change BEFORE UPDATE ON item_version
 BEGIN SELECT RAISE(ABORT, 'version is fixed'); END",
-    "CREATE TRIGGER item_version_no_delete BEFORE DELETE ON item_version
+    ],
+    [
+        "trigger",
+        "item_version_no_delete",
+        "item_version",
+        "CREATE TRIGGER item_version_no_delete BEFORE DELETE ON item_version
 BEGIN SELECT RAISE(ABORT, 'version stays'); END",
+    ],
 ];
 
 /// The version of [`SCHEMA`].
@@ -248,7 +298,7 @@ impl Store {
     pub(crate) fn create(mut database: Database, vault: VaultRow) -> Result<Self, StoreError> {
         let key_epoch = stored_counter(vault.key_epoch.get())?;
         database.write(|db| {
-            for sql in SCHEMA {
+            for [.., sql] in SCHEMA {
                 db.execute(sql, ()).map_err(|e| failure(&e))?;
             }
             db.execute(
@@ -269,16 +319,20 @@ impl Store {
     /// [`StoreError::UnknownFormat`] when the database names another schema version,
     /// [`StoreError::Damaged`] when it is no such database, [`StoreError::Storage`] when a read fails.
     pub(crate) fn open(database: Database) -> Result<Self, StoreError> {
-        // An index on `sqlite_schema` could hide a row (ADR 0013, amendment of 2026-12-30). One row
-        // more than the schema has is enough to refuse it.
+        // The order that ADR 0013 asks for (amendments of 2026-12-28 and 2026-12-30): the limits of the
+        // build, then the key and the settings in `Database::open`, then this comparison, and only
+        // then any other statement. A name of the schema can belong to a view, and a query would run
+        // it. An index of the file on `sqlite_schema` could hide a row, so none is used. One row more
+        // than the schema has is enough to refuse it.
         let found = database.read(|db| {
             rows(
                 db,
-                "SELECT sql FROM main.sqlite_schema NOT INDEXED ORDER BY rowid LIMIT 11",
+                "SELECT type, name, tbl_name, sql FROM main.sqlite_schema NOT INDEXED
+                ORDER BY rowid LIMIT 11",
                 &[],
             )
         })?;
-        if found != SCHEMA.map(|sql| [Value::Text(sql.to_owned())]) {
+        if found != expected_schema() {
             return Err(refusal(&found));
         }
         let store = Self { database };
@@ -489,7 +543,14 @@ impl Store {
         page(found, limit, stored_version)
     }
 
-    /// Close the database.
+    /// Move what a killed process left in the write-ahead log into the file. Only for a vault that
+    /// is accepted as a whole, since a refused one stays as it is.
+    pub(crate) fn empty_log(&self) {
+        self.database.empty_log();
+    }
+
+    /// Close the database and move its write-ahead log into the file. A store that is dropped instead
+    /// leaves both as they are, and the next open finds the same records.
     ///
     /// # Errors
     /// [`StoreError::Storage`] when the system refuses the last write.
@@ -498,17 +559,26 @@ impl Store {
     }
 }
 
+/// The rows of `sqlite_schema` in a vault: the four values that ADR 0013 names. The number of the root
+/// page is left out on purpose. A wrong number only makes a table read other pages of this file, and
+/// whoever can change it could write any content into the right ones. Each row that is read is checked
+/// for that reason.
+fn expected_schema() -> [[Value; 4]; 10] {
+    SCHEMA.map(|row| row.map(|text| Value::Text(text.to_owned())))
+}
+
 /// Why a database with other objects is refused: its first text names another schema version, or it
-/// is damaged. Nothing of such a file is queried, because the name `vault` can belong to a view, and
-/// a query would run it.
-fn refusal(found: &[[Value; 1]]) -> StoreError {
+/// is damaged. Nothing else of such a file is read.
+fn refusal(found: &[[Value; 4]]) -> StoreError {
     let version = |sql: &str| {
-        let (start, _) = SCHEMA[0].split_once("schema_version = ")?;
+        let (start, _) = SCHEMA[0][3].split_once("schema_version = ")?;
         let rest = sql.strip_prefix(start)?.strip_prefix("schema_version = ")?;
         rest.split_once(')')?.0.parse::<i64>().ok()
     };
     match found.first() {
-        Some([Value::Text(sql)]) if version(sql).is_some_and(|number| number != SCHEMA_VERSION) => {
+        Some([.., Value::Text(sql)])
+            if version(sql).is_some_and(|number| number != SCHEMA_VERSION) =>
+        {
             StoreError::UnknownFormat
         }
         _ => StoreError::Damaged,
@@ -686,4 +756,4 @@ fn stored_counter(value: u64) -> Result<i64, StoreError> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

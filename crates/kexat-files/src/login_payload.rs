@@ -128,10 +128,11 @@ impl<'a> LoginPayload<'a> {
 
 #[cfg(test)]
 mod tests {
+    use kexat_types::TotpAlgorithm;
     use kexat_wire::DecodeError;
 
     use super::*;
-    use crate::{SeedRecordError, TotpAlgorithm};
+    use crate::SeedRecordError;
 
     const CAP: usize = 65_536;
 

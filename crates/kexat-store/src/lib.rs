@@ -7,7 +7,7 @@ mod database;
 mod folder;
 mod tables;
 
-pub use folder::{OpenVault, create, open};
+pub use folder::{OpenVault, Place, create, open};
 pub use tables::{CreatedBy, NewRecord, NextVersion, Origin, Store, StoredVersion, VaultRow};
 
 /// Why the store refused. No variant holds a path, an SQL text or a byte of a file. The numbers of

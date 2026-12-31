@@ -61,6 +61,7 @@ class DamagedInputTests(unittest.TestCase):
             (CASES, "12000", True),
             (CASES, "12001", False),
             ("exit 0", "1", False),
+            ("echo 'damaged input, file: 12000 cases'", "1", False),
             (f"{CASES}; exit 1", "1", False),
             ("echo 'damaged input, rows: failed'", "1", False),
         ):

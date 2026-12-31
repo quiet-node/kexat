@@ -87,8 +87,9 @@ jobs:
           # The test then runs in this process and not in one of its own.
           export KEXAT_TEST_ALONE=1
           program() {
-            bash .github/scripts/start_cargo.sh cargo test --locked --no-run --message-format json "$@" -p kexat-store --lib | jq -r 'select(.executable and .target.name == "kexat_store") | .executable'
+            bash .github/scripts/start_cargo.sh cargo test --locked --no-run --message-format json-render-diagnostics "$@" -p kexat-store --lib | jq -r 'select(.executable and .target.name == "kexat_store") | .executable'
           }
+          echo "the main thread of a program has a stack of $(ulimit -s) KiB"
           for build in dev release; do
             test=$(program --profile "$build")
             for stack in 1048576 524288 262144 131072 65536; do
@@ -109,16 +110,6 @@ jobs:
             [ "$code" = 134 ] && grep -F 'has overflowed its stack' "$RUNNER_TEMP/result"
           done
           git checkout -q -- .cargo crates
-      - name: Measure how long a schema that repeats its columns takes
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        run: |
-          test=$(bash .github/scripts/start_cargo.sh cargo test --locked --no-run --message-format json --release -p kexat-store --lib | jq -r 'select(.executable and .target.name == "kexat_store") | .executable')
-          for rows in 1 1000 10000 100000 1000000; do
-            code=0
-            KEXAT_TEST_REPEAT=2 KEXAT_TEST_ROWS=$rows timeout 120 "$test" --exact tables::tests::time_of_repeated_columns --nocapture > "$RUNNER_TEMP/repeat" 2>&1 || code=$?
-            echo "each column named twice, $rows rows: exit code $code"
-            grep -o 'repeated .*' "$RUNNER_TEMP/repeat" || true
-          done
   macos:
     needs: linux
     runs-on: macos-26

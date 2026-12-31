@@ -52,12 +52,18 @@ impl Damage {
         let at = self.below(bytes.len());
         let to = self.below(bytes.len().saturating_add(1)).max(at);
         match self.below(7) {
-            // One bit, one byte, and four bytes that may be a length.
+            // One bit, one byte, and four bytes that may be a length in either order of its bytes.
             0 if at < bytes.len() => bytes[at] ^= 1 << self.below(8),
             1 if at < bytes.len() => bytes[at] = self.draw().to_le_bytes()[0],
             2 => {
-                let length: [u8; 4] =
-                    *self.one_of(&[&[0; 4], &[0xff; 4], &[0, 0, 0, 0x80], &[1, 0, 0, 0]]);
+                let length: [u8; 4] = *self.one_of(&[
+                    &[0; 4],
+                    &[0xff; 4],
+                    &[0, 0, 0, 0x80],
+                    &[1, 0, 0, 0],
+                    &[0, 0, 0, 1],
+                    &[0, 1, 0, 0],
+                ]);
                 for (byte, new) in bytes.iter_mut().skip(at).zip(length) {
                     *byte = new;
                 }
@@ -87,7 +93,7 @@ pub(crate) fn run<T>(
     prepare: impl Fn(&mut Damage) -> T,
     decode: impl Fn(T),
 ) {
-    let long = env::var("KEXAT_DAMAGE_START").ok();
+    let long = env::var_os("KEXAT_DAMAGE_START").map(|start| start.into_string().unwrap());
     let time = long.as_ref().map(|_| {
         let seconds = env::var("KEXAT_DAMAGE_SECONDS").unwrap();
         Duration::from_secs(seconds.parse().unwrap())
@@ -114,6 +120,10 @@ pub(crate) fn run<T>(
             panic!();
         }
         count = count.checked_add(1).unwrap();
+    }
+    if long.is_some() {
+        // What the test checks after the cases holds no input, so its message may be read.
+        drop(panic::take_hook());
     }
     println!("damaged input, {decoder}: {count} cases");
 }

@@ -9,13 +9,13 @@ use kexat_crypto::{
 };
 use kexat_files::{ApiKeyPayload, LoginPayload};
 use kexat_store::{
-    CreatedBy, NewRecord, NextVersion, OpenVault, Origin, Store, StoreError, StoredVersion,
+    CreatedBy, NewRecord, NextVersion, OpenVault, Origin, Place, Store, StoreError, StoredVersion,
     VaultRow,
 };
 use kexat_sys::SecretBuf;
 use kexat_types::{
-    InvalidValue, ItemId, KEY_LENGTH, KeyEpoch, MasterKey, RecordKind, VaultId, VersionId,
-    VersionNumber,
+    InvalidValue, ItemId, KEY_LENGTH, KeyEpoch, MasterKey, RecordKind, TotpAlgorithm, VaultId,
+    VersionId, VersionNumber,
 };
 
 use crate::{
@@ -55,6 +55,18 @@ pub enum Value<'a> {
     Generated,
 }
 
+/// The seed of the login codes of a login, as the website gives it.
+pub struct NewSeed<'a> {
+    /// The hash function.
+    pub algorithm: TotpAlgorithm,
+    /// The number of digits of a code: 6, 7 or 8.
+    pub digits: u8,
+    /// The seconds for which a code is valid: 30 or 60.
+    pub period: u64,
+    /// The seed, 10 to 64 bytes.
+    pub seed: &'a SecretBuf,
+}
+
 /// What a list shows of a record. It holds no password and no key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
@@ -81,6 +93,8 @@ pub struct Vault {
     vault_id: VaultId,
     key_epoch: KeyEpoch,
     master_key: SecretBuf,
+    /// After `store`, because the fields are dropped in this order (see [`OpenVault::place`]).
+    place: Place,
 }
 
 impl Vault {
@@ -129,7 +143,27 @@ impl Vault {
             vault_id,
             key_epoch,
             master_key: opened.master_key,
+            place: opened.place,
         })
+    }
+
+    /// Whether the vault on the disk is still the one that is open here: `data`, `CURRENT`, the
+    /// folder of the generation, the key file, the database and its write-ahead log are at their paths
+    /// and are the entries that this open, or the open at the end of [`Vault::create`], found there. A
+    /// save goes into the open files, also when somebody has deleted or replaced them, so a caller
+    /// asks after each save and before it says that the value is saved. After `false`, drop this vault
+    /// before a new open.
+    ///
+    /// What it does not show:
+    /// - a change after the look, however short the time is until the answer;
+    /// - entries that were swapped and were back at their paths before the look;
+    /// - an entry whose content somebody has changed in place.
+    ///
+    /// The database is looked up before SQLite opens the same path, and the log after that. When
+    /// somebody swaps the database in between and leaves it so, the answer is `false`.
+    #[must_use]
+    pub fn is_in_place(&self) -> bool {
+        self.place.is_unchanged()
     }
 
     /// Saves a new record as its version 1. `Ok` means that it is on the disk.
@@ -248,7 +282,28 @@ impl Vault {
         let change = Change {
             name,
             username,
-            value: None,
+            ..Change::default()
+        };
+        self.append(&current, expected, current.origin, &change)
+    }
+
+    /// Saves the seed of the login codes of a login, in place of an earlier one, and gives the number
+    /// of the new version.
+    ///
+    /// # Errors
+    ///
+    /// As [`Vault::set_value`]. [`VaultError::Invalid`] also for an API key and for a seed that is
+    /// not as [`NewSeed`] says.
+    pub fn set_seed(
+        &mut self,
+        id: ItemId,
+        expected: VersionNumber,
+        seed: &NewSeed<'_>,
+    ) -> Result<VersionNumber, VaultError> {
+        let current = self.expected(id, expected)?;
+        let change = Change {
+            seed: Some(seed),
+            ..Change::default()
         };
         self.append(&current, expected, current.origin, &change)
     }
@@ -351,11 +406,18 @@ impl Vault {
         })
     }
 
-    /// Closes the database and wipes the master key.
+    /// Ends the work with a vault in the normal way. Each save is in the database file at once, and
+    /// this moves what is still in the write-ahead log because an earlier try failed. A vault that is
+    /// dropped instead leaves its files as they are. Drop it when it is not in its place any more
+    /// ([`Vault::is_in_place`]) or after [`VaultError::Damaged`], so that nothing more is written.
+    ///
+    /// When a page of the log itself is damaged, the next open leaves out that save and every later
+    /// one in the log, and nothing says so. So a caller that got [`VaultError::Damaged`] does not open
+    /// the vault again by itself.
     ///
     /// # Errors
     ///
-    /// [`VaultError::Storage`] when the system refuses the last write.
+    /// An error of the storage. The saves are then still in the log.
     pub fn close(self) -> Result<(), VaultError> {
         Ok(self.store.close()?)
     }
