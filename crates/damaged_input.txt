@@ -1,8 +1,8 @@
 # Each test that uses crates/damaged_input.rs, with the smallest number of cases of a long run: about a tenth of what an hour reaches on GitHub.
 tables::tests::damaged::damaged_input_file 200000
 tables::tests::damaged::damaged_input_rows 10000
-damaged::damaged_input_api_key_payload 100000000
-damaged::damaged_input_generation_name 100000000
-damaged::damaged_input_key_file 100000000
-damaged::damaged_input_login_payload 100000000
-damaged::damaged_input_seed_record 100000000
+damaged::damaged_input_api_key_payload 1000000000
+damaged::damaged_input_generation_name 1000000000
+damaged::damaged_input_key_file 1000000000
+damaged::damaged_input_login_payload 1000000000
+damaged::damaged_input_seed_record 1000000000
