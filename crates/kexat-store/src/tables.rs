@@ -543,6 +543,12 @@ impl Store {
         page(found, limit, stored_version)
     }
 
+    /// Move what a killed process left in the write-ahead log into the file. Only for a vault that
+    /// is accepted as a whole, since a refused one stays as it is.
+    pub(crate) fn empty_log(&self) {
+        self.database.empty_log();
+    }
+
     /// Close the database and move its write-ahead log into the file. A store that is dropped instead
     /// leaves both as they are, and the next open finds the same records.
     ///
@@ -750,4 +756,4 @@ fn stored_counter(value: u64) -> Result<i64, StoreError> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

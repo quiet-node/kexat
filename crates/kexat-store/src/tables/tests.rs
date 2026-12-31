@@ -133,6 +133,13 @@ fn run(store: &mut Store, sql: &str) -> Result<(), String> {
     result.map_err(|_| message)
 }
 
+/// Saves a record without the step that empties the log, as when the process is killed between the
+/// two.
+pub(crate) fn save_in_log(store: &Store, n: u8, name: &str) {
+    let record = insert(n, "name", &format!("'{name}'"));
+    set(store, &format!("BEGIN; {record}; COMMIT"));
+}
+
 /// Run a `PRAGMA` outside a transaction, where all of them take effect.
 fn set(store: &Store, pragma: &str) {
     store.database.read(|db| db.execute_batch(pragma)).unwrap();

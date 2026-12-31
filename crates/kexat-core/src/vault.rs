@@ -406,14 +406,14 @@ impl Vault {
         })
     }
 
-    /// Ends the work with a vault in the normal way: all saves go from the write-ahead log into the
-    /// database file. A vault that is dropped instead leaves its files as they are, and the next open
-    /// finds every save in the log. Drop it when it is not in its place any more
+    /// Ends the work with a vault in the normal way. Each save is in the database file at once, and
+    /// this moves what is still in the write-ahead log because an earlier try failed. A vault that is
+    /// dropped instead leaves its files as they are. Drop it when it is not in its place any more
     /// ([`Vault::is_in_place`]) or after [`VaultError::Damaged`], so that nothing more is written.
     ///
-    /// When a page of the log itself is damaged, the next open stops there: that save and every later
-    /// one in the log are gone, and nothing says so. So a caller that got [`VaultError::Damaged`] does
-    /// not open the vault again by itself.
+    /// When a page of the log itself is damaged, the next open leaves out that save and every later
+    /// one in the log, and nothing says so. So a caller that got [`VaultError::Damaged`] does not open
+    /// the vault again by itself.
     ///
     /// # Errors
     ///

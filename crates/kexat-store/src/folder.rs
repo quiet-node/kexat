@@ -216,6 +216,7 @@ where
     // The first read has made it, if it was not there.
     let log_path = generation.join(LOG);
     let log = private(&log_path, PrivateKind::File)?;
+    store.empty_log();
     Ok(OpenVault {
         store,
         master_key,

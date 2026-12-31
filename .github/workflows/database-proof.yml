@@ -84,6 +84,7 @@ jobs:
           program() {
             bash .github/scripts/start_cargo.sh cargo test --locked --no-run --message-format json-render-diagnostics "$@" -p kexat-store --lib | jq -r 'select(.executable and .target.name == "kexat_store") | .executable'
           }
+          echo "the main thread of a program has a stack of $(ulimit -s) KiB"
           for build in dev release; do
             test=$(program --profile "$build")
             for stack in 1048576 524288 262144 131072 65536; do
