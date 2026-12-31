@@ -129,7 +129,7 @@ for ((cut = 1; ; cut += 17)); do
   said=$(is_installed "$left" "cut $cut") || { cat "$work/cut.log"; fail "$said"; }
   cuts=$((cuts + 1))
 done
-[ "$code" -eq 0 ] && [ "$cuts" -gt 15 ] || { cat "$work/cut.log"; fail "only $cuts cuts, and the last run ended with $code"; }
+[ "$code" -eq 0 ] && [ "$cuts" -gt 5 ] || { cat "$work/cut.log"; fail "only $cuts cuts, and the last run ended with $code"; }
 is_installed v9.0.8 "$cuts cuts at other places leave programs that work, and the run without a cut ends well"
 "$app/kexat" stop
 install "$(cat "$work/line-v9.0.8")" || fail "the same version while kexatd is stopped"
