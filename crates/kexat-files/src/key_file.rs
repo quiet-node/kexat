@@ -105,7 +105,7 @@ mod tests {
     #[test]
     fn the_first_check_that_fails_gives_the_error() {
         // Every field is wrong at first, in a file that is too short or too long. Each step corrects
-        // one more.
+        // one more, and the last one breaks the version again.
         assert_eq!(refusal(b"kexatkey"), Some(KeyFileError::TooShort));
         for length in [KEY_FILE_LENGTH - 1, KEY_FILE_LENGTH + 1] {
             let mut bytes = b"kexatkey\x02".to_vec();
