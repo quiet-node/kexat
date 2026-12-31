@@ -51,7 +51,7 @@
 # all marked in the approval column; their class is at least S2 because
 # they define the gates.
 
-# Harness paths (ADR 0047 item 7).
+# Harness paths (ADR 0047 item 7), and every Cargo.toml.
 S2 maintainer /AGENTS.md
 S2 maintainer /.claude/
 S2 maintainer /.github/
