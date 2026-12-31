@@ -29,4 +29,4 @@ The class is derived from the changed paths by `.github/path-classes.txt`. The d
 - Which spike gates it, and has that spike passed?
 - Which ADR authorises any behaviour that differs from the design?
 
-A pull request that touches a harness path changes nothing else, except the two exceptions of AGENTS.md section 12.
+A pull request that changes a rules path changes nothing outside the list of rules paths (AGENTS.md section 12).

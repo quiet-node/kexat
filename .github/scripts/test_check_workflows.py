@@ -297,7 +297,6 @@ PR_GUARD = """\
           fi
 """
 CHECKS = (
-    ("Check that a harness change stands alone", "harness_paths.py", BOTH),
     ("Check commit messages and sign-offs", "check_commits.py", BOTH),
     ("Scan the added lines and messages for secrets", "check_secrets.py", BOTH),
     ("Lint the added lines", "lint_text.py", BOTH),
@@ -359,6 +358,27 @@ def lints_of_packages(root):
         manifest.relative_to(root.resolve()).as_posix(): tomllib.loads(manifest.read_text(encoding="utf-8")).get("lints")
         for manifest in manifests
     }
+
+
+DENIED = (
+    "unwrap_used", "expect_used", "panic", "unreachable", "indexing_slicing", "string_slice",
+    "arithmetic_side_effects", "as_conversions", "print_stdout", "print_stderr",
+)
+FORBIDDEN = ("todo", "unimplemented", "dbg_macro", "allow_attributes", "allow_attributes_without_reason")
+# The settings that the root manifest may have. A change lists the new entry here first, then changes Cargo.toml, then takes the old
+# entry out, each in its own pull request, since Keel refuses the two files together (AGENTS.md section 12).
+ROOT_SETTINGS = (
+    {
+        "lints": {"rust": {"unsafe_code": "forbid"}, "clippy": {**dict.fromkeys(DENIED, "deny"), **dict.fromkeys(FORBIDDEN, "forbid")}},
+        "profile": None,
+    },
+)
+
+
+def root_settings(text):
+    """Return the lint levels and the build profiles of the text of a root manifest. Cargo ignores a profile in the manifest of a member."""
+    manifest = tomllib.loads(text)
+    return {"lints": manifest["workspace"]["lints"], "profile": manifest.get("profile")}
 
 
 # The one source of outside crates: the lock entry of any other package names code that the workspace would have to hold.
@@ -866,17 +886,13 @@ class HarnessTest(unittest.TestCase):
                 lock.write_text(edit(lock.read_text(encoding="utf-8")), encoding="utf-8")
                 self.assertEqual(packages_outside_workspace(root), expected)
 
-    def test_the_lint_levels_and_the_freedom_of_test_code_are_these_alone(self):
-        """A level that is dropped or lowered, or a further freedom for test code, fails here."""
+    def test_the_root_settings_and_the_freedom_of_test_code_are_these_alone(self):
+        """A lint level that is dropped or lowered, a build profile, or a further freedom for test code fails here."""
         root = HARNESS.parents[2]
-        denied = (
-            "unwrap_used", "expect_used", "panic", "unreachable", "indexing_slicing", "string_slice",
-            "arithmetic_side_effects", "as_conversions", "print_stdout", "print_stderr",
-        )
-        forbidden = ("todo", "unimplemented", "dbg_macro", "allow_attributes", "allow_attributes_without_reason")
+        self.assertIn(root_settings(root.joinpath("Cargo.toml").read_text(encoding="utf-8")), ROOT_SETTINGS)
         self.assertEqual(
-            tomllib.loads(root.joinpath("Cargo.toml").read_text(encoding="utf-8"))["workspace"]["lints"],
-            {"rust": {"unsafe_code": "forbid"}, "clippy": {**dict.fromkeys(denied, "deny"), **dict.fromkeys(forbidden, "forbid")}},
+            root_settings('[workspace.lints.rust]\nunsafe_code = "warn"\n[profile.release]\noverflow-checks = false\n'),
+            {"lints": {"rust": {"unsafe_code": "warn"}}, "profile": {"release": {"overflow-checks": False}}},
         )
         self.assertEqual(
             tomllib.loads(root.joinpath("clippy.toml").read_text(encoding="utf-8")),
