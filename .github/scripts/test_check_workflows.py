@@ -260,7 +260,7 @@ def hermetic_env():
     return env
 
 
-# The eight checks are one template: one condition and time limit, the two commits, the script as the base commit has it and its call.
+# The checks are one template: one condition and time limit, the two commits, the script as the base commit has it and its call.
 CHECK_STEP = """\
       - name: {name}
         if: ${{{{ !cancelled() && steps.python.outcome == 'success' }}}}
@@ -746,12 +746,24 @@ class HarnessTest(unittest.TestCase):
                     result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=folder, env={**ENV, **admitted, **change}, capture_output=True, timeout=60)
                     self.assertEqual(result.returncode == 0, passes, result.stdout + result.stderr)
 
+    def test_the_check_scripts_are_tested_with_these_options_alone(self):
+        """Without -I, a file at the root of the checkout stands in for a module that the tests import."""
+        step = HARNESS.read_text(encoding="utf-8").split("      - name: Test the check scripts\n")[1].split("      - name: ")[0]
+        self.assertEqual(step, "        run: python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py' -v\n")
+
     def test_a_test_goes_only_by_its_approved_name(self):
         """The step passes when the named file is gone, and fails when another test is, or when the name holds something that is no file."""
         text = HARNESS.read_text(encoding="utf-8")
         step = text.split("      - name: Fail when a test the base commit has is missing\n")[1].split("      - name: ")[0]
         script = textwrap.dedent(step.split("        run: |\n")[1])
-        named, others = ".github/scripts/test_harness_paths.py", (".github/scripts/test_a.py", ".claude/hooks/test-hooks.sh", ".github/scripts/check_path_classes.py")
+        named = ".github/scripts/test_harness_paths.py"
+        approved = script.split('  if [ -z "$entry" ]; then\n')[1].split("  fi\n")[0]
+        self.assertEqual(approved, f'    case "$path" in\n      "{named}") echo "$path is gone, as the maintainers approved."; continue ;;\n    esac\n')
+        others = (
+            ".github/scripts/test_a.py", ".claude/hooks/test-hooks.sh", ".github/scripts/check_path_classes.py",
+            # Names that a pattern in place of the full path would take in.
+            ".github/scripts/test_harness_path.py", ".github/scripts/test_harness_paths.py.py", ".github/scripts/test_x/test_harness_paths.py",
+        )
         tests = dict.fromkeys((named, *others), "x\n")
         without = {path: data for path, data in tests.items() if path != named}
         with tempfile.TemporaryDirectory() as folder:

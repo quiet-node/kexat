@@ -30,7 +30,7 @@ standard error, and the exit status is non-zero, so a caller fails closed.
 Exit status: 0 when every check passes, 1 on any error, 2 on a usage error.
 
 Tests, from the repository root:
-    python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+    python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py'
 
 The files are hostile input: each read is capped in size and line length,
 must be printable ASCII, and is parsed by a fixed grammar. No file content is

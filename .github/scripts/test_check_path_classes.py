@@ -2,7 +2,7 @@
 
 Run from the repository root:
 
-    python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+    python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py'
 """
 
 import io
