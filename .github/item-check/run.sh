@@ -34,5 +34,4 @@ for package in packages:
 P
 export ITEM_CHECK_OUT="$out/records" ITEM_CHECK_OWN="$(cat "$out/own")" RUSTC_WORKSPACE_WRAPPER="$out/driver"
 cargo "+$NIGHTLY" check --release --workspace --lib --bins --locked --target "$target" --target-dir "$out/target" >&2
-mapfile -t targets < "$out/targets"
-python3 -I -B "$here/check_items.py" "$here/list.toml" "$out/records" "${targets[@]}"
+python3 -I -B "$here/check_items.py" "$here/list.toml" "$out/records" $(cat "$out/targets")
