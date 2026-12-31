@@ -341,8 +341,16 @@ The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the 
    Setup and stop have no field of their own. These field tables bind 0.0.1 only. The records that own `create_secret` and `reveal` in 0.1 set theirs.
 
 3. **Hello.** The whole hello has to arrive within 2 seconds, as section 3 says. For 0.0.1 this does not wait for PRD OQ-63. The only client kind is 1, and no session label is sent; `kexatd` refuses any other kind and a label. The build numbers of both programs have to be equal, otherwise the answer is `client_outdated`. That is stricter than a peer floor. There is no owner socket, so the rules on a second owner connection do not apply.
-4. **Fixed lines.** All eight fields are sent. The vault state is 1 before setup and 6 after it, and the other seven are 0, because 0.0.1 has no backup, no notice and no other state. So nothing here depends on PRD OQ-149, OQ-165 or OQ-169.
+4. **Fixed lines.** All eight fields are sent. The vault state is 1, 2 or 6, and the five fields beside the state, its reason and its detail are 0, because 0.0.1 has no backup and no notice. So nothing here depends on PRD OQ-149, OQ-165 or OQ-169.
 
-**Security implications.** The frame, its caps and the order of its checks are those of sections 1 to 3; nothing is loosened. The decoder gets its corpus and its fuzz target with its code. No security claim is added.
+   | State | When | Reason and detail |
+   |---|---|---|
+   | 1 uninitialized | Nothing of a vault is in the folder | 0, 0 |
+   | 2 degraded | Something of a vault is there and it does not open | 4 with the detail of the list above: `CURRENT`, the generation, the key file or the database is missing, or the key file fails a check. 5: the database does not open with that key, or it is damaged. 11: the runtime guard of SQLCipher failed. 13: SQLCipher did not start. 12: any other cause. The detail is 0 for all but reason 4 |
+   | 6 unlocked | The vault is open | 0, 0 |
+
+   In state 2 `kexatd` keeps running and answers the hello and stop. It refuses every other call with `vault_locked`, setup included, so a vault that is there is never taken for a missing one and never written over. Stop stays allowed, because otherwise the owner could not end `kexatd` and remove the trial folder. A setup that was cut off also ends in state 2. The way out of each of these states is the same: stop `kexatd`, delete the vault in the trial folder and set up again. That loses made-up secrets only.
+
+**Security implications.** The frame, its caps and the order of its checks are those of sections 1 to 3; nothing is loosened. The check of the user id keeps other accounts out and nothing else: every program of the owner's account can connect and read every password (ADR 0059, amendment of 2026-12-31, item 3). The decoder gets its corpus and its fuzz target with its code. No security claim is added.
 
 **Revisit conditions.** A version after 0.0.1 is to use one of the three new calls.
