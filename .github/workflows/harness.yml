@@ -690,6 +690,8 @@ jobs:
         run: python3 -I .github/scripts/prove_unpacked.py "$RUNNER_TEMP/cargo-home" "$RUNNER_TEMP/scripts/check_fetched.py" subtle-2.6.1
       - name: Throwaway proof, the comparisons with a package that has dependencies
         run: python3 -I .github/scripts/prove_graph.py
+      - name: Throwaway proof, the comparison of the dependencies with a false index
+        run: env -u CARGO_NET_OFFLINE python3 -I .github/scripts/prove_index.py "$RUNNER_TEMP/scripts/check_fetched.py"
       - name: Refuse a package or a feature that is not admitted
         run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --workspace --locked --prefix none --format "{p} [{f}]" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build
       # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.
