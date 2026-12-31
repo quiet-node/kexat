@@ -694,7 +694,7 @@ Accepted by the maintainers (2026-12-30, PRD PD-183); it takes effect when the p
 
 **Detail from the CTO session.** A merge counts as unsafe while an open finding could expose a secret or a key, weaken a guard of AGENTS.md section 3 rule 3, lose data, or loosen a gate. The same holds for an open finding about cryptography, except one that the cryptography review record for this head commit names and rates as not blocking. The first sentence applies to that finding too.
 
-**Proposed by the CTO session, in force only once the maintainers accept it.** A repeated round is left out of the count if the round before it was clean and the branch has since changed by a merge of `main` alone.
+**Rounds that do not count.** By the maintainers' decision of 2026-12-31, a round that is needed only because `main` moved does not count towards the six: the round before it was clean, and since then the branch has only taken `main` in, with no change to what the pull request itself changes. Solving a conflict of that merge by hand is such a change, so the round after it counts.
 
 **What it replaces.** The rule in the amendment "Keel round rules" and in ADR 0058 that this repository sets no round limit of its own (PRD PD-105 (b)), and, for a sixth round only, the rule that the ruling to merge is given for each pull request (PD-105 (d), PD-113). Where an earlier record lets a ruling to merge follow only a round that Keel ends `stopped`, a sixth round that is not clean counts too. Where it leaves that ruling with the maintainers, they have given it for a sixth round, within the limits above. This holds for every restatement of the merge bar in this ADR and in ADR 0058.
 
