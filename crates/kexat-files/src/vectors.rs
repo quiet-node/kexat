@@ -5,6 +5,7 @@ use crate::{GenerationNameError, generation_name, parse_generation_name};
 use kexat_types::GenerationNumber;
 
 mod key_file;
+mod login_payload;
 
 const VECTORS: &str = include_str!("../../../Vectors/0.1/current-file.txt");
 
