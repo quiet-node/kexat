@@ -157,7 +157,11 @@ fn a_peer_that_cannot_be_checked_is_closed() {
 
 #[cfg(target_os = "macos")]
 mod with_peers {
-    use kexat_ipc::{BUILD, Call, Kind, Refusal, Reply, Text, VaultState, read_reply, write_call};
+    use std::os::unix::fs::symlink;
+
+    use kexat_ipc::{
+        BUILD, Call, Kind, Refusal, Reply, Text, VAULT_FOLDER, VaultState, read_reply, write_call,
+    };
     use kexat_types::{BorrowedSecret, ItemId};
 
     use super::*;
@@ -229,6 +233,21 @@ mod with_peers {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_link_that_changes_does_not_move_a_running_kexatd() {
+        let (first, second) = (Home::new("link-first"), Home::new("link-second"));
+        let link = Home(first.0.with_file_name("link"));
+        let _ = fs::remove_file(&link.0);
+        symlink(&first.0, &link.0).unwrap();
+        let _daemon = link.start();
+        fs::remove_file(&link.0).unwrap();
+        symlink(&second.0, &link.0).unwrap();
+        let mut client = Client::new(&first, VaultState::Uninitialized);
+        assert_eq!(client.ask(Kind::Setup, &Call::Setup), Reply::Done);
+        assert!(first.folder().join(VAULT_FOLDER).exists());
+        assert!(!second.folder().join(VAULT_FOLDER).exists());
     }
 
     #[test]

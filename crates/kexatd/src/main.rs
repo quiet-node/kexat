@@ -11,10 +11,9 @@ mod connection;
 mod run_folder;
 mod vault;
 
-use std::path::Path;
 use std::process::ExitCode;
 use std::sync::mpsc::sync_channel;
-use std::{env, panic, process, thread};
+use std::{env, fs, panic, process, thread};
 
 use kexat_ipc::{EXIT_FOLDER, EXIT_RUNNING, FOLDER};
 
@@ -39,7 +38,10 @@ fn start() -> Result<std::convert::Infallible, u8> {
     // A memory image on the disk would hold the keys.
     kexat_sys::forbid_core_dumps().map_err(|_| EXIT_OTHER)?;
     let home = env::var_os("HOME").ok_or(EXIT_OTHER)?;
-    let folder = Path::new(&home).join(FOLDER);
+    // Links in the path are followed once, so that the lock, the socket and the vault stay in the same
+    // folder when a link changes.
+    let home = fs::canonicalize(home).map_err(|_| EXIT_FOLDER)?;
+    let folder = home.join(FOLDER);
     let run_folder = RunFolder::open(&folder).map_err(|error| match error {
         StartError::Running => EXIT_RUNNING,
         StartError::Other => EXIT_FOLDER,
