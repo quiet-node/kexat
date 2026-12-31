@@ -203,6 +203,9 @@ pub(crate) enum Ended {
 
 /// Does the jobs one after the other, until one asks for the end or the socket or the vault has left its
 /// place. The vault is closed by then: no command could close it later.
+///
+/// This runs on the main thread, whose stack has 8 MiB on macOS. No thread with less than 256 KiB may open
+/// or use a vault: a crafted database file, which SQLite refuses there, ends a process with 128 KiB.
 pub(crate) fn run(folder: &Path, mut held: Held, jobs: &Receiver<Job>, place: &Place) -> Ended {
     let mut is_damaged = false;
     loop {

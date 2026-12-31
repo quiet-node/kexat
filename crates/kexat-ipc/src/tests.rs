@@ -6,6 +6,8 @@ use kexat_types::{BorrowedSecret, ItemId, RecordKind, VersionNumber};
 
 use super::*;
 
+mod damaged;
+
 /// A reader that gives one byte for each call, as a slow peer does.
 struct Slow<'a>(&'a [u8]);
 

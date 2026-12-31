@@ -251,12 +251,12 @@ impl fmt::Display for Problem {
             Self::NotRead => "The password or API key could not be read. Nothing was saved.",
             Self::Cancelled => "Cancelled. Nothing was saved.",
             Self::Rejected => "kexatd refused the request. Nothing was changed.",
-            Self::Storage => "kexatd could not read or write the vault. The disk may be full: make room first. Run `kexat stop`, copy the vault with `cp -Rp ~/kexat-demo/data ~/kexat-demo/data.copy`, then run `kexat start`. Look with `kexat list` and `kexat versions` before you repeat a change. If something is missing there, keep the copy: it may still have it.",
+            Self::Storage => "kexatd could not read or write the vault. The disk may be full: make room first. Another program may have the vault open: end that one. Run `kexat stop`, copy the vault with `cp -Rp ~/kexat-demo/data ~/kexat-demo/data.copy`, then run `kexat start`. Look with `kexat list` and `kexat versions` before you repeat a change. If something is missing there, keep the copy: it may still have it.",
             Self::VaultMoved => {
                 "The vault in ~/kexat-demo was moved, replaced or deleted while kexatd used it, so your last change may not be in the one that is there now. Run `kexat stop`. If you moved the vault, move it back. Then run `kexat start`, and look with `kexat list` before you repeat the command."
             }
             Self::SaveUnknown => {
-                "It is not known whether the login was saved. The disk may be full: make room first. Run `kexat stop`, copy the vault with `cp -Rp ~/kexat-demo/data ~/kexat-demo/data.copy`, then run `kexat start`. Look with `kexat list` whether the login is there, and with `kexat get` and its id whether the password is the right one, before you save it again."
+                "It is not known whether the login was saved. The disk may be full: make room first. Another program may have the vault open: end that one. Run `kexat stop`, copy the vault with `cp -Rp ~/kexat-demo/data ~/kexat-demo/data.copy`, then run `kexat start`. Look with `kexat list` whether the login is there, and with `kexat get` and its id whether the password is the right one, before you save it again."
             }
             Self::Output => {
                 "The command was carried out, but its output could not be written. Look with `kexat list` before you repeat it."

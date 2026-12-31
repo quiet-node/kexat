@@ -6,3 +6,5 @@ damaged::damaged_input_generation_name 100000000
 damaged::damaged_input_key_file 100000000
 damaged::damaged_input_login_payload 100000000
 damaged::damaged_input_seed_record 100000000
+tests::damaged::damaged_input_answer 10000000
+tests::damaged::damaged_input_call 50000000
