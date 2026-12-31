@@ -1059,7 +1059,7 @@ A forbidden call can be on `main` for some days. No program with such a call is 
 
 **Evidence.**
 
-- VERIFIED 2026-12-31 on the runners `ubuntu-24.04` and `macos-26`, on a branch that is not merged (run 52981604403): 103 forbidden and 10 allowed programs, thirteen and one of them with a stand-in, each judged as it should be. The same run read the libraries of Kexat on `main` without a refused use. That shows little, because none of them uses an outside package yet.
+- VERIFIED 2026-12-31 on a branch that is not merged. Run 52978593258, green on the runners `ubuntu-24.04` and `macos-26`: 91 forbidden and 9 allowed programs, each judged as it should be, with an earlier state of the check that had no stand-ins and did not record a type hidden behind `impl Trait`. Run 52981604403, green on `ubuntu-24.04`: 103 forbidden and 10 allowed programs, thirteen and one of them with a stand-in, each judged as it should be. Its half on `macos-26` had not run when this text was written, because GitHub had no machine free. Both runners read the code for the target `aarch64-apple-darwin`, and both runs read the libraries of Kexat that `main` had, without a refused use. That shows little, because none of them used an outside package yet.
 - VERIFIED 2026-12-31, the source of the two versions on the list of item 2: `SysRng` stands behind the feature `sys_rng` (`getrandom` 0.4.4, `src/lib.rs`:30-35) and both derives behind `zeroize_derive` (`zeroize` 1.9.2, `src/lib.rs`:218-219).
 - UNVERIFIED: that no use of item 3 gets past the check. Those that were found while it was built are refused now, and each has a test.
 

@@ -1068,7 +1068,7 @@ What the check records, and which uses it cannot see in Kexat's own code, stands
 **Evidence.**
 
 - The nightly of 2026-09-26 calls itself `1.100.0-nightly (5ceaf6608 2026-09-25)`, the one of the next day `1.101.0-nightly`, and the first offers `rustc-dev` for `aarch64-apple-darwin` and `x86_64-unknown-linux-gnu`: VERIFIED 2026-12-31, https://static.rust-lang.org/dist/2026-09-26/channel-rust-nightly.toml and the same file of 2026-09-27.
-- The reader compiles with it and reads Kexat's crates: VERIFIED 2026-12-31 on the runners `ubuntu-24.04` and `macos-26`, on a branch that is not merged (run 52981604403).
+- The reader compiles with it and reads Kexat's crates: VERIFIED 2026-12-31 on a branch that is not merged, on the runners `ubuntu-24.04` and `macos-26` with an earlier state of the reader (run 52978593258) and on `ubuntu-24.04` with a later one (run 52981604403).
 - 254 packages in the lock file of `dylint`: VERIFIED 2026-12-31, https://github.com/trailofbits/dylint at commit `eb75db9a7008599dddba15027136fe05cfc7f5ac`.
 - The compiler is licensed under MIT and Apache-2.0: VERIFIED 2026-12-31, file `COPYRIGHT` of https://github.com/rust-lang/rust at the commit of the nightly.
 
