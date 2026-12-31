@@ -1,6 +1,6 @@
 # Sealed bytes from libsodium
 
-`seals.json` holds the last step of the two seals of release 0.1, which `Vectors/0.1/` leaves out because it has no cipher. libsodium makes it (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). The other files hold published vectors. `draft-xchacha-03.json` has the two examples of the draft that ADR 0013 (amendment of 2026-12-30, "Vectors") names, section 2.2.1 and appendix A.1, and `wycheproof/` has the file of Wycheproof that it names, with two more for HMAC and HKDF. `cavp/` has two files of NIST for SHA-256, and `rfc-8439.json` has the two examples of RFC 8439 for the whole construction ChaCha20-Poly1305.
+`seals.json` holds the last step of the two seals of release 0.1, which `Vectors/0.1/` leaves out because it has no cipher. libsodium makes it (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). `hchacha20-through-aead.json` is made here as well, by `chacha.py`, from a published vector. The other vector files are published ones. `draft-xchacha-03.json` has the two examples of the draft that ADR 0013 (amendment of 2026-12-30, "Vectors") names, section 2.2.1 and appendix A.1, and `wycheproof/` has the file of Wycheproof that it names, with two more for HMAC and HKDF. `cavp/` has two files of NIST for SHA-256, and `rfc-8439.json` has the two examples of RFC 8439 for the whole construction ChaCha20-Poly1305.
 
 No test of a package reads `rfc-8439.json`, `hchacha20-through-aead.json`, the files of `cavp/` or the two files for HMAC and HKDF yet. Until the known-answer test of the cryptography packages does (#613), they show nothing about these packages.
 
@@ -27,6 +27,20 @@ The source is https://www.rfc-editor.org/rfc/rfc8439.txt, read on 2026-12-31, wi
 `hchacha20-through-aead.json` carries the vector of section 2.2.1 through the two whole constructions, because the package `chacha20poly1305` does not hand out HChaCha20. It gives one ciphertext and one tag, of 64 zero bytes without associated data, and two ways to them: XChaCha20-Poly1305 with the published key and a nonce that begins with the 16 published bytes, and ChaCha20-Poly1305 with the published subkey. The 8 bytes `4041424344454647` that end both nonces are made up. The two ways agree because XChaCha20-Poly1305 is defined like this (section 2.3 of the draft). A test with this file never sees the output of HChaCha20 itself: it shows that the package works with the published subkey, since another subkey gives other bytes.
 
 `chacha.py` calculates both constructions from the texts of the RFC and the draft, with the Python standard library alone. `python3 -B chacha.py check` compares it with `rfc-8439.json`, both examples of `draft-xchacha-03.json` and `hchacha20-through-aead.json`; `write` makes the last file again. It is for test vectors only and never handles a key of Kexat.
+
+## Terms of the two IETF documents
+
+The IETF Trust and the authors hold the copyright of both documents, of 2018 for RFC 8439 and of 2020 for the draft. Both name the Trust Legal Provisions as their terms (https://trustee.ietf.org/documents/trust-legal-provisions/tlp-5/, read on 2026-12-31).
+
+- **RFC 8439.** Section 3.c of the provisions lets everybody copy and distribute unmodified portions that are attributed to the IETF and name the RFC. It gives no right to change them. The BSD licence for code components in section 4 does not apply, because the RFC belongs to the stream of the Internet Research Task Force (section 8.g).
+- **draft-irtf-cfrg-xchacha-03.** The same section 3.c applies. The notice of the draft also says that code components taken from it have to include the text of the Simplified BSD License. This folder takes no code from it, only printed values.
+
+| File | Examples | SHA-256 of the file |
+|---|---|---|
+| `rfc-8439.json` | 2 | `8d8d5bce649f253c93b1603cad3971bb4ee3451cdd2b1594d04c6d0091e77c3c` |
+| `draft-xchacha-03.json` | 2 | `ee87abe04ff8feaab456c11ea37725d6882bc6008786f3afb031c9890d77f8c2` |
+
+Both files are portions of a document of the IETF, with the printed values unchanged and only written as one line of hexadecimal each. The licence of Kexat does not cover them.
 
 ## What the bytes show
 

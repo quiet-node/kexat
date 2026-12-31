@@ -108,7 +108,10 @@ def differs(calculate, vector: dict[str, str]) -> bool:
 
 
 def problems() -> list[str]:
-    """Return one line for each vector that the calculation does not give."""
+    """Return one line for each comparison that fails.
+
+    A file that lacks a value, or holds one that is not hexadecimal, stops the program instead.
+    """
     found = []
     examples = read("rfc-8439.json")["aead_chacha20_poly1305"]
     if [example["section"] for example in examples] != ["2.8.2", "A.5"]:
