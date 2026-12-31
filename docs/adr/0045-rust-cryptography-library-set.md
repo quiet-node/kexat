@@ -833,3 +833,48 @@ The table is for `aarch64-apple-darwin`. "Key or secret" is the mark of item 6 o
 6. **Sleep on Linux.** The manual page speaks of the suspend mode of laptops and of some desktop computers, not of every computer.
 
 **Evidence.** VERIFIED on 2026-12-31 by reading: the standard library of Rust 1.100.1, `library/std/src/sys/process/unix/unix.rs` :469-476 (point 1); Apple's published xnu source, `bsd/kern/kern_core.c` :94, `bsd/kern/kern_sig.c` :3131 and `bsd/kern/kern_exit.c` :856 (point 4). VERIFIED on 2026-12-30: `mlock(2)` of Linux man-pages 6.20 (point 6).
+
+## Amendment (2026-12-31): a crate for tests only may name seven packages (Proposed)
+
+**Status.** Proposed. The maintainers accept it, because it adds a name to the crates that may use a package of this ADR (amendment of 2026-12-27, item 1; amendment of 2026-12-30 on admission in groups, item 5, both called "the list of names" here).
+
+**Context and problem.** Known answers have to show that the admitted packages compute what they should, before any code of `kexat-crypto` exists. The ADR 0059 amendment of 2026-12-30 on PRD PD-177 (item 4) sets this order for the published vectors of the first group and for the ciphertext of the value seal and of the `K_val` wrap. ADR 0042 (amendment of 2026-12-30, item 4) adds that the verdict of the design pass on these two layouts stays provisional while the test of the two seals is not green, and `kexat-crypto` waits for that pass. The test calls `chacha20poly1305`, `hkdf`, `hmac` and `sha2`. Only `kexat-crypto` may name the first three, and it may not exist yet. So today the test has no place.
+
+**Requirements and constraints.**
+
+- The test runs before `kexat-crypto`, and every condition on `kexat-crypto` stays as it is.
+- No package of this ADR gets into a program by a new way.
+- The test does not grow into a second place for product cryptography.
+
+**Options considered.**
+
+1. **A crate of its own that holds the test and nothing else.** Chosen.
+2. **`kexat-crypto`, begun early with tests only.** Rejected: PRD PD-174 (d) and ADR 0042 keep the whole crate behind the design pass, not only its functions.
+3. **A crate under `experiments/`.** Rejected: a green run there is no evidence for the cryptography gate (ADR 0042, amendment of 2026-12-25).
+4. **Wait for the design pass.** Rejected: the pass and the test would wait for each other.
+
+**Trade-off analysis.** Option 1 adds one name to a short list, and a check has to hold its limits. The other three options loosen a gate, give no evidence or never end.
+
+**Decision.**
+
+1. **The crate.** `kexat-known-answers` in `crates/`. It may name `chacha20poly1305`, `hkdf`, `hmac` and `sha2`, which it calls, and `cipher`, `poly1305` and `zeroize`, which it names for a feature alone: `zeroize` of the first two and `alloc` of the third. No other package of the tree switches these on, and the first group lists them. Default features are off for all seven, and every package of the tree then has the version, checksum and features of that group, so that the test runs the code that the vault will use. All seven are under `[dev-dependencies]` only. It has no other dependency, inside or outside Kexat, and no build script.
+2. **What it holds.** One test. It compares the output of the packages with published vectors and with the sealed bytes of `Vectors/known-answers/`. The inputs of the seals come from the files in `Vectors/0.1/` as finished bytes. The library file is empty but for its description and `#![no_std]`.
+3. **What it does not hold.** No function builds associated data, a label, a nonce or a layout of Kexat, and none derives a key of Kexat. The one thing the test puts together is the stored form of a seal, from the format byte, the nonce and the output of the package, because that is what ADR 0042 asks it to compare.
+4. **Nobody depends on it.** No package and no program names it in any dependency table.
+5. **The check.** `check-deps` fails when a manifest names this crate, when this crate has a dependency other than the seven, or one outside `[dev-dependencies]`, when it has a target other than its library and its test, and when its library file holds an item. A test of the check plants each of these faults and expects a failure. While `check-deps` does not exist, a check in `.github/scripts/` does this, and it is on `main` before the crate.
+6. **No gate opens by itself.** PRD PD-174 (d), as PRD PD-177 (d) changed it, and ADR 0042 keep their words. A green test takes away the word "provisional" from the verdict on the two layouts and nothing else.
+7. **A lock file with a part of a group.** The amendment on admission in groups says that one package more or less ends the admission of a group (item 1). That sentence is about the list of the group in this ADR. A lock file may hold fewer packages than an admitted group. With this crate, the lock file of the workspace holds 21 of the 23 packages of the first group; `getrandom` and `subtle` are not in it. Each package in a lock file has the version, checksum and features of its list. When a further package of the group enters later, the same holds for it, and all checks on outside packages run again.
+8. **Its end.** The first pull request that adds `kexat-crypto` moves the test, with every case, to `crates/kexat-crypto/tests/`. The same pull request deletes `kexat-known-answers`, its rules in the check and its rows in IMPLEMENTATION_PLAN. From then on items 1 to 6 allow nothing; item 7 stays.
+
+**Security and operational implications.** No guard, construction, key, version, feature or allowlist entry changes, and SEC section 11 gains no claim. Cargo does not build the dev-dependencies of a package for another package, and nothing depends on this one, so no program links more than before. The packages are compiled for the test on the machines of CI earlier than they would be otherwise; the checks on outside packages run before that, as for every other crate.
+
+**Evidence.**
+
+- VERIFIED (ADR 0042, amendment of 2026-12-30, items 3 and 4 and "Security implications"; ADR 0059, amendment of 2026-12-30 on PRD PD-177, items 3 to 5; PRD PD-174 (d) and PD-177 (d); read on 2026-12-31): the order and the two conditions that block each other.
+- VERIFIED (Cargo Book, "Specifying Dependencies", read on 2026-12-31): dev-dependencies are used to compile tests, examples and benchmarks, and are not passed on to packages that depend on this one.
+- VERIFIED (resolved with Cargo on 2026-12-31 for `aarch64-apple-darwin` and `x86_64-unknown-linux-gnu`, nothing compiled): with these seven names, the lock file holds 21 packages, each at the version and checksum of the first group, and on `aarch64-apple-darwin` each has the features of that group.
+- UNVERIFIED: that the packages give the expected bytes on x86-64 and on Apple silicon. The test shows it.
+
+**Consequences and accepted compromises.** For a short time five crates may name a package of this ADR, one of them for tests only. The first pull request of `kexat-crypto` has one more thing to do.
+
+**Revisit conditions.** `kexat-crypto` may begin before the test is on `main`; or a later group of packages needs its published vectors before the crate that uses it exists.
