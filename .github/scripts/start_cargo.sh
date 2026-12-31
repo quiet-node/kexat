@@ -3,7 +3,7 @@
 #
 # Usage, in a CI job: start_cargo.sh COMMAND [ARGUMENT ...]
 #
-# COMMAND is `cargo`, or the full path of cargo-deny or cargo-vet in the folder "tools" of the job. Any other word stops the script: `env`, or a word like NAME=value, would set variables past the list. The command gets the variables listed below and no other. Two of them have an input: CARGO_NET_OFFLINE, and KEXAT_CARGO_HOME, the name of the folder, for a step that needs a Cargo home of its own. Every Cargo home is a folder of this job. The script stops when Cargo would read a settings file from that home, from the current folder or from one above it. The one place that passes is the checkout itself: its settings file is the matter of check_allowlist.py.
+# COMMAND is `cargo`, or the full path of cargo-deny or cargo-vet in the folder "tools" of the job. Any other word stops the script: `env`, or a word like NAME=value, would set variables past the list. The command gets the variables listed below and no other. One of them has an input: CARGO_NET_OFFLINE. The Cargo home is a folder of this job. The script stops when Cargo would read a settings file from that home, from the current folder or from one above it. The one place that passes is the checkout itself: its settings file is the matter of check_allowlist.py.
 set -euo pipefail
 
 # Standard output belongs to the command, and a job may write it to a file.
@@ -17,7 +17,7 @@ case "${1:-}" in
   *) stop "This script starts Cargo, cargo-deny and cargo-vet and nothing else." ;;
 esac
 
-cargo_home=$RUNNER_TEMP/${KEXAT_CARGO_HOME:-cargo-home}
+cargo_home=$RUNNER_TEMP/cargo-home
 places=("$cargo_home")
 folder=$(pwd -P) # Cargo reads the folders above the real one, not above a link to it.
 if [ "$folder" = "$(cd "$GITHUB_WORKSPACE" && pwd -P)" ]; then folder=$(dirname "$folder"); fi
