@@ -309,7 +309,7 @@ The courier is the only part of Kexat that goes online (PD-59, PD-71). It sends 
 |---|---|---|---|---|---|
 | RK | Setup, recovery, re-issue | Paper only | Backup decryption and K_val unwrap at restore, setup verification, re-issue and `verify_backup` | Re-issue, recovery | Wiped from core memory after use; old RK stays able to open surviving old backups (stated) |
 | DC | Not in the first release (PD-45): no device code exists | | | | |
-| MK | Setup, recovery, re-issue | Memory after unlock; wrapped in slot D (no slot L in the first release, PD-45) | Derives K_db, K_val, K_opd, K_anchor | Recovery, re-issue (full rotation) | Wiped on lock, logout, exit |
+| MK | Setup, recovery, re-issue | Memory after unlock; wrapped in slot D (no slot L in the first release, PD-45) | Derives K_db, K_val, K_opd, K_anchor | Recovery, re-issue (full rotation) | Wiped on lock, logout, an orderly exit (6) |
 | K_e | Every unlock | `slot_d.bin` | Opens the inner layer once | Every unlock | Overwritten by atomic replace (copies may survive in APFS snapshots, root only) |
 | Unlock key, approval key | Enrolment, re-enrolment (only by restore from backup, PD-45), access-group bump | Secure Enclave, data protection keychain, access group `k<N>` (no Team ID access group in the first release; confinement decided by F1/SP-14, PD-47) | One Touch ID per operation | Access-group version bump on security releases (without a Team ID, the replacement is decided by F1/SP-14); re-enrolment; new Mac | App deletes old keys after the core confirms the new ones |
 | K_db, K_val, K_opd | Derived at unlock | Memory | Database, values, digests | With MK | Wiped on lock |
