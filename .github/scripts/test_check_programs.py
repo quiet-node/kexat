@@ -59,9 +59,7 @@ class Programs(unittest.TestCase):
 
     def test_a_program_without_symbols_is_not_judged(self):
         code, lines = self.result({"kexat": "sqlite"}, '[profile.dev]\nstrip = "symbols"\n')
-        # A tool of macOS leaves the names that the loader needs, so the check can still find what the program holds.
-        self.assertIn(code, (1, 2))
-        self.assertNotIn("No program", lines[0])
+        self.assertEqual(code, 2, lines)
 
     def test_a_library_that_the_program_loads_is_refused(self):
         def rustc(*words):
@@ -70,11 +68,12 @@ class Programs(unittest.TestCase):
         Path(self.root, "library.rs").write_text('#[unsafe(no_mangle)]\npub extern "C" fn start() {}\n')
         Path(self.root, "program.rs").write_text('#[link(name = "sqlite3")]\nunsafe extern "C" { safe fn start(); }\nfn main() { start(); }\n')
         rustc("--crate-type", "cdylib", "--crate-name", "sqlite3", "library.rs")
-        rustc("program.rs")
-        found = list(check_programs.check_program("kexat", self.root / "program"))
+        for program in ("kexat", "kexatd"):
+            rustc("--crate-name", program, "program.rs")
+        found = list(check_programs.check_program("kexat", self.root / "kexat"))
         self.assertEqual(len(found), 1, found)
         self.assertRegex(found[0], "^kexat: it loads .*libsqlite3")
-        self.assertEqual(list(check_programs.check_program("kexatd", self.root / "program")), [])
+        self.assertEqual(list(check_programs.check_program("kexatd", self.root / "kexatd")), [])
 
     def test_no_words_for_cargo_is_an_error(self):
         done = subprocess.run([sys.executable, "-I", SCRIPT], capture_output=True, timeout=60)

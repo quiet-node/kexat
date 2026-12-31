@@ -40,6 +40,10 @@ def names(command, file, pattern):
 def check_program(program, file):
     """Yield one line for each rule that a built program breaks."""
     symbols = names(["nm"], file, re.compile(r" [A-Za-z] (\S+)"))
+    # macOS keeps some names in a program whose symbols were removed. The name of its own `main` is not one of them.
+    crate = program.replace("-", "_")
+    if not any(f"{len(crate)}{crate}4main" in symbol for symbol in symbols):
+        raise CheckError(f"{program} does not hold the symbol of its own main function")
     if any(TEST_CODE.search(symbol) for symbol in symbols):
         yield f"{program}: it holds the code that a test starts SQLite with"
     if program == "kexatd":
