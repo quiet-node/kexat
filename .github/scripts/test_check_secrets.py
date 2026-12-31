@@ -3,7 +3,7 @@
 Every secret-shaped value is built at run time from parts, so this file holds no value that
 a secret scanner, this one included, would flag. The values are throwaway test data.
 
-Run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+Run: python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py'
 """
 
 import base64

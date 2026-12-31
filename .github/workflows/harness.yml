@@ -10,11 +10,11 @@
 #
 # Owed, not built here: ADR 0047 item 1 puts a review-record check inside the required check. It is not built yet because the reviewer identity is not settled (ADR 0047 item 5); until it exists, the CTO session confirms by process that each round came from a session it started (ADR 0047, amendment "merges by the CTO session"). The maintainer-approval mechanism for removing or weakening gate evidence (ADR 0047 item 6) is owed too, with the agent-identity ticket, so the gate-evidence check fails on any finding until it exists.
 #
-# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047 item 7; required there for harness_paths.py, applied here to every check). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
+# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047, item 7 with its amendment of 2026-12-31). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
 #
 # Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25), and by the jobs packages and rust, which let rustup fetch the pinned toolchain where the image does not hold it (ADR 0054 section 2); by ADR 0054, amendment of 2026-12-30, the package check, packages also fetches its two tools, the packages of the lockfiles and the list of security notices, and rust the published packages to compare with; untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
 #
-# Local test command: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+# Local test command: python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py'
 name: Harness
 
 on:
@@ -36,7 +36,7 @@ concurrency:
 
 env:
   PYTHONDONTWRITEBYTECODE: "1"
-  # ADR 0054 item 1: the runner image does not pin python3, so every job that runs it first asserts this committed minimum (MAJOR.MINOR) and fails closed on an older python3 or a malformed value. 3.11 is the oldest release with tomllib, which harness_paths.py and check_gate_evidence.py import.
+  # ADR 0054 item 1: the runner image does not pin python3, so every job that runs it first asserts this committed minimum (MAJOR.MINOR) and fails closed on an older python3 or a malformed value. 3.11 is the oldest release with tomllib, which check_gate_evidence.py imports.
   PYTHON_MIN: "3.11"
 
 defaults:
@@ -141,33 +141,6 @@ jobs:
           if sys.version_info[:2] < (major, minor):
               print("::error::python3 is older than the minimum the harness scripts need.")
               sys.exit(1)'
-      # A pull request that touches a harness path changes nothing else, apart from the two sets ADR 0047 item 7 allows.
-      - name: Check that a harness change stands alone
-        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
-        timeout-minutes: 5
-        env:
-          BASE: ${{ needs.range.outputs.base }}
-          HEAD: ${{ needs.range.outputs.head }}
-          SCRIPT: .github/scripts/harness_paths.py
-        run: |
-          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
-          if git cat-file -e "$BASE:$SCRIPT" 2>/dev/null; then
-            echo "Running $SCRIPT as the base commit $BASE has it."
-            git cat-file blob "$BASE:$SCRIPT" > "$RUNNER_TEMP/check.py"
-          else
-            echo "Running $SCRIPT as the head commit $HEAD has it: the file is absent at the base commit (first introduction)."
-            git cat-file blob "$HEAD:$SCRIPT" > "$RUNNER_TEMP/check.py"
-          fi
-          module=.github/scripts/log_text.py
-          from="$BASE"
-          git cat-file -e "$BASE:$module" 2>/dev/null || from="$HEAD"
-          if [ "$from" = "$BASE" ] && ! git cat-file -e "$BASE:$SCRIPT" 2>/dev/null && [ "$(git rev-parse --verify -q "$BASE:$module")" != "$(git rev-parse --verify -q "$HEAD:$module")" ]; then
-            echo "::error::$SCRIPT is not in the base commit, and $module differs between the base and the head commit: merge the change of the module first, or take the base branch in."
-            exit 1
-          fi
-          echo "Taking $module as the commit $from has it."
-          git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
-          python3 -I "$RUNNER_TEMP/check.py" "$BASE" "$HEAD"
       # Every commit carries the author's DCO sign-off and a title-only message (AGENTS.md section 3 rule 6). Cryptographic signatures are left to the ruleset on main.
       - name: Check commit messages and sign-offs
         if: ${{ !cancelled() && steps.python.outcome == 'success' }}
@@ -363,7 +336,7 @@ jobs:
           git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
           python3 -I "$RUNNER_TEMP/check.py" "$HEAD"
 
-  # The tests of the check scripts, the local hook tests and the path-class validator (ADR 0047 item 1: each hook has tests, and they run in CI). These test the change itself, so they run from the checkout: on a pull request, the merge commit GitHub makes of the head and the base; on a push, the commit pushed. They run without -I so a test can import the script beside it. A test file that the base commit has and the head commit lacks fails the job, so deleting a test cannot pass silently.
+  # The tests of the check scripts, the local hook tests and the path-class validator (ADR 0047 item 1: each hook has tests, and they run in CI). These test the change itself, so they run from the checkout: on a pull request, the merge commit GitHub makes of the head and the base; on a push, the commit pushed. They run with -I, so that no file at the root of the checkout stands in for a module of Python; discover adds the folder of the tests, so a test can import the script beside it. A test file that the base commit has and the head commit lacks fails the job, so deleting a test cannot pass silently.
   script-tests:
     name: script tests
     needs: range
@@ -400,6 +373,13 @@ jobs:
             esac
             # A folder, a symbolic link or a submodule link at the path is no test, so ask for a regular file.
             entry="$(git --literal-pathspecs ls-tree --full-tree "$HEAD" -- "$path")"
+            # The maintainers approve each name here, a full path, before it is added, and the next pull request takes it out (ADR 0047, amendment of 2026-12-31 "one check keeps the rules paths apart").
+            # A name counts only while nothing is at its path: whatever the head commit has there is judged like any other test.
+            if [ -z "$entry" ]; then
+              case "$path" in
+                ".github/scripts/test_harness_paths.py") echo "$path is gone, as the maintainers approved."; continue ;;
+              esac
+            fi
             if [[ "$entry" != "100644 blob "* && "$entry" != "100755 blob "* ]]; then
               echo "::error::$path exists at the base commit but is not a regular file at the head commit. Deleting a test needs maintainer approval (ADR 0047 item 6 and its amendment 'merges by the CTO session'). A branch that is older than the test gets this too: take the base branch in."
               missing=1
@@ -407,7 +387,7 @@ jobs:
           done < <(git ls-tree -r -z --name-only "$BASE" -- .claude/hooks .github/scripts)
           exit "$missing"
       - name: Test the check scripts
-        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+        run: python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py' -v
       - name: Test the local hooks
         run: |
           if [ -f .claude/hooks/test-hooks.sh ]; then
