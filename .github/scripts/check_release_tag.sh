@@ -1,7 +1,8 @@
 #!/bin/bash
 # Decides whether a tag may start a release (PRD PD-97 (c)). It must be an annotated tag with a signature that GitHub shows as verified, its commit must be
-# on main, the Harness workflow must have passed on that commit after its merge, the long run with damaged input must have passed on it, and its number must
-# be the highest one, because install.sh takes the newest release. Prints the commit; any other answer ends with an error.
+# on main, the Harness workflow must have passed on that commit after its merge, with the item check of ADR 0045 in it, the long run with damaged input must
+# have passed on it, and its number must be the highest one, because install.sh takes the newest release. Prints the commit; any other answer ends with an
+# error.
 #
 # Usage: check_release_tag.sh REPOSITORY TAG
 set -euo pipefail
@@ -26,9 +27,14 @@ place=$(gh api "repos/$repository/compare/$commit...main" --jq .status) || refus
 [ "$place" = ahead ] || [ "$place" = identical ] || refuse "The commit is not on main."
 
 # The run after the merge, by the Harness workflow and not by another one with a job of the same name.
-runs=$(gh api "repos/$repository/actions/workflows/harness.yml/runs?head_sha=$commit&event=push&branch=main" --jq '.workflow_runs[0] | "\(.head_sha) \(.conclusion)"') ||
+run=$(gh api "repos/$repository/actions/workflows/harness.yml/runs?head_sha=$commit&event=push&branch=main" --jq '.workflow_runs[0] | "\(.head_sha) \(.conclusion) \(.id)"') ||
   refuse "The runs of the Harness workflow could not be read."
-[ "$runs" = "$commit success" ] || refuse "The Harness workflow has not passed on the commit after its merge."
+[[ $run =~ ^"$commit success "([0-9]+)$ ]] || refuse "The Harness workflow has not passed on the commit after its merge."
+
+# A run without this step is green as well, so the step itself has to be there.
+item=$(gh api --paginate "repos/$repository/actions/runs/${BASH_REMATCH[1]}/jobs" --jq '.jobs[] | select(.name | startswith("rust (macos-26")) | .steps[] | select(.name == "Item check of the workspace") | .conclusion') ||
+  refuse "The jobs of the Harness workflow could not be read."
+[ "$item" = success ] || refuse "The Harness workflow has not made the item check of the workspace."
 
 # Started by hand on main. Its last job is green only when each decoder had its full run.
 runs=$(gh api "repos/$repository/actions/workflows/damaged-input.yml/runs?head_sha=$commit&event=workflow_dispatch&branch=main" --jq '.workflow_runs[0] | "\(.head_sha) \(.conclusion)"') ||
