@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. The fields of the fixed lines rest on the Proposed amendments pending PRD OQ-149, OQ-165 and OQ-169. Admits no dependency. No new security claim; in SEC 11.3.1 one stated limit is reworded, since the reply-withheld code of 0.1 says that the request may have been sent (PRD OQ-175, open).
+Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. The fields of the fixed lines rest on the Proposed amendments pending PRD OQ-149, OQ-165 and OQ-169. Admits no dependency. No new security claim; in SEC 11.3.1 one stated limit is reworded, since the reply-withheld code of 0.1 says that the request may have been sent (PRD OQ-175, open). Amended 2026-12-31 (see Amendment, sections 1 to 3 for Kexat 0.0.1; accepted by the CTO session, PRD PD-112, PD-186): these sections hold for 0.0.1 only, with new calls for the terminal; for 0.1 the ADR stays Proposed.
 
 ## Date
 
@@ -303,3 +303,87 @@ The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the 
 - ADR 0057 is rejected, or changes who checks the header lines or how the response is cut.
 - A call needs more than one frame for one reply.
 - F2/S-1 finds a crash or a hang that comes from the format rather than from a mistake in the code.
+
+## Amendment (2026-12-31): sections 1 to 3 for Kexat 0.0.1
+
+**Status of this amendment: Accepted** 2026-12-31 by the CTO session as an engineering matter (PRD PD-112, PD-186), for Kexat 0.0.1 only (ADR 0059, amendment of 2026-12-31). For 0.1 this ADR stays Proposed as a whole, and so do the amendments of other ADRs that it carries.
+
+**Context.** Kexat 0.0.1 needs a way for `kexat` to talk to `kexatd`. Section 4, on the courier, does not concern it. Sections 1 to 3 rest on open questions in two places, which this amendment settles for 0.0.1 alone.
+
+**Decision.** `kexat` and `kexatd` of 0.0.1 use sections 1 to 3 on `run/agent.sock`, with these additions.
+
+1. **Calls.** 0.0.1 has the hello, six calls of section 2 (`create_secret`, `set_value`, `edit_item`, `delete_item`, `restore_version`, `reveal`) and four new ones. Any other kind is refused like an unknown one.
+
+   | Kind | Call | Request cap | Reply cap |
+   |---|---|---|---|
+   | `0x0060` | setup | 0 | 4 KiB |
+   | `0x0061` | list | 4 KiB | 128 KiB |
+   | `0x0062` | stop | 0 | 4 KiB |
+   | `0x0063` | versions | 4 KiB | 8 KiB |
+
+   The four numbers belong to 0.0.1. A later version may drop the calls, but it does not use the numbers for anything else. The code comes in two steps, first the calls and fields of the first table in point 2, then those of the second. Between the two steps `kexatd` refuses a field or a call of the second table like an unknown one. The calls for TOTP codes are not in here; they come with an amendment of their own (ADR 0059, amendment of 2026-12-31, item 1).
+
+2. **Fields.** Text is UTF-8 without control characters; `kexatd` checks this after the decoder. A secret field is read straight into the secret buffer. It has the highest tag of its request, so the frame rules (tags, types, lengths and caps) of every other field have been checked by then. The checks of the content, those of the text, the website and the version number, follow when the whole request is there, so a request that they refuse has had its secret in the buffer, which is wiped. An item id has 16 bytes and a version number is a `u64`.
+
+   First step:
+
+   | Call | Direction | Tag | Field | Rule |
+   |---|---|---|---|---|
+   | `create_secret` | request | `0x0010` | name | Required, 1 to 256 bytes |
+   | `create_secret` | request | `0x0011` | username | Required, 0 to 256 bytes |
+   | `create_secret` | request | `0x0015` | value, secret | Required, 1 to 1,024 bytes |
+   | `create_secret` | reply | `0x0010` | item id | |
+   | `reveal` | request | `0x0010` | item id | Required |
+   | `reveal` | reply | `0x0010` | value, secret | 1 to 1,024 bytes |
+   | list | request | `0x0010` | item id after which the list goes on | Optional |
+   | list | reply | `0x0010` | item id | Up to 100 times |
+   | list | reply | `0x0011` | name | As often as the item id |
+   | list | reply | `0x0012` | username | As often as the item id |
+   | list | reply | `0x0013` | more | `u8`, 1 when the list goes on, else 0 |
+
+   Added in the second step:
+
+   | Call | Direction | Tag | Field | Rule |
+   |---|---|---|---|---|
+   | `create_secret` | request | `0x0012` | kind | Required, `u8`: 1 API key or 3 login, the numbers of ADR 0016. An API key has an empty username and an empty website |
+   | `create_secret` | request | `0x0013` | website | Required, 0 to 253 bytes; empty means none |
+   | `create_secret` | request | `0x0014` | generate | `u8`, always 1, for a login only |
+   | `create_secret` | request | `0x0015` | value, secret | Now optional: either this field or `0x0014` is there |
+   | `create_secret` | reply | `0x0011` | version number | |
+   | `set_value`, `edit_item`, `delete_item`, `restore_version` | request | `0x0010` | item id | Required |
+   | the same four | request | `0x0011` | expected version number | Required. It has to be the current one, otherwise the answer is `version_conflict` |
+   | the same four | reply | `0x0010` | current version number after the call | |
+   | `set_value` | request | `0x0012` | generate | `u8`, always 1, for a login only |
+   | `set_value` | request | `0x0013` | new value, secret | 1 to 1,024 bytes; either this field or `0x0012` is there |
+   | `edit_item` | request | `0x0012` | new name | 1 to 256 bytes; at least one of this field and the next is there |
+   | `edit_item` | request | `0x0013` | new username | 0 to 256 bytes, for a login only |
+   | `restore_version` | request | `0x0012` | number of the version to bring back | Required |
+   | `reveal` | request | `0x0011` | version number | Optional; without it the current version is meant |
+   | list | request | `0x0011` | deleted | `u8`: 1 lists the deleted records, 0 or no field the others |
+   | list | reply | `0x0014` | kind | `u8`, as often as the item id |
+   | list | reply | `0x0015` | website | 0 to 253 bytes, as often as the item id |
+   | list | reply | `0x0016` | version number | As often as the item id |
+   | versions | request | `0x0010` | item id | Required; a deleted record is answered too |
+   | versions | request | `0x0011` | version number after which the reply goes on | Optional |
+   | versions | reply | `0x0010` | version number | Up to 100 times, rising |
+   | versions | reply | `0x0011` | time of the save | `u64`, seconds since 1970 in UTC, as often as the version number |
+   | versions | reply | `0x0012` | more | `u8`, 1 when there are further ones, else 0 |
+
+   A request that breaks a rule of these tables gets `invalid_request`, and a website that is no plain host name (ADR 0059, amendment of 2026-12-31, item 5) gets `bad_host`. `reveal` of a deleted record gets `nothing_available`: the record has to be restored first. When the system gives no random bytes, `create_secret` and the calls that save a new version answer `random_error` and save nothing. A generated value is never in a reply of `create_secret` or `set_value`; `reveal` shows it. Setup and stop have no field of their own. These field tables bind 0.0.1 only. The records that own the six calls in 0.1 set theirs.
+
+   **A generated value for a record that exists.** `set_value` of SA 4.5 has no such input, and PRD OQ-84 asks whether an agent may do this without a popup. 0.0.1 has no interface for agents. Here the owner gives the command in the terminal, the new password is the current one at once, and the old one stays as an earlier version. That answers nothing in OQ-84 and changes no text of SA 4.5.
+
+3. **Hello.** The whole hello has to arrive within 2 seconds, as section 3 says. For 0.0.1 this does not wait for PRD OQ-63. The only client kind is 1, and no session label is sent; `kexatd` refuses any other kind and a label. The build numbers of both programs have to be equal, otherwise the answer is `client_outdated`. That is stricter than a peer floor. There is no owner socket, so the rules on a second owner connection do not apply.
+4. **Fixed lines.** All eight fields are sent. The vault state is 1, 2 or 6, and the five fields beside the state, its reason and its detail are 0, because 0.0.1 has no backup and no notice. So nothing here depends on PRD OQ-149, OQ-165 or OQ-169.
+
+   | State | When | Reason and detail |
+   |---|---|---|
+   | 1 uninitialized | The folder has no vault under its final name. The rest of a setup that was cut off, which has a name of its own, may be there | 0, 0 |
+   | 2 degraded | Something is there under the final name of a vault, and it does not open | 4 with the detail of the list above: `CURRENT`, the generation, the key file or the database is missing, or the key file fails a check. 5: the database does not open with that key, or it is damaged. 10: the vault has a format that this build does not know. 11: the runtime guard of SQLCipher failed. 13: SQLCipher did not start. 12: any other cause. The detail is 0 for all but reason 4 |
+   | 6 unlocked | The vault is open | 0, 0 |
+
+   In state 2 `kexatd` keeps running and answers the hello and stop. It refuses every other call with `vault_locked`, setup included, so a vault that is there is never taken for a missing one and never written over. Stop stays allowed, because otherwise the owner could not end `kexatd` and remove the trial folder. A setup that was cut off leaves no vault, so the state is 1: `kexatd` builds a new vault under another name in the trial folder and gives it its own name as the last step. The next setup removes the unfinished rest by itself: only the folder with that one name, and only if it holds nothing but what a setup makes. For reason 10 the way out is to install the newer build again. For every other reason it is to stop `kexatd`, delete the vault in the trial folder and set up again, which loses everything saved in it; for the owner that is made-up secrets only.
+
+**Security implications.** The frame, its caps and the order of its checks are those of sections 1 to 3; nothing is loosened. The check of the user id keeps other accounts out and nothing else: every program of the owner's account can connect, read every password and API key, and change or delete every record (ADR 0059, amendment of 2026-12-31, item 3). The decoder gets its corpus and its fuzz target with its code. No security claim is added.
+
+**Revisit conditions.** A version after 0.0.1 is to use one of the four new calls.
