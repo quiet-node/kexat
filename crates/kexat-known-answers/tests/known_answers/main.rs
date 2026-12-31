@@ -8,7 +8,7 @@ mod packages;
 use std::panic::{UnwindSafe, catch_unwind};
 
 use crate::files::{
-    DRAFT, HKDF, HMAC, LAYOUTS, Pinned, SEALS, SHA256_CHAIN, SHA256_SHORT, XCHACHA,
+    DRAFT, HKDF, HMAC, LAYOUTS, Pinned, RFC_8439, SEALS, SHA256_CHAIN, SHA256_SHORT, XCHACHA,
 };
 use crate::json::{Json, unhex};
 use crate::packages::{chacha_seal, hkdf_sha256, hmac_sha256, sha256, xchacha_open, xchacha_seal};
@@ -191,6 +191,31 @@ fn check_draft(text: &str) {
     );
 }
 
+/// Compares the examples of RFC 8439 for ChaCha20-Poly1305 and returns their number.
+fn check_rfc_8439(text: &str) -> usize {
+    let file = Json::read(text);
+    let examples = file.get("aead_chacha20_poly1305").list();
+    for example in examples {
+        let [key, nonce, associated_data, plaintext, mut sealed, tag] = [
+            "key",
+            "nonce",
+            "associated_data",
+            "plaintext",
+            "ciphertext",
+            "tag",
+        ]
+        .map(|name| example.get(name).bytes());
+        sealed.extend(tag);
+        assert_eq!(
+            chacha_seal(&key, &nonce, &associated_data, &plaintext),
+            Some(sealed),
+            "section {}",
+            example.get("section").text()
+        );
+    }
+    examples.len()
+}
+
 /// The plaintext of a seal input: in hexadecimal, or zero bytes given by their number and hash.
 fn plaintext(shown: &Json) -> Vec<u8> {
     if let Json::Text(text) = shown {
@@ -360,6 +385,11 @@ fn xchacha20_poly1305_gives_the_examples_of_the_draft() {
 }
 
 #[test]
+fn chacha20_poly1305_gives_the_examples_of_rfc_8439() {
+    assert_eq!(check_rfc_8439(unchanged(&RFC_8439)), 2);
+}
+
+#[test]
 fn the_seals_are_those_of_libsodium() {
     check_seals(&LAYOUTS, SEALS);
 }
@@ -431,6 +461,16 @@ fn a_planted_fault_in_a_published_file_is_red() {
     for part in ["\"subkey\": \"8", "\"tag\": \"c"] {
         let text = planted(DRAFT, part, &format!("{}0", &part[..part.len() - 1]));
         is_red(part, || check_draft(&text));
+    }
+    for part in ["\"ciphertext\": \"d", "\"tag\": \"e"] {
+        let text = planted(
+            RFC_8439.text,
+            part,
+            &format!("{}0", &part[..part.len() - 1]),
+        );
+        is_red(part, || {
+            check_rfc_8439(&text);
+        });
     }
 }
 
