@@ -27,9 +27,9 @@ jobs:
         run: rustup toolchain install --profile minimal --no-self-update
       - name: Compare the lock file and the manifests with the package list
         run: |
-          # The two lines are what the check on main has to learn before a real pull request. Any other line ends the job.
+          # The three lines are what the check on main has to learn before a real pull request. Any other line ends the job.
           python3 -I .github/scripts/check_allowlist.py > "$RUNNER_TEMP/found" || true
-          printf '::error::"%s"\n' 'crates/kexat-store/Cargo.toml: it may not name rusqlite under dependencies' '.cargo/config.toml: it holds more or less than the waiting time' | diff - "$RUNNER_TEMP/found"
+          printf '::error::"%s"\n' 'crates/kexat-store/Cargo.toml: it may not name rusqlite under dependencies' 'crates/kexat-sys/Cargo.toml: it may not name rusqlite under dependencies' '.cargo/config.toml: it holds more or less than the waiting time' | diff - "$RUNNER_TEMP/found"
       - name: Fetch the packages with the written lock file
         run: |
           mkdir "$RUNNER_TEMP/cargo-home"
@@ -46,8 +46,12 @@ jobs:
           printf '::error::"%s"\n' 'Cargo.lock: sqlcipher-src 421.0.0+sqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2 has another version or checksum than ADR 0013 records' | diff - "$RUNNER_TEMP/found"
       - name: Build
         run: bash .github/scripts/start_cargo.sh cargo build --locked -p kexat-store
-      - name: Open the database
-        run: bash .github/scripts/start_cargo.sh cargo test --locked -p kexat-store -- --nocapture
+      - name: Look for mistakes
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/start_cargo.sh cargo clippy --locked --all-targets -p kexat-store -p kexat-sys -- -D warnings
+      - name: Run the tests
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/start_cargo.sh cargo test --locked --no-fail-fast -p kexat-store -p kexat-sys
   macos:
     needs: linux
     runs-on: macos-26

@@ -48,6 +48,16 @@ dependencies = [
 name = "kexat-store"
 version = "0.1.0"
 dependencies = [
+ "kexat-files",
+ "kexat-sys",
+ "kexat-types",
+ "rusqlite",
+]
+
+[[package]]
+name = "kexat-sys"
+version = "0.1.0"
+dependencies = [
  "rusqlite",
 ]
 

@@ -1,0 +1,434 @@
+use std::{
+    cell::Cell,
+    env,
+    fs::Permissions,
+    os::unix::fs::{PermissionsExt, symlink},
+    path::PathBuf,
+    process::{self, Command, Stdio},
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+use kexat_types::{ItemId, KeyEpoch, RecordKind, VersionId};
+
+use super::*;
+use crate::tables::{CreatedBy, NewVersion, Origin};
+
+// Made-up values.
+const MASTER_KEY: &[u8; 32] = b"made-up master key for the tests";
+const MARKER: &str = "made-up marker that no file may hold in the clear";
+
+const GENERATION: &str = "data/g1";
+const KEY_FILE_PATH: &str = "data/g1/vault.key";
+const DATABASE_PATH: &str = "data/g1/vault.db";
+const CURRENT_PATH: &str = "data/CURRENT";
+
+/// A folder of one test, which goes when the test ends.
+struct Place(PathBuf);
+
+impl Place {
+    fn new(test: &str) -> Self {
+        let name = format!("kexat-folder-{}-{test}", process::id());
+        let path = env::temp_dir().join(name);
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn with_vault(test: &str) -> Self {
+        let place = Self::new(test);
+        create_vault(&place.0).unwrap().store.close().unwrap();
+        place
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    /// What an open says: `None` for a whole vault, whose content is compared.
+    fn refusal(&self) -> Option<StoreError> {
+        match open(&self.0, derive) {
+            Ok(opened) => {
+                assert!(opened.master_key.expose() == MASTER_KEY);
+                assert_eq!(opened.store.vault(), Ok(vault()));
+                None
+            }
+            Err(error) => Some(error),
+        }
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn vault() -> VaultRow {
+    VaultRow {
+        vault_id: VaultId::from_bytes([0x11; 16]).unwrap(),
+        key_epoch: KeyEpoch::FIRST,
+    }
+}
+
+fn master_key() -> SecretBuf {
+    let mut key = SecretBuf::new(MASTER_KEY.len()).unwrap();
+    key.expose_mut().copy_from_slice(MASTER_KEY);
+    key
+}
+
+/// Stands in for the real derivation: another master key or vault id gives another key.
+fn derive(master_key: &SecretBuf, vault_id: VaultId) -> Result<SecretBuf, StoreError> {
+    let mut key = derive_without_id(master_key, vault_id)?;
+    let id = vault_id.as_bytes().iter().cycle();
+    for (place, byte) in key.expose_mut().iter_mut().zip(id) {
+        *place ^= byte;
+    }
+    Ok(key)
+}
+
+/// A derivation that does not notice another vault id, so that only the comparison can.
+fn derive_without_id(master_key: &SecretBuf, _: VaultId) -> Result<SecretBuf, StoreError> {
+    let mut key = SecretBuf::new(MASTER_KEY.len()).unwrap();
+    for (place, byte) in key.expose_mut().iter_mut().zip(master_key.expose()) {
+        *place = byte ^ 0x5a;
+    }
+    Ok(key)
+}
+
+fn create_vault(folder: &Path) -> Result<OpenVault, StoreError> {
+    create(folder, vault(), &master_key(), derive)
+}
+
+fn set_mode(path: &Path, mode: u32) {
+    fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
+}
+
+/// Changes one byte of a file in place.
+fn flip(path: &Path, position: usize) {
+    let mut bytes = fs::read(path).unwrap();
+    bytes[position] ^= 1;
+    fs::write(path, bytes).unwrap();
+}
+
+#[test]
+fn a_new_vault_is_open_and_opens_again() {
+    let place = Place::new("new");
+    let opened = create_vault(&place.0).unwrap();
+    assert!(opened.master_key.expose() == MASTER_KEY);
+    assert_eq!(opened.store.vault(), Ok(vault()));
+    opened.store.close().unwrap();
+    assert_eq!(fs::read(place.path(CURRENT_PATH)).unwrap(), b"g1");
+    assert!(!place.path("data/CURRENT.tmp").exists());
+    assert_eq!(place.refusal(), None);
+}
+
+#[test]
+fn a_second_create_changes_nothing() {
+    let place = Place::with_vault("second");
+    assert_eq!(create_vault(&place.0).err(), Some(StoreError::Exists));
+    assert_eq!(place.refusal(), None);
+}
+
+#[test]
+fn a_create_refuses_whatever_is_at_data() {
+    let place = Place::new("taken");
+    fs::write(place.path("data"), "made-up content").unwrap();
+    assert_eq!(create_vault(&place.0).err(), Some(StoreError::Exists));
+    fs::remove_file(place.path("data")).unwrap();
+    symlink(place.path("elsewhere"), place.path("data")).unwrap();
+    assert_eq!(create_vault(&place.0).err(), Some(StoreError::Exists));
+    assert!(!place.path("elsewhere").exists());
+}
+
+#[test]
+fn a_master_key_of_another_length_writes_nothing() {
+    let place = Place::new("length");
+    for length in [31, 33] {
+        let key = SecretBuf::new(length).unwrap();
+        let refused = create(&place.0, vault(), &key, derive).err();
+        assert_eq!(refused, Some(StoreError::Storage));
+        assert!(!place.path("data").exists());
+    }
+}
+
+#[test]
+fn a_new_file_never_replaces_one() {
+    let place = Place::new("file");
+    let path = place.path("file");
+    assert_eq!(new_file(&path), Ok(()));
+    assert!(open_private(&path, PrivateKind::File).is_ok());
+    assert_eq!(fs::read(&path).unwrap(), b"");
+    fs::write(&path, "made-up content").unwrap();
+    assert_eq!(new_file(&path), Err(StoreError::Exists));
+    assert_eq!(fs::read(&path).unwrap(), b"made-up content");
+}
+
+#[test]
+fn a_key_file_that_changed_on_the_disk_ends_the_create() {
+    // A byte of the vault id and one of the master key.
+    for position in [9, 56] {
+        let place = Place::new(&format!("changed-{position}"));
+        let calls = Cell::new(0);
+        let changing = |master_key: &SecretBuf, vault_id: VaultId| {
+            // The first call comes after the write of the key file and before it is read back.
+            if calls.replace(1) == 0 {
+                flip(&place.path(KEY_FILE_PATH), position);
+            }
+            derive(master_key, vault_id)
+        };
+        let refused = create(&place.0, vault(), &master_key(), changing).err();
+        // The derived key then differs too, and the database does not open.
+        assert_eq!(refused, Some(StoreError::Damaged), "{position}");
+        assert!(!place.path(CURRENT_PATH).exists());
+        assert!(!place.path("data/CURRENT.tmp").exists());
+        assert_eq!(place.refusal(), Some(StoreError::DataMissing(0)));
+    }
+}
+
+#[test]
+fn an_error_of_the_derivation_ends_create_and_open() {
+    let failing = |_: &SecretBuf, _: VaultId| Err(StoreError::NotStarted);
+    let place = Place::new("derive");
+    let refused = create(&place.0, vault(), &master_key(), failing).err();
+    assert_eq!(refused, Some(StoreError::NotStarted));
+    assert_eq!(place.refusal(), Some(StoreError::DataMissing(0)));
+
+    let place = Place::with_vault("derive-open");
+    assert_eq!(open(&place.0, failing).err(), Some(StoreError::NotStarted));
+}
+
+#[test]
+fn every_entry_with_another_mode_is_refused() {
+    let place = Place::with_vault("modes");
+    for (name, good, wrong, refusal) in [
+        ("data", 0o700, 0o755, StoreError::DataMissing(0)),
+        (GENERATION, 0o700, 0o750, StoreError::DataMissing(0)),
+        (CURRENT_PATH, 0o600, 0o644, StoreError::DataMissing(0)),
+        (DATABASE_PATH, 0o600, 0o644, StoreError::DataMissing(0)),
+        (KEY_FILE_PATH, 0o600, 0o640, StoreError::DataMissing(4)),
+    ] {
+        let path = place.path(name);
+        set_mode(&path, wrong);
+        assert_eq!(place.refusal(), Some(refusal), "{name}");
+        set_mode(&path, good);
+        assert_eq!(place.refusal(), None, "{name}");
+    }
+}
+
+#[test]
+fn every_entry_that_is_a_link_is_refused() {
+    let place = Place::with_vault("links");
+    let elsewhere = place.path("elsewhere");
+    for (name, refusal) in [
+        ("data", StoreError::DataMissing(0)),
+        (GENERATION, StoreError::DataMissing(0)),
+        (CURRENT_PATH, StoreError::DataMissing(0)),
+        (DATABASE_PATH, StoreError::DataMissing(0)),
+        (KEY_FILE_PATH, StoreError::DataMissing(1)),
+    ] {
+        let path = place.path(name);
+        fs::rename(&path, &elsewhere).unwrap();
+        symlink(&elsewhere, &path).unwrap();
+        assert_eq!(place.refusal(), Some(refusal), "{name}");
+        fs::remove_file(&path).unwrap();
+        fs::rename(&elsewhere, &path).unwrap();
+        assert_eq!(place.refusal(), None, "{name}");
+    }
+}
+
+#[test]
+fn a_key_file_of_another_kind_or_with_two_names_is_refused() {
+    let place = Place::with_vault("key-file");
+    let path = place.path(KEY_FILE_PATH);
+    let second = place.path("second");
+    fs::hard_link(&path, &second).unwrap();
+    assert_eq!(place.refusal(), Some(StoreError::DataMissing(5)));
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    assert_eq!(place.refusal(), Some(StoreError::DataMissing(2)));
+}
+
+#[test]
+fn only_a_missing_data_folder_means_no_vault() {
+    let place = Place::new("none");
+    assert_eq!(place.refusal(), Some(StoreError::NotFound));
+    create_vault(&place.0).unwrap().store.close().unwrap();
+    for name in [DATABASE_PATH, KEY_FILE_PATH, GENERATION, CURRENT_PATH] {
+        let path = place.path(name);
+        fs::rename(&path, place.path("elsewhere")).unwrap();
+        let refusal = place.refusal();
+        assert_eq!(refusal, Some(StoreError::DataMissing(0)), "{name}");
+        // The open made nothing in its place.
+        assert!(!path.exists());
+        fs::rename(place.path("elsewhere"), &path).unwrap();
+        assert_eq!(place.refusal(), None, "{name}");
+    }
+}
+
+#[test]
+fn a_current_that_names_no_generation_of_the_vault_is_missing_data() {
+    let place = Place::with_vault("current");
+    for content in [
+        "",
+        "g",
+        "g1\n",
+        "g2",
+        "../g1",
+        "g18446744073709551615",
+        "g100000000000000000000",
+        "g1000000000000000000000000000",
+    ] {
+        fs::write(place.path(CURRENT_PATH), content).unwrap();
+        let refusal = place.refusal();
+        assert_eq!(refusal, Some(StoreError::DataMissing(0)), "{content:?}");
+    }
+    fs::write(place.path(CURRENT_PATH), "g1").unwrap();
+    assert_eq!(place.refusal(), None);
+}
+
+#[test]
+fn a_key_file_with_other_bytes_is_refused_by_the_number_of_its_check() {
+    let place = Place::with_vault("bytes");
+    let path = place.path(KEY_FILE_PATH);
+    let good = fs::read(&path).unwrap();
+    assert_eq!(good.len(), 57);
+    let mut longer = good.clone();
+    longer.push(0);
+    let mut without_id = good.clone();
+    without_id[9..25].fill(0);
+    let changed = |position: usize| {
+        let mut bytes = good.clone();
+        bytes[position] ^= 1;
+        bytes
+    };
+    for (content, detail) in [
+        (Vec::new(), 7),
+        (good[..8].to_vec(), 7),
+        (changed(0), 8),
+        (changed(8), 9),
+        (good[..56].to_vec(), 10),
+        (longer, 10),
+        (without_id, 11),
+    ] {
+        fs::write(&path, content).unwrap();
+        assert_eq!(place.refusal(), Some(StoreError::DataMissing(detail)));
+    }
+}
+
+#[test]
+fn the_key_file_of_another_vault_does_not_open_the_database() {
+    let place = Place::new("other");
+    let created = create(&place.0, vault(), &master_key(), derive_without_id);
+    created.unwrap().store.close().unwrap();
+    assert!(open(&place.0, derive_without_id).is_ok());
+
+    // The same master key under another vault id: the database opens, and the ids differ.
+    flip(&place.path(KEY_FILE_PATH), 9);
+    let refused = open(&place.0, derive_without_id).err();
+    assert_eq!(refused, Some(StoreError::DataMissing(12)));
+    flip(&place.path(KEY_FILE_PATH), 9);
+
+    // Another master key under the same vault id.
+    flip(&place.path(KEY_FILE_PATH), 56);
+    let refused = open(&place.0, derive_without_id).err();
+    assert_eq!(refused, Some(StoreError::Damaged));
+}
+
+#[test]
+fn the_master_key_is_in_the_key_file_only_and_a_marker_in_no_file() {
+    let place = Place::new("clear");
+    let mut opened = create_vault(&place.0).unwrap();
+    let version = NewVersion {
+        item_id: ItemId::from_bytes([0x22; 16]).unwrap(),
+        version_id: VersionId::from_bytes([0x33; 16]).unwrap(),
+        kind: RecordKind::ApiKey,
+        name: MARKER,
+        created_by: CreatedBy::Owner,
+        origin: Origin::Owner,
+        key_epoch: KeyEpoch::FIRST,
+        sealed: MARKER.as_bytes(),
+    };
+    opened.store.add(&version).unwrap();
+    // Once with the write-ahead log beside the database, and once with all in the database.
+    assert!(place.path("data/g1/vault.db-wal").exists());
+    only_the_key_file_holds_the_master_key(&place);
+    opened.store.close().unwrap();
+    only_the_key_file_holds_the_master_key(&place);
+}
+
+fn only_the_key_file_holds_the_master_key(place: &Place) {
+    let database_key = derive(&master_key(), vault().vault_id).unwrap();
+    let mut with_master_key = Vec::new();
+    for folder in ["data", GENERATION] {
+        for entry in fs::read_dir(place.path(folder)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                continue;
+            }
+            let bytes = fs::read(&path).unwrap();
+            assert!(!holds(&bytes, MARKER.as_bytes()), "{path:?}");
+            assert!(!holds(&bytes, database_key.expose()), "{path:?}");
+            if holds(&bytes, MASTER_KEY) {
+                with_master_key.push(path);
+            }
+        }
+    }
+    assert_eq!(with_master_key, [place.path(KEY_FILE_PATH)]);
+}
+
+fn holds(bytes: &[u8], part: &[u8]) -> bool {
+    bytes.windows(part.len()).any(|window| window == part)
+}
+
+// A child process, which is this test program again, ends itself after one step of `create`.
+const CHILD_FOLDER: &str = "KEXAT_TEST_CHILD_FOLDER";
+const CHILD_LAST_STEP: &str = "KEXAT_TEST_CHILD_LAST_STEP";
+const CHILD_ENDED: i32 = 77;
+
+/// Ends the process after the step that the environment names. Only a child has such a variable.
+pub(super) fn step() {
+    static NEXT: AtomicUsize = AtomicUsize::new(1);
+    if let Ok(last) = env::var(CHILD_LAST_STEP)
+        && NEXT.fetch_add(1, Ordering::Relaxed).to_string() == last
+    {
+        process::exit(CHILD_ENDED);
+    }
+}
+
+/// The work of the child. In a normal run of the tests it does nothing.
+#[test]
+fn child_creates_a_vault() {
+    if let Some(folder) = env::var_os(CHILD_FOLDER) {
+        create_vault(Path::new(&folder)).unwrap();
+    }
+}
+
+#[test]
+fn an_end_after_any_step_leaves_missing_data_or_a_whole_vault() {
+    let mut refusals: Vec<Option<StoreError>> = Vec::new();
+    for last in 1..=40 {
+        let place = Place::new(&format!("step-{last}"));
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", "folder::tests::child_creates_a_vault"])
+            .env(CHILD_FOLDER, &place.0)
+            .env(CHILD_LAST_STEP, last.to_string())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap();
+        let refusal = place.refusal();
+        if status.success() {
+            // `create` has fewer steps than `last`, so every step had its turn.
+            assert_eq!(refusal, None);
+            let ended = refusals.iter().filter(|refusal| refusal.is_some()).count();
+            let (before, after) = refusals.split_at(ended);
+            let no_vault = Some(StoreError::DataMissing(0));
+            assert!(before.iter().all(|r| *r == no_vault), "{before:?}");
+            assert!(after.iter().all(Option::is_none), "{after:?}");
+            assert!(before.len() > 10 && after.len() > 2);
+            return;
+        }
+        assert_eq!(status.code(), Some(CHILD_ENDED), "{last}");
+        refusals.push(refusal);
+    }
+    panic!("create has more steps than this test tries");
+}

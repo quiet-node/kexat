@@ -1,0 +1,35 @@
+[package]
+name = "kexat-sys"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+sqlite = ["dep:rusqlite"]
+sqlite-start-seam = ["sqlite"]
+
+[dependencies]
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled-sqlcipher"], optional = true }
+
+# The lint table of the real manifest.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "forbid"
+multiple_unsafe_ops_per_block = "forbid"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+arithmetic_side_effects = "deny"
+as_conversions = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+todo = "forbid"
+unimplemented = "forbid"
+dbg_macro = "forbid"
+allow_attributes = "forbid"
+allow_attributes_without_reason = "forbid"

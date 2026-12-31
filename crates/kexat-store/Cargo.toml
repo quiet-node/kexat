@@ -8,4 +8,10 @@ publish = false
 workspace = true
 
 [dependencies]
+kexat-files = { path = "../kexat-files" }
+kexat-sys = { path = "../kexat-sys", features = ["sqlite"] }
+kexat-types = { path = "../kexat-types" }
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled-sqlcipher", "serialize"] }
+
+[dev-dependencies]
+kexat-sys = { path = "../kexat-sys", features = ["sqlite-start-seam"] }
