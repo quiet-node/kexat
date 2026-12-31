@@ -28,8 +28,15 @@ if [ -z "$toolchain" ]; then
   exit 1
 fi
 
+# The folder of the pinned toolchain itself: the images do not agree on where the programs of rustup are.
+programs=("$HOME/.rustup/toolchains/$toolchain"-*/bin)
+if [ "${#programs[@]}" -ne 1 ] || [ ! -x "${programs[0]}/cargo" ]; then
+  echo "::error::The pinned toolchain is not installed, or for more than one kind of machine."
+  exit 1
+fi
+
 exec env -i \
-  PATH="$HOME/.cargo/bin:/usr/bin:/bin" \
+  PATH="${programs[0]}:/usr/bin:/bin" \
   HOME="$HOME" \
   RUSTUP_HOME="$HOME/.rustup" \
   RUSTUP_TOOLCHAIN="$toolchain" \

@@ -18,6 +18,15 @@ class StartCargo(unittest.TestCase):
         self.checkout.mkdir(parents=True)
         (self.checkout / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.100.1"\n')
         (self.top / "temp").mkdir()
+        self.programs = self.toolchain("1.100.1-a-machine")
+
+    def toolchain(self, name):
+        """Make an installed toolchain with a stand-in for Cargo, and return its folder of programs."""
+        programs = self.top / ".rustup" / "toolchains" / name / "bin"
+        programs.mkdir(parents=True)
+        (programs / "cargo").write_text("#!/bin/sh\necho pinned\n")
+        (programs / "cargo").chmod(0o755)
+        return programs
 
     def start(self, *command, **variables):
         env = {"PATH": os.environ["PATH"], "HOME": str(self.top), "RUNNER_TEMP": str(self.top / "temp"), "GITHUB_WORKSPACE": str(self.checkout)}
@@ -26,7 +35,7 @@ class StartCargo(unittest.TestCase):
     def test_only_the_listed_variables_reach_the_command(self):
         result = self.start("/usr/bin/env", RUSTFLAGS="-C x", CARGO_BUILD_RUSTC="x", RUSTC_WRAPPER="x", RUSTUP_TOOLCHAIN="nightly", CARGO_HOME="/x", CARGO_NET_OFFLINE="true")
         self.assertEqual(dict(line.split("=", 1) for line in result.stdout.splitlines()), {
-            "PATH": f"{self.top}/.cargo/bin:/usr/bin:/bin", "HOME": str(self.top), "RUSTUP_HOME": f"{self.top}/.rustup",
+            "PATH": f"{self.programs}:/usr/bin:/bin", "HOME": str(self.top), "RUSTUP_HOME": f"{self.top}/.rustup",
             "RUSTUP_TOOLCHAIN": "1.100.1", "CARGO_HOME": f"{self.top}/temp/cargo-home", "CARGO_NET_OFFLINE": "true",
         }, result.stderr)
         self.assertIn("CARGO_NET_OFFLINE=false\n", self.start("/usr/bin/env").stdout)
@@ -49,6 +58,26 @@ class StartCargo(unittest.TestCase):
         (self.checkout / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "stable"\n')
         result = self.start("echo", "started")
         self.assertEqual((result.returncode, result.stdout), (1, "::error::rust-toolchain.toml names no version\n"))
+
+    def test_cargo_is_the_one_of_the_pinned_toolchain(self):
+        """A Cargo elsewhere, that of rustup included, is not the one that starts."""
+        other = self.top / ".cargo" / "bin" / "cargo"
+        other.parent.mkdir(parents=True)
+        other.write_text("#!/bin/sh\necho other\n")
+        other.chmod(0o755)
+        self.toolchain("1.100.10-a-machine")
+        self.assertEqual(self.start("cargo", PATH=f"{other.parent}:{os.environ['PATH']}").stdout, "pinned\n")
+
+    def test_a_toolchain_that_is_missing_or_there_twice_stops_it(self):
+        stopped = (1, "::error::The pinned toolchain is not installed, or for more than one kind of machine.\n")
+        self.toolchain("1.100.1-another-machine")
+        result = self.start("echo", "started")
+        self.assertEqual((result.returncode, result.stdout), stopped)
+        for name in ("1.100.1-a-machine", "1.100.1-another-machine"):
+            (self.top / ".rustup" / "toolchains" / name / "bin" / "cargo").unlink()
+        (self.top / ".rustup" / "toolchains" / "1.100.1-another-machine" / "bin").rmdir()
+        result = self.start("echo", "started")
+        self.assertEqual((result.returncode, result.stdout), stopped)
 
     def test_the_exit_code_of_the_command_is_kept(self):
         self.assertEqual(self.start("bash", "-c", "exit 7").returncode, 7)
