@@ -147,18 +147,6 @@ impl Vault {
         })
     }
 
-    /// Ends the work with a vault in the normal way: all saves go from the write-ahead log into the
-    /// database file. A vault that is dropped instead leaves its files as they are and loses no save.
-    /// Drop it when it is not in its place any more ([`Vault::is_in_place`]) or after
-    /// [`VaultError::Damaged`], so that nothing more is written.
-    ///
-    /// # Errors
-    ///
-    /// An error of the storage. The saves are then still in the log.
-    pub fn close(self) -> Result<(), VaultError> {
-        Ok(self.store.close()?)
-    }
-
     /// Whether the vault on the disk is still the one that is open here: `data`, `CURRENT`, the
     /// folder of the generation, the key file, the database and its write-ahead log are at their paths
     /// and are the entries that this open, or the open at the end of [`Vault::create`], found there. A
@@ -418,11 +406,14 @@ impl Vault {
         })
     }
 
-    /// Closes the database and wipes the master key.
+    /// Ends the work with a vault in the normal way: all saves go from the write-ahead log into the
+    /// database file. A vault that is dropped instead leaves its files as they are and loses no save.
+    /// Drop it when it is not in its place any more ([`Vault::is_in_place`]) or after
+    /// [`VaultError::Damaged`], so that nothing more is written.
     ///
     /// # Errors
     ///
-    /// [`VaultError::Storage`] when the system refuses the last write.
+    /// An error of the storage. The saves are then still in the log.
     pub fn close(self) -> Result<(), VaultError> {
         Ok(self.store.close()?)
     }
