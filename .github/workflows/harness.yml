@@ -12,7 +12,7 @@
 #
 # The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047 item 7; required there for harness_paths.py, applied here to every check). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
 #
-# Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25), and by the jobs packages and rust, which let rustup fetch the pinned toolchain where the image does not hold it (ADR 0054 section 2) and fetch the two tools of the package check and the published packages to compare with (ADR 0054, amendment of 2026-12-30, the package check); untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
+# Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25), and by the jobs packages and rust, which let rustup fetch the pinned toolchain where the image does not hold it (ADR 0054 section 2); by ADR 0054, amendment of 2026-12-30, the package check, packages also fetches its two tools, the packages of the lockfiles and the list of security notices, and rust the published packages to compare with; untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
 #
 # Local test command: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 name: Harness
@@ -559,13 +559,23 @@ jobs:
           persist-credentials: false
       - name: Refuse paths that macOS reads as another file, and licence exceptions outside deny.toml
         run: |
+          none() { status=0; grep "$@" || status=$?; test "$status" -eq 1; } # An error of grep is no pass.
+          git ls-files > "$RUNNER_TEMP/all"
+          none -iE '(^"?|/)\.?deny\.exceptions\.toml"?$' "$RUNNER_TEMP/all"
           git ls-files -- ':!vendor/' > "$RUNNER_TEMP/paths"
-          if grep '^"' "$RUNNER_TEMP/paths" || grep -iE '(^|/)\.?deny\.exceptions\.toml$' "$RUNNER_TEMP/paths"; then exit 1; fi
+          none '^"' "$RUNNER_TEMP/paths"
           awk -F/ '{ path = ""; for (i = 1; i <= NF; i++) { path = path "/" $i; print path } }' "$RUNNER_TEMP/paths" | sort -u | tr '[:upper:]' '[:lower:]' | sort | uniq -d > "$RUNNER_TEMP/twice"
           cat "$RUNNER_TEMP/twice"
           test ! -s "$RUNNER_TEMP/twice"
       - name: Check the lists of packages, the manifests and the settings files
         run: python3 -I .github/scripts/check_allowlist.py
+      # cargo-vet reads a second spelling of this address as another registry and asks for no review of its packages. Cargo also reads packages from the table `root` of older lock files and writes `patch.unused`; no check looks at the sources there, so a lock file passes only with `version` and `package`.
+      - name: Refuse a package that is not from crates.io
+        run: |
+          for lock in Cargo.lock fuzz/Cargo.lock; do
+            if [ ! -e "$lock" ]; then continue; fi
+            python3 -I -c 'import sys, tomllib; lock = tomllib.load(sys.stdin.buffer); other = (lock.keys() - {"version", "package"}) | ({package.get("source") for package in lock.get("package", [])} - {None, "registry+https://github.com/rust-lang/crates.io-index"}); sys.exit(str(other) if other else 0)' < "$lock"
+          done
       - name: Install the pinned toolchain
         run: rustup toolchain install --profile minimal --no-self-update
       - name: Install cargo-deny and cargo-vet
@@ -592,7 +602,7 @@ jobs:
             start env CARGO="$cargo" "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
           done
 
-  # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS; a pull request of documents alone runs on Linux only. The first step holds the start conditions under which the product's own tests may run on a hosted machine (ADR 0059, amendment of 2026-12-30, item 1); the other macOS versions of 0.1 join before the first such test. No secret, no cache, and the read-only token of the workflow. Cargo runs offline, so a package that is not in the repository fails the job instead of being fetched and run.
+  # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS; a pull request of documents alone runs on Linux only. The first step holds the start conditions under which the product's own tests may run on a hosted machine (ADR 0059, amendment of 2026-12-30, item 1); the other macOS versions of 0.1 join before the first such test. No secret, no cache, and the read-only token of the workflow. Cargo builds and tests offline, so a package that is not in the repository fails the job instead of being fetched and run; the job downloads the pinned toolchain. For the comparison it also downloads the published packages, into a folder that no later step reads.
   rust:
     needs: [range, packages]
     strategy:
@@ -637,14 +647,15 @@ jobs:
         run: rustup toolchain install --profile minimal --no-self-update
       - name: Compare vendor/ with the published packages
         run: |
-          if [ ! -e vendor ] && ! grep -qs '^source = ' Cargo.lock fuzz/Cargo.lock; then exit 0; fi
           published=$RUNNER_TEMP/published
           if [ -e fuzz/Cargo.toml ]; then set -- --sync fuzz/Cargo.toml; fi
           CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh env CARGO_HOME="$published" cargo vendor --locked "$@" "$published/vendor" > "$published.log"
+          if [ ! -e vendor ] && [ ! -e "$published/vendor" ]; then exit 0; fi # No package comes from outside.
           diff -r --no-dereference "$published/vendor" vendor
           for crate in "$published"/registry/cache/*/*.crate; do
             tar -tzf "$crate" > "$published.list"
-            if grep -E '^[^/]+/.+/\.cargo-ok$' "$published.list"; then exit 1; fi
+            status=0; grep -E '^[^/]+/.+/\.cargo-ok$' "$published.list" || status=$?
+            test "$status" -eq 1
           done
       - name: Refuse a package that is never built
         run: bash .github/scripts/start_cargo.sh cargo tree --workspace --locked --prefix none | python3 -I .github/scripts/check_allowlist.py build
