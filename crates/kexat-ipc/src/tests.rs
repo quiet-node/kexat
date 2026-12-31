@@ -46,13 +46,17 @@ fn field(tag: u16, value: &[u8]) -> Vec<u8> {
 
 /// The fields that each reply starts with.
 fn common(code: u16, state: u16) -> Vec<u8> {
+    common_with_reason(code, state, 0, 0)
+}
+
+fn common_with_reason(code: u16, state: u16, reason: u16, detail: u32) -> Vec<u8> {
     [
         field(1, &code.to_be_bytes()),
         field(4, &[0]),
         field(5, &[0]),
         field(6, &state.to_be_bytes()),
-        field(7, &[0; 2]),
-        field(8, &[0; 4]),
+        field(7, &reason.to_be_bytes()),
+        field(8, &detail.to_be_bytes()),
         field(9, &[0; 2]),
         field(10, &[0]),
         field(11, &[0]),
@@ -364,6 +368,10 @@ fn every_answer() -> Vec<(Kind, Vec<u8>, Reply)> {
         },
     ];
     let (new, open) = (VaultState::Uninitialized, VaultState::Unlocked);
+    let damaged = VaultState::Degraded {
+        reason: 4,
+        detail: 7,
+    };
     vec![
         (
             Kind::Hello,
@@ -371,6 +379,14 @@ fn every_answer() -> Vec<(Kind, Vec<u8>, Reply)> {
             Reply::Hello {
                 build: 42,
                 state: new,
+            },
+        ),
+        (
+            Kind::Hello,
+            answered(9, Kind::Hello, damaged, &Answer::Hello { build: 42 }),
+            Reply::Hello {
+                build: 42,
+                state: damaged,
             },
         ),
         (
@@ -462,6 +478,12 @@ fn the_answers_have_the_bytes_of_the_format() {
             9,
             &[common(0, 1), field(0x10, &[0, 0, 0, 42])].concat(),
         ),
+        frame(
+            1,
+            0x8001,
+            9,
+            &[common_with_reason(0, 2, 4, 7), field(0x10, &[0, 0, 0, 42])].concat(),
+        ),
         frame(1, 0x8060, 9, &common(0, 6)),
         frame(
             1,
@@ -529,6 +551,21 @@ fn a_changed_byte_of_an_answer_never_gives_the_same_answer() {
                     "{kind:?} {place} {flip}"
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn only_a_damaged_vault_has_a_reason() {
+    for reason in 0..=20 {
+        for (state, detail) in [(1, 0), (1, 1), (2, 0), (2, 1), (6, 0), (6, 1)] {
+            let answer = frame(1, 0x8062, 9, &common_with_reason(0, state, reason, detail));
+            let allowed = match state {
+                2 => (4..=13).contains(&reason),
+                _ => reason == 0 && detail == 0,
+            };
+            let read = read_reply(&mut answer.as_slice(), 9, Kind::Stop);
+            assert_eq!(read.is_ok(), allowed, "{state} {reason} {detail}");
         }
     }
 }

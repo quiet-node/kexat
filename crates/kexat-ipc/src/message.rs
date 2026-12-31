@@ -24,8 +24,10 @@ const TAG_2: u16 = 0x0011;
 const TAG_3: u16 = 0x0012;
 const TAG_4: u16 = 0x0013;
 
-/// The tag of the state of the vault in every reply.
+/// The tags of the state of the vault in every reply, of its reason and of the detail.
 const VAULT_STATE: u16 = 0x0006;
+const STATE_REASON: u16 = 0x0007;
+const STATE_DETAIL: u16 = 0x0008;
 
 const NAME: RangeInclusive<u32> = 1..=LONGEST_TEXT;
 const USERNAME: RangeInclusive<u32> = 0..=LONGEST_TEXT;
@@ -132,15 +134,33 @@ impl Refusal {
 pub enum VaultState {
     /// There is no vault yet.
     Uninitialized,
+    /// There is a vault that cannot be opened.
+    Degraded {
+        /// The number of the reason, 4 to 13 (ADR 0060, state reasons).
+        reason: u16,
+        /// The number that some reasons add, otherwise 0.
+        detail: u32,
+    },
     /// The vault is open.
     Unlocked,
 }
 
 impl VaultState {
-    const fn number(self) -> u16 {
+    /// The state, the reason and the detail as a message carries them.
+    const fn numbers(self) -> (u16, u16, u32) {
         match self {
-            Self::Uninitialized => 1,
-            Self::Unlocked => 6,
+            Self::Uninitialized => (1, 0, 0),
+            Self::Degraded { reason, detail } => (2, reason, detail),
+            Self::Unlocked => (6, 0, 0),
+        }
+    }
+
+    const fn from_numbers(numbers: (u16, u16, u32)) -> Option<Self> {
+        match numbers {
+            (1, 0, 0) => Some(Self::Uninitialized),
+            (2, reason @ 4..=13, detail) => Some(Self::Degraded { reason, detail }),
+            (6, 0, 0) => Some(Self::Unlocked),
+            _ => None,
         }
     }
 }
@@ -391,11 +411,14 @@ pub fn write_answer(
         Answer::Refused(refusal) => refusal.number(),
         _ => 0,
     };
+    let (state, reason, detail) = state.numbers();
     let mut payload = Payload::default();
     payload.field(CODE, &code.to_be_bytes())?;
     for (tag, width) in FIXED {
         match tag {
-            VAULT_STATE => payload.field(tag, &state.number().to_be_bytes())?,
+            VAULT_STATE => payload.field(tag, &state.to_be_bytes())?,
+            STATE_REASON => payload.field(tag, &reason.to_be_bytes())?,
+            STATE_DETAIL => payload.field(tag, &detail.to_be_bytes())?,
             _ => payload.field(tag, [0; 4].get(..width).unwrap_or_default())?,
         }
     }
@@ -428,13 +451,13 @@ pub fn write_answer(
 }
 
 /// The tags that every reply carries after its code, with their widths. Apart from the state of the
-/// vault each of them is 0: 0.0.1 has no backup, no notice and no other state.
+/// vault each of them is 0: 0.0.1 has no backup and no notice.
 const FIXED: [(u16, usize); 8] = [
     (0x0004, 1),
     (0x0005, 1),
     (VAULT_STATE, 2),
-    (0x0007, 2),
-    (0x0008, 4),
+    (STATE_REASON, 2),
+    (STATE_DETAIL, 4),
     (0x0009, 2),
     (0x000A, 1),
     (0x000B, 1),
@@ -491,21 +514,24 @@ pub fn read_reply(reader: &mut impl Read, op_id: u64, kind: Kind) -> Result<Repl
 
 /// Reads the fields of [`FIXED`] and returns the state of the vault.
 fn fixed_fields<R: Read>(fields: &mut Fields<'_, R>) -> Result<VaultState, FrameError> {
-    let mut state = None;
+    let (mut state, mut reason, mut detail) = (0, 0, 0);
     for (tag, width) in FIXED {
-        let width = u32::try_from(width).map_err(|_| fields.invalid())?;
-        let value = fields
-            .bytes(tag, &(width..=width))?
-            .ok_or(fields.invalid())?;
-        if tag == VAULT_STATE {
-            state = [VaultState::Uninitialized, VaultState::Unlocked]
-                .into_iter()
-                .find(|state| value == state.number().to_be_bytes());
-        } else if value.iter().any(|byte| *byte != 0) {
-            return Err(fields.invalid());
+        match tag {
+            VAULT_STATE => state = u16::from_be_bytes(fields.required(tag)?),
+            STATE_REASON => reason = u16::from_be_bytes(fields.required(tag)?),
+            STATE_DETAIL => detail = u32::from_be_bytes(fields.required(tag)?),
+            _ => {
+                let width = u32::try_from(width).map_err(|_| fields.invalid())?;
+                let value = fields
+                    .bytes(tag, &(width..=width))?
+                    .ok_or(fields.invalid())?;
+                if value.iter().any(|byte| *byte != 0) {
+                    return Err(fields.invalid());
+                }
+            }
         }
     }
-    state.ok_or(fields.invalid())
+    VaultState::from_numbers((state, reason, detail)).ok_or(fields.invalid())
 }
 
 /// Reads the rows of a list: all ids, then as many names, then as many usernames.
