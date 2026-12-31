@@ -25,3 +25,11 @@ unimplemented = "forbid"
 dbg_macro = "forbid"
 allow_attributes = "forbid"
 allow_attributes_without_reason = "forbid"
+
+# How every release is built (ADR 0044, amendment of 2026-12-31, the settings of the release build). No other profile table may exist.
+[profile.release]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+panic = "abort"
+codegen-units = 1
