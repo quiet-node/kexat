@@ -69,38 +69,58 @@ def check(root, fetched):
     return found
 
 
+def switched_on(asked, table, optional):
+    """Return the features that are on in a package when `asked` names some of them; `table` is its list of features, `optional` holds the names of its optional dependencies."""
+    features, open_ones = set(), set(asked) & set(table)
+    while open_ones:
+        feature = open_ones.pop()
+        features.add(feature)
+        for value in table[feature]:
+            dependency, slash, _ = value.partition("/")
+            # `name/feature` switches the feature `name` on as well, but only for an optional dependency.
+            wanted = dependency if not slash or dependency in optional else None
+            if wanted in table and wanted not in features:
+                open_ones.add(wanted)
+    return features
+
+
 def check_graph(text):
-    """Return one line for each outside package that Cargo would build with other dependencies than its own manifest names.
+    """Return one line for each outside package that Cargo would build with other dependencies or features than the manifests ask for.
 
-    When a line of the index names a dependency more, one less or another kind, system or name, the node of the package in `cargo metadata` changes with it, but the entry of the package keeps the dependencies and the features of its Cargo.toml; `test_check_fetched.py` makes such lines. No checksum notices them. Versions are not compared, so a package that needs two versions of another one is refused.
+    When a line of the index differs from the Cargo.toml of its package, the nodes in `cargo metadata` follow the line, but the entries of the packages keep what their manifests say; `test_check_fetched.py` makes such lines. No checksum notices them. So the dependencies and features of each node are worked out again from the entries. Versions are not compared, and a package that needs two versions of another one is refused.
 
-    An optional dependency belongs to the node when a feature that is on names it. Cargo puts it there for `name?/feature` too, although this form alone does not build it, so the check cannot tell it from `name/feature`. Which features are on is compared with the lists by `check_allowlist.py`.
+    An optional dependency belongs to the node when a feature that is on names it. Cargo puts it there for `name?/feature` too, although this form alone does not build it, so the check cannot tell it from `name/feature`.
     """
     try:
         metadata = json.loads(text)
         packages = {package["id"]: package for package in metadata["packages"]}
         libraries = {key: next((target["name"] for target in package["targets"] if {"lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"} & set(target["kind"])), "") for key, package in packages.items()}
-        found = []
+        asked, wrong = {key: set() for key in packages}, set()
         for node in metadata["resolve"]["nodes"]:
             package = packages[node["id"]]
-            if package["source"] is None:
-                continue
-            library = {packages[dep["pkg"]]["name"]: libraries[dep["pkg"]] for dep in node["deps"]}
-            graph = {(dep["name"], packages[dep["pkg"]]["name"], use["kind"], use["target"]) for dep in node["deps"] for use in dep["dep_kinds"]}
-            features, table = set(node["features"]), package["features"]
-            values = {value for feature in features for value in table.get(feature, [])}
-            others = {value for value in values if value.startswith("dep:") or "/" in value}
-            switched_on = {value.removeprefix("dep:").split("/")[0].removesuffix("?") for value in others}
-            named = {
-                ((dep["rename"] or library.get(dep["name"], dep["name"])).replace("-", "_"), dep["name"], dep["kind"], dep["target"])
-                for dep in package["dependencies"]
-                if dep["kind"] != "dev" and (not dep["optional"] or (dep["rename"] or dep["name"]) in switched_on)
-            }
-            if len(library) != len(node["deps"]) or graph != named or not values - others <= features <= set(table):
-                found.append(f"{package['name']} {package['version']}: Cargo gives this package other dependencies than its own manifest names, or two versions of one package")
+            outside = package["source"] is not None
+            found = {packages[dep["pkg"]]["name"]: dep["pkg"] for dep in node["deps"]}
+            values = [value.removeprefix("dep:").partition("/") for feature in node["features"] for value in package["features"].get(feature, []) if value.startswith("dep:") or "/" in value]
+            named = set()
+            for dep in package["dependencies"]:
+                name = dep["rename"] or dep["name"]
+                own = [feature for dependency, _, feature in values if dependency.removesuffix("?") == name]
+                if (outside and dep["kind"] == "dev") or (dep["optional"] and not own):
+                    continue
+                key = found.get(dep["name"])
+                named.add(((dep["rename"] or libraries.get(key, name)).replace("-", "_"), key, dep["kind"], dep["target"]))
+                asked.setdefault(key, set()).update(dep["features"], own, ["default"] if dep["uses_default_features"] else [])
+            graph = {(dep["name"], dep["pkg"], use["kind"], use["target"]) for dep in node["deps"] for use in dep["dep_kinds"]}
+            if outside and (len(found) != len(node["deps"]) or graph != named):
+                wrong.add(node["id"])
+        for node in metadata["resolve"]["nodes"]:
+            package = packages[node["id"]]
+            optional = {dep["rename"] or dep["name"] for dep in package["dependencies"] if dep["optional"]}
+            if package["source"] is not None and set(node["features"]) != switched_on(asked[node["id"]], package["features"], optional):
+                wrong.add(node["id"])
     except (KeyError, TypeError, AttributeError) as error:
         raise CheckError(f"the output of cargo metadata has another form than expected: {error!r}") from None
-    return found
+    return [f"{packages[key]['name']} {packages[key]['version']}: Cargo gives this package other dependencies or features than the manifests ask for, or two versions of one package" for key in sorted(wrong)]
 
 
 def main():

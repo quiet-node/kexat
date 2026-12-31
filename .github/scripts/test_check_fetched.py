@@ -179,7 +179,7 @@ class Graph(unittest.TestCase):
     MANIFEST = """
 [dependencies]
 one = "=1.0.0"
-two = "=1.0.0"
+two = { version = "=1.0.0", features = ["wipe"] }
 other = { package = "three-x", version = "=1.0.0" }
 four = { version = "=1.0.0", optional = true }
 seven = { version = "=1.0.0", optional = true }
@@ -192,21 +192,22 @@ four = "=1.0.0"
 seven = "=1.0.0"
 [dev-dependencies]
 nowhere = "1"
+one = { version = "=1.0.0", features = ["wipe"] }
 [features]
 default = ["four", "eight?/std"]
 more = ["dep:eight"]
 """
     FEATURES = {"default": ["four", "eight?/std"], "more": ["dep:eight"]}
-    LINE = {"one": index("one"), "one, build": index("one", kind="build"), "two": index("two"), "three": index("other", package="three-x"), "four": index("four", optional=True), "four, build": index("four", kind="build"), "seven": index("seven", optional=True), "seven, build": index("seven", kind="build"), "eight": index("eight", optional=True), "five": index("five", target="cfg(windows)"), "dev": index("nowhere", kind="dev")}
+    LINE = {"one": index("one"), "one, build": index("one", kind="build"), "two": index("two", features=["wipe"]), "three": index("other", package="three-x"), "four": index("four", optional=True), "four, build": index("four", kind="build"), "seven": index("seven", optional=True), "seven, build": index("seven", kind="build"), "eight": index("eight", optional=True), "five": index("five", target="cfg(windows)"), "dev": index("nowhere", kind="dev")}
 
     def metadata(self, changes, features=FEATURES):
         """Return what Cargo itself says about a package that depends on `top`, a made-up package in a local registry. The index line of `top` has these changes and features, its manifest does not. Cargo writes the lock file here, so that it agrees with the changed line."""
         with tempfile.TemporaryDirectory() as folder:
             kept, own, home = (Path(folder, name) for name in ("kept", "own", "home"))
             for name in ("eight", "five", "four", "one", "seven", "three-x", "top", "two"):
-                text = f'[package]\nname = "{name}"\nversion = "1.0.0"\nedition = "2021"\n' + (self.MANIFEST if name == "top" else "[features]\nstd = []\n") + ('[lib]\nname = "odd"\n' if name == "four" else "")
+                text = f'[package]\nname = "{name}"\nversion = "1.0.0"\nedition = "2021"\n' + (self.MANIFEST if name == "top" else "[features]\nstd = []\nwipe = []\nbase = []\ndefault = [\"base\"]\n") + ('[lib]\nname = "odd"\n' if name == "four" else "")
                 crate = pack([(f"{name}-1.0.0/Cargo.toml", text), (f"{name}-1.0.0/src/lib.rs", "")])
-                line = {"name": name, "vers": "1.0.0", "deps": [], "cksum": hashlib.sha256(crate).hexdigest(), "features": {"std": []}, "yanked": False}
+                line = {"name": name, "vers": "1.0.0", "deps": [], "cksum": hashlib.sha256(crate).hexdigest(), "features": {"std": [], "wipe": [], "base": [], "default": ["base"]}, "yanked": False}
                 if name == "top":
                     line |= {"deps": [dep for dep in (self.LINE | changes).values() if dep], "features": features}
                 place = kept / "index" / (f"3/{name[0]}" if len(name) == 3 else f"{name[:2]}/{name[2:4]}")
@@ -226,11 +227,11 @@ more = ["dep:eight"]
 
     def test_the_index_names_other_dependencies(self):
         cases = {
-            "another system": {"two": index("two", target="cfg(windows)")},
+            "another system": {"two": index("two", features=["wipe"], target="cfg(windows)")},
             "no system": {"five": index("five")},
-            "another kind": {"two": index("two", kind="build")},
+            "another kind": {"two": index("two", features=["wipe"], kind="build")},
             "one of two kinds": {"one, build": None},
-            "swapped names": {"one": index("two", package="one"), "one, build": index("two", package="one", kind="build"), "two": index("one", package="two")},
+            "swapped names": {"one": index("two", package="one"), "one, build": index("two", package="one", kind="build"), "two": index("one", package="two", features=["wipe"])},
             "no other name": {"three": index("three-x")},
             "another system for an optional one": {"four": index("four", optional=True, target="cfg(windows)")},
         }
@@ -250,11 +251,23 @@ more = ["dep:eight"]
             with self.subTest(title):
                 self.assertEqual([line.split(":")[0] for line in cf.check_graph(self.metadata(changes, features))], ["top 1.0.0"])
 
+    def test_the_index_changes_the_features_of_a_dependency(self):
+        """The message names the dependency, since that is what would be built in another way."""
+        cases = {
+            "one less": ("two", {"two": index("two")}),
+            "one more": ("five", {"five": index("five", target="cfg(windows)", features=["wipe"])}),
+            "one more, which only the tests of the package need": ("one", {"one": index("one", features=["wipe"])}),
+            "without the default features": ("two", {"two": index("two", features=["wipe"], default_features=False)}),
+        }
+        for title, (name, changes) in cases.items():
+            with self.subTest(title):
+                self.assertEqual([line.split(":")[0] for line in cf.check_graph(self.metadata(changes))], [f"{name} 1.0.0"])
+
     def test_two_versions_of_one_package(self):
         """The check compares names, not versions, so it refuses the package."""
         def package(name, version, dependencies=()):
             return {"id": f"{name}@{version}", "name": name, "version": version, "source": "registry", "targets": [{"name": name, "kind": ["lib"]}], "dependencies": list(dependencies), "features": {}}
-        named = [{"name": "one", "rename": name, "kind": None, "target": None, "optional": False} for name in ("a", "b")]
+        named = [{"name": "one", "rename": name, "kind": None, "target": None, "optional": False, "features": [], "uses_default_features": True} for name in ("a", "b")]
         deps = [{"name": name, "pkg": key, "dep_kinds": [{"kind": None, "target": None}]} for name, key in (("a", "one@1"), ("b", "one@2"))]
         output = {"packages": [package("top", "1", named), package("one", "1"), package("one", "2")], "resolve": {"nodes": [{"id": "top@1", "features": [], "deps": deps}]}}
         self.assertEqual(len(cf.check_graph(json.dumps(output))), 1)
