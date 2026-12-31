@@ -176,6 +176,7 @@ def _add_names(document: Document) -> None:
         ("log segment", "segment", _segment_values()),
         ("snapshot of an empty log, first second of 1970", "snapshot",
          snapshot_values(epoch=1, log_count=0, time=0, log_head8="00000000")),
+        ("first log segment", "segment", _segment_values(1)),
         ("longest snapshot name", "snapshot", largest),
         ("longest change delta name", "delta", largest),
         ("longest log segment name", "segment", _segment_values(U64_MAX)),
@@ -238,6 +239,7 @@ def _names() -> Document:
         ("verified: snapshot of a lower epoch under the second retired K_name",
          build_name("snapshot", KEYS.retired[1], older)),
         ("verified: segment under the current K_name", segment),
+        ("verified: segment id 1", build_name("segment", KEYS.current, _segment_values(1))),
         ("verified: segment under the first retired K_name",
          build_name("segment", KEYS.retired[0], _segment_values())),
         ("verified: segment under the second retired K_name",
@@ -334,6 +336,10 @@ def _names() -> Document:
     upper = file_name.replace("a0a1a2a3-", "A0A1A2A3-", 1)
     document.refuse_call("upper-case hexadecimal in the vault id", "name_form", lambda: verify_name(upper, keys),
                          inputs={"file_name": upper} | keys.shown())
+    document.not_made(
+        "the conflict suffix before the extension .marker: 1 is stripped, 0 is not recognised",
+        "These cases come with the supersession marker, whose names need its layout.",
+    )
     return document
 
 
@@ -498,10 +504,7 @@ def mac_of(kind: Member, member: bytes) -> bytes:
 
 
 def verify_file(kind: Member, file: BackupFile) -> dict[str, str]:
-    """Return the values of the JSON member after the checks (b) to (f) of item 5, in that order.
-
-    `kind` is a `Member` or the manifest, which has the same `kind`, `layout` and `read`.
-    """
+    """Return the values of the JSON member after the checks (b) to (f) of item 5, in that order."""
     if len(file.tag) != HASH_SIZE:
         raise Refused("hmac_size")
     if not hmac.compare_digest(mac_of(kind, file.member), file.tag):
@@ -513,9 +516,8 @@ def verify_file(kind: Member, file: BackupFile) -> dict[str, str]:
         stated["segment_id"] = int(values["segment_id"])
     else:
         # The last number of a change delta is the log count that its name shows.
-        log_count = values["last_seq"] if kind is DELTA else values["log_count"]
         stated |= {
-            "epoch": int(values["epoch"]), "log_count": int(log_count), "time": int(values["time"]),
+            "epoch": int(values["epoch"]), "log_count": int(values["last_seq"]), "time": int(values["time"]),
             "log_head8": values["log_head"][:8],
         }
     if (shown_kind, fields) != (kind.kind, stated):
@@ -637,7 +639,21 @@ def _add_layout(document: Document, kind: Member, member: bytes) -> None:
         raise AssertionError(f"{kind.kind}.json: {len(longest_member)} bytes at the greatest length")
     document.record(
         f"{kind.kind}.json with every field at its greatest length", inputs=greatest, json=longest_member.decode(),
-        bytes=longest_member, size=len(longest_member), key=K_AUTH, hmac=mac_of(kind, longest_member),
+        size=len(longest_member), bytes=kind.layout.build({"member": longest_member.hex()}), key=K_AUTH,
+        hmac=mac_of(kind, longest_member),
+    )
+    smallest = {
+        name: "1" if name in COUNTERS else "0" if name == "time" else value
+        for name, value in kind.read(member).items()
+    }
+    if kind is DELTA:
+        # No entry comes before entry 1.
+        smallest["previous_head"] = bytes(HASH_SIZE).hex()
+    smallest_member = kind.write(smallest)
+    document.record(
+        f"{kind.kind}.json with every number at its smallest value", inputs=kind.read(smallest_member),
+        json=smallest_member.decode(), size=len(smallest_member),
+        bytes=kind.layout.build({"member": smallest_member.hex()}), key=K_AUTH, hmac=mac_of(kind, smallest_member),
     )
 
 
@@ -713,7 +729,10 @@ def _add_file_refusals(document: Document, kind: Member, good: BackupFile) -> No
     above = edited(first, '"first_seq":"5311"') if kind is DELTA else edited(last, '"last_seq":"4000"')
     refuse("first_seq above last_seq", "sequence_order", above)
     head = f'"log_head":"{LOG_HEAD.hex() if kind is DELTA else SECOND_HEAD.hex()}"'
-    refuse("a log head of zero bytes", "zero_head", edited(head, f'"log_head":"{bytes(HASH_SIZE).hex()}"'))
+    # The file name of a delta shows the zero bytes too, so that only the check of the log head finds them.
+    zero_head = edited(head, f'"log_head":"{bytes(HASH_SIZE).hex()}"')
+    refuse("a log head of zero bytes", "zero_head",
+           replace(zero_head, name=good.name.replace(f"-{LOG_HEAD[:4].hex()}-", "-00000000-")))
     refuse("a line feed after the closing brace", "json_form", with_member(text + "\n"))
     refuse("a byte order mark", "json_form", with_member("\ufeff" + text))
     changed_database = bytes([good.database[0] ^ 1]) + good.database[1:]

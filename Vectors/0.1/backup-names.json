@@ -63,6 +63,18 @@
    "file_name": "80818283-e1-0-19700101T000000Z-00000000-e1b2cc05fd18676b356ae4945d48c468.age"
   },
   {
+   "name": "first log segment",
+   "inputs": {
+    "vault_id": "808182838485868788898a8b8c8d8e8f",
+    "segment_id": 1
+   },
+   "bytes": "6261636b75702d6e616d652d7365676d656e742f763100808182838485868788898a8b8c8d8e8f0000000000000001",
+   "key": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "hmac": "3a356502f16f17d1f67f669053857389dc4c994abd165233b3cb0d855fbdbdbd",
+   "tag": "3a356502f16f17d1f67f669053857389",
+   "file_name": "80818283-s1-3a356502f16f17d1f67f669053857389.age"
+  },
+  {
    "name": "longest snapshot name",
    "inputs": {
     "vault_id": "808182838485868788898a8b8c8d8e8f",
@@ -226,6 +238,17 @@
     "kind": "segment",
     "vid8": "80818283",
     "segment_id": 7
+   }
+  },
+  {
+   "name": "verified: segment id 1",
+   "inputs": {
+    "file_name": "80818283-s1-3a356502f16f17d1f67f669053857389.age"
+   },
+   "fields": {
+    "kind": "segment",
+    "vid8": "80818283",
+    "segment_id": 1
    }
   },
   {
@@ -703,5 +726,10 @@
   "epoch_above_live": "The file name shows an epoch above the live one, so no key is tried.",
   "tag_mismatch": "The tag does not match under any key that the rule for the shown epoch allows."
  },
- "not_made": []
+ "not_made": [
+  {
+   "name": "the conflict suffix before the extension .marker: 1 is stripped, 0 is not recognised",
+   "reason": "These cases come with the supersession marker, whose names need its layout."
+  }
+ ]
 }
