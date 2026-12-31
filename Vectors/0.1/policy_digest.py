@@ -116,8 +116,7 @@ def _add(document: Document, name: str, policy: dict[str, Any]) -> bytes:
     if POLICY.read(data) != ordered:
         raise AssertionError(f"{name}: the bytes do not parse back")
     digest = sha256(data)
-    shown = data if len(data) <= 4096 else described("The bytes of the inputs.", data)
-    document.record(name, inputs=policy, bytes=shown, size=len(data), digest=digest)
+    document.record(name, inputs=policy, bytes=data, size=len(data), digest=digest)
     return digest
 
 
@@ -151,9 +150,17 @@ def _add_items(document: Document) -> None:
     _add(document, "the canary alone", _policy(CANARY_ITEM))
 
     two_places = [_place(0x60), _place(0x61, host="b.example.com")]
+    # Ids that a comparison of signed bytes, or one from the last byte on, puts in the other order.
+    low, high = b"\x01" + bytes(14) + b"\xff", b"\x80" + bytes(14) + b"\x01"
+    low_item, high_item = (KEY_ITEM | {"item_id": number.hex()} for number in (low, high))
+    low_place, high_place = (_place(0x60) | {"place_id": number.hex()} for number in (low, high))
     for name, rows, reversed_rows in (
         ("two items", [KEY_ITEM, LOGIN_ITEM], [LOGIN_ITEM, KEY_ITEM]),
         ("two places", [KEY_ITEM | {"places": two_places}], [KEY_ITEM | {"places": two_places[::-1]}]),
+        ("two items with the ids 01 .. ff and 80 .. 01", [low_item | {"places": []}, high_item],
+         [high_item, low_item | {"places": []}]),
+        ("two places with the ids 01 .. ff and 80 .. 01", [KEY_ITEM | {"places": [low_place, high_place]}],
+         [KEY_ITEM | {"places": [high_place, low_place]}]),
         ("the canary and an API key", [KEY_ITEM, CANARY_ITEM], [CANARY_ITEM, KEY_ITEM]),
     ):
         first = _add(document, f"{name}, read in ascending order", _policy(*rows))
@@ -170,6 +177,8 @@ def _add_settings(document: Document) -> None:
     _add(document, "backup place: a path of 1 byte in both copies", _policy(backup_place_1="/", backup_place_2="/"))
     _add(document, "backup place: a path of 1,024 bytes", _policy(backup_place_1="/" + "p" * (PATH_CAP - 1)))
     _add(document, "backup place: a relative path, encoded as stored", _policy(backup_place_1="made-up/Kexat"))
+    _add(document, "backup place: a path that ends in e and U+0301, encoded as stored",
+         _policy(backup_place_1="/Volumes/Cafe\u0301"))
     _add(document, "write limits: all 16", _policy(write_limits=ALL_LIMITS))
     two = [{"kind": 1, "value": 200}, {"kind": 8, "value": 10}]
     if _add(document, "write limits: two, read in ascending order", _policy(write_limits=two)) != _add(
@@ -233,7 +242,7 @@ def _add_refusals(document: Document) -> None:
     rule = "The vector 'an item with 64 places' with the count 65 and a 65th place."
     for side, action in (("values", lambda: POLICY.build(many)), ("bytes", lambda: POLICY.read(data))):
         document.refuse_call(f"65 places, as {side}", "over_count_cap", action, bytes=described(rule, data),
-                             place_65=many["items"][0]["places"][64])
+                             inputs={"place_65": many["items"][0]["places"][64]})
     document.refuse_bytes(
         "1,048,577 items (only the label and the count are shown)", "over_count_cap", POLICY,
         encoded_label(LABEL) + (ITEM_CAP + 1).to_bytes(4, "big"),
