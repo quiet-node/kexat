@@ -26,6 +26,39 @@
     "plaintext": "0109000000126b657861742073657475702063616e617279"
    },
    "stored_size": 65
+  },
+  {
+   "name": "inputs of the seal of a canary that is refused after it opens: one byte of the name changed",
+   "inputs": {
+    "key": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "associated_data": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02",
+    "plaintext": "0109000000126b657861742073657475702063616e61727a"
+   },
+   "stored_size": 65,
+   "note": "The seal opens under its key, and the decoder refuses the payload by canary_payload. The canary check of ADR 0051 refuses it in step 4, because its 24 bytes are not those of the canary."
+  },
+  {
+   "name": "inputs of the seal of a canary that is refused after it opens: an api_key",
+   "inputs": {
+    "key": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "associated_data": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02",
+    "plaintext": "01010000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031"
+   },
+   "stored_size": 85,
+   "note": "The seal opens under its key, and the decoder refuses the payload by other_row_type. The canary check of ADR 0051 never opens this seal: step 2 refuses its 85 bytes, because the stored form of a canary has 65."
+  },
+  {
+   "name": "inputs of the seal of a canary that is refused after it opens: an api_key of 24 bytes",
+   "inputs": {
+    "key": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "associated_data": "6974656d2d7061796c6f61642f763100808182838485868788898a8b8c8d8e8f101112131415161718191a1b1c1d1e1f505152535455565758595a5b5c5d5e5f02",
+    "plaintext": "0101000000076d6164652d7570000000076d6164652d7570"
+   },
+   "stored_size": 65,
+   "note": "The seal opens under its key, and the decoder refuses the payload by other_row_type. The canary check of ADR 0051 refuses it in step 4 only, because its stored form has the 65 bytes of a canary."
   }
  ],
  "refusals": [
@@ -45,6 +78,12 @@
    "name": "the payload of an api_key in a row of type 9",
    "row_type": 9,
    "bytes": "01010000000e6d6164652d7570207265636f7264000000146d6164652d75702d6170692d6b65792d30303031",
+   "refused_by": "other_row_type"
+  },
+  {
+   "name": "the payload of an api_key of 24 bytes in a row of type 9",
+   "row_type": 9,
+   "bytes": "0101000000076d6164652d7570000000076d6164652d7570",
    "refused_by": "other_row_type"
   },
   {
@@ -111,11 +150,11 @@
   },
   {
    "name": "the ciphertext and the tag of the sealed canary",
-   "reason": "This program has no cipher. The known-answer test of ADR 0042 (amendment of 2026-12-30, item 4) makes the stored bytes from the inputs above with a library that shares no code with the crate."
+   "reason": "This program has no cipher. `../known-answers/seals.json` has the stored bytes, which libsodium makes from the inputs above (ADR 0042, amendment of 2026-12-30, item 4). For a stored form of more than 1024 bytes it has the size and the SHA-256."
   },
   {
-   "name": "sealed canaries that are refused: a byte short or long, a wrong key, a wrong name or an api_key inside",
-   "reason": "This program has no cipher. The known-answer test of ADR 0042 (amendment of 2026-12-30, item 4) makes the stored bytes from the inputs above with a library that shares no code with the crate."
+   "name": "sealed canaries that do not open: a byte short or long, a wrong key",
+   "reason": "This program has no cipher. The run that made `../known-answers/seals.json` changed each byte of the key and of the associated data, and the stored bytes. libsodium refused each change, and `refused_changes` counts them. In a stored form of more than 1024 bytes only the first and the last byte of the ciphertext were changed."
   }
  ]
 }
