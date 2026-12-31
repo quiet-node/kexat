@@ -4,13 +4,14 @@ A build helper is a crate that runs inside a build script, on the machine that b
 
 | Package | Version | SHA-256 of the published package | Record | Compiled into the build script of |
 |---|---|---|---|---|
+| `cc` | `=1.14.0` | `e2c83b047f9bcb5587644e37662f4d130495e397921920a78a9f7508bb9f9fc9` | [cc-1.14.0.md](cc-1.14.0.md) | `libsqlite3-sys` in the product (ADR 0013, amendment of 2026-12-31, Proposed) |
 | `cc` | `=1.15.0` | `6bcc41d6ea6a5a81790848dd0b869637a838ca83a3947105d9d9e415cb25f915` | [cc-1.15.0.md](cc-1.15.0.md) | `libsqlite3-sys`; `aws-lc-sys` (ADR 0044), whose build the record does not cover |
 | `find-msvc-tools` | `=0.1.18` | `4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1` | [find-msvc-tools-0.1.18.md](find-msvc-tools-0.1.18.md) | Wherever `cc` is |
 | `shlex` | `=2.0.1` | `f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba` | [shlex-2.0.1.md](shlex-2.0.1.md) | Wherever `cc` is |
 | `pkg-config` | `=0.3.34` | `f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548` | [pkg-config-0.3.34.md](pkg-config-0.3.34.md) | `libsqlite3-sys`; `aws-lc-sys` (ADR 0044) |
 | `vcpkg` | `=0.2.15` | `accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426` | [vcpkg-0.2.15.md](vcpkg-0.2.15.md) | `libsqlite3-sys` only |
 
-Each checksum was computed from the downloaded package and equals the one in the lock files of F5/SP-1 and F2/S-5. Which of these packages the SQLCipher build uses, and through which feature, is in [the record of the SQLCipher packages](../sqlcipher/AUDIT.md#the-build-helpers).
+Each checksum was computed from the downloaded package. The one of `cc` 1.14.0 equals the one in the crates.io index (read on 2026-12-31), each other one the one in the lock files of F5/SP-1 and F2/S-5. Which of these packages the SQLCipher build uses, and through which feature, is in [the record of the SQLCipher packages](../sqlcipher/AUDIT.md#the-build-helpers).
 
 The manifests state the licence `MIT OR Apache-2.0`; the one of `vcpkg` writes it as `MIT/Apache-2.0`.
 
@@ -28,7 +29,7 @@ A record here admits nothing. The allowlist entry of a package needs the maintai
 
 ## Who read them, and how
 
-Two separate AI agents read each package on 2026-12-26: every source file in full, line by line, and the manifest. One exception is the table in `src/target/generated.rs` of `cc`: only two of its rows were read for their content. The second reader did not see the first reading. A script compared every quoted line with the package. The rows that decide what a build runs were read again in the source. This is no independent human review (ADR 0042).
+`cc` 1.14.0 has a method of its own, which its record states. Two separate AI agents read each other package of the table on 2026-12-26: every source file in full, line by line, and the manifest. One exception is the table in `src/target/generated.rs` of `cc`: only two of its rows were read for their content. The second reader did not see the first reading. A script compared every quoted line with the package. The rows that decide what a build runs were read again in the source. This is no independent human review (ADR 0042).
 
 ## What these records do not cover
 
