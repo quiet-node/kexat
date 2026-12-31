@@ -129,8 +129,8 @@ This is a trial version of Kexat, for trying it out with made-up passwords only.
 
 END
 
-  # shlock takes over the file of a process that is gone.
-  shlock -f "$lock" -p $$ || fail "another installation is running. If you are sure that none is, delete the file $lock and try again." "This run changed nothing."
+  # shlock takes over the file of a process that is gone, but not in the second in which that process made it.
+  shlock -f "$lock" -p $$ || { sleep 1 && shlock -f "$lock" -p $$; } || fail "another installation is running. If you are sure that none is, delete the file $lock and try again." "This run changed nothing."
   was_running=no
   had_programs=no
   if [ -d "$app" ] || [ -d "$old" ]; then had_programs=yes; fi
