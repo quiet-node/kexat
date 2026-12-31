@@ -23,8 +23,8 @@ from log_text import quoted  # noqa: E402
 
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 LISTS = "third_party/ALLOWLIST.md"
-# Letters, digits and marks that hide nothing on the page: no HTML, no link, no backslash. The first letter or digit makes sure that a reader sees something.
-TEXT = r"[(`]?[A-Za-z0-9][A-Za-z0-9 .,:;()/\"'`+_-]*"
+# Letters, digits and marks that hide nothing on the page: no HTML, no link, a plain web address included, and no backslash. An underscore stands only between letters or digits, where it cannot turn text into italics. The first letter or digit makes sure that a reader sees something.
+TEXT = r"(?!.*(?:://|[Ww]{3}\.))[(`]?[A-Za-z0-9](?:[A-Za-z0-9 .,:;()/\"'`+-]|(?<=[A-Za-z0-9])_(?=[A-Za-z0-9]))*"
 NAME = r"`[A-Za-z][A-Za-z0-9_-]*`"
 NUMBER = r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?"
 FEATURE = r"[A-Za-z0-9_.+-]+"
@@ -38,7 +38,6 @@ LISTED = {
 }
 SETTINGS = ".cargo/config.toml"
 TOOLCHAIN = "rust-toolchain.toml"
-NOT_CHECKED = ("vendor", "experiments")
 CAP_BYTES = 8 << 20
 # What a manifest of Kexat may hold. A replaced package, another workspace and every key that Cargo may add later are not here.
 MANIFEST_KEYS = {"package", "workspace", "features", "lints", "profile", "dependencies", "dev-dependencies", "build-dependencies", "target", "lib", "bin", "test", "bench", "example"}
@@ -48,7 +47,6 @@ ROOT_KEYS = {"workspace", "profile"}
 WORKSPACE_KEYS = {"members", "default-members", "exclude", "resolver", "package", "dependencies", "lints"}
 PACKAGE_KEYS = {"name", "version", "edition", "rust-version", "publish", "license", "description", "repository", "build", "default-run", "autolib", "autobins", "autotests", "autobenches", "autoexamples", "metadata"}
 WAITING_TIME = {"registry": {"global-min-publish-age": "21 days"}}
-VENDORED = {"source": {"crates-io": {"replace-with": "vendored-sources"}, "vendored-sources": {"directory": "vendor"}}}
 PROFILES = ("minimal", "default", "complete")
 PLAIN_NAME = re.compile(r"[a-z0-9_-]+")
 # The versions and checksums that ADR 0013 records in item 1 of its amendment on the SQLCipher pin.
@@ -125,7 +123,7 @@ def lock_packages(root, name):
 
 
 def read_lists(root):
-    """Return {heading: {(name, version): the other cells of the row, by column}} and a line for the first fault. A reader sees the page and not the file, so the file has one exact form, in which the rows that a reader sees are the rows that count: the title, one paragraph and the lists, each a heading and its table. A package stands in it once; names that differ only in letter case, `-` and `_` count as one."""
+    """Return {heading: {(name, version): the other cells of the row, by column}} and a line for the first fault. A reader sees the page and not the file, so the file has one exact form, in which the rows that a reader sees are the rows that count: the title, one paragraph and the lists, each a heading and its table. A version of a package stands in it once; names that differ only in letter case, `-` and `_` count as one."""
     text, at, lists, seen = read(root, LISTS), 0, {heading: {} for heading in LISTED}, set()
     steps = [(None, "# Packages from outside\n\n"), (None, f"{TEXT}\n")]
     for heading, columns in LISTED.items():
@@ -164,10 +162,10 @@ def own_packages(root, tracked):
 
 
 def check_names(root, tracked, manifests):
-    """Yield a line for each file with a name that is not allowed at its place, and for each link, because the folder behind a link has other names here than for Cargo. Settings files, toolchain files, manifests and lockfiles exist only where they are known, and nothing is in the output folder of Cargo. Letter case makes no difference, because macOS makes none."""
+    """Yield a line for each file with a name that is not allowed at its place, and for each link, because the folder behind a link has other names here than for Cargo. Settings files, toolchain files, manifests and lockfiles exist only where they are known, and nothing is in the output folder of Cargo or in `vendor/`, the folder for copies of outside packages, which the repository does not hold (ADR 0044, amendment on fetched packages). Letter case makes no difference, because macOS makes none."""
     for name in tracked:
         *folders, last = name.lower().split("/")
-        if folders and name.split("/")[0] in NOT_CHECKED:
+        if name.startswith("experiments/"):
             continue
         if (root / name).is_symlink() or not (root / name).is_file():
             yield f"{name}: it is no regular file"
@@ -175,7 +173,8 @@ def check_names(root, tracked, manifests):
         toolchain = last in ("rust-toolchain", "rust-toolchain.toml") and name != TOOLCHAIN
         # Cargo takes what it finds in its output folder for its own finished work and does not compare it again.
         built = re.match(r"(fuzz/)?target(/|$)", name.lower())
-        if settings or toolchain or built or (last == "cargo.toml" and name not in manifests) or (last == "cargo.lock" and name not in ("Cargo.lock", "fuzz/Cargo.lock")):
+        copied = re.match(r"vendor(/|$)", name.lower())
+        if settings or toolchain or built or copied or (last == "cargo.toml" and name not in manifests) or (last == "cargo.lock" and name not in ("Cargo.lock", "fuzz/Cargo.lock")):
             yield f"{name}: no such file is allowed here"
 
 
@@ -242,15 +241,6 @@ def check_manifest(root, name, own):
             yield f"{name}: it takes code from {path}, outside its own folder"
 
 
-def check_licences(root, rows, locked):
-    """Yield a line for each package of a lockfile whose copy in vendor/ does not declare the licence that its row records. A row that no lockfile lists yet has no copy."""
-    for (name, version), row in rows.items():
-        if (name, version) in locked:
-            copies = [part(toml(root, path), "package", dict, path) for path in (f"vendor/{name}/Cargo.toml", f"vendor/{name}-{version}/Cargo.toml") if (root / path).is_file()]
-            if [copy.get("license") for copy in copies if copy.get("version") == version] != [row["Declared licence"]]:
-                yield f"{name} {version}: its copy in vendor/ does not declare the licence of {LISTS}"
-
-
 def check_build(root, tree):
     """Return one line for each package in the output of `cargo tree` that is on the list of packages that are never built (ADR 0013, item 6), that has no row under "Product", or whose features are not exactly those of its row (ADR 0045, amendment of 2026-12-30 on admission in groups, item 1), and for each SQLCipher package of a lockfile that is neither the recorded one nor on the first list (item 5). An empty or unknown output decides nothing. A fault in the lists is returned alone, before the output is read."""
     lists, bad = read_lists(root)
@@ -307,8 +297,8 @@ def check(root, tracked):
     if TESTS_ONLY in own:
         folder = f"{own[TESTS_ONLY]}/"
         found += [f"{name}: {TESTS_ONLY} has only its manifest, its library file and its one test" for name in tracked if name.startswith(folder) and not TESTS_ONLY_FILE.fullmatch(name.removeprefix(folder))]
-    if toml(root, SETTINGS) not in (WAITING_TIME, WAITING_TIME | VENDORED):
-        found.append(f"{SETTINGS}: it holds more or less than the waiting time and the source replacement of ADR 0013")
+    if toml(root, SETTINGS) != WAITING_TIME:
+        found.append(f"{SETTINGS}: it holds more or less than the waiting time")
     toolchain = toml(root, TOOLCHAIN)
     table = part(toolchain, "toolchain", dict, TOOLCHAIN)
     names = [table.get(key, []) for key in ("components", "targets")]
@@ -318,16 +308,13 @@ def check(root, tracked):
     locks = {"Cargo.lock": product | never}
     if {"fuzz/Cargo.toml", "fuzz/Cargo.lock"} & set(tracked):
         locks["fuzz/Cargo.lock"] = product | never | test_only
-    locked, outside = set(), {name for name, _ in product | never | test_only}
+    outside = {name for name, _ in product | never | test_only}
     for name, allowed in locks.items():
         listed = lock_packages(root, name)
-        locked |= {(package.get("name"), package.get("version")) for package in listed}
         outside |= {package.get("name") for package in listed if "source" in package}
         # Without a source, Cargo.lock names only members of the root workspace, and the fuzz package is none.
         found += check_lockfile(name, listed, {package for package, folder in own.items() if folder != "fuzz" or name != "Cargo.lock"}, allowed)
-    found += [f"{name}: a package of Kexat has the name of a package from outside" for name in sorted(outside & own.keys())]
-    found += check_licences(root, product | never | test_only, locked)
-    return found
+    return found + [f"{name}: a package of Kexat has the name of a package from outside" for name in sorted(outside & own.keys())]
 
 
 def main():

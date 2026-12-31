@@ -217,7 +217,7 @@ PACKAGES_JOB = """\
         run: |
           if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
           mkdir "$RUNNER_TEMP/scripts"
-          for name in check_allowlist.py log_text.py start_cargo.sh; do
+          for name in check_allowlist.py check_fetched.py log_text.py start_cargo.sh; do
             from=$BASE
             git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
             echo "Taking $name as the commit $from has it."
@@ -226,9 +226,8 @@ PACKAGES_JOB = """\
       - name: Refuse paths that macOS reads as another file, and licence exceptions outside deny.toml
         run: |
           none() { status=0; grep "$@" || status=$?; test "$status" -eq 1; } # An error of grep is no pass.
-          git ls-files > "$RUNNER_TEMP/all"
-          none -iE '(^"?|/)\\.?deny\\.exceptions\\.toml"?$' "$RUNNER_TEMP/all"
-          git ls-files -- ':!vendor/' > "$RUNNER_TEMP/paths"
+          git ls-files > "$RUNNER_TEMP/paths"
+          none -iE '(^"?|/)\\.?deny\\.exceptions\\.toml"?$' "$RUNNER_TEMP/paths"
           none '^"' "$RUNNER_TEMP/paths"
           awk -F/ '{ path = ""; for (i = 1; i <= NF; i++) { path = path "/" $i; print path } }' "$RUNNER_TEMP/paths" | sort -u | tr '[:upper:]' '[:lower:]' | sort | uniq -d > "$RUNNER_TEMP/twice"
           cat "$RUNNER_TEMP/twice"
@@ -325,7 +324,7 @@ RUST_JOB = """\
         run: |
           if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
           mkdir "$RUNNER_TEMP/scripts"
-          for name in check_allowlist.py log_text.py start_cargo.sh; do
+          for name in check_allowlist.py check_fetched.py log_text.py start_cargo.sh; do
             from=$BASE
             git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
             echo "Taking $name as the commit $from has it."
@@ -333,17 +332,19 @@ RUST_JOB = """\
           done
       - name: Install the pinned toolchain
         run: rustup toolchain install --profile minimal --no-self-update
-      - name: Compare vendor/ with the published packages
+      - name: Fetch the packages, before anything compiles
         run: |
-          published=$RUNNER_TEMP/published
-          if [ -e fuzz/Cargo.toml ]; then set -- --sync fuzz/Cargo.toml; fi
-          KEXAT_CARGO_HOME=published CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo vendor --locked "$@" "$published/vendor" > "$published.log"
-          if [ ! -e vendor ] && [ ! -e "$published/vendor" ]; then exit 0; fi # No package comes from outside.
-          diff -r --no-dereference "$published/vendor" vendor
-          for crate in "$published"/registry/cache/*/*.crate; do
-            tar -tzf "$crate" > "$published.list"
-            status=0; grep -E '^[^/]+/.+/\\.cargo-ok$' "$published.list" || status=$?
-            test "$status" -eq 1
+          mkdir "$RUNNER_TEMP/cargo-home" # Cargo does not check again what is already there.
+          for manifest in Cargo.toml fuzz/Cargo.toml; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$manifest"
+          done
+      - name: Check the fetched packages
+        run: |
+          python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" "$RUNNER_TEMP"/cargo-home/registry/src/*
+          for manifest in Cargo.toml fuzz/Cargo.toml; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$manifest" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph
           done
       - name: Refuse a package or a feature that is not admitted
         run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --workspace --locked --prefix none --format "{p} [{f}]" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build
@@ -909,45 +910,12 @@ class HarnessTest(unittest.TestCase):
         # macOS reads `.Cargo/Config` as `.cargo/config`, a second settings file of Cargo.
         self.assertEqual([str(path.relative_to(root)) for folder in root.iterdir() if folder.name.lower() == ".cargo" for path in folder.iterdir()], [".cargo/config.toml"])
 
-    def test_the_comparison_passes_only_the_published_files(self):
-        """The step passes without any outside package and with an equal copy in vendor/, and fails on a difference, on one side alone, on a package with a hidden `.cargo-ok` file or one that is damaged, and when the download holds no package file."""
-        step = HARNESS.read_text(encoding="utf-8").split("      - name: Compare vendor/ with the published packages\n        run: |\n")[1].split("      - name:")[0]
-        # This function stands in for the script that starts `cargo vendor`, which makes no folder when no package comes from outside.
-        script = 'bash() { if [ -e fake ]; then cp -r fake "$published"; fi; }\n' + textwrap.dedent(step)
-        cases = (
-            ("no package", None, None, "src/a.rs", b"", 0),
-            ("equal", "1", "1", "src/a.rs", b"", 0),
-            ("different", "1", "2", "src/a.rs", b"", 1),
-            ("no vendor/", "1", None, "src/a.rs", b"", 1),
-            ("vendor/ alone", None, "1", "src/a.rs", b"", 1),
-            ("the file of Cargo itself", "1", "1", ".cargo-ok", b"", 0),
-            ("a hidden file", "1", "1", "sub/.cargo-ok", b"", 1),
-            ("a damaged package", "1", "1", "src/a.rs", b"garbage", 1),
-            ("no package file", "1", "1", None, b"", 1),
-        )
-        for name, published, vendored, packed, damage, code in cases:
-            with self.subTest(name), tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as temp:
-                files = {"Cargo.lock": 'source="spelled without spaces"'}
-                files |= {"p-1.0.0/" + packed: ""} if packed else {}
-                files |= {"fake/vendor/p/a.rs": published} if published else {}
-                files |= {"vendor/p/a.rs": vendored} if vendored else {}
-                for path, content in files.items():
-                    Path(folder, path).parent.mkdir(parents=True, exist_ok=True)
-                    Path(folder, path).write_text(content, encoding="utf-8")
-                if published and packed:
-                    crate = Path(folder, "fake/registry/cache/index/p.crate")
-                    crate.parent.mkdir(parents=True)
-                    subprocess.run(["tar", "-C", folder, "-czf", str(crate), "p-1.0.0"], check=True)
-                    crate.write_bytes(crate.read_bytes() + damage)
-                result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], cwd=folder, env=ENV | {"RUNNER_TEMP": temp}, capture_output=True, timeout=60)
-                self.assertEqual(result.returncode != 0, code != 0, result.stderr)
-
     def test_the_jobs_with_cargo_take_their_scripts_from_the_base_commit(self):
-        """A pull request that changes one of the three scripts is judged by the one it found. Only a file that the base commit lacks comes from the head commit."""
+        """A pull request that changes one of the scripts is judged by the one it found. Only a file that the base commit lacks comes from the head commit."""
         title = "      - name: Take the scripts of this job as the base commit has them\n"
         steps = [part.split("        run: |\n")[1].split("      - name:")[0] for part in HARNESS.read_text(encoding="utf-8").split(title)[1:]]
         self.assertEqual((len(steps), len(set(steps))), (2, 1))
-        names = ("check_allowlist.py", "log_text.py", "start_cargo.sh")
+        names = ("check_allowlist.py", "check_fetched.py", "log_text.py", "start_cargo.sh")
         for missing in (None, *names):
             with self.subTest(missing=missing), tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as temp:
                 repo = Repo(Path(root))
@@ -993,15 +961,13 @@ class HarnessTest(unittest.TestCase):
         job = HARNESS.read_text(encoding="utf-8").split("\n  packages:\n")[1]
         run = textwrap.dedent(re.search(r"(?m)^      - name: Refuse paths .*\n        run: \|\n((?:          .*\n)+)", job)[1])
         cases = (
-            ({"Cargo.lock": "", "a/b.rs": "", "a/c.rs": "", "vendor/x/B": "", "vendor/x/b": ""}, 0),
+            ({"Cargo.lock": "", "a/b.rs": "", "a/c.rs": ""}, 0),
             ({"Cargo.lock": "", "cargo.lock": ""}, 1),
             ({"a/b.rs": "", "A/c.rs": ""}, 1),
             ({"a/\u00e9.rs": ""}, 1),
             ({"deny.exceptions.toml": ""}, 1),
             ({"crates/x/.Deny.Exceptions.toml": ""}, 1),
-            ({"vendor/x/deny.exceptions.toml": ""}, 1),
-            ({"vendor/\u00e9/deny.exceptions.toml": ""}, 1),
-            ({"vendor/\u00e9/a.rs": "", "a.rs": ""}, 0),
+            ({"a/\u00e9/deny.exceptions.toml": ""}, 1),
         )
         for files, code in cases:
             with self.subTest(files=list(files)), tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as temp:
@@ -1314,7 +1280,7 @@ class SharedModuleImportTest(unittest.TestCase):
             if not path.name.startswith("test_") and re.search(r"(?m)^from log_text import ", path.read_text(encoding="utf-8"))
         ]
         self.assertTrue(scripts)
-        probe = "import runpy, sys\nrunpy.run_path(sys.argv[1])\nprint(sys.path.index(sys.argv[2]) == len(sys.path) - 1)\n"
+        probe = "import runpy, sys\nstandard = len(sys.path)\nrunpy.run_path(sys.argv[1])\nprint(sys.path.index(sys.argv[2]) >= standard)\n"
         for script in scripts:
             with self.subTest(script.name):
                 result = subprocess.run(
@@ -1325,14 +1291,15 @@ class SharedModuleImportTest(unittest.TestCase):
 
 class OldestPythonTest(unittest.TestCase):
     def later_syntax(self, source):
-        """Return what Python 3.11, the PYTHON_MIN of the harness, cannot read in a script: inside the braces of an f-string, the quote of that string, a backslash and a comment. A Python before 3.12 has no token for an f-string, and refuses such a script when it reads it."""
+        """Return what Python 3.11, the PYTHON_MIN of the harness, cannot read in a script: inside the braces of an f-string, the quote of that string, a backslash, a comment and, when the quote is one character, a line break. In an f-string inside another one this holds for its text too, and for the quotes of both. A Python before 3.12 has no token for an f-string, and refuses such a script when it reads it."""
         ast.parse(source, feature_version=(3, 11))
         quotes, found = [], []
         for token in tokenize.generate_tokens(io.StringIO(source).readline):
             kind, text = tokenize.tok_name[token.type], token.string
             if kind == "FSTRING_END":
                 quotes.pop()
-            elif quotes and kind != "FSTRING_MIDDLE" and (quotes[-1] in text or "\\" in text or kind == "COMMENT"):
+            around = quotes[:-1] if kind == "FSTRING_MIDDLE" else quotes # The text of an f-string is outside its own braces.
+            if around and (any(quote in text or ("\n" in text and len(quote) == 1) for quote in around) or "\\" in text or kind == "COMMENT"):
                 found.append((token.start[0], text))
             if kind == "FSTRING_START":
                 quotes.append(text.lstrip("rRfF"))
@@ -1344,7 +1311,7 @@ class OldestPythonTest(unittest.TestCase):
                 self.assertEqual(self.later_syntax(script.read_text(encoding="utf-8")), [])
 
     def test_later_syntax_is_found(self):
-        for source in ('f"{x["y"]}"\n', 'f"{f"{x}"}"\n', "f'{x['y']}'\n", 'f"{chr(10).join(x) + \'\\n\'}"\n', 'f"""{\nx  # y\n}"""\n'):
+        for source in ('f"{x["y"]}"\n', 'f"{f"{x}"}"\n', "f'{x['y']}'\n", 'f"{chr(10).join(x) + \'\\n\'}"\n', 'f"""{\nx  # y\n}"""\n', 'f"{f\'"{x}\'}"\n', 'f"{f\'\\n{x}\'}"\n', 'f"{\nx}"\n', 'f"{f\'\'\'\n{x}\'\'\'}"\n'):
             with self.subTest(source):
                 try:
                     found = self.later_syntax(source)

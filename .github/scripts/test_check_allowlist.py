@@ -43,12 +43,10 @@ GOOD = {
     "fuzz/Cargo.toml": '[workspace]\n[package]\nname = "kexat-fuzz"\n[dependencies]\nkexat-types = { path = "../crates/kexat-types" }\n',
     "fuzz/Cargo.lock": "version = 4\n" + OWN + '[[package]]\nname = "kexat-fuzz"\nversion = "0.0.0"\n' + package("libfuzzer-sys", "0.4.10") + package("zeroize", "1.8.1"),
     "rust-toolchain.toml": '[toolchain]\nchannel = "1.100.1"\ncomponents = ["clippy"]\n',
-    ".cargo/config.toml": WAIT + VENDOR,
+    ".cargo/config.toml": WAIT,
     "third_party/ALLOWLIST.md": lists({"Product": [("zeroize", "1.8.1", SUM)], "Never built": [("wasm-x", "0.1.0", SUM)], "Test only (fuzz)": [("libfuzzer-sys", "0.4.10", SUM)]}),
     "experiments/x/Cargo.toml": "[workspace]\n[patch.crates-io]\n",
     "experiments/x/.cargo/config.toml": "[net]\n",
-    "vendor/y/rust-toolchain": "nightly",
-    **{f"vendor/{name}/Cargo.toml": f'[package]\nname = "{name}"\nversion = "{version}"\nlicense = "MIT"\n' for name, version in (("wasm-x", "0.1.0"), ("zeroize", "1.8.1"), ("libfuzzer-sys", "0.4.10"))},
 }
 
 
@@ -119,16 +117,15 @@ class Allowlist(unittest.TestCase):
 
     def test_settings_and_toolchain_files(self):
         self.assertRaises(ca.CheckError, self.problems, {".cargo/config.toml": None})
-        for text in ("", VENDOR):
+        for text in ("", VENDOR, WAIT + VENDOR):
             self.red(".cargo/config.toml", {".cargo/config.toml": text})
-        for name in ("target/debug/a", "Target/a", "target/release/deps/liba.rlib", "fuzz/target/a", "fuzz/Target/debug/a", "target"):
+        for name in ("target/debug/a", "Target/a", "target/release/deps/liba.rlib", "fuzz/target/a", "fuzz/Target/debug/a", "target", "vendor/x/src/lib.rs", "Vendor/a", "vendor"):
             self.red(f"{name}: no such file is allowed here", {name: ""})
         self.assertEqual(self.problems({"crates/kexat-types/src/target/a.rs": "", "targets.md": ""}), [])
         for name in ("crates/vendor/.cargo/config.toml", "crates/experiments/rust-toolchain", "fuzz/vendor/Cargo.toml", "crates/Cargo.lock", "fuzz/.CARGO/config.toml", ".cargo/config", ".Cargo/Config.toml", "crates/.cargo/CONFIG", "fuzz/rust-toolchain.toml", "rust-toolchain", "crates/Rust-Toolchain"):
             self.red(name, {name: ""})
         for more in ('[build]\nrustc-wrapper = "x"\n', '[env]\nA = "1"\n', "include = 'x.toml'\n" + WAIT, "paths = ['x']\n" + WAIT, '[source.other]\ndirectory = "x"\n', '[registry]\nglobal-min-publish-age = "0 days"\n'):
             self.red(".cargo/config.toml", {".cargo/config.toml": more if "registry" in more else WAIT + more})
-        self.red(".cargo/config.toml", {".cargo/config.toml": WAIT + VENDOR.replace('"vendor"', '"other"')})
         for text in ('[toolchain]\nchannel = "1.100"\n', '[toolchain]\nchannel = "1.100.1-x"\n', '[toolchain]\nchannel = "x1.100.1"\n', '[toolchain]\nchannel = "1.100.1"\nother = "x"\n', '[toolchain]\npath = "x"\n', '[toolchain]\nchannel = "stable"\n', '[toolchain]\nchannel = "1.100.1"\npath = "x"\n', '[toolchain]\nchannel = "1.100.1"\n[other]\n'):
             self.red("rust-toolchain.toml", {"rust-toolchain.toml": text})
         start = '[toolchain]\nchannel = "1.100.1"\n'
@@ -147,7 +144,7 @@ class Allowlist(unittest.TestCase):
         self.red("crates/other: it is no regular file", {}, [("crates/other", None)])
         self.red(".cargo: it is no regular file", {".cargo/config.toml": None}, [(".cargo", "experiments/x/.cargo")])
         self.red("docs: it is no regular file", {}, [("docs", "third_party")])
-        self.red("vendor: it is no regular file", {name: None for name in GOOD if name.startswith("vendor/")}, [("vendor", "experiments")])
+        self.red("vendor: it is no regular file", {}, [("vendor", "experiments")])
         self.assertEqual(self.problems({}, [("experiments/link", "x")]), [])
 
     def test_manifests(self):
@@ -320,22 +317,9 @@ class Allowlist(unittest.TestCase):
         for source in ("git+https://example.org/x#1", "registry+https://example.org/index", CRATES + "/", "sparse+https://index.crates.io/"):
             self.red("zeroize 1.8.1", {"Cargo.lock": lock.replace(CRATES, source, 1)})
 
-    def test_licences(self):
-        self.red("zeroize 1.8.1", {"vendor/zeroize/Cargo.toml": GOOD["vendor/zeroize/Cargo.toml"].replace("MIT", "GPL-3.0-only")})
-        only_test = "vendor/libfuzzer-sys/Cargo.toml"
-        self.red("libfuzzer-sys 0.4.10: its copy", {only_test: GOOD[only_test].replace("MIT", "GPL-3.0-only")})
-        self.red("libfuzzer-sys 0.4.10: its copy", {only_test: None})
-        name = "vendor/wasm-x/Cargo.toml"
-        self.red("wasm-x 0.1.0", {name: GOOD[name].replace("MIT", "GPL-3.0-only")})
-        self.red("wasm-x 0.1.0", {name: GOOD[name].replace('license = "MIT"\n', "")})
-        self.red("wasm-x 0.1.0", {name: GOOD[name].replace("0.1.0", "0.2.0")})
-        self.red("wasm-x 0.1.0", {name: None})
-        self.assertEqual(self.problems({name: None, "vendor/wasm-x-0.1.0/Cargo.toml": GOOD[name]}), [])
-
     def test_the_lists_come_before_the_lockfile(self):
         without = GOOD["Cargo.lock"].replace(package("wasm-x", "0.1.0"), "")
-        self.assertEqual(self.problems({"Cargo.lock": without, "vendor/wasm-x/Cargo.toml": None}), [])
-        self.red("wasm-x 0.1.0", {"Cargo.lock": without, "fuzz/Cargo.lock": GOOD["fuzz/Cargo.lock"] + package("wasm-x", "0.1.0"), "vendor/wasm-x/Cargo.toml": None})
+        self.assertEqual(self.problems({"Cargo.lock": without}), [])
 
     def test_a_file_that_cannot_be_read_stops_the_check(self):
         for name in ("Cargo.lock", "third_party/ALLOWLIST.md"):
@@ -359,7 +343,6 @@ class Allowlist(unittest.TestCase):
             member: ("package = 1", "[package]\nname = 1", *(GOOD[member] + text for text in ("[target]\nx = 1", "[target.x]\ndependencies = 1", "[dependencies.a]\npath = 1", "[lib]\npath = 1", "[[lib]]", "[bin]", "[[bin]]\npath = 1"))),
             "Cargo.lock": ("package = 1", "package = [1]", *(f"[[package]]\n{key} = []" for key in ("name", "version", "source", "checksum"))),
             "rust-toolchain.toml": ("toolchain = 1",),
-            "vendor/zeroize/Cargo.toml": ("package = 1",),
         }
         for name, texts in cases.items():
             for text in texts:
@@ -387,21 +370,6 @@ class Allowlist(unittest.TestCase):
             self.assertEqual(self.run_script(folder), (1, '::error::"Cargo.lock: syn 2.0.1 is on no list with this source and checksum"\n'))
             Path(folder, "Cargo.toml").write_text("workspace = 1")
             self.assertEqual(self.run_script(folder), (2, '::error::"Cargo.toml: workspace holds a value of the wrong kind"\n'))
-
-    def test_licences_of_packages_that_few_builds_bring_in(self):
-        base = GOOD["crates/kexat-types/Cargo.toml"]
-        for section in ("dev-dependencies", "target.'cfg(fuzzing)'.dependencies"):
-            files = {
-                "crates/kexat-types/Cargo.toml": base + f'[{section}]\nrare = "=0.2.0"\n',
-                "Cargo.lock": GOOD["Cargo.lock"] + package("rare", "0.2.0"),
-                "vendor/rare/Cargo.toml": '[package]\nname = "rare"\nversion = "0.2.0"\nlicense = "MIT"\n',
-            }
-            files["third_party/ALLOWLIST.md"] = GOOD["third_party/ALLOWLIST.md"].replace("| `zeroize` | 1.8.1 |", f"| `rare` | 0.2.0 | `{SUM}` | no | x | MIT | none |\n| `zeroize` | 1.8.1 |")
-            allowed = {"crates/kexat-types": {"dependencies": {"rare"}, "dev-dependencies": {"rare"}}}
-            with self.subTest(section), mock.patch.dict(ca.MAY_NAME, allowed):
-                self.assertEqual(self.problems(files), [])
-                self.red("rare 0.2.0: its copy in vendor/", files | {"vendor/rare/Cargo.toml": files["vendor/rare/Cargo.toml"].replace("MIT", "GPL-3.0-only")})
-                self.red("rare 0.2.0: its copy in vendor/", files | {"vendor/rare/Cargo.toml": None})
 
     def build(self, tree, changes=None):
         with tempfile.TemporaryDirectory() as folder:
@@ -554,7 +522,7 @@ class Allowlist(unittest.TestCase):
             with self.subTest(character):
                 changed = {name: GOOD[name].replace("| no | x |", f"| no | x{character}x |", 1)}
                 self.assertEqual(not self.problems(changed), character.isalnum() or character in " .,:;()/\"'`+_-")
-        nothing_to_see = ("", " ", "&nbsp;", "&#8203;", "[](x)", "![](x)", "[x]: y", "_", "``", "` `", ".", "-", "x | x", "x\\", "x &amp; x", "x [y](z)", "x <b>")
+        nothing_to_see = ("", " ", "&nbsp;", "&#8203;", "[](x)", "![](x)", "[x]: y", "_", "``", "` `", ".", "-", "x | x", "x\\", "x &amp; x", "x [y](z)", "x <b>", "x https://a.b", "x ftp://a.b", "x www.a.b", "x WWW.a.b", "x _y_", "x __y__", "x (_y_)")
         for heading, columns in ca.LISTED.items():
             before, _, after = GOOD[name].partition(f"## {heading}\n")
             for place, column in enumerate(columns):
