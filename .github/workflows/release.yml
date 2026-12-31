@@ -78,7 +78,8 @@ jobs:
           name=kexat-$TAG-aarch64-apple-darwin
           mkdir "$RUNNER_TEMP/$name" "$RUNNER_TEMP/packed"
           cp "$RUNNER_TEMP/programs/kexat" "$RUNNER_TEMP/programs/kexatd" "$RUNNER_TEMP/$name/"
-          cp .github/release-notes.md "$RUNNER_TEMP/$name/README.txt"
+          cp LICENSE "$RUNNER_TEMP/$name/LICENSE.txt"
+          { cat .github/release-notes.md; printf '\nKexat is free software under the GNU Affero General Public License, version 3 only (LICENSE.txt). The source of exactly this build: https://github.com/%s/tree/%s\n' "$GITHUB_REPOSITORY" "$(git rev-parse HEAD)"; } > "$RUNNER_TEMP/$name/README.txt"
           for program in kexat kexatd; do
             codesign --force --sign - --options runtime "$RUNNER_TEMP/$name/$program"
             codesign --verify --strict --verbose=2 "$RUNNER_TEMP/$name/$program"
