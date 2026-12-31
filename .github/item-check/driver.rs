@@ -17,6 +17,7 @@ use rustc_hir::intravisit::{self, Visitor as HirVisitor};
 use rustc_interface::interface::{Compiler, Config};
 use rustc_middle::hir::nested_filter;
 use rustc_middle::thir::{self, ExprKind, visit::Visitor as ThirVisitor};
+use rustc_middle::ty::print::PrintTraitRefExt as _;
 use rustc_middle::ty::{self, Ty, TyCtxt, TypeSuperVisitable, TypeVisitable, TypeVisitor};
 use rustc_span::ExpnKind;
 use rustc_span::hygiene::LocalExpnId;
@@ -176,11 +177,16 @@ struct Search<'a, 'tcx> {
 impl<'tcx> TypeVisitor<TyCtxt<'tcx>> for Search<'_, 'tcx> {
     fn visit_ty(&mut self, ty: Ty<'tcx>) {
         let tcx = self.uses.tcx;
-        let id = match *ty.kind() {
+        let id: Option<DefId> = match *ty.kind() {
             ty::Adt(adt, _) => Some(adt.did()),
             ty::FnDef(id, _) | ty::Foreign(id) => Some(id),
             ty::Alias(_, alias) => {
-                let id = alias.kind.def_id();
+                let id = match alias.kind {
+                    ty::AliasTyKind::Projection { def_id } => def_id.into(),
+                    ty::AliasTyKind::Inherent { def_id } => def_id.into(),
+                    ty::AliasTyKind::Opaque { def_id } => def_id.into(),
+                    ty::AliasTyKind::Free { def_id } => def_id.into(),
+                };
                 // `impl Trait` hides a type: look at what stands behind it.
                 if matches!(alias.kind, ty::AliasTyKind::Opaque { .. }) && !self.opened.contains(&id) {
                     self.opened.push(id);
