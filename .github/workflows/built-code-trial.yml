@@ -47,12 +47,12 @@ jobs:
           start cargo metadata --locked --all-features --format-version 1 | python3 -I .github/scripts/check_fetched.py graph "$RUNNER_TEMP"/cargo-home/registry/src/*
           start cargo tree --workspace --locked --prefix none --format "{p} [{f}]" | python3 -I .github/scripts/check_allowlist.py build
           start cargo tree --package kexat-crypto --edges no-dev --locked --prefix none --format "{p} [{f}]" | python3 -I .github/scripts/check_allowlist.py build
-      # The text and the object file come from the same optimized module. With this option rustc builds each package as one unit, so the release build needs the same option or `codegen-units = 1`. A library is not linked, so this runs on Linux too.
+      # The text and the object file come from the same optimized module. With this option rustc builds each package as one unit, so the release build needs `codegen-units = 1`. A shipped program stops at a panic (ADR 0055). A library is not linked, so this runs on Linux too.
       - name: Build, and let rustc write the machine code as text
         env:
           CARGO_NET_OFFLINE: true
         run: |
-          bash .github/scripts/start_cargo.sh cargo build --verbose --release --locked --package kexat-crypto --lib --target aarch64-apple-darwin --config 'build.rustflags=["--emit=asm"]' 2>&1 | grep -v '^ *Compiling' | cut -c1-1800
+          bash .github/scripts/start_cargo.sh cargo build --verbose --release --locked --package kexat-crypto --lib --target aarch64-apple-darwin --config 'build.rustflags=["--emit=asm"]' --config 'profile.release.panic="abort"' --config 'profile.release.codegen-units=1' 2>&1 | grep -v '^ *Compiling' | cut -c1-1800
           find target/aarch64-apple-darwin/release -name '*.s' -size +0
       - name: Read it
         run: python3 -I .github/built-code/check_built_code.py crates/kexat-crypto/src/stack.rs target/aarch64-apple-darwin/release/build/*/*/out/*.s
