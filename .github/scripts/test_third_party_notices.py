@@ -63,6 +63,13 @@ class Notices(unittest.TestCase):
         self.assertEqual(result.stdout.count("text of unrelated"), 1)
         self.assertEqual(result.stdout.count("text of normal"), 1)
 
+    def test_names_sqlite_beside_the_licences_of_its_package(self):
+        self.assertNotIn("SQLite", self.run_script("program").stdout)
+        self.package("sqlcipher-src", files={"LICENSE-sqlcipher": "text of SQLCipher"})
+        self.package("database", source=None, needs={"sqlcipher-src": ["build"]})
+        self.metadata["workspace_members"].append("database")
+        self.assertRegex(self.run_script("database").stdout, "(?s)text of SQLCipher.*public domain: SQLite ")
+
     def test_refuses_a_package_without_a_licence_file(self):
         (self.root / "deep" / "COPYING").unlink()
         result = self.run_script("program")

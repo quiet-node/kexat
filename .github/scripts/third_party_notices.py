@@ -15,6 +15,8 @@ import sys
 from pathlib import Path
 
 LICENCE_FILE = re.compile(r"(licen[cs]e|copying|notice|copyright)([-._].*)?", re.IGNORECASE)
+# Code that a package brings and that has no licence file, because nobody holds a copyright on it.
+PUBLIC_DOMAIN = {"sqlcipher-src": "SQLite (https://sqlite.org/copyright.html)"}
 
 
 def outside_packages(metadata: dict, programs: list[str]) -> list[dict]:
@@ -53,6 +55,8 @@ def notice(package: dict) -> str:
     for path in files:
         text = path.read_text(encoding="utf-8").strip()
         parts.append(f"{'-' * 80}\n{path.relative_to(folder)}\n\n{text}\n")
+    if code := PUBLIC_DOMAIN.get(package["name"]):
+        parts.append(f"{'-' * 80}\nIt also holds code in the public domain: {code}\n")
     return "\n".join(parts)
 
 
