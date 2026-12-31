@@ -31,7 +31,7 @@ def stop(error):
 def differs(crate, folder):
     """Return whether the unpacked package is anything but the files of its published file and the marker `.cargo-ok` that Cargo writes into its root folder.
 
-    A reader sees the published file, and the build sees the folder. Cargo leaves out a published `.cargo-ok` without a message, and where the file system ignores letter case, two names that differ in nothing else become one file.
+    A reader sees the published file, and the build sees the folder. Cargo makes no links, so each one counts as a difference. Cargo leaves out a published `.cargo-ok` without a message, and where the file system ignores letter case, two names that differ in nothing else become one file.
     """
     top = folder.parent
     published = {PurePosixPath(folder.name, ".cargo-ok")}
@@ -41,12 +41,13 @@ def differs(crate, folder):
                 if member.isdir():
                     continue
                 path = top / member.name
-                if not member.isfile() or not path.is_file() or path.stat().st_size != member.size or path.read_bytes() != archive.extractfile(member).read():
+                if not member.isfile() or path.is_symlink() or not path.is_file() or path.stat().st_size != member.size or path.read_bytes() != archive.extractfile(member).read():
                     return True
                 published.add(PurePosixPath(member.name))
     except (tarfile.TarError, EOFError, zlib.error) as error:
         raise CheckError(f"{crate.name} cannot be read: {error}") from None
-    return {PurePosixPath(Path(at, name).relative_to(top)) for at, _, names in os.walk(folder, onerror=stop) for name in names} != published
+    found = {Path(at, name) for at, folders, names in os.walk(folder, onerror=stop) for name in names + [name for name in folders if Path(at, name).is_symlink()]}
+    return {PurePosixPath(path.relative_to(top)) for path in found} != published
 
 
 def check(root, fetched):
@@ -71,7 +72,9 @@ def check(root, fetched):
 def check_graph(text):
     """Return one line for each outside package that Cargo would build with other dependencies than its own manifest names.
 
-    When a line of the index names a dependency more, one less or another kind, system or name, the node of the package in `cargo metadata` changes with it, but the entry of the package keeps the dependencies of its Cargo.toml; `test_check_fetched.py` makes such lines. No checksum notices them. Versions are not compared, so a package that needs two versions of another one is refused.
+    When a line of the index names a dependency more, one less or another kind, system or name, the node of the package in `cargo metadata` changes with it, but the entry of the package keeps the dependencies and the features of its Cargo.toml; `test_check_fetched.py` makes such lines. No checksum notices them. Versions are not compared, so a package that needs two versions of another one is refused.
+
+    An optional dependency belongs to the node when a feature that is on names it. Cargo puts it there for `name?/feature` too, although this form alone does not build it, so the check cannot tell it from `name/feature`. Which features are on is compared with the lists by `check_allowlist.py`.
     """
     try:
         metadata = json.loads(text)
@@ -84,17 +87,16 @@ def check_graph(text):
                 continue
             library = {packages[dep["pkg"]]["name"]: libraries[dep["pkg"]] for dep in node["deps"]}
             graph = {(dep["name"], packages[dep["pkg"]]["name"], use["kind"], use["target"]) for dep in node["deps"] for use in dep["dep_kinds"]}
-            switched_on = {use[:2] for use in graph}
-            named, needed = set(), set()
-            for dep in package["dependencies"]:
-                if dep["kind"] == "dev":
-                    continue
-                name = (dep["rename"] or library.get(dep["name"], dep["name"])).replace("-", "_")
-                use = (name, dep["name"], dep["kind"], dep["target"])
-                named.add(use)
-                if not dep["optional"] or use[:2] in switched_on:
-                    needed.add(use)
-            if len(library) != len(node["deps"]) or not needed <= graph <= named:
+            features, table = set(node["features"]), package["features"]
+            values = {value for feature in features for value in table.get(feature, [])}
+            others = {value for value in values if value.startswith("dep:") or "/" in value}
+            switched_on = {value.removeprefix("dep:").split("/")[0].removesuffix("?") for value in others}
+            named = {
+                ((dep["rename"] or library.get(dep["name"], dep["name"])).replace("-", "_"), dep["name"], dep["kind"], dep["target"])
+                for dep in package["dependencies"]
+                if dep["kind"] != "dev" and (not dep["optional"] or (dep["rename"] or dep["name"]) in switched_on)
+            }
+            if len(library) != len(node["deps"]) or graph != named or not values - others <= features <= set(table):
                 found.append(f"{package['name']} {package['version']}: Cargo gives this package other dependencies than its own manifest names, or two versions of one package")
     except (KeyError, TypeError, AttributeError) as error:
         raise CheckError(f"the output of cargo metadata has another form than expected: {error!r}") from None

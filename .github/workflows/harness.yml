@@ -690,8 +690,9 @@ jobs:
           tree() { bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --locked --prefix none "$@"; }
           compare() { tree --format "{p} [{f}]" "$@" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build; }
           compare --workspace
-          members=$(tree --workspace --depth 0 --format "{p}")
-          for member in $(cut -d " " -f 1 <<< "$members"); do
+          members=$(tree --workspace --depth 0 --format "{p}" | cut -d " " -f 1)
+          test -n "$members"
+          for member in $members; do
             echo "$member alone, without and with its tests:"
             compare --package "$member" --edges no-dev
             compare --package "$member"

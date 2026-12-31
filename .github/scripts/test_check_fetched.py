@@ -104,6 +104,28 @@ class Fetched(unittest.TestCase):
             with self.subTest(path, kind=kind):
                 self.assertEqual(len(self.run_check(crates={"zeroize-1.8.1.crate": data.getvalue()})), faults)
 
+    def test_a_link_in_the_unpacked_folder(self):
+        """A link to a folder is not followed by the check, but a compiler follows it."""
+        name = "zeroize-1.8.1/Cargo.toml"
+        crate = pack([(name, FETCHED[name])])
+        with tempfile.TemporaryDirectory() as top:
+            Path(top, "package.crate").write_bytes(crate)
+            folder = Path(top, "zeroize-1.8.1")
+            folder.mkdir()
+            (folder / ".cargo-ok").touch()
+            Path(top, "same").write_text(FETCHED[name], encoding="utf-8")
+            file, link = folder / "Cargo.toml", folder / "src"
+            file.write_text(FETCHED[name], encoding="utf-8")
+            self.assertFalse(cf.differs(Path(top, "package.crate"), folder))
+            for target in ("..", "../same", "../nothing"):
+                with self.subTest(target):
+                    link.symlink_to(target)
+                    self.assertTrue(cf.differs(Path(top, "package.crate"), folder))
+                    link.unlink()
+            file.unlink()
+            file.symlink_to("../same")
+            self.assertTrue(cf.differs(Path(top, "package.crate"), folder))
+
     def test_an_unpacked_folder_that_cannot_be_listed_stops_the_check(self):
         """Cargo takes the mode of a folder from the published file, so a package can hide a file from a listing."""
         def hidden(root, folder):
@@ -152,7 +174,7 @@ def index(name, **changes):
 
 
 class Graph(unittest.TestCase):
-    """Cargo itself makes the output here, from made-up packages in a local registry. Each case changes only the index line of `top`, not the package."""
+    """The dependencies that Cargo gives a package, against those of its manifest."""
 
     MANIFEST = """
 [dependencies]
@@ -160,31 +182,33 @@ one = "=1.0.0"
 two = "=1.0.0"
 other = { package = "three-x", version = "=1.0.0" }
 four = { version = "=1.0.0", optional = true }
+seven = { version = "=1.0.0", optional = true }
+eight = { version = "=1.0.0", optional = true }
 [target."cfg(windows)".dependencies]
 five = "=1.0.0"
 [build-dependencies]
 one = "=1.0.0"
+four = "=1.0.0"
+seven = "=1.0.0"
 [dev-dependencies]
 nowhere = "1"
 [features]
-default = ["four"]
+default = ["four", "eight?/std"]
+more = ["dep:eight"]
 """
-    LINE = {"one": index("one"), "one, build": index("one", kind="build"), "two": index("two"), "three": index("other", package="three-x"), "four": index("four", optional=True), "five": index("five", target="cfg(windows)"), "dev": index("nowhere", kind="dev")}
+    FEATURES = {"default": ["four", "eight?/std"], "more": ["dep:eight"]}
+    LINE = {"one": index("one"), "one, build": index("one", kind="build"), "two": index("two"), "three": index("other", package="three-x"), "four": index("four", optional=True), "four, build": index("four", kind="build"), "seven": index("seven", optional=True), "seven, build": index("seven", kind="build"), "eight": index("eight", optional=True), "five": index("five", target="cfg(windows)"), "dev": index("nowhere", kind="dev")}
 
-    def metadata(self, changes):
-        """Return the output of `cargo metadata` for a package that depends on `top`, whose index line has these changes."""
-        names = ("five", "four", "one", "three-x", "top", "two")
+    def metadata(self, changes, features=FEATURES):
+        """Return what Cargo itself says about a package that depends on `top`, a made-up package in a local registry. The index line of `top` has these changes and features, its manifest does not. Cargo writes the lock file here, so that it agrees with the changed line."""
         with tempfile.TemporaryDirectory() as folder:
             kept, own, home = (Path(folder, name) for name in ("kept", "own", "home"))
-            lock = "version = 4\n"
-            for name in names:
-                text = f'[package]\nname = "{name}"\nversion = "1.0.0"\nedition = "2021"\n' + (self.MANIFEST if name == "top" else '[lib]\nname = "odd"\n' if name == "four" else "")
+            for name in ("eight", "five", "four", "one", "seven", "three-x", "top", "two"):
+                text = f'[package]\nname = "{name}"\nversion = "1.0.0"\nedition = "2021"\n' + (self.MANIFEST if name == "top" else "[features]\nstd = []\n") + ('[lib]\nname = "odd"\n' if name == "four" else "")
                 crate = pack([(f"{name}-1.0.0/Cargo.toml", text), (f"{name}-1.0.0/src/lib.rs", "")])
-                line = {"name": name, "vers": "1.0.0", "deps": [], "cksum": hashlib.sha256(crate).hexdigest(), "features": {}, "yanked": False}
-                lock += f'\n[[package]]\nname = "{name}"\nversion = "1.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "{line["cksum"]}"\n'
+                line = {"name": name, "vers": "1.0.0", "deps": [], "cksum": hashlib.sha256(crate).hexdigest(), "features": {"std": []}, "yanked": False}
                 if name == "top":
-                    line |= {"deps": [dep for dep in (self.LINE | changes).values() if dep], "features": {"default": ["four"]}}
-                    lock += "dependencies = [" + "".join(f' "{other}",' for other in names if other != name) + "]\n"
+                    line |= {"deps": [dep for dep in (self.LINE | changes).values() if dep], "features": features}
                 place = kept / "index" / (f"3/{name[0]}" if len(name) == 3 else f"{name[:2]}/{name[2:4]}")
                 place.mkdir(parents=True, exist_ok=True)
                 (place / name).write_text(json.dumps(line) + "\n")
@@ -192,11 +216,10 @@ default = ["four"]
             (own / "src").mkdir(parents=True)
             (own / "src/lib.rs").touch()
             (own / "Cargo.toml").write_text('[package]\nname = "own"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\ntop = "=1.0.0"\n')
-            (own / "Cargo.lock").write_text(lock.replace('\n[[package]]\nname = "three-x"', '\n[[package]]\nname = "own"\nversion = "0.1.0"\ndependencies = [ "top",]\n\n[[package]]\nname = "three-x"'))
             home.mkdir()
             (home / "config.toml").write_text(f'[source.crates-io]\nreplace-with = "kept"\n[source.kept]\nlocal-registry = "{kept}"\n')
             environment = os.environ | {"CARGO_HOME": str(home)}
-            return subprocess.run(["cargo", "metadata", "--locked", "--offline", "--all-features", "--format-version", "1"], cwd=own, env=environment, check=True, capture_output=True, text=True, timeout=120).stdout
+            return subprocess.run(["cargo", "metadata", "--offline", "--all-features", "--format-version", "1"], cwd=own, env=environment, check=True, capture_output=True, text=True, timeout=120).stdout
 
     def test_the_index_agrees_with_the_manifest(self):
         self.assertEqual(cf.check_graph(self.metadata({})), [])
@@ -215,13 +238,25 @@ default = ["four"]
             with self.subTest(title):
                 self.assertEqual([line.split(":")[0] for line in cf.check_graph(self.metadata(changes))], ["top 1.0.0"])
 
+    def test_the_index_switches_an_optional_dependency_on_or_off(self):
+        cases = {
+            "no longer optional": ({"seven": index("seven")}, self.FEATURES),
+            "on through a feature that is on": ({}, self.FEATURES | {"default": ["four", "eight?/std", "dep:seven"]}),
+            "on through a feature that the manifest does not have": ({}, self.FEATURES | {"default": ["four", "eight?/std", "new"], "new": ["dep:seven"]}),
+            "off": ({}, self.FEATURES | {"default": ["eight?/std"]}),
+            "off, in the weak form": ({}, self.FEATURES | {"default": ["four"]}),
+        }
+        for title, (changes, features) in cases.items():
+            with self.subTest(title):
+                self.assertEqual([line.split(":")[0] for line in cf.check_graph(self.metadata(changes, features))], ["top 1.0.0"])
+
     def test_two_versions_of_one_package(self):
         """The check compares names, not versions, so it refuses the package."""
         def package(name, version, dependencies=()):
-            return {"id": f"{name}@{version}", "name": name, "version": version, "source": "registry", "targets": [{"name": name, "kind": ["lib"]}], "dependencies": list(dependencies)}
+            return {"id": f"{name}@{version}", "name": name, "version": version, "source": "registry", "targets": [{"name": name, "kind": ["lib"]}], "dependencies": list(dependencies), "features": {}}
         named = [{"name": "one", "rename": name, "kind": None, "target": None, "optional": False} for name in ("a", "b")]
         deps = [{"name": name, "pkg": key, "dep_kinds": [{"kind": None, "target": None}]} for name, key in (("a", "one@1"), ("b", "one@2"))]
-        output = {"packages": [package("top", "1", named), package("one", "1"), package("one", "2")], "resolve": {"nodes": [{"id": "top@1", "deps": deps}]}}
+        output = {"packages": [package("top", "1", named), package("one", "1"), package("one", "2")], "resolve": {"nodes": [{"id": "top@1", "features": [], "deps": deps}]}}
         self.assertEqual(len(cf.check_graph(json.dumps(output))), 1)
 
     def test_output_of_another_form_stops_the_check(self):

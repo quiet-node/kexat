@@ -352,8 +352,9 @@ RUST_JOB = """\
           tree() { bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --locked --prefix none "$@"; }
           compare() { tree --format "{p} [{f}]" "$@" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build; }
           compare --workspace
-          members=$(tree --workspace --depth 0 --format "{p}")
-          for member in $(cut -d " " -f 1 <<< "$members"); do
+          members=$(tree --workspace --depth 0 --format "{p}" | cut -d " " -f 1)
+          test -n "$members"
+          for member in $members; do
             echo "$member alone, without and with its tests:"
             compare --package "$member" --edges no-dev
             compare --package "$member"
@@ -960,6 +961,21 @@ class HarnessTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 1 if message else 0, result.stdout + result.stderr)
                 self.assertIn(message, result.stdout)
 
+    def test_a_list_of_packages_that_cannot_be_made_stops_the_job(self):
+        """Otherwise the loop would run for no package, and the step would be green."""
+        step = HARNESS.read_text(encoding="utf-8").split("      - name: Refuse a package or a feature that is not admitted\n        run: |\n")[1].split("      - name:")[0]
+        for name, cut, code in (("it works", "echo a", 0), ("it fails", "exit 3", 3), ("it gives nothing", "exit 0", 1)):
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / "scripts").mkdir()
+                (root / "scripts/start_cargo.sh").write_text("echo 'a v1.0.0'\n", encoding="utf-8")
+                (root / "scripts/check_allowlist.py").write_text("import sys\nsys.stdin.read()\n", encoding="utf-8")
+                (root / "cut").write_text(f"#!/bin/sh\ncat > /dev/null\n{cut}\n", encoding="utf-8")
+                (root / "cut").chmod(0o755)
+                env = ENV | {"RUNNER_TEMP": folder, "PATH": f"{folder}:{ENV['PATH']}"}
+                result = subprocess.run(["bash", "-eo", "pipefail", "-c", textwrap.dedent(step)], cwd=root, env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+
     def test_the_comparison_of_features_stops_when_cargo_fails(self):
         """The step starts Cargo six times for two packages. Each start that fails makes the step red, also when it has printed a good graph."""
         step = HARNESS.read_text(encoding="utf-8").split("      - name: Refuse a package or a feature that is not admitted\n        run: |\n")[1].split("      - name:")[0]
@@ -1340,7 +1356,7 @@ class SharedModuleImportTest(unittest.TestCase):
             if not path.name.startswith("test_") and re.search(r"(?m)^from log_text import ", path.read_text(encoding="utf-8"))
         ]
         self.assertTrue(scripts)
-        probe = "import runpy, sys\nstandard = len(sys.path)\nrunpy.run_path(sys.argv[1])\nprint(sys.path.index(sys.argv[2]) >= standard)\n"
+        probe = "import runpy, sys\nstandard = len(sys.path)\nrunpy.run_path(sys.argv[1])\nprint(set(sys.path[standard:]) == {sys.argv[2]})\n"
         for script in scripts:
             with self.subTest(script.name):
                 result = subprocess.run(
