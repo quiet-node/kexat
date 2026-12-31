@@ -67,14 +67,18 @@ title "The signature on this Mac"
 for name in kexat kexatd; do codesign --verify --strict --verbose=2 "$work/plain/kexat-0.0.1/$name" 2>&1; done
 codesign --display --verbose=2 "$work/plain/kexat-0.0.1/kexat" 2>&1 | grep -E '^(Identifier|CodeDirectory|Signature)'
 
-# Copies with a known state, whatever the ways of unpacking did.
-for state in none both second; do cp -R "$work/plain/kexat-0.0.1" "$work/$state"; done
+# Copies with a known state, whatever the ways of unpacking did. macOS remembers a program that it has let through, so each copy is signed under a name
+# of its own and counts as a new program, and the marked ones start first.
+for state in both second none; do
+  cp -R "$work/plain/kexat-0.0.1" "$work/$state"
+  for name in kexat kexatd; do codesign --force --sign - --options runtime --identifier "trial-$state-$name" "$work/$state/$name" 2>/dev/null || exit 1; done
+done
 for file in both/kexat both/kexatd second/kexatd; do xattr -w com.apple.quarantine "$mark" "$work/$file"; done
 
 title "What Gatekeeper says, without a start"
-for state in none both; do echo "$state:"; spctl --assess --type execute --verbose=4 "$work/$state/kexat" 2>&1 | sed 's/^/  | /'; done
+for state in both none; do echo "$state:"; spctl --assess --type execute --verbose=4 "$work/$state/kexat" 2>&1 | sed 's/^/  | /'; done
 
-for state in none second both; do
+for state in both second none; do
   title "Start from a script, mark on: $state"
   limited "$work/$state/kexat"
   title "Start in Terminal, mark on: $state"
@@ -96,6 +100,6 @@ sed 's/^/  | /' "$work/control.answer" 2>/dev/null
 spctl --assess --type execute --verbose=4 "$app" 2>&1 | sed 's/^/  | /'
 
 title "What the system logged"
-log show --last 5m --style compact --predicate 'process == "syspolicyd" AND (eventMessage CONTAINS[c] "kexat" OR eventMessage CONTAINS[c] "control" OR eventMessage CONTAINS[c] "prompt" OR eventMessage CONTAINS[c] "denied")' 2>/dev/null | cut -c1-240 | tail -40
+log show --last 5m --info --style compact --predicate 'process == "syspolicyd"' 2>/dev/null | grep -i -E 'trial|kexat|control|prompt|denied|not allowed|quarantine' | cut -c1-240 | tail -40
 ps -axo comm | grep -E 'CoreServicesUIAgent|Terminal.app|Archive Utility' | sort -u
 exit 0
