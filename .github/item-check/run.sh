@@ -3,7 +3,7 @@
 #
 # Usage, on a GitHub-hosted runner:
 #   run.sh workspace FOLDER    read every library and program of the workspace in the current folder; the packages have been fetched into the folder that CARGO_HOME names
-#   run.sh proof FOLDER        read the test programs under proof/ and require that each is refused or allowed as it says
+#   run.sh proof FOLDER        read the test programs under proof/ and require that each is refused or allowed as it says; the packages of proof/lock.toml have been fetched into the folder that CARGO_HOME names
 # FOLDER is new and gets the reader, the records and the build.
 set -euo pipefail
 mode=$1
@@ -20,13 +20,13 @@ root=$(rustc "+$nightly" --print sysroot)
 
 # Cargo gets these variables and no other, so nothing of the machine changes what is read.
 start_cargo() {
-  env -i PATH="$root/bin:/usr/bin:/bin" HOME="$HOME" CARGO_HOME="$home" CARGO_NET_OFFLINE="$offline" CARGO_TARGET_DIR="$out/target" \
+  env -i PATH="$root/bin:/usr/bin:/bin" HOME="$HOME" CARGO_HOME="$CARGO_HOME" CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$out/target" \
     RUSTC="$root/bin/rustc" RUSTC_WORKSPACE_WRAPPER="$out/driver" ITEM_CHECK_OUT="$out/records" ITEM_CHECK_OWN="${own:-}" "$root/bin/cargo" "$@"
 }
 
 case "$mode" in
   proof)
-    home=$out/cargo-home offline=false own=item_check_proof
+    own=item_check_proof
     # The two files have other names in the repository, where every package is a member of the workspace.
     cp -R "$here/proof" "$out/proof"
     cd "$out/proof"
@@ -36,7 +36,6 @@ case "$mode" in
     python3 -I "$here/check_proof.py" "$here/list.toml" "$out/records" "$here/proof/src"
     ;;
   workspace)
-    home=$CARGO_HOME offline=true
     start_cargo metadata --filter-platform "$target" --format-version 1 --locked > "$out/metadata.json"
     python3 -I "$here/targets.py" "$out"
     own=$(cat "$out/own")

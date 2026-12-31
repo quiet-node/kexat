@@ -29,6 +29,8 @@ CARRIES = (
 )
 LIFETIME = re.compile(r"for<'[^>]*> |'\w+(?!')(, | )?")
 NUMBER = re.compile(r"typenum::uint::UInt<(typenum::uint::UTerm|#[0-9]+), typenum::bit::B([01])>")
+# A library and a program of one package can have the same crate name, so a row names one of the two.
+TARGET = re.compile(r"\w+\.(?:lib|bin)")
 FILE = re.compile(r"(\w+\.(?:lib|bin))(?:-[0-9a-f]+)?\.txt")
 # `update` takes the bytes of an array of any length as those of a slice.
 UPDATE = re.compile(r"(?<= as digest::digest::Digest>::update::<&)\[u8; [^\]]+\](?=>$)")
@@ -65,12 +67,16 @@ def read_list(path):
     for row in rows:
         if set(row) != {"name", "crate", "functions", "items"}:
             raise Unusable(f"a row has other keys than name, crate, functions and items: {row}")
+        if not TARGET.fullmatch(row["crate"]):
+            raise Unusable(f"a row does not say whether its crate is a library or a program: {row['crate']}")
         for item in row["items"]:
             if not any(item.startswith(kind + " ") for kind in KINDS - NEVER):
                 raise Unusable(f"an item does not start with a kind of use that a row can allow: {item}")
     for entry in open_packages:
         if set(entry) != {"package", "crates", "refused", "hands_out"}:
             raise Unusable(f"an open package has other keys than package, crates, refused and hands_out: {entry}")
+        if not all(TARGET.fullmatch(crate) for crate in entry["crates"]):
+            raise Unusable(f"an open package does not say whether its crates are libraries or programs: {entry['crates']}")
     return rows, open_packages
 
 
@@ -91,19 +97,19 @@ def read_records(folder, target):
             yield short(fields[0]), fields[1], short(fields[2]), set(fields[3].split())
 
 
-def allowed(crate, place, kind, item, packages, rows, open_packages):
-    """Says whether the list allows one use."""
+def allowed(target, place, kind, item, packages, rows, open_packages):
+    """Says whether the list allows one use in one target, such as `kexat.bin`."""
     if kind in NEVER:
         return False
     use = f"{kind} {item}"
-    if any(pattern.match(use) for pattern in CARRIES) or use.startswith(f"through {crate}::"):
+    if any(pattern.match(use) for pattern in CARRIES) or use.startswith(f"through {target.partition('.')[0]}::"):
         return True
-    mine = [row for row in rows if row["crate"] == crate]
+    mine = [row for row in rows if row["crate"] == target]
     # An import belongs to no function. What it names has to be in a row of this crate.
     if any((place in row["functions"] or kind == "name" and IMPORT.search(place)) and (use in row["items"] or kind == "name" and item in names(row)) for row in mine):
         return True
     return any(
-        crate in entry["crates"] and not any(re.search(pattern, item) for pattern in entry["refused"]) and packages_besides(entry, item, packages) == {entry["package"]}
+        target in entry["crates"] and not any(re.search(pattern, item) for pattern in entry["refused"]) and packages_besides(entry, item, packages) == {entry["package"]}
         for entry in open_packages
     )
 
@@ -129,7 +135,7 @@ def refused(list_path, folder, targets):
         (target, place, f"{kind} {item}")
         for target in targets
         for place, kind, item, packages in read_records(folder, target)
-        if not allowed(target.partition(".")[0], place, kind, item, packages, rows, open_packages)
+        if not allowed(target, place, kind, item, packages, rows, open_packages)
     ))
 
 

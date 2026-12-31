@@ -18,19 +18,19 @@ import targets  # noqa: E402
 LIST = """
 [[use]]
 name = "one"
-crate = "kexat_a"
+crate = "kexat_a.lib"
 functions = ["kexat_a::f"]
 items = ["call p::g", "call <p::T<#5> as p::Trait<u8>>::method::<&[u8]>", "type p::T<#5>"]
 
 [[use]]
 name = "two"
-crate = "kexat_a"
+crate = "kexat_a.lib"
 functions = ["kexat_a::h"]
 items = ["call p::other"]
 
 [[open]]
 package = "q"
-crates = ["kexat_b"]
+crates = ["kexat_b.lib"]
 refused = ['\\bbad\\b']
 hands_out = ["r::Code"]
 """
@@ -74,6 +74,12 @@ class CheckItemsTest(unittest.TestCase):
             with self.subTest(record):
                 self.assertEqual(self.one(record), code)
         self.assertEqual(self.one("kexat_a::f\tcall\tp::g\tp", "kexat_c.lib"), 1)
+
+    def test_a_row_for_a_library_is_none_for_a_program_of_the_same_name(self):
+        for record in ("kexat_a::f\tcall\tp::g\tp", "kexat_a::{use#0}\tname\tp::g\tp"):
+            with self.subTest(record):
+                self.assertEqual((self.one(record), self.one(record, "kexat_a.bin")), (0, 1))
+        self.assertEqual(self.one("kexat_b::f\tcall\tq::good\tq", "kexat_b.bin"), 1)
 
     def test_an_import_passes_when_a_row_of_the_crate_names_it(self):
         self.assertEqual(self.one("kexat_a::{use#0}\tname\tp::g\tp"), 0)
@@ -127,7 +133,7 @@ class CheckItemsTest(unittest.TestCase):
         self.assertEqual(self.run_check({"kexat_a.lib-0a1b": good, "kexat_a.library": good})[0], 2)
 
     def test_a_list_in_another_form_stops_the_check(self):
-        for text in ("", LIST + "\n[more]\n", LIST.replace("crate =", "crates =", 1), LIST.replace("refused = ['", "refused = ['("), LIST.replace("call p::g", "p::g")):
+        for text in ("", LIST + "\n[more]\n", LIST.replace("crate =", "crates =", 1), LIST.replace('"kexat_a.lib"', '"kexat_a"', 1), LIST.replace('"kexat_b.lib"', '"kexat_b"'), LIST.replace("refused = ['", "refused = ['("), LIST.replace("call p::g", "p::g")):
             with self.subTest(text[-40:]):
                 self.assertEqual(self.run_check({"kexat_b.lib": "kexat_b::f\tcall\tq::good\tq\nend\n"}, text, ("kexat_b.lib",))[0], 2)
 
