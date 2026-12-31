@@ -3,6 +3,13 @@
 version = 4
 
 [[package]]
+name = "kexat-files"
+version = "0.1.0"
+dependencies = [
+ "kexat-types",
+]
+
+[[package]]
 name = "kexat-types"
 version = "0.1.0"
 
