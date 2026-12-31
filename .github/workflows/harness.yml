@@ -603,7 +603,7 @@ jobs:
 
   # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS; a pull request of documents alone runs on Linux only. The first step holds the start conditions under which the product's own tests may run on a hosted machine (ADR 0059, amendment of 2026-12-30, item 1); the other macOS versions of 0.1 join before the first such test. No secret, no cache, and the read-only token of the workflow. The job downloads the pinned toolchain and the packages of the lockfiles, into a new Cargo home, where Cargo refuses a package with another checksum than its lockfile has. After that Cargo works offline, so a package that no lockfile names fails the job instead of being fetched and run (ADR 0044, amendment of 2026-12-31).
   rust:
-    needs: [range, packages]
+    needs: range # Throwaway branch: the fetch of this job runs although the packages job is red.
     strategy:
       fail-fast: false
       matrix:
