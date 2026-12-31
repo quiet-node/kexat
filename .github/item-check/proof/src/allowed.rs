@@ -1,9 +1,6 @@
 //! One function for each row of the list, named after the row.
 use chacha20poly1305::aead::inout::InOutBuf;
 use chacha20poly1305::{AeadInOut, ChaCha20Poly1305, KeyInit, XChaCha20Poly1305};
-use hmac::Mac;
-use hmac::digest::FixedOutput;
-use sha2::Digest;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
@@ -18,12 +15,14 @@ pub(crate) fn key_derivation(key: &[u8; 32], salt: &[u8; 32], info: &[u8], out: 
 }
 
 pub(crate) fn sha256(data: &[u8], out: &mut [u8; 32]) {
+    use sha2::Digest;
     let mut hash = sha2::Sha256::new();
     hash.update(data);
     hash.finalize_into(out.into());
 }
 
 pub(crate) fn hmac_sha256(key: &[u8; 32], data: &[u8], out: &mut [u8; 32]) -> Result<(), Failed> {
+    use hmac::{Mac, digest::FixedOutput};
     let mut mac = <hmac::Hmac<sha2::Sha256> as hmac::KeyInit>::new_from_slice(key).map_err(|_| Failed)?;
     mac.update(data);
     mac.finalize_into(out.into());

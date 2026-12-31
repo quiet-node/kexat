@@ -220,9 +220,9 @@ mod cipher_any {
     pub fn f(_: cipher::StreamCipherError) {}
 }
 
-// key derivation | InvalidLength as core::cmp::PartialEq
-mod error_equal {
-    pub fn f() -> bool { hkdf::InvalidLength == hkdf::InvalidLength }
+// seal and open | PartialEq>::eq
+mod array_equal {
+    pub fn f(a: &chacha20poly1305::Tag, b: &chacha20poly1305::Tag) -> bool { a == b }
 }
 
 // key derivation | core::fmt::Debug
