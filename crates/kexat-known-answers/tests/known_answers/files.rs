@@ -23,6 +23,10 @@ pub const XCHACHA: Pinned = Pinned {
     sha256: "a79de072571b90eb40c3a63ce0c7f75dcb4b62323c8870228e1f61dcc61d63a9",
 };
 pub const DRAFT: &str = include_str!("../../../../Vectors/known-answers/draft-xchacha-03.json");
+pub const HCHACHA20: Pinned = Pinned {
+    text: include_str!("../../../../Vectors/known-answers/hchacha20-through-aead.json"),
+    sha256: "a2209d8db8094f90c048d304b92d1f198f9a26d8c06c0759c8cb28d850b08fa5",
+};
 pub const RFC_8439: Pinned = Pinned {
     text: include_str!("../../../../Vectors/known-answers/rfc-8439.json"),
     sha256: "8d8d5bce649f253c93b1603cad3971bb4ee3451cdd2b1594d04c6d0091e77c3c",

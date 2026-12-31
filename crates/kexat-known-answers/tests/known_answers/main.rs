@@ -8,7 +8,8 @@ mod packages;
 use std::panic::{UnwindSafe, catch_unwind};
 
 use crate::files::{
-    DRAFT, HKDF, HMAC, LAYOUTS, Pinned, RFC_8439, SEALS, SHA256_CHAIN, SHA256_SHORT, XCHACHA,
+    DRAFT, HCHACHA20, HKDF, HMAC, LAYOUTS, Pinned, RFC_8439, SEALS, SHA256_CHAIN, SHA256_SHORT,
+    XCHACHA,
 };
 use crate::json::{Json, unhex};
 use crate::packages::{chacha_seal, hkdf_sha256, hmac_sha256, sha256, xchacha_open, xchacha_seal};
@@ -150,26 +151,9 @@ fn check_xchacha(text: &str) -> Ran {
     })
 }
 
-/// Compares the two examples of the draft. The package does not hand out HChaCha20, so its subkey is
-/// checked through the definition of the construction: XChaCha20-Poly1305 is ChaCha20-Poly1305 with
-/// the subkey and with four zero bytes before the last 8 bytes of the nonce.
+/// Compares the example of the draft for the whole construction.
 fn check_draft(text: &str) {
     let draft = Json::read(text);
-    let block = draft.get("hchacha20");
-    let [key, start, subkey] = ["key", "nonce", "subkey"].map(|name| block.get(name).bytes());
-    let end = [7; 8];
-    let sealed = xchacha_seal(&key, &[&start[..], &end].concat(), b"data", b"plaintext");
-    assert!(sealed.is_some());
-    assert_eq!(
-        sealed,
-        chacha_seal(
-            &subkey,
-            &[&[0; 4][..], &end].concat(),
-            b"data",
-            b"plaintext"
-        )
-    );
-
     let example = draft.get("aead_xchacha20_poly1305");
     let [key, nonce, associated_data, plaintext, mut sealed, tag] = [
         "key",
@@ -189,6 +173,23 @@ fn check_draft(text: &str) {
         xchacha_open(&key, &nonce, &associated_data, &sealed),
         Some(plaintext)
     );
+}
+
+/// Checks the HChaCha20 vector of the draft. The package does not hand out HChaCha20, so this is an
+/// indirect check (ADR 0013): its key and nonce through XChaCha20-Poly1305, and its published subkey
+/// through ChaCha20-Poly1305, have to give the same stored bytes.
+fn check_hchacha20(text: &str) {
+    let file = Json::read(text);
+    let [associated_data, plaintext, mut sealed, tag] =
+        ["associated_data", "plaintext", "ciphertext", "tag"].map(|name| file.get(name).bytes());
+    sealed.extend(tag);
+    let inputs = |name| ["key", "nonce"].map(|part| file.get(name).get(part).bytes());
+    let [key, nonce] = inputs("xchacha20_poly1305");
+    let outer = xchacha_seal(&key, &nonce, &associated_data, &plaintext);
+    assert_eq!(outer, Some(sealed.clone()), "from the key");
+    let [subkey, inner_nonce] = inputs("chacha20_poly1305");
+    let inner = chacha_seal(&subkey, &inner_nonce, &associated_data, &plaintext);
+    assert_eq!(inner, Some(sealed), "from the published subkey");
 }
 
 /// Compares the examples of RFC 8439 for ChaCha20-Poly1305 and returns their number.
@@ -385,6 +386,11 @@ fn xchacha20_poly1305_gives_the_examples_of_the_draft() {
 }
 
 #[test]
+fn xchacha20_poly1305_works_with_the_published_subkey() {
+    check_hchacha20(unchanged(&HCHACHA20));
+}
+
+#[test]
 fn chacha20_poly1305_gives_the_examples_of_rfc_8439() {
     assert_eq!(check_rfc_8439(unchanged(&RFC_8439)), 2);
 }
@@ -458,9 +464,20 @@ fn a_planted_fault_in_a_published_file_is_red() {
             });
         }
     }
-    for part in ["\"subkey\": \"8", "\"tag\": \"c"] {
-        let text = planted(DRAFT, part, &format!("{}0", &part[..part.len() - 1]));
-        is_red(part, || check_draft(&text));
+    let tag = planted(DRAFT, "\"tag\": \"c", "\"tag\": \"0");
+    is_red("a changed tag of the draft", || check_draft(&tag));
+    for (what, part, other) in [
+        ("a changed key", "\"key\": \"0001", "\"key\": \"0000"),
+        (
+            "a changed nonce",
+            "\"nonce\": \"00000009",
+            "\"nonce\": \"00000008",
+        ),
+        ("a changed subkey", "\"key\": \"8", "\"key\": \"0"),
+        ("a changed tag", "\"tag\": \"1", "\"tag\": \"0"),
+    ] {
+        let text = planted(HCHACHA20.text, part, other);
+        is_red(what, || check_hchacha20(&text));
     }
     for part in ["\"ciphertext\": \"d", "\"tag\": \"e"] {
         let text = planted(
