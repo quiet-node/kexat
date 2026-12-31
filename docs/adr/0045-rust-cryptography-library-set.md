@@ -951,7 +951,7 @@ The table is for `aarch64-apple-darwin`. "Key or secret" is the mark of item 6 o
 
 1. **The tool.** A program of this repository that runs inside the compiler, after the compiler has checked the types of a crate and before it makes code. It writes down each use of an outside package with the function that holds the use. A script compares these records with the list. ADR 0054 (amendment of 2026-12-31, "a nightly compiler for the item check") admits the compiler that it needs.
 2. **The list.** `.github/item-check/list.toml` holds the rows of the amendment of 2026-12-27, item 2, as the compiler writes the items, and for each row the crate and the functions that it is for. This ADR decides what is allowed, and the file repeats it. A line of the file that no row covers is a defect of the file. A pull request that adds or changes a line names the row that covers it.
-3. **What is written down.** Calls, methods with the type that they are called on, types with their arguments, variants, fields, constants, statics, macros, implementations, imports, and the traits that a type must have when it is given to a generic function. An operator and a derived trait count as the call that they stand for. Functions of C that Kexat declares itself count under the name that the linker looks for.
+3. **What is written down.** Calls, methods with the type that they are called on, types with their arguments, variants, fields, constants, statics, macros, implementations, imports, and the traits that a type must have when it is given to a generic function. An operator and a derived trait count as the call that they stand for. A function of C that Kexat declares itself counts under the name that the linker looks for, where it is declared and in each function that uses it.
 4. **What needs no row.** To write the path of an item that a row holds, as an import does. To pass a listed value through `Option`, `Result`, `?` with the same error type, or `drop`: none of these runs code of a package, and the listed type itself still needs its row. To start a closure or a function that was given as a value: its body is read like any other, and a function of a package counts where the source names it.
 5. **What no row can allow.** A listed type in a public signature, a file taken in with `include!`, assembler code, and a use that the tool cannot name.
 6. **Two builds of one library.** Cargo merges the features of all that it builds together. So the check reads each package of the workspace alone, with its libraries, as the release builds its programs. It refuses a package that holds a program and has features of its own, and a crate of Kexat that has the name of another crate.
@@ -962,6 +962,9 @@ The table is for `aarch64-apple-darwin`. "Key or secret" is the mark of item 6 o
 - *Who calls, and with what.* It sees that a listed function holds a listed call. It does not see who starts the function, which bytes go in, or in which order the calls stand. Whether a nonce is new or a result is looked at is for the tests and the review.
 - *Bytes after they left a listed type.* A key that was turned into an array is an array from then on. Comparing or printing that array is no use of a package.
 - *A value behind `Box<dyn Any>`.* Whoever gets one no longer sees the type in it, and neither does the check. It does record that a listed type goes in.
+- *Where a closure ends up.* A closure that a listed function makes can be started in another function. The check reads its body as part of the function that made it.
+- *Two crates of one package.* A library and a program in one package can have the same crate name. The check tells their records apart, but a row for a function counts for the same path in both.
+- *A library that is only linked.* An `extern` block with a `#[link]` line and no declaration in it leaves no record. No function can be called through it.
 - *Code that this build leaves out.* Code behind a feature that no program turns on, behind another target, or behind a `--cfg` or a compiler flag that only the release sets. The release build therefore sets none that the check does not set.
 - *The compiler that ships.* The check reads with another version (ADR 0054, the amendment named in item 1).
 - *The inside of the packages.* What a listed function does in its own package is for the review of that package.
@@ -971,7 +974,7 @@ The table is for `aarch64-apple-darwin`. "Key or secret" is the mark of item 6 o
 
 **Evidence.**
 
-- VERIFIED 2026-12-31 on the runners `ubuntu-24.04` and `macos-26`, on a branch that is not merged: 88 forbidden and 9 allowed programs, none not as expected, and the libraries of Kexat on `main` with no refused use.
+- VERIFIED 2026-12-31 on the runners `ubuntu-24.04` and `macos-26`, on a branch that is not merged: 90 forbidden and 9 allowed programs, none not as expected, and the libraries of Kexat on `main` with no refused use.
 - VERIFIED 2026-12-31: before that run, a fresh reviewer who had not written the check looked for ways around it and found eleven. Ten are closed, each with a test, and the eleventh is the `Box<dyn Any>` above. More ways through built-up generic code can exist: UNVERIFIED.
 
 **Consequences and accepted compromises.** A new use of a listed package needs two pull requests, the list first, because `.github/` is a rules path. A harmless call can be refused because the check does not know it. It is then taught to the check when it runs no code of a package, and otherwise it needs a row.
