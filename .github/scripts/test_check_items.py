@@ -13,6 +13,7 @@ from pathlib import Path
 FOLDER = Path(__file__).resolve().parents[1] / "item-check"
 sys.path.append(str(FOLDER))
 import check_items  # noqa: E402
+import targets  # noqa: E402
 
 LIST = """
 [[use]]
@@ -113,11 +114,34 @@ class ProofTest(unittest.TestCase):
         self.assertTrue(found)
         self.assertLessEqual(found, admitted)
 
-    def test_the_scripts_run_with_the_bash_of_macos(self):
-        for script in ("run.sh", "proof.sh"):
-            text = (FOLDER / script).read_text(encoding="utf-8")
-            self.assertNotRegex(text, r"\bmapfile\b|\breadarray\b|declare -A|\$\{\w+,,\}|\$\{\w+\^\^\}")
-            subprocess.run(["bash", "-n", str(FOLDER / script)], check=True)
+    def test_the_script_runs_with_the_bash_of_macos(self):
+        script = FOLDER / "run.sh"
+        self.assertNotRegex(script.read_text(encoding="utf-8"), r"\bmapfile\b|\breadarray\b|declare -A|\$\{\w+,,\}|\$\{\w+\^\^\}")
+        subprocess.run(["bash", "-n", str(script)], check=True)
+
+
+class TargetsTest(unittest.TestCase):
+    def package(self, *targets, features=()):
+        return {"name": "p", "features": dict.fromkeys(features, []), "targets": [{"name": name, "kind": kind} for name, kind in targets]}
+
+    def test_every_library_and_program_is_read(self):
+        packages = [self.package(("kexat-a", ["lib"]), ("kexat-a", ["bin"]), ("t", ["test"]), ("e", ["example"])), self.package(("b", ["lib"]))]
+        self.assertEqual(targets.read(packages), ({"kexat_a", "b"}, {"kexat_a.lib", "kexat_a.bin", "b.lib"}))
+
+    def test_what_would_not_be_read_stops_the_check(self):
+        library = ("a", ["lib"])
+        cases = {
+            "features of its own": [self.package(library, features=["x"])],
+            "does not read": [self.package(library, ("build-script-build", ["custom-build"]))],
+            "does not read: ['proc-macro']": [self.package(("a", ["proc-macro"]))],
+            "does not read: ['cdylib', 'lib']": [self.package(("a", ["lib", "cdylib"]))],
+            "Two targets": [self.package(("a-b", ["bin"])), self.package(("a_b", ["bin"]))],
+            "nothing to read": [self.package(("t", ["test"]))],
+        }
+        for reason, packages in cases.items():
+            with self.subTest(reason), self.assertRaises(SystemExit) as stopped:
+                targets.read(packages)
+            self.assertIn(reason, str(stopped.exception))
 
 
 if __name__ == "__main__":
