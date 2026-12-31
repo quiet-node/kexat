@@ -1,10 +1,10 @@
 # Sealed bytes from libsodium
 
-`seals.json` holds the last step of the two seals of release 0.1, which `Vectors/0.1/` leaves out because it has no cipher. libsodium makes it (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). The other files hold published vectors. `draft-xchacha-03.json` has the two examples of the draft that ADR 0013 (amendment of 2026-12-30, "Vectors") names, section 2.2.1 and appendix A.1, and `wycheproof/` has the file of Wycheproof that it names, with two more for HMAC and HKDF. `cavp/` has two files of NIST for SHA-256.
+`seals.json` holds the last step of the two seals of release 0.1, which `Vectors/0.1/` leaves out because it has no cipher. libsodium makes it (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). The other files hold published vectors. `draft-xchacha-03.json` has the two examples of the draft that ADR 0013 (amendment of 2026-12-30, "Vectors") names, section 2.2.1 and appendix A.1, and `wycheproof/` has the file of Wycheproof that it names, with two more for HMAC and HKDF. `cavp/` has two files of NIST for SHA-256, and `rfc-8439.json` has the two examples of RFC 8439 for the whole construction ChaCha20-Poly1305.
 
-No program of Kexat reads the files of `cavp/` or the two files for HMAC and HKDF yet. Until the known-answer test of the cryptography packages does (#613), they show nothing about these packages.
+No program of Kexat reads `rfc-8439.json`, the files of `cavp/` or the two files for HMAC and HKDF yet. Until the known-answer test of the cryptography packages does (#613), they show nothing about these packages.
 
-TESTING_STRATEGY 6.10 asks for published vectors of every primitive of ADR 0045. These files cover XChaCha20-Poly1305, SHA-256, HMAC-SHA-256 and HKDF-SHA-256 only. Still missing are the vectors of RFC 8439 (ChaCha20-Poly1305), RFC 9180 (HPKE), RFC 8032 (Ed25519) and RFC 7748 (X25519), so 6.10 is not met.
+TESTING_STRATEGY 6.10 asks for published vectors of every primitive of ADR 0045. These files cover XChaCha20-Poly1305, ChaCha20-Poly1305, SHA-256, HMAC-SHA-256 and HKDF-SHA-256 only. Still missing are the vectors of RFC 9180 (HPKE), RFC 8032 (Ed25519) and RFC 7748 (X25519), so 6.10 is not met.
 
 For each seal input in `value-seal.json`, `kval-wrap.json` and `canary-item.json` of `Vectors/0.1/`, `seals.json` gives:
 
@@ -19,6 +19,10 @@ Every key, nonce and plaintext is made up. Several cases use one key with one no
 - `aead_xchacha20_poly1305`: the example of appendix A.1, with the Poly1305 key as a step in between.
 
 The source is https://www.ietf.org/archive/id/draft-irtf-cfrg-xchacha-03.txt, read on 2026-12-31, with the SHA-256 `fa796b50265eeee383d40e82fed880267c7835e1b3d64c50c4f06162adaa1cfd`.
+
+`rfc-8439.json` gives, in hexadecimal, the example of section 2.8.2 (a plaintext of 114 bytes) and the one of appendix A.5 (265 bytes), each with the Poly1305 key as a step in between. In section 2.8.2 the RFC prints the nonce in two parts, 4 bytes and 8 bytes; `nonce` holds both, in this order. The seals of Kexat do not use this construction with its nonce of 12 bytes. XChaCha20-Poly1305 is built on it (ADR 0013, amendment of 2026-12-30).
+
+The source is https://www.rfc-editor.org/rfc/rfc8439.txt, read on 2026-12-31, with the SHA-256 `25bef70fbf7a07ff45c2fe4cb7c6ce954eac687413d8610603268b4e4415324c`.
 
 ## What the bytes show
 
