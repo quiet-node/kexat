@@ -1,12 +1,12 @@
 use std::io::{self, Read, Write};
 use std::ops::RangeInclusive;
 
-use kexat_types::{BorrowedSecret, ItemId};
+use kexat_types::{BorrowedSecret, ItemId, VersionNumber};
 
 use crate::frame::{CODE, Fields, FrameError, Header, Payload, REPLY};
 use crate::text::{LONGEST_PASSWORD, LONGEST_TEXT, Text};
 
-/// The largest number of rows in one answer to [`Call::List`].
+/// The largest number of rows in one answer to [`Call::List`] or [`Call::Versions`].
 pub const MOST_ROWS: usize = 100;
 
 /// The operation id of the hello, the first frame of a connection. Each later one is one higher.
@@ -24,6 +24,7 @@ const TAG_2: u16 = 0x0011;
 const TAG_3: u16 = 0x0012;
 const TAG_4: u16 = 0x0013;
 const CREATE_VALUE: u16 = 0x0015;
+const ROW_VERSION: u16 = 0x0016;
 
 /// The tags of the state of the vault in every reply, of its reason and of the detail.
 const VAULT_STATE: u16 = 0x0006;
@@ -41,6 +42,14 @@ pub enum Kind {
     Hello,
     /// Saves a login.
     Create,
+    /// Replaces a password.
+    SetValue,
+    /// Changes a name or a username.
+    Edit,
+    /// Deletes a login.
+    Delete,
+    /// Brings an earlier version back.
+    Restore,
     /// Shows a password.
     Reveal,
     /// Creates the vault.
@@ -49,6 +58,8 @@ pub enum Kind {
     List,
     /// Ends `kexatd`.
     Stop,
+    /// Lists the versions of a login.
+    Versions,
 }
 
 impl Kind {
@@ -57,10 +68,15 @@ impl Kind {
         match self {
             Self::Hello => (0x0001, 256, 2 * 1_024),
             Self::Create => (0x0013, 256 * 1_024, 128 * 1_024),
+            Self::SetValue => (0x0014, 128 * 1_024, 4 * 1_024),
+            Self::Edit => (0x0015, 128 * 1_024, 4 * 1_024),
+            Self::Delete => (0x0016, 4 * 1_024, 4 * 1_024),
+            Self::Restore => (0x0017, 4 * 1_024, 4 * 1_024),
             Self::Reveal => (0x0018, 4 * 1_024, 128 * 1_024),
             Self::Setup => (0x0060, 0, 4 * 1_024),
             Self::List => (0x0061, 4 * 1_024, 128 * 1_024),
             Self::Stop => (0x0062, 0, 4 * 1_024),
+            Self::Versions => (0x0063, 4 * 1_024, 8 * 1_024),
         }
     }
 
@@ -73,10 +89,15 @@ impl Kind {
     fn from_request(number: u16, op_id: u64) -> Option<Self> {
         let later = [
             Self::Create,
+            Self::SetValue,
+            Self::Edit,
+            Self::Delete,
+            Self::Restore,
             Self::Reveal,
             Self::Setup,
             Self::List,
             Self::Stop,
+            Self::Versions,
         ];
         let allowed: &[Self] = if op_id == FIRST {
             &[Self::Hello]
@@ -100,15 +121,21 @@ pub enum Refusal {
     NothingAvailable,
     /// The vault could not be read or written.
     StorageError,
+    /// The login has another version by now than the request names.
+    VersionConflict,
+    /// The system gave no random bytes.
+    RandomError,
 }
 
 impl Refusal {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 7] = [
         Self::ClientOutdated,
         Self::InvalidRequest,
         Self::VaultLocked,
         Self::NothingAvailable,
         Self::StorageError,
+        Self::VersionConflict,
+        Self::RandomError,
     ];
 
     /// The number of the code (ADR 0060, section 2).
@@ -119,6 +146,8 @@ impl Refusal {
             Self::VaultLocked => 3,
             Self::NothingAvailable => 4,
             Self::StorageError => 17,
+            Self::VersionConflict => 18,
+            Self::RandomError => 28,
         }
     }
 
@@ -184,18 +213,66 @@ pub enum Call<'a> {
         /// The password.
         value: BorrowedSecret<'a>,
     },
+    /// Replaces the password of a login. The old one stays as an earlier version.
+    SetValue {
+        /// The login.
+        id: ItemId,
+        /// The version that it has now. With any other one nothing is saved.
+        expected: VersionNumber,
+        /// The new password.
+        value: BorrowedSecret<'a>,
+    },
+    /// Changes the name, the username or both.
+    Edit {
+        /// The login.
+        id: ItemId,
+        /// The version that it has now. With any other one nothing is saved.
+        expected: VersionNumber,
+        /// The new name, which is not empty.
+        name: Option<&'a Text>,
+        /// The new username. An empty one takes it away.
+        username: Option<&'a Text>,
+    },
+    /// Marks a login as deleted.
+    Delete {
+        /// The login.
+        id: ItemId,
+        /// The version that it has now. With any other one nothing is saved.
+        expected: VersionNumber,
+    },
+    /// Makes a copy of a version the current one, also of a deleted login, which is then back.
+    Restore {
+        /// The login.
+        id: ItemId,
+        /// The version that it has now. With any other one nothing is saved.
+        expected: VersionNumber,
+        /// The version to bring back.
+        number: VersionNumber,
+    },
     /// Asks for the password of a login.
     Reveal {
         /// The login.
         id: ItemId,
+        /// The version, or `None` for the current one.
+        version: Option<VersionNumber>,
     },
     /// Asks for the logins in the order of their ids, at most [`MOST_ROWS`] at once.
     List {
         /// The last id of the answer before, if there was one.
         after: Option<ItemId>,
+        /// Whether to list the deleted logins instead of the others.
+        deleted: bool,
     },
     /// Ends `kexatd`.
     Stop,
+    /// Asks for the versions of a login, deleted or not, in the order of their numbers, at most
+    /// [`MOST_ROWS`] at once.
+    Versions {
+        /// The login.
+        id: ItemId,
+        /// The last number of the answer before, if there was one.
+        after: Option<VersionNumber>,
+    },
 }
 
 /// A request as `kexatd` reads it.
@@ -218,18 +295,65 @@ pub enum Request {
         /// bytes from the stream before anything else.
         value_length: u32,
     },
+    /// Replaces the password of a login. The new one is still on the stream.
+    SetValue {
+        /// The login.
+        id: ItemId,
+        /// The version that the client expects.
+        expected: VersionNumber,
+        /// The length of the password, as in [`Request::Create`].
+        value_length: u32,
+    },
+    /// Changes the name, the username or both.
+    Edit {
+        /// The login.
+        id: ItemId,
+        /// The version that the client expects.
+        expected: VersionNumber,
+        /// The new name. [`Text::new`] checks it.
+        name: Option<Vec<u8>>,
+        /// The new username. [`Text::new`] checks it.
+        username: Option<Vec<u8>>,
+    },
+    /// Marks a login as deleted.
+    Delete {
+        /// The login.
+        id: ItemId,
+        /// The version that the client expects.
+        expected: VersionNumber,
+    },
+    /// Makes a copy of a version the current one.
+    Restore {
+        /// The login.
+        id: ItemId,
+        /// The version that the client expects.
+        expected: VersionNumber,
+        /// The version to bring back.
+        number: VersionNumber,
+    },
     /// Asks for the password of a login.
     Reveal {
         /// The login.
         id: ItemId,
+        /// The version, or `None` for the current one.
+        version: Option<VersionNumber>,
     },
     /// Asks for the logins after an id.
     List {
         /// The last id that the client has, if it has one.
         after: Option<ItemId>,
+        /// Whether to list the deleted logins instead of the others.
+        deleted: bool,
     },
     /// Ends `kexatd`.
     Stop,
+    /// Asks for the versions of a login after a number.
+    Versions {
+        /// The login.
+        id: ItemId,
+        /// The last number that the client has, if it has one.
+        after: Option<VersionNumber>,
+    },
 }
 
 /// One login of a list, without its password.
@@ -241,6 +365,17 @@ pub struct Row {
     pub name: Text,
     /// The username, which can be empty.
     pub username: Text,
+    /// The current version.
+    pub version: VersionNumber,
+}
+
+/// One version of a login, without its password.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Version {
+    /// The number.
+    pub number: VersionNumber,
+    /// The time of the save, in seconds since 1970 in UTC.
+    pub saved_at: u64,
 }
 
 /// An answer as `kexatd` sends it.
@@ -257,12 +392,24 @@ pub enum Answer<'a> {
         /// Its id.
         id: ItemId,
     },
+    /// The login was changed, deleted or brought back.
+    Changed {
+        /// Its current version now.
+        version: VersionNumber,
+    },
     /// The password.
     Value(BorrowedSecret<'a>),
     /// The logins.
     Rows {
         /// At most [`MOST_ROWS`] of them.
         rows: &'a [Row],
+        /// Whether there are more after the last one.
+        more: bool,
+    },
+    /// The versions of a login.
+    Versions {
+        /// At most [`MOST_ROWS`] of them.
+        versions: &'a [Version],
         /// Whether there are more after the last one.
         more: bool,
     },
@@ -287,6 +434,11 @@ pub enum Reply {
         /// Its id.
         id: ItemId,
     },
+    /// The login was changed, deleted or brought back.
+    Changed {
+        /// Its current version now.
+        version: VersionNumber,
+    },
     /// The password, which is still on the stream.
     Value {
         /// Its length, 1 to [`LONGEST_PASSWORD`]. The caller reads exactly that many bytes from the
@@ -297,6 +449,13 @@ pub enum Reply {
     Rows {
         /// At most [`MOST_ROWS`] of them.
         rows: Vec<Row>,
+        /// Whether there are more after the last one.
+        more: bool,
+    },
+    /// The versions of a login.
+    Versions {
+        /// At most [`MOST_ROWS`] of them.
+        versions: Vec<Version>,
         /// Whether there are more after the last one.
         more: bool,
     },
@@ -329,17 +488,71 @@ pub fn write_call(writer: &mut impl Write, op_id: u64, call: &Call<'_>) -> io::R
             let secret = (CREATE_VALUE, value, LONGEST_PASSWORD);
             return payload.write_with_secret(writer, Kind::Create.number(), op_id, secret);
         }
-        Call::Reveal { id } => {
+        Call::SetValue {
+            id,
+            expected,
+            value,
+        } => {
             payload.field(TAG_1, id.as_bytes())?;
+            payload.version(TAG_2, *expected)?;
+            let secret = (TAG_4, value, LONGEST_PASSWORD);
+            return payload.write_with_secret(writer, Kind::SetValue.number(), op_id, secret);
+        }
+        Call::Edit {
+            id,
+            expected,
+            name,
+            username,
+        } => {
+            payload.field(TAG_1, id.as_bytes())?;
+            payload.version(TAG_2, *expected)?;
+            if let Some(name) = name {
+                payload.field(TAG_3, name.as_str().as_bytes())?;
+            }
+            if let Some(username) = username {
+                payload.field(TAG_4, username.as_str().as_bytes())?;
+            }
+            Kind::Edit
+        }
+        Call::Delete { id, expected } => {
+            payload.field(TAG_1, id.as_bytes())?;
+            payload.version(TAG_2, *expected)?;
+            Kind::Delete
+        }
+        Call::Restore {
+            id,
+            expected,
+            number,
+        } => {
+            payload.field(TAG_1, id.as_bytes())?;
+            payload.version(TAG_2, *expected)?;
+            payload.version(TAG_3, *number)?;
+            Kind::Restore
+        }
+        Call::Reveal { id, version } => {
+            payload.field(TAG_1, id.as_bytes())?;
+            if let Some(version) = version {
+                payload.version(TAG_2, *version)?;
+            }
             Kind::Reveal
         }
-        Call::List { after } => {
+        Call::List { after, deleted } => {
             if let Some(id) = after {
                 payload.field(TAG_1, id.as_bytes())?;
+            }
+            if *deleted {
+                payload.field(TAG_2, &[1])?;
             }
             Kind::List
         }
         Call::Stop => Kind::Stop,
+        Call::Versions { id, after } => {
+            payload.field(TAG_1, id.as_bytes())?;
+            if let Some(number) = after {
+                payload.version(TAG_2, *number)?;
+            }
+            Kind::Versions
+        }
     };
     payload.write(writer, kind.number(), op_id)
 }
@@ -376,13 +589,55 @@ pub fn read_request(reader: &mut impl Read, op_id: u64) -> Result<Request, Frame
                 value_length,
             });
         }
+        Kind::SetValue => {
+            let (id, expected) = target(&mut fields)?;
+            let value_length = fields.last_value(TAG_4, &PASSWORD)?;
+            return Ok(Request::SetValue {
+                id,
+                expected,
+                value_length,
+            });
+        }
+        Kind::Edit => {
+            let (id, expected) = target(&mut fields)?;
+            let name = fields.bytes(TAG_3, &NAME)?;
+            let username = fields.bytes(TAG_4, &USERNAME)?;
+            if name.is_none() && username.is_none() {
+                return Err(fields.invalid());
+            }
+            Request::Edit {
+                id,
+                expected,
+                name,
+                username,
+            }
+        }
+        Kind::Delete => {
+            let (id, expected) = target(&mut fields)?;
+            Request::Delete { id, expected }
+        }
+        Kind::Restore => {
+            let (id, expected) = target(&mut fields)?;
+            let number = version(&mut fields, TAG_3)?.ok_or(fields.invalid())?;
+            Request::Restore {
+                id,
+                expected,
+                number,
+            }
+        }
         Kind::Reveal => Request::Reveal {
             id: id(&mut fields)?.ok_or(fields.invalid())?,
+            version: version(&mut fields, TAG_2)?,
         },
         Kind::List => Request::List {
             after: id(&mut fields)?,
+            deleted: is_set(&mut fields, TAG_2)?,
         },
         Kind::Stop => Request::Stop,
+        Kind::Versions => Request::Versions {
+            id: id(&mut fields)?.ok_or(fields.invalid())?,
+            after: version(&mut fields, TAG_2)?,
+        },
     };
     fields.finish()?;
     Ok(request)
@@ -393,6 +648,41 @@ fn id<R: Read>(fields: &mut Fields<'_, R>) -> Result<Option<ItemId>, FrameError>
     let bytes = fields.optional(TAG_1)?;
     let id = bytes.map(ItemId::from_bytes).transpose();
     id.map_err(|_| fields.invalid())
+}
+
+/// Reads the login that a change is about and the version that the client expects.
+fn target<R: Read>(fields: &mut Fields<'_, R>) -> Result<(ItemId, VersionNumber), FrameError> {
+    let id = id(fields)?.ok_or(fields.invalid())?;
+    let expected = version(fields, TAG_2)?.ok_or(fields.invalid())?;
+    Ok((id, expected))
+}
+
+/// Reads a version number, if it comes next. The number 0 breaks a rule.
+fn version<R: Read>(
+    fields: &mut Fields<'_, R>,
+    tag: u16,
+) -> Result<Option<VersionNumber>, FrameError> {
+    let number = fields.optional(tag)?.map(u64::from_be_bytes);
+    let number = number.map(VersionNumber::new).transpose();
+    number.map_err(|_| fields.invalid())
+}
+
+/// Reads a yes or no, which comes next.
+fn flag<R: Read>(fields: &mut Fields<'_, R>, tag: u16) -> Result<bool, FrameError> {
+    match fields.required(tag)? {
+        [0] => Ok(false),
+        [1] => Ok(true),
+        _ => Err(fields.invalid()),
+    }
+}
+
+/// Whether a field comes next that is there only for a yes.
+fn is_set<R: Read>(fields: &mut Fields<'_, R>, tag: u16) -> Result<bool, FrameError> {
+    match fields.optional(tag)? {
+        None => Ok(false),
+        Some([1]) => Ok(true),
+        Some(_) => Err(fields.invalid()),
+    }
 }
 
 /// Writes one answer to a request of the kind `kind`. `state` is the state of the vault now.
@@ -428,6 +718,7 @@ pub fn write_answer(
         Answer::Hello { build } => payload.field(TAG_1, &build.to_be_bytes())?,
         Answer::Done | Answer::Refused(_) => {}
         Answer::Created { id } => payload.field(TAG_1, id.as_bytes())?,
+        Answer::Changed { version } => payload.version(TAG_1, *version)?,
         Answer::Value(value) => {
             let secret = (TAG_1, value, LONGEST_PASSWORD);
             return payload.write_with_secret(writer, number, op_id, secret);
@@ -446,6 +737,21 @@ pub fn write_answer(
                 payload.field(TAG_3, row.username.as_str().as_bytes())?;
             }
             payload.field(TAG_4, &[u8::from(*more)])?;
+            for row in *rows {
+                payload.version(ROW_VERSION, row.version)?;
+            }
+        }
+        Answer::Versions { versions, more } => {
+            if versions.len() > MOST_ROWS {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            for version in *versions {
+                payload.version(TAG_1, version.number)?;
+            }
+            for version in *versions {
+                payload.field(TAG_2, &version.saved_at.to_be_bytes())?;
+            }
+            payload.field(TAG_3, &[u8::from(*more)])?;
         }
     }
     payload.write(writer, number, op_id)
@@ -507,7 +813,11 @@ pub fn read_reply(reader: &mut impl Read, op_id: u64, kind: Kind) -> Result<Repl
             let length = fields.last_value(TAG_1, &PASSWORD)?;
             return Ok(Reply::Value { length });
         }
+        Kind::SetValue | Kind::Edit | Kind::Delete | Kind::Restore => Reply::Changed {
+            version: version(&mut fields, TAG_1)?.ok_or(fields.invalid())?,
+        },
         Kind::List => rows(&mut fields)?,
+        Kind::Versions => versions(&mut fields)?,
     };
     fields.finish()?;
     Ok(reply)
@@ -535,7 +845,7 @@ fn fixed_fields<R: Read>(fields: &mut Fields<'_, R>) -> Result<VaultState, Frame
     VaultState::from_numbers((state, reason, detail)).ok_or(fields.invalid())
 }
 
-/// Reads the rows of a list: all ids, then as many names, then as many usernames.
+/// Reads the rows of a list: all ids, then as many names, usernames and, at the end, versions.
 fn rows<R: Read>(fields: &mut Fields<'_, R>) -> Result<Reply, FrameError> {
     let mut ids = Vec::new();
     while ids.len() < MOST_ROWS
@@ -547,17 +857,46 @@ fn rows<R: Read>(fields: &mut Fields<'_, R>) -> Result<Reply, FrameError> {
     for _ in &ids {
         names.push(text(fields, TAG_2, &NAME)?);
     }
-    let mut rows = Vec::new();
-    for (id, name) in ids.into_iter().zip(names) {
-        let username = text(fields, TAG_3, &USERNAME)?;
-        rows.push(Row { id, name, username });
+    let mut usernames = Vec::new();
+    for _ in &ids {
+        usernames.push(text(fields, TAG_3, &USERNAME)?);
     }
-    let more = match fields.required(TAG_4)? {
-        [0] => false,
-        [1] => true,
-        _ => return Err(fields.invalid()),
-    };
+    let more = flag(fields, TAG_4)?;
+    let mut rows = Vec::new();
+    for ((id, name), username) in ids.into_iter().zip(names).zip(usernames) {
+        rows.push(Row {
+            id,
+            name,
+            username,
+            version: version(fields, ROW_VERSION)?.ok_or(fields.invalid())?,
+        });
+    }
     Ok(Reply::Rows { rows, more })
+}
+
+/// Reads the versions of a login: all numbers, which have to rise, then as many times.
+fn versions<R: Read>(fields: &mut Fields<'_, R>) -> Result<Reply, FrameError> {
+    let mut numbers: Vec<VersionNumber> = Vec::new();
+    while numbers.len() < MOST_ROWS
+        && let Some(number) = version(fields, TAG_1)?
+    {
+        if numbers
+            .last()
+            .is_some_and(|last| last.get() >= number.get())
+        {
+            return Err(fields.invalid());
+        }
+        numbers.push(number);
+    }
+    let mut versions = Vec::new();
+    for number in numbers {
+        versions.push(Version {
+            number,
+            saved_at: u64::from_be_bytes(fields.required(TAG_2)?),
+        });
+    }
+    let more = flag(fields, TAG_3)?;
+    Ok(Reply::Versions { versions, more })
 }
 
 /// Reads a text that has to come next.

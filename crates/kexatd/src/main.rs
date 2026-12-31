@@ -24,12 +24,17 @@ use crate::vault::Held;
 const EXIT_OTHER: u8 = 1;
 
 fn main() -> ExitCode {
-    // First of all, so that a panic ends the process at once and prints nothing (ADR 0055, item 9).
-    panic::set_hook(Box::new(|_| process::abort()));
+    abort_on_panic();
     match start() {
         Ok(never) => match never {},
         Err(code) => ExitCode::from(code),
     }
+}
+
+/// Makes a panic in any thread end the whole process at once (ADR 0055, item 9). Nothing is printed,
+/// since the text of a panic could hold something that must not be printed.
+fn abort_on_panic() {
+    panic::set_hook(Box::new(|_| process::abort()));
 }
 
 /// Opens the vault, serves it, and never returns once it does. The connection that asks for the end
@@ -60,5 +65,37 @@ fn start() -> Result<std::convert::Infallible, u8> {
     // process. The lock is held until then.
     loop {
         thread::park();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::Command;
+
+    use super::*;
+
+    /// Tells a copy of this test program to panic.
+    const PANIC: &str = "KEXATD_TEST_PANIC";
+
+    #[test]
+    fn a_panic_in_a_second_thread_ends_the_process() {
+        if env::var_os(PANIC).is_some() {
+            abort_on_panic();
+            let second = thread::spawn(|| panic!("made-up value"));
+            assert!(second.join().is_err());
+            // Not reached: the process is gone, this thread included.
+            process::exit(0);
+        }
+        let ended = Command::new(env::current_exe().unwrap())
+            .arg("--exact")
+            .arg("tests::a_panic_in_a_second_thread_ends_the_process")
+            .arg("--nocapture")
+            .env(PANIC, "1")
+            .output()
+            .unwrap();
+        assert_eq!(ended.status.signal(), Some(6));
+        let printed = [ended.stdout, ended.stderr].concat();
+        assert!(!String::from_utf8_lossy(&printed).contains("made-up"));
     }
 }

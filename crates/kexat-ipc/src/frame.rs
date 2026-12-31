@@ -1,7 +1,7 @@
 use std::io::{self, Read, Write};
 use std::ops::RangeInclusive;
 
-use kexat_types::BorrowedSecret;
+use kexat_types::{BorrowedSecret, VersionNumber};
 
 use crate::message::Refusal;
 
@@ -212,6 +212,11 @@ impl Payload {
         self.head(tag, value.len())?;
         self.0.extend_from_slice(value);
         Ok(())
+    }
+
+    /// Adds a field with a version number.
+    pub(crate) fn version(&mut self, tag: u16, version: VersionNumber) -> io::Result<()> {
+        self.field(tag, &version.get().to_be_bytes())
     }
 
     /// Adds the tag and the length of a field.

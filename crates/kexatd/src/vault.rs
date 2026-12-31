@@ -5,9 +5,9 @@ use std::path::Path;
 use std::sync::mpsc::{Receiver, SyncSender};
 
 use kexat_core::{New, Value, Vault, VaultError};
-use kexat_ipc::{MOST_ROWS, Refusal, Row, Text, VaultState};
+use kexat_ipc::{MOST_ROWS, Refusal, Row, Text, VaultState, Version};
 use kexat_sys::SecretBuf;
-use kexat_types::ItemId;
+use kexat_types::{ItemId, VersionNumber};
 
 /// What a connection asks the vault for.
 pub(crate) enum Task {
@@ -24,10 +24,53 @@ pub(crate) enum Task {
         /// Its password.
         value: SecretBuf,
     },
-    /// The password of a login.
-    Reveal(ItemId),
+    /// Another password for a login that has the expected version.
+    SetValue {
+        /// The login.
+        id: ItemId,
+        /// The version that it must have.
+        expected: VersionNumber,
+        /// The new password.
+        value: SecretBuf,
+    },
+    /// Another name, another username or both for a login that has the expected version.
+    Edit {
+        /// The login.
+        id: ItemId,
+        /// The version that it must have.
+        expected: VersionNumber,
+        /// The new name.
+        name: Option<Text>,
+        /// The new username.
+        username: Option<Text>,
+    },
+    /// The deletion of a login that has the expected version.
+    Delete {
+        /// The login.
+        id: ItemId,
+        /// The version that it must have.
+        expected: VersionNumber,
+    },
+    /// An earlier version back, for a login that has the expected version.
+    Restore {
+        /// The login.
+        id: ItemId,
+        /// The version that it must have.
+        expected: VersionNumber,
+        /// The version to bring back.
+        number: VersionNumber,
+    },
+    /// The password of a login, of the current version or of the given one.
+    Reveal(ItemId, Option<VersionNumber>),
     /// The logins after this id.
-    List(Option<ItemId>),
+    List {
+        /// The last id of the answer before.
+        after: Option<ItemId>,
+        /// Whether to list the deleted logins instead of the others.
+        deleted: bool,
+    },
+    /// The versions of a login after this number.
+    Versions(ItemId, Option<VersionNumber>),
     /// The end of `kexatd`.
     Stop,
 }
@@ -38,10 +81,14 @@ pub(crate) enum Outcome {
     Done,
     /// The id of the new login.
     Added(ItemId),
+    /// The current version of the changed login.
+    Changed(VersionNumber),
     /// A password.
     Value(SecretBuf),
     /// At most [`MOST_ROWS`] logins, and whether there are more.
     Rows(Vec<Row>, bool),
+    /// At most [`MOST_ROWS`] versions, and whether there are more.
+    Versions(Vec<Version>, bool),
     /// It was not done.
     Refused(Refusal),
 }
@@ -139,15 +186,69 @@ fn work(folder: &Path, held: &mut Held, task: Task) -> Result<Outcome, VaultErro
                 password: Value::Given(&value),
             })
             .map(Outcome::Added),
-        (Task::Reveal(id), Held::Open(vault)) => vault.value(id, None).map(Outcome::Value),
-        (Task::List(after), Held::Open(vault)) => {
-            let most = u32::try_from(MOST_ROWS).unwrap_or(u32::MAX);
-            let (rows, more) = vault.list(after, most, false)?;
+        (
+            Task::SetValue {
+                id,
+                expected,
+                value,
+            },
+            Held::Open(vault),
+        ) => vault
+            .set_value(id, expected, &Value::Given(&value))
+            .map(Outcome::Changed),
+        (
+            Task::Edit {
+                id,
+                expected,
+                name,
+                username,
+            },
+            Held::Open(vault),
+        ) => {
+            let (name, username) = (name.as_ref(), username.as_ref());
+            let version = vault.edit(
+                id,
+                expected,
+                name.map(Text::as_str),
+                username.map(Text::as_str),
+            );
+            version.map(Outcome::Changed)
+        }
+        // A deletion makes no version, so the login keeps the one that it had.
+        (Task::Delete { id, expected }, Held::Open(vault)) => vault
+            .delete(id, expected)
+            .map(|()| Outcome::Changed(expected)),
+        (
+            Task::Restore {
+                id,
+                expected,
+                number,
+            },
+            Held::Open(vault),
+        ) => vault.restore(id, expected, number).map(Outcome::Changed),
+        (Task::Reveal(id, version), Held::Open(vault)) => {
+            vault.value(id, version).map(Outcome::Value)
+        }
+        (Task::List { after, deleted }, Held::Open(vault)) => {
+            let (rows, more) = vault.list(after, most(), deleted)?;
             let rows = rows.into_iter().map(row).collect::<Result<_, _>>()?;
             Ok(Outcome::Rows(rows, more))
         }
+        (Task::Versions(id, after), Held::Open(vault)) => {
+            let (versions, more) = vault.versions(id, after, most())?;
+            let version = |(number, saved_at)| Version { number, saved_at };
+            Ok(Outcome::Versions(
+                versions.into_iter().map(version).collect(),
+                more,
+            ))
+        }
         _ => Ok(Outcome::Refused(Refusal::VaultLocked)),
     }
+}
+
+/// The largest number of rows in one answer, as the vault takes it.
+fn most() -> u32 {
+    u32::try_from(MOST_ROWS).unwrap_or(u32::MAX)
 }
 
 /// A login as a message carries it. A name or a username that no message can carry was not saved by
@@ -158,6 +259,7 @@ fn row(login: kexat_core::Row) -> Result<Row, VaultError> {
         id: login.id,
         name: text(login.name)?,
         username: text(login.username)?,
+        version: login.version,
     })
 }
 
@@ -166,6 +268,8 @@ const fn refusal(error: VaultError) -> Refusal {
     match error {
         VaultError::Exists | VaultError::Invalid => Refusal::InvalidRequest,
         VaultError::NotFound => Refusal::NothingAvailable,
+        VaultError::Conflict => Refusal::VersionConflict,
+        VaultError::Random => Refusal::RandomError,
         _ => Refusal::StorageError,
     }
 }

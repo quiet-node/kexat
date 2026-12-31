@@ -2,7 +2,7 @@
 
 use std::io::{self, Read};
 
-use kexat_types::{BorrowedSecret, ItemId};
+use kexat_types::{BorrowedSecret, ItemId, VersionNumber};
 
 use super::*;
 
@@ -20,6 +20,10 @@ const CUT: FrameError = FrameError::Stream(io::ErrorKind::UnexpectedEof);
 
 fn id(byte: u8) -> ItemId {
     ItemId::from_bytes([byte; 16]).unwrap()
+}
+
+fn version(number: u64) -> VersionNumber {
+    VersionNumber::new(number).unwrap()
 }
 
 fn text(value: &str) -> Text {
@@ -42,6 +46,16 @@ fn field(tag: u16, value: &[u8]) -> Vec<u8> {
     bytes.extend(u32::try_from(value.len()).unwrap().to_be_bytes());
     bytes.extend(value);
     bytes
+}
+
+/// The field with the id of the login in most calls.
+fn item() -> Vec<u8> {
+    field(0x10, &[7; 16])
+}
+
+/// A field of 8 bytes that ends with these two.
+fn number(tag: u16, [high, low]: [u8; 2]) -> Vec<u8> {
+    field(tag, &[0, 0, 0, 0, 0, 0, high, low])
 }
 
 /// The fields that each reply starts with.
@@ -79,6 +93,7 @@ fn answered(op_id: u64, kind: Kind, state: VaultState, answer: &Answer<'_>) -> V
 /// Writes a request that was read again, with the value that follows it.
 fn sent_again(op_id: u64, request: &Request, value: &[u8]) -> Vec<u8> {
     let read = |bytes: &[u8]| Text::new(bytes.to_vec());
+    let read_new = |bytes: &Option<Vec<u8>>| bytes.as_deref().map(read).transpose();
     match request {
         Request::Hello { build } => sent(op_id, &Call::Hello { build: *build }),
         Request::Setup => sent(op_id, &Call::Setup),
@@ -102,16 +117,65 @@ fn sent_again(op_id: u64, request: &Request, value: &[u8]) -> Vec<u8> {
                 },
             )
         }
-        Request::Reveal { id } => sent(op_id, &Call::Reveal { id: *id }),
-        Request::List { after } => sent(op_id, &Call::List { after: *after }),
+        &Request::SetValue {
+            id,
+            expected,
+            value_length,
+        } => {
+            assert_eq!(usize::try_from(value_length), Ok(value.len()));
+            let value = BorrowedSecret::new(value);
+            sent(
+                op_id,
+                &Call::SetValue {
+                    id,
+                    expected,
+                    value,
+                },
+            )
+        }
+        Request::Edit {
+            id,
+            expected,
+            name,
+            username,
+        } => {
+            let (Ok(name), Ok(username)) = (read_new(name), read_new(username)) else {
+                return Vec::new();
+            };
+            sent(
+                op_id,
+                &Call::Edit {
+                    id: *id,
+                    expected: *expected,
+                    name: name.as_ref(),
+                    username: username.as_ref(),
+                },
+            )
+        }
+        &Request::Delete { id, expected } => sent(op_id, &Call::Delete { id, expected }),
+        &Request::Restore {
+            id,
+            expected,
+            number,
+        } => sent(
+            op_id,
+            &Call::Restore {
+                id,
+                expected,
+                number,
+            },
+        ),
+        &Request::Reveal { id, version } => sent(op_id, &Call::Reveal { id, version }),
+        &Request::List { after, deleted } => sent(op_id, &Call::List { after, deleted }),
         Request::Stop => sent(op_id, &Call::Stop),
+        &Request::Versions { id, after } => sent(op_id, &Call::Versions { id, after }),
     }
 }
 
 /// One frame of each call, with its operation id.
 fn every_call() -> Vec<(u64, Vec<u8>)> {
     let (name, username) = (text("mail"), text("ana"));
-    let value = BorrowedSecret::new(b"made-up");
+    let value = || BorrowedSecret::new(b"made-up");
     [
         (1, Call::Hello { build: 42 }),
         (2, Call::Setup),
@@ -120,13 +184,93 @@ fn every_call() -> Vec<(u64, Vec<u8>)> {
             Call::Create {
                 name: &name,
                 username: &username,
-                value,
+                value: value(),
             },
         ),
-        (4, Call::Reveal { id: id(7) }),
-        (5, Call::List { after: None }),
-        (6, Call::List { after: Some(id(8)) }),
+        (
+            4,
+            Call::Reveal {
+                id: id(7),
+                version: None,
+            },
+        ),
+        (
+            5,
+            Call::List {
+                after: None,
+                deleted: false,
+            },
+        ),
+        (
+            6,
+            Call::List {
+                after: Some(id(8)),
+                deleted: true,
+            },
+        ),
         (7, Call::Stop),
+        (
+            8,
+            Call::Reveal {
+                id: id(7),
+                version: Some(version(2)),
+            },
+        ),
+        (
+            9,
+            Call::SetValue {
+                id: id(7),
+                expected: version(258),
+                value: value(),
+            },
+        ),
+        (
+            10,
+            Call::Edit {
+                id: id(7),
+                expected: version(3),
+                name: Some(&name),
+                username: None,
+            },
+        ),
+        (
+            11,
+            Call::Edit {
+                id: id(7),
+                expected: version(3),
+                name: None,
+                username: Some(&username),
+            },
+        ),
+        (
+            12,
+            Call::Delete {
+                id: id(7),
+                expected: version(3),
+            },
+        ),
+        (
+            13,
+            Call::Restore {
+                id: id(7),
+                expected: version(3),
+                number: version(1),
+            },
+        ),
+        (
+            14,
+            Call::Versions {
+                id: id(7),
+                after: None,
+            },
+        ),
+        (
+            15,
+            Call::Versions {
+                id: id(7),
+                after: Some(version(100)),
+            },
+        ),
     ]
     .iter()
     .map(|(op_id, call)| (*op_id, sent(*op_id, call)))
@@ -156,8 +300,41 @@ fn the_calls_have_the_bytes_of_the_format() {
         ),
         frame(1, 0x0018, 4, &field(0x10, &[7; 16])),
         frame(1, 0x0061, 5, &[]),
-        frame(1, 0x0061, 6, &field(0x10, &[8; 16])),
+        frame(
+            1,
+            0x0061,
+            6,
+            &[field(0x10, &[8; 16]), field(0x11, &[1])].concat(),
+        ),
         frame(1, 0x0062, 7, &[]),
+        frame(1, 0x0018, 8, &[item(), number(0x11, [0, 2])].concat()),
+        frame(
+            1,
+            0x0014,
+            9,
+            &[item(), number(0x11, [1, 2]), field(0x13, b"made-up")].concat(),
+        ),
+        frame(
+            1,
+            0x0015,
+            10,
+            &[item(), number(0x11, [0, 3]), field(0x12, b"mail")].concat(),
+        ),
+        frame(
+            1,
+            0x0015,
+            11,
+            &[item(), number(0x11, [0, 3]), field(0x13, b"ana")].concat(),
+        ),
+        frame(1, 0x0016, 12, &[item(), number(0x11, [0, 3])].concat()),
+        frame(
+            1,
+            0x0017,
+            13,
+            &[item(), number(0x11, [0, 3]), number(0x12, [0, 1])].concat(),
+        ),
+        frame(1, 0x0063, 14, &item()),
+        frame(1, 0x0063, 15, &[item(), number(0x11, [0, 100])].concat()),
     ];
     let calls: Vec<_> = every_call().into_iter().map(|(_, bytes)| bytes).collect();
     assert_eq!(calls, expected);
@@ -175,7 +352,8 @@ fn a_slow_peer_changes_nothing_and_the_value_stays_on_the_stream() {
 #[test]
 fn every_cut_of_a_call_is_the_end_of_the_stream() {
     for (op_id, bytes) in every_call() {
-        let value = if op_id == 3 { b"made-up".len() } else { 0 };
+        let has_value = bytes.ends_with(b"made-up");
+        let value = if has_value { b"made-up".len() } else { 0 };
         for end in 0..bytes.len() - value {
             assert_eq!(
                 read_request(&mut &bytes[..end], op_id),
@@ -340,6 +518,45 @@ fn a_payload_that_breaks_a_rule_is_refused() {
                 [field(0x10, &[0, 0, 1]), field(0x11, &[0, 1])].concat(),
             ),
         ),
+        (
+            "a version of zero",
+            (0x0018, 2, [item(), number(0x11, [0, 0])].concat()),
+        ),
+        (
+            "a version of 4 bytes",
+            (0x0018, 2, [item(), field(0x11, &[0, 0, 0, 1])].concat()),
+        ),
+        ("deleted is 2", (0x0061, 2, field(0x11, &[2]))),
+        ("deleted is 0", (0x0061, 2, field(0x11, &[0]))),
+        (
+            "a new password without the expected version",
+            (0x0014, 2, [item(), field(0x13, b"made-up")].concat()),
+        ),
+        (
+            "a changed password without a password",
+            (0x0014, 2, [item(), number(0x11, [0, 1])].concat()),
+        ),
+        (
+            "a change of nothing",
+            (0x0015, 2, [item(), number(0x11, [0, 1])].concat()),
+        ),
+        (
+            "a change to an empty name",
+            (
+                0x0015,
+                2,
+                [item(), number(0x11, [0, 1]), field(0x12, b"")].concat(),
+            ),
+        ),
+        (
+            "a deletion without the expected version",
+            (0x0016, 2, item()),
+        ),
+        (
+            "a restore without a number",
+            (0x0017, 2, [item(), number(0x11, [0, 1])].concat()),
+        ),
+        ("versions of no login", (0x0063, 2, number(0x11, [0, 1]))),
         ("no client kind", (0x0001, 1, build.clone())),
         (
             "another client kind",
@@ -360,13 +577,19 @@ fn every_answer() -> Vec<(Kind, Vec<u8>, Reply)> {
             id: id(7),
             name: text("mail"),
             username: text(""),
+            version: version(1),
         },
         Row {
             id: id(8),
             name: text("bank"),
             username: text("ana"),
+            version: version(258),
         },
     ];
+    let versions = [(1, 0), (3, 1_798_761_600)].map(|(number, saved_at)| Version {
+        number: version(number),
+        saved_at,
+    });
     let (new, open) = (VaultState::Uninitialized, VaultState::Unlocked);
     let damaged = VaultState::Degraded {
         reason: 4,
@@ -447,6 +670,56 @@ fn every_answer() -> Vec<(Kind, Vec<u8>, Reply)> {
             Reply::Done,
         ),
         (
+            Kind::Edit,
+            answered(
+                9,
+                Kind::Edit,
+                open,
+                &Answer::Changed {
+                    version: version(258),
+                },
+            ),
+            Reply::Changed {
+                version: version(258),
+            },
+        ),
+        (
+            Kind::Versions,
+            answered(
+                9,
+                Kind::Versions,
+                open,
+                &Answer::Versions {
+                    versions: &versions,
+                    more: true,
+                },
+            ),
+            Reply::Versions {
+                versions: versions.to_vec(),
+                more: true,
+            },
+        ),
+        (
+            Kind::Delete,
+            answered(
+                9,
+                Kind::Delete,
+                open,
+                &Answer::Refused(Refusal::VersionConflict),
+            ),
+            Reply::Refused(Refusal::VersionConflict),
+        ),
+        (
+            Kind::SetValue,
+            answered(
+                9,
+                Kind::SetValue,
+                open,
+                &Answer::Refused(Refusal::RandomError),
+            ),
+            Reply::Refused(Refusal::RandomError),
+        ),
+        (
             Kind::Reveal,
             answered(
                 9,
@@ -470,6 +743,16 @@ fn the_answers_have_the_bytes_of_the_format() {
         field(0x12, b""),
         field(0x12, b"ana"),
         field(0x13, &[1]),
+        number(0x16, [0, 1]),
+        number(0x16, [1, 2]),
+    ];
+    let versions = [
+        common(0, 6),
+        number(0x10, [0, 1]),
+        number(0x10, [0, 3]),
+        number(0x11, [0, 0]),
+        field(0x11, &1_798_761_600_u64.to_be_bytes()),
+        field(0x12, &[1]),
     ];
     let expected = [
         frame(
@@ -500,6 +783,10 @@ fn the_answers_have_the_bytes_of_the_format() {
         frame(1, 0x8061, 9, &rows.concat()),
         frame(1, 0x8061, 9, &[common(0, 6), field(0x13, &[0])].concat()),
         frame(1, 0x8062, 9, &common(0, 6)),
+        frame(1, 0x8015, 9, &[common(0, 6), number(0x10, [1, 2])].concat()),
+        frame(1, 0x8063, 9, &versions.concat()),
+        frame(1, 0x8016, 9, &common(18, 6)),
+        frame(1, 0x8014, 9, &common(28, 6)),
         frame(1, 0x8018, 9, &common(4, 6)),
     ];
     for ((kind, bytes, reply), expected) in every_answer().into_iter().zip(expected) {
@@ -580,9 +867,17 @@ fn an_answer_that_breaks_a_rule_is_refused() {
             field(0x11, b"a").repeat(names),
             field(0x12, b"").repeat(count),
             field(0x13, &[0]),
+            number(0x16, [0, 1]).repeat(count),
         ]
         .concat()
     };
+    let versions = |numbers: &[u8], times: usize| {
+        let numbers: Vec<_> = numbers.iter().map(|low| number(0x10, [0, *low])).collect();
+        let times = number(0x11, [0, 1]).repeat(times);
+        [common(0, 6), numbers.concat(), times, field(0x12, &[0])].concat()
+    };
+    let hundred: Vec<_> = (1..=100).collect();
+    let hundred_and_one: Vec<_> = (1..=101).collect();
     let value = field(0x10, b"made-up");
     let cases = [
         ("another kind", Kind::Stop, 0x8060, done.clone()),
@@ -612,6 +907,49 @@ fn an_answer_that_breaks_a_rule_is_refused() {
         ("more names than ids", Kind::List, 0x8061, rows(2, 3)),
         ("101 rows", Kind::List, 0x8061, rows(101, 101)),
         (
+            "a row without its version",
+            Kind::List,
+            0x8061,
+            [
+                common(0, 6),
+                field(0x10, &[7; 16]),
+                field(0x11, b"a"),
+                field(0x12, b""),
+                field(0x13, &[0]),
+            ]
+            .concat(),
+        ),
+        (
+            "a change without a version",
+            Kind::Delete,
+            0x8016,
+            common(0, 6),
+        ),
+        (
+            "fewer times than versions",
+            Kind::Versions,
+            0x8063,
+            versions(&[1, 2], 1),
+        ),
+        (
+            "more times than versions",
+            Kind::Versions,
+            0x8063,
+            versions(&[1], 2),
+        ),
+        (
+            "versions that do not rise",
+            Kind::Versions,
+            0x8063,
+            versions(&[2, 2], 2),
+        ),
+        (
+            "101 versions",
+            Kind::Versions,
+            0x8063,
+            versions(&hundred_and_one, 101),
+        ),
+        (
             "a name that would steer the terminal",
             Kind::List,
             0x8061,
@@ -639,9 +977,13 @@ fn an_answer_that_breaks_a_rule_is_refused() {
             "{name}"
         );
     }
-    let hundred = frame(1, 0x8061, 9, &rows(100, 100));
+    let most_versions = frame(1, 0x8063, 9, &versions(&hundred, 100));
     assert!(
-        matches!(read_reply(&mut hundred.as_slice(), 9, Kind::List), Ok(Reply::Rows { rows, more: false }) if rows.len() == 100)
+        matches!(read_reply(&mut most_versions.as_slice(), 9, Kind::Versions), Ok(Reply::Versions { versions, more: false }) if versions.len() == 100)
+    );
+    let most_rows = frame(1, 0x8061, 9, &rows(100, 100));
+    assert!(
+        matches!(read_reply(&mut most_rows.as_slice(), 9, Kind::List), Ok(Reply::Rows { rows, more: false }) if rows.len() == 100)
     );
 }
 

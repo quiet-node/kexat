@@ -6,10 +6,10 @@ use std::path::Path;
 
 use kexat_ipc::{
     BUILD, Call, Deadline, FRAME_TIME, FrameError, Kind, RUN_FOLDER, Refusal, Reply, Row, SOCKET,
-    TimedStream, VaultState, private_folder, read_reply, write_call,
+    TimedStream, VaultState, Version, private_folder, read_reply, write_call,
 };
 use kexat_sys::SecretBuf;
-use kexat_types::ItemId;
+use kexat_types::{ItemId, VersionNumber};
 
 use crate::problem::Problem;
 
@@ -93,6 +93,8 @@ impl Client {
                 Refusal::VaultLocked => Problem::NoVault,
                 Refusal::NothingAvailable => Problem::NotFound,
                 Refusal::StorageError => Problem::Storage,
+                Refusal::VersionConflict => Problem::Changed,
+                Refusal::RandomError => Problem::NoRandom,
             }),
             reply => Ok(reply),
         }
@@ -103,37 +105,60 @@ impl Client {
         TimedStream::new(&self.stream, Deadline::after(FRAME_TIME))
     }
 
-    /// Reads all logins, page by page, without their passwords.
+    /// Sends a request that changes a login, and returns the version that it has then.
     ///
     /// # Errors
     ///
     /// The problem of the exchange.
-    pub(crate) fn logins(&mut self) -> Result<Vec<Row>, Problem> {
-        let mut all: Vec<Row> = Vec::new();
-        loop {
-            let after = all.last().map(|row| row.id);
-            let Reply::Rows { rows, more } = self.exchange(Kind::List, &Call::List { after })?
-            else {
-                return Err(Problem::NoAnswer);
-            };
-            let is_empty = rows.is_empty();
-            all.extend(rows);
-            match (more, is_empty) {
-                (false, _) => return Ok(all),
-                // Without this the loop would never end.
-                (true, true) => return Err(Problem::NoAnswer),
-                (true, false) => {}
-            }
+    pub(crate) fn change(&mut self, kind: Kind, call: &Call<'_>) -> Result<VersionNumber, Problem> {
+        match self.exchange(kind, call)? {
+            Reply::Changed { version } => Ok(version),
+            _ => Err(Problem::NoAnswer),
         }
     }
 
-    /// Reads a password straight into locked memory.
+    /// Reads all logins or all deleted ones, page by page, without their passwords.
     ///
     /// # Errors
     ///
     /// The problem of the exchange.
-    pub(crate) fn password(&mut self, id: ItemId) -> Result<SecretBuf, Problem> {
-        let Reply::Value { length } = self.exchange(Kind::Reveal, &Call::Reveal { id })? else {
+    pub(crate) fn logins(&mut self, deleted: bool) -> Result<Vec<Row>, Problem> {
+        pages(|last: Option<&Row>| {
+            let after = last.map(|row| row.id);
+            match self.exchange(Kind::List, &Call::List { after, deleted })? {
+                Reply::Rows { rows, more } => Ok((rows, more)),
+                _ => Err(Problem::NoAnswer),
+            }
+        })
+    }
+
+    /// Reads all versions of a login, page by page, without their passwords.
+    ///
+    /// # Errors
+    ///
+    /// The problem of the exchange.
+    pub(crate) fn versions(&mut self, id: ItemId) -> Result<Vec<Version>, Problem> {
+        pages(|last: Option<&Version>| {
+            let after = last.map(|version| version.number);
+            match self.exchange(Kind::Versions, &Call::Versions { id, after })? {
+                Reply::Versions { versions, more } => Ok((versions, more)),
+                _ => Err(Problem::NoAnswer),
+            }
+        })
+    }
+
+    /// Reads the current password, or the one of this version, straight into locked memory.
+    ///
+    /// # Errors
+    ///
+    /// The problem of the exchange.
+    pub(crate) fn password(
+        &mut self,
+        id: ItemId,
+        version: Option<VersionNumber>,
+    ) -> Result<SecretBuf, Problem> {
+        let call = Call::Reveal { id, version };
+        let Reply::Value { length } = self.exchange(Kind::Reveal, &call)? else {
             return Err(Problem::NoAnswer);
         };
         let length = usize::try_from(length).map_err(|_| Problem::NoAnswer)?;
@@ -158,5 +183,23 @@ impl Client {
             }
         }
         stopped.map(|_| ())
+    }
+}
+
+/// Collects the rows of all pages. `page` gets the last row so far, and says whether more follow.
+fn pages<T>(
+    mut page: impl FnMut(Option<&T>) -> Result<(Vec<T>, bool), Problem>,
+) -> Result<Vec<T>, Problem> {
+    let mut all = Vec::new();
+    loop {
+        let (rows, more) = page(all.last())?;
+        // Without this the loop would never end.
+        if more && rows.is_empty() {
+            return Err(Problem::NoAnswer);
+        }
+        all.extend(rows);
+        if !more {
+            return Ok(all);
+        }
     }
 }

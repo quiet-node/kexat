@@ -7,6 +7,7 @@ mod client;
 mod daemon;
 mod password;
 mod problem;
+mod time;
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
@@ -18,7 +19,7 @@ use std::process::ExitCode;
 use std::{env, panic};
 
 use kexat_ipc::{Call, FOLDER, Kind, Reply, Row, Text, VAULT_FOLDER};
-use kexat_types::{BorrowedSecret, ItemId};
+use kexat_types::{BorrowedSecret, ItemId, VersionNumber};
 
 use crate::client::Client;
 use crate::problem::Problem;
@@ -37,10 +38,30 @@ enum Command {
         /// The username, which can be empty.
         username: Text,
     },
-    /// `list`
-    List,
-    /// `get NAME-or-ID`
-    Get(String),
+    /// `list [--deleted]`
+    List {
+        /// Whether to show the deleted logins instead of the others.
+        deleted: bool,
+    },
+    /// `get LOGIN [--version N]`
+    Get(String, Option<VersionNumber>),
+    /// `edit LOGIN [--name NAME] [--username NAME]`
+    Edit {
+        /// The name or the id of the login.
+        login: String,
+        /// The new name.
+        name: Option<Text>,
+        /// The new username.
+        username: Option<Text>,
+    },
+    /// `set-value LOGIN`
+    SetValue(String),
+    /// `delete LOGIN`
+    Delete(String),
+    /// `versions LOGIN`
+    Versions(String),
+    /// `restore LOGIN [--version N]`
+    Restore(String, Option<VersionNumber>),
     /// `stop`
     Stop,
 }
@@ -67,13 +88,29 @@ fn parse(words: Vec<OsString>) -> Result<Command, Problem> {
     let words: Result<Vec<_>, _> = words.into_iter().map(OsString::into_string).collect();
     let words = words.map_err(|_| Problem::BadText)?;
     let words: Vec<_> = words.iter().map(String::as_str).collect();
-    let text = |word: &str| Text::new(word.into()).map_err(|_| Problem::BadText);
     match *words.as_slice() {
         ["setup"] => Ok(Command::Setup),
         ["start"] => Ok(Command::Start),
-        ["list"] => Ok(Command::List),
+        ["list"] => Ok(Command::List { deleted: false }),
+        ["list", "--deleted"] => Ok(Command::List { deleted: true }),
         ["stop"] => Ok(Command::Stop),
-        ["get", login] => Ok(Command::Get(login.to_owned())),
+        ["get", login] => Ok(Command::Get(login.to_owned(), None)),
+        ["get", login, "--version", number] => {
+            Ok(Command::Get(login.to_owned(), Some(version(number)?)))
+        }
+        ["edit", login, "--name", name] => edited(login, Some(name), None),
+        ["edit", login, "--username", username] => edited(login, None, Some(username)),
+        ["edit", login, "--name", name, "--username", username]
+        | ["edit", login, "--username", username, "--name", name] => {
+            edited(login, Some(name), Some(username))
+        }
+        ["set-value", login] => Ok(Command::SetValue(login.to_owned())),
+        ["delete", login] => Ok(Command::Delete(login.to_owned())),
+        ["versions", login] => Ok(Command::Versions(login.to_owned())),
+        ["restore", login] => Ok(Command::Restore(login.to_owned(), None)),
+        ["restore", login, "--version", number] => {
+            Ok(Command::Restore(login.to_owned(), Some(version(number)?)))
+        }
         ["add", "", ..] => Err(Problem::BadText),
         // A misspelled option must not become a name.
         ["add", name, ..] if name.starts_with('-') => Err(Problem::Usage),
@@ -89,6 +126,29 @@ fn parse(words: Vec<OsString>) -> Result<Command, Problem> {
     }
 }
 
+/// Reads a name or a username.
+fn text(word: &str) -> Result<Text, Problem> {
+    Text::new(word.into()).map_err(|_| Problem::BadText)
+}
+
+/// Reads the number of a version.
+fn version(word: &str) -> Result<VersionNumber, Problem> {
+    let number = word.parse().map_err(|_| Problem::Usage)?;
+    VersionNumber::new(number).map_err(|_| Problem::Usage)
+}
+
+/// Reads the words of `edit`.
+fn edited(login: &str, name: Option<&str>, username: Option<&str>) -> Result<Command, Problem> {
+    if name == Some("") {
+        return Err(Problem::BadText);
+    }
+    Ok(Command::Edit {
+        login: login.to_owned(),
+        name: name.map(text).transpose()?,
+        username: username.map(text).transpose()?,
+    })
+}
+
 /// Runs one command.
 fn run(command: Command) -> Result<(), Problem> {
     let home = env::var_os("HOME").map(PathBuf::from);
@@ -100,8 +160,17 @@ fn run(command: Command) -> Result<(), Problem> {
         Command::Setup => setup(&home, &folder),
         Command::Start => start(&home, &folder),
         Command::Add { name, username } => add(&folder, &name, &username),
-        Command::List => list(&folder),
-        Command::Get(login) => get(&folder, &login),
+        Command::List { deleted } => list(&folder, deleted),
+        Command::Get(login, version) => get(&folder, &login, version),
+        Command::Edit {
+            login,
+            name,
+            username,
+        } => edit(&folder, &login, name.as_ref(), username.as_ref()),
+        Command::SetValue(login) => set_value(&folder, &login),
+        Command::Delete(login) => delete(&folder, &login),
+        Command::Versions(login) => versions(&folder, &login),
+        Command::Restore(login, version) => restore(&folder, &login, version),
         Command::Stop => match Client::connect(&folder) {
             Err(Problem::NotRunning | Problem::NoVault) => say("kexatd is not running."),
             client => {
@@ -173,33 +242,175 @@ fn add(folder: &Path, name: &Text, username: &Text) -> Result<(), Problem> {
     ))
 }
 
-/// Shows all logins in the order of their names.
-fn list(folder: &Path) -> Result<(), Problem> {
-    let mut rows = Client::with_vault(folder)?.logins()?;
+/// Shows all logins, or all deleted ones, in the order of their names.
+fn list(folder: &Path, deleted: bool) -> Result<(), Problem> {
+    let mut rows = Client::with_vault(folder)?.logins(deleted)?;
     if rows.is_empty() {
-        return say("There are no logins yet. Save one with `kexat add NAME`.");
+        return say(if deleted {
+            "There are no deleted logins."
+        } else {
+            "There are no logins yet. Save one with `kexat add NAME`."
+        });
     }
     rows.sort_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
     say(&lines(&rows))
 }
 
-/// Shows the password of the login that has this id or, if no id matches, of the one that has this
-/// name. The id comes first, so that a login named like the id of another one cannot take its place.
-fn get(folder: &Path, login: &str) -> Result<(), Problem> {
+/// Shows the password of a login, or the one of an earlier version.
+fn get(folder: &Path, login: &str, version: Option<VersionNumber>) -> Result<(), Problem> {
     let mut client = Client::with_vault(folder)?;
-    let mut rows = client.logins()?;
-    if let Some(row) = rows.iter().find(|row| hex(row.id) == login) {
-        return password::show(&client.password(row.id)?);
+    let row = find(client.logins(false)?, login)?;
+    let value = client.password(row.id, version);
+    password::show(&value.map_err(|problem| no_version(problem, version))?)
+}
+
+/// Changes the name, the username or both.
+fn edit(
+    folder: &Path,
+    login: &str,
+    name: Option<&Text>,
+    username: Option<&Text>,
+) -> Result<(), Problem> {
+    let mut client = Client::with_vault(folder)?;
+    let row = find(client.logins(false)?, login)?;
+    let call = Call::Edit {
+        id: row.id,
+        expected: row.version,
+        name,
+        username,
+    };
+    let version = client.change(Kind::Edit, &call)?;
+    say(&format!("Saved as version {}.", version.get()))
+}
+
+/// Replaces the password of a login.
+fn set_value(folder: &Path, login: &str) -> Result<(), Problem> {
+    let mut client = Client::with_vault(folder)?;
+    let row = find(client.logins(false)?, login)?;
+    password::confirm(&format!(
+        "Replace the password of {}? The present one stays as version {}.",
+        title(&row),
+        row.version.get()
+    ))?;
+    let value = password::read()?;
+    let call = Call::SetValue {
+        id: row.id,
+        expected: row.version,
+        value: BorrowedSecret::new(value.expose()),
+    };
+    let version = client.change(Kind::SetValue, &call)?;
+    say(&format!("Saved as version {}.", version.get()))
+}
+
+/// Deletes a login. It can be brought back.
+fn delete(folder: &Path, login: &str) -> Result<(), Problem> {
+    let mut client = Client::with_vault(folder)?;
+    let row = find(client.logins(false)?, login)?;
+    password::confirm(&format!("Delete {}?", title(&row)))?;
+    let call = Call::Delete {
+        id: row.id,
+        expected: row.version,
+    };
+    client.change(Kind::Delete, &call)?;
+    say(&format!(
+        "Deleted. `kexat restore {}` brings it back.",
+        hex(row.id)
+    ))
+}
+
+/// Shows the versions of a login, which can be a deleted one.
+fn versions(folder: &Path, login: &str) -> Result<(), Problem> {
+    let mut client = Client::with_vault(folder)?;
+    let (row, deleted) = find_all(&mut client, login)?;
+    let versions = client.versions(row.id)?;
+    let lines: Vec<_> = versions
+        .iter()
+        .map(|version| {
+            let note = match (version.number == row.version, deleted) {
+                (false, _) => "",
+                (true, false) => "  current",
+                (true, true) => "  current until the login was deleted",
+            };
+            let number = version.number.get();
+            format!("{number}  {}{note}", time::utc(version.saved_at))
+        })
+        .collect();
+    say(&lines.join("\n"))
+}
+
+/// Makes a copy of a version the current one. Without a number it brings a deleted login back as it
+/// was.
+fn restore(folder: &Path, login: &str, version: Option<VersionNumber>) -> Result<(), Problem> {
+    let mut client = Client::with_vault(folder)?;
+    let (row, deleted) = if version.is_some() {
+        find_all(&mut client, login)?
+    } else {
+        (find(client.logins(true)?, login)?, true)
+    };
+    let number = version.unwrap_or(row.version);
+    if !deleted {
+        password::confirm(&format!(
+            "Replace the current version {} of {} by a copy of version {}?",
+            row.version.get(),
+            title(&row),
+            number.get()
+        ))?;
+    }
+    let call = Call::Restore {
+        id: row.id,
+        expected: row.version,
+        number,
+    };
+    let current = client.change(Kind::Restore, &call);
+    let current = current.map_err(|problem| no_version(problem, version))?;
+    say(&format!(
+        "Version {}, a copy of version {}, is the current one now.",
+        current.get(),
+        number.get()
+    ))
+}
+
+/// The login that has this id or, if no id matches, the one that has this name. The id comes first,
+/// so that a login named like the id of another one cannot take its place.
+fn find(mut rows: Vec<Row>, login: &str) -> Result<Row, Problem> {
+    if let Some(place) = rows.iter().position(|row| hex(row.id) == login) {
+        return Ok(rows.swap_remove(place));
     }
     rows.retain(|row| row.name.as_str() == login);
-    match rows.as_slice() {
-        [] => Err(Problem::NotFound),
-        [row] => password::show(&client.password(row.id)?),
-        several => {
-            // On standard error with the problem, so that a pipe never takes it for a password.
-            writeln!(io::stderr(), "{}", lines(several)).map_err(|_| Problem::Output)?;
-            Err(Problem::Several)
-        }
+    if rows.len() > 1 {
+        // On standard error with the problem, so that a pipe never takes it for a password.
+        writeln!(io::stderr(), "{}", lines(&rows)).map_err(|_| Problem::Output)?;
+        return Err(Problem::Several);
+    }
+    rows.pop().ok_or(Problem::NotFound)
+}
+
+/// Finds a login among all, the deleted ones included, and says whether it is deleted. A name means a
+/// deleted login only if no other one has it.
+fn find_all(client: &mut Client, login: &str) -> Result<(Row, bool), Problem> {
+    let mut deleted = client.logins(true)?;
+    if let Some(place) = deleted.iter().position(|row| hex(row.id) == login) {
+        return Ok((deleted.swap_remove(place), true));
+    }
+    match find(client.logins(false)?, login) {
+        Err(Problem::NotFound) => Ok((find(deleted, login)?, true)),
+        found => Ok((found?, false)),
+    }
+}
+
+/// The problem of a call that names a version. The login itself was there a moment ago.
+fn no_version(problem: Problem, version: Option<VersionNumber>) -> Problem {
+    match (problem, version) {
+        (Problem::NotFound, Some(_)) => Problem::NoVersion,
+        _ => problem,
+    }
+}
+
+/// The name of a login in a question, with its username if it has one.
+fn title(row: &Row) -> String {
+    match row.username.as_str() {
+        "" => format!("\"{}\"", row.name.as_str()),
+        username => format!("\"{}\" of {username}", row.name.as_str()),
     }
 }
 
@@ -242,13 +453,56 @@ mod tests {
     }
 
     fn text(value: &str) -> Text {
-        Text::new(value.into()).unwrap()
+        super::text(value).unwrap()
     }
 
     #[test]
     fn the_commands_are_read_and_nothing_else_is() {
         assert_eq!(read(&["setup"]), Ok(Command::Setup));
-        assert_eq!(read(&["get", "mail"]), Ok(Command::Get("mail".to_owned())));
+        let mail = || "mail".to_owned();
+        assert_eq!(read(&["get", "mail"]), Ok(Command::Get(mail(), None)));
+        let second = || Some(VersionNumber::new(2).unwrap());
+        assert_eq!(
+            read(&["get", "mail", "--version", "2"]),
+            Ok(Command::Get(mail(), second()))
+        );
+        assert_eq!(
+            read(&["restore", "mail"]),
+            Ok(Command::Restore(mail(), None))
+        );
+        assert_eq!(
+            read(&["restore", "mail", "--version", "2"]),
+            Ok(Command::Restore(mail(), second()))
+        );
+        for deleted in [false, true] {
+            let words = if deleted {
+                &["list", "--deleted"][..]
+            } else {
+                &["list"]
+            };
+            assert_eq!(read(words), Ok(Command::List { deleted }));
+        }
+        let edit = |name: Option<&str>, username: Option<&str>| {
+            Ok(Command::Edit {
+                login: mail(),
+                name: name.map(text),
+                username: username.map(text),
+            })
+        };
+        assert_eq!(
+            read(&["edit", "mail", "--name", "b"]),
+            edit(Some("b"), None)
+        );
+        assert_eq!(
+            read(&["edit", "mail", "--username", ""]),
+            edit(None, Some(""))
+        );
+        for words in [
+            ["edit", "mail", "--name", "b", "--username", "c"],
+            ["edit", "mail", "--username", "c", "--name", "b"],
+        ] {
+            assert_eq!(read(&words), edit(Some("b"), Some("c")));
+        }
         let add = |username| {
             Ok(Command::Add {
                 name: text("mail"),
@@ -257,7 +511,7 @@ mod tests {
         };
         assert_eq!(read(&["add", "mail"]), add(""));
         assert_eq!(read(&["add", "mail", "--username", "ana"]), add("ana"));
-        let refused: [&[&str]; 9] = [
+        let refused: [&[&str]; 18] = [
             &[],
             &["help"],
             &["setup", "x"],
@@ -267,12 +521,23 @@ mod tests {
             &["add", "mail", "made-up"],
             &["add", "mail", "--username"],
             &["add", "mail", "--username", "ana", "x"],
+            &["edit", "mail"],
+            &["edit", "mail", "--name"],
+            &["edit", "mail", "--name", "a", "--name", "b"],
+            &["set-value", "mail", "made-up"],
+            &["delete"],
+            &["get", "mail", "--version"],
+            &["get", "mail", "--version", "0"],
+            &["restore", "mail", "--version", "-1"],
+            &["restore", "mail", "2"],
         ];
         for wrong in refused {
             assert_eq!(read(wrong), Err(Problem::Usage), "{wrong:?}");
         }
         for wrong in ["", "a\nb", &"a".repeat(257)] {
             assert_eq!(read(&["add", wrong]), Err(Problem::BadText), "{wrong:?}");
+            let edit = read(&["edit", "mail", "--name", wrong]);
+            assert_eq!(edit, Err(Problem::BadText), "{wrong:?}");
         }
     }
 

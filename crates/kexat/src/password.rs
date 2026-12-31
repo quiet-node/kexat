@@ -1,4 +1,5 @@
-//! The way of a password from the terminal or a pipe into locked memory, and back out.
+//! The way of a password from the terminal or a pipe into locked memory, and back out, and the
+//! question before one is replaced or deleted.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, IsTerminal, Read, Write};
@@ -36,6 +37,26 @@ pub(crate) fn read() -> Result<SecretBuf, Problem> {
     }
 }
 
+/// Asks a question on the terminal, and goes on only if the next key is `y`. What was typed before the
+/// question is no answer to it.
+///
+/// # Errors
+///
+/// [`Problem::NoTerminal`] if nobody can be asked, [`Problem::Declined`] after any other key, and
+/// [`Problem::NotRead`] or [`Problem::Terminal`].
+pub(crate) fn confirm(question: &str) -> Result<(), Problem> {
+    let tty = OpenOptions::new().read(true).write(true).open("/dev/tty");
+    let tty = tty.map_err(|_| Problem::NoTerminal)?;
+    asked(&tty, &format!("{question} [y/N] "), |terminal| {
+        let mut key = [0];
+        let read = terminal.read(&mut key);
+        match (read, key) {
+            (Ok(1), [b'y' | b'Y']) => Ok(()),
+            _ => Err(Problem::Declined),
+        }
+    })
+}
+
 /// Writes the password to standard output, and ends the line on a terminal.
 ///
 /// # Errors
@@ -61,12 +82,25 @@ fn unbuffered(file: BorrowedFd<'_>) -> io::Result<File> {
 
 /// Asks for a password on the terminal.
 fn typed(tty: &File) -> Result<SecretBuf, Problem> {
+    asked(
+        tty,
+        "Password (not shown, Ctrl-U clears it): ",
+        |terminal| keys(terminal),
+    )
+}
+
+/// Writes a question on the terminal and reads the answer, whose keys are not shown.
+fn asked<T>(
+    tty: &File,
+    question: &str,
+    answer: impl FnOnce(&mut &File) -> Result<T, Problem>,
+) -> Result<T, Problem> {
     let hidden = Hidden::new(tty).map_err(|_| Problem::NotRead)?;
     let mut terminal = tty;
-    let asked = terminal.write_all(b"Password (not shown, Ctrl-U clears it): ");
+    let asked = terminal.write_all(question.as_bytes());
     let read = asked
         .map_err(|_| Problem::NotRead)
-        .and_then(|()| keys(&mut terminal));
+        .and_then(|()| answer(&mut terminal));
     let shown = hidden.end();
     // The Enter key was not shown either.
     let ended = terminal.write_all(b"\n");

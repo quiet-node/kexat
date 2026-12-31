@@ -162,11 +162,20 @@ mod with_peers {
     use kexat_ipc::{
         BUILD, Call, Kind, Refusal, Reply, Text, VAULT_FOLDER, VaultState, read_reply, write_call,
     };
-    use kexat_types::{BorrowedSecret, ItemId};
+    use kexat_types::{BorrowedSecret, ItemId, VersionNumber};
 
     use super::*;
 
     const MARK: &[u8] = b"made-up-5f0c2b9e";
+    const OTHER_MARK: &[u8] = b"made-up-77d1";
+    const ALL: Call<'_> = Call::List {
+        after: None,
+        deleted: false,
+    };
+    const DELETED: Call<'_> = Call::List {
+        after: None,
+        deleted: true,
+    };
 
     /// A connection after its hello.
     struct Client(UnixStream, u64);
@@ -207,14 +216,29 @@ mod with_peers {
         }
 
         fn is_mark(&mut self, id: ItemId) {
-            let length = u32::try_from(MARK.len()).unwrap();
+            self.is(id, None, MARK);
+        }
+
+        fn is(&mut self, id: ItemId, version: Option<VersionNumber>, password: &[u8]) {
+            let length = u32::try_from(password.len()).unwrap();
             assert_eq!(
-                self.ask(Kind::Reveal, &Call::Reveal { id }),
+                self.ask(Kind::Reveal, &Call::Reveal { id, version }),
                 Reply::Value { length }
             );
-            let mut value = vec![0; MARK.len()];
+            let mut value = vec![0; password.len()];
             self.0.read_exact(&mut value).unwrap();
-            assert_eq!(value, MARK);
+            assert_eq!(value, password);
+        }
+
+        /// The name, the username and the version of each row.
+        fn rows(&mut self, call: &Call<'_>) -> Vec<(String, String, u64)> {
+            let Reply::Rows { rows, more: false } = self.ask(Kind::List, call) else {
+                panic!("no rows");
+            };
+            let shown = |text: &Text| text.as_str().to_owned();
+            rows.iter()
+                .map(|row| (shown(&row.name), shown(&row.username), row.version.get()))
+                .collect()
         }
     }
 
@@ -227,10 +251,10 @@ mod with_peers {
                 is_sealed(&entry.path());
             } else if kind.is_file() {
                 let bytes = fs::read(entry.path()).unwrap();
-                assert!(
-                    !bytes.windows(MARK.len()).any(|part| part == MARK),
-                    "{entry:?}"
-                );
+                for mark in [MARK, OTHER_MARK] {
+                    let is_shown = bytes.windows(mark.len()).any(|part| part == mark);
+                    assert!(!is_shown, "{entry:?}");
+                }
             }
         }
     }
@@ -258,13 +282,13 @@ mod with_peers {
         fs::write(data.join("CURRENT"), "no name of a generation").unwrap();
         let daemon = home.start();
         let state = VaultState::Degraded {
-            reason: 5,
+            reason: 4,
             detail: 0,
         };
         let mut client = Client::new(&home, state);
         let locked = Reply::Refused(Refusal::VaultLocked);
         assert_eq!(client.ask(Kind::Setup, &Call::Setup), locked);
-        assert_eq!(client.ask(Kind::List, &Call::List { after: None }), locked);
+        assert_eq!(client.ask(Kind::List, &ALL), locked);
         assert_eq!(client.ask(Kind::Stop, &Call::Stop), Reply::Done);
         assert_eq!(daemon.code(), Some(0));
         assert_eq!(fs::read_dir(&data).unwrap().count(), 1);
@@ -276,7 +300,7 @@ mod with_peers {
         let daemon = home.start();
         let mut client = Client::new(&home, VaultState::Uninitialized);
         let locked = Reply::Refused(Refusal::VaultLocked);
-        assert_eq!(client.ask(Kind::List, &Call::List { after: None }), locked);
+        assert_eq!(client.ask(Kind::List, &ALL), locked);
         assert_eq!(client.ask(Kind::Setup, &Call::Setup), Reply::Done);
         let first = client.add("mail");
         client.is_mark(first);
@@ -295,16 +319,106 @@ mod with_peers {
         let mut client = Client::new(&home, VaultState::Unlocked);
         client.is_mark(first);
         client.is_mark(second);
-        let Reply::Rows { rows, more } = client.ask(Kind::List, &Call::List { after: None }) else {
+        let Reply::Rows { rows, more } = client.ask(Kind::List, &ALL) else {
             panic!("no rows");
         };
         assert_eq!((rows.len(), more), (2, false));
         let nobody = ItemId::from_bytes([0xFF; 16]).unwrap();
         let nothing = Reply::Refused(Refusal::NothingAvailable);
         assert_eq!(
-            client.ask(Kind::Reveal, &Call::Reveal { id: nobody }),
+            client.ask(
+                Kind::Reveal,
+                &Call::Reveal {
+                    id: nobody,
+                    version: None
+                }
+            ),
             nothing
         );
+    }
+
+    #[test]
+    fn a_login_is_changed_deleted_and_brought_back() {
+        let home = Home::new("changes");
+        let daemon = home.start();
+        let mut client = Client::new(&home, VaultState::Uninitialized);
+        assert_eq!(client.ask(Kind::Setup, &Call::Setup), Reply::Done);
+        let id = client.add("mail");
+        let version = |number| VersionNumber::new(number).unwrap();
+        let changed = |number| Reply::Changed {
+            version: version(number),
+        };
+        let conflict = Reply::Refused(Refusal::VersionConflict);
+        let nothing = Reply::Refused(Refusal::NothingAvailable);
+
+        let set_value = |expected| Call::SetValue {
+            id,
+            expected: version(expected),
+            value: BorrowedSecret::new(OTHER_MARK),
+        };
+        assert_eq!(client.ask(Kind::SetValue, &set_value(1)), changed(2));
+        assert_eq!(client.ask(Kind::SetValue, &set_value(1)), conflict);
+        client.is(id, None, OTHER_MARK);
+        client.is(id, Some(version(1)), MARK);
+
+        let name = Text::new(b"post".to_vec()).unwrap();
+        let edit = |expected| Call::Edit {
+            id,
+            expected: version(expected),
+            name: Some(&name),
+            username: None,
+        };
+        assert_eq!(client.ask(Kind::Edit, &edit(1)), conflict);
+        assert_eq!(client.ask(Kind::Edit, &edit(2)), changed(3));
+        let row = |number| vec![("post".to_owned(), "ana".to_owned(), number)];
+        assert_eq!(client.rows(&ALL), row(3));
+
+        let delete = |expected| Call::Delete {
+            id,
+            expected: version(expected),
+        };
+        assert_eq!(client.ask(Kind::Delete, &delete(2)), conflict);
+        assert_eq!(client.ask(Kind::Delete, &delete(3)), changed(3));
+        assert_eq!(client.ask(Kind::Delete, &delete(3)), nothing);
+        let reveal = Call::Reveal { id, version: None };
+        assert_eq!(client.ask(Kind::Reveal, &reveal), nothing);
+        assert_eq!(client.ask(Kind::Stop, &Call::Stop), Reply::Done);
+        assert_eq!(daemon.code(), Some(0));
+
+        let _daemon = home.start();
+        let mut client = Client::new(&home, VaultState::Unlocked);
+        assert_eq!(client.rows(&ALL), []);
+        assert_eq!(client.rows(&DELETED), row(3));
+        let restore = |expected, number| Call::Restore {
+            id,
+            expected: version(expected),
+            number: version(number),
+        };
+        assert_eq!(client.ask(Kind::Restore, &restore(2, 1)), conflict);
+        assert_eq!(client.ask(Kind::Restore, &restore(3, 9)), nothing);
+        assert_eq!(client.ask(Kind::Restore, &restore(3, 1)), changed(4));
+        client.is_mark(id);
+        assert_eq!(
+            client.rows(&ALL),
+            [("mail".to_owned(), "ana".to_owned(), 4)]
+        );
+        assert_eq!(client.rows(&DELETED), []);
+
+        let call = Call::Versions {
+            id,
+            after: Some(version(1)),
+        };
+        let Reply::Versions {
+            versions,
+            more: false,
+        } = client.ask(Kind::Versions, &call)
+        else {
+            panic!("no versions");
+        };
+        let numbers: Vec<_> = versions.iter().map(|one| one.number.get()).collect();
+        assert_eq!(numbers, [2, 3, 4]);
+        assert!(versions.iter().all(|one| one.saved_at > 1_700_000_000));
+        is_sealed(&home.folder());
     }
 
     #[test]

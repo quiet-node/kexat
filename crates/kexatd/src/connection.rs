@@ -67,6 +67,7 @@ fn requests(stream: &UnixStream, jobs: &SyncSender<Job>) -> Result<End, FrameErr
 /// Reads the password, if there is one, and checks what the decoder leaves open.
 fn task(frame: &mut impl Read, op_id: u64, request: Request) -> Result<(Kind, Task), FrameError> {
     let invalid = FrameError::Invalid { op_id };
+    let text = |bytes| Text::new(bytes).map_err(|_| invalid);
     Ok(match request {
         Request::Hello { .. } => return Err(invalid),
         Request::Setup => (Kind::Setup, Task::Setup),
@@ -75,26 +76,73 @@ fn task(frame: &mut impl Read, op_id: u64, request: Request) -> Result<(Kind, Ta
             username,
             value_length,
         } => {
-            let length = usize::try_from(value_length).map_err(|_| invalid)?;
-            let no_memory = FrameError::Stream(io::ErrorKind::OutOfMemory);
-            let mut value = SecretBuf::new(length).map_err(|_| no_memory)?;
-            frame.read_exact(value.expose_mut())?;
-            let name = Text::new(name).map_err(|_| invalid)?;
-            let username = Text::new(username).map_err(|_| invalid)?;
-            if !is_password(&BorrowedSecret::new(value.expose())) {
-                return Err(invalid);
-            }
+            let value = password(frame, op_id, value_length)?;
             let task = Task::Add {
-                name,
-                username,
+                name: text(name)?,
+                username: text(username)?,
                 value,
             };
             (Kind::Create, task)
         }
-        Request::Reveal { id } => (Kind::Reveal, Task::Reveal(id)),
-        Request::List { after } => (Kind::List, Task::List(after)),
+        Request::SetValue {
+            id,
+            expected,
+            value_length,
+        } => {
+            let value = password(frame, op_id, value_length)?;
+            let task = Task::SetValue {
+                id,
+                expected,
+                value,
+            };
+            (Kind::SetValue, task)
+        }
+        Request::Edit {
+            id,
+            expected,
+            name,
+            username,
+        } => {
+            let task = Task::Edit {
+                id,
+                expected,
+                name: name.map(text).transpose()?,
+                username: username.map(text).transpose()?,
+            };
+            (Kind::Edit, task)
+        }
+        Request::Delete { id, expected } => (Kind::Delete, Task::Delete { id, expected }),
+        Request::Restore {
+            id,
+            expected,
+            number,
+        } => {
+            let task = Task::Restore {
+                id,
+                expected,
+                number,
+            };
+            (Kind::Restore, task)
+        }
+        Request::Reveal { id, version } => (Kind::Reveal, Task::Reveal(id, version)),
+        Request::List { after, deleted } => (Kind::List, Task::List { after, deleted }),
         Request::Stop => (Kind::Stop, Task::Stop),
+        Request::Versions { id, after } => (Kind::Versions, Task::Versions(id, after)),
     })
+}
+
+/// Reads the password that is still on the stream.
+fn password(frame: &mut impl Read, op_id: u64, length: u32) -> Result<SecretBuf, FrameError> {
+    let invalid = FrameError::Invalid { op_id };
+    let length = usize::try_from(length).map_err(|_| invalid)?;
+    let no_memory = FrameError::Stream(io::ErrorKind::OutOfMemory);
+    let mut value = SecretBuf::new(length).map_err(|_| no_memory)?;
+    frame.read_exact(value.expose_mut())?;
+    if is_password(&BorrowedSecret::new(value.expose())) {
+        Ok(value)
+    } else {
+        Err(invalid)
+    }
 }
 
 /// Hands a task to the thread of the vault and waits for its outcome. That thread is gone only when
@@ -117,8 +165,13 @@ fn reply(
     let answer = match outcome {
         Outcome::Done => Answer::Done,
         Outcome::Added(id) => Answer::Created { id: *id },
+        Outcome::Changed(version) => Answer::Changed { version: *version },
         Outcome::Value(value) => Answer::Value(BorrowedSecret::new(value.expose())),
         Outcome::Rows(rows, more) => Answer::Rows { rows, more: *more },
+        Outcome::Versions(versions, more) => Answer::Versions {
+            versions,
+            more: *more,
+        },
         Outcome::Refused(refusal) => Answer::Refused(*refusal),
     };
     write_answer(&mut limited(stream), op_id, kind, state, &answer)
@@ -131,7 +184,7 @@ mod tests {
     use std::time::Duration;
 
     use kexat_ipc::{Call, Refusal, Reply, read_reply, write_call};
-    use kexat_types::ItemId;
+    use kexat_types::{ItemId, VersionNumber};
 
     use super::*;
 
@@ -212,7 +265,16 @@ mod tests {
                 assert_eq!(value.expose(), b"made-up");
                 Outcome::Added(id())
             }
-            Task::Reveal(_) => Outcome::Value(secret(b"made-up")),
+            Task::SetValue {
+                id: login,
+                expected,
+                value,
+            } => {
+                assert_eq!((login, expected), (id(), VersionNumber::FIRST));
+                assert_eq!(value.expose(), b"new-made-up");
+                Outcome::Changed(VersionNumber::new(2).unwrap())
+            }
+            Task::Reveal(..) => Outcome::Value(secret(b"made-up")),
             _ => panic!("another task"),
         };
         let ended = with(vault, |stream| {
@@ -227,14 +289,27 @@ mod tests {
             write_call(&mut &*stream, 2, &call).unwrap();
             let reply = read_reply(&mut &*stream, 2, Kind::Create);
             assert_eq!(reply, Ok(Reply::Created { id: id() }));
-            write_call(&mut &*stream, 3, &Call::Reveal { id: id() }).unwrap();
+            let call = Call::Reveal {
+                id: id(),
+                version: None,
+            };
+            write_call(&mut &*stream, 3, &call).unwrap();
             let reply = read_reply(&mut &*stream, 3, Kind::Reveal);
             assert_eq!(reply, Ok(Reply::Value { length: 7 }));
             let mut value = [0; 7];
             (&mut &*stream).read_exact(&mut value).unwrap();
             assert_eq!(&value, b"made-up");
+            let call = Call::SetValue {
+                id: id(),
+                expected: VersionNumber::FIRST,
+                value: BorrowedSecret::new(b"new-made-up"),
+            };
+            write_call(&mut &*stream, 4, &call).unwrap();
+            let version = VersionNumber::new(2).unwrap();
+            let reply = read_reply(&mut &*stream, 4, Kind::SetValue);
+            assert_eq!(reply, Ok(Reply::Changed { version }));
         });
-        assert_eq!(ended, (End::Closed, 2));
+        assert_eq!(ended, (End::Closed, 3));
     }
 
     #[test]
@@ -276,12 +351,39 @@ mod tests {
             (&mut &*stream).write_all(&frame).unwrap();
         };
         let no_hello = |stream: &UnixStream| {
-            write_call(&mut &*stream, 1, &Call::List { after: None }).unwrap()
+            let call = Call::List {
+                after: None,
+                deleted: false,
+            };
+            write_call(&mut &*stream, 1, &call).unwrap()
+        };
+        let bad_new_password = |stream: &UnixStream| {
+            let call = Call::SetValue {
+                id: id(),
+                expected: VersionNumber::FIRST,
+                value: BorrowedSecret::new(b"two\nlines"),
+            };
+            write_call(&mut &*stream, 2, &call).unwrap();
+        };
+        let bad_new_name = |stream: &UnixStream| {
+            let mut frame = Vec::new();
+            let call = Call::Edit {
+                id: id(),
+                expected: VersionNumber::FIRST,
+                name: Some(&text("mail")),
+                username: None,
+            };
+            write_call(&mut frame, 2, &call).unwrap();
+            let place = frame.windows(4).position(|part| part == b"mail").unwrap();
+            frame[place] = 0x1B;
+            (&mut &*stream).write_all(&frame).unwrap();
         };
         type Client<'a> = &'a dyn Fn(&UnixStream);
-        let cases: [(bool, u64, Client<'_>); 3] = [
+        let cases: [(bool, u64, Client<'_>); 5] = [
             (true, 2, &bad_password),
             (true, 2, &bad_name),
+            (true, 2, &bad_new_password),
+            (true, 2, &bad_new_name),
             (false, 1, &no_hello),
         ];
         for (greets, op_id, bad) in cases {

@@ -43,6 +43,16 @@ pub(crate) enum Problem {
     NoVault,
     /// No login has the name or the id.
     NotFound,
+    /// The login does not have this version.
+    NoVersion,
+    /// The login was changed after `kexat` had read it.
+    Changed,
+    /// Nobody can be asked before a change.
+    NoTerminal,
+    /// The owner did not say yes.
+    Declined,
+    /// The system gave no random bytes.
+    NoRandom,
     /// Several logins have the name.
     Several,
     /// The name or the username breaks a rule.
@@ -69,12 +79,14 @@ impl Problem {
     pub(crate) const fn exit_code(self) -> u8 {
         match self {
             Self::Usage | Self::BadText | Self::BadPassword | Self::Rejected => 2,
-            Self::NotFound => 3,
+            Self::NotFound | Self::NoVersion => 3,
             Self::Several => 12,
             Self::Held => 17,
             Self::NoVault | Self::Degraded { .. } | Self::SetupFailed | Self::Storage => 18,
             Self::OtherBuild => 19,
             Self::NotRunning | Self::NoAnswer => 20,
+            Self::Changed => 25,
+            Self::NoRandom => 30,
             Self::NoHome
             | Self::System
             | Self::OpenFolder
@@ -85,6 +97,8 @@ impl Problem {
             | Self::NotRead
             | Self::Terminal
             | Self::Cancelled
+            | Self::NoTerminal
+            | Self::Declined
             | Self::Output => 1,
         }
     }
@@ -135,8 +149,23 @@ impl fmt::Display for Problem {
                 );
             }
             Self::NoVault => "There is no vault yet. Run `kexat setup`.",
-            Self::NotFound => "No login has this name or id. `kexat list` shows all of them.",
-            Self::Several => "Several logins have this name. Run `kexat get` with one of the ids above.",
+            Self::NotFound => {
+                "No login has this name or id. `kexat list` shows all of them, and `kexat list --deleted` the deleted ones."
+            }
+            Self::NoVersion => {
+                "The login has no version with this number. `kexat versions` shows all of them."
+            }
+            Self::Changed => {
+                "The login was changed in the meantime, so nothing was saved. Run the command again."
+            }
+            Self::NoTerminal => {
+                "kexat asks before it replaces a password or deletes a login, and there is no terminal for the question. Nothing was changed."
+            }
+            Self::Declined => "Nothing was changed.",
+            Self::NoRandom => "macOS gave no random numbers, so nothing was saved. Try again.",
+            Self::Several => {
+                "Several logins have this name. Run the command with one of the ids above."
+            }
             Self::BadText => {
                 "A name has 1 to 256 bytes, a username at most 256, and neither has control characters."
             }
@@ -164,8 +193,19 @@ can copy the vault with its key, or ask kexatd for each password.
   kexat start                       start kexatd, for example after a restart of the Mac
   kexat add NAME [--username NAME]  save a login; the password is asked for or read from a pipe
   kexat list                        show the id, the name and the username of each login
-  kexat get NAME-or-ID              show the password of a login
-  kexat stop                        end kexatd";
+  kexat get LOGIN                   show the password of a login
+  kexat edit LOGIN [--name NAME] [--username NAME]
+                                    change the name or the username
+  kexat set-value LOGIN             replace the password; the old one stays as an earlier version
+  kexat delete LOGIN                delete a login
+  kexat list --deleted              show the deleted logins
+  kexat versions LOGIN              show the number and the time of each version
+  kexat get LOGIN --version N       show the password of a version
+  kexat restore LOGIN               bring a deleted login back
+  kexat restore LOGIN --version N   make a copy of a version the current one
+  kexat stop                        end kexatd
+
+LOGIN is the name of a login or its id.";
 
 #[cfg(test)]
 mod tests {

@@ -212,19 +212,31 @@ fn nothing_is_shown_when_a_login_is_not_clear() {
     assert_eq!(home.works(&["get", "long"], "").len(), 1_024);
 }
 
-/// Saves a login, shows the state of the terminal, and reads one line, as a shell would.
-const TYPING: &str =
-    r#""$0" add "$1"; echo "code:$?"; /bin/stty -a; read -r rest; echo "rest:$rest.""#;
+/// Runs a command, shows the state of the terminal, and reads one line, as a shell would.
+const TYPING: &str = r#""$0" "$@"; echo "code:$?"; /bin/stty -a; read -r rest; echo "rest:$rest.""#;
 
-/// Types these keys as the password of a new login on a terminal, and returns all that it shows. The
-/// terminal has to be as before then, and nothing of the keys may be left for the shell.
-fn typed(home: &Home, name: &str, keys: &str) -> String {
+/// The end of the question for a password.
+const PASSWORD: &str = "clears it): ";
+/// The end of the question before a change.
+const SURE: &str = "[y/N] ";
+
+/// Runs a command on a terminal, types these keys after each of these questions, and returns all that
+/// the terminal shows. It has to be as before then, and no key may be left for the shell.
+fn typed(home: &Home, words: &[&str], answers: &[(&str, &str)]) -> String {
+    typed_while(home, words, answers, |_| ())
+}
+
+/// Like [`typed`], and calls `meanwhile` with each question before it is answered.
+fn typed_while(
+    home: &Home,
+    words: &[&str],
+    answers: &[(&str, &str)],
+    meanwhile: impl Fn(&str),
+) -> String {
     // `script` gives the command a terminal of its own.
+    let shell = ["-q", "/dev/null", "/bin/sh", "-c", TYPING, KEXAT];
     let mut child = home
-        .command(
-            Path::new("/usr/bin/script"),
-            &["-q", "/dev/null", "/bin/sh", "-c", TYPING, KEXAT, name],
-        )
+        .command(Path::new("/usr/bin/script"), &[&shell, words].concat())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -240,8 +252,11 @@ fn typed(home: &Home, name: &str, keys: &str) -> String {
         }
         shown.clone()
     };
-    wait_for("clears it): ");
-    keyboard.write_all(keys.as_bytes()).unwrap();
+    for (question, keys) in answers {
+        wait_for(question);
+        meanwhile(question);
+        keyboard.write_all(keys.as_bytes()).unwrap();
+    }
     wait_for("code:");
     keyboard.write_all(b"\n").unwrap();
     let shown = wait_for("rest:.");
@@ -258,11 +273,12 @@ fn a_typed_password_is_not_shown() {
     let home = Home::new("cli-typed");
     home.works(&["setup"], "");
     // The second line is what a paste can bring along.
-    let shown = typed(&home, "mail", &format!("{MARK}\nexit\n"));
+    let keys = format!("{MARK}\nexit\n");
+    let shown = typed(&home, &["add", "mail"], &[(PASSWORD, &keys)]);
     assert!(shown.contains("code:0") && !shown.contains(MARK), "{shown}");
     assert_eq!(home.works(&["get", "mail"], ""), MARK);
     // Ctrl-C needs no Enter key.
-    let shown = typed(&home, "bank", "made\x03");
+    let shown = typed(&home, &["add", "bank"], &[(PASSWORD, "made\x03")]);
     assert!(
         shown.contains("Cancelled") && shown.contains("code:1"),
         "{shown}"
@@ -274,15 +290,157 @@ fn a_typed_password_is_not_shown() {
 fn a_typed_password_can_be_as_long_as_one_from_a_pipe() {
     let home = Home::new("cli-long");
     home.works(&["setup"], "");
-    let keys = |length| "a".repeat(length) + "\n";
-    assert!(typed(&home, "long", &keys(1_024)).contains("code:0"));
+    let add = |name, length| {
+        let keys = "a".repeat(length) + "\n";
+        typed(&home, &["add", name], &[(PASSWORD, &keys)])
+    };
+    assert!(add("long", 1_024).contains("code:0"));
     assert_eq!(home.works(&["get", "long"], "").len(), 1_024);
     for length in [1_025, 5_000] {
-        let shown = typed(&home, "bad", &keys(length));
+        let shown = add("bad", length);
         assert!(
             shown.contains("Nothing was saved") && shown.contains("code:2"),
             "{shown}"
         );
     }
     assert_eq!(home.works(&["list"], "").lines().count(), 1);
+}
+
+#[test]
+fn a_changed_login_keeps_its_earlier_versions() {
+    let home = Home::new("cli-change");
+    home.works(&["setup"], "");
+    home.works(&["add", "mail", "--username", "ana"], MARK);
+    let new = [(SURE, "y"), (PASSWORD, "another-made-up\n")];
+    let shown = typed(&home, &["set-value", "mail"], &new);
+    assert!(
+        shown.contains("\"mail\" of ana? The present one stays as version 1.")
+            && shown.contains("Saved as version 2.")
+            && shown.contains("code:0")
+            && !shown.contains("another"),
+        "{shown}"
+    );
+    assert_eq!(home.works(&["get", "mail"], ""), "another-made-up");
+    assert_eq!(home.works(&["get", "mail", "--version", "1"], ""), MARK);
+    let missing = home.fails(3, &["get", "mail", "--version", "3"], "");
+    assert!(missing.contains("no version"), "{missing}");
+
+    let words = ["edit", "mail", "--name", "post", "--username", ""];
+    assert_eq!(home.works(&words, ""), "Saved as version 3.\n");
+    assert!(home.fails(3, &["get", "mail"], "").contains("No login"));
+    assert!(home.works(&["list"], "").ends_with("  post  \n"));
+    assert_eq!(home.works(&["get", "post"], ""), "another-made-up");
+
+    let versions = home.works(&["versions", "post"], "");
+    let lines: Vec<_> = versions.lines().collect();
+    assert!(
+        lines.len() == 3
+            && lines[0].starts_with("1  20")
+            && lines[0].ends_with(" UTC")
+            && lines[2].starts_with("3  20")
+            && lines[2].ends_with(" UTC  current"),
+        "{versions}"
+    );
+
+    let words = ["restore", "post", "--version", "1"];
+    let shown = typed(&home, &words, &[(SURE, "y")]);
+    assert!(
+        shown.contains("current version 3 of \"post\" by a copy of version 1?")
+            && shown.contains("Version 4, a copy of version 1, is the current one now.")
+            && shown.contains("code:0"),
+        "{shown}"
+    );
+    assert_eq!(home.works(&["get", "mail"], ""), MARK);
+}
+
+#[test]
+fn a_deleted_login_can_be_brought_back() {
+    let home = Home::new("cli-delete");
+    home.works(&["setup"], "");
+    assert!(
+        home.works(&["list", "--deleted"], "")
+            .contains("no deleted logins")
+    );
+    home.works(&["add", "mail"], MARK);
+    let shown = typed(&home, &["delete", "mail"], &[(SURE, "Y")]);
+    assert!(
+        shown.contains("Delete \"mail\"?") && shown.contains("code:0"),
+        "{shown}"
+    );
+    let command = shown.split('`').nth(1).unwrap().to_owned();
+    assert!(home.works(&["list"], "").contains("no logins yet"));
+    assert_eq!(home.works(&["list", "--deleted"], "").lines().count(), 1);
+    for words in [["get", "mail"], ["delete", "mail"]] {
+        assert!(home.fails(3, &words, "").contains("`kexat list --deleted`"));
+    }
+    assert!(
+        home.works(&["versions", "mail"], "")
+            .ends_with("current until the login was deleted\n")
+    );
+
+    // The id in the answer finds the login also when another one has its name now.
+    home.works(&["add", "mail"], "another-made-up");
+    let words: Vec<_> = command.split(' ').skip(1).collect();
+    home.works(&words, "");
+    let id = words[1];
+    assert_eq!(home.works(&["get", id], ""), MARK);
+    assert!(home.fails(3, &["restore", id], "").contains("No login"));
+    assert!(
+        home.works(&["list", "--deleted"], "")
+            .contains("no deleted logins")
+    );
+}
+
+#[test]
+fn nothing_changes_without_a_yes() {
+    let home = Home::new("cli-no");
+    home.works(&["setup"], "");
+    home.works(&["add", "mail"], MARK);
+    let commands: [&[&str]; 3] = [
+        &["delete", "mail"],
+        &["set-value", "mail"],
+        &["restore", "mail", "--version", "1"],
+    ];
+    for words in commands {
+        // The Enter key alone, Ctrl-C and a word.
+        for keys in ["\n", "\x03", "no\n"] {
+            let shown = typed(&home, words, &[(SURE, keys)]);
+            assert!(
+                shown.contains("Nothing was changed.") && shown.contains("code:1"),
+                "{shown}"
+            );
+        }
+        // A session of its own has no terminal.
+        let alone = "use POSIX; POSIX::setsid() > 0 or die; exec @ARGV or die";
+        let output = home
+            .command(
+                Path::new("/usr/bin/perl"),
+                &[&["-e", alone, KEXAT], words].concat(),
+            )
+            .output()
+            .unwrap();
+        let problem = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(1), "{problem}");
+        assert!(problem.contains("no terminal"), "{problem}");
+    }
+    assert_eq!(home.works(&["versions", "mail"], "").lines().count(), 1);
+    assert_eq!(home.works(&["get", "mail"], ""), MARK);
+}
+
+#[test]
+fn a_change_in_between_is_not_overwritten() {
+    let home = Home::new("cli-between");
+    home.works(&["setup"], "");
+    home.works(&["add", "mail"], MARK);
+    let answers = [(SURE, "y"), (PASSWORD, "another-made-up\n")];
+    let shown = typed_while(&home, &["set-value", "mail"], &answers, |question| {
+        if question == PASSWORD {
+            home.works(&["edit", "mail", "--username", "ana"], "");
+        }
+    });
+    assert!(
+        shown.contains("so nothing was saved") && shown.contains("code:25"),
+        "{shown}"
+    );
+    assert_eq!(home.works(&["get", "mail"], ""), MARK);
 }
