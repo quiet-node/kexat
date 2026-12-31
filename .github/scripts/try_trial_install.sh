@@ -41,9 +41,10 @@ install() { zsh -c "$1"; }
 # The programs of the tag $1 are installed, they run, and the login is there.
 is_installed() {
   for program in kexat kexatd; do cmp -s "$work/$(name_of "$1")/$program" "$app/$program" || fail "$2: other programs are installed"; done
+  [ "$(cat "$app/version.txt")" = "$1" ] || fail "$2: another version is written down"
   [ "$("$app/kexat" get first)" = "$password" ] || fail "$2: the login is not there"
   [ "$(pgrep -x kexatd | wc -l)" -eq 1 ] || fail "$2: not exactly one kexatd runs"
-  [ ! -e "$app.new" ] && [ ! -e "$app.old" ] || fail "$2: something is left behind"
+  [ ! -e "$app.new" ] && [ ! -e "$app.old" ] && [ ! -e "$app.lock" ] || fail "$2: something is left behind"
   echo "pass $2"
 }
 
@@ -56,11 +57,11 @@ changes_nothing() {
 mkdir -p "$releases"
 cp -R "$packed" "$releases/$tag"
 tar -xzf "$packed/$(name_of "$tag").tar.gz" -C "$work"
-for other in v9.0.1 v9.0.2 v9.0.3 v9.0.4 v9.0.5 v9.0.6 v9.0.7; do build "$other"; done
+for other in v9.0.1 v9.0.2 v9.0.3 v9.0.4 v9.0.5 v9.0.6 v9.0.7 v9.0.8 v9.0.9; do build "$other"; done
 printf '#!/bin/bash\nexit 1\n' >"$work/$(name_of v9.0.2)/kexatd"
 # It works with the empty vault of the installer and fails with the real one.
 printf '#!/bin/bash\n[ "$HOME" = "%s" ] && exit 1\nexec "%s"\n' "$HOME" "$work/$(name_of v9.0.1)/kexatd" >"$work/$(name_of v9.0.3)/kexatd"
-for other in v9.0.1 v9.0.2 v9.0.3 v9.0.4 v9.0.5 v9.0.6 v9.0.7; do release "$other"; done
+for other in v9.0.1 v9.0.2 v9.0.3 v9.0.4 v9.0.5 v9.0.6 v9.0.7 v9.0.8 v9.0.9; do release "$other"; done
 if [ -n "$older" ]; then
   build v9.0.0
   cp "$older/kexat" "$older/kexatd" "$work/$(name_of v9.0.0)/"
@@ -104,17 +105,52 @@ changes_nothing "$(cat "$work/line-v9.0.4")" v9.0.1 "a changed archive"
 changes_nothing "$(cat "$work/line-v9.0.5")" v9.0.1 "a changed installer"
 changes_nothing "$(cat "$work/line-v9.0.6")" v9.0.1 "an installer that is cut off"
 changes_nothing "$(cat "$work/line-v9.0.7")" v9.0.1 "a release that is not there"
+echo $$ >"$app.lock"
+if install "$line"; then fail "a second installation ran beside another one"; fi
+[ "$(cat "$app.lock")" = $$ ] || fail "a second installation took the lock"
+rm "$app.lock"
+is_installed v9.0.1 "a second installation at the same time changes nothing"
+ln -s "$HOME" "$work/home"
+HOME=$work/home install "$(cat "$work/line-v9.0.8")" || fail "update with a link in the path of the home folder"
+is_installed v9.0.8 "an update with a link in the path of the home folder"
+# Kills the installer before its command number $cut, for many of its commands. Then comes a build that cannot open the vault: whatever the cut left behind, the last programs that worked have to come back.
+cuts=0
+for ((cut = 1; ; cut += 17)); do
+  "$app/kexat" stop
+  rm -rf "$app"
+  install "$(cat "$work/line-v9.0.1")" >/dev/null || fail "the installation before cut $cut"
+  code=0
+  bash -T -c 'n=0; trap "n=\$((n + 1)); [ \$n -ne '"$cut"' ] || kill -KILL \$\$" DEBUG; . "$1"' cut "$releases/v9.0.8/install.sh" >"$work/cut.log" 2>&1 || code=$?
+  [ "$code" -eq 137 ] || break
+  if install "$(cat "$work/line-v9.0.3")" >"$work/cut.log" 2>&1; then fail "a build that cannot open the vault was installed after cut $cut"; fi
+  left=v9.0.1
+  if cmp -s "$work/$(name_of v9.0.8)/kexat" "$app/kexat"; then left=v9.0.8; fi
+  if ! "$app/kexat" list >/dev/null 2>&1; then "$app/kexat" start; fi
+  said=$(is_installed "$left" "cut $cut") || { cat "$work/cut.log"; fail "$said"; }
+  cuts=$((cuts + 1))
+done
+[ "$code" -eq 0 ] && [ "$cuts" -gt 15 ] || { cat "$work/cut.log"; fail "only $cuts cuts, and the last run ended with $code"; }
+is_installed v9.0.8 "$cuts cuts at other places leave programs that work, and the run without a cut ends well"
 "$app/kexat" stop
-install "$line" || fail "update while kexatd is stopped"
-is_installed "$tag" "an update while kexatd is stopped"
+install "$(cat "$work/line-v9.0.8")" || fail "the same version while kexatd is stopped"
+is_installed v9.0.8 "the same version again while kexatd is stopped"
+changes_nothing "$line" v9.0.8 "the line of an older version"
+rm "$app/version.txt"
+if install "$line"; then fail "a version was installed over an unknown one"; fi
+[ "$("$app/kexat" get first)" = "$password" ] || fail "an unknown version: the login is not there"
+# The way out that the installer names, with a damaged kexat and while its kexatd runs.
+echo damaged >"$app/kexat"
+mv "$app" "$app.broken1"
+install "$line" || fail "the installation after the folder of the programs was renamed"
+is_installed "$tag" "an unknown version is kept, and after its folder is renamed the line works"
 "$app/kexat" stop
-rm -rf "$HOME/kexat-demo" "$HOME/kexat-app"
+rm -rf "$HOME/kexat-demo" "$HOME/kexat-app" "$HOME/kexat-app.broken1"
 [ -n "$older" ] || exit 0
 install "$(cat "$work/line-v9.0.0")" || fail "the installation of the older build"
 "$app/kexat" setup
 printf '%s' "$password" | "$app/kexat" add first --username me
 is_installed v9.0.0 "an older build makes a vault"
-install "$line" || fail "an update from an older build"
-is_installed "$tag" "a vault that an older build made opens after the update"
+install "$(cat "$work/line-v9.0.9")" || fail "an update from an older build"
+is_installed v9.0.9 "a vault that an older build made opens after the update"
 "$app/kexat" stop
 rm -rf "$HOME/kexat-demo" "$HOME/kexat-app"

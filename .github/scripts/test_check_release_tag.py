@@ -27,6 +27,7 @@ class CheckReleaseTag(unittest.TestCase):
             "object": f"true v0.0.1 commit {COMMIT}",
             "place": "ahead",
             "run": f"{COMMIT} success",
+            "damaged": f"{COMMIT} success",
             "tags": "refs/tags/v0.0.1",
         } | changes
         parts = {
@@ -34,6 +35,7 @@ class CheckReleaseTag(unittest.TestCase):
             "object": f"/git/tags/{OBJECT}",
             "place": f"/compare/{COMMIT}...main",
             "run": f"/workflows/harness.yml/runs?head_sha={COMMIT}&event=push&branch=main",
+            "damaged": f"/workflows/damaged-input.yml/runs?head_sha={COMMIT}&event=workflow_dispatch&branch=main",
             "tags": "/git/matching-refs/tags/v0.0.",
         }
         with tempfile.TemporaryDirectory() as folder:
@@ -71,6 +73,10 @@ class CheckReleaseTag(unittest.TestCase):
             "an unfinished run": {"run": f"{COMMIT} null"},
             "no run": {"run": "null null"},
             "no answer on the run": {"run": None},
+            "a failed run with damaged input": {"damaged": f"{COMMIT} failure"},
+            "an unfinished run with damaged input": {"damaged": f"{COMMIT} null"},
+            "no run with damaged input": {"damaged": "null null"},
+            "no answer on the run with damaged input": {"damaged": None},
             "a higher number before": {"tags": "refs/tags/v0.0.1\nrefs/tags/v0.0.10"},
             "another tag that is no version": {"tags": "refs/tags/v0.0.1\nrefs/tags/v0.0.0-old"},
             "a list without the tag": {"tags": "refs/tags/v0.0.10"},

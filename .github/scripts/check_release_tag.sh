@@ -1,7 +1,7 @@
 #!/bin/bash
 # Decides whether a tag may start a release (PRD PD-97 (c)). It must be an annotated tag with a signature that GitHub shows as verified, its commit must be
-# on main, the Harness workflow must have passed on that commit after its merge, and its number must be the highest one, because install.sh takes the
-# newest release. Prints the commit; any other answer ends with an error.
+# on main, the Harness workflow must have passed on that commit after its merge, the long run with damaged input must have passed on it, and its number must
+# be the highest one, because install.sh takes the newest release. Prints the commit; any other answer ends with an error.
 #
 # Usage: check_release_tag.sh REPOSITORY TAG
 set -euo pipefail
@@ -29,6 +29,11 @@ place=$(gh api "repos/$repository/compare/$commit...main" --jq .status) || refus
 runs=$(gh api "repos/$repository/actions/workflows/harness.yml/runs?head_sha=$commit&event=push&branch=main" --jq '.workflow_runs[0] | "\(.head_sha) \(.conclusion)"') ||
   refuse "The runs of the Harness workflow could not be read."
 [ "$runs" = "$commit success" ] || refuse "The Harness workflow has not passed on the commit after its merge."
+
+# Started by hand on main. Its last job is green only when each decoder had its full run.
+runs=$(gh api "repos/$repository/actions/workflows/damaged-input.yml/runs?head_sha=$commit&event=workflow_dispatch&branch=main" --jq '.workflow_runs[0] | "\(.head_sha) \(.conclusion)"') ||
+  refuse "The runs with damaged input could not be read."
+[ "$runs" = "$commit success" ] || refuse "The run with damaged input has not passed on the commit."
 
 tags=$(gh api --paginate "repos/$repository/git/matching-refs/tags/v0.0." --jq '.[].ref') || refuse "The other tags could not be read."
 grep -qxF "refs/tags/$tag" <<<"$tags" || refuse "The list of tags does not hold this one."
