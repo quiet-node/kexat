@@ -1,0 +1,49 @@
+# On a branch of its own that never merges: what a second start of one dropped job does to the jobs and files of a run.
+name: Restart of one job
+on:
+  push:
+    branches: [chore/667-cut-installer]
+permissions:
+  contents: read
+cache-mode: none
+defaults:
+  run:
+    shell: bash
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      file: ${{ steps.make.outputs.file }}
+    steps:
+      - id: make
+        run: |
+          mkdir packed && { echo "attempt $GITHUB_RUN_ATTEMPT"; head -c 1000 /dev/urandom | base64; } > packed/file
+          echo "file=$(sha256sum packed/file | cut -d ' ' -f 1)" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: packed, path: packed, if-no-files-found: error, retention-days: 1 }
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        label: [a, b, c]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: packed, path: packed }
+      - run: echo "${{ needs.build.outputs.file }}  packed/file" | sha256sum -c && head -n 1 packed/file && mkdir tested && echo "attempt $GITHUB_RUN_ATTEMPT" > tested/macos
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: 'tested-${{ matrix.label }}', path: tested, if-no-files-found: error, retention-days: 1 }
+      - name: Fail as a dropped job does, after the upload, in the first attempt
+        if: matrix.label == 'b' && github.run_attempt == 1
+        run: exit 1
+  publish:
+    needs: [build, try]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: files }
+      - run: echo "publish runs in attempt $GITHUB_RUN_ATTEMPT" && (cd files && head -n 1 packed/file tested-*/macos) && echo "${{ needs.build.outputs.file }}  files/packed/file" | sha256sum -c
