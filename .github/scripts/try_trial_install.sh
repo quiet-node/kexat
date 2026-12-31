@@ -1,14 +1,19 @@
 #!/bin/bash
-# Tries install.sh on a GitHub-hosted Mac with the packed programs: a first install, an update that keeps the logins, and three updates that fail and
-# leave the earlier programs in place. Only the download is replaced by files of this machine.
+# Tries the files of a trial release on a GitHub-hosted Mac with the line that installs them: a first install, an update that keeps the logins, and
+# failures that leave the earlier programs in place. The line and the files are those that get published. Only the address github.com leads to this
+# machine, by a settings file of curl, because the release does not exist yet.
 #
-# The first install takes the packed file as it is. The other builds are changed copies of it.
-#
-# Usage: try_trial_install.sh INSTALLER FOLDER TAG, FOLDER holds kexat-TAG-aarch64-apple-darwin.tar.gz and its .sha256.
+# Usage: try_trial_install.sh SOURCE FOLDER TAG LINE, SOURCE is install.sh of the repository, FOLDER holds the files of the release, and LINE installs it.
 set -euo pipefail
 
 [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] || { echo "This runs on a GitHub-hosted machine only."; exit 1; }
+source_file=$1
+packed=$2
+tag=$3
+line=$4
+here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d "$RUNNER_TEMP/install.XXXXXX")
+releases=$work/web/quiet-node/kexat/releases/download
 app=$HOME/kexat-app
 password=made-up-$RANDOM-$RANDOM
 
@@ -22,27 +27,14 @@ build() {
   for program in kexat kexatd; do codesign --force --sign - --options runtime --identifier "$program-$1" "$work/$(name_of "$1")/$program" 2>/dev/null; done
 }
 
-pack() {
-  (cd "$work" && tar -czf "$(name_of "$1").tar.gz" "$(name_of "$1")" && shasum -a 256 "$(name_of "$1").tar.gz" >"$(name_of "$1").tar.gz.sha256")
+# Makes the release $1 of the programs under that tag.
+release() {
+  mkdir "$releases/$1"
+  bash "$here/make_trial_release.sh" "$source_file" "$work" "$1" "$releases/$1" >"$work/line-$1"
 }
 
-# Runs the installer as the line for the owner does, from a pipe. Its last line starts it, so the other download goes in before that line.
-install() {
-  [ "$(tail -n 1 "$installer")" = main ] || fail "the last line of the installer is not main"
-  {
-    sed '$d' "$installer"
-    cat <<END
-fetch() {
-  case \$1 in
-    'https://api.github.com/repos/quiet-node/kexat/releases?per_page=1') printf '[\n  {\n    "tag_name": "$1",\n' >"\$2" ;;
-    https://github.com/quiet-node/kexat/releases/download/$1/*) cp "$work/\${1##*/}" "\$2" ;;
-    *) return 1 ;;
-  esac
-}
-main
-END
-  } | sh
-}
+# Runs the line $1 in the shell that Terminal opens.
+install() { zsh -c "$1"; }
 
 # The programs of the tag $1 are installed, they run, and the login is there.
 is_installed() {
@@ -53,33 +45,60 @@ is_installed() {
   echo "pass $2"
 }
 
-installer=$1
-packed=$2
-tag=$3
-cp "$packed/$(name_of "$tag").tar.gz" "$packed/$(name_of "$tag").tar.gz.sha256" "$work/"
-tar -xzf "$work/$(name_of "$tag").tar.gz" -C "$work"
-for other in v9.0.1 v9.0.2 v9.0.3 v9.0.4; do build "$other"; done
+# The line $1 has to fail and to leave the programs of the tag $2.
+changes_nothing() {
+  if install "$1"; then fail "$3 was installed"; fi
+  is_installed "$2" "$3 changes nothing"
+}
+
+mkdir -p "$releases"
+cp -R "$packed" "$releases/$tag"
+tar -xzf "$packed/$(name_of "$tag").tar.gz" -C "$work"
+for other in v9.0.1 v9.0.2 v9.0.3 v9.0.4 v9.0.5 v9.0.6 v9.0.7; do build "$other"; done
 printf '#!/bin/bash\nexit 1\n' >"$work/$(name_of v9.0.2)/kexatd"
 # It works with the empty vault of the installer and fails with the real one.
 printf '#!/bin/bash\n[ "$HOME" = "%s" ] && exit 1\nexec "%s"\n' "$HOME" "$work/$(name_of v9.0.1)/kexatd" >"$work/$(name_of v9.0.3)/kexatd"
-for other in v9.0.1 v9.0.2 v9.0.3 v9.0.4; do pack "$other"; done
-echo damaged >>"$work/$(name_of v9.0.4).tar.gz"
+for other in v9.0.1 v9.0.2 v9.0.3 v9.0.4 v9.0.5 v9.0.6 v9.0.7; do release "$other"; done
+echo changed >>"$releases/v9.0.4/$(name_of v9.0.4).tar.gz"
+echo "# changed" >>"$releases/v9.0.5/install.sh"
+head -c 3000 "$releases/v9.0.6/install.sh" >"$work/cut" && mv "$work/cut" "$releases/v9.0.6/install.sh"
+mv "$releases/v9.0.7" "$work/not-published"
+
+# A server with a certificate for github.com that only this curl setting accepts. Both end with this script.
+[ ! -e "$HOME/.curlrc" ] || fail "curl has settings already"
+printf '[req]\ndistinguished_name=n\nx509_extensions=e\nprompt=no\n[n]\nCN=github.com\n[e]\nsubjectAltName=DNS:github.com\nbasicConstraints=critical,CA:TRUE\n' >"$work/openssl.cnf"
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config "$work/openssl.cnf" -keyout "$work/key.pem" -out "$work/cert.pem" 2>/dev/null
+/usr/bin/python3 -I -c '
+import functools, http.server, ssl, sys
+web, certificate, key = sys.argv[1:]
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 8443), functools.partial(http.server.SimpleHTTPRequestHandler, directory=web))
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(certificate, key)
+server.socket = context.wrap_socket(server.socket, server_side=True)
+server.serve_forever()' "$work/web" "$work/cert.pem" "$work/key.pem" 2>"$work/server.log" &
+trap 'kill %1; rm "$HOME/.curlrc"' EXIT
+printf 'connect-to = "github.com:443:127.0.0.1:8443"\ncacert = "%s"\n' "$work/cert.pem" >"$HOME/.curlrc"
+curl -fsS --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null https://github.com/ || fail "the server of this trial does not answer"
 
 [ ! -e "$HOME/kexat-demo" ] || fail "a vault is there already"
-install "$tag" || fail "first install"
+if sh "$source_file"; then fail "the source of the installer ran without a release"; fi
+[ ! -e "$app" ] || fail "the source of the installer changed something"
+if install "$(cat "$work/line-v9.0.5")"; then fail "a changed installer ran"; fi
+[ ! -e "$app" ] || fail "a changed installer left something"
+install "$line" || fail "first install"
 "$app/kexat" setup
 printf '%s' "$password" | "$app/kexat" add first --username me
 is_installed "$tag" "first install"
-install v9.0.1 || fail "update"
+install "$(cat "$work/line-v9.0.1")" || fail "update"
 is_installed v9.0.1 "an update keeps the login"
-if install v9.0.2; then fail "a build that does not start was installed"; fi
-is_installed v9.0.1 "a build that does not start changes nothing"
-if install v9.0.3; then fail "a build that cannot open the vault was installed"; fi
-is_installed v9.0.1 "the earlier build comes back"
-if install v9.0.4; then fail "a damaged download was installed"; fi
-is_installed v9.0.1 "a damaged download changes nothing"
+changes_nothing "$(cat "$work/line-v9.0.2")" v9.0.1 "a build that does not start"
+changes_nothing "$(cat "$work/line-v9.0.3")" v9.0.1 "a build that cannot open the vault"
+changes_nothing "$(cat "$work/line-v9.0.4")" v9.0.1 "a changed archive"
+changes_nothing "$(cat "$work/line-v9.0.5")" v9.0.1 "a changed installer"
+changes_nothing "$(cat "$work/line-v9.0.6")" v9.0.1 "an installer that is cut off"
+changes_nothing "$(cat "$work/line-v9.0.7")" v9.0.1 "a release that is not there"
 "$app/kexat" stop
-install "$tag" || fail "update while kexatd is stopped"
+install "$line" || fail "update while kexatd is stopped"
 is_installed "$tag" "an update while kexatd is stopped"
 "$app/kexat" stop
 rm -rf "$HOME/kexat-demo" "$HOME/kexat-app"

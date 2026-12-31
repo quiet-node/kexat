@@ -1,0 +1,134 @@
+"""Tests of check_compiler_commands.py, with made-up output of Cargo."""
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).with_name("check_compiler_commands.py")
+RUSTC = "/home/user/.rustup/toolchains/1.90.0/bin/rustc"
+VERSION = "release: 1.90.0\ncommit-hash: " + "a" * 40 + "\n"
+AEAD, SHA1, BUILD, PROGRAM = "1" * 16, "2" * 16, "3" * 16, "4" * 16
+
+
+def command(source, name, kind, number, *more, optimized=True):
+    """One line of Cargo for a command of the compiler."""
+    level = "-C opt-level=3 " if optimized else ""
+    return (
+        f"     Running `{RUSTC} --crate-name {name} --edition=2024 {source} --error-format=json --json=artifacts --diagnostic-width=120 --crate-type {kind} "
+        f"--emit=dep-info,link {level}-C embed-bitcode=no -C metadata={number} -C extra-filename=-{number} --out-dir CHECKOUT/target/release/deps "
+        f"-L dependency=CHECKOUT/target/release/deps {' '.join(more)}`\n"
+    )
+
+
+def output(folder, aead=(), sha1=("--cfg 'sha1_backend=\"soft\"'",), program=(), **options):
+    """The whole output of a build with two outside packages, a build script and one program."""
+    packages = "/home/user/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f"
+    text = VERSION + VERSION + "   Compiling aead v0.6.1\n"
+    text += command(f"{packages}/aead-0.6.1/src/lib.rs", "aead", "lib", AEAD, "--cfg 'feature=\"alloc\"'", "--cap-lints allow", *aead, **options)
+    text += command(f"{packages}/sha1-0.11.0/src/lib.rs", "sha1", "lib", SHA1, "--cfg 'feature=\"zeroize\"'", *sha1)
+    text += command(f"{packages}/sha1-0.11.0/build.rs", "build_script_build", "bin", BUILD, *sha1, optimized=False)
+    text += f"     Running `CHECKOUT/target/release/build/sha1-{BUILD}/build-script-build`\n"
+    externs = [f"--extern aead=CHECKOUT/target/release/deps/libaead-{AEAD}.rmeta", f"--extern sha1=CHECKOUT/target/release/deps/libsha1-{SHA1}.rmeta"]
+    text += command("crates/kexat/src/main.rs", "kexat", "bin", PROGRAM, *externs, *program)
+    return (text + "    Finished `release` profile [optimized] target(s) in 1.00s\n").replace("CHECKOUT", str(folder))
+
+
+class CompilerCommands(unittest.TestCase):
+    """What the check accepts, refuses and names."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name).resolve()
+        (self.folder / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.90.0"\n')
+
+    def run_check(self, text, argument="record.txt"):
+        """The exit code and the output of the check."""
+        done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, argument], input=text, cwd=self.folder, capture_output=True, text=True, check=False)
+        return done.returncode, done.stdout + done.stderr
+
+    def record(self, text):
+        """Record the build as the check prints it."""
+        code, said = self.run_check(text)
+        self.assertEqual(code, 1, said)
+        (self.folder / "record.txt").write_text(said.split("The record that fits this build:\n")[1].split("End of the record.")[0])
+
+    def test_a_recorded_build_passes_in_any_order_and_width(self):
+        text = output(self.folder)
+        self.record(text)
+        self.assertEqual(self.run_check(text), (0, "All 4 commands are as recorded.\n"))
+        self.assertEqual(self.run_check(text.replace("--diagnostic-width=120 ", ""))[0], 0)
+        lines = text.splitlines(keepends=True)
+        lines[5], lines[6] = lines[6], lines[5]
+        self.assertEqual(self.run_check("".join(lines))[0], 0)
+
+    def test_the_setting_for_sha1_may_stand_in_every_command(self):
+        text = output(self.folder, aead=["--cfg 'sha1_backend=\"soft\"'"])
+        self.record(text)
+        self.assertEqual(self.run_check(text)[0], 0)
+
+    def test_a_build_without_a_record_does_not_pass(self):
+        self.assertEqual(self.run_check(output(self.folder))[0], 1)
+
+    def test_every_difference_is_named(self):
+        text = output(self.folder)
+        self.record(text)
+        for changed, part in (
+            (output(self.folder, aead=["--cfg 'feature=\"dev\"'"]), 'aead 0.6.1 (lib): now --cfg feature="dev"'),
+            (text.replace("--cap-lints allow", ""), "aead 0.6.1 (lib): no longer --cap-lints allow"),
+            (text.replace("aead-0.6.1", "aead-0.6.2"), "new command: aead 0.6.2 (lib)"),
+            (text.replace("aead-0.6.1", "aead-0.6.2"), "command gone: aead 0.6.1 (lib)"),
+            (text.replace("a" * 40, "b" * 40), "now: rustc 1.90.0 " + "b" * 40),
+            (text.replace("/home/user/.rustup", "/home/other/.rustup"), "sha1 0.11.0 (lib)"),
+            (text.replace(AEAD, "5" * 16), "2 more commands differ only in hashes"),
+        ):
+            with self.subTest(part):
+                code, said = self.run_check(changed)
+                self.assertEqual(code, 1, said)
+                self.assertIn(part, said)
+
+    def test_what_item_5_does_not_allow_is_refused_even_when_recorded(self):
+        for options, part in (
+            ({"aead": ["--cfg 'getrandom_backend=\"custom\"'"]}, "does not name the argument"),
+            ({"aead": ["--cfg 'sha1_backend=\"other\"'"]}, "does not name the argument"),
+            ({"aead": ["-C debug-assertions=on"]}, "does not name the argument"),
+            ({"aead": ["-C overflow-checks=on"]}, "does not name the argument"),
+            ({"aead": ["-C opt-level=1"]}, "does not name the argument"),
+            ({"aead": ["-C target-cpu=native"]}, "does not name the argument"),
+            ({"program": ["-C linker=/tmp/other"]}, "does not name the argument"),
+            ({"program": ["-Zunstable-options"]}, "does not name the argument"),
+            ({"sha1": []}, 'sha1 0.11.0 (lib): the argument --cfg sha1_backend="soft" is missing'),
+            ({"optimized": False}, "aead 0.6.1 (lib): its code goes into a program, and it is built without opt-level=3"),
+        ):
+            with self.subTest(options):
+                (self.folder / "record.txt").unlink(missing_ok=True)
+                text = output(self.folder, **options)
+                self.record(text)
+                code, said = self.run_check(text)
+                self.assertEqual(code, 1, said)
+                self.assertIn(part, said)
+                self.assertNotIn("not as recorded", said)
+
+    def test_it_does_not_decide_on_other_output(self):
+        text = output(self.folder)
+        for other in (
+            "",
+            text.replace("Finished", "Stopped"),
+            text.replace("`release`", "`dev`"),
+            text.replace("   Compiling aead", "       Fresh aead"),
+            text.replace(VERSION, "", 1),
+            text.replace("release: 1.90.0", "release: 1.91.0", 1),
+            text.replace(RUSTC, "/tmp/wrapper"),
+            text.replace(" --crate-type bin", " --crate-type lib"),
+        ):
+            with self.subTest(other[:60]):
+                self.assertEqual(self.run_check(other)[0], 2)
+
+    def test_features_are_printed_for_the_outside_packages(self):
+        self.assertEqual(self.run_check(output(self.folder), "features"), (0, "aead v0.6.1 [alloc]\nsha1 v0.11.0 []\nsha1 v0.11.0 [zeroize]\n"))
+
+
+if __name__ == "__main__":
+    unittest.main()

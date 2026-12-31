@@ -6,14 +6,15 @@ This is a trial version of Kexat, for trying it out with made-up passwords only.
 - There is no recovery key and no backup. If the key file is lost or damaged, everything saved is lost.
 - There is no log, and Kexat does not notice when somebody puts an older or a changed vault in place.
 - Nothing limits how much a program saves, changes or deletes.
-- The installer checks that the download is complete, not who made it.
+- Another program in your macOS account can replace Kexat itself, during the installation or later. No administrator password stands in front of that.
+- macOS does not check the downloaded files by itself, and the programs carry no signature of a known developer.
 - Version 0.1 and later do not open this vault.
 
-It needs a Mac with an Apple chip and macOS 15 or later. This line in Terminal installs it, and the same line updates it:
+It needs a Mac with an Apple chip and macOS 15 or later.
 
-    curl -fsSL https://raw.githubusercontent.com/quiet-node/kexat/main/install.sh | sh
+The line in Terminal that installs or updates Kexat downloads the installer of one release, compares its SHA-256 and only then runs it. The installer compares the SHA-256 of the programs in the same way. That finds a damaged or replaced file. It does not help against somebody who controls the GitHub account of the project: they can publish another release with another line.
 
-Then:
+After the installation:
 
     ~/kexat-app/kexat setup
     ~/kexat-app/kexat add my-login --username me
