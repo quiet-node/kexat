@@ -162,6 +162,19 @@ class TargetsTest(unittest.TestCase):
         packages = [self.package(("kexat-a", ["lib"]), ("kexat-a", ["bin"]), ("t", ["test"]), ("e", ["example"])), self.package(("b", ["lib"]))]
         self.assertEqual(targets.read(packages), ({"kexat_a", "b"}, {"kexat_a.lib", "kexat_a.bin", "b.lib"}))
 
+    def test_a_crate_name_has_one_owner(self):
+        outside = [self.package(("sha2", ["lib"]), ("tool", ["bin"])), self.package(("sha2", ["lib"])), self.package(("zeroize-derive", ["proc-macro"]))]
+        targets.one_owner([self.package(("a", ["lib"]), ("a", ["bin"])), self.package(("tool", ["lib"]))], outside)
+        for name, packages in {
+            "sha2": [self.package(("sha2", ["bin"]))],
+            "zeroize_derive": [self.package(("zeroize_derive", ["lib"]))],
+            "core": [self.package(("core", ["lib"]))],
+            "a_b": [self.package(("a-b", ["lib"])), self.package(("a_b", ["bin"]))],
+        }.items():
+            with self.subTest(name), self.assertRaises(SystemExit) as stopped:
+                targets.one_owner(packages, outside)
+            self.assertIn(f"a crate of the name {name},", str(stopped.exception))
+
     def test_a_library_with_features_is_read(self):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(targets.read([self.package(("a", ["lib"]), features=["x", "y"])]), ({"a"}, {"a.lib"}))

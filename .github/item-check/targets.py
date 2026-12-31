@@ -3,12 +3,34 @@
 
 Usage: targets.py FOLDER
 
-FOLDER holds `metadata.json`, the output of `cargo metadata --no-deps`. The script writes `packages`, `own`, the names of Kexat's libraries, and `targets`, one `<crate>.lib` or `<crate>.bin` for each target that needs records. Exit code: 0 done, 1 the workspace holds something that the check would not read.
+FOLDER holds `metadata.json`, the output of `cargo metadata`. The script writes `packages`, `own`, the names of Kexat's libraries, and `targets`, one `<crate>.lib` or `<crate>.bin` for each target that needs records. Exit code: 0 done, 1 the workspace holds something that the check would not read.
 """
 
 import json
 import pathlib
 import sys
+
+
+# What Cargo calls a target that other code can use as a crate.
+LIBRARIES = {"lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"}
+RUST = {"core", "alloc", "std", "proc_macro", "test", "std_detect"}
+
+
+def crates(package, kinds):
+    """Returns the crate names of the targets of these kinds."""
+    return {target["name"].replace("-", "_") for target in package["targets"] if kinds & set(target["kind"])}
+
+
+def one_owner(packages, outside):
+    """Stops when a crate of the workspace shares its name with a crate of another package: the reader tells crates apart by name alone."""
+    taken = {name: "Rust" for name in RUST}
+    for package in outside:
+        taken.update(dict.fromkeys(crates(package, LIBRARIES), package["name"]))
+    for package in packages:
+        for name in sorted(crates(package, LIBRARIES | {"bin"})):
+            if name in taken:
+                sys.exit(f"::error::{package['name']} has a crate of the name {name}, and so has {taken[name]}.")
+        taken.update(dict.fromkeys(crates(package, LIBRARIES | {"bin"}), package["name"]))
 
 
 def read(packages):
@@ -42,7 +64,9 @@ def read(packages):
 
 def main(arguments):
     folder = pathlib.Path(arguments[0])
-    packages = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))["packages"]
+    metadata = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
+    packages = [package for package in metadata["packages"] if package["id"] in metadata["workspace_members"]]
+    one_owner(packages, [package for package in metadata["packages"] if package not in packages])
     own, targets = read(packages)
     (folder / "packages").write_text(" ".join(package["name"] for package in packages if any(set(target["kind"]) & {"lib", "bin"} for target in package["targets"])), encoding="utf-8")
     (folder / "own").write_text(" ".join(sorted(own)), encoding="utf-8")

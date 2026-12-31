@@ -37,7 +37,7 @@ case "$mode" in
     ;;
   workspace)
     home=$CARGO_HOME offline=true
-    start_cargo metadata --no-deps --format-version 1 --locked > "$out/metadata.json"
+    start_cargo metadata --filter-platform "$target" --format-version 1 --locked > "$out/metadata.json"
     python3 -I "$here/targets.py" "$out"
     own=$(cat "$out/own")
     # Cargo merges the features of all that it builds together. So each package is read alone, as a release builds its programs, and its libraries of Kexat with it.

@@ -442,7 +442,7 @@ mod clone_through_copy {
     pub fn f(a: &[u8]) -> bool { twice(&a.ct_eq(a)).into() }
 }
 
-// comparison | type .*subtle::Choice|call .*Compare>::compare
+// comparison | ^type subtle::Choice$
 mod hidden_result_of_an_own_trait {
     use core::ops::Not;
     use subtle::ConstantTimeEq;

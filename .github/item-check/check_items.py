@@ -18,7 +18,7 @@ IMPORT = re.compile(r"\{use#[0-9]+\}$")
 # What no row has to name, because it runs no code of a package. The types that these carry are recorded apart from them.
 # A method of Option or Result that asks its types for a trait has a record of the kind `bound` for it.
 CARRIES = (
-    re.compile(r"through core::(option::Option|result::Result)::<[^ ]+( [^ ]+)*>::\w+$"),
+    re.compile(r"through core::(option::Option|result::Result)(::<[^ ]+( [^ ]+)*>)?::\w+$"),
     re.compile(r"through core::mem::drop$"),
     # The first half of `?`. The second half, `from_residual`, can convert the error with code of a package.
     re.compile(r"(call|bound) <core::(option::Option|result::Result)<.*> as core::ops::try_trait::Try>(::branch)?$"),
