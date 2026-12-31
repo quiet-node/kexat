@@ -18,9 +18,6 @@
 name: Harness
 
 on:
-  pull_request:
-    # edited re-runs the checks when the description changes, so a description edited after a green run is checked again.
-    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 

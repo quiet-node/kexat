@@ -49,6 +49,9 @@ jobs:
       - name: Look for mistakes
         if: ${{ !cancelled() }}
         run: bash .github/scripts/start_cargo.sh cargo clippy --locked --all-targets -p kexat -p kexatd -p kexat-ipc -- -D warnings
+      - name: Test the peer check
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/start_cargo.sh cargo test --locked --no-fail-fast -p kexat-sys --test peer_uid --test core_dumps
       - name: Run the tests
         if: ${{ !cancelled() }}
         run: bash .github/scripts/start_cargo.sh cargo test --locked --no-fail-fast -p kexat -p kexatd -p kexat-ipc
